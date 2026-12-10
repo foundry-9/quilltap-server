@@ -8,8 +8,8 @@
  * GET  …?action=save-targets                             → { albums }
  * POST …?action=generate      body { imageProfileId? }   → { image, current, prompt, profile, rerouted, trail, … }
  * POST …?action=upload        multipart `file` (+ `kind`: uploaded | imported) → { image, current }
- * POST …?action=set-current   body { fileId }            → { current }
- * POST …?action=delete-image  body { fileId }            → { current }
+ * POST …?action=set-current   body { linkId }            → { current }
+ * POST …?action=delete-image  body { linkId }            → { current }
  * POST …?action=save-to-store body { fileId, mountPointId, caption?, tags? }
  *
  * plus any `extraPostActions` the kind declares (the wardrobe's `link-image`).
@@ -47,11 +47,13 @@ import { savedImageResponse, saveImageErrorResponse } from '@/lib/photos/save-im
 import { listAllPhotoAlbumOptions } from '@/lib/photos/photo-album-options';
 import { getArchivedCharacterVaultMountPointIds } from '@/lib/mount-index/character-vault';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
+import { requireLinkIdField } from '@/lib/api/stored-file-field';
 import type { FileEntry } from '@/lib/schemas/file.types';
+import { pictureIdOf, resolveItemPictures } from '@/lib/wardrobe/item-images';
 import type { ItemImagesRoute } from '@/lib/api/contract/families/item-images';
 import {
   ItemImagesScopeSchema,
-  itemImageFileIdBodySchema,
+  itemImageLinkIdBodySchema,
   itemImagesContainerQuerySchema,
   itemImagesGenerateBodySchema,
 } from '@/lib/api/contract/schemas/item-families';
@@ -189,13 +191,15 @@ export function createItemImagesRoute<H extends { item: { imageFileId?: string |
     const images = await kind.listImages(ctx.repos, found.home, itemId);
     const ids = new Set(images.map((image) => image.fileId));
     const wanted = found.home.item.imageFileId ?? null;
-    // A picture is listed by its link id from 4.17; an item written before
-    // then holds its row's `files.id`, reported here as the picture's link id.
+    // A picture is listed by its link id (`resolveItemPictures`: recorded, or
+    // through its row's alias). An item not yet rewritten holds its row's
+    // `files.id`, reported here as the id that picture is listed by.
     let current = wanted && ids.has(wanted) ? wanted : null;
     if (wanted && !current) {
       const row = await ctx.repos.files.findByIdOrMountLinkId(wanted);
-      const pictureId = row ? row.mountLinkId || row.id : null;
+      const pictureId = row ? pictureIdOf((await resolveItemPictures(ctx.repos, [row]))[0]) : null;
       current = pictureId && ids.has(pictureId) ? pictureId : null;
+      logger.debug(`${logTag} Current picture named by a row id`, metaOf(itemId, found, { wanted, pictureId, current }));
     }
     logger.debug(`${logTag} Listed item images`, metaOf(itemId, found, { count: images.length, current }));
     return successResponse({ current, images });
@@ -296,9 +300,13 @@ export function createItemImagesRoute<H extends { item: { imageFileId?: string |
   const handleSetCurrent: ItemImagesAction<H> = async (req, ctx, found, itemId) => {
     const meta = metaOf(itemId, found);
     try {
-      const { fileId } = itemImageFileIdBodySchema.parse(await req.json());
-      const current = await kind.setCurrent(ctx.repos, found.home, fileId);
-      logger.info(`${logTag} Set current item image`, { ...meta, fileId });
+      const { linkId } = itemImageLinkIdBodySchema.parse(await req.json());
+      // The item's current picture is a stored reference: a link id and
+      // nothing else (refactor 4.17 Phase 5).
+      const check = await requireLinkIdField(linkId, 'linkId', ctx.repos);
+      if (!check.ok) return check.response;
+      const current = await kind.setCurrent(ctx.repos, found.home, linkId);
+      logger.info(`${logTag} Set current item image`, { ...meta, linkId });
       return successResponse({ current });
     } catch (error) {
       return kind.errorResponse(error, meta);
@@ -309,9 +317,9 @@ export function createItemImagesRoute<H extends { item: { imageFileId?: string |
   const handleDeleteImage: ItemImagesAction<H> = async (req, ctx, found, itemId) => {
     const meta = metaOf(itemId, found);
     try {
-      const { fileId } = itemImageFileIdBodySchema.parse(await req.json());
-      const current = await kind.deleteImage(ctx.repos, found.home, fileId);
-      logger.info(`${logTag} Deleted item image`, { ...meta, fileId, current });
+      const { linkId } = itemImageLinkIdBodySchema.parse(await req.json());
+      const current = await kind.deleteImage(ctx.repos, found.home, linkId);
+      logger.info(`${logTag} Deleted item image`, { ...meta, linkId, current });
       return successResponse({ current });
     } catch (error) {
       return kind.errorResponse(error, meta);

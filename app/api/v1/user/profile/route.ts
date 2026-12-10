@@ -11,7 +11,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextHandler, RequestContext } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
-import { findUnstoredLegacyRow, legacyRowUrl, resolveStoredFile, storedFileUrl } from '@/lib/files/stored-file-ref';
+import { findFileRowForId, storedFileUrl } from '@/lib/files/stored-file-ref';
+import { requireLinkIdField } from '@/lib/api/stored-file-field';
 import { themeRegistry } from '@/lib/themes/theme-registry';
 import { ThemePreferenceSchema, type ThemePreference } from '@/lib/themes/types';
 import { avatarSchema, themePreferenceUpdateSchema, updateProfileSchema } from '@/lib/api/contract/schemas/user';
@@ -210,43 +211,27 @@ async function handleSetAvatar(req: NextRequest, { user, repos }: RequestContext
   const body = await req.json();
   const { imageId } = avatarSchema.parse(body);
 
-  // If imageId is provided, verify it: a stored file's link id or a
-  // `files.id`, resolved through the stored-file door. The profile records the
-  // link's stable URL (refactor 4.17, Phase 3).
+  // If imageId is provided, it must be a stored file's link id (refactor 4.17
+  // Phase 5): anything else is a 400 naming the field. The profile records
+  // the link's stable URL.
   let imageUrl: string | null = null;
   if (imageId) {
-    const resolved = await resolveStoredFile(imageId, repos);
-    if (resolved) {
-      // Verify the file is a picture: the row's category where a row
-      // describes it, else the link's type.
-      const fileEntry = await repos.files.findByIdOrMountLinkId(imageId);
-      const validCategories = ['IMAGE', 'AVATAR'];
-      if (fileEntry ? !validCategories.includes(fileEntry.category) : !(resolved.link.originalMimeType ?? '').startsWith('image/')) {
-        logger.warn('[User Profile v1] File category invalid for avatar', {
-          fileId: imageId,
-          category: fileEntry?.category ?? null,
-          mimeType: resolved.link.originalMimeType ?? null,
-        });
-        return badRequest(`Invalid file category. Expected IMAGE or AVATAR, got ${fileEntry?.category ?? resolved.link.originalMimeType ?? 'unknown'}`);
-      }
-      imageUrl = storedFileUrl(resolved.linkId);
-    } else {
-      // A legacy row no store holds is served from the row, as before 4.17,
-      // until Phase 4's boot step files it into a store.
-      const unstored = await findUnstoredLegacyRow(imageId, repos);
-      if (!unstored) {
-        logger.warn('[User Profile v1] File not found for avatar', {
-          fileId: imageId,
-          userId: user.id,
-        });
-        return notFound('File');
-      }
-      if (!['IMAGE', 'AVATAR'].includes(unstored.category)) {
-        return badRequest(`Invalid file category. Expected IMAGE or AVATAR, got ${unstored.category}`);
-      }
-      logger.debug('[User Profile v1] Avatar set from an unstored legacy row', { fileId: imageId });
-      imageUrl = legacyRowUrl(unstored.id);
+    const check = await requireLinkIdField(imageId, 'imageId', repos);
+    if (!check.ok) return check.response;
+    const { link } = check;
+    // Verify the file is a picture: the row's category where a row describes
+    // it, else the link's type.
+    const fileEntry = await findFileRowForId(imageId, repos);
+    const validCategories = ['IMAGE', 'AVATAR'];
+    if (fileEntry ? !validCategories.includes(fileEntry.category) : !(link.originalMimeType ?? '').startsWith('image/')) {
+      logger.warn('[User Profile v1] File category invalid for avatar', {
+        imageId,
+        category: fileEntry?.category ?? null,
+        mimeType: link.originalMimeType ?? null,
+      });
+      return badRequest(`Invalid file category. Expected IMAGE or AVATAR, got ${fileEntry?.category ?? link.originalMimeType ?? 'unknown'}`);
     }
+    imageUrl = storedFileUrl(link.id);
   }
 
   // Update user with the image URL (the stored file's stable URL) or null

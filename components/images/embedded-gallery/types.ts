@@ -64,6 +64,13 @@ export interface EmbeddedPhotoGalleryProps {
  * kept, which is what makes the keep button idempotent.
  */
 export interface AvatarRoll extends GalleryImage {
+  /**
+   * The stored file a set-as-avatar or save-to-gallery names: the roll's own
+   * link, else its album copy's link, else null (no link holds its bytes).
+   * `id` stays what the roll's own actions take in their path (the row id
+   * when the roll has no link of its own), and a body never sends a row id.
+   */
+  linkId: string | null
   /** Link id in the character's album, when this roll has been kept there. */
   albumLinkId: string | null
   /** True when the character's portrait is this plate. */

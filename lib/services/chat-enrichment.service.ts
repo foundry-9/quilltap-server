@@ -558,8 +558,7 @@ export async function enrichChatForList(
 
   let storyBackground: EnrichedStoryBackground | null = null
   if (chat.storyBackgroundImageId) {
-    // A link, a `files.id` through its link, or a legacy row no store holds
-    // (served from the row until Phase 4 files it).
+    // A link id; anything else names no stored file and shows no backdrop.
     const bg = preloaded
       ? preloaded.storedFiles.get(chat.storyBackgroundImageId) ?? null
       : await resolveStoredFileImage(chat.storyBackgroundImageId, repos)
@@ -649,8 +648,7 @@ export async function enrichChatsForList(
     : []
   const charactersMap = new Map(characters.map(c => [c.id, c]))
 
-  // Avatars and backdrops resolve through the one door: a link id, or a
-  // `files.id` not yet rewritten, reached through its link (#468).
+  // Avatars and backdrops resolve through the one door, by link id.
   for (const character of characters) {
     if (character.defaultImageId) storedFileIds.add(character.defaultImageId)
   }

@@ -11,7 +11,8 @@ jest.mock('@/lib/logger', () => {
   mock.child.mockReturnValue(mock)
   return { logger: mock }
 })
-const files: Record<string, Array<{ id: string; mountLinkId?: string | null }>> = {}
+// Listed rows carry their resolved link (`linkId`), as `listWardrobeItemImages` answers them.
+const files: Record<string, Array<{ id: string; mountLinkId?: string | null; linkId?: string | null }>> = {}
 const mockWriteImage = jest.fn()
 jest.mock('@/lib/file-storage/wardrobe-image-bridge', () => ({
   writeWardrobeItemImage: (...args: unknown[]) => mockWriteImage(...args),
@@ -82,7 +83,7 @@ it("names its error classes for the family", () => {
 })
 
 it('deleting the current picture makes the next-newest current; a foreign one is refused', async () => {
-  files['t1'] = [{ id: 'new' }, { id: 'old' }]
+  files['t1'] = [{ id: 'new', linkId: 'new' }, { id: 'old', linkId: 'old' }]
   const loc = location()
   const home = { location: loc, record: { id: 't1', imageFileId: 'new' }, item: { id: 't1' } }
   expect(await images.remove(repos, home, 'new')).toBe('old')
@@ -114,13 +115,14 @@ it('a new picture is current by the link the bridge wrote, never the row id (ref
 })
 
 it('set-current records the link id whichever id it was chosen by', async () => {
-  files['t1'] = [{ id: 'file-a', mountLinkId: 'link-a' }, { id: 'file-b' }]
+  files['t1'] = [{ id: 'file-a', mountLinkId: 'link-a', linkId: 'link-a' }, { id: 'file-b', linkId: null }]
   const loc = location()
   const home = { location: loc, record: { id: 't1', imageFileId: null }, item: { id: 't1' } }
   expect(await images.setCurrent(repos, home, 'file-a')).toBe('link-a')
   expect(loc.update).toHaveBeenCalledWith('t1', { imageFileId: 'link-a' })
-  // A row from before rows recorded their link is still named by its id.
-  expect(await images.setCurrent(repos, home, 'file-b')).toBe('file-b')
+  // A picture no link holds (refactor 4.17 Phase 5) is never chosen.
+  await expect(images.setCurrent(repos, home, 'file-b')).rejects.toBeInstanceOf(ForeignItemImageError)
+  expect(loc.update).toHaveBeenCalledTimes(1)
 })
 
 it('resolves a home in the named tier', async () => {

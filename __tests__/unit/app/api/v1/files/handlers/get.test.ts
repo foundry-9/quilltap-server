@@ -22,6 +22,7 @@ describe('files collection GET handler', () => {
         files: {
           findAll: jest.fn(),
         },
+        docMountLinkAliases: { findLinkIdsByLegacyFileIds: jest.fn(async () => new Map()), findLegacyFileIdsByLinkId: jest.fn(async () => []) },
       },
     };
   });
@@ -137,5 +138,19 @@ describe('files collection GET handler', () => {
     expect(response.status).toBe(200);
     expect(body.files).toHaveLength(1);
     expect(body.files[0].id).toBe('file-a');
+  });
+  it("answers a row that records no link by its alias's link, and keeps the row id as fileId (refactor 4.17 Phase 5)", async () => {
+    ctx.repos.files.findAll.mockResolvedValue([
+      { id: 'row-old', originalFilename: 'old.png', mimeType: 'image/png', size: 1, category: 'IMAGE', storageKey: 'mount-blob:mp-1:blob-1', mountLinkId: null, createdAt: '2024-01-02T00:00:00.000Z', updatedAt: '2024-01-02T00:00:00.000Z' },
+      { id: 'row-gone', originalFilename: 'gone.png', mimeType: 'image/png', size: 1, category: 'IMAGE', storageKey: 'mount-blob:mp-1:blob-2', mountLinkId: null, createdAt: '2024-01-01T00:00:00.000Z', updatedAt: '2024-01-01T00:00:00.000Z' },
+    ]);
+    ctx.repos.docMountLinkAliases.findLinkIdsByLegacyFileIds.mockResolvedValue(new Map([['row-old', 'link-old']]));
+
+    const response = await handleGet({ nextUrl: new URL('https://localhost:3000/api/v1/files') } as unknown as NextRequest, ctx);
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body.files.map((f: { id: string; fileId: string }) => [f.id, f.fileId])).toEqual([['link-old', 'row-old'], ['row-gone', 'row-gone']]);
+    expect(body.files[0].filepath).toBe('/api/v1/files/link-old');
   });
 });

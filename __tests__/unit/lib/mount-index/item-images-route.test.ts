@@ -97,7 +97,16 @@ function kindFor(name: 'wardrobe' | 'inventory'): ItemImagesKind<Home, 'link-ima
   }
 }
 
-const ctx = { user: { id: 'user-1', name: 'Ada' }, repos: { files: { findByIdOrMountLinkId: jest.fn(async (id: string) => ({ id })) } } }
+/** Link ids this instance holds: a picture choice must name one (refactor 4.17 Phase 5). */
+const LINK_IDS = new Set(['f-own', 'f-old', 'f-new'])
+const ctx = {
+  user: { id: 'user-1', name: 'Ada' },
+  repos: {
+    files: { findByIdOrMountLinkId: jest.fn(async (id: string) => ({ id })) },
+    docMountFileLinks: { findByIdWithContent: jest.fn(async (id: string) => (LINK_IDS.has(id) ? { id } : null)) },
+    docMountLinkAliases: { findLinkIdsByLegacyFileIds: jest.fn(async () => new Map()), findLegacyFileIdsByLinkId: jest.fn(async () => []) },
+  },
+}
 const params = { itemId: 'item-1' }
 const url = (query: string) => `http://localhost/api/v1/x/item-1/images?${query}`
 const get = (query: string) => new NextRequest(url(query))
@@ -154,15 +163,31 @@ describe.each(['wardrobe', 'inventory'] as const)('createItemImagesRoute (%s)', 
 
   it("set-current and delete-image answer the new current, and a write refusal goes through the kind's mapping", async () => {
     const { POST, kind } = build()
-    const set = await POST(post('action=set-current&scope=general', { fileId: 'f-old' }), ctx, params)
+    const set = await POST(post('action=set-current&scope=general', { linkId: 'f-old' }), ctx, params)
     await expect(set.json()).resolves.toEqual({ current: 'f-old' })
-    const del = await POST(post('action=delete-image&scope=general', { fileId: 'f-old' }), ctx, params)
+    const del = await POST(post('action=delete-image&scope=general', { linkId: 'f-old' }), ctx, params)
     await expect(del.json()).resolves.toEqual({ current: null })
 
     kind.mocks.setCurrent.mockRejectedValueOnce(new Archived())
-    const archived = await POST(post('action=set-current&scope=general', { fileId: 'f-old' }), ctx, params)
+    const archived = await POST(post('action=set-current&scope=general', { linkId: 'f-old' }), ctx, params)
     expect(archived.status).toBe(409)
     await expect(archived.json()).resolves.toEqual({ error: `archived ${name}` })
+  })
+
+  it('set-current takes a link id only: an id that names no link is a 400 naming the field, and `fileId` is refused', async () => {
+    const { POST, kind } = build()
+    const notALink = await POST(post('action=set-current&scope=general', { linkId: 'retired-file-1' }), ctx, params)
+    expect(notALink.status).toBe(400)
+    await expect(notALink.json()).resolves.toEqual({ error: "linkId must be a stored file's link id; retired-file-1 is not one" })
+    expect(kind.mocks.setCurrent).not.toHaveBeenCalled()
+
+    // The middleware answers a ZodError with a 400 carrying its issues.
+    await expect(POST(post('action=set-current&scope=general', { fileId: 'f-old' }), ctx, params)).rejects.toThrow(
+      /fileId is no longer accepted: send linkId/,
+    )
+    await expect(POST(post('action=delete-image&scope=general', { fileId: 'f-old' }), ctx, params)).rejects.toThrow(
+      /fileId is no longer accepted: send linkId/,
+    )
   })
 
   it('save-to-store lets out only what the list shows, and never into an archived vault', async () => {

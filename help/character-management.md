@@ -109,6 +109,8 @@ Quilltap unpacks the bundle and puts back every memory, letter and photo in its 
 
 If rehydration is interrupted, the character simply stays archived with the bundle intact. Click **Rehydrate** again and it picks up where it left off.
 
+If the character was archived before Quilltap 4.17, rehydrating also updates the pictures of their clothing, objects, Atlas entries and disguises to the way 4.17 identifies stored files. A picture whose image file is gone stays as it was and shows nothing. If this update fails, the character is still rehydrated and the result lists a warning. Choose the missing pictures again on each item.
+
 ### Archives and Your Passphrase
 
 The bundle is encrypted with your instance passphrase, or with Quilltap's internal key if you have not set one.

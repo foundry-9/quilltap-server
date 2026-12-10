@@ -92,7 +92,6 @@ export const POST = createContextHandler(async (req: NextRequest, { user, repos 
     }
 
     const result = await saveToUserGallery({
-      fileId: parsed.data.fileId,
       linkId: parsed.data.linkId,
       caption: parsed.data.caption ?? null,
       tags: parsed.data.tags,
@@ -109,7 +108,6 @@ export const POST = createContextHandler(async (req: NextRequest, { user, repos 
     if (
       message.includes('already saved') ||
       message.includes('not an image') ||
-      message.includes('Provide exactly one of') ||
       message.includes('not owned') ||
       message.includes('Image not found') ||
       message.includes('Quilltap Uploads mount has not been provisioned')

@@ -46,6 +46,7 @@ function makeRepos(source: object | null = null) {
       findByIdOrMountLinkId: jest.fn(async () => source),
       create: jest.fn(async (data: object, options?: { id?: string }) => ({ ...data, id: options?.id })),
     },
+    docMountLinkAliases: { findLinkIdsByLegacyFileIds: jest.fn(async () => new Map()), findLegacyFileIdsByLinkId: jest.fn(async () => []) },
   }
 }
 

@@ -281,7 +281,7 @@ export function createAtlasItemHandlers<P extends Params & { entryId: string }>(
       const found = await findRecord(ctx, params);
       if (!found.ok) return found.response;
       const body = updateAtlasEntrySchema.parse(await req.json());
-      if (body.imageFileId !== undefined) await assertAtlasImageChoice(ctx.repos, found.record.id, body.imageFileId);
+      if (body.imageFileId !== undefined) await assertAtlasImageChoice(ctx.repos, found.record.id, body.imageFileId, found.record.imageFileId ?? null);
       const record = await updateAtlasEntry(found.location, found.record, body);
       if (!record) return notFound(labels.item);
       logger.info(`${logTag} Updated atlas entry`, {

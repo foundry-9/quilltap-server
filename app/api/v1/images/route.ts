@@ -39,7 +39,7 @@ import { appendKnownThings, loadImageAtlasView, resolveAtlasImageReferences } fr
 import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
 import type { Character } from '@/lib/schemas/character.types';
 import { API } from '@/lib/api/contract';
-import { resolveStoredFiles, storedFileUrl } from '@/lib/files/stored-file-ref';
+import { linkIdsForFileRows, storedFileUrl } from '@/lib/files/stored-file-ref';
 import { getInstanceSettings } from '@/lib/instance-settings';
 
 const importFromUrlSchema = z.object({
@@ -122,19 +122,19 @@ export const GET = createContextHandler(async (request, { user, repos }) => {
     // The gallery's Uncensored badge: asked by content hash, like every gallery.
     const uncensored = await findUncensoredImages(repos, images.map(img => img.sha256));
 
-    // Each picture is addressed by its link (refactor 4.17, Phase 3): the one
-    // its row records, or for an older row the one holding its bytes.
-    const olderRowIds = images.filter(img => !img.mountLinkId).map(img => img.id);
-    const olderLinks = await resolveStoredFiles(olderRowIds, repos);
+    // Each picture is addressed by its link: the one its row records while
+    // that exists, else its row's alias link (most rows written before 4.17,
+    // whose references Phase 4 rewrote to that link). A row in hand, read by
+    // its row id (`linkIdsForFileRows`), never as a stored reference.
+    const linkIds = await linkIdsForFileRows(images, repos);
     logger.debug('[Images v1] Listing images by their links', {
       images: images.length,
-      olderRows: olderRowIds.length,
-      olderRowsResolved: olderLinks.size,
+      linked: linkIds.size,
     });
 
     const data = images.map(img => {
-      const linkId = img.mountLinkId ?? olderLinks.get(img.id)?.linkId ?? null;
-      // A reference to this picture holds its link id or (before 4.17) its row id.
+      const linkId = linkIds.get(img.id) ?? null;
+      // A reference to this picture holds its link id or (not yet rewritten) its row id.
       const refIds = linkId ? [img.id, linkId] : [img.id];
 
       // Count characters using this image as default

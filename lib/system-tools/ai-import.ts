@@ -5,6 +5,7 @@
  *   POST ?action=ai-import-stream
  */
 
+import { requireLinkIdsField } from '@/lib/api/stored-file-field';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import type { RequestContext } from '@/lib/api/middleware';
@@ -68,6 +69,9 @@ export async function handleAIImportStream(req: NextRequest, context: RequestCon
 
   try {
     const body = aiImportBodySchema.parse(await req.json());
+    // Source files are stored files, by link id (refactor 4.17 Phase 5).
+    const sourceCheck = await requireLinkIdsField(body.sourceFileIds ?? [], 'sourceFileIds', repos);
+    if (!sourceCheck.ok) return sourceCheck.response;
 
     const request: AIImportRequest = {
       profileId: body.profileId,

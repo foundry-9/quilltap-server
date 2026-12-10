@@ -8,6 +8,7 @@
  * The POST endpoint returns Server-Sent Events for real-time streaming.
  */
 
+import { requireLinkIdsField } from '@/lib/api/stored-file-field';
 import type { NextRequest, NextResponse } from 'next/server';
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
 import { withCollectionActionDispatch } from '@/lib/api/middleware/actions';
@@ -179,6 +180,13 @@ export const POST = createContextHandler(async (req, { user, repos }) => {
   const options = isContinueMode
     ? buildContinueMessageOptions(continueMessageSchema.parse(body), { browserUserAgent })
     : buildSendMessageOptions(sendMessageSchema.parse(body), { browserUserAgent });
+
+  // Attachments are stored references: link ids and nothing else (refactor
+  // 4.17 Phase 5). A retired `files.id` is a 400 naming the field.
+  if (options.fileIds && options.fileIds.length > 0) {
+    const check = await requireLinkIdsField(options.fileIds, 'linkIds', repos);
+    if (!check.ok) return check.response;
+  }
 
   const stream = await handleSendMessage(repos, chatId, user.id, options);
   return sseStreamResponse(stream);

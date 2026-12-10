@@ -34,7 +34,7 @@ import { invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache';
 import type { getRepositories } from '@/lib/database/repositories';
 import type { FileEntry } from '@/lib/schemas/types';
 import { getPhotoLinkSummaryBySha256, type PhotoLinker } from './photo-link-summary';
-import { buildMountFileUrl, storedFileUrl } from '@/lib/files/stored-file-ref';
+import { buildMountFileUrl, findFileRowForId, linkIdsForFileRows, storedFileUrl } from '@/lib/files/stored-file-ref';
 import { saveFileToCharacterGallery } from './character-gallery-service';
 import type { GenerationModeration } from '@/lib/schemas/file.types';
 import { withGenerationModeration } from './uncensored-images';
@@ -123,12 +123,16 @@ export async function listAvatarRolls(
   // asking per roll would be one query per thumbnail.
   const chatUsage = await countChatAvatarUsage(characterId, repos);
 
+  // Each roll's own link: recorded, or through its row's alias (one read).
+  const ownLinkIds = await linkIdsForFileRows(page, repos);
+
   const entries: AvatarRollEntry[] = [];
   for (const file of page) {
     const { rollLink, albumLink } = await classifyRollLinks(
       file,
       vault?.mountPointId ?? null,
-      repos
+      repos,
+      ownLinkIds.get(file.id) ?? null
     );
     const displayLink = rollLink ?? albumLink;
 
@@ -365,8 +369,9 @@ async function findRoll(
   fileId: string,
   repos: ReturnType<typeof getRepositories>
 ): Promise<FileEntry | null> {
-  // A link id (what the gallery sends from 4.17) or the row's own id.
-  const file = await repos.files.findByIdOrMountLinkId(fileId);
+  // A link id (what the gallery sends from 4.17; for an older roll, its
+  // alias's link) or the row's own id.
+  const file = await findFileRowForId(fileId, repos);
   logger.debug('[AvatarRolls] Roll lookup', {
     context: 'photos.avatar-rolls',
     characterId,
@@ -402,20 +407,26 @@ async function requireRoll(
 async function classifyRollLinks(
   file: FileEntry,
   vaultMountPointId: string | null,
-  repos: ReturnType<typeof getRepositories>
+  repos: ReturnType<typeof getRepositories>,
+  /** The roll's link when the caller has resolved it (recorded or aliased); looked up here otherwise. */
+  knownLinkId?: string | null
 ): Promise<{ rollLink: PhotoLinker | null; albumLink: PhotoLinker | null }> {
   if (!file.sha256) {
     return { rollLink: null, albumLink: null };
   }
+  const ownLinkId = knownLinkId !== undefined
+    ? knownLinkId
+    : (await linkIdsForFileRows([file], repos)).get(file.id) ?? null;
 
   const summary = await getPhotoLinkSummaryBySha256(file.sha256, repos);
   const storageMountPointId = file.storageKey
     ? parseMountBlobStorageKey(file.storageKey)?.mountPointId ?? null
     : null;
 
-  // The link the row records is the roll's own when it still holds the bytes.
+  // The link the row records (or its alias names, for a row written before
+  // rows recorded their link) is the roll's own when it still holds the bytes.
   const rollLink =
-    (file.mountLinkId ? summary.linkers.find(l => l.linkId === file.mountLinkId && !l.isPhotoAlbum) : undefined) ??
+    (ownLinkId ? summary.linkers.find(l => l.linkId === ownLinkId && !l.isPhotoAlbum) : undefined) ??
     summary.linkers.find(
       l => !l.isPhotoAlbum && (!storageMountPointId || l.mountPointId === storageMountPointId)
     ) ?? null;

@@ -53,6 +53,12 @@ jest.mock('@/lib/backup/restore/archive', () => ({
   cleanupDir: jest.fn(),
 }));
 jest.mock('@/lib/backup/restore/delete-service', () => ({ deleteUserData: jest.fn() }));
+jest.mock('@/lib/file-storage/library-file-writer', () => ({ writeLibraryFileBytes: jest.fn() }));
+jest.mock('@/lib/backup/restore/stored-file-map', () => ({
+  settleRestoredFileReferences: jest.fn(async () => ({
+    mapped: 0, viaCarriedAlias: 0, unmapped: 0, aliasesWritten: 0, rowsRewritten: 0, projectsUpdated: 0, itemsUpdated: 0, warnings: [],
+  })),
+}));
 jest.mock('@/lib/database/manager', () => ({ rawQuery: jest.fn() }));
 jest.mock('@/lib/llm/connection-profile-names', () => ({
   normalizeProfileName: jest.fn((n: string) => n),
@@ -79,7 +85,9 @@ import { createBackup } from '@/lib/backup/backup-service';
 import { restore } from '@/lib/backup/restore/restore';
 import { remapBackupData } from '@/lib/backup/restore/uuid-remap';
 import { UuidRemapper } from '@/lib/backup/uuid-remapper';
-import { parseBackupZip } from '@/lib/backup/restore/archive';
+import { parseBackupZip, getFileFromExtractedBackup } from '@/lib/backup/restore/archive';
+import { writeLibraryFileBytes } from '@/lib/file-storage/library-file-writer';
+import { settleRestoredFileReferences } from '@/lib/backup/restore/stored-file-map';
 import { getRepositories } from '@/lib/repositories/factory';
 import { ensureDocMountLinkAliasesTable } from '@/lib/database/backends/sqlite/doc-mount-link-aliases-ddl';
 import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks';
@@ -204,6 +212,38 @@ describe('restore — link aliases', () => {
     const result = await runRestore({});
     expect(addAliases).not.toHaveBeenCalled();
     expect(result.docMountLinkAliases).toBe(0);
+  });
+
+  it('hands every files row it wrote to the reference re-address (refactor 4.17 Phase 5), under both of its ids', async () => {
+    (getFileFromExtractedBackup as jest.Mock).mockResolvedValue(Buffer.from('bytes'));
+    (writeLibraryFileBytes as jest.Mock).mockResolvedValue({
+      storageKey: 'mount-blob:mp-uploads:blob-new',
+      storedMimeType: 'image/webp',
+      sizeBytes: 5,
+      sha256: 'sha-new',
+      linkId: 'link-new',
+    });
+    await runRestore({
+      files: [{
+        id: RETIRED_ID,
+        originalFilename: 'harbour-map.png',
+        mimeType: 'image/png',
+        size: 5,
+        sha256: 'sha-old',
+        storageKey: `${RETIRED_ID}/harbour-map.png`,
+        linkedTo: [],
+        tags: [],
+        category: 'IMAGE',
+        source: 'UPLOADED',
+      }],
+    });
+
+    expect(settleRestoredFileReferences).toHaveBeenCalledWith([{ id: RETIRED_ID, archivedId: RETIRED_ID }], []);
+  });
+
+  it("hands the re-address the backup's own valid aliases, never the instance's table", async () => {
+    await runRestore({ docMountLinkAliases: [ALIAS, { legacyFileId: 'not-a-uuid', linkId: LINK_ID }] });
+    expect(settleRestoredFileReferences).toHaveBeenCalledWith([], [ALIAS]);
   });
 });
 

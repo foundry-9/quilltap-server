@@ -15,10 +15,15 @@
  * pick, `imageFileId`, and this module is the only writer of it (the PUT item
  * routes validate a hand-chosen value through {@link assertItemImageChoice}).
  *
- * A picture is named by its link id ({@link pictureIdOf}: the link its row
- * records). Every write since 4.17's Phase 3 stores that in `imageFileId`;
- * an item written before then holds the row's `files.id`, which still matches
- * its picture ({@link isPictureRef}) until it is rewritten.
+ * A picture is named by its link id ({@link pictureIdOf}), resolved once
+ * where the pictures are listed ({@link resolveItemPictures}): the link its
+ * row records (`mountLinkId`), else the link its row's alias names
+ * (`doc_mount_link_aliases`, while that link exists: the link refactor 4.17's
+ * Phase 4 rewrote the item's `imageFileId` to, and the normal case for a
+ * picture made before 4.17), else the row's own id when neither exists (its
+ * bytes are gone; such a picture is listed but cannot be chosen). Every write
+ * stores the link id in `imageFileId`; an item that still holds a row's
+ * `files.id` matches its picture ({@link isPictureRef}) until it is rewritten.
  *
  * Server-only.
  *
@@ -35,6 +40,7 @@ import {
 import { buildMountBlobStorageKey, parseMountBlobStorageKey } from '@/lib/file-storage/mount-blob-key';
 import { readMountBlob } from '@/lib/file-storage/store-blob';
 import { createGeneratedFileRow } from '@/lib/files/generated-file-row';
+import { findFileRowForId, linkIdsForFileRows } from '@/lib/files/stored-file-ref';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { FileEntry, FileSource } from '@/lib/schemas/file.types';
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
@@ -121,17 +127,41 @@ export interface WardrobeItemImageSummary {
 }
 
 /**
- * The id a picture is referenced by: the link its row records
- * (`mountLinkId`), which every write records from 4.17; the row's own id for
- * a row written before rows recorded their link.
+ * A picture row as listed: the row, with the id it is referenced by resolved
+ * ({@link resolveItemPictures}). `linkId` is the picture's link (recorded, or
+ * through its row's alias); null when no link holds the row's bytes.
  */
-export function pictureIdOf(file: Pick<FileEntry, 'id' | 'mountLinkId'>): string {
-  return file.mountLinkId || file.id;
+export type ItemPicture = FileEntry & { linkId: string | null };
+
+/** A row, listed ({@link ItemPicture}) or as written (its `mountLinkId` recorded). */
+type PictureRow = Pick<FileEntry, 'id' | 'mountLinkId'> & { linkId?: string | null };
+
+/**
+ * The id a picture is referenced by: its link ({@link ItemPicture}`.linkId`
+ * for a listed row; the recorded `mountLinkId` for a row just written), else
+ * the row's own id when no link holds it. Pure.
+ */
+export function pictureIdOf(file: PictureRow): string {
+  return file.linkId || file.mountLinkId || file.id;
 }
 
-/** Whether a stored reference (`imageFileId`, a chosen id) names this picture, by either id. Pure. */
-export function isPictureRef(file: Pick<FileEntry, 'id' | 'mountLinkId'>, ref: string | null | undefined): boolean {
-  return !!ref && (ref === file.id || (!!file.mountLinkId && ref === file.mountLinkId));
+/** Whether a stored reference (`imageFileId`, a chosen id) names this picture: its link, its recorded link, or its row id. Pure. */
+export function isPictureRef(file: PictureRow, ref: string | null | undefined): boolean {
+  return !!ref && (ref === file.id || (!!file.mountLinkId && ref === file.mountLinkId) || (!!file.linkId && ref === file.linkId));
+}
+
+/**
+ * Resolve each row's link once, for a list of picture rows: the recorded
+ * `mountLinkId`, else the row's alias while its link exists (one batched read,
+ * `findLinkIdsByLegacyFileIds`), else null. A row in hand, never an id from
+ * text: this is not one of the alias table's text doors.
+ */
+export async function resolveItemPictures(
+  repos: Pick<RepositoryContainer, 'docMountLinkAliases' | 'docMountFileLinks'>,
+  rows: readonly FileEntry[],
+): Promise<ItemPicture[]> {
+  const linkIds = await linkIdsForFileRows(rows, repos);
+  return rows.map((f) => ({ ...f, linkId: linkIds.get(f.id) ?? null }));
 }
 
 export function wardrobeImageUrl(fileId: string): string {
@@ -142,7 +172,7 @@ export function wardrobeImageThumbnailUrl(fileId: string): string {
   return `/api/v1/files/${fileId}?action=thumbnail`;
 }
 
-export function toWardrobeImageSummary(file: FileEntry): WardrobeItemImageSummary {
+export function toWardrobeImageSummary(file: FileEntry & { linkId?: string | null }): WardrobeItemImageSummary {
   const id = pictureIdOf(file);
   return {
     fileId: id,
@@ -166,11 +196,11 @@ export function isItemPicture(file: Pick<FileEntry, 'category' | 'generationKey'
   return file.category === 'IMAGE' && !file.generationKey;
 }
 
-/** The item's pictures, newest first. */
+/** The item's pictures, newest first, each with its link resolved ({@link resolveItemPictures}). */
 export async function listWardrobeItemImages(
-  repos: Pick<RepositoryContainer, 'files'>,
+  repos: Pick<RepositoryContainer, 'files' | 'docMountLinkAliases' | 'docMountFileLinks'>,
   itemId: string,
-): Promise<FileEntry[]> {
+): Promise<ItemPicture[]> {
   const files = await repos.files.findByLinkedTo(itemId);
   const own = files.filter(isItemPicture);
   if (own.length !== files.filter((f) => f.category === 'IMAGE').length) {
@@ -180,23 +210,48 @@ export async function listWardrobeItemImages(
       passedOver: files.filter((f) => f.category === 'IMAGE').length - own.length,
     });
   }
-  return own
+  const sorted = own
     .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
+  return resolveItemPictures(repos, sorted);
 }
 
 /**
- * Refuse an `imageFileId` that is not one of the item's own pictures. `null`
- * (clear the picture) is always allowed. The PUT item routes call this before
- * passing a hand-set `imageFileId` through.
+ * The picture to make current when the current one goes: the newest other
+ * picture that has a link (a picture whose bytes are gone is never chosen),
+ * else none. Pure.
+ */
+export function nextCurrentPicture(images: readonly ItemPicture[], removed: Pick<FileEntry, 'id'>): string | null {
+  const next = images.find((f) => f.id !== removed.id && !!f.linkId);
+  return next ? pictureIdOf(next) : null;
+}
+
+/**
+ * Refuse an `imageFileId` that is not one of the item's own pictures, named by
+ * its link id: the item's current picture is a stored reference, and from
+ * refactor 4.17 Phase 5 a stored reference holds a link id and nothing else
+ * (a retired `files.id` is refused). `null` (clear the picture) is always
+ * allowed, and so is the value the item already stores (`stored`): sending
+ * it back is not a choice, even when it is a `files.id` not yet rewritten (a
+ * folder-backed store the boot step skipped). The PUT item routes of every
+ * family call this before passing a hand-set `imageFileId` through.
  */
 export async function assertItemImageChoice(
-  repos: Pick<RepositoryContainer, 'files'>,
+  repos: Pick<RepositoryContainer, 'files' | 'docMountFileLinks' | 'docMountLinkAliases'>,
   itemId: string,
   fileId: string | null | undefined,
+  stored?: string | null,
 ): Promise<void> {
   if (fileId === undefined || fileId === null) return;
+  if (stored && fileId === stored) {
+    logger.debug('[WardrobeImages] Item picture unchanged; not a choice', { context: LOG_CONTEXT, itemId, fileId });
+    return;
+  }
   const images = await listWardrobeItemImages(repos, itemId);
-  if (!images.some((f) => isPictureRef(f, fileId))) {
+  // Own: the picture's resolved link, or a retired id of it. Then a link.
+  const own = images.some((f) => isPictureRef(f, fileId));
+  const isLink = own && !!(await repos.docMountFileLinks.findByIdWithContent(fileId));
+  if (!own || !isLink) {
+    logger.debug('[WardrobeImages] Refused an item picture choice', { context: LOG_CONTEXT, itemId, fileId, own, isLink });
     throw new ForeignWardrobeImageError(itemId, fileId);
   }
 }
@@ -306,7 +361,7 @@ export async function linkWardrobeItemImage(
 ): Promise<{ file: FileEntry; linkId: string; item: WardrobeItem | null }> {
   // The source picture by its link id (what the gallery hands out from 4.17)
   // or its row id.
-  const source = await repos.files.findByIdOrMountLinkId(input.sourceFileId);
+  const source = await findFileRowForId(input.sourceFileId, repos);
   const bytes = source?.category === 'IMAGE' && source.storageKey && parseMountBlobStorageKey(source.storageKey)
     ? await readMountBlob(source.storageKey)
     : null;
@@ -347,7 +402,11 @@ export async function setCurrentWardrobeItemImage(
   fileId: string,
 ): Promise<string> {
   const chosen = (await listWardrobeItemImages(repos, home.item.id)).find((f) => isPictureRef(f, fileId));
-  if (!chosen) throw new ForeignWardrobeImageError(home.item.id, fileId);
+  // A picture no link holds (its bytes are gone) is listed but never chosen.
+  if (!chosen || !chosen.linkId) {
+    logger.debug('[WardrobeImages] Refused to make a picture current', { context: LOG_CONTEXT, itemId: home.item.id, fileId, own: !!chosen });
+    throw new ForeignWardrobeImageError(home.item.id, fileId);
+  }
   // A tombstone refuses here, before the write, the way every other write does.
   await home.resolveMount();
   // Whichever id was chosen by, the item records the picture's link id.
@@ -405,8 +464,7 @@ export async function deleteWardrobeItemImage(
 
   let current = home.item.imageFileId ?? null;
   if (isPictureRef(target, current) || (current && !images.some((f) => isPictureRef(f, current)))) {
-    const next = images.find((f) => f.id !== target.id);
-    current = next ? pictureIdOf(next) : null;
+    current = nextCurrentPicture(images, target);
     await home.update({ imageFileId: current });
   }
 
@@ -535,6 +593,8 @@ export async function carryItemImages(
     const mapPicture = () => {
       fileIdMap.set(file.id, written.linkId);
       if (file.mountLinkId) fileIdMap.set(file.mountLinkId, written.linkId);
+      // The link the item's reference was rewritten to through the row's alias.
+      if (file.linkId) fileIdMap.set(file.linkId, written.linkId);
     };
 
     if (args.mode === 'move') {
@@ -549,7 +609,7 @@ export async function carryItemImages(
       });
       mapPicture();
     } else {
-      const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...rest } = file;
+      const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, linkId: _linkId, ...rest } = file;
       const copy = await repos.files.create(
         {
           ...rest,

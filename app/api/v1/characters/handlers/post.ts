@@ -26,6 +26,7 @@ import { BUILTIN_CHARACTER_NAMES, planBuiltinReset } from '@/lib/characters/buil
 import { getRepositories } from '@/lib/repositories/factory';
 import { API } from '@/lib/api/contract';
 import { quickCreateSchema, wizardRequestSchema } from '@/lib/api/contract/schemas/characters';
+import { requireLinkIdField } from '@/lib/api/stored-file-field';
 
 // ============================================================================
 // Action List
@@ -370,11 +371,27 @@ async function handleImport(req: NextRequest, context: RequestContext) {
   }
 }
 
+/**
+ * The wizard's source picture or document is a stored file, named by its link
+ * id (refactor 4.17 Phase 5): anything else is a 400 naming the field.
+ */
+async function refuseWizardSourceIds(request: WizardRequest, repos: RequestContext['repos']): Promise<NextResponse | null> {
+  for (const field of ['imageId', 'documentId'] as const) {
+    const id = request[field];
+    if (!id) continue;
+    const check = await requireLinkIdField(id, field, repos);
+    if (!check.ok) return check.response;
+  }
+  return null;
+}
+
 async function handleAiWizard(req: NextRequest, context: RequestContext) {
   const { user, repos } = context;
 
   const body = await req.json();
   const request = wizardRequestSchema.parse(body) as WizardRequest;
+  const refused = await refuseWizardSourceIds(request, repos);
+  if (refused) return refused;
 
   logger.info('[Characters v1] AI Wizard starting', {
     userId: user.id,
@@ -393,6 +410,8 @@ async function handleAiWizardStream(req: NextRequest, context: RequestContext) {
 
   const body = await req.json();
   const request = wizardRequestSchema.parse(body) as WizardRequest;
+  const refused = await refuseWizardSourceIds(request, repos);
+  if (refused) return refused;
 
   logger.info('[Characters v1] AI Wizard starting (streaming)', {
     userId: user.id,

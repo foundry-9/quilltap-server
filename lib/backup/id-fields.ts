@@ -19,6 +19,13 @@
  *
  * "Mint an id that names nothing" is never an option.
  *
+ * A stored-file reference (an avatar, an attachment, a backdrop, a portrait
+ * snapshot) targets `docMountFileLink`: from refactor 4.17 Phase 5 it holds a
+ * link id and nothing else. Import translates it through `idMaps.storedFiles`
+ * (the bundle's link ids and, for an older bundle, its `files.id`s); restore
+ * carries it with its link and re-addresses a pre-4.17 backup's `files.id`s
+ * afterwards (`lib/backup/restore/stored-file-map.ts`).
+ *
  * A field some subsystem rewrites by its own rules (a vault pointer, a
  * polymorphic link list, a character-keyed JSON column) is still listed, with
  * a `bespoke` note naming who handles it on which side; {@link remapEntity}
@@ -126,7 +133,7 @@ export interface IdField {
   bespoke?: Partial<Record<IdSide, string>>;
 }
 
-const IMPORT_AVATAR = 'reconcile.ts: through the imported document-store link map, else a local file, else cleared';
+const IMPORT_AVATAR = 'reconcile.ts: through idMaps.storedFiles, else a link already here, else cleared';
 const IMPORT_VAULT = 'reconcile.ts: the bundle vault replaces the scaffold (rememberBundleVault)';
 const SCENARIO_SOURCE = 'remapScenarioSource: a source whose store is gone is dropped whole';
 const CONSOLE_CONTEXT = 'remapConsoleContext: polymorphic by kind (chat / project / store); an entry whose target is missing is dropped';
@@ -173,9 +180,9 @@ export const ID_FIELDS: readonly IdField[] = [
   { entity: 'character', path: 'partnerLinks[].partnerId', target: 'character', onMissing: 'keep' },
   { entity: 'character', path: 'defaultConnectionProfileId', target: 'connectionProfile', onMissing: 'null' },
   { entity: 'character', path: 'defaultImageProfileId', target: 'imageProfile', onMissing: 'null' },
-  { entity: 'character', path: 'defaultImageId', target: 'any', onMissing: 'keep', bespoke: { import: IMPORT_AVATAR } },
+  { entity: 'character', path: 'defaultImageId', target: 'docMountFileLink', onMissing: 'keep', bespoke: { import: IMPORT_AVATAR } },
   { entity: 'character', path: 'avatarOverrides[].chatId', target: 'chat', onMissing: 'keep' },
-  { entity: 'character', path: 'avatarOverrides[].imageId', target: 'any', onMissing: 'keep', bespoke: { import: IMPORT_AVATAR } },
+  { entity: 'character', path: 'avatarOverrides[].imageId', target: 'docMountFileLink', onMissing: 'keep', bespoke: { import: IMPORT_AVATAR } },
   { entity: 'character', path: 'characterDocumentMountPointId', target: 'mountPoint', onMissing: 'keep', bespoke: { import: IMPORT_VAULT } },
   { entity: 'character', path: 'archiveFileId', target: 'file', onMissing: 'keep' },
   { entity: 'character', path: 'archivedAvatarFileId', target: 'file', onMissing: 'keep' },
@@ -204,7 +211,7 @@ export const ID_FIELDS: readonly IdField[] = [
   { entity: 'chat', path: 'activeTerminalSessionId', target: 'terminalSession', onMissing: 'null' },
   { entity: 'chat', path: 'projectId', target: 'project', onMissing: 'keep' },
   { entity: 'chat', path: 'scenarioSource.mountPointId', target: 'mountPoint', onMissing: 'keep', bespoke: { import: SCENARIO_SOURCE, restore: SCENARIO_SOURCE } },
-  { entity: 'chat', path: 'storyBackgroundImageId', target: 'file', onMissing: 'keep' },
+  { entity: 'chat', path: 'storyBackgroundImageId', target: 'docMountFileLink', onMissing: 'keep' },
   // Decision §8.2: an image profile that is not here is cleared.
   { entity: 'chat', path: 'imageProfileId', target: 'imageProfile', onMissing: 'null' },
   { entity: 'chat', path: 'consoleConnectionProfileId', target: 'connectionProfile', onMissing: 'null' },
@@ -215,14 +222,14 @@ export const ID_FIELDS: readonly IdField[] = [
   // Decision §8.2: `swipe-<messageId>` follows its message; any other key is opaque.
   { entity: 'message', path: 'swipeGroupId', target: 'message', onMissing: 'keep', encoding: 'swipe-prefix' },
   { entity: 'message', path: 'participantId', target: 'participant', onMissing: 'keep' },
-  { entity: 'message', path: 'attachments[]', target: 'file', onMissing: 'keep' },
+  { entity: 'message', path: 'attachments[]', target: 'docMountFileLink', onMissing: 'keep' },
   { entity: 'message', path: 'targetParticipantIds[]', target: 'participant', onMissing: 'keep' },
   { entity: 'message', path: 'hostEvent.participantId', target: 'participant', onMissing: 'keep' },
   { entity: 'message', path: 'hostEvent.introducedCharacterIds[]', target: 'character', onMissing: 'keep' },
   { entity: 'message', path: 'customAnnouncer.characterId', target: 'character', onMissing: 'keep' },
   { entity: 'message', path: 'carinaMeta.answererId', target: 'character', onMissing: 'keep' },
   { entity: 'message', path: 'pascalMeta.callerParticipantId', target: 'participant', onMissing: 'keep' },
-  { entity: 'message', path: 'pendingExternalAttachments[].fileId', target: 'file', onMissing: 'keep' },
+  { entity: 'message', path: 'pendingExternalAttachments[].fileId', target: 'docMountFileLink', onMissing: 'keep' },
 
   // ── profiles, tags, templates ─────────────────────────────────────────
   { entity: 'connectionProfile', path: 'fallbackProfileId', target: 'connectionProfile', onMissing: 'keep' },
@@ -238,8 +245,8 @@ export const ID_FIELDS: readonly IdField[] = [
   { entity: 'project', path: 'defaultImageProfileId', target: 'imageProfile', onMissing: 'null' },
   { entity: 'project', path: 'defaultRoleplayTemplateId', target: 'roleplayTemplate', onMissing: 'null' },
   { entity: 'project', path: 'brahmaConnectionProfileId', target: 'connectionProfile', onMissing: 'null' },
-  { entity: 'project', path: 'staticBackgroundImageId', target: 'file', onMissing: 'keep' },
-  { entity: 'project', path: 'storyBackgroundImageId', target: 'file', onMissing: 'keep' },
+  { entity: 'project', path: 'staticBackgroundImageId', target: 'docMountFileLink', onMissing: 'keep' },
+  { entity: 'project', path: 'storyBackgroundImageId', target: 'docMountFileLink', onMissing: 'keep' },
   { entity: 'group', path: 'officialMountPointId', target: 'mountPoint', onMissing: 'keep', bespoke: { import: 'importGroups: a group keeps or provisions its own store' } },
 
   // ── memory ────────────────────────────────────────────────────────────
@@ -299,7 +306,7 @@ export const ID_FIELDS: readonly IdField[] = [
   { entity: 'wardrobeHistory', path: 'slots.hair[]', target: 'any', onMissing: 'keep', bespoke: { import: WARDROBE_ITEMS, restore: WARDROBE_ITEMS } },
   { entity: 'avatarTimeline', path: 'chatId', target: 'chat', onMissing: 'drop-row' },
   { entity: 'avatarTimeline', path: 'characterId', target: 'character', onMissing: 'keep', bespoke: { restore: RESTORE_TIMELINE_CHARACTER } },
-  { entity: 'avatarTimeline', path: 'imageId', target: 'any', onMissing: 'keep' },
+  { entity: 'avatarTimeline', path: 'imageId', target: 'docMountFileLink', onMissing: 'keep' },
   // The disguise ledger: per chat, keyed by seat (participantId) and wearer.
   { entity: 'disguiseTimeline', path: 'chatId', target: 'chat', onMissing: 'drop-row', bespoke: { import: IMPORT_DISGUISE_LEDGER } },
   { entity: 'disguiseTimeline', path: 'participantId', target: 'participant', onMissing: 'drop-row', bespoke: { import: IMPORT_DISGUISE_LEDGER } },
@@ -307,7 +314,7 @@ export const ID_FIELDS: readonly IdField[] = [
   { entity: 'disguiseTimeline', path: 'knownTo[]', target: 'participant', onMissing: 'null', bespoke: { import: DISGUISE_KNOWN_TO, restore: DISGUISE_KNOWN_TO } },
   { entity: 'disguiseTimeline', path: 'hostMessageId', target: 'message', onMissing: 'null', bespoke: { import: IMPORT_DISGUISE_LEDGER } },
   { entity: 'disguiseTimeline', path: 'sourceMountPointId', target: 'mountPoint', onMissing: 'null', bespoke: { import: IMPORT_DISGUISE_LEDGER } },
-  { entity: 'disguiseTimeline', path: 'snapshot.portraitImageId', target: 'any', onMissing: 'keep', bespoke: { import: IMPORT_DISGUISE_LEDGER } },
+  { entity: 'disguiseTimeline', path: 'snapshot.portraitImageId', target: 'docMountFileLink', onMissing: 'keep', bespoke: { import: IMPORT_DISGUISE_LEDGER } },
   // The file the snapshot was taken from, as the snapshot recorded it (beside the row's own sourceMountPointId).
   { entity: 'disguiseTimeline', path: 'snapshot.source.mountPointId', target: 'mountPoint', onMissing: 'keep', bespoke: { import: IMPORT_DISGUISE_LEDGER } },
   { entity: 'wardrobeWear', path: 'itemId', target: 'any', onMissing: 'keep', bespoke: { import: WARDROBE_ITEMS, restore: WARDROBE_ITEMS } },

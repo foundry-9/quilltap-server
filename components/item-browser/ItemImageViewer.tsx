@@ -65,21 +65,21 @@ const KIND_SPECS: Record<ItemKind, KindSpec> = {
     fallbackStem: 'inventory_object',
     label: 'inventory picture',
     deleteMissing: (itemId, container, fileId) =>
-      inventoryRequest(inventoryImagesUrl(container, itemId, 'delete-image'), 'POST', { fileId }),
+      inventoryRequest(inventoryImagesUrl(container, itemId, 'delete-image'), 'POST', { linkId: fileId }),
     refreshKey: queryKeys.inventory.all,
   },
   atlas: {
     fallbackStem: 'atlas_entry',
     label: 'atlas picture',
     deleteMissing: (entryId, container, fileId) =>
-      atlasRequest(atlasImagesUrl(container, entryId, 'delete-image'), 'POST', { fileId }),
+      atlasRequest(atlasImagesUrl(container, entryId, 'delete-image'), 'POST', { linkId: fileId }),
     refreshKey: queryKeys.atlas.all,
   },
   disguises: {
     fallbackStem: 'disguise',
     label: 'disguise portrait',
     deleteMissing: (disguiseId, container, fileId) =>
-      disguiseRequest(disguiseImagesUrl(container, disguiseId, 'delete-image'), 'POST', { fileId }),
+      disguiseRequest(disguiseImagesUrl(container, disguiseId, 'delete-image'), 'POST', { linkId: fileId }),
     refreshKey: queryKeys.disguises.all,
   },
 }

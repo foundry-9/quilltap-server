@@ -86,7 +86,8 @@ export default function ImageModal({
       const res = await fetch(`/api/v1/characters/${targetId}/photos`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fileId }),
+        // A chat file's id is its stored file's link id.
+        body: JSON.stringify({ linkId: fileId }),
       })
 
       if (!res.ok) {

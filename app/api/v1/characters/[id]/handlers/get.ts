@@ -16,9 +16,7 @@ import { dispatchAction } from '@/lib/api/middleware/actions';
 import { getCascadeDeletePreview } from '@/lib/cascade-delete';
 import { exportSTCharacter, createSTCharacterPNG } from '@/lib/sillytavern/character';
 import {
-  findUnstoredLegacyRow,
   readStoredFileBytes,
-  readUnstoredLegacyRowBytes,
   resolveStoredFile,
   resolveStoredFileImage,
 } from '@/lib/files/stored-file-ref';
@@ -139,15 +137,7 @@ function hydratedGetHandlers(
           let avatarBuffer: Buffer | undefined;
           if (character.defaultImageId) {
             const resolved = await resolveStoredFile(character.defaultImageId, repos);
-            let bytes: Buffer | null = null;
-            if (resolved) {
-              bytes = (await readStoredFileBytes(resolved.link))?.bytes ?? null;
-            } else {
-              // A legacy row no store holds is read from the row until
-              // Phase 4's boot step files it.
-              const row = await findUnstoredLegacyRow(character.defaultImageId, repos);
-              bytes = row ? await readUnstoredLegacyRowBytes(row) : null;
-            }
+            const bytes = resolved ? (await readStoredFileBytes(resolved.link))?.bytes ?? null : null;
             if (bytes) {
               avatarBuffer = bytes;
             } else {

@@ -214,7 +214,17 @@ export interface IdMappingState {
   projects: Map<string, string>;
   groups: Map<string, string>;
   mountPoints: Map<string, string>;
-  docMountFileLinks: Map<string, string>;
+  /**
+   * `idMaps.storedFiles` (refactor 4.17 file identity spec §5.9): a stored
+   * file's id in the bundle → the link id this import gave it. Keys are the
+   * bundle's link ids (a document-store link the store phase wrote) and, for
+   * a bundle from before 4.17, its `files.id`s (a `file` record the file
+   * library phase wrote, a wardrobe picture's `_imageFiles` entry). Every
+   * stored-file reference the import writes is translated through it, so a
+   * reference lands as a link id; an id it does not hold is kept only when it
+   * is a link here already.
+   */
+  storedFiles: Map<string, string>;
   /**
    * New character id → the vault mount-point id the bundle claimed in the
    * *source* instance. Populated only for characters the importer actually
@@ -295,7 +305,7 @@ export function createIdMappingState(): IdMappingState {
     projects: new Map(),
     groups: new Map(),
     mountPoints: new Map(),
-    docMountFileLinks: new Map(),
+    storedFiles: new Map(),
     characterVaultMounts: new Map(),
     skippedCharacterVaults: new Set(),
     preserveIdsSkips: new Set(),

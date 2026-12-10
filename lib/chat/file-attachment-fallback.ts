@@ -6,6 +6,7 @@
  * 2. Images → Use image description LLM to generate description
  */
 
+import { findFileRowForId } from '@/lib/files/stored-file-ref'
 import { truncateText } from '@/lib/utils/truncate-text'
 import { providerCanTransportImages, profileCanReceiveAttachment } from '@/lib/llm/image-transport'
 import { buildFallbackChain } from '@/lib/llm/fallback'
@@ -429,8 +430,9 @@ async function runGenerateImageDescription(
   // that. User uploads may have been auto-described earlier (FileEntry.description).
   // Either way, this takes the vision call off the inline reply path entirely.
   try {
-    // The attachment id is the row's or, from 4.17, the link it records.
-    const entry = file.id ? await repos.files.findByIdOrMountLinkId(file.id) : null
+    // The attachment id is a link id: the row that records it, or whose alias
+    // names it (most rows written before 4.17).
+    const entry = file.id ? await findFileRowForId(file.id, repos) : null
     const reused =
       entry?.generationRevisedPrompt?.trim() ||
       entry?.generationPrompt?.trim() ||

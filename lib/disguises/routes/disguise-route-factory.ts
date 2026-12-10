@@ -316,7 +316,7 @@ export function createDisguiseItemHandlers<P extends Params & { disguiseId: stri
       const found = await findRecord(ctx, params);
       if (!found.ok) return found.response;
       const body = updateDisguiseSchema.parse(await req.json());
-      if (body.imageFileId !== undefined) await assertDisguiseImageChoice(ctx.repos, found.record.id, body.imageFileId);
+      if (body.imageFileId !== undefined) await assertDisguiseImageChoice(ctx.repos, found.record.id, body.imageFileId, found.record.imageFileId ?? null);
       const record = await updateDisguise(found.location, found.record, body);
       if (!record) return notFound(labels.item);
       logger.info(`${logTag} Updated disguise`, {

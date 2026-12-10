@@ -5,7 +5,7 @@
  */
 import { destructive, read, write, type ActionSet, type OperationSpec } from '../define';
 import {
-  itemImageFileIdBodySchema,
+  itemImageLinkIdBodySchema,
   itemImagesContainerQuerySchema as query,
   itemImagesGenerateBodySchema,
 } from '../schemas/item-families';
@@ -14,7 +14,7 @@ type ItemImagesPostAction = 'generate' | 'upload' | 'set-current' | 'delete-imag
 
 /** The extra POST actions one kind of item may add (the Wardrobe's). */
 const ITEM_IMAGES_POST_EXTRAS = {
-  'link-image': write('Give the item a picture by linking an existing image file', { query, input: itemImageFileIdBodySchema }),
+  'link-image': write('Give the item a picture by linking an existing image file', { query, input: itemImageLinkIdBodySchema }),
 } as const satisfies ActionSet<string>;
 
 export type ItemImagesPostExtra = keyof typeof ITEM_IMAGES_POST_EXTRAS;
@@ -39,8 +39,8 @@ export function itemImagesRoute<Po extends ItemImagesPostExtra = never>(extra: {
           input: itemImagesGenerateBodySchema,
         }),
         upload: write('Upload a picture for the item (multipart) and make it current', { query }),
-        'set-current': write('Make one of the item\'s pictures its current one', { query, input: itemImageFileIdBodySchema }),
-        'delete-image': destructive('Delete one of the item\'s pictures', { query, input: itemImageFileIdBodySchema }),
+        'set-current': write('Make one of the item\'s pictures its current one', { query, input: itemImageLinkIdBodySchema }),
+        'delete-image': destructive('Delete one of the item\'s pictures', { query, input: itemImageLinkIdBodySchema }),
         'save-to-store': write('File a copy of one of the item\'s pictures in a store\'s photos', { query }),
         ...postExtras,
       },

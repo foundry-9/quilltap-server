@@ -40,7 +40,7 @@ import {
 } from './keep-image-markdown';
 import { chunkAndInsertExtractedText } from './chunk-extracted-text';
 import { buildPhotosRelativePath, isPhotosRelativePath, PHOTOS_FOLDER } from './photos-paths';
-import { resolveStoredFile } from '@/lib/files/stored-file-ref';
+import { findFileRowForId, resolveStoredFile } from '@/lib/files/stored-file-ref';
 
 /**
  * The request body both Salon save-image routes accept — the message-scoped
@@ -176,7 +176,8 @@ export async function saveImageToAlbum(
   // save can still proceed — we lose the original generation metadata, but
   // the photo itself survives.
   const reposEarly = getRepositories();
-  let fileEntry = await reposEarly.files.findByIdOrMountLinkId(fileId);
+  // By its id, the link it records, or the link its alias names.
+  let fileEntry = await findFileRowForId(fileId, reposEarly);
   if (!fileEntry) {
     const resolved = await resolveStoredFile(fileId, reposEarly, { fromText: input.idFromText === true });
     const sourceLink = resolved?.link ?? null;

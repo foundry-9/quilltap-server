@@ -1,0 +1,363 @@
+/**
+ * @jest-environment node
+ *
+ * Restore's `storedFiles` map (`settleRestoredFileReferences`, refactor 4.17
+ * file identity spec §5.9, Phase 5) against real SQLite: a main database and a
+ * mount index, as a restore leaves them.
+ *
+ * A backup made before the Phase 4 reference rewrite holds `files.id`s where
+ * references now hold link ids, and carries no aliases. Restored after the
+ * migration has run here, nothing else would re-address them, and from
+ * Phase 5 a stored reference that is a `files.id` names nothing. The step maps
+ * each restored row to its link by the migration's rule, records the alias
+ * under the id the backup's text quotes, and rewrites every holder, so the
+ * attachments and avatars end as link ids that resolve.
+ *
+ * Guards:
+ *   - lib/backup/restore/stored-file-map.ts
+ *   - lib/files/legacy-row-aliases.ts (shared with the migration)
+ */
+
+import path from 'path';
+
+jest.mock('@/lib/logger', () => {
+  const logger: Record<string, unknown> = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() };
+  logger.child = jest.fn(() => logger);
+  return { logger };
+});
+
+jest.mock('@/lib/database/repositories/main-db', () => ({
+  requireMainDb: jest.fn(() => (global as Record<string, unknown>).__testMainDb),
+}));
+
+jest.mock('@/lib/database/backends/sqlite/mount-index-client', () => ({
+  getRawMountIndexDatabase: jest.fn(() => (global as Record<string, unknown>).__testMountDb ?? null),
+  isMountIndexDegraded: jest.fn(() => !(global as Record<string, unknown>).__testMountDb),
+}));
+
+jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }));
+
+jest.mock('@/lib/startup/settle-legacy-file-references', () => ({
+  rewriteStoreHeldReferences: jest.fn(async () => ({
+    projectsUpdated: 1, itemsUpdated: 2, archivedVaultsSkipped: 0, folderStoresSkipped: 0, errors: 0,
+  })),
+}));
+
+// The jest moduleNameMapper replaces the bare name with a no-op mock; use the
+// real binding by absolute path (TESTING_GUIDE.md).
+jest.mock('better-sqlite3', () => require(require('path').join(process.cwd(), 'node_modules', 'better-sqlite3')));
+
+import { settleRestoredFileReferences } from '@/lib/backup/restore/stored-file-map';
+import { getRepositories } from '@/lib/repositories/factory';
+import { rewriteStoreHeldReferences } from '@/lib/startup/settle-legacy-file-references';
+import { linkIdsForFileRows, resolveStoredFile } from '@/lib/files/stored-file-ref';
+import { registerTextCodecFunction } from '@/lib/database/backends/sqlite/text-codec-function';
+import {
+  DOC_MOUNT_LINK_ALIASES_INSERT_SQL,
+  ensureDocMountLinkAliasesTable,
+} from '@/lib/database/backends/sqlite/doc-mount-link-aliases-ddl';
+import type { ReferenceRetargeter } from '@/lib/files/retarget-references';
+
+const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'));
+
+const UPLOADS = 'mp-uploads';
+const at = (minute: number): string => new Date(Date.UTC(2026, 5, 1, 12, minute)).toISOString();
+
+let mainDb: any;
+let mountDb: any;
+
+function makeMainDb() {
+  const db = new Database(':memory:');
+  registerTextCodecFunction(db);
+  db.exec(`
+    CREATE TABLE "files" (
+      "id" TEXT PRIMARY KEY, "originalFilename" TEXT NOT NULL, "category" TEXT NOT NULL DEFAULT 'IMAGE',
+      "storageKey" TEXT, "mountLinkId" TEXT, "createdAt" TEXT NOT NULL
+    );
+    CREATE TABLE "characters" ("id" TEXT PRIMARY KEY, "defaultImageId" TEXT, "avatarOverrides" TEXT DEFAULT '[]');
+    CREATE TABLE "chats" ("id" TEXT PRIMARY KEY, "characterAvatars" TEXT, "storyBackgroundImageId" TEXT);
+    CREATE TABLE "chat_avatar_timeline" ("id" TEXT PRIMARY KEY, "imageId" TEXT);
+    CREATE TABLE "chat_messages" (
+      "id" TEXT PRIMARY KEY, "content" TEXT, "attachments" TEXT DEFAULT '[]', "pendingExternalAttachments" TEXT
+    );
+    CREATE TABLE "chat_disguise_timeline" ("id" TEXT PRIMARY KEY, "snapshot" TEXT);
+  `);
+  return db;
+}
+
+function makeMountDb() {
+  const db = new Database(':memory:');
+  db.exec(`
+    CREATE TABLE "doc_mount_blobs" ("id" TEXT PRIMARY KEY, "fileId" TEXT NOT NULL);
+    CREATE TABLE "doc_mount_file_links" (
+      "id" TEXT PRIMARY KEY, "fileId" TEXT NOT NULL, "mountPointId" TEXT NOT NULL, "relativePath" TEXT NOT NULL,
+      "fileName" TEXT NOT NULL, "originalFileName" TEXT, "createdAt" TEXT NOT NULL
+    );
+  `);
+  ensureDocMountLinkAliasesTable(db);
+  return db;
+}
+
+function seedContent(contentId: string, links: Array<{ id: string; path: string; createdAt: string }>) {
+  mountDb.prepare('INSERT INTO doc_mount_blobs (id, fileId) VALUES (?, ?)').run(`blob-${contentId}`, contentId);
+  for (const link of links) {
+    mountDb
+      .prepare('INSERT INTO doc_mount_file_links VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(link.id, contentId, UPLOADS, link.path, path.posix.basename(link.path), path.posix.basename(link.path), link.createdAt);
+  }
+}
+
+function seedRow(id: string, opts: { content: string; name: string; createdAt: string; mountLinkId?: string | null }) {
+  mainDb
+    .prepare('INSERT INTO files (id, originalFilename, storageKey, mountLinkId, createdAt) VALUES (?, ?, ?, ?, ?)')
+    .run(id, opts.name, `mount-blob:${UPLOADS}:blob-${opts.content}`, opts.mountLinkId ?? null, opts.createdAt);
+}
+
+/** The repositories the step and the resolver read, over the mount index. */
+function installRepos() {
+  const addAliases = jest.fn(async (aliases: Array<{ legacyFileId: string; linkId: string; matchedBy: string }>) => {
+    const insert = mountDb.prepare(DOC_MOUNT_LINK_ALIASES_INSERT_SQL);
+    return aliases.reduce((sum, a) => sum + insert.run(a.legacyFileId, a.linkId, a.matchedBy, at(59)).changes, 0);
+  });
+  (getRepositories as jest.Mock).mockReturnValue({ docMountLinkAliases: { addAliases } });
+  return addAliases;
+}
+
+/** A resolver-facing view of the mount index, to check every rewritten id resolves. */
+const resolverRepos = () => ({
+  docMountFileLinks: {
+    findByIdWithContent: async (id: string) => mountDb.prepare('SELECT * FROM doc_mount_file_links WHERE id = ?').get(id) ?? null,
+  },
+  docMountLinkAliases: {
+    findLinkIdByLegacyFileId: async (id: string) =>
+      (mountDb.prepare('SELECT linkId FROM doc_mount_link_aliases WHERE legacyFileId = ?').get(id) as { linkId: string } | undefined)?.linkId ?? null,
+  },
+});
+
+/** The row-in-hand reads (`linkIdsForFileRows`) over the mount index. */
+const rowInHandRepos = () => ({
+  docMountFileLinks: {
+    findByIdsWithContent: async (ids: string[]) =>
+      (mountDb.prepare('SELECT * FROM doc_mount_file_links').all() as Array<{ id: string }>).filter((l) => ids.includes(l.id)),
+  },
+  docMountLinkAliases: {
+    findLinkIdsByLegacyFileIds: async (ids: string[]) => {
+      const rows = mountDb
+        .prepare('SELECT a.legacyFileId, a.linkId FROM doc_mount_link_aliases a JOIN doc_mount_file_links l ON l.id = a.linkId')
+        .all() as Array<{ legacyFileId: string; linkId: string }>;
+      return new Map(rows.filter((r) => ids.includes(r.legacyFileId)).map((r) => [r.legacyFileId, r.linkId] as [string, string]));
+    },
+  },
+});
+
+/** The alias table as a restore of its backup would hand it on. */
+const tableAliases = () =>
+  mountDb.prepare('SELECT legacyFileId, linkId, matchedBy FROM doc_mount_link_aliases').all() as Array<{ legacyFileId: string; linkId: string; matchedBy: 'recorded' | 'inferred' }>;
+
+const value = (sql: string, ...params: unknown[]) => (mainDb.prepare(sql).get(...params) as Record<string, unknown>);
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mainDb = makeMainDb();
+  mountDb = makeMountDb();
+  (global as Record<string, unknown>).__testMainDb = mainDb;
+  (global as Record<string, unknown>).__testMountDb = mountDb;
+});
+
+afterEach(() => {
+  (global as Record<string, unknown>).__testMainDb = undefined;
+  (global as Record<string, unknown>).__testMountDb = undefined;
+  mainDb.close();
+  mountDb.close();
+});
+
+/**
+ * A pre-4.17 backup as a replace restore leaves it: rows under their archived
+ * ids, links and blobs carried, references holding `files.id`s, no aliases.
+ *   file-portrait → link-portrait (recorded)
+ *   file-map → link-map (inferred; its `photos/` copy is passed over)
+ *   file-gone → nothing (its blob did not come back)
+ */
+function seedPreCutoverBackup() {
+  seedContent('content-portrait', [{ id: 'link-portrait', path: 'images/ada.webp', createdAt: at(1) }]);
+  seedContent('content-map', [
+    { id: 'link-map', path: 'chat/harbour-map.webp', createdAt: at(2) },
+    { id: 'link-map-kept', path: 'photos/harbour-map.webp', createdAt: at(3) },
+  ]);
+  seedContent('content-notes', [{ id: 'link-notes', path: 'chat/notes.md', createdAt: at(4) }]);
+  seedRow('file-portrait', { content: 'content-portrait', name: 'ada.webp', createdAt: at(1), mountLinkId: 'link-portrait' });
+  seedRow('file-map', { content: 'content-map', name: 'harbour-map.webp', createdAt: at(2) });
+  seedRow('file-gone', { content: 'content-gone', name: 'lost.webp', createdAt: at(5) });
+
+  mainDb.prepare('INSERT INTO characters VALUES (?, ?, ?)').run(
+    'char-ada', 'file-portrait', JSON.stringify([{ chatId: 'chat-1', imageId: 'file-map' }]),
+  );
+  mainDb.prepare('INSERT INTO chats VALUES (?, ?, ?)').run(
+    'chat-1', JSON.stringify({ 'char-ada': { imageId: 'file-portrait', generatedAt: at(6) } }), 'file-map',
+  );
+  mainDb.prepare('INSERT INTO chat_avatar_timeline VALUES (?, ?)').run('tl-1', 'file-portrait');
+  mainDb.prepare('INSERT INTO chat_messages VALUES (?, ?, ?, ?)').run(
+    'msg-1',
+    'The chart is here: /api/v1/files/file-map',
+    // A row's id, a row whose bytes are gone, and an older chat's content id.
+    JSON.stringify(['file-map', 'file-gone', 'content-notes']),
+    JSON.stringify([{ fileId: 'file-map', filename: 'harbour-map.webp', mimeType: 'image/webp', sizeBytes: 1, downloadUrl: '/api/v1/files/file-map' }]),
+  );
+  mainDb.prepare('INSERT INTO chat_disguise_timeline VALUES (?, ?)').run('dg-1', JSON.stringify({ portraitImageId: 'file-portrait' }));
+}
+
+const RESTORED_ROWS = [
+  { id: 'file-portrait', archivedId: 'file-portrait' },
+  { id: 'file-map', archivedId: 'file-map' },
+  { id: 'file-gone', archivedId: 'file-gone' },
+];
+
+describe('settleRestoredFileReferences — a replace restore of a backup made before Phase 4', () => {
+  it('leaves link ids that resolve in every holder, and an alias for each mapped row', async () => {
+    seedPreCutoverBackup();
+    const addAliases = installRepos();
+
+    const result = await settleRestoredFileReferences(RESTORED_ROWS);
+
+    expect(result).toMatchObject({ mapped: 2, viaCarriedAlias: 0, unmapped: 1, aliasesWritten: 2, warnings: [] });
+
+    // Avatars.
+    expect(value('SELECT defaultImageId FROM characters').defaultImageId).toBe('link-portrait');
+    expect(JSON.parse(value('SELECT avatarOverrides FROM characters').avatarOverrides as string)).toEqual([{ chatId: 'chat-1', imageId: 'link-map' }]);
+    expect(JSON.parse(value('SELECT characterAvatars FROM chats').characterAvatars as string)['char-ada'].imageId).toBe('link-portrait');
+    expect(value('SELECT imageId FROM chat_avatar_timeline').imageId).toBe('link-portrait');
+    expect(JSON.parse(value('SELECT snapshot FROM chat_disguise_timeline').snapshot as string).portraitImageId).toBe('link-portrait');
+    // The backdrop.
+    expect(value('SELECT storyBackgroundImageId FROM chats').storyBackgroundImageId).toBe('link-map');
+    // Attachments: the row's id becomes its link, the content id its oldest
+    // link, and the reference to bytes that are gone is left as it is.
+    const attachments = JSON.parse(value('SELECT attachments FROM chat_messages').attachments as string);
+    expect(attachments).toEqual(['link-map', 'file-gone', 'link-notes']);
+    const pending = JSON.parse(value('SELECT pendingExternalAttachments FROM chat_messages').pendingExternalAttachments as string);
+    expect(pending[0]).toMatchObject({ fileId: 'link-map', downloadUrl: '/api/v1/files/link-map' });
+
+    // Every rewritten reference resolves as a stored reference.
+    for (const id of ['link-portrait', 'link-map', 'link-notes']) {
+      expect(await resolveStoredFile(id, resolverRepos() as never)).toMatchObject({ linkId: id, via: 'link' });
+    }
+    // The prose that quotes the old id still opens, through the alias.
+    expect(await resolveStoredFile('file-map', resolverRepos() as never, { fromText: true })).toMatchObject({ linkId: 'link-map', via: 'alias' });
+
+    expect(addAliases).toHaveBeenCalledWith(expect.arrayContaining([
+      { legacyFileId: 'file-portrait', linkId: 'link-portrait', matchedBy: 'recorded' },
+      { legacyFileId: 'file-map', linkId: 'link-map', matchedBy: 'inferred' },
+    ]));
+
+    // Project backgrounds and item pictures go through the boot step's doors,
+    // with the same map.
+    expect(rewriteStoreHeldReferences).toHaveBeenCalledTimes(1);
+    const retargeter = (rewriteStoreHeldReferences as jest.Mock).mock.calls[0][0] as ReferenceRetargeter;
+    expect(retargeter.retarget('file-portrait')).toBe('link-portrait');
+    expect(retargeter.retarget('file-gone')).toBeNull();
+    expect(retargeter.retarget('link-map')).toBeNull();
+    expect(result).toMatchObject({ projectsUpdated: 1, itemsUpdated: 2 });
+  });
+
+  it('changes nothing on a second run', async () => {
+    seedPreCutoverBackup();
+    installRepos();
+    await settleRestoredFileReferences(RESTORED_ROWS);
+    const before = mainDb.prepare('SELECT attachments, pendingExternalAttachments FROM chat_messages').get();
+
+    const again = await settleRestoredFileReferences(RESTORED_ROWS, tableAliases());
+
+    expect(again).toMatchObject({ aliasesWritten: 0, rowsRewritten: 0, viaCarriedAlias: 2 });
+    expect(mainDb.prepare('SELECT attachments, pendingExternalAttachments FROM chat_messages').get()).toEqual(before);
+  });
+});
+
+describe('settleRestoredFileReferences — other backups', () => {
+  it('a new-account restore of a backup made before Phase 4: aliases under the archived and the new row ids, and the rows answer their links', async () => {
+    seedContent('content-portrait', [{ id: 'link-new-portrait', path: 'images/ada.webp', createdAt: at(1) }]);
+    seedRow('new-file-portrait', { content: 'content-portrait', name: 'ada.webp', createdAt: at(1) });
+    mainDb.prepare('INSERT INTO characters VALUES (?, ?, ?)').run('new-char', 'new-file-portrait', '[]');
+    const addAliases = installRepos();
+
+    await settleRestoredFileReferences([{ id: 'new-file-portrait', archivedId: 'old-file-portrait' }]);
+
+    expect(value('SELECT defaultImageId FROM characters').defaultImageId).toBe('link-new-portrait');
+    expect(addAliases).toHaveBeenCalledWith([
+      { legacyFileId: 'old-file-portrait', linkId: 'link-new-portrait', matchedBy: 'inferred' },
+      { legacyFileId: 'new-file-portrait', linkId: 'link-new-portrait', matchedBy: 'inferred' },
+    ]);
+    // The row records no link and is never given one from a guess.
+    expect(value('SELECT mountLinkId FROM files').mountLinkId).toBeNull();
+    const links = await linkIdsForFileRows([{ id: 'new-file-portrait', mountLinkId: null }], rowInHandRepos() as never);
+    expect(links.get('new-file-portrait')).toBe('link-new-portrait');
+  });
+
+  it("a new-account restore of a backup made after Phase 4: the backup's alias answers for the row's new id too", async () => {
+    // The backup carried `old-file → old-link`; the remap gave the row and the
+    // link fresh ids, and the alias came back with its link remapped.
+    seedContent('content-portrait', [{ id: 'link-copy', path: 'images/ada.webp', createdAt: at(1) }]);
+    seedRow('new-file-portrait', { content: 'content-portrait', name: 'ada.webp', createdAt: at(1) });
+    mainDb.prepare('INSERT INTO characters VALUES (?, ?, ?)').run('new-char', 'link-copy', '[]');
+    const carried = [{ legacyFileId: 'old-file-portrait', linkId: 'link-copy', matchedBy: 'inferred' as const }];
+    mountDb.prepare(DOC_MOUNT_LINK_ALIASES_INSERT_SQL).run('old-file-portrait', 'link-copy', 'inferred', at(0));
+    const addAliases = installRepos();
+
+    const result = await settleRestoredFileReferences([{ id: 'new-file-portrait', archivedId: 'old-file-portrait' }], carried);
+
+    expect(result).toMatchObject({ viaCarriedAlias: 1, aliasesWritten: 1 });
+    expect(addAliases).toHaveBeenCalledWith([{ legacyFileId: 'new-file-portrait', linkId: 'link-copy', matchedBy: 'inferred' }]);
+    expect(value('SELECT defaultImageId FROM characters').defaultImageId).toBe('link-copy');
+    const links = await linkIdsForFileRows([{ id: 'new-file-portrait', mountLinkId: null }], rowInHandRepos() as never);
+    expect(links.get('new-file-portrait')).toBe('link-copy');
+  });
+
+  it("a new-account restore of this same instance's backup ends on the copy's links, never the original's", async () => {
+    // The instance: its own row `file-portrait`, aliased by Phase 4 to `link-original`.
+    seedContent('content-portrait', [
+      { id: 'link-original', path: 'images/ada.webp', createdAt: at(1) },
+      // The restored copy's link to the same bytes, in the copy's store.
+      { id: 'link-copy', path: 'images/ada-copy.webp', createdAt: at(2) },
+    ]);
+    mountDb.prepare(DOC_MOUNT_LINK_ALIASES_INSERT_SQL).run('file-portrait', 'link-original', 'inferred', at(0));
+    // The copy: a fresh row, and a reference the remap pointed at it.
+    seedRow('copy-file-portrait', { content: 'content-portrait', name: 'ada-copy.webp', createdAt: at(2) });
+    mainDb.prepare('INSERT INTO characters VALUES (?, ?, ?)').run('copy-char', 'copy-file-portrait', '[]');
+    // The backup's own alias, as restored: its link remapped to the copy's.
+    const carried = [{ legacyFileId: 'file-portrait', linkId: 'link-copy', matchedBy: 'inferred' as const }];
+    installRepos();
+
+    const result = await settleRestoredFileReferences([{ id: 'copy-file-portrait', archivedId: 'file-portrait' }], carried);
+
+    expect(result.viaCarriedAlias).toBe(1);
+    expect(value('SELECT defaultImageId FROM characters WHERE id = ?', 'copy-char').defaultImageId).toBe('link-copy');
+    const links = await linkIdsForFileRows([{ id: 'copy-file-portrait', mountLinkId: null }], rowInHandRepos() as never);
+    expect(links.get('copy-file-portrait')).toBe('link-copy');
+    // The instance's own alias is untouched.
+    expect((mountDb.prepare('SELECT linkId FROM doc_mount_link_aliases WHERE legacyFileId = ?').get('file-portrait') as { linkId: string }).linkId).toBe('link-original');
+  });
+
+  it('a backup made after Phase 4 is left as it is: references are link ids, and its carried aliases stand', async () => {
+    seedContent('content-portrait', [{ id: 'link-portrait', path: 'images/ada.webp', createdAt: at(1) }]);
+    seedRow('file-portrait', { content: 'content-portrait', name: 'ada.webp', createdAt: at(1) });
+    mountDb.prepare(DOC_MOUNT_LINK_ALIASES_INSERT_SQL).run('file-portrait', 'link-portrait', 'inferred', at(0));
+    mainDb.prepare('INSERT INTO characters VALUES (?, ?, ?)').run('char-ada', 'link-portrait', '[]');
+    mainDb.prepare('INSERT INTO chat_messages VALUES (?, ?, ?, ?)').run('msg-1', 'hello', JSON.stringify(['link-portrait']), null);
+    const addAliases = installRepos();
+
+    const result = await settleRestoredFileReferences([{ id: 'file-portrait', archivedId: 'file-portrait' }], tableAliases());
+
+    expect(result).toMatchObject({ viaCarriedAlias: 1, aliasesWritten: 0, rowsRewritten: 0 });
+    expect(addAliases).toHaveBeenCalledWith([]);
+    expect(value('SELECT defaultImageId FROM characters').defaultImageId).toBe('link-portrait');
+  });
+
+  it('warns and changes nothing when the mount index is unavailable', async () => {
+    seedPreCutoverBackup();
+    installRepos();
+    (global as Record<string, unknown>).__testMountDb = undefined;
+
+    const result = await settleRestoredFileReferences(RESTORED_ROWS);
+
+    expect(result.warnings).toHaveLength(1);
+    expect(value('SELECT defaultImageId FROM characters').defaultImageId).toBe('file-portrait');
+  });
+});

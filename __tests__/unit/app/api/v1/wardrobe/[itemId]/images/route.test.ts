@@ -166,7 +166,11 @@ beforeEach(() => {
   jest.clearAllMocks()
   mockCtx = {
     user: { id: 'user-1', name: 'Ada' },
-    repos: { files: { findByIdOrMountLinkId: jest.fn(async (id: string) => ({ id })) } },
+    repos: {
+      files: { findByIdOrMountLinkId: jest.fn(async (id: string) => ({ id })) },
+      // Every `file-*` id here is a stored file's link id; anything else names no link.
+      docMountFileLinks: { findByIdWithContent: jest.fn(async (id: string) => (id.startsWith('file-') ? { id } : null)) },
+    },
   }
   mockResolveHome.mockResolvedValue(home)
   mockList.mockResolvedValue([{ id: 'file-b' }, { id: 'file-a' }])
@@ -210,7 +214,7 @@ describe('POST', () => {
 
   it('404s for an item not in the named container', async () => {
     mockResolveHome.mockResolvedValue(null)
-    const res = await POST(jsonPost('action=set-current&scope=group&id=group-1', { fileId: 'file-a' }), routeCtx)
+    const res = await POST(jsonPost('action=set-current&scope=group&id=group-1', { linkId: 'file-a' }), routeCtx)
     expect(res.status).toBe(404)
     expect(mockSetCurrent).not.toHaveBeenCalled()
   })
@@ -218,7 +222,7 @@ describe('POST', () => {
   describe('set-current', () => {
     it('sets one of the item\'s own pictures', async () => {
       mockSetCurrent.mockResolvedValue('file-a')
-      const res = await POST(jsonPost('action=set-current&scope=character&id=char-1', { fileId: 'file-a' }), routeCtx)
+      const res = await POST(jsonPost('action=set-current&scope=character&id=char-1', { linkId: 'file-a' }), routeCtx)
       expect(res.status).toBe(200)
       expect((await res.json()).current).toBe('file-a')
       expect(mockSetCurrent).toHaveBeenCalledWith(mockCtx.repos, home, 'file-a')
@@ -226,19 +230,26 @@ describe('POST', () => {
 
     it('400s for a foreign file', async () => {
       mockSetCurrent.mockRejectedValue(new ForeignWardrobeImageError('nope'))
-      const res = await POST(jsonPost('action=set-current&scope=character&id=char-1', { fileId: 'file-x' }), routeCtx)
+      const res = await POST(jsonPost('action=set-current&scope=character&id=char-1', { linkId: 'file-x' }), routeCtx)
       expect(res.status).toBe(400)
     })
 
-    it('400s without a fileId', async () => {
+    it('400s without a linkId', async () => {
       const res = await POST(jsonPost('action=set-current&scope=character&id=char-1', {}), routeCtx)
       expect(res.status).toBe(400)
       expect(mockSetCurrent).not.toHaveBeenCalled()
     })
 
+    it('400s, naming the field, for an id that names no link (refactor 4.17 Phase 5)', async () => {
+      const res = await POST(jsonPost('action=set-current&scope=character&id=char-1', { linkId: 'retired-file-1' }), routeCtx)
+      expect(res.status).toBe(400)
+      expect((await res.json()).error).toBe("linkId must be a stored file's link id; retired-file-1 is not one")
+      expect(mockSetCurrent).not.toHaveBeenCalled()
+    })
+
     it('409s for an archived character', async () => {
       mockSetCurrent.mockRejectedValue(new CharacterArchivedError('char-1'))
-      const res = await POST(jsonPost('action=set-current&scope=character&id=char-1', { fileId: 'file-a' }), routeCtx)
+      const res = await POST(jsonPost('action=set-current&scope=character&id=char-1', { linkId: 'file-a' }), routeCtx)
       expect(res.status).toBe(409)
     })
   })
@@ -246,7 +257,7 @@ describe('POST', () => {
   describe('delete-image', () => {
     it('answers the promoted current picture', async () => {
       mockDelete.mockResolvedValue('file-a')
-      const res = await POST(jsonPost('action=delete-image&scope=character&id=char-1', { fileId: 'file-b' }), routeCtx)
+      const res = await POST(jsonPost('action=delete-image&scope=character&id=char-1', { linkId: 'file-b' }), routeCtx)
       expect(res.status).toBe(200)
       expect((await res.json()).current).toBe('file-a')
       expect(mockDelete).toHaveBeenCalledWith(mockCtx.repos, home, 'file-b')
@@ -254,7 +265,7 @@ describe('POST', () => {
 
     it('409s for an archived character', async () => {
       mockDelete.mockRejectedValue(new CharacterArchivedError('char-1'))
-      const res = await POST(jsonPost('action=delete-image&scope=character&id=char-1', { fileId: 'file-b' }), routeCtx)
+      const res = await POST(jsonPost('action=delete-image&scope=character&id=char-1', { linkId: 'file-b' }), routeCtx)
       expect(res.status).toBe(409)
     })
   })

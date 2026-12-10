@@ -7,7 +7,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
 import { notFound, serverError } from '@/lib/api/responses';
-import { resolveStoredFileImage } from '@/lib/files/stored-file-ref';
+import { resolveStoredFileImage, storedFileImage } from '@/lib/files/stored-file-ref';
+import { requireLinkIdField } from '@/lib/api/stored-file-field';
 import { getPhotoLinkSummaryBySha256 } from '@/lib/photos/photo-link-summary';
 import { avatarOverrideSchema, removeAvatarSchema } from '@/lib/api/contract/schemas/chats';
 import { loadAvatarTimeline } from '@/lib/chat/salon-avatar-loader';
@@ -82,15 +83,13 @@ export async function handleSetAvatar(
     return notFound('Character');
   }
 
-  // Verify the image exists: a link id, or a `files.id` reached through its
-  // link. What is bound is the link id (refactor 4.17, Phase 3); a legacy row
-  // no store holds keeps its own id until Phase 4's boot step files it.
-  const resolved = await resolveStoredFileImage(imageId, repos);
-  if (!resolved) {
-    return notFound('Image');
-  }
-  const boundImageId: string = resolved.linkId ?? resolved.id;
-  logger.debug('[Chats v1] Avatar override resolved to its link', { chatId, characterId, imageId, linkId: boundImageId, via: resolved.via });
+  // The image must be a stored file's link id (refactor 4.17 Phase 5); any
+  // other id is a 400 naming the field. What is bound is that link id.
+  const check = await requireLinkIdField(imageId, 'imageId', repos);
+  if (!check.ok) return check.response;
+  const resolved = storedFileImage(imageId, { linkId: check.link.id, link: check.link, via: 'link' });
+  const boundImageId: string = resolved.linkId;
+  logger.debug('[Chats v1] Avatar override is a stored file', { chatId, characterId, linkId: boundImageId });
 
   // The one door for a hand-set face: timeline row first, then the override.
   await setChatAvatar(repos, { chatId, characterId, imageId: boundImageId, source: 'operator' });

@@ -423,14 +423,15 @@ describe('character-avatar handler — binding the chat avatar', () => {
   })
 })
 
-describe('character-avatar handler — a disk-keyed cached roll (until Phase 4)', () => {
-  it('binds the roll\'s row id, as before 4.17, and draws nothing', async () => {
+describe('character-avatar handler — a disk-keyed cached roll (Phase 5)', () => {
+  it('is a miss: a chat binds a link id and nothing else, so the roll is drawn again', async () => {
     mockLookupCachedAvatar.mockResolvedValue({ id: 'disk-roll', mountLinkId: null, storageKey: 'disk-roll/roll.webp' } as any)
 
     await handleCharacterAvatarGeneration(makeJob())
 
-    expect(mockCreateImageProvider).not.toHaveBeenCalled()
-    expect(setCharacterAvatar).toHaveBeenCalledWith(CHAT_ID, CHARACTER_ID, expect.objectContaining({ imageId: 'disk-roll' }))
+    expect(mockCreateImageProvider).toHaveBeenCalled()
+    expect(setCharacterAvatar).toHaveBeenCalledWith(CHAT_ID, CHARACTER_ID, expect.objectContaining({ imageId: 'link-1' }))
+    expect(setCharacterAvatar).not.toHaveBeenCalledWith(CHAT_ID, CHARACTER_ID, expect.objectContaining({ imageId: 'disk-roll' }))
   })
 })
 

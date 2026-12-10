@@ -5,6 +5,7 @@
  * project schema's own defaults.
  */
 import { z } from 'zod';
+import { linkIdField, refusedFileIdField } from '@/lib/schemas/stored-file-fields';
 import { DEFAULT_ALLOW_ANY_CHARACTER } from '@/lib/schemas/project.types';
 
 // Nullable-optional fields mirror updateProjectSchema (below): the
@@ -55,12 +56,16 @@ export const removeChatSchema = z.object({
   chatId: z.uuid(),
 });
 
+/** The file by its link id; `fileId` is refused (refactor 4.17 Phase 5). */
 export const addFileSchema = z.object({
-  fileId: z.uuid(),
+  linkId: linkIdField(),
+  ...refusedFileIdField,
 });
 
+/** The file by its link id; `fileId` is refused (refactor 4.17 Phase 5). */
 export const removeFileSchema = z.object({
-  fileId: z.uuid(),
+  linkId: linkIdField(),
+  ...refusedFileIdField,
 });
 
 export const updateToolSettingsSchema = z.object({

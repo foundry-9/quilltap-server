@@ -108,8 +108,8 @@ export function WardrobeImagesSection({
           isOpen={true}
           onClose={() => setSelectedIndex(-1)}
           image={{
-            // A `files` row, so no `linkId`: the modal's save actions post
-            // `{ fileId }` and the server re-links from the file's blob.
+            // The picture's id is its link id; the modal's save actions post
+            // it as `{ linkId }` and the server re-links from its blob.
             id: selected.id,
             filename: selected.filename,
             filepath: selected.fullUrl,

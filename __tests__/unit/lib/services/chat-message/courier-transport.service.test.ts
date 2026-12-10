@@ -202,7 +202,7 @@ describe('courier-transport.service', () => {
     expect(deltaCallArgs?.events[0]?.content).toBe('fresh')
   })
 
-  it('describes a delta attachment that is a disk-keyed legacy row from the row (until Phase 4)', async () => {
+  it('leaves out a delta attachment that names no stored file (Phase 5: no row fallback), without failing', async () => {
     const chat = makeChat({
       courierCheckpoints: { 'char-1': { lastResolvedMessageId: 'msg-prior', resolvedAt: '2026-05-01T00:00:00.000Z' } },
     })
@@ -240,13 +240,7 @@ describe('courier-transport.service', () => {
     })
 
     const deltaArgs = mockRenderCourierDeltaAsMarkdown.mock.calls[0]?.[0] as { events: Array<{ attachments?: unknown[] }> }
-    expect(deltaArgs.events[0].attachments).toEqual([{
-      fileId: 'disk-file-1',
-      filename: 'harbor.png',
-      mimeType: 'image/png',
-      sizeBytes: 42,
-      downloadUrl: '/api/v1/files/disk-file-1',
-    }])
+    expect(deltaArgs.events[0].attachments ?? []).toEqual([])
   })
 
   it('skips the delta path when the profile disables courierDeltaMode, even with a checkpoint present', async () => {

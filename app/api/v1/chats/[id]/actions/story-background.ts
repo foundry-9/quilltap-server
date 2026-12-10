@@ -8,7 +8,7 @@
 import { NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
 import { badRequest, notFound, serverError, successResponse } from '@/lib/api/responses';
-import { findUnstoredLegacyRow, legacyRowUrl, resolveStoredFile, storedFileUrl } from '@/lib/files/stored-file-ref';
+import { findFileRowForId, resolveStoredFile, storedFileUrl } from '@/lib/files/stored-file-ref';
 import { enqueueStoryBackgroundGeneration } from '@/lib/background-jobs/queue-service';
 import { resolveImageProfileForChat } from '@/lib/image-gen/profile-resolution';
 import { getPhotoLinkSummaryBySha256 } from '@/lib/photos/photo-link-summary';
@@ -38,23 +38,9 @@ export async function handleGetStoryBackground(
       return successResponse({ backgroundUrl: null, fileId: null, filename: null, sha256: null, linkSummary: null });
     }
 
-    // The backdrop as a stored file: a link id, or a `files.id` from before
-    // 4.17 reached through its link. `fileId` answers with the link id.
+    // The backdrop as a stored file, by its link id. `fileId` answers with the link id.
     const resolved = await resolveStoredFile(chat.storyBackgroundImageId, repos);
     if (!resolved) {
-      // A legacy row no store holds is served from the row, as before 4.17,
-      // until Phase 4's boot step files it into a store.
-      const row = await findUnstoredLegacyRow(chat.storyBackgroundImageId, repos);
-      if (row) {
-        logger.debug('[Chats v1] Story background served from an unstored legacy row', { chatId, fileId: row.id });
-        return successResponse({
-          backgroundUrl: legacyRowUrl(row.id),
-          fileId: row.id,
-          filename: row.originalFilename,
-          sha256: row.sha256,
-          linkSummary: row.sha256 ? await getPhotoLinkSummaryBySha256(row.sha256, repos) : null,
-        });
-      }
       logger.warn('[Chats v1] Story background file not found', {
         chatId,
         storyBackgroundImageId: chat.storyBackgroundImageId,
@@ -63,7 +49,7 @@ export async function handleGetStoryBackground(
     }
 
     const { link } = resolved;
-    const file = await repos.files.findByIdOrMountLinkId(chat.storyBackgroundImageId);
+    const file = await findFileRowForId(chat.storyBackgroundImageId, repos);
     const backgroundUrl = storedFileUrl(resolved.linkId);
     const linkSummary = link.sha256
       ? await getPhotoLinkSummaryBySha256(link.sha256, repos)

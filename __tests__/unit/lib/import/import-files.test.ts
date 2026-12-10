@@ -57,7 +57,7 @@ function emptyIdMaps(): IdMappingState {
     projects: new Map(),
     groups: new Map(),
     mountPoints: new Map(),
-    docMountFileLinks: new Map(),
+    storedFiles: new Map(),
     messages: new Map(),
     writtenChats: new Set(),
     writtenRows: new Set(),

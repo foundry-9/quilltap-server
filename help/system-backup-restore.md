@@ -109,10 +109,11 @@ Only the bundle files survive. The archived characters' records are replaced by 
 
 ## Restoring an older backup
 
-Backups from older Quilltap versions generally restore on a current version, and a setting a backup does not carry is filled in with the default it would have had on upgrade. Two things to know:
+Backups from older Quilltap versions generally restore on a current version, and a setting a backup does not carry is filled in with the default it would have had on upgrade. Three things to know:
 
 - Backups made before the built-in roleplay templates received fixed identities cannot say which built-in template a chat used. Such chats fall back to the default template, and you can pick another by hand.
 - If you restored an old backup on an earlier Quilltap build and found character vaults unreachable or uploaded files missing, restore the same file again on a current build. The backup was intact. Earlier builds unpacked it incorrectly.
+- Backups made before Quilltap 4.17 point to pictures and attachments in an older way. At the end of the restore, Quilltap matches each restored file to its copy in a document store and updates every portrait, chat attachment, story background and item picture to use that copy, so they keep showing the same picture. A file that the backup did not contain still shows as missing, as it did before.
 
 ## When to make backups
 

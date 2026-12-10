@@ -50,6 +50,15 @@ The backup creates a ZIP file containing:
   link it was re-addressed to, so ids quoted in old chat text still resolve
   after a restore (`data/doc-mount-link-aliases.json`; optional, so older
   archives restore without it)
+- A backup made before 4.17 holds file ids where attachments, avatars, chat and
+  project backgrounds, and item pictures now hold document-store link ids. A
+  restore re-addresses them at the end: each restored file is matched to the
+  link that holds its bytes, an alias is recorded for it, and every reference
+  is rewritten to that link. A reference whose file did not come back is left
+  as it is (it shows nothing, as before). The match uses the backup's own
+  aliases, never this instance's, so restoring this instance's own backup as
+  a new account lands on the restored copy's files. When a new-account restore
+  gives a file a fresh id, its alias is recorded under that id as well.
 - This is where vault-first content travels: character fields, scenarios,
   knowledge, and **wardrobe items** are `Wardrobe/*.md` and `Scenarios/*.md`
   documents in a store, not rows of their own. (The `wardrobe_items` and

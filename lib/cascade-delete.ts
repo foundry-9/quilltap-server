@@ -11,7 +11,7 @@ import { cancelHeldAvatarRefreshes } from '@/lib/background-jobs/queue-service'
 import { fileStorageManager } from '@/lib/file-storage/manager'
 import { retireMemories } from '@/lib/memory/retire'
 import { memoryIndex } from '@/lib/memory/index-store'
-import { findUnstoredLegacyRow, resolveStoredFile } from '@/lib/files/stored-file-ref'
+import { findFileRowForId, resolveStoredFile } from '@/lib/files/stored-file-ref'
 import { removeFromCharacterGallery } from '@/lib/photos/character-gallery-service'
 import type { ChatMetadata, FileEntry } from '@/lib/schemas/types'
 
@@ -65,10 +65,10 @@ export interface ExclusiveChatInfo {
  * `removeFromCharacterGallery`.
  */
 export interface ExclusiveCharacterImage {
-  /** The id the character's reference holds (a link id, or a `files.id` not yet rewritten). */
+  /** The id the character's reference holds. */
   id: string
-  /** The link it resolved to; null for a legacy row no store holds (`file` is then set). */
-  linkId: string | null
+  /** The link it resolved to. */
+  linkId: string
   characterId: string
   file: FileEntry | null
 }
@@ -151,28 +151,14 @@ export async function findExclusiveImagesForCharacter(
 
   for (const id of candidateIds) {
     const resolved = await resolveStoredFile(id, repos)
-    if (!resolved) {
-      // A legacy row no store holds (until Phase 4's boot step files it) is
-      // judged by the historic exclusivity check on its own id, as before 4.17.
-      const row = await findUnstoredLegacyRow(id, repos)
-      if (!row || seenIds.has(row.id)) continue
-      const isExclusive = row.linkedTo.length === 0 ||
-        (row.linkedTo.length === 1 && row.linkedTo[0] === characterId)
-      if (!isExclusive) continue
-      const [byDefault, byOverride] = await Promise.all([
-        repos.characters.findByDefaultImageId(row.id),
-        repos.characters.findByAvatarOverrideImageId(row.id),
-      ])
-      if ([...byDefault, ...byOverride].some(c => c.id !== characterId)) continue
-      seenIds.add(row.id)
-      exclusiveImages.push({ id, linkId: null, characterId, file: row })
-      continue
-    }
+    if (!resolved) continue
     if (seenIds.has(resolved.linkId)) continue
 
-    const file = await repos.files.findByIdOrMountLinkId(id)
+    // The row behind the reference: by its id, the link it records, or (most
+    // rows written before 4.17) the link its alias names.
+    const file = await findFileRowForId(id, repos)
     if (!file) {
-      // A link no row records lives in the character's private vault (an
+      // A link no row describes lives in the character's private vault (an
       // album picture), so it is exclusive by construction. Deleting the link
       // reclaims the content only if no other link holds the same bytes.
       seenIds.add(resolved.linkId)

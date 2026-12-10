@@ -67,6 +67,14 @@ import {
   type ReferenceRetargeter,
 } from '@/lib/files/retarget-references';
 import { classifyMount } from '@/lib/mount-index/reach';
+import { getRawMountIndexDatabase, isMountIndexDegraded } from '@/lib/database/backends/sqlite/mount-index-client';
+import {
+  contentOfBlob,
+  planLegacyRowAliases,
+  readAliases,
+  readLinkIndex,
+  readMountBlobFileRows,
+} from '@/lib/files/legacy-row-aliases';
 import { normaliseRelativePath } from '@/lib/mount-index/path-utils';
 import type { VaultFolderMount } from '@/lib/mount-index/item-folder-ops';
 import type { FileEntry } from '@/lib/schemas/file.types';
@@ -644,12 +652,172 @@ async function rewriteItemPictures(
   }
 }
 
+/** What {@link rewriteStoreHeldReferences} did. */
+export interface StoreHeldRewriteResult {
+  projectsUpdated: number;
+  itemsUpdated: number;
+  archivedVaultsSkipped: number;
+  folderStoresSkipped: number;
+  /** Failures (a store that could not be listed, a write that threw); each is logged. */
+  errors: number;
+}
+
+/** Narrow {@link rewriteStoreHeldReferences} to one character's vault. */
+export interface StoreHeldRewriteScope {
+  /**
+   * Only this character's vault's item pictures; project backgrounds are not
+   * touched. For a rehydrate: the boot step left the tombstone's vault alone.
+   */
+  characterVault: { characterId: string; mountPointId: string };
+}
+
+/**
+ * Step 3 on its own: rewrite the store-held references (project backgrounds,
+ * item pictures in every family) through `retargeter`, by the same doors and
+ * under the same rules as the boot step. Restore calls it with the map it
+ * built for a backup's `files.id`s (`lib/backup/restore/stored-file-map.ts`);
+ * a rehydrate calls it scoped to the character's vault, through every live
+ * alias ({@link liveAliasRetargeter}). Never throws; failures are counted.
+ */
+export async function rewriteStoreHeldReferences(
+  retargeter: ReferenceRetargeter,
+  repos: RepositoryContainer = getRepositories(),
+  scope?: StoreHeldRewriteScope,
+): Promise<StoreHeldRewriteResult> {
+  const result = emptyResult();
+  if (scope) {
+    const { characterId, mountPointId } = scope.characterVault;
+    logger.debug('Re-addressing one character vault\'s item pictures', { characterId, mountPointId });
+    await stage('item pictures', result, () =>
+      rewriteItemPictures([{ mountPointId, scope: 'character', characterId }], retargeter, result));
+  } else {
+    const itemMounts = await itemFolderMounts(repos, result).catch((error: unknown) => {
+      result.errors++;
+      logger.warn('Could not list the item folder stores; item pictures were not re-addressed', { error: getErrorMessage(error) });
+      return [] as VaultFolderMount[];
+    });
+    await stage('project backgrounds', result, () => rewriteProjectBackgrounds(repos, retargeter, result));
+    await stage('item pictures', result, () => rewriteItemPictures(itemMounts, retargeter, result));
+  }
+  const out: StoreHeldRewriteResult = {
+    projectsUpdated: result.projectsUpdated,
+    itemsUpdated: result.itemsUpdated,
+    archivedVaultsSkipped: result.archivedVaultsSkipped,
+    folderStoresSkipped: result.folderStoresSkipped,
+    errors: result.errors,
+  };
+  logger.debug('Store-held stored-file references re-addressed', { ...out });
+  return out;
+}
+
+/**
+ * Give an alias to each `files` row keyed to a rehydrated vault that has
+ * none, by the migration's rule (`planLegacyRowAliases`), and rewrite the
+ * main database's references through those new aliases.
+ *
+ * Why: the archive prune keeps only `Wardrobe/`, `Inventory/` and the avatar
+ * links, so the `Atlas/` and `Disguises/` picture links of a character
+ * archived before refactor 4.17 Phase 4 were gone when the migration ran,
+ * and their rows got no alias (or lost it with the link). The `files` rows
+ * are main-database rows the prune never touches, and the bundle import
+ * puts the links, contents and blobs back at their preserved ids, so the
+ * rows can be matched now. `files.mountLinkId` is not written: an inferred
+ * match is a guess, and only the alias records it.
+ */
+async function aliasRehydratedVaultRows(
+  mountPointId: string,
+  repos: RepositoryContainer,
+): Promise<{ aliasesWritten: number; rowsRewritten: number }> {
+  if (isMountIndexDegraded()) {
+    logger.warn('Rehydrated vault rows not aliased: the mount index is degraded', { mountPointId });
+    return { aliasesWritten: 0, rowsRewritten: 0 };
+  }
+  const mountDb = getRawMountIndexDatabase();
+  const db = requireMainDb('Aliasing a rehydrated vault\'s file rows');
+  const rows = readMountBlobFileRows(db, undefined, { mountPointId });
+  if (rows.length === 0) return { aliasesWritten: 0, rowsRewritten: 0 };
+  const index = readLinkIndex(mountDb);
+  const plan = planLegacyRowAliases(rows, readAliases(mountDb), index, contentOfBlob(mountDb));
+  if (plan.aliases.length === 0) {
+    logger.debug('Every file row of the rehydrated vault already has an alias, or no link', { mountPointId, ...plan.result });
+    return { aliasesWritten: 0, rowsRewritten: 0 };
+  }
+  const aliasesWritten = await repos.docMountLinkAliases.addAliases(plan.aliases);
+  const retargeter = buildReferenceRetargeter({
+    isLink: (id) => index.linkIds.has(id),
+    aliases: new Map(plan.aliases.map(alias => [alias.legacyFileId, alias.linkId])),
+  });
+  const rowsRewritten = rewriteMainDbReferences(db, retargeter).reduce((sum, h) => sum + h.rewritten, 0);
+  logger.debug('Aliased the rehydrated vault\'s file rows', { mountPointId, ...plan.result, aliasesWritten, rowsRewritten });
+  return { aliasesWritten, rowsRewritten };
+}
+
+/** What {@link readdressRehydratedVault} did. */
+export interface RehydratedVaultReaddressResult {
+  itemsUpdated: number;
+  /** Set when anything failed (logged); the rehydrate itself has succeeded. */
+  warning: string | null;
+}
+
+/**
+ * Re-address a just-rehydrated character's item pictures (Wardrobe,
+ * Inventory, Atlas, Disguises) through every live alias. The boot step left
+ * an archived character's vault alone (a tombstone takes no write), so an
+ * item there may still hold a retired `files.id` in `imageFileId`; from
+ * refactor 4.17 Phase 5 such an id names nothing. An id with no alias is left
+ * as it is. Call once the character is live again, in the main process (it
+ * writes through the families' vault doors). Never throws: a failure is
+ * logged and answered as a warning, because the rehydrate has already
+ * succeeded and the picture can still be chosen again by hand.
+ */
+export async function readdressRehydratedVault(
+  characterId: string,
+  repos: RepositoryContainer = getRepositories(),
+): Promise<RehydratedVaultReaddressResult> {
+  try {
+    const character = await repos.characters.findById(characterId);
+    const mountPointId = character?.characterDocumentMountPointId ?? null;
+    if (!character || !mountPointId) {
+      logger.debug('Rehydrated character has no vault; no item pictures to re-address', { characterId });
+      return { itemsUpdated: 0, warning: null };
+    }
+    const planned = await aliasRehydratedVaultRows(mountPointId, repos);
+    const retargeter = await liveAliasRetargeter(repos);
+    const result = await rewriteStoreHeldReferences(retargeter, repos, {
+      characterVault: { characterId, mountPointId },
+    });
+    logger.info('Re-addressed a rehydrated character\'s item pictures', {
+      characterId,
+      mountPointId,
+      aliasesPlanned: planned.aliasesWritten,
+      mainDbRowsRewritten: planned.rowsRewritten,
+      itemsUpdated: result.itemsUpdated,
+      errors: result.errors,
+    });
+    return {
+      itemsUpdated: result.itemsUpdated,
+      warning: result.errors > 0
+        ? 'Some of this character\'s item pictures could not be re-addressed to their stored files; choose those pictures again if they do not show.'
+        : null,
+    };
+  } catch (error) {
+    logger.warn('Could not re-address a rehydrated character\'s item pictures', {
+      characterId,
+      error: getErrorMessage(error),
+    });
+    return {
+      itemsUpdated: 0,
+      warning: 'This character\'s item pictures could not be re-addressed to their stored files; choose those pictures again if they do not show.',
+    };
+  }
+}
+
 // ============================================================================
 // The step
 // ============================================================================
 
-/** The retargeter over every alias whose link exists now. */
-async function liveAliasRetargeter(repos: RepositoryContainer): Promise<ReferenceRetargeter> {
+/** The retargeter over every alias whose link exists now. Throws when the aliases cannot be read. */
+export async function liveAliasRetargeter(repos: RepositoryContainer): Promise<ReferenceRetargeter> {
   const aliases = await repos.docMountLinkAliases.findAllWithLiveLink();
   const live = new Set(aliases.map(a => a.linkId));
   return buildReferenceRetargeter({

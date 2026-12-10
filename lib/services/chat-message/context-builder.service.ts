@@ -5,6 +5,7 @@
  * including message formatting, file attachments, and context management.
  */
 
+import { findFileRowForId } from '@/lib/files/stored-file-ref'
 import { truncateText } from '@/lib/utils/truncate-text'
 import { isOffSceneMentionIntroduction } from '@/lib/services/host-notifications/off-scene-kinds'
 import { createServiceLogger } from '@/lib/logging/create-logger'
@@ -509,15 +510,16 @@ export function collectUnseenUserAttachmentsForCharacter(
  * Is a description of this image on file, so that describing it past the
  * request budget costs no vision call? Mirrors the reuse check in
  * `generateImageDescription`: a generated image's (revised) prompt, or a
- * stored description. The id may be a row's or the link it records; a
- * vault-stored image whose link no row records answers false. Never throws.
+ * stored description. The id is a link: its row is the one that records it,
+ * or whose alias names it (`findFileRowForId`); a vault-stored image no row
+ * describes answers false. Never throws.
  */
 async function hasPersistedImageDescription(
   repos: ReturnType<typeof getRepositories>,
   fileId: string,
 ): Promise<boolean> {
   try {
-    const entry = await repos.files.findByIdOrMountLinkId(fileId)
+    const entry = await findFileRowForId(fileId, repos)
     return !!(
       entry?.generationRevisedPrompt?.trim() ||
       entry?.generationPrompt?.trim() ||

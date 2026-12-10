@@ -14,6 +14,7 @@ import path from 'path';
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { writeLibraryFileBytes } from '@/lib/file-storage/library-file-writer';
+import { settleRestoredFileReferences, type RestoredFileRowId } from './stored-file-map';
 import { stripScenarioSeededSummary } from '@/lib/chat/scenario-seeded-summary';
 import { withConciergeModeFromLegacy } from '@/lib/services/dangerous-content/chat-override';
 import { makeCarriedStoreRowsResolver } from './carried-store-rows';
@@ -708,6 +709,9 @@ export async function restore(
       (data.docMountBlobs || []).map(b => [b.id, b.sha256] as const)
     );
 
+    // The `files` rows this restore wrote, for the reference re-address at 22p.
+    const restoredFileRows: RestoredFileRowId[] = [];
+
     // Re-ingest one user file's bytes through the bridges and record its row.
     // The bridges may transcode bytes (bitmaps → WebP), so the row takes the
     // post-bridge mime/size/sha256 rather than what the backup row claimed — a
@@ -752,6 +756,7 @@ export async function restore(
         { id: file.id, ...archivedTimestamps(file) }
       );
       filesRestored++;
+      restoredFileRows.push({ id: file.id, archivedId: originalFile.id });
     };
 
     // A project bound to its archived store (13) has no link to it until 22h,
@@ -784,6 +789,7 @@ export async function restore(
             { id: file.id, ...archivedTimestamps(file) }
           );
           filesRestored++;
+          restoredFileRows.push({ id: file.id, archivedId: originalFile.id });
           continue;
         }
 
@@ -1290,6 +1296,34 @@ export async function restore(
     } catch (error) {
       warnings.push(`Failed to restore the instance settings: ${error instanceof Error ? error.message : String(error)}`);
       moduleLogger.warn('Failed to restore the instance settings', { rows: instanceSettingRows.length, error });
+    }
+
+    // 22p. Stored-file references (refactor 4.17 Phase 5). A backup made
+    // before the 4.17 reference rewrite holds `files.id`s where references
+    // now hold link ids, and no migration will re-address them here: map each
+    // restored row to its link by the migration's rule, record its alias, and
+    // rewrite every holder (main database, project backgrounds, item
+    // pictures). A newer backup holds link ids already and is unchanged.
+    try {
+      const settled = await settleRestoredFileReferences(
+        restoredFileRows,
+        // The backup's own aliases (as restored), never the instance's table.
+        (data.docMountLinkAliases || []).filter(alias => DocMountLinkAliasSchema.safeParse(alias).success),
+      );
+      warnings.push(...settled.warnings);
+      moduleLogger.debug('Re-addressed restored stored-file references', {
+        restoredFiles: restoredFileRows.length,
+        mapped: settled.mapped,
+        viaCarriedAlias: settled.viaCarriedAlias,
+        unmapped: settled.unmapped,
+        aliasesWritten: settled.aliasesWritten,
+        rowsRewritten: settled.rowsRewritten,
+        projectsUpdated: settled.projectsUpdated,
+        itemsUpdated: settled.itemsUpdated,
+      });
+    } catch (error) {
+      warnings.push(`Failed to re-address restored file references: ${getErrorMessage(error)}`);
+      moduleLogger.warn('Failed to re-address restored file references', { error });
     }
 
     // 23. NPM plugins. A restore never installs plugin code: the backup's

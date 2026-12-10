@@ -37,7 +37,7 @@ import { importWardrobeHistory } from './import-wardrobe-history';
 import { importAvatarTimeline } from './import-avatar-timeline';
 import { importDisguiseTimeline } from './import-disguise-timeline';
 import { importHeldMail } from './import-held-mail';
-import { importWardrobeItemImages } from './import-wardrobe-images';
+import { importWardrobeItemImages, mapWardrobePictureLinks } from './import-wardrobe-images';
 import { importFiles } from './import-files';
 import {
   importPromptTemplates,
@@ -959,6 +959,37 @@ async function executeImportStrict(
       }
     }
 
+    // 7f-ii. General file library. Runs after projects (files remap
+    //    projectId) and after characters/chats (linkedTo resolution), and
+    //    before the avatar and disguise timelines and the reference remap,
+    //    which translate an older bundle's `files.id`s through the
+    //    `idMaps.storedFiles` entries this step adds (refactor 4.17 Phase 5). A `files` bundle
+    //    written before 4.17 also carries `folders`, rows of the legacy
+    //    folders table (since dropped): ignored.
+    if (data.files && data.files.length > 0) {
+      if (!data.mountPoints && data.folders && data.folders.length > 0) {
+        moduleLogger.debug('Ignoring legacy file-library folders in this bundle', {
+          count: data.folders.length,
+        });
+      }
+      const counts = await importFiles(
+        data.files,
+        options,
+        repos,
+        idMaps,
+        warnings
+      );
+      imported.files = counts.files;
+      skipped.files = counts.skipped;
+    }
+
+    // 7f-iii. Wardrobe pictures' exported `files.id`s, mapped to their
+    //    imported vault links before anything remaps a reference that names
+    //    one. The rows themselves are written after reconciliation, below.
+    if (data.characters && data.characters.length > 0) {
+      await mapWardrobePictureLinks(data.characters, idMaps);
+    }
+
     // 7g. Avatar timeline. After the chats, characters and document stores
     //    (whose id maps it reads). A timeline already live is never merged into.
     if (data.avatarTimeline && data.avatarTimeline.length > 0) {
@@ -1026,27 +1057,6 @@ async function executeImportStrict(
       imported.memories = counts.imported;
       skipped.memories = counts.skipped;
       importedMemoryRefs = counts.createdIds;
-    }
-
-    // 9. General file library. Runs after projects (files remap projectId)
-    //    and after characters/chats (linkedTo resolution). A `files` bundle
-    //    written before 4.17 also carries `folders`, rows of the legacy
-    //    folders table (since dropped): ignored.
-    if (data.files && data.files.length > 0) {
-      if (!data.mountPoints && data.folders && data.folders.length > 0) {
-        moduleLogger.debug('Ignoring legacy file-library folders in this bundle', {
-          count: data.folders.length,
-        });
-      }
-      const counts = await importFiles(
-        data.files,
-        options,
-        repos,
-        idMaps,
-        warnings
-      );
-      imported.files = counts.files;
-      skipped.files = counts.skipped;
     }
 
     // 10. Configuration-shaped types. None of these are referenced by id, so

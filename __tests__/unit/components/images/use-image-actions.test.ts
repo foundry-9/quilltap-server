@@ -106,6 +106,20 @@ describe('useImageActions — #260 (save an album picture by its link)', () => {
 
     expect(postedBody()).toEqual({ linkId: 'img-1' })
   })
+
+  it("set-as-avatar posts the image's linkId when it has one, not its id (refactor 4.17 Phase 5)", async () => {
+    // An Avatar Roll with no link of its own: `id` is its row id, `linkId` its album copy.
+    respond({ data: {} })
+    const { result } = renderHook(() => useImageActions({ ...image, id: 'row-roll', linkId: 'link-album' }, EMPTY))
+
+    await act(async () => {
+      await result.current.setAsAvatar('CHARACTER' as never, 'char-1')
+    })
+
+    const call = mockFetch.mock.calls.find(([url]) => url === '/api/v1/characters/char-1?action=avatar')
+    expect(call).toBeDefined()
+    expect(JSON.parse(String((call![1] as RequestInit).body))).toEqual({ imageId: 'link-album' })
+  })
 })
 
 describe('useImageActions — share', () => {

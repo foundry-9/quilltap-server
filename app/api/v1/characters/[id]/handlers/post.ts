@@ -15,10 +15,11 @@
  * POST /api/v1/characters/[id]?action=rehydrate - Bring an archived character back (refuses until WP B4)
  */
 
+import { readdressRehydratedVault } from '@/lib/startup/settle-legacy-file-references';
 import { NextRequest, NextResponse } from 'next/server';
 import { exists, enrichWithDefaultImage } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
-import { resolveStoredFileImage } from '@/lib/files/stored-file-ref';
+import { requireLinkIdField } from '@/lib/api/stored-file-field';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { notFound, badRequest, serverError, conflict } from '@/lib/api/responses';
@@ -212,28 +213,20 @@ function hydratedPostHandlers(
       const body = await req.json();
       const { imageId } = avatarSchema.parse(body);
 
-      // Validate image if provided. The id may be a stored file's link id or a
-      // `files.id` a client still holds; either resolves, and what is stored
-      // is always the link id (refactor 4.17, Phase 3).
+      // Validate image if provided: a stored file's link id and nothing else
+      // (refactor 4.17 Phase 5); any other id is a 400 naming the field.
       let storedImageId: string | null = null;
       if (imageId) {
-        const resolved = await resolveStoredFileImage(imageId, repos);
-
-        if (!resolved) {
-          return notFound('Image file');
+        const check = await requireLinkIdField(imageId, 'imageId', repos);
+        if (!check.ok) return check.response;
+        const mimeType = check.link.originalMimeType;
+        if (mimeType && !mimeType.startsWith('image/')) {
+          return badRequest(`Invalid file type. Expected an image, got ${mimeType}`);
         }
-
-        if (resolved.mimeType && !resolved.mimeType.startsWith('image/')) {
-          return badRequest(`Invalid file type. Expected an image, got ${resolved.mimeType}`);
-        }
-        // A legacy row no store holds keeps its own id until Phase 4's boot
-        // step files it (`unstored-row`).
-        storedImageId = resolved.linkId ?? resolved.id;
-        logger.debug('[Characters v1] Avatar choice resolved to its link', {
+        storedImageId = check.link.id;
+        logger.debug('[Characters v1] Avatar choice is a stored file', {
           characterId: id,
-          imageId,
-          linkId: resolved.linkId,
-          via: resolved.via,
+          linkId: storedImageId,
         });
       }
 
@@ -440,7 +433,13 @@ function hydratedPostHandlers(
     rehydrate: async () => {
       try {
         const result = await rehydrateCharacter(user.id, id);
+        // The boot step left the tombstone's vault alone: re-address its item
+        // pictures now it is live (refactor 4.17 Phase 5). Never fails the
+        // rehydrate; a failure is a warning.
+        const readdressed = await readdressRehydratedVault(id, repos);
+        if (readdressed.warning) result.warnings.push(readdressed.warning);
         logger.info('[Characters v1] Character rehydrated', {
+          itemPicturesReaddressed: readdressed.itemsUpdated,
           characterId: id,
           archiveBundleFileId: result.archiveBundleFileId,
           restored: result.restored,

@@ -8,8 +8,8 @@
  *   → { current, images: [{ fileId, url, thumbnailUrl, source, createdAt, prompt?, model? }] }
  * POST …?action=generate      body { imageProfileId? } → { image, current, prompt, profile, rerouted, trail }
  * POST …?action=upload        multipart `file` (+ `kind`)  → { image, current }
- * POST …?action=set-current   body { fileId }          → { current }
- * POST …?action=delete-image  body { fileId }          → { current }
+ * POST …?action=set-current   body { linkId }          → { current }
+ * POST …?action=delete-image  body { linkId }          → { current }
  * GET  …?action=save-targets                           → { albums }
  * POST …?action=save-to-store body { fileId, mountPointId, caption? }
  *

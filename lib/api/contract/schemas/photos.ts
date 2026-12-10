@@ -4,20 +4,16 @@
  * never disagree. Data layer: imports only `zod`.
  */
 import { z } from 'zod';
+import { linkIdField, refusedFileIdField } from '@/lib/schemas/stored-file-fields';
 
-export const saveSchema = z
-  .object({
-    fileId: z.string().min(1).optional(),
-    // An album picture (doc_mount_file_links.id) has no FileEntry (#260).
-    linkId: z.string().min(1).optional(),
-    caption: z.string().nullable().optional(),
-    tags: z.array(z.string()).optional(),
-    chatId: z.string().nullable().optional(),
-  })
-  .refine(
-    v => (v.fileId ? 1 : 0) + (v.linkId ? 1 : 0) === 1,
-    { message: 'Provide exactly one of fileId or linkId' }
-  );
+/** A stored file is named by its link id (#260); `fileId` is refused (refactor 4.17 Phase 5). */
+export const saveSchema = z.object({
+  linkId: linkIdField(),
+  ...refusedFileIdField,
+  caption: z.string().nullable().optional(),
+  tags: z.array(z.string()).optional(),
+  chatId: z.string().nullable().optional(),
+});
 
 /**
  * Describes what `GET /api/v1/photos` reads (`tag` may repeat); the handler

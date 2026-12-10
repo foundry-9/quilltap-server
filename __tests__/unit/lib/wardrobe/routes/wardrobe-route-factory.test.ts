@@ -1202,6 +1202,8 @@ describe('item pictures', () => {
       expect.anything(),
       'item-1',
       '0d2b7c1e-6a3f-4c8e-9b51-2f7e3a9d4c10',
+      // What the item stores now: an unchanged value is not a choice.
+      null,
     );
     expect(mockUpdate).not.toHaveBeenCalled();
   });

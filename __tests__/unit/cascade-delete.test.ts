@@ -386,8 +386,8 @@ describe('Cascade Delete Utilities', () => {
     })
   })
 
-  describe('findExclusiveImagesForCharacter with a disk-keyed legacy row (until Phase 4)', () => {
-    it('still lists an exclusive avatar no store holds, judged by its row', async () => {
+  describe('findExclusiveImagesForCharacter with a reference that names no link (Phase 5)', () => {
+    it('lists nothing for an avatar no store holds: its reference names nothing, and no row is read', async () => {
       const character = { ...createMockCharacter('char-1'), defaultImageId: 'disk-img', avatarOverrides: [] }
       const diskRow = { ...createMockFile('disk-img', ['char-1']), storageKey: 'disk-img/portrait.jpg' }
       const sharedRow = { ...createMockFile('disk-shared', ['char-1', 'chat-9']), storageKey: 'disk-shared/x.jpg' }
@@ -407,8 +407,8 @@ describe('Cascade Delete Utilities', () => {
 
       const result = await findExclusiveImagesForCharacter('char-1')
 
-      // The exclusive row is listed for deletion; the one another chat holds is not.
-      expect(result).toEqual([{ id: 'disk-img', linkId: null, characterId: 'char-1', file: diskRow }])
+      // A `files.id` reference no longer resolves, so nothing is listed for deletion.
+      expect(result).toEqual([])
     })
   })
 

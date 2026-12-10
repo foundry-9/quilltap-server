@@ -26,7 +26,7 @@ import {
 } from '@/lib/photos/keep-image-markdown';
 import { isPhotosRelativePath, PHOTOS_FOLDER } from '@/lib/photos/photos-paths';
 import { saveImageToAlbum, SaveImageToAlbumError } from '@/lib/photos/save-image-to-album';
-import { findUnstoredLegacyRow, resolveStoredFile } from '@/lib/files/stored-file-ref';
+import { findFileRowForId, resolveStoredFile } from '@/lib/files/stored-file-ref';
 import type { FileEntry } from '@/lib/schemas/file.types';
 import { generateEmbeddingForUser } from '@/lib/embedding/embedding-service';
 import { searchDocumentChunks } from '@/lib/mount-index/document-search';
@@ -418,18 +418,6 @@ export async function handleShowImage(
       via: named.via,
       keptLinkId: link?.id ?? null,
     });
-  } else if (!named) {
-    // A legacy row no store holds (until Phase 4's boot step files it) is
-    // shown through the kept copy of its bytes, as before 4.17.
-    const row = await findUnstoredLegacyRow(input.uuid, repos);
-    if (row && row.category === 'IMAGE' && row.sha256) {
-      const collision = await findExistingPhotosLinkBySha(vault.mountPointId, row.sha256);
-      link = collision ? await repos.docMountFileLinks.findByIdWithContent(collision.id) : null;
-      logger.debug('show_image looked for a kept copy of an unstored legacy row', {
-        uuid: input.uuid,
-        keptLinkId: link?.id ?? null,
-      });
-    }
   }
 
   if (!link) {
@@ -507,26 +495,21 @@ export async function handleShowImage(
 /**
  * Resolve a describe_image uuid to the stored file it names
  * (`resolveStoredFile`, from the model's text) and the `files` row that
- * describes it: the row recording that link (or, for an older `files.id`, the
- * row itself), else a row for the same bytes by sha256. Album membership is
+ * describes it: the row recording that link (or, for a retired `files.id`
+ * read through its alias, the row itself), else a row for the same bytes by
+ * sha256. Album membership is
  * deliberately NOT required — a character may want to look at an image they
  * have not filed, which was the whole trap.
  */
-async function resolveDescribableFileEntry(uuid: string): Promise<{ entry: FileEntry; linkId: string | null } | null> {
+async function resolveDescribableFileEntry(uuid: string): Promise<{ entry: FileEntry; linkId: string } | null> {
   const repos = getRepositories();
   const resolved = await resolveStoredFile(uuid, repos, { fromText: true });
   if (!resolved) {
-    // A legacy row no store holds is described from the row, as before 4.17,
-    // until Phase 4's boot step files it into a store.
-    const row = await findUnstoredLegacyRow(uuid, repos);
-    if (row && row.category === 'IMAGE') {
-      logger.debug('describe_image describes an unstored legacy row', { uuid });
-      return { entry: row, linkId: null };
-    }
+    logger.debug('describe_image uuid names no stored file', { uuid });
     return null;
   }
 
-  const own = await repos.files.findByIdOrMountLinkId(uuid);
+  const own = await findFileRowForId(uuid, repos);
   if (own && own.category === 'IMAGE') return { entry: own, linkId: resolved.linkId };
 
   if (resolved.link.sha256) {

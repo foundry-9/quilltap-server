@@ -111,8 +111,10 @@ interface FakeWorld {
 
 /**
  * Every `files` row's bytes are a blob in the uploads store, held by a link of
- * their own (`held-<rowId>`): what `resolveStoredFile` reaches a `files.id`
- * through. A row that records its link (`mountLinkId`) is held by that one.
+ * their own (`held-<rowId>`). A row that records its link (`mountLinkId`) is
+ * held by that one. From refactor 4.17 Phase 5 a stored reference names that
+ * link; a `files.id` resolves only from text, through its alias (every
+ * mount-blob row has one here, as the Phase 4 migration left them).
  */
 function heldLinkOf(row: FileEntry) {
   return {
@@ -134,7 +136,9 @@ function makeRepos(world: FakeWorld): RepositoryContainer {
     ...f,
     storageKey: f.storageKey ?? `mount-blob:${MOUNT_STORE}:blob-${f.id}`,
   }));
-  const links = [...(world.links ?? []), ...files.filter((f) => f.mountLinkId).map(heldLinkOf)];
+  const storedRows = files.filter((f) => f.storageKey.startsWith('mount-blob:'));
+  const links = [...(world.links ?? []), ...storedRows.map(heldLinkOf)];
+  const aliases = new Map(storedRows.map((f) => [f.id, heldLinkOf(f).id]));
   const blobs = world.blobs ?? [];
   const characters = world.characters ?? [];
 
@@ -160,10 +164,7 @@ function makeRepos(world: FakeWorld): RepositoryContainer {
     },
     docMountFileLinks: {
       findByIdWithContent: jest.fn(async (id: string) => links.find((l) => l.id === id) ?? null),
-      findByFileId: jest.fn(async (fileId: string) => {
-        const held = files.filter((f) => `content-${f.id}` === fileId && !f.mountLinkId).map(heldLinkOf);
-        return [...links.filter((l) => l.fileId === fileId), ...held];
-      }),
+      findByFileId: jest.fn(async (fileId: string) => links.filter((l) => l.fileId === fileId)),
       findByMountPointAndPath: jest.fn(
         async (mountPointId: string, relativePath: string) =>
           links.find((l) => l.mountPointId === mountPointId && l.relativePath === relativePath) ??
@@ -180,6 +181,9 @@ function makeRepos(world: FakeWorld): RepositoryContainer {
     },
     docMountDocuments: {
       findByFileId: jest.fn(async () => null),
+    },
+    docMountLinkAliases: {
+      findLinkIdByLegacyFileId: jest.fn(async (id: string) => aliases.get(id) ?? null),
     },
     // Backs getPhotoLinkSummaryBySha256; an empty index means no linkers,
     // which is the ordinary case for a freshly generated image.
@@ -415,15 +419,15 @@ describe('listChatGallery — the nine ways an image reaches a chat', () => {
     const repos = makeRepos({
       chat: chat({
         characterAvatars: {
-          [CHAR_A]: { imageId: 'av-reused', generatedAt: '2026-09-05T00:00:00.000Z' },
+          [CHAR_A]: { imageId: 'link-av-reused', generatedAt: '2026-09-05T00:00:00.000Z' },
         },
       }),
       characters: [
         character({
           id: CHAR_A,
           avatarOverrides: [
-            { chatId: CHAT_ID, imageId: 'av-reused' },
-            { chatId: 'other-chat', imageId: 'av-reused' },
+            { chatId: CHAT_ID, imageId: 'link-av-reused' },
+            { chatId: 'other-chat', imageId: 'link-av-reused' },
           ],
         }),
         character({ id: CHAR_B }),
@@ -432,6 +436,7 @@ describe('listChatGallery — the nine ways an image reaches a chat', () => {
         // Painted for another chat; the cache hit never linked it here.
         file({
           id: 'av-reused',
+          mountLinkId: 'link-av-reused',
           source: 'GENERATED',
           linkedTo: ['other-chat', CHAR_A],
           createdAt: '2026-09-01T00:00:00.000Z',
@@ -453,7 +458,8 @@ describe('listChatGallery — the nine ways an image reaches a chat', () => {
     expect(avatars).toHaveLength(2);
     // Sorted by when this chat put it on, not when it was first painted.
     expect(avatars[0]).toMatchObject({
-      id: 'av-reused',
+      id: 'link-av-reused',
+      idKind: 'link',
       isCurrent: true,
       deletable: false,
       characterId: CHAR_A,
@@ -462,13 +468,13 @@ describe('listChatGallery — the nine ways an image reaches a chat', () => {
     expect(avatars[1]).toMatchObject({ id: 'av-first', isCurrent: false, deletable: true });
   });
 
-  it('#8 the cast portraits — one legacy file id, one vault link id, neither deletable', async () => {
+  it('#8 the cast portraits — an upload\'s link and a vault link, neither deletable', async () => {
     const repos = makeRepos({
       characters: [
-        character({ id: CHAR_A, name: 'Amelia', defaultImageId: 'legacy-file' }),
+        character({ id: CHAR_A, name: 'Amelia', defaultImageId: 'link-upload' }),
         character({ id: CHAR_B, name: 'Bertie', defaultImageId: 'vault-link' }),
       ],
-      files: [file({ id: 'legacy-file', linkedTo: [] })],
+      files: [file({ id: 'upload-file', mountLinkId: 'link-upload', linkedTo: [] })],
       links: [
         {
           id: 'vault-link',
@@ -486,7 +492,7 @@ describe('listChatGallery — the nine ways an image reaches a chat', () => {
     const portraits = bySource(entries, 'portrait');
 
     expect(portraits).toHaveLength(2);
-    expect(portraits.map((p) => p.idKind).sort()).toEqual(['file', 'link']);
+    expect(portraits.map((p) => p.idKind)).toEqual(['link', 'link']);
     expect(portraits.every((p) => p.isCurrent && !p.deletable)).toBe(true);
     expect(portraits.map((p) => p.characterName).sort()).toEqual(['Amelia', 'Bertie']);
   });
@@ -513,36 +519,22 @@ describe('listChatGallery — the nine ways an image reaches a chat', () => {
     });
   });
 
-  it('#9 (4.17) a prose reference to a disk-keyed legacy row is still shown, from the row', async () => {
-    // No store holds a `files/`-keyed row, so the resolver answers nothing;
-    // the gallery shows it from its own byte route until Phase 4 files it.
+  it('#9 (Phase 5) a prose reference to a row no store holds and no alias names is not shown', async () => {
     const repos = makeRepos({
       files: [file({ id: 'disk-file', linkedTo: [], storageKey: 'disk-file/map.webp' })],
       events: [message({ id: 'msg-5', content: 'The chart, again. ![map](/api/v1/files/disk-file)' })],
     });
 
-    const entries = await listChatGallery(CHAT_ID, repos);
-
-    expect(entries).toHaveLength(1);
-    expect(entries[0]).toMatchObject({
-      id: 'disk-file',
-      idKind: 'file',
-      url: '/api/v1/files/disk-file',
-      source: 'inline',
-      messageId: 'msg-5',
-    });
+    expect(await listChatGallery(CHAT_ID, repos)).toEqual([]);
   });
 
-  it('#8 (4.17) a cast portrait that is a disk-keyed legacy row is still shown, from the row', async () => {
+  it('#8 (Phase 5) a cast portrait that is a files.id names nothing and is not shown', async () => {
     const repos = makeRepos({
       characters: [character({ id: CHAR_A, name: 'Amelia', defaultImageId: 'disk-portrait' })],
       files: [file({ id: 'disk-portrait', linkedTo: [], storageKey: 'disk-portrait/amelia.webp' })],
     });
 
-    const portraits = bySource(await listChatGallery(CHAT_ID, repos), 'portrait');
-
-    expect(portraits).toHaveLength(1);
-    expect(portraits[0]).toMatchObject({ id: 'disk-portrait', idKind: 'file', url: '/api/v1/files/disk-portrait' });
+    expect(bySource(await listChatGallery(CHAT_ID, repos), 'portrait')).toEqual([]);
   });
 
   it('#9 a relative Markdown path resolves against the author’s own vault', async () => {
@@ -641,16 +633,16 @@ describe('listChatGallery — dedup, ordering and ownership', () => {
 
   it('sorts newest first and lands portraits at the end of the roll', async () => {
     const repos = makeRepos({
-      characters: [character({ id: CHAR_A, defaultImageId: 'p-file', createdAt: '2026-01-01T00:00:00.000Z' })],
+      characters: [character({ id: CHAR_A, defaultImageId: 'link-p-file', createdAt: '2026-01-01T00:00:00.000Z' })],
       files: [
-        file({ id: 'p-file', linkedTo: [] }),
+        file({ id: 'p-file', mountLinkId: 'link-p-file', linkedTo: [] }),
         file({ id: 'newer', createdAt: '2026-09-05T00:00:00.000Z' }),
         file({ id: 'older', createdAt: '2026-09-04T00:00:00.000Z' }),
       ],
     });
 
     const entries = await listChatGallery(CHAT_ID, repos);
-    expect(entries.map((e) => e.id)).toEqual(['newer', 'older', 'p-file']);
+    expect(entries.map((e) => e.id)).toEqual(['newer', 'older', 'link-p-file']);
   });
 
   it('skips a removed participant’s portrait', async () => {
@@ -688,9 +680,9 @@ describe('listChatGallery — dedup, ordering and ownership', () => {
 describe('getChatGallery', () => {
   it('tallies the roll by source and totals it', async () => {
     const repos = makeRepos({
-      characters: [character({ id: CHAR_A, defaultImageId: 'p-file' })],
+      characters: [character({ id: CHAR_A, defaultImageId: 'link-p-file' })],
       files: [
-        file({ id: 'p-file', linkedTo: [] }),
+        file({ id: 'p-file', mountLinkId: 'link-p-file', linkedTo: [] }),
         file({ id: 'upload-3' }),
         file({ id: 'gen-3', source: 'GENERATED' }),
       ],

@@ -518,7 +518,7 @@ export function createWardrobeItemHandlers<P extends Params & { itemId: string }
 
     const { archived, ...fields } = updateWardrobeSchema.parse(await req.json());
 
-    const imageError = await imageChoiceError(ctx.repos, current.id, fields.imageFileId);
+    const imageError = await imageChoiceError(ctx.repos, current.id, fields.imageFileId, current.imageFileId ?? null);
     if (imageError) return badRequest(imageError);
 
     let item: WardrobeItem | null;

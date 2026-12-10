@@ -2,7 +2,8 @@
  * Character photo gallery API v1 — Collection endpoint
  *
  * GET  /api/v1/characters/[id]/photos     List photos in the character's vault `photos/` folder
- * POST /api/v1/characters/[id]/photos     Upload a new photo (multipart/form-data: file, caption?, tags?)
+ * POST /api/v1/characters/[id]/photos     Upload a new photo (multipart/form-data: file, caption?, tags?),
+ *                                          or save a stored file by link (JSON: { linkId, caption?, tags? })
  *
  * Phase 3 of the photo-albums work — Aurora's `EmbeddedPhotoGallery` reads
  * this endpoint instead of the legacy `/api/v1/images` + CHARACTER-tag
@@ -19,11 +20,11 @@ import { logger } from '@/lib/logger';
 import { successResponse, created, badRequest, notFound, serverError } from '@/lib/api/responses';
 import {
   saveToCharacterGallery,
-  saveFileToCharacterGallery,
   saveLinkToCharacterGallery,
   listCharacterGallery,
 } from '@/lib/photos/character-gallery-service';
-import { findUnstoredLegacyRow, resolveStoredFile } from '@/lib/files/stored-file-ref';
+import { resolveStoredFile } from '@/lib/files/stored-file-ref';
+import { linkIdField, refusedFileIdField } from '@/lib/schemas/stored-file-fields';
 
 export const GET = createContextParamsHandler<{ id: string }>(
   async (req: NextRequest, { repos }, { id }) => {
@@ -62,17 +63,13 @@ export const GET = createContextParamsHandler<{ id: string }>(
   }
 );
 
-const saveByIdSchema = z
-  .object({
-    fileId: z.string().min(1).optional(),
-    linkId: z.string().min(1).optional(),
-    caption: z.string().nullable().optional(),
-    tags: z.array(z.string()).optional(),
-  })
-  .refine(
-    v => (v.fileId ? 1 : 0) + (v.linkId ? 1 : 0) === 1,
-    { message: 'Provide exactly one of fileId or linkId' }
-  );
+// A stored file is named by its link id; `fileId` is refused (refactor 4.17 Phase 5).
+const saveByIdSchema = z.object({
+  linkId: linkIdField(),
+  ...refusedFileIdField,
+  caption: z.string().nullable().optional(),
+  tags: z.array(z.string()).optional(),
+});
 
 export const POST = createContextParamsHandler<{ id: string }>(
   async (req: NextRequest, { repos }, { id }) => {
@@ -88,28 +85,12 @@ export const POST = createContextParamsHandler<{ id: string }>(
           return badRequest(parsed.error.issues.map(i => i.message).join('; '));
         }
 
-        // Either field may hold a link id or a `files.id`; both resolve to
-        // the link that holds the picture, which is what is saved.
-        const requestedId = (parsed.data.linkId ?? parsed.data.fileId)!;
+        // The link that holds the picture is what is saved.
+        const requestedId = parsed.data.linkId;
         const resolved = await resolveStoredFile(requestedId, repos);
         if (!resolved) {
-          // A legacy row no store holds is copied in from the row's bytes, as
-          // before 4.17, until Phase 4's boot step files it into a store.
-          if (await findUnstoredLegacyRow(requestedId, repos)) {
-            logger.debug('[Characters/Photos v1] Saving an unstored legacy row to the album', {
-              characterId: id,
-              requestedId,
-            });
-            const fromRow = await saveFileToCharacterGallery({
-              characterId: id,
-              fileId: requestedId,
-              caption: parsed.data.caption ?? null,
-              tags: parsed.data.tags,
-              repos,
-            });
-            return created(fromRow);
-          }
-          return badRequest(`Image not found: ${requestedId}`);
+          logger.debug('[Characters/Photos v1] Save refused: linkId names no stored file', { characterId: id, requestedId });
+          return badRequest(`linkId must be a stored file's link id; ${requestedId} is not one`);
         }
         logger.debug('[Characters/Photos v1] Saving a stored file to the album', {
           characterId: id,

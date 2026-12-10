@@ -71,7 +71,7 @@ export const NoAtlasImageProfileError = atlasEntryImages.NoProfileError;
 export const AtlasImageGenerationError = atlasEntryImages.GenerationError;
 
 /** The entry's pictures, as the gallery shows them. */
-export function listAtlasEntryImageSummaries(repos: Pick<RepositoryContainer, 'files'>, entryId: string): Promise<AtlasImageSummary[]> {
+export function listAtlasEntryImageSummaries(repos: Pick<RepositoryContainer, 'files' | 'docMountLinkAliases' | 'docMountFileLinks'>, entryId: string): Promise<AtlasImageSummary[]> {
   return atlasEntryImages.listShown(repos, { id: entryId } as AtlasRecord);
 }
 

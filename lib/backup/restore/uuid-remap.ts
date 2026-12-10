@@ -176,6 +176,20 @@ function buildWardrobeItemIdRemap(
   return map;
 }
 
+/**
+ * The ids an item's `imageFileId` may hold that the backup carries a row for:
+ * a link id (from 4.17 on) or, in a backup from before then, a `files.id`.
+ * Either is issued a new id in new-account mode, and the pointer follows it;
+ * a `files.id` is then re-addressed to its link at the end of the restore
+ * (`settleRestoredFileReferences`).
+ */
+function storedFilePointerIds(original: BackupData): Set<string> {
+  return new Set([
+    ...(original.files || []).map((f) => f.id),
+    ...(original.docMountFileLinks || []).map((l) => l.id),
+  ]);
+}
+
 /** One wardrobe item whose current-picture pointer must follow its file's new id. */
 export interface WardrobeImagePointerFix {
   /** The item's mount, already remapped. */
@@ -184,7 +198,7 @@ export interface WardrobeImagePointerFix {
   sourceMountPointId: string;
   /** The item's id in the restored instance. */
   itemId: string;
-  /** The picture's remapped `files` id. */
+  /** The picture's remapped id (a link id, or a pre-4.17 backup's `files.id`). */
   imageFileId: string;
 }
 
@@ -202,7 +216,7 @@ export function planWardrobeImagePointerFixes(
   original: BackupData,
   remapper: UuidRemapper
 ): WardrobeImagePointerFix[] {
-  const fileIds = new Set((original.files || []).map((f) => f.id));
+  const fileIds = storedFilePointerIds(original);
   const itemIdRemap = buildWardrobeItemIdRemap(original, remapper);
   const contentByFileId = new Map<string, unknown>(
     (original.docMountDocuments || []).map((doc) => [doc.fileId, doc.content])
@@ -317,7 +331,7 @@ export interface ItemImagePointerFix {
   sourceMountPointId: string;
   /** The item's id (unchanged by the remap). */
   itemId: string;
-  /** The picture's remapped `files` id. */
+  /** The picture's remapped id (a link id, or a pre-4.17 backup's `files.id`). */
   imageFileId: string;
 }
 
@@ -332,7 +346,7 @@ export function planItemImagePointerFixes(
   remapper: UuidRemapper,
   kind: ItemFileKind,
 ): ItemImagePointerFix[] {
-  const fileIds = new Set((original.files || []).map((f) => f.id));
+  const fileIds = storedFilePointerIds(original);
   const fixes: ItemImagePointerFix[] = [];
   for (const { link, id, imageFileId } of itemFileDocuments(original, kind)) {
     if (typeof imageFileId !== 'string' || !fileIds.has(imageFileId)) continue;

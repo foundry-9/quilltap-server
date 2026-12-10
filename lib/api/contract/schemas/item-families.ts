@@ -4,12 +4,13 @@
  * item's images, an owner's linked stores and one scenario file.
  *
  * `itemImagesContainerQuerySchema`, `itemImagesGenerateBodySchema`,
- * `itemImageFileIdBodySchema` and `linkMountPointSchema` are the objects the
+ * `itemImageLinkIdBodySchema` and `linkMountPointSchema` are the objects the
  * factories parse with. The `…Query` objects describe what a factory reads one
  * parameter at a time; it does not parse with them.
  * Data layer: imports only `zod`.
  */
 import { z } from 'zod';
+import { linkIdField, refusedFileIdField } from '@/lib/schemas/stored-file-fields';
 
 const optionalString = () => z.string().optional();
 
@@ -26,7 +27,11 @@ export const itemImagesContainerQuerySchema = z
 
 export const itemImagesGenerateBodySchema = z.object({ imageProfileId: z.string().min(1).nullable().optional() });
 
-export const itemImageFileIdBodySchema = z.object({ fileId: z.string().min(1, 'fileId is required') });
+/**
+ * One of an item's pictures, by its link id (`link-image`, `set-current`,
+ * `delete-image`); `fileId` is refused (refactor 4.17 Phase 5).
+ */
+export const itemImageLinkIdBodySchema = z.object({ linkId: linkIdField(), ...refusedFileIdField });
 
 // ---------------------------------------------------------------------------
 // Owner mount links (`lib/mount-index/owner-mount-links-routes.ts`)

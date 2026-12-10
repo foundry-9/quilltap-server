@@ -318,7 +318,7 @@ export function createInventoryItemHandlers<P extends Params & { itemId: string 
     const found = await findRecord(ctx, params);
     if (!found.ok) return found.response;
     const body = updateInventorySchema.parse(await req.json());
-    if (body.imageFileId !== undefined) await assertInventoryImageChoice(ctx.repos, found.record.id, body.imageFileId);
+    if (body.imageFileId !== undefined) await assertInventoryImageChoice(ctx.repos, found.record.id, body.imageFileId, found.record.imageFileId ?? null);
     const record = await updateInventoryItem(ctx.repos, found.location, found.record, body, projectContextOf(req));
     // An archive puts the object away for everyone who carries it, as the
     // inventory_archive tool does for its character: left in a carried set, a

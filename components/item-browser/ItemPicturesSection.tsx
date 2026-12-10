@@ -92,7 +92,7 @@ export function ItemPicturesSection({ spec, container, itemId, itemTitle }: Item
   // drawn (and paid for) again — so ask first, as the Wardrobe does (#311).
   const deleteImage = async (fileId: string) => {
     if (!(await showConfirmation('Take this picture down for good? It cannot be rehung.'))) return
-    imageAction('delete', 'delete-image', { fileId })
+    imageAction('delete', 'delete-image', { linkId: fileId })
   }
   const inherited = images.some((image) => image.inherited)
   const headingId = spec.headingIdPrefix ? `${spec.headingIdPrefix}-${itemId}` : undefined
@@ -158,7 +158,7 @@ export function ItemPicturesSection({ spec, container, itemId, itemTitle }: Item
                     type="button"
                     className="qt-button-ghost qt-button-sm"
                     disabled={image.fileId === current || busy !== null}
-                    onClick={() => imageAction('current', 'set-current', { fileId: image.fileId })}
+                    onClick={() => imageAction('current', 'set-current', { linkId: image.fileId })}
                   >
                     {image.fileId === current ? 'Current' : 'Use'}
                   </button>

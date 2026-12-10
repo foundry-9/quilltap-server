@@ -100,5 +100,6 @@ describe('the region', () => {
     expect(typeOf({ type: 'array', items: { type: 'number' } })).toBe('number[]')
     expect(typeOf({ anyOf: [{ type: 'string' }, { type: 'null' }] })).toBe('string | null')
     expect(typeOf({})).toBe('any')
+    expect(typeOf({ not: {} })).toBe('refused (400)')
   })
 })

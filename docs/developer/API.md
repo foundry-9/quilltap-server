@@ -262,6 +262,7 @@ Routes: [`characters`](#characters).
 - `POST /api/v1/characters?action=import` takes a multipart `file` (a SillyTavern PNG card or a `.json` file) or a JSON body (`{ characterData }` or the card object itself). A PNG card's image becomes the new character's avatar in its vault.
 - `?action=ai-wizard` generates `name` first when it is requested; the other fields then run in parallel, at most `characterGeneration.maxParallelCalls` at a time (`GET /api/v1/settings/character-generation`). `generated` lists fields in request order.
 - `?action=ai-wizard-stream` sends one `data: {...}` line per wizard progress event and closes when generation finishes. Several `field_start` events can arrive before the first `field_complete` / `field_error`, and fields settle in any order.
+- On both wizard actions `imageId` and `documentId` are stored files' link ids (an upload or a gallery entry answers one); any other id is a 400 naming the field.
 
 #### Built-in reset
 
@@ -319,12 +320,12 @@ Routes: [`characters`](#characters).
 
 #### Photos
 
-- The gallery lives in the vault's `photos/` folder (`lib/photos/character-gallery-service.ts`), separate from per-chat albums. `POST /api/v1/characters/[id]/photos` takes multipart (`file`, optional `caption`, repeated `tags`) or JSON with exactly one of `fileId` / `linkId` (plus `caption`, `tags`) to copy an existing image in; either field may hold a link id or a `files.id`.
+- The gallery lives in the vault's `photos/` folder (`lib/photos/character-gallery-service.ts`), separate from per-chat albums. `POST /api/v1/characters/[id]/photos` takes multipart (`file`, optional `caption`, repeated `tags`) or JSON with `linkId` (plus `caption`, `tags`) to copy an existing stored file in. `linkId` must be a link id; any other id, or a `fileId` field, is a 400 naming the field.
 - `DELETE /api/v1/characters/[id]/photos/[linkId]` takes the mount-file link id. It nulls `defaultImageId` and any `avatarOverrides[].imageId` that named the photo.
 
 #### Avatar rolls
 
-- A roll is a cached portrait for one combination of outfit, provider, image profile and model (`lib/photos/avatar-rolls-service.ts`). Membership is `files.generationKey` set plus the character's id in `files.tags`, never a path. Listed newest first; each entry's `linkId` is the roll's own link (the id a chat or character should hold), `fileId` its row, and `albumLinkId` is non-null when the bytes are already in `photos/`.
+- A roll is a cached portrait for one combination of outfit, provider, image profile and model (`lib/photos/avatar-rolls-service.ts`). Membership is `files.generationKey` set plus the character's id in `files.tags`, never a path. Listed newest first; each entry's `linkId` is the roll's own link (the id a chat or character should hold: the link its row records, else its row's alias link, else a link in the row's store holding its bytes), `fileId` its row, and `albumLinkId` is non-null when the bytes are already in `photos/`.
 - `save-to-album` is idempotent: a roll already in the album answers its existing `linkId` with `alreadyInAlbum: true`. `set-avatar` saves to the album if needed and points `defaultImageId` at the album link, not the `files` row (every avatar pointer is a link id).
 - `DELETE /api/v1/characters/[id]/avatar-rolls/[fileId]` takes the roll's link id or row id. It first scrubs `chats.characterAvatars`, `avatarOverrides` and a legacy `defaultImageId` naming the file, then drops only the roll's own link and the cache row. An album copy of the same bytes is never removed. Answers `{ deleted, blobRemoved, chatsScrubbed, keptInAlbum }`.
 
@@ -684,7 +685,7 @@ Routes: [`files`](#files). The file library addresses content by file id and car
 
 #### Ids
 
-A stored file's id is its document-store link id (`doc_mount_file_links.id`). Every route here that answers a file answers that id as `id` (and the row's own id as `fileId` where a row exists), and every byte URL it builds is `/api/v1/files/<linkId>`. Until the 4.17 reference rewrite (refactor Phase 4) has run, references written earlier hold a `files.id`, so every route that takes an id in its path or body accepts either: `resolveStoredFile` (`lib/files/stored-file-ref.ts`) finds a link by its id, else a `files` row and the link that holds its bytes. An old row no store holds (bytes under a `files/` key) is still answered from the row, by its own id and `/api/v1/files/<files.id>`, until Phase 4 files it into a store. A route that stores a reference (character `?action=avatar`, chat `?action=set-avatar`, story backgrounds, the profile avatar) stores the resolved link id whichever id it was sent.
+A stored file's id is its document-store link id (`doc_mount_file_links.id`). Every route here that answers a file answers that id as `id` (and the row's own id as `fileId` where a row exists; for a row that records no link, the id is its alias's link, and only a row no link holds answers its own id in both), and every byte URL it builds is `/api/v1/files/<linkId>`. From refactor 4.17 Phase 5 a reference names a link id and nothing else: `resolveStoredFile` (`lib/files/stored-file-ref.ts`) finds a link by its id and answers nothing for a `files.id`. Only the byte routes (`/api/v1/files/[id]`, `/api/v1/images/[id]`) still take an old `files.id` from a pasted URL or quoted prose, through its alias (`doc_mount_link_aliases`). A route that stores a reference (character `?action=avatar`, chat `?action=set-avatar`, the profile avatar, an item's picture, a message's attachments, a project's files, a gallery save) refuses an id that is not a link's with a 400 whose message names the body field, and a body that still sends the retired `fileId` (or `fileIds`) field is a 400 naming that field: send `linkId` (or `linkIds`).
 
 #### Upload
 
@@ -784,7 +785,7 @@ In `POST /api/v1/images?action=generate`, `options.orientation` (`portrait` | `l
 
 #### Ids
 
-Every image this resource answers is named by its link id: `GET /api/v1/images` entries' `id` is the link id (`fileId` is the row's), `POST` (upload, import and `?action=generate`) answers link ids, and `GET /api/v1/images/[id]` answers `id` and `linkId` as the link id and `fileId` as the row's. `[id]` accepts a link id or a `files.id` (see [Notes: files](#notes-files)); `DELETE` counts a picture's uses under both before it removes the row.
+Every image this resource answers is named by its link id: `GET /api/v1/images` entries' `id` is the link id (`fileId` is the row's; the link is the one the row records while it exists, else the row's alias's link, and only a row with neither answers its row id), and `_count` counts references to either id, `POST` (upload, import and `?action=generate`) answers link ids, and `GET /api/v1/images/[id]` answers `id` and `linkId` as the link id and `fileId` as the row's. `[id]` accepts a link id, or an old `files.id` through its alias (see [Notes: files](#notes-files)); for a link id it finds the row that records it or whose alias names it. `DELETE` counts a picture's uses under both before it removes the row and its bytes.
 
 #### Album link ids
 
@@ -874,6 +875,7 @@ Routes: [`messages`](#messages).
 
 #### Sending and the stream
 
+- Attachments go in `linkIds`, each a stored file's link id (the composer's upload answers one). An id that names no link is a 400 naming `linkIds`; the retired `fileIds` field is a 400 naming it.
 - `isEstablishedFact: true` posts the operator's line as an established fact: stored on the USER row as `chat_messages.isEstablishedFact` and framed for every model at read time by `lib/chat/established-fact.ts`. It is a 400 with non-empty `targetParticipantIds` (a fact is public) or empty `content`.
 - The reply is SSE. Each `data:` line is one Salon stream frame, a union on `kind` defined and validated in `lib/chat/stream-frames.ts` (clients parse through `parseFrame`). Keep-alives are SSE comments (`: keep-alive`). A short turn looks like:
 
@@ -1000,7 +1002,7 @@ Routes: [`photos`](#photos). Service: `lib/photos/user-gallery-service.ts`.
 
 - The gallery is a roll-up of the `photos/` folder in every enabled non-character store, deduped by SHA-256. Saves land in `<userUploadsMountPointId>/photos/`. Character vaults are left out; each is its character's own album.
 - `GET /api/v1/photos` with `album=<mountPointId>` lists that one store's `photos/` folder instead, character vaults included; 404 for an unknown or disabled album. `?action=albums` leaves out archived character vaults.
-- `POST /api/v1/photos` takes exactly one of `fileId` or `linkId`; both or neither is a 400. Either field may hold a link id or a `files.id` (the image viewer sends `linkId` with whichever id it was given). Saving the same bytes twice is refused.
+- `POST /api/v1/photos` takes `linkId`, a stored file's link id; any other id is a 400 naming `linkId`, and a `fileId` field is a 400 naming `fileId`. Saving the same bytes twice is refused.
 - `[id]` is a `doc_mount_file_links.id` (the `linkId` from list or save). DELETE refuses a link in a character vault; use `DELETE /api/v1/characters/[id]/photos/[linkId]`. It cascades to chunks, and garbage collection drops the file row when this was its last link.
 
 ### Notes: plugins
@@ -1038,7 +1040,7 @@ Routes: [`photos`](#photos). Service: `lib/photos/user-gallery-service.ts`.
 
 #### Files and delete
 
-- `?action=list-files` lists the linked primary document store's files (each with `mountPointId` and `relativePath`) when there is one; otherwise it filters the legacy files table by `projectId`.
+- `?action=list-files` lists the linked primary document store's files (each with `mountPointId` and `relativePath`) when there is one; otherwise it filters the legacy files table by `projectId`, answering each row by its link id (recorded, else its alias's link), the id `add-file` / `remove-file` take. A row no link holds (its bytes are gone) still answers its row id, which `add-file` refuses with a 400.
 - `?action=remove-file` and `DELETE /api/v1/projects/[id]` detach chats and files; nothing is deleted with them.
 
 #### Linked stores
@@ -1227,7 +1229,7 @@ Warnings come from server start-up (for example API keys that could not be decry
 - `export-entities` scoping: `document-stores` and `provider-models` are instance-scoped; `prompt-templates` and `roleplay-templates` exclude built-ins; `files` excludes backups (`category === 'BACKUP'` or `folderPath === '/backups'`); `instance-settings` is keyed by setting key, not id, and lists only the keys the instance-settings registry declares portable (class `preference` or `setting`), never a `state` key (the mount-point pointers, `lastMaintenanceSweepAt`, `highest_app_version`, one-shot upgrade markers) or an unregistered one. `memoryCount` / `totalMemoryCount` appear only for `characters` and `chats`. An unknown `type` is `400`.
 - `export` streams NDJSON as `quilltap-<type>-<date>.qtap`; body `{ type, scope: "all" | "selected", selectedIds, includeMemories }`.
 - `import-preview` and `import-execute` take `multipart/form-data` with `file` (`.qtap`, NDJSON or legacy JSON; `import-execute` adds an `options` JSON string), or a JSON body `{ exportData, options }`. A file that is not `quilltap-export` v1.0 is `400`. `options.conflictStrategy` is required: `skip`, `overwrite`, `replace` (alias of `overwrite`) or `duplicate`; `selectedIds` limits the import per entity type.
-- `ai-import-stream` emits one `data: {...}` progress event per line. `profileId` is required, and at least one of `sourceFileIds` / `sourceText` must be non-empty (`400` otherwise). `existingResult` with `regenerateSteps` re-runs selected steps against an earlier result.
+- `ai-import-stream` emits one `data: {...}` progress event per line. `profileId` is required, and at least one of `sourceFileIds` / `sourceText` must be non-empty (`400` otherwise). Each `sourceFileIds` entry must be a stored file's link id (400 naming `sourceFileIds` otherwise). `existingResult` with `regenerateSteps` re-runs selected steps against an earlier result.
 
 #### The Almanack
 
@@ -1407,7 +1409,7 @@ Type notes:
 #### Profile and avatar
 
 - `PUT /api/v1/user/profile`: `null` clears `name` or `email`; an empty string is a `400`.
-- `PATCH /api/v1/user/profile?action=set-avatar`: `imageId: null` clears the avatar. Any other action on `PATCH` is a `400`.
+- `PATCH /api/v1/user/profile?action=set-avatar`: `imageId` must be a stored file's link id (400 naming `imageId` otherwise); `imageId: null` clears the avatar. Any other action on `PATCH` is a `400`.
 
 #### Theme preference
 
@@ -1431,7 +1433,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 - A component cycle is a 400. A `PUT` answers 404 for a missing item before checking `imageFileId`. A write to an archived character's vault is a 409.
 - A composite's `types` are recomputed from its components (`buildCompositeTypes`) and only widen: a `PUT` that changes components without restating `types` keeps every slot already claimed.
 - `archived: boolean` on `PUT` maps to `archivedAt` through `archivedPatch()` (`lib/mount-index/item-rules.ts`): re-archiving keeps the original timestamp, `false` restores, omitting leaves it. Archiving does not unequip a garment being worn.
-- `imageFileId` on `PUT` must be one of the item's own pictures (400 otherwise); create bodies never carry it. A picture is named by its link id; a picture saved before 4.17 may still be named by its `files.id`, and either is accepted. The picture routes (`?action=set-current`, `delete-image`) take either too, and list, upload and `generate` answer link ids.
+- `imageFileId` on `PUT` must be one of the item's own pictures (400 otherwise); create bodies never carry it. A picture is named by its link id (for a picture whose row records no link, its alias's link); a new `files.id` is refused, but sending back the value the item already stores is always accepted. A picture no link holds (its bytes are gone) is listed under its row id and cannot be made current. The picture routes (`?action=set-current`, `delete-image`, and the wardrobe's `link-image`) take `linkId` (a `fileId` field is a 400 naming it), and list, upload and `generate` answer link ids.
 - `DELETE` removes all character references first, then the item's pictures (links and `files` rows) after the item is gone.
 - 404 messages name the tier: `Wardrobe item`, `Group wardrobe item`, `Project wardrobe item`, `Archetype wardrobe item` (General).
 
@@ -1479,7 +1481,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `ec16ba05bcbe2809f0a107d1c9029ea741b0dafd44698d538f538f80a5dddb33`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `e79160ea409b597d561a7c400eb7a58e1fb2cfffb7986c4701d0cb4ef707f192`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -1606,12 +1608,12 @@ Each route lists its verbs. A row with no action (—) is what the verb does wit
 
 - `GET` query: `scope` 'character' | 'project' | 'group' | 'general', required; `id` string
 - `GET ?action=save-targets` query: `scope` 'character' | 'project' | 'group' | 'general', required; `id` string
-- `POST ?action=delete-image` body: `fileId` string, required
+- `POST ?action=delete-image` body: `linkId` string, required; `fileId` refused (400)
 - `POST ?action=delete-image` query: `scope` 'character' | 'project' | 'group' | 'general', required; `id` string
 - `POST ?action=generate` body: `imageProfileId` string | null
 - `POST ?action=generate` query: `scope` 'character' | 'project' | 'group' | 'general', required; `id` string
 - `POST ?action=save-to-store` query: `scope` 'character' | 'project' | 'group' | 'general', required; `id` string
-- `POST ?action=set-current` body: `fileId` string, required
+- `POST ?action=set-current` body: `linkId` string, required; `fileId` refused (400)
 - `POST ?action=set-current` query: `scope` 'character' | 'project' | 'group' | 'general', required; `id` string
 - `POST ?action=upload` query: `scope` 'character' | 'project' | 'group' | 'general', required; `id` string
 
@@ -2328,12 +2330,12 @@ Disguises at Quilltap General: faces a character can wear in a chat, their folde
 
 - `GET` query: `scope` 'character' | 'project' | 'group' | 'general', required; `id` string
 - `GET ?action=save-targets` query: `scope` 'character' | 'project' | 'group' | 'general', required; `id` string
-- `POST ?action=delete-image` body: `fileId` string, required
+- `POST ?action=delete-image` body: `linkId` string, required; `fileId` refused (400)
 - `POST ?action=delete-image` query: `scope` 'character' | 'project' | 'group' | 'general', required; `id` string
 - `POST ?action=generate` body: `imageProfileId` string | null
 - `POST ?action=generate` query: `scope` 'character' | 'project' | 'group' | 'general', required; `id` string
 - `POST ?action=save-to-store` query: `scope` 'character' | 'project' | 'group' | 'general', required; `id` string
-- `POST ?action=set-current` body: `fileId` string, required
+- `POST ?action=set-current` body: `linkId` string, required; `fileId` refused (400)
 - `POST ?action=set-current` query: `scope` 'character' | 'project' | 'group' | 'general', required; `id` string
 - `POST ?action=upload` query: `scope` 'character' | 'project' | 'group' | 'general', required; `id` string
 
@@ -2775,12 +2777,12 @@ The bundled help documents the Guide shows and searches.
 
 - `GET` query: `scope` 'character' | 'project' | 'group' | 'general', required; `id` string
 - `GET ?action=save-targets` query: `scope` 'character' | 'project' | 'group' | 'general', required; `id` string
-- `POST ?action=delete-image` body: `fileId` string, required
+- `POST ?action=delete-image` body: `linkId` string, required; `fileId` refused (400)
 - `POST ?action=delete-image` query: `scope` 'character' | 'project' | 'group' | 'general', required; `id` string
 - `POST ?action=generate` body: `imageProfileId` string | null
 - `POST ?action=generate` query: `scope` 'character' | 'project' | 'group' | 'general', required; `id` string
 - `POST ?action=save-to-store` query: `scope` 'character' | 'project' | 'group' | 'general', required; `id` string
-- `POST ?action=set-current` body: `fileId` string, required
+- `POST ?action=set-current` body: `linkId` string, required; `fileId` refused (400)
 - `POST ?action=set-current` query: `scope` 'character' | 'project' | 'group' | 'general', required; `id` string
 - `POST ?action=upload` query: `scope` 'character' | 'project' | 'group' | 'general', required; `id` string
 
@@ -3044,10 +3046,10 @@ Stored files as gallery entries: the /photos view, the user's saved pictures and
 |---|---|---|---|---|---|
 | GET | — | read | List the user's gallery, or one store's album with `album`, by query, tags and page |  | json |
 | GET | `albums` | read | List every album the gallery can show: characters, projects and stores |  | json |
-| POST | — | write | Save an image (by file id or album link id) to the gallery; refuses one already saved |  | json |
+| POST | — | write | Save a stored file (by link id) to the gallery; refuses one already saved |  | json |
 
 - `GET` query: `album` string; `q` string; `tag` string; `limit` string; `offset` string
-- `POST` body: `fileId` string; `linkId` string; `caption` string | null; `tags` string[]; `chatId` string | null
+- `POST` body: `linkId` string, required; `fileId` refused (400); `caption` string | null; `tags` string[]; `chatId` string | null
 
 #### `/api/v1/photos/[id]`
 
@@ -3129,13 +3131,13 @@ Stored files as gallery entries: the /photos view, the user's saved pictures and
 - `GET ?action=list-chats` query: `limit` string; `offset` string
 - `POST ?action=add-character` body: `characterId` string (uuid), required
 - `POST ?action=add-chat` body: `chatId` string (uuid), required
-- `POST ?action=add-file` body: `fileId` string (uuid), required
+- `POST ?action=add-file` body: `linkId` string, required; `fileId` refused (400)
 - `POST ?action=update-tool-settings` body: `defaultDisabledTools` string[], required; `defaultDisabledToolGroups` string[], required
 - `PUT` body: `name` string; `description` string | null; `instructions` string | null; `allowAnyCharacter` boolean; `characterRoster` (string (uuid))[]; `color` string | null; `icon` string | null; `defaultAgentModeEnabled` boolean | null; `defaultAvatarGenerationEnabled` boolean | null; `defaultImageProfileId` string (uuid) | null; `defaultRoleplayTemplateId` string (uuid) | null; `defaultAlertCharactersOfLanternImages` boolean | null; `answerConfirmationOverride` 'ON' | 'OFF' | null; `brahmaConnectionProfileId` string (uuid) | null; `webSearchProviderName` string | null; `backgroundDisplayMode` 'latest_chat' | 'theme'
 - `PUT ?action=aesthetic` query: `kind` string
 - `DELETE ?action=remove-character` body: `characterId` string (uuid), required
 - `DELETE ?action=remove-chat` body: `chatId` string (uuid), required
-- `DELETE ?action=remove-file` body: `fileId` string (uuid), required
+- `DELETE ?action=remove-file` body: `linkId` string, required; `fileId` refused (400)
 
 #### `/api/v1/projects/[id]/atlas`
 
@@ -3935,14 +3937,14 @@ The Wardrobe at Quilltap General: garments and outfits, their folders and pictur
 
 - `GET` query: `scope` 'character' | 'project' | 'group' | 'general', required; `id` string
 - `GET ?action=save-targets` query: `scope` 'character' | 'project' | 'group' | 'general', required; `id` string
-- `POST ?action=delete-image` body: `fileId` string, required
+- `POST ?action=delete-image` body: `linkId` string, required; `fileId` refused (400)
 - `POST ?action=delete-image` query: `scope` 'character' | 'project' | 'group' | 'general', required; `id` string
 - `POST ?action=generate` body: `imageProfileId` string | null
 - `POST ?action=generate` query: `scope` 'character' | 'project' | 'group' | 'general', required; `id` string
-- `POST ?action=link-image` body: `fileId` string, required
+- `POST ?action=link-image` body: `linkId` string, required; `fileId` refused (400)
 - `POST ?action=link-image` query: `scope` 'character' | 'project' | 'group' | 'general', required; `id` string
 - `POST ?action=save-to-store` query: `scope` 'character' | 'project' | 'group' | 'general', required; `id` string
-- `POST ?action=set-current` body: `fileId` string, required
+- `POST ?action=set-current` body: `linkId` string, required; `fileId` refused (400)
 - `POST ?action=set-current` query: `scope` 'character' | 'project' | 'group' | 'general', required; `id` string
 - `POST ?action=upload` query: `scope` 'character' | 'project' | 'group' | 'general', required; `id` string
 

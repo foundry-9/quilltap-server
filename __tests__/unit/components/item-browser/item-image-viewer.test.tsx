@@ -98,7 +98,7 @@ describe.each(CASES)('ItemImageViewer ($kind)', ({ kind, deleteUrl, refreshKey }
     const [url, init] = (global.fetch as jest.Mock).mock.calls[0] as [string, RequestInit]
     expect(url).toBe(deleteUrl)
     expect(init.method).toBe('POST')
-    expect(JSON.parse(String(init.body))).toEqual({ fileId: 'file-1' })
+    expect(JSON.parse(String(init.body))).toEqual({ linkId: 'file-1' })
     expect((global.fetch as jest.Mock).mock.calls.some(([u]) => String(u).startsWith('/api/v1/images/'))).toBe(false)
     expect(invalidate).toHaveBeenCalledWith({ queryKey: refreshKey })
   })

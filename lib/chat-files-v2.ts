@@ -20,10 +20,7 @@ import { nativeTextAttachmentMime } from './mount-index/path-utils';
 import { getUserUploadsStore } from './file-storage/user-uploads-bridge';
 import {
   findLinkByContentId,
-  findUnstoredLegacyRow,
-  legacyRowUrl,
   linkIdForFileRow,
-  readUnstoredLegacyRowBytes,
   resolveStoredFile,
   storedFileUrl,
 } from './files/stored-file-ref';
@@ -566,46 +563,9 @@ async function fitImageForModel(
 }
 
 /**
- * Load a legacy `files` row no store holds (bytes on disk, or under a key
- * whose link is gone) as a FileAttachment, from the row as before 4.17. The
- * one fallback after the resolver: Phase 4's boot step
- * (`settleLegacyFileReferences`) files every such row into a store and
- * rewrites the attachment to its link, and this goes with the `legacy-row`
- * branch in Phase 5. Null when the id names no such row or its bytes are
- * unreadable.
- */
-async function loadUnstoredLegacyRowAsAttachment(
-  fileId: string,
-  options: LoadChatFilesOptions = {}
-): Promise<FileAttachment | null> {
-  const { provider, autoResize = true } = options;
-  const repos = getRepositories();
-  const row = await findUnstoredLegacyRow(fileId, repos);
-  if (!row) return null;
-  const bytes = await readUnstoredLegacyRowBytes(row);
-  if (!bytes) return null;
-
-  const fitted = await fitImageForModel(bytes, row.mimeType, row.originalFilename, fileId, autoResize ? provider : undefined);
-  logger.debug('[chat-files-v2] Attachment loaded from an unstored legacy row', {
-    fileId,
-    mimeType: fitted.mimeType,
-    size: fitted.buffer.length,
-  });
-  // `filepath` only, never `url`: see the note in loadMountFileAsAttachment.
-  return {
-    id: row.id,
-    filepath: legacyRowUrl(row.id),
-    filename: row.originalFilename,
-    mimeType: fitted.mimeType,
-    size: row.size,
-    data: fitted.buffer.toString('base64'),
-  };
-}
-
-/**
  * Load a stored file's link as a FileAttachment for the LLM. `requestedId` is
- * the id the message holds (a link id, a `files.id` resolved through its
- * link, or an older chat's content id), kept as the attachment's `id`. Returns
+ * the id the message holds (a link id, or an older chat's content id), kept
+ * as the attachment's `id`. Returns
  * null when its bytes are unreachable.
  */
 async function loadMountFileAsAttachment(
@@ -683,12 +643,11 @@ async function loadMountFileAsAttachment(
  * Convert attachment ids to FileAttachment format for LLM.
  * Loads file data as base64, optionally resizing images for provider limits.
  *
- * Each id resolves through `resolveStoredFile` (a link id, or a `files.id`
- * through the link that holds its row's bytes); an older chat's content id
- * (`doc_mount_files.id`) through its oldest link. Uploads, generated pictures
- * and mount-linked documents therefore all load the same way. A legacy row
- * no store holds loads from the row until Phase 4 files it
- * (`loadUnstoredLegacyRowAsAttachment`).
+ * Each id resolves through `resolveStoredFile` (a link id); an older chat's
+ * content id (`doc_mount_files.id`) through its oldest link. Uploads,
+ * generated pictures and mount-linked documents therefore all load the same
+ * way. An id that names nothing (bytes since deleted, a retired `files.id`)
+ * is skipped with a warning; the other attachments still load.
  */
 export async function loadChatFilesForLLM(
   fileIds: string[],
@@ -708,15 +667,9 @@ export async function loadChatFilesForLLM(
           attachments.push(attachment);
           continue;
         }
-      } else {
-        const legacy = await loadUnstoredLegacyRowAsAttachment(fileId, options);
-        if (legacy) {
-          attachments.push(legacy);
-          continue;
-        }
       }
 
-      logger.error(`Attachment names no stored file: ${fileId}`, { fileId, linkFound: !!mountLink });
+      logger.warn(`Attachment names no stored file: ${fileId}`, { fileId, linkFound: !!mountLink });
     } catch (error) {
       logger.error(`Failed to load chat file ${fileId}:`, {}, error instanceof Error ? error : new Error(String(error)));
       // Skip files that can't be loaded

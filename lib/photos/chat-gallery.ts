@@ -34,11 +34,10 @@ import path from 'path';
 import { logger } from '@/lib/logger';
 import { getFilePath } from '@/lib/api/middleware/file-path';
 import {
+  findFileRowForId,
   findLinkByContentId,
   resolveStoredFile,
   resolveStoredFileImage,
-  findUnstoredLegacyRow,
-  legacyRowUrl,
   storedFileUrl,
 } from '@/lib/files/stored-file-ref';
 import { getPhotoLinkSummaryBySha256, type PhotoLinkSummary } from './photo-link-summary';
@@ -615,7 +614,8 @@ async function passCurrentAvatars(
     if (!resolved) continue;
     if (resolved.sha256 && collector.hasSha(resolved.sha256)) continue;
 
-    const file = await repos.files.findByIdOrMountLinkId(imageId).catch(() => null);
+    // The row behind the reference, through its alias when it records no link.
+    const file = await findFileRowForId(imageId, repos).catch(() => null);
     const filename =
       file?.originalFilename ??
       (resolved.relativePath ? path.posix.basename(resolved.relativePath) : null) ??
@@ -869,37 +869,14 @@ async function addFileReference(
   }
   const resolved = await resolveStoredFile(fileId, repos, { fromText: true }).catch(() => null);
   if (!resolved) {
-    // A legacy row no store holds is shown from the row, as before 4.17,
-    // until Phase 4's boot step files it into a store.
-    const row = await findUnstoredLegacyRow(fileId, repos).catch(() => null);
-    if (!row || !isImageMime(row.mimeType)) {
-      log.debug('Inline image reference names no stored file', { fileId, unstoredRow: !!row });
-      return false;
-    }
-    log.debug('Inline image reference shown from an unstored legacy row', { fileId });
-    collector.add({
-      id: row.id,
-      idKind: 'file',
-      url: legacyRowUrl(row.id),
-      filename: row.originalFilename,
-      mimeType: row.mimeType,
-      size: row.size,
-      width: row.width ?? undefined,
-      height: row.height ?? undefined,
-      sha256: row.sha256 || undefined,
-      createdAt: row.createdAt,
-      source: 'inline',
-      messageId,
-      isCurrent: false,
-      deletable: false,
-    });
-    return true;
+    log.debug('Inline image reference names no stored file', { fileId });
+    return false;
   }
   if (collector.has(resolved.linkId)) {
     collector.noteMessage(resolved.linkId, messageId);
     return false;
   }
-  const file = await repos.files.findByIdOrMountLinkId(fileId).catch(() => null);
+  const file = await findFileRowForId(fileId, repos).catch(() => null);
   const { link } = resolved;
   const mimeType = file?.mimeType ?? link.originalMimeType ?? mimeFromExtension(link.fileName);
   if (!isImageMime(mimeType)) {

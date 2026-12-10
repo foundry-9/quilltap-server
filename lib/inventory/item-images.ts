@@ -81,7 +81,7 @@ export const InventoryImageGenerationError = inventoryItemImages.GenerationError
  * none — its archetype's, marked `inherited` (read-only).
  */
 export function listInventoryImagesWithFallthrough(
-  repos: Pick<RepositoryContainer, 'files'>,
+  repos: Pick<RepositoryContainer, 'files' | 'docMountLinkAliases' | 'docMountFileLinks'>,
   item: Pick<ResolvedInventoryItem, 'id' | 'parentId'>,
 ): Promise<InventoryImageSummary[]> {
   return inventoryItemImages.listShown(repos, item as ResolvedInventoryItem);

@@ -135,7 +135,8 @@ export function useImageActions(
         const response = await fetch(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ imageId: image.id }),
+          // A stored file is named by its link id (refactor 4.17 Phase 5).
+          body: JSON.stringify({ imageId: image.linkId ?? image.id }),
         })
 
         if (!response.ok) {
@@ -157,7 +158,7 @@ export function useImageActions(
         })
       }
     },
-    [image.id, onAvatarSet]
+    [image.id, image.linkId, onAvatarSet]
   )
 
   const handleDownload = useCallback(async () => {

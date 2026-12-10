@@ -608,7 +608,7 @@ export function useSSEStreaming({
     if (!input.trim() && attachedFiles.length === 0 && pendingToolResults.length === 0) return
 
     const userMessage = input.trim()
-    const fileIds = attachedFiles.map((f) => f.id)
+    const linkIds = attachedFiles.map((f) => f.id)
     const messageAttachments: MessageAttachment[] = attachedFiles.map((f) => ({
       id: f.id,
       filename: f.filename,
@@ -681,7 +681,7 @@ export function useSSEStreaming({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             content: userMessage || (attachedFiles.length > 0 ? 'Please look at the attached file(s).' : ''),
-            fileIds,
+            linkIds,
             speakingAsParticipantId: activeTypingParticipantIdRef.current ?? undefined,
             ...(establishedFact ? { isEstablishedFact: true } : {}),
             pendingToolResults: toolResultsToSend.length > 0 ? toolResultsToSend.map(r => ({

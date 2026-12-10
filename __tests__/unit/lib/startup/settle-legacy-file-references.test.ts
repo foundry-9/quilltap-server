@@ -43,6 +43,11 @@ jest.mock('@/lib/mount-index/normalize-blob-image', () => ({
 }));
 
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }));
+// The rehydrate step plans aliases over the raw mount index; absent here unless a test installs one.
+jest.mock('@/lib/database/backends/sqlite/mount-index-client', () => ({
+  getRawMountIndexDatabase: jest.fn(() => (global as Record<string, unknown>).__testMountDb ?? null),
+  isMountIndexDegraded: jest.fn(() => !(global as Record<string, unknown>).__testMountDb),
+}));
 jest.mock('@/lib/database/repositories/main-db', () => ({ requireMainDb: jest.fn() }));
 jest.mock('@/lib/mount-index/reach', () => ({ classifyMount: jest.fn() }));
 jest.mock('@/lib/file-storage/manager', () => ({ fileStorageManager: { downloadFile: jest.fn() } }));
@@ -58,7 +63,7 @@ jest.mock('@/lib/atlas/vault-writes', () => ({ readMountAtlas: jest.fn(async () 
 jest.mock('@/lib/disguises/vault-writes', () => ({ readMountDisguises: jest.fn(async () => []), updateDisguisesManyInMount: jest.fn() }));
 jest.mock('@/lib/inventory/vault-writes', () => ({ readMountInventory: jest.fn(), updateInventoryManyInMount: jest.fn() }));
 
-import { settleLegacyFileReferences } from '@/lib/startup/settle-legacy-file-references';
+import { readdressRehydratedVault, settleLegacyFileReferences } from '@/lib/startup/settle-legacy-file-references';
 import { getRepositories } from '@/lib/repositories/factory';
 import { requireMainDb } from '@/lib/database/repositories/main-db';
 import { classifyMount } from '@/lib/mount-index/reach';
@@ -66,6 +71,8 @@ import { fileStorageManager } from '@/lib/file-storage/manager';
 import { writeLibraryFileBytes } from '@/lib/file-storage/library-file-writer';
 import { FileContentMissingError } from '@/lib/file-storage/errors';
 import { readMountInventory, updateInventoryManyInMount } from '@/lib/inventory/vault-writes';
+import { readMountDisguises, updateDisguisesManyInMount } from '@/lib/disguises/vault-writes';
+import { ensureDocMountLinkAliasesTable } from '@/lib/database/backends/sqlite/doc-mount-link-aliases-ddl';
 import { markFileReferenceRetargetDone } from '@/lib/instance-settings';
 import { isMigrationRecordedIn } from '@/migrations/lib/ledger-read';
 import { resolveProjectUploadTarget } from '@/lib/file-storage/project-store-bridge';
@@ -444,5 +451,131 @@ describe('settleLegacyFileReferences', () => {
     const result = await settleLegacyFileReferences();
 
     expect(result).toMatchObject({ errors: 1, done: false });
+  });
+});
+
+describe('readdressRehydratedVault (refactor 4.17 Phase 5)', () => {
+  beforeEach(() => {
+    // The boot step left this tombstone's vault alone; the character is live again now.
+    inventory.set(VAULT_ARCHIVED, [
+      { id: 'kept-1', imageFileId: 'file-old' },
+      { id: 'kept-2', imageFileId: 'file-never-aliased' },
+      { id: 'kept-3', imageFileId: 'link-x' },
+    ]);
+    repos.characters = {
+      findById: jest.fn(async (id: string) => (id === 'char-archived' ? { id, characterDocumentMountPointId: VAULT_ARCHIVED } : null)),
+    };
+  });
+
+  it("rewrites the vault's item pictures through the aliases and leaves an id with no alias as it is", async () => {
+    const result = await readdressRehydratedVault('char-archived', repos);
+
+    expect(result).toEqual({ itemsUpdated: 1, warning: null });
+    expect(inventory.get(VAULT_ARCHIVED)).toEqual([
+      { id: 'kept-1', imageFileId: 'link-old' },
+      { id: 'kept-2', imageFileId: 'file-never-aliased' },
+      { id: 'kept-3', imageFileId: 'link-x' },
+    ]);
+    // Only that vault: another store's items and the project backgrounds wait for their own doors.
+    expect(inventory.get(STORE)?.[0]).toEqual({ id: 'item-1', imageFileId: 'file-old' });
+    expect(projects[0].storyBackgroundImageId).toBe('file-old');
+    expect(repos.projects.update).not.toHaveBeenCalled();
+  });
+
+  it('answers a warning, never a throw, when the rewrite fails', async () => {
+    repos.docMountLinkAliases.findAllWithLiveLink.mockRejectedValue(new Error('mount index unreadable'));
+
+    const result = await readdressRehydratedVault('char-archived', repos);
+
+    expect(result.itemsUpdated).toBe(0);
+    expect(result.warning).toMatch(/could not be re-addressed/);
+    expect(inventory.get(VAULT_ARCHIVED)?.[0]).toEqual({ id: 'kept-1', imageFileId: 'file-old' });
+  });
+
+  it('does nothing for a character with no vault', async () => {
+    repos.characters.findById.mockResolvedValue({ id: 'char-plain', characterDocumentMountPointId: null });
+    expect(await readdressRehydratedVault('char-plain', repos)).toEqual({ itemsUpdated: 0, warning: null });
+    expect(repos.docMountLinkAliases.findAllWithLiveLink).not.toHaveBeenCalled();
+  });
+});
+
+describe('readdressRehydratedVault: a Disguises portrait pruned at an archive made before Phase 4', () => {
+  let mountDb: any;
+  let disguises: Item[];
+
+  beforeEach(() => {
+    // The prune took `Disguises/` links; the migration then found no link for the
+    // row and wrote no alias. The rehydrate's bundle import put the link, its
+    // content and its blob back at their preserved ids; the `files` row never left.
+    mountDb = new Database(':memory:');
+    mountDb.exec(`
+      CREATE TABLE "doc_mount_blobs" ("id" TEXT PRIMARY KEY, "fileId" TEXT NOT NULL);
+      CREATE TABLE "doc_mount_file_links" (
+        "id" TEXT PRIMARY KEY, "fileId" TEXT NOT NULL, "mountPointId" TEXT NOT NULL, "relativePath" TEXT NOT NULL,
+        "fileName" TEXT NOT NULL, "originalFileName" TEXT, "createdAt" TEXT NOT NULL
+      );
+    `);
+    ensureDocMountLinkAliasesTable(mountDb);
+    mountDb.prepare('INSERT INTO doc_mount_blobs VALUES (?, ?)').run('blob-dg', 'content-dg');
+    mountDb.prepare('INSERT INTO doc_mount_file_links VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+      'link-dg', 'content-dg', VAULT_ARCHIVED, 'Disguises/images/dg-1/mask.webp', 'mask.webp', 'mask.webp', '2026-03-01T00:00:00.000Z');
+    (global as Record<string, unknown>).__testMountDb = mountDb;
+
+    mainDb.exec(`CREATE TABLE files ("id" TEXT PRIMARY KEY, "originalFilename" TEXT, "storageKey" TEXT, "mountLinkId" TEXT, "createdAt" TEXT)`);
+    mainDb.exec(`CREATE TABLE chat_disguise_timeline ("id" TEXT PRIMARY KEY, "snapshot" TEXT)`);
+    mainDb.prepare('INSERT INTO files VALUES (?, ?, ?, ?, ?)').run(
+      'file-dg', 'mask.webp', `mount-blob:${VAULT_ARCHIVED}:blob-dg`, null, '2026-03-01T00:00:00.000Z');
+    // A row of another store is not this vault's to alias.
+    mainDb.prepare('INSERT INTO files VALUES (?, ?, ?, ?, ?)').run(
+      'file-elsewhere', 'other.webp', 'mount-blob:mp-elsewhere:blob-dg', null, '2026-03-01T00:00:00.000Z');
+    mainDb.prepare('INSERT INTO chat_disguise_timeline VALUES (?, ?)').run('dg-tl-1', JSON.stringify({ portraitImageId: 'file-dg' }));
+
+    // The aliases written land in the table the planner reads and in the live set.
+    repos.docMountLinkAliases.addAliases.mockImplementation(async (rows: Array<{ legacyFileId: string; linkId: string; matchedBy: string }>) => {
+      let added = 0;
+      for (const row of rows) {
+        added += mountDb.prepare('INSERT OR IGNORE INTO doc_mount_link_aliases VALUES (?, ?, ?, ?)')
+          .run(row.legacyFileId, row.linkId, row.matchedBy, '2026-12-10T00:00:00.000Z').changes;
+        aliasStore.set(row.legacyFileId, row.linkId);
+      }
+      return added;
+    });
+    liveLinks.add('link-dg');
+
+    disguises = [{ id: 'dg-1', imageFileId: 'file-dg' }];
+    jest.mocked(readMountDisguises).mockImplementation(async (mount: { mountPointId: string }) =>
+      (mount.mountPointId === VAULT_ARCHIVED ? disguises.map(d => ({ ...d })) : []) as never);
+    jest.mocked(updateDisguisesManyInMount).mockImplementation((async (
+      _mount: unknown,
+      patches: Array<{ id: string; patch: Partial<Item> }>,
+      opts: { guard?: (records: Item[]) => void } = {},
+    ) => {
+      opts.guard?.(disguises);
+      for (const { id, patch } of patches) Object.assign(disguises.find(d => d.id === id)!, patch);
+      return patches.map(p => disguises.find(d => d.id === p.id));
+    }) as never);
+    jest.mocked(readMountInventory).mockResolvedValue([] as never);
+
+    repos.characters = {
+      findById: jest.fn(async () => ({ id: 'char-archived', characterDocumentMountPointId: VAULT_ARCHIVED })),
+    };
+  });
+
+  afterEach(() => {
+    (global as Record<string, unknown>).__testMountDb = undefined;
+    mountDb.close();
+  });
+
+  it("plans the row's alias, then the disguise and its ledger portrait end on the link", async () => {
+    const result = await readdressRehydratedVault('char-archived', repos);
+
+    expect(result).toEqual({ itemsUpdated: 1, warning: null });
+    expect(repos.docMountLinkAliases.addAliases).toHaveBeenCalledWith([
+      { legacyFileId: 'file-dg', linkId: 'link-dg', matchedBy: 'inferred' },
+    ]);
+    expect(disguises).toEqual([{ id: 'dg-1', imageFileId: 'link-dg' }]);
+    expect(JSON.parse(mainDb.prepare('SELECT snapshot FROM chat_disguise_timeline').get().snapshot).portraitImageId).toBe('link-dg');
+    // The match is a guess: the row records nothing.
+    expect(mainDb.prepare('SELECT mountLinkId FROM files WHERE id = ?').get('file-dg').mountLinkId).toBeNull();
   });
 });

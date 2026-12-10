@@ -17,8 +17,9 @@ import { successResponse, notFound, badRequest, serverError, forbidden } from '@
 import { getPhotoLinkSummaryBySha256 } from '@/lib/photos/photo-link-summary';
 import { API } from '@/lib/api/contract';
 import { addTagSchema, removeTagSchema } from '@/lib/api/contract/schemas/images';
-import { resolveStoredFile, storedFileUrl, type ResolvedStoredFile } from '@/lib/files/stored-file-ref';
+import { findFileRowForId, resolveStoredFile, storedFileUrl, type ResolvedStoredFile } from '@/lib/files/stored-file-ref';
 import type { FileEntry } from '@/lib/schemas/types';
+import type { RepositoryContainer } from '@/lib/repositories/factory';
 
 type CharacterGalleryLink = { characterId: string; characterName: string; linkId: string };
 
@@ -53,17 +54,20 @@ async function characterGalleryLinksFor(
 /**
  * What an id names here: the stored file it resolves to (`resolveStoredFile`,
  * from text — the id may come from an old URL or a model's quote) and the
- * `files` row that describes it, when one does. A row is found by its own id
- * or by the link it records, so a link id handed out from 4.17 reaches the
- * same metadata a `files.id` always did.
+ * `files` row that describes it, when one does (`findFileRowForId`: by its
+ * own id, the link it records, or the link its alias names), so the link id
+ * the image list hands out reaches the row's metadata, usage counts and
+ * delete, whether or not the row records its link.
  */
 async function lookUpImage(
   id: string,
-  repos: Parameters<typeof resolveStoredFile>[1],
+  repos: Parameters<typeof resolveStoredFile>[1] & Pick<RepositoryContainer, 'files'>,
 ): Promise<{ resolved: ResolvedStoredFile | null; image: FileEntry | null }> {
   const [resolved, image] = await Promise.all([
     resolveStoredFile(id, repos, { fromText: true }),
-    repos.files.findByIdOrMountLinkId(id),
+    // By its id, the link it records, or (a row written before 4.17) the
+    // link its alias names.
+    findFileRowForId(id, repos),
   ]);
   logger.debug('[Images v1] Looked up image id', {
     id,
@@ -310,9 +314,9 @@ export const DELETE = createContextParamsHandler<{ id: string }>(async (req, { u
 // ============================================================================
 
 export const POST = createContextParamsHandler<{ id: string }>(async (req, { repos }, { id }) => {
-  // The row that describes the picture: by its own id, or by the link id a
-  // reference holds from 4.17.
-  const image = await repos.files.findByIdOrMountLinkId(id);
+  // The row that describes the picture: by its own id, the link it records,
+  // or the link its alias names.
+  const image = await findFileRowForId(id, repos);
   if (!image) {
     return notFound('Image');
   }

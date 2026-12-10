@@ -175,10 +175,12 @@ export function AvatarRollsSection({
           isOpen={true}
           onClose={() => setSelectedIndex(-1)}
           image={{
-            // A roll is an images-v2 row, so no `linkId`: the modal's
-            // save-to-gallery actions post `{ fileId }` and the server
-            // re-links from the blob the file already names.
+            // The modal's set-as-avatar and save-to-gallery post the roll's
+            // stored file by `linkId`: its own link, else its album copy's.
+            // `id` alone may be a row id (a roll with no link of its own),
+            // which those bodies refuse.
             id: selectedRoll.id,
+            ...(selectedRoll.linkId ? { linkId: selectedRoll.linkId } : {}),
             filename: selectedRoll.filename,
             filepath: selectedRoll.filepath,
             url: selectedRoll.url,

@@ -9,6 +9,7 @@
  * assembles the final .qtap structure programmatically (UUIDs, timestamps, manifest).
  */
 
+import { findFileRowForId } from '@/lib/files/stored-file-ref';
 import { truncateText } from '@/lib/utils/truncate-text'
 import { createLLMProvider } from '@/lib/llm';
 import { withReasoningHeadroom } from '@/lib/llm/reasoning-headroom';
@@ -410,8 +411,9 @@ async function buildSourceContext(
 
   // Extract content from uploaded files
   for (const fileId of sourceFileIds) {
-    // A link id (what uploads answer with from 4.17) or a `files.id`.
-    const file = await repos.files.findByIdOrMountLinkId(fileId);
+    // A stored file's link id (refactor 4.17 Phase 5; the route refuses
+    // anything else); its row is the one that records that link, or whose alias names it.
+    const file = await findFileRowForId(fileId, repos);
     if (!file) {
       logger.warn('[AIImport] Source file not found or unauthorized', { fileId });
       continue;

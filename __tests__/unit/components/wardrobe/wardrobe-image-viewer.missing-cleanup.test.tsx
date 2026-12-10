@@ -67,7 +67,7 @@ describe('ItemImageViewer (wardrobe) — missing-picture cleanup (bug 194)', () 
     const [url, init] = (global.fetch as jest.Mock).mock.calls[0] as [string, RequestInit]
     expect(url).toBe(`/api/v1/wardrobe/${ITEM_ID}/images?scope=character&id=${CHARACTER_ID}&action=delete-image`)
     expect(init.method).toBe('POST')
-    expect(JSON.parse(String(init.body))).toEqual({ fileId: FILE_ID })
+    expect(JSON.parse(String(init.body))).toEqual({ linkId: FILE_ID })
     expect((global.fetch as jest.Mock).mock.calls.some(([u]) => String(u).startsWith('/api/v1/images/'))).toBe(false)
     expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.wardrobe.all })
   })

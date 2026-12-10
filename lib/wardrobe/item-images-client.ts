@@ -141,47 +141,47 @@ export async function uploadWardrobeItemImage(
 }
 
 /**
- * Give the item a picture another item already has (by that picture's file
+ * Give the item a picture another item already has (by that picture's link
  * id). The bytes stay server-side: Import from image uploads its photograph
  * once and links it to every other piece.
  */
 export async function linkWardrobeItemImage(
   itemId: string,
   container: WardrobeContainer,
-  sourceFileId: string,
+  sourceLinkId: string,
 ): Promise<{ image: WardrobeItemImageSummary; current: string }> {
   const res = await fetch(wardrobeItemImagesUrl(itemId, container, 'link-image'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ fileId: sourceFileId }),
+    body: JSON.stringify({ linkId: sourceLinkId }),
   })
   return readJsonOrThrow(res)
 }
 
-/** Make one of the item's pictures current. */
+/** Make one of the item's pictures current, by its link id. */
 export async function setCurrentWardrobeItemImage(
   itemId: string,
   container: WardrobeContainer,
-  fileId: string,
+  linkId: string,
 ): Promise<{ current: string | null }> {
   const res = await fetch(wardrobeItemImagesUrl(itemId, container, 'set-current'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ fileId }),
+    body: JSON.stringify({ linkId }),
   })
   return readJsonOrThrow(res)
 }
 
-/** Delete one of the item's pictures; the next-newest becomes current. */
+/** Delete one of the item's pictures, by its link id; the next-newest becomes current. */
 export async function deleteWardrobeItemImage(
   itemId: string,
   container: WardrobeContainer,
-  fileId: string,
+  linkId: string,
 ): Promise<{ current: string | null }> {
   const res = await fetch(wardrobeItemImagesUrl(itemId, container, 'delete-image'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ fileId }),
+    body: JSON.stringify({ linkId }),
   })
   return readJsonOrThrow(res)
 }

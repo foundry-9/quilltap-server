@@ -61,6 +61,8 @@ function literal(value: unknown): string {
 /** A JSON Schema's type, compactly: `string (uuid)`, `'a' \| 'b'`, `number[]`, `object`. */
 export function typeOf(schema: JsonSchema | undefined): string {
   if (!schema || Object.keys(schema).filter((k) => k !== 'description' && k !== '$schema').length === 0) return 'any';
+  // `z.never()`: a field the route refuses (a 400 naming it), e.g. a retired `fileId`.
+  if (schema.not && typeof schema.not === 'object' && Object.keys(schema.not as object).length === 0) return 'refused (400)';
   if ('const' in schema) return literal(schema.const);
   if (Array.isArray(schema.enum)) return (schema.enum as unknown[]).map(literal).join(' | ');
   const variants = (schema.anyOf ?? schema.oneOf ?? schema.allOf) as JsonSchema[] | undefined;

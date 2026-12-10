@@ -123,11 +123,13 @@ jest.mock('@/lib/images-v2', () => ({
   readImageBuffer: jest.fn(),
 }));
 
-// The stored-file door, over this file's fixtures: a link by its id, else a
-// picture row (by `getImageById`) through a link of its own outside any album.
+// The stored-file door, over this file's fixtures: a link by its id, else (a
+// tool's uuid is text) a retired picture row (by `getImageById`) through its
+// alias to a link of its own outside any album.
 jest.mock('@/lib/files/stored-file-ref', () => ({
   resolveStoredFile: jest.fn(),
-  findUnstoredLegacyRow: jest.fn(),
+  // The row behind an id: here, the row lookup alone (no alias-only rows).
+  findFileRowForId: jest.fn((id: string, repos: { files: { findByIdOrMountLinkId(id: string): unknown } }) => repos.files.findByIdOrMountLinkId(id)),
 }));
 
 jest.mock('@/lib/photos/chunk-extracted-text', () => ({
@@ -198,7 +200,7 @@ import { chunkAndInsertExtractedText } from '@/lib/photos/chunk-extracted-text';
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
 import { searchDocumentChunks } from '@/lib/mount-index/document-search';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
-import { findUnstoredLegacyRow, resolveStoredFile } from '@/lib/files/stored-file-ref';
+import { resolveStoredFile } from '@/lib/files/stored-file-ref';
 
 // The stored image bytes saveImageToAlbum reads back. Their real hash differs
 // from the FileEntry's upload-time input sha ('a'.repeat(64)) — dedup and the
@@ -294,10 +296,8 @@ describe('photo album handlers', () => {
       const row = await mockGetImageById(id);
       if (!row) return null;
       const held = buildLink({ id: `link-of-${row.id}`, mountPointId: 'mp-lantern', relativePath: 'tool/generated.webp', sha256: row.sha256 });
-      return { linkId: held.id, link: held, via: 'legacy-row' };
+      return { linkId: held.id, link: held, via: 'alias' };
     });
-    // No legacy row outside every store unless a test says so.
-    (findUnstoredLegacyRow as jest.Mock).mockResolvedValue(null);
     mockGetCharacterVaultStore.mockResolvedValue(fridayVault);
     mockRepos.characters.findById.mockImplementation(async (id: string) =>
       id === 'char-friday' ? fridayCharacter : null
@@ -599,17 +599,13 @@ describe('photo album handlers', () => {
       expect(result.error).toMatch(/describe_image/);
     });
 
-    it('shows a legacy files row no store holds through its kept copy (until Phase 4)', async () => {
+    it('finds nothing for a legacy files row no store holds (Phase 5: no row fallback)', async () => {
       (resolveStoredFile as jest.Mock).mockResolvedValueOnce(null);
-      (findUnstoredLegacyRow as jest.Mock).mockResolvedValueOnce({ ...buildFileEntry(), id: 'disk-file-1', storageKey: 'uploads/kettle.png' });
-      mockRepos.docMountFileLinks.findByMountPointId.mockResolvedValue([buildLink()]);
-      mockRepos.docMountFileLinks.findByIdWithContent.mockResolvedValue(buildLink());
 
       const result = await executeDocEditTool('show_image', { uuid: 'disk-file-1' }, baseContext);
 
-      expect(result.success).toBe(true);
-      const descriptors = result.result as Array<Record<string, unknown>>;
-      expect(descriptors[0].id).toBe('link-1');
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/No kept image found for uuid disk-file-1/);
     });
 
     it('refuses cross-vault link ids', async () => {
@@ -752,20 +748,13 @@ describe('photo album handlers', () => {
       expect(result.formattedText).toContain('From the album.');
     });
 
-    it('describes a legacy files row no store holds from the row (until Phase 4)', async () => {
+    it('describes nothing for a legacy files row no store holds (Phase 5: no row fallback)', async () => {
       (resolveStoredFile as jest.Mock).mockResolvedValueOnce(null);
-      (findUnstoredLegacyRow as jest.Mock).mockResolvedValueOnce({
-        ...imageEntry,
-        id: 'disk-file-1',
-        storageKey: 'uploads/pool.webp',
-        description: 'A pool at dusk.',
-      });
 
       const result = await executeDocEditTool('describe_image', { uuid: 'disk-file-1' }, baseContext);
 
-      expect(result.success).toBe(true);
-      expect(result.formattedText).toContain('A pool at dusk.');
-      expect((result.result as { file_id: string }).file_id).toBe('disk-file-1');
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/No image found/);
     });
 
     it('reports an unresolvable uuid without pretending', async () => {

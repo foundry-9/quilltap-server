@@ -39,8 +39,7 @@ import { resolveAesthetic, getProjectOfficialMountPointId } from '@/lib/image-ge
 import { buildImageGenParams } from '@/lib/image-gen/params-builder';
 import { decodeProviderImage, makeLoggedImageAttempt } from '@/lib/image-gen/image-attempt';
 import { createGeneratedFileRow } from '@/lib/files/generated-file-row';
-import { findUnstoredLegacyRow, linkIdForFileRow } from '@/lib/files/stored-file-ref';
-import { isMountBlobStorageKey } from '@/lib/file-storage/mount-blob-key';
+import { linkIdForFileRow } from '@/lib/files/stored-file-ref';
 import { postLanternImageNotification } from '@/lib/services/lantern-notifications/writer';
 import { deriveAvatarCacheKey, lookupCachedAvatar } from '@/lib/image-gen/avatar-cache';
 import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
@@ -267,22 +266,10 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
       allowUncensored: allowUncensoredCached,
     });
     // A hit binds the roll's own link: the one its row records, or for an
-    // older roll the link holding its bytes. An old roll whose bytes are on
-    // disk (no store holds it) binds its own row id, as before 4.17, until
-    // Phase 4's boot step files it. A mount-blob roll no link holds any more
-    // is a miss — its bytes went with its last link — and is drawn again.
-    let cachedLinkId = cached ? await linkIdForFileRow(cached, repos) : null;
-    if (cached && !cachedLinkId && !isMountBlobStorageKey(cached.storageKey)) {
-      const unstored = await findUnstoredLegacyRow(cached.id, repos);
-      if (unstored) {
-        cachedLinkId = unstored.id;
-        logger.debug('[CharacterAvatar] Cached avatar is a disk-keyed legacy row; binding its row id', {
-          context: 'background-jobs.character-avatar',
-          jobId: job.id,
-          fileId: cached.id,
-        });
-      }
-    }
+    // older roll the link holding its bytes. A roll no link holds (its bytes
+    // went with its last link, or never entered a store) is a miss and is
+    // drawn again: a reference binds a link id and nothing else.
+    const cachedLinkId = cached ? await linkIdForFileRow(cached, repos) : null;
     if (cached && !cachedLinkId) {
       logger.info('[CharacterAvatar] Cached avatar has no link holding its bytes; regenerating', {
         context: 'background-jobs.character-avatar',

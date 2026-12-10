@@ -5,6 +5,7 @@
  * character profiles with LLM assistance.
  */
 
+import { findFileRowForId } from '@/lib/files/stored-file-ref';
 import { truncateText } from '@/lib/utils/truncate-text'
 import { createLLMProvider } from '@/lib/llm';
 import { withReasoningHeadroom } from '@/lib/llm/reasoning-headroom';
@@ -971,8 +972,9 @@ export async function runCharacterWizardStreaming(
     // Handle image description if needed
     let imageDescription: string | undefined;
     if ((request.sourceType === 'upload' || request.sourceType === 'gallery') && request.imageId) {
-      // A link id (what uploads answer with from 4.17) or a `files.id`.
-      const imageFile = await repos.files.findByIdOrMountLinkId(request.imageId);
+      // A stored file's link id (refactor 4.17 Phase 5; the route refuses
+      // anything else); its row is the one that records that link, or whose alias names it.
+      const imageFile = await findFileRowForId(request.imageId, repos);
       if (!imageFile) {
         throw new Error('Image not found');
       }
@@ -1012,8 +1014,9 @@ export async function runCharacterWizardStreaming(
     // Handle document content extraction if needed
     let documentContent: string | undefined;
     if (request.sourceType === 'document' && request.documentId) {
-      // A link id (what uploads answer with from 4.17) or a `files.id`.
-      const documentFile = await repos.files.findByIdOrMountLinkId(request.documentId);
+      // A stored file's link id (refactor 4.17 Phase 5; the route refuses
+      // anything else); its row is the one that records that link, or whose alias names it.
+      const documentFile = await findFileRowForId(request.documentId, repos);
       if (!documentFile) {
         throw new Error('Document not found');
       }

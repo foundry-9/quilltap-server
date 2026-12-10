@@ -14,7 +14,9 @@
  *     value survives as `_sourceStorageKey` provenance and nothing reads it.
  *     The same goes for `mountLinkId`, which names a link in the exporting
  *     instance's store: it is not exported, and the row records the link our
- *     own write created.
+ *     own write created. The bundle's `files.id` maps to that link in
+ *     `idMaps.storedFiles`, so the references a bundle carries (attachments,
+ *     avatars) land as link ids (refactor 4.17 file identity §5.9).
  *  2. **Post-bridge mime/size win.** The bridges transcode bitmaps to WebP,
  *     so the archive's `mimeType`/`size` describe bytes that no longer exist
  *     once written. Recording the archive's values would re-introduce the
@@ -29,6 +31,7 @@ import { writeLibraryFileBytes } from '@/lib/file-storage/library-file-writer';
 import type { ExportedFileWithBytes } from '@/lib/export/types';
 import type { ImportOptions, IdMappingState } from './types';
 import { insertUnderPolicy, OutcomeTally } from '@/lib/backup/insert-policy';
+import { linkIdForFileRow } from '@/lib/files/stored-file-ref';
 
 const moduleLogger = logger.child({ module: 'import:quilltap-import-service' });
 
@@ -226,9 +229,13 @@ export async function importFiles(
             },
             id ? { id } : undefined
           );
+          // The bundle's id for this file (a pre-4.17 `files.id`) now names
+          // the link this write made: references follow it (idMaps.storedFiles).
+          idMaps.storedFiles.set(file.id, mountLinkId);
           moduleLogger.debug('Imported file', {
             originalFilename: file.originalFilename,
             sizeBytes,
+            linkId: mountLinkId,
             droppedLinkCount: dropped.length,
           });
           return created;
@@ -236,6 +243,14 @@ export async function importFiles(
         warnings,
       });
       tally.add(outcome);
+      if (outcome.status === 'skipped' && !idMaps.storedFiles.has(file.id)) {
+        // A row already here kept its place: the bundle's references to it
+        // follow the link that row records.
+        const existing = await repos.files.findByIdOrMountLinkId(file.id);
+        const linkId = existing ? await linkIdForFileRow(existing, repos) : null;
+        if (linkId) idMaps.storedFiles.set(file.id, linkId);
+        moduleLogger.debug('Skipped file keeps the link its row records', { fileId: file.id, linkId });
+      }
     } catch (error) {
       warnings.push(
         `Failed to import file "${file.originalFilename}": ${

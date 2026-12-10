@@ -32,9 +32,11 @@ export async function imageChoiceError(
   repos: Parameters<typeof assertItemImageChoice>[0],
   itemId: string,
   imageFileId: string | null | undefined,
+  /** What the item stores now: sending it back unchanged is always accepted. */
+  stored?: string | null,
 ): Promise<string | null> {
   try {
-    await assertItemImageChoice(repos, itemId, imageFileId);
+    await assertItemImageChoice(repos, itemId, imageFileId, stored);
     return null;
   } catch (error) {
     if (error instanceof ForeignWardrobeImageError) {

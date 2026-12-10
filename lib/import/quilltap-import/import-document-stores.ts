@@ -324,7 +324,7 @@ export async function importDocumentStores(
     // Skip-if-present rehydrate (spec §6/F4): this link survived the prune —
     // the live row wins over the bundle's copy.
     if (options.preserveIds && doc.linkId && idMaps.preserveIdsSkips.has(doc.linkId)) {
-      idMaps.docMountFileLinks.set(doc.linkId, doc.linkId);
+      idMaps.storedFiles.set(doc.linkId, doc.linkId);
       continue;
     }
 
@@ -348,7 +348,7 @@ export async function importDocumentStores(
           : {}),
       });
       if (doc.linkId) {
-        idMaps.docMountFileLinks.set(doc.linkId, link.id);
+        idMaps.storedFiles.set(doc.linkId, link.id);
       }
       if (doc.linkGroupId) {
         const existing = membersByExportedGroup.get(doc.linkGroupId);
@@ -385,7 +385,7 @@ export async function importDocumentStores(
     // Skip-if-present rehydrate (spec §6/F4): the avatar blob and its link
     // survived the prune — the live rows win over the bundle's copy.
     if (options.preserveIds && blob.linkId && idMaps.preserveIdsSkips.has(blob.linkId)) {
-      idMaps.docMountFileLinks.set(blob.linkId, blob.linkId);
+      idMaps.storedFiles.set(blob.linkId, blob.linkId);
       continue;
     }
 
@@ -414,7 +414,7 @@ export async function importDocumentStores(
           : {}),
       });
       if (blob.linkId) {
-        idMaps.docMountFileLinks.set(blob.linkId, created.linkId);
+        idMaps.storedFiles.set(blob.linkId, created.linkId);
       }
       // Restore the extractedText sidecar on imports from 4.3-dev+ exports.
       // Older exports omit these fields; keep the blob in the default 'none'

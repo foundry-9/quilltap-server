@@ -21,7 +21,7 @@
  * - `sourceMountPointId` follows `idMaps.mountPoints`, is kept when the store
  *   is already on this instance, and is cleared otherwise.
  * - `snapshot.portraitImageId` follows the imported vault link
- *   (`idMaps.docMountFileLinks`), as an avatar-timeline `imageId` does; an id
+ *   (`idMaps.storedFiles`), as an avatar-timeline `imageId` does; an id
  *   with no entry is kept. `snapshot.source.mountPointId` follows
  *   `idMaps.mountPoints` and is kept when unmapped.
  * - `entryIndex`, `effectiveAt`, `kind`, the disguise id and name, the rest
@@ -220,7 +220,7 @@ export async function importDisguiseTimeline(
   const result = remapDisguiseTimelineRows(incoming, {
     chatIds: idMaps.chats,
     characterIds: idMaps.characters,
-    imageIds: idMaps.docMountFileLinks,
+    imageIds: idMaps.storedFiles,
     mountPointIds: idMaps.mountPoints,
     localMountPointIds,
     landed,

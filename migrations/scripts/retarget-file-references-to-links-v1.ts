@@ -9,7 +9,9 @@
  * uuid in an old tool result) still resolves.
  *
  *   1. **Aliases** (mount-index database, `doc_mount_link_aliases`). For every
- *      `files` row with a `mount-blob:` key and no alias yet, its link is:
+ *      `files` row with a `mount-blob:` key and no alias yet, its link is
+ *      (`planLegacyRowAliases`, `lib/files/legacy-row-aliases.ts`, which
+ *      restore shares):
  *      - `recorded`: its `mountLinkId`, when that link still exists and holds
  *        the key's content;
  *      - else `inferred`: the key's store's links to that content (`photos/`
@@ -56,17 +58,21 @@ import {
   isSQLiteBackend,
   getSQLiteDatabase,
   sqliteTableExists,
-  tableExists,
-  columnExists,
   openMountIndexDbIfPresent,
 } from '../lib/database-utils';
 import {
   ensureDocMountLinkAliasesTable,
   DOC_MOUNT_LINK_ALIASES_INSERT_SQL,
 } from '../../lib/database/backends/sqlite/doc-mount-link-aliases-ddl';
-import { parseMountBlobStorageKey } from '../../lib/file-storage/mount-blob-key';
-import { likelyLinkOf, matchLegacyRowsToLinks } from '../../lib/file-storage/legacy-row-link';
-import { isPhotosRelativePath } from '../../lib/photos/photos-paths';
+import {
+  contentOfBlob,
+  planLegacyRowAliases,
+  readAliases,
+  readLinkIndex,
+  readMountBlobFileRows,
+  type AliasPlanResult,
+  type LinkIndex,
+} from '../../lib/files/legacy-row-aliases';
 import {
   buildReferenceRetargeter,
   retireArchivedAvatarFiles,
@@ -80,53 +86,8 @@ const LOG_CONTEXT = `migration.${MIGRATION_ID}`;
 /** Created last: its presence is what says a run finished. */
 const MOUNT_LINK_ID_INDEX = 'idx_files_mountLinkId';
 
-/** A link, as the matcher judges it. */
-interface LinkRow {
-  id: string;
-  fileId: string;
-  mountPointId: string;
-  relativePath: string;
-  fileName: string;
-  originalFileName: string | null;
-  createdAt: string;
-}
-
-/** A `files` row with a `mount-blob:` key. */
-interface MountBlobFileRow {
-  id: string;
-  storageKey: string;
-  mountLinkId: string | null;
-  originalFilename: string;
-  createdAt: string;
-}
-
-/** Every link in the mount index, by id and by content. */
-interface LinkIndex {
-  linkIds: Set<string>;
-  byContent: Map<string, LinkRow[]>;
-  /** Content id → its oldest link (for content ids in attachments). */
-  oldestByContent: Map<string, string>;
-}
-
-/** An alias to write. */
-interface PlannedAlias {
-  legacyFileId: string;
-  linkId: string;
-  matchedBy: 'recorded' | 'inferred';
-}
-
 /** What step 1 found and wrote. */
-interface AliasStepResult {
-  rowsConsidered: number;
-  alreadyAliased: number;
-  recorded: number;
-  inferred: number;
-  /** Inferred rows sharing a link with another row (more rows than links). */
-  shared: number;
-  /** Rows whose blob is gone: no alias. */
-  noBytes: number;
-  /** Rows whose content no link in the key's store holds: no alias. */
-  noLink: number;
+interface AliasStepResult extends AliasPlanResult {
   written: number;
 }
 
@@ -134,147 +95,14 @@ function indexExists(db: DatabaseType, name: string): boolean {
   return !!db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?`).get(name);
 }
 
-/** Read every link once. */
-function readLinkIndex(mountDb: DatabaseType | null): LinkIndex {
-  const index: LinkIndex = { linkIds: new Set(), byContent: new Map(), oldestByContent: new Map() };
-  if (!mountDb || !tableExists(mountDb, 'doc_mount_file_links')) return index;
-  const links = mountDb
-    .prepare(
-      `SELECT id, fileId, mountPointId, relativePath, fileName, originalFileName, createdAt
-         FROM doc_mount_file_links`,
-    )
-    .all() as LinkRow[];
-  for (const link of links) {
-    index.linkIds.add(link.id);
-    const group = index.byContent.get(link.fileId);
-    if (group) group.push(link);
-    else index.byContent.set(link.fileId, [link]);
-  }
-  for (const [contentId, group] of index.byContent) {
-    const oldest = [...group].sort((a, b) =>
-      String(a.createdAt).localeCompare(String(b.createdAt)) || a.id.localeCompare(b.id),
-    )[0];
-    index.oldestByContent.set(contentId, oldest.id);
-  }
-  logger.debug('Read the mount index\'s links', { context: LOG_CONTEXT, links: links.length, contents: index.byContent.size });
-  return index;
-}
-
-/** Every alias already recorded (a re-run's memo). */
-function readAliases(mountDb: DatabaseType | null): Map<string, string> {
-  if (!mountDb || !tableExists(mountDb, 'doc_mount_link_aliases')) return new Map();
-  const rows = mountDb.prepare('SELECT legacyFileId, linkId FROM doc_mount_link_aliases').all() as Array<{
-    legacyFileId: string;
-    linkId: string;
-  }>;
-  return new Map(rows.map(row => [row.legacyFileId, row.linkId]));
-}
-
-function readMountBlobFileRows(db: DatabaseType): MountBlobFileRow[] {
-  const mountLinkId = columnExists(db, 'files', 'mountLinkId') ? '"mountLinkId"' : 'NULL';
-  return db
-    .prepare(
-      `SELECT id, storageKey, ${mountLinkId} AS mountLinkId, originalFilename, createdAt
-         FROM files WHERE storageKey LIKE 'mount-blob:%'`,
-    )
-    .all() as MountBlobFileRow[];
-}
-
-/** The content a blob holds, or null when the blob is gone. */
-function contentOfBlob(mountDb: DatabaseType): (blobId: string) => string | null {
-  if (!tableExists(mountDb, 'doc_mount_blobs')) return () => null;
-  const select = mountDb.prepare('SELECT fileId FROM doc_mount_blobs WHERE id = ?');
-  return (blobId) => (select.get(blobId) as { fileId: string } | undefined)?.fileId ?? null;
-}
-
-/**
- * The inferred links for rows that name one content in one store: one to one
- * from the links nobody has recorded or been given yet; a row left over (or
- * every row, when all are taken) shares the link it most likely made.
- */
-function inferForGroup(
-  rows: MountBlobFileRow[],
-  inStore: LinkRow[],
-  claimed: ReadonlySet<string>,
-): Map<string, { linkId: string; shared: boolean }> {
-  const outsidePhotos = inStore.filter(link => !isPhotosRelativePath(link.relativePath));
-  const pool = outsidePhotos.length > 0 ? outsidePhotos : inStore;
-  const available = pool.filter(link => !claimed.has(link.id));
-  const out = new Map<string, { linkId: string; shared: boolean }>();
-  for (const [rowId, match] of matchLegacyRowsToLinks(rows, available)) {
-    out.set(rowId, { linkId: match.link.id, shared: match.shared });
-  }
-  for (const row of rows) {
-    if (out.has(row.id)) continue;
-    const link = likelyLinkOf(row, pool);
-    if (link) out.set(row.id, { linkId: link.id, shared: true });
-  }
-  return out;
-}
-
-/** Step 1's plan: which rows get which link, and why the others get none. */
-function planAliases(
-  rows: MountBlobFileRow[],
-  existing: ReadonlyMap<string, string>,
-  index: LinkIndex,
-  contentOf: (blobId: string) => string | null,
-): { aliases: PlannedAlias[]; result: AliasStepResult } {
-  const result: AliasStepResult = {
-    rowsConsidered: rows.length, alreadyAliased: 0, recorded: 0, inferred: 0, shared: 0, noBytes: 0, noLink: 0, written: 0,
-  };
-  const aliases: PlannedAlias[] = [];
-  // Links already somebody's: earlier aliases, then this run's recorded ones.
-  const claimed = new Set(existing.values());
-  const groups = new Map<string, { rows: MountBlobFileRow[]; mountPointId: string; contentId: string }>();
-
-  for (let i = 0; i < rows.length; i++) {
-    const row = rows[i];
-    reportProgress(i + 1, rows.length, 'files examined');
-    if (existing.has(row.id)) {
-      result.alreadyAliased++;
-      continue;
-    }
-    const key = parseMountBlobStorageKey(row.storageKey);
-    const contentId = key ? contentOf(key.blobId) : null;
-    if (!key || !contentId) {
-      result.noBytes++;
-      continue;
-    }
-    const links = index.byContent.get(contentId) ?? [];
-    if (row.mountLinkId && links.some(link => link.id === row.mountLinkId)) {
-      aliases.push({ legacyFileId: row.id, linkId: row.mountLinkId, matchedBy: 'recorded' });
-      claimed.add(row.mountLinkId);
-      result.recorded++;
-      continue;
-    }
-    const groupKey = `${key.mountPointId}\u0000${contentId}`;
-    const group = groups.get(groupKey);
-    if (group) group.rows.push(row);
-    else groups.set(groupKey, { rows: [row], mountPointId: key.mountPointId, contentId });
-  }
-
-  for (const group of groups.values()) {
-    const inStore = (index.byContent.get(group.contentId) ?? []).filter(link => link.mountPointId === group.mountPointId);
-    const matched = inferForGroup(group.rows, inStore, claimed);
-    for (const row of group.rows) {
-      const match = matched.get(row.id);
-      if (!match) {
-        result.noLink++;
-        continue;
-      }
-      aliases.push({ legacyFileId: row.id, linkId: match.linkId, matchedBy: 'inferred' });
-      result.inferred++;
-      if (match.shared) result.shared++;
-    }
-    for (const { linkId } of matched.values()) claimed.add(linkId);
-  }
-  return { aliases, result };
-}
-
 /** Step 1: plan and write the aliases, in one mount-index transaction. */
 function writeAliases(db: DatabaseType, mountDb: DatabaseType, index: LinkIndex): AliasStepResult {
   ensureDocMountLinkAliasesTable(mountDb);
-  const { aliases, result } = planAliases(readMountBlobFileRows(db), readAliases(mountDb), index, contentOfBlob(mountDb));
+  const plan = planLegacyRowAliases(readMountBlobFileRows(db), readAliases(mountDb), index, contentOfBlob(mountDb), {
+    onProgress: (done, total) => reportProgress(done, total, 'files examined'),
+  });
+  const { aliases } = plan;
+  const result: AliasStepResult = { ...plan.result, written: 0 };
   const insert = mountDb.prepare(DOC_MOUNT_LINK_ALIASES_INSERT_SQL);
   const now = new Date().toISOString();
   mountDb.transaction(() => {

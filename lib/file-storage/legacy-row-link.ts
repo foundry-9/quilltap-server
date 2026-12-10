@@ -136,9 +136,11 @@ export function matchLegacyRowsToLinks<R extends MountBlobOwner, L extends Candi
 export type LegacyFileRowRef = MountBlobOwner & Pick<FileEntry, 'storageKey'>;
 
 /**
- * The link that holds a `mount-blob:` row's bytes, for a reader given the
- * row's id (`resolveStoredFile`'s `legacy-row` step). The row's recorded link
+ * The link that holds a `mount-blob:` row's bytes, for a writer or reader
+ * with the row in hand (`linkIdForFileRow`). The row's recorded link
  * (`mountLinkId`) when it still exists and still holds the key's content;
+ * else the link the row's alias names (`doc_mount_link_aliases`) when that
+ * link holds the content, the link the row's references were rewritten to;
  * otherwise the key's store's links to that content, judged by file name and
  * nearest creation time ({@link likelyLinkOf}), a `photos/` link only when the
  * store holds no other. Null when the key is not a `mount-blob:` key, or no
@@ -151,7 +153,7 @@ export type LegacyFileRowRef = MountBlobOwner & Pick<FileEntry, 'storageKey'>;
  */
 export async function findLinkForLegacyFileRow(
   row: LegacyFileRowRef,
-  repos: Pick<RepositoryContainer, 'docMountBlobs' | 'docMountFileLinks'>,
+  repos: Pick<RepositoryContainer, 'docMountBlobs' | 'docMountFileLinks' | 'docMountLinkAliases'>,
 ): Promise<DocMountFileLinkWithContent | null> {
   const parsed = parseMountBlobStorageKey(row.storageKey ?? '');
   if (!parsed) {
@@ -182,6 +184,20 @@ export async function findLinkForLegacyFileRow(
       });
       return own;
     }
+  }
+
+  // The alias is what refactor 4.17 Phase 4 rewrote this row's references
+  // to; handing out anything else would split one picture into two ids.
+  const aliasLinkId = await repos.docMountLinkAliases.findLinkIdByLegacyFileId(row.id);
+  if (aliasLinkId) {
+    const aliased = links.find(link => link.id === aliasLinkId);
+    logger.debug('Legacy file row has an alias', {
+      context: LOG_CONTEXT,
+      fileId: row.id,
+      linkId: aliasLinkId,
+      holdsContent: !!aliased,
+    });
+    if (aliased) return aliased;
   }
 
   const inStore = links.filter(link => link.mountPointId === parsed.mountPointId);

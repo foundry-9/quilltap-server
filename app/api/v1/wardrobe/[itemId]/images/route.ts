@@ -12,9 +12,9 @@
  *
  * POST …?action=generate      body { imageProfileId? }  → { image, current, prompt, subject, profile, rerouted, trail }
  * POST …?action=upload        multipart `file` (+ `kind`: uploaded | imported) → { image, current }
- * POST …?action=link-image    body { fileId }           → { image, current }
- * POST …?action=set-current   body { fileId }           → { current }
- * POST …?action=delete-image  body { fileId }           → { current }
+ * POST …?action=link-image    body { linkId }           → { image, current }
+ * POST …?action=set-current   body { linkId }           → { current }
+ * POST …?action=delete-image  body { linkId }           → { current }
  * GET  …?action=save-targets                            → { albums: PhotoAlbumOption[] }
  * POST …?action=save-to-store body { fileId, mountPointId, caption? } → { mountPoint, relativePath, … }
  *
@@ -52,7 +52,8 @@ import {
 } from '@/lib/wardrobe/item-image-generation';
 import { createItemImagesRoute, type ItemImagesAction } from '@/lib/mount-index/item-images-route';
 import { API } from '@/lib/api/contract';
-import { itemImageFileIdBodySchema } from '@/lib/api/contract/schemas/item-families';
+import { itemImageLinkIdBodySchema } from '@/lib/api/contract/schemas/item-families';
+import { requireLinkIdField } from '@/lib/api/stored-file-field';
 
 const LOG_TAG = '[Wardrobe Images v1]';
 
@@ -71,16 +72,19 @@ function mapWriteError(error: unknown, meta: Record<string, unknown>): NextRespo
   throw error;
 }
 
-// POST ?action=link-image — body { fileId }
+// POST ?action=link-image — body { linkId }
 const handleLinkImage: ItemImagesAction<WardrobeItemHome> = async (req, ctx, found, itemId) => {
   const meta = { itemId, scope: found.query.scope, context: 'wardrobe' };
   try {
-    const { fileId } = itemImageFileIdBodySchema.parse(await req.json());
+    const { linkId } = itemImageLinkIdBodySchema.parse(await req.json());
+    // The picture to link is a stored file, by its link id (refactor 4.17 Phase 5).
+    const check = await requireLinkIdField(linkId, 'linkId', ctx.repos);
+    if (!check.ok) return check.response;
     const { file: stored } = await linkWardrobeItemImage(ctx.repos, found.home, {
       userId: ctx.user.id,
-      sourceFileId: fileId,
+      sourceFileId: linkId,
     });
-    logger.info(`${LOG_TAG} Linked an existing picture to a wardrobe item`, { ...meta, sourceFileId: fileId, fileId: stored.id });
+    logger.info(`${LOG_TAG} Linked an existing picture to a wardrobe item`, { ...meta, sourceLinkId: linkId, fileId: stored.id });
     // The item records the picture by its link id (refactor 4.17, Phase 3).
     return created({ image: toWardrobeImageSummary(stored), current: pictureIdOf(stored) });
   } catch (error) {

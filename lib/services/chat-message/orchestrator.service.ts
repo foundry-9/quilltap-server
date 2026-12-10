@@ -28,6 +28,7 @@ import { frameEstablishedFact } from '@/lib/chat/established-fact'
 import { WHISPER_MARK, WHISPER_MARK_SHARED } from '@/lib/chat/context/whisper-privacy'
 import { postHostNudgeAnnouncement } from '@/lib/services/host-notifications/writer'
 import { z } from 'zod'
+import { refusedFileIdsField } from '@/lib/schemas/stored-file-fields'
 
 import { getRepositories } from '@/lib/repositories/factory'
 import type { MessageEvent } from '@/lib/schemas/types'
@@ -132,7 +133,12 @@ const pendingToolResultSchema = z.object({
  */
 export const sendMessageSchema = z.object({
   content: z.string().default(''),
-  fileIds: z.array(z.string()).optional(),
+  /**
+   * Attached stored files, by link id (refactor 4.17 Phase 5). The routes
+   * check each names a link before the turn starts; `fileIds` is refused.
+   */
+  linkIds: z.array(z.string()).optional(),
+  ...refusedFileIdsField,
   /** Pending tool results to be saved as TOOL messages before the user message */
   pendingToolResults: z.array(pendingToolResultSchema).optional(),
   /** Target participant IDs for whisper messages */
@@ -162,7 +168,7 @@ export const sendMessageSchema = z.object({
     }
   }
   if (data.content.trim().length === 0 &&
-      (!data.fileIds || data.fileIds.length === 0) &&
+      (!data.linkIds || data.linkIds.length === 0) &&
       (!data.pendingToolResults || data.pendingToolResults.length === 0)) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,

@@ -86,7 +86,7 @@ export const NoDisguiseImageProfileError = disguiseImages.NoProfileError;
 export const DisguiseImageGenerationError = disguiseImages.GenerationError;
 
 /** The disguise's portraits, as the gallery shows them. */
-export function listDisguiseImageSummaries(repos: Pick<RepositoryContainer, 'files'>, disguiseId: string): Promise<DisguiseImageSummary[]> {
+export function listDisguiseImageSummaries(repos: Pick<RepositoryContainer, 'files' | 'docMountLinkAliases' | 'docMountFileLinks'>, disguiseId: string): Promise<DisguiseImageSummary[]> {
   return disguiseImages.listShown(repos, { id: disguiseId } as DisguiseRecord);
 }
 

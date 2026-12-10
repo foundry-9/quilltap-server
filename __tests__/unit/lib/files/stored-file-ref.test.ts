@@ -1,20 +1,19 @@
 /**
  * The stored-file door (`lib/files/stored-file-ref.ts`; refactor 4.17, file
  * identity spec §5.1). An id names a stored file — a document-store link —
- * directly, or, while references still hold them, through a `files` row whose
- * bytes a link holds: the row's recorded link (`mountLinkId`) when that still
- * holds the key's content, else the key's store's links to the content by
- * name and time, a `photos/` link only when the store has no other.
+ * directly, or, for an id from text only, through its alias. From Phase 5 a
+ * `files.id` read from a stored reference names nothing: the `legacy-row`
+ * step and the unstored-row fallback are gone. `linkIdForFileRow`, for a
+ * writer holding a row, still finds the link that holds the row's bytes.
  */
 
 import {
   assertLinkId,
   findLinkByContentId,
-  findUnstoredLegacyRow,
-  legacyRowUrl,
-  readUnstoredLegacyRowBytes,
   resolveStoredFileImages,
   linkIdForFileRow,
+  linkIdsForFileRows,
+  findFileRowForId,
   resolveStoredFile,
   resolveStoredFileImage,
   resolveStoredFiles,
@@ -29,7 +28,6 @@ jest.mock('@/lib/logger', () => {
 });
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }));
 jest.mock('@/lib/mount-index/read-file', () => ({ readMountFileBytes: jest.fn() }));
-jest.mock('@/lib/file-storage/manager', () => ({ fileStorageManager: { downloadFile: jest.fn() } }));
 
 interface Link {
   id: string;
@@ -85,6 +83,10 @@ function makeRepos(options: {
   return {
     docMountLinkAliases: {
       findLinkIdByLegacyFileId: jest.fn(async (id: string) => aliases[id] ?? null),
+      findLinkIdsByLegacyFileIds: jest.fn(async (ids: string[]) =>
+        new Map(ids.filter((id) => aliases[id] && links.some((l) => l.id === aliases[id])).map((id) => [id, aliases[id]] as [string, string]))),
+      findLegacyFileIdsByLinkId: jest.fn(async (linkId: string) =>
+        Object.entries(aliases).filter(([, l]) => l === linkId).map(([id]) => id)),
     },
     docMountFileLinks: {
       findByIdWithContent: jest.fn(async (id: string) => links.find((l) => l.id === id) ?? null),
@@ -97,6 +99,7 @@ function makeRepos(options: {
     files: {
       findById: jest.fn(async (id: string) => rows.find((r) => r.id === id) ?? null),
       findByIds: jest.fn(async (ids: string[]) => rows.filter((r) => ids.includes(r.id))),
+      findByIdOrMountLinkId: jest.fn(async (id: string) => rows.find((r) => r.id === id || r.mountLinkId === id) ?? null),
     },
   };
 }
@@ -107,78 +110,29 @@ describe('resolveStoredFile', () => {
     const resolved = await resolveStoredFile('link-a', repos as never);
     expect(resolved).toMatchObject({ linkId: 'link-a', via: 'link' });
     expect(resolved?.link.id).toBe('link-a');
-    // A link answers first; the files table is never asked.
     expect(repos.files.findById).not.toHaveBeenCalled();
   });
 
-  it('a legacy row with a recorded link resolves to that link', async () => {
+  it('a files.id held by a stored reference names nothing, even when a link holds its bytes (Phase 5)', async () => {
     const repos = makeRepos({
-      // The recorded link was created later than the row and is named
-      // otherwise: it still wins, because the row recorded it.
-      links: [link('link-near', { createdAt: '2026-06-01T00:00:00.000Z' }), link('link-recorded', { createdAt: '2026-09-01T00:00:00.000Z' })],
-      rows: [{ id: 'file-1', storageKey: KEY, mountLinkId: 'link-recorded', originalFilename: 'link-near.webp', createdAt: '2026-06-01T00:00:00.000Z' }],
+      links: [link('link-recorded')],
+      rows: [{ id: 'file-1', storageKey: KEY, mountLinkId: 'link-recorded', originalFilename: 'link-recorded.webp' }],
+      aliases: { 'file-1': 'link-recorded' },
     });
-    const resolved = await resolveStoredFile('file-1', repos as never);
-    expect(resolved).toMatchObject({ linkId: 'link-recorded', via: 'legacy-row' });
+    expect(await resolveStoredFile('file-1', repos as never)).toBeNull();
+    // The files table and the alias table are never asked for a stored reference.
+    expect(repos.files.findById).not.toHaveBeenCalled();
+    expect(repos.docMountLinkAliases.findLinkIdByLegacyFileId).not.toHaveBeenCalled();
   });
 
-  it('a legacy row whose recorded link is gone falls back to the inferred link', async () => {
-    const repos = makeRepos({
-      links: [link('link-b')],
-      rows: [{ id: 'file-1', storageKey: KEY, mountLinkId: 'link-deleted', originalFilename: 'link-b.webp' }],
-    });
-    expect(await resolveStoredFile('file-1', repos as never)).toMatchObject({ linkId: 'link-b', via: 'legacy-row' });
-  });
-
-  it('a legacy row with no recorded link resolves by store, name and nearest creation time', async () => {
-    const repos = makeRepos({
-      links: [
-        // Same bytes in another store: never the row's.
-        link('link-other-store', { mountPointId: 'mp-lantern', originalFileName: 'portrait.webp', fileName: 'portrait.webp' }),
-        // Same name, further off in time.
-        link('link-far', { originalFileName: 'portrait.webp', fileName: 'portrait.webp', createdAt: '2026-01-01T00:00:00.000Z' }),
-        // Same name, nearest the row.
-        link('link-near', { originalFileName: 'portrait.webp', fileName: 'portrait.webp', createdAt: '2026-06-01T00:00:05.000Z' }),
-        // Nearest in time but another name.
-        link('link-renamed', { originalFileName: 'other.webp', fileName: 'other.webp', createdAt: '2026-06-01T00:00:00.000Z' }),
-      ],
-      rows: [{ id: 'file-1', storageKey: KEY, mountLinkId: null, originalFilename: 'portrait.webp', createdAt: '2026-06-01T00:00:00.000Z' }],
-    });
-    expect(await resolveStoredFile('file-1', repos as never)).toMatchObject({ linkId: 'link-near', via: 'legacy-row' });
-  });
-
-  it('a `photos/` link is used only when the key\'s store holds no other', async () => {
-    const kept = link('link-kept', { relativePath: 'photos/portrait.webp', originalFileName: 'portrait.webp' });
-    const plain = link('link-plain', { originalFileName: 'something-else.webp' });
-    const row: Row = { id: 'file-1', storageKey: KEY, mountLinkId: null, originalFilename: 'portrait.webp' };
-
-    const withPlain = makeRepos({ links: [kept, plain], rows: [row] });
-    expect((await resolveStoredFile('file-1', withPlain as never))?.linkId).toBe('link-plain');
-
-    const onlyKept = makeRepos({ links: [kept], rows: [row] });
-    expect((await resolveStoredFile('file-1', onlyKept as never))?.linkId).toBe('link-kept');
-  });
-
-  it('resolves to nothing: an unknown id, a row whose bytes are gone, a disk-keyed row', async () => {
+  it('resolves to nothing: an unknown id, an empty id', async () => {
     const unknown = makeRepos({});
     expect(await resolveStoredFile('nope', unknown as never)).toBeNull();
-
-    const blobGone = makeRepos({ rows: [{ id: 'file-1', storageKey: KEY }], blob: null });
-    expect(await resolveStoredFile('file-1', blobGone as never)).toBeNull();
-
-    const noLinkLeft = makeRepos({ links: [], rows: [{ id: 'file-1', storageKey: KEY }] });
-    expect(await resolveStoredFile('file-1', noLinkLeft as never)).toBeNull();
-
-    const diskKeyed = makeRepos({ rows: [{ id: 'file-1', storageKey: 'file-1/upload.png' }] });
-    expect(await resolveStoredFile('file-1', diskKeyed as never)).toBeNull();
-
     expect(await resolveStoredFile(null, unknown as never)).toBeNull();
     expect(await resolveStoredFile('', unknown as never)).toBeNull();
   });
 
-  it('an id from text resolves through its alias, between the link and legacy-row steps', async () => {
-    // The row would infer link-near; the alias (the Phase 4 migration's
-    // one-to-one match) names link-aliased, and for an id from text it wins.
+  it('an id from text resolves through its alias', async () => {
     const repos = makeRepos({
       links: [link('link-near', { originalFileName: 'a.webp' }), link('link-aliased', { originalFileName: 'b.webp' })],
       rows: [{ id: 'file-1', storageKey: KEY, mountLinkId: null, originalFilename: 'a.webp' }],
@@ -188,146 +142,136 @@ describe('resolveStoredFile', () => {
     // A link id never reaches the alias table.
     expect(await resolveStoredFile('link-near', repos as never, { fromText: true })).toMatchObject({ linkId: 'link-near', via: 'link' });
     expect(repos.docMountLinkAliases.findLinkIdByLegacyFileId).toHaveBeenCalledTimes(1);
+    expect(repos.files.findById).not.toHaveBeenCalled();
   });
 
-  it('an id not from text never reads an alias', async () => {
-    const repos = makeRepos({
-      links: [link('link-near', { originalFileName: 'a.webp' }), link('link-aliased', { originalFileName: 'b.webp' })],
-      rows: [{ id: 'file-1', storageKey: KEY, mountLinkId: null, originalFilename: 'a.webp' }],
-      aliases: { 'file-1': 'link-aliased' },
-    });
-    expect(await resolveStoredFile('file-1', repos as never)).toMatchObject({ linkId: 'link-near', via: 'legacy-row' });
-    expect(repos.docMountLinkAliases.findLinkIdByLegacyFileId).not.toHaveBeenCalled();
-  });
-
-  it('an alias whose link is gone falls through to the legacy row, then to nothing', async () => {
+  it('an alias whose link is gone names nothing, row or no row', async () => {
     const withRow = makeRepos({
       links: [link('link-a')],
       rows: [{ id: 'file-1', storageKey: KEY, mountLinkId: 'link-a' }],
       aliases: { 'file-1': 'link-deleted' },
     });
-    expect(await resolveStoredFile('file-1', withRow as never, { fromText: true })).toMatchObject({ linkId: 'link-a', via: 'legacy-row' });
+    expect(await resolveStoredFile('file-1', withRow as never, { fromText: true })).toBeNull();
 
-    // A retired id whose row is gone too (Step B) and whose aliased link was deleted names nothing.
     const neither = makeRepos({ aliases: { 'file-9': 'link-deleted' } });
     expect(await resolveStoredFile('file-9', neither as never, { fromText: true })).toBeNull();
-  });
-
-  it('an alias answers for a retired id whose files row is gone', async () => {
-    const repos = makeRepos({ links: [link('link-a')], aliases: { 'file-9': 'link-a' } });
-    expect(await resolveStoredFile('file-9', repos as never, { fromText: true })).toMatchObject({ linkId: 'link-a', via: 'alias' });
-    expect(repos.files.findById).not.toHaveBeenCalled();
   });
 });
 
 describe('resolveStoredFiles', () => {
-  it('resolves links and legacy rows in a batch, keyed by the id asked for', async () => {
+  it('resolves links in one batch, keyed by the id asked for; a files.id is absent', async () => {
     const repos = makeRepos({
       links: [link('link-a'), link('link-b')],
       rows: [{ id: 'file-1', storageKey: KEY, mountLinkId: 'link-b' }],
     });
     const map = await resolveStoredFiles(['link-a', 'file-1', 'nope', 'link-a'], repos as never);
     expect(map.get('link-a')).toMatchObject({ linkId: 'link-a', via: 'link' });
-    expect(map.get('file-1')).toMatchObject({ linkId: 'link-b', via: 'legacy-row' });
+    expect(map.has('file-1')).toBe(false);
     expect(map.has('nope')).toBe(false);
     expect(repos.docMountFileLinks.findByIdsWithContent).toHaveBeenCalledTimes(1);
+    expect(repos.files.findByIds).not.toHaveBeenCalled();
   });
 });
 
 describe('resolveStoredFileImage', () => {
   it('keeps the id the reference held and serves the link by its location', async () => {
-    const repos = makeRepos({
-      links: [link('link-a', { relativePath: 'images/history/a b.webp' })],
-      rows: [{ id: 'file-1', storageKey: KEY, mountLinkId: 'link-a' }],
-    });
-    const image = await resolveStoredFileImage('file-1', repos as never);
-    expect(image).toMatchObject({
-      id: 'file-1',
+    const repos = makeRepos({ links: [link('link-a', { relativePath: 'images/history/a b.webp' })] });
+    const image = await resolveStoredFileImage('link-a', repos as never);
+    expect(image).toEqual({
+      id: 'link-a',
       linkId: 'link-a',
-      via: 'legacy-row',
+      via: 'link',
       url: `/api/v1/mount-points/${STORE}/blobs/images/history/a%20b.webp`,
+      fileUrl: '/api/v1/files/link-a',
       mimeType: 'image/webp',
       sha256: 'sha-1',
+      mountPointId: STORE,
+      relativePath: 'images/history/a b.webp',
     });
   });
-});
 
-describe('legacy rows no store holds (served from the row until Phase 4)', () => {
-  const diskRow: Row = {
-    id: 'disk-1',
-    storageKey: 'disk-1/portrait.png',
-    category: 'IMAGE',
-    mimeType: 'image/png',
-    sha256: 'sha-disk',
-    originalFilename: 'portrait.png',
-  };
-
-  it('findUnstoredLegacyRow answers a disk-keyed row, never an ARCHIVE bundle or a row without a key', async () => {
-    const repos = makeRepos({
-      rows: [
-        diskRow,
-        { id: 'archive-1', storageKey: 'archives/ada.qtap', category: 'ARCHIVE' },
-        { id: 'keyless-1', storageKey: null, category: 'IMAGE' },
-      ],
-    });
-    expect((await findUnstoredLegacyRow('disk-1', repos as never))?.id).toBe('disk-1');
-    expect(await findUnstoredLegacyRow('archive-1', repos as never)).toBeNull();
-    expect(await findUnstoredLegacyRow('keyless-1', repos as never)).toBeNull();
-    expect(await findUnstoredLegacyRow('nope', repos as never)).toBeNull();
+  it('a disk-keyed row, or any files.id, is not shown: the fallback is gone (Phase 5)', async () => {
+    const repos = makeRepos({ rows: [{ id: 'disk-1', storageKey: 'disk-1/portrait.png', category: 'IMAGE', mimeType: 'image/png' }] });
+    expect(await resolveStoredFileImage('disk-1', repos as never)).toBeNull();
+    const map = await resolveStoredFileImages(['disk-1'], repos as never);
+    expect(map.size).toBe(0);
+    expect(repos.files.findById).not.toHaveBeenCalled();
   });
 
-  it('resolveStoredFileImage shows a disk-keyed row from its own byte route', async () => {
-    const repos = makeRepos({ rows: [diskRow] });
-    const image = await resolveStoredFileImage('disk-1', repos as never);
-    expect(image).toEqual({
-      id: 'disk-1',
-      linkId: null,
-      via: 'unstored-row',
-      url: '/api/v1/files/disk-1',
-      fileUrl: '/api/v1/files/disk-1',
-      mimeType: 'image/png',
-      sha256: 'sha-disk',
-      mountPointId: null,
-      relativePath: null,
-    });
-    expect(legacyRowUrl('disk-1')).toBe('/api/v1/files/disk-1');
-  });
-
-  it('resolveStoredFileImages carries disk-keyed rows beside links in a batch', async () => {
-    const repos = makeRepos({ links: [link('link-a')], rows: [diskRow] });
-    const map = await resolveStoredFileImages(['link-a', 'disk-1', 'nope'], repos as never);
+  it('resolveStoredFileImages answers links in a batch', async () => {
+    const repos = makeRepos({ links: [link('link-a')] });
+    const map = await resolveStoredFileImages(['link-a', 'nope'], repos as never);
     expect(map.get('link-a')).toMatchObject({ linkId: 'link-a', via: 'link', fileUrl: '/api/v1/files/link-a' });
-    expect(map.get('disk-1')).toMatchObject({ linkId: null, via: 'unstored-row', url: '/api/v1/files/disk-1' });
     expect(map.has('nope')).toBe(false);
-  });
-
-  it('readUnstoredLegacyRowBytes reads through the file storage manager, null on failure', async () => {
-    const { fileStorageManager } = jest.requireMock('@/lib/file-storage/manager') as {
-      fileStorageManager: { downloadFile: jest.Mock };
-    };
-    fileStorageManager.downloadFile.mockResolvedValueOnce(Buffer.from('png-bytes'));
-    expect((await readUnstoredLegacyRowBytes(diskRow as never))?.toString()).toBe('png-bytes');
-    fileStorageManager.downloadFile.mockRejectedValueOnce(new Error('ENOENT'));
-    expect(await readUnstoredLegacyRowBytes(diskRow as never)).toBeNull();
   });
 });
 
 describe('linkIdForFileRow', () => {
-  it('names the row\'s link, recorded or inferred', async () => {
+  it('names the link that holds a row\'s bytes, recorded or inferred, for a writer with the row in hand', async () => {
     const repos = makeRepos({ links: [link('link-a')] });
     expect(await linkIdForFileRow({ id: 'file-1', storageKey: KEY, mountLinkId: 'link-a' }, repos as never)).toBe('link-a');
     expect(await linkIdForFileRow({ id: 'file-1', storageKey: KEY, mountLinkId: null }, repos as never)).toBe('link-a');
     expect(await linkIdForFileRow({ id: 'file-1', storageKey: 'disk/key.png' }, repos as never)).toBeNull();
   });
+
+  it("answers a row's alias link before the guess, while that link holds the row's bytes (refactor 4.17 Phase 5)", async () => {
+    // The guess would take `link-a` (the row's own name, nearer in time); the
+    // references were rewritten to `link-b`, so that is the row's link.
+    const row = { id: 'file-1', storageKey: KEY, mountLinkId: null, originalFilename: 'link-a.webp', createdAt: '2026-06-01T00:00:00.000Z' };
+    const holds = makeRepos({ links: [link('link-a'), link('link-b', { createdAt: '2026-07-01T00:00:00.000Z' })], aliases: { 'file-1': 'link-b' } });
+    expect(await linkIdForFileRow(row, holds as never)).toBe('link-b');
+    // An alias to a link that no longer holds the bytes is passed over.
+    const moved = makeRepos({ links: [link('link-a'), link('link-b', { fileId: 'content-2' })], aliases: { 'file-1': 'link-b' } });
+    expect(await linkIdForFileRow(row, moved as never)).toBe('link-a');
+  });
+});
+
+describe('linkIdsForFileRows', () => {
+  it("answers each listed row's recorded link, else its live alias, in one alias read", async () => {
+    const repos = makeRepos({ links: [link('link-a'), link('link-b')], aliases: { 'file-2': 'link-b', 'file-3': 'link-gone' } });
+    const map = await linkIdsForFileRows(
+      [{ id: 'file-1', mountLinkId: 'link-a' }, { id: 'file-2', mountLinkId: null }, { id: 'file-3' }, { id: 'file-4' }],
+      repos as never,
+    );
+    expect(Object.fromEntries(map)).toEqual({ 'file-1': 'link-a', 'file-2': 'link-b' });
+    expect(repos.docMountLinkAliases.findLinkIdsByLegacyFileIds).toHaveBeenCalledTimes(1);
+    expect(repos.docMountLinkAliases.findLinkIdsByLegacyFileIds).toHaveBeenCalledWith(['file-2', 'file-3', 'file-4']);
+  });
+
+  it('does not trust a recorded link that is gone: the row answers its alias, as linkIdForFileRow does', async () => {
+    // Phase 4 aliased the row to the link that holds its bytes, and rewrote its references there.
+    const repos = makeRepos({ links: [link('link-a')], aliases: { 'file-1': 'link-a' } });
+    const map = await linkIdsForFileRows([{ id: 'file-1', mountLinkId: 'link-dead' }, { id: 'file-2', mountLinkId: 'link-dead-too' }], repos as never);
+    expect(Object.fromEntries(map)).toEqual({ 'file-1': 'link-a' });
+    expect(repos.docMountFileLinks.findByIdsWithContent).toHaveBeenCalledTimes(1);
+    expect(await linkIdForFileRow({ id: 'file-1', storageKey: KEY, mountLinkId: 'link-dead' }, repos as never)).toBe('link-a');
+  });
+});
+
+describe('findFileRowForId', () => {
+  it('finds the row by its id, by the link it records, or by its alias link', async () => {
+    const rows = [
+      { id: 'file-1', storageKey: KEY, mountLinkId: 'link-a' },
+      { id: 'file-2', storageKey: KEY, mountLinkId: null },
+    ];
+    const repos = makeRepos({ links: [link('link-a'), link('link-b')], rows, aliases: { 'file-2': 'link-b' } });
+    expect((await findFileRowForId('file-1', repos as never))?.id).toBe('file-1');
+    expect((await findFileRowForId('link-a', repos as never))?.id).toBe('file-1');
+    expect((await findFileRowForId('link-b', repos as never))?.id).toBe('file-2');
+    expect(await findFileRowForId('nothing', repos as never)).toBeNull();
+  });
 });
 
 describe('assertLinkId', () => {
-  it('passes a link id and refuses anything else with NOT_A_LINK', async () => {
+  it('answers the link for a link id and refuses anything else with NOT_A_LINK, naming the field', async () => {
     const repos = makeRepos({ links: [link('link-a')], rows: [{ id: 'file-1', storageKey: KEY, mountLinkId: 'link-a' }] });
-    await expect(assertLinkId('link-a', repos as never)).resolves.toBeUndefined();
-    const refusal = await assertLinkId('file-1', repos as never).catch((e) => e);
+    await expect(assertLinkId('link-a', repos as never)).resolves.toMatchObject({ id: 'link-a' });
+    const refusal = await assertLinkId('file-1', repos as never, 'imageId').catch((e) => e);
     expect(refusal).toBeInstanceOf(StoredFileRefError);
     expect(refusal.code).toBe('NOT_A_LINK');
+    expect(refusal.field).toBe('imageId');
+    expect(refusal.message).toBe("imageId must be a stored file's link id; file-1 is not one");
+    await expect(assertLinkId('', repos as never)).rejects.toBeInstanceOf(StoredFileRefError);
   });
 });
 

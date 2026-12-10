@@ -8,11 +8,13 @@
  * disk-keyed rows it files into a store, and by restore. Every write is
  * `INSERT OR IGNORE`: an alias, once written, is never replaced.
  *
- * Read by one function only, `resolveStoredFile(…, { fromText: true })`
- * (`lib/files/stored-file-ref.ts`), for ids found in text Quilltap cannot
- * rewrite (old prose URLs, uuids a model quotes from old chat history); the
- * boot step and the backup read the whole table. Importers and restore never
- * translate ids through it (refactor 4.17 file identity spec §5.4, §5.9).
+ * Read in two ways. By an id found in text Quilltap cannot rewrite (old
+ * prose URLs, uuids a model quotes from old chat history), through
+ * `resolveStoredFile(…, { fromText: true })` (`lib/files/stored-file-ref.ts`)
+ * only. And by a `files` row in hand that records no `mountLinkId` (most rows
+ * written before 4.17): the alias is that row's link, read by
+ * `linkIdForFileRow` and by the item picture list (`listWardrobeItemImages`).
+ * The boot step, restore and the backup read the whole table.
  *
  * Nothing here deletes. A link's aliases leave with the link, inside
  * `removeLinkTx` / `removeLinksTx` (`doc-mount-file-links.repository.ts`);
@@ -114,6 +116,70 @@ export class DocMountLinkAliasesRepository {
         error: getErrorMessage(error),
       });
       return null;
+    }
+  }
+
+  /**
+   * For many retired `files.id`s at once (the rows an item's picture list
+   * holds), the link each was re-addressed to, **only while that link
+   * exists**: a map from `legacyFileId` to `linkId`, with ids that have no
+   * live alias absent. One query. The row-in-hand answer for a `files` row
+   * with no recorded `mountLinkId` (most rows written before 4.17), never an
+   * id read from text. An unreadable table answers an empty map (the reason
+   * is logged), so a caller falls back to the row's own id.
+   */
+  async findLinkIdsByLegacyFileIds(legacyFileIds: readonly string[]): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    const unique = Array.from(new Set(legacyFileIds.filter(Boolean)));
+    if (unique.length === 0) return out;
+    try {
+      const db = this.db();
+      // SQLite's bound-parameter limit is well above any item's picture count,
+      // but a caller may hand a whole gallery: read in slices.
+      const SLICE = 500;
+      for (let i = 0; i < unique.length; i += SLICE) {
+        const slice = unique.slice(i, i + SLICE);
+        const rows = db
+          .prepare(
+            `SELECT a."legacyFileId", a."linkId"
+               FROM "${TABLE}" a JOIN "doc_mount_file_links" l ON l."id" = a."linkId"
+              WHERE a."legacyFileId" IN (${slice.map(() => '?').join(', ')})`,
+          )
+          .all(...slice) as Array<{ legacyFileId: string; linkId: string }>;
+        for (const row of rows) out.set(row.legacyFileId, row.linkId);
+      }
+      logger.debug('Looked up link aliases in a batch', { context: LOG_CONTEXT, requested: unique.length, found: out.size });
+    } catch (error) {
+      logger.warn('Batched link alias lookup failed; answering no aliases', {
+        context: LOG_CONTEXT,
+        requested: unique.length,
+        error: getErrorMessage(error),
+      });
+    }
+    return out;
+  }
+
+  /**
+   * The retired `files.id`s re-addressed to one link, oldest alias first;
+   * empty when none (or the table cannot be read; the reason is logged). The
+   * reverse of {@link findLinkIdByLegacyFileId}, for a door given a link id
+   * that needs the `files` row behind it when the row records no
+   * `mountLinkId` (`findFileRowForId`, `lib/files/stored-file-ref.ts`).
+   */
+  async findLegacyFileIdsByLinkId(linkId: string): Promise<string[]> {
+    try {
+      const rows = this.db()
+        .prepare(`SELECT "legacyFileId" FROM "${TABLE}" WHERE "linkId" = ? ORDER BY "createdAt", "legacyFileId"`)
+        .all(linkId) as Array<{ legacyFileId: string }>;
+      logger.debug('Looked up the retired ids of a link', { context: LOG_CONTEXT, linkId, found: rows.length });
+      return rows.map(r => r.legacyFileId);
+    } catch (error) {
+      logger.warn('Reverse link alias lookup failed; answering none', {
+        context: LOG_CONTEXT,
+        linkId,
+        error: getErrorMessage(error),
+      });
+      return [];
     }
   }
 

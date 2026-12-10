@@ -40,7 +40,7 @@ function makeIdMaps(): any {
     projects: new Map(),
     groups: new Map(),
     mountPoints: new Map(),
-    docMountFileLinks: new Map(),
+    storedFiles: new Map(),
     characterVaultMounts: new Map(),
     skippedCharacterVaults: new Set(),
     preserveIdsSkips: new Set(),

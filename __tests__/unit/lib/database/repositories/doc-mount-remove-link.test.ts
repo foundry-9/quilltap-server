@@ -339,6 +339,23 @@ describe('a link\'s aliases go with it (refactor 4.17 Phase 4)', () => {
     expect((await aliases.findAllWithLiveLink()).map(a => a.legacyFileId)).toEqual([old]);
     expect(await aliases.verifyStructure()).toBeNull();
   });
+
+  it('answers many rows\' live aliases in one read, and a link\'s retired ids in alias order (refactor 4.17 Phase 5)', async () => {
+    const live = await writeBlob(MP_A, 'chat/many.png');
+    const [first, second, unaliased, dangling] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    await aliases.addAliases([
+      { legacyFileId: first, linkId: live.id, matchedBy: 'inferred', createdAt: '2026-01-01T00:00:00.000Z' },
+      { legacyFileId: second, linkId: live.id, matchedBy: 'inferred', createdAt: '2026-02-01T00:00:00.000Z' },
+    ]);
+    db.prepare(`INSERT INTO doc_mount_link_aliases VALUES (?, ?, 'inferred', ?)`).run(dangling, randomUUID(), new Date().toISOString());
+
+    const found = await aliases.findLinkIdsByLegacyFileIds([first, second, unaliased, dangling, first]);
+    // The dangling alias names a link that is not there: absent, like no alias.
+    expect(Object.fromEntries(found)).toEqual({ [first]: live.id, [second]: live.id });
+    expect(await aliases.findLinkIdsByLegacyFileIds([])).toEqual(new Map());
+    expect(await aliases.findLegacyFileIdsByLinkId(live.id)).toEqual([first, second]);
+    expect(await aliases.findLegacyFileIdsByLinkId(randomUUID())).toEqual([]);
+  });
 });
 
 describe('emptying a store keeps content another store links (#191)', () => {

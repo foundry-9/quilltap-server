@@ -81,6 +81,7 @@ If an earlier version of Quilltap left you with two default profiles of the same
 - **Document stores from folders arrive disabled.** A store that points at a folder on the exporting computer (a filesystem or Obsidian store) is imported switched off. The preview shows the folder path. Check that the folder is one you recognize, then enable the store in the Scriptorium. Overwriting never changes an existing store's folder or type.
 - **Instance settings overwrite on purpose.** That is the point of "move my setup". The settings in the file replace the same settings here, whatever conflict strategy you choose. See the next two sections for which settings are in the file and how their profile choices are matched.
 - **Files are re-filed.** File contents come across in full but receive new storage locations here. Attachments that refer to characters or chats not present on this instance are unhooked, and the warnings say how many.
+- **Pictures in older exports are re-pointed.** An export made before Quilltap 4.17 refers to pictures and attachments by an older kind of file id. When a file the export carries is imported, every portrait, chat attachment, story background and wardrobe picture in the same import that used it is updated to the imported copy. A character portrait that names a file the export does not carry, and that does not exist on this instance, is cleared, and the warnings name it.
 
 ## Which settings an Instance Settings export carries
 

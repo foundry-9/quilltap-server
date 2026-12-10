@@ -8,7 +8,8 @@
  * has landed the vault and `reconcileRelationships` has pointed the character
  * at it, this step finds each blob in the imported vault and creates a `files`
  * row for it (keeping the exported id when it is free, minting one when not),
- * then points the item's `imageFileId` at its own copy.
+ * then points the item's `imageFileId` at the link that holds its own copy.
+ * The exported `files.id` maps to that link in `idMaps.storedFiles`.
  *
  * The vault-borne item keeps its exported id — the vault's `Wardrobe/*.md`
  * frontmatter carries it — so paths and `linkedTo` use that id. A pre-A2
@@ -22,6 +23,7 @@
 
 import { randomUUID } from 'crypto';
 import { logger } from '@/lib/logger';
+import { getErrorMessage } from '@/lib/error-utils';
 import { getRepositories } from '@/lib/repositories/factory';
 import { buildMountBlobStorageKey } from '@/lib/file-storage/mount-blob-key';
 import { wardrobeItemImagePath } from '@/lib/file-storage/wardrobe-image-bridge';
@@ -94,7 +96,10 @@ export async function importWardrobeItemImages(
             },
             { id: fileId, createdAt: image.createdAt },
           );
-          fileIdMap.set(image.id, fileId);
+          // The item, and any reference the bundle carries, names the picture
+          // by the link that holds it (refactor 4.17 Phase 5).
+          fileIdMap.set(image.id, link.id);
+          idMaps.storedFiles.set(image.id, link.id);
           created++;
         } catch (error) {
           warnings.push(
@@ -104,9 +109,12 @@ export async function importWardrobeItemImages(
       }
 
       // Point the item at its own copy of its current picture — or at none,
-      // when that picture did not come along.
+      // when that picture did not come along. A bundle from 4.17 on names it
+      // by the vault link, which the store phase already mapped.
       const exportedCurrent = item.imageFileId ?? null;
-      const current = exportedCurrent ? fileIdMap.get(exportedCurrent) ?? null : null;
+      const current = exportedCurrent
+        ? fileIdMap.get(exportedCurrent) ?? idMaps.storedFiles.get(exportedCurrent) ?? null
+        : null;
       if (current !== exportedCurrent) {
         try {
           await repos.wardrobe.update(item.id, { imageFileId: current }, newCharacterId);
@@ -121,6 +129,55 @@ export async function importWardrobeItemImages(
 
   if (created > 0) {
     moduleLogger.info('Imported wardrobe item pictures', { count: created });
+  } else {
+    moduleLogger.debug('No wardrobe item pictures to import');
   }
   return created;
+}
+
+/**
+ * Map each wardrobe picture's exported `files.id` to the imported vault link
+ * that holds it, in `idMaps.storedFiles`, without writing anything. Run
+ * before the steps that remap references (the avatar and disguise timelines,
+ * `reconcileRelationships`): an older bundle's avatar, timeline row or
+ * attachment may name a wardrobe picture by its `files.id`, and
+ * {@link importWardrobeItemImages}, which writes the rows, can only run once
+ * the character points at its imported vault. Needs only the document-store
+ * phase's maps. An id already mapped is left as it is. Returns how many it
+ * mapped; never throws.
+ */
+export async function mapWardrobePictureLinks(
+  characters: readonly ExportedCharacter[],
+  idMaps: IdMappingState,
+): Promise<number> {
+  const repos = getRepositories();
+  let mapped = 0;
+  for (const character of characters) {
+    const newCharacterId = idMaps.characters.get(character.id);
+    const exportedVaultId = newCharacterId ? idMaps.characterVaultMounts.get(newCharacterId) : undefined;
+    const mountPointId = exportedVaultId ? idMaps.mountPoints.get(exportedVaultId) : undefined;
+    if (!mountPointId) continue;
+    for (const item of character.wardrobeItems ?? []) {
+      for (const image of item._imageFiles ?? []) {
+        if (idMaps.storedFiles.has(image.id)) continue;
+        try {
+          const link = await repos.docMountFileLinks.findByMountPointAndPath(
+            mountPointId,
+            wardrobeItemImagePath(item.id, image.originalFilename),
+          );
+          if (!link) continue;
+          idMaps.storedFiles.set(image.id, link.id);
+          mapped++;
+        } catch (error) {
+          moduleLogger.debug('Could not map a wardrobe picture ahead of the reference remap', {
+            itemId: item.id,
+            fileId: image.id,
+            error: getErrorMessage(error),
+          });
+        }
+      }
+    }
+  }
+  moduleLogger.debug('Mapped wardrobe pictures to their imported links ahead of the reference remap', { mapped });
+  return mapped;
 }

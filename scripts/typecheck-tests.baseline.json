@@ -608,7 +608,7 @@
     "TS2741": 1
   },
   "__tests__/unit/lib/services/chat-enrichment.service.test.ts": {
-    "TS2339": 40,
+    "TS2339": 37,
     "TS2740": 6
   },
   "__tests__/unit/lib/services/chat-message-context.service.test.ts": {

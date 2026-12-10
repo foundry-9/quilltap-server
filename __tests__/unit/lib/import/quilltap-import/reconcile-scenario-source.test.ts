@@ -35,7 +35,7 @@ function makeIdMaps(mountPoints: Map<string, string>): any {
     projects: new Map(),
     groups: new Map(),
     mountPoints,
-    docMountFileLinks: new Map(),
+    storedFiles: new Map(),
     characterVaultMounts: new Map(),
     skippedCharacterVaults: new Set(),
     preserveIdsSkips: new Set(),

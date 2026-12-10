@@ -118,6 +118,13 @@ beforeEach(() => {
       update: jest.fn(async () => null),
       delete: jest.fn(async () => true),
     },
+    // No row here has an alias (see item-pictures-alias-links.test.ts for those).
+    docMountLinkAliases: { findLinkIdsByLegacyFileIds: jest.fn(async () => new Map()), findLegacyFileIdsByLinkId: jest.fn(async () => []) },
+    // Links this instance holds: every `link-*` id.
+    docMountFileLinks: {
+      findByIdWithContent: jest.fn(async (id: string) => (id.startsWith('link-') ? { id } : null)),
+      findByIdsWithContent: jest.fn(async (ids: string[]) => ids.filter((id) => id.startsWith('link-')).map((id) => ({ id }))),
+    },
   }
   mockDeleteLink.mockResolvedValue(true)
   mockReadMountBlob.mockImplementation(async (key: string) => Buffer.from(`bytes:${key}`))
@@ -140,8 +147,10 @@ describe('history', () => {
     expect(images.map((f) => f.id)).toEqual(['file-c', 'file-b', 'file-a'])
   })
 
-  it('assertItemImageChoice accepts own pictures and null, refuses a foreign file', async () => {
-    await expect(assertItemImageChoice(repos, ITEM_ID, 'file-b')).resolves.toBeUndefined()
+  it('assertItemImageChoice accepts null, refuses a foreign file and a row id that is not a link (Phase 5)', async () => {
+    // `file-b` is one of the item's pictures, but its row records no link:
+    // the choice would store a `files.id`, which a stored reference never is.
+    await expect(assertItemImageChoice(repos, ITEM_ID, 'file-b')).rejects.toBeInstanceOf(ForeignWardrobeImageError)
     await expect(assertItemImageChoice(repos, ITEM_ID, null)).resolves.toBeUndefined()
     await expect(assertItemImageChoice(repos, ITEM_ID, undefined)).resolves.toBeUndefined()
     await expect(assertItemImageChoice(repos, ITEM_ID, 'file-elsewhere')).rejects.toBeInstanceOf(ForeignWardrobeImageError)
@@ -197,9 +206,9 @@ describe('pictures named by either id (refactor 4.17, Phase 3)', () => {
     repos.files.findByLinkedTo.mockResolvedValue([linkedOld, linkedNew])
   })
 
-  it('accepts a choice by link id or by row id', async () => {
+  it('accepts a hand-set choice by link id only (Phase 5); a row id is refused', async () => {
     await expect(assertItemImageChoice(repos, ITEM_ID, 'link-a')).resolves.toBeUndefined()
-    await expect(assertItemImageChoice(repos, ITEM_ID, 'file-a')).resolves.toBeUndefined()
+    await expect(assertItemImageChoice(repos, ITEM_ID, 'file-a')).rejects.toBeInstanceOf(ForeignWardrobeImageError)
     await expect(assertItemImageChoice(repos, ITEM_ID, 'link-elsewhere')).rejects.toBeInstanceOf(ForeignWardrobeImageError)
   })
 
@@ -236,22 +245,34 @@ describe('setCurrentWardrobeItemImage', () => {
     expect(home.update).not.toHaveBeenCalled()
   })
 
-  it('points the item at one of its own pictures', async () => {
+  it('points the item at one of its own pictures, by its link', async () => {
+    repos.files.findByLinkedTo.mockResolvedValue([{ ...middle, mountLinkId: 'link-b' }, oldest])
     const home = makeHome('file-a')
-    expect(await setCurrentWardrobeItemImage(repos, home as any, 'file-b')).toBe('file-b')
-    expect(home.update).toHaveBeenCalledWith({ imageFileId: 'file-b' })
+    expect(await setCurrentWardrobeItemImage(repos, home as any, 'file-b')).toBe('link-b')
+    expect(home.update).toHaveBeenCalledWith({ imageFileId: 'link-b' })
+  })
+
+  it('refuses a picture no link holds (refactor 4.17 Phase 5)', async () => {
+    const home = makeHome(null)
+    await expect(setCurrentWardrobeItemImage(repos, home as any, 'file-a')).rejects.toBeInstanceOf(ForeignWardrobeImageError)
+    expect(home.update).not.toHaveBeenCalled()
   })
 })
 
 describe('deleteWardrobeItemImage', () => {
-  it('deleting the current picture promotes the next-newest', async () => {
-    const home = makeHome('file-c')
-    const current = await deleteWardrobeItemImage(repos, home as any, 'file-c')
+  it('deleting the current picture promotes the next-newest, by its link', async () => {
+    repos.files.findByLinkedTo.mockResolvedValue([
+      { ...newest, mountLinkId: 'link-c' },
+      { ...middle, mountLinkId: 'link-b' },
+      { ...oldest, mountLinkId: 'link-a' },
+    ])
+    const home = makeHome('link-c')
+    const current = await deleteWardrobeItemImage(repos, home as any, 'link-c')
 
-    expect(current).toBe('file-b')
+    expect(current).toBe('link-b')
     expect(mockDeleteLink).toHaveBeenCalledWith('vault-src', ITEM_ID, 'file-c.webp')
     expect(repos.files.delete).toHaveBeenCalledWith('file-c')
-    expect(home.update).toHaveBeenCalledWith({ imageFileId: 'file-b' })
+    expect(home.update).toHaveBeenCalledWith({ imageFileId: 'link-b' })
   })
 
   it('deleting a non-current picture leaves the current one alone', async () => {

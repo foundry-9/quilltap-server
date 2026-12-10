@@ -26,12 +26,7 @@ import { truncateText } from '@/lib/utils/truncate-text'
 import { logger } from '@/lib/logger';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { getUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge';
-import {
-  findUnstoredLegacyRow,
-  readStoredFileBytes,
-  readUnstoredLegacyRowBytes,
-  resolveStoredFile,
-} from '@/lib/files/stored-file-ref';
+import { findFileRowForId, readStoredFileBytes, resolveStoredFile } from '@/lib/files/stored-file-ref';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
 import { emitDocumentWritten } from '@/lib/mount-index/db-store-events';
 import { invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache';
@@ -74,14 +69,12 @@ async function isUserGalleryLink(
 }
 
 export interface SaveToUserGalleryInput {
-  /** image-v2 FileEntry id to save. Exactly one of `fileId` / `linkId`. */
-  fileId?: string;
   /**
-   * An existing `doc_mount_file_links.id` (a picture in any album) to save.
-   * Album pictures have no images-v2 FileEntry, so the bytes are read from
-   * the link's blob (#260).
+   * The stored file to save: a `doc_mount_file_links.id` (an upload, a
+   * generated picture, a picture in any album). The bytes are read from the
+   * link (#260); a retired `files.id` is not accepted (refactor 4.17 Phase 5).
    */
-  linkId?: string;
+  linkId: string;
   caption?: string | null;
   tags?: string[];
   /** Optional chat id so scene state can be captured (matches keep_image). */
@@ -294,46 +287,19 @@ interface GallerySource {
 
 /**
  * Read the bytes and provenance of what is being saved. The request names it
- * by `fileId` or `linkId` (exactly one, as the route has always asked); either
- * id may be a link id or a `files.id`, and both resolve through
- * `resolveStoredFile`. The provenance (generation prompt, model) is the
- * `files` row's, where one describes the picture.
+ * by `linkId`, resolved through `resolveStoredFile`. The provenance
+ * (generation prompt, model) is the `files` row's, where one describes the
+ * picture.
  */
 async function resolveGallerySource(input: SaveToUserGalleryInput): Promise<GallerySource> {
-  const { fileId, linkId, repos } = input;
-  if ((fileId ? 1 : 0) + (linkId ? 1 : 0) !== 1) {
-    throw new Error('Provide exactly one of fileId or linkId');
-  }
-  const id = (fileId ?? linkId)!;
-
+  const { linkId: id, repos } = input;
   const resolved = await resolveStoredFile(id, repos);
   if (!resolved) {
-    // A legacy row no store holds is read from the row, as before 4.17,
-    // until Phase 4's boot step files it into a store.
-    const row = await findUnstoredLegacyRow(id, repos);
-    if (!row) {
-      throw new Error(`Image not found: ${id}`);
-    }
-    if (row.category !== 'IMAGE' && !row.mimeType.startsWith('image/')) {
-      throw new Error(`File ${id} is not an image (category=${row.category})`);
-    }
-    const buffer = await readUnstoredLegacyRowBytes(row);
-    if (!buffer || buffer.length === 0) {
-      throw new Error(`Image ${id} has empty bytes`);
-    }
-    logger.debug('Resolved an unstored legacy row for user gallery save', { id });
-    return {
-      buffer,
-      fileId: row.id,
-      mimeType: row.mimeType,
-      originalFilename: row.originalFilename,
-      generationPrompt: row.generationPrompt ?? null,
-      generationRevisedPrompt: row.generationRevisedPrompt ?? null,
-      generationModel: row.generationModel ?? null,
-    };
+    logger.debug('User gallery save names no stored file', { id });
+    throw new Error(`Image not found: ${id}`);
   }
   const { link } = resolved;
-  const fileEntry = await repos.files.findByIdOrMountLinkId(id);
+  const fileEntry = await findFileRowForId(id, repos);
   const mimeType = fileEntry?.mimeType ?? link.originalMimeType ?? 'application/octet-stream';
   if (!mimeType.startsWith('image/') && fileEntry?.category !== 'IMAGE') {
     throw new Error(`File ${id} is not an image`);

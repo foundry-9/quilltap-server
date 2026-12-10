@@ -35,7 +35,7 @@ import type { LLMMessage } from '@quilltap/plugin-sdk'
 import type { getRepositories } from '@/lib/repositories/factory'
 import type { ChatMetadataBase, Character } from '@/lib/schemas/types'
 import type { ProcessMessageResult, StreamingState } from './types'
-import { findUnstoredLegacyRow, legacyRowUrl, resolveStoredFile, storedFileUrl } from '@/lib/files/stored-file-ref'
+import { findFileRowForId, resolveStoredFile, storedFileUrl } from '@/lib/files/stored-file-ref'
 
 const logger = createServiceLogger('CourierTransport')
 
@@ -308,21 +308,10 @@ async function buildCourierDeltaEvents(
       try {
         const resolved = await resolveStoredFile(fileId, repos)
         if (!resolved) {
-          // A legacy row no store holds is described from the row, as before
-          // 4.17, until Phase 4's boot step files it into a store.
-          const row = await findUnstoredLegacyRow(fileId, repos)
-          if (row) {
-            attachments.push({
-              fileId: row.id,
-              filename: row.originalFilename,
-              mimeType: row.mimeType,
-              sizeBytes: row.size,
-              downloadUrl: legacyRowUrl(row.id),
-            })
-          }
+          logger.debug('Courier delta: attachment names no stored file; left out', { fileId })
           continue
         }
-        const file = await repos.files.findByIdOrMountLinkId(fileId)
+        const file = await findFileRowForId(resolved.linkId, repos)
         const { link } = resolved
         attachments.push({
           fileId: resolved.linkId,

@@ -38,7 +38,10 @@ interface AvatarRollsListResponse {
 
 function toAvatarRoll(entry: AvatarRollEntry): AvatarRoll {
   return {
+    // The roll's own actions take this in their path (a row id when the roll
+    // has no link of its own); a request body names `linkId`.
     id: entry.linkId ?? entry.fileId,
+    linkId: entry.linkId ?? entry.albumLinkId ?? null,
     filename: entry.fileName,
     filepath: entry.url,
     mimeType: entry.mimeType,

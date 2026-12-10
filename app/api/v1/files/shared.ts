@@ -11,13 +11,14 @@ import type { FileCategory } from '@/lib/schemas/file.types';
 
 /**
  * A `files` row as the Files API answers with it. `id` is the stored file's
- * link id — the link the row records (`mountLinkId`), which every write since
- * 4.17's Phase 3 records — and `fileId` the row's own id. A row written before
- * rows recorded their link answers with its row id in both, which every
- * reader still resolves.
+ * link id and `fileId` the row's own id. The link is the one the row records
+ * (`mountLinkId`, which every write since 4.17's Phase 3 records), else
+ * `linkId` when the caller resolved it (`linkIdsForFileRows`: a row written
+ * before then, through its alias). A row no link holds answers with its row
+ * id in both.
  */
-export function serializeFileEntry(file: any) {
-  const id: string = file.mountLinkId || file.id;
+export function serializeFileEntry(file: any, linkId?: string | null) {
+  const id: string = file.mountLinkId || linkId || file.id;
   return {
     id,
     fileId: file.id,
