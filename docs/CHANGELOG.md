@@ -6,6 +6,17 @@
 
 > **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
 
+#### One Library browser for the store screens (S7.P6)
+
+No user-visible change. Files, the Scriptorium's store page, the project page's Browse All and Document Mode's picker look and behave as before.
+
+- Internal: the store browser moved from `components/document-browser/` to `components/library/`. `DocumentStoreBrowser` is now `LibraryBrowser`, which takes a `view` instead of a `storeId`; `useDocumentStoreSource` is now `useLibrarySource(view)`, and `DocumentEntry` is now `LibraryEntry`. `DocumentRow`, `DocumentTile`, `DocumentViewer`, `DocumentDestinationDialog`, `DocumentFileDialogs` and `document-item.tsx` moved with it unchanged.
+- Internal: new `lib/library/views.ts` defines the views as data: `filesView()` (Quilltap Uploads), `projectFilesView(projectId)` (a project's own store) and `storeView(storeId)`. Each view has a source, a starting layout, the `localStorage` key for the layout choice (all three share the existing `quilltap.documentBrowser.layout`) and an allow-list of actions (all three allow everything; the store's capabilities still decide).
+- Internal: `UploadsStoreBrowser` and `ProjectStoreBrowser` are removed. Their store lookups (`useUploadsStoreId`, `useProjectStoreId`) moved to `components/library/store-ids.ts`, and their loading and missing-store messages moved into `LibraryBrowser` unchanged. The attachment picker's store and project browsing use the same views.
+- Internal: `lib/library` is in the ui layer (`architecture/layers.json`).
+- Tests: `__tests__/unit/components/library/library-screens.test.tsx` renders each of the four screens and pins what it shows (it passes against the previous commit too); `use-library-source.test.tsx`, `library-browser-view.test.tsx`, `__tests__/unit/lib/library/views.test.ts`, and the grep-test `one-browser.test.ts` (no store browser and no store-listing fetch outside `components/library/`; the retired names stay gone). The old browser test moved to `__tests__/unit/components/library/library-browser.test.tsx`.
+- Docs: `docs/developer/rules/document-stores.md` (new "The Library browser" rule), `docs/developer/rules/frontend.md`, `docs/developer/DEVELOPMENT.md`.
+
 #### Stored references must be link ids; `fileId` request fields are refused (S7.P5)
 
 - Changed: a stored-file reference must be a document-store link id. `resolveStoredFile` no longer answers a `files.id` (except through an alias where the id comes from text: the byte routes, the image tools' `uuid` and the chat gallery's prose pass). A reference that still holds a `files.id` now shows nothing, the same as a reference whose bytes are gone. A message with such an attachment still renders, and its other attachments still load and still reach the model.

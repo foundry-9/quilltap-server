@@ -1,5 +1,5 @@
 /**
- * The Scriptorium's folder browser (`DocumentStoreBrowser`) against a mocked
+ * The Library browser (`LibraryBrowser` with `storeView`) against a mocked
  * `/api/v1/mount-points` API: folder rows and navigation, the ⋮ menu gated
  * by the store's capabilities and the row (hard links), rename through the
  * item route's PATCH, a recursive folder delete after a confirmation, and a
@@ -10,13 +10,14 @@
 import React from 'react'
 import { screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { renderWithQuery } from '../../../helpers/renderWithQuery'
-import { DocumentStoreBrowser } from '@/components/document-browser/DocumentStoreBrowser'
+import { LibraryBrowser } from '@/components/library/LibraryBrowser'
+import { storeView } from '@/lib/library/views'
 
 jest.mock('@/lib/toast', () => ({ showErrorToast: jest.fn(), showSuccessToast: jest.fn() }))
 jest.mock('@/lib/alert', () => ({ showConfirmation: jest.fn(async () => true) }))
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn() }) }))
 jest.mock('@/components/providers/workspace-provider', () => ({ useWorkspaceOptional: () => null }))
-jest.mock('@/components/document-browser/DocumentViewer', () => ({
+jest.mock('@/components/library/DocumentViewer', () => ({
   DocumentViewerModal: () => null,
   downloadDocument: jest.fn(),
   documentShareRequest: (entry: { mountPointId: string; relativePath: string; fileName: string }) => ({
@@ -85,7 +86,7 @@ beforeEach(() => {
 })
 
 async function renderBrowser() {
-  renderWithQuery(<DocumentStoreBrowser storeId="store-a" />)
+  renderWithQuery(<LibraryBrowser view={storeView('store-a')} />)
   await screen.findByText('notes.md')
 }
 
@@ -94,7 +95,7 @@ function openMenu(label: string) {
   return screen.getByRole('menu', { name: label })
 }
 
-describe('DocumentStoreBrowser', () => {
+describe('LibraryBrowser', () => {
   it('lists the top folder: folder rows (empty ones too) and the files directly inside', async () => {
     await renderBrowser()
     const folders = screen.getAllByTestId('documents-folder-row').map((r) => r.textContent)
@@ -193,8 +194,8 @@ describe('DocumentStoreBrowser', () => {
   it('in pick mode, opening a file hands it over and the footer gets the extra buttons', async () => {
     const onPickFile = jest.fn()
     renderWithQuery(
-      <DocumentStoreBrowser
-        storeId="store-a"
+      <LibraryBrowser
+        view={storeView('store-a')}
         onPickFile={onPickFile}
         footerActions={(folder) => <button type="button">New here {folder || '(top)'}</button>}
       />,
@@ -230,7 +231,7 @@ describe('DocumentStoreBrowser', () => {
       return { mountPoints: [] }
     })
     const onPickFile = jest.fn()
-    renderWithQuery(<DocumentStoreBrowser storeId="store-a" onPickFile={onPickFile} />)
+    renderWithQuery(<LibraryBrowser view={storeView('store-a')} onPickFile={onPickFile} />)
     await screen.findByText('notes.md')
 
     fireEvent.click(screen.getByRole('button', { name: 'Pictures' }))

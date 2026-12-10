@@ -5,7 +5,7 @@
  * its kind, the ⋮ labels, the modified-date format, and the in-place rename
  * (state, submit, cancel) behind the ⋮ menu's entries.
  *
- * @module components/document-browser/document-item
+ * @module components/library/document-item
  */
 
 import { useState } from 'react'
@@ -13,7 +13,7 @@ import type { IconName } from '@/components/ui/icons/icon-registry'
 import type { MenuEntryLike } from '@/components/item-browser/ItemActionMenu'
 import { documentPreviewKind, type BrowserAction } from '@/lib/folder-browser/document-actions'
 import type { PreviewKind } from '@/lib/folder-browser/preview-kind'
-import type { DocumentEntry } from './useDocumentStoreSource'
+import type { LibraryEntry } from './useLibrarySource'
 
 export const KIND_ICONS: Record<PreviewKind, IconName> = {
   image: 'image',
@@ -41,11 +41,11 @@ const ACTION_LABELS: Record<BrowserAction, string> = {
 
 /** What a row and a tile both take. */
 export interface DocumentItemProps {
-  entry: DocumentEntry
+  entry: LibraryEntry
   actions: readonly BrowserAction[]
   /** Run an action other than rename (which the item does itself). */
-  onAction: (action: BrowserAction, entry: DocumentEntry) => void
-  onRename: (entry: DocumentEntry, name: string) => Promise<boolean>
+  onAction: (action: BrowserAction, entry: LibraryEntry) => void
+  onRename: (entry: LibraryEntry, name: string) => Promise<boolean>
   selectMode: boolean
   selected: boolean
   onToggle: () => void
@@ -103,7 +103,7 @@ export function DocumentRenameInput({
   cancel,
   className,
 }: {
-  entry: DocumentEntry
+  entry: LibraryEntry
   name: string
   setName: (name: string) => void
   submit: () => Promise<void>

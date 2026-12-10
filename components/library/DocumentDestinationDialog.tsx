@@ -7,7 +7,7 @@
  * any enabled, quiescent store for a move or copy; for a hard link only the
  * stores `canLinkBetween` allows.
  *
- * @module components/document-browser/DocumentDestinationDialog
+ * @module components/library/DocumentDestinationDialog
  */
 
 import { useMemo, useState, type ReactNode } from 'react'
@@ -18,7 +18,7 @@ import { useDocumentStoresQuery } from '@/lib/hooks/use-document-stores'
 import { apiFetch } from '@/lib/query/fetcher'
 import { deriveMountCapabilities } from '@/lib/mount-index/capabilities'
 import { canLinkBetween, capabilitiesOf, type BrowserStore } from '@/lib/folder-browser/document-actions'
-import { fetchDocumentListing } from './useDocumentStoreSource'
+import { fetchDocumentListing } from './useLibrarySource'
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types'
 import { compareTitles } from '@/lib/utils/title-sort'
 

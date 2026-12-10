@@ -1,8 +1,10 @@
 'use client'
 
 /**
- * One document store, as a folder browser sees it: its record (with its
- * capabilities), its listing (files and folders), and every write the
+ * What a Library view shows, as the browser sees it. `useLibrarySource(view)`
+ * resolves the view's store (`useStoreRefId`: by id, Quilltap Uploads, or a
+ * project's own store), then reads that store's record (with its
+ * capabilities) and listing (files and folders), and offers every write the
  * browser makes, each a thin call to an existing `/api/v1/mount-points` verb.
  *
  * Reads are TanStack queries under `queryKeys.mountPoints.store(id)`, which
@@ -11,7 +13,7 @@
  * without a poll. A write also invalidates the stores it touched at once,
  * so the browser does not wait on the socket for its own change.
  *
- * @module components/document-browser/useDocumentStoreSource
+ * @module components/library/useLibrarySource
  */
 
 import { useCallback, useMemo } from 'react'
@@ -22,6 +24,8 @@ import { buildMountFileItemUrl } from '@/components/files/mountBlobUrl'
 import { folderName, joinFolder, parentFolder } from '@/lib/mount-index/item-folders'
 import type { BrowserStore, StoreCapabilities } from '@/lib/folder-browser/document-actions'
 import type { DocMountBrowserEntry, DocMountLinkLocation } from '@/lib/schemas/mount-index.types'
+import { useStoreRefId } from './store-ids'
+import type { LibraryView } from '@/lib/library/views'
 
 /** A store's record as `GET /api/v1/mount-points/[id]` answers it. */
 export interface DocumentStoreRecord extends BrowserStore {
@@ -46,7 +50,7 @@ export interface DocumentStoreRecord extends BrowserStore {
 }
 
 /** A listed file, with the folder the browser files it under. */
-export type DocumentEntry = DocMountBrowserEntry & {
+export type LibraryEntry = DocMountBrowserEntry & {
   /** The folder holding it (`''` at the top). */
   folder: string
 }
@@ -71,7 +75,7 @@ export function fetchDocumentListing(id: string, signal?: AbortSignal): Promise<
 /** The store's folders with their direct file counts, for the view math. */
 export function folderTreeOf(
   folders: readonly string[],
-  entries: readonly DocumentEntry[],
+  entries: readonly LibraryEntry[],
 ): Array<{ path: string; itemCount: number }> {
   const counts = new Map<string, number>()
   for (const e of entries) counts.set(e.folder.toLowerCase(), (counts.get(e.folder.toLowerCase()) ?? 0) + 1)
@@ -92,7 +96,28 @@ export interface FileDestination {
   path: string
 }
 
-export function useDocumentStoreSource(storeId: string | null) {
+/**
+ * A view's files: its store resolved, then that store's record, listing and
+ * writes. `resolving` is true while the store is still being looked up, and
+ * `unreachable` when that lookup failed; with neither, a null `storeId` means
+ * the view's store does not exist (Uploads never provisioned, a project with
+ * no store of its own). A view by store id resolves at once.
+ */
+export function useLibrarySource(view: LibraryView) {
+  const resolved = useStoreRefId(view.source.store)
+  const listing = useStoreListing(resolved.storeId)
+  return {
+    storeId: resolved.storeId,
+    resolving: resolved.isLoading,
+    unreachable: resolved.isError,
+    ...listing,
+  }
+}
+
+export type LibrarySourceState = ReturnType<typeof useLibrarySource>
+
+/** One store's record, listing and writes (idle while `storeId` is null). */
+function useStoreListing(storeId: string | null) {
   const queryClient = useQueryClient()
   const id = storeId ?? ''
 
@@ -108,7 +133,7 @@ export function useDocumentStoreSource(storeId: string | null) {
     enabled: Boolean(storeId),
   })
 
-  const entries = useMemo<DocumentEntry[]>(
+  const entries = useMemo<LibraryEntry[]>(
     () => (listingQuery.data?.files ?? []).map((f) => ({ ...f, folder: parentFolder(f.relativePath) })),
     [listingQuery.data],
   )

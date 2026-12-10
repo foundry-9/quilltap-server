@@ -189,7 +189,7 @@ const BLOCKS: Block[] = [
       // path — file and folder names sort as on disk.
       'app/api/v1/system/directories/handler.ts': 'path (§5.1)',
       'lib/folder-browser/view.ts': 'path (§5.1)',
-      'components/document-browser/DocumentStoreBrowser.tsx':
+      'components/library/LibraryBrowser.tsx':
         'path: a store\'s file names, as the folder browser sorts them (§5.1; seen once the pattern widened, §9 Phase 11)',
       // vocabulary — names the code ships.
       'components/settings/api-keys/ApiKeyModal.tsx': 'vocabulary: provider display names (§9, Phase 2)',

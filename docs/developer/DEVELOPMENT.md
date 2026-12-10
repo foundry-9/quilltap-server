@@ -45,7 +45,6 @@ quilltap/
 │   ├── code-editor/          # Prism-tokenized code editor
 │   ├── custom-tools/         # Pascal's Workbench pieces
 │   ├── dashboard/            # Dashboard cards
-│   ├── document-browser/     # The shared folder browser for stores
 │   ├── files/                # File pickers / file UI
 │   ├── help-chat/            # In-app help chat
 │   ├── homepage/             # Marketing / homepage components
@@ -55,6 +54,7 @@ quilltap/
 │   ├── inventory/            # Pascal's Inventory UI
 │   ├── item-browser/         # Browser shared by Wardrobe, Inventory and Atlas
 │   ├── layout/               # Layout shells, sidebars
+│   ├── library/              # The Library browser: one store browser, a view per screen
 │   ├── markdown-editor/      # Lexical-based editor wrapper
 │   ├── memory/               # Commonplace Book UI
 │   ├── new-chat/             # New-chat dialog and dropdowns

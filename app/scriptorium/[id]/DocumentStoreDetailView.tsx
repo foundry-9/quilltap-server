@@ -13,7 +13,8 @@
 import { useState, type CSSProperties } from 'react'
 import { useOnTabActivated } from '@/components/workspace/workspace-tab-context'
 import { useDocumentStoreDetail } from './hooks/useDocumentStoreDetail'
-import { DocumentStoreBrowser } from '@/components/document-browser/DocumentStoreBrowser'
+import { LibraryBrowser } from '@/components/library/LibraryBrowser'
+import { storeView } from '@/lib/library/views'
 import { EditDocumentStoreDialog } from '../components/EditDocumentStoreDialog'
 import { formatBytes } from '@/lib/utils/format-bytes'
 import { Icon } from '@/components/ui/icon'
@@ -205,7 +206,7 @@ export function DocumentStoreDetailView({ storeId, onBack, style, onOpenStore }:
           row, and read-only viewers. */}
       <div className="border-t qt-border-default/60 pt-6">
         <h2 className="qt-heading-3 mb-4">Files</h2>
-        <DocumentStoreBrowser key={store.id} storeId={store.id} onOpenStore={onOpenStore} />
+        <LibraryBrowser key={store.id} view={storeView(store.id)} onOpenStore={onOpenStore} />
       </div>
 
       {/* Edit dialog */}

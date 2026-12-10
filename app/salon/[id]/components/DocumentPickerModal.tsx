@@ -5,8 +5,8 @@
  *
  * Two-step modal:
  * Step 1: Select source (new blank document, project library, mounted stores)
- * Step 2: Browse the chosen store through the Scriptorium's folder browser
- *         (`DocumentStoreBrowser` in pick mode, ⋮ menus included). The
+ * Step 2: Browse the chosen store through the Library browser
+ *         (`LibraryBrowser` with `storeView`, in pick mode, ⋮ menus included). The
  *         Project library is the project's own store; the General library is
  *         Quilltap General.
  *
@@ -17,8 +17,9 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { DocumentStoreBrowser } from '@/components/document-browser/DocumentStoreBrowser'
-import type { DocumentEntry } from '@/components/document-browser/useDocumentStoreSource'
+import { LibraryBrowser } from '@/components/library/LibraryBrowser'
+import type { LibraryEntry } from '@/components/library/useLibrarySource'
+import { storeView } from '@/lib/library/views'
 import { Icon } from '@/components/ui/icon'
 import { BaseModal } from '@/components/ui/BaseModal'
 import { CollapsibleCard } from '@/components/ui/CollapsibleCard'
@@ -188,7 +189,7 @@ export default function DocumentPickerModal({
     handleSelectStore({ id: library.mountPointId, name: library.name, type: library.mountType })
   }, [handleSelectStore])
 
-  const handleMountPointFileSelect = useCallback((file: DocumentEntry) => {
+  const handleMountPointFileSelect = useCallback((file: LibraryEntry) => {
     // The store by id: the open, the recent-documents row and the workspace
     // tab made from it then survive a rename of the store.
     onSelectDocument({
@@ -463,12 +464,12 @@ export default function DocumentPickerModal({
 
           <div className="flex-1 overflow-y-auto">
             {selectedMountPoint && (
-              /* The Scriptorium's folder browser, in pick mode: opening a
-                 file opens it in Document Mode; its ⋮ menus stay. */
+              /* The Library browser, in pick mode: opening a file opens it
+                 in Document Mode; its ⋮ menus stay. */
               <div className="p-2">
-                <DocumentStoreBrowser
+                <LibraryBrowser
                   key={selectedMountPoint.id}
-                  storeId={selectedMountPoint.id}
+                  view={storeView(selectedMountPoint.id)}
                   onPickFile={handleMountPointFileSelect}
                   onOpenStore={handleOpenOtherStore}
                   footerActions={(currentFolder) => (

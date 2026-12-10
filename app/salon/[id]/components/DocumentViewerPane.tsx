@@ -11,7 +11,7 @@
  */
 
 import { Icon } from '@/components/ui/icon'
-import { DocumentViewer, documentShareRequest, downloadDocument } from '@/components/document-browser/DocumentViewer'
+import { DocumentViewer, documentShareRequest, downloadDocument } from '@/components/library/DocumentViewer'
 import { useShare } from '@/hooks/useShare'
 import type { DocumentViewTarget } from '@/lib/folder-browser/document-actions'
 

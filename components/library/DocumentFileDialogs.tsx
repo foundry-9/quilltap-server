@@ -8,13 +8,13 @@
  *   - **Description** — the searchable description (or transcript) a stored
  *     blob carries.
  *
- * @module components/document-browser/DocumentFileDialogs
+ * @module components/library/DocumentFileDialogs
  */
 
 import { useState } from 'react'
 import { BaseModal } from '@/components/ui/BaseModal'
 import { apiErrorMessage } from '@/lib/query/fetcher'
-import { useDocumentFileLinks } from './useDocumentStoreSource'
+import { useDocumentFileLinks } from './useLibrarySource'
 import type { DocMountLinkLocation } from '@/lib/schemas/mount-index.types'
 
 export interface DocumentLinksDialogProps {

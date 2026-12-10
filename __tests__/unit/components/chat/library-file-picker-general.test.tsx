@@ -27,19 +27,25 @@ jest.mock('@/lib/hooks/use-document-stores', () => ({
   useDocumentStoresQuery: () => ({ data: mockStores(), isLoading: false }),
 }))
 
-jest.mock('@/components/document-browser/DocumentStoreBrowser', () => ({
-  DocumentStoreBrowser: ({ storeId, onPickFile }: { storeId: string; onPickFile: (entry: unknown) => void }) => (
-    <button
-      type="button"
-      onClick={() => onPickFile({ mountPointId: storeId, relativePath: 'chat/notes.md', fileName: 'notes.md' })}
-    >
-      store browser {storeId}
-    </button>
-  ),
-}))
-
-jest.mock('@/components/document-browser/ProjectStoreBrowser', () => ({
-  ProjectStoreBrowser: () => <div>project browser</div>,
+jest.mock('@/components/library/LibraryBrowser', () => ({
+  LibraryBrowser: ({
+    view,
+    onPickFile,
+  }: {
+    view: { source: { store: { id?: string; projectId?: string } } }
+    onPickFile: (entry: unknown) => void
+  }) => {
+    const storeId = view.source.store.id
+    if (!storeId) return <div>project browser</div>
+    return (
+      <button
+        type="button"
+        onClick={() => onPickFile({ mountPointId: storeId, relativePath: 'chat/notes.md', fileName: 'notes.md' })}
+      >
+        store browser {storeId}
+      </button>
+    )
+  },
 }))
 
 const UPLOADS = { id: 'mp-uploads', name: 'Quilltap Uploads', mountType: 'database', storeType: 'documents', enabled: true, isUploadsStore: true }

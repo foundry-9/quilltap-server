@@ -11,7 +11,7 @@
  * it: a button may not hold another control, and the ⋮ menu is fixed to the
  * viewport, which a transformed or clipped ancestor would break.
  *
- * @module components/document-browser/DocumentTile
+ * @module components/library/DocumentTile
  */
 
 import { Icon } from '@/components/ui/icon'

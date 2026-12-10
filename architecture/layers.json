@@ -130,6 +130,7 @@
       "clipboard-utils.ts",
       "download-utils.ts",
       "hooks",
+      "library",
       "mentions",
       "share-utils.ts",
       "spellcheck",

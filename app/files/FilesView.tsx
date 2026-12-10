@@ -5,13 +5,16 @@
  *
  * Quilltap Uploads: the store where everything filed
  * outside a project lives. It is the Scriptorium's own folder browser
- * (`UploadsStoreBrowser`), so files here are opened, moved, copied, linked
- * and deleted exactly as in any other document store.
+ * (`LibraryBrowser` with `filesView()`), so files here are opened, moved,
+ * copied, linked and deleted exactly as in any other document store.
  */
 
-import { UploadsStoreBrowser } from '@/components/document-browser/UploadsStoreBrowser'
+import { LibraryBrowser } from '@/components/library/LibraryBrowser'
+import { filesView } from '@/lib/library/views'
 import { useSubsystemBackgroundStyle } from '@/components/providers/theme-provider'
 import { StrayFilesNotice } from './StrayFilesNotice'
+
+const FILES_VIEW = filesView()
 
 export function FilesView() {
   const bgStyle = useSubsystemBackgroundStyle('commonplace-book')
@@ -30,7 +33,7 @@ export function FilesView() {
       <StrayFilesNotice />
 
       <div className="mt-6">
-        <UploadsStoreBrowser />
+        <LibraryBrowser view={FILES_VIEW} />
       </div>
 
       <div className="mt-8 border qt-border-default rounded-lg p-4 qt-bg-muted/50">

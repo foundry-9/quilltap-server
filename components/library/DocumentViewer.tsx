@@ -10,7 +10,7 @@
  * it; `DocumentViewerModal` puts it in a dialog with Download and Share for
  * the Scriptorium browser.
  *
- * @module components/document-browser/DocumentViewer
+ * @module components/library/DocumentViewer
  */
 
 import dynamic from 'next/dynamic'

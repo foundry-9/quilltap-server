@@ -18,7 +18,7 @@ import { useCopyToClipboard } from '@/hooks/useCopyToClipboard'
 import { Icon } from '@/components/ui/icon'
 import MessageContent from '@/components/chat/MessageContent'
 import { ThinkingBlock } from '@/components/chat/ThinkingBlock'
-import { DocumentDestinationDialog, type DocumentDestination } from '@/components/document-browser/DocumentDestinationDialog'
+import { DocumentDestinationDialog, type DocumentDestination } from '@/components/library/DocumentDestinationDialog'
 import { ApiFetchError, apiFetch } from '@/lib/query/fetcher'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 

@@ -7,7 +7,7 @@
  * actions `documentFileActions` granted. Rename happens in place. The
  * picture view's counterpart is `DocumentTile`; both share `document-item`.
  *
- * @module components/document-browser/DocumentRow
+ * @module components/library/DocumentRow
  */
 
 import { Icon } from '@/components/ui/icon'

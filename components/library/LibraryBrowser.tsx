@@ -1,26 +1,34 @@
 'use client'
 
 /**
- * A document store's files and folders, browsed the way the wardrobe and
- * the Inventory are: the shared `FolderBrowserShell` (breadcrumb, folder
- * rows, select mode, New folder) over `useDocumentStoreSource`, with a
- * `DocumentRow` per file and a ⋮ menu on every file and folder. A *Pictures*
- * view lays the same folder out as large tiles instead (`DocumentTile`:
- * images show themselves, everything else its glyph, name and date over the
- * foot); the choice is remembered in this browser only.
+ * The Library browser: every screen that browses stored files is this
+ * component handed a view (`lib/library/views.ts`) — Files, a project's
+ * store (the project page's Browse All), the Scriptorium's store page,
+ * Document Mode's picker and the attachment picker's stores. The view says
+ * which store (`useLibrarySource` resolves it: by id, Quilltap Uploads, or a
+ * project's own), the layout before the user picks one and the key that
+ * choice is remembered under, and which actions it offers.
+ *
+ * A store is browsed the way the wardrobe and the Inventory are: the shared
+ * `FolderBrowserShell` (breadcrumb, folder rows, select mode, New folder),
+ * with a `DocumentRow` per file and a ⋮ menu on every file and folder. A
+ * *Pictures* layout lays the same folder out as large tiles instead
+ * (`DocumentTile`: images show themselves, everything else its glyph, name
+ * and date over the foot).
  *
  * Files open read-only in `DocumentViewerModal`; Move / Copy / Hard link go
  * through `DocumentDestinationDialog`, to any folder of this store or
  * another that can take them. What each row offers comes from
  * `documentFileActions` / `documentFolderActions`, gated by the store's
- * capabilities; Share is offered where `useShare` says the shell or the
- * browser can do it. Deleting a folder deletes what is inside it (each file
- * through the per-file delete), after a confirmation that says so.
+ * capabilities and then by the view's `actions`; Share is offered where
+ * `useShare` says the shell or the browser can do it. Deleting a folder
+ * deletes what is inside it (each file through the per-file delete), after a
+ * confirmation that says so.
  *
- * @module components/document-browser/DocumentStoreBrowser
+ * @module components/library/LibraryBrowser
  */
 
-import { useCallback, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import { FolderBrowserShell } from '@/components/item-browser/FolderBrowserShell'
 import { pluralize, useFolderBrowserState, useItemFolderHandlers, type ItemFolderOps } from '@/components/item-browser/useFolderBrowserState'
@@ -33,6 +41,7 @@ import {
   documentFolderActions,
   type BrowserAction,
 } from '@/lib/folder-browser/document-actions'
+import { storeRefKind, viewAllows, type LibraryActionId, type LibraryView, type StoreRef } from '@/lib/library/views'
 import { folderName, joinFolder, parentFolder } from '@/lib/mount-index/item-folders'
 import { apiErrorMessage } from '@/lib/query/fetcher'
 import { showConfirmation } from '@/lib/alert'
@@ -41,86 +50,99 @@ import { useShare } from '@/hooks/useShare'
 import { formatBytes } from '@/lib/utils/format-bytes'
 import type { DocMountLinkLocation } from '@/lib/schemas/mount-index.types'
 import type { DestinationMode } from '@/components/item-browser/DestinationPickerDialog'
-import { useDocumentStoreSource, type DocumentEntry } from './useDocumentStoreSource'
+import { useLibrarySource, type LibraryEntry, type LibrarySourceState } from './useLibrarySource'
+import { useRememberedLayout } from './layout-memory'
 import { DocumentRow } from './DocumentRow'
 import { DocumentTile } from './DocumentTile'
 import { DocumentViewerModal, documentShareRequest, downloadDocument } from './DocumentViewer'
 import { DocumentDestinationDialog, useStoreCatalogue, type DocumentDestination } from './DocumentDestinationDialog'
 import { DocumentDescriptionDialog, DocumentLinksDialog } from './DocumentFileDialogs'
 
-export interface DocumentStoreBrowserProps {
-  storeId: string
+export interface LibraryBrowserProps {
+  view: LibraryView
   /** Open another store (a "where else" location there). Absent, those locations are named only. */
   onOpenStore?: (mountPointId: string) => void
   /** Cap the list's height (a dialog) instead of letting it grow with the page. */
   scrollList?: boolean
   /**
-   * Pick mode (Document Mode's picker): opening a file hands it here instead
-   * of showing it in the viewer. The ⋮ menus stay, so housekeeping can be
-   * done without leaving the picker.
+   * Pick mode (Document Mode's picker, the attachment picker): opening a file
+   * hands it here instead of showing it in the viewer. The ⋮ menus stay, so
+   * housekeeping can be done without leaving the picker.
    */
-  onPickFile?: (entry: DocumentEntry) => void
+  onPickFile?: (entry: LibraryEntry) => void
   /** More footer buttons, given the folder being browsed (the picker's New document here). */
   footerActions?: (currentFolder: string) => ReactNode
 }
 
 type Transfer =
-  | { kind: 'files'; mode: DestinationMode; entries: DocumentEntry[] }
+  | { kind: 'files'; mode: DestinationMode; entries: LibraryEntry[] }
   | { kind: 'folder'; mode: Exclude<DestinationMode, 'link'>; path: string }
 
 const tierOf = () => OWN_TIER
 
-type BrowserLayout = 'list' | 'grid'
-const LAYOUT_STORAGE_KEY = 'quilltap.documentBrowser.layout'
+/** What a view whose store must be looked up says while it is, and when it cannot be found. */
+const STORE_NOTICES: Record<'uploads' | 'project', { resolving: string; unreachable: string; missing: string }> = {
+  uploads: {
+    resolving: 'Fetching Quilltap Uploads…',
+    unreachable: 'Quilltap Uploads could not be reached just now.',
+    missing: 'Quilltap Uploads has not been built yet. A restart of Quilltap ought to raise it.',
+  },
+  project: {
+    resolving: 'Finding the project\'s shelves…',
+    unreachable: 'The project’s document store could not be reached just now.',
+    missing: 'This project has no document store of its own.',
+  },
+}
 
-// The view choice is a per-browser convenience in localStorage, read through
-// `useSyncExternalStore` so a server render (always the list) hydrates
-// cleanly and every open browser follows a change made in any of them.
-let sessionLayout: BrowserLayout | null = null
-const layoutListeners = new Set<() => void>()
+/** The line shown in the browser's place while its store is looked up or missing; null once there is a store to browse. */
+function storeNotice(ref: StoreRef, source: LibrarySourceState): string | null {
+  const kind = storeRefKind(ref)
+  if (kind === 'id') return null
+  const notices = STORE_NOTICES[kind]
+  if (source.resolving) return notices.resolving
+  if (source.unreachable) return notices.unreachable
+  if (!source.storeId) return notices.missing
+  return null
+}
 
-function readStoredLayout(): BrowserLayout {
-  if (sessionLayout) return sessionLayout
-  try {
-    return window.localStorage.getItem(LAYOUT_STORAGE_KEY) === 'grid' ? 'grid' : 'list'
-  } catch {
-    return 'list'
+export function LibraryBrowser({ view, ...props }: LibraryBrowserProps) {
+  const source = useLibrarySource(view)
+  const notice = storeNotice(view.source.store, source)
+  if (notice !== null) {
+    return <p className="qt-text-small qt-text-muted p-4">{notice}</p>
   }
+  const storeId = source.storeId ?? ''
+  return <LibraryStoreBrowser key={storeId} view={view} storeId={storeId} source={source} {...props} />
 }
 
-function subscribeLayout(listener: () => void): () => void {
-  layoutListeners.add(listener)
-  return () => layoutListeners.delete(listener)
+interface LibraryStoreBrowserProps extends Omit<LibraryBrowserProps, 'view'> {
+  view: LibraryView
+  storeId: string
+  source: LibrarySourceState
 }
 
-function storeLayout(layout: BrowserLayout): void {
-  sessionLayout = layout
-  try {
-    window.localStorage.setItem(LAYOUT_STORAGE_KEY, layout)
-  } catch {
-    // A private window or blocked storage: the choice lasts this visit only.
-  }
-  layoutListeners.forEach((listener) => listener())
-}
-
-export function DocumentStoreBrowser({
+/** One resolved store, browsed through the view. */
+function LibraryStoreBrowser({
+  view,
   storeId,
+  source,
   onOpenStore,
   scrollList = false,
   onPickFile,
   footerActions,
-}: DocumentStoreBrowserProps) {
+}: LibraryStoreBrowserProps) {
   const router = useRouter()
   const workspace = useWorkspaceOptional()
-  const { store, storeLoading, entries, tree, listingLoading, ops } = useDocumentStoreSource(storeId)
+  const { store, storeLoading, entries, tree, listingLoading, ops } = source
   const catalogue = useStoreCatalogue(true)
   const caps = capabilitiesOf(store)
+  const allows = (action: LibraryActionId): boolean => viewAllows(view, action)
 
   const [query, setQuery] = useState('')
-  const layout = useSyncExternalStore(subscribeLayout, readStoredLayout, () => 'list' as const)
-  const [viewing, setViewing] = useState<DocumentEntry | null>(null)
+  const [layout, setLayout] = useRememberedLayout(view.layoutKey, view.layout)
+  const [viewing, setViewing] = useState<LibraryEntry | null>(null)
   const [linksPath, setLinksPath] = useState<string | null>(null)
-  const [describing, setDescribing] = useState<DocumentEntry | null>(null)
+  const [describing, setDescribing] = useState<LibraryEntry | null>(null)
   const [transfer, setTransfer] = useState<Transfer | null>(null)
   const [working, setWorking] = useState(false)
   const [uploading, setUploading] = useState(false)
@@ -194,7 +216,7 @@ export function DocumentStoreBrowser({
     [workspace, router, storeId],
   )
 
-  const renameFile = async (entry: DocumentEntry, name: string): Promise<boolean> => {
+  const renameFile = async (entry: LibraryEntry, name: string): Promise<boolean> => {
     try {
       await ops.renameFile(entry.relativePath, joinFolder(entry.folder, name))
       showSuccessToast(`Renamed to "${name}"`)
@@ -205,7 +227,7 @@ export function DocumentStoreBrowser({
     }
   }
 
-  const deleteFiles = async (targets: DocumentEntry[]): Promise<void> => {
+  const deleteFiles = async (targets: LibraryEntry[]): Promise<void> => {
     const message =
       targets.length === 1
         ? `Delete "${targets[0].fileName}"? It goes for good, and links to it elsewhere will find nothing.`
@@ -224,14 +246,21 @@ export function DocumentStoreBrowser({
     setSelectMode(false)
   }
 
-  /** What a file's ⋮ menu offers; before the store's record arrives, only what needs no capability. */
-  const fileActions = (entry: DocumentEntry): BrowserAction[] => {
+  /**
+   * What a file's ⋮ menu offers: what the store allows (before its record
+   * arrives, only what needs no capability), narrowed to what the view offers.
+   */
+  const fileActions = (entry: LibraryEntry): BrowserAction[] => {
     const canShare = share.canShareFile(entry.fileName, entry.originalMimeType)
-    if (store) return documentFileActions(store, entry, { linkTargets, share: canShare })
-    return canShare ? ['open', 'download', 'share'] : ['open', 'download']
+    const offered: BrowserAction[] = store
+      ? documentFileActions(store, entry, { linkTargets, share: canShare })
+      : canShare
+        ? ['open', 'download', 'share']
+        : ['open', 'download']
+    return offered.filter(allows)
   }
 
-  const onAction = (action: BrowserAction, entry: DocumentEntry): void => {
+  const onAction = (action: BrowserAction, entry: LibraryEntry): void => {
     switch (action) {
       case 'open':
         if (onPickFile) onPickFile(entry)
@@ -340,7 +369,7 @@ export function DocumentStoreBrowser({
 
   const folderEntries = (row: FolderRowView) => {
     if (!store) return []
-    const allowed = documentFolderActions(store)
+    const allowed = documentFolderActions(store).filter(allows)
     return [
       allowed.includes('move') && {
         key: 'move',
@@ -410,7 +439,7 @@ export function DocumentStoreBrowser({
                 type="button"
                 aria-pressed={layout === value}
                 className={`${layout === value ? 'qt-button-primary' : 'qt-button-secondary'} qt-button-sm`}
-                onClick={() => storeLayout(value)}
+                onClick={() => setLayout(value)}
                 data-testid={`documents-layout-${value}`}
               >
                 {label}
@@ -441,7 +470,7 @@ export function DocumentStoreBrowser({
       }}
       selectActions={
         <>
-          {caps.canWrite && caps.canMoveOut && (
+          {caps.canWrite && caps.canMoveOut && allows('move') && (
             <button
               type="button"
               className="qt-button-secondary qt-button-sm"
@@ -451,7 +480,7 @@ export function DocumentStoreBrowser({
               Move…
             </button>
           )}
-          {caps.canMoveOut && (
+          {caps.canMoveOut && allows('copy') && (
             <button
               type="button"
               className="qt-button-secondary qt-button-sm"
@@ -461,7 +490,7 @@ export function DocumentStoreBrowser({
               Copy…
             </button>
           )}
-          {caps.canDelete && (
+          {caps.canDelete && allows('delete') && (
             <button
               type="button"
               className="qt-button-destructive qt-button-sm"
@@ -476,7 +505,7 @@ export function DocumentStoreBrowser({
       footer={
         <>
           {footerActions?.(currentFolder)}
-          {caps.canWrite && (
+          {caps.canWrite && allows('upload') && (
             <label className={`qt-button-primary qt-button-sm cursor-pointer ${uploading ? 'opacity-50' : ''}`}>
               <input
                 ref={fileInputRef}

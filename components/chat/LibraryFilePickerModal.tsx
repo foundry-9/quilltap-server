@@ -13,8 +13,8 @@
  * Step 2 ("browse-project" | "browse-gallery" | "browse-mount"): browse the
  *   selected source. The Gallery view is a custom thumbnail grid backed by
  *   `/api/v1/photos`; a project or a document store opens in the
- *   Scriptorium's folder browser (pick mode). General is the Quilltap
- *   Uploads store, browsed like any other.
+ *   Library browser (pick mode: `projectFilesView` or `storeView`). General
+ *   is the Quilltap Uploads store, browsed like any other.
  */
 
 import { useState, useEffect, useCallback } from 'react'
@@ -27,9 +27,9 @@ import { useCharacterPhotosQuery } from '@/components/images/embedded-gallery/ho
 import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { BaseModal } from '@/components/ui/BaseModal'
 import { HiddenImageTile, useImagesHidden } from '@/components/quick-hide/images-hidden-context'
-import { DocumentStoreBrowser } from '@/components/document-browser/DocumentStoreBrowser'
-import { ProjectStoreBrowser } from '@/components/document-browser/ProjectStoreBrowser'
-import type { DocumentEntry } from '@/components/document-browser/useDocumentStoreSource'
+import { LibraryBrowser } from '@/components/library/LibraryBrowser'
+import type { LibraryEntry } from '@/components/library/useLibrarySource'
+import { projectFilesView, storeView } from '@/lib/library/views'
 
 interface LibraryFilePickerModalProps {
   isOpen: boolean
@@ -218,7 +218,7 @@ export default function LibraryFilePickerModal({
 
   // A file picked in the store browser (a project's store or any other).
   const handlePickEntry = useCallback(
-    (entry: DocumentEntry) => {
+    (entry: LibraryEntry) => {
       if (linking) return
       attachMountFile({
         mountPointId: entry.mountPointId,
@@ -311,7 +311,7 @@ export default function LibraryFilePickerModal({
         <div className="min-h-[50vh] relative">
           {linking && <LinkingOverlay />}
           <div className="p-2">
-            <ProjectStoreBrowser projectId={selectedProjectId} onPickFile={handlePickEntry} scrollList />
+            <LibraryBrowser view={projectFilesView(selectedProjectId)} onPickFile={handlePickEntry} scrollList />
           </div>
         </div>
       )}
@@ -320,9 +320,9 @@ export default function LibraryFilePickerModal({
         <div className="min-h-[50vh] relative">
           {linking && <LinkingOverlay />}
           <div className="p-2">
-            <DocumentStoreBrowser
+            <LibraryBrowser
               key={selectedMount.id}
-              storeId={selectedMount.id}
+              view={storeView(selectedMount.id)}
               onPickFile={handlePickEntry}
               scrollList
             />

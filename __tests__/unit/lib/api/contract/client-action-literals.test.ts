@@ -53,7 +53,7 @@ const TEMPLATE_SITES: Record<string, Array<{ route: ApiPath; actions: string[] }
   'components/workspace/StandaloneDocumentView.tsx': [
     { route: '/api/v1/documents', actions: ['write-document', 'read-document', 'open-document', 'rename-document', 'delete-document'] },
   ],
-  'components/document-browser/useDocumentStoreSource.ts': [
+  'components/library/useLibrarySource.ts': [
     { route: '/api/v1/mount-points/[id]', actions: ['move-folder', 'copy-folder', 'move-file', 'copy-file', 'link-file', 'unlink-file'] },
   ],
   'components/tools/tasks-queue/hooks/useTasksQueue.ts': [{ route: '/api/v1/system/tools', actions: ['tasks-queue-start', 'tasks-queue-stop'] }],
