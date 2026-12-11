@@ -149,7 +149,7 @@ export function WorkspaceProvider({ children, instanceId, isChatValid }: Workspa
 
   const storageKey = useMemo(() => workspaceStorageKey(instanceId), [instanceId])
   const hydratedRef = useRef(false)
-  // State mirror of `hydratedRef` so consumers (e.g. WorkspaceIntent) re-render
+  // State mirror of `hydratedRef` so consumers (e.g. WorkspaceAddress) re-render
   // and can wait for hydration before acting. Crucial: an `?open=` intent must
   // be applied AFTER localStorage hydration, or the hydrate REPLACE_STATE clobbers
   // the just-opened tab — effects run child-first, so the intent would otherwise

@@ -8,9 +8,20 @@
 import { useWorkspace, WorkspaceProvider } from '@/components/providers/workspace-provider'
 import { TabToolbarRegistryProvider } from '@/components/workspace/tab-toolbar'
 import { WorkspaceHost } from '@/components/workspace/WorkspaceHost'
+import { WorkspaceAddress } from '@/components/workspace/WorkspaceAddress'
+import { useSearchParams } from 'next/navigation'
+import { useNewChatModalOptional } from '@/components/providers/new-chat-provider'
 import { render, screen, fireEvent, within } from '@testing-library/react'
 
 const mockMountCounts: Record<string, number> = {}
+
+jest.mock('next/navigation', () => ({
+  ...jest.requireActual('next/navigation'),
+  useSearchParams: jest.fn(),
+}))
+jest.mock('@/components/providers/new-chat-provider', () => ({
+  useNewChatModalOptional: jest.fn(),
+}))
 
 jest.mock('@/components/workspace/TabView', () => {
   const React = require('react')
@@ -36,10 +47,11 @@ function Controls() {
   )
 }
 
-function renderHost() {
+function renderHost({ withAddress = false }: { withAddress?: boolean } = {}) {
   return render(
     <WorkspaceProvider>
       <TabToolbarRegistryProvider>
+        {withAddress && <WorkspaceAddress />}
         <Controls />
         <WorkspaceHost />
       </TabToolbarRegistryProvider>
@@ -51,6 +63,10 @@ describe('WorkspaceHost keep-alive', () => {
   beforeEach(() => {
     for (const k of Object.keys(mockMountCounts)) delete mockMountCounts[k]
     window.localStorage.clear()
+    jest.mocked(useSearchParams).mockImplementation(
+      () => new URLSearchParams(window.location.search) as unknown as ReturnType<typeof useSearchParams>,
+    )
+    jest.mocked(useNewChatModalOptional).mockReturnValue(null)
   })
 
   it('never remounts a view when switching active tabs', () => {
@@ -92,5 +108,27 @@ describe('WorkspaceHost keep-alive', () => {
 
     // The split moved a tab to a new pane; its view must not have remounted.
     expect(mockMountCounts[auroraId]).toBe(1)
+  })
+
+  it('never remounts a view while the address follows the tab switches', () => {
+    window.history.replaceState(null, '', '/workspace')
+    const replaceSpy = jest.spyOn(window.history, 'replaceState')
+    try {
+      renderHost({ withAddress: true })
+      fireEvent.click(screen.getByText('open-aurora'))
+      fireEvent.click(screen.getByText('open-prospero'))
+      const strip = screen.getByRole('tablist')
+      fireEvent.click(within(strip).getByText('Characters'))
+      expect(window.location.search).toBe('?open=aurora')
+      fireEvent.click(within(strip).getByText('Projects'))
+      expect(window.location.search).toBe('?open=prospero')
+
+      expect(replaceSpy).toHaveBeenCalledWith(null, '', '/workspace?open=aurora')
+      const counts = Object.values(mockMountCounts)
+      expect(counts.length).toBe(3)
+      expect(counts.every((c) => c === 1)).toBe(true)
+    } finally {
+      replaceSpy.mockRestore()
+    }
   })
 })

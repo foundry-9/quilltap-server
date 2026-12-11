@@ -182,3 +182,9 @@ pane (`/workspace?left=salon:abc,aurora&right=help`).
   layouts become a real need.
 - Revisit DB-backed persistence if cross-device/instance layout restore is
   wanted.
+
+## Amendment (4.17, 2026-12): the address bar follows the active tab
+
+The URL is no longer a bare `/workspace`. `WorkspaceAddress` writes `/workspace?open=<kind>&…` for the focused pane's active tab with `history.replaceState` whenever it changes, and reads the same form on load. The pathname stays `/workspace`, so the keep-alive rule holds: no tab switch routes, and a query change does not remount the page. Back and Forward are unchanged (a traversal changes no tab). Layout stays in `localStorage`; the address names one tab, not the layout, so Option C remains rejected.
+
+The form is the `?open=` vocabulary the old routes already redirect to (`lib/navigation/workspace-address.ts`: `workspaceAddressFor` writes it, `parseWorkspaceIntent` reads it). A per-surface path (`/salon/<id>`) was rejected: writing a path changes `usePathname`, which nine `pathname === '/workspace'` checks and the link interceptor rely on, and a reload of an old path redirects. Specified in `docs/developer/features/refactor-4-17-workspace-navigation.md` §5.2.

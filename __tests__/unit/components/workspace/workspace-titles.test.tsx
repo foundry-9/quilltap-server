@@ -165,11 +165,11 @@ describe('workspace tab and browser titles', () => {
     expect(document.title).toBe('Supper on the Airship — Quilltap')
   })
 
-  it('puts the tab title back when a navigation rewrites <title> (the ?open= strip)', async () => {
+  it('puts the tab title back when a navigation rewrites <title> (a pushed ?open= link)', async () => {
     renderHost()
     fireEvent.click(screen.getByText('open-c1'))
     expect(document.title).toBe('The Lighthouse Keeper — Quilltap')
-    // What Next's metadata does on router.replace('/workspace').
+    // What Next's metadata does on a navigation to /workspace?open=….
     await act(async () => {
       document.title = layoutTitle
       await Promise.resolve()

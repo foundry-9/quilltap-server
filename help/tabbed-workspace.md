@@ -94,6 +94,28 @@ If you pick a file that is already open, its existing tab comes to the front rat
 
 When a chat is squeezed into a narrow pane (under about 640 pixels wide), its sidebar shrinks to a thin strip of avatars. Open it and the sidebar floats over the chat as an overlay. Click anywhere outside it, or press **Escape**, to return it to a strip. Give the pane more room and the sidebar goes back to its normal fixed place.
 
+## The address bar
+
+The browser's address bar shows a link to the tab in front. It changes as you switch tabs, without reloading anything, so a chat that is replying keeps replying. For example:
+
+- a chat: `/workspace?open=salon&chatId=…`
+- a Settings card: `/workspace?open=settings&section=…`
+- a character's page, open at one section: `/workspace?open=character&characterId=…&section=…`
+- a document opened without a chat: `/workspace?open=document-standalone&scope=…&filePath=…`
+- the Home tab: `/workspace?open=home`
+
+When the workspace is split, the address follows the tab in front in the pane you used last.
+
+The address names the tab and the place it was opened at. Moving around inside the tab does not change it: if you open a character's page at one section and then click another section, or open Settings at one card and then go to another card, the address still names the section or card you opened it at.
+
+What you can do with it:
+
+- **Reload.** Your tabs come back as they were, and the tab the address names is brought to the front.
+- **Copy the address** into a bookmark, another browser window or another browser. Opening it brings up that tab. In another browser, the tab opens beside that browser's own saved tabs.
+- **Back and Forward** do not switch tabs. Switching tabs adds no step to the browser's history. If Back lands on an earlier step inside the workspace, or brings you back to Quilltap from another site, the tab in front stays where it is and the address goes back to naming it.
+
+A new blank document that has not been saved yet has no address of its own, so the address bar shows just `/workspace` while it is in front.
+
 ## Old links and bookmarks
 
 Every address from before the workspace still works, and each now opens in the workspace. A bookmark to a chat, project, document store, character page or the chat list (`/salon`) opens the right tab, already showing the item you bookmarked. The address for starting a new chat (`/salon/new`) opens the **New Chat** dialog over the workspace. An old full-page terminal address opens the chat and its terminal side by side as tabs.
@@ -122,7 +144,7 @@ The workspace follows your theme. Tabs, dividers and drop areas use the active t
 
 **Every chat tab says "Conversation".** The tab takes the chat's title when the chat loads. A tab restored after a reload keeps its saved name until you click it. If a chat has no title yet, its tab stays **Conversation** until Quilltap or you give it one.
 
-**The browser's title names the wrong page.** It follows the tab in front of the pane you used last. Click in the other pane to make it the one in front.
+**The browser's title or address names the wrong page.** Both follow the tab in front of the pane you used last. Click in the other pane to make it the one in front.
 
 **A chat tab seems stuck behind another.** Each tab stays running while hidden. Switch back to it to see its latest state. Chat tabs update continuously.
 

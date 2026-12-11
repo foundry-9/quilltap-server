@@ -13,7 +13,7 @@
  *   tab in place. Standalone Document Mode touches no `chat_documents` row, so
  *   no conversation is told of the open or of any edit.
  * - **Outside the workspace shell** → push the result's own URL, which is the
- *   same standalone deep link `WorkspaceIntent` consumes on arrival.
+ *   same standalone deep link `WorkspaceAddress` applies on arrival.
  *
  * Modified clicks (⌘/ctrl/shift/alt, middle button) are left alone so the
  * browser opens the anchor's href — the silent standalone link — in a new tab.

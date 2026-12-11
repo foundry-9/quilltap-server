@@ -34,8 +34,8 @@ export function WorkspaceDocumentTitle(): null {
   useEffect(() => {
     document.title = title
     // Next writes the page metadata's <title> again on every navigation,
-    // including the `router.replace('/workspace')` that strips an `?open=`
-    // intent, which would leave the layout's title until the next tab change.
+    // including a pushed `/workspace?open=…` link and the address writes that
+    // follow it, which would leave the layout's title until the next tab change.
     // Watch the head and put the tab's title back whenever anything else
     // changes it.
     const observer = new MutationObserver(() => {
