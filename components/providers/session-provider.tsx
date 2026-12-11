@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useState, useCallback, type ReactNode } from "react";
-import { QueryProvider } from "@/lib/query/QueryProvider";
+import { QueryProvider } from "@/components/providers/query-provider";
 import { RealtimeProvider } from "./realtime-provider";
 import { TagStyleProvider } from "./tag-style-provider";
 import { QuickHideProvider } from "./quick-hide-provider";

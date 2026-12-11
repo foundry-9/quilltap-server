@@ -79,7 +79,7 @@ import {
   valueProblem,
   weightNumber,
   type DraftResources,
-} from './model'
+} from '@/lib/themes/editor-model'
 
 /** The draft's fonts and images, for the font and image controls. */
 export const DraftResourcesContext = createContext<DraftResources>(EMPTY_RESOURCES)

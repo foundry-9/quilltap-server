@@ -1412,7 +1412,7 @@ Built-in tools come from `BUILT_IN_TOOL_PICKER` (`lib/tools/tool-picker.ts`): ev
 
 #### Global search
 
-`GET /api/v1/ui/search` is the ⌘K search bar. The response is `SearchResponse` (`components/search/types.ts`), returned unwrapped (no `{ data }` envelope): `{ query, groups, totalCount, countsByType }`.
+`GET /api/v1/ui/search` is the ⌘K search bar. The response is `SearchResponse` (`lib/schemas/search.types.ts`), returned unwrapped (no `{ data }` envelope): `{ query, groups, totalCount, countsByType }`.
 
 - `q` needs at least 2 characters (`400` otherwise). `types` is comma-separated from `chats`, `characters`, `documents`, `tags`, `messages`, `memories`; unknown names are ignored and an empty list searches all. `perType` defaults to 5, clamped to 1–50. `offset` is allowed only when exactly one type is searched; otherwise any `offset` is `400`.
 - `groups` has one entry per type with at least one match, in the fixed order above (`ALL_SEARCH_TYPES`). Each group's `results` hold at most `perType` from `offset`; `total` counts every match of that type and `hasMore` says more follow. `totalCount` and `countsByType` count the whole match set.

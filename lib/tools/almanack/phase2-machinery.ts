@@ -20,7 +20,7 @@ import {
 } from '@/lib/plugins/provider-registry';
 import { getNpmPluginsDir } from '@/lib/paths';
 import { getAllThemes, getThemeStats } from '@/lib/themes/theme-registry';
-import { isIconName } from '@/components/ui/icons/icon-registry';
+import { isIconName } from '@/lib/icons/registry';
 import { getRepositories } from '@/lib/repositories/factory';
 import { resolveCheapLLMSelectionForUser } from '@/lib/llm/cheap-llm-user-selection';
 import { getErrorMessage } from '@/lib/error-utils';

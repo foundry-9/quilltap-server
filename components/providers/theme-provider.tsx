@@ -20,8 +20,8 @@ export type {
   ThemeSummary,
   ThemeProviderProps,
   ThemeFont,
-  SubsystemOverride,
   ThemeTokensResponse,
   ThemesListResponse,
-  ThemePreview,
 } from './theme/types';
+export type { SubsystemOverride } from '@/lib/themes/types';
+export type { ThemePreview } from '@/lib/themes/editor-model';

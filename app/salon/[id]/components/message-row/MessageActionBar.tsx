@@ -7,7 +7,7 @@ import { TokenBadge } from '@/components/chat/TokenBadge'
 import { ConfirmationBadge } from './ConfirmationBadge'
 import { getImageAttachments } from './helpers'
 import type { Message, TokenDisplaySettings } from '../../types'
-import type { ParticipantData } from '@/components/chat/ParticipantCard'
+import type { ParticipantData } from '@/lib/chat/turn-manager/types'
 
 interface MessageActionBarProps {
   message: Message

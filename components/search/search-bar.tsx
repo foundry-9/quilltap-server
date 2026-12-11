@@ -14,8 +14,8 @@ import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { useShortcut, useMacKeyboard } from '@/lib/keyboard/use-shortcut'
 import { shortcutLabel } from '@/lib/keyboard/shortcuts'
-import { SEARCH_PER_TYPE_PREVIEW } from './types'
-import type { SearchGroup, SearchResponse, SearchType } from './types'
+import { SEARCH_PER_TYPE_PREVIEW } from '@/lib/schemas/search.types'
+import type { SearchGroup, SearchResponse, SearchType } from '@/lib/schemas/search.types'
 
 const NO_GROUPS: SearchGroup[] = []
 

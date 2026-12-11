@@ -3,7 +3,7 @@
 import type { Virtualizer } from '@tanstack/react-virtual'
 import type { EditImpactState } from '../hooks/useMessageActions'
 import ToolMessage from '@/components/chat/ToolMessage'
-import type { ParticipantData } from '@/components/chat/ParticipantCard'
+import type { ParticipantData } from '@/lib/chat/turn-manager/types'
 import type { TurnState } from '@/lib/chat/turn-manager'
 import type { RenderingPattern, DialogueDetection } from '@/lib/schemas/template.types'
 import type { Message, CharacterData, ChatSettings } from '../types'

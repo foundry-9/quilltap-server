@@ -30,7 +30,7 @@ import type { Message, TokenDisplaySettings, ConciergeSettings, CharacterData } 
 import type { RegenerationState } from '../hooks/useRegeneration'
 import { isLanternBackgroundRefusal, type ConciergeRetryHandlers } from '../concierge-retry'
 import type { TurnState } from '@/lib/chat/turn-manager'
-import type { ParticipantData } from '@/components/chat/ParticipantCard'
+import type { ParticipantData } from '@/lib/chat/turn-manager/types'
 import type { RenderingPattern, DialogueDetection } from '@/lib/schemas/template.types'
 import type { SalonRowRole } from '@/lib/themes/hooks/salon'
 

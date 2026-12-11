@@ -31,7 +31,7 @@ import { useWorkspaceOptional } from '@/components/providers/workspace-provider'
 import { openDocumentInChat } from '@/lib/documents/open-document-in-chat'
 import { showErrorToast } from '@/lib/toast'
 import { standaloneDocKey, type DocumentStandaloneTabPayload, type WorkspaceState } from '@/lib/workspace/types'
-import type { DocumentSearchResultItem } from '@/components/search/types'
+import type { DocumentSearchResultItem } from '@/lib/schemas/search.types'
 
 /** The workspace-focused Salon, plus the tab it lives in. */
 export interface ActiveSalon {

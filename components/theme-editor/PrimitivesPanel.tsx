@@ -32,7 +32,7 @@ import {
 } from '@/lib/themes/engine/client'
 import { ValueControl } from './controls'
 import { useEditorSelector, type EditorStore } from './editor-store'
-import { primitiveRowView, primitiveStarter, valueProblem, type EditorSnapshot, type PrimitiveRowView } from './model'
+import { primitiveRowView, primitiveStarter, valueProblem, type EditorSnapshot, type PrimitiveRowView } from '@/lib/themes/editor-model'
 import type { EditFn } from './TokenRow'
 
 type PrimitiveType = ThemePrimitive['type']

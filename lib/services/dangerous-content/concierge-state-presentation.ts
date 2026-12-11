@@ -13,7 +13,7 @@
  * Client-safe: types only, no server imports, no side effects.
  */
 
-import type { IconName } from '@/components/ui/icons/icon-registry';
+import type { IconName } from '@/lib/icons/registry';
 import type { ConciergeModeReason } from '@/lib/schemas/chat.types';
 import type { ConciergeProvenance, ConciergeState } from './chat-override';
 

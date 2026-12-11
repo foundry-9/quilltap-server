@@ -21,7 +21,7 @@ import type {
   HomepageProject,
   HomepageCharacter,
   HomepageCharacterLatestChat,
-} from '@/components/homepage'
+} from './home-data.types'
 import { compareTitles } from '@/lib/utils/title-sort'
 
 /** Chats sent to the home page: more than it shows, so quick-hide has spares. */

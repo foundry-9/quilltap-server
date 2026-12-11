@@ -5,6 +5,7 @@
  */
 
 import type { ChatParticipantBase, MessageEvent } from '@/lib/schemas/types';
+import type { DiagramStyle } from '@/lib/markdown/diagrams';
 
 /**
  * Turn state tracking for multi-character chat sessions.
@@ -89,4 +90,49 @@ export interface CalculateTurnStateOptions {
    * `'[]'` when omitted, which selection reads as "draw one".
    */
   cycleOrderParticipantIds?: string;
+}
+
+/**
+ * A chat participant as the Salon holds it: the seat, its character and its
+ * connection profile. Read by the turn order and by the participant cards.
+ */
+export interface ParticipantData {
+  id: string;
+  type: 'CHARACTER';
+  controlledBy?: 'llm' | 'user';
+  displayOrder: number;
+  isActive: boolean;
+  /** Four-state participation status: active, silent, absent, removed */
+  status?: 'active' | 'silent' | 'absent' | 'removed';
+  character?: {
+    id: string;
+    name: string;
+    title?: string | null;
+    avatarUrl?: string | null;
+    /** Set when the character is archived — seat is absent until rehydration. */
+    archivedAt?: string | null;
+    talkativeness: number;
+    /** How this character's diagrams look in the Salon (absent = hand-drawn). */
+    diagramStyle?: DiagramStyle;
+    defaultImage?: {
+      id: string;
+      filepath: string;
+      url?: string;
+    } | null;
+    systemPrompts?: Array<{
+      id: string;
+      name: string;
+      isDefault?: boolean;
+    }>;
+  } | null;
+  connectionProfile?: {
+    id: string;
+    name: string;
+    provider?: string;
+    modelName?: string;
+  } | null;
+  /** Selected named system prompt from the character's systemPrompts[] array */
+  selectedSystemPromptId?: string | null;
+  /** Ids of the character's subprompts in play for this chat */
+  selectedSubpromptIds?: string[];
 }

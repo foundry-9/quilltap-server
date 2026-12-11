@@ -32,7 +32,7 @@ jest.mock('@/lib/mount-index/document-text-search', () => ({
 
 import { GET as routeGET } from '@/app/api/v1/ui/search/route';
 import { searchDocumentText } from '@/lib/mount-index/document-text-search';
-import type { SearchGroup, SearchResponse, SearchType } from '@/components/search/types';
+import type { SearchGroup, SearchResponse, SearchType } from '@/lib/schemas/search.types';
 
 /** The handler as the middleware mock exposes it: `(req, ctx)`. */
 const GET = routeGET as unknown as (req: unknown, ctx: unknown) => Promise<Response>;

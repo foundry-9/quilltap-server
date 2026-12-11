@@ -6,6 +6,13 @@
 
 > **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
 
+#### The UI cut, part 1 (S10.P6)
+
+- Internal: code below the UI layer no longer imports UI files, with one exception (below). Moved: the icon registry to `lib/icons/registry.ts` (new core-layer entry in `architecture/layers.json`); the theme editor's model to `lib/themes/editor-model.ts`, with the provider's `ThemePreview` type; `THEME_FEATURE_ATTRIBUTES`, `ThemeDomFeatures` and `ThemeFeatureFlags` to `lib/themes/feature-attributes.ts`; `SubsystemOverride` to `lib/themes/types.ts`; the search types, order and page sizes to `lib/schemas/search.types.ts` (labels and icons stay in `components/search/types.ts`); `ParticipantData` to `lib/chat/turn-manager/types.ts`; the home page's data types to `lib/services/home-data.types.ts`; the scoped search-and-replace request and result types to `lib/search-replace/types.ts`; `usePatchChat` to `lib/hooks/use-patch-chat.ts`; `QueryProvider` to `components/providers/query-provider.tsx`. Importers and `jest.mock` paths follow; no re-exports were left behind.
+- Internal: `architecture/baseline.json` loses 13 `layer` lines (251 → 238). `lib/documents/open-document-in-chat.ts` stays where it is: it imports `app/salon/[id]/hooks/documentModeApi.ts`, so moving it to `lib/hooks/` would rename its `appLeaf` line rather than remove it.
+- Internal: `scripts/generate-icon-css.ts` and `themes/tools/check-madmans-box-icons.mjs` read the new registry path; `_icons.css` regenerated (header only).
+- Docs: "The icon registry" in `docs/developer/rules/themes.md`; registry and model paths in `ICON_INVENTORY.md`, `THEME_DEVELOPMENT.md`, `rules/frontend.md` and `API.md`; §9 of `docs/developer/features/refactor-4-17-layering.md`.
+
 #### The logger's level module; images-v2 and chat-files-v2 renamed (S10.P5)
 
 - Internal: new `lib/logging/level.ts` holds `LogLevel` and `LOG_LEVELS` and imports nothing. The transports import it instead of `lib/logger.ts`, which re-exports `LogLevel`, so no importer of the logger changed. The six-file logger import cycle is gone from `architecture/baseline.json`, and so is the lazy `logger.ts` → `parent-channel.ts` require's `lazyCycleDodges` line (it no longer closes a cycle).

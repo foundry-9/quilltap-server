@@ -21,7 +21,7 @@ jest.mock('@/lib/hooks/use-profiles', () => ({
   useImageProfilesQuery: () => ({ data: [] }),
   useRoleplayTemplatesQuery: () => ({ data: [] }),
 }))
-jest.mock('@/lib/chat/use-patch-chat', () => ({
+jest.mock('@/lib/hooks/use-patch-chat', () => ({
   usePatchChat: () => ({ patch: jest.fn(), update: jest.fn(), isSaving: () => false }),
 }))
 jest.mock('@/lib/hooks/use-web-search-settings', () => ({

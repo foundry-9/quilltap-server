@@ -1,6 +1,6 @@
 # Refactor 4.17 — Server layering and process state
 
-**Status:** In progress (Phases 1–2 landed 2026-12-07, Phases 3 to 5 on 2026-12-11). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Names six layers for the tree and holds them with a ratchet that can only shrink; breaks the 37-file repository / document-store import cycle and detaches the UI from the server code; puts process-wide state, the "am I the job child" question and the start-up sequence each behind one door. Fixes #474 and #475.
+**Status:** In progress (Phases 1–2 landed 2026-12-07, Phases 3 to 6 on 2026-12-11, Phase 6 short of one move). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Names six layers for the tree and holds them with a ratchet that can only shrink; breaks the 37-file repository / document-store import cycle and detaches the UI from the server code; puts process-wide state, the "am I the job child" question and the start-up sequence each behind one door. Fixes #474 and #475.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -430,3 +430,22 @@ Departures:
 - `lib/chat-files.ts` logs under `chat-files` (context, module and message prefix), not `chat-files-v2`.
 - Comments in `lib/` and `app/` that named the old modules now name the new ones. Migration scripts keep their names and comments; the other 4.17 specs, `DEAD_CODE_REPORT.md` and changelog history keep the old names as records of their day.
 - No module in the CLI's generated core changed.
+
+### Phase 6 (S10.P6), 2026-12-11
+
+Landed as §5.3's first seven rows describe, less one move (below). `layer` lost 13 lines (251 → 238); `appLeaf` (35), `staticCycles` (7) and `lazyCycleDodges` (23) are unchanged. No move added an edge or a cycle, and nothing was re-exported from an old path.
+
+- **Icons.** `components/ui/icons/icon-registry.ts` → `lib/icons/registry.ts` (`git mv`; no imports), `icons` added to core in `layers.json`. Importers: the five lib files of the baseline, `lib/workspace/tab-meta.ts`'s comment, four components, four icon tests, `scripts/generate-icon-css.ts` (its import and the generated header, so `_icons.css` was regenerated) and `themes/tools/check-madmans-box-icons.mjs`, which reads the registry by path.
+- **Theme-editor model.** `components/theme-editor/model.ts` → `lib/themes/editor-model.ts` (`git mv`). `ThemePreview` came with it, and its two field types had to move too, since leaving them in `components/providers/theme/types.ts` would have been a new domain → ui edge: `ThemeFeatureFlags` to the new `lib/themes/feature-attributes.ts` beside `ThemeDomFeatures` and `THEME_FEATURE_ATTRIBUTES` (from `theme-utils.ts`), and `SubsystemOverride` to `lib/themes/types.ts`. The `theme-provider.tsx` compatibility barrel re-exports the two from their new homes, as it did from `./theme/types`.
+- **Search types.** `components/search/types.ts` → `lib/schemas/search.types.ts` (`git mv`): the types, `ALL_SEARCH_TYPES` and the three page sizes. `TYPE_ICONS` and the two label maps are display and stay in a new, smaller `components/search/types.ts`.
+- **Chat PATCH schema.** Already done by S9.P5 (the schemas are in `lib/api/contract/schemas/chats.ts`; its `layer` and `appLeaf` lines went then). Nothing to do.
+- **Type moves.** `ParticipantData` → `lib/chat/turn-manager/types.ts` (14 importers); `RecentChat`, `HomepageProject`, `HomepageCharacter`, `HomepageCharacterLatestChat` → new `lib/services/home-data.types.ts` (the components' prop types stay in `components/homepage/types.ts`); `SearchReplaceScope`, `…Request`, `…Preview`, `…Result` → `lib/search-replace/types.ts` (the wizard's types stay).
+- **Client helpers.** `lib/chat/use-patch-chat.ts` → `lib/hooks/use-patch-chat.ts`, its test with it (`__tests__/unit/lib/hooks/use-patch-chat.test.ts`; not in the typecheck baseline). `'use client'` kept.
+- **`QueryProvider`.** `lib/query/QueryProvider.tsx` → `components/providers/query-provider.tsx` (kebab-case like its siblings), `'use client'` kept; one importer, `session-provider.tsx`.
+
+Departures:
+
+- **`lib/documents/open-document-in-chat.ts` was not moved.** It imports `openDocumentForChat` from `app/salon/[id]/hooks/documentModeApi.ts`. Moved to `lib/hooks/`, its `layer` line would go but its `appLeaf` line would only change its `from`, which the ratchet sees as a new debt. §5.3 counts that `appLeaf` line among Phase 7's 17, so the move fits there, after `documentModeApi.ts` leaves `app/`; or now, with the baseline line renamed by the owner's leave. Its `layer` line (domain → ui) is the one left of the 14.
+- §6's "1 `appLeaf`" for this phase was the PATCH schema's, which S9.P5 already removed.
+- Test edits are import and `jest.mock` paths only: 4 icon tests, 6 theme-editor tests, `theme-dom-features.test.ts`, 2 search tests, 5 `ParticipantData` tests, the homepage components test, 3 `use-patch-chat` mocks and the moved `use-patch-chat` test.
+- No module in the CLI's generated core or theme engine changed.

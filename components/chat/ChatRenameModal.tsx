@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef, useLayoutEffect } from 'react'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { BaseModal } from '@/components/ui/BaseModal'
-import { usePatchChat } from '@/lib/chat/use-patch-chat'
+import { usePatchChat } from '@/lib/hooks/use-patch-chat'
 import { Spinner } from '@/components/ui/Spinner'
 import { errorSentence } from '@/lib/api/contract/errors'
 

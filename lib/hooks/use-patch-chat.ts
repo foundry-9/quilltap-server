@@ -3,7 +3,7 @@
 /**
  * `usePatchChat(chatId)` — the component-side way to write a chat row.
  *
- * Wraps {@link putChatUpdate} (`patch-chat.ts`) in one mutation: on success
+ * Wraps {@link putChatUpdate} (`lib/chat/patch-chat.ts`) in one mutation: on success
  * it toasts (when given a line) and runs `onSaved`; on failure it toasts the
  * server's sentence and resolves `false` so the caller can roll its control
  * back. Either way it refreshes every cached read of the chat — the detail,
@@ -14,7 +14,7 @@
  * cached detail to edit optimistically here; callers that show a pending
  * value hold it themselves and roll it back on `false`.
  *
- * @module lib/chat/use-patch-chat
+ * @module lib/hooks/use-patch-chat
  */
 
 import { useCallback } from 'react'
@@ -22,7 +22,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiErrorMessage } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
-import { putChatUpdate, type ChatPatch, type ChatUpdateRequest } from './patch-chat'
+import { putChatUpdate, type ChatPatch, type ChatUpdateRequest } from '@/lib/chat/patch-chat'
 
 export interface PatchChatMessages {
   /** Toast on success; omit for a silent save. */

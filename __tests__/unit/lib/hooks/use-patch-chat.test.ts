@@ -3,7 +3,7 @@
  */
 import { act, renderHook } from '@testing-library/react'
 import { createQueryWrapper } from '../../../helpers/renderWithQuery'
-import { usePatchChat } from '@/lib/chat/use-patch-chat'
+import { usePatchChat } from '@/lib/hooks/use-patch-chat'
 import { queryKeys } from '@/lib/query/keys'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 

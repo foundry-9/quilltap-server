@@ -16,7 +16,7 @@
  */
 
 import { truncateText } from '@/lib/utils/truncate-text';
-import { draftResources, matchesQuery } from '@/components/theme-editor/model';
+import { draftResources, matchesQuery } from '@/lib/themes/editor-model';
 import {
   CLIENT_REGISTRY_VIEW,
   CONTRAST_PAIRS,

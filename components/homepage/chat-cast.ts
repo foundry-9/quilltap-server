@@ -4,7 +4,7 @@
  * @module components/homepage/chat-cast
  */
 
-import type { RecentChat } from './types'
+import type { RecentChat } from '@/lib/services/home-data.types'
 
 export type CastMember = NonNullable<RecentChat['participants'][number]['character']>
 

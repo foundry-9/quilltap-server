@@ -4,10 +4,11 @@
  * Utility functions for theme handling, DOM manipulation, and system preference detection.
  */
 
-import type { ColorMode } from '@/lib/themes/types';
+import type { ColorMode, SubsystemOverride } from '@/lib/themes/types';
 import type { RefusedTheme } from '@/lib/themes/refused';
 import { THEME_CHOICES } from '@/lib/themes/registry/choices';
-import type { ThemeSummary, ThemeTokensResponse, ThemesListResponse, SubsystemOverride, ThemeFeatureFlags } from './types';
+import { THEME_FEATURE_ATTRIBUTES, type ThemeDomFeatures, type ThemeFeatureFlags } from '@/lib/themes/feature-attributes';
+import type { ThemeSummary, ThemeTokensResponse, ThemesListResponse } from './types';
 
 /**
  * Resolve the actual color mode based on preference and system settings
@@ -21,29 +22,6 @@ export function resolveColorMode(
   }
   return colorMode;
 }
-
-/**
- * App-owned theme behaviour a theme can switch on (Calliope Live, Spec A).
- * Each is an attribute on <html> that keys rules in
- * app/styles/qt-components/_base.css:
- * - `pageBackground` → `data-qt-page-background`: paint --qt-page-background-image
- *   behind the app and make the page surfaces transparent over it;
- * - `focusRing` → `data-qt-focus-ring`: the app's :focus-visible ring;
- * - `scrollbar` → `data-qt-scrollbar`: WebKit scrollbar styling from the
- *   --qt-scrollbar-* tokens.
- * The default theme switches none of them on.
- */
-export interface ThemeDomFeatures {
-  pageBackground?: boolean;
-  focusRing?: boolean;
-  scrollbar?: boolean;
-}
-
-export const THEME_FEATURE_ATTRIBUTES: Readonly<Record<keyof ThemeDomFeatures, string>> = {
-  pageBackground: 'data-qt-page-background',
-  focusRing: 'data-qt-focus-ring',
-  scrollbar: 'data-qt-scrollbar',
-};
 
 /**
  * Apply theme colors and mode to the DOM

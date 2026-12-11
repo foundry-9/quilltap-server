@@ -24,7 +24,7 @@ import { HOOKS, type HookDef, type HookState } from '@/lib/themes/hooks'
 import { THEME_TOKENS, type ResolvedTheme, type TokenDef } from '@/lib/themes/engine/client'
 import { tailwindAlias } from '@/lib/themes/registry/tailwind'
 import { hookSelectors, type HookSelector } from '@/components/theme-editor/assets/styles-model'
-import { rowModeView, type EditorMode, type RowSource } from '@/components/theme-editor/model'
+import { rowModeView, type EditorMode, type RowSource } from '@/lib/themes/editor-model'
 
 // ---------------------------------------------------------------------------
 // 1. Element to hook

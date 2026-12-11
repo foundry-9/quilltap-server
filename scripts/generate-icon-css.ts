@@ -2,7 +2,7 @@
  * generate-icon-css.ts
  *
  * Regenerates `app/styles/qt-components/_icons.css` from the canonical icon
- * registry (`components/ui/icons/icon-registry.ts`) — the single source of
+ * registry (`lib/icons/registry.ts`) — the single source of
  * truth for the default icon set.
  *
  * Run after adding, removing, or renaming an icon, or changing a default asset:
@@ -20,7 +20,7 @@
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ICON_REGISTRY } from '../components/ui/icons/icon-registry';
+import { ICON_REGISTRY } from '../lib/icons/registry';
 
 const OUT_PATH = join(process.cwd(), 'app', 'styles', 'qt-components', '_icons.css');
 
@@ -28,7 +28,7 @@ const HEADER = `/**
  * Quilltap Icon System — DEFAULT icon styles.
  *
  * !!! GENERATED FILE — DO NOT EDIT BY HAND !!!
- * Source of truth: components/ui/icons/icon-registry.ts
+ * Source of truth: lib/icons/registry.ts
  * Regenerate with: npm run generate:icon-css
  *
  * <Icon name="x" /> renders <span class="qt-icon" data-icon="x">. The glyph and
@@ -99,7 +99,7 @@ const rules = Object.entries(ICON_REGISTRY)
   .map(([name, def]) => ruleFor(name, def))
   .join('\n');
 
-const content = `${HEADER}\n\n@layer components {\n${BASE}\n/* ---- per-icon defaults (generated from icon-registry.ts) ---- */\n${rules}\n}\n`;
+const content = `${HEADER}\n\n@layer components {\n${BASE}\n/* ---- per-icon defaults (generated from lib/icons/registry.ts) ---- */\n${rules}\n}\n`;
 
 // Guard: a stray "*/" in the header/base prose closes a CSS comment early and
 // breaks the whole stylesheet (e.g. writing "w-*/h-*" instead of "w- / h-").

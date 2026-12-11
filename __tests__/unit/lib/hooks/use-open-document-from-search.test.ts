@@ -15,7 +15,7 @@ import {
 import { useWorkspaceOptional } from '@/components/providers/workspace-provider'
 import { usePathname, useRouter } from 'next/navigation'
 import { openDocumentInChat } from '@/lib/documents/open-document-in-chat'
-import type { DocumentSearchResultItem } from '@/components/search/types'
+import type { DocumentSearchResultItem } from '@/lib/schemas/search.types'
 import type { WorkspaceState } from '@/lib/workspace/types'
 
 jest.mock('next/navigation', () => ({

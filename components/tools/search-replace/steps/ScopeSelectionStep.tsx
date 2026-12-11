@@ -7,7 +7,7 @@
  */
 
 import { useEffect, useState } from 'react';
-import type { SearchReplaceScope } from '../types';
+import type { SearchReplaceScope } from '@/lib/search-replace/types';
 import { useCharactersList } from '@/lib/hooks/use-characters-list';
 
 interface ScopeSelectionStepProps {

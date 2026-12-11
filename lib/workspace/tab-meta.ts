@@ -54,7 +54,7 @@ function meta(label: string, icon: string, extra: { houseName?: string; help?: s
  * titled by where it points. For those the rows here are the fallbacks.
  */
 // Icon values must be canonical names from the icon registry
-// (`components/ui/icons/icon-registry.ts`).
+// (`lib/icons/registry.ts`).
 export const DEFAULT_TAB_META: Record<TabKind, TabMeta> = {
   home: meta('Home', 'sparkles', { help: 'homepage' }),
   salon: meta('Conversation', 'chat'),

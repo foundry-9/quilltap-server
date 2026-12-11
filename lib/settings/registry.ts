@@ -16,7 +16,7 @@
  * @module lib/settings/registry
  */
 
-import type { IconName } from '@/components/ui/icons/icon-registry'
+import type { IconName } from '@/lib/icons/registry'
 import { DEFAULT_SUBSYSTEM_DEFINITIONS, type SubsystemId } from '@/lib/foundry/subsystem-defaults'
 
 /** A card's persona is a Foundry subsystem, so theme overrides and images apply to every badge. */

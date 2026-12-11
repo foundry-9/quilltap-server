@@ -12,7 +12,7 @@
 import { renderHook, act } from '@testing-library/react'
 import type { TurnState } from '@/lib/chat/turn-manager'
 import type { ChatParticipantBase, Character } from '@/lib/schemas/types'
-import type { ParticipantData } from '@/components/chat/ParticipantCard'
+import type { ParticipantData } from '@/lib/chat/turn-manager/types'
 
 
 jest.mock('@/lib/toast', () => ({

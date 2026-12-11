@@ -12,7 +12,7 @@
  * a function from a tokens document to a tokens document, and the undo
  * history. No React, no fetch.
  *
- * @module components/theme-editor/model
+ * @module lib/themes/editor-model
  */
 
 import {
@@ -40,7 +40,8 @@ import {
   type TokenDef,
   type TokenType,
 } from '@/lib/themes/engine/client'
-import type { ThemePreview } from '@/components/providers/theme/types'
+import type { SubsystemOverride } from '@/lib/themes/types'
+import type { ThemeFeatureFlags } from '@/lib/themes/feature-attributes'
 
 export type EditorMode = 'light' | 'dark'
 
@@ -193,6 +194,16 @@ export interface CompiledParts {
   fontFaces: string
   icons: string
   custom: string
+}
+
+/** A theme shown in place of the worn one: what the provider would load for it. */
+export interface ThemePreview {
+  themeId: string
+  /** Compiled CSS in injector order: font faces, tokens, icons, custom. */
+  css: string
+  features: ThemeFeatureFlags
+  choices: Record<string, string>
+  subsystems: Record<string, SubsystemOverride> | null
 }
 
 /** What the preview needs from a draft besides its tokens. */

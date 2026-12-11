@@ -3,7 +3,7 @@
  */
 
 import type { Message } from '../../types'
-import type { ParticipantData } from '@/components/chat/ParticipantCard'
+import type { ParticipantData } from '@/lib/chat/turn-manager/types'
 import { diagramStyleOrDefault, type DiagramStyle } from '@/lib/markdown/diagrams'
 
 /** The message's image attachments (filtered by image/* MIME type). */

@@ -9,7 +9,7 @@
 import { describe, it, expect } from '@jest/globals'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { isIconName, ICON_REGISTRY } from '@/components/ui/icons/icon-registry'
+import { isIconName, ICON_REGISTRY } from '@/lib/icons/registry'
 
 describe('deus-ex-machina icon', () => {
   it('is a registered icon name with the default asset', () => {

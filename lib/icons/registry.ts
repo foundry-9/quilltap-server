@@ -24,7 +24,7 @@
  * `public/images/icons/` and regenerate the default CSS:
  *   `npm run generate:icon-css`
  *
- * @module components/ui/icons/icon-registry
+ * @module lib/icons/registry
  */
 
 /** How an icon's glyph is painted. */

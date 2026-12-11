@@ -10,6 +10,8 @@ import type {
   SearchReplaceScope,
   SearchReplacePreview,
   SearchReplaceResult,
+} from '@/lib/search-replace/types';
+import type {
   SearchReplaceState,
   UseSearchReplaceReturn,
 } from '../types';

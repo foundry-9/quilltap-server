@@ -26,6 +26,7 @@
       "fetch-helpers.ts",
       "format-time.ts",
       "host-rewrite.ts",
+      "icons",
       "layout",
       "logger.ts",
       "logging",

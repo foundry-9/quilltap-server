@@ -12,7 +12,7 @@ import type {
   MemorySearchResult,
   MessageSearchResult,
   DocumentSearchResultItem,
-} from './types'
+} from '@/lib/schemas/search.types'
 import { TYPE_ICONS, TYPE_LABELS, TYPE_LABELS_PLURAL } from './types'
 
 interface SearchResultsProps {

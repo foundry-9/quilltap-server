@@ -11,7 +11,7 @@
  * - offset: results of the one requested type to skip (optional, default 0);
  *   allowed only when exactly one type is searched, else 400
  *
- * Returns a SearchResponse (components/search/types.ts): one group per type
+ * Returns a SearchResponse (lib/schemas/search.types.ts): one group per type
  * with at least one match, in ALL_SEARCH_TYPES order, each holding its best
  * `perType` results (name and title hits before body hits, then newest
  * first), its total and whether more follow; plus `totalCount` and
@@ -26,12 +26,12 @@ import {
   serverError,
   successResponse,
 } from '@/lib/api/responses';
-import type { SearchGroup, SearchResponse, SearchResult, SearchType, MatchPriority } from '@/components/search/types';
+import type { SearchGroup, SearchResponse, SearchResult, SearchType, MatchPriority } from '@/lib/schemas/search.types';
 import {
   ALL_SEARCH_TYPES,
   SEARCH_PER_TYPE_MAX,
   SEARCH_PER_TYPE_PREVIEW,
-} from '@/components/search/types';
+} from '@/lib/schemas/search.types';
 import { searchDocumentText } from '@/lib/mount-index/document-text-search';
 import { createSnippet } from '@/lib/database/repositories/fts-snippet';
 import { isListedInGlobalSearch } from '@/lib/schemas/chat.types';

@@ -9,7 +9,7 @@
  */
 
 import { useState } from 'react'
-import type { IconName } from '@/components/ui/icons/icon-registry'
+import type { IconName } from '@/lib/icons/registry'
 import type { MenuEntryLike } from '@/components/item-browser/ItemActionMenu'
 import { documentPreviewKind, type BrowserAction } from '@/lib/folder-browser/document-actions'
 import type { PreviewKind } from '@/lib/folder-browser/preview-kind'

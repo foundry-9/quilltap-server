@@ -10,8 +10,9 @@ import { SearchResults } from './search-results'
 import { ConversationMatches } from './conversation-matches'
 import { CONVERSATION_SEARCH_MIN_QUERY, type ConversationSearchSource } from '@/lib/chat/conversation-search'
 import { useResultNavigation } from './use-result-navigation'
-import { ALL_SEARCH_TYPES, SEARCH_PER_TYPE_PAGE, SEARCH_PER_TYPE_PREVIEW, TYPE_LABELS_PLURAL } from './types'
-import type { SearchGroup, SearchResult, SearchResponse, SearchType } from './types'
+import { ALL_SEARCH_TYPES, SEARCH_PER_TYPE_PAGE, SEARCH_PER_TYPE_PREVIEW } from '@/lib/schemas/search.types'
+import { TYPE_LABELS_PLURAL } from './types'
+import type { SearchGroup, SearchResult, SearchResponse, SearchType } from '@/lib/schemas/search.types'
 
 type CountsByType = Partial<Record<SearchType, number>>
 

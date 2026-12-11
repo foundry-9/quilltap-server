@@ -10,7 +10,7 @@ import { OVERLAY_TOGGLE_ATTRIBUTE } from '@/components/chat/sidebar-overlay-dism
 import { useChatMentionList } from '@/hooks/useChatMentions'
 import { useChatSettingsQuery } from '@/hooks/useChatSettingsQuery'
 import { useApiKeysQuery, useImageProfilesQuery, useRoleplayTemplatesQuery } from '@/lib/hooks/use-profiles'
-import { usePatchChat } from '@/lib/chat/use-patch-chat'
+import { usePatchChat } from '@/lib/hooks/use-patch-chat'
 import { CollapsibleCard } from '@/components/ui/CollapsibleCard'
 
 import React from 'react'
@@ -26,7 +26,7 @@ jest.mock('@/lib/hooks/use-profiles', () => ({
   useImageProfilesQuery: jest.fn(),
   useRoleplayTemplatesQuery: jest.fn(),
 }))
-jest.mock('@/lib/chat/use-patch-chat', () => ({ usePatchChat: jest.fn() }))
+jest.mock('@/lib/hooks/use-patch-chat', () => ({ usePatchChat: jest.fn() }))
 // The accordion's sections are not under test.
 jest.mock('@/components/ui/CollapsibleCard', () => ({ CollapsibleCard: jest.fn() }))
 

@@ -30,14 +30,15 @@ import {
 } from 'react';
 import { useSession } from '@/components/providers/session-provider';
 import { ThemeStyleInjector } from '@/components/providers/theme-style-injector';
-import type { ThemeContextValue, ThemeProviderProps, ThemeSummary, SubsystemOverride, ThemePreview } from './types';
-import type { ColorMode } from '@/lib/themes/types';
+import type { ThemeContextValue, ThemeProviderProps, ThemeSummary } from './types';
+import type { ColorMode, SubsystemOverride } from '@/lib/themes/types';
+import type { ThemePreview } from '@/lib/themes/editor-model';
+import type { ThemeDomFeatures } from '@/lib/themes/feature-attributes';
 import type { RefusedTheme } from '@/lib/themes/refused';
 import { showErrorToast } from '@/lib/toast';
 import {
   resolveColorMode,
   applyThemeToDom,
-  type ThemeDomFeatures,
   setupSystemPreferenceListener,
   getSystemDarkModePreference,
   fetchThemeTokens,

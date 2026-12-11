@@ -31,7 +31,7 @@
    icon via @apply w-5 h-5 (e.g. .qt-collapsible-card-chevron) wins the
    same-layer tie, and Tailwind utilities (@layer utilities) always win. So
    <Icon> sizing is driven by the call site's classes, never frozen at 1em. */
-@import "./_icons.css";        /* <Icon> defaults (generated — see icon-registry.ts) */
+@import "./_icons.css";        /* <Icon> defaults (generated — see lib/icons/registry.ts) */
 @import "./_interactive.css";  /* Buttons, inputs, links */
 @import "./_surfaces.css";     /* Cards, panels, dialogs, popovers */
 @import "./_layout.css";       /* Navbar, sidebar, page containers */

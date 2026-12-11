@@ -15,7 +15,7 @@ import { loadBundledThemesFromDir } from '../bundle-loader';
 import { renderAlike } from '../color';
 import type { CompiledTheme } from '../engine/compile';
 import { THEME_CHOICES } from '../registry/choices';
-import { THEME_FEATURE_ATTRIBUTES } from '@/components/providers/theme/theme-utils';
+import { THEME_FEATURE_ATTRIBUTES } from '@/lib/themes/feature-attributes';
 import { resolveRootVariables, type CascadeResult, type CascadeSheet } from './cascade';
 import type { RootElementState } from './selector-match';
 

@@ -16,7 +16,7 @@
 
 import { useId, useMemo, useState, type CSSProperties } from 'react'
 import { BaseModal } from '@/components/ui/BaseModal'
-import { ICON_REGISTRY, type IconName } from '@/components/ui/icons/icon-registry'
+import { ICON_REGISTRY, type IconName } from '@/lib/icons/registry'
 import { themeDraftAction, themeDraftUpload, type DraftDetail } from '../use-theme-drafts'
 import { useDraftOperations } from './use-draft-operations'
 import { ICON_EXTENSIONS, iconOverrides, imageUrl, isTintedIcon } from './model'

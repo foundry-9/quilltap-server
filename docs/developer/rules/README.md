@@ -125,7 +125,7 @@ Read before writing client code that fetches or mutates server state, adds a mod
 
 ## [Themes and styling](themes.md)
 
-Read before changing anything under `lib/themes/`, `themes/bundled/`, `app/styles/`, the theme editor, the specimen gallery, or before adding a CSS class or CSS variable.
+Read before changing anything under `lib/themes/`, `lib/icons/`, `themes/bundled/`, `app/styles/`, the theme editor, the specimen gallery, or before adding a CSS class or CSS variable.
 
 - `qt-*` semantic classes
 - Undefined `qt-*` classes (lint gate)
@@ -133,6 +133,7 @@ Read before changing anything under `lib/themes/`, `themes/bundled/`, `app/style
 - Generated variable files
 - The compiled `qt-*` layer
 - Bundle format
+- The icon registry
 - Bundled and installed themes
 - Architecture
 - Drafts, the preview and the client engine

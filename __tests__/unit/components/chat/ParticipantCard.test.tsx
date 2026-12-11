@@ -20,7 +20,8 @@ import { describe, it, expect, beforeEach, afterEach } from '@jest/globals'
 import { screen, fireEvent } from '@testing-library/react'
 import { renderWithQuery as render } from '../../../helpers/renderWithQuery'
 import React from 'react'
-import { ParticipantCard, ParticipantData } from '@/components/chat/ParticipantCard'
+import { ParticipantCard } from '@/components/chat/ParticipantCard'
+import type { ParticipantData } from '@/lib/chat/turn-manager/types'
 
 
 // Mock the Avatar component

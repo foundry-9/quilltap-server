@@ -24,7 +24,7 @@
 
 import type { TabKind } from '@/lib/workspace/types'
 import { DEFAULT_TAB_META } from '@/lib/workspace/tab-meta'
-import type { IconName } from '@/components/ui/icons/icon-registry'
+import type { IconName } from '@/lib/icons/registry'
 
 /** Things a rail item does that are not a tab. Each has an activator. */
 export const NAV_ACTION_IDS = ['help', 'new-chat', 'open-document', 'themes', 'quick-hide'] as const

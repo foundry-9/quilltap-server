@@ -19,7 +19,7 @@ import type {
   SearchReplaceRequest,
   SearchReplacePreview,
   SearchReplaceResult,
-} from '@/components/tools/search-replace/types';
+} from './types';
 
 /**
  * The fields of one memory a search and replace would rewrite: content,

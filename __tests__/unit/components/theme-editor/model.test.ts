@@ -45,7 +45,7 @@ import {
   setTokenValue,
   tokenRowView,
   undoStep,
-} from '@/components/theme-editor/model'
+} from '@/lib/themes/editor-model'
 import { PRIMITIVE_TYPES, THEME_TOKENS, type ThemeTokensDocument, type TokenDef } from '@/lib/themes/engine/client'
 
 const EMPTY: ThemeTokensDocument = { primitives: {}, tokens: {}, choices: {} }
