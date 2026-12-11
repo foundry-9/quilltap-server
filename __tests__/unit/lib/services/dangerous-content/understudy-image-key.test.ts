@@ -6,8 +6,8 @@
  * candidate without a key, or whose key row is gone or empty, is passed over
  * as before; a provider no installed plugin answers to is taken when it has a
  * key. A plugin whose image provider needs no key stands in without one and
- * is handed `''`. The text understudy is not this phase's: it still asks for
- * a key, as before.
+ * is handed `''`. The text understudy asks the same door (#622; its own
+ * cases are in `understudy-text-key.test.ts`).
  */
 
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
@@ -92,11 +92,12 @@ describe('a plugin whose image provider needs no key', () => {
 })
 
 describe('the text understudy', () => {
-  it('still passes over a connection profile without a key', async () => {
+  it('takes a connection profile without a key when its provider needs none (#622)', async () => {
     wire([], {}, [{
       id: 'text-1', name: 'Text', provider: 'EASEL', modelName: 'm', apiKeyId: null,
       transport: 'api', isDangerousCompatible: true, supportsImageUpload: false,
     }])
-    await expect(resolveUncensoredTextUnderstudy({ userId: 'user-1', conciergePolicy: policy() })).resolves.toBeNull()
+    await expect(resolveUncensoredTextUnderstudy({ userId: 'user-1', conciergePolicy: policy() }))
+      .resolves.toMatchObject({ profile: { id: 'text-1' }, apiKey: '' })
   })
 })
