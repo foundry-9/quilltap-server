@@ -20,7 +20,7 @@ import {
 import { getInheritedTags } from '@/lib/files/tag-inheritance';
 import { z } from 'zod';
 import { imageQualitySchema } from '@/lib/image-gen/quality';
-import { successResponse, badRequest, serverError } from '@/lib/api/responses';
+import { successResponse, badRequest, errorResponse, serverError } from '@/lib/api/responses';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import type { FileCategory, FileSource } from '@/lib/schemas/types';
 import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service';
@@ -31,7 +31,7 @@ import { logLLMCall } from '@/lib/services/llm-logging.service';
 import { convertToWebP } from '@/lib/files/webp-conversion';
 import { buildImageGenParams } from '@/lib/image-gen/params-builder';
 import { findUncensoredImages } from '@/lib/photos/uncensored-images';
-import { generateImageWithConciergeFailover } from '@/lib/services/dangerous-content/image-failover';
+import { generateImageWithConciergeFailover, type ImageFailoverOutcome } from '@/lib/services/dangerous-content/image-failover';
 import { resolveUncensoredTextUnderstudy } from '@/lib/services/dangerous-content/understudy';
 import { supportsImageGeneration } from '@/lib/llm/image-capable';
 import type { ConnectionProfile } from '@/lib/schemas/types';
@@ -461,25 +461,34 @@ async function handleGenerateImage(request: NextRequest, user: { id: string }, r
   // Generate through the Concierge's failover chokepoint. This route still
   // draws from CONNECTION profiles, so its understudy is an uncensored
   // connection profile whose provider can generate images.
-  const failover = await generateImageWithConciergeFailover<Awaited<ReturnType<typeof attempt>>, ConnectionProfile>(
-    { profile, apiKey: decryptedKey },
-    attempt,
-    {
-      userId: user.id,
-      chatId: chatId ?? null,
-      purpose: 'dialog',
-      conciergePolicy,
-      chat: chatForConcierge,
-      profileKind: 'connection',
-      primaryVia: profile.id !== profileId ? 'concierge' : 'primary',
-      resolveUnderstudy: (exclude) => resolveUncensoredTextUnderstudy({
+  let failover: ImageFailoverOutcome<Awaited<ReturnType<typeof attempt>>, ConnectionProfile>;
+  try {
+    failover = await generateImageWithConciergeFailover<Awaited<ReturnType<typeof attempt>>, ConnectionProfile>(
+      { profile, apiKey: decryptedKey },
+      attempt,
+      {
         userId: user.id,
+        chatId: chatId ?? null,
+        purpose: 'dialog',
         conciergePolicy,
-        exclude,
-        filter: (candidate) => supportsImageGeneration(candidate.provider),
-      }),
-    },
-  );
+        chat: chatForConcierge,
+        profileKind: 'connection',
+        primaryVia: profile.id !== profileId ? 'concierge' : 'primary',
+        resolveUnderstudy: (exclude) => resolveUncensoredTextUnderstudy({
+          userId: user.id,
+          conciergePolicy,
+          exclude,
+          filter: (candidate) => supportsImageGeneration(candidate.provider),
+        }),
+      },
+    );
+  } catch (error) {
+    // The provider failed or refused and nobody painted it instead: answer
+    // its own sentence, not a bare 500 (#630).
+    const reason = getErrorMessage(error);
+    logger.warn('[Images v1] Image generation failed', { profileId: profile.id, provider: profile.provider, error: reason });
+    return errorResponse(`Image generation failed: ${reason}`, 502);
+  }
   const imageGenResponse = failover.result;
   if (failover.rerouted) {
     logger.info('[Images v1] Concierge rerouted a refused image request', {

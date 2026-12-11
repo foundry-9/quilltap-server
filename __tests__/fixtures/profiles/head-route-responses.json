@@ -884,7 +884,7 @@
   {
     "name": "image item POST generate, fails",
     "status": 400,
-    "body": "{\"error\":\"The muse is out\"}",
+    "body": "{\"error\":\"Image generation failed: The muse is out\",\"details\":{\"code\":\"PROVIDER_ERROR\"}}",
     "effects": []
   },
   {

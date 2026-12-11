@@ -566,4 +566,40 @@ describe('POST /api/v1/images?action=generate', () => {
     expect(response.status).toBe(201)
     expect(linkedToOfCreatedFile()).toEqual(['char-1'])
   })
+
+  it('answers the provider\'s own sentence when the provider fails (#630)', async () => {
+    mockConnectionsRepo.findById.mockResolvedValueOnce({
+      id: VALID_UUID,
+      userId: 'test-user-id',
+      name: 'Test Profile',
+      provider: 'OPENAI',
+      modelName: 'dall-e-3',
+      parameters: {},
+      isDefault: false,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      apiKeyId: 'test-key-id',
+      baseUrl: null,
+    } as any)
+    mockConnectionsRepo.findApiKeyById.mockResolvedValueOnce({
+      id: 'test-key-id',
+      userId: 'test-user-id',
+      provider: 'OPENAI',
+      label: 'Test Key',
+      key_value: 'sk-test-api-key',
+      isActive: true,
+      lastUsed: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    } as any)
+    mockCreateImageProvider.mockReturnValueOnce({
+      generateImage: jest.fn().mockRejectedValueOnce(new Error('The model dall-e-0 has been retired')),
+    } as any)
+
+    const response = await POST(createMockRequest({ prompt: 'a lighthouse at dusk', profileId: VALID_UUID }))
+
+    expect(response.status).toBe(502)
+    expect((await response.json()).error).toBe('Image generation failed: The model dall-e-0 has been retired')
+    expect(mockRepos.files.create).not.toHaveBeenCalled()
+  })
 })

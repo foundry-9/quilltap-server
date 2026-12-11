@@ -90,7 +90,9 @@ function figurePlaceholder(placeholder: string, figure: DepictedFigure): Placeho
  *
  * @param placeholders - Parsed placeholders
  * @param chatId - Optional chat ID for context
- * @param callingParticipantId - Optional participant ID of who's calling the tool (for {{me}}/{{I}})
+ * @param callingParticipantId - The seat asking (for `{{me}}` / `{{I}}` / `{{char}}`): the
+ *   character calling `generate_image`, or the user's own seat for the Generate Image
+ *   dialog. Without one, those placeholders take the chat's first character, at `warn`.
  * @returns Array of resolved placeholder info
  */
 export async function resolvePlaceholders(
@@ -130,8 +132,16 @@ export async function resolvePlaceholders(
       if (callingParticipantId && chat) {
         figure = seatFigure(callingParticipantId);
       } else if (chat) {
-        // No calling participant specified - fall back to first character (likely assistant-initiated)
+        // No calling participant: a request from no seat in the chat. Fall
+        // back to the first character, and say so, so a caller-less `{{me}}`
+        // never draws a stranger silently (#591).
         const characterParticipant = chat.participants.find(p => p.type === 'CHARACTER');
+        logger.warn('[PromptExpansion] Placeholder for the caller has no caller; drawing the chat\'s first character', {
+          context: 'image-gen.prompt-expansion',
+          chatId,
+          placeholder,
+          participantId: characterParticipant?.id ?? null,
+        });
         figure = seatFigure(characterParticipant?.id);
       }
 

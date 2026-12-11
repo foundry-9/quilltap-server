@@ -15,6 +15,7 @@ import {
   preparePromptExpansion,
 } from '@/lib/image-gen/prompt-expansion'
 import { getRepositories } from '@/lib/repositories/factory'
+import { logger } from '@/lib/logger'
 
 const mockGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>
 
@@ -121,6 +122,7 @@ const mockRepos = {
 describe('image prompt expansion utilities', () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    jest.restoreAllMocks()
     mockGetRepositories.mockReturnValue(mockRepos as any)
     mockRepos.chats.findById.mockResolvedValue(mockChat)
     // All characters including user-controlled ones (formerly personas)
@@ -157,6 +159,53 @@ describe('image prompt expansion utilities', () => {
     expect(resolved[0].type).toBe('character')
     expect(resolved[0].entityId).toBe(mockUserCharacter.id)
     expect(resolved[0].descriptions?.[0].shortPrompt).toBe('short desc')
+  })
+
+  describe('{{me}} with no caller (#591)', () => {
+    // An LLM seat first and the user's seat second, so the fallback and the
+    // user's own character are different people.
+    const llmFirstChat = {
+      ...mockChat,
+      participants: [mockChat.participants[1], mockChat.participants[0]],
+    }
+    /** The expansion's own fallback warnings (the cast may warn of other things). */
+    const fallbackWarnings = (warn: jest.SpyInstance) =>
+      warn.mock.calls.filter(([message]) => String(message).includes('no caller'))
+
+    it('falls back to the first character and says so at warn', async () => {
+      mockRepos.chats.findById.mockResolvedValue(llmFirstChat)
+      const warn = jest.spyOn(logger, 'warn')
+
+      const resolved = await resolvePlaceholders([{ placeholder: '{{me}}', name: 'me' }], mockChat.id)
+
+      expect(resolved[0].entityId).toBe(mockCharacter.id)
+      expect(fallbackWarnings(warn)).toEqual([[
+        expect.stringContaining('no caller'),
+        expect.objectContaining({ chatId: mockChat.id, placeholder: '{{me}}', participantId: 'participant-2' }),
+      ]])
+    })
+
+    it('does not warn when a caller is named', async () => {
+      mockRepos.chats.findById.mockResolvedValue(llmFirstChat)
+      const warn = jest.spyOn(logger, 'warn')
+
+      const resolved = await resolvePlaceholders([{ placeholder: '{{me}}', name: 'me' }], mockChat.id, 'participant-1')
+
+      expect(resolved[0].entityId).toBe(mockUserCharacter.id)
+      expect(fallbackWarnings(warn)).toEqual([])
+    })
+
+    it('does not warn for a prompt with no {{me}}, {{I}} or {{char}}', async () => {
+      mockRepos.chats.findById.mockResolvedValue(llmFirstChat)
+      const warn = jest.spyOn(logger, 'warn')
+
+      await resolvePlaceholders(
+        [{ placeholder: '{{Mirel}}', name: 'Mirel' }, { placeholder: '{{user}}', name: 'user' }],
+        mockChat.id,
+      )
+
+      expect(fallbackWarnings(warn)).toEqual([])
+    })
   })
 
   it('matches characters by name (including user-controlled characters)', async () => {

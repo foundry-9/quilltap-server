@@ -57,6 +57,8 @@ import { resolveLoraSupport } from '@/lib/image-gen/lora-support';
 import { lookupHuggingFaceLora } from '@/lib/image-gen/huggingface-lookup';
 import { imageQualitySchema } from '@/lib/image-gen/quality';
 import { executeImageGenerationTool } from '@/lib/tools/handlers/image-generation-handler';
+import { findUserControlledParticipants, isUserDrivenSeat } from '@/lib/chat/turn-manager/utils';
+import { isParticipantPresent } from '@/lib/schemas/types';
 import {
   EmbeddingProfileCreateSchema,
   EmbeddingProfileTestSchema,
@@ -643,6 +645,30 @@ async function handleLoraMetadata(req: NextRequest) {
   return successResponse(result);
 }
 
+/**
+ * The seat the user asks from, for `{{me}}` / `{{I}}` / `{{char}}` (#591): the
+ * seat the user owns, the one the Generate Image dialog labels `{{me}}` (the
+ * first, if there are several); with none, a seat the user is impersonating.
+ * `undefined` when the chat is gone or the user drives no seat in it, and the
+ * expansion falls back as for any caller-less request.
+ */
+async function userSeatOfChat(repos: RequestContext['repos'], chatId: string): Promise<string | undefined> {
+  const chat = await repos.chats.findById(chatId);
+  if (!chat) {
+    logger.debug(`${IMAGE_LOG} Generate: chat not found; no caller for placeholders`, { chatId });
+    return undefined;
+  }
+  const seat = findUserControlledParticipants(chat.participants)[0]
+    ?? chat.participants.find(p =>
+      isParticipantPresent(p.status) && isUserDrivenSeat(p, chat.impersonatingParticipantIds));
+  logger.debug(`${IMAGE_LOG} Generate: the user's seat for placeholders`, {
+    chatId,
+    participantId: seat?.id ?? null,
+    impersonated: seat ? seat.controlledBy !== 'user' : false,
+  });
+  return seat?.id;
+}
+
 /** Generate images with a stored profile, with placeholder expansion. */
 async function handleGenerate(req: NextRequest, { user, repos }: RequestContext, id: string) {
   const profile = await repos.imageProfiles.findById(id);
@@ -651,6 +677,7 @@ async function handleGenerate(req: NextRequest, { user, repos }: RequestContext,
   }
 
   const validated = generateImageSchema.parse(await req.json());
+  const callingParticipantId = validated.chatId ? await userSeatOfChat(repos, validated.chatId) : undefined;
 
   const result = await executeImageGenerationTool(
     {
@@ -666,12 +693,20 @@ async function handleGenerate(req: NextRequest, { user, repos }: RequestContext,
       userId: user.id,
       profileId: id,
       chatId: validated.chatId,
+      callingParticipantId,
+      // The user asked, not a character: the Lantern's notice says so.
+      userRequested: true,
     }
   );
 
   if (!result.success) {
-    logger.warn(`${IMAGE_LOG} Image generation failed`, { profileId: id, error: result.error });
-    return badRequest(result.error || 'Image generation failed');
+    logger.warn(`${IMAGE_LOG} Image generation failed`, { profileId: id, error: result.error, message: result.message });
+    // The sentence (the provider's own reason, for a refusal) is what a person
+    // reads; the code goes beside it, as the uncensored retry answers (#630).
+    return badRequest(
+      result.message || result.error || 'Image generation failed',
+      result.error ? { code: result.error } : undefined,
+    );
   }
 
   logger.info(`${IMAGE_LOG} Image generation complete`, { profileId: id, imageCount: result.images?.length || 0 });

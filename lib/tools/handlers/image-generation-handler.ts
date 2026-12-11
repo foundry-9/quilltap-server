@@ -81,6 +81,13 @@ export interface ImageToolExecutionContext {
   /** ID of the participant calling the tool (for resolving {{me}}) */
   callingParticipantId?: string;
   /**
+   * True when the user asked directly (the Generate Image dialog) and not a
+   * character's tool call. `callingParticipantId` is then the seat the user
+   * speaks from, so `{{me}}` is the user's own character, and the Lantern's
+   * notice still credits the storyteller, as for any request the user makes.
+   */
+  userRequested?: boolean;
+  /**
    * How `profileId` came to be asked. `'concierge'` when the operator's "Try
    * uncensored" already put the Concierge's uncensored understudy in the chair
    * (`retry-image-uncensored`); absent for an ordinary call, where the trail
@@ -1311,7 +1318,9 @@ async function runImageGenerationTool(
       context.userId,
       conciergePolicy,
       context.chatId,
-      context.callingParticipantId,
+      // Whom the Lantern's notice credits: the calling character's seat, or
+      // nobody (the storyteller) when the user asked directly (#591).
+      context.userRequested ? undefined : context.callingParticipantId,
       context.primaryVia ?? (finalProfile.id !== imageProfile.id ? 'concierge' : 'primary'),
       chatForOverride
     );

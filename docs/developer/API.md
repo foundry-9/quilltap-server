@@ -778,6 +778,10 @@ The body is `ImageProfileCreateSchema` (`lib/image-gen/image-profile-input.ts`),
 - `facts.baseModels` merges `cardData.base_model` with `base_model:adapter:…` tags, card first, deduplicated. `facts.triggerPhrase` is `cardData.instance_prompt`.
 - Without a token, HuggingFace answers "no such repo" and "private" identically (`401`), so that case is always `missing-or-private`; `not-found` only appears once a token is sent.
 
+#### Generation
+
+`POST /api/v1/image-profiles/[id]?action=generate` takes `{ prompt, count?, size?, quality?, style?, aspectRatio?, negativePrompt?, chatId? }`. With a `chatId`, `{{me}}`, `{{I}}` and `{{char}}` are the user's seat in that chat: the first seat the user owns (the one the Generate Image dialog's Quick Insert names), else a seat the user is impersonating; `{{user}}` is then the first seat the model plays. A chat with no such seat has no caller, and those placeholders take the chat's first character (logged at `warn`). Success is `201` `{ success, data, expandedPrompt, metadata }`. A failed or refused generation is a `400` with the image tool's sentence (for a provider failure, `Image generation failed: <the provider's reason>`) in `error` and its code (`PROVIDER_ERROR`, `STORAGE_ERROR`, `UNKNOWN_ERROR` and the like) in `details.code`.
+
 ### Notes: images
 
 #### Upload or import
@@ -786,7 +790,7 @@ The body is `ImageProfileCreateSchema` (`lib/image-gen/image-profile-input.ts`),
 
 #### Generation
 
-In `POST /api/v1/images?action=generate`, `options.orientation` (`portrait` | `landscape` | `square`) asks for a shape rather than a size; `buildImageGenParams` (`lib/image-gen/params-builder.ts`) maps it onto the provider's own mechanism, and it outranks `size` and `aspectRatio`. The avatar picker sends `portrait`. The answer is `{ data, metadata }`, where `metadata` names the prompt, provider, model and count.
+In `POST /api/v1/images?action=generate`, `options.orientation` (`portrait` | `landscape` | `square`) asks for a shape rather than a size; `buildImageGenParams` (`lib/image-gen/params-builder.ts`) maps it onto the provider's own mechanism, and it outranks `size` and `aspectRatio`. The avatar picker sends `portrait`. The answer is `{ data, metadata }`, where `metadata` names the prompt, provider, model and count. When the provider fails or refuses and the Concierge paints nothing instead, the answer is `502` `Image generation failed: <the provider's reason>`.
 
 #### Ids
 

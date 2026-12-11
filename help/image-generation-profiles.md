@@ -231,6 +231,16 @@ Two other ways to make pictures:
 - The **Generate image** camera button in the composer, which opens a standalone image dialog.
 - The **Generate Image** page (button on the home page), where you choose an image profile, write a prompt and generate. Placeholders such as `{{me}}` and `{{char}}` can be inserted into the prompt.
 
+### Placeholders in the chat's image dialog
+
+The **Generate image** button in a chat opens a dialog with a **Quick Insert** list beside the prompt. The first button carries the name of the character you play in this chat and inserts `{{me}}`. The other buttons insert the chat's other characters by name, such as `{{Ariadne}}`. Each placeholder is replaced with that character's appearance before the picture is drawn.
+
+- `{{me}}`, `{{I}}` and `{{char}}` all mean the character you play in this chat. If you play more than one, it is the first one, the one the `{{me}}` button names. If you play none and are impersonating a character (speaking for one of the chat's characters yourself), it is that character.
+- When you play a character, `{{user}}` means the first character the model plays in the chat.
+- If you play no character in the chat and are impersonating none, `{{me}}` falls back to the first character in the chat.
+
+When a character asks for a picture with the image tool, `{{me}}` means that character instead.
+
 ### Things named in the prompt
 
 If a prompt mentions something stored in [the Atlas](atlas.md), such as "the convertible parked by the lighthouse", Quilltap includes that thing's described appearance, even when no character is named. A placeholder like `{{Convertible}}` that matches an Atlas entry and not a character is read as that entry. If a character and an Atlas entry share a name, the character wins. If the model that writes prompts is unavailable, the appearances are added to the end of the prompt. In the plain image dialog, which has no prompt writer, a thing you name is added to your prompt the same way. A prompt that names nothing is sent as written.
@@ -318,7 +328,7 @@ The built-in list may be out of date. Select the key and click **Fetch Models** 
 
 ### Other common errors
 
-The toast and the notice above the composer show the provider's own message. Typical ones:
+The toast and the notice above the composer show the provider's own message. When a picture from the chat's **Generate image** dialog or the **Generate Image** page fails, the toast shows the provider's reason, for example that the model is no longer available. Typical ones:
 
 - "Invalid API key": the key is wrong or expired.
 - "Insufficient credits": the provider account is out of money.
