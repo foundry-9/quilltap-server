@@ -10,7 +10,7 @@ export const apiKeys = defineResource({
   summary: 'Provider API keys, stored encrypted and shown masked',
   routes: {
     '/api/v1/api-keys': {
-      GET: { default: read('List API keys, masked') },
+      GET: { default: read('List API keys, masked', { response: 'ApiKeyListResponse' }) },
       POST: {
         default: write('Store a new API key for a provider'),
         actions: {

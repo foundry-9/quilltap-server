@@ -40,7 +40,8 @@ import { ItemActionMenu, type MenuEntryLike } from '@/components/item-browser/It
 import { PersonaBadge } from '@/components/settings/PersonaBadge'
 import type { SettingsPersona } from '@/lib/settings/registry'
 import { ApiKeyModal } from '@/components/settings/api-keys/ApiKeyModal'
-import { ApiKeyCard, type ApiKeyListItem } from '@/components/settings/api-keys/ApiKeyCard'
+import { ApiKeyCard } from '@/components/settings/api-keys/ApiKeyCard'
+import type { ApiKeyListRow } from '@/lib/api/contract/responses/api-keys'
 import { useApiKeyActions } from '@/components/settings/api-keys/hooks/useApiKeyActions'
 import type { ConnectionProfile } from '@/components/settings/connection-profiles/types'
 import type { EmbeddingProfile } from '@/components/settings/embedding-profiles/types'
@@ -61,7 +62,7 @@ type ImageProfile = ImageProfileRow
 /** A provider as `GET /api/v1/providers` lists it (LLM and search plugins alike). */
 type ProviderListing = ProfileProviderRow
 
-type Group = ProviderGroup<ApiKeyListItem, ConnectionProfile, ImageProfile, EmbeddingProfile>
+type Group = ProviderGroup<ApiKeyListRow, ConnectionProfile, ImageProfile, EmbeddingProfile>
 
 /** Who answers for each row kind (D1's persona mixing, inside one card). */
 const KIND_PERSONA: Record<ProviderProfileKind, SettingsPersona> = {
@@ -103,7 +104,7 @@ function ProviderCards({ focusProvider }: { focusProvider?: string | null }) {
   // One read per list, shared with every other reader of the same key
   // (`lib/hooks/use-profiles.ts`). A remount refetches, as a belt to the
   // writers' invalidation.
-  const keysQuery = useApiKeysQuery<ApiKeyListItem>({ refetchOnMount: 'always' })
+  const keysQuery = useApiKeysQuery<ApiKeyListRow>({ refetchOnMount: 'always' })
   const connectionQuery = useConnectionProfilesQuery<ConnectionProfile>({ refetchOnMount: 'always' })
   const imageQuery = useImageProfilesQuery<ImageProfile>({ refetchOnMount: 'always' })
   const embeddingQuery = useEmbeddingProfilesQuery<EmbeddingProfile>({ refetchOnMount: 'always' })

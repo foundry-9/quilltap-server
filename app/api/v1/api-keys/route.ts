@@ -19,6 +19,7 @@ import { getAllAvailableProviders } from '@/lib/llm';
 import { logger } from '@/lib/logger';
 import { autoAssociateApiKeys, autoAssociateAllKeys, type ProfileAssociation } from '@/lib/api-keys/auto-associate';
 import { badRequest, serverError, successResponse, created } from '@/lib/api/responses';
+import type { ApiKeyListResponse } from '@/lib/api/contract/responses/api-keys';
 import { z } from 'zod';
 import {
   API_KEY_EXPORT_FORMAT,
@@ -97,7 +98,7 @@ export const GET = createContextHandler(async (req) => {
       keyPreview: maskApiKey(key.key_value),
     }));
 
-    const response = NextResponse.json({
+    const response = NextResponse.json<ApiKeyListResponse>({
       apiKeys: maskedKeys,
       count: maskedKeys.length,
     });

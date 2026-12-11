@@ -614,3 +614,25 @@ Client and server differences found:
 - **A live bug, found and not fixed:** the CLI's `pollJob` (`packages/quilltap/lib/docs-commands.js`, behind `quilltap stores reindex` / `embed --wait`) treats `COMPLETED`, `FAILED` and `CANCELLED` as terminal. The server has no `CANCELLED`. A failed attempt is `FAILED` while retries remain and `DEAD` after the last (`background-jobs.repository.ts`). So the poll stops early on a job that is about to retry, and polls forever on a job that has died. It also reads a `body.data.job` fallback that the server never sends.
 
 Tests: none new; `responses.test.ts` covers the four names, and `system-status.test.ts` holds the status body's six keys unchanged. No test was edited.
+
+### Phase 8 (S9.P8), part 5, 2026-12-11
+
+The settings batch: the `settings` resource (The Foundry's chat settings, the instance-setting routes, general state and text replacements), `api-keys` and `user/profile`. The profile kinds were named in part 1. The other routes a Foundry card reads (`themes`, `plugins`, `models`, `providers`, the template and tag routes) belong to their own resources and come with "the rest". Counts were rerun on 2026-12-11 by part 3's method. The instance-setting cards' shared components (`BoundedNumberInstanceSetting` and its kin) count as one site for each verb they send.
+
+- **The CLI calls none of these routes.** `quilltap settings get` reads `instance_settings` straight from the database on a read-only connection (`settings-commands.js`), so it is no call site. `settings set` is not available yet.
+- **One operation qualifies:** `GET /api/v1/api-keys`, with three client sites: `useApiKeysQuery` (the one read hook), the setup wizard's `listApiKeys`, and its `loadExistingConfig`.
+- **Everything else has two sites or fewer:**
+  - Two each: `GET /settings/chat` (`useChatSettingsQuery`, the wizard's config load), the Brahma Console setting's `GET` and `PUT`, `POST /api-keys`, `POST /api-keys?action=import`, and `PUT /user/profile`.
+  - One each: every other instance-setting route, general state, the text-replacement routes, the other key actions, and the profile reads and theme preference.
+
+Typed (one): `GET /api/v1/api-keys` names `ApiKeyListResponse`: `{ apiKeys: ApiKeyListRow[], count }`. Each row is `ApiKey`'s id, provider, label, active flag, last use and timestamps from `lib/schemas/`, plus the handler's `keyPreview`; the secret is never in it.
+- **Handler:** answers through `NextResponse.json<ApiKeyListResponse>`, which it keeps because it sets its no-cache headers on the response.
+- **`useApiKeysQuery<K>`:** reads the envelope as the type, and refuses a row type that requires a field the list does not send, as `useCharactersList` does.
+- **The API Keys card's `ApiKeyListItem`** was a copy of the row, used only for this list. It is deleted; the tab, the card and the per-provider view take `ApiKeyListRow`.
+- **The setup wizard** reads both of its fetches as the type. It keeps `StoredApiKey` as the narrower input type of `quick-setup-plan.ts`.
+
+The registry now names 38 operations and 34 types.
+
+Client and server differences found: `ApiKeyListItem` declared `lastUsed: string | null`. A key never used has no `lastUsed`, so the field can be absent. The card shows "Last used" only when the field is set, so it already handled a missing value. The other callers' row types (`ApiKeyRow`, the local `ApiKey`s) need nothing the list does not send.
+
+Tests: none new; `responses.test.ts` covers the name. No test was edited.

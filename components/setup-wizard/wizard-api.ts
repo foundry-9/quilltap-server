@@ -8,6 +8,7 @@ import { putChatSettings, type ChatSettingsPatch } from '@/hooks/useChatSettings
 import { ApiFetchError, apiErrorMessage } from '@/lib/query/fetcher'
 import { requestProviderModels, requestProviderProbe } from '@/lib/hooks/use-provider-models'
 import { errorSentence } from '@/lib/api/contract/errors'
+import type { ApiKeyListResponse } from '@/lib/api/contract/responses/api-keys'
 
 // ============================================================================
 // Provider Discovery
@@ -79,7 +80,7 @@ export interface StoredApiKey {
 export async function listApiKeys(): Promise<StoredApiKey[]> {
   const res = await fetch('/api/v1/api-keys')
   if (!res.ok) throw new Error('Failed to list API keys')
-  const data = await res.json()
+  const data = (await res.json()) as ApiKeyListResponse
   return data.apiKeys || []
 }
 
@@ -474,7 +475,7 @@ export async function loadExistingConfig(): Promise<{
   ])
 
   const [keysData, connData, embData, imgData, settingsData] = await Promise.all([
-    keysRes.ok ? keysRes.json() : { apiKeys: [] },
+    keysRes.ok ? (keysRes.json() as Promise<ApiKeyListResponse>) : { apiKeys: [] },
     connRes.ok ? connRes.json() : { profiles: [] },
     embRes.ok ? embRes.json() : { profiles: [] },
     imgRes.ok ? imgRes.json() : { profiles: [] },

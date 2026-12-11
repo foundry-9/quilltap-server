@@ -22,6 +22,7 @@ import { useCallback } from 'react'
 import { useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query'
 import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
+import type { ApiKeyListResponse, ApiKeyListRow } from '@/lib/api/contract/responses/api-keys'
 
 /** The fields every list row carries; callers name the rest. */
 export interface EntityRow {
@@ -84,7 +85,12 @@ export function useEnvelopeListQuery<E, P, R>(spec: {
 }
 
 const unwrapProfiles = <P,>(data: { profiles?: P[] }) => data.profiles
-const unwrapApiKeys = <K,>(data: { apiKeys?: K[] }) => data.apiKeys
+/**
+ * A row type a caller may read the key list as: one the server's row
+ * (`ApiKeyListRow`) satisfies, so a caller narrows but never needs a field the
+ * list does not send (the secret above all).
+ */
+type ApiKeyListedAs<K> = [ApiKeyListRow] extends [K] ? unknown : 'requires a field GET /api/v1/api-keys does not send'
 const unwrapArray = <T,>(data: T[]) => data
 const unwrapTemplates = <T,>(data: { templates?: T[] }) => data.templates
 
@@ -119,10 +125,12 @@ export function useEmbeddingProfilesQuery<P = EntityRow, R = P[]>(options?: Enti
 }
 
 /** `GET /api/v1/api-keys` → `apiKeys`. Rows carry a label and provider, never the secret. */
-export function useApiKeysQuery<K = { id: string; label: string; provider: string }, R = K[]>(
+export function useApiKeysQuery<K extends ApiKeyListedAs<K> = ApiKeyListRow, R = K[]>(
   options?: EntityListOptions<K, R>,
 ) {
-  return useEnvelopeListQuery<{ apiKeys?: K[] }, K, R>({
+  // `ApiKeyListedAs` has already held K to what the server sends.
+  const unwrapApiKeys = (data: ApiKeyListResponse) => data.apiKeys as unknown as K[]
+  return useEnvelopeListQuery<ApiKeyListResponse, K, R>({
     queryKey: queryKeys.apiKeys.all,
     url: '/api/v1/api-keys',
     unwrap: unwrapApiKeys,

@@ -12,21 +12,11 @@
 import type { ReactNode } from 'react'
 import { SettingsCard } from '@/components/ui/SettingsCard'
 import type { ApiKeyActions } from './hooks/useApiKeyActions'
+import type { ApiKeyListRow } from '@/lib/api/contract/responses/api-keys'
 
 /** An API key as `GET /api/v1/api-keys` lists it. */
-export interface ApiKeyListItem {
-  id: string
-  provider: string
-  label: string
-  isActive: boolean
-  lastUsed: string | null
-  createdAt: string
-  updatedAt: string
-  keyPreview: string
-}
-
 export interface ApiKeyCardProps {
-  apiKey: ApiKeyListItem
+  apiKey: ApiKeyListRow
   actions: ApiKeyActions
   /** Extra header content (the per-provider view's persona badge). */
   headerExtra?: ReactNode

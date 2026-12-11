@@ -6,6 +6,13 @@
 
 > **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
 
+#### Typed API responses: settings (S9.P8, part 5)
+
+- Changed: `GET /api/v1/system/api-schema` and the API.md reference name a response type for `GET /api/v1/api-keys` (`ApiKeyListResponse`). Nothing any route sends changed.
+- Internal: new `lib/api/contract/responses/api-keys.ts`. The handler builds its body as the type; `useApiKeysQuery` and the setup wizard read it as that type, and `useApiKeysQuery<K>` refuses a row type that needs a field the list does not send. The API Keys card's own copy of the row (`ApiKeyListItem`) is gone.
+- No other settings operation meets the rule: the CLI's `settings get` reads the database, not a route, and every `/api/v1/settings/…` and `/api/v1/user/profile` operation has two client call sites or fewer.
+- Docs: §9 of `docs/developer/features/refactor-4-17-api-contract.md`; the API.md region.
+
 #### Typed API responses: system (S9.P8, part 4)
 
 - Changed: `GET /api/v1/system/api-schema` and the API.md reference name a response type for four more operations: `GET /api/v1/system/status` (`SystemStatusResponse`), `GET /api/v1/system/unlock` (`UnlockStateResponse`), `GET /api/v1/system/jobs/[id]` (`BackgroundJobResponse`) and `GET /api/v1/system/autonomous-rooms` (`AutonomousRoomListResponse`). Nothing any route sends changed.
