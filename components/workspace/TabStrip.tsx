@@ -11,6 +11,7 @@
 import { useEffect, useRef, type KeyboardEvent } from 'react'
 import { Icon, type IconName } from '@/components/ui/icon'
 import type { PaneId, PaneState, WorkspaceTab } from '@/lib/workspace/types'
+import { matchShortcut } from '@/lib/keyboard/shortcuts'
 
 export interface TabStripProps {
   pane: PaneId
@@ -54,8 +55,8 @@ export function TabStrip({
     else if (e.key === 'ArrowLeft') next = (index - 1 + order.length) % order.length
     else if (e.key === 'Home') next = 0
     else if (e.key === 'End') next = order.length - 1
-    // A Mac's delete key reports Backspace; Delete there needs Fn (#519).
-    else if (e.key === 'Delete' || e.key === 'Backspace') {
+    // `tab-strip.close`: Delete or Backspace (a Mac's delete key reports Backspace, #519).
+    else if (matchShortcut(e.nativeEvent, 'tab-strip.close')) {
       e.preventDefault()
       onClose(order[index])
       return

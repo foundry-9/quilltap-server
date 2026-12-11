@@ -47,9 +47,12 @@ When the chat is open as a workspace tab, a terminal can also open as its own ta
 
 ## Keyboard shortcuts
 
-- **Cmd+Shift+T** (macOS) or **Ctrl+Shift+T** (Windows and Linux) opens or closes Terminal Mode. With several chats open as tabs, the shortcut only affects the chat you are looking at (or its own terminal and document tabs).
-- **Escape** takes a maximized terminal back to the split layout. If a dialog is open, Escape closes only the dialog.
+- `` Control+` `` (the backtick key, left of 1 on a US keyboard) opens or closes Terminal Mode. It uses the **Control** key on every computer, a Mac included, and it works while you are typing in the message box. With several chats open as tabs, the shortcut only affects the chat you are looking at (or its own terminal and document tabs). The key goes by its position, so on other keyboard layouts press the key in that place.
+- **Cmd+Shift+T** (Mac) or **Ctrl+Shift+T** (Windows and Linux), the shortcut earlier versions used, still works in the Quilltap desktop app. In a web browser those keys reopen the browser's last closed tab, so use `` Control+` `` there.
+- **Escape** takes a maximized terminal back to the split layout when the keyboard focus is outside the terminal and outside any text field. Inside the terminal, Escape goes to the program running there, as it does in any terminal. If a dialog is open, Escape closes only the dialog.
 - **F6** moves keyboard focus out of the terminal to the next control on the page, and **Shift+F6** moves back to the previous one. The terminal keeps the Tab key for itself (for shell completion), so use these to leave it.
+
+Every Quilltap shortcut is listed in [Keyboard Shortcuts](keyboard-shortcuts.md).
 
 ## What characters can see
 
@@ -117,3 +120,4 @@ The Docker image is deliberately small. In its terminal you will find `bash`, `z
 - [Chats](chats.md) — The Salon and its toolbar
 - [System Backup and Restore](system-backup-restore.md) — What backups include
 - [CLI Documentation](cli-docs.md) — The `quilltap` command you can run in a terminal
+- [Keyboard Shortcuts](keyboard-shortcuts.md) — Every shortcut in one list

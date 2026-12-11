@@ -48,16 +48,18 @@ Your arrangement (which tabs are open, which pane they are in, their order and t
 
 ## Keyboard shortcuts
 
-Shortcuts use **Ctrl+Alt** on Windows and Linux, and **Cmd+Option** on a Mac (Option is the key some Mac keyboards also label Alt). They do not work while you are typing in a text field, so they never interfere with the message box.
+Shortcuts use **Ctrl+Alt** on Windows and Linux, and **Cmd+Option** on a Mac (Option is the key some Mac keyboards also label Alt). They do not work while you are typing in a text field, so they never interfere with the message box, and they wait while a dialog is open.
 
-The letter, number and backslash shortcuts go by the key's position, not the character it types. That is why they work on a Mac, where holding Option changes the character a key types, and with keyboard layouts other than US English: press the key in the place where W, 1 to 9 or \\ sits on a US keyboard.
+The letter, number, bracket and backslash shortcuts go by the key's position, not the character it types. That is why they work on a Mac, where holding Option changes the character a key types, and with keyboard layouts other than US English: press the key in the place where W, 1 to 9, [, ] or \\ sits on a US keyboard.
 
 | Keys | What it does |
 |---|---|
-| Ctrl + Alt (Cmd + Option on a Mac) + Right or Left arrow | Go to the next or previous tab in the pane you last used. It wraps around at the ends. |
+| Ctrl + Alt (Cmd + Option on a Mac) + ] or [ | Go to the next or previous tab in the pane you last used. It wraps around at the ends. |
 | Ctrl + Alt (Cmd + Option) + 1 to 9 | Go to the first through ninth tab in that pane. |
 | Ctrl + Alt (Cmd + Option) + W | Close the current tab (with the same save-first safety as the X). |
 | Ctrl + Alt (Cmd + Option) + \\ | Split the workspace by moving the current tab to a new right pane, or rejoin the panes if already split. Splitting needs at least two tabs in the pane, so one is left behind. |
+
+Earlier versions used the Right and Left arrows instead of ] and [ to step through tabs. The arrows still work in the Quilltap desktop app, but in a web browser Cmd + Option + arrows (Mac) switch the browser's own tabs, and on many Linux desktops Ctrl + Alt + arrows switch workspaces. The full list of shortcuts, including the older ones, is in [Keyboard Shortcuts](keyboard-shortcuts.md). Press **?** outside a text field to see it inside Quilltap.
 
 The tab strip also works from the keyboard. Press **Tab** to focus the strip, which puts the focus on the current tab. Then use **Left** and **Right** arrows to move along the tabs (they wrap around), **Home** and **End** to jump to the first and last tab, and **Delete** or **Backspace** to close the focused tab. On a Mac, the key labelled **delete** closes the tab. The X button is for mouse use only. If many tabs fill a strip, it scrolls to keep the current tab visible.
 
@@ -140,7 +142,7 @@ The workspace follows your theme. Tabs, dividers and drop areas use the active t
 
 **A tab will not close.** It is a document with changes that could not be saved. Fix the problem (such as a file you no longer have access to) and close it again. Your text stays in the tab until it is saved.
 
-**A keyboard shortcut does nothing.** Shortcuts are turned off while the cursor is in a text field. Click outside the field first. Also check that you are holding Ctrl and Alt together (Cmd and Option on a Mac).
+**A keyboard shortcut does nothing.** Shortcuts are turned off while the cursor is in a text field or a dialog is open. Click outside the field first. Also check that you are holding Ctrl and Alt together (Cmd and Option on a Mac). To step through tabs, use ] and [, not the arrow keys, in a web browser. See [Keyboard Shortcuts](keyboard-shortcuts.md).
 
 **Every chat tab says "Conversation".** The tab takes the chat's title when the chat loads. A tab restored after a reload keeps its saved name until you click it. If a chat has no title yet, its tab stays **Conversation** until Quilltap or you give it one.
 
@@ -160,3 +162,4 @@ Characters with help tools enabled can navigate directly to this page:
 - [Ariel](ariel.md) — Terminals in a chat, including Terminal Mode
 - [Brahma Console](brahma-console.md) — The Console as a tab or a floating window
 - [Chats](chats.md) — How a chat keeps itself current in a background tab
+- [Keyboard Shortcuts](keyboard-shortcuts.md) — Every shortcut in one list

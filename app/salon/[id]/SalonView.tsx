@@ -95,7 +95,9 @@ import { useWorkspaceOptional } from '@/components/providers/workspace-provider'
 import { useWorkspaceTabId } from '@/components/workspace/workspace-tab-context'
 import { useTabTitle } from '@/components/workspace/useTabTitle'
 import { entityTabTitle } from '@/lib/workspace/tab-meta'
-import { salonOwnsKeyboard, isFromDialog } from './salon-keyboard'
+import { salonOwnsKeyboard } from './salon-keyboard'
+import { useShortcut, useMacKeyboard } from '@/lib/keyboard/use-shortcut'
+import { shortcutLabel } from '@/lib/keyboard/shortcuts'
 import type { ComposerEditorHandle } from '@/components/chat/lexical/types'
 import {
   ChatComposer,
@@ -1026,100 +1028,64 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
   }, [isGenerating, llmLogs.refreshLogs, documentModeHook.documentActive])
 
   // Only the Salon the focused pane is showing (or one of its child tabs)
-  // answers document-level shortcuts; hidden Salon tabs stay mounted (#263).
-  // Read through a ref so a workspace state change does not re-register them.
+  // answers its shortcuts; hidden Salon tabs stay mounted (#263). The chords
+  // are the registry's (`lib/keyboard/shortcuts.ts`); `useShortcut` skips
+  // dialogs (#304) and, for Escape, text fields.
   const workspaceForKeys = useWorkspaceOptional()
   const salonTabId = useWorkspaceTabId()
   const ownsKeyboard = salonOwnsKeyboard(workspaceForKeys?.state, salonTabId)
-  const ownsKeyboardRef = useRef(true)
-  useEffect(() => {
-    ownsKeyboardRef.current = ownsKeyboard
-  }, [ownsKeyboard])
 
-  // Keyboard shortcut: Cmd+Shift+L / Ctrl+Shift+L to toggle inspector
+  // LLM Inspector, while logging is on.
   const llmLoggingEnabled = chatSettings?.llmLoggingSettings?.enabled !== false
-  useEffect(() => {
-    if (!llmLoggingEnabled) return
+  useShortcut('salon.toggle-inspector', () => {
+    toggleInspector()
+  }, { enabled: ownsKeyboard && llmLoggingEnabled })
 
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (!ownsKeyboardRef.current) return
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key === 'L') {
-        e.preventDefault()
-        toggleInspector()
-      }
-    }
-
-    document.addEventListener('keydown', handleKeyDown)
-    return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [llmLoggingEnabled, toggleInspector])
-
-  // Keyboard shortcuts for Document Mode (Scriptorium Phase 3.5)
-  useEffect(() => {
-    const handleDocKeyDown = (e: KeyboardEvent) => {
-      if (!ownsKeyboardRef.current) return
-      // Cmd+Shift+D / Ctrl+Shift+D: Toggle document mode (normal ↔ split)
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key === 'D') {
-        e.preventDefault()
-        if (documentModeHook.documentMode === 'normal') {
-          if (documentModeHook.activeDocument) {
-            // Re-open existing document in split mode
-            documentModeHook.toggleFocusMode()
-          } else {
-            // No document open — show picker
-            setShowDocumentPicker(true)
-          }
-        } else {
-          documentModeHook.closeDocument()
-        }
-        return
-      }
-
-      // Cmd+Shift+F / Ctrl+Shift+F: Toggle focus mode (split ↔ focus)
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key === 'F') {
-        if (documentModeHook.documentMode !== 'normal' && documentModeHook.activeDocument) {
-          e.preventDefault()
-          documentModeHook.toggleFocusMode()
-        }
-        return
-      }
-
-      // Escape: Exit focus mode to split — unless it was pressed in a
-      // dialog, which takes the Escape for itself (#304).
-      if (e.key === 'Escape' && documentModeHook.documentMode === 'focus' && !isFromDialog(e)) {
-        e.preventDefault()
+  // Document Mode (Scriptorium Phase 3.5): normal ↔ split, or the picker
+  // when no document is open.
+  useShortcut('salon.toggle-document', () => {
+    if (documentModeHook.documentMode === 'normal') {
+      if (documentModeHook.activeDocument) {
+        // Re-open existing document in split mode
         documentModeHook.toggleFocusMode()
+      } else {
+        // No document open — show picker
+        setShowDocumentPicker(true)
       }
+    } else {
+      documentModeHook.closeDocument()
     }
+  }, { enabled: ownsKeyboard })
 
-    document.addEventListener('keydown', handleDocKeyDown)
-    return () => document.removeEventListener('keydown', handleDocKeyDown)
-  }, [documentModeHook])
+  // Split ↔ focus for an open document.
+  useShortcut('salon.toggle-focus', () => {
+    if (documentModeHook.documentMode === 'normal' || !documentModeHook.activeDocument) return false
+    documentModeHook.toggleFocusMode()
+  }, { enabled: ownsKeyboard })
 
-  // Keyboard shortcuts for Terminal Mode (mirrors Document Mode's pattern).
-  useEffect(() => {
-    const handleTerminalKeyDown = (e: KeyboardEvent) => {
-      if (!ownsKeyboardRef.current) return
-      // Cmd+Shift+T / Ctrl+Shift+T: toggle Terminal Mode
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'T' || e.key === 't')) {
-        e.preventDefault()
-        if (terminalModeHook.terminalMode === 'normal') {
-          void terminalModeHook.requestOpen()
-        } else {
-          void terminalModeHook.hidePane()
-        }
-        return
-      }
-
-      // Escape exits terminal focus back to split.
-      if (e.key === 'Escape' && terminalModeHook.terminalMode === 'focus' && !isFromDialog(e)) {
-        e.preventDefault()
-        terminalModeHook.toggleFocusMode()
-      }
+  // Terminal Mode: Ctrl+` (the older Cmd/Ctrl+Shift+T stays bound for the
+  // desktop app; a browser keeps it for reopening a closed tab, #518).
+  useShortcut('salon.toggle-terminal', () => {
+    if (terminalModeHook.terminalMode === 'normal') {
+      void terminalModeHook.requestOpen()
+    } else {
+      void terminalModeHook.hidePane()
     }
+  }, { enabled: ownsKeyboard })
 
-    document.addEventListener('keydown', handleTerminalKeyDown)
-    return () => document.removeEventListener('keydown', handleTerminalKeyDown)
-  }, [terminalModeHook])
+  // Escape leaves a full-width document or terminal for the split view.
+  useShortcut('salon.exit-focus', () => {
+    if (documentModeHook.documentMode === 'focus') {
+      documentModeHook.toggleFocusMode()
+      return
+    }
+    if (terminalModeHook.terminalMode === 'focus') {
+      terminalModeHook.toggleFocusMode()
+      return
+    }
+    return false
+  }, { enabled: ownsKeyboard })
+  const macKeyboard = useMacKeyboard()
 
   // --- Toolbar setup ---
   const { setLeftContent, setRightContent, setConversationSearch } = usePageToolbar()
@@ -1225,7 +1191,7 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
                   ? 'qt-bg-primary/15 qt-text-brand'
                   : 'qt-text-secondary hover:qt-text'
               }`}
-              title="LLM Inspector (Cmd+Shift+L)"
+              title={`LLM Inspector (${shortcutLabel('salon.toggle-inspector', macKeyboard)})`}
               aria-label="Toggle LLM Inspector"
             >
               <Icon name="code" className="w-4 h-4" />
@@ -1244,7 +1210,7 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
       setRightContent(null)
     }
     return () => setRightContent(null)
-  }, [id, chatSettings?.tokenDisplaySettings?.showChatTotals, chatSettings?.llmLoggingSettings?.enabled, setRightContent, toggleInspector, inspectorOpen])
+  }, [id, chatSettings?.tokenDisplaySettings?.showChatTotals, chatSettings?.llmLoggingSettings?.enabled, setRightContent, toggleInspector, inspectorOpen, macKeyboard])
 
   // The cost summary re-reads whenever the transcript grows or shrinks.
   const transcriptLength = messages.length

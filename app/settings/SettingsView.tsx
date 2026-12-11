@@ -25,6 +25,7 @@ import { PersonaBadge } from '@/components/settings/PersonaBadge'
 import { SETTINGS_CARD_COMPONENTS } from '@/components/settings/cards'
 import { CollapsibleCard } from '@/components/ui/CollapsibleCard'
 import { Icon } from '@/components/ui/icon'
+import { useShortcut } from '@/lib/keyboard/use-shortcut'
 import {
   useAllSubsystemInfo,
   useSubsystemBackgroundStyle,
@@ -72,17 +73,6 @@ interface AddressParams {
 
 function paramsKey(p: AddressParams): string {
   return [p.group, p.tab, p.section, p.persona, p.q, p.provider].map((v) => v ?? '').join('|')
-}
-
-function isEditable(el: Element | null): boolean {
-  if (!el) return false
-  const tag = el.tagName
-  return (
-    tag === 'INPUT' ||
-    tag === 'TEXTAREA' ||
-    tag === 'SELECT' ||
-    (el as HTMLElement).isContentEditable
-  )
 }
 
 /** Cards that pass the active filters, flattened: a hosted card stands alone unless its host also passes. */
@@ -197,20 +187,16 @@ function SettingsPage({ address }: { address: AddressParams }) {
     setOpenCards((prev) => withFocus(prev, chip.card))
   }, [])
 
-  // --- `/` focuses the search; Escape in it clears ---------------------------
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return
-      if (isEditable(document.activeElement)) return
-      // A kept-alive workspace tab stays mounted while hidden; only the visible page answers.
+  // --- `/` focuses the search (`settings.search`); Escape in it clears ----
+  // A kept-alive workspace tab stays mounted while hidden; only the visible page answers.
+  useShortcut('settings.search', () => {
+    searchInputRef.current?.focus()
+  }, {
+    enabled: () => {
       const root = rootRef.current
-      if (!root || (typeof root.checkVisibility === 'function' && !root.checkVisibility())) return
-      e.preventDefault()
-      searchInputRef.current?.focus()
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [])
+      return !!root && (typeof root.checkVisibility !== 'function' || root.checkVisibility())
+    },
+  })
 
   // --- Open state: page-level, so it survives group switches and a search ---
   const isCardOpen = (id: string) => (searching ? !closedInSearch.has(id) : openCards.has(id))

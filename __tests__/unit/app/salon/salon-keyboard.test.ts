@@ -1,9 +1,9 @@
 /**
- * Who answers the Salon's document-level shortcuts (#263), and Escape pressed
- * inside a dialog (#304).
+ * Who answers the Salon's shortcuts (#263). Escape pressed inside a dialog
+ * (#304) is `isFromDialog`'s, tested in `__tests__/unit/lib/keyboard/targets.test.ts`.
  */
 
-import { salonOwnsKeyboard, isFromDialog } from '@/app/salon/[id]/salon-keyboard'
+import { salonOwnsKeyboard } from '@/app/salon/[id]/salon-keyboard'
 import type { WorkspaceState } from '@/lib/workspace/types'
 
 function state(overrides: Partial<WorkspaceState> = {}): WorkspaceState {
@@ -51,29 +51,5 @@ describe('salonOwnsKeyboard (#263)', () => {
     })
     expect(salonOwnsKeyboard(s, 'salonA')).toBe(false)
     expect(salonOwnsKeyboard(s, 'salonB')).toBe(true)
-  })
-})
-
-describe('isFromDialog (#304)', () => {
-  afterEach(() => {
-    document.body.innerHTML = ''
-  })
-
-  function keyFrom(target: Element): KeyboardEvent {
-    const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
-    Object.defineProperty(event, 'target', { value: target })
-    return event
-  }
-
-  it('is true for a key pressed inside a dialog or alertdialog', () => {
-    document.body.innerHTML = '<div role="dialog"><input id="a" /></div><div role="alertdialog"><button id="b"></button></div>'
-    expect(isFromDialog(keyFrom(document.getElementById('a')!))).toBe(true)
-    expect(isFromDialog(keyFrom(document.getElementById('b')!))).toBe(true)
-  })
-
-  it('is false for a key pressed in the page', () => {
-    document.body.innerHTML = '<main><textarea id="c"></textarea></main>'
-    expect(isFromDialog(keyFrom(document.getElementById('c')!))).toBe(false)
-    expect(isFromDialog(keyFrom(document.body))).toBe(false)
   })
 })

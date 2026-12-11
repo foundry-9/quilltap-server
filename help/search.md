@@ -10,7 +10,7 @@ The search bar at the top of Quilltap finds chats, characters, documents, tags, 
 
 ## Start a search
 
-- Click the search bar and type, or press **Cmd+K** (Mac) or **Ctrl+K** (Windows and Linux) from anywhere in Quilltap.
+- Click the search bar and type, or press **Cmd+K** (Mac) or **Ctrl+K** (Windows and Linux) from anywhere in Quilltap, even while you are typing in another field. The search bar shows the right one for your computer. On a Mac, Control+K is left alone, because in a text field it deletes to the end of the line.
 - Type at least 2 characters. Results appear after a short pause.
 - On a narrow screen (a phone, for example), the bar becomes a search icon. Tap it to open a full-screen search.
 - Press **Escape** once to close the results, and again to clear the search. The **×** at the end of the bar clears it too.
@@ -24,6 +24,8 @@ The search bar and the search dialog work the same way from the keyboard:
 - **Enter** opens the highlighted result, as a click would.
 - **Enter** with nothing highlighted opens the first result, if the results for what you typed are already showing. If they are not showing yet, Enter searches right away instead of waiting for the pause.
 - The highlight moves over every row you could click: matches in the open chat, results, and each category's **Show all** line.
+
+The other keyboard shortcuts in Quilltap are listed in [Keyboard Shortcuts](keyboard-shortcuts.md).
 
 ## What each category searches
 
@@ -135,7 +137,7 @@ It may still be being read, or it may be a file type that is not searched (PDF, 
 Documents in the vault of an archived character are not searched.
 
 **The shortcut does nothing on my Mac.**
-On macOS the shortcut is **Cmd+K**, not **Ctrl+K**.
+On macOS the shortcut is **Cmd+K**, not **Ctrl+K**. It also waits while a dialog is open; close the dialog first.
 
 **I searched for a word and the chat I wanted is not in the list.**
 Look under **Chats**, the first category. Only chat titles are searched there. If the word is in the chat's messages but not its title, look under **Messages**, and choose **Show all** if the message is not among the first 5.
@@ -155,3 +157,4 @@ Characters with help tools enabled can navigate directly to this page:
 - [Tags](tags.md) — organizing and hiding characters with tags
 - [Quick-Hide](quick-hide.md) — hiding tagged content
 - [File Search Preview](file-search-preview.md) — searching files in the Files screen
+- [Keyboard Shortcuts](keyboard-shortcuts.md) — every shortcut in one list

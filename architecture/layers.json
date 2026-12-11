@@ -130,6 +130,7 @@
       "clipboard-utils.ts",
       "download-utils.ts",
       "hooks",
+      "keyboard",
       "library",
       "mentions",
       "share-utils.ts",

@@ -18,7 +18,7 @@ export const HELP_CATEGORIES: readonly HelpCategory[] = [
   {
     id: 'getting-started',
     label: 'Getting Started',
-    documents: ['startup-wizard', 'setup-wizard', 'homepage', 'dialogs-and-messages'],
+    documents: ['startup-wizard', 'setup-wizard', 'homepage', 'dialogs-and-messages', 'keyboard-shortcuts'],
   },
   {
     id: 'characters',

@@ -15,6 +15,7 @@ import { useSession } from '@/components/providers/session-provider'
 import { PageToolbarProvider } from '@/components/providers/page-toolbar-provider'
 import { HelpChatProvider } from '@/components/providers/help-chat-provider'
 import { HelpChatDialog } from '@/components/help-chat/HelpChatDialog'
+import { ShortcutsDialogHost } from '@/components/keyboard/ShortcutsDialog'
 import { BrahmaConsoleProvider } from '@/components/providers/brahma-console-provider'
 import { BrahmaConsoleDialog } from '@/components/brahma-console/BrahmaConsoleDialog'
 import { BrahmaConsoleLauncher } from '@/components/brahma-console/BrahmaConsoleLauncher'
@@ -140,6 +141,7 @@ function AppLayoutInner({ children }: AppLayoutProps) {
                   <QtapLinkProvider>{railAndContent}</QtapLinkProvider>
                 </WorkspaceProviders>
                 <HelpChatDialog />
+                <ShortcutsDialogHost />
                 <BrahmaConsoleDialog />
                 <BrahmaConsoleLauncher />
                 <WardrobeControlDialog />

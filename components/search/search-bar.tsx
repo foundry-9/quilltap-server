@@ -12,7 +12,8 @@ import { CONVERSATION_SEARCH_MIN_QUERY } from '@/lib/chat/conversation-search'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
-import { isMacPlatform } from '@/lib/utils/platform'
+import { useShortcut, useMacKeyboard } from '@/lib/keyboard/use-shortcut'
+import { shortcutLabel } from '@/lib/keyboard/shortcuts'
 import { SEARCH_PER_TYPE_PREVIEW } from './types'
 import type { SearchGroup, SearchResponse, SearchType } from './types'
 
@@ -54,32 +55,19 @@ export function SearchBar() {
     return () => conversation.setHighlight(null)
   }, [conversation, trimmedQuery])
 
-  // Global keyboard shortcut (Cmd+K on macOS, Ctrl+K on Windows/Linux)
-  // On macOS, Ctrl+K is "delete to end of line" and should not be intercepted
-  useEffect(() => {
-    const isMac = isMacPlatform()
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      // On macOS: only respond to Cmd+K (metaKey)
-      // On other platforms: only respond to Ctrl+K (ctrlKey)
-      const isShortcutPressed = isMac ? (e.metaKey && !e.ctrlKey) : (e.ctrlKey && !e.metaKey)
-
-      if (isShortcutPressed && e.key === 'k') {
-        e.preventDefault()
-        // On desktop, focus the input
-        // On mobile, open the dialog
-        if (window.innerWidth >= 768) {
-          inputRef.current?.focus()
-          setShowDropdown(true)
-        } else {
-          setIsDialogOpen(true)
-        }
-      }
+  // `search.focus` (Cmd+K on a Mac, Ctrl+K elsewhere; Primary keeps a Mac's
+  // Ctrl+K, delete to end of line, for the text field). A wide window focuses
+  // the bar; a narrow one opens the dialog.
+  useShortcut('search.focus', () => {
+    if (window.innerWidth >= 768) {
+      inputRef.current?.focus()
+      setShowDropdown(true)
+    } else {
+      setIsDialogOpen(true)
     }
-
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [])
+  })
+  const macKeyboard = useMacKeyboard()
+  const searchChord = shortcutLabel('search.focus', macKeyboard)
 
   // Close dropdown when clicking outside
   useClickOutside(containerRef, () => setShowDropdown(false))
@@ -223,7 +211,7 @@ export function SearchBar() {
             onChange={handleInputChange}
             onKeyDown={handleKeyDown}
             onFocus={handleFocus}
-            placeholder={conversation ? 'Search this chat & all… (⌘K)' : 'Search... (⌘K)'}
+            placeholder={conversation ? `Search this chat & all… (${searchChord})` : `Search... (${searchChord})`}
             aria-label="Search"
             {...navigation.comboboxProps}
             className="qt-input w-48 lg:w-64 pl-9 pr-8 py-1.5 focus:border-transparent transition-all"

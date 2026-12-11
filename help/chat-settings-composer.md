@@ -16,6 +16,9 @@ Composition mode changes what the Enter key does. It suits long, multi-paragraph
 
 - **Chat mode** (the default): Enter sends the message. Shift+Enter adds a new line.
 - **Composition mode**: Enter adds a new line. Ctrl+Enter (Cmd+Enter on a Mac) sends.
+- In either mode, Ctrl+Shift+Enter (Cmd+Shift+Enter on a Mac) sends the line as an established fact. See [Deus Ex Machina](deus-ex-machina.md).
+
+The keys must be exactly these: Alt+Enter (Option+Enter on a Mac), for example, does not send. While an input method editor is composing a word (as when typing Chinese or Japanese), Enter finishes the word and does not send. The composer's toolbar buttons show these keys for your computer when you point at them, and every Quilltap shortcut is listed in [Keyboard Shortcuts](keyboard-shortcuts.md).
 
 The **Composition Mode** card has one checkbox, **Start New Chats in Composition Mode**. It is off by default. It only affects chats you create after changing it. In any chat you can still switch modes with the composition-mode button in the composer's toolbar.
 
@@ -207,3 +210,4 @@ Characters with help tools enabled can navigate directly to this page:
 - [Document Editing Tools](document-editing-tools.md) — The tools a character uses to open a document
 - [Taboo](taboo.md) — Phrases characters must avoid (separate from correcting your own typing)
 - [Appearance Settings](appearance-settings.md) — How the Salon looks
+- [Keyboard Shortcuts](keyboard-shortcuts.md) — Every shortcut in one list

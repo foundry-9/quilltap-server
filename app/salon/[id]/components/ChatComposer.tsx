@@ -21,12 +21,10 @@ import {
 import { useSlashCommandRunner } from '@/components/chat/useSlashCommandRunner'
 import type { ComposerSubmitOptions } from '@/components/chat/lexical/plugins/KeyboardPlugin'
 import { showInfoToast } from '@/lib/toast'
-import { isMacPlatform } from '@/lib/utils/platform'
+import { useMacKeyboard } from '@/lib/keyboard/use-shortcut'
+import { shortcutLabel } from '@/lib/keyboard/shortcuts'
 import type { AttachedFile, PendingToolResult } from '../types'
 import type { NarrationDelimiters } from '@/lib/schemas/template.types'
-
-// Platform detection for keyboard shortcuts
-const isMac = isMacPlatform()
 
 interface ChatComposerProps {
   id: string
@@ -235,6 +233,8 @@ export function ChatComposer({
   voiceRehearsal = null,
   mentionPriorityCharacterIds,
 }: ChatComposerProps) {
+  // The platform for the tooltips' key names (`shortcutLabel`).
+  const mac = useMacKeyboard()
   // Every input surface in here is shut by either flag, so ask the question
   // once rather than at each control.
   const composerLocked = disabled || sending
@@ -643,9 +643,9 @@ export function ChatComposer({
               {/* Composition mode toggle button */}
               <Tooltip
                 content={(documentEditingMode
-                  ? `Switch to chat mode (Enter to send)`
-                  : `Switch to composition mode (${isMac ? 'Cmd' : 'Ctrl'}+Enter to send)`)
-                  + ` · ${isMac ? 'Cmd' : 'Ctrl'}+Shift+Enter sends as established fact`}
+                  ? `Switch to chat mode (${shortcutLabel('composer.send', mac)} to send)`
+                  : `Switch to composition mode (${shortcutLabel('composer.send-composition', mac)} to send)`)
+                  + ` · ${shortcutLabel('composer.send-fact', mac)} sends as established fact`}
               >
                 <button
                   type="button"
@@ -667,7 +667,7 @@ export function ChatComposer({
                 <Tooltip
                   content={isDocumentModeActive
                     ? 'Open another document'
-                    : `Open document (${isMac ? 'Cmd' : 'Ctrl'}+Shift+D)`}
+                    : `Open document (${shortcutLabel('salon.toggle-document', mac)})`}
                 >
                   <button
                     type="button"
@@ -685,7 +685,7 @@ export function ChatComposer({
 
               {/* Open Terminal button */}
               {onOpenTerminalClick && !isTerminalModeActive && (
-                <Tooltip content="Open terminal">
+                <Tooltip content={`Open terminal (${shortcutLabel('salon.toggle-terminal', mac)})`}>
                   <button
                     type="button"
                     onClick={(e) => {
