@@ -13,6 +13,7 @@ import {
   serveStoredBytes,
   storedBytesETag,
 } from '@/lib/api/serve-stored-bytes';
+import { toError } from '@/lib/error-utils';
 
 /**
  * Serve a stored file's bytes.
@@ -113,7 +114,7 @@ export async function handleDownloadFile(
       });
       return notFound('File content');
     }
-    logger.error('[Files v1] Error serving file', { fileId }, error instanceof Error ? error : undefined);
+    logger.error('[Files v1] Error serving file', { fileId }, toError(error));
     return serverError('Failed to serve file');
   }
 }

@@ -24,6 +24,7 @@ import {
 } from '@/lib/photos/user-gallery-service';
 import { API } from '@/lib/api/contract';
 import { saveSchema } from '@/lib/api/contract/schemas/photos';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 const listQuerySchema = z.object({
   album: z.string().min(1).optional(),
@@ -67,7 +68,7 @@ async function handleListGallery(req: NextRequest, { user, repos }: RequestConte
     if (error instanceof Error && error.message.startsWith('Album not found')) {
       return notFound('Album');
     }
-    logger.error('[Photos v1] Error listing user gallery', { userId: user.id }, error instanceof Error ? error : undefined);
+    logger.error('[Photos v1] Error listing user gallery', { userId: user.id }, toError(error));
     return serverError('Failed to list gallery');
   }
 }
@@ -102,7 +103,7 @@ export const POST = createContextHandler(async (req: NextRequest, { user, repos 
 
     return created(result);
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Failed to save image';
+    const message = getErrorMessage(error, 'Failed to save image');
     // Save guard collisions, "not owned", "not an image" etc. surface as
     // user-correctable 400s so the UI can show a friendly inline error.
     if (
@@ -114,7 +115,7 @@ export const POST = createContextHandler(async (req: NextRequest, { user, repos 
     ) {
       return badRequest(message);
     }
-    logger.error('[Photos v1] Error saving to gallery', { userId: user.id }, error instanceof Error ? error : undefined);
+    logger.error('[Photos v1] Error saving to gallery', { userId: user.id }, toError(error));
     return serverError(message);
   }
 });

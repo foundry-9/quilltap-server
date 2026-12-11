@@ -37,6 +37,7 @@ import { setScenarioSchema } from '@/lib/api/contract/schemas/chats';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { ChatMetadata } from '@/lib/schemas/chat.types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * Find which of the room's characters owns a given character-scenario id.
@@ -64,7 +65,7 @@ async function findCharacterOwningScenario(
       logger.debug('[Chats v1] Skipping character while resolving scenarioId', {
         chatId: chat.id,
         characterId: participant.characterId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -180,7 +181,7 @@ export async function handleSetScenario(
     } catch (error) {
       logger.warn('[Chats v1] Failed to recompile identity stacks after scenario change', {
         chatId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
 

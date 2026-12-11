@@ -19,6 +19,7 @@ import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/database/repositories';
 import { TextReplacementRulePatchSchema } from '@/lib/schemas/text-replacement.types';
 import { TextReplacementRuleConflictError } from '@/lib/database/repositories/text-replacement-rules.repository';
+import { toError } from '@/lib/error-utils';
 
 export const PATCH = createContextParamsHandler<{ id: string }>(
   async (req: NextRequest, _ctx, { id }) => {
@@ -50,7 +51,7 @@ export const PATCH = createContextParamsHandler<{ id: string }>(
       logger.error(
         '[Text Replacements v1] Error updating rule',
         { ruleId: id },
-        error instanceof Error ? error : undefined,
+        toError(error),
       );
       return serverError('Failed to update text replacement rule');
     }
@@ -73,7 +74,7 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
       logger.error(
         '[Text Replacements v1] Error deleting rule',
         { ruleId: id },
-        error instanceof Error ? error : undefined,
+        toError(error),
       );
       return serverError('Failed to delete text replacement rule');
     }

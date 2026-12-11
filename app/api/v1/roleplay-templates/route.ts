@@ -14,6 +14,7 @@ import { logger } from '@/lib/logger';
 import { generateTemplateRenderingPatterns } from '@/lib/chat/annotations';
 import { RoleplayTemplateCreateSchema } from '@/lib/roleplay-templates/template-input';
 import { compareTitles } from '@/lib/utils/title-sort';
+import { toError } from '@/lib/error-utils';
 
 /**
  * GET /api/v1/roleplay-templates
@@ -40,7 +41,7 @@ export const GET = createContextHandler(async (req, { repos }) => {
         endpoint: '/api/v1/roleplay-templates',
         method: 'GET',
       },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return errorResponse('Failed to fetch roleplay templates', 500);
   }
@@ -117,7 +118,7 @@ async function handleCreateRoleplayTemplate(req: NextRequest, { repos }: Request
         endpoint: '/api/v1/roleplay-templates',
         method: 'POST',
       },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return errorResponse('Failed to create roleplay template', 500);
   }

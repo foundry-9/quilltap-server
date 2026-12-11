@@ -36,6 +36,7 @@ import {
   semanticSearchSchema,
   settleStrayFilesSchema,
 } from '@/lib/api/contract/schemas/mount-points';
+import { toError } from '@/lib/error-utils';
 
 // ============================================================================
 // GET Handler
@@ -87,7 +88,7 @@ async function handleListMountPoints({ repos }: RequestContext): Promise<NextRes
 
     return successResponse({ mountPoints: enriched });
   } catch (error) {
-    logger.error('[Mount Points v1] Error fetching mount points', {}, error instanceof Error ? error : undefined);
+    logger.error('[Mount Points v1] Error fetching mount points', {}, toError(error));
     return serverError('Failed to fetch mount points');
   }
 }
@@ -133,7 +134,7 @@ async function handleSearchFiles(req: NextRequest): Promise<NextResponse> {
     });
     return successResponse({ results });
   } catch (error) {
-    logger.error('[Mount Points v1] Error searching files by name', {}, error instanceof Error ? error : undefined);
+    logger.error('[Mount Points v1] Error searching files by name', {}, toError(error));
     return serverError('Failed to search files');
   }
 }
@@ -146,7 +147,7 @@ async function handleStrayFilesSurvey({ repos }: RequestContext): Promise<NextRe
   try {
     return successResponse(await surveyStrayFiles(repos));
   } catch (error) {
-    logger.error('[Mount Points v1] Error surveying stray files', {}, error instanceof Error ? error : undefined);
+    logger.error('[Mount Points v1] Error surveying stray files', {}, toError(error));
     return serverError('Failed to survey stray files');
   }
 }
@@ -156,7 +157,7 @@ async function handleSettleStrayFiles(req: NextRequest, { repos }: RequestContex
   try {
     return successResponse(await settleStrayFiles(repos, mode));
   } catch (error) {
-    logger.error('[Mount Points v1] Error settling stray files', { mode }, error instanceof Error ? error : undefined);
+    logger.error('[Mount Points v1] Error settling stray files', { mode }, toError(error));
     return serverError('Failed to settle stray files');
   }
 }

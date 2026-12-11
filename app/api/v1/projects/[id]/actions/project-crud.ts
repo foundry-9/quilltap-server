@@ -13,6 +13,7 @@ import { badRequest, notFound, serverError, successResponse } from '@/lib/api/re
 import { isInstalledSearchProvider, UNKNOWN_SEARCH_PROVIDER_MESSAGE } from '@/lib/tools/web-search-provider-name';
 import { updateProjectSchema } from '@/lib/api/contract/schemas/projects';
 import type { RequestContext } from '@/lib/api/middleware';
+import { toError } from '@/lib/error-utils';
 
 type Repos = RequestContext['repos'];
 type StoredProject = NonNullable<Awaited<ReturnType<Repos['projects']['findById']>>>;
@@ -83,7 +84,7 @@ export async function handleGetDefault(
 
     return successResponse({ project: await enrichProject(project, repos) });
   } catch (error) {
-    logger.error('[Projects v1] Error fetching project', { projectId }, error instanceof Error ? error : undefined);
+    logger.error('[Projects v1] Error fetching project', { projectId }, toError(error));
     return serverError('Failed to fetch project');
   }
 }
@@ -152,7 +153,7 @@ export async function handleDeleteProject(
 
     return successResponse({ success: true });
   } catch (error) {
-    logger.error('[Projects v1] Error deleting project', { projectId }, error instanceof Error ? error : undefined);
+    logger.error('[Projects v1] Error deleting project', { projectId }, toError(error));
     return serverError('Failed to delete project');
   }
 }

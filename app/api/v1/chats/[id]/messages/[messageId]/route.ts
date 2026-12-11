@@ -43,6 +43,7 @@ import { savedImageResponse, saveImageErrorResponse } from '@/lib/photos/save-im
 import { API } from '@/lib/api/contract';
 import { resolveExternalTurnSchema } from '@/lib/api/contract/schemas/chats';
 import { getInstanceSettings } from '@/lib/instance-settings';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 /**
  * Handle overriding danger flags on a message
@@ -92,7 +93,7 @@ async function handleOverrideDangerFlag(
     logger.error('[DangerousContent] Failed to override danger flags', {
       chatId: id,
       messageId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return serverError('Failed to override danger flags');
   }
@@ -232,7 +233,7 @@ async function handleResolveExternalTurn(
     logger.error('[Courier] Failed to resolve external turn', {
       chatId: id,
       messageId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return serverError('Failed to resolve external turn');
   }
@@ -276,7 +277,7 @@ async function handleCancelExternalTurn(
     logger.error('[Courier] Failed to cancel external turn', {
       chatId: id,
       messageId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return serverError('Failed to cancel external turn');
   }
@@ -354,8 +355,8 @@ async function handleSaveImage(
     logger.error('[SaveImage] failed', {
       chatId: id,
       messageId,
-      error: error instanceof Error ? error.message : String(error),
-    }, error instanceof Error ? error : undefined);
+      error: getErrorMessage(error),
+    }, toError(error));
     return serverError('Failed to save image');
   }
 }
@@ -439,9 +440,9 @@ async function handleRetryUncensored(
     logger.error('[DangerousContent] Uncensored retry failed', {
       chatId: id,
       messageId,
-      error: error instanceof Error ? error.message : String(error),
-    }, error instanceof Error ? error : undefined);
-    return serverError(error instanceof Error ? error.message : 'Failed to retry uncensored');
+      error: getErrorMessage(error),
+    }, toError(error));
+    return serverError(getErrorMessage(error, 'Failed to retry uncensored'));
   }
 }
 

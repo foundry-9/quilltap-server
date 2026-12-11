@@ -11,6 +11,7 @@ import type { MessageEditImpact } from '@/lib/schemas/message-edit-impact.types'
 import type { SwipeState } from './useChatData'
 import { canResendMessage as canResendInTranscript } from './resend-target'
 import type { MessageDeletedResponse, MessageDeleteResponse } from '@/lib/api/contract/responses/messages'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** The open editor's impact check: in flight, answered, or failed. */
 export interface EditImpactState {
@@ -121,7 +122,7 @@ export function useMessageActions(
         }
       }
     } catch (err) {
-      showErrorToast(err instanceof Error ? err.message : 'Failed to update message')
+      showErrorToast(getErrorMessage(err, 'Failed to update message'))
     }
   }
 
@@ -170,7 +171,7 @@ export function useMessageActions(
         }
       }, 100)
     } catch (err) {
-      showErrorToast(err instanceof Error ? err.message : 'Failed to delete message')
+      showErrorToast(getErrorMessage(err, 'Failed to delete message'))
     }
   }
 
@@ -282,7 +283,7 @@ export function useMessageActions(
         }
       }, 100)
     } catch (err) {
-      showErrorToast(err instanceof Error ? err.message : 'Failed to delete message')
+      showErrorToast(getErrorMessage(err, 'Failed to delete message'))
     }
   }
 
@@ -324,7 +325,7 @@ export function useMessageActions(
         throw new Error('Failed to delete original message')
       }
     } catch (err) {
-      showErrorToast(err instanceof Error ? err.message : 'Failed to resend message')
+      showErrorToast(getErrorMessage(err, 'Failed to resend message'))
       return
     }
 

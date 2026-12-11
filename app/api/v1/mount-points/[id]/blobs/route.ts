@@ -23,6 +23,7 @@ import { logger } from '@/lib/logger';
 import { badRequest, created, notFound, serverError } from '@/lib/api/responses';
 import { storeMountFile } from '@/lib/mount-index/store-file';
 import { fileOpFailure } from '@/lib/api/file-op-failure';
+import { toError } from '@/lib/error-utils';
 
 export const GET = createContextParamsHandler<{ id: string }>(
   async (req: NextRequest, { repos }: RequestContext, { id }) => {
@@ -38,7 +39,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
       logger.error(
         '[Mount Points v1] Error listing blobs',
         { mountPointId: id },
-        error instanceof Error ? error : undefined
+        toError(error)
       );
       return serverError('Failed to list blobs');
     }

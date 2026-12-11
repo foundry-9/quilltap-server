@@ -32,6 +32,7 @@ import {
   type ApiKeyExportFile,
 } from '@/lib/api-keys/api-key-input';
 import { API } from '@/lib/api/contract';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 /** What an export file seals: the plaintext keys. */
 interface ExportPayload {
@@ -107,7 +108,7 @@ export const GET = createContextHandler(async (req) => {
     response.headers.set('Expires', '0');
     return response;
   } catch (error) {
-    logger.error('[API Keys v1] Error listing keys', {}, error instanceof Error ? error : undefined);
+    logger.error('[API Keys v1] Error listing keys', {}, toError(error));
     return serverError('Failed to fetch API keys');
   }
 });
@@ -173,7 +174,7 @@ async function handleAutoAssociate(req: NextRequest) {
       errors: result.errors,
     });
   } catch (error) {
-    logger.error('[API Keys v1] Error in auto-association', {}, error instanceof Error ? error : undefined);
+    logger.error('[API Keys v1] Error in auto-association', {}, toError(error));
     return serverError('Failed to run auto-association');
   }
 }
@@ -239,7 +240,7 @@ async function handleExport(req: NextRequest) {
 
     return successResponse(exportFile);
   } catch (error) {
-    logger.error('[API Keys v1] Error exporting keys', {}, error instanceof Error ? error : undefined);
+    logger.error('[API Keys v1] Error exporting keys', {}, toError(error));
     return serverError('Failed to export API keys');
   }
 }
@@ -328,9 +329,9 @@ async function handleImport(req: NextRequest) {
         logger.error('[API Keys v1] Failed to import key', {
           provider: key.provider,
           label: key.label,
-        }, error instanceof Error ? error : undefined);
+        }, toError(error));
         result.errors.push(
-          `Failed to import key "${key.label}": ${error instanceof Error ? error.message : 'Unknown error'}`
+          `Failed to import key "${key.label}": ${getErrorMessage(error)}`
         );
       }
     }
@@ -354,7 +355,7 @@ async function handleImport(req: NextRequest) {
 
     return successResponse(result);
   } catch (error) {
-    logger.error('[API Keys v1] Error importing keys', {}, error instanceof Error ? error : undefined);
+    logger.error('[API Keys v1] Error importing keys', {}, toError(error));
     return serverError('Failed to import API keys');
   }
 }
@@ -438,7 +439,7 @@ async function handleImportPreview(req: NextRequest) {
       duplicateCount,
     });
   } catch (error) {
-    logger.error('[API Keys v1] Error previewing import file', {}, error instanceof Error ? error : undefined);
+    logger.error('[API Keys v1] Error previewing import file', {}, toError(error));
     return NextResponse.json({ valid: false, error: 'Failed to preview import file' }, { status: 500 });
   }
 }

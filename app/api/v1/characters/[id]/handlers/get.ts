@@ -41,6 +41,7 @@ import {
 import { deriveScriptoriumStatus } from '@/lib/scriptorium/status';
 import { resolveInventoryLocation } from '@/lib/inventory/location';
 import { API } from '@/lib/api/contract';
+import { toError } from '@/lib/error-utils';
 
 
 /** The GET actions that answer from the hydrated character. */
@@ -116,7 +117,7 @@ function hydratedGetHandlers(
 
       return successResponse<CharacterResponse>({ character: enrichedCharacter });
     } catch (error) {
-      logger.error('[Characters v1] Error fetching character', { characterId: id }, error instanceof Error ? error : undefined);
+      logger.error('[Characters v1] Error fetching character', { characterId: id }, toError(error));
       return serverError('Failed to fetch character');
     }
   };
@@ -167,7 +168,7 @@ function hydratedGetHandlers(
           },
         });
       } catch (error) {
-        logger.error('[Characters v1] Error exporting character', { characterId: id }, error instanceof Error ? error : undefined);
+        logger.error('[Characters v1] Error exporting character', { characterId: id }, toError(error));
         return serverError('Failed to export character');
       }
     },
@@ -312,7 +313,7 @@ function hydratedGetHandlers(
 
         return NextResponse.json({ chats: enrichedChats, total: filteredChats.length });
       } catch (error) {
-        logger.error('[Characters v1] Error fetching character chats', { characterId: id }, error instanceof Error ? error : undefined);
+        logger.error('[Characters v1] Error fetching character chats', { characterId: id }, toError(error));
         return serverError('Failed to fetch chats');
       }
     },
@@ -341,7 +342,7 @@ function hydratedGetHandlers(
           memoryCount: preview.memoryCount,
         });
       } catch (error) {
-        logger.error('[Characters v1] Error generating cascade delete preview', { characterId: id }, error instanceof Error ? error : undefined);
+        logger.error('[Characters v1] Error generating cascade delete preview', { characterId: id }, toError(error));
         return serverError('Failed to generate preview');
       }
     },
@@ -352,7 +353,7 @@ function hydratedGetHandlers(
           partnerId: character.defaultPartnerId || null,
         });
       } catch (error) {
-        logger.error('[Characters v1] Error fetching default partner', { characterId: id }, error instanceof Error ? error : undefined);
+        logger.error('[Characters v1] Error fetching default partner', { characterId: id }, toError(error));
         return serverError('Failed to fetch default partner');
       }
     },
@@ -364,7 +365,7 @@ function hydratedGetHandlers(
         const validTags = await resolveEditorTags(character.tags, repos);
         return NextResponse.json({ tags: validTags });
       } catch (error) {
-        logger.error('[Characters v1] Error fetching character tags', { characterId: id }, error instanceof Error ? error : undefined);
+        logger.error('[Characters v1] Error fetching character tags', { characterId: id }, toError(error));
         return serverError('Failed to fetch character tags');
       }
     },
@@ -494,7 +495,7 @@ function hydratedGetHandlers(
 
         return NextResponse.json({ stats, groups, vault });
       } catch (error) {
-        logger.error('[Characters v1] Error computing character stats', { characterId: id }, error instanceof Error ? error : undefined);
+        logger.error('[Characters v1] Error computing character stats', { characterId: id }, toError(error));
         return serverError('Failed to compute character stats');
       }
     },

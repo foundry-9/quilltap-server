@@ -24,6 +24,7 @@ import { maybeEnqueueColdChunkReembed } from '@/lib/scriptorium/cold-chunk-reemb
 import { reconcileTerminalSessionsForChat } from '@/lib/terminal/reconcile';
 import { surfaceOperatorMailForChat } from '@/lib/post-office/surface-operator-mail';
 import type { ChatMetadata } from '@/lib/schemas/types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export async function handleVisit(
   chatId: string,
@@ -32,7 +33,7 @@ export async function handleVisit(
   maybeEnqueueColdChunkReembed(chatId).catch((error) => {
     logger.warn('[Chats v1] Cold-chunk re-embed check failed — continuing', {
       chatId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   });
 

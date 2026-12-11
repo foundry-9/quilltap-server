@@ -15,6 +15,7 @@ import { logger } from '@/lib/logger';
 import { successResponse, badRequest, notFound, serverError } from '@/lib/api/responses';
 import type { CharacterPhotoRemovedResponse } from '@/lib/api/contract/responses/characters';
 import { removeFromCharacterGallery } from '@/lib/photos/character-gallery-service';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string; linkId: string }>(
@@ -32,11 +33,11 @@ export const DELETE = createContextParamsHandler<{ id: string; linkId: string }>
 
       return successResponse<CharacterPhotoRemovedResponse>({ deleted: true, fileGC: result.fileGC });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to delete photo';
+      const message = getErrorMessage(error, 'Failed to delete photo');
       if (message.startsWith('Character not found')) {
         return notFound('Character');
       }
-      logger.error('[Characters/Photos v1] Error deleting photo', { characterId: id, linkId }, error instanceof Error ? error : undefined);
+      logger.error('[Characters/Photos v1] Error deleting photo', { characterId: id, linkId }, toError(error));
       return serverError(message);
     }
   }

@@ -57,6 +57,7 @@ import {
   renameSchema,
   setDefaultPartnerSchema,
 } from '@/lib/api/contract/schemas/characters';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 const optimizeStreamSchema = z.object({
   connectionProfileId: z.string().uuid(),
@@ -205,7 +206,7 @@ function hydratedPostHandlers(
         });
         return NextResponse.json({ character: updatedCharacter });
       } catch (error) {
-        logger.error('[Characters v1] Error toggling favorite', { characterId: id }, error instanceof Error ? error : undefined);
+        logger.error('[Characters v1] Error toggling favorite', { characterId: id }, toError(error));
         return serverError('Failed to toggle favorite');
       }
     },
@@ -297,7 +298,7 @@ function hydratedPostHandlers(
 
         return NextResponse.json({ character: updatedCharacter });
       } catch (error) {
-        logger.error('[Characters v1] Error toggling controlledBy', { characterId: id }, error instanceof Error ? error : undefined);
+        logger.error('[Characters v1] Error toggling controlledBy', { characterId: id }, toError(error));
         return serverError('Failed to toggle controlled-by');
       }
     },
@@ -311,7 +312,7 @@ function hydratedPostHandlers(
 
         return NextResponse.json({ character: updatedCharacter });
       } catch (error) {
-        logger.error('[Characters v1] Error toggling Carina eligibility', { characterId: id }, error instanceof Error ? error : undefined);
+        logger.error('[Characters v1] Error toggling Carina eligibility', { characterId: id }, toError(error));
         return serverError('Failed to toggle Carina eligibility');
       }
     },
@@ -402,7 +403,7 @@ function hydratedPostHandlers(
 
         return NextResponse.json({ queued, total: chats.length });
       } catch (error) {
-        logger.error('[Characters v1] Error refreshing conversation archive', { characterId: id }, error instanceof Error ? error : undefined);
+        logger.error('[Characters v1] Error refreshing conversation archive', { characterId: id }, toError(error));
         return serverError('Failed to refresh conversation archive');
       }
     },
@@ -426,8 +427,8 @@ function hydratedPostHandlers(
           logger.error('[Characters v1] Archive bundle failed verification', { characterId: id }, error);
           return serverError(error.message);
         }
-        logger.error('[Characters v1] Error archiving character', { characterId: id }, error instanceof Error ? error : undefined);
-        return serverError(error instanceof Error ? error.message : 'Failed to archive character');
+        logger.error('[Characters v1] Error archiving character', { characterId: id }, toError(error));
+        return serverError(getErrorMessage(error, 'Failed to archive character'));
       }
     },
 
@@ -461,8 +462,8 @@ function hydratedPostHandlers(
           logger.error('[Characters v1] Archive bundle failed rehydration verification', { characterId: id }, error);
           return serverError(error.message);
         }
-        logger.error('[Characters v1] Error rehydrating character', { characterId: id }, error instanceof Error ? error : undefined);
-        return serverError(error instanceof Error ? error.message : 'Failed to rehydrate character');
+        logger.error('[Characters v1] Error rehydrating character', { characterId: id }, toError(error));
+        return serverError(getErrorMessage(error, 'Failed to rehydrate character'));
       }
     },
 
@@ -487,7 +488,7 @@ function hydratedPostHandlers(
           logger.info('[Characters v1] Refused a rename: the Library\'s Search & Replace is running', { characterId: id });
           return conflict(error.message);
         }
-        logger.error('[Characters v1] Error processing rename', { characterId: id }, error instanceof Error ? error : undefined);
+        logger.error('[Characters v1] Error processing rename', { characterId: id }, toError(error));
         return serverError('Failed to process rename request');
       }
     },

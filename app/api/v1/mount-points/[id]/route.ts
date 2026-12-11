@@ -59,6 +59,7 @@ import {
   syncSchema,
   updateMountPointSchema,
 } from '@/lib/api/contract/schemas/mount-points';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 type IdParams = { id: string };
 
@@ -109,7 +110,7 @@ export const GET = createContextParamsHandler<IdParams>(
         mountPoint: { ...mountPoint, embeddedChunkCount, capabilities },
       });
     } catch (error) {
-      logger.error('[Mount Points v1] Error fetching mount point', { mountPointId: id }, error instanceof Error ? error : undefined);
+      logger.error('[Mount Points v1] Error fetching mount point', { mountPointId: id }, toError(error));
       return serverError('Failed to fetch mount point');
     }
   }
@@ -224,7 +225,7 @@ const handleSync: ActionHandler<IdParams> = async (req, { repos }, { id }) => {
     if (error instanceof ManifestMismatchError) {
       return conflict(error.message);
     }
-    const message = error instanceof Error ? error.message : String(error);
+    const message = getErrorMessage(error);
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
       return badRequest(
         `${message}. The path is resolved on the server: under Docker it must sit inside a bind mount ` +
@@ -234,7 +235,7 @@ const handleSync: ActionHandler<IdParams> = async (req, { repos }, { id }) => {
     logger.error(
       '[Mount Points v1] Error syncing mount point',
       { mountPointId: id },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError(`Failed to sync mount point: ${message}`);
   }
@@ -413,9 +414,9 @@ function scopedWorkAction(
       logger.error(
         `[Mount Points v1] ${verb} failed`,
         { mountPointId: id },
-        error instanceof Error ? error : undefined,
+        toError(error),
       );
-      return serverError(`${verb} failed: ${error instanceof Error ? error.message : String(error)}`);
+      return serverError(`${verb} failed: ${getErrorMessage(error)}`);
     }
   };
 }

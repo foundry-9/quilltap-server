@@ -21,6 +21,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { API } from '@/lib/api/contract';
 import { createContextFreeHandler } from '@/lib/api/middleware';
+import { toError } from '@/lib/error-utils';
 
 
 async function ensureInitialized() {
@@ -114,7 +115,7 @@ async function handleExport(themeId: string): Promise<Response> {
     logger.error('Failed to export theme', {
       context: 'GET /api/v1/themes/[themeId]?action=export',
       themeId,
-    }, error instanceof Error ? error : undefined);
+    }, toError(error));
     return serverError('Failed to export theme');
   } finally {
     await fs.rm(tempDir, { recursive: true, force: true });
@@ -161,7 +162,7 @@ export const GET = createContextFreeHandler(async (
     logger.error(
       'Failed to get theme',
       { context: 'GET /api/v1/themes/[themeId]' },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError('Failed to retrieve theme');
   }
@@ -185,7 +186,7 @@ export const DELETE = createContextFreeHandler(async (
     logger.error(
       'Failed to delete theme',
       { context: 'DELETE /api/v1/themes/[themeId]' },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError('Failed to uninstall theme');
   }

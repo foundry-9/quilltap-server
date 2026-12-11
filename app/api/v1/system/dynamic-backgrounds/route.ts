@@ -25,6 +25,7 @@ import {
 } from '@/lib/dynamic-backgrounds';
 import { API } from '@/lib/api/contract';
 import { ImageQuery, ScopeQuery } from '@/lib/api/contract/schemas/system';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const log = logger.child({ module: 'api.v1.system.dynamic-backgrounds' });
 
@@ -62,7 +63,7 @@ async function handleImage(request: NextRequest, ctx: RequestContext) {
     if (error instanceof CollageScopeNotFoundError) return notFound('Project');
     log.warn('Collage could not be drawn', {
       scope: query.scope,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return notFound('Collage');
   }

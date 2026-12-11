@@ -21,6 +21,7 @@ import type { CharacterScenarioResponse } from '@/lib/api/contract/responses/cha
 import { readIncludeArchived } from '@/lib/api/query-params';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { CharacterArchivedError } from '@/lib/characters/archive-guard';
+import { toError } from '@/lib/error-utils';
 
 // GET /api/v1/characters/[id]/scenarios
 export const GET = createContextParamsHandler<{ id: string }>(
@@ -38,7 +39,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
         : all.filter((s) => s.archived !== true);
       return successResponse({ scenarios });
     } catch (error) {
-      logger.error('[Characters v1] Error fetching character scenarios', { characterId }, error instanceof Error ? error : undefined);
+      logger.error('[Characters v1] Error fetching character scenarios', { characterId }, toError(error));
       return serverError('Failed to fetch character scenarios');
     }
   }
@@ -156,7 +157,7 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
       return successResponse({ message: 'Scenario removed' });
     } catch (error) {
       if (error instanceof CharacterArchivedError) throw error;
-      logger.error('[Characters v1] Error removing character scenario', {}, error instanceof Error ? error : undefined);
+      logger.error('[Characters v1] Error removing character scenario', {}, toError(error));
       return serverError('Failed to remove character scenario');
     }
   }

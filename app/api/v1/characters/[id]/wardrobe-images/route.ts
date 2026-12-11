@@ -15,6 +15,7 @@ import { createContextParamsHandler } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { successResponse, badRequest, notFound, serverError } from '@/lib/api/responses';
 import { listWardrobeGalleryImages } from '@/lib/wardrobe/gallery-images';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 export const GET = createContextParamsHandler<{ id: string }>(
   async (_req: NextRequest, { repos }, { id }) => {
@@ -30,14 +31,14 @@ export const GET = createContextParamsHandler<{ id: string }>(
 
       return successResponse(result);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to list wardrobe pictures';
+      const message = getErrorMessage(error, 'Failed to list wardrobe pictures');
       if (message.startsWith('Character not found')) {
         return notFound('Character');
       }
       logger.error(
         '[Characters/WardrobeImages v1] Error listing wardrobe pictures',
         { characterId: id },
-        error instanceof Error ? error : undefined
+        toError(error)
       );
       return serverError(message);
     }

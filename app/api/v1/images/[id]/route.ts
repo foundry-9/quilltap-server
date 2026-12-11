@@ -20,6 +20,7 @@ import { addTagSchema, removeTagSchema } from '@/lib/api/contract/schemas/images
 import { findFileRowForId, resolveStoredFile, storedFileUrl, type ResolvedStoredFile } from '@/lib/files/stored-file-ref';
 import type { FileEntry } from '@/lib/schemas/types';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 type CharacterGalleryLink = { characterId: string; characterName: string; linkId: string };
 
@@ -174,7 +175,7 @@ export const GET = createContextParamsHandler<{ id: string }>(async (req, { user
       },
     });
   } catch (error) {
-    logger.error('[Images v1] Error fetching image', { imageId: (req as any).params?.id }, error instanceof Error ? error : undefined);
+    logger.error('[Images v1] Error fetching image', { imageId: (req as any).params?.id }, toError(error));
     return serverError('Failed to fetch image');
   }
 });
@@ -283,7 +284,7 @@ export const DELETE = createContextParamsHandler<{ id: string }>(async (req, { u
         logger.warn('[Images v1] Failed to delete from storage', {
           imageId: id,
           storageKey: image.storageKey,
-          error: storageError instanceof Error ? storageError.message : 'Unknown error',
+          error: getErrorMessage(storageError),
         });
         // Continue with metadata deletion even if storage deletion fails
       }
@@ -304,7 +305,7 @@ export const DELETE = createContextParamsHandler<{ id: string }>(async (req, { u
 
     return successResponse({ success: true });
   } catch (error) {
-    logger.error('[Images v1] Error deleting image', { imageId: (req as any).params?.id }, error instanceof Error ? error : undefined);
+    logger.error('[Images v1] Error deleting image', { imageId: (req as any).params?.id }, toError(error));
     return serverError('Failed to delete image');
   }
 });

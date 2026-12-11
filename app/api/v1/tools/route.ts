@@ -28,6 +28,7 @@ import {
   toolAvailability,
   type ToolAvailabilityContext,
 } from '@/lib/tools/tool-picker';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 /**
  * GET /api/v1/tools
@@ -100,7 +101,7 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
             } catch (charError) {
               logger.warn('[Tools v1] Failed to load character for wardrobe check', {
                 characterId: characterParticipant.characterId,
-                error: charError instanceof Error ? charError.message : String(charError),
+                error: getErrorMessage(charError),
               });
             }
           }
@@ -132,7 +133,7 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
       } catch (chatError) {
         logger.warn('[Tools v1] Failed to load chat for availability check', {
           chatId,
-          error: chatError instanceof Error ? chatError.message : String(chatError),
+          error: getErrorMessage(chatError),
         });
       }
     }
@@ -149,7 +150,7 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
     } catch (configError) {
       logger.warn('[Tools v1] Failed to load user plugin configs', {
         userId: user.id,
-        error: configError instanceof Error ? configError.message : String(configError),
+        error: getErrorMessage(configError),
       });
     }
 
@@ -211,7 +212,7 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
       } catch (error) {
         logger.error('[Tools v1] Error getting tools from plugin', {
           pluginName,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
       }
     }
@@ -248,7 +249,7 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
         } catch (hierarchyError) {
           logger.warn('[Tools v1] Failed to get tool hierarchy from plugin', {
             pluginName: plugin.metadata.toolName,
-            error: hierarchyError instanceof Error ? hierarchyError.message : String(hierarchyError),
+            error: getErrorMessage(hierarchyError),
           });
         }
       }
@@ -276,7 +277,7 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
       count: tools.length,
     });
   } catch (error) {
-    logger.error('[Tools v1] Error listing tools', {}, error instanceof Error ? error : undefined);
+    logger.error('[Tools v1] Error listing tools', {}, toError(error));
     return serverError('Failed to list available tools');
   }
 });

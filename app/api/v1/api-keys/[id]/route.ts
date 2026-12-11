@@ -19,6 +19,7 @@ import { z } from 'zod';
 import { ApiKeyTestSchema, ApiKeyUpdateSchema } from '@/lib/api-keys/api-key-input';
 import { notFound, badRequest, serverError } from '@/lib/api/responses';
 import { API } from '@/lib/api/contract';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 /**
  * Test API key validity using the provider plugin's validateApiKey method.
@@ -48,7 +49,7 @@ async function testProviderApiKey(
     logger.error('[API Keys v1] Key validation failed', { provider }, error as Error);
     return {
       valid: false,
-      error: error instanceof Error ? error.message : 'Unknown error',
+      error: getErrorMessage(error),
     };
   }
 }
@@ -80,7 +81,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
         },
       });
     } catch (error) {
-      logger.error('[API Keys v1] Error fetching key', { keyId: id }, error instanceof Error ? error : undefined);
+      logger.error('[API Keys v1] Error fetching key', { keyId: id }, toError(error));
       return serverError('Failed to fetch API key');
     }
   }
@@ -130,7 +131,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(
     } catch (error) {
       // A validation failure is the middleware's 400, not a 500 (#166).
       if (error instanceof z.ZodError) throw error;
-      logger.error('[API Keys v1] Error updating key', { keyId: id }, error instanceof Error ? error : undefined);
+      logger.error('[API Keys v1] Error updating key', { keyId: id }, toError(error));
       return serverError('Failed to update API key');
     }
   }
@@ -161,7 +162,7 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
 
       return NextResponse.json({ success: true });
     } catch (error) {
-      logger.error('[API Keys v1] Error deleting key', { keyId: id }, error instanceof Error ? error : undefined);
+      logger.error('[API Keys v1] Error deleting key', { keyId: id }, toError(error));
       return serverError('Failed to delete API key');
     }
   }
@@ -223,7 +224,7 @@ async function handleTestKey(
       );
     } catch (error) {
       if (error instanceof z.ZodError) throw error;
-      logger.error('[API Keys v1] Error testing key', { keyId: id }, error instanceof Error ? error : undefined);
+      logger.error('[API Keys v1] Error testing key', { keyId: id }, toError(error));
       return serverError('Failed to test API key');
     }
 }

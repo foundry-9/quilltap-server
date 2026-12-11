@@ -13,6 +13,7 @@ import { publishRealtime } from '@/lib/realtime/bus';
 import { CharacterArchivedError } from '@/lib/characters/archive-guard';
 import { notFound, serverError, successResponse } from '@/lib/api/responses';
 import type { CharacterPromptResponse } from '@/lib/api/contract/responses/characters';
+import { toError } from '@/lib/error-utils';
 
 // GET /api/v1/characters/[id]/prompts/[promptId]
 export const GET = createContextParamsHandler<{ id: string; promptId: string }>(
@@ -33,7 +34,7 @@ export const GET = createContextParamsHandler<{ id: string; promptId: string }>(
         return notFound('Prompt');
       }return successResponse({ prompt });
     } catch (error) {
-      logger.error('[Characters v1] Error fetching character system prompt', { characterId, promptId }, error instanceof Error ? error : undefined);
+      logger.error('[Characters v1] Error fetching character system prompt', { characterId, promptId }, toError(error));
       return serverError('Failed to fetch character prompt');
     }
   }
@@ -126,7 +127,7 @@ export const DELETE = createContextParamsHandler<{ id: string; promptId: string 
       return successResponse({ success: true });
     } catch (error) {
       if (error instanceof CharacterArchivedError) throw error;
-      logger.error('[Characters v1] Error deleting character system prompt', { characterId, promptId }, error instanceof Error ? error : undefined);
+      logger.error('[Characters v1] Error deleting character system prompt', { characterId, promptId }, toError(error));
       return serverError('Failed to delete character prompt');
     }
   }

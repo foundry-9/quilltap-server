@@ -33,6 +33,7 @@ import {
 import { listExtractionTurns, loadChatMessageEvents } from '@/lib/services/chat-message/turn-transcript';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 /** The connection profile a chat's extraction runs against (`resolveChatExtractionProfileId`). */
 function resolveExtractionProfileId(chat: ChatMetadata, ctx: RequestContext): Promise<string | null> {
@@ -293,8 +294,8 @@ export async function handleExtractMemoriesDryRun(
         if (!closed) send({ type: 'done', totalCandidates: candidates });
       } catch (err) {
         if (!closed) {
-          const message = err instanceof Error ? err.message : String(err);
-          logger.error('[Chats v1] Dry-run stream failed', { chatId }, err instanceof Error ? err : undefined);
+          const message = getErrorMessage(err);
+          logger.error('[Chats v1] Dry-run stream failed', { chatId }, toError(err));
           send({ type: 'fatal', error: message });
         }
       } finally {

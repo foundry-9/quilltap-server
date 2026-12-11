@@ -186,7 +186,7 @@ export async function handleRecentDocuments(
   } catch (error) {
     logger.error('Failed to get recent documents', {
       chatId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return serverError('Failed to get recent documents');
   }
@@ -320,7 +320,7 @@ export async function handleAccessibleStores(
   } catch (error) {
     logger.error('Failed to resolve accessible document stores', {
       chatId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return serverError('Failed to resolve accessible document stores');
   }
@@ -369,7 +369,7 @@ export async function handleOpenDocuments(
   } catch (error) {
     logger.error('Failed to list open documents', {
       chatId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return serverError('Failed to list open documents');
   }
@@ -445,7 +445,7 @@ export async function handleOpenDocument(
     logger.error('Failed to open document', {
       chatId,
       filePath,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return serverError('Failed to open document');
   }
@@ -479,7 +479,7 @@ export async function handleCloseDocument(
     if (error instanceof z.ZodError) throw error;
     logger.error('Failed to close document', {
       chatId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return serverError('Failed to close document');
   }

@@ -15,6 +15,7 @@ import { avatarRollsListQuerySchema } from '@/lib/api/contract/schemas/character
 import { logger } from '@/lib/logger';
 import { successResponse, badRequest, notFound, serverError } from '@/lib/api/responses';
 import { listAvatarRolls } from '@/lib/photos/avatar-rolls-service';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 export const GET = createContextParamsHandler<{ id: string }>(
   async (req: NextRequest, { repos }, { id }) => {
@@ -49,14 +50,14 @@ export const GET = createContextParamsHandler<{ id: string }>(
 
       return successResponse(result);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to list avatar rolls';
+      const message = getErrorMessage(error, 'Failed to list avatar rolls');
       if (message.startsWith('Character not found')) {
         return notFound('Character');
       }
       logger.error(
         '[Characters/AvatarRolls v1] Error listing avatar rolls',
         { characterId: id },
-        error instanceof Error ? error : undefined
+        toError(error)
       );
       return serverError(message);
     }

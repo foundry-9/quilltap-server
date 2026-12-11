@@ -31,6 +31,7 @@ import {
   compileAllIdentityStacks,
   compileIdentityStackForParticipant,
 } from '@/lib/services/system-prompt-compiler/compiler';
+import { getErrorMessage } from '@/lib/error-utils';
 
 type Repos = RepositoryContainer;
 
@@ -336,7 +337,7 @@ export async function handleParticipantUpdate(
     } catch (error) {
       logger.warn('[Chats v1] Failed to recompile identity stacks after participant update', {
         chatId, participantId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -588,7 +589,7 @@ export async function processChatUpdates(
           } catch (error) {
             logger.warn('[Chats v1] Failed to compile identity stack for added participant', {
               chatId, participantId: newParticipant.id,
-              error: error instanceof Error ? error.message : String(error),
+              error: getErrorMessage(error),
             });
           }
         }
@@ -689,6 +690,6 @@ export async function recordStatusChangeEvent(
   try {
     await repos.chats.addMessage(chatId, systemEvent);
   } catch (error) {
-    logger.error('[Chats v1] Failed to record status change event', { chatId, error: error instanceof Error ? error.message : String(error) });
+    logger.error('[Chats v1] Failed to record status change event', { chatId, error: getErrorMessage(error) });
   }
 }

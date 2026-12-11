@@ -32,6 +32,7 @@ import { useDisguisesDialogOptional } from '@/components/providers/disguises-dia
 import { workspaceInPlaceProps } from '@/components/workspace/WorkspaceLinkInterceptor'
 import { compareTitles } from '@/lib/utils/title-sort'
 import { PageTitle } from '@/components/layout/PageTitle'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const AIImportWizard = dynamic(() => import('@/components/settings/ai-import/AIImportWizard'), {
   loading: () => <p className="qt-text-muted p-8 text-center">Loading wizard...</p>,
@@ -114,7 +115,7 @@ export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
     [queryClient, charactersListKey]
   )
   const characters = useMemo(() => data ?? [], [data])
-  const error = loadError ? (loadError instanceof Error ? loadError.message : 'An error occurred') : null
+  const error = loadError ? getErrorMessage(loadError, 'An error occurred') : null
 
   const visibleCharacters = useMemo(
     () => characters
@@ -157,7 +158,7 @@ export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
       setDeleteDialogCharacter(null)
       showSuccessToast(deletionSummary(result, 'Character'))
     } catch (err) {
-      showErrorToast(err instanceof Error ? err.message : 'Failed to delete character')
+      showErrorToast(getErrorMessage(err, 'Failed to delete character'))
     }
   }
 
@@ -180,7 +181,7 @@ export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
         { revalidate: false }
       )
     } catch (err) {
-      showErrorToast(err instanceof Error ? err.message : failureMessage)
+      showErrorToast(getErrorMessage(err, failureMessage))
     }
   }
 
@@ -221,7 +222,7 @@ export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
         else router.push(`/aurora/groups/${newGroup.id}`)
       }
     } catch (err) {
-      showErrorToast(err instanceof Error ? err.message : 'Failed to create group')
+      showErrorToast(getErrorMessage(err, 'Failed to create group'))
     } finally {
       setCreatingGroup(false)
     }
@@ -250,7 +251,7 @@ export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
       showSuccessToast('Character imported successfully!')
     } catch (err) {
       showErrorToast('Failed to import character. Make sure it\'s a valid SillyTavern PNG or JSON file.')
-      console.error('Failed to import character', { error: err instanceof Error ? err.message : String(err) })
+      console.error('Failed to import character', { error: getErrorMessage(err) })
     }
   }
 
@@ -271,8 +272,8 @@ export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
       setResetBuiltinsDialogOpen(false)
       showSuccessToast('Built-in characters reset successfully.')
     } catch (err) {
-      showErrorToast(err instanceof Error ? err.message : 'Failed to reset built-in characters')
-      console.error('Failed to reset built-in characters', { error: err instanceof Error ? err.message : String(err) })
+      showErrorToast(getErrorMessage(err, 'Failed to reset built-in characters'))
+      console.error('Failed to reset built-in characters', { error: getErrorMessage(err) })
     } finally {
       setResetBuiltinsInProgress(false)
     }

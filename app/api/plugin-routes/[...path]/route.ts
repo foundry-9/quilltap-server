@@ -26,6 +26,7 @@ import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { logger } from '@/lib/logger';
 import { loadPluginRouteHandler } from '@/lib/plugins/loader';
 import { findPluginRoute, type PluginRouteInfo } from '@/lib/plugins/route-loader';
+import { getErrorMessage } from '@/lib/error-utils';
 
 // ============================================================================
 // TYPE DEFINITIONS
@@ -317,7 +318,7 @@ export async function OPTIONS(request: NextRequest, params: RouteParams): Promis
     });
   } catch (error) {
     logger.error('OPTIONS request failed', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
 
     return categoryErrorResponse('Internal Server Error', 'Failed to process OPTIONS request', 500);

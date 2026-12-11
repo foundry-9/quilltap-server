@@ -11,6 +11,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { Icon } from '@/components/ui/icon'
 import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface DirectoryEntry {
   name: string
@@ -55,7 +56,7 @@ export function DirectoryPicker({ value, onChange, name, placeholder, required }
       setBrowseResult(data)
       setBrowsePath(data.path)
     } catch (err) {
-      setBrowseError(err instanceof Error ? err.message : 'Failed to browse')
+      setBrowseError(getErrorMessage(err, 'Failed to browse'))
     } finally {
       setBrowseLoading(false)
     }

@@ -94,6 +94,7 @@ import {
   repairSchema,
   searchMemorySchema,
 } from '@/lib/api/contract/schemas/memories';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 // =============================================================================
 // Validation Schemas
@@ -198,7 +199,7 @@ async function handleListMemories(
 
     return badRequest('Invalid query parameters');
   } catch (error) {
-    logger.error('[Memories API] Error listing memories', {}, error instanceof Error ? error : undefined);
+    logger.error('[Memories API] Error listing memories', {}, toError(error));
     return serverError('Failed to list memories');
   }
 }
@@ -571,7 +572,7 @@ async function handleCreateMemory(
   // This runs in the background and doesn't block the response
   scheduleRefit(user.id).catch((error) => {
     logger.warn('[Memories API] Failed to schedule refit', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   });
 
@@ -660,7 +661,7 @@ async function handleAnchorGateProbe(
   } catch (error) {
     logger.error('[Memories API] Anchor gate probe failed', {
       characterId: parsed.data.characterId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return serverError('Anchor gate probe failed');
   }
@@ -732,7 +733,7 @@ async function handleMaintain(
           : { success: true, dryRun: true, reports }
       );
     } catch (error) {
-      logger.error('[Memories API] Maintenance dry run failed', { characterId }, error instanceof Error ? error : undefined);
+      logger.error('[Memories API] Maintenance dry run failed', { characterId }, toError(error));
       return serverError('Maintenance dry run failed');
     }
   }
@@ -749,7 +750,7 @@ async function handleMaintain(
     logger.info('[Memories API] Maintenance enqueued', { userId: user.id, characterId: characterId ?? 'all', phases: phases ?? 'all', jobs: jobIds.length });
     return successResponse({ success: true, dryRun: false, jobId: jobIds[0] ?? null, jobIds });
   } catch (error) {
-    logger.error('[Memories API] Failed to enqueue maintenance', { characterId }, error instanceof Error ? error : undefined);
+    logger.error('[Memories API] Failed to enqueue maintenance', { characterId }, toError(error));
     return serverError('Failed to enqueue maintenance');
   }
 }
@@ -790,7 +791,7 @@ async function handleRepair(
     const report = await repairMemoryGraph({ userId: user.id, characterId, dryRun });
     return successResponse({ success: true, report });
   } catch (error) {
-    logger.error('[Memories API] Memory graph repair failed', { characterId }, error instanceof Error ? error : undefined);
+    logger.error('[Memories API] Memory graph repair failed', { characterId }, toError(error));
     return serverError('Memory graph repair failed');
   }
 }

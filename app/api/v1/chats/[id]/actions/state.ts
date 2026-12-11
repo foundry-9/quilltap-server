@@ -18,6 +18,7 @@ import { serverError, notFound } from '@/lib/api/responses';
 import type { RequestContext } from '@/lib/api/middleware';
 import { createResetStateHandler, createSetStateHandler } from '@/lib/api/state-handlers';
 import { resolveStateCascade } from '@/lib/state/state-cascade';
+import { toError } from '@/lib/error-utils';
 
 const STATE_CFG = {
   entityName: 'Chat',
@@ -56,7 +57,7 @@ export async function handleGetState(
       projectId: cascade.projectId,
     });
   } catch (error) {
-    logger.error('[Chats v1] Error getting state', { chatId }, error instanceof Error ? error : undefined);
+    logger.error('[Chats v1] Error getting state', { chatId }, toError(error));
     return serverError('Failed to get state');
   }
 }

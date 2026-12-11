@@ -15,6 +15,7 @@ import { retrieveTemporaryBackup } from '@/lib/backup/temporary-storage';
 import { logger } from '@/lib/logger';
 import { buildContentDisposition } from '@/lib/api/content-disposition';
 import { notFound, serverError } from '@/lib/api/responses';
+import { toError } from '@/lib/error-utils';
 
 /**
  * GET /api/v1/system/backup/[id] - Download a backup
@@ -85,7 +86,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
         },
       });
     } catch (error) {
-      logger.error('[System Backup v1] Error downloading backup', {}, error instanceof Error ? error : undefined);
+      logger.error('[System Backup v1] Error downloading backup', {}, toError(error));
       return serverError('Failed to download backup');
     }
   }

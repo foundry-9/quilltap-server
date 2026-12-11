@@ -64,6 +64,7 @@ import { getConciergeProvenance, getConciergeReason, getConciergeState } from '@
 import { API } from '@/lib/api/contract';
 import { loadChatLadderContext } from '@/lib/settings/chat-ladder-context';
 import { resolveInheritedChatSettings } from '@/lib/settings/chat-ladder';
+import { toError } from '@/lib/error-utils';
 
 /**
  * GET handler for individual chat
@@ -195,7 +196,7 @@ async function handleExport(
       },
     });
   } catch (error) {
-    logger.error('[Chats v1] Error exporting chat', { chatId }, error instanceof Error ? error : undefined);
+    logger.error('[Chats v1] Error exporting chat', { chatId }, toError(error));
     return serverError('Failed to export chat');
   }
 }
@@ -226,7 +227,7 @@ async function handleGallery(
     });
     return successResponse(gallery);
   } catch (error) {
-    logger.error('[Chats v1] Failed to list chat gallery', { chatId }, error instanceof Error ? error : undefined);
+    logger.error('[Chats v1] Failed to list chat gallery', { chatId }, toError(error));
     return serverError('Failed to list chat gallery');
   }
 }
@@ -256,7 +257,7 @@ async function handleCost(
       : await getChatCostBreakdown(chatId);
     return successResponse(breakdown);
   } catch (error) {
-    logger.error('[Chats v1] Failed to get cost breakdown', { chatId }, error instanceof Error ? error : undefined);
+    logger.error('[Chats v1] Failed to get cost breakdown', { chatId }, toError(error));
     return serverError('Failed to get cost breakdown');
   }
 }
@@ -426,7 +427,7 @@ async function handleGetChat(
 
     return NextResponse.json({ chat });
   } catch (error) {
-    logger.error('[Chats v1] Error fetching chat', { chatId }, error instanceof Error ? error : undefined);
+    logger.error('[Chats v1] Error fetching chat', { chatId }, toError(error));
     return serverError('Failed to fetch chat');
   }
 }

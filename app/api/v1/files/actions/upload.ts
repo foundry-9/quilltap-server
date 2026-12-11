@@ -9,6 +9,7 @@ import {
   saveFileEntry,
   serializeFileEntry,
 } from '../shared';
+import { toError } from '@/lib/error-utils';
 
 export async function handleUploadFile(
   request: NextRequest,
@@ -79,7 +80,7 @@ export async function handleUploadFile(
     logger.error(
       '[Files v1] Error uploading file',
       { userId: ctx.user.id },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError('Failed to upload file');
   }

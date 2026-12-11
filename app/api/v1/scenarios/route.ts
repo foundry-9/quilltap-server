@@ -37,6 +37,7 @@ import { createScenarioCollectionBodies } from '@/lib/mount-index/scenario-item-
 import { lookupScenarioRef } from '@/lib/scenarios/location';
 import { listScenariosEverywhere } from '@/lib/scenarios/everywhere';
 import { API } from '@/lib/api/contract';
+import { toError } from '@/lib/error-utils';
 
 const { list, create } = createScenarioCollectionBodies<Record<string, never>>({
   scope: 'general',
@@ -50,7 +51,7 @@ async function handleEverywhere(req: NextRequest, { repos }: RequestContext) {
     const sources = await listScenariosEverywhere(repos, { includeArchived: readIncludeArchived(req) });
     return successResponse({ sources });
   } catch (error) {
-    logger.error('[General v1] Failed to list scenarios everywhere', {}, error instanceof Error ? error : undefined);
+    logger.error('[General v1] Failed to list scenarios everywhere', {}, toError(error));
     return serverError('Failed to list scenarios');
   }
 }

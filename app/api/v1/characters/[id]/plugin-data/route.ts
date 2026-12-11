@@ -10,6 +10,7 @@ import { createContextParamsHandler, exists } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { upsertPluginDataSchema } from '@/lib/api/contract/schemas/characters';
 import { notFound, serverError, badRequest, created } from '@/lib/api/responses';
+import { toError } from '@/lib/error-utils';
 
 // GET /api/v1/characters/[id]/plugin-data
 export const GET = createContextParamsHandler<{ id: string }>(
@@ -24,7 +25,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
       const pluginDataMap = await repos.characterPluginData.getPluginDataMap(id);
       return NextResponse.json({ pluginData: pluginDataMap });
     } catch (error) {
-      logger.error('[PluginData v1] Error fetching plugin data', { characterId: id }, error instanceof Error ? error : undefined);
+      logger.error('[PluginData v1] Error fetching plugin data', { characterId: id }, toError(error));
       return serverError('Failed to fetch plugin data');
     }
   }
@@ -74,7 +75,7 @@ export const POST = createContextParamsHandler<{ id: string }>(
       logger.error('[PluginData v1] Error upserting plugin data', {
         characterId: id,
         pluginName,
-      }, error instanceof Error ? error : undefined);
+      }, toError(error));
       return serverError('Failed to save plugin data');
     }
   }

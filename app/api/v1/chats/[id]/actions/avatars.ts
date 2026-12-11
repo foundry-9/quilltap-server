@@ -14,6 +14,7 @@ import { avatarOverrideSchema, removeAvatarSchema } from '@/lib/api/contract/sch
 import { loadAvatarTimeline } from '@/lib/chat/salon-avatar-loader';
 import { clearChatAvatar, setChatAvatar } from '@/lib/chat/chat-avatar';
 import type { RequestContext } from '@/lib/api/middleware';
+import { toError } from '@/lib/error-utils';
 
 /**
  * Get all avatar overrides for a chat
@@ -61,7 +62,7 @@ export async function handleGetAvatars(
 
     return NextResponse.json({ data: enrichedOverrides });
   } catch (error) {
-    logger.error('[Chats v1] Error fetching avatar overrides', { chatId }, error instanceof Error ? error : undefined);
+    logger.error('[Chats v1] Error fetching avatar overrides', { chatId }, toError(error));
     return serverError('Failed to fetch avatar overrides');
   }
 }
@@ -158,7 +159,7 @@ export async function handleGetAvatarTimeline(
     const segments = await loadAvatarTimeline(chatId, repos);
     return NextResponse.json({ data: segments });
   } catch (error) {
-    logger.error('[Chats v1] Error loading avatar timeline', { chatId }, error instanceof Error ? error : undefined);
+    logger.error('[Chats v1] Error loading avatar timeline', { chatId }, toError(error));
     return serverError('Failed to load avatar timeline');
   }
 }

@@ -21,6 +21,7 @@ import { resolveInside, PathOutsideBaseError } from '@/lib/paths/resolve-inside'
 import { serveStoredBytes } from '@/lib/api/serve-stored-bytes';
 import { errorResponse } from '@/lib/api/responses';
 import { registryAnswers, serveDraftThemeFile } from '@/lib/themes/drafts/serve';
+import { toError } from '@/lib/error-utils';
 
 // MIME types for font files
 const FONT_MIME_TYPES: Record<string, string> = {
@@ -162,7 +163,7 @@ export async function GET(
           context: 'GET /api/themes/fonts',
           filePath: fontFilePath,
         },
-        readError instanceof Error ? readError : undefined
+        toError(readError)
       );
       return errorResponse('Font file not found', 404);
     }
@@ -170,7 +171,7 @@ export async function GET(
     logger.error(
       'Failed to serve font',
       { context: 'GET /api/themes/fonts' },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return errorResponse('Failed to serve font', 500);
   }

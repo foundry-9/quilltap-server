@@ -31,6 +31,7 @@ import ImpersonationVoiceDialog from '@/components/chat/ImpersonationVoiceDialog
 import { apiFetch } from '@/lib/query/fetcher'
 import { showErrorToast } from '@/lib/toast'
 import type { ModalState } from '../hooks/useModalState'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface ChatModalsProps {
   chatId: string
@@ -164,7 +165,7 @@ export function ChatModals({
           fetchChat()
         })
         .catch((err) => {
-          console.error('Failed to save tool result:', err instanceof Error ? err.message : String(err))
+          console.error('Failed to save tool result:', getErrorMessage(err))
           showErrorToast('The pictures are painted, but the Lantern could not enter them in the transcript.')
         })
 

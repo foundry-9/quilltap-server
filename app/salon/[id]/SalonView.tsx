@@ -127,6 +127,7 @@ import { Icon } from '@/components/ui/icon'
 import { ChatHeaderBreadcrumb } from '@/components/chat/ChatHeaderBreadcrumb'
 import { ReplyAnnouncer } from '@/components/chat/ReplyAnnouncer'
 import { resolveChatSetting } from '@/lib/settings/chat-ladder'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export interface SalonViewProps {
   /** The conversation this Salon tab renders. */
@@ -1766,7 +1767,7 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
                 showSuccessToast('Image pasted and attached')
               }
             } catch (err) {
-              showErrorToast(err instanceof Error ? err.message : 'Failed to upload pasted image')
+              showErrorToast(getErrorMessage(err, 'Failed to upload pasted image'))
             }
           }}
           onLibraryFileClick={modals.openLibraryFilePicker}

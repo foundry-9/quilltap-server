@@ -19,6 +19,7 @@ import {
   SubpromptValidationError,
   SUBPROMPT_TITLE_MAX_LENGTH,
 } from '@/lib/subprompts/subprompts';
+import { toError } from '@/lib/error-utils';
 
 const createSubpromptSchema = z.object({
   title: z.string().min(1).max(SUBPROMPT_TITLE_MAX_LENGTH),
@@ -37,7 +38,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
       logger.debug('[Characters v1] Listed subprompts', { characterId, count: subprompts.length });
       return successResponse({ subprompts });
     } catch (error) {
-      logger.error('[Characters v1] Error listing subprompts', { characterId }, error instanceof Error ? error : undefined);
+      logger.error('[Characters v1] Error listing subprompts', { characterId }, toError(error));
       return serverError('Failed to list subprompts');
     }
   }
@@ -69,7 +70,7 @@ export const POST = createContextParamsHandler<{ id: string }>(
       if (error instanceof SubpromptValidationError) {
         return badRequest(error.message);
       }
-      logger.error('[Characters v1] Error creating subprompt', { characterId }, error instanceof Error ? error : undefined);
+      logger.error('[Characters v1] Error creating subprompt', { characterId }, toError(error));
       return serverError('Failed to create subprompt');
     }
   }

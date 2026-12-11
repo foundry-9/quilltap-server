@@ -14,6 +14,7 @@ import path from 'path';
 import { CharacterInput, EmbeddingProfile } from '@/lib/schemas/types';
 import type { QuilltapExport } from '@/lib/export/types';
 import { logger } from '@/lib/logger';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * Seed character data structure (without system-generated fields)
@@ -92,7 +93,7 @@ export function getSeedCharacters(): SeedCharacterData[] {
         logger.error('Failed to load seed character file', {
           context,
           file,
-          error: fileError instanceof Error ? fileError.message : String(fileError),
+          error: getErrorMessage(fileError),
         });
         // Continue loading other files
       }
@@ -103,7 +104,7 @@ export function getSeedCharacters(): SeedCharacterData[] {
     logger.error('Failed to read seed characters directory', {
       context,
       charactersDir,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return [];
   }
@@ -180,7 +181,7 @@ export function getSeedImports(): { filename: string; data: QuilltapExport }[] {
         logger.error('Failed to load seed import file', {
           context,
           file,
-          error: fileError instanceof Error ? fileError.message : String(fileError),
+          error: getErrorMessage(fileError),
         });
         // Continue loading other files
       }
@@ -191,7 +192,7 @@ export function getSeedImports(): { filename: string; data: QuilltapExport }[] {
     logger.error('Failed to read seed imports directory', {
       context,
       importsDir,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return [];
   }
@@ -257,7 +258,7 @@ export function getSeedAvatars(): SeedAvatarData[] {
         logger.error('Failed to load seed avatar file', {
           context,
           file,
-          error: fileError instanceof Error ? fileError.message : String(fileError),
+          error: getErrorMessage(fileError),
         });
       }
     }
@@ -268,7 +269,7 @@ export function getSeedAvatars(): SeedAvatarData[] {
     logger.error('Failed to read seed avatars directory', {
       context,
       avatarsDir,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return [];
   }

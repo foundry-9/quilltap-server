@@ -12,6 +12,7 @@ import { serverError, successResponse } from '@/lib/api/responses';
 import { enqueueCharacterAvatarGeneration } from '@/lib/background-jobs/queue-service';
 import { resolveAvatarImageProfile } from '@/lib/image-gen/profile-resolution';
 import type { RequestContext } from '@/lib/api/middleware';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 /**
  * Toggle avatar generation for a chat.
@@ -77,7 +78,7 @@ export async function handleToggleAvatarGeneration(
               logger.warn('[Chats v1] Failed to enqueue avatar generation for character', {
                 chatId,
                 characterId: participant.characterId,
-                error: charError instanceof Error ? charError.message : String(charError),
+                error: getErrorMessage(charError),
                 context: 'avatar-generation',
               });
             }
@@ -87,7 +88,7 @@ export async function handleToggleAvatarGeneration(
         // Non-fatal — toggle succeeded, generation is best-effort
         logger.warn('[Chats v1] Failed to enqueue initial avatar generation after toggle-on', {
           chatId,
-          error: genError instanceof Error ? genError.message : String(genError),
+          error: getErrorMessage(genError),
           context: 'avatar-generation',
         });
       }
@@ -95,7 +96,7 @@ export async function handleToggleAvatarGeneration(
 
     return successResponse({ avatarGenerationEnabled: newValue });
   } catch (error) {
-    logger.error('[Chats v1] Error toggling avatar generation', { chatId, context: 'avatar-generation' }, error instanceof Error ? error : undefined);
+    logger.error('[Chats v1] Error toggling avatar generation', { chatId, context: 'avatar-generation' }, toError(error));
     return serverError('Failed to toggle avatar generation');
   }
 }

@@ -16,6 +16,7 @@ import { addChatSchema, removeChatSchema } from '@/lib/api/contract/schemas/proj
 import type { RequestContext } from '@/lib/api/middleware';
 import { byChatActivityDesc } from '@/lib/chat/chat-activity';
 import { getConciergeProvenance, getConciergeReason, getConciergeState } from '@/lib/concierge/chat-override';
+import { toError } from '@/lib/error-utils';
 
 /**
  * List chats associated with project (paginated)
@@ -122,7 +123,7 @@ export async function handleListChats(
       },
     });
   } catch (error) {
-    logger.error('[Projects v1] Error listing project chats', { projectId }, error instanceof Error ? error : undefined);
+    logger.error('[Projects v1] Error listing project chats', { projectId }, toError(error));
     return serverError('Failed to list chats');
   }
 }

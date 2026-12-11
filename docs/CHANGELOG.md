@@ -6,6 +6,12 @@
 
 > **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
 
+#### The error-message codemod, part 12d (S11.P12)
+
+- Changed: the same rewrite in `app/` and `first-startup/index.ts`: 331 sites in 134 files by the codemod (108 `String(e)` fallbacks, 47 literal fallbacks, 176 logger arguments), and two by hand whose fallback is a variable (the avatar-roll route's `respondToError`, Aurora's field toggle). `instrumentation.ts` had none left. A thrown string now shows itself where a fixed message was shown, for example in the avatar-roll and recall-replay responses and the Salon's regenerate toast.
+- Internal: the `error-message` baseline loses those 134 files (159 sites in 91 files left).
+- Tests: the two avatar-roll route tests, recall-replay and `useRegeneration` expect a thrown string (or a thrown number's text) as the message, and each keeps its fixed message for a thrown `undefined`.
+
 #### The error-message codemod, part 12c (S11.P12)
 
 - Changed: the same rewrite in the rest of `lib/`: 428 sites in 197 files by the codemod (335 `String(e)` fallbacks, 36 literal fallbacks, 57 logger arguments), and three by hand in `lib/llm/fallback/engine.ts`, which read `String(error ?? '')`. The fallback engine's transient-stream and failover checks now read a thrown plain object's `message` instead of "[object Object]".

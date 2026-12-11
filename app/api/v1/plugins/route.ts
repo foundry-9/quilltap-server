@@ -22,6 +22,7 @@ import { logger } from '@/lib/logger';
 import { badRequest, errorResponse, serverError, successResponse, created } from '@/lib/api/responses';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { API } from '@/lib/api/contract';
+import { toError } from '@/lib/error-utils';
 
 
 // ============================================================================
@@ -290,7 +291,7 @@ async function handleCheckUpgrades(context: any) {
     logger.error(
       '[Plugins v1] Error checking for upgrades',
       { userId: context.user.id },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError('Failed to check for plugin upgrades');
   }
@@ -357,7 +358,7 @@ async function handleListPlugins(req: NextRequest, context: RequestContext): Pro
     logger.error(
       '[Plugins v1] Error listing plugins',
       { userId: context.user.id },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError('Failed to fetch plugins');
   }

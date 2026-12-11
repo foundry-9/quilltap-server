@@ -26,6 +26,7 @@ import { getCheapLLMProvider } from '@/lib/llm/cheap-llm';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata } from '@/lib/schemas/types';
 import { getInstanceSettings } from '@/lib/instance-settings';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export async function handleRecallReplay(
   req: NextRequest,
@@ -120,7 +121,7 @@ export async function handleRecallReplay(
     });
     return successResponse(result);
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Recall replay failed';
+    const message = getErrorMessage(error, 'Recall replay failed');
     logger.warn('[Chats v1] Recall replay failed', { chatId, error: message });
     return errorResponse(message, 400);
   }

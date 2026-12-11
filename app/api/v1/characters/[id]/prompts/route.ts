@@ -11,6 +11,7 @@ import { logger } from '@/lib/logger';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { notFound, serverError, created, successResponse } from '@/lib/api/responses';
 import type { CharacterPromptResponse } from '@/lib/api/contract/responses/characters';
+import { toError } from '@/lib/error-utils';
 
 // GET /api/v1/characters/[id]/prompts
 export const GET = createContextParamsHandler<{ id: string }>(
@@ -25,7 +26,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
 
       const prompts = character.systemPrompts || [];return successResponse({ prompts });
     } catch (error) {
-      logger.error('[Characters v1] Error fetching character prompts', { characterId }, error instanceof Error ? error : undefined);
+      logger.error('[Characters v1] Error fetching character prompts', { characterId }, toError(error));
       return serverError('Failed to fetch character prompts');
     }
   }

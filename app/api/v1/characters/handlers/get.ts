@@ -12,6 +12,7 @@ import { serverError, successResponse } from '@/lib/api/responses';
 import type { RequestContext } from '@/lib/api/middleware';
 import { diagramStyleOrDefault } from '@/lib/markdown/diagrams';
 import { resolveCharacterKind } from '@/lib/characters/kind';
+import { toError } from '@/lib/error-utils';
 
 export async function handleGet(
   req: NextRequest,
@@ -117,7 +118,7 @@ export async function handleGet(
       count: enrichedCharacters.length,
     });
   } catch (error) {
-    logger.error('[Characters v1] Error listing characters', {}, error instanceof Error ? error : undefined);
+    logger.error('[Characters v1] Error listing characters', {}, toError(error));
     return serverError('Failed to fetch characters');
   }
 }

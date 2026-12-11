@@ -12,6 +12,7 @@ import { notFound, serverError } from '@/lib/api/responses';
 import { normalizeBackgroundDisplayMode } from '@/lib/schemas/project.types';
 import type { BackgroundDisplayMode } from '@/lib/schemas/project.types';
 import type { RequestContext } from '@/lib/api/middleware';
+import { toError } from '@/lib/error-utils';
 
 /**
  * Get project story background based on backgroundDisplayMode
@@ -61,7 +62,7 @@ export async function handleGetBackground(
     // No background available
     return NextResponse.json({ backgroundUrl: null, displayMode });
   } catch (error) {
-    logger.error('[Projects v1] Error getting background', { projectId }, error instanceof Error ? error : undefined);
+    logger.error('[Projects v1] Error getting background', { projectId }, toError(error));
     return serverError('Failed to get background');
   }
 }

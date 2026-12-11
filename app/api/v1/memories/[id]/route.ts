@@ -15,6 +15,7 @@ import { scheduleRefit, handleEntityDeletion } from '@/lib/embedding/embedding-j
 import { retireMemories } from '@/lib/memory/retire';
 import { updateMemory } from '@/lib/memory/admission';
 import { updateMemorySchema } from '@/lib/api/contract/schemas/memories';
+import { toError } from '@/lib/error-utils';
 
 /**
  * GET /api/v1/memories/[id] - Get a specific memory
@@ -55,7 +56,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
 
       return NextResponse.json({ memory: memoryWithTags });
     } catch (error) {
-      logger.error('[Memories API v1] Error fetching memory', {}, error instanceof Error ? error : undefined);
+      logger.error('[Memories API v1] Error fetching memory', {}, toError(error));
       return serverError('Failed to fetch memory');
     }
   }
@@ -180,7 +181,7 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
 
       return NextResponse.json({ success: true });
     } catch (error) {
-      logger.error('[Memories API v1] Error deleting memory', {}, error instanceof Error ? error : undefined);
+      logger.error('[Memories API v1] Error deleting memory', {}, toError(error));
       return serverError('Failed to delete memory');
     }
   }

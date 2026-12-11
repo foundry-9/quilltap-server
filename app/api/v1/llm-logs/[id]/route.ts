@@ -9,6 +9,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler } from '@/lib/api/middleware';
 import { successResponse, serverError, notFound, forbidden } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
+import { toError } from '@/lib/error-utils';
 
 /**
  * GET /api/v1/llm-logs/[id] - Get a single log entry
@@ -27,7 +28,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
       logger.error(
         '[LLM Logs API] Error fetching log',
         { logId },
-        error instanceof Error ? error : undefined
+        toError(error)
       );
       return serverError('Failed to fetch LLM log');
     }
@@ -60,7 +61,7 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
       logger.error(
         '[LLM Logs API] Error deleting log',
         { logId },
-        error instanceof Error ? error : undefined
+        toError(error)
       );
       return serverError('Failed to delete LLM log');
     }

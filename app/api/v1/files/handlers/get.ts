@@ -5,6 +5,7 @@ import { normalizeFolderPath, resolveEffectiveFolderPath } from '@/lib/files/fol
 import { successResponse, serverError } from '@/lib/api/responses';
 import { serializeFileEntry } from '../shared';
 import { linkIdsForFileRows } from '@/lib/files/stored-file-ref';
+import { toError } from '@/lib/error-utils';
 
 export async function handleGet(
   request: NextRequest,
@@ -46,7 +47,7 @@ export async function handleGet(
       files: files.map((file) => serializeFileEntry(file, linkIds.get(file.id))),
     });
   } catch (error) {
-    logger.error('[Files v1] Error listing files', {}, error instanceof Error ? error : undefined);
+    logger.error('[Files v1] Error listing files', {}, toError(error));
     return serverError('Failed to list files');
   }
 }

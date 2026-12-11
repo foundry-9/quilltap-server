@@ -15,6 +15,7 @@ import {
   getUserGalleryEntry,
   removeFromUserGallery,
 } from '@/lib/photos/user-gallery-service';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 export const GET = createContextParamsHandler<{ id: string }>(
   async (_req, { repos }, { id }) => {
@@ -26,7 +27,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
 
       return successResponse(entry);
     } catch (error) {
-      logger.error('[Photos v1] Error getting gallery entry', error instanceof Error ? error : undefined);
+      logger.error('[Photos v1] Error getting gallery entry', toError(error));
       return serverError('Failed to get gallery entry');
     }
   }
@@ -43,11 +44,11 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
 
       return successResponse({ deleted: true, fileGC: result.fileGC });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to delete gallery entry';
+      const message = getErrorMessage(error, 'Failed to delete gallery entry');
       if (message.includes('not in the user gallery') || message.includes('not a gallery entry')) {
         return badRequest(message);
       }
-      logger.error('[Photos v1] Error deleting gallery entry', { userId: user.id }, error instanceof Error ? error : undefined);
+      logger.error('[Photos v1] Error deleting gallery entry', { userId: user.id }, toError(error));
       return serverError(message);
     }
   }

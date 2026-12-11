@@ -19,6 +19,7 @@ import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.type
 import { addFileSchema, removeFileSchema } from '@/lib/api/contract/schemas/projects';
 import { requireLinkIdField } from '@/lib/api/stored-file-field';
 import type { RequestContext } from '@/lib/api/middleware';
+import { toError } from '@/lib/error-utils';
 
 /**
  * Map a doc_mount_files row's fileType (+ filename, for the 'blob' catch-all)
@@ -122,7 +123,7 @@ export async function handleListFiles(
       count: files.length,
     });
   } catch (error) {
-    logger.error('[Projects v1] Error listing project files', { projectId }, error instanceof Error ? error : undefined);
+    logger.error('[Projects v1] Error listing project files', { projectId }, toError(error));
     return serverError('Failed to list files');
   }
 }

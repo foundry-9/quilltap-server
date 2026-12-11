@@ -16,6 +16,7 @@ import { mergeConversationSchema } from '@/lib/api/contract/schemas/chats';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata } from '@/lib/schemas/types';
 import { applyChatMerge } from '@/lib/chat/apply-chat-merge';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export async function handleMergeConversation(
   req: NextRequest,
@@ -70,7 +71,7 @@ export async function handleMergeConversation(
     logger.error('[Chats v1] Conversation merge failed', {
       chatId,
       sourceChatId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return serverError('Failed to merge conversation');
   }

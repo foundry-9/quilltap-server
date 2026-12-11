@@ -14,6 +14,7 @@ import { isHelpLikeChatType, type ChatMetadata } from '@/lib/schemas/types';
 import { applyAutoTitle } from '@/lib/chat/auto-title';
 import { loadSpeakerNames } from '@/lib/chat/speaker-names';
 import { getInstanceSettings } from '@/lib/instance-settings';
+import { toError } from '@/lib/error-utils';
 
 /**
  * Regenerate a chat's title using LLM
@@ -100,7 +101,7 @@ export async function handleRegenerateTitle(
 
     return NextResponse.json({ success: true, title: newTitle });
   } catch (error) {
-    logger.error('[Chats v1] Error regenerating title', { chatId }, error instanceof Error ? error : undefined);
+    logger.error('[Chats v1] Error regenerating title', { chatId }, toError(error));
     return serverError('Failed to regenerate title');
   }
 }

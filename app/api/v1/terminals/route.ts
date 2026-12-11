@@ -14,6 +14,7 @@ import { ptyManager } from '@/lib/terminal/pty-manager';
 import { postArielSessionOpenedAnnouncement } from '@/lib/services/ariel-notifications';
 import { getRepositories } from '@/lib/repositories/factory';
 import { spawnTerminalSchema } from '@/lib/api/contract/schemas/terminals';
+import { toError } from '@/lib/error-utils';
 
 const terminalLogger = logger.child({ module: 'terminals-api' });
 
@@ -61,7 +62,7 @@ export const POST = createContextHandler(async (request: NextRequest) => {
     if (error instanceof z.ZodError) {
       return badRequest('Invalid request', error.issues);
     }
-    terminalLogger.error('[Terminals API] Error spawning session', {}, error instanceof Error ? error : undefined);
+    terminalLogger.error('[Terminals API] Error spawning session', {}, toError(error));
     return serverError('Failed to spawn terminal');
   }
 });
@@ -96,7 +97,7 @@ export const GET = createContextHandler(async (request: NextRequest) => {
 
     return successResponse({ sessions: allSessions });
   } catch (error) {
-    terminalLogger.error('[Terminals API] Error listing sessions', {}, error instanceof Error ? error : undefined);
+    terminalLogger.error('[Terminals API] Error listing sessions', {}, toError(error));
     return serverError('Failed to list terminals');
   }
 });

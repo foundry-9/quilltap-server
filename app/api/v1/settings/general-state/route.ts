@@ -19,13 +19,14 @@ import { successResponse, serverError, validationError } from '@/lib/api/respons
 import { logger } from '@/lib/logger';
 import { stateBodySchema } from '@/lib/api/state-handlers';
 import { readGeneralState, writeGeneralState } from '@/lib/mount-index/general-state';
+import { toError } from '@/lib/error-utils';
 
 export const GET = createContextHandler(async () => {
   try {
     const state = await readGeneralState();
     return successResponse({ success: true, state });
   } catch (error) {
-    logger.error('[Settings v1] Error reading general state', {}, error instanceof Error ? error : undefined);
+    logger.error('[Settings v1] Error reading general state', {}, toError(error));
     return serverError('Failed to read general state');
   }
 });
@@ -44,7 +45,7 @@ export const PUT = createContextHandler(async (req: NextRequest) => {
     });
     return successResponse({ success: true, state: parsed.data.state });
   } catch (error) {
-    logger.error('[Settings v1] Error updating general state', {}, error instanceof Error ? error : undefined);
+    logger.error('[Settings v1] Error updating general state', {}, toError(error));
     return serverError('Failed to update general state');
   }
 });
@@ -57,7 +58,7 @@ export const DELETE = createContextHandler(async () => {
     logger.info('[Settings v1] General state reset (instance-wide)');
     return successResponse({ success: true, previousState });
   } catch (error) {
-    logger.error('[Settings v1] Error resetting general state', {}, error instanceof Error ? error : undefined);
+    logger.error('[Settings v1] Error resetting general state', {}, toError(error));
     return serverError('Failed to reset general state');
   }
 });

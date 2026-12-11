@@ -14,6 +14,7 @@ import { handleResetState, handleStopImpersonate } from '../actions';
 import type { RequestContext } from '@/lib/api/middleware';
 import { cancelHeldAvatarRefreshes } from '@/lib/background-jobs/queue-service';
 import { API } from '@/lib/api/contract';
+import { toError } from '@/lib/error-utils';
 
 /**
  * DELETE handler for removing a chat
@@ -61,7 +62,7 @@ async function handleDeleteChat(chatId: string, { repos }: RequestContext): Prom
 
     return successResponse({ success: true });
   } catch (error) {
-    logger.error('[Chats v1] Error deleting chat', { chatId }, error instanceof Error ? error : undefined);
+    logger.error('[Chats v1] Error deleting chat', { chatId }, toError(error));
     return serverError('Failed to delete chat');
   }
 }

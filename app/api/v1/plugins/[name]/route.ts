@@ -17,6 +17,7 @@ import { logger } from '@/lib/logger';
 import { notFound, badRequest, categoryErrorResponse, serverError, validationError, successResponse } from '@/lib/api/responses';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { API } from '@/lib/api/contract';
+import { toError } from '@/lib/error-utils';
 
 
 // ============================================================================
@@ -70,7 +71,7 @@ async function handleGetConfig(req: NextRequest, context: any, name: string) {
     logger.error(
       '[Plugins v1] Error getting plugin config',
       { pluginName: name, userId: user.id },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError('Failed to get plugin configuration');
   }
@@ -234,7 +235,7 @@ export const GET = createContextParamsHandler<{ name: string }>(
       logger.error(
         '[Plugins v1] Error fetching plugin',
         { pluginName: name, userId: user.id },
-        error instanceof Error ? error : undefined
+        toError(error)
       );
       return serverError('Failed to fetch plugin');
     }
@@ -331,7 +332,7 @@ export const PUT = createContextParamsHandler<{ name: string }>(
       logger.error(
         '[Plugins v1] Error toggling plugin',
         { pluginName: name, userId: user.id },
-        error instanceof Error ? error : undefined
+        toError(error)
       );
       return serverError('Failed to toggle plugin');
     }

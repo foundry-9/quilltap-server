@@ -8,6 +8,7 @@ import { createContextHandler } from '@/lib/api/middleware';
 import { MODEL_CLASSES } from '@/lib/llm/model-classes';
 import { logger } from '@/lib/logger';
 import { serverError, successResponse } from '@/lib/api/responses';
+import { toError } from '@/lib/error-utils';
 
 // Disable caching
 export const dynamic = 'force-dynamic';
@@ -24,7 +25,7 @@ export const GET = createContextHandler(async () => {
       count: MODEL_CLASSES.length,
     });
   } catch (error) {
-    logger.error('[Model Classes v1] Error listing model classes', {}, error instanceof Error ? error : undefined);
+    logger.error('[Model Classes v1] Error listing model classes', {}, toError(error));
     return serverError('Failed to fetch model classes');
   }
 });

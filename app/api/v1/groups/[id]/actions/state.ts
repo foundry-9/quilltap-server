@@ -17,6 +17,7 @@ import { logger } from '@/lib/logger';
 import { serverError, notFound } from '@/lib/api/responses';
 import type { RequestContext } from '@/lib/api/middleware';
 import { createResetStateHandler, createSetStateHandler } from '@/lib/api/state-handlers';
+import { toError } from '@/lib/error-utils';
 
 const STATE_CFG = {
   entityName: 'Group',
@@ -42,7 +43,7 @@ export async function handleGetState(
       state: (group.state ?? {}) as Record<string, unknown>,
     });
   } catch (error) {
-    logger.error('[Groups v1] Error getting state', { groupId }, error instanceof Error ? error : undefined);
+    logger.error('[Groups v1] Error getting state', { groupId }, toError(error));
     return serverError('Failed to get state');
   }
 }

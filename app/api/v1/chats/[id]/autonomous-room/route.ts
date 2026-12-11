@@ -48,6 +48,7 @@ import {
 } from '@/lib/services/chat-message/autonomous-room.service';
 import { API } from '@/lib/api/contract';
 import { autonomousRoomSettingsSchema } from '@/lib/api/contract/schemas/chats';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 const HANDLER = 'api.v1.chats.autonomous-room';
 
@@ -82,8 +83,8 @@ async function handleStart(
     logger.error('Manual autonomous-room start failed', {
       context: HANDLER,
       chatId: id,
-      error: error instanceof Error ? error.message : String(error),
-    }, error instanceof Error ? error : undefined);
+      error: getErrorMessage(error),
+    }, toError(error));
     return serverError('Failed to start autonomous run');
   }
 }
@@ -101,8 +102,8 @@ async function handlePause(
     logger.error('Autonomous-room pause failed', {
       context: HANDLER,
       chatId: id,
-      error: error instanceof Error ? error.message : String(error),
-    }, error instanceof Error ? error : undefined);
+      error: getErrorMessage(error),
+    }, toError(error));
     return serverError('Failed to pause autonomous run');
   }
 }
@@ -120,8 +121,8 @@ async function handleStop(
     logger.error('Autonomous-room stop failed', {
       context: HANDLER,
       chatId: id,
-      error: error instanceof Error ? error.message : String(error),
-    }, error instanceof Error ? error : undefined);
+      error: getErrorMessage(error),
+    }, toError(error));
     return serverError('Failed to stop autonomous run');
   }
 }
@@ -142,8 +143,8 @@ async function handleResume(
     logger.error('Autonomous-room resume failed', {
       context: HANDLER,
       chatId: id,
-      error: error instanceof Error ? error.message : String(error),
-    }, error instanceof Error ? error : undefined);
+      error: getErrorMessage(error),
+    }, toError(error));
     return serverError('Failed to resume autonomous run');
   }
 }
@@ -175,8 +176,8 @@ async function handleUpdateSettings(
     logger.error('Autonomous-room settings update failed', {
       context: HANDLER,
       chatId: id,
-      error: error instanceof Error ? error.message : String(error),
-    }, error instanceof Error ? error : undefined);
+      error: getErrorMessage(error),
+    }, toError(error));
     return serverError('Failed to update autonomous-room settings');
   }
 }

@@ -29,6 +29,7 @@ import { resolveWebCapabilities } from '@/lib/tools/web-capabilities'
 import { streamAgentRun } from '@/lib/api/agent-run-stream'
 import { profileAllowsTools } from '@/lib/services/console-engine/tool-profile'
 import { API } from '@/lib/api/contract';
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = rootLogger.child({ context: 'ScenarioBuilder' })
 
@@ -75,7 +76,7 @@ async function handleBuild(req: NextRequest, context: RequestContext): Promise<N
     } catch (error) {
       logger.warn('Scenario Builder dropped an unreadable cast id', {
         characterId: id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }
@@ -95,7 +96,7 @@ async function handleBuild(req: NextRequest, context: RequestContext): Promise<N
     } catch (error) {
       logger.warn('Scenario Builder dropped an unreadable group id', {
         groupId: id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }
@@ -159,7 +160,7 @@ async function handleCapabilities(_req: NextRequest, context: RequestContext): P
     return successResponse(capabilities)
   } catch (error) {
     logger.error('Scenario Builder capabilities lookup failed', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return errorResponse('Failed to read Scenario Builder capabilities', 500)
   }

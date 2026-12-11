@@ -11,6 +11,7 @@ import { badRequest, serverError, successResponse } from '@/lib/api/responses';
 import { triggerAvatarGeneration } from '@/lib/wardrobe/avatar-generation';
 import type { RequestContext } from '@/lib/api/middleware';
 import { regenerateAvatarSchema } from '@/lib/api/contract/schemas/chats';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 /**
  * Handle regenerate-avatar action
@@ -76,8 +77,8 @@ export async function handleRegenerateAvatar(
     }
     logger.error('[Chats v1] Failed to trigger avatar regeneration', {
       chatId,
-      error: error instanceof Error ? error.message : String(error),
-    }, error instanceof Error ? error : undefined);
+      error: getErrorMessage(error),
+    }, toError(error));
     return serverError('Failed to queue avatar regeneration');
   }
 }

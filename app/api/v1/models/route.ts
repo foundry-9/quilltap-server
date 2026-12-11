@@ -44,6 +44,7 @@ import {
   probeProviderSchema,
   providerTargetSchema,
 } from '@/lib/api/contract/schemas/models';
+import { getErrorMessage } from '@/lib/error-utils';
 
 // ============================================================================
 // GET Handler
@@ -190,7 +191,7 @@ async function handleServerState(req: NextRequest, ctx: RequestContext) {
     const state = await describeModelServer(target.provider, target.apiKey, target.baseUrl);
     return successResponse({ provider: target.provider, ...state });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = getErrorMessage(error);
     logger.warn('[Models v1] Could not read model server state', { provider: target.provider, error: message });
     return badRequest(message);
   }
@@ -210,7 +211,7 @@ async function handleModelAction(action: ModelManagementAction, req: NextRequest
     logger.info('[Models v1] Model action accepted', { provider: target.provider, action, model: input.model });
     return successResponse({ success: true, provider: target.provider, action, model: input.model });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = getErrorMessage(error);
     logger.warn('[Models v1] Model action failed', { provider: target.provider, action, model: input.model, error: message });
     return badRequest(message);
   }

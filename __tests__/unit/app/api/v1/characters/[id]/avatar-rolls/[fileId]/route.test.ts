@@ -63,8 +63,15 @@ describe('POST ?action=save-to-album', () => {
     expect(res.status).toBe(status)
   })
 
-  it('500 with the fallback message on a non-Error rejection', async () => {
+  it('500 with the thrown string on a non-Error rejection', async () => {
     save.mockRejectedValue('nope')
+    const res = await post('?action=save-to-album')
+    expect(res.status).toBe(500)
+    expect((await res.json()).error).toBe('nope')
+  })
+
+  it('500 with the fallback message when the rejection carries no message', async () => {
+    save.mockRejectedValue(undefined)
     const res = await post('?action=save-to-album')
     expect(res.status).toBe(500)
     expect((await res.json()).error).toBe('Failed to save the roll to the album')
@@ -90,8 +97,15 @@ describe('POST ?action=set-avatar', () => {
     expect((await post('?action=set-avatar')).status).toBe(404)
   })
 
-  it('500 with fallback message on a non-Error rejection', async () => {
+  it('500 with the thrown value as text on a non-Error rejection', async () => {
     setAv.mockRejectedValue(42)
+    const res = await post('?action=set-avatar')
+    expect(res.status).toBe(500)
+    expect((await res.json()).error).toBe('42')
+  })
+
+  it('500 with fallback message when the rejection carries no message', async () => {
+    setAv.mockRejectedValue(undefined)
     const res = await post('?action=set-avatar')
     expect(res.status).toBe(500)
     expect((await res.json()).error).toBe('Failed to set the roll as the portrait')

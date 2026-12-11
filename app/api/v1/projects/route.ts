@@ -10,6 +10,7 @@ import { createContextHandler } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { created, notFound, serverError, badRequest } from '@/lib/api/responses';
 import { createProjectSchema } from '@/lib/api/contract/schemas/projects';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 // ============================================================================
 // GET Handler
@@ -52,7 +53,7 @@ export const GET = createContextHandler(async (req: NextRequest, { repos }) => {
 
     return NextResponse.json({ projects: enrichedProjects });
   } catch (error) {
-    logger.error('[Projects v1] Error fetching projects', {}, error instanceof Error ? error : undefined);
+    logger.error('[Projects v1] Error fetching projects', {}, toError(error));
     return serverError('Failed to fetch projects');
   }
 });
@@ -99,7 +100,7 @@ export const POST = createContextHandler(async (req: NextRequest, { repos }) => 
   } catch (ensureError) {
     logger.warn('[Projects v1] Failed to ensure project Scenarios folder on create', {
       projectId: project.id,
-      error: ensureError instanceof Error ? ensureError.message : String(ensureError),
+      error: getErrorMessage(ensureError),
     });
   }
 

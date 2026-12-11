@@ -16,6 +16,7 @@ import { serverError } from '@/lib/api/responses';
 import { enqueueRegenerateConversationSummaries } from '@/lib/background-jobs/queue-service';
 import { logger } from '@/lib/logger';
 import { API } from '@/lib/api/contract';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export const GET = createContextHandler(async (req, { user, repos }) =>
   dispatchAction(req, API['/api/v1/system/conversation-summaries'].GET, { regenerate: () => handleRegenerateStatus(req, { user, repos }) })
@@ -41,7 +42,7 @@ async function handleRegenerate(_req: NextRequest) {
     });
   } catch (error) {
     logger.error('[ConversationSummaries API] Failed to enqueue summary regeneration', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return serverError('Failed to enqueue summary regeneration');
   }

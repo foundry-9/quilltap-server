@@ -17,6 +17,7 @@ import {
   notModifiedResponse,
   storedBytesETag,
 } from '@/lib/api/serve-stored-bytes';
+import { toError } from '@/lib/error-utils';
 
 /**
  * Serve a cached or freshly generated WebP thumbnail.
@@ -96,7 +97,7 @@ export async function handleGetThumbnail(
       },
     });
   } catch (error) {
-    logger.error('[Files v1] Error generating thumbnail', { fileId }, error instanceof Error ? error : undefined);
+    logger.error('[Files v1] Error generating thumbnail', { fileId }, toError(error));
     return serverError('Failed to generate thumbnail');
   }
 }

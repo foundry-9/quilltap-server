@@ -19,6 +19,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import type { RequestContext } from '@/lib/api/middleware';
 import { API } from '@/lib/api/contract';
 import { signalSchema, writeSchema } from '@/lib/api/contract/schemas/terminals';
+import { toError } from '@/lib/error-utils';
 
 const terminalLogger = logger.child({ module: 'terminals-api' });
 
@@ -64,7 +65,7 @@ async function handleGetSession(
       ringBuffer: null,
     });
   } catch (error) {
-    terminalLogger.error('[Terminals API] Error getting session', {}, error instanceof Error ? error : undefined);
+    terminalLogger.error('[Terminals API] Error getting session', {}, toError(error));
     return serverError('Failed to get terminal session');
   }
 }
@@ -89,7 +90,7 @@ async function handleKill(
 
     return successResponse({ ok: true });
   } catch (error) {
-    terminalLogger.error('[Terminals API] Error killing session', {}, error instanceof Error ? error : undefined);
+    terminalLogger.error('[Terminals API] Error killing session', {}, toError(error));
     return serverError('Failed to kill session');
   }
 }
@@ -121,7 +122,7 @@ async function handleSignal(
     if (error instanceof z.ZodError) {
       return badRequest('Invalid request', error.issues);
     }
-    terminalLogger.error('[Terminals API] Error sending signal', {}, error instanceof Error ? error : undefined);
+    terminalLogger.error('[Terminals API] Error sending signal', {}, toError(error));
     return serverError('Failed to send signal');
   }
 }
@@ -156,7 +157,7 @@ async function handleWrite(
     if (error instanceof z.ZodError) {
       return badRequest('Invalid request', error.issues);
     }
-    terminalLogger.error('[Terminals API] Error writing to session', {}, error instanceof Error ? error : undefined);
+    terminalLogger.error('[Terminals API] Error writing to session', {}, toError(error));
     return serverError('Failed to write to session');
   }
 }
@@ -193,7 +194,7 @@ async function handleDelete(
 
     return successResponse({ ok: true });
   } catch (error) {
-    terminalLogger.error('[Terminals API] Error deleting session', {}, error instanceof Error ? error : undefined);
+    terminalLogger.error('[Terminals API] Error deleting session', {}, toError(error));
     return serverError('Failed to delete terminal session');
   }
 }

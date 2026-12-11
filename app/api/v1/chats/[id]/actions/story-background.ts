@@ -16,6 +16,7 @@ import { isParticipantPresent } from '@/lib/schemas/chat.types';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata } from '@/lib/schemas/types';
 import { getInstanceSettings } from '@/lib/instance-settings';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 /**
  * Handle get-background action
@@ -63,7 +64,7 @@ export async function handleGetStoryBackground(
       linkSummary,
     });
   } catch (error) {
-    logger.error('[Chats v1] Failed to get story background', { chatId }, error instanceof Error ? error : undefined);
+    logger.error('[Chats v1] Failed to get story background', { chatId }, toError(error));
     return serverError('Failed to get story background');
   }
 }
@@ -156,8 +157,8 @@ export async function handleRegenerateBackground(
   } catch (error) {
     logger.error('[Chats v1] Failed to queue story background regeneration', {
       chatId,
-      error: error instanceof Error ? error.message : String(error),
-    }, error instanceof Error ? error : undefined);
+      error: getErrorMessage(error),
+    }, toError(error));
     return serverError('Failed to queue story background regeneration');
   }
 }

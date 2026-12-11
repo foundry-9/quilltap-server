@@ -28,7 +28,7 @@ import type { FileCategory, FileSource } from '@/lib/schemas/types';
 import { resolveConciergeSettings } from '@/lib/concierge/resolver';
 import { classifyContent as classifyDangerousContent } from '@/lib/services/dangerous-content/gatekeeper.service';
 import { getCheapLLMProvider, DEFAULT_CHEAP_LLM_CONFIG, type CheapLLMConfig } from '@/lib/llm/cheap-llm';
-import { getErrorMessage } from '@/lib/error-utils';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 import { convertToWebP } from '@/lib/files/webp-conversion';
 import { makeLoggedImageAttempt } from '@/lib/image-gen/image-attempt';
 import { findUncensoredImages } from '@/lib/photos/uncensored-images';
@@ -204,7 +204,7 @@ export const GET = createContextHandler(async (request, { user, repos }) => {
 
     return successResponse({ data });
   } catch (error) {
-    logger.error('[Images v1] Error fetching images', {}, error instanceof Error ? error : undefined);
+    logger.error('[Images v1] Error fetching images', {}, toError(error));
     return serverError('Failed to fetch images');
   }
 });

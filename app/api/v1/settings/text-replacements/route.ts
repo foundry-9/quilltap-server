@@ -21,6 +21,7 @@ import {
 } from '@/lib/schemas/text-replacement.types';
 import { TextReplacementRuleConflictError } from '@/lib/database/repositories/text-replacement-rules.repository';
 import { API } from '@/lib/api/contract';
+import { toError } from '@/lib/error-utils';
 
 
 /**
@@ -36,7 +37,7 @@ export const GET = createContextHandler(async () => {
     logger.error(
       '[Text Replacements v1] Error listing rules',
       {},
-      error instanceof Error ? error : undefined,
+      toError(error),
     );
     return serverError('Failed to list text replacement rules');
   }
@@ -76,7 +77,7 @@ async function handleCreate(req: NextRequest) {
     logger.error(
       '[Text Replacements v1] Error creating rule',
       {},
-      error instanceof Error ? error : undefined,
+      toError(error),
     );
     return serverError('Failed to create text replacement rule');
   }
@@ -112,7 +113,7 @@ async function handleBulkReplace(req: NextRequest) {
     logger.error(
       '[Text Replacements v1] Error bulk-replacing rules',
       {},
-      error instanceof Error ? error : undefined,
+      toError(error),
     );
     return serverError('Failed to replace text replacement rules');
   }

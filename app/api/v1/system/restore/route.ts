@@ -21,6 +21,7 @@ import { logger } from '@/lib/logger';
 import { badRequest, serverError } from '@/lib/api/responses';
 import { RestorePreviewSchema, RestoreSchema } from '@/lib/api/contract/schemas/system';
 import { API } from '@/lib/api/contract';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 // Extend timeout for restore operations
 export const maxDuration = 300; // 5 minutes
@@ -133,7 +134,7 @@ async function handleUpload(req: NextRequest, userId: string): Promise<NextRespo
   } catch (error) {
     // Clean up partial file on error
     await fs.promises.unlink(tempZipPath).catch(() => {});
-    logger.error('[System Restore v1] Upload failed', { uploadId }, error instanceof Error ? error : undefined);
+    logger.error('[System Restore v1] Upload failed', { uploadId }, toError(error));
     return serverError('Failed to upload backup file');
   }
 }
@@ -165,8 +166,8 @@ async function handlePreview(req: NextRequest): Promise<NextResponse> {
       preview,
     });
   } catch (error) {
-    logger.error('[System Restore v1] Error generating preview', { uploadId }, error instanceof Error ? error : undefined);
-    return serverError(error instanceof Error ? error.message : 'Failed to preview backup');
+    logger.error('[System Restore v1] Error generating preview', { uploadId }, toError(error));
+    return serverError(getErrorMessage(error, 'Failed to preview backup'));
   }
 }
 

@@ -35,6 +35,7 @@ import {
 import { searchDocumentText } from '@/lib/mount-index/document-text-search';
 import { createSnippet } from '@/lib/database/repositories/fts-snippet';
 import { isListedInGlobalSearch } from '@/lib/schemas/chat.types';
+import { toError } from '@/lib/error-utils'
 
 /**
  * Accepted `types` values — the same ordered list the dialog renders chips
@@ -396,7 +397,7 @@ export const GET = createContextHandler(async (req, context) => {
     logger.error(
       '[UI Search v1] Error during search',
       {},
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError('Search failed');
   }

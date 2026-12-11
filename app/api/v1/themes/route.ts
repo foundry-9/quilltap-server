@@ -26,6 +26,7 @@ import {
   removeSourceSchema,
 } from '@/lib/api/contract/schemas/themes';
 import { createContextFreeHandler } from '@/lib/api/middleware';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 // Dynamic imports prevent Turbopack from tracing the extensive filesystem
 // operations in the plugin/theme systems into the NFT list
 const getPluginInit = () => import('@/lib/startup/plugin-initialization');
@@ -90,7 +91,7 @@ export const GET = createContextFreeHandler(async (request: NextRequest) => {
     logger.error(
       'Failed to get themes',
       { context: 'GET /api/v1/themes' },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError('Failed to retrieve themes');
   }
@@ -182,7 +183,7 @@ export const POST = createContextFreeHandler(async (request: NextRequest) => {
     logger.error(
       'Failed to process theme action',
       { context: 'POST /api/v1/themes' },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError('Failed to process theme action');
   }
@@ -204,7 +205,7 @@ async function handleInstall(request: NextRequest) {
   } catch (err) {
     logger.warn('Failed to parse form data', {
       context: 'POST /api/v1/themes?action=install',
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
     return badRequest('Failed to parse form data');
   }
@@ -301,7 +302,7 @@ async function handleAddSource(request: NextRequest) {
       source,
     });
   } catch (error) {
-    return badRequest(error instanceof Error ? error.message : 'Failed to add source');
+    return badRequest(getErrorMessage(error, 'Failed to add source'));
   }
 }
 

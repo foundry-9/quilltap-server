@@ -32,6 +32,7 @@ import { MemoryCascadeActionEnum } from '@/lib/schemas/settings.types';
 import { readJsonBody } from '@/lib/api/request-body';
 import { API } from '@/lib/api/contract';
 import { editMessageSchema, reattributeActionSchema, swipeActionSchema } from '@/lib/api/contract/schemas/messages';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 // =============================================================================
 // Helper: Find message across user's chats
@@ -96,7 +97,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
 
           return successResponse({ message: result.message });
         } catch (error) {
-          logger.error('[Messages API v1] Error fetching message', {}, error instanceof Error ? error : undefined);
+          logger.error('[Messages API v1] Error fetching message', {}, toError(error));
           return serverError('Failed to fetch message');
         }
       }
@@ -187,7 +188,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(
         logger.error(
           '[Messages API v1] Failed to regenerate memories for edited message',
           { messageId, chatId: result.chat.id },
-          error instanceof Error ? error : undefined
+          toError(error)
         );
       }
     }
@@ -286,7 +287,7 @@ const result = await findMessageInUserChats(repos, messageId);
         memoriesDeleted,
       });
     } catch (error) {
-      logger.error('[Messages API v1] Error deleting message', {}, error instanceof Error ? error : undefined);
+      logger.error('[Messages API v1] Error deleting message', {}, toError(error));
       return serverError('Failed to delete message');
     }
   }
@@ -432,10 +433,10 @@ async function handleGenerateSwipe(
     logger.error(
       '[Messages API v1] Swipe generation failed',
       { messageId, chatId: result.chat.id },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError(
-      error instanceof Error ? error.message : 'Failed to generate alternative response'
+      getErrorMessage(error, 'Failed to generate alternative response')
     );
   }
 }
@@ -509,7 +510,7 @@ async function handleReattributeAction(
       logger.error('[Messages API v1] Failed to delete memories during re-attribution', {
         messageId,
         memoryCount: memoriesFromMessage.length,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }

@@ -25,6 +25,7 @@ import { logger } from '@/lib/logger';
 import { notFound, badRequest, serverError, successResponse } from '@/lib/api/responses';
 import { scrubUserAgent } from '@/lib/utils/user-agent';
 import { API } from '@/lib/api/contract';
+import { toError } from '@/lib/error-utils';
 
 /**
  * GET /api/v1/messages?chatId= - List raw message events for a chat.
@@ -60,7 +61,7 @@ async function handleListMessages(req: NextRequest, { repos }: RequestContext): 
       count: messageEvents.length,
     });
   } catch (error) {
-    logger.error('[Messages API v1] Error listing messages', {}, error instanceof Error ? error : undefined);
+    logger.error('[Messages API v1] Error listing messages', {}, toError(error));
     return serverError('Failed to list messages');
   }
 }
@@ -132,7 +133,7 @@ async function handleTranscript(req: NextRequest, { repos }: RequestContext): Pr
       count: messages.length,
     });
   } catch (error) {
-    logger.error('[Messages API v1] Error reading transcript', { chatId }, error instanceof Error ? error : undefined);
+    logger.error('[Messages API v1] Error reading transcript', { chatId }, toError(error));
     return serverError('Failed to read transcript');
   }
 }

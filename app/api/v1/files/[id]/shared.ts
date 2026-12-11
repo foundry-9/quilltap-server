@@ -1,4 +1,5 @@
 import { logger } from '@/lib/logger';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export { buildContentDisposition } from '@/lib/api/content-disposition';
 
@@ -36,7 +37,7 @@ export async function dissociateFileFromAll(fileId: string, file: any, repos: an
         logger.warn('[Files v1] Error updating message during dissociation', {
           chatId: chat.id,
           fileId,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
       }
     }
@@ -52,7 +53,7 @@ export async function dissociateFileFromAll(fileId: string, file: any, repos: an
   } catch (error) {
     logger.warn('[Files v1] Error clearing character defaultImageId', {
       fileId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 
@@ -69,7 +70,7 @@ export async function dissociateFileFromAll(fileId: string, file: any, repos: an
   } catch (error) {
     logger.warn('[Files v1] Error clearing character avatarOverrides', {
       fileId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 
@@ -78,7 +79,7 @@ export async function dissociateFileFromAll(fileId: string, file: any, repos: an
   } catch (error) {
     logger.warn('[Files v1] Error clearing file linkedTo', {
       fileId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 

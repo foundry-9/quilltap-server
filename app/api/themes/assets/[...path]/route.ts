@@ -25,6 +25,7 @@ import { serveStoredBytes } from '@/lib/api/serve-stored-bytes';
 import { errorResponse } from '@/lib/api/responses';
 import { normaliseBundlePath } from '@/lib/themes/engine/css-text';
 import { registryAnswers, serveDraftThemeFile } from '@/lib/themes/drafts/serve';
+import { toError } from '@/lib/error-utils';
 
 // MIME types for the files a theme may have served
 const ASSET_MIME_TYPES: Record<string, string> = {
@@ -164,7 +165,7 @@ export async function GET(
           context: 'GET /api/themes/assets',
           filePath: absoluteAssetPath,
         },
-        readError instanceof Error ? readError : undefined
+        toError(readError)
       );
       return errorResponse('Asset file not found', 404);
     }
@@ -172,7 +173,7 @@ export async function GET(
     logger.error(
       'Failed to serve asset',
       { context: 'GET /api/themes/assets' },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return errorResponse('Failed to serve asset', 500);
   }

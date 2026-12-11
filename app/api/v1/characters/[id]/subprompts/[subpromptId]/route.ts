@@ -28,6 +28,7 @@ import {
   SUBPROMPT_TITLE_MAX_LENGTH,
 } from '@/lib/subprompts/subprompts';
 import { fanOutSubpromptChange } from '@/lib/subprompts/chat-fanout';
+import { toError } from '@/lib/error-utils';
 
 const updateSubpromptSchema = z.object({
   title: z.string().min(1).max(SUBPROMPT_TITLE_MAX_LENGTH).optional(),
@@ -53,7 +54,7 @@ export const GET = createContextParamsHandler<Params>(
       }
       return successResponse({ subprompt });
     } catch (error) {
-      logger.error('[Characters v1] Error reading subprompt', { characterId, subpromptId }, error instanceof Error ? error : undefined);
+      logger.error('[Characters v1] Error reading subprompt', { characterId, subpromptId }, toError(error));
       return serverError('Failed to read subprompt');
     }
   }
@@ -93,7 +94,7 @@ export const PUT = createContextParamsHandler<Params>(
       if (error instanceof SubpromptValidationError) {
         return badRequest(error.message);
       }
-      logger.error('[Characters v1] Error updating subprompt', { characterId, subpromptId }, error instanceof Error ? error : undefined);
+      logger.error('[Characters v1] Error updating subprompt', { characterId, subpromptId }, toError(error));
       return serverError('Failed to update subprompt');
     }
   }
@@ -128,7 +129,7 @@ export const DELETE = createContextParamsHandler<Params>(
       if (error instanceof CharacterArchivedError) {
         return conflict('Character is archived; subprompts cannot be deleted');
       }
-      logger.error('[Characters v1] Error deleting subprompt', { characterId, subpromptId }, error instanceof Error ? error : undefined);
+      logger.error('[Characters v1] Error deleting subprompt', { characterId, subpromptId }, toError(error));
       return serverError('Failed to delete subprompt');
     }
   }

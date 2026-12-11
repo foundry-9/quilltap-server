@@ -23,6 +23,7 @@ import { logger } from '@/lib/logger';
 import { readPagination } from '@/lib/api/query-params';
 import type { LLMLogType } from '@/lib/schemas/types';
 import type { LLMLogListScope } from '@/lib/database/repositories/llm-logs.repository';
+import { toError } from '@/lib/error-utils';
 
 export const GET = createContextHandler(async (req, { repos }) => {
   try {
@@ -98,7 +99,7 @@ export const GET = createContextHandler(async (req, { repos }) => {
       offset,
     });
   } catch (error) {
-    logger.error('[LLM Logs API] Error listing logs', error instanceof Error ? error : undefined);
+    logger.error('[LLM Logs API] Error listing logs', toError(error));
     return serverError('Failed to list LLM logs');
   }
 });

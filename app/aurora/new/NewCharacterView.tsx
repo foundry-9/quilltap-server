@@ -58,6 +58,7 @@ import { useWorkspaceNavigate } from '@/components/workspace/useWorkspaceNavigat
 import { useCloseSelfTab } from '@/components/workspace/useCloseSelfTab'
 import { errorSentence } from '@/lib/api/contract/errors'
 import type { CharacterCreatedResponse } from '@/lib/api/contract/responses/characters'
+import { getErrorMessage } from '@/lib/error-utils'
 
 type Prose = Record<DossierField | 'systemPrompt' | 'scenario', string>
 
@@ -228,7 +229,7 @@ export function NewCharacterView() {
         router.push(`/aurora/${characterId}`)
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'An error occurred')
+      setError(getErrorMessage(err, 'An error occurred'))
     } finally {
       setLoading(false)
     }

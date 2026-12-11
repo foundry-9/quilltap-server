@@ -5,6 +5,7 @@ import { BaseModal, ModalTitle } from '@/components/ui/BaseModal'
 import { useConnectionProfilesQuery } from '@/lib/hooks/use-profiles'
 import { pickProfileId } from '@/lib/profiles/pick'
 import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface SystemPrompt {
   id: string
@@ -92,7 +93,7 @@ export function ExternalPromptDialog({
       const data = await res.json()
       onGenerated(data.prompt)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Generation failed')
+      setError(getErrorMessage(err, 'Generation failed'))
     } finally {
       setGenerating(false)
     }

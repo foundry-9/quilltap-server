@@ -19,6 +19,7 @@ import { insertAtCursor, useGenerateImage, type GeneratedImageFile } from '@/com
 import ImageModal from '@/components/chat/ImageModal'
 import { Spinner } from '@/components/ui/Spinner'
 import { PageTitle } from '@/components/layout/PageTitle'
+import { getErrorMessage } from '@/lib/error-utils'
 
 type GeneratedImage = GeneratedImageFile
 
@@ -85,7 +86,7 @@ export function GenerateImageView() {
     try {
       await downloadFetchedFile(image.filepath, image.filename || 'generated-image.png')
     } catch (error) {
-      console.error('Failed to download generated image:', { error: error instanceof Error ? error.message : String(error) })
+      console.error('Failed to download generated image:', { error: getErrorMessage(error) })
       showErrorToast('Failed to download image')
     }
   }, [])

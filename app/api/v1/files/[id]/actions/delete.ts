@@ -8,6 +8,7 @@ import { canGenerateThumbnail, cleanupThumbnails } from '@/lib/files/thumbnail-u
 import { badRequest, notFound, serverError, successResponse } from '@/lib/api/responses';
 import type { FileDeletedResponse } from '@/lib/api/contract/responses/files';
 import { dissociateFileFromAll } from '../shared';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 export async function handleDeleteFile(
   request: NextRequest,
@@ -82,7 +83,7 @@ export async function handleDeleteFile(
         logger.warn('[Files v1] Failed to delete file from storage', {
           fileId,
           storageKey: fileEntry.storageKey,
-          error: storageError instanceof Error ? storageError.message : 'Unknown error',
+          error: getErrorMessage(storageError),
         });
       }
     }
@@ -91,7 +92,7 @@ export async function handleDeleteFile(
       cleanupThumbnails(fileEntry.id, fileEntry.mountLinkId, requestedId).catch((error) => {
         logger.warn('[Files v1] Failed to clean up thumbnails', {
           fileId,
-          error: error instanceof Error ? error.message : 'Unknown error',
+          error: getErrorMessage(error),
         });
       });
     }
@@ -109,7 +110,7 @@ export async function handleDeleteFile(
 
     return successResponse<FileDeletedResponse>({ success: true });
   } catch (error) {
-    logger.error('[Files v1] Error deleting file', { fileId }, error instanceof Error ? error : undefined);
+    logger.error('[Files v1] Error deleting file', { fileId }, toError(error));
     return serverError('Failed to delete file');
   }
 }

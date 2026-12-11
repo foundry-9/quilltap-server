@@ -25,6 +25,7 @@ import { useSubsystemBackgroundStyle } from '@/components/providers/theme-provid
 import { useChatSettingsQuery } from '@/hooks/useChatSettingsQuery'
 import { PageTitle } from '@/components/layout/PageTitle'
 import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 
 export function SalonListView() {
@@ -74,7 +75,7 @@ export function SalonListView() {
     [profilesData]
   )
   const loading = chatsLoading || charactersLoading || profilesLoading
-  const error = chatsError ? (chatsError instanceof Error ? chatsError.message : 'An error occurred') : null
+  const error = chatsError ? (getErrorMessage(chatsError, 'An error occurred')) : null
 
   const visibleChats = useMemo(
     () => chats.filter(chat => {
@@ -133,7 +134,7 @@ export function SalonListView() {
         showErrorToast(errorSentence(data) ?? 'Failed to queue conversation rendering')
       }
     } catch (err) {
-      showErrorToast(err instanceof Error ? err.message : 'Failed to render conversation')
+      showErrorToast(getErrorMessage(err, 'Failed to render conversation'))
     }
   }, [mutateChats, openTasksQueue])
 

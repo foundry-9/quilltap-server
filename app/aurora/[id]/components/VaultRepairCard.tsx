@@ -22,6 +22,7 @@ import { queryKeys } from '@/lib/query/keys'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import type { CharacterVaultHealth } from '@/lib/characters/vault/health'
 import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export interface VaultRepairCardProps {
   characterId: string
@@ -67,7 +68,7 @@ export function VaultRepairCard({ characterId, onBack }: VaultRepairCardProps) {
       await refetch()
       await queryClient.invalidateQueries({ queryKey: queryKeys.characters.detail(characterId) })
     } catch (error) {
-      showErrorToast(error instanceof Error ? error.message : 'The vault could not be repaired.')
+      showErrorToast(getErrorMessage(error, 'The vault could not be repaired.'))
     } finally {
       setRepairing(false)
     }

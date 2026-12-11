@@ -12,6 +12,7 @@ import { logger } from '@/lib/logger';
 import { badRequest, notFound, serverError, successResponse } from '@/lib/api/responses';
 import { addCharacterSchema, removeCharacterSchema } from '@/lib/api/contract/schemas/projects';
 import type { RequestContext } from '@/lib/api/middleware';
+import { toError } from '@/lib/error-utils';
 
 /**
  * List characters in project roster
@@ -45,7 +46,7 @@ export async function handleListCharacters(
       count: characters.filter(Boolean).length,
     });
   } catch (error) {
-    logger.error('[Projects v1] Error listing project characters', { projectId }, error instanceof Error ? error : undefined);
+    logger.error('[Projects v1] Error listing project characters', { projectId }, toError(error));
     return serverError('Failed to list characters');
   }
 }

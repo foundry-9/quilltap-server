@@ -254,8 +254,17 @@ describe('handleRecallReplay', () => {
     });
   });
 
-  it('uses a generic message when the replay rejects with a non-Error', async () => {
+  it('reports a thrown string as its own message', async () => {
     runReplay.mockRejectedValue('kaboom');
+
+    const res = await handleRecallReplay(jsonReq({}), 'chat-1', chat(), makeCtx());
+
+    expect(res.status).toBe(400);
+    await expect(res.json()).resolves.toEqual({ error: 'kaboom' });
+  });
+
+  it('uses a generic message when the replay rejects with no message', async () => {
+    runReplay.mockRejectedValue(undefined);
 
     const res = await handleRecallReplay(jsonReq({}), 'chat-1', chat(), makeCtx());
 

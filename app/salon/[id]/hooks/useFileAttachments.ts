@@ -5,6 +5,7 @@ import { safeJsonParse } from '@/lib/fetch-helpers'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import type { FileConflictInfo, ConflictResolution } from '@/components/chat/FileConflictDialog'
 import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export interface AttachedFile {
   id: string
@@ -132,8 +133,8 @@ export function useFileAttachments(chatId: string, projectId?: string | null) {
       }
       // If not success, conflict dialog is shown
     } catch (err) {
-      console.error('Error uploading file:', { error: err instanceof Error ? err.message : String(err) })
-      showErrorToast(err instanceof Error ? err.message : 'Failed to upload file')
+      console.error('Error uploading file:', { error: getErrorMessage(err) })
+      showErrorToast(getErrorMessage(err, 'Failed to upload file'))
     } finally {
       setUploadingFile(false)
       // Reset the input so choosing the same file again fires a change (#179).
@@ -174,9 +175,9 @@ export function useFileAttachments(chatId: string, projectId?: string | null) {
       setPendingFile(null)
     } catch (err) {
       console.error('[FileAttachments] Error resolving conflict:', {
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       })
-      showErrorToast(err instanceof Error ? err.message : 'Failed to resolve conflict')
+      showErrorToast(getErrorMessage(err, 'Failed to resolve conflict'))
     } finally {
       setResolvingConflict(false)
     }

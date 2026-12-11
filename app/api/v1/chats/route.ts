@@ -19,7 +19,7 @@ import { createContextHandler, type RequestContext } from '@/lib/api/middleware'
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { readPagination } from '@/lib/api/query-params';
 import { logger } from '@/lib/logger';
-import { getErrorMessage } from '@/lib/error-utils';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 import { notFound, badRequest, serverError, successResponse, created, errorResponse } from '@/lib/api/responses';
 import {
   enrichParticipantSummary,
@@ -95,7 +95,7 @@ async function handleList(req: NextRequest, context: RequestContext) {
 
     return successResponse<ChatListResponse>({ chats: result });
   } catch (error) {
-    logger.error('[Chats v1] Error listing chats', {}, error instanceof Error ? error : undefined);
+    logger.error('[Chats v1] Error listing chats', {}, toError(error));
     return serverError('Failed to fetch chats');
   }
 }
@@ -153,7 +153,7 @@ async function handleCastingDefaults(req: NextRequest, context: RequestContext) 
     return successResponse({ defaults });
   } catch (error) {
     if (error instanceof CastingProjectNotFoundError) return notFound('Project');
-    logger.error('[Chats v1] Error resolving casting defaults', { error: getErrorMessage(error) }, error instanceof Error ? error : undefined);
+    logger.error('[Chats v1] Error resolving casting defaults', { error: getErrorMessage(error) }, toError(error));
     return serverError('Failed to resolve casting defaults');
   }
 }
@@ -193,7 +193,7 @@ async function handleImport(req: NextRequest, context: RequestContext) {
           memoryJobCount: result.memoryJobCount,
         });
       } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : String(error);
+        const errorMessage = getErrorMessage(error);
 
         if (errorMessage.includes('not found') || errorMessage.includes('At least one character')) {
           return badRequest(errorMessage);
@@ -225,7 +225,7 @@ async function handleImport(req: NextRequest, context: RequestContext) {
           connectionProfile: { id: body.connectionProfileId },
         });
       } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : String(error);
+        const errorMessage = getErrorMessage(error);
 
         if (errorMessage.includes('not found')) {
           return notFound('Resource');
@@ -236,7 +236,7 @@ async function handleImport(req: NextRequest, context: RequestContext) {
     }
   } catch (error) {
     const errorMessage = getErrorMessage(error, 'Failed to import chat');
-    logger.error('[Chats v1] Error importing chat', { errorMessage }, error instanceof Error ? error : undefined);
+    logger.error('[Chats v1] Error importing chat', { errorMessage }, toError(error));
     return serverError(errorMessage);
   }
 }

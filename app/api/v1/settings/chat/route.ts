@@ -13,6 +13,7 @@ import { successResponse, serverError, badRequest } from '@/lib/api/responses'
 import { logger } from '@/lib/logger'
 import { patchSchemaOf } from '@/lib/schemas/patch-schema'
 import { InstanceSettingsSchema, getInstanceSettings, updateInstanceSettings } from '@/lib/instance-settings'
+import { toError } from '@/lib/error-utils'
 
 /**
  * The keys a PUT may no longer carry: `dangerousContentSettings`,
@@ -102,7 +103,7 @@ export const GET = createContextHandler(async (req: NextRequest) => {
     logger.debug('[Settings v1] Answering chat settings')
     return successResponse(chatSettings)
   } catch (error) {
-    logger.error('[Settings v1] Error fetching chat settings', error instanceof Error ? error : undefined)
+    logger.error('[Settings v1] Error fetching chat settings', toError(error))
     return serverError('Failed to fetch chat settings')
   }
 })

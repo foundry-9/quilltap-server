@@ -12,6 +12,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import { successResponse, serverError } from '@/lib/api/responses';
 import { getHelpSearch } from '@/lib/help-search';
 import { API } from '@/lib/api/contract';
+import { toError } from '@/lib/error-utils';
 
 const logger = createServiceLogger('HelpDocsRoute');
 
@@ -31,7 +32,7 @@ async function handleList(_request: NextRequest, _context: RequestContext) {
 
     return successResponse({ documents });
   } catch (error) {
-    logger.error('[HelpDocs] Error listing help documents', {}, error instanceof Error ? error : undefined);
+    logger.error('[HelpDocs] Error listing help documents', {}, toError(error));
     return serverError('Failed to load help documents');
   }
 }
@@ -118,7 +119,7 @@ async function handleSearch(request: NextRequest, _context: RequestContext) {
 
     return successResponse({ matches })
   } catch (error) {
-    logger.error('[HelpDocs] Error searching help documents', {}, error instanceof Error ? error : undefined)
+    logger.error('[HelpDocs] Error searching help documents', {}, toError(error))
     return serverError('Failed to search help documents')
   }
 }
@@ -139,7 +140,7 @@ async function handleChatCount(_request: NextRequest, context: RequestContext) {
 
     return successResponse({ count: salonChats.length });
   } catch (error) {
-    logger.error('[HelpDocs] Error getting chat count', {}, error instanceof Error ? error : undefined);
+    logger.error('[HelpDocs] Error getting chat count', {}, toError(error));
     return serverError('Failed to get chat count');
   }
 }

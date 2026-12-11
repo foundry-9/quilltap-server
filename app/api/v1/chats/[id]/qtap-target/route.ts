@@ -20,6 +20,7 @@ import { mimeForExtension } from '@/lib/mount-index/path-utils'
 import { dispositionFor } from '@/lib/api/content-disposition'
 import { serveStoredBytes } from '@/lib/api/serve-stored-bytes'
 import { qtapTargetQuerySchema } from '@/lib/api/contract/schemas/chats'
+import { getErrorMessage } from '@/lib/error-utils'
 
 type Params = { id: string }
 
@@ -76,7 +77,7 @@ export const GET = createContextParamsHandler<Params>(
         filePath: parsed.data.filePath,
         scope: parsed.data.scope,
         mountPoint: parsed.data.mountPoint,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
       return serverError('Failed to stream qtap target')
     }

@@ -34,6 +34,7 @@ import { useOnTabActivated } from '@/components/workspace/workspace-tab-context'
 import { BaseModal, ModalTitle } from '@/components/ui/BaseModal';
 import { PageTitle } from '@/components/layout/PageTitle';
 import { errorSentence } from '@/lib/api/contract/errors';
+import { getErrorMessage } from '@/lib/error-utils';
 
 interface PhotoLinker {
   linkId: string;
@@ -256,7 +257,7 @@ export function PhotosView() {
         );
         if (selected?.linkId === linkId) setSelected(null);
       } catch (err) {
-        setDeleteError(err instanceof Error ? err.message : 'Failed to delete');
+        setDeleteError(getErrorMessage(err, 'Failed to delete'));
       } finally {
         setDeleting(null);
       }
@@ -522,7 +523,7 @@ function PhotoDetailModal({
     try {
       await downloadFetchedFile(entry.blobUrl, entry.fileName);
     } catch (err) {
-      console.error('Failed to download photo:', { error: err instanceof Error ? err.message : String(err) });
+      console.error('Failed to download photo:', { error: getErrorMessage(err) });
       showErrorToast('Failed to download photo');
     } finally {
       setDownloading(false);
@@ -534,7 +535,7 @@ function PhotoDetailModal({
       await copyImageToClipboard(entry.blobUrl);
       showSuccessToast('Image copied to clipboard');
     } catch (err) {
-      console.error('Failed to copy photo to clipboard:', { error: err instanceof Error ? err.message : String(err) });
+      console.error('Failed to copy photo to clipboard:', { error: getErrorMessage(err) });
       showErrorToast('Failed to copy image to clipboard');
     }
   }, [entry.blobUrl]);

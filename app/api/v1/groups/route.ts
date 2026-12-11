@@ -15,6 +15,7 @@ import { logger } from '@/lib/logger';
 import { created, successResponse } from '@/lib/api/responses';
 import { API } from '@/lib/api/contract';
 import { createGroupSchema } from '@/lib/api/contract/schemas/groups';
+import { getErrorMessage } from '@/lib/error-utils';
 
 // ============================================================================
 // GET Handler
@@ -107,7 +108,7 @@ async function handleCreateGroup(req: NextRequest, { repos }: RequestContext) {
   } catch (ensureError) {
     logger.warn('[Groups v1] Failed to ensure group Scenarios/Knowledge folders on create', {
       groupId: group.id,
-      error: ensureError instanceof Error ? ensureError.message : String(ensureError),
+      error: getErrorMessage(ensureError),
     });
   }
 

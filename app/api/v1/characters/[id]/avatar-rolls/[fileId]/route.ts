@@ -28,6 +28,7 @@ import {
 } from '@/lib/photos/avatar-rolls-service';
 import type { RequestContext } from '@/lib/api/middleware';
 import { API } from '@/lib/api/contract';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 type Params = { id: string; fileId: string };
 
@@ -42,7 +43,7 @@ function respondToError(
   params: Params,
   fallback: string
 ): NextResponse {
-  const message = error instanceof Error ? error.message : fallback;
+  const message = getErrorMessage(error, fallback);
   if (message.startsWith('Character not found')) {
     return notFound('Character');
   }
@@ -60,7 +61,7 @@ function respondToError(
   logger.error(
     '[Characters/AvatarRolls v1] Avatar roll action failed',
     { userId: ctx.user.id, characterId: params.id, fileId: params.fileId },
-    error instanceof Error ? error : undefined
+    toError(error)
   );
   return serverError(message);
 }

@@ -28,6 +28,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { API } from '@/lib/api/contract';
 import { quickCreateSchema, wizardRequestSchema } from '@/lib/api/contract/schemas/characters';
 import { requireLinkIdField } from '@/lib/api/stored-file-field';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 // ============================================================================
 // Action List
@@ -157,7 +158,7 @@ async function handleResetBuiltins(_req: NextRequest, context: RequestContext) {
     logger.error('[Characters v1] Error resetting built-ins', {
       context: actionContext,
       userId: user.id,
-    }, error instanceof Error ? error : undefined);
+    }, toError(error));
     return serverError('Failed to reset built-in characters');
   }
 }
@@ -339,7 +340,7 @@ async function handleImport(req: NextRequest, context: RequestContext) {
           '[Characters v1] Failed to persist imported SillyTavern avatar; character kept without portrait',
           {
             characterId: character.id,
-            error: avatarError instanceof Error ? avatarError.message : String(avatarError),
+            error: getErrorMessage(avatarError),
           },
         );
       }
@@ -367,7 +368,7 @@ async function handleImport(req: NextRequest, context: RequestContext) {
       },
     });
   } catch (error) {
-    logger.error('[Characters v1] Error importing character', {}, error instanceof Error ? error : undefined);
+    logger.error('[Characters v1] Error importing character', {}, toError(error));
     return serverError('Failed to import character');
   }
 }

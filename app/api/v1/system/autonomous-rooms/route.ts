@@ -16,6 +16,7 @@ import {
 import { successResponse, serverError } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import type { AutonomousRoomListResponse, AutonomousRoomRow } from '@/lib/api/contract/responses/system';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 const HANDLER = 'api.v1.system.autonomous-rooms';
 
@@ -98,8 +99,8 @@ export const GET = createContextHandler(
     } catch (error) {
       logger.error('Failed to list autonomous rooms', {
         context: HANDLER,
-        error: error instanceof Error ? error.message : String(error),
-      }, error instanceof Error ? error : undefined);
+        error: getErrorMessage(error),
+      }, toError(error));
       return serverError('Failed to list autonomous rooms');
     }
   },

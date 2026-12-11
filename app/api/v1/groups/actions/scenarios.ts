@@ -25,6 +25,7 @@ import { readIncludeArchived } from '@/lib/api/query-params';
 import { resolveScenarioLocation } from '@/lib/scenarios/location';
 import { groupMountsFor } from '@/lib/mount-index/reach';
 import { compareTitles } from '@/lib/utils/title-sort';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** GET /api/v1/groups?action=scenarios&characterIds=… */
 export async function handleGroupScenarios(req: NextRequest, { repos }: RequestContext) {
@@ -89,7 +90,7 @@ export async function handleGroupScenarios(req: NextRequest, { repos }: RequestC
       } catch (error) {
         logger.warn('[Groups v1] Failed to load scenarios for a group; skipping', {
           groupId,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
       }
     }

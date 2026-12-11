@@ -16,6 +16,7 @@ import type { ChatFileDeletedResponse } from '@/lib/api/contract/responses/chat-
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import { API } from '@/lib/api/contract';
 import { tagSchema } from '@/lib/api/contract/schemas/chat-files';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 /**
  * The chat a file belongs to: the first `linkedTo` entry that resolves to a
@@ -153,7 +154,7 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
           logger.warn('DELETE /api/v1/chat-files/[id] - Failed to delete from storage', {
             fileId: id,
             storageKey: fileEntry.storageKey,
-            error: storageError instanceof Error ? storageError.message : 'Unknown error',
+            error: getErrorMessage(storageError),
           });
           // Continue with metadata deletion even if storage deletion fails
         }
@@ -171,7 +172,7 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
       logger.error(
         'Error deleting file',
         { context: 'DELETE /api/v1/chat-files/[id]' },
-        error instanceof Error ? error : undefined
+        toError(error)
       );
       return serverError('Failed to delete file');
     }

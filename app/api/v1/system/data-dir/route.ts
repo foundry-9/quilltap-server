@@ -24,6 +24,7 @@ import {
 } from '@/lib/paths';
 import { logger } from '@/lib/logger';
 import { API } from '@/lib/api/contract';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const execFileAsync = promisify(execFile);
 
@@ -124,7 +125,7 @@ async function handleOpen(
       path: dirPath,
     });
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+    const errorMessage = getErrorMessage(error);
     logger.error('Failed to open data directory', { error: errorMessage, platform, path: dirPath });
 
     return errorResponse(

@@ -26,6 +26,7 @@ import { resolveMessageAttachmentEntries } from '@/lib/photos/chat-gallery';
 import { RequestBodyParseError } from '@/lib/api/request-body';
 import { API } from '@/lib/api/contract';
 import { AttachMountFileSchema } from '@/lib/api/contract/schemas/chats';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * POST /api/v1/chats/[id]/files - Upload a file or attach a store file
@@ -205,7 +206,7 @@ async function ensureImageDescription(
   } catch (err) {
     logger.warn('[Chats v1 Files] Failed to read blob bytes for description', {
       blobId: blob.id,
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
     return '';
   }
@@ -242,7 +243,7 @@ async function ensureImageDescription(
   } catch (err) {
     logger.warn('[Chats v1 Files] Failed to persist generated description', {
       blobId: blob.id,
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
   }
   return description;
@@ -461,7 +462,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
       const events = await repos.chats.getMessages(chatId).catch((err: unknown) => {
         logger.warn('[Chats v1 Files] Failed to read messages for attachment walk', {
           chatId,
-          error: err instanceof Error ? err.message : String(err),
+          error: getErrorMessage(err),
         });
         return [];
       });

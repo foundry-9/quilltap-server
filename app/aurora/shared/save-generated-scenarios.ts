@@ -8,6 +8,7 @@
 
 import type { CharacterScenario } from '@/lib/schemas/character.types'
 import type { CharacterScenarioResponse } from '@/lib/api/contract/responses/characters'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** The error-toast text for scenarios that did not save. */
 export function scenarioFailureMessage(failed: number): string {
@@ -57,7 +58,7 @@ export async function saveGeneratedScenarios(
       console.error('Failed to create scenario', {
         characterId,
         title: scenario.title,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       })
     }
   }

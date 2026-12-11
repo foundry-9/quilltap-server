@@ -26,6 +26,7 @@ import {
 } from '@/lib/photos/character-gallery-service';
 import { resolveStoredFile } from '@/lib/files/stored-file-ref';
 import { linkIdField, refusedFileIdField } from '@/lib/schemas/stored-file-fields';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 export const GET = createContextParamsHandler<{ id: string }>(
   async (req: NextRequest, { repos }, { id }) => {
@@ -54,11 +55,11 @@ export const GET = createContextParamsHandler<{ id: string }>(
 
       return successResponse(result);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to list character gallery';
+      const message = getErrorMessage(error, 'Failed to list character gallery');
       if (message.startsWith('Character not found')) {
         return notFound('Character');
       }
-      logger.error('[Characters/Photos v1] Error listing character gallery', { characterId: id }, error instanceof Error ? error : undefined);
+      logger.error('[Characters/Photos v1] Error listing character gallery', { characterId: id }, toError(error));
       return serverError(message);
     }
   }
@@ -137,7 +138,7 @@ export const POST = createContextParamsHandler<{ id: string }>(
 
       return created<CharacterPhotoSavedResponse>(result);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to save photo';
+      const message = getErrorMessage(error, 'Failed to save photo');
       if (message.startsWith('Character not found')) {
         return notFound('Character');
       }
@@ -152,7 +153,7 @@ export const POST = createContextParamsHandler<{ id: string }>(
       ) {
         return badRequest(message);
       }
-      logger.error('[Characters/Photos v1] Error saving photo', { characterId: id }, error instanceof Error ? error : undefined);
+      logger.error('[Characters/Photos v1] Error saving photo', { characterId: id }, toError(error));
       return serverError(message);
     }
   }

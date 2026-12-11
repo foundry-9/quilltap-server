@@ -26,6 +26,7 @@ import { showErrorToast } from '@/lib/toast'
 import type { ImpersonationVoiceMode } from '@/lib/schemas/settings.types'
 import type { AttachedFile, PendingToolResult } from '@/components/chat/types'
 import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** The minimum a gate decision needs to know about the speaking seat. */
 export interface RehearsalSeat {
@@ -211,7 +212,7 @@ export function useImpersonationVoice({
         setStage('review')
       } catch (error) {
         showErrorToast(
-          error instanceof Error ? error.message : 'Failed to restate the line in character',
+          getErrorMessage(error, 'Failed to restate the line in character'),
         )
         setStage('review')
       }

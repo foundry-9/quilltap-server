@@ -11,6 +11,7 @@ import { logger } from '@/lib/logger';
 import { badRequest, serverError, successResponse } from '@/lib/api/responses';
 import { listProvidersQuery } from '@/lib/api/contract/schemas/providers';
 import { listProviderFacts } from '@/lib/plugins/provider-catalogue';
+import { toError } from '@/lib/error-utils';
 
 // ============================================================================
 // GET Handler
@@ -43,7 +44,7 @@ export const GET = createContextHandler(async (req) => {
     logger.error(
       '[Providers v1] Error listing providers',
       {},
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError('Failed to fetch providers');
   }
