@@ -449,6 +449,43 @@ export const SALON_SPECIMENS: SpecimenTable = {
     ),
   },
   'qt-chat-composer-actions': { render: ({ el }) => <Composer actions={el} /> },
+  'qt-narrow-composer-tools-button': {
+    // Inside a chat layout held under 640 pixels, so the container query that
+    // draws the button applies here too.
+    render: ({ el }) => (
+      <div className="qt-chat-layout" style={{ maxWidth: '22rem' }}>
+        <div className="qt-chat-composer" style={{ width: '100%' }}>
+          <div className="qt-chat-composer-inner">
+            <button type="button" {...el} aria-label="Tools (a specimen)">
+              <Icon name="wrench" className="w-5 h-5" />
+            </button>
+            <div className="qt-chat-composer-input" style={{ flex: 1, minHeight: '2.5rem' }}>
+              Something the specimen meant to say…
+            </div>
+          </div>
+        </div>
+      </div>
+    ),
+    note: 'Drawn only in a chat narrower than 640 pixels (a phone, or a narrow pane of a split).',
+  },
+  'qt-narrow-composer-tools-sheet': {
+    render: ({ el }) => (
+      <div {...el} className={`qt-dialog ${el.className}`} role="dialog" aria-label="A specimen Tools sheet" style={{ maxWidth: '28rem', width: '100%' }}>
+        <div className="qt-dialog-header">
+          <p className="qt-dialog-title">Tools</p>
+        </div>
+        <div className="qt-dialog-body qt-dialog-body-default">
+          <div className="qt-composer-gutter-tools">
+            <button type="button" className="qt-composer-gutter-button" aria-label="Insert announcement (a specimen)"><Icon name="megaphone" className="w-5 h-5" /></button>
+            <button type="button" className="qt-composer-gutter-button" aria-label="Post a letter (a specimen)"><Icon name="mail" className="w-5 h-5" /></button>
+            <button type="button" className="qt-composer-gutter-button" aria-label="Attach file (a specimen)"><Icon name="paperclip" className="w-5 h-5" /></button>
+            <button type="button" className="qt-composer-gutter-button" aria-label="Roll the dice (a specimen)"><Icon name="dice" className="w-5 h-5" /></button>
+          </div>
+        </div>
+      </div>
+    ),
+    note: 'Opened by the Tools button in a narrow chat, at the foot of the window.',
+  },
   'qt-chat-stop-button': {
     render: ({ el }) => (
       <div className="qt-chat-composer-actions">

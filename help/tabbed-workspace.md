@@ -107,6 +107,8 @@ On a narrow screen the rail is folded into a drawer behind the **Menu** button. 
 
 When a chat is squeezed into a narrow pane (under about 640 pixels wide), its sidebar shrinks to a thin strip of avatars. Open it and the sidebar floats over the chat as an overlay. Click anywhere outside it, or press **Escape**, to return it to a strip. Give the pane more room and the sidebar goes back to its normal fixed place.
 
+A narrow pane also gets the chat's narrow layout: each message's portrait and name sit above the message, and the composer's tool buttons move behind one **Tools** button. When the whole window is narrower than 640 pixels, as on a phone, the strip is replaced by a **Participants** button in the toolbar. See [Chats Overview](chats.md) and [Chat Sidebar](chat-participants.md).
+
 ## The address bar
 
 The browser's address bar shows a link to the tab in front. It changes as you switch tabs, without reloading anything, so a chat that is replying keeps replying. For example:

@@ -28,6 +28,7 @@ import { ChatScenarioControl } from './ChatScenarioControl'
 import { ChatConceptsNamed } from './ChatConceptsNamed'
 import { useChatMentionList } from '@/hooks/useChatMentions'
 import { shouldDismissSidebarOverlay } from './sidebar-overlay-dismiss'
+import { NARROW_MAX_WIDTH } from '@/lib/layout/breakpoints'
 import { Avatar } from '@/components/ui/Avatar'
 import { CollapsibleCard } from '@/components/ui/CollapsibleCard'
 import { WebSearchProviderSelect } from '@/components/web-search/WebSearchProviderSelect'
@@ -59,13 +60,14 @@ const MIN_CHAT_WIDTH = 360
 /** Keyboard nudge step (px). */
 const WIDTH_KEY_STEP = 16
 /**
- * Below this container width (px), an inline expanded sidebar would starve the
- * chat (sidebar ~MIN_WIDTH + chat MIN_CHAT_WIDTH). In a narrow pane the sidebar
- * therefore defaults to the mini strip and expands as a click-away overlay
- * instead of squeezing the chat. In a wide/full pane it behaves exactly as
- * before. See `docs/developer/features/complete/tabbed-workspace.md`.
+ * At or below this container width (px, the narrow layout's one breakpoint),
+ * an inline expanded sidebar would starve the chat (sidebar ~MIN_WIDTH + chat
+ * MIN_CHAT_WIDTH). In a narrow pane the sidebar therefore defaults to the mini
+ * strip and expands as a click-away overlay instead of squeezing the chat. In
+ * a wide/full pane it behaves exactly as before. See
+ * `docs/developer/features/complete/tabbed-workspace.md`.
  */
-const NARROW_PANE_WIDTH = 640
+const NARROW_PANE_WIDTH = NARROW_MAX_WIDTH
 
 type SectionId = 'participants' | 'concepts' | 'chat' | 'visibility' | 'organize' | 'edit' | null
 
@@ -257,6 +259,16 @@ export interface ChatSidebarProps {
   onDeleteChatMemoriesClick?: () => void
   chatMemoryCount?: number
 
+  /**
+   * Set while the viewport is narrow (`useNarrowLayout()`, below 640 pixels):
+   * the strip is not drawn, and the sidebar opens only as an overlay over the
+   * whole pane, from the Participants button the Salon puts in its tab
+   * toolbar. `open` and `onOpenChange` are that button's state. Absent, the
+   * sidebar measures its own pane as before (a narrow split pane on a wide
+   * window keeps the strip).
+   */
+  narrowViewport?: { open: boolean; onOpenChange: (open: boolean) => void }
+
   className?: string
 }
 
@@ -270,6 +282,7 @@ export function ChatSidebar(props: ChatSidebarProps) {
     respondingParticipantId,
     isPaused = false,
     onTogglePause,
+    narrowViewport,
     className = '',
   } = props
 
@@ -315,8 +328,17 @@ export function ChatSidebar(props: ChatSidebarProps) {
   // starve the chat, so it defaults to the mini strip and expands as a
   // click-away overlay instead. Wide/full panes are unaffected.
   const { rootRef: measureRootRef, width: containerWidth } = useContainerWidth()
-  const [narrowOpen, setNarrowOpen] = useState(false)
-  const isNarrow = containerWidth != null && containerWidth < NARROW_PANE_WIDTH
+  const [paneOverlayOpen, setPaneOverlayOpen] = useState(false)
+  // A narrow viewport always takes the overlay, and its open state is the
+  // Salon's (the Participants button); a narrow pane on a wide window keeps
+  // its own.
+  const isNarrow = narrowViewport != null || (containerWidth != null && containerWidth < NARROW_PANE_WIDTH + 1)
+  const narrowOpen = narrowViewport ? narrowViewport.open : paneOverlayOpen
+  const onViewportOpenChange = narrowViewport?.onOpenChange
+  const setNarrowOpen = useCallback(
+    (open: boolean) => (onViewportOpenChange ? onViewportOpenChange(open) : setPaneOverlayOpen(open)),
+    [onViewportOpenChange],
+  )
 
   // Merge the measurement ref onto the expanded root (which already owns sidebarRef).
   const setExpandedRoot = useCallback(
@@ -435,8 +457,8 @@ export function ChatSidebar(props: ChatSidebarProps) {
 
   // Leaving narrow mode drops any transient overlay state. Adjusting state during
   // render (React's sanctioned pattern) instead of in an effect avoids a wasted
-  // commit and the cascading-render lint.
-  if (!isNarrow && narrowOpen) setNarrowOpen(false)
+  // commit and the cascading-render lint. (A narrow viewport is always narrow.)
+  if (!isNarrow && paneOverlayOpen) setPaneOverlayOpen(false)
 
   const effectiveCollapsed = isNarrow ? !narrowOpen : isCollapsed
   const isOverlay = isNarrow && narrowOpen
@@ -457,7 +479,7 @@ export function ChatSidebar(props: ChatSidebarProps) {
       document.removeEventListener('pointerdown', onPointerDown, true)
       document.removeEventListener('keydown', onKeyDown)
     }
-  }, [isOverlay])
+  }, [isOverlay, setNarrowOpen])
 
   // In a narrow pane, expand/collapse drive the transient overlay instead of the
   // persisted wide-pane preference.
@@ -468,6 +490,8 @@ export function ChatSidebar(props: ChatSidebarProps) {
   if (className) baseClasses.push(className)
 
   if (effectiveCollapsed) {
+    // A narrow viewport draws no strip: the Participants button stands for it.
+    if (narrowViewport) return null
     return (
       <CollapsedStrip
         rootRef={measureRootRef}
@@ -494,7 +518,8 @@ export function ChatSidebar(props: ChatSidebarProps) {
     <div
       ref={setExpandedRoot}
       className={['qt-chat-sidebar', ...(isOverlay ? ['qt-chat-sidebar-overlay'] : []), ...baseClasses].join(' ')}
-      style={{ width }}
+      // A narrow viewport's overlay is the pane's full width (`_narrow.css`).
+      style={narrowViewport ? undefined : { width }}
     >
       <div
         className={`qt-chat-sidebar-resizer ${isResizing ? 'qt-chat-sidebar-resizer-active' : ''}`}

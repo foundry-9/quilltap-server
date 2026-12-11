@@ -7,6 +7,7 @@ import FormattingToolbar from '@/components/chat/FormattingToolbar'
 import ComposerGutterTools from '@/components/chat/ComposerGutterTools'
 import PendingInformChips from '@/components/chat/PendingInformChips'
 import RaisedHandChip from './RaisedHandChip'
+import ComposerToolsSheet from './ComposerToolsSheet'
 import type { RaisedHandStatus } from '../hooks/useSSEStreaming'
 import { SpeakingAsAvatar, voiceRehearsalTitle, type VoiceRehearsalCue } from './SpeakingAsAvatar'
 import type { AvatarImageSource } from '@/components/ui/Avatar'
@@ -382,6 +383,120 @@ export function ChatComposer({
     [setEditorRef],
   )
 
+  // The composer's tools, drawn beside the editor in a wide chat and in the
+  // Tools sheet in a narrow one. `chosen` runs as a tool is picked (the sheet
+  // closes first, so the tool's own dialog opens over the chat).
+  const picked = <A extends unknown[]>(fn: ((...args: A) => void) | undefined, chosen?: () => void) =>
+    fn && chosen
+      ? (...args: A) => {
+          chosen()
+          fn(...args)
+        }
+      : fn
+
+  const renderSpeakingAs = (chosen?: () => void) =>
+    speakingAs ? (
+      <SpeakingAsAvatar
+        name={speakingAs.name}
+        title={speakingAs.title}
+        src={speakingAs.character}
+        canType={hasActiveCharacters && !composerLocked && !streaming && !waitingForResponse}
+        voiceRehearsal={voiceRehearsal}
+        establishedFact={{
+          armed: factArmed,
+          onToggle: picked(toggleEstablishedFact, chosen) ?? toggleEstablishedFact,
+          disabled: composerLocked || !hasActiveCharacters,
+        }}
+      />
+    ) : null
+
+  const renderGutterTools = (chosen?: () => void) => (
+    <ComposerGutterTools
+      onAttachFileClick={picked(handleAttachFileClick, chosen) ?? handleAttachFileClick}
+      uploadingFile={uploadingFile}
+      onLibraryFileClick={picked(onLibraryFileClick, chosen) ?? onLibraryFileClick}
+      onStandaloneGenerateImageClick={picked(onStandaloneGenerateImageClick, chosen) ?? onStandaloneGenerateImageClick}
+      onInsertAnnouncementClick={picked(onInsertAnnouncementClick, chosen) ?? onInsertAnnouncementClick}
+      onComposeMailClick={picked(onComposeMailClick, chosen) ?? onComposeMailClick}
+      onInformClick={picked(onInformClick, chosen) ?? onInformClick}
+      chatId={id}
+      onPendingToolResult={picked(onPendingToolResult, chosen)}
+      customToolsAvailable={customToolsAvailable}
+      onCustomToolsClick={picked(onCustomToolsClick, chosen)}
+      disabled={composerLocked || !hasActiveCharacters}
+    />
+  )
+
+  const renderMainToolbar = (chosen?: () => void) => {
+    const toggleMode = picked(onToggleDocumentEditingMode, chosen) ?? onToggleDocumentEditingMode
+    const openDocument = picked(onOpenDocumentClick, chosen)
+    const openTerminal = picked(onOpenTerminalClick, chosen)
+    return (
+      /* Main toolbar buttons - composition mode, document, terminal */
+      <div className="qt-chat-toolbar">
+        {/* Composition mode toggle button */}
+        <Tooltip
+          content={(documentEditingMode
+            ? `Switch to chat mode (${shortcutLabel('composer.send', mac)} to send)`
+            : `Switch to composition mode (${shortcutLabel('composer.send-composition', mac)} to send)`)
+            + ` · ${shortcutLabel('composer.send-fact', mac)} sends as established fact`}
+        >
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              toggleMode()
+            }}
+            className={`qt-chat-toolbar-button ${documentEditingMode ? 'qt-chat-toolbar-button-active' : ''}`}
+            aria-label={documentEditingMode ? 'Switch to chat mode' : 'Switch to composition mode'}
+            aria-pressed={documentEditingMode}
+          >
+            <Icon name="file" className="w-5 h-5" />
+          </button>
+        </Tooltip>
+
+        {/* Open Document button — stays available even with documents
+            already open, so the user can keep adding more. */}
+        {openDocument && (
+          <Tooltip
+            content={isDocumentModeActive
+              ? 'Open another document'
+              : `Open document (${shortcutLabel('salon.toggle-document', mac)})`}
+          >
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                openDocument()
+              }}
+              className="qt-chat-toolbar-button qt-doc-open-button"
+              aria-label={isDocumentModeActive ? 'Open another document' : 'Open document'}
+            >
+              <Icon name="pencil" className="w-5 h-5" />
+            </button>
+          </Tooltip>
+        )}
+
+        {/* Open Terminal button */}
+        {openTerminal && !isTerminalModeActive && (
+          <Tooltip content={`Open terminal (${shortcutLabel('salon.toggle-terminal', mac)})`}>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                openTerminal()
+              }}
+              className="qt-chat-toolbar-button"
+              aria-label="Open terminal"
+            >
+              <Icon name="code" className="w-5 h-5" />
+            </button>
+          </Tooltip>
+        )}
+      </div>
+    )
+  }
+
   return (
     <div className="qt-chat-composer">
       {/* No active characters warning */}
@@ -598,109 +713,39 @@ export function ChatComposer({
           />
 
           {/* "Speaking as" portrait — full-height, directly left of the toolbar
-              cluster; hidden on the narrowest viewports where there's no room.
-              The outer wrapper owns the responsive show/hide so it doesn't
-              collide with the avatar's own display utility. */}
+              cluster. In a narrow chat (under 640 pixels, `_narrow.css`) it,
+              the gutter tools and the toolbar move into the Tools sheet. */}
           {speakingAs && (
-            <div className="hidden sm:flex self-stretch flex-shrink-0">
-              <SpeakingAsAvatar
-                name={speakingAs.name}
-                title={speakingAs.title}
-                src={speakingAs.character}
-                canType={hasActiveCharacters && !composerLocked && !streaming && !waitingForResponse}
-                voiceRehearsal={voiceRehearsal}
-                establishedFact={{
-                  armed: factArmed,
-                  onToggle: toggleEstablishedFact,
-                  disabled: composerLocked || !hasActiveCharacters,
-                }}
-              />
+            <div className="qt-chat-composer-speaking-as">
+              {renderSpeakingAs()}
             </div>
           )}
 
           {/* Left side toolbar - gutter tools, then main toolbar buttons */}
           <div className="qt-chat-toolbar-row">
             <div className="qt-composer-gutter-column">
-            {/* Gutter tools - Attach, Generate, RNG */}
-            <ComposerGutterTools
-              onAttachFileClick={handleAttachFileClick}
-              uploadingFile={uploadingFile}
-              onLibraryFileClick={onLibraryFileClick}
-              onStandaloneGenerateImageClick={onStandaloneGenerateImageClick}
-              onInsertAnnouncementClick={onInsertAnnouncementClick}
-              onComposeMailClick={onComposeMailClick}
-              onInformClick={onInformClick}
-              chatId={id}
-              onPendingToolResult={onPendingToolResult}
-              customToolsAvailable={customToolsAvailable}
-              onCustomToolsClick={onCustomToolsClick}
-              disabled={composerLocked || !hasActiveCharacters}
-            />
+              {renderGutterTools()}
             </div>
-
-            {/* Main toolbar buttons - composition mode, document, terminal */}
-            <div className="qt-chat-toolbar">
-              {/* Composition mode toggle button */}
-              <Tooltip
-                content={(documentEditingMode
-                  ? `Switch to chat mode (${shortcutLabel('composer.send', mac)} to send)`
-                  : `Switch to composition mode (${shortcutLabel('composer.send-composition', mac)} to send)`)
-                  + ` · ${shortcutLabel('composer.send-fact', mac)} sends as established fact`}
-              >
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    onToggleDocumentEditingMode()
-                  }}
-                  className={`qt-chat-toolbar-button ${documentEditingMode ? 'qt-chat-toolbar-button-active' : ''}`}
-                  aria-label={documentEditingMode ? 'Switch to chat mode' : 'Switch to composition mode'}
-                  aria-pressed={documentEditingMode}
-                >
-                  <Icon name="file" className="w-5 h-5" />
-                </button>
-              </Tooltip>
-
-              {/* Open Document button — stays available even with documents
-                  already open, so the user can keep adding more. */}
-              {onOpenDocumentClick && (
-                <Tooltip
-                  content={isDocumentModeActive
-                    ? 'Open another document'
-                    : `Open document (${shortcutLabel('salon.toggle-document', mac)})`}
-                >
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      onOpenDocumentClick()
-                    }}
-                    className="qt-chat-toolbar-button qt-doc-open-button"
-                    aria-label={isDocumentModeActive ? 'Open another document' : 'Open document'}
-                  >
-                    <Icon name="pencil" className="w-5 h-5" />
-                  </button>
-                </Tooltip>
-              )}
-
-              {/* Open Terminal button */}
-              {onOpenTerminalClick && !isTerminalModeActive && (
-                <Tooltip content={`Open terminal (${shortcutLabel('salon.toggle-terminal', mac)})`}>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      onOpenTerminalClick()
-                    }}
-                    className="qt-chat-toolbar-button"
-                    aria-label="Open terminal"
-                  >
-                    <Icon name="code" className="w-5 h-5" />
-                  </button>
-                </Tooltip>
-              )}
-            </div>
+            {renderMainToolbar()}
           </div>
+
+          {/* A narrow chat: one Tools button in place of all of the above,
+              drawn only by the container query. */}
+          <ComposerToolsSheet>
+            {(close) => (
+              <div className="flex items-start gap-4">
+                {speakingAs && (
+                  <div className="flex flex-shrink-0" style={{ height: '6rem' }}>
+                    {renderSpeakingAs(close)}
+                  </div>
+                )}
+                <div className="flex flex-col gap-3 min-w-0">
+                  {renderGutterTools(close)}
+                  {renderMainToolbar(close)}
+                </div>
+              </div>
+            )}
+          </ComposerToolsSheet>
 
           {showSource && (
             <textarea

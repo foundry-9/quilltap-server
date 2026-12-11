@@ -226,9 +226,9 @@ export const SETTINGS_CARDS: readonly SettingsCard[] = [
     id: 'composition-mode',
     group: 'composer-display',
     title: 'Composition Mode',
-    description: 'Whether new chats start in composition mode',
+    description: 'Whether new chats start in composition mode, and what Return does on a touch screen',
     persona: 'salon',
-    keywords: ['composition', 'draft', 'compose', 'new chat'],
+    keywords: ['composition', 'draft', 'compose', 'new chat', 'touch', 'phone', 'tablet', 'return', 'enter', 'keyboard'],
     help: 'chat-settings-composer',
   },
   {

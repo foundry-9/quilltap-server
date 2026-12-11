@@ -80,7 +80,7 @@ This document tracks planned features and improvements for Quilltap.
   - [ ] the API's contract as data
   - [ ] server layering and process state
   - [ ] shared utilities
-  - [ ] workspace navigation: titles, address bar, search, narrow screens, shortcuts
+  - [x] workspace navigation: titles, address bar, search, narrow screens, shortcuts — complete 2026-12-10
   - [ ] dialogs, feedback and wording
   - [ ] gates and tooling
 - [x] Refactor 4.12 — seven deep-refactor specs for what the 4.12-dev cycle touched, ranked and with the things examined and left alone — complete 2026-11-29

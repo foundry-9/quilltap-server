@@ -1204,6 +1204,16 @@
   }
 
   /**
+   * The "speaking as" portrait's slot, directly left of the toolbar row. A
+   * narrow chat moves it into the Tools sheet (`_narrow.css`).
+   */
+  .qt-chat-composer-speaking-as {
+    display: flex;
+    align-self: stretch;
+    flex-shrink: 0;
+  }
+
+  /**
    * Horizontal toolbar row - contains gutter tools and main toolbar
    * Arranges items horizontally with the main toolbar buttons closest to textarea
    */

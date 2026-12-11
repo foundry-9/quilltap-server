@@ -37,11 +37,20 @@ The collapsed strip shows one small avatar per participant, sorted by turn order
 1. Move the pointer to the inner edge of the open sidebar, where it meets the conversation. A small grip of three dots appears.
 2. Drag toward the conversation to widen the sidebar, or away from it to narrow it.
 
-The width runs from 240 to 560 pixels, and Quilltap always leaves at least 360 pixels for the conversation. To resize with the keyboard, Tab to the grip and press the left arrow to widen, the right arrow to narrow, **Home** for the narrowest, or **End** for the widest. The width is saved in your browser.
+The width runs from 240 to 560 pixels. On a screen wide enough for the sidebar to sit beside the conversation, Quilltap leaves at least 360 pixels for the conversation. To resize with the keyboard, Tab to the grip and press the left arrow to widen, the right arrow to narrow, **Home** for the narrowest, or **End** for the widest. The width is saved in your browser.
 
-### In a narrow window or split pane
+### In a narrow pane on a wide screen
 
-When the chat's pane is narrower than 640 pixels (a small window, or a narrow pane in the tabbed workspace), the sidebar stays a strip and opens on top of the conversation when you expand it. Clicking elsewhere on the page, or pressing **Escape**, folds it back. Clicking inside a dialog that the sidebar opened does not fold it.
+When the chat's pane is narrower than 640 pixels but the browser window is wider than that (for example, a narrow pane in a split tabbed workspace), the sidebar stays a strip and opens on top of the conversation when you expand it. Clicking elsewhere on the page, or pressing **Escape**, folds it back. Clicking inside a dialog that the sidebar opened does not fold it.
+
+### On a phone or other narrow screen
+
+When the browser window itself is narrower than 640 pixels, as on most phones, there is no strip at all. Instead, a **Participants** button (an icon of two people) appears in the toolbar at the top right of the chat.
+
+1. Tap **Participants**. The sidebar opens over the whole chat, below the toolbar.
+2. To close it, tap **Participants** again, tap the right-pointing arrow in the sidebar header, tap outside the sidebar, or press **Escape**.
+
+The sidebar on a narrow screen always uses the full width, so it cannot be resized. It does not remember being open: it starts closed each time, and it closes if you widen the window past 640 pixels.
 
 ### Which drawer is open
 
@@ -251,7 +260,7 @@ Per-chat settings. Each saves when you change it.
 ## Common Questions and Problems
 
 ### The sidebar is not on screen.
-It may be collapsed into the strip at the right edge. Click the arrow, or any avatar. In a narrow window, expand it from the strip each time you need it.
+It may be collapsed into the strip at the right edge. Click the arrow, or any avatar. In a narrow pane, expand it from the strip each time you need it. On a phone or other screen narrower than 640 pixels there is no strip: tap the **Participants** button in the toolbar at the top right.
 
 ### A character's talkativeness slider changes nothing.
 Talkativeness only affects who lands early in each round. With one AI character, queued characters, or equal values, you may see no difference. The order is set at the start of each round, so a change takes effect from the next round. See [Turn Manager](chat-turn-manager.md).

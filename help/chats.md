@@ -128,6 +128,19 @@ The composer is where you type.
 - A single line break stays a line break, and a blank line starts a new paragraph.
 - To write a code block, start a line with three backticks and a space. Press **Shift+Enter** for each new line. When you are done, press **Shift+Enter** once more for an empty line, then **Enter**. The empty line is removed and you continue in a normal paragraph, unsent.
 
+## Chats on a phone or in a narrow pane
+
+When a chat is narrower than 640 pixels, its layout changes to fit. This happens on a phone, in a narrow browser window, and in a narrow pane of a split tabbed workspace (see [Tabbed Workspace](tabbed-workspace.md)).
+
+- **Messages.** Each message's portrait, name and model badge sit in a line above the message, and the message uses the full width of the chat.
+- **Composer.** The message box takes the width beside the **Send**, raise-hand and **Stop** buttons. The other composer buttons (the attach, image, announcement, letter, dice and **Inform the cast** buttons, the composition-mode and terminal buttons, and your "speaking as" portrait with its established-fact button) move behind one **Tools** button (a wrench icon) to the left of the message box. Tap **Tools** to open them in a panel at the bottom of the screen. Choosing one closes the panel. Tap the close button or press **Escape** to close it without choosing.
+- **Return key.** On a phone or tablet keyboard, **Return** adds a new line and the **Send** button sends. You can change this. See [Composer Settings](chat-settings-composer.md).
+
+When the whole window is narrower than 640 pixels, two more things change:
+
+- The Chat Sidebar's strip of avatars is not shown. Tap the **Participants** button in the toolbar at the top right to open the sidebar over the chat. See [Chat Sidebar](chat-participants.md).
+- The LLM Inspector opens across the full width of the screen.
+
 ## The chat header
 
 - **Title.** It links to the chat's own address, which is handy for opening it in a new tab. By default Quilltap names the chat for you.

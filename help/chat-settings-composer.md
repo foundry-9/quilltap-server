@@ -20,7 +20,23 @@ Composition mode changes what the Enter key does. It suits long, multi-paragraph
 
 The keys must be exactly these: Alt+Enter (Option+Enter on a Mac), for example, does not send. While an input method editor is composing a word (as when typing Chinese or Japanese), Enter finishes the word and does not send. The composer's toolbar buttons show these keys for your computer when you point at them, and every Quilltap shortcut is listed in [Keyboard Shortcuts](keyboard-shortcuts.md).
 
-The **Composition Mode** card has one checkbox, **Start New Chats in Composition Mode**. It is off by default. It only affects chats you create after changing it. In any chat you can still switch modes with the composition-mode button in the composer's toolbar.
+The **Composition Mode** card has two checkboxes. The first, **Start New Chats in Composition Mode**, is off by default. It only affects chats you create after changing it. In any chat you can still switch modes with the composition-mode button in the composer's toolbar. The second is described in the next section.
+
+## Return on a Phone or Tablet Keyboard
+
+An on-screen keyboard on a phone or tablet has no easy way to press Shift+Enter. So on a touch screen, Quilltap treats a chat in chat mode like composition mode for the Return key:
+
+- **Return** adds a new line.
+- The **Send** button sends. A keyboard with Ctrl (or Cmd) also sends with Ctrl+Enter (Cmd+Enter on a Mac), and Ctrl+Shift+Enter still sends an established fact.
+
+This is controlled by the **On touch screens, Return adds a new line** checkbox on the **Composition Mode** card. It is on by default. Turn it off if you want Return to send on your touch screen, as Enter does on a computer.
+
+Some things to know:
+
+- The setting is saved in this browser only. It is not part of your Quilltap data, so it is not in exports or backups, and another browser or device keeps its own choice.
+- Quilltap decides whether you are on a touch screen when you press the key, by asking the browser whether the main pointer is a finger (a "coarse" pointer). A tablet with a keyboard and trackpad attached usually reports a fine pointer, so Return sends there, as on a computer.
+- Computers with a mouse or trackpad are not affected, even if the setting is on.
+- Composition mode works the same on every device: Return adds a new line, and the **Send** button or Ctrl+Enter (Cmd+Enter on a Mac) sends.
 
 In the Salon, the formatting toolbar (bold, italic, headings, the emoji and symbol buttons and so on) appears only while a chat is in composition mode. In that mode the toolbar also has a source toggle. It shows the raw Markdown of your draft in a plain text box. Edit it there if you like. Send sends what you see in the box, and switching the toggle back hands your edits to the rich editor.
 
@@ -178,7 +194,9 @@ With a roleplay template that leaves narration unmarked and puts dialogue in dou
 
 **The emoji or symbol menu does not appear.** Check that **Emoji shortcuts** or **Symbol shortcuts** is on. You need at least two letters after the trigger. The menus do not open inside code, inside formulas, or in the middle of things like `10:30`. If the catalogue cannot load, the menu stays closed and the toolbar picker tells you so.
 
-**Enter sends my message when I want a new line.** The chat is in chat mode. Press Shift+Enter, or switch the chat to composition mode from the toolbar.
+**Enter sends my message when I want a new line.** The chat is in chat mode. Press Shift+Enter, or switch the chat to composition mode from the toolbar. On a phone or tablet, check that **On touch screens, Return adds a new line** is on in the **Composition Mode** card.
+
+**Return adds a new line on my phone, and I want it to send.** Turn off **On touch screens, Return adds a new line** in the **Composition Mode** card. The change applies to this browser only.
 
 **The `/` menu opens when I only wanted a slash.** Press Escape, or turn off **Slash commands**.
 

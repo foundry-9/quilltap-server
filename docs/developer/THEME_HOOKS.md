@@ -2,7 +2,7 @@
 
 <!-- GENERATED FILE — DO NOT EDIT BY HAND. Source: lib/themes/hooks/. Regenerate with `npm run generate:theme-hooks-doc`. -->
 
-The structural hooks a theme's custom CSS may rely on — catalogue version **2**, 236 hooks. Anything not listed here is an implementation detail and may change without notice. The catalogue lives in `lib/themes/hooks/`; `npm run lint` fails when the markup and the catalogue drift apart.
+The structural hooks a theme's custom CSS may rely on — catalogue version **2**, 238 hooks. Anything not listed here is an implementation detail and may change without notice. The catalogue lives in `lib/themes/hooks/`; `npm run lint` fails when the markup and the catalogue drift apart.
 
 ## Conventions
 
@@ -130,6 +130,8 @@ The catalogue version rises by one in any change that removes a hook, removes a 
 | `.qt-chat-composer` | Composer |  |  |  |
 | `.qt-chat-composer-input` | Composer input | `.qt-chat-composer` |  |  |
 | `.qt-chat-composer-send` | Send button | `.qt-chat-composer` |  |  |
+| `.qt-narrow-composer-tools-button` | Composer Tools button (narrow chats). In a chat narrower than 640 pixels (a phone, or a narrow pane of a split) it stands where the gutter tools, the "speaking as" portrait and the composer toolbar were, and opens them in the Tools sheet. Not drawn in a wider chat. | `.qt-chat-composer` |  | `aria-expanded="true"` / `aria-expanded="false"` — The Tools sheet is open |
+| `.qt-narrow-composer-tools-sheet` | Composer Tools sheet (narrow chats). The dialog the Tools button opens at the foot of the window: the gutter tools, the "speaking as" portrait with its established-fact toggle, and the composer toolbar. It wears `qt-dialog` too. | `.qt-dialog-overlay` |  |  |
 | `.qt-chat-toolbar` | Salon toolbar |  |  |  |
 | `.qt-chat-toolbar-button` | Salon toolbar button | `.qt-chat-toolbar` |  | `.qt-chat-toolbar-button-active` — On |
 | `.qt-participant-card` | Participant card. One seat in the participant sidebar. |  |  | `.qt-participant-card-active` — Their turn<br>`.qt-participant-card-inactive` — Absent<br>`.qt-participant-card-silent` — Silent<br>`.qt-participant-card-dangerous` — The chat is Unmoderated |

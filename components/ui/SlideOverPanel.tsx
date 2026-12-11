@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom'
 import { Icon } from '@/components/ui/icon'
 import { useDialogFocus } from '@/hooks/useDialogFocus'
 import { useWorkspaceTabVisible } from '@/components/workspace/workspace-tab-context'
+import { useNarrowLayout } from '@/hooks/useNarrowLayout'
 
 export interface SlideOverPanelProps {
   isOpen: boolean
@@ -19,7 +20,9 @@ export interface SlideOverPanelProps {
 
 /**
  * A reusable slide-over panel that slides in from the right edge of the viewport.
- * Portal-based, matching BaseModal's rendering pattern.
+ * Portal-based, matching BaseModal's rendering pattern. On a narrow viewport
+ * (below 640 pixels, `useNarrowLayout()`) it takes the full width, whatever
+ * `width` the caller asks for.
  *
  * Uses qt-slide-over-overlay/qt-slide-over-panel/qt-slide-over-header CSS classes
  * for full theme compatibility.
@@ -41,6 +44,7 @@ export function SlideOverPanel({
   const tabVisible = useWorkspaceTabVisible()
   const shown = isOpen && tabVisible
   const handleKeyDown = useDialogFocus(panelRef, shown)
+  const narrow = useNarrowLayout()
 
   // Escape key handler
   useEffect(() => {
@@ -81,7 +85,7 @@ export function SlideOverPanel({
         ref={panelRef}
         className={`qt-slide-over-panel ${className}`}
         data-open={shown}
-        style={{ width }}
+        style={{ width: narrow ? '100%' : width }}
         role="dialog"
         aria-modal="true"
         aria-label={ariaLabel || title}

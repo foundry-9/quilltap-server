@@ -52,6 +52,20 @@ describe('the narrow breakpoint', () => {
     ])
   })
 
+  it('keys the Salon\'s insides on the chat\'s own width: one named container, queried by name', () => {
+    const css = read(NARROW_CSS).replace(/\/\*[\s\S]*?\*\//g, '')
+    expect(css).toMatch(/\.qt-chat-layout\s*\{[^}]*container:\s*qt-salon\s*\/\s*inline-size/)
+    const containerPreludes = [...css.matchAll(/@container\b([^{]*)\{/g)].map((m) => m[1].trim())
+    expect(containerPreludes.length).toBeGreaterThan(0)
+    for (const prelude of containerPreludes) expect(prelude).toMatch(/^qt-salon\s/)
+  })
+
+  it('is the width the chat sidebar turns into an overlay at (no private constant)', () => {
+    const sidebar = read('components/chat/ChatSidebar.tsx')
+    expect(sidebar).toContain('NARROW_MAX_WIDTH')
+    expect(sidebar).not.toMatch(/=\s*6[34]\d\b/)
+  })
+
   it('is imported last', () => {
     const imports = [...read('app/styles/qt-components/_index.css').matchAll(/@import\s+"([^"]+)"/g)].map((m) => m[1])
     expect(imports[imports.length - 1]).toBe('./_narrow.css')

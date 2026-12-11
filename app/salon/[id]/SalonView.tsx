@@ -98,6 +98,8 @@ import { entityTabTitle } from '@/lib/workspace/tab-meta'
 import { salonOwnsKeyboard } from './salon-keyboard'
 import { useShortcut, useMacKeyboard } from '@/lib/keyboard/use-shortcut'
 import { shortcutLabel } from '@/lib/keyboard/shortcuts'
+import { useNarrowLayout } from '@/hooks/useNarrowLayout'
+import { OVERLAY_TOGGLE_ATTRIBUTE } from '@/components/chat/sidebar-overlay-dismiss'
 import type { ComposerEditorHandle } from '@/components/chat/lexical/types'
 import {
   ChatComposer,
@@ -1174,14 +1176,43 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- llmCharacterKey is a stable string proxy for the llmCharacters array
   }, [chat?.projectId, chat?.projectName, chat?.title, chat?.conciergeState, chat?.conciergeSetBy, chat?.conciergeReason, chat?.conciergeRefusalCount, chat?.dangerCategories, llmCharacterKey, setLeftContent, visibleStoryBackgroundUrl, hideSalonImages, storyBackgroundFileId, storyBackgroundFilename, setModalImage])
 
-  // Set cost summary and inspector button in toolbar right section
+  // A narrow viewport (below 640 pixels) draws no participant strip: a
+  // Participants button in the toolbar opens the sidebar over the whole pane.
+  // Its open state lives here; widening the window drops it.
+  const narrowViewport = useNarrowLayout()
+  const [participantsOpen, setParticipantsOpen] = useState(false)
+  if (!narrowViewport && participantsOpen) setParticipantsOpen(false)
+  const showParticipantsButton = narrowViewport && modals.showParticipantSidebar
+  const sidebarNarrowViewport = useMemo(
+    () => (narrowViewport ? { open: participantsOpen, onOpenChange: setParticipantsOpen } : undefined),
+    [narrowViewport, participantsOpen],
+  )
+
+  // Set cost summary, inspector button and (narrow) Participants button in toolbar right section
   useEffect(() => {
     const showChatTotals = chatSettings?.tokenDisplaySettings?.showChatTotals
     const showInspectorButton = chatSettings?.llmLoggingSettings?.enabled !== false
 
-    if (showChatTotals || showInspectorButton) {
+    if (showChatTotals || showInspectorButton || showParticipantsButton) {
       setRightContent(
         <div className="flex items-center gap-2">
+          {showParticipantsButton && (
+            <button
+              type="button"
+              onClick={() => setParticipantsOpen((open) => !open)}
+              className={`p-1.5 rounded transition-colors ${
+                participantsOpen
+                  ? 'qt-bg-primary/15 qt-text-brand'
+                  : 'qt-text-secondary hover:qt-text'
+              }`}
+              title="Participants"
+              aria-label="Participants"
+              aria-expanded={participantsOpen}
+              {...{ [OVERLAY_TOGGLE_ATTRIBUTE]: '' }}
+            >
+              <Icon name="users" className="w-4 h-4" />
+            </button>
+          )}
           {showInspectorButton && (
             <button
               type="button"
@@ -1210,7 +1241,7 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
       setRightContent(null)
     }
     return () => setRightContent(null)
-  }, [id, chatSettings?.tokenDisplaySettings?.showChatTotals, chatSettings?.llmLoggingSettings?.enabled, setRightContent, toggleInspector, inspectorOpen, macKeyboard])
+  }, [id, chatSettings?.tokenDisplaySettings?.showChatTotals, chatSettings?.llmLoggingSettings?.enabled, setRightContent, toggleInspector, inspectorOpen, macKeyboard, showParticipantsButton, participantsOpen])
 
   // The cost summary re-reads whenever the transcript grows or shrinks.
   const transcriptLength = messages.length
@@ -1984,6 +2015,7 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
           onReextractMemoriesClick={memoryActions.handleReextractMemories}
           onDeleteChatMemoriesClick={memoryActions.handleDeleteChatMemories}
           chatMemoryCount={chatMemoryCount}
+          narrowViewport={sidebarNarrowViewport}
         />
         </ChatActionsProvider>
       )}

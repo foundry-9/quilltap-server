@@ -14,6 +14,7 @@ import {
 } from 'lexical';
 import { $isCodeNode, type CodeNode } from '@lexical/code';
 import { matchShortcut } from '@/lib/keyboard/shortcuts';
+import { DEFAULT_TOUCH_RETURN, touchReturnAddsNewline, type TouchReturn } from '@/lib/keyboard/touch-return';
 
 /**
  * KeyboardPlugin - Handles keyboard behavior for the chat composer
@@ -21,6 +22,9 @@ import { matchShortcut } from '@/lib/keyboard/shortcuts';
  * Manages two modes, with the chords from the shortcut registry
  * (`lib/keyboard/shortcuts.ts`, the `composer.*` entries):
  * - Chat mode: Enter to submit, Shift+Enter for new line
+ * - Chat mode on a touch keyboard (`lib/keyboard/touch-return.ts`): while the
+ *   pointer is coarse and the browser's setting is `'newline'`, a plain Enter
+ *   adds a new line and Cmd/Ctrl+Enter (or the Send button) submits
  * - Composition mode: Cmd+Enter (Mac) or Ctrl+Enter (non-Mac) to submit
  * - Either mode: Cmd/Ctrl+Shift+Enter submits as established fact
  *
@@ -69,11 +73,17 @@ interface KeyboardPluginProps {
   documentEditingMode: boolean;
   /** Callback to submit the message */
   onSubmit: (opts?: ComposerSubmitOptions) => void;
+  /**
+   * What a plain Enter does in chat mode on a touch keyboard: the browser's
+   * setting (`TouchReturnProvider`). Defaults to `'newline'`.
+   */
+  touchReturn?: TouchReturn;
 }
 
 export default function KeyboardPlugin({
   documentEditingMode,
   onSubmit,
+  touchReturn = DEFAULT_TOUCH_RETURN,
 }: KeyboardPluginProps) {
   const [editor] = useLexicalComposerContext();
 
@@ -122,9 +132,14 @@ export default function KeyboardPlugin({
         return true;
       }
 
-      // `composer.send-composition` (Cmd+Enter / Ctrl+Enter) sends in
-      // composition mode, where a plain Enter starts a new paragraph.
-      if (documentEditingMode) {
+      // On a touch keyboard (asked now, not at mount: a tablet can gain or
+      // lose a keyboard mid-chat) chat mode behaves like composition mode for
+      // Enter, unless this browser's setting says Return sends.
+      const enterAddsNewline = documentEditingMode || touchReturnAddsNewline(touchReturn);
+
+      // `composer.send-composition` (Cmd+Enter / Ctrl+Enter) sends where a
+      // plain Enter starts a new paragraph.
+      if (enterAddsNewline) {
         if (matchShortcut(event, 'composer.send-composition')) {
           event.preventDefault();
           onSubmit();
@@ -148,7 +163,7 @@ export default function KeyboardPlugin({
       handleKeyEnter,
       COMMAND_PRIORITY_HIGH
     );
-  }, [editor, documentEditingMode, onSubmit]);
+  }, [editor, documentEditingMode, onSubmit, touchReturn]);
 
   return null;
 }

@@ -242,6 +242,25 @@ export const SALON_HOOKS: readonly HookDef[] = [
     since: 1,
   },
   {
+    className: 'qt-narrow-composer-tools-button',
+    surface: 'salon',
+    label: 'Composer Tools button (narrow chats)',
+    description:
+      'In a chat narrower than 640 pixels (a phone, or a narrow pane of a split) it stands where the gutter tools, the "speaking as" portrait and the composer toolbar were, and opens them in the Tools sheet. Not drawn in a wider chat.',
+    within: ['qt-chat-composer'],
+    states: [{ kind: 'aria', attribute: 'aria-expanded', values: ['true', 'false'], label: 'The Tools sheet is open' }],
+    since: 2,
+  },
+  {
+    className: 'qt-narrow-composer-tools-sheet',
+    surface: 'salon',
+    label: 'Composer Tools sheet (narrow chats)',
+    description:
+      'The dialog the Tools button opens at the foot of the window: the gutter tools, the "speaking as" portrait with its established-fact toggle, and the composer toolbar. It wears `qt-dialog` too.',
+    within: ['qt-dialog-overlay'],
+    since: 2,
+  },
+  {
     className: 'qt-chat-toolbar',
     surface: 'salon',
     label: 'Salon toolbar',

@@ -14,7 +14,19 @@
  *     pane switch (WorkspaceHost does the hiding; this file lays it out);
  *   - the window is as tall as the visible viewport (--qt-app-height, set
  *     from visualViewport by NarrowLayoutProvider, else 100dvh), so an
- *     on-screen keyboard shrinks the layout and the page itself never scrolls.
+ *     on-screen keyboard shrinks the layout and the page itself never scrolls;
+ *   - the chat's participant strip is not drawn (the Salon's Participants
+ *     button opens the sidebar over the whole pane instead).
+ *
+ * Inside a chat the rules answer to the chat's own width, not the window's:
+ * .qt-chat-layout is the size container `qt-salon`, so a narrow split pane on
+ * a wide window gets the same stacked message row and Tools button as a
+ * phone. The width is the same 639 pixels:
+ *   - a message row puts its avatar and name above the body, which takes the
+ *     row's full width (rows are measured by the virtualizer's ResizeObserver,
+ *     so a rotation or a pane drag re-measures them);
+ *   - the composer's gutter tools, "speaking as" portrait and toolbar give way
+ *     to one Tools button, whose sheet (portalled to <body>) holds them all.
  */
 
 @layer components {
@@ -32,6 +44,66 @@
      group claim spare room; it behaves as the empty group always has. */
   .qt-page-toolbar-left:has(> .qt-narrow-menu-button:only-child) {
     flex: 0 1 auto;
+  }
+
+  /* The Salon is a size container, so its insides can answer to the chat's
+     own width (a phone, or a narrow pane of a split on a wide window). */
+  .qt-chat-layout {
+    container: qt-salon / inline-size;
+  }
+
+  /* The composer's Tools button: drawn only in a narrow chat (below). */
+  .qt-narrow-composer-tools-button {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    align-self: flex-end;
+    flex-shrink: 0;
+    width: 2.75rem;
+    height: 2.75rem;
+    padding: 0;
+    cursor: pointer;
+    border-radius: var(--qt-button-radius);
+    border: 1px solid var(--qt-chat-toolbar-button-border);
+    background: color-mix(in srgb, var(--color-muted) 30%, transparent);
+    color: var(--qt-chat-toolbar-button-fg);
+    transition: var(--qt-button-transition);
+  }
+
+  .qt-narrow-composer-tools-button:hover,
+  .qt-narrow-composer-tools-button[aria-expanded="true"] {
+    background: color-mix(in srgb, var(--color-muted) 60%, transparent);
+  }
+
+  .qt-narrow-composer-tools-button:focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+
+  /* The Tools sheet: a BaseModal portalled to <body>, so it is outside the
+     container and styled at any width. It sits at the foot of the window. */
+  .qt-dialog-overlay:has(> .qt-narrow-composer-tools-sheet) {
+    align-items: flex-end;
+  }
+
+  .qt-narrow-composer-tools-sheet {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .qt-narrow-composer-tools-sheet .qt-composer-gutter-tools {
+    grid-template-columns: repeat(4, auto);
+    justify-content: start;
+    gap: 0.5rem;
+  }
+
+  .qt-narrow-composer-tools-sheet .qt-composer-gutter-button {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+
+  .qt-narrow-composer-tools-sheet .qt-chat-toolbar {
+    flex-direction: row;
+    flex-wrap: wrap;
   }
 
   /* The pane switch: only rendered on a narrow split, at the end of the
@@ -181,6 +253,112 @@
     .qt-workspace-pane-chrome > .qt-tab-strip {
       flex: 1 1 auto;
       min-width: 0;
+    }
+
+    /* --- The Salon's side panels ---------------------------------------- */
+
+    /* No participant strip: the Participants button in the tab toolbar opens
+       the sidebar, which covers the whole pane (not the toolbar above it). */
+    .qt-chat-sidebar-collapsed {
+      display: none;
+    }
+
+    .qt-chat-sidebar.qt-chat-sidebar-overlay {
+      left: 0;
+      width: 100%;
+      box-shadow: none;
+      border-left: none;
+    }
+
+    .qt-chat-sidebar-overlay .qt-chat-sidebar-resizer {
+      display: none;
+    }
+  }
+
+  /* ==========================================================================
+     A NARROW CHAT (the chat's own width, not the window's)
+     ========================================================================== */
+
+  @container qt-salon (max-width: 639px) {
+    .qt-chat-messages {
+      padding-left: 0.75rem;
+      padding-right: 0.75rem;
+    }
+
+    /* --- The message row: avatar and name above, the body full width ------ */
+
+    .qt-chat-message-row,
+    .qt-chat-message-row-tool {
+      width: 100%;
+    }
+
+    .qt-chat-message-row {
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+
+    .qt-chat-message-row-assistant {
+      align-items: flex-start;
+    }
+
+    /* A user's avatar follows the body in the markup; it still goes on top. */
+    .qt-chat-message-row-user {
+      flex-direction: column-reverse;
+      align-items: flex-end;
+    }
+
+    .qt-chat-message-row > .qt-chat-message-body {
+      flex: none;
+      width: 100%;
+    }
+
+    /* The avatar column becomes a header line: a small portrait, then the
+       name and title beside it, then what the character carries and the
+       model badge. The !important marks override the portrait's inline size
+       and the Avatar's own utility classes, which outrank this layer. */
+    .qt-chat-message-row .qt-chat-desktop-avatar {
+      display: flex;
+      flex-direction: row;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.25rem 0.5rem;
+      max-width: 100%;
+    }
+
+    .qt-chat-message-row .qt-chat-desktop-avatar > * {
+      width: auto !important;
+    }
+
+    .qt-chat-message-row .qt-chat-desktop-avatar > :first-child {
+      flex-direction: row !important;
+      align-items: center !important;
+      gap: 0.5rem !important;
+    }
+
+    .qt-chat-message-row .qt-chat-desktop-avatar .qt-avatar-image {
+      width: 2.5rem !important;
+      height: 3.125rem !important;
+    }
+
+    .qt-chat-message-row .qt-chat-desktop-avatar .qt-avatar-image.rounded-full {
+      height: 2.5rem !important;
+    }
+
+    .qt-chat-message-row .qt-chat-desktop-avatar .qt-avatar-labels {
+      margin-top: 0 !important;
+      text-align: left !important;
+    }
+
+    /* --- The composer: the input takes the row beside Send, raise-hand and
+       Stop; everything else is behind the Tools button ----------------- */
+
+    .qt-chat-composer-speaking-as,
+    .qt-chat-toolbar-row {
+      display: none;
+    }
+
+    .qt-narrow-composer-tools-button {
+      display: inline-flex;
     }
   }
 }
