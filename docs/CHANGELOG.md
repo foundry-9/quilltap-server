@@ -6,6 +6,10 @@
 
 > **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
 
+#### Docs: the 4.17.0 release notes, caught up
+
+- `docs/releases/4.17.0.md` (still a draft) now covers stages 12 and 13 of the 4.17 refactor and the Carina answer guards: refusals that say what was wrong, Carina's length cap and gibberish check, the one-per-server bookkeeping and the plugin route and `dispose()` fixes, response types in the API schema, and the error-body shape. The Upgrading section's image-generation line now says the code is a top-level `code`, not `details.code`.
+
 #### The error-message codemod, part 12e, and the ESLint rule (S11.P12)
 
 - Changed: the same rewrite in `components/` and `hooks/`: 151 sites in 85 files by the codemod (67 `String(e)` fallbacks, 84 literal fallbacks), and eight by hand whose fallback is a variable (`useAgentStreamRun`, `useInventoryItemActions`, `item-tier.ts`, `DraftList`, `WardrobeBrowser` twice, `useAutonomousRoomAction`) or the value itself (`import-from-image-modal.tsx`'s warning). A thrown string now shows itself in those toasts where a fixed message was shown.
