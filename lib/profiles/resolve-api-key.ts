@@ -64,6 +64,19 @@ function keyFactsFor(profile: StoredKeyedProfile): ProviderKeyFacts | null {
 }
 
 /**
+ * Whether the stored profile must carry a key, with the plugins installed
+ * now: not when its kind says the row needs none (a Courier connection
+ * profile), otherwise when its provider requires one or no installed plugin
+ * answers to it. Key association asks this before it offers a key.
+ */
+export function storedProfileNeedsKey<P extends StoredKeyedProfile>(
+  profile: P,
+  rule?: ProfileKeyRule<P> | null,
+): boolean {
+  return profileNeedsKey(profile, keyFactsFor(profile), rule)
+}
+
+/**
  * Whether the stored profile can be used with the plugins installed now: it
  * carries a key, or its provider (as the catalogue knows it) needs none.
  */

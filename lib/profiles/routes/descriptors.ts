@@ -71,6 +71,7 @@ import { listProviderFacts, listProviderNames, providerAttachmentMimeTypes } fro
 import { listProviderModels, probeProvider } from '@/lib/plugins/provider-door';
 import { providerRegistry } from '@/lib/plugins/provider-registry';
 import { pickProfile } from '@/lib/profiles/pick';
+import { connectionProfileBase, embeddingProfileBase, imageProfileBase, isCourierProfile } from '@/lib/profiles/kind-descriptors';
 import { compareTitles } from '@/lib/utils/title-sort';
 import type { ProviderOptionsSchema } from '@quilltap/plugin-sdk';
 import type { EmbeddingProfileListRow, ImageProfileListRow } from '@/lib/api/contract/responses/profiles';
@@ -99,11 +100,6 @@ function defaultFirstThenNewest(a: { isDefault: boolean; createdAt: string }, b:
 // ============================================================================
 
 const CONNECTION_LOG = '[Connection Profiles v1]';
-
-/** A Courier profile is carried by hand to an external LLM: it needs no key and reaches no address. */
-function isCourierProfile(profile: { transport?: string | null }): boolean {
-  return (profile.transport ?? 'api') === 'courier';
-}
 
 /**
  * Test connection settings — kept for scripts and agents; an adapter over the
@@ -325,7 +321,7 @@ export const connectionProfileKind: ProfileKindDescriptor<ConnectionProfile, Con
   kind: 'connection',
   contract: { collection: API['/api/v1/connection-profiles'], item: API['/api/v1/connection-profiles/[id]'] },
   logPrefix: CONNECTION_LOG,
-  repo: (repos) => repos.connections,
+  repo: connectionProfileBase.repo,
   createSchema: ConnectionProfileCreateSchema,
   updateSchema: ConnectionProfileUpdateSchema,
   // `null` for the image cap or the verbatim window means "not sent": both columns always hold a number.
@@ -335,7 +331,7 @@ export const connectionProfileKind: ProfileKindDescriptor<ConnectionProfile, Con
     update: ['references', 'apiKey', 'name'],
   },
   checkReferences: (input, ctx, existing) => checkConnectionFallback(input, ctx, existing?.id),
-  keyless: isCourierProfile,
+  keyless: connectionProfileBase.keyless,
 
   async prepareCreate(input, { repos }) {
     const isCourier = isCourierProfile(input);
@@ -699,7 +695,7 @@ export const imageProfileKind: ProfileKindDescriptor<ImageProfile, ImageProfileC
   kind: 'image',
   contract: { collection: API['/api/v1/image-profiles'], item: API['/api/v1/image-profiles/[id]'] },
   logPrefix: IMAGE_LOG,
-  repo: (repos) => repos.imageProfiles,
+  repo: imageProfileBase.repo,
   createSchema: ImageProfileCreateSchema,
   updateSchema: ImageProfileUpdateSchema,
   checks: {
@@ -1111,7 +1107,7 @@ export const embeddingProfileKind: ProfileKindDescriptor<EmbeddingProfile, Embed
   kind: 'embedding',
   contract: { collection: API['/api/v1/embedding-profiles'], item: API['/api/v1/embedding-profiles/[id]'] },
   logPrefix: EMBEDDING_LOG,
-  repo: (repos) => repos.embeddingProfiles,
+  repo: embeddingProfileBase.repo,
   createSchema: EmbeddingProfileCreateSchema,
   updateSchema: EmbeddingProfileUpdateSchema,
   checks: {

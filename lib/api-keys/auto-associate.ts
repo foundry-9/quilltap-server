@@ -1,68 +1,53 @@
 /**
  * API Key Auto-Association Utility
  *
- * Automatically associates new API keys with profiles that need them.
- * This runs after API key import or creation to link keys with
- * connection profiles, image generation profiles, and embedding profiles
- * that are missing valid API keys.
+ * Automatically associates API keys with profiles that need them: after a key
+ * is created or imported (the new keys only), and on the Settings tabs' sweep
+ * (every stored key). Both run the one association loop
+ * (`associateKeysOfKind`, `lib/profiles/transfer.ts`) over every profile kind
+ * in turn; they differ only in which key they offer a profile.
+ *
+ * A profile is offered a key when its row needs one (`storedProfileNeedsKey`:
+ * its provider requires a key, or no installed plugin answers to it; never a
+ * Courier connection profile) and it has none that is stored. A key is
+ * offered when it is active and was saved for the profile's provider, by the
+ * catalogue's one comparison (`isSameProvider`): a legacy provider name and
+ * the name it resolves to are one provider, and case is ignored.
  *
  * @module api-keys/auto-associate
  */
 
 import { logger } from '@/lib/logger';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 import { getRepositories } from '@/lib/repositories/factory';
-import { requiresApiKey } from '@/lib/plugins/provider-validation';
-import type { ApiKey, ConnectionProfile, ImageProfile, EmbeddingProfile } from '@/lib/schemas/types';
+import { isSameProvider } from '@/lib/plugins/provider-catalogue';
+import { PROFILE_KINDS } from '@/lib/profiles/kinds';
+import { profileKindBase } from '@/lib/profiles/kind-descriptors';
+import { associateKeysOfKind, type KeyAssociation, type KeyAssociationOutcome, type KeyOffer } from '@/lib/profiles/transfer';
+import type { ApiKey } from '@/lib/schemas/types';
 
 /**
  * Result of an auto-association operation
  */
-export interface ProfileAssociation {
-  profileId: string;
-  profileName: string;
-  profileType: 'connection' | 'image' | 'embedding';
-  keyId: string;
-  keyLabel: string;
-}
+export type ProfileAssociation = KeyAssociation;
 
 /**
  * Result of the auto-associate function
  */
-export interface AutoAssociateResult {
-  associations: ProfileAssociation[];
-  errors: string[];
-}
+export type AutoAssociateResult = KeyAssociationOutcome;
 
 /**
- * Check if a profile needs an API key based on its provider
- */
-function profileNeedsApiKey(provider: string): boolean {
-  // Use the provider validation utility to check if API key is required
-  // This checks the provider registry for accurate requirements
-  return requiresApiKey(provider);
-}
-
-/**
- * Check if an API key ID is valid (exists in the provided key list)
- */
-function isValidApiKeyId(apiKeyId: string | null | undefined, apiKeys: ApiKey[]): boolean {
-  if (!apiKeyId) return false;
-  return apiKeys.some(key => key.id === apiKeyId);
-}
-
-/**
- * Find a matching API key for a profile based on provider
- * Returns the first matching key from the new keys that matches the profile's provider
+ * The first of the new keys, in the order given, that is active and was
+ * saved for the provider.
  */
 function findMatchingKey(
   profileProvider: string,
   newKeyIds: string[],
   allApiKeys: ApiKey[]
 ): ApiKey | null {
-  // Get the new keys that match the profile provider
   for (const keyId of newKeyIds) {
     const key = allApiKeys.find(k => k.id === keyId);
-    if (key && key.provider === profileProvider && key.isActive) {
+    if (key && key.isActive && isSameProvider(key.provider, profileProvider)) {
       return key;
     }
   }
@@ -70,180 +55,88 @@ function findMatchingKey(
 }
 
 /**
- * Find any available matching key for a profile based on provider
- * Returns the first active key that matches the profile's provider
+ * The first stored key that is active and was saved for the provider.
  */
 function findAnyMatchingKey(
   profileProvider: string,
   allApiKeys: ApiKey[]
 ): ApiKey | null {
-  // Get the first active key that matches the profile provider
-  return allApiKeys.find(key => key.provider === profileProvider && key.isActive) || null;
+  return allApiKeys.find(key => key.isActive && isSameProvider(key.provider, profileProvider)) || null;
+}
+
+/**
+ * Read every kind's profiles, then run the association loop over each kind
+ * in turn. A failed read stops the run before anything is written.
+ */
+async function associateAcrossKinds(
+  offer: KeyOffer,
+  logContext: string,
+  result: AutoAssociateResult
+): Promise<void> {
+  const repos = getRepositories();
+  const bases = PROFILE_KINDS.map(profileKindBase);
+  const profileLists = await Promise.all(bases.map((base) => base.repo(repos).findAll()));
+  for (const [index, base] of bases.entries()) {
+    const outcome = await associateKeysOfKind(base, offer, profileLists[index], { repos, logContext });
+    result.associations.push(...outcome.associations);
+    result.errors.push(...outcome.errors);
+  }
+}
+
+/** Name a failure that stopped the whole run. */
+function noteRunFailure(result: AutoAssociateResult, error: unknown, logContext: string): AutoAssociateResult {
+  const message = `Failed to auto-associate API keys: ${getErrorMessage(error)}`;
+  result.errors.push(message);
+  logger.error(message, { context: logContext }, toError(error));
+  return result;
 }
 
 /**
  * Auto-associate profiles with any available API keys
  *
- * This function is called on settings tab navigation to ensure
- * any profiles without valid API keys get associated with matching keys.
- * It goes through all connection profiles, image profiles, and embedding profiles
- * for the user and links any that:
- * 1. Require an API key (based on their provider)
- * 2. Either have no apiKeyId or have an apiKeyId referencing a non-existent key
- * 3. Have a matching provider to any available key
+ * Called on settings tab navigation so that any profile without a valid API
+ * key is linked to the first active stored key of its provider.
  *
  * @returns Result containing successful associations and any errors
  */
 export async function autoAssociateAllKeys(
 ): Promise<AutoAssociateResult> {
+  const logContext = 'auto-associate.autoAssociateAllKeys';
   const result: AutoAssociateResult = {
     associations: [],
     errors: [],
   };
   try {
-    const repos = getRepositories();
-
-    // Get all API keys for the user
-    const allApiKeys = await repos.connections.getApiKeys();
+    const allApiKeys = await getRepositories().connections.getApiKeys();
 
     if (!allApiKeys.length) {
       return result;
     }
 
-    // Get all profiles
-    const [connectionProfiles, imageProfiles, embeddingProfiles] = await Promise.all([
-      repos.connections.findAll(),
-      repos.imageProfiles.findAll(),
-      repos.embeddingProfiles.findAll(),
-    ]);
-    // Process connection profiles
-    for (const profile of connectionProfiles) {
-      try {
-        if (profileNeedsApiKey(profile.provider) &&
-            !isValidApiKeyId(profile.apiKeyId, allApiKeys)) {
-          const matchingKey = findAnyMatchingKey(profile.provider, allApiKeys);
-          if (matchingKey) {
-            await repos.connections.update(profile.id, { apiKeyId: matchingKey.id });
-            result.associations.push({
-              profileId: profile.id,
-              profileName: profile.name,
-              profileType: 'connection',
-              keyId: matchingKey.id,
-              keyLabel: matchingKey.label,
-            });
-            logger.info('Auto-associated connection profile with API key', {
-              context: 'auto-associate.autoAssociateAllKeys',
-              profileId: profile.id,
-              profileName: profile.name,
-              keyId: matchingKey.id,
-              keyLabel: matchingKey.label,
-            });
-          }
-        }
-      } catch (error) {
-        const message = `Failed to auto-associate connection profile "${profile.name}": ${error instanceof Error ? error.message : 'Unknown error'}`;
-        result.errors.push(message);
-        logger.error(message, {
-          context: 'auto-associate.autoAssociateAllKeys',
-          profileId: profile.id,
-        }, error instanceof Error ? error : undefined);
-      }
-    }
-
-    // Process image profiles
-    for (const profile of imageProfiles) {
-      try {
-        if (profileNeedsApiKey(profile.provider) &&
-            !isValidApiKeyId(profile.apiKeyId, allApiKeys)) {
-          const matchingKey = findAnyMatchingKey(profile.provider, allApiKeys);
-          if (matchingKey) {
-            await repos.imageProfiles.update(profile.id, { apiKeyId: matchingKey.id });
-            result.associations.push({
-              profileId: profile.id,
-              profileName: profile.name,
-              profileType: 'image',
-              keyId: matchingKey.id,
-              keyLabel: matchingKey.label,
-            });
-            logger.info('Auto-associated image profile with API key', {
-              context: 'auto-associate.autoAssociateAllKeys',
-              profileId: profile.id,
-              profileName: profile.name,
-              keyId: matchingKey.id,
-              keyLabel: matchingKey.label,
-            });
-          }
-        }
-      } catch (error) {
-        const message = `Failed to auto-associate image profile "${profile.name}": ${error instanceof Error ? error.message : 'Unknown error'}`;
-        result.errors.push(message);
-        logger.error(message, {
-          context: 'auto-associate.autoAssociateAllKeys',
-          profileId: profile.id,
-        }, error instanceof Error ? error : undefined);
-      }
-    }
-
-    // Process embedding profiles
-    for (const profile of embeddingProfiles) {
-      try {
-        if (profileNeedsApiKey(profile.provider) &&
-            !isValidApiKeyId(profile.apiKeyId, allApiKeys)) {
-          const matchingKey = findAnyMatchingKey(profile.provider, allApiKeys);
-          if (matchingKey) {
-            await repos.embeddingProfiles.update(profile.id, { apiKeyId: matchingKey.id });
-            result.associations.push({
-              profileId: profile.id,
-              profileName: profile.name,
-              profileType: 'embedding',
-              keyId: matchingKey.id,
-              keyLabel: matchingKey.label,
-            });
-            logger.info('Auto-associated embedding profile with API key', {
-              context: 'auto-associate.autoAssociateAllKeys',
-              profileId: profile.id,
-              profileName: profile.name,
-              keyId: matchingKey.id,
-              keyLabel: matchingKey.label,
-            });
-          }
-        }
-      } catch (error) {
-        const message = `Failed to auto-associate embedding profile "${profile.name}": ${error instanceof Error ? error.message : 'Unknown error'}`;
-        result.errors.push(message);
-        logger.error(message, {
-          context: 'auto-associate.autoAssociateAllKeys',
-          profileId: profile.id,
-        }, error instanceof Error ? error : undefined);
-      }
-    }
+    await associateAcrossKinds(
+      { stored: allApiKeys, pick: (provider) => findAnyMatchingKey(provider, allApiKeys) },
+      logContext,
+      result
+    );
 
     logger.info('API key auto-association (all keys) complete', {
-      context: 'auto-associate.autoAssociateAllKeys',
+      context: logContext,
       associations: result.associations.length,
       errors: result.errors.length,
     });
 
     return result;
   } catch (error) {
-    const message = `Failed to auto-associate API keys: ${error instanceof Error ? error.message : 'Unknown error'}`;
-    result.errors.push(message);
-    logger.error(message, {
-      context: 'auto-associate.autoAssociateAllKeys',
-    }, error instanceof Error ? error : undefined);
-    return result;
+    return noteRunFailure(result, error, logContext);
   }
 }
 
 /**
  * Auto-associate new API keys with profiles that need them
  *
- * This function is called after API keys are imported or created.
- * It goes through all connection profiles, image profiles, and embedding profiles
- * for the user and links any that:
- * 1. Require an API key (based on their provider)
- * 2. Either have no apiKeyId or have an apiKeyId referencing a non-existent key
- * 3. Have a matching provider to one of the new keys
+ * Called after API keys are imported or created: any profile without a valid
+ * API key is linked to the first of the new keys, in the order given, that
+ * is active and was saved for its provider.
  *
  * @param newKeyIds - IDs of newly created/imported API keys
  * @returns Result containing successful associations and any errors
@@ -251,6 +144,7 @@ export async function autoAssociateAllKeys(
 export async function autoAssociateApiKeys(
   newKeyIds: string[]
 ): Promise<AutoAssociateResult> {
+  const logContext = 'auto-associate.autoAssociateApiKeys';
   const result: AutoAssociateResult = {
     associations: [],
     errors: [],
@@ -261,137 +155,28 @@ export async function autoAssociateApiKeys(
   }
 
   logger.info('Starting API key auto-association', {
-    context: 'auto-associate.autoAssociateApiKeys',
+    context: logContext,
     newKeyCount: newKeyIds.length,
   });
 
   try {
-    const repos = getRepositories();
+    // Every stored key, to tell a valid reference from a dangling one.
+    const allApiKeys = await getRepositories().connections.getApiKeys();
 
-    // Get all API keys for the user (to check for valid references)
-    const allApiKeys = await repos.connections.getApiKeys();
-
-    // Get all profiles
-    const [connectionProfiles, imageProfiles, embeddingProfiles] = await Promise.all([
-      repos.connections.findAll(),
-      repos.imageProfiles.findAll(),
-      repos.embeddingProfiles.findAll(),
-    ]);
-    // Process connection profiles
-    for (const profile of connectionProfiles) {
-      try {
-        if (profileNeedsApiKey(profile.provider) &&
-            !isValidApiKeyId(profile.apiKeyId, allApiKeys)) {
-          const matchingKey = findMatchingKey(profile.provider, newKeyIds, allApiKeys);
-          if (matchingKey) {
-            await repos.connections.update(profile.id, { apiKeyId: matchingKey.id });
-            result.associations.push({
-              profileId: profile.id,
-              profileName: profile.name,
-              profileType: 'connection',
-              keyId: matchingKey.id,
-              keyLabel: matchingKey.label,
-            });
-            logger.info('Auto-associated connection profile with API key', {
-              context: 'auto-associate.autoAssociateApiKeys',
-              profileId: profile.id,
-              profileName: profile.name,
-              keyId: matchingKey.id,
-              keyLabel: matchingKey.label,
-            });
-          }
-        }
-      } catch (error) {
-        const message = `Failed to auto-associate connection profile "${profile.name}": ${error instanceof Error ? error.message : 'Unknown error'}`;
-        result.errors.push(message);
-        logger.error(message, {
-          context: 'auto-associate.autoAssociateApiKeys',
-          profileId: profile.id,
-        }, error instanceof Error ? error : undefined);
-      }
-    }
-
-    // Process image profiles
-    for (const profile of imageProfiles) {
-      try {
-        if (profileNeedsApiKey(profile.provider) &&
-            !isValidApiKeyId(profile.apiKeyId, allApiKeys)) {
-          const matchingKey = findMatchingKey(profile.provider, newKeyIds, allApiKeys);
-          if (matchingKey) {
-            await repos.imageProfiles.update(profile.id, { apiKeyId: matchingKey.id });
-            result.associations.push({
-              profileId: profile.id,
-              profileName: profile.name,
-              profileType: 'image',
-              keyId: matchingKey.id,
-              keyLabel: matchingKey.label,
-            });
-            logger.info('Auto-associated image profile with API key', {
-              context: 'auto-associate.autoAssociateApiKeys',
-              profileId: profile.id,
-              profileName: profile.name,
-              keyId: matchingKey.id,
-              keyLabel: matchingKey.label,
-            });
-          }
-        }
-      } catch (error) {
-        const message = `Failed to auto-associate image profile "${profile.name}": ${error instanceof Error ? error.message : 'Unknown error'}`;
-        result.errors.push(message);
-        logger.error(message, {
-          context: 'auto-associate.autoAssociateApiKeys',
-          profileId: profile.id,
-        }, error instanceof Error ? error : undefined);
-      }
-    }
-
-    // Process embedding profiles
-    for (const profile of embeddingProfiles) {
-      try {
-        if (profileNeedsApiKey(profile.provider) &&
-            !isValidApiKeyId(profile.apiKeyId, allApiKeys)) {
-          const matchingKey = findMatchingKey(profile.provider, newKeyIds, allApiKeys);
-          if (matchingKey) {
-            await repos.embeddingProfiles.update(profile.id, { apiKeyId: matchingKey.id });
-            result.associations.push({
-              profileId: profile.id,
-              profileName: profile.name,
-              profileType: 'embedding',
-              keyId: matchingKey.id,
-              keyLabel: matchingKey.label,
-            });
-            logger.info('Auto-associated embedding profile with API key', {
-              context: 'auto-associate.autoAssociateApiKeys',
-              profileId: profile.id,
-              profileName: profile.name,
-              keyId: matchingKey.id,
-              keyLabel: matchingKey.label,
-            });
-          }
-        }
-      } catch (error) {
-        const message = `Failed to auto-associate embedding profile "${profile.name}": ${error instanceof Error ? error.message : 'Unknown error'}`;
-        result.errors.push(message);
-        logger.error(message, {
-          context: 'auto-associate.autoAssociateApiKeys',
-          profileId: profile.id,
-        }, error instanceof Error ? error : undefined);
-      }
-    }
+    await associateAcrossKinds(
+      { stored: allApiKeys, pick: (provider) => findMatchingKey(provider, newKeyIds, allApiKeys) },
+      logContext,
+      result
+    );
 
     logger.info('API key auto-association complete', {
-      context: 'auto-associate.autoAssociateApiKeys',
+      context: logContext,
       associations: result.associations.length,
       errors: result.errors.length,
     });
 
     return result;
   } catch (error) {
-    const message = `Failed to auto-associate API keys: ${error instanceof Error ? error.message : 'Unknown error'}`;
-    result.errors.push(message);
-    logger.error(message, {
-      context: 'auto-associate.autoAssociateApiKeys',
-    }, error instanceof Error ? error : undefined);
-    return result;
+    return noteRunFailure(result, error, logContext);
   }
 }

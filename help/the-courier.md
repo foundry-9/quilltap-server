@@ -63,7 +63,7 @@ It does not contain:
 
 - **Tools.** The outside LLM cannot reach back into Quilltap, so during a Courier turn the character cannot change clothes, search the help pages, edit documents or roll dice. Any tools the outside app has of its own are separate.
 - **Images and files as such.** Attachments are listed as download links only. Pasting image data back is not supported. Only the reply text is saved.
-- **API keys or secrets.** A Courier profile has none.
+- **API keys or secrets.** A Courier profile has none. Adding or importing a key for the same provider does not link it to a Courier profile.
 
 Token usage is not recorded for Courier turns, because Quilltap has no usage numbers to read.
 

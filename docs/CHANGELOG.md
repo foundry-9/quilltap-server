@@ -6,6 +6,17 @@
 
 > **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
 
+#### One import, restore and key-association loop for the three profile kinds (S5.P10)
+
+- Fixed: adding, importing or sweeping API keys no longer links a key to a connection profile that uses the Courier. Key association used to check only whether the profile's provider needs a key, so a Courier profile for OpenAI, say, was given an OpenAI key it never sends.
+- Changed: `.qtap` import, backup restore and API key auto-association each run one loop over the three profile kinds (`importProfilesOfKind`, `restoreProfilesOfKind` and `associateKeysOfKind` in `lib/profiles/transfer.ts`) in place of three copies (six for association). What each writes, counts, warns and answers is otherwise unchanged. The insert policy and its tally stay with the import and the restore, which pass them in.
+- Changed: "does this profile need a key" in key association is `storedProfileNeedsKey` (`lib/profiles/resolve-api-key.ts`, over `profileNeedsKey`), not `requiresApiKey`. It reads the provider catalogue, so a legacy provider name is answered by its plugin; for every bundled plugin the answer is the same as before.
+- Changed: key association decides whether a key was saved for a profile's provider with `isSameProvider`, the comparison a profile save and the provider door use. A key saved for a provider is now offered to a profile stored under that provider's legacy name (a `GOOGLE` key to an image profile still stored as `GOOGLE_IMAGEN`), and letter case is ignored. Before, the names had to match exactly.
+- Added: `lib/profiles/kind-descriptors.ts` (domain layer): each kind's repository, bundle key, keyless rule (`isCourierProfile`, moved from the route descriptors) and legacy-field seeding, stated once. The route descriptors take the repository and keyless rule from it.
+- Changed: a failure message for a value thrown that is not an `Error` now carries that value's text (`getErrorMessage`) instead of "Unknown error".
+- Tests: `__tests__/unit/lib/profiles/transfer.test.ts` (import and association, written before the change; the two Courier cases failed before it) and `transfer-restore.test.ts`; `profile-kernel-chokepoints.test.ts` gains the transfer half (no profile write of their own in `lib/import/`, `lib/backup/` and `lib/api-keys/`, the seeding named only by the kind descriptors, no kind branch in the loops).
+- Docs: `help/api-keys-settings.md`, `help/the-courier.md`; §9 of `docs/developer/features/refactor-4-17-profile-kernel.md`.
+
 #### One route factory for the three profile kinds (S5.P9)
 
 - Changed: an image or embedding profile saved (created, or updated with an `apiKeyId`) with an API key stored for another provider is refused with 400 `API key provider does not match profile provider`, as connection profiles already were. A key that does not exist is still a 404. The image and embedding editors only offer keys for the chosen provider, so this reaches API callers; the help pages say what to do.

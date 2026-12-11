@@ -27,8 +27,10 @@ import {
   isMountIndexDegraded,
 } from '@/lib/database/backends/sqlite/mount-index-client';
 import { TextReplacementRuleConflictError } from '@/lib/database/repositories';
-import { normalizeProfileName, makeUniqueProfileName } from '@/lib/profiles/names';
-import { seedLegacyConnectionProfileFields } from '@/lib/llm/connection-profile-legacy-fields';
+import { PROFILE_KINDS, type ProfileKind } from '@/lib/profiles/kinds';
+import { profileKindBase } from '@/lib/profiles/kind-descriptors';
+import { restoreProfilesOfKind } from '@/lib/profiles/transfer';
+import type { DefaultableProfile } from '@/lib/database/repositories/defaultable-profile.repository';
 import { memoryIndex } from '@/lib/memory/index-store';
 import { reconcileEmbeddingDimensions } from '@/lib/startup/reconcile-embedding-dimensions';
 import { enqueueEmbeddingReindexAll } from '@/lib/background-jobs/queue-service';
@@ -214,85 +216,17 @@ export async function restore(
         repos.tags.create({ ...tagData, nameLower: tagData.nameLower || tagData.name.toLowerCase() }, { id: tag.id, ...archivedTimestamps(tag) }));
     }
 
-    // A restored profile's default flag (#512). Replace mode emptied the
-    // destination first, so the archive's own flags stand; Import as New Data
-    // (new-account) restores beside the instance's own profiles, which keep
-    // their defaults, so nothing it brings arrives as the default.
-    const restoredDefaultFlag = (profile: { id: string; isDefault?: boolean }): { isDefault?: boolean } => {
-      if (mode !== 'new-account') return {};
-      if (profile.isDefault) {
-        moduleLogger.debug('Restored profile arrives as not default (new-account)', { profileId: profile.id });
-      }
-      return { isDefault: false };
-    };
-
-    // Profile names are unique within each kind (one unique index per
-    // table). Pre-migration backups can carry duplicate names, and merge
-    // restores can collide with existing profiles — every profile restore
-    // claims a free name (" (2)", " (3)" …) rather than letting the
-    // constraint drop the profile. The taken set starts from what the
-    // destination already holds (nothing, in replace mode) and grows as rows
-    // land.
-    const claimProfileName = (taken: Set<string>, kind: string, profileId: string, wanted: string): string => {
-      const uniqueName = makeUniqueProfileName(wanted, taken);
-      if (uniqueName !== wanted) {
-        moduleLogger.debug('Renamed profile on restore to avoid a name collision', {
-          kind,
-          profileId,
-          from: wanted,
-          to: uniqueName,
-        });
-      }
-      taken.add(normalizeProfileName(uniqueName));
-      return uniqueName;
-    };
-    const takenNamesOf = (rows: Array<{ name: string }>) => new Set(rows.map((p) => normalizeProfileName(p.name)));
-
-    // 2. Connection profiles (no entity dependencies, but have tag refs).
-    const takenConnectionNames = takenNamesOf(await repos.connections.findAll());
-    const connectionProfileTally = new OutcomeTally();
-    for (const profile of data.connectionProfiles) {
-      await restoreRow(connectionProfileTally, 'connection profile', profile.name, profile.id, async () => {
-        const { createdAt, updatedAt, apiKeyId, ...rawProfileData } = withoutLegacyOwner(profile);
-        // Note: apiKeyId is not restored as API keys are encrypted and can't be restored
-        // Columns the archive predates would otherwise be decided by the table
-        // DEFAULT rather than by the profile's owner — see the module docs.
-        const profileData = seedLegacyConnectionProfileFields(rawProfileData);
-        if (
-          rawProfileData.multiCharacterPrefill === undefined ||
-          rawProfileData.supportsImageUpload === undefined
-        ) {
-          moduleLogger.debug('Seeded connection-profile columns the archive predates', {
-            profileId: profile.id,
-            provider: profileData.provider,
-            seededMultiCharacterPrefill: rawProfileData.multiCharacterPrefill === undefined,
-            seededSupportsImageUpload: rawProfileData.supportsImageUpload === undefined,
-          });
-        }
-        const uniqueName = claimProfileName(takenConnectionNames, 'connection profile', profile.id, profileData.name);
-        await repos.connections.create({ ...profileData, ...restoredDefaultFlag(profile), name: uniqueName, apiKeyId: null }, { id: profile.id, ...archivedTimestamps(profile) });
-      });
-    }
-
-    // 3. Image profiles
-    const takenImageNames = takenNamesOf(await repos.imageProfiles.findAll());
-    const imageProfilesTally = new OutcomeTally();
-    for (const profile of data.imageProfiles) {
-      const { createdAt, updatedAt, apiKeyId, ...profileData } = withoutLegacyOwner(profile);
-      await restoreRow(imageProfilesTally, 'image profile', profile.name, profile.id, () => {
-        const name = claimProfileName(takenImageNames, 'image profile', profile.id, profileData.name);
-        return repos.imageProfiles.create({ ...profileData, ...restoredDefaultFlag(profile), name, apiKeyId: null }, { id: profile.id, ...archivedTimestamps(profile) });
-      });
-    }
-
-    // 4. Embedding profiles
-    const takenEmbeddingNames = takenNamesOf(await repos.embeddingProfiles.findAll());
-    const embeddingProfilesTally = new OutcomeTally();
-    for (const profile of data.embeddingProfiles) {
-      const { createdAt, updatedAt, apiKeyId, ...profileData } = withoutLegacyOwner(profile);
-      await restoreRow(embeddingProfilesTally, 'embedding profile', profile.name, profile.id, () => {
-        const name = claimProfileName(takenEmbeddingNames, 'embedding profile', profile.id, profileData.name);
-        return repos.embeddingProfiles.create({ ...profileData, ...restoredDefaultFlag(profile), name, apiKeyId: null }, { id: profile.id, ...archivedTimestamps(profile) });
+    // 2–4. Connection, image and embedding profiles (no entity dependencies,
+    // but have tag refs): the one profile restore loop, per kind in order.
+    const profileTallies = {} as Record<ProfileKind, OutcomeTally>;
+    for (const kind of PROFILE_KINDS) {
+      const base = profileKindBase(kind);
+      const tally = new OutcomeTally();
+      profileTallies[kind] = tally;
+      await restoreProfilesOfKind(base, data[base.bundleKey] as DefaultableProfile[], mode, {
+        repos,
+        restoreRow: (label, id, create) => restoreRow(tally, base.noun, label, id, create),
+        archivedTimestamps,
       });
     }
 
@@ -1501,9 +1435,9 @@ export async function restore(
       files: filesRestored,
       memories: memoryTally.written,
       profiles: {
-        connection: connectionProfileTally.written,
-        image: imageProfilesTally.written,
-        embedding: embeddingProfilesTally.written,
+        connection: profileTallies.connection.written,
+        image: profileTallies.image.written,
+        embedding: profileTallies.embedding.written,
       },
       templates: {
         prompt: promptTemplateTally.written,

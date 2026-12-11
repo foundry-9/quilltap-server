@@ -54,7 +54,7 @@ The form's fields:
 - **Provider** (required): the list includes only providers that can hold a key. Ollama is not listed because it never needs one.
 - **API Key** (required): paste the key. It is encrypted when saved.
 
-After the key is saved, Quilltap looks for profiles of that provider that have no working key and links them to the new one. It shows a message for each profile it connects.
+After the key is saved, Quilltap looks for profiles of that provider that have no working key and links them to the new one. It shows a message for each profile it connects. Connection profiles that use the Courier are left alone, because they never send a key.
 
 ## Test a key
 

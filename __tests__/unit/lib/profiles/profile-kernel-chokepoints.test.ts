@@ -18,6 +18,15 @@
  *    factory never asks which kind it serves: what differs by kind is the
  *    descriptor's (`lib/profiles/routes/descriptors.ts`). `unsetAllDefaults`
  *    is gone from the repositories.
+ *
+ *  - **One import, restore and key-association loop** (Phase 10). The rows of
+ *    every profile kind are imported, restored and given keys by the loops in
+ *    `lib/profiles/transfer.ts`, run once per kind; the importers, the restore
+ *    and the association (`lib/import/`, `lib/backup/`, `lib/api-keys/`) write
+ *    no profile row of their own, and the per-kind facts the loops read (the
+ *    legacy-field seeding, the keyless rule) are stated in
+ *    `lib/profiles/kind-descriptors.ts` alone. The loops never ask which kind
+ *    they serve.
  */
 
 import fs from 'node:fs'
@@ -123,5 +132,48 @@ describe('profile kernel chokepoints: one route factory', () => {
       .filter(({ text }) => /\bunsetAllDefaults\b/.test(stripComments(text)))
       .map(({ rel }) => rel)
     expect(offenders).toEqual([])
+  })
+})
+
+describe('profile kernel chokepoints: one import, restore and association loop', () => {
+  const TRANSFER = 'lib/profiles/transfer.ts'
+  const KIND_DESCRIPTORS = 'lib/profiles/kind-descriptors.ts'
+  /** Writes of a profile row that are not an import, restore or association loop. */
+  const OTHER_PROFILE_WRITES: Record<string, string> = {
+    'lib/import/quilltap-import/reconcile.ts':
+      'remaps the references in rows the import already wrote; it brings no row in',
+  }
+
+  it('the importers, the restore and the association write no profile row of their own', () => {
+    const files = readSourceFiles({ roots: ['lib/import', 'lib/backup', 'lib/api-keys'] })
+    expect(files.length).toBeGreaterThan(10)
+    const write = /\b(connections|imageProfiles|embeddingProfiles)\s*\.\s*(create|update)\s*\(/
+    const offenders = files
+      .filter(({ rel, text }) => !(rel in OTHER_PROFILE_WRITES) && write.test(stripComments(text)))
+      .map(({ rel }) => rel)
+    expect(offenders).toEqual([])
+    for (const rel of Object.keys(OTHER_PROFILE_WRITES)) {
+      expect({ rel, writes: write.test(stripComments(fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8'))) }).toEqual({ rel, writes: true })
+    }
+  })
+
+  it('the association offers keys only through the loop', () => {
+    const offenders = readSourceFiles({ roots: ['lib/api-keys'] })
+      .filter(({ text }) => /\bapiKeyId\s*:/.test(stripComments(text)) || /\brequiresApiKey\s*\(/.test(stripComments(text)))
+      .map(({ rel }) => rel)
+    expect(offenders).toEqual([])
+  })
+
+  it('the legacy-field seeding is named only by its module and the kind descriptors', () => {
+    const offenders = productionFiles()
+      .filter(({ rel }) => rel !== KIND_DESCRIPTORS && rel !== 'lib/llm/connection-profile-legacy-fields.ts')
+      .filter(({ text }) => /\bseedLegacyConnectionProfileFields\b/.test(stripComments(text)))
+      .map(({ rel }) => rel)
+    expect(offenders).toEqual([])
+  })
+
+  it('the transfer loops never branch on the kind they serve', () => {
+    const code = stripComments(fs.readFileSync(path.join(REPO_ROOT, TRANSFER), 'utf8'))
+    expect(code.match(/\.kind\s*[!=]==|['"](connection|image|embedding)['"]|\b(connections|imageProfiles|embeddingProfiles)\b|\btransport\b/g) ?? []).toEqual([])
   })
 })
