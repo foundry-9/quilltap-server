@@ -22,7 +22,8 @@ function schemaOf(plugin: ProviderPlugin, modelName?: string): ProviderOptionsSc
 }
 
 describe('Google', () => {
-  it('offers the default aspect ratio and the default negative prompt, as the panel did', () => {
+  // The panel's negative prompt went with Imagen (#629): no Gemini image model takes one.
+  it('offers the default aspect ratio, as the panel did', () => {
     const [group, ...rest] = schemaOf(google).groups
     expect(rest).toEqual([])
     expect(group.fields).toEqual([
@@ -40,17 +41,11 @@ describe('Google', () => {
           { value: '3:2', label: 'Photo (3:2)' },
         ],
       },
-      {
-        key: 'negativePrompt',
-        label: 'Default Negative Prompt',
-        type: 'string',
-        helpText: 'Things to avoid in generated images',
-      },
     ])
   })
 
   it('answers the same schema whatever the model', () => {
-    expect(schemaOf(google, 'imagen-4')).toEqual(schemaOf(google, 'gemini-2.5-flash-image'))
+    expect(schemaOf(google, 'gemini-3-pro-image-preview')).toEqual(schemaOf(google, 'gemini-2.5-flash-image'))
   })
 })
 
@@ -101,6 +96,6 @@ describe('Grok', () => {
 describe('the storage keys', () => {
   it('are the ones the host lifts onto ImageGenParams, so stored profiles keep working', () => {
     const keys = [google, grok, zai].flatMap((p) => schemaOf(p).groups.flatMap((g) => g.fields.map((f) => f.key)))
-    expect(keys.sort()).toEqual(['aspectRatio', 'negativePrompt', 'size'])
+    expect(keys.sort()).toEqual(['aspectRatio', 'size'])
   })
 })

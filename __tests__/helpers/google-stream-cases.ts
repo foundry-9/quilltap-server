@@ -368,6 +368,24 @@ export const GOOGLE_STREAM_CASES: Readonly<Record<string, GoogleStreamCase>> = {
     ),
   },
 
+  // Built for #544 from Gemini's documented layout (not recorded from the
+  // SDK): a Gemini 3 call, signed on its own part, in the first of three
+  // chunks; the stream ends in an empty text part and the finish reason.
+  'function-call-first-chunk-signed': {
+    model: 'gemini-3-flash-preview',
+    params: toolRequest,
+    chunks: [
+      chunk([{ functionCall: { name: 'get_tide', args: { harbour: 'Saltmere' } }, thoughtSignature: 'c2lnLWZpcnN0' }]),
+      chunk([{ text: '' }]),
+      chunk([{ text: '' }], { finishReason: 'STOP', usageMetadata: usage(60, 10) }),
+    ],
+    response: answer(
+      [{ functionCall: { name: 'get_tide', args: { harbour: 'Saltmere' } }, thoughtSignature: 'c2lnLWZpcnN0' }],
+      'STOP',
+      usage(60, 10)
+    ),
+  },
+
   // Text before the call; the signature sits on the call part, not the first.
   'function-call-signature-after-text': {
     model: 'gemini-3-flash-preview',

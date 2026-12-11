@@ -78,7 +78,7 @@ The form is titled **Create Image Profile** (or **Edit Image Profile**).
 Models you can pick, by provider:
 
 - **OpenAI:** gpt-image-2.5-sunburst, gpt-image-2.5-flare, gpt-image-2, gpt-image-1.5, gpt-image-1, gpt-image-1-mini, and the older dall-e-3 and dall-e-2.
-- **Google:** Imagen models and image-capable Gemini models.
+- **Google:** gemini-2.5-flash-image and gemini-3-pro-image-preview at first, and every Gemini image model your key can reach after **Fetch Models**.
 - **Grok:** grok-imagine-image, grok-imagine-image-pro, grok-2-image.
 - **OpenRouter:** whichever image-output models OpenRouter routes at the moment.
 - **Z.AI:** cogview-4-250304, glm-image.
@@ -94,7 +94,7 @@ Quilltap asks each provider's plugin which options the chosen model really uses,
 - **A blank option means "let the model decide".** The greyed number you see is the default that will apply.
 - Options you may see include **Default Size**, **Quality**, **Style** (where the provider offers it), and **Inference Steps** and **Guidance Scale** (for open-weight models that use them).
 
-Some providers have only a few options. Google shows **Default Aspect Ratio** and **Default Negative Prompt**. Z.AI shows **Default Size**, with Z.AI's recommended sizes. Grok has no options here; you steer a Grok picture with the prompt. OpenRouter shows no options.
+Some providers have only a few options. Google shows **Default Aspect Ratio**. Z.AI shows **Default Size**, with Z.AI's recommended sizes. Grok has no options here; you steer a Grok picture with the prompt. OpenRouter shows no options.
 
 The options always come from the provider's plugin. A provider whose plugin lists no options shows none. If Quilltap cannot fetch the options, the form says so; click **Retry** to ask again. Your saved values are not changed while the options are missing.
 
@@ -256,10 +256,11 @@ Pictures stay in the chat history, can be downloaded, used as attachments in oth
 - Good all-round quality and text inside pictures.
 - Sizes: any size up to 3840x2160 for GPT Image 2 and 2.5. 1024x1024, 1024x1536 and 1536x1024 for earlier GPT Image models. 1024x1792 and 1792x1024 for DALL-E 3.
 
-### Google (Imagen and Gemini)
+### Google (Gemini)
 
-- Imagen 4 models and image-capable Gemini models, such as gemini-2.5-flash-image.
-- Strong photorealism and aspect-ratio control. Imagen supports negative prompts.
+- The Gemini image models, such as gemini-2.5-flash-image. A profile that names no model uses gemini-2.5-flash-image.
+- Aspect-ratio control. There is no negative prompt; to keep something out of a picture, describe the scene you want instead.
+- Google has shut down its Imagen models. A profile still set to imagen-4 or imagen-4-fast fails with Google's "not found" error. Choose a Gemini image model for it.
 
 ### Grok (xAI)
 

@@ -34,8 +34,14 @@
  * plain objects of its own realm, which a Jest sandbox is not.
  *
  * Google bugs #544 (a function call on an earlier streamed chunk is lost) and
- * #545 (the thought signature is read from the wrong part) are recorded as
- * they were: `function-call-early-chunk`, `function-call-signature-after-text`.
+ * #545 (the thought signature is read from the wrong part) were recorded as
+ * they were and fixed in spec Phase 13, which re-recorded the cases they
+ * change from the fixed provider: `function-call`, `function-call-early-chunk`,
+ * `function-call-signature-after-text`, `tool-loop`, `thinking-2-5` and
+ * `continuation-two-hops`, with `function-call-first-chunk-signed` built (not
+ * recorded) from Gemini's documented layout. Phase 13 (#629) also took the
+ * retired Imagen names out of the chat model list's fallback, re-recording
+ * the `empty`, `refused` and `second-page-fails` model-list cases.
  */
 
 import fs from 'node:fs'

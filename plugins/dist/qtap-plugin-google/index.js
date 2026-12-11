@@ -734,7 +734,12 @@ var GoogleProvider = class {
   }
   /**
    * Extract thought signature from Google Gemini response
-   * Gemini 3 thinking models return thoughtSignature in the first part of the response
+   * Gemini puts `thoughtSignature` on the part it belongs to, beside the
+   * content: on the (first) function-call part when the model calls a tool,
+   * on the first part for Gemini 2.5, and on the final part of a plain reply
+   * for Gemini 3 — not necessarily the first part (#545). A signed call part
+   * wins, since that is the signature Gemini requires back; otherwise the
+   * first part that carries one.
    * This must be stored and passed back for multi-turn function calling conversations
    */
   extractThoughtSignature(response) {
@@ -747,9 +752,13 @@ var GoogleProvider = class {
       if (!parts || !Array.isArray(parts) || parts.length === 0) {
         return void 0;
       }
-      const firstPart = parts[0];
-      if (firstPart?.thoughtSignature) {
-        return firstPart.thoughtSignature;
+      const signedCall = parts.find((part) => part?.functionCall && part.thoughtSignature);
+      if (signedCall) {
+        return signedCall.thoughtSignature;
+      }
+      const signed = parts.find((part) => part?.thoughtSignature);
+      if (signed) {
+        return signed.thoughtSignature;
       }
       for (const part of parts) {
         if (part?.functionCall?.thoughtSignature) {
@@ -780,6 +789,32 @@ var GoogleProvider = class {
     });
     const candidates = Array.isArray(raw.candidates) && raw.candidates.length > 0 ? raw.candidates : [{ finishReason: blockReason }];
     return { ...raw, promptFeedback: feedback, candidates };
+  }
+  /**
+   * Put the function-call parts that arrived on earlier streamed chunks onto
+   * the final raw response, ahead of the last chunk's own parts, so the host
+   * (which reads a turn's tool calls from the final chunk's `rawResponse`)
+   * sees every call of the stream, each with its thought signature (#544).
+   * Leaves the response untouched when every call came on the last chunk.
+   */
+  withEarlierCalls(raw, earlierCallParts) {
+    if (earlierCallParts.length === 0) return raw;
+    logger.debug("Carrying function calls from earlier streamed chunks onto the final response", {
+      context: "GoogleProvider.streamMessage",
+      earlierCallCount: earlierCallParts.length
+    });
+    const candidates = Array.isArray(raw.candidates) && raw.candidates.length > 0 ? [...raw.candidates] : [{ index: 0 }];
+    const first = candidates[0] ?? {};
+    const content = first.content ?? {};
+    candidates[0] = {
+      ...first,
+      content: {
+        ...content,
+        parts: [...earlierCallParts, ...Array.isArray(content.parts) ? content.parts : []],
+        role: content.role ?? "model"
+      }
+    };
+    return { ...raw, candidates };
   }
   /**
    * Extract text content from Gemini response
@@ -912,12 +947,9 @@ var GoogleProvider = class {
       const parts = [];
       if (msg.role === "assistant" && msg.toolCalls && msg.toolCalls.length > 0) {
         if (msg.content) {
-          const textPart = { text: msg.content };
-          if (msg.thoughtSignature) {
-            textPart.thoughtSignature = msg.thoughtSignature;
-          }
-          parts.push(textPart);
+          parts.push({ text: msg.content });
         }
+        let signatureReplayed = false;
         for (const toolCall of msg.toolCalls) {
           let args;
           try {
@@ -925,12 +957,17 @@ var GoogleProvider = class {
           } catch {
             args = {};
           }
-          parts.push({
+          const callPart = {
             functionCall: {
               name: toolCall.function.name,
               args
             }
-          });
+          };
+          if (msg.thoughtSignature && !signatureReplayed) {
+            callPart.thoughtSignature = msg.thoughtSignature;
+            signatureReplayed = true;
+          }
+          parts.push(callPart);
         }
         contents.push({
           role: "model",
@@ -1177,7 +1214,13 @@ var GoogleProvider = class {
       let thoughtPartsNoText = 0;
       let textParts = 0;
       let promptFeedback = null;
+      const earlierCallParts = [];
       for await (const chunk of response) {
+        if (lastResponse) {
+          for (const part of lastResponse.candidates?.[0]?.content?.parts ?? []) {
+            if (part?.functionCall) earlierCallParts.push(JSON.parse(JSON.stringify(part)));
+          }
+        }
         lastResponse = chunk;
         if (chunk?.promptFeedback?.blockReason) {
           promptFeedback = chunk.promptFeedback;
@@ -1211,8 +1254,12 @@ var GoogleProvider = class {
           }
         }
       }
+      const finalRaw = lastResponse ? this.withEarlierCalls(
+        this.withBlockReason(JSON.parse(JSON.stringify(lastResponse)), promptFeedback),
+        earlierCallParts
+      ) : void 0;
       const usage = lastResponse?.usageMetadata;
-      const thoughtSignature = this.extractThoughtSignature(lastResponse);
+      const thoughtSignature = this.extractThoughtSignature(finalRaw);
       let finalContent = "";
       if (isThinking && !totalStreamedContent && lastResponse) {
         finalContent = this.extractTextFromResponse(lastResponse, params.model);
@@ -1232,7 +1279,8 @@ var GoogleProvider = class {
         // blocked prompt's `promptFeedback` is carried over, and its
         // blockReason stands in as the candidate's finish reason when there
         // is no candidate — the host reads `candidates[0].finishReason`.
-        rawResponse: lastResponse ? this.withBlockReason(JSON.parse(JSON.stringify(lastResponse)), promptFeedback) : void 0,
+        // Function calls from earlier chunks ride on it too (#544).
+        rawResponse: finalRaw,
         // usage lives in usageMetadata on the Gemini response — preserve the
         // full provider-shape sub-object (incl. cachedContentTokenCount) for
         // cache-instrumentation diagnostics.
@@ -1284,9 +1332,7 @@ var GoogleProvider = class {
           "gemini-3-pro-image-preview",
           "gemini-2.5-flash",
           "gemini-2.5-pro",
-          "gemini-2.5-flash-image",
-          "imagen-4",
-          "imagen-4-fast"
+          "gemini-2.5-flash-image"
         ];
       }
       return modelList;
@@ -1298,9 +1344,7 @@ var GoogleProvider = class {
         "gemini-3-pro-image-preview",
         "gemini-2.5-flash",
         "gemini-2.5-pro",
-        "gemini-2.5-flash-image",
-        "imagen-4",
-        "imagen-4-fast"
+        "gemini-2.5-flash-image"
       ];
     }
   }
@@ -1411,9 +1455,7 @@ var GoogleProvider = class {
       "gemini-3-pro-image-preview",
       "gemini-2.5-flash-image",
       "gemini-2.0-flash",
-      "gemini-pro-latest",
-      "imagen-4",
-      "imagen-4-fast"
+      "gemini-pro-latest"
     ];
     return modelsWithWarnings.map((modelId) => this.getModelMetadata(modelId)).filter((m) => m !== void 0);
   }
@@ -1493,7 +1535,7 @@ var GEMINI_IMAGE_MODELS = [
   "gemini-2.5-flash-image",
   "gemini-3-pro-image-preview"
 ];
-var IMAGEN_MODELS = ["imagen-4", "imagen-4-fast"];
+var DEFAULT_IMAGE_MODEL = "gemini-2.5-flash-image";
 var IMAGEN_MODEL_MAP = {
   "imagen-4": "imagen-4.0-generate-001",
   "imagen-4-fast": "imagen-4.0-fast-generate-001"
@@ -1501,7 +1543,7 @@ var IMAGEN_MODEL_MAP = {
 var GoogleImagenProvider = class {
   constructor() {
     this.provider = "GOOGLE";
-    this.supportedModels = [...IMAGEN_MODELS, ...GEMINI_IMAGE_MODELS];
+    this.supportedModels = [...GEMINI_IMAGE_MODELS];
   }
   /**
    * Check if a model uses the Gemini generateContent API.
@@ -1515,7 +1557,12 @@ var GoogleImagenProvider = class {
     );
   }
   async generateImage(params, apiKey) {
-    const model = params.model ?? "imagen-4";
+    const model = params.model ?? DEFAULT_IMAGE_MODEL;
+    logger3.debug("Google image generation model chosen", {
+      context: "GoogleImagenProvider.generateImage",
+      model,
+      named: params.model !== void 0
+    });
     if (this.isGeminiImageModel(model)) {
       return this.generateWithGemini(params, apiKey, model);
     } else {
@@ -1613,7 +1660,8 @@ var GoogleImagenProvider = class {
   }
   /**
    * Generate images using Imagen's predict API
-   * Used for: imagen-4, imagen-4-fast
+   * Reached only by a stored profile that names a retired Imagen model
+   * (imagen-4, imagen-4-fast) or another non-Gemini name; Google answers it.
    */
   async generateWithImagen(params, apiKey, model) {
     const baseUrl = "https://generativelanguage.googleapis.com/v1beta";
@@ -1810,12 +1858,6 @@ var imageOptionsSchema = {
             { value: "4:3", label: "Standard (4:3)" },
             { value: "3:2", label: "Photo (3:2)" }
           ]
-        },
-        {
-          key: "negativePrompt",
-          label: "Default Negative Prompt",
-          type: "string",
-          helpText: "Things to avoid in generated images"
         }
       ]
     }
@@ -1912,23 +1954,6 @@ var plugin = (0, import_runtime5.defineProvider)({
           maxOutputTokens: 32768,
           supportsImages: true,
           supportsTools: false
-        },
-        // Imagen models (use predict API)
-        {
-          id: "imagen-4",
-          name: "Imagen 4",
-          contextWindow: 0,
-          maxOutputTokens: 0,
-          supportsImages: false,
-          supportsTools: false
-        },
-        {
-          id: "imagen-4-fast",
-          name: "Imagen 4 Fast",
-          contextWindow: 0,
-          maxOutputTokens: 0,
-          supportsImages: false,
-          supportsTools: false
         }
       ];
     },
@@ -1988,21 +2013,6 @@ var plugin = (0, import_runtime5.defineProvider)({
           ],
           orientationSupport: aspectOrientation,
           description: "Advanced image generation with reasoning, fine-grained creative controls, 2K/4K output, up to 14 reference images"
-        },
-        // Imagen models (use predict API via GoogleImagenProvider)
-        {
-          id: "imagen-4",
-          name: "Imagen 4",
-          supportedAspectRatios: ["1:1", "3:4", "4:3", "9:16", "16:9"],
-          orientationSupport: aspectOrientation,
-          description: "High-quality image generation with Imagen 4"
-        },
-        {
-          id: "imagen-4-fast",
-          name: "Imagen 4 Fast",
-          supportedAspectRatios: ["1:1", "3:4", "4:3", "9:16", "16:9"],
-          orientationSupport: aspectOrientation,
-          description: "Faster image generation variant of Imagen 4"
         }
       ];
     }

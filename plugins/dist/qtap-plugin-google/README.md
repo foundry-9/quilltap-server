@@ -1,12 +1,12 @@
 # Google Gemini Provider Plugin for Quilltap
 
-This plugin provides integration with Google's Generative AI API, enabling Quilltap to use Gemini models for chat completions and Imagen models for image generation.
+This plugin provides integration with Google's Generative AI API, enabling Quilltap to use Gemini models for chat completions and the Gemini image models for image generation.
 
 ## Features
 
 - **Chat Completions**: Access to Gemini, Gemini 2.0, Gemini 2.5 Flash, and other Google models
 - **Vision Capabilities**: Analyze images with vision-enabled models (Gemini, Gemini 2.0+)
-- **Image Generation**: Create images using Imagen models and Gemini image generation
+- **Image Generation**: Create images with the Gemini image models
 - **Function Calling**: Use tools and function calling for structured outputs
 - **Web Search**: Google Search integration for web-aware responses
 - **Live Model Catalog**: Context window, output limit, and thinking support are read from Google's model list
@@ -45,10 +45,10 @@ This plugin requires the following:
 
 ### Image Generation Models
 
-- **imagen-4**: Latest Imagen generation model with improved quality
-- **imagen-4-fast**: Faster version of Imagen 4
-- **gemini-2.5-flash-image**: Gemini model with image generation capabilities
+- **gemini-2.5-flash-image**: Gemini model with image generation capabilities (the default when a request names no model)
 - **gemini-3-pro-image-preview**: Gemini 3 Pro model with image generation
+
+Google has shut down Imagen (`imagen-4`, `imagen-4-fast`), so they are no longer listed. A request that still names one is sent to Google as before and fails with Google's error.
 
 ## File Attachment Support
 
@@ -81,7 +81,7 @@ Images are automatically encoded to base64 and sent with your message for analys
 
 ### Image Generation Parameters
 
-- **model**: Image model ('imagen-4', 'imagen-4-fast', 'gemini-2.5-flash-image')
+- **model**: Image model ('gemini-2.5-flash-image', 'gemini-3-pro-image-preview'; default 'gemini-2.5-flash-image')
 - **prompt**: Text description of the image
 - **aspectRatio**: Aspect ratio for generated images
 - **seed**: Random seed for reproducible results
@@ -163,7 +163,7 @@ const response = await provider.sendMessage({
 ```typescript
 const result = await provider.generateImage({
   prompt: 'A serene mountain landscape at sunset',
-  model: 'imagen-4',
+  model: 'gemini-2.5-flash-image',
 }, apiKey);
 ```
 

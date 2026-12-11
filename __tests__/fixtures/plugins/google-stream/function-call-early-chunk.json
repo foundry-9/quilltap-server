@@ -103,6 +103,14 @@
               "content": {
                 "parts": [
                   {
+                    "functionCall": {
+                      "name": "get_tide",
+                      "args": {
+                        "harbour": "Gullhaven"
+                      }
+                    }
+                  },
+                  {
                     "text": ""
                   }
                 ],

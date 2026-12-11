@@ -5,7 +5,7 @@
  * This plugin provides:
  * - Chat completion using Gemini, Gemini 2.0, and other Google models
  * - Vision capabilities (image analysis)
- * - Image generation using Imagen models and Gemini image generation
+ * - Image generation with the Gemini image models
  * - Function calling / tool use
  * - Web search integration via Google Search
  */
@@ -81,9 +81,9 @@ const cheapModels = {
 };
 
 /**
- * Image-profile options: the fields the host's hand-written image panel
- * offered for Google, so that panel can be retired. The host lifts
- * `aspectRatio` and `negativePrompt` onto the named `ImageGenParams` fields.
+ * Image-profile options: the default aspect ratio, which the host lifts onto
+ * `ImageGenParams.aspectRatio`. There is no negative prompt: it was Imagen's,
+ * and the Gemini image models take none (#629).
  */
 const imageOptionsSchema: ProviderOptionsSchema = {
   groups: [
@@ -104,20 +104,14 @@ const imageOptionsSchema: ProviderOptionsSchema = {
             { value: '3:2', label: 'Photo (3:2)' },
           ],
         },
-        {
-          key: 'negativePrompt',
-          label: 'Default Negative Prompt',
-          type: 'string',
-          helpText: 'Things to avoid in generated images',
-        },
       ],
     },
   ],
 };
 
 /**
- * The Google provider plugin: Gemini chat, and image generation with Imagen
- * and the Gemini image models. `defineProvider` fills in the key check, the
+ * The Google provider plugin: Gemini chat, and image generation with the
+ * Gemini image models. `defineProvider` fills in the key check, the
  * model list and the tool hooks.
  */
 export const plugin = defineProvider({
@@ -216,23 +210,6 @@ export const plugin = defineProvider({
           supportsImages: true,
           supportsTools: false,
         },
-        // Imagen models (use predict API)
-        {
-          id: 'imagen-4',
-          name: 'Imagen 4',
-          contextWindow: 0,
-          maxOutputTokens: 0,
-          supportsImages: false,
-          supportsTools: false,
-        },
-        {
-          id: 'imagen-4-fast',
-          name: 'Imagen 4 Fast',
-          contextWindow: 0,
-          maxOutputTokens: 0,
-          supportsImages: false,
-          supportsTools: false,
-        },
       ];
     },
 
@@ -299,21 +276,6 @@ export const plugin = defineProvider({
           orientationSupport: aspectOrientation,
           description:
             'Advanced image generation with reasoning, fine-grained creative controls, 2K/4K output, up to 14 reference images',
-        },
-        // Imagen models (use predict API via GoogleImagenProvider)
-        {
-          id: 'imagen-4',
-          name: 'Imagen 4',
-          supportedAspectRatios: ['1:1', '3:4', '4:3', '9:16', '16:9'],
-          orientationSupport: aspectOrientation,
-          description: 'High-quality image generation with Imagen 4',
-        },
-        {
-          id: 'imagen-4-fast',
-          name: 'Imagen 4 Fast',
-          supportedAspectRatios: ['1:1', '3:4', '4:3', '9:16', '16:9'],
-          orientationSupport: aspectOrientation,
-          description: 'Faster image generation variant of Imagen 4',
         },
       ];
     },

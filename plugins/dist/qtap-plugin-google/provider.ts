@@ -202,7 +202,12 @@ export class GoogleProvider implements TextProvider {
 
   /**
    * Extract thought signature from Google Gemini response
-   * Gemini 3 thinking models return thoughtSignature in the first part of the response
+   * Gemini puts `thoughtSignature` on the part it belongs to, beside the
+   * content: on the (first) function-call part when the model calls a tool,
+   * on the first part for Gemini 2.5, and on the final part of a plain reply
+   * for Gemini 3 — not necessarily the first part (#545). A signed call part
+   * wins, since that is the signature Gemini requires back; otherwise the
+   * first part that carries one.
    * This must be stored and passed back for multi-turn function calling conversations
    */
   private extractThoughtSignature(response: any): string | undefined {
@@ -217,13 +222,17 @@ export class GoogleProvider implements TextProvider {
         return undefined;
       }
 
-      // The thoughtSignature is typically on the first part
-      const firstPart = parts[0];
-      if (firstPart?.thoughtSignature) {
-        return firstPart.thoughtSignature;
+      const signedCall = parts.find((part: any) => part?.functionCall && part.thoughtSignature);
+      if (signedCall) {
+        return signedCall.thoughtSignature;
       }
 
-      // Also check for functionCall parts which may have signatures
+      const signed = parts.find((part: any) => part?.thoughtSignature);
+      if (signed) {
+        return signed.thoughtSignature;
+      }
+
+      // Also check inside functionCall parts which may have signatures
       for (const part of parts) {
         if (part?.functionCall?.thoughtSignature) {
           return part.functionCall.thoughtSignature;
@@ -257,6 +266,33 @@ export class GoogleProvider implements TextProvider {
       ? raw.candidates
       : [{ finishReason: blockReason }];
     return { ...raw, promptFeedback: feedback, candidates };
+  }
+
+  /**
+   * Put the function-call parts that arrived on earlier streamed chunks onto
+   * the final raw response, ahead of the last chunk's own parts, so the host
+   * (which reads a turn's tool calls from the final chunk's `rawResponse`)
+   * sees every call of the stream, each with its thought signature (#544).
+   * Leaves the response untouched when every call came on the last chunk.
+   */
+  private withEarlierCalls(raw: Record<string, any>, earlierCallParts: any[]): Record<string, any> {
+    if (earlierCallParts.length === 0) return raw;
+    logger.debug('Carrying function calls from earlier streamed chunks onto the final response', {
+      context: 'GoogleProvider.streamMessage',
+      earlierCallCount: earlierCallParts.length,
+    });
+    const candidates = Array.isArray(raw.candidates) && raw.candidates.length > 0 ? [...raw.candidates] : [{ index: 0 }];
+    const first = candidates[0] ?? {};
+    const content = first.content ?? {};
+    candidates[0] = {
+      ...first,
+      content: {
+        ...content,
+        parts: [...earlierCallParts, ...(Array.isArray(content.parts) ? content.parts : [])],
+        role: content.role ?? 'model',
+      },
+    };
+    return { ...raw, candidates };
   }
 
   /**
@@ -442,14 +478,12 @@ export class GoogleProvider implements TextProvider {
       if (msg.role === 'assistant' && msg.toolCalls && msg.toolCalls.length > 0) {
         // Add text content first if present
         if (msg.content) {
-          const textPart: any = { text: msg.content };
-          if (msg.thoughtSignature) {
-            textPart.thoughtSignature = msg.thoughtSignature;
-          }
-          parts.push(textPart);
+          parts.push({ text: msg.content });
         }
 
-        // Add function calls
+        // Add function calls. The turn's signature goes back on the first
+        // call part, where Gemini put it (#545).
+        let signatureReplayed = false;
         for (const toolCall of msg.toolCalls) {
           let args: Record<string, unknown>;
           try {
@@ -460,12 +494,17 @@ export class GoogleProvider implements TextProvider {
             args = {};
           }
 
-          parts.push({
+          const callPart: any = {
             functionCall: {
               name: toolCall.function.name,
               args,
             },
-          });
+          };
+          if (msg.thoughtSignature && !signatureReplayed) {
+            callPart.thoughtSignature = msg.thoughtSignature;
+            signatureReplayed = true;
+          }
+          parts.push(callPart);
         }
 
         contents.push({
@@ -806,7 +845,16 @@ export class GoogleProvider implements TextProvider {
       // response carries it for the host's finish-reason reader.
       let promptFeedback: any = null;
 
+      // Function-call parts from every chunk before the last: Gemini may send
+      // a call on any chunk, and only the last chunk becomes `rawResponse`.
+      const earlierCallParts: any[] = [];
+
       for await (const chunk of response) {
+        if (lastResponse) {
+          for (const part of lastResponse.candidates?.[0]?.content?.parts ?? []) {
+            if (part?.functionCall) earlierCallParts.push(JSON.parse(JSON.stringify(part)));
+          }
+        }
         lastResponse = chunk;
         if ((chunk as any)?.promptFeedback?.blockReason) {
           promptFeedback = (chunk as any).promptFeedback;
@@ -846,9 +894,19 @@ export class GoogleProvider implements TextProvider {
         }
       }
 
-      // Extract usage and thought signature from last chunk
+      // The final raw response: the last chunk, with a blocked prompt's
+      // feedback and any calls from earlier chunks carried onto it.
+      const finalRaw = lastResponse
+        ? this.withEarlierCalls(
+            this.withBlockReason(JSON.parse(JSON.stringify(lastResponse)), promptFeedback),
+            earlierCallParts
+          )
+        : undefined;
+
+      // Extract usage from the last chunk, and the thought signature from the
+      // final raw response (a signed call may have come on an earlier chunk)
       const usage = lastResponse?.usageMetadata;
-      const thoughtSignature = this.extractThoughtSignature(lastResponse);
+      const thoughtSignature = this.extractThoughtSignature(finalRaw);
 
 
       // For thinking models, if we didn't get any content during streaming,
@@ -878,9 +936,8 @@ export class GoogleProvider implements TextProvider {
         // blocked prompt's `promptFeedback` is carried over, and its
         // blockReason stands in as the candidate's finish reason when there
         // is no candidate — the host reads `candidates[0].finishReason`.
-        rawResponse: lastResponse
-          ? this.withBlockReason(JSON.parse(JSON.stringify(lastResponse)), promptFeedback)
-          : undefined,
+        // Function calls from earlier chunks ride on it too (#544).
+        rawResponse: finalRaw,
         // usage lives in usageMetadata on the Gemini response — preserve the
         // full provider-shape sub-object (incl. cachedContentTokenCount) for
         // cache-instrumentation diagnostics.
@@ -944,8 +1001,6 @@ export class GoogleProvider implements TextProvider {
           'gemini-2.5-flash',
           'gemini-2.5-pro',
           'gemini-2.5-flash-image',
-          'imagen-4',
-          'imagen-4-fast',
         ];
       }
 
@@ -960,8 +1015,6 @@ export class GoogleProvider implements TextProvider {
         'gemini-2.5-flash',
         'gemini-2.5-pro',
         'gemini-2.5-flash-image',
-        'imagen-4',
-        'imagen-4-fast',
       ];
     }
   }
@@ -1091,8 +1144,6 @@ export class GoogleProvider implements TextProvider {
       'gemini-2.5-flash-image',
       'gemini-2.0-flash',
       'gemini-pro-latest',
-      'imagen-4',
-      'imagen-4-fast',
     ];
 
     return modelsWithWarnings

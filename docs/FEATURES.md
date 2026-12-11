@@ -12,7 +12,7 @@ Connect to any major AI provider — or several at once. Quilltap uses a three-m
 | -------- | ----- |
 | **Anthropic** | Claude families. Image understanding, tool use. |
 | **OpenAI** | GPT families. Tool calling, image generation (GPT-Image, DALL-E). |
-| **Google** | Gemini families. Multimodal, Imagen image generation, tool use. |
+| **Google** | Gemini families. Multimodal, Gemini image generation, tool use. |
 | **xAI** | Grok families. Native image generation, web search. |
 | **DeepSeek** | DeepSeek chat and reasoning models. Tool use, chain-of-thought reasoning. |
 | **Z.AI** | GLM families (GLM-4.6, GLM-4.5, vision). Reasoning, web search, CogView image generation. |

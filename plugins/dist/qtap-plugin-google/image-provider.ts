@@ -1,9 +1,14 @@
 /**
  * Google Image Generation Provider Implementation for Quilltap Plugin
  *
- * Supports both:
- * - Imagen models via :predict API (imagen-4, imagen-4-fast)
- * - Gemini image models via :generateContent API (gemini-2.5-flash-image, gemini-3-pro-image-preview)
+ * Offers the Gemini image models, drawn through the :generateContent API
+ * (gemini-2.5-flash-image, gemini-3-pro-image-preview).
+ *
+ * Google has shut Imagen down ("Imagen is shut down and no longer available
+ * through the Gemini API", the Gemini API's image generation guide), so the
+ * Imagen names are no longer offered (#629). A stored profile that still
+ * names one is sent to the :predict API as before and fails with Google's
+ * own message; it is never quietly moved to another model.
  */
 
 import type {
@@ -53,13 +58,15 @@ const GEMINI_IMAGE_MODELS = [
 ];
 
 /**
- * Models that use the Imagen predict API
- * Maps user-friendly names to actual API model IDs
+ * The model a request that names none draws with: the first Gemini image
+ * model of a key's live list (#629).
  */
-const IMAGEN_MODELS = ['imagen-4', 'imagen-4-fast'];
+const DEFAULT_IMAGE_MODEL = 'gemini-2.5-flash-image';
 
 /**
- * Map user-friendly model names to actual Google API model IDs
+ * Map the retired Imagen names a stored profile may still hold to the API
+ * model IDs they were sent as, so such a profile fails with Google's answer
+ * for that model.
  */
 const IMAGEN_MODEL_MAP: Record<string, string> = {
   'imagen-4': 'imagen-4.0-generate-001',
@@ -68,7 +75,7 @@ const IMAGEN_MODEL_MAP: Record<string, string> = {
 
 export class GoogleImagenProvider implements ImageProvider {
   readonly provider = 'GOOGLE';
-  readonly supportedModels = [...IMAGEN_MODELS, ...GEMINI_IMAGE_MODELS];
+  readonly supportedModels = [...GEMINI_IMAGE_MODELS];
 
   /**
    * Check if a model uses the Gemini generateContent API.
@@ -89,7 +96,12 @@ export class GoogleImagenProvider implements ImageProvider {
     params: ImageGenParams,
     apiKey: string
   ): Promise<ImageGenResponse> {
-    const model = params.model ?? 'imagen-4';
+    const model = params.model ?? DEFAULT_IMAGE_MODEL;
+    logger.debug('Google image generation model chosen', {
+      context: 'GoogleImagenProvider.generateImage',
+      model,
+      named: params.model !== undefined,
+    });
     // Route to the appropriate API based on model type
     if (this.isGeminiImageModel(model)) {
       return this.generateWithGemini(params, apiKey, model);
@@ -216,7 +228,8 @@ export class GoogleImagenProvider implements ImageProvider {
 
   /**
    * Generate images using Imagen's predict API
-   * Used for: imagen-4, imagen-4-fast
+   * Reached only by a stored profile that names a retired Imagen model
+   * (imagen-4, imagen-4-fast) or another non-Gemini name; Google answers it.
    */
   private async generateWithImagen(
     params: ImageGenParams,

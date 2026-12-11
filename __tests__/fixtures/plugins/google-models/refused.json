@@ -39,9 +39,7 @@
       "gemini-3-pro-image-preview",
       "gemini-2.5-flash",
       "gemini-2.5-pro",
-      "gemini-2.5-flash-image",
-      "imagen-4",
-      "imagen-4-fast"
+      "gemini-2.5-flash-image"
     ]
   }
 }
