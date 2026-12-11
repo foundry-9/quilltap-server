@@ -479,6 +479,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-11 — Before 4.17.0: the release notes caught up with stages 12 and 13 (7191e0b55), and the dependency update landed as its own commit (05eaa8477; minor and patch only), with the full gate and a green CI run. The release checklist and the tag are the owner's. Open for 4.18: #548, #641, #642, #643 and #644 (the CLI's EPIPE test, flaky under the full suite's load).
 - 2026-12-11 — S11.P12 part 12e landed, and with it S11.P12, spec 11 and stage 13 for 4.17.0: 159 sites in 91 files in `components/` and `hooks/` (eight by hand); the `error-message` gate block is gone and the ESLint rule holds the count at zero; the codemod is deleted. One 12e test changed under the owner's ruling (`item-tier.test.ts`). Specs 9, 10 and 11 ticked in `ROADMAP.md` (9 and 10 had been missed when they finished). Before 4.17.0: the release notes' catch-up and the dependency update.
 - 2026-12-11 — S11.P12: the owner widened the test ruling to the two `avatar-rolls/[fileId]` route tests and any 12e test that pins a fixed fallback for a thrown non-`Error`, each keeping a fallback case (spec 11 §8).
 - 2026-12-11 — S11.P12 part 12d landed: 333 sites in 134 files in `app/` and `first-startup/index.ts` (two by hand); the `error-message` baseline is 159 in 91 files.
