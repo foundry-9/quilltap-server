@@ -6,6 +6,11 @@
 
 > **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
 
+#### Dependencies: the pre-release update for 4.17.0
+
+- Updated (root, `npm update -S`): `next` and `eslint-config-next` 16.5.0 → 16.5.1, `@anthropic-ai/sdk` 1.17.0 → 1.20.0, `openai` 7.71.0 → 7.73.0, `eslint` 10.16.0 → 10.17.0, `@tanstack/react-query`, `react-query-devtools` and `eslint-plugin-query` 5.108.5 → 5.108.7, `@tanstack/react-virtual` 3.14.32 → 3.14.34, `@hpcc-js/wasm-graphviz` 1.32.0 → 1.32.1, `postcss` 8.5.34 → 8.5.35, `tar` 8.1.3 → 8.1.7, `ws` 8.23.1 → 8.23.2, `@testing-library/user-event` 14.6.14 → 14.6.15, `@types/node` 24.19.4 → 24.19.5. The CLI (`packages/quilltap`): `tar` 8.1.3 → 8.1.7. Majors left alone: `typescript` 7, `@types/node` 26, `@testing-library/jest-dom` 8, `emojibase-data` 18, `fontkit` 3.
+- Rebuilt: the Anthropic and curl plugin bundles, and the CLI's `theme-engine.generated.js` (built with `postcss`). The plugin SDK type-checks and builds unchanged; nothing is version-bumped.
+
 #### Docs: the 4.17.0 release notes, caught up
 
 - `docs/releases/4.17.0.md` (still a draft) now covers stages 12 and 13 of the 4.17 refactor and the Carina answer guards: refusals that say what was wrong, Carina's length cap and gibberish check, the one-per-server bookkeeping and the plugin route and `dispose()` fixes, response types in the API schema, and the error-body shape. The Upgrading section's image-generation line now says the code is a top-level `code`, not `details.code`.

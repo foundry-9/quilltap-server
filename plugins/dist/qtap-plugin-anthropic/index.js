@@ -70,9 +70,23 @@ function isAbortError(err) {
   ("name" in err && err.name === "AbortError" || // Expo fetch
   "message" in err && String(err.message).includes("FetchRequestCanceledException"));
 }
-var castToError, describeFetchFailure;
+function isFetchOriginError(err) {
+  return typeof err === "object" && err !== null && fetchOriginErrors.has(err);
+}
+function toFetchOriginError(err) {
+  const error = castToError(err);
+  fetchOriginErrors.add(error);
+  return error;
+}
+var isDroppedConnection, castToError, describeFetchFailure, fetchOriginErrors;
 var init_errors = __esm({
   "node_modules/@anthropic-ai/sdk/internal/errors.mjs"() {
+    isDroppedConnection = (error) => (
+      // By name, because an error from another realm is not an instance of this realm's `TypeError`.
+      error.name === "TypeError" || // Bun
+      error.code === "ECONNRESET" || // Cloudflare Workers
+      error.message === "Network connection lost."
+    );
     castToError = (err) => {
       if (err instanceof Error)
         return err;
@@ -108,6 +122,7 @@ var init_errors = __esm({
       const { code, name } = innermost;
       return typeof code === "string" ? code : typeof name === "string" ? name : "Error";
     };
+    fetchOriginErrors = /* @__PURE__ */ new WeakSet();
   }
 });
 
@@ -447,19 +462,38 @@ var init_values = __esm({
 var sleep;
 var init_sleep = __esm({
   "node_modules/@anthropic-ai/sdk/internal/utils/sleep.mjs"() {
-    sleep = (ms, signal) => new Promise((resolve2) => {
+    sleep = (ms, signal) => new Promise((resolve) => {
       if (signal?.aborted)
-        return resolve2();
+        return resolve();
       const onAbort = () => {
         clearTimeout(timer);
-        resolve2();
+        resolve();
       };
       const timer = setTimeout(() => {
         signal?.removeEventListener("abort", onAbort);
-        resolve2();
+        resolve();
       }, ms);
       signal?.addEventListener("abort", onAbort, { once: true });
     });
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/internal/utils/timeout.mjs
+function withTimeout(promise, ms, controller, message) {
+  if (ms === void 0)
+    return promise;
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new APIConnectionTimeoutError({ message }));
+      controller.abort();
+    }, ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+var init_timeout = __esm({
+  "node_modules/@anthropic-ai/sdk/internal/utils/timeout.mjs"() {
+    init_error();
   }
 });
 
@@ -467,7 +501,7 @@ var init_sleep = __esm({
 var VERSION;
 var init_version = __esm({
   "node_modules/@anthropic-ai/sdk/version.mjs"() {
-    VERSION = "1.17.0";
+    VERSION = "1.20.0";
   }
 });
 
@@ -669,14 +703,31 @@ function ReadableStreamFrom(iterable) {
     }
   });
 }
-function readableStreamIterator(stream2) {
-  if (stream2[Symbol.asyncIterator])
+function readableStreamIterator(stream2, signal) {
+  if (!stream2.getReader)
     return stream2[Symbol.asyncIterator]();
   const reader = stream2.getReader();
+  let cancelled = false;
+  const cancel = async () => {
+    cancelled = true;
+    try {
+      await reader.cancel();
+    } catch {
+    }
+  };
+  const stopListening = () => signal?.removeEventListener("abort", cancel);
+  if (signal?.aborted)
+    cancel();
+  else
+    signal?.addEventListener("abort", cancel, { once: true });
+  reader.closed?.then(stopListening, stopListening);
   return {
     async next() {
       try {
         const result = await reader.read();
+        if (result?.done && cancelled) {
+          throw Object.assign(new Error("This operation was aborted"), { name: "AbortError" });
+        }
         if (result?.done)
           reader.releaseLock();
         return result;
@@ -693,27 +744,47 @@ function readableStreamIterator(stream2) {
     }
   };
 }
-async function* ReadableStreamToAsyncIterable(stream2) {
-  const iter = readableStreamIterator(stream2);
+function closeWithoutWaiting(iter) {
+  return {
+    next: () => iter.next(),
+    async return() {
+      iter.return?.().catch(() => {
+      });
+      return { done: true, value: void 0 };
+    }
+  };
+}
+async function* ReadableStreamToAsyncIterable(stream2, signal) {
+  const iter = readableStreamIterator(stream2, signal);
   const reader = {};
   droppedReaders?.register(reader, iter, reader);
   try {
-    for await (const chunk of { [Symbol.asyncIterator]: () => iter })
+    for await (const chunk of { [Symbol.asyncIterator]: () => closeWithoutWaiting(iter) })
       yield chunk;
   } finally {
     droppedReaders?.unregister(reader);
   }
 }
-async function* iterBody(body) {
+async function* iterBody(body, controller, idleTimeout) {
   const locked = body.locked;
+  const chunks = ReadableStreamToAsyncIterable(body, controller?.signal);
   try {
-    yield* ReadableStreamToAsyncIterable(body);
+    yield* controller && idleTimeout != null ? limitReads(chunks, controller, idleTimeout) : chunks;
   } catch (err) {
     const error = castToError(err);
-    if (!locked && error.name === "TypeError")
+    if (!locked && isDroppedConnection(error))
       throw new APIConnectionError({ cause: error });
     throw err;
   }
+}
+function limitReads(chunks, controller, ms) {
+  const message = `Received no data from the stream for ${ms / 1e3}s (streamIdleTimeout)`;
+  return {
+    [Symbol.asyncIterator]: () => ({
+      next: () => withTimeout(chunks.next(), ms, controller, message),
+      return: () => chunks.return()
+    })
+  };
 }
 async function CancelReadableStream(stream2) {
   if (stream2 === null || typeof stream2 !== "object")
@@ -732,6 +803,7 @@ var init_shims = __esm({
   "node_modules/@anthropic-ai/sdk/internal/shims.mjs"() {
     init_error();
     init_errors();
+    init_timeout();
     droppedReaders = typeof FinalizationRegistry === "undefined" ? void 0 : /* @__PURE__ */ new FinalizationRegistry(async (iter) => {
       try {
         await iter.return?.();
@@ -1337,8 +1409,8 @@ var init_context2 = __esm({
       *
       * @returns true if the context manager was successfully registered, else false
       */
-      setGlobalContextManager(contextManager) {
-        return registerGlobal(API_NAME2, contextManager, DiagAPI.instance());
+      setGlobalContextManager(contextManager2) {
+        return registerGlobal(API_NAME2, contextManager2, DiagAPI.instance());
       }
       /**
       * Get the currently active context
@@ -1389,8 +1461,8 @@ var init_context2 = __esm({
       * @experimental This API is experimental and may change in minor releases without prior notice.
       */
       attach(context2) {
-        const contextManager = this._getContextManager();
-        if (contextManager.attach) return contextManager.attach(context2);
+        const contextManager2 = this._getContextManager();
+        if (contextManager2.attach) return contextManager2.attach(context2);
         if (!this._attachUnsupportedWarned) {
           this._attachUnsupportedWarned = true;
           DiagAPI.instance().warn("The current ContextManager does not implement attach(). The context will not be attached. Use a ContextManager that supports attach() (e.g. AsyncLocalStorageContextManager) or use with()/bind() instead.");
@@ -1672,8 +1744,8 @@ var init_propagation = __esm({
       *
       * @returns true if the propagator was successfully registered, else false
       */
-      setGlobalPropagator(propagator) {
-        return registerGlobal(API_NAME3, propagator, DiagAPI.instance());
+      setGlobalPropagator(propagator2) {
+        return registerGlobal(API_NAME3, propagator2, DiagAPI.instance());
       }
       /**
       * Inject context into a carrier to be propagated inter-process
@@ -1792,6 +1864,7 @@ var init_trace_api = __esm({
 // node_modules/@opentelemetry/api/dist/index.mjs
 var init_dist = __esm({
   "node_modules/@opentelemetry/api/dist/index.mjs"() {
+    init_TextMapPropagator();
     init_span_kind();
     init_status();
     init_context_api();
@@ -1803,14 +1876,14 @@ var init_dist = __esm({
 // node_modules/@anthropic-ai/sdk/internal/utils/bytes.mjs
 function concatBytes(buffers) {
   let length = 0;
-  for (const buffer of buffers) {
-    length += buffer.length;
+  for (const buffer2 of buffers) {
+    length += buffer2.length;
   }
   const output = new Uint8Array(length);
   let index = 0;
-  for (const buffer of buffers) {
-    output.set(buffer, index);
-    index += buffer.length;
+  for (const buffer2 of buffers) {
+    output.set(buffer2, index);
+    index += buffer2.length;
   }
   return output;
 }
@@ -1829,18 +1902,18 @@ var init_bytes = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/internal/decoders/line.mjs
-function findNewlineIndex(buffer, startIndex, hasCarriage) {
+function findNewlineIndex(buffer2, startIndex, hasCarriage) {
   const newline = 10;
   const carriage = 13;
   if (!hasCarriage) {
-    const i = buffer.indexOf(newline, startIndex ?? 0);
+    const i = buffer2.indexOf(newline, startIndex ?? 0);
     return i === -1 ? null : { preceding: i, index: i + 1, carriage: false };
   }
-  for (let i = startIndex ?? 0; i < buffer.length; i++) {
-    if (buffer[i] === newline) {
+  for (let i = startIndex ?? 0; i < buffer2.length; i++) {
+    if (buffer2[i] === newline) {
       return { preceding: i, index: i + 1, carriage: false };
     }
-    if (buffer[i] === carriage) {
+    if (buffer2[i] === carriage) {
       return { preceding: i, index: i + 1, carriage: true };
     }
   }
@@ -1870,8 +1943,10 @@ var init_line = __esm({
           __classPrivateFieldSet(this, _LineDecoder_buffer, concatBytes([__classPrivateFieldGet(this, _LineDecoder_buffer, "f"), binaryChunk]), "f");
           const hasCarriage = __classPrivateFieldSet(this, _LineDecoder_hasCarriage, __classPrivateFieldGet(this, _LineDecoder_hasCarriage, "f") || __classPrivateFieldGet(this, _LineDecoder_buffer, "f").includes(13, pendingLength), "f");
           const lines = [];
+          let searchStart = pendingLength;
           let patternIndex;
-          while ((patternIndex = findNewlineIndex(__classPrivateFieldGet(this, _LineDecoder_buffer, "f"), __classPrivateFieldGet(this, _LineDecoder_carriageReturnIndex, "f"), hasCarriage)) != null) {
+          while ((patternIndex = findNewlineIndex(__classPrivateFieldGet(this, _LineDecoder_buffer, "f"), searchStart ?? __classPrivateFieldGet(this, _LineDecoder_carriageReturnIndex, "f"), hasCarriage)) != null) {
+            searchStart = null;
             if (patternIndex.carriage && __classPrivateFieldGet(this, _LineDecoder_carriageReturnIndex, "f") == null) {
               __classPrivateFieldSet(this, _LineDecoder_carriageReturnIndex, patternIndex.index, "f");
               continue;
@@ -2021,7 +2096,7 @@ var init_log = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/core/streaming.mjs
-async function* _iterSSEMessages(response, controller) {
+async function* _iterSSEMessages(response, controller, idleTimeout) {
   if (!response.body) {
     controller.abort();
     if (typeof globalThis.navigator !== "undefined" && globalThis.navigator.product === "ReactNative") {
@@ -2061,7 +2136,7 @@ async function* _iterSSEMessages(response, controller) {
       data.push(value);
     return null;
   };
-  for await (const chunk of iterBody(response.body)) {
+  for await (const chunk of iterBody(response.body, controller, idleTimeout)) {
     if (chunk == null)
       continue;
     const decoded = decoder.decode(typeof chunk === "string" ? encodeUTF8(chunk) : chunk, { stream: true });
@@ -2137,7 +2212,7 @@ var init_streaming = __esm({
         static rawEvents(response, controller = new AbortController()) {
           return _iterSSEMessages(response, controller);
         }
-        static fromSSEResponse(response, controller, client, errorOptions) {
+        static fromSSEResponse(response, controller, client, errorOptions, streamIdleTimeout) {
           let consumed = false;
           const logger2 = client ? loggerFor(client) : console;
           async function* iterator() {
@@ -2147,7 +2222,7 @@ var init_streaming = __esm({
             consumed = true;
             let done = false;
             try {
-              for await (const sse of _iterSSEMessages(response, controller)) {
+              for await (const sse of _iterSSEMessages(response, controller, streamIdleTimeout)) {
                 if (sse.event === "ping") {
                   continue;
                 }
@@ -2191,7 +2266,7 @@ var init_streaming = __esm({
           let consumed = false;
           async function* iterLines() {
             const lineDecoder = new LineDecoder();
-            const iter = ReadableStreamToAsyncIterable(readableStream);
+            const iter = iterBody(readableStream);
             for await (const chunk of iter) {
               for (const line of lineDecoder.decode(chunk)) {
                 yield line;
@@ -2279,6 +2354,8 @@ var init_streaming = __esm({
               }
             },
             async cancel() {
+              if (iter.return)
+                self2.controller.abort();
               await iter.return?.();
             }
           });
@@ -2412,7 +2489,21 @@ function getTracer(option, version, platform) {
     return void 0;
   }
   const scope = platform !== void 0 ? `${INSTRUMENTATION_SCOPE}.${platform}` : INSTRUMENTATION_SCOPE;
-  return (option.tracerProvider ?? trace.getTracerProvider()).getTracer(scope, version);
+  if (option.tracerProvider) {
+    return option.tracerProvider.getTracer(scope, version);
+  }
+  return {
+    startSpan: (name, options, parent = contextManager().active()) => (registered()?.trace ?? trace).getTracer(scope, version).startSpan(name, options, parent)
+  };
+}
+function contextManager() {
+  return registered()?.context ?? context;
+}
+function propagator() {
+  return registered()?.propagation ?? propagation;
+}
+function registered() {
+  return Reflect.get(globalThis, /* @__PURE__ */ Symbol.for("opentelemetry.js.api.1"));
 }
 function guardTracing(client, step) {
   try {
@@ -2470,8 +2561,8 @@ function requestAttributes(client, name, request) {
     return {};
   }
   const attributes = { ...table.constants };
-  for (const [attribute, path4, type] of table.request ?? []) {
-    const value = guardTracing(client, () => attributeValue(dig(request?.body, path4), type));
+  for (const [attribute, path3, type] of table.request ?? []) {
+    const value = guardTracing(client, () => attributeValue(dig(request?.body, path3), type));
     if (value !== void 0) {
       attributes[attribute] = value;
     }
@@ -2494,9 +2585,9 @@ function requestAttributes(client, name, request) {
   return attributes;
 }
 function setResponseAttributes(span, name, data) {
-  for (const [attribute, path4, type] of SPAN_ATTRIBUTES[name]?.response ?? []) {
+  for (const [attribute, path3, type] of SPAN_ATTRIBUTES[name]?.response ?? []) {
     try {
-      const value = attributeValue(dig(data, path4), type);
+      const value = attributeValue(dig(data, path3), type);
       if (value !== void 0) {
         span.setAttribute(attribute, value);
       }
@@ -2504,9 +2595,9 @@ function setResponseAttributes(span, name, data) {
     }
   }
 }
-function dig(data, path4) {
+function dig(data, path3) {
   let value = data;
-  for (const name of path4) {
+  for (const name of path3) {
     if (typeof value !== "object" || value === null) {
       return void 0;
     }
@@ -2730,7 +2821,7 @@ function setErrorStatus(span, error, type) {
 }
 function injectContext(span) {
   const carrier = {};
-  propagation.inject(trace.setSpan(context.active(), span), carrier);
+  propagator().inject(trace.setSpan(contextManager().active(), span), carrier, defaultTextMapSetter);
   return carrier;
 }
 function errorType(error) {
@@ -2835,410 +2926,51 @@ var init_tracing = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/qs/formats.mjs
-var default_format, default_formatter, formatters, RFC1738;
-var init_formats = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/qs/formats.mjs"() {
-    default_format = "RFC3986";
-    default_formatter = (v) => String(v);
-    formatters = {
-      RFC1738: (v) => String(v).replace(/%20/g, "+"),
-      RFC3986: default_formatter
-    };
-    RFC1738 = "RFC1738";
+// node_modules/@anthropic-ai/sdk/internal/trace-headers.mjs
+function traceHeaderNames() {
+  const names = /* @__PURE__ */ new Set(["traceparent", "tracestate", "baggage"]);
+  try {
+    for (const name of propagator().fields()) {
+      names.add(name.toLowerCase());
+    }
+  } catch (problem) {
+    defaultLogger().debug("could not record telemetry", problem);
   }
-});
-
-// node_modules/@anthropic-ai/sdk/internal/qs/utils.mjs
-function is_buffer(obj) {
-  if (!obj || typeof obj !== "object") {
-    return false;
-  }
-  return !!(obj.constructor && obj.constructor.isBuffer && obj.constructor.isBuffer(obj));
+  return names;
 }
-function maybe_map(val, fn) {
-  if (isArray(val)) {
-    const mapped = [];
-    for (let i = 0; i < val.length; i += 1) {
-      mapped.push(fn(val[i]));
-    }
-    return mapped;
+function takeTraceHeaders(headers) {
+  const names = traceHeaderNames();
+  const taken = Array.from(headers.entries()).filter(([name]) => names.has(name));
+  for (const [name] of taken) {
+    headers.delete(name);
   }
-  return fn(val);
+  return taken;
 }
-var has, hex_table, limit, encode;
-var init_utils2 = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/qs/utils.mjs"() {
-    init_formats();
-    init_values();
-    has = (obj, key) => (has = Object.hasOwn ?? Function.prototype.call.bind(Object.prototype.hasOwnProperty), has(obj, key));
-    hex_table = /* @__PURE__ */ (() => {
-      const array = [];
-      for (let i = 0; i < 256; ++i) {
-        array.push("%" + ((i < 16 ? "0" : "") + i.toString(16)).toUpperCase());
-      }
-      return array;
-    })();
-    limit = 1024;
-    encode = (str, _defaultEncoder, charset, _kind, format) => {
-      if (str.length === 0) {
-        return str;
-      }
-      let string = str;
-      if (typeof str === "symbol") {
-        string = Symbol.prototype.toString.call(str);
-      } else if (typeof str !== "string") {
-        string = String(str);
-      }
-      if (charset === "iso-8859-1") {
-        return escape(string).replace(/%u[0-9a-f]{4}/gi, function($0) {
-          return "%26%23" + parseInt($0.slice(2), 16) + "%3B";
-        });
-      }
-      let out = "";
-      for (let j = 0; j < string.length; j += limit) {
-        const segment = string.length >= limit ? string.slice(j, j + limit) : string;
-        const arr = [];
-        for (let i = 0; i < segment.length; ++i) {
-          let c = segment.charCodeAt(i);
-          if (c === 45 || // -
-          c === 46 || // .
-          c === 95 || // _
-          c === 126 || // ~
-          c >= 48 && c <= 57 || // 0-9
-          c >= 65 && c <= 90 || // a-z
-          c >= 97 && c <= 122 || // A-Z
-          format === RFC1738 && (c === 40 || c === 41)) {
-            arr[arr.length] = segment.charAt(i);
-            continue;
-          }
-          if (c < 128) {
-            arr[arr.length] = hex_table[c];
-            continue;
-          }
-          if (c < 2048) {
-            arr[arr.length] = hex_table[192 | c >> 6] + hex_table[128 | c & 63];
-            continue;
-          }
-          if (c < 55296 || c >= 57344) {
-            arr[arr.length] = hex_table[224 | c >> 12] + hex_table[128 | c >> 6 & 63] + hex_table[128 | c & 63];
-            continue;
-          }
-          i += 1;
-          c = 65536 + ((c & 1023) << 10 | segment.charCodeAt(i) & 1023);
-          arr[arr.length] = hex_table[240 | c >> 18] + hex_table[128 | c >> 12 & 63] + hex_table[128 | c >> 6 & 63] + hex_table[128 | c & 63];
-        }
-        out += arr.join("");
-      }
-      return out;
-    };
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/internal/qs/stringify.mjs
-function is_non_nullish_primitive(v) {
-  return typeof v === "string" || typeof v === "number" || typeof v === "boolean" || typeof v === "symbol" || typeof v === "bigint";
-}
-function inner_stringify(object, prefix, generateArrayPrefix, commaRoundTrip, allowEmptyArrays, strictNullHandling, skipNulls, encodeDotInKeys, encoder, filter, sort, allowDots, serializeDate, format, formatter, encodeValuesOnly, charset, sideChannel) {
-  let obj = object;
-  let tmp_sc = sideChannel;
-  let step = 0;
-  let find_flag = false;
-  while ((tmp_sc = tmp_sc.get(sentinel)) !== void 0 && !find_flag) {
-    const pos = tmp_sc.get(object);
-    step += 1;
-    if (typeof pos !== "undefined") {
-      if (pos === step) {
-        throw new RangeError("Cyclic object value");
-      } else {
-        find_flag = true;
-      }
-    }
-    if (typeof tmp_sc.get(sentinel) === "undefined") {
-      step = 0;
-    }
-  }
-  if (typeof filter === "function") {
-    obj = filter(prefix, obj);
-  } else if (obj instanceof Date) {
-    obj = serializeDate?.(obj);
-  } else if (generateArrayPrefix === "comma" && isArray(obj)) {
-    obj = maybe_map(obj, function(value) {
-      if (value instanceof Date) {
-        return serializeDate?.(value);
-      }
-      return value;
-    });
-  }
-  if (obj === null) {
-    if (strictNullHandling) {
-      return encoder && !encodeValuesOnly ? (
-        // @ts-expect-error
-        encoder(prefix, defaults.encoder, charset, "key", format)
-      ) : prefix;
-    }
-    obj = "";
-  }
-  if (is_non_nullish_primitive(obj) || is_buffer(obj)) {
-    if (encoder) {
-      const key_value = encodeValuesOnly ? prefix : encoder(prefix, defaults.encoder, charset, "key", format);
-      return [
-        formatter?.(key_value) + "=" + // @ts-expect-error
-        formatter?.(encoder(obj, defaults.encoder, charset, "value", format))
-      ];
-    }
-    return [formatter?.(prefix) + "=" + formatter?.(String(obj))];
-  }
-  const values = [];
-  if (typeof obj === "undefined") {
-    return values;
-  }
-  let obj_keys;
-  if (generateArrayPrefix === "comma" && isArray(obj)) {
-    if (encodeValuesOnly && encoder) {
-      obj = maybe_map(obj, encoder);
-    }
-    obj_keys = [{ value: obj.length > 0 ? obj.join(",") || null : void 0 }];
-  } else if (isArray(filter)) {
-    obj_keys = filter;
-  } else {
-    const keys = Object.keys(obj);
-    obj_keys = sort ? keys.sort(sort) : keys;
-  }
-  const encoded_prefix = encodeDotInKeys ? String(prefix).replace(/\./g, "%2E") : String(prefix);
-  const adjusted_prefix = commaRoundTrip && isArray(obj) && obj.length === 1 ? encoded_prefix + "[]" : encoded_prefix;
-  if (allowEmptyArrays && isArray(obj) && obj.length === 0) {
-    return adjusted_prefix + "[]";
-  }
-  for (let j = 0; j < obj_keys.length; ++j) {
-    const key = obj_keys[j];
-    const value = (
-      // @ts-ignore
-      typeof key === "object" && typeof key.value !== "undefined" ? key.value : obj[key]
-    );
-    if (skipNulls && value === null) {
-      continue;
-    }
-    const encoded_key = allowDots && encodeDotInKeys ? key.replace(/\./g, "%2E") : key;
-    const key_prefix = isArray(obj) ? typeof generateArrayPrefix === "function" ? generateArrayPrefix(adjusted_prefix, encoded_key) : adjusted_prefix : adjusted_prefix + (allowDots ? "." + encoded_key : "[" + encoded_key + "]");
-    sideChannel.set(object, step);
-    const valueSideChannel = /* @__PURE__ */ new WeakMap();
-    valueSideChannel.set(sentinel, sideChannel);
-    push_to_array(values, inner_stringify(
-      value,
-      key_prefix,
-      generateArrayPrefix,
-      commaRoundTrip,
-      allowEmptyArrays,
-      strictNullHandling,
-      skipNulls,
-      encodeDotInKeys,
-      // @ts-ignore
-      generateArrayPrefix === "comma" && encodeValuesOnly && isArray(obj) ? null : encoder,
-      filter,
-      sort,
-      allowDots,
-      serializeDate,
-      format,
-      formatter,
-      encodeValuesOnly,
-      charset,
-      valueSideChannel
-    ));
-  }
-  return values;
-}
-function normalize_stringify_options(opts = defaults) {
-  if (typeof opts.allowEmptyArrays !== "undefined" && typeof opts.allowEmptyArrays !== "boolean") {
-    throw new TypeError("`allowEmptyArrays` option can only be `true` or `false`, when provided");
-  }
-  if (typeof opts.encodeDotInKeys !== "undefined" && typeof opts.encodeDotInKeys !== "boolean") {
-    throw new TypeError("`encodeDotInKeys` option can only be `true` or `false`, when provided");
-  }
-  if (opts.encoder !== null && typeof opts.encoder !== "undefined" && typeof opts.encoder !== "function") {
-    throw new TypeError("Encoder has to be a function.");
-  }
-  const charset = opts.charset || defaults.charset;
-  if (typeof opts.charset !== "undefined" && opts.charset !== "utf-8" && opts.charset !== "iso-8859-1") {
-    throw new TypeError("The charset option must be either utf-8, iso-8859-1, or undefined");
-  }
-  let format = default_format;
-  if (typeof opts.format !== "undefined") {
-    if (!has(formatters, opts.format)) {
-      throw new TypeError("Unknown format option provided.");
-    }
-    format = opts.format;
-  }
-  const formatter = formatters[format];
-  let filter = defaults.filter;
-  if (typeof opts.filter === "function" || isArray(opts.filter)) {
-    filter = opts.filter;
-  }
-  let arrayFormat;
-  if (opts.arrayFormat && opts.arrayFormat in array_prefix_generators) {
-    arrayFormat = opts.arrayFormat;
-  } else if ("indices" in opts) {
-    arrayFormat = opts.indices ? "indices" : "repeat";
-  } else {
-    arrayFormat = defaults.arrayFormat;
-  }
-  if ("commaRoundTrip" in opts && typeof opts.commaRoundTrip !== "boolean") {
-    throw new TypeError("`commaRoundTrip` must be a boolean, or absent");
-  }
-  const allowDots = typeof opts.allowDots === "undefined" ? !!opts.encodeDotInKeys === true ? true : defaults.allowDots : !!opts.allowDots;
-  return {
-    addQueryPrefix: typeof opts.addQueryPrefix === "boolean" ? opts.addQueryPrefix : defaults.addQueryPrefix,
-    // @ts-ignore
-    allowDots,
-    allowEmptyArrays: typeof opts.allowEmptyArrays === "boolean" ? !!opts.allowEmptyArrays : defaults.allowEmptyArrays,
-    arrayFormat,
-    charset,
-    charsetSentinel: typeof opts.charsetSentinel === "boolean" ? opts.charsetSentinel : defaults.charsetSentinel,
-    commaRoundTrip: !!opts.commaRoundTrip,
-    delimiter: typeof opts.delimiter === "undefined" ? defaults.delimiter : opts.delimiter,
-    encode: typeof opts.encode === "boolean" ? opts.encode : defaults.encode,
-    encodeDotInKeys: typeof opts.encodeDotInKeys === "boolean" ? opts.encodeDotInKeys : defaults.encodeDotInKeys,
-    encoder: typeof opts.encoder === "function" ? opts.encoder : defaults.encoder,
-    encodeValuesOnly: typeof opts.encodeValuesOnly === "boolean" ? opts.encodeValuesOnly : defaults.encodeValuesOnly,
-    filter,
-    format,
-    formatter,
-    serializeDate: typeof opts.serializeDate === "function" ? opts.serializeDate : defaults.serializeDate,
-    skipNulls: typeof opts.skipNulls === "boolean" ? opts.skipNulls : defaults.skipNulls,
-    // @ts-ignore
-    sort: typeof opts.sort === "function" ? opts.sort : null,
-    strictNullHandling: typeof opts.strictNullHandling === "boolean" ? opts.strictNullHandling : defaults.strictNullHandling
+function withoutTraceHeaders(middleware) {
+  return (request, next, ctx) => {
+    const headers = new Headers(request.headers);
+    const traceHeaders = takeTraceHeaders(headers);
+    return middleware({ ...request, headers }, (inner) => {
+      const restored = new Headers(inner.headers);
+      for (const [name, value] of traceHeaders)
+        restored.set(name, value);
+      return next({ ...inner, headers: restored });
+    }, ctx);
   };
 }
-function stringify(object, opts = {}) {
-  let obj = object;
-  const options = normalize_stringify_options(opts);
-  let obj_keys;
-  let filter;
-  if (typeof options.filter === "function") {
-    filter = options.filter;
-    obj = filter("", obj);
-  } else if (isArray(options.filter)) {
-    filter = options.filter;
-    obj_keys = filter;
-  }
-  const keys = [];
-  if (typeof obj !== "object" || obj === null) {
-    return "";
-  }
-  const generateArrayPrefix = array_prefix_generators[options.arrayFormat];
-  const commaRoundTrip = generateArrayPrefix === "comma" && options.commaRoundTrip;
-  if (!obj_keys) {
-    obj_keys = Object.keys(obj);
-  }
-  if (options.sort) {
-    obj_keys.sort(options.sort);
-  }
-  const sideChannel = /* @__PURE__ */ new WeakMap();
-  for (let i = 0; i < obj_keys.length; ++i) {
-    const key = obj_keys[i];
-    if (options.skipNulls && obj[key] === null) {
-      continue;
-    }
-    push_to_array(keys, inner_stringify(
-      obj[key],
-      key,
-      // @ts-expect-error
-      generateArrayPrefix,
-      commaRoundTrip,
-      options.allowEmptyArrays,
-      options.strictNullHandling,
-      options.skipNulls,
-      options.encodeDotInKeys,
-      options.encode ? options.encoder : null,
-      options.filter,
-      options.sort,
-      options.allowDots,
-      options.serializeDate,
-      options.format,
-      options.formatter,
-      options.encodeValuesOnly,
-      options.charset,
-      sideChannel
-    ));
-  }
-  const joined = keys.join(options.delimiter);
-  let prefix = options.addQueryPrefix === true ? "?" : "";
-  if (options.charsetSentinel) {
-    if (options.charset === "iso-8859-1") {
-      prefix += "utf8=%26%2310003%3B&";
-    } else {
-      prefix += "utf8=%E2%9C%93&";
-    }
-  }
-  return joined.length > 0 ? prefix + joined : "";
-}
-var array_prefix_generators, push_to_array, toISOString, defaults, sentinel;
-var init_stringify = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/qs/stringify.mjs"() {
-    init_utils2();
-    init_formats();
-    init_values();
-    array_prefix_generators = {
-      brackets(prefix) {
-        return String(prefix) + "[]";
-      },
-      comma: "comma",
-      indices(prefix, key) {
-        return String(prefix) + "[" + key + "]";
-      },
-      repeat(prefix) {
-        return String(prefix);
-      }
-    };
-    push_to_array = function(arr, value_or_array) {
-      Array.prototype.push.apply(arr, isArray(value_or_array) ? value_or_array : [value_or_array]);
-    };
-    defaults = {
-      addQueryPrefix: false,
-      allowDots: false,
-      allowEmptyArrays: false,
-      arrayFormat: "indices",
-      charset: "utf-8",
-      charsetSentinel: false,
-      delimiter: "&",
-      encode: true,
-      encodeDotInKeys: false,
-      encoder: encode,
-      encodeValuesOnly: false,
-      format: default_format,
-      formatter: default_formatter,
-      /** @deprecated */
-      indices: false,
-      serializeDate(date) {
-        return (toISOString ?? (toISOString = Function.prototype.call.bind(Date.prototype.toISOString)))(date);
-      },
-      skipNulls: false,
-      strictNullHandling: false
-    };
-    sentinel = {};
+var init_trace_headers = __esm({
+  "node_modules/@anthropic-ai/sdk/internal/trace-headers.mjs"() {
+    init_tracing();
+    init_log();
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/utils/query.mjs
-function stringifyQuery(query) {
-  return stringify(query, { arrayFormat: "brackets" });
-}
-var init_query = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/utils/query.mjs"() {
-    init_stringify();
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/core/resource.mjs
-var APIResource;
-var init_resource = __esm({
-  "node_modules/@anthropic-ai/sdk/core/resource.mjs"() {
-    APIResource = class {
-      constructor(client) {
-        this._client = client;
-      }
-    };
+// node_modules/@anthropic-ai/sdk/internal/request-state.mjs
+var attemptAborts, continuedCalls;
+var init_request_state = __esm({
+  "node_modules/@anthropic-ai/sdk/internal/request-state.mjs"() {
+    attemptAborts = /* @__PURE__ */ new WeakMap();
+    continuedCalls = /* @__PURE__ */ new WeakSet();
   }
 });
 
@@ -3248,7 +2980,7 @@ async function defaultParseResponse(client, props) {
   const body = await (async () => {
     if (props.options.stream) {
       loggerFor(client).debug("response", response.status, response.url, response.headers, response.body);
-      return Stream.fromSSEResponse(response, props.controller, client, props.errorOptions);
+      return Stream.fromSSEResponse(response, props.controller, client, props.errorOptions, props.streamIdleTimeout);
     }
     if (response.status === 204) {
       return null;
@@ -3264,10 +2996,10 @@ async function defaultParseResponse(client, props) {
       if (contentLength === "0") {
         return void 0;
       }
-      const json = await readBody(response, () => response.json());
+      const json = await readBody(props, () => response.json());
       return addResponseIDs(json, response);
     }
-    const text = await readBody(response, () => response.text());
+    const text = await readBody(props, () => response.text());
     return text;
   })().finally(() => {
     if (!props.options.stream && !props.options.__binaryResponse) {
@@ -3281,15 +3013,46 @@ async function defaultParseResponse(client, props) {
     body,
     durationMs: Date.now() - startTime
   });
+  hideSensitiveProperties(body, props.options.__sensitiveProperties);
   return body;
 }
-async function readBody(response, read) {
+function hideSensitiveProperties(value, paths, isBody = true) {
+  if (!paths || !isObj(value) || !paths.some((path3) => hasOwn(value, path3[0])))
+    return;
+  Object.defineProperty(value, /* @__PURE__ */ Symbol.for("nodejs.util.inspect.custom"), {
+    value() {
+      return paths.reduce(redact, { ...this });
+    },
+    enumerable: false,
+    configurable: true
+  });
+  if (!isBody)
+    return;
+  for (const key of new Set(paths.map((path3) => path3[0]))) {
+    if (!Array.isArray(value[key]))
+      continue;
+    const inside = paths.filter((path3) => path3[0] === key).map((path3) => path3.slice(1));
+    for (const item of value[key])
+      hideSensitiveProperties(item, inside, false);
+  }
+}
+function redact(value, path3) {
+  const [key, ...rest] = path3;
+  if (key === void 0)
+    return "REDACTED";
+  if (Array.isArray(value))
+    return value.map((item) => redact(item, path3));
+  if (!isObj(value) || !hasOwn(value, key))
+    return value;
+  return { ...value, [key]: redact(value[key], rest) };
+}
+async function readBody({ response, controller, bodyTimeout }, read) {
   const unread = !response.bodyUsed && !response.body?.locked;
   try {
-    return await read();
+    return await withTimeout(read(), bodyTimeout, controller, "Timed out reading the response body.");
   } catch (err) {
     const error = castToError(err);
-    if (unread && error.name === "TypeError")
+    if (unread && isDroppedConnection(error))
       throw new APIConnectionError({ cause: error });
     throw err;
   }
@@ -3307,7 +3070,9 @@ var init_parse = __esm({
   "node_modules/@anthropic-ai/sdk/internal/parse.mjs"() {
     init_error();
     init_errors();
+    init_timeout();
     init_streaming();
+    init_values();
     init_log();
     init_request_signal();
   }
@@ -3814,52 +3579,6 @@ var init_api_call = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/trace-headers.mjs
-function traceHeaderNames() {
-  const names = /* @__PURE__ */ new Set(["traceparent", "tracestate", "baggage"]);
-  try {
-    for (const name of propagation.fields()) {
-      names.add(name.toLowerCase());
-    }
-  } catch (problem) {
-    defaultLogger().debug("could not record telemetry", problem);
-  }
-  return names;
-}
-var init_trace_headers = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/trace-headers.mjs"() {
-    init_dist();
-    init_log();
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/lib/internal/tracing/headers.mjs
-function takeTraceHeaders(headers) {
-  const names = traceHeaderNames();
-  const taken = Array.from(headers.entries()).filter(([name]) => names.has(name));
-  for (const [name] of taken) {
-    headers.delete(name);
-  }
-  return taken;
-}
-function withoutTraceHeaders(middleware) {
-  return (request, next, ctx) => {
-    const headers = new Headers(request.headers);
-    const traceHeaders = takeTraceHeaders(headers);
-    return middleware({ ...request, headers }, (inner) => {
-      const restored = new Headers(inner.headers);
-      for (const [name, value] of traceHeaders)
-        restored.set(name, value);
-      return next({ ...inner, headers: restored });
-    }, ctx);
-  };
-}
-var init_headers2 = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/internal/tracing/headers.mjs"() {
-    init_trace_headers();
-  }
-});
-
 // node_modules/@anthropic-ai/sdk/lib/internal/tracing/streaming.mjs
 function recordStreamedMessageContent(client, call, body, message) {
   if (!call.span.isRecording() || client.openTelemetry.traces.contentMode !== "content") {
@@ -3952,8 +3671,8 @@ function endMessagesCreateSpanWhenStreamEnds(client, span, stream2, props) {
           const complete = sawMessageDelta || sawStop;
           let response = { ...message, usage };
           if (!complete) {
-            for (const path4 of FINAL_FROM_MESSAGE_DELTA) {
-              response = without(response, path4);
+            for (const path3 of FINAL_FROM_MESSAGE_DELTA) {
+              response = without(response, path3);
             }
           }
           setResponseAttributes(span, call.name, response);
@@ -3981,8 +3700,8 @@ function endMessagesCreateSpanWhenStreamEnds(client, span, stream2, props) {
     }
   });
 }
-function without(data, path4) {
-  const [name, ...rest] = path4;
+function without(data, path3) {
+  const [name, ...rest] = path3;
   if (name === void 0 || !(name in data)) {
     return data;
   }
@@ -4051,7 +3770,7 @@ function failEnvironmentWorkSpan(span, signal, error) {
   span.end();
 }
 function inEnvironmentWorkSpan(span, run) {
-  return span ? context.with(trace.setSpan(context.active(), span), run) : run();
+  return span ? contextManager().with(trace.setSpan(contextManager().active(), span), run) : run();
 }
 async function withEnvironmentWorkSpan(client, span, signal, handle) {
   try {
@@ -4148,7 +3867,7 @@ async function withToolUseSpan(client, tool, toolUse, options, run) {
   const tracer = client._tracer;
   if (!tracer)
     return run();
-  const { signal, conversationId, sessionID, parentContext = context.active() } = options;
+  const { signal, conversationId, sessionID, parentContext = contextManager().active() } = options;
   const description = "description" in tool ? tool.description : void 0;
   const attributes = {
     [ATTR_GEN_AI_OPERATION_NAME]: GEN_AI_OPERATION_NAME_VALUE_EXECUTE_TOOL,
@@ -4170,7 +3889,7 @@ async function withToolUseSpan(client, tool, toolUse, options, run) {
     return run();
   let result;
   try {
-    result = await context.with(trace.setSpan(parentContext, span), run);
+    result = await contextManager().with(trace.setSpan(parentContext, span), run);
     return result;
   } finally {
     const succeeded = result !== void 0 && !result.isError;
@@ -4211,7 +3930,6 @@ var init_tools = __esm({
 var init_tracing2 = __esm({
   "node_modules/@anthropic-ai/sdk/lib/internal/tracing.mjs"() {
     init_api_call();
-    init_headers2();
     init_streaming2();
     init_environments();
     init_tools();
@@ -4231,8 +3949,8 @@ var init_api_promise = __esm({
     APIPromise = /* @__PURE__ */ (() => {
       class APIPromise2 extends Promise {
         constructor(client, responsePromise, parseResponse = defaultParseResponse) {
-          super((resolve2) => {
-            resolve2(null);
+          super((resolve) => {
+            resolve(null);
           });
           this.responsePromise = responsePromise;
           this.parseResponse = parseResponse;
@@ -4361,6 +4079,530 @@ var init_api_promise = __esm({
   }
 });
 
+// node_modules/@anthropic-ai/sdk/core/middleware.mjs
+function isRetryableError(err) {
+  const seen = /* @__PURE__ */ new Set();
+  while (typeof err === "object" && err !== null && !seen.has(err)) {
+    seen.add(err);
+    if (isFetchOriginError(err) || isAbortError(err) || err instanceof APIConnectionError || err instanceof RetryableError) {
+      return true;
+    }
+    err = err.cause;
+  }
+  return false;
+}
+function wrapFetchWithMiddleware(fetchFn, middleware, options, client) {
+  return async (url, init = {}) => {
+    if (middleware.length === 0) {
+      return fetchFn.call(void 0, url, init);
+    }
+    const headers = init.headers instanceof Headers ? init.headers : new Headers(init.headers);
+    const response = await applyMiddleware(fetchFn, middleware, options, client)({
+      ...init,
+      headers,
+      url: typeof url === "string" ? url : url instanceof URL ? url.href : url.url
+    });
+    if (response.bodyUsed || response.body?.locked) {
+      throw new AnthropicError("middleware consumed the response body; use response.clone() to inspect it, or return new Response(body, response) to consume and replace it");
+    }
+    return response;
+  };
+}
+function createMiddlewareContext(options, client, requestURL) {
+  const cache = /* @__PURE__ */ new WeakMap();
+  return {
+    options,
+    // Resolved per chain, so changes to the client's `logLevel`/`logger`
+    // apply to subsequent requests.
+    logger: client ? loggerFor(client) : defaultLogger(),
+    parse(response) {
+      if (options?.stream && response.ok) {
+        return parseMiddlewareResponse(response, options, client, requestURL);
+      }
+      let parsed = cache.get(response);
+      if (!parsed) {
+        parsed = parseMiddlewareResponse(response, options, client, requestURL);
+        cache.set(response, parsed);
+      }
+      return parsed;
+    }
+  };
+}
+function requestThroughNext(client, options, built, request, next) {
+  const send = (attempt) => {
+    const headers = new Headers(request.headers);
+    attempt.headers.forEach((value, name) => {
+      if (headers.get(name) === built.get(name))
+        headers.set(name, value);
+    });
+    return next({ ...request, headers, signal: attempt.signal ?? null });
+  };
+  const props = client["makeRequest"]({ ...options, body: void 0, signal: request.signal, __middleware: [send] }, null, void 0);
+  return new APIPromise(client, props.then((props2) => ({ ...props2, options: { ...props2.options, __span: void 0 } })));
+}
+async function parseMiddlewareResponse(response, options, client, requestURL) {
+  if (response.bodyUsed || response.body?.locked) {
+    throw new AnthropicError("cannot ctx.parse() a response whose body was already consumed; call ctx.parse() instead of reading the body, or read via response.clone()");
+  }
+  if (options?.stream && !options.__binaryResponse && response.ok) {
+    const { origin, pathname } = new URL(response.url || requestURL, requestURL);
+    const errorOptions = {
+      request: { method: options.method, url: origin + pathname + new URL(requestURL).search }
+    };
+    return Stream.fromSSEResponse(response.clone(), new AbortController(), client, errorOptions);
+  }
+  if (response.status === 204) {
+    return null;
+  }
+  if (options?.__binaryResponse) {
+    return response;
+  }
+  const contentType = response.headers.get("content-type");
+  const mediaType = contentType?.split(";")[0]?.trim();
+  const isJSON = mediaType?.includes("application/json") || mediaType?.endsWith("+json");
+  if (isJSON) {
+    if (response.headers.get("content-length") === "0") {
+      return void 0;
+    }
+    return addResponseIDs(await response.clone().json(), response);
+  }
+  return await response.clone().text();
+}
+function applyMiddleware(fetchFn, middleware, options, client) {
+  const fetchStep = async ({ url, ...init }) => fetchFn.call(void 0, url, init);
+  return async (request) => {
+    const built = new Headers(request.headers);
+    const ctx = createMiddlewareContext(options, client, request.url);
+    if (client && options) {
+      ctx._request = (request2, next2) => requestThroughNext(client, options, built, request2, next2);
+    }
+    let next = fetchStep;
+    for (let i = middleware.length - 1; i >= 0; i--) {
+      const mw = middleware[i];
+      const nextInner = next;
+      next = async (req) => mw(req, nextInner, ctx);
+    }
+    return next(request);
+  };
+}
+var init_middleware = __esm({
+  "node_modules/@anthropic-ai/sdk/core/middleware.mjs"() {
+    init_errors();
+    init_parse();
+    init_log();
+    init_api_promise();
+    init_error();
+    init_streaming();
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/internal/qs/formats.mjs
+var default_format, default_formatter, formatters, RFC1738;
+var init_formats = __esm({
+  "node_modules/@anthropic-ai/sdk/internal/qs/formats.mjs"() {
+    default_format = "RFC3986";
+    default_formatter = (v) => String(v);
+    formatters = {
+      RFC1738: (v) => String(v).replace(/%20/g, "+"),
+      RFC3986: default_formatter
+    };
+    RFC1738 = "RFC1738";
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/internal/qs/utils.mjs
+function is_buffer(obj) {
+  if (!obj || typeof obj !== "object") {
+    return false;
+  }
+  return !!(obj.constructor && obj.constructor.isBuffer && obj.constructor.isBuffer(obj));
+}
+function maybe_map(val, fn) {
+  if (isArray(val)) {
+    const mapped = [];
+    for (let i = 0; i < val.length; i += 1) {
+      mapped.push(fn(val[i]));
+    }
+    return mapped;
+  }
+  return fn(val);
+}
+var has, hex_table, limit, encode;
+var init_utils2 = __esm({
+  "node_modules/@anthropic-ai/sdk/internal/qs/utils.mjs"() {
+    init_formats();
+    init_values();
+    has = (obj, key) => (has = Object.hasOwn ?? Function.prototype.call.bind(Object.prototype.hasOwnProperty), has(obj, key));
+    hex_table = /* @__PURE__ */ (() => {
+      const array = [];
+      for (let i = 0; i < 256; ++i) {
+        array.push("%" + ((i < 16 ? "0" : "") + i.toString(16)).toUpperCase());
+      }
+      return array;
+    })();
+    limit = 1024;
+    encode = (str, _defaultEncoder, charset, _kind, format) => {
+      if (str.length === 0) {
+        return str;
+      }
+      let string = str;
+      if (typeof str === "symbol") {
+        string = Symbol.prototype.toString.call(str);
+      } else if (typeof str !== "string") {
+        string = String(str);
+      }
+      if (charset === "iso-8859-1") {
+        return escape(string).replace(/%u[0-9a-f]{4}/gi, function($0) {
+          return "%26%23" + parseInt($0.slice(2), 16) + "%3B";
+        });
+      }
+      let out = "";
+      for (let j = 0; j < string.length; j += limit) {
+        const segment = string.length >= limit ? string.slice(j, j + limit) : string;
+        const arr = [];
+        for (let i = 0; i < segment.length; ++i) {
+          let c = segment.charCodeAt(i);
+          if (c === 45 || // -
+          c === 46 || // .
+          c === 95 || // _
+          c === 126 || // ~
+          c >= 48 && c <= 57 || // 0-9
+          c >= 65 && c <= 90 || // a-z
+          c >= 97 && c <= 122 || // A-Z
+          format === RFC1738 && (c === 40 || c === 41)) {
+            arr[arr.length] = segment.charAt(i);
+            continue;
+          }
+          if (c < 128) {
+            arr[arr.length] = hex_table[c];
+            continue;
+          }
+          if (c < 2048) {
+            arr[arr.length] = hex_table[192 | c >> 6] + hex_table[128 | c & 63];
+            continue;
+          }
+          if (c < 55296 || c >= 57344) {
+            arr[arr.length] = hex_table[224 | c >> 12] + hex_table[128 | c >> 6 & 63] + hex_table[128 | c & 63];
+            continue;
+          }
+          i += 1;
+          c = 65536 + ((c & 1023) << 10 | segment.charCodeAt(i) & 1023);
+          arr[arr.length] = hex_table[240 | c >> 18] + hex_table[128 | c >> 12 & 63] + hex_table[128 | c >> 6 & 63] + hex_table[128 | c & 63];
+        }
+        out += arr.join("");
+      }
+      return out;
+    };
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/internal/qs/stringify.mjs
+function is_non_nullish_primitive(v) {
+  return typeof v === "string" || typeof v === "number" || typeof v === "boolean" || typeof v === "symbol" || typeof v === "bigint";
+}
+function inner_stringify(object, prefix, generateArrayPrefix, commaRoundTrip, allowEmptyArrays, strictNullHandling, skipNulls, encodeDotInKeys, encoder, filter, sort, allowDots, serializeDate, format, formatter, encodeValuesOnly, charset, sideChannel) {
+  let obj = object;
+  let tmp_sc = sideChannel;
+  let step = 0;
+  let find_flag = false;
+  while ((tmp_sc = tmp_sc.get(sentinel)) !== void 0 && !find_flag) {
+    const pos = tmp_sc.get(object);
+    step += 1;
+    if (typeof pos !== "undefined") {
+      if (pos === step) {
+        throw new RangeError("Cyclic object value");
+      } else {
+        find_flag = true;
+      }
+    }
+    if (typeof tmp_sc.get(sentinel) === "undefined") {
+      step = 0;
+    }
+  }
+  if (typeof filter === "function") {
+    obj = filter(prefix, obj);
+  } else if (obj instanceof Date) {
+    obj = serializeDate?.(obj);
+  } else if (generateArrayPrefix === "comma" && isArray(obj)) {
+    obj = maybe_map(obj, function(value) {
+      if (value instanceof Date) {
+        return serializeDate?.(value);
+      }
+      return value;
+    });
+  }
+  if (obj === null) {
+    if (strictNullHandling) {
+      return encoder && !encodeValuesOnly ? (
+        // @ts-expect-error
+        encoder(prefix, defaults.encoder, charset, "key", format)
+      ) : prefix;
+    }
+    obj = "";
+  }
+  if (is_non_nullish_primitive(obj) || is_buffer(obj)) {
+    if (encoder) {
+      const key_value = encodeValuesOnly ? prefix : encoder(prefix, defaults.encoder, charset, "key", format);
+      return [
+        formatter?.(key_value) + "=" + // @ts-expect-error
+        formatter?.(encoder(obj, defaults.encoder, charset, "value", format))
+      ];
+    }
+    return [formatter?.(prefix) + "=" + formatter?.(String(obj))];
+  }
+  const values = [];
+  if (typeof obj === "undefined") {
+    return values;
+  }
+  let obj_keys;
+  if (generateArrayPrefix === "comma" && isArray(obj)) {
+    if (encodeValuesOnly && encoder) {
+      obj = maybe_map(obj, encoder);
+    }
+    obj_keys = [{ value: obj.length > 0 ? obj.join(",") || null : void 0 }];
+  } else if (isArray(filter)) {
+    obj_keys = filter;
+  } else {
+    const keys = Object.keys(obj);
+    obj_keys = sort ? keys.sort(sort) : keys;
+  }
+  const encoded_prefix = encodeDotInKeys ? String(prefix).replace(/\./g, "%2E") : String(prefix);
+  const adjusted_prefix = commaRoundTrip && isArray(obj) && obj.length === 1 ? encoded_prefix + "[]" : encoded_prefix;
+  if (allowEmptyArrays && isArray(obj) && obj.length === 0) {
+    return adjusted_prefix + "[]";
+  }
+  for (let j = 0; j < obj_keys.length; ++j) {
+    const key = obj_keys[j];
+    const value = (
+      // @ts-ignore
+      typeof key === "object" && typeof key.value !== "undefined" ? key.value : obj[key]
+    );
+    if (skipNulls && value === null) {
+      continue;
+    }
+    const encoded_key = allowDots && encodeDotInKeys ? key.replace(/\./g, "%2E") : key;
+    const key_prefix = isArray(obj) ? typeof generateArrayPrefix === "function" ? generateArrayPrefix(adjusted_prefix, encoded_key) : adjusted_prefix : adjusted_prefix + (allowDots ? "." + encoded_key : "[" + encoded_key + "]");
+    sideChannel.set(object, step);
+    const valueSideChannel = /* @__PURE__ */ new WeakMap();
+    valueSideChannel.set(sentinel, sideChannel);
+    push_to_array(values, inner_stringify(
+      value,
+      key_prefix,
+      generateArrayPrefix,
+      commaRoundTrip,
+      allowEmptyArrays,
+      strictNullHandling,
+      skipNulls,
+      encodeDotInKeys,
+      // @ts-ignore
+      generateArrayPrefix === "comma" && encodeValuesOnly && isArray(obj) ? null : encoder,
+      filter,
+      sort,
+      allowDots,
+      serializeDate,
+      format,
+      formatter,
+      encodeValuesOnly,
+      charset,
+      valueSideChannel
+    ));
+  }
+  return values;
+}
+function normalize_stringify_options(opts = defaults) {
+  if (typeof opts.allowEmptyArrays !== "undefined" && typeof opts.allowEmptyArrays !== "boolean") {
+    throw new TypeError("`allowEmptyArrays` option can only be `true` or `false`, when provided");
+  }
+  if (typeof opts.encodeDotInKeys !== "undefined" && typeof opts.encodeDotInKeys !== "boolean") {
+    throw new TypeError("`encodeDotInKeys` option can only be `true` or `false`, when provided");
+  }
+  if (opts.encoder !== null && typeof opts.encoder !== "undefined" && typeof opts.encoder !== "function") {
+    throw new TypeError("Encoder has to be a function.");
+  }
+  const charset = opts.charset || defaults.charset;
+  if (typeof opts.charset !== "undefined" && opts.charset !== "utf-8" && opts.charset !== "iso-8859-1") {
+    throw new TypeError("The charset option must be either utf-8, iso-8859-1, or undefined");
+  }
+  let format = default_format;
+  if (typeof opts.format !== "undefined") {
+    if (!has(formatters, opts.format)) {
+      throw new TypeError("Unknown format option provided.");
+    }
+    format = opts.format;
+  }
+  const formatter = formatters[format];
+  let filter = defaults.filter;
+  if (typeof opts.filter === "function" || isArray(opts.filter)) {
+    filter = opts.filter;
+  }
+  let arrayFormat;
+  if (opts.arrayFormat && opts.arrayFormat in array_prefix_generators) {
+    arrayFormat = opts.arrayFormat;
+  } else if ("indices" in opts) {
+    arrayFormat = opts.indices ? "indices" : "repeat";
+  } else {
+    arrayFormat = defaults.arrayFormat;
+  }
+  if ("commaRoundTrip" in opts && typeof opts.commaRoundTrip !== "boolean") {
+    throw new TypeError("`commaRoundTrip` must be a boolean, or absent");
+  }
+  const allowDots = typeof opts.allowDots === "undefined" ? !!opts.encodeDotInKeys === true ? true : defaults.allowDots : !!opts.allowDots;
+  return {
+    addQueryPrefix: typeof opts.addQueryPrefix === "boolean" ? opts.addQueryPrefix : defaults.addQueryPrefix,
+    // @ts-ignore
+    allowDots,
+    allowEmptyArrays: typeof opts.allowEmptyArrays === "boolean" ? !!opts.allowEmptyArrays : defaults.allowEmptyArrays,
+    arrayFormat,
+    charset,
+    charsetSentinel: typeof opts.charsetSentinel === "boolean" ? opts.charsetSentinel : defaults.charsetSentinel,
+    commaRoundTrip: !!opts.commaRoundTrip,
+    delimiter: typeof opts.delimiter === "undefined" ? defaults.delimiter : opts.delimiter,
+    encode: typeof opts.encode === "boolean" ? opts.encode : defaults.encode,
+    encodeDotInKeys: typeof opts.encodeDotInKeys === "boolean" ? opts.encodeDotInKeys : defaults.encodeDotInKeys,
+    encoder: typeof opts.encoder === "function" ? opts.encoder : defaults.encoder,
+    encodeValuesOnly: typeof opts.encodeValuesOnly === "boolean" ? opts.encodeValuesOnly : defaults.encodeValuesOnly,
+    filter,
+    format,
+    formatter,
+    serializeDate: typeof opts.serializeDate === "function" ? opts.serializeDate : defaults.serializeDate,
+    skipNulls: typeof opts.skipNulls === "boolean" ? opts.skipNulls : defaults.skipNulls,
+    // @ts-ignore
+    sort: typeof opts.sort === "function" ? opts.sort : null,
+    strictNullHandling: typeof opts.strictNullHandling === "boolean" ? opts.strictNullHandling : defaults.strictNullHandling
+  };
+}
+function stringify(object, opts = {}) {
+  let obj = object;
+  const options = normalize_stringify_options(opts);
+  let obj_keys;
+  let filter;
+  if (typeof options.filter === "function") {
+    filter = options.filter;
+    obj = filter("", obj);
+  } else if (isArray(options.filter)) {
+    filter = options.filter;
+    obj_keys = filter;
+  }
+  const keys = [];
+  if (typeof obj !== "object" || obj === null) {
+    return "";
+  }
+  const generateArrayPrefix = array_prefix_generators[options.arrayFormat];
+  const commaRoundTrip = generateArrayPrefix === "comma" && options.commaRoundTrip;
+  if (!obj_keys) {
+    obj_keys = Object.keys(obj);
+  }
+  if (options.sort) {
+    obj_keys.sort(options.sort);
+  }
+  const sideChannel = /* @__PURE__ */ new WeakMap();
+  for (let i = 0; i < obj_keys.length; ++i) {
+    const key = obj_keys[i];
+    if (options.skipNulls && obj[key] === null) {
+      continue;
+    }
+    push_to_array(keys, inner_stringify(
+      obj[key],
+      key,
+      // @ts-expect-error
+      generateArrayPrefix,
+      commaRoundTrip,
+      options.allowEmptyArrays,
+      options.strictNullHandling,
+      options.skipNulls,
+      options.encodeDotInKeys,
+      options.encode ? options.encoder : null,
+      options.filter,
+      options.sort,
+      options.allowDots,
+      options.serializeDate,
+      options.format,
+      options.formatter,
+      options.encodeValuesOnly,
+      options.charset,
+      sideChannel
+    ));
+  }
+  const joined = keys.join(options.delimiter);
+  let prefix = options.addQueryPrefix === true ? "?" : "";
+  if (options.charsetSentinel) {
+    if (options.charset === "iso-8859-1") {
+      prefix += "utf8=%26%2310003%3B&";
+    } else {
+      prefix += "utf8=%E2%9C%93&";
+    }
+  }
+  return joined.length > 0 ? prefix + joined : "";
+}
+var array_prefix_generators, push_to_array, toISOString, defaults, sentinel;
+var init_stringify = __esm({
+  "node_modules/@anthropic-ai/sdk/internal/qs/stringify.mjs"() {
+    init_utils2();
+    init_formats();
+    init_values();
+    array_prefix_generators = {
+      brackets(prefix) {
+        return String(prefix) + "[]";
+      },
+      comma: "comma",
+      indices(prefix, key) {
+        return String(prefix) + "[" + key + "]";
+      },
+      repeat(prefix) {
+        return String(prefix);
+      }
+    };
+    push_to_array = function(arr, value_or_array) {
+      Array.prototype.push.apply(arr, isArray(value_or_array) ? value_or_array : [value_or_array]);
+    };
+    defaults = {
+      addQueryPrefix: false,
+      allowDots: false,
+      allowEmptyArrays: false,
+      arrayFormat: "indices",
+      charset: "utf-8",
+      charsetSentinel: false,
+      delimiter: "&",
+      encode: true,
+      encodeDotInKeys: false,
+      encoder: encode,
+      encodeValuesOnly: false,
+      format: default_format,
+      formatter: default_formatter,
+      /** @deprecated */
+      indices: false,
+      serializeDate(date) {
+        return (toISOString ?? (toISOString = Function.prototype.call.bind(Date.prototype.toISOString)))(date);
+      },
+      skipNulls: false,
+      strictNullHandling: false
+    };
+    sentinel = {};
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/internal/utils/query.mjs
+function stringifyQuery(query) {
+  return stringify(query, { arrayFormat: "brackets" });
+}
+var init_query = __esm({
+  "node_modules/@anthropic-ai/sdk/internal/utils/query.mjs"() {
+    init_stringify();
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/core/resource.mjs
+var APIResource;
+var init_resource = __esm({
+  "node_modules/@anthropic-ai/sdk/core/resource.mjs"() {
+    APIResource = class {
+      constructor(client) {
+        this._client = client;
+      }
+    };
+  }
+});
+
 // node_modules/@anthropic-ai/sdk/core/pagination.mjs
 var _AbstractPage_client, AbstractPage, PagePromise, Page, PageCursor, BidirectionalPageCursor, ReportPageCursor;
 var init_pagination = __esm({
@@ -4457,7 +4699,7 @@ var init_pagination = __esm({
         if (this.has_more === false) {
           return false;
         }
-        return super.hasNextPage();
+        return this.nextPageRequestOptions() != null;
       }
       nextPageRequestOptions() {
         if (this.options.query?.["before_id"]) {
@@ -4582,12 +4824,12 @@ var init_path = __esm({
   "node_modules/@anthropic-ai/sdk/internal/utils/path.mjs"() {
     init_error();
     EMPTY = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.create(null));
-    createPathTagFunction = (pathEncoder = encodeURIPath) => function path4(statics, ...params) {
+    createPathTagFunction = (pathEncoder = encodeURIPath) => function path3(statics, ...params) {
       if (statics.length === 1)
         return statics[0];
       let postPath = false;
       const invalidSegments = [];
-      const path5 = statics.reduce((previousValue, currentValue, index) => {
+      const path4 = statics.reduce((previousValue, currentValue, index) => {
         if (/[?#]/.test(currentValue)) {
           postPath = true;
         }
@@ -4611,7 +4853,7 @@ var init_path = __esm({
         }
         return previousValue + currentValue + (index === params.length ? "" : encoded);
       }, "");
-      const pathOnly = path5.split(/[?#]/, 1)[0];
+      const pathOnly = path4.split(/[?#]/, 1)[0];
       const invalidSegmentPattern = /(?<=^|\/)(?:\.|%2e){1,2}(?:;[^/]*)?(?=\/|$)/gi;
       let match;
       while ((match = invalidSegmentPattern.exec(pathOnly)) !== null) {
@@ -4632,10 +4874,10 @@ var init_path = __esm({
         const underline = Array.from(marks, (mark) => mark ?? " ").join("");
         throw new AnthropicError(`Path parameters result in path with invalid segments:
 ${invalidSegments.map((e) => e.error).join("\n")}
-${path5}
+${path4}
 ${underline}`);
       }
-      return path5;
+      return path4;
     };
     path = /* @__PURE__ */ createPathTagFunction(encodeURIPath);
   }
@@ -4717,9 +4959,9 @@ var init_files = __esm({
          * const deletedFile = await client.files.delete('file_id');
          * ```
          */
-        delete(fileID, params = {}, options) {
+        delete(fileID2, params = {}, options) {
           const { workspace_id } = params ?? {};
-          return this._client.delete(path`/v1/files/${fileID}`, {
+          return this._client.delete(path`/v1/files/${fileID2}`, {
             ...options,
             headers: buildHeaders([
               { ...workspace_id != null ? { "anthropic-workspace-id": workspace_id } : void 0 },
@@ -4727,7 +4969,7 @@ var init_files = __esm({
             ]),
             __span: startApiCallSpan(this._client, "anthropic.files.delete", options, {
               route: "/v1/files/{file_id}",
-              attributes: { "anthropic.file.id": fileID }
+              attributes: { "anthropic.file.id": fileID2 }
             })
           });
         }
@@ -4749,9 +4991,9 @@ var init_files = __esm({
          * console.log(content);
          * ```
          */
-        download(fileID, params = {}, options) {
+        download(fileID2, params = {}, options) {
           const { workspace_id } = params ?? {};
-          return this._client.get(path`/v1/files/${fileID}/content`, {
+          return this._client.get(path`/v1/files/${fileID2}/content`, {
             ...options,
             headers: buildHeaders([
               {
@@ -4763,7 +5005,7 @@ var init_files = __esm({
             __binaryResponse: true,
             __span: startApiCallSpan(this._client, "anthropic.files.download", options, {
               route: "/v1/files/{file_id}/content",
-              attributes: { "anthropic.file.id": fileID }
+              attributes: { "anthropic.file.id": fileID2 }
             })
           });
         }
@@ -4782,9 +5024,9 @@ var init_files = __esm({
          * );
          * ```
          */
-        retrieveMetadata(fileID, params = {}, options) {
+        retrieveMetadata(fileID2, params = {}, options) {
           const { workspace_id } = params ?? {};
-          return this._client.get(path`/v1/files/${fileID}`, {
+          return this._client.get(path`/v1/files/${fileID2}`, {
             ...options,
             headers: buildHeaders([
               { ...workspace_id != null ? { "anthropic-workspace-id": workspace_id } : void 0 },
@@ -4792,7 +5034,7 @@ var init_files = __esm({
             ]),
             __span: startApiCallSpan(this._client, "anthropic.files.retrieve_metadata", options, {
               route: "/v1/files/{file_id}",
-              attributes: { "anthropic.file.id": fileID }
+              attributes: { "anthropic.file.id": fileID2 }
             })
           });
         }
@@ -4838,7 +5080,7 @@ var init_files = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/resources/shared.mjs
-var ClaudeCodeKeyCreatorNotMemberError, ClaudeCodeVersionTooOldError, CMEKKeyDisabledError, CMEKKeyNetworkBlockedError, OrganizationOnHoldError, OrganizationTypeNotSupportedError, OrganizationURLFetchDisabledError, ParentOrganizationRequiredError, RequestBodyEncodingInvalidError, RequestBodyEncodingUnsupportedError, WorkspaceHumanReviewDisabledError, LinkedOrganizationBillingUnavailableError, LinkedOrganizationSpendLimitReachedError, SandboxEgressRestrictedError, RequestBodyTooLargeAfterDecodingError, ContractSpendLimitReachedError, EnforcedSpendLimitReachedError, RampLimitExceededError, CMEKContextUnavailableError, CMEKKeyUnreachableError, StorageNotReadyError;
+var ClaudeCodeKeyCreatorNotMemberError, ClaudeCodeVersionTooOldError, CMEKKeyDisabledError, CMEKKeyNetworkBlockedError, InferenceGeoRequiredError, OrganizationOnHoldError, OrganizationTypeNotSupportedError, OrganizationURLFetchDisabledError, ParentOrganizationRequiredError, RequestBodyEncodingInvalidError, RequestBodyEncodingUnsupportedError, RequestJSONValuesLimitExceededError, WorkspaceHumanReviewDisabledError, LinkedOrganizationBillingUnavailableError, LinkedOrganizationSpendLimitReachedError, LinkedBillingRequiredError, SandboxEgressRestrictedError, RequestBodyTooLargeAfterDecodingError, ContractSpendLimitReachedError, EnforcedSpendLimitReachedError, RampLimitExceededError, CMEKContextUnavailableError, CMEKKeyUnreachableError, StorageNotReadyError;
 var init_shared = __esm({
   "node_modules/@anthropic-ai/sdk/resources/shared.mjs"() {
     init_error();
@@ -4865,6 +5107,12 @@ var init_shared = __esm({
       }
       CMEKKeyNetworkBlockedError2._errorName = "CMEKKeyNetworkBlockedError";
       return CMEKKeyNetworkBlockedError2;
+    })();
+    InferenceGeoRequiredError = /* @__PURE__ */ (() => {
+      class InferenceGeoRequiredError2 extends BadRequestError {
+      }
+      InferenceGeoRequiredError2._errorName = "InferenceGeoRequiredError";
+      return InferenceGeoRequiredError2;
     })();
     OrganizationOnHoldError = /* @__PURE__ */ (() => {
       class OrganizationOnHoldError2 extends BadRequestError {
@@ -4902,6 +5150,12 @@ var init_shared = __esm({
       RequestBodyEncodingUnsupportedError2._errorName = "RequestBodyEncodingUnsupportedError";
       return RequestBodyEncodingUnsupportedError2;
     })();
+    RequestJSONValuesLimitExceededError = /* @__PURE__ */ (() => {
+      class RequestJSONValuesLimitExceededError2 extends BadRequestError {
+      }
+      RequestJSONValuesLimitExceededError2._errorName = "RequestJSONValuesLimitExceededError";
+      return RequestJSONValuesLimitExceededError2;
+    })();
     WorkspaceHumanReviewDisabledError = /* @__PURE__ */ (() => {
       class WorkspaceHumanReviewDisabledError2 extends BadRequestError {
       }
@@ -4919,6 +5173,12 @@ var init_shared = __esm({
       }
       LinkedOrganizationSpendLimitReachedError2._errorName = "LinkedOrganizationSpendLimitReachedError";
       return LinkedOrganizationSpendLimitReachedError2;
+    })();
+    LinkedBillingRequiredError = /* @__PURE__ */ (() => {
+      class LinkedBillingRequiredError2 extends PermissionDeniedError {
+      }
+      LinkedBillingRequiredError2._errorName = "LinkedBillingRequiredError";
+      return LinkedBillingRequiredError2;
     })();
     SandboxEgressRestrictedError = /* @__PURE__ */ (() => {
       class SandboxEgressRestrictedError2 extends PermissionDeniedError {
@@ -5588,9 +5848,9 @@ var init_files2 = __esm({
        * );
        * ```
        */
-      delete(fileID, params = {}, options) {
+      delete(fileID2, params = {}, options) {
         const { betas, workspace_id } = params ?? {};
-        return this._client.delete(path`/v1/files/${fileID}`, {
+        return this._client.delete(path`/v1/files/${fileID2}`, {
           ...options,
           headers: buildHeaders([
             {
@@ -5602,7 +5862,7 @@ var init_files2 = __esm({
           __qualifiers: { beta: "true" },
           __span: startApiCallSpan(this._client, "anthropic.files.delete", options, {
             route: "/v1/files/{file_id}",
-            attributes: { "anthropic.file.id": fileID }
+            attributes: { "anthropic.file.id": fileID2 }
           })
         });
       }
@@ -5626,9 +5886,9 @@ var init_files2 = __esm({
        * console.log(content);
        * ```
        */
-      download(fileID, params = {}, options) {
+      download(fileID2, params = {}, options) {
         const { betas, workspace_id } = params ?? {};
-        return this._client.get(path`/v1/files/${fileID}/content`, {
+        return this._client.get(path`/v1/files/${fileID2}/content`, {
           ...options,
           headers: buildHeaders([
             {
@@ -5642,7 +5902,7 @@ var init_files2 = __esm({
           __binaryResponse: true,
           __span: startApiCallSpan(this._client, "anthropic.files.download", options, {
             route: "/v1/files/{file_id}/content",
-            attributes: { "anthropic.file.id": fileID }
+            attributes: { "anthropic.file.id": fileID2 }
           })
         });
       }
@@ -5660,9 +5920,9 @@ var init_files2 = __esm({
        *   await client.beta.files.retrieveMetadata('file_id');
        * ```
        */
-      retrieveMetadata(fileID, params = {}, options) {
+      retrieveMetadata(fileID2, params = {}, options) {
         const { betas, workspace_id } = params ?? {};
-        return this._client.get(path`/v1/files/${fileID}`, {
+        return this._client.get(path`/v1/files/${fileID2}`, {
           ...options,
           headers: buildHeaders([
             {
@@ -5674,7 +5934,7 @@ var init_files2 = __esm({
           __qualifiers: { beta: "true" },
           __span: startApiCallSpan(this._client, "anthropic.files.retrieve_metadata", options, {
             route: "/v1/files/{file_id}",
-            attributes: { "anthropic.file.id": fileID }
+            attributes: { "anthropic.file.id": fileID2 }
           })
         });
       }
@@ -6021,18 +6281,18 @@ var require_sha256 = __commonJS({
     (function(root, factory) {
       var exports3 = {};
       factory(exports3);
-      var sha256 = exports3["default"];
+      var sha2562 = exports3["default"];
       for (var k in exports3) {
-        sha256[k] = exports3[k];
+        sha2562[k] = exports3[k];
       }
       if (typeof module2 === "object" && typeof module2.exports === "object") {
-        module2.exports = sha256;
+        module2.exports = sha2562;
       } else if (typeof define === "function" && define.amd) {
         define(function() {
-          return sha256;
+          return sha2562;
         });
       } else {
-        root.sha256 = sha256;
+        root.sha256 = sha2562;
       }
     })(exports2, function(exports3) {
       "use strict";
@@ -6351,20 +6611,20 @@ var require_sha256 = __commonJS({
         return digest;
       }
       exports3.hmac = hmac;
-      function fillBuffer(buffer, hmac2, info, counter) {
+      function fillBuffer(buffer2, hmac2, info, counter) {
         var num = counter[0];
         if (num === 0) {
           throw new Error("hkdf: cannot expand more");
         }
         hmac2.reset();
         if (num > 1) {
-          hmac2.update(buffer);
+          hmac2.update(buffer2);
         }
         if (info) {
           hmac2.update(info);
         }
         hmac2.update(counter);
-        hmac2.finish(buffer);
+        hmac2.finish(buffer2);
         counter[0]++;
       }
       var hkdfSalt = new Uint8Array(exports3.digestLength);
@@ -6378,18 +6638,18 @@ var require_sha256 = __commonJS({
         var counter = new Uint8Array([1]);
         var okm = hmac(salt, key);
         var hmac_ = new HMAC(okm);
-        var buffer = new Uint8Array(hmac_.digestLength);
-        var bufpos = buffer.length;
+        var buffer2 = new Uint8Array(hmac_.digestLength);
+        var bufpos = buffer2.length;
         var out = new Uint8Array(length);
         for (var i = 0; i < length; i++) {
-          if (bufpos === buffer.length) {
-            fillBuffer(buffer, hmac_, info, counter);
+          if (bufpos === buffer2.length) {
+            fillBuffer(buffer2, hmac_, info, counter);
             bufpos = 0;
           }
-          out[i] = buffer[bufpos++];
+          out[i] = buffer2[bufpos++];
         }
         hmac_.clean();
-        buffer.fill(0);
+        buffer2.fill(0);
         counter.fill(0);
         return out;
       }
@@ -6480,7 +6740,7 @@ var require_dist = __commonJS({
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.Webhook = exports2.WebhookVerificationError = void 0;
     var base64 = require_base64();
-    var sha256 = require_sha256();
+    var sha2562 = require_sha256();
     var timing_safe_equal_1 = require_timing_safe_equal();
     var WEBHOOK_TOLERANCE_IN_SECONDS = 5 * 60;
     var ExtendableError = class _ExtendableError extends Error {
@@ -6566,13 +6826,13 @@ var require_dist = __commonJS({
         const toSign = new Uint8Array(prefix.length + bytes.length);
         toSign.set(prefix);
         toSign.set(bytes, prefix.length);
-        const expectedSignature = base64.encode(sha256.hmac(this.key, toSign));
+        const expectedSignature = base64.encode(sha2562.hmac(this.key, toSign));
         return `v1,${expectedSignature}`;
       }
       endpointVerificationResponse(challenge) {
         const encoder = new TextEncoder();
-        const verificationKey = sha256.hmac(this.key, encoder.encode("wev-v1"));
-        const signature = base64.encode(sha256.hmac(verificationKey, encoder.encode(challenge)));
+        const verificationKey = sha2562.hmac(this.key, encoder.encode("wev-v1"));
+        const signature = base64.encode(sha2562.hmac(verificationKey, encoder.encode(challenge)));
         return `v1,${signature}`;
       }
       verifyEndpointVerificationResponse(challenge, header) {
@@ -6675,6 +6935,7 @@ var init_versions = __esm({
             options?.headers
           ]),
           __qualifiers: { beta: "true" },
+          __sensitiveProperties: [["data", "mcp_servers", "url"]],
           __span: startApiCallSpan(this._client, "anthropic.agents.versions.list", options, {
             route: "/v1/agents/{agent_id}/versions",
             queryParams: ["limit", "page"],
@@ -6732,6 +6993,7 @@ var init_agents = __esm({
               options?.headers
             ]),
             __qualifiers: { beta: "true" },
+            __sensitiveProperties: [["mcp_servers", "url"]],
             __span: startApiCallSpan(this._client, "anthropic.agents.create", options, {
               route: "/v1/agents",
               createdIDAttribute: "gen_ai.agent.id"
@@ -6762,6 +7024,7 @@ var init_agents = __esm({
               options?.headers
             ]),
             __qualifiers: { beta: "true" },
+            __sensitiveProperties: [["mcp_servers", "url"]],
             __span: startApiCallSpan(this._client, "anthropic.agents.retrieve", options, {
               route: "/v1/agents/{agent_id}",
               queryParams: ["version"],
@@ -6794,6 +7057,7 @@ var init_agents = __esm({
               options?.headers
             ]),
             __qualifiers: { beta: "true" },
+            __sensitiveProperties: [["mcp_servers", "url"]],
             __span: startApiCallSpan(this._client, "anthropic.agents.update", options, {
               route: "/v1/agents/{agent_id}",
               attributes: { "gen_ai.agent.id": agentID }
@@ -6824,6 +7088,7 @@ var init_agents = __esm({
               options?.headers
             ]),
             __qualifiers: { beta: "true" },
+            __sensitiveProperties: [["data", "mcp_servers", "url"]],
             __span: startApiCallSpan(this._client, "anthropic.agents.list", options, {
               route: "/v1/agents",
               queryParams: ["created_at[gte]", "created_at[lte]", "include_archived", "limit", "page"]
@@ -6853,6 +7118,7 @@ var init_agents = __esm({
               options?.headers
             ]),
             __qualifiers: { beta: "true" },
+            __sensitiveProperties: [["mcp_servers", "url"]],
             __span: startApiCallSpan(this._client, "anthropic.agents.archive", options, {
               route: "/v1/agents/{agent_id}/archive",
               attributes: { "gen_ai.agent.id": agentID }
@@ -7175,15 +7441,30 @@ var uuid4;
 var init_uuid = __esm({
   "node_modules/@anthropic-ai/sdk/internal/utils/uuid.mjs"() {
     uuid4 = function() {
-      const { crypto: crypto3 } = globalThis;
-      if (crypto3?.randomUUID) {
-        uuid4 = crypto3.randomUUID.bind(crypto3);
-        return crypto3.randomUUID();
+      const { crypto: crypto2 } = globalThis;
+      if (crypto2?.randomUUID) {
+        uuid4 = crypto2.randomUUID.bind(crypto2);
+        return crypto2.randomUUID();
       }
       const u8 = new Uint8Array(1);
-      const randomByte = crypto3 ? () => crypto3.getRandomValues(u8)[0] : () => Math.random() * 255 & 255;
+      const randomByte = crypto2 ? () => crypto2.getRandomValues(u8)[0] : () => Math.random() * 255 & 255;
       return "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (+c ^ randomByte() & 15 >> +c / 4).toString(16));
     };
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/internal/utils/promise.mjs
+function promiseWithResolvers() {
+  let resolve;
+  let reject;
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+var init_promise = __esm({
+  "node_modules/@anthropic-ai/sdk/internal/utils/promise.mjs"() {
   }
 });
 
@@ -7216,8 +7497,25 @@ async function withDeadline(ms, run, external) {
     detach();
   }
 }
+async function settledOrAborted(p, signal) {
+  if (!signal) {
+    await p;
+    return;
+  }
+  const { promise: aborted, resolve } = promiseWithResolvers();
+  const onAbort = () => resolve();
+  if (signal.aborted)
+    onAbort();
+  signal.addEventListener("abort", onAbort, { once: true });
+  try {
+    await Promise.race([p, aborted]);
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+  }
+}
 var init_abort = __esm({
   "node_modules/@anthropic-ai/sdk/internal/utils/abort.mjs"() {
+    init_promise();
   }
 });
 
@@ -7371,7 +7669,6 @@ var _WorkPoller_instances, _WorkPoller_runnerClient, _WorkPoller_consumed, _Work
 var init_poller = __esm({
   "node_modules/@anthropic-ai/sdk/lib/environments/poller.mjs"() {
     init_tslib();
-    init_dist();
     init_error();
     init_log();
     init_sleep();
@@ -7431,7 +7728,7 @@ var init_poller = __esm({
             throw new AnthropicError("Cannot iterate over a consumed WorkPoller");
           }
           __classPrivateFieldSet(this, _WorkPoller_consumed, true, "f");
-          let callerOtelContext = context.active();
+          let callerOtelContext = contextManager().active();
           const log = loggerFor(this.client);
           log.info("poller starting", {
             component: "work-poller",
@@ -7479,7 +7776,7 @@ var init_poller = __esm({
               });
               try {
                 yield work;
-                callerOtelContext = context.active();
+                callerOtelContext = contextManager().active();
               } finally {
                 if (__classPrivateFieldGet(this, _WorkPoller_autoStop, "f"))
                   await inEnvironmentWorkSpan(this._workSpan, () => __classPrivateFieldGet(this, _WorkPoller_instances, "m", _WorkPoller_stop).call(this, work));
@@ -7610,16 +7907,16 @@ var init_async_queue = __esm({
           if (__classPrivateFieldGet(this, _AsyncQueue_closed, "f") || signal?.aborted) {
             return Promise.resolve({ done: true, value: void 0 });
           }
-          return new Promise((resolve2) => {
+          return new Promise((resolve) => {
             const waiter = (r) => {
               signal?.removeEventListener("abort", onAbort);
-              resolve2(r);
+              resolve(r);
             };
             const onAbort = () => {
               const idx = __classPrivateFieldGet(this, _AsyncQueue_waiters, "f").indexOf(waiter);
               if (idx >= 0)
                 __classPrivateFieldGet(this, _AsyncQueue_waiters, "f").splice(idx, 1);
-              resolve2({ done: true, value: void 0 });
+              resolve({ done: true, value: void 0 });
             };
             __classPrivateFieldGet(this, _AsyncQueue_waiters, "f").push(waiter);
             signal?.addEventListener("abort", onAbort, { once: true });
@@ -7740,9 +8037,6 @@ var init_max_concurrent_calls = __esm({
 function threadOf(call) {
   return call.session_thread_id || void 0;
 }
-function evaluatedPermission(call) {
-  return "evaluated_permission" in call ? call.evaluated_permission : void 0;
-}
 function buildResultEvent(ev, content, isError) {
   if (ev.type === "agent.custom_tool_use") {
     return { type: "user.custom_tool_result", custom_tool_use_id: ev.id, is_error: isError, content };
@@ -7785,11 +8079,10 @@ function sessionLog({ client, sessionId }) {
   const logger2 = loggerFor(client);
   return (level, message, fields) => logger2[level](message, { component: "session-tool-runner", session_id: sessionId, ...fields });
 }
-var _SessionToolRunner_instances, _SessionToolRunner_consumed, _SessionToolRunner_maxConcurrentCalls, _SessionToolRunner_controller, _SessionToolRunner_detachExternal, _SessionToolRunner_requestOptions, _SessionToolRunner_closeTools, _SessionRun_instances, _SessionRun_options, _SessionRun_log, _SessionRun_tools, _SessionRun_running, _SessionRun_countdown, _SessionRun_threadSignals, _SessionRun_stopping, _SessionRun_view, _SessionRun_connected, _SessionRun_reconnectDelayMs, _SessionRun_readAttempts, _SessionRun_handled, _SessionRun_held, _SessionRun_otelContext, _SessionRun_readConnection, _SessionRun_readStream, _SessionRun_reportIdle, _SessionRun_stop, _SessionRun_actOnView, _SessionRun_runCall, _SessionRun_execute, _SessionRun_callTool, _SessionRun_post, _SessionRun_yield, _SessionRun_requestOptions, _SessionView_instances, _SessionView_terminated, _SessionView_seenBefore, _SessionView_seenAt, _SessionView_calls, _SessionView_applyCall, _SessionView_applyResult, _SessionView_applySessionIdle, _SessionView_applyThreadStatus, _SessionView_applyThreadIdleOrTerminated, _SessionView_applyListed, _SessionView_callsAmong, _RunningCalls_limit, _RunningCalls_hooks, _RunningCalls_byThread, _ThreadSignals_byThread, _IdleCountdown_maxIdleMs, _IdleCountdown_activeAt, _IdleCountdown_endsAt, _IdleCountdown_timer, _IdleCountdown_connection, _ResultPoster_instances, _ResultPoster_options, _ResultPoster_beganAt, _ResultPoster_attempts, _ResultPoster_send, _ResultPoster_waitToRetry, STREAM_BACKOFF_START_MS, STREAM_BACKOFF_CAP_MS, TOOL_TIMEOUT_MS, TOOL_RETURN_TIMEOUT_MS, STOPPED_TOOL_TIMEOUT_MS, REQUEST_TIMEOUT_MS, REQUEST_TIMEOUT_CAP_MS, SEND_BACKOFF_START_MS, SEND_BACKOFF_CAP_MS, SEND_RETRY_WINDOW_MS, DRAIN_TIMEOUT_MS, HISTORY_EVENT_TYPES, DEFAULT_MAX_IDLE_MS, SessionToolRunner, SessionRun, SessionView, TrackedCall, RunningCalls, ThreadSignals, IdleCountdown, ResultPoster;
+var _SessionToolRunner_instances, _SessionToolRunner_consumed, _SessionToolRunner_maxConcurrentCalls, _SessionToolRunner_controller, _SessionToolRunner_detachExternal, _SessionToolRunner_requestOptions, _SessionToolRunner_closeTools, _SessionRun_instances, _SessionRun_options, _SessionRun_log, _SessionRun_tools, _SessionRun_running, _SessionRun_countdown, _SessionRun_threadSignals, _SessionRun_stopping, _SessionRun_view, _SessionRun_connected, _SessionRun_reconnectDelayMs, _SessionRun_readAttempts, _SessionRun_handled, _SessionRun_held, _SessionRun_otelContext, _SessionRun_readConnection, _SessionRun_readStream, _SessionRun_reportIdle, _SessionRun_stop, _SessionRun_actOnView, _SessionRun_runCall, _SessionRun_execute, _SessionRun_callTool, _SessionRun_post, _SessionRun_yield, _SessionRun_requestOptions, _SessionView_instances, _SessionView_terminated, _SessionView_seenBefore, _SessionView_seenAt, _SessionView_calls, _SessionView_asyncTools, _SessionView_applyCall, _SessionView_applyResult, _SessionView_applySessionIdle, _SessionView_sendsStatus, _SessionView_applyThreadStatus, _SessionView_applyThreadIdleOrTerminated, _SessionView_applyListed, _SessionView_callsAmong, _RunningCalls_limit, _RunningCalls_hooks, _RunningCalls_calls, _ThreadSignals_byThread, _IdleCountdown_maxIdleMs, _IdleCountdown_activeAt, _IdleCountdown_endsAt, _IdleCountdown_timer, _IdleCountdown_connection, _ResultPoster_instances, _ResultPoster_options, _ResultPoster_beganAt, _ResultPoster_attempts, _ResultPoster_send, _ResultPoster_waitToRetry, STREAM_BACKOFF_START_MS, STREAM_BACKOFF_CAP_MS, TOOL_TIMEOUT_MS, TOOL_RETURN_TIMEOUT_MS, STOPPED_TOOL_TIMEOUT_MS, REQUEST_TIMEOUT_MS, REQUEST_TIMEOUT_CAP_MS, SEND_BACKOFF_START_MS, SEND_BACKOFF_CAP_MS, SEND_RETRY_WINDOW_MS, DRAIN_TIMEOUT_MS, HISTORY_EVENT_TYPES, DEFAULT_MAX_IDLE_MS, SessionToolRunner, SessionRun, SessionView, TrackedCall, RunningCalls, ThreadSignals, IdleCountdown, ResultPoster;
 var init_SessionToolRunner = __esm({
   "node_modules/@anthropic-ai/sdk/lib/tools/SessionToolRunner.mjs"() {
     init_tslib();
-    init_dist();
     init_error();
     init_errors();
     init_log();
@@ -7800,6 +8093,7 @@ var init_SessionToolRunner = __esm({
     init_headers();
     init_stainless_helper_header();
     init_BetaRunnableTool();
+    init_tracing();
     init_check_json();
     init_max_concurrent_calls();
     init_tracing2();
@@ -7923,11 +8217,12 @@ var init_SessionToolRunner = __esm({
           __classPrivateFieldSet(this, _SessionRun_log, sessionLog(runner), "f");
           __classPrivateFieldSet(this, _SessionRun_tools, new Map(runner.tools.map((tool) => [toolName(tool), tool])), "f");
           __classPrivateFieldSet(this, _SessionRun_running, new RunningCalls(options.maxConcurrentCalls, __classPrivateFieldGet(this, _SessionRun_stopping, "f").signal, {
+            concurrencyGroupOf: (call) => __classPrivateFieldGet(this, _SessionRun_view, "f").concurrencyGroupOf(call),
             afterEach: () => __classPrivateFieldGet(this, _SessionRun_instances, "m", _SessionRun_actOnView).call(this),
             onCrash: () => __classPrivateFieldGet(this, _SessionRun_stopping, "f").abort()
           }), "f");
           __classPrivateFieldSet(this, _SessionRun_countdown, new IdleCountdown(runner.maxIdleMs), "f");
-          __classPrivateFieldSet(this, _SessionRun_otelContext, runner.client._tracer ? context.active() : void 0, "f");
+          __classPrivateFieldSet(this, _SessionRun_otelContext, runner.client._tracer ? contextManager().active() : void 0, "f");
         }
         async readUntilStop() {
           __classPrivateFieldGet(this, _SessionRun_log, "f").call(this, "info", "session tool runner starting");
@@ -7960,7 +8255,7 @@ var init_SessionToolRunner = __esm({
           const stream2 = await inTime(sessions.events.stream(sessionId, {}, options));
           const readsBegan = performance.now();
           const session = checkJSON(await inTime(sessions.retrieve(sessionId, {}, options)));
-          const view = __classPrivateFieldGet(this, _SessionRun_view, "f").withoutEvents();
+          const view = __classPrivateFieldGet(this, _SessionRun_view, "f").withoutEvents(session);
           let page = await inTime(sessions.events.list(sessionId, { limit: 1e3, types: HISTORY_EVENT_TYPES }, options));
           while (page) {
             checkJSON(page["body"]);
@@ -8152,17 +8447,19 @@ var init_SessionToolRunner = __esm({
     })();
     SessionView = /* @__PURE__ */ (() => {
       class SessionView2 {
-        constructor(seenBefore = /* @__PURE__ */ new Map()) {
+        constructor(seenBefore = /* @__PURE__ */ new Map(), asyncTools = false) {
           _SessionView_instances.add(this);
           this.ended = false;
           _SessionView_terminated.set(this, /* @__PURE__ */ new Map());
           _SessionView_seenBefore.set(this, void 0);
           _SessionView_seenAt.set(this, /* @__PURE__ */ new Map());
           _SessionView_calls.set(this, /* @__PURE__ */ new Map());
+          _SessionView_asyncTools.set(this, void 0);
           __classPrivateFieldSet(this, _SessionView_seenBefore, seenBefore, "f");
+          __classPrivateFieldSet(this, _SessionView_asyncTools, asyncTools, "f");
         }
-        withoutEvents() {
-          return new SessionView2(__classPrivateFieldGet(this, _SessionView_seenAt, "f"));
+        withoutEvents(session) {
+          return new SessionView2(__classPrivateFieldGet(this, _SessionView_seenAt, "f"), session.async_tools?.type === "enabled");
         }
         isWaitingOn(callId) {
           return __classPrivateFieldGet(this, _SessionView_calls, "f").get(callId)?.isWaitedOn() === true;
@@ -8176,9 +8473,17 @@ var init_SessionToolRunner = __esm({
         hasTerminated(thread) {
           return __classPrivateFieldGet(this, _SessionView_terminated, "f").get(thread) ?? false;
         }
+        concurrencyGroupOf(event) {
+          const thread = threadOf(event);
+          if (!__classPrivateFieldGet(this, _SessionView_asyncTools, "f") || !__classPrivateFieldGet(this, _SessionView_instances, "m", _SessionView_sendsStatus).call(this, thread))
+            return thread;
+          if (event.type === "agent.custom_tool_use")
+            return event.id;
+          return `${thread ?? ""}/${event.name === "edit" ? "write" : event.name}`;
+        }
         isBehindUnansweredCall(event, tools) {
           const thread = threadOf(event);
-          if (thread && !__classPrivateFieldGet(this, _SessionView_terminated, "f").has(thread))
+          if (__classPrivateFieldGet(this, _SessionView_asyncTools, "f") || !__classPrivateFieldGet(this, _SessionView_instances, "m", _SessionView_sendsStatus).call(this, thread))
             return false;
           const call = __classPrivateFieldGet(this, _SessionView_calls, "f").get(event.id);
           for (const earlier of __classPrivateFieldGet(this, _SessionView_calls, "f").values()) {
@@ -8246,12 +8551,12 @@ var init_SessionToolRunner = __esm({
           }
         }
       }
-      _SessionView_terminated = /* @__PURE__ */ new WeakMap(), _SessionView_seenBefore = /* @__PURE__ */ new WeakMap(), _SessionView_seenAt = /* @__PURE__ */ new WeakMap(), _SessionView_calls = /* @__PURE__ */ new WeakMap(), _SessionView_instances = /* @__PURE__ */ new WeakSet(), _SessionView_applyCall = function _SessionView_applyCall2(ev) {
+      _SessionView_terminated = /* @__PURE__ */ new WeakMap(), _SessionView_seenBefore = /* @__PURE__ */ new WeakMap(), _SessionView_seenAt = /* @__PURE__ */ new WeakMap(), _SessionView_calls = /* @__PURE__ */ new WeakMap(), _SessionView_asyncTools = /* @__PURE__ */ new WeakMap(), _SessionView_instances = /* @__PURE__ */ new WeakSet(), _SessionView_applyCall = function _SessionView_applyCall2(ev) {
         const call = __classPrivateFieldGet(this, _SessionView_calls, "f").get(ev.id) ?? new TrackedCall();
         __classPrivateFieldGet(this, _SessionView_calls, "f").delete(ev.id);
         __classPrivateFieldGet(this, _SessionView_calls, "f").set(ev.id, call);
         call.event = ev;
-        if (threadOf(ev) || evaluatedPermission(ev))
+        if (threadOf(ev) || ev.evaluated_permission)
           call.sessionWaits = true;
       }, _SessionView_applyResult = function _SessionView_applyResult2(callId) {
         if (!__classPrivateFieldGet(this, _SessionView_calls, "f").get(callId)?.isDenied())
@@ -8266,6 +8571,8 @@ var init_SessionToolRunner = __esm({
         for (const call of __classPrivateFieldGet(this, _SessionView_calls, "f").values()) {
           call.sessionWaits = ev.stop_reason.type === "retries_exhausted" && call.sessionWaits === true;
         }
+      }, _SessionView_sendsStatus = function _SessionView_sendsStatus2(thread) {
+        return !thread || __classPrivateFieldGet(this, _SessionView_terminated, "f").has(thread);
       }, _SessionView_applyThreadStatus = function _SessionView_applyThreadStatus2(thread, terminated) {
         this.primaryThreadId ?? (this.primaryThreadId = thread);
         __classPrivateFieldGet(this, _SessionView_terminated, "f").set(thread, terminated);
@@ -8307,10 +8614,10 @@ var init_SessionToolRunner = __esm({
         return this.sessionWaits === true && !this.threadStopReason;
       }
       isDenied() {
-        return !!this.event && (evaluatedPermission(this.event) === "deny" || this.confirmation === "deny");
+        return !!this.event && (this.event.evaluated_permission === "deny" || this.confirmation === "deny");
       }
       isUnconfirmed() {
-        const permission = (this.event && evaluatedPermission(this.event)) ?? "allow";
+        const permission = this.event?.evaluated_permission ?? "allow";
         return !this.confirmation && permission !== "allow" && permission !== "deny";
       }
       /** The session can hold back the result of any other call until the later calls have theirs. */
@@ -8325,43 +8632,45 @@ var init_SessionToolRunner = __esm({
         constructor(limit2, abortAll, hooks) {
           _RunningCalls_limit.set(this, void 0);
           _RunningCalls_hooks.set(this, void 0);
-          _RunningCalls_byThread.set(this, /* @__PURE__ */ new Map());
+          _RunningCalls_calls.set(this, /* @__PURE__ */ new Map());
           __classPrivateFieldSet(this, _RunningCalls_limit, limit2, "f");
           __classPrivateFieldSet(this, _RunningCalls_hooks, hooks, "f");
           abortAll.addEventListener("abort", () => this.abortToolsIf(() => true), { once: true });
         }
         get size() {
-          return __classPrivateFieldGet(this, _RunningCalls_byThread, "f").size;
+          return __classPrivateFieldGet(this, _RunningCalls_calls, "f").size;
         }
         has(thread) {
-          return __classPrivateFieldGet(this, _RunningCalls_byThread, "f").has(thread);
+          return [...__classPrivateFieldGet(this, _RunningCalls_calls, "f").keys()].some((call) => threadOf(call) === thread);
         }
         tryStart(call, run) {
-          const thread = threadOf(call);
-          if (this.size >= __classPrivateFieldGet(this, _RunningCalls_limit, "f") || this.has(thread))
+          if (this.size >= __classPrivateFieldGet(this, _RunningCalls_limit, "f"))
+            return;
+          const { concurrencyGroupOf } = __classPrivateFieldGet(this, _RunningCalls_hooks, "f");
+          if ([...__classPrivateFieldGet(this, _RunningCalls_calls, "f").keys()].some((running) => concurrencyGroupOf(running) === concurrencyGroupOf(call)))
             return;
           const controller = new AbortController();
           const finished = run(controller.signal).then(() => {
-            __classPrivateFieldGet(this, _RunningCalls_byThread, "f").delete(thread);
+            __classPrivateFieldGet(this, _RunningCalls_calls, "f").delete(call);
             __classPrivateFieldGet(this, _RunningCalls_hooks, "f").afterEach();
           });
           finished.catch(__classPrivateFieldGet(this, _RunningCalls_hooks, "f").onCrash);
-          __classPrivateFieldGet(this, _RunningCalls_byThread, "f").set(thread, { callId: call.id, controller, finished });
+          __classPrivateFieldGet(this, _RunningCalls_calls, "f").set(call, { controller, finished });
         }
         abortToolsIf(condition) {
-          for (const { callId, controller } of __classPrivateFieldGet(this, _RunningCalls_byThread, "f").values()) {
-            if (condition(callId))
+          for (const [call, { controller }] of __classPrivateFieldGet(this, _RunningCalls_calls, "f")) {
+            if (condition(call.id))
               controller.abort();
           }
         }
         /** Rejects with the error of a call that crashed, once no call is running. */
         async waitForAll() {
-          const running = [...__classPrivateFieldGet(this, _RunningCalls_byThread, "f").values()].map(({ finished }) => finished);
+          const running = [...__classPrivateFieldGet(this, _RunningCalls_calls, "f").values()].map(({ finished }) => finished);
           await Promise.allSettled(running);
           await Promise.all(running);
         }
       }
-      _RunningCalls_limit = /* @__PURE__ */ new WeakMap(), _RunningCalls_hooks = /* @__PURE__ */ new WeakMap(), _RunningCalls_byThread = /* @__PURE__ */ new WeakMap();
+      _RunningCalls_limit = /* @__PURE__ */ new WeakMap(), _RunningCalls_hooks = /* @__PURE__ */ new WeakMap(), _RunningCalls_calls = /* @__PURE__ */ new WeakMap();
       return RunningCalls2;
     })();
     ThreadSignals = /* @__PURE__ */ (() => {
@@ -8666,42 +8975,42 @@ var init_json_schema = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/utils/promise.mjs
-function promiseWithResolvers() {
-  let resolve2;
-  let reject;
-  const promise = new Promise((res, rej) => {
-    resolve2 = res;
-    reject = rej;
-  });
-  return { promise, resolve: resolve2, reject };
-}
-var init_promise = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/utils/promise.mjs"() {
+// node_modules/@anthropic-ai/sdk/internal/builtins/node.mjs
+var buffer, child_process, crypto, import_node_events, fs, os, path2, readline, stream, util, worker_threads;
+var init_node = __esm({
+  "node_modules/@anthropic-ai/sdk/internal/builtins/node.mjs"() {
+    buffer = __toESM(require("node:buffer"), 1);
+    child_process = __toESM(require("node:child_process"), 1);
+    crypto = __toESM(require("node:crypto"), 1);
+    import_node_events = __toESM(require("node:events"), 1);
+    fs = __toESM(require("node:fs"), 1);
+    os = __toESM(require("node:os"), 1);
+    path2 = __toESM(require("node:path"), 1);
+    readline = __toESM(require("node:readline"), 1);
+    stream = __toESM(require("node:stream"), 1);
+    util = __toESM(require("node:util"), 1);
+    worker_threads = __toESM(require("node:worker_threads"), 1);
   }
 });
 
 // node_modules/@anthropic-ai/sdk/internal/node.mjs
 var node_exports = {};
 __export(node_exports, {
+  buffer: () => buffer,
   child_process: () => child_process,
   crypto: () => crypto,
+  events: () => import_node_events.default,
   fs: () => fs,
   os: () => os,
   path: () => path2,
+  readline: () => readline,
   stream: () => stream,
-  util: () => util
+  util: () => util,
+  worker_threads: () => worker_threads
 });
-var child_process, crypto, fs, os, path2, stream, util;
-var init_node = __esm({
+var init_node2 = __esm({
   "node_modules/@anthropic-ai/sdk/internal/node.mjs"() {
-    child_process = __toESM(require("node:child_process"), 1);
-    crypto = __toESM(require("node:crypto"), 1);
-    fs = __toESM(require("node:fs"), 1);
-    os = __toESM(require("node:os"), 1);
-    path2 = __toESM(require("node:path"), 1);
-    stream = __toESM(require("node:stream"), 1);
-    util = __toESM(require("node:util"), 1);
+    init_node();
   }
 });
 
@@ -8716,11 +9025,59 @@ function isWithinAnyCase(root, p) {
   return rel === "" || !rel.startsWith(".." + path2.sep) && rel !== ".." && !path2.isAbsolute(rel);
 }
 function isWithinFolded(root, p) {
-  return isWithin(root.toLowerCase().normalize("NFC"), p.toLowerCase().normalize("NFC"));
+  const names = (dir) => path2.resolve(dir).split(path2.sep).map(fold).filter((name) => name !== "" && name !== ".");
+  const [outer, inner] = [names(root), names(p)];
+  return isWithin(root, p) || [...outer, ...inner].includes("..") || outer.every((name, i) => name === inner[i]);
+}
+function fold(name) {
+  return name.replace(IGNORED_BY_HFS, "").toLowerCase().toUpperCase().normalize("NFC");
+}
+async function isInside(root, p, configuredRoot = root) {
+  if (isWithinAnyCase(root, p))
+    return true;
+  try {
+    for (let folder = p; ; folder = path2.dirname(folder)) {
+      if (await isSameFile(folder, root))
+        return true;
+      if (folder === path2.dirname(folder))
+        return false;
+    }
+  } catch (e) {
+    throw new ToolError(fsErrorMessage(e, `cannot check ${configuredRoot}`));
+  }
+}
+async function isSameFile(a, b) {
+  const [idA, idB] = [await fileID(a), await fileID(b)];
+  if (idA === "unknown" || idB === "unknown" || idA === "missing" && idB === "missing") {
+    return fold(a) === fold(b);
+  }
+  if (idA === idB)
+    return true;
+  if (idA === "missing" || idB === "missing" || fold(a) !== fold(b))
+    return false;
+  for (; a !== path2.dirname(a); a = path2.dirname(a), b = path2.dirname(b)) {
+    const [nameA, nameB] = [path2.basename(a), path2.basename(b)];
+    if (nameA === nameB)
+      continue;
+    const listed = await fs.promises.readdir(path2.dirname(a));
+    if (listed.includes(nameA) && listed.includes(nameB))
+      return false;
+  }
+  return true;
+}
+async function fileID(p) {
+  try {
+    const { dev, ino } = await fs.promises.lstat(p, { bigint: true });
+    return ino === 0n || BigInt.asIntN(64, ino) === -1n ? "unknown" : `${dev}:${ino}`;
+  } catch (e) {
+    if (["ENOENT", "ENOTDIR"].includes(errnoCode(e) ?? ""))
+      return "missing";
+    throw e;
+  }
 }
 async function containingRoot(roots, target, contains = isWithin) {
   for (const root of roots) {
-    if (contains(await canonicalize(path2.resolve(root)), target))
+    if (await contains(await canonicalize(path2.resolve(root)), target, root))
       return root;
   }
   return void 0;
@@ -8736,11 +9093,11 @@ async function canonicalize(abs) {
   for (; ; ) {
     let real;
     try {
-      real = await fs2.realpath(prefix);
+      real = await fs.promises.realpath(prefix);
     } catch (realpathErr) {
       let isLink;
       try {
-        isLink = (await fs2.lstat(prefix)).isSymbolicLink();
+        isLink = (await fs.promises.lstat(prefix)).isSymbolicLink();
       } catch (lstatErr) {
         const code = errnoCode(lstatErr);
         if (code !== "ENOENT" && code !== "ENOTDIR")
@@ -8757,8 +9114,8 @@ async function canonicalize(abs) {
       if (++hops > MAX_SYMLINK_HOPS) {
         throw Object.assign(new Error("too many levels of symbolic links"), { code: "ELOOP" });
       }
-      const parent = await fs2.realpath(path2.dirname(prefix));
-      prefix = path2.resolve(parent, await fs2.readlink(prefix), ...tail.splice(0).reverse());
+      const parent = await fs.promises.realpath(path2.dirname(prefix));
+      prefix = path2.resolve(parent, await fs.promises.readlink(prefix), ...tail.splice(0).reverse());
       continue;
     }
     return tail.length ? path2.join(real, ...tail.reverse()) : real;
@@ -8782,22 +9139,22 @@ async function confineToRoot(root, p, opts) {
 async function atomicWriteFile(targetPath, content) {
   const dir = path2.dirname(targetPath);
   const tempPath = path2.join(dir, `.tmp-${process.pid}-${crypto.randomUUID()}`);
-  const existingMode = await fs2.stat(targetPath).then((st) => st.mode & 511, () => void 0);
+  const existingMode = await fs.promises.stat(targetPath).then((st) => st.mode & 511, () => void 0);
   let handle;
   try {
-    handle = await fs2.open(tempPath, "wx", FILE_CREATE_MODE);
+    handle = await fs.promises.open(tempPath, "wx", FILE_CREATE_MODE);
     if (existingMode !== void 0)
       await handle.chmod(existingMode);
     await handle.writeFile(content, "utf-8");
     await handle.sync();
     await handle.close();
     handle = void 0;
-    await fs2.rename(tempPath, targetPath);
+    await fs.promises.rename(tempPath, targetPath);
   } catch (err) {
     if (handle)
       await handle.close().catch(() => {
       });
-    await fs2.unlink(tempPath).catch(() => {
+    await fs.promises.unlink(tempPath).catch(() => {
     });
     throw err;
   }
@@ -8831,12 +9188,12 @@ async function findExecutable(name, notInside = [], searchPath = readEnv("PATH")
   for (const dir of absolutePathEntries(searchPath)) {
     const candidate = path2.join(dir, name);
     try {
-      await fs2.access(candidate, fs.constants.X_OK);
-      if (!(await fs2.stat(candidate)).isFile())
+      await fs.promises.access(candidate, fs.constants.X_OK);
+      if (!(await fs.promises.stat(candidate)).isFile())
         continue;
       if (notInside.length === 0)
         return candidate;
-      const real = await fs2.realpath(candidate);
+      const real = await fs.promises.realpath(candidate);
       if (await containingRoot(notInside, real, isWithinFolded) === void 0)
         return real;
     } catch {
@@ -8845,19 +9202,19 @@ async function findExecutable(name, notInside = [], searchPath = readEnv("PATH")
   return null;
 }
 async function searchPathOutside(notInside, helpers) {
-  const resolve2 = (p) => fs2.realpath(p).catch(() => void 0);
-  const isInside = async (real) => await containingRoot(notInside, real, isWithinFolded) !== void 0;
+  const resolve = (p) => fs.promises.realpath(p).catch(() => void 0);
+  const isInside2 = async (real, contains = isWithinFolded) => await containingRoot(notInside, real, contains) !== void 0;
   let outside = null;
   nextEntry: for (const dir of absolutePathEntries(readEnv("PATH") ?? "")) {
-    const real = await resolve2(dir);
-    if (await isInside(real ?? await canonicalize(dir).catch(() => dir)))
+    const real = await resolve(dir);
+    if (await isInside2(real ?? await canonicalize(dir).catch(() => dir), isWithin))
       continue;
     outside ?? (outside = []);
-    if (real === void 0 || real.includes(path2.delimiter))
+    if (real === void 0 || real.includes(path2.delimiter) || await isInside2(real))
       continue;
     for (const name of helpers) {
-      const helper = await resolve2(path2.join(real, name));
-      if (helper !== void 0 && await isInside(helper))
+      const helper = await resolve(path2.join(real, name));
+      if (helper !== void 0 && await isInside2(helper))
         continue nextEntry;
     }
     outside.push(real);
@@ -8876,15 +9233,15 @@ function scrubbedShellEnv() {
   }
   return env;
 }
-var fs2, DIR_CREATE_MODE, FILE_CREATE_MODE, MAX_SYMLINK_HOPS;
+var DIR_CREATE_MODE, FILE_CREATE_MODE, IGNORED_BY_HFS, MAX_SYMLINK_HOPS;
 var init_fs_util = __esm({
   "node_modules/@anthropic-ai/sdk/tools/agent-toolset/fs-util.mjs"() {
-    init_node();
+    init_node2();
     init_env();
     init_ToolError();
-    fs2 = fs.promises;
     DIR_CREATE_MODE = 448;
     FILE_CREATE_MODE = 384;
+    IGNORED_BY_HFS = /[\u200c-\u200f\u202a-\u202e\u206a-\u206f\ufeff]/g;
     MAX_SYMLINK_HOPS = 40;
   }
 });
@@ -8910,10 +9267,10 @@ async function setupSkills(ctx, signal) {
     try {
       const params = { skill_id: skill.skill_id };
       const version = await client.beta.skills.versions.retrieve(skill.version, params, { signal });
-      let dirname2 = path2.basename(version.name.trim());
-      if (dirname2 === "" || dirname2 === "." || dirname2 === "..")
-        dirname2 = skill.skill_id;
-      const dest = path2.resolve(skillsRoot, dirname2);
+      let dirname = path2.basename(version.name.trim());
+      if (dirname === "" || dirname === "." || dirname === "..")
+        dirname = skill.skill_id;
+      const dest = path2.resolve(skillsRoot, dirname);
       if (dest !== skillsRoot && !dest.startsWith(skillsRoot + path2.sep)) {
         log.warn("skill name escapes the skills dir; skipping", {
           component: "agent-tool-context",
@@ -8949,7 +9306,7 @@ async function setupSkills(ctx, signal) {
   }
   return async () => {
     for (const dest of created) {
-      await fs3.rm(dest, { recursive: true, force: true }).catch((e) => {
+      await fs2.rm(dest, { recursive: true, force: true }).catch((e) => {
         log.warn("failed to clean up skill", { component: "agent-tool-context", dest, error: String(e) });
       });
     }
@@ -8963,7 +9320,7 @@ function skillsWithSubagents({ skills, multiagent }) {
 async function isAmong(file, others) {
   for (const other of others) {
     try {
-      const [a, b] = [await fs3.lstat(file, { bigint: true }), await fs3.lstat(other, { bigint: true })];
+      const [a, b] = [await fs2.lstat(file, { bigint: true }), await fs2.lstat(other, { bigint: true })];
       if (a.dev === b.dev && a.ino === b.ino)
         return true;
     } catch (e) {
@@ -8974,21 +9331,21 @@ async function isAmong(file, others) {
   return false;
 }
 async function extractAndReplace(resp, dest, toolsNotInside) {
-  await fs3.mkdir(path2.dirname(dest), { recursive: true, mode: DIR_CREATE_MODE });
-  const work = await fs3.mkdtemp(path2.join(path2.dirname(dest), ".skill-"));
+  await fs2.mkdir(path2.dirname(dest), { recursive: true, mode: DIR_CREATE_MODE });
+  const work = await fs2.mkdtemp(path2.join(path2.dirname(dest), ".skill-"));
   try {
     const stage = path2.join(work, "stage");
-    await fs3.mkdir(stage, { mode: DIR_CREATE_MODE });
+    await fs2.mkdir(stage, { mode: DIR_CREATE_MODE });
     await extractArchive(resp, stage, toolsNotInside);
-    await fs3.rename(dest, path2.join(work, "replaced")).catch(async (e) => {
+    await fs2.rename(dest, path2.join(work, "replaced")).catch(async (e) => {
       if (errnoCode(e) === "EXDEV")
-        await fs3.rm(dest, { recursive: true, force: true });
+        await fs2.rm(dest, { recursive: true, force: true });
       else if (errnoCode(e) !== "ENOENT")
         throw e;
     });
-    await fs3.rename(stage, dest);
+    await fs2.rename(stage, dest);
   } finally {
-    await fs3.rm(work, { recursive: true, force: true });
+    await fs2.rm(work, { recursive: true, force: true });
   }
 }
 function assertSafeMemberNames(names) {
@@ -9030,7 +9387,7 @@ function classifyArchiveListing(cmd, names, typed) {
   return { plain, special };
 }
 async function assertOnlyPlainEntries(dir) {
-  for (const entry of await fs3.readdir(dir, { withFileTypes: true })) {
+  for (const entry of await fs2.readdir(dir, { withFileTypes: true })) {
     if (entry.isDirectory())
       await assertOnlyPlainEntries(path2.join(dir, entry.name));
     else if (!entry.isFile())
@@ -9038,16 +9395,16 @@ async function assertOnlyPlainEntries(dir) {
   }
 }
 async function normalizeEntryModes(dir) {
-  await fs3.chmod(dir, DIR_CREATE_MODE);
-  for (const entry of await fs3.readdir(dir, { withFileTypes: true })) {
+  await fs2.chmod(dir, DIR_CREATE_MODE);
+  for (const entry of await fs2.readdir(dir, { withFileTypes: true })) {
     const entryPath = path2.join(dir, entry.name);
     if (entry.isDirectory()) {
       await normalizeEntryModes(entryPath);
     } else if (entry.isFile()) {
-      const { mode, nlink } = await fs3.lstat(entryPath);
+      const { mode, nlink } = await fs2.lstat(entryPath);
       if (nlink > 1)
         throw new AnthropicError(INCONSISTENT_LISTING);
-      await fs3.chmod(entryPath, mode & 73 ? 493 : 420);
+      await fs2.chmod(entryPath, mode & 73 ? 493 : 420);
     }
   }
 }
@@ -9063,7 +9420,7 @@ async function runArchiveTool(cmd, args, notInside) {
   const env = scrubbedShellEnv();
   if (searchPath !== null)
     env["PATH"] = searchPath;
-  return new Promise((resolve2, reject) => {
+  return new Promise((resolve, reject) => {
     const proc = child_process.spawn(file, args, {
       // A link called `tar` may lead to a program that goes by the name it was started under.
       argv0: cmd,
@@ -9091,7 +9448,7 @@ async function runArchiveTool(cmd, args, notInside) {
       } else if (code !== 0) {
         reject(new AnthropicError(`\`${cmd}\` failed (${signal ?? `exit ${code}`}): ${output.stderr.trim()}`));
       } else {
-        resolve2(output.stdout);
+        resolve(output.stdout);
       }
     });
   });
@@ -9121,11 +9478,11 @@ async function extractArchive(resp, dest, toolsNotInside) {
   if (!resp.body) {
     throw new AnthropicError("skill download response had no body");
   }
-  const work = await fs3.mkdtemp(path2.join(path2.dirname(dest), ".skill-stage-"));
+  const work = await fs2.mkdtemp(path2.join(path2.dirname(dest), ".skill-stage-"));
   try {
     const tmp = path2.join(work, "archive");
     const stage = path2.join(work, "stage");
-    await stream.promises.pipeline(stream.Readable.fromWeb(resp.body), fs.createWriteStream(tmp, { flags: "wx", mode: FILE_CREATE_MODE }));
+    await stream.promises.pipeline(iterBody(resp.body), fs.createWriteStream(tmp, { flags: "wx", mode: FILE_CREATE_MODE }));
     const head = await readHead(tmp, 4);
     const isZip = head.length >= 4 && head[0] === 80 && head[1] === 75 && head[2] === 3 && head[3] === 4;
     const archiveCmd = isZip ? "unzip" : "tar";
@@ -9134,21 +9491,21 @@ async function extractArchive(resp, dest, toolsNotInside) {
     const { plain, special } = classifyArchiveListing(archiveCmd, names, typed);
     assertSafeMemberNames([...plain, ...special]);
     const top = archiveTopDir(plain);
-    await fs3.mkdir(stage, { mode: DIR_CREATE_MODE });
+    await fs2.mkdir(stage, { mode: DIR_CREATE_MODE });
     if (plain.length > 0) {
       await runArchiveTool(archiveCmd, await extractArgs(archiveCmd, tmp, stage, special, path2.join(work, "exclude")), toolsNotInside);
     }
     await assertOnlyPlainEntries(stage);
     await normalizeEntryModes(stage);
     const srcRoot = top ? path2.join(stage, top) : stage;
-    const entries = await fs3.readdir(srcRoot).catch((e) => {
+    const entries = await fs2.readdir(srcRoot).catch((e) => {
       throw errnoCode(e) === "ENOENT" ? new AnthropicError(INCONSISTENT_LISTING) : e;
     });
     for (const entry of entries) {
-      await fs3.rename(path2.join(srcRoot, entry), path2.join(dest, entry));
+      await fs2.rename(path2.join(srcRoot, entry), path2.join(dest, entry));
     }
   } finally {
-    await fs3.rm(work, { recursive: true, force: true });
+    await fs2.rm(work, { recursive: true, force: true });
   }
 }
 async function extractArgs(cmd, archive, stage, special, excludeFile) {
@@ -9159,11 +9516,11 @@ async function extractArgs(cmd, archive, stage, special, excludeFile) {
   const args = ["-xf", archive, "-C", stage, "--no-same-owner", "--no-same-permissions"];
   if (patterns.length === 0)
     return args;
-  await fs3.writeFile(excludeFile, patterns.join("\n") + "\n", { flag: "wx", mode: 384 });
+  await fs2.writeFile(excludeFile, patterns.join("\n") + "\n", { flag: "wx", mode: 384 });
   return [...args, "-X", excludeFile];
 }
 async function readHead(file, n) {
-  const handle = await fs3.open(file, "r");
+  const handle = await fs2.open(file, "r");
   try {
     const buf = Buffer.alloc(n);
     const { bytesRead } = await handle.read(buf, 0, n, 0);
@@ -9172,14 +9529,15 @@ async function readHead(file, n) {
     await handle.close();
   }
 }
-var fs3, INCONSISTENT_LISTING, PLAIN_TYPE_CHARS, ARCHIVE_TOOL_OUTPUT_LIMIT, ARCHIVE_TOOL_HELPERS;
+var fs2, INCONSISTENT_LISTING, PLAIN_TYPE_CHARS, ARCHIVE_TOOL_OUTPUT_LIMIT, ARCHIVE_TOOL_HELPERS;
 var init_skills = __esm({
   "node_modules/@anthropic-ai/sdk/tools/agent-toolset/skills.mjs"() {
-    init_node();
+    init_node2();
     init_error();
+    init_shims();
     init_log();
     init_fs_util();
-    fs3 = fs.promises;
+    fs2 = fs.promises;
     INCONSISTENT_LISTING = "skill archive listing is inconsistent; refusing to extract";
     PLAIN_TYPE_CHARS = { unzip: /* @__PURE__ */ new Set(["-", "d", "?"]), tar: /* @__PURE__ */ new Set(["-", "d", "C"]) };
     ARCHIVE_TOOL_OUTPUT_LIMIT = 1024 * 1024;
@@ -9202,6 +9560,9 @@ var init_skills = __esm({
 // node_modules/@anthropic-ai/sdk/internal/file-store.mjs
 function isPathLegal(p) {
   return p.startsWith("/") && !p.split("/").includes("..");
+}
+function partsOf(relPath) {
+  return relPath.replace(/\\/g, "/").split("/").filter((p) => p !== "" && p !== ".");
 }
 function platformSupported() {
   return O_NOFOLLOW !== 0;
@@ -9382,7 +9743,7 @@ function oldEnoughToCache(st, walkStartNs) {
 var fsp, C, OWNER_ONLY_DIR_MODE, OWNER_ONLY_FILE_MODE, OWNER_ONLY_EXEC_MODE, O_NOFOLLOW, O_NONBLOCK, FileStoreError, FileStore, TIMESTAMP_TRUST_MARGIN_NS, _internals, LocalFileStore, asyncDispose;
 var init_file_store = __esm({
   "node_modules/@anthropic-ai/sdk/internal/file-store.mjs"() {
-    init_node();
+    init_node2();
     init_bytes();
     fsp = fs.promises;
     C = fs.constants;
@@ -9576,10 +9937,10 @@ var init_file_store = __esm({
             }
           }
         }
+        /** Where `relPath` is on disk. Refused with {@link FileStoreError} when it escapes the root. */
         resolveUnderRoot(relPath) {
-          const norm = relPath.replace(/\\/g, "/").replace(/^\/+/, "");
-          const parts = norm.split("/").filter((p) => p !== "" && p !== ".");
-          if (path2.posix.isAbsolute(norm) || parts.includes("..")) {
+          const parts = partsOf(relPath);
+          if (parts.includes("..")) {
             throw new FileStoreError(FileStoreError.ESCAPES_ROOT, relPath);
           }
           return parts.length === 0 ? this.rootPath : path2.join(this.rootPath, ...parts);
@@ -9648,43 +10009,64 @@ var init_file_store = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/tools/agent-toolset/memories.mjs
+function isMarker(rel) {
+  return fold(partsOf(rel).join("/")) === fold(MARKER_PATH);
+}
 function markerSha(memoryStoreId) {
-  return crypto.createHash("sha256").update(`version ${MARKER_VERSION}
-${memoryStoreId}`, "utf-8").digest("hex");
+  return sha256(`version ${MARKER_VERSION}
+${memoryStoreId}`);
+}
+function sha256(text) {
+  return crypto.createHash("sha256").update(text, "utf-8").digest("hex");
+}
+async function pathOnDisk(root, rel) {
+  const names = rel.split("/");
+  for (const [depth, name] of names.entries()) {
+    const dir = path2.join(root, ...names.slice(0, depth));
+    if (name === "" || await fileID(path2.join(dir, name)) === "missing")
+      break;
+    const listed = await fs.promises.readdir(dir);
+    if (listed.includes(name))
+      continue;
+    const candidates = [...listed.filter((other) => fold(other) === fold(name)), ...listed];
+    let same;
+    for (const other of candidates) {
+      if (await isSameFile(path2.join(dir, other), path2.join(dir, name))) {
+        same = other;
+        break;
+      }
+    }
+    if (same === void 0)
+      throw new ToolError(`${NOT_SAVED}: the folder does not list this file.`);
+    names[depth] = same;
+  }
+  return names.join("/");
+}
+function lastSynced(store, rel) {
+  const id = store.ids.get(rel);
+  const sha = store.baseline.get(rel);
+  return id !== void 0 && sha !== void 0 ? { id, content_sha256: sha } : void 0;
+}
+function reasonOf(e) {
+  return e instanceof APIError && e.apiMessage || castToError(e).message;
 }
 function isErrno(e) {
   return typeof e === "object" && e !== null && typeof e.code === "string";
 }
-async function settledOrAborted(p, signal) {
-  if (!signal) {
-    await p;
-    return;
-  }
-  let onAbort;
-  const aborted = new Promise((resolve2) => {
-    onAbort = resolve2;
-    if (signal.aborted)
-      resolve2();
-  });
-  signal.addEventListener("abort", onAbort, { once: true });
-  try {
-    await Promise.race([p, aborted]);
-  } finally {
-    signal.removeEventListener("abort", onAbort);
-  }
-}
-var _SessionMemoryStores_instances, _SessionMemoryStores_client, _SessionMemoryStores_workdir, _SessionMemoryStores_syncIntervalMs, _SessionMemoryStores_syncDeletions, _SessionMemoryStores_log, _SessionMemoryStores_lastSyncAt, _SessionMemoryStores_finished, _SessionMemoryStores_stores, _SessionMemoryStores_storeRoot, _SessionMemoryStores_scanMarker, _SessionMemoryStores_syncStore, _SessionMemoryStores_flushStore, _SessionMemoryStores_recover, _SessionMemoryStores_settleSent, _SessionMemoryStores_stampAndPull, _SessionMemoryStores_syncPath, _SessionMemoryStores_removeLocal, _SessionMemoryStores_write, _SessionMemoryStores_pullAll, _SessionMemoryStores_uploadAll, _SessionMemoryStores_listMemories, _SessionMemoryStores_upload, _SessionMemoryStores_corroboratedDelete, _SessionMemoryStores_deleteRemote, MEMORY_FLUSH_TIMEOUT_MS, MARKER_PATH, MARKER_VERSION, DELETE_CORROBORATION_MS, LIST_PAGE_SIZE, FULL_LIST_PAGE_SIZE, FETCH_CONCURRENCY, UPLOAD_CONCURRENCY, DELETE_CAP_FLOOR, DELETE_CAP_CEILING, SessionMemoryError, DeletePass, SessionMemoryStores;
+var _SessionMemoryStores_instances, _SessionMemoryStores_client, _SessionMemoryStores_workdir, _SessionMemoryStores_syncIntervalMs, _SessionMemoryStores_syncDeletions, _SessionMemoryStores_log, _SessionMemoryStores_lastSyncAt, _SessionMemoryStores_finished, _SessionMemoryStores_stores, _SessionMemoryStores_unsaved, _SessionMemoryStores_storeRoot, _SessionMemoryStores_scanMarker, _SessionMemoryStores_syncStore, _SessionMemoryStores_save, _SessionMemoryStores_findUnsaved, _SessionMemoryStores_flushStore, _SessionMemoryStores_recover, _SessionMemoryStores_listAndSettle, _SessionMemoryStores_stampAndPull, _SessionMemoryStores_syncPath, _SessionMemoryStores_removeLocal, _SessionMemoryStores_write, _SessionMemoryStores_pullAll, _SessionMemoryStores_uploadAll, _SessionMemoryStores_listMemories, _SessionMemoryStores_upload, _SessionMemoryStores_send, _SessionMemoryStores_corroboratedDelete, _SessionMemoryStores_deleteRemote, MEMORY_FLUSH_TIMEOUT_MS, MARKER_PATH, MARKER_VERSION, DELETE_CORROBORATION_MS, LIST_PAGE_SIZE, FULL_LIST_PAGE_SIZE, FETCH_CONCURRENCY, UPLOAD_CONCURRENCY, DELETE_CAP_FLOOR, DELETE_CAP_CEILING, REQUEST_TIMEOUT_MS2, UPLOAD_AFTER_COMMAND_TIMEOUT_MS, MAX_FILES_IN_NOTE, NOT_SAVED, NOT_CONFIRMED, CHANGED_BY_ANOTHER_SESSION, SessionMemoryError, DeletePass, SessionMemoryStores;
 var init_memories = __esm({
   "node_modules/@anthropic-ai/sdk/tools/agent-toolset/memories.mjs"() {
     init_tslib();
-    init_node();
+    init_node2();
     init_error();
+    init_errors();
     init_log();
     init_abort();
-    init_bytes();
     init_backoff();
     init_file_store();
     init_check_json();
+    init_ToolError();
+    init_fs_util();
     init_sync_interval();
     init_sync_interval();
     MEMORY_FLUSH_TIMEOUT_MS = 3e4;
@@ -9697,6 +10079,12 @@ var init_memories = __esm({
     UPLOAD_CONCURRENCY = 32;
     DELETE_CAP_FLOOR = 8;
     DELETE_CAP_CEILING = 50;
+    REQUEST_TIMEOUT_MS2 = 3e4;
+    UPLOAD_AFTER_COMMAND_TIMEOUT_MS = 5e3;
+    MAX_FILES_IN_NOTE = 10;
+    NOT_SAVED = "not saved to memory, so the change was not made";
+    NOT_CONFIRMED = "the memory store did not confirm the change, so read the file again before you retry";
+    CHANGED_BY_ANOTHER_SESSION = "another session changed this memory, so the next sync replaces this file with that version. Then read the file and make your change again";
     SessionMemoryError = /* @__PURE__ */ (() => {
       class SessionMemoryError2 extends AnthropicError {
         constructor(message, cause) {
@@ -9738,6 +10126,7 @@ var init_memories = __esm({
           _SessionMemoryStores_lastSyncAt.set(this, void 0);
           _SessionMemoryStores_finished.set(this, false);
           _SessionMemoryStores_stores.set(this, []);
+          _SessionMemoryStores_unsaved.set(this, /* @__PURE__ */ new Map());
           __classPrivateFieldSet(this, _SessionMemoryStores_client, client, "f");
           __classPrivateFieldSet(this, _SessionMemoryStores_workdir, opts.workdir, "f");
           __classPrivateFieldSet(this, _SessionMemoryStores_syncIntervalMs, opts.syncIntervalMs ?? DEFAULT_MEMORY_SYNC_INTERVAL_MS, "f");
@@ -9774,12 +10163,16 @@ var init_memories = __esm({
                 memoryStoreId: resource.memory_store_id,
                 // utf8: a binary file is refused at put/get, not mid-sync.
                 files: await LocalFileStore.open(root, { utf8: true }),
+                folder: await canonicalize(root),
                 readOnly: resource.access === "read_only",
                 baseline: /* @__PURE__ */ new Map(),
+                ids: /* @__PURE__ */ new Map(),
                 refusedShas: /* @__PURE__ */ new Map(),
+                uploadErrors: /* @__PURE__ */ new Map(),
                 pendingDeletes: /* @__PURE__ */ new Map(),
                 toRestore: /* @__PURE__ */ new Map(),
-                sentShas: /* @__PURE__ */ new Map()
+                sentShas: /* @__PURE__ */ new Map(),
+                shasBeforeWrite: /* @__PURE__ */ new Map()
               };
               if (!store.files.root().removedOnDispose) {
                 throw new SessionMemoryError(`something already exists at the memory store's path: ${root} (memory_store_id=${resource.memory_store_id}); it must not exist when the session starts`);
@@ -9791,7 +10184,7 @@ var init_memories = __esm({
                   throw e;
                 throw new SessionMemoryError(`cannot create the memory store's folder: ${root} (memory_store_id=${resource.memory_store_id}): ${e}; the worker host must make this mount path writable`, e);
               }
-              await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_stampAndPull).call(this, store, signal);
+              await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_stampAndPull).call(this, store, { signal });
               __classPrivateFieldGet(this, _SessionMemoryStores_log, "f").info("downloaded memories", {
                 count: store.baseline.size,
                 memory_store_id: store.memoryStoreId,
@@ -9836,6 +10229,91 @@ var init_memories = __esm({
             return;
           await this.syncAll(false, signal);
         }
+        /**
+         * Saves `content` to the store whose folder holds the canonical path `file`, and then writes the file.
+         * Returns `false` and does nothing if `file` is in no store's folder.
+         * @internal
+         */
+        async writeFile(file, content, opts) {
+          const store = __classPrivateFieldGet(this, _SessionMemoryStores_stores, "f").find(({ folder }) => isWithin(folder, file));
+          if (!store) {
+            for (const { folder, files } of __classPrivateFieldGet(this, _SessionMemoryStores_stores, "f")) {
+              const root = files.root().path;
+              if (!await isInside(folder, file, root))
+                continue;
+              throw new ToolError(`${NOT_SAVED}: the path of this memory folder is ${root}.`);
+            }
+            return false;
+          }
+          if (store.readOnly)
+            throw new ToolError(`${NOT_SAVED}: this memory store is read-only.`);
+          const rel = path2.relative(store.folder, file).split(path2.sep).join("/");
+          const save = async (stop2, deadline) => {
+            try {
+              await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_save).call(this, store, rel, content, opts.replacing, stop2, deadline);
+            } catch (e) {
+              if (e instanceof ConflictError)
+                await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_syncStore).call(this, store, false, stop2, deadline);
+              throw e;
+            }
+          };
+          await withDeadline(MEMORY_FLUSH_TIMEOUT_MS, async (deadline) => {
+            const stop2 = new AbortController();
+            const unlink = [linkAbort(opts.signal, stop2), linkAbort(deadline, stop2)];
+            try {
+              await opts.inTurn(() => save(stop2.signal, deadline), stop2.signal);
+            } catch (e) {
+              if (e instanceof ToolError || isErrno(e))
+                throw e;
+              __classPrivateFieldGet(this, _SessionMemoryStores_log, "f").warn("a write to a memory file failed", {
+                path: rel,
+                memory_store_id: store.memoryStoreId,
+                error: String(e)
+              });
+              throw new ToolError(e instanceof FileStoreError ? `${NOT_SAVED}: the path ${e.reason}` : e instanceof ConflictError ? `${NOT_SAVED}: ${reasonOf(e)}. Read the file again before you retry.` : is4xx(e) ? `${NOT_SAVED}: ${reasonOf(e)}` : deadline.aborted ? `${NOT_CONFIRMED}: no answer within ${MEMORY_FLUSH_TIMEOUT_MS / 1e3} seconds` : `${NOT_CONFIRMED}: ${reasonOf(e)}`);
+            } finally {
+              for (const cleanup of unlink)
+                cleanup();
+            }
+          });
+          return true;
+        }
+        /**
+         * Uploads the changed files, waiting at most `UPLOAD_AFTER_COMMAND_TIMEOUT_MS`, and returns a note
+         * for the agent that lists the files that are still not saved, once for each content and reason.
+         * Never throws.
+         * @internal
+         */
+        async saveChangedFiles(opts) {
+          let unsaved = await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_findUnsaved).call(this);
+          if (unsaved.some((file) => !__classPrivateFieldGet(this, _SessionMemoryStores_unsaved, "f").has(JSON.stringify(file)))) {
+            await withDeadline(UPLOAD_AFTER_COMMAND_TIMEOUT_MS, async (deadline) => {
+              const stop2 = new AbortController();
+              const unlink = [linkAbort(opts.signal, stop2), linkAbort(deadline, stop2)];
+              const flush = async () => {
+                await Promise.all(__classPrivateFieldGet(this, _SessionMemoryStores_stores, "f").map((store) => __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_flushStore).call(this, store, stop2.signal, deadline, { alwaysList: false })));
+                unsaved = await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_findUnsaved).call(this);
+              };
+              await opts.inTurn(flush, stop2.signal).catch(() => {
+              });
+              for (const cleanup of unlink)
+                cleanup();
+            });
+          }
+          const fresh = unsaved.filter((file) => !__classPrivateFieldGet(this, _SessionMemoryStores_unsaved, "f").get(JSON.stringify(file))).sort((a, b) => a.file < b.file ? -1 : 1);
+          const later = fresh.splice(MAX_FILES_IN_NOTE);
+          if (!opts.signal?.aborted) {
+            __classPrivateFieldSet(this, _SessionMemoryStores_unsaved, new Map(unsaved.map((file) => [JSON.stringify(file), true])), "f");
+            for (const file of later)
+              __classPrivateFieldGet(this, _SessionMemoryStores_unsaved, "f").set(JSON.stringify(file), false);
+          }
+          if (fresh.length === 0)
+            return void 0;
+          const lines = fresh.map(({ file, why }) => `${file}: ${why ?? "not uploaded yet, and the upload will be tried again"}`);
+          if (later.length > 0)
+            lines.push(`and ${later.length} more files, which the next bash results list`);
+          return "[These memory files are not saved, so each one is the only copy of its current content, including anything you merged into it from files you deleted. That content is lost if the session ends first. Each line says why. Fix what you can, for example by splitting a file that is too large. A file is listed again only if it or its reason changes.\n" + lines.join("\n") + "]";
+        }
         async flushWrites(signal, deadline = signal) {
           await Promise.all(__classPrivateFieldGet(this, _SessionMemoryStores_stores, "f").map((store) => __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_flushStore).call(this, store, signal, deadline)));
         }
@@ -9877,7 +10355,7 @@ var init_memories = __esm({
           }
         }
       }
-      _SessionMemoryStores_client = /* @__PURE__ */ new WeakMap(), _SessionMemoryStores_workdir = /* @__PURE__ */ new WeakMap(), _SessionMemoryStores_syncIntervalMs = /* @__PURE__ */ new WeakMap(), _SessionMemoryStores_syncDeletions = /* @__PURE__ */ new WeakMap(), _SessionMemoryStores_log = /* @__PURE__ */ new WeakMap(), _SessionMemoryStores_lastSyncAt = /* @__PURE__ */ new WeakMap(), _SessionMemoryStores_finished = /* @__PURE__ */ new WeakMap(), _SessionMemoryStores_stores = /* @__PURE__ */ new WeakMap(), _SessionMemoryStores_instances = /* @__PURE__ */ new WeakSet(), _SessionMemoryStores_storeRoot = function _SessionMemoryStores_storeRoot2(resource) {
+      _SessionMemoryStores_client = /* @__PURE__ */ new WeakMap(), _SessionMemoryStores_workdir = /* @__PURE__ */ new WeakMap(), _SessionMemoryStores_syncIntervalMs = /* @__PURE__ */ new WeakMap(), _SessionMemoryStores_syncDeletions = /* @__PURE__ */ new WeakMap(), _SessionMemoryStores_log = /* @__PURE__ */ new WeakMap(), _SessionMemoryStores_lastSyncAt = /* @__PURE__ */ new WeakMap(), _SessionMemoryStores_finished = /* @__PURE__ */ new WeakMap(), _SessionMemoryStores_stores = /* @__PURE__ */ new WeakMap(), _SessionMemoryStores_unsaved = /* @__PURE__ */ new WeakMap(), _SessionMemoryStores_instances = /* @__PURE__ */ new WeakSet(), _SessionMemoryStores_storeRoot = function _SessionMemoryStores_storeRoot2(resource) {
         if (resource.mount_path) {
           if (!isPathLegal(resource.mount_path)) {
             throw new SessionMemoryError(`memory store mount_path is not a clean absolute path: ${JSON.stringify(resource.mount_path)} (memory_store_id=${resource.memory_store_id})`);
@@ -9893,7 +10371,8 @@ var init_memories = __esm({
             store.toRestore.delete(rel);
         }
         const marker = local[MARKER_PATH];
-        delete local[MARKER_PATH];
+        for (const rel of Object.keys(local).filter(isMarker))
+          delete local[rel];
         if (marker === markerSha(store.memoryStoreId)) {
           return { files: local, markerOk: true, distrustReason: null };
         }
@@ -9902,7 +10381,7 @@ var init_memories = __esm({
           markerOk: false,
           distrustReason: marker !== void 0 ? "the marker file does not match this store" : "the marker file is gone"
         };
-      }, _SessionMemoryStores_syncStore = async function _SessionMemoryStores_syncStore2(store, final, signal) {
+      }, _SessionMemoryStores_syncStore = async function _SessionMemoryStores_syncStore2(store, final, signal, deadline = final ? signal : void 0) {
         try {
           const scan = await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_scanMarker).call(this, store);
           const local = scan.files;
@@ -9917,21 +10396,21 @@ var init_memories = __esm({
             await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_recover).call(this, store, "the folder or its marker is gone", signal);
             return;
           }
-          const remote = /* @__PURE__ */ new Map();
-          for await (const [rel, item] of __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_listMemories).call(this, store.memoryStoreId, "basic", signal)) {
-            remote.set(rel, item);
-          }
-          __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_settleSent).call(this, store, remote);
+          const remote = await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_listAndSettle).call(this, store, signal);
           if (Object.keys(local).length === 0 && store.baseline.size > 1) {
             await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_recover).call(this, store, "every memory file is gone at once", signal);
             return;
           }
           const deletes = new DeletePass(__classPrivateFieldGet(this, _SessionMemoryStores_syncDeletions, "f"), Math.max(DELETE_CAP_FLOOR, Math.min(DELETE_CAP_CEILING, Math.floor(store.baseline.size / 4))), final);
           const pulls = [];
+          for (const [rel, { sha }] of store.uploadErrors) {
+            if (store.refusedShas.get(rel) !== sha)
+              store.uploadErrors.delete(rel);
+          }
           const paths = [.../* @__PURE__ */ new Set([...remote.keys(), ...Object.keys(local), ...store.baseline.keys()])].sort();
           for (const rel of paths) {
             signal?.throwIfAborted();
-            const sha = await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_syncPath).call(this, store, rel, remote.get(rel), local[rel], pulls, deletes, signal);
+            const sha = await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_syncPath).call(this, store, rel, remote.get(rel), local[rel], pulls, deletes, signal, deadline);
             if (sha !== void 0)
               store.baseline.set(rel, sha);
             else
@@ -9952,7 +10431,65 @@ var init_memories = __esm({
             return;
           __classPrivateFieldGet(this, _SessionMemoryStores_log, "f").warn("memory sync failed", { memory_store_id: store.memoryStoreId, error: String(e) });
         }
-      }, _SessionMemoryStores_flushStore = async function _SessionMemoryStores_flushStore2(store, signal, deadline) {
+      }, _SessionMemoryStores_save = async function _SessionMemoryStores_save2(store, rel, content, replacing, signal, deadline) {
+        if (!store.baseline.has(rel))
+          rel = await pathOnDisk(store.folder, rel);
+        if (isMarker(rel)) {
+          throw new ToolError(`${NOT_SAVED}: this file marks the folder as a memory store.`);
+        }
+        if (rel.includes("\\"))
+          throw new ToolError(`${NOT_SAVED}: a path with a backslash cannot sync.`);
+        if (await store.files.hashFile(MARKER_PATH) !== markerSha(store.memoryStoreId)) {
+          throw new ToolError(`${NOT_SAVED}: the folder cannot sync without its original ${MARKER_PATH} file.`);
+        }
+        const shaOnDisk = await store.files.hashFile(rel);
+        if (replacing !== void 0 && shaOnDisk !== sha256(replacing)) {
+          throw new ToolError(`${NOT_SAVED}: the file changed in the meantime. Read it again before you retry.`);
+        }
+        if (store.sentShas.has(rel))
+          await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_listAndSettle).call(this, store, signal);
+        const existing = lastSynced(store, rel);
+        store.shasBeforeWrite.set(rel, shaOnDisk);
+        let sha;
+        try {
+          sha = await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_send).call(this, store, rel, content, existing, deadline).catch((e) => {
+            if (existing && isStatus(e, 404))
+              return __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_send).call(this, store, rel, content, void 0, deadline);
+            throw e;
+          });
+        } catch (e) {
+          if (!(e instanceof ConflictError))
+            throw e;
+          sha = sha256(content);
+          if ((await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_listAndSettle).call(this, store, signal)).get(rel)?.content_sha256 !== sha)
+            throw e;
+        }
+        store.sentShas.set(rel, /* @__PURE__ */ new Set([sha]));
+        const executable = await fs.promises.lstat(path2.join(store.files.root().path, rel)).then(({ mode }) => (mode & fs.constants.S_IXUSR) !== 0, () => false);
+        if (!await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_write).call(this, store, rel, content, { executable })) {
+          throw new ToolError("the memory store saved this, but the file could not be written.");
+        }
+        store.baseline.set(rel, sha);
+        store.sentShas.delete(rel);
+      }, _SessionMemoryStores_findUnsaved = async function _SessionMemoryStores_findUnsaved2() {
+        const unsaved = [];
+        for (const store of __classPrivateFieldGet(this, _SessionMemoryStores_stores, "f")) {
+          const root = store.files.root().path;
+          const files = await store.files.hashtree().catch(() => void 0);
+          if (!files) {
+            unsaved.push({ file: root, why: "the folder or a file in it cannot be read, so it cannot sync" });
+            continue;
+          }
+          for (const [rel, sha] of Object.entries(files)) {
+            if (sha === store.baseline.get(rel) || isMarker(rel))
+              continue;
+            const error = store.uploadErrors.get(rel);
+            const why = store.readOnly ? "the memory store is read-only" : files[MARKER_PATH] !== markerSha(store.memoryStoreId) ? `the folder cannot sync without its original ${MARKER_PATH} file` : rel.includes("\\") ? "a path with a backslash cannot sync" : error?.sha === sha ? error.why : void 0;
+            unsaved.push({ file: path2.join(root, rel), sha, why });
+          }
+        }
+        return unsaved;
+      }, _SessionMemoryStores_flushStore = async function _SessionMemoryStores_flushStore2(store, signal, deadline, { alwaysList } = { alwaysList: true }) {
         const dirty = /* @__PURE__ */ new Map();
         const unsent = /* @__PURE__ */ new Set();
         const push = async () => {
@@ -9975,18 +10512,14 @@ var init_memories = __esm({
           }
           if (dirty.size === 0 || signal?.aborted)
             return;
-          const remote = /* @__PURE__ */ new Map();
-          for await (const [rel, item] of __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_listMemories).call(this, store.memoryStoreId, "basic", signal)) {
-            if (signal?.aborted)
-              return;
-            remote.set(rel, item);
-          }
-          __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_settleSent).call(this, store, remote);
+          const hasFailedUpload = () => [...dirty.keys()].some((rel) => store.sentShas.has(rel));
+          const mustList = alwaysList || hasFailedUpload();
+          const remote = mustList ? await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_listAndSettle).call(this, store, signal) : void 0;
           const uploads = [];
           for (const rel of [...dirty.keys()].sort()) {
             const localSha = dirty.get(rel);
             const baseSha = store.baseline.get(rel);
-            const existing = remote.get(rel);
+            const existing = remote ? remote.get(rel) : lastSynced(store, rel);
             if (localSha === baseSha) {
               unsent.delete(rel);
               continue;
@@ -10001,12 +10534,16 @@ var init_memories = __esm({
                 path: rel,
                 memory_store_id: store.memoryStoreId
               });
+              store.uploadErrors.set(rel, { sha: localSha, why: CHANGED_BY_ANOTHER_SESSION });
+              __classPrivateFieldSet(this, _SessionMemoryStores_lastSyncAt, -Infinity, "f");
               unsent.delete(rel);
               continue;
             }
             uploads.push([rel, localSha, existing]);
           }
           await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_uploadAll).call(this, store, uploads, unsent, signal, deadline);
+          if (!mustList && hasFailedUpload())
+            await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_flushStore2).call(this, store, signal, deadline);
         };
         try {
           await settledOrAborted(push(), deadline);
@@ -10023,27 +10560,51 @@ var init_memories = __esm({
           memory_store_id: store.memoryStoreId
         });
         await store.files.createRoot();
-        await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_stampAndPull).call(this, store, signal);
-      }, _SessionMemoryStores_settleSent = function _SessionMemoryStores_settleSent2(store, remote) {
-        for (const [rel, sha] of store.sentShas) {
-          if (remote.get(rel)?.content_sha256 === sha)
-            store.baseline.set(rel, sha);
+        await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_stampAndPull).call(this, store, { signal, timeout: REQUEST_TIMEOUT_MS2 });
+      }, _SessionMemoryStores_listAndSettle = /**
+       * List the store by path, and add the uploads that it saved without a response to the baseline.
+       * The file that a failed `writeFile` left is older than its upload, so the next sync must pull
+       * that upload: its record stays until the file changes.
+       */
+      async function _SessionMemoryStores_listAndSettle2(store, signal) {
+        const remote = /* @__PURE__ */ new Map();
+        const options = { signal, timeout: REQUEST_TIMEOUT_MS2 };
+        for await (const [rel, item] of __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_listMemories).call(this, store.memoryStoreId, "basic", options)) {
+          signal?.throwIfAborted();
+          remote.set(rel, item);
         }
-        store.sentShas.clear();
+        store.ids = new Map([...remote].map(([rel, item]) => [rel, item.id]));
+        for (const [rel, shas] of store.sentShas) {
+          const sha = remote.get(rel)?.content_sha256;
+          if (sha !== void 0 && shas.has(sha)) {
+            const shaBefore = store.shasBeforeWrite.get(rel);
+            if (shaBefore !== void 0) {
+              const shaNow = await store.files.hashFile(rel).catch(() => null);
+              if (shaNow === null || shaNow === shaBefore) {
+                store.sentShas.set(rel, /* @__PURE__ */ new Set([sha]));
+                continue;
+              }
+            }
+            store.baseline.set(rel, sha);
+          }
+          store.sentShas.delete(rel);
+        }
+        return remote;
       }, _SessionMemoryStores_stampAndPull = /**
        * Write the marker, then pull every remote memory. Baseline is cleared
        * first so a failed write never leaves an entry whose file is not on disk.
        * Every memory is needed here, so the listing carries the content — pages
        * cost far fewer round-trips than a request per memory.
        */
-      async function _SessionMemoryStores_stampAndPull2(store, signal) {
+      async function _SessionMemoryStores_stampAndPull2(store, options) {
         store.baseline = /* @__PURE__ */ new Map();
         store.sentShas.clear();
         store.pendingDeletes.clear();
         store.toRestore.clear();
         await store.files.put(MARKER_PATH, `version ${MARKER_VERSION}
 ${store.memoryStoreId}`);
-        for await (const [rel, item] of __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_listMemories).call(this, store.memoryStoreId, "full", signal)) {
+        for await (const [rel, item] of __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_listMemories).call(this, store.memoryStoreId, "full", options)) {
+          store.ids.set(rel, item.id);
           if (await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_write).call(this, store, rel, item.content ?? "")) {
             store.baseline.set(rel, item.content_sha256);
           }
@@ -10057,8 +10618,7 @@ ${store.memoryStoreId}`);
        * file to write, `remote` the listed memory whose content `#pullAll` will
        * fetch and write there.
        */
-      async function _SessionMemoryStores_syncPath2(store, rel, remote, localSha, pulls, deletes, signal) {
-        const deadline = deletes.waiveWindow ? signal : void 0;
+      async function _SessionMemoryStores_syncPath2(store, rel, remote, localSha, pulls, deletes, signal, deadline) {
         const baseSha = store.baseline.get(rel);
         if (localSha !== void 0)
           store.pendingDeletes.delete(rel);
@@ -10166,9 +10726,13 @@ ${store.memoryStoreId}`);
        * A `..` component in the wire path reaches here as {@link FileStoreError} —
        * that is the escape guard.
        */
-      async function _SessionMemoryStores_write2(store, rel, content) {
+      async function _SessionMemoryStores_write2(store, rel, content, opts) {
         try {
-          await store.files.put(rel, content);
+          const { files } = store;
+          if (await isSameFile(files.resolveUnderRoot(rel), files.resolveUnderRoot(MARKER_PATH))) {
+            throw new FileStoreError("is the file that marks the folder as a memory store", rel);
+          }
+          await files.put(rel, content, opts);
         } catch (e) {
           if (!(e instanceof FileStoreError) && !isErrno(e))
             throw e;
@@ -10195,7 +10759,7 @@ ${store.memoryStoreId}`);
         const pullOne = async (rel, listed) => {
           let item;
           try {
-            item = checkJSON(await __classPrivateFieldGet(this, _SessionMemoryStores_client, "f").beta.memoryStores.memories.retrieve(listed.id, { memory_store_id: store.memoryStoreId, view: "full" }, { signal }));
+            item = checkJSON(await __classPrivateFieldGet(this, _SessionMemoryStores_client, "f").beta.memoryStores.memories.retrieve(listed.id, { memory_store_id: store.memoryStoreId, view: "full" }, { signal, timeout: REQUEST_TIMEOUT_MS2 }));
           } catch (e) {
             if (isStatus(e, 404))
               return;
@@ -10237,21 +10801,21 @@ ${store.memoryStoreId}`);
         await Promise.all(Array.from({ length: Math.min(UPLOAD_CONCURRENCY, uploads.length) }, worker));
       }, _SessionMemoryStores_listMemories = /**
        * The store's memories keyed by relative path (the wire path's leading `/`
-       * stripped — `#upload` re-prefixes it) — `basic` view (shas, no content) at
+       * stripped — `#send` re-prefixes it) — `basic` view (shas, no content) at
        * {@link LIST_PAGE_SIZE} per page unless the caller needs `full` pages.
        * `memory_prefix` rollups and the reserved marker path are skipped.
        */
-      async function* _SessionMemoryStores_listMemories2(memoryStoreId, view, signal) {
+      async function* _SessionMemoryStores_listMemories2(memoryStoreId, view, options) {
         const limit2 = view === "basic" ? LIST_PAGE_SIZE : FULL_LIST_PAGE_SIZE;
         const { memories } = __classPrivateFieldGet(this, _SessionMemoryStores_client, "f").beta.memoryStores;
-        const firstPage = await memories.list(memoryStoreId, { view, limit: limit2 }, { signal });
+        const firstPage = await memories.list(memoryStoreId, { view, limit: limit2 }, options);
         for await (const page of firstPage.iterPages()) {
           checkJSON(page["body"]);
           for (const item of page.data) {
             if (item.type !== "memory")
               continue;
             const rel = item.path.replace(/^\/+/, "");
-            if (rel === MARKER_PATH) {
+            if (isMarker(rel)) {
               __classPrivateFieldGet(this, _SessionMemoryStores_log, "f").warn("the server listed the reserved marker path; skipping", {
                 path: item.path,
                 memory_store_id: memoryStoreId
@@ -10266,32 +10830,25 @@ ${store.memoryStoreId}`);
        *
        * A refusal the server would repeat (400/413, the utf-8 gate) enters
        * `refusedShas`: warned once, retried only after the file changes.
-       *
-       * Only time aborts the request, because the server can still save an aborted
-       * one after the next pass has listed the store.
        */
       async function _SessionMemoryStores_upload2(store, rel, localSha, existing, deadline) {
         try {
           const data = await store.files.get(rel);
           if (data === null)
             return void 0;
-          const content = decodeUTF8(data);
-          store.sentShas.set(rel, crypto.createHash("sha256").update(content, "utf-8").digest("hex"));
-          const { memories } = __classPrivateFieldGet(this, _SessionMemoryStores_client, "f").beta.memoryStores;
-          const send = (signal) => existing ? memories.update(existing.id, {
-            memory_store_id: store.memoryStoreId,
-            content,
-            precondition: { type: "content_sha256", content_sha256: existing.content_sha256 }
-          }, { signal }) : memories.create(store.memoryStoreId, { path: "/" + rel, content }, { signal });
-          const item = checkJSON(await withDeadline(MEMORY_FLUSH_TIMEOUT_MS, send, deadline));
-          store.refusedShas.delete(rel);
-          store.sentShas.delete(rel);
-          return item.content_sha256;
+          store.shasBeforeWrite.delete(rel);
+          const content = new TextDecoder("utf-8", { ignoreBOM: true }).decode(data);
+          return await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_send).call(this, store, rel, content, existing, deadline);
         } catch (e) {
           if (existing && isStatus(e, 404)) {
             return await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_upload2).call(this, store, rel, localSha, void 0, deadline);
           }
           const permanent = e instanceof FileStoreError || isStatus(e, 400) || isStatus(e, 413);
+          if (e instanceof FileStoreError) {
+            store.uploadErrors.set(rel, { sha: localSha, why: `the file ${e.reason}` });
+          } else if (e instanceof APIError && is4xx(e) && !isStatus(e, 408) && !isStatus(e, 429)) {
+            store.uploadErrors.set(rel, { sha: localSha, why: e.apiMessage || `status ${e.status}` });
+          }
           if (existing && isStatus(e, 409)) {
             __classPrivateFieldGet(this, _SessionMemoryStores_log, "f").warn("memory changed both locally and remotely; the upload was refused and the local edit loses", {
               path: rel,
@@ -10309,6 +10866,34 @@ ${store.memoryStoreId}`);
           }
           return void 0;
         }
+      }, _SessionMemoryStores_send = /**
+       * Only time aborts the request, because the server can still save an aborted
+       * one after the next pass has listed the store.
+       */
+      async function _SessionMemoryStores_send2(store, rel, content, existing, deadline) {
+        const sha = sha256(content);
+        const unsettled = store.sentShas.get(rel) ?? /* @__PURE__ */ new Set();
+        store.sentShas.set(rel, unsettled.add(sha));
+        const { memories } = __classPrivateFieldGet(this, _SessionMemoryStores_client, "f").beta.memoryStores;
+        const send = (signal) => existing ? memories.update(existing.id, {
+          memory_store_id: store.memoryStoreId,
+          content,
+          precondition: { type: "content_sha256", content_sha256: existing.content_sha256 }
+        }, { signal }) : memories.create(store.memoryStoreId, { path: "/" + rel, content }, { signal });
+        let item;
+        try {
+          item = checkJSON(await withDeadline(MEMORY_FLUSH_TIMEOUT_MS, send, deadline));
+        } catch (e) {
+          if (isStatus(e, 400) || isStatus(e, 413))
+            unsettled.delete(sha);
+          if (unsettled.size === 0)
+            store.sentShas.delete(rel);
+          throw e;
+        }
+        store.refusedShas.delete(rel);
+        store.sentShas.delete(rel);
+        store.ids.set(rel, item.id);
+        return item.content_sha256;
       }, _SessionMemoryStores_corroboratedDelete = /** Send the server delete only after the wait, the cap, and a fresh re-check all clear. */
       async function _SessionMemoryStores_corroboratedDelete2(store, rel, remote, baseSha, deletes, signal) {
         if (deletes.mode === "disabled") {
@@ -10355,7 +10940,7 @@ ${store.memoryStoreId}`);
         return sha;
       }, _SessionMemoryStores_deleteRemote = async function _SessionMemoryStores_deleteRemote2(store, rel, remote, baseSha, signal) {
         try {
-          await __classPrivateFieldGet(this, _SessionMemoryStores_client, "f").beta.memoryStores.memories.delete(remote.id, { memory_store_id: store.memoryStoreId, expected_content_sha256: baseSha }, { signal });
+          await __classPrivateFieldGet(this, _SessionMemoryStores_client, "f").beta.memoryStores.memories.delete(remote.id, { memory_store_id: store.memoryStoreId, expected_content_sha256: baseSha }, { signal, timeout: REQUEST_TIMEOUT_MS2 });
         } catch (e) {
           if (isStatus(e, 404))
             return void 0;
@@ -10423,11 +11008,13 @@ async function resolvePath(ctx, p) {
   return confineToRoot(ctx.workdir, p, { allowedRoots: ctx.allowedRoots ?? [] });
 }
 async function readOnlyRootFor(ctx, target) {
-  const savedOutputDir = [...savedOutputDirs(ctx)].find((dir) => isWithinAnyCase(dir, target));
-  return savedOutputDir ?? containingRoot(ctx.readOnlyRoots ?? [], target, isWithinAnyCase);
+  for (const dir of savedOutputDirs(ctx))
+    if (await isInside(dir, target))
+      return dir;
+  return containingRoot(ctx.readOnlyRoots ?? [], target, isInside);
 }
 async function resolveReadablePath(ctx, p) {
-  const real = await canonicalize(path3.resolve(ctx.workdir, p)).catch(() => void 0);
+  const real = await canonicalize(path2.resolve(ctx.workdir, p)).catch(() => void 0);
   if (real !== void 0 && [...savedOutputDirs(ctx)].some((dir) => isWithin(dir, real)))
     return real;
   return resolvePath(ctx, p);
@@ -10444,9 +11031,9 @@ function savedOutputDirs(ctx) {
   return dirs;
 }
 async function openNamelessFile() {
-  const name = path3.join(os2.tmpdir(), `bash-output-${crypto2.randomUUID()}`);
-  const file = await fs4.open(name, "wx+", FILE_CREATE_MODE);
-  await fs4.rm(name, { force: true }).catch(() => {
+  const name = path2.join(os.tmpdir(), `bash-output-${crypto.randomUUID()}`);
+  const file = await fs3.open(name, "wx+", FILE_CREATE_MODE);
+  await fs3.rm(name, { force: true }).catch(() => {
   });
   return file;
 }
@@ -10519,7 +11106,7 @@ function betaReadTool(ctx) {
   rejectUnrestrictedPaths(ctx.unrestrictedPaths);
   return betaTool({
     name: "read",
-    description: "Read a UTF-8 text file relative to the workdir.",
+    description: "Read a UTF-8 text, image, or PDF file relative to the workdir.",
     inputSchema: {
       type: "object",
       properties: {
@@ -10541,9 +11128,16 @@ function betaReadTool(ctx) {
       }
       let data;
       try {
-        const st = await fs4.stat(abs);
+        const st = await fs3.stat(abs);
         if (!st.isFile()) {
           throw new ToolError(`read: ${file_path} is not a regular file`);
+        }
+        const mediaType = await sniffMediaType(abs, file_path);
+        if (mediaType) {
+          if (view_range?.length) {
+            throw new ToolError("read: view_range is not supported for image/PDF files");
+          }
+          return await readMedia(abs, file_path, st.size, mediaType, ctx);
         }
         const { maxFileBytes: limit2 = DEFAULT_MAX_READ_BYTES } = ctx;
         if (limit2 !== null && st.size > limit2) {
@@ -10553,7 +11147,7 @@ function betaReadTool(ctx) {
           const [startLine2, endLine2] = view_range;
           return await readRangeStreaming(abs, file_path, startLine2, endLine2, limit2);
         }
-        data = await fs4.readFile(abs, "utf8");
+        data = decodeUtf8(await fs3.readFile(abs), file_path);
       } catch (e) {
         if (e instanceof ToolError)
           throw e;
@@ -10569,11 +11163,50 @@ function betaReadTool(ctx) {
     }
   });
 }
+async function readMedia(abs, filePath, size, mediaType, ctx) {
+  const { maxImageBase64Bytes = DEFAULT_MAX_IMAGE_BASE64_BYTES, maxPdfBytes = DEFAULT_MAX_PDF_BYTES, maxFileBytes } = ctx;
+  const maxImageBytes = Math.floor((maxImageBase64Bytes ?? Infinity) / 4) * 3;
+  const limit2 = Math.min(mediaType === "application/pdf" ? maxPdfBytes ?? Infinity : maxImageBytes, maxFileBytes ?? Infinity);
+  if (size > limit2) {
+    throw new ToolError(`read: ${filePath} is ${size} bytes, exceeds ${limit2}-byte limit for image/PDF files.`);
+  }
+  const data = await fs3.readFile(abs, "base64");
+  return mediaType === "application/pdf" ? [{ type: "document", source: { type: "base64", media_type: mediaType, data } }] : [{ type: "image", source: { type: "base64", media_type: mediaType, data } }];
+}
+async function sniffMediaType(abs, filePath) {
+  const extensions = [filePath, abs].map((name) => path2.extname(name).toLowerCase());
+  if (!extensions.some((extension) => MEDIA_EXTENSIONS.includes(extension)))
+    return void 0;
+  const file = await fs3.open(abs);
+  try {
+    const { buffer: buffer2, bytesRead } = await file.read(Buffer.alloc(12), 0, 12, 0);
+    const head = buffer2.toString("latin1", 0, bytesRead);
+    if (head.startsWith("\x89PNG\r\n\n"))
+      return "image/png";
+    if (head.startsWith("\xFF\xD8\xFF"))
+      return "image/jpeg";
+    if (head.startsWith("GIF87a") || head.startsWith("GIF89a"))
+      return "image/gif";
+    if (head.startsWith("RIFF") && head.startsWith("WEBP", 8))
+      return "image/webp";
+    if (head.startsWith("%PDF-"))
+      return "application/pdf";
+    return void 0;
+  } finally {
+    await file.close();
+  }
+}
+function decodeUtf8(bytes, filePath) {
+  if (!buffer.isUtf8(bytes)) {
+    throw new ToolError(`read: ${filePath}: not valid UTF-8 text (binary files are only supported for image/PDF extensions)`);
+  }
+  return bytes.toString("utf8");
+}
 async function readRangeStreaming(abs, filePath, startLine, endLine, limit2) {
   const lines = new LineRangeCollector(filePath, startLine, endLine, limit2);
   if (lines.rangeIsEmpty())
     return "";
-  const stream2 = fssync.createReadStream(abs, { highWaterMark: READ_STREAM_CHUNK_BYTES });
+  const stream2 = fs.createReadStream(abs, { highWaterMark: READ_STREAM_CHUNK_BYTES });
   try {
     for await (const chunk of stream2) {
       lines.collectFrom(chunk);
@@ -10595,18 +11228,22 @@ function betaWriteTool(ctx) {
       properties: { file_path: { type: "string" }, content: { type: "string" } },
       required: ["file_path", "content"]
     },
-    run: async ({ file_path, content }) => {
+    run: async ({ file_path, content }, context2) => {
       if (!file_path)
         throw new ToolError("write: file_path is required");
       const abs = await refusedBy("write", resolvePath(ctx, file_path));
-      const ro = await readOnlyRootFor(ctx, abs);
+      const ro = await refusedBy("write", readOnlyRootFor(ctx, abs));
       if (ro !== void 0) {
         throw new ToolError(`write: ${file_path} is inside read-only directory ${ro}`);
       }
       try {
-        await fs4.mkdir(path3.dirname(abs), { recursive: true, mode: DIR_CREATE_MODE });
-        await atomicWriteFile(abs, content ?? "");
+        if (!await ctx._writeMemoryFile?.(abs, content ?? "", { signal: context2?.signal })) {
+          await fs3.mkdir(path2.dirname(abs), { recursive: true, mode: DIR_CREATE_MODE });
+          await atomicWriteFile(abs, content ?? "");
+        }
       } catch (e) {
+        if (e instanceof ToolError)
+          throw new ToolError(`write: ${file_path}: ${e.message}`);
         throw new ToolError(`write: ${fsErrorMessage(e, file_path)}`);
       }
       return `wrote ${Buffer.byteLength(content ?? "")} bytes to ${file_path}`;
@@ -10628,27 +11265,31 @@ function betaEditTool(ctx) {
       },
       required: ["file_path", "old_string", "new_string"]
     },
-    run: async ({ file_path, old_string, new_string, replace_all }) => {
+    run: async ({ file_path, old_string, new_string, replace_all }, context2) => {
       if (!file_path)
         throw new ToolError("edit: file_path is required");
       if (!old_string)
         throw new ToolError("edit: old_string is required");
       const abs = await refusedBy("edit", resolvePath(ctx, file_path));
-      const ro = await readOnlyRootFor(ctx, abs);
+      const ro = await refusedBy("edit", readOnlyRootFor(ctx, abs));
       if (ro !== void 0) {
         throw new ToolError(`edit: ${file_path} is inside read-only directory ${ro}`);
       }
       const { maxFileBytes: limit2 = DEFAULT_MAX_FILE_BYTES } = ctx;
       let data;
       try {
-        const st = await fs4.stat(abs);
+        const st = await fs3.stat(abs);
         if (!st.isFile()) {
           throw new ToolError(`edit: ${file_path} is not a regular file`);
         }
         if (limit2 !== null && st.size > limit2) {
           throw new ToolError(`edit: ${file_path} is ${st.size} bytes, exceeds ${limit2}-byte limit. The edit tool loads the whole file and cannot modify a file this large.`);
         }
-        data = await fs4.readFile(abs, "utf8");
+        const bytes = await fs3.readFile(abs);
+        if (!buffer.isUtf8(bytes)) {
+          throw new ToolError(`edit: ${file_path}: not valid UTF-8 text (cannot edit binary files)`);
+        }
+        data = bytes.toString("utf8");
       } catch (e) {
         if (e instanceof ToolError)
           throw e;
@@ -10672,8 +11313,12 @@ function betaEditTool(ctx) {
         updated = data.replace(old_string, () => new_string);
       }
       try {
-        await atomicWriteFile(abs, updated);
+        if (!await ctx._writeMemoryFile?.(abs, updated, { replacing: data, signal: context2?.signal })) {
+          await atomicWriteFile(abs, updated);
+        }
       } catch (e) {
+        if (e instanceof ToolError)
+          throw new ToolError(`edit: ${file_path}: ${e.message}`);
         throw new ToolError(`edit: write: ${fsErrorMessage(e, file_path)}`);
       }
       return `edited ${file_path} (${replace_all ? count2 : 1} replacement(s))`;
@@ -10699,13 +11344,13 @@ function betaGlobTool(ctx) {
     run: async ({ pattern, path: searchPath }) => {
       if (!pattern)
         throw new ToolError("glob: pattern is required");
-      if (path3.isAbsolute(pattern)) {
+      if (path2.isAbsolute(pattern)) {
         throw new ToolError("glob: absolute pattern not permitted; pass a relative pattern (and optionally path)");
       }
       if (patternCanAscend(pattern)) {
         throw new ToolError('glob: ".." is not permitted in the pattern');
       }
-      const root = searchPath ? await refusedBy("glob", resolvePath(ctx, searchPath)) : path3.resolve(ctx.workdir);
+      const root = searchPath ? await refusedBy("glob", resolvePath(ctx, searchPath)) : path2.resolve(ctx.workdir);
       const realRoot = searchPath ? root : await canonicalize(root);
       const matches = [];
       let remaining = WALK_MAX_ENTRIES;
@@ -10719,10 +11364,10 @@ function betaGlobTool(ctx) {
             break;
           if (!entry.isFile())
             continue;
-          const full = path3.join(entry.parentPath, entry.name);
+          const full = path2.join(entry.parentPath, entry.name);
           let real;
           try {
-            real = await fs4.realpath(full);
+            real = await fs3.realpath(full);
           } catch {
             continue;
           }
@@ -10730,7 +11375,7 @@ function betaGlobTool(ctx) {
             continue;
           let mtime = 0;
           try {
-            mtime = (await fs4.stat(full)).mtimeMs;
+            mtime = (await fs3.stat(full)).mtimeMs;
           } catch {
           }
           matches.push({ path: full, mtime });
@@ -10758,7 +11403,7 @@ function betaGrepTool(ctx) {
     run: async ({ pattern, path: p }, context2) => {
       if (!pattern)
         throw new ToolError("grep: pattern is required");
-      let searchPath = path3.resolve(ctx.workdir);
+      let searchPath = path2.resolve(ctx.workdir);
       if (p)
         searchPath = await refusedBy("grep", resolveReadablePath(ctx, p));
       const rg = await findExecutable("rg", [ctx.workdir, ...ctx.allowedRoots ?? []]);
@@ -10767,8 +11412,8 @@ function betaGrepTool(ctx) {
   });
 }
 function runRipgrep(rg, pattern, searchPath, signal) {
-  return new Promise((resolve2, reject) => {
-    const proc = cp.spawn(rg, ["--no-config", "-n", "--no-heading", "-e", pattern, "--", searchPath], {
+  return new Promise((resolve, reject) => {
+    const proc = child_process.spawn(rg, ["--no-config", "-n", "--no-heading", "-e", pattern, "--", searchPath], {
       // A link called `rg` may lead to a program that goes by the name it was started under.
       argv0: "rg",
       env: scrubbedShellEnv(),
@@ -10799,12 +11444,12 @@ function runRipgrep(rg, pattern, searchPath, signal) {
       if (signal?.aborted)
         return reject(new ToolError("grep: aborted"));
       if (truncated)
-        return resolve2(out + `
+        return resolve(out + `
 [output truncated at ${GREP_OUTPUT_LIMIT} bytes]`);
       if (code === 0)
-        return resolve2(out);
+        return resolve(out);
       if (code === 1)
-        return resolve2("no matches");
+        return resolve("no matches");
       reject(new ToolError(`grep: rg failed: ${errOut || `exit ${code}`}`));
     });
   });
@@ -10836,13 +11481,13 @@ async function runWalkGrep(pattern, root, signal) {
   const unlink = linkAbort(signal, stop2);
   const timer = setTimeout(() => stop2.abort(), GREP_TIMEOUT_MS);
   const match = lineMatcher(re2, stop2.signal);
-  const grepPath = (rel) => grepFile(path3.join(root, rel), match, push, stop2.signal);
+  const grepPath = (rel) => grepFile(path2.join(root, rel), match, push, stop2.signal);
   const search = async () => {
-    const stat2 = await fs4.stat(root).catch(() => null);
-    return stat2?.isFile() ? grepPath("") : walk2(root, "", grepPath, stop2.signal);
+    const stat = await fs3.stat(root).catch(() => null);
+    return stat?.isFile() ? grepPath("") : walk2(root, "", grepPath, stop2.signal);
   };
   try {
-    await Promise.race([search(), (0, import_node_events.once)(stop2.signal, "abort")]);
+    await Promise.race([search(), import_node_events.default.once(stop2.signal, "abort")]);
     if (signal?.aborted)
       throw new ToolError("grep: aborted");
     if (stop2.signal.aborted) {
@@ -10861,7 +11506,7 @@ async function runWalkGrep(pattern, root, signal) {
   return hits.join("\n");
 }
 async function grepFile(file, match, push, signal) {
-  const stream2 = fssync.createReadStream(file, { encoding: "utf8" });
+  const stream2 = fs.createReadStream(file, { encoding: "utf8" });
   stream2.on("error", () => {
   });
   const rl = readline.createInterface({ input: stream2, crlfDelay: Infinity, signal });
@@ -10915,7 +11560,7 @@ function lineMatcher(re2, signal) {
   };
   const start = async () => {
     try {
-      const worker = new import_node_worker_threads.Worker(GREP_WORKER_SOURCE, {
+      const worker = new worker_threads.Worker(GREP_WORKER_SOURCE, {
         eval: true,
         workerData: re2.source,
         // keep this process's credentials and preloads out of the thread
@@ -10969,7 +11614,7 @@ async function walk2(root, rel, fn, signal) {
       return false;
     let entries;
     try {
-      entries = await fs4.readdir(path3.join(root, rel2), { withFileTypes: true });
+      entries = await fs3.readdir(path2.join(root, rel2), { withFileTypes: true });
     } catch {
       return true;
     }
@@ -10980,7 +11625,7 @@ async function walk2(root, rel, fn, signal) {
         return false;
       if (signal?.aborted)
         return false;
-      const childRel = rel2 ? path3.join(rel2, e.name) : e.name;
+      const childRel = rel2 ? path2.join(rel2, e.name) : e.name;
       if (e.isDirectory()) {
         if (!await inner(childRel, depth + 1))
           return false;
@@ -10993,22 +11638,14 @@ async function walk2(root, rel, fn, signal) {
   }
   await inner(rel, 0);
 }
-var fs4, fssync, os2, path3, cp, crypto2, readline, import_node_events, import_node_worker_threads, _BashSession_process, _BashSession_savedOutput, _BashProcess_instances, _BashProcess_proc, _BashProcess_group, _BashProcess_watchdog, _BashProcess_state, _BashProcess_running, _BashProcess_onExit, _BashProcess_killGroup, _RunningCommand_sentinel, _RunningCommand_streams, _CommandStream_instances, _CommandStream_sentinel, _CommandStream_held, _CommandStream_rest, _CommandStream_keep, _SavedOutput_liveDirs, _SavedOutput_dir, _SavedOutput_pending, _Shell_ctx, _Shell_savedOutput, _Shell_process, _LineRangeCollector_instances, _LineRangeCollector_filePath, _LineRangeCollector_startLine, _LineRangeCollector_endLine, _LineRangeCollector_start, _LineRangeCollector_end, _LineRangeCollector_limit, _LineRangeCollector_line, _LineRangeCollector_collected, _LineRangeCollector_collectedBytes, _LineRangeCollector_collect, _LineRangeCollector_overLimitError, BASH_OUTPUT_LIMIT, BASH_SAVED_OUTPUT_BYTES, BASH_TIMEOUT_MS, BASH_EXIT_DRAIN_MS, DEFAULT_MAX_FILE_BYTES, DEFAULT_MAX_READ_BYTES, READ_STREAM_CHUNK_BYTES, NEWLINE, GREP_OUTPUT_LIMIT, GREP_TIMEOUT_MS, GREP_MAX_LINE_LENGTH, GREP_BATCH_LINES, GREP_MAX_SEARCHES, GLOB_RESULT_LIMIT, BashTimeoutError, ANSI_RE, fsGlob, savedOutputDirsByContext, BashSession, BASH_SETUP, BashProcess, RunningCommand, CommandStream, SavedOutput, BASH_HOW_TO_RESTART, BASH_SHELL_GONE, BASH_COMMAND_NOT_RUN, Shell, LineRangeCollector, grepSlots, GREP_WORKER_SOURCE, WALK_MAX_DEPTH, WALK_MAX_ENTRIES;
-var init_node2 = __esm({
+var _BashSession_process, _BashSession_savedOutput, _BashProcess_instances, _BashProcess_proc, _BashProcess_group, _BashProcess_watchdog, _BashProcess_state, _BashProcess_running, _BashProcess_onExit, _BashProcess_killGroup, _RunningCommand_sentinel, _RunningCommand_streams, _CommandStream_instances, _CommandStream_sentinel, _CommandStream_held, _CommandStream_rest, _CommandStream_keep, _SavedOutput_liveDirs, _SavedOutput_dir, _SavedOutput_pending, _Shell_ctx, _Shell_savedOutput, _Shell_process, _LineRangeCollector_instances, _LineRangeCollector_filePath, _LineRangeCollector_startLine, _LineRangeCollector_endLine, _LineRangeCollector_start, _LineRangeCollector_end, _LineRangeCollector_limit, _LineRangeCollector_line, _LineRangeCollector_collected, _LineRangeCollector_collectedBytes, _LineRangeCollector_collect, _LineRangeCollector_overLimitError, fs3, BASH_OUTPUT_LIMIT, BASH_SAVED_OUTPUT_BYTES, BASH_TIMEOUT_MS, BASH_EXIT_DRAIN_MS, DEFAULT_MAX_FILE_BYTES, DEFAULT_MAX_READ_BYTES, DEFAULT_MAX_IMAGE_BASE64_BYTES, DEFAULT_MAX_PDF_BYTES, MEDIA_EXTENSIONS, READ_STREAM_CHUNK_BYTES, NEWLINE, GREP_OUTPUT_LIMIT, GREP_TIMEOUT_MS, GREP_MAX_LINE_LENGTH, GREP_BATCH_LINES, GREP_MAX_SEARCHES, GLOB_RESULT_LIMIT, BashTimeoutError, ANSI_RE, fsGlob, savedOutputDirsByContext, BashSession, BASH_SETUP, BashProcess, RunningCommand, CommandStream, SavedOutput, BASH_HOW_TO_RESTART, BASH_SHELL_GONE, BASH_COMMAND_NOT_RUN, Shell, LineRangeCollector, grepSlots, GREP_WORKER_SOURCE, WALK_MAX_DEPTH, WALK_MAX_ENTRIES;
+var init_node3 = __esm({
   "node_modules/@anthropic-ai/sdk/tools/agent-toolset/node.mjs"() {
     init_tslib();
-    fs4 = __toESM(require("node:fs/promises"), 1);
-    fssync = __toESM(require("node:fs"), 1);
-    os2 = __toESM(require("node:os"), 1);
-    path3 = __toESM(require("node:path"), 1);
-    cp = __toESM(require("node:child_process"), 1);
-    crypto2 = __toESM(require("node:crypto"), 1);
-    readline = __toESM(require("node:readline"), 1);
-    import_node_events = require("node:events");
-    import_node_worker_threads = require("node:worker_threads");
     init_error();
     init_ToolError();
     init_json_schema();
+    init_node2();
     init_abort();
     init_async_queue();
     init_promise();
@@ -11016,12 +11653,16 @@ var init_node2 = __esm({
     init_fs_util();
     init_skills();
     init_memories();
+    fs3 = fs.promises;
     BASH_OUTPUT_LIMIT = 3e4;
     BASH_SAVED_OUTPUT_BYTES = 32 * 1024 * 1024;
     BASH_TIMEOUT_MS = 295e3;
     BASH_EXIT_DRAIN_MS = 200;
     DEFAULT_MAX_FILE_BYTES = 256 * 1024;
     DEFAULT_MAX_READ_BYTES = 11e4;
+    DEFAULT_MAX_IMAGE_BASE64_BYTES = 5 * 1024 * 1024;
+    DEFAULT_MAX_PDF_BYTES = 20 * 1024 * 1024;
+    MEDIA_EXTENSIONS = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf"];
     READ_STREAM_CHUNK_BYTES = 64 * 1024;
     NEWLINE = Buffer.from("\n");
     GREP_OUTPUT_LIMIT = 100 * 1024;
@@ -11041,7 +11682,7 @@ var init_node2 = __esm({
       return BashTimeoutError2;
     })();
     ANSI_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
-    fsGlob = fs4.glob;
+    fsGlob = fs3.glob;
     savedOutputDirsByContext = /* @__PURE__ */ new WeakMap();
     BashSession = /* @__PURE__ */ (() => {
       class BashSession2 {
@@ -11088,7 +11729,7 @@ var init_node2 = __esm({
           _BashProcess_watchdog.set(this, void 0);
           _BashProcess_state.set(this, "live");
           _BashProcess_running.set(this, void 0);
-          __classPrivateFieldSet(this, _BashProcess_proc, cp.spawn("/bin/bash", ["--noprofile", "--norc"], {
+          __classPrivateFieldSet(this, _BashProcess_proc, child_process.spawn("/bin/bash", ["--noprofile", "--norc"], {
             cwd: dir,
             // `env` is the full base environment (the scrubbed process env by
             // default, or the verbatim replacement from `AgentToolContext.env`).
@@ -11104,7 +11745,7 @@ var init_node2 = __esm({
           __classPrivateFieldSet(this, _BashProcess_group, __classPrivateFieldGet(this, _BashProcess_proc, "f").pid, "f");
           if (__classPrivateFieldGet(this, _BashProcess_group, "f") === void 0)
             throw new AnthropicError(`could not start /bin/bash in ${dir}`);
-          __classPrivateFieldSet(this, _BashProcess_watchdog, cp.spawn("/bin/bash", ["--noprofile", "--norc", "-c", `read; kill -KILL -- -${__classPrivateFieldGet(this, _BashProcess_group, "f")}`], {
+          __classPrivateFieldSet(this, _BashProcess_watchdog, child_process.spawn("/bin/bash", ["--noprofile", "--norc", "-c", `read; kill -KILL -- -${__classPrivateFieldGet(this, _BashProcess_group, "f")}`], {
             cwd: "/",
             env: {},
             stdio: ["pipe", "ignore", "ignore"],
@@ -11139,7 +11780,7 @@ var init_node2 = __esm({
           await sleep(timeoutMs, wake.signal);
           for (const cleanup of unlink)
             cleanup();
-          await new Promise((resolve2) => setImmediate(resolve2));
+          await new Promise((resolve) => setImmediate(resolve));
           const interrupted = !running.done.signal.aborted;
           const aborted = interrupted && wake.signal.aborted;
           if (interrupted) {
@@ -11180,7 +11821,7 @@ command timed out after ${timeoutMs / 1e3}s
         if (this.closed)
           return;
         __classPrivateFieldSet(this, _BashProcess_state, "exited", "f");
-        await Promise.race([(0, import_node_events.once)(__classPrivateFieldGet(this, _BashProcess_proc, "f"), "close").catch(() => {
+        await Promise.race([import_node_events.default.once(__classPrivateFieldGet(this, _BashProcess_proc, "f"), "close").catch(() => {
         }), sleep(BASH_EXIT_DRAIN_MS)]);
         __classPrivateFieldGet(this, _BashProcess_instances, "m", _BashProcess_killGroup).call(this);
         __classPrivateFieldGet(this, _BashProcess_running, "f")?.done.abort();
@@ -11200,7 +11841,7 @@ command timed out after ${timeoutMs / 1e3}s
       class RunningCommand2 {
         constructor() {
           this.done = new AbortController();
-          _RunningCommand_sentinel.set(this, `__ANT_CMD_${crypto2.randomUUID()}_DONE__`);
+          _RunningCommand_sentinel.set(this, `__ANT_CMD_${crypto.randomUUID()}_DONE__`);
           _RunningCommand_streams.set(this, {
             stdout: new CommandStream(__classPrivateFieldGet(this, _RunningCommand_sentinel, "f")),
             stderr: new CommandStream(__classPrivateFieldGet(this, _RunningCommand_sentinel, "f"))
@@ -11330,10 +11971,10 @@ ${__classPrivateFieldGet(this, _CommandStream_sentinel, "f")}255`.length);
             }
           }
           const saved = this.remove().then(async () => {
-            __classPrivateFieldSet(this, _SavedOutput_dir, await fs4.mkdtemp(path3.join(await fs4.realpath(os2.tmpdir()), "bash-output-")), "f");
+            __classPrivateFieldSet(this, _SavedOutput_dir, await fs3.mkdtemp(path2.join(await fs3.realpath(os.tmpdir()), "bash-output-")), "f");
             __classPrivateFieldGet(this, _SavedOutput_liveDirs, "f").add(__classPrivateFieldGet(this, _SavedOutput_dir, "f"));
-            const file = path3.join(__classPrivateFieldGet(this, _SavedOutput_dir, "f"), `${crypto2.randomUUID()}.txt`);
-            await fs4.writeFile(file, bytesThatFit(), { flag: "wx", mode: FILE_CREATE_MODE });
+            const file = path2.join(__classPrivateFieldGet(this, _SavedOutput_dir, "f"), `${crypto.randomUUID()}.txt`);
+            await fs3.writeFile(file, bytesThatFit(), { flag: "wx", mode: FILE_CREATE_MODE });
             const what = bytesLeft < 0 ? `First ${BASH_SAVED_OUTPUT_BYTES >> 20} MiB of output` : "Full output";
             return `${what} saved to: ${file} \u2014 use read with view_range to read specific portions. `;
           });
@@ -11346,7 +11987,7 @@ ${__classPrivateFieldGet(this, _CommandStream_sentinel, "f")}255`.length);
             if (__classPrivateFieldGet(this, _SavedOutput_dir, "f") === void 0)
               return;
             __classPrivateFieldGet(this, _SavedOutput_liveDirs, "f").delete(__classPrivateFieldGet(this, _SavedOutput_dir, "f"));
-            await fs4.rm(__classPrivateFieldGet(this, _SavedOutput_dir, "f"), { recursive: true, force: true }).catch(() => {
+            await fs3.rm(__classPrivateFieldGet(this, _SavedOutput_dir, "f"), { recursive: true, force: true }).catch(() => {
             });
             __classPrivateFieldSet(this, _SavedOutput_dir, void 0, "f");
           });
@@ -11379,8 +12020,12 @@ ${__classPrivateFieldGet(this, _CommandStream_sentinel, "f")}255`.length);
             throw new ToolError(BASH_COMMAND_NOT_RUN);
           const savedOutput = __classPrivateFieldGet(this, _Shell_savedOutput, "f");
           const { output, exitCode } = await bash.run(command, { timeoutMs, signal, savedOutput });
-          const text = bash.closed ? `${output || "(no output)"}
+          let text = bash.closed ? `${output || "(no output)"}
 ${BASH_SHELL_GONE}` : output;
+          const note = await __classPrivateFieldGet(this, _Shell_ctx, "f")._saveMemoryFiles?.(signal);
+          if (note)
+            text = `${text || "(no output)"}
+${note}`;
           if (exitCode !== 0)
             throw new ToolError(text || "(no output)");
           return text;
@@ -11435,7 +12080,7 @@ ${BASH_SHELL_GONE}` : output;
           }
         }
         text() {
-          return Buffer.concat(__classPrivateFieldGet(this, _LineRangeCollector_collected, "f"), __classPrivateFieldGet(this, _LineRangeCollector_collectedBytes, "f")).toString("utf8");
+          return decodeUtf8(Buffer.concat(__classPrivateFieldGet(this, _LineRangeCollector_collected, "f"), __classPrivateFieldGet(this, _LineRangeCollector_collectedBytes, "f")), __classPrivateFieldGet(this, _LineRangeCollector_filePath, "f"));
         }
       }
       _LineRangeCollector_filePath = /* @__PURE__ */ new WeakMap(), _LineRangeCollector_startLine = /* @__PURE__ */ new WeakMap(), _LineRangeCollector_endLine = /* @__PURE__ */ new WeakMap(), _LineRangeCollector_start = /* @__PURE__ */ new WeakMap(), _LineRangeCollector_end = /* @__PURE__ */ new WeakMap(), _LineRangeCollector_limit = /* @__PURE__ */ new WeakMap(), _LineRangeCollector_line = /* @__PURE__ */ new WeakMap(), _LineRangeCollector_collected = /* @__PURE__ */ new WeakMap(), _LineRangeCollector_collectedBytes = /* @__PURE__ */ new WeakMap(), _LineRangeCollector_instances = /* @__PURE__ */ new WeakSet(), _LineRangeCollector_collect = function _LineRangeCollector_collect2(lineBytes, newlineTerminated) {
@@ -11690,7 +12335,7 @@ var init_worker = __esm({
           __classPrivateFieldGet(this, _WorkItemRun_logger, "f").info("skipping a work item that is not for a session", __classPrivateFieldGet(this, _WorkItemRun_logFields, "f"));
           return;
         }
-        const toolset = await Promise.resolve().then(() => (init_node2(), node_exports2));
+        const toolset = await Promise.resolve().then(() => (init_node3(), node_exports2));
         let cleanupSkills = async () => {
         };
         let memory;
@@ -11720,9 +12365,7 @@ var init_worker = __esm({
           }
           if (stopSignal.aborted)
             return;
-          const tools = worker.tools ?? toolset.betaAgentToolset20260401;
-          const itemTools = typeof tools === "function" ? tools(ctx) : tools;
-          await __classPrivateFieldGet(this, _WorkItemRun_instances, "m", _WorkItemRun_runTools).call(this, sessionId, itemTools, memory, toolset, stopSignal);
+          await __classPrivateFieldGet(this, _WorkItemRun_instances, "m", _WorkItemRun_runTools).call(this, sessionId, ctx, memory, toolset, stopSignal);
           cleanEnd = !stopSignal.aborted;
         } catch (e) {
           if (!stopSignal.aborted)
@@ -11759,17 +12402,23 @@ var init_worker = __esm({
           ...worker.memorySyncIntervalMs !== void 0 ? { syncIntervalMs: worker.memorySyncIntervalMs } : {},
           syncDeletions: worker.memorySyncDeletions
         });
-      }, _WorkItemRun_runTools = async function _WorkItemRun_runTools2(sessionId, tools, memory, { MEMORY_FLUSH_TIMEOUT_MS: MEMORY_FLUSH_TIMEOUT_MS2 }, stopSignal) {
+      }, _WorkItemRun_runTools = async function _WorkItemRun_runTools2(sessionId, ctx, memory, { MEMORY_FLUSH_TIMEOUT_MS: MEMORY_FLUSH_TIMEOUT_MS2, betaAgentToolset20260401: betaAgentToolset202604012 }, stopSignal) {
         const { worker, maxConcurrentCalls } = __classPrivateFieldGet(this, _WorkItemRun_options, "f");
+        const saves = new BackgroundSaves(stopSignal);
+        if (memory) {
+          const inTurn = saves.inTurn.bind(saves);
+          ctx._writeMemoryFile = (file, content, opts) => memory.writeFile(file, content, { ...opts, inTurn });
+          ctx._saveMemoryFiles = (signal) => memory.saveChangedFiles({ signal, inTurn });
+        }
+        const tools = worker.tools ?? betaAgentToolset202604012;
         const runner = new SessionToolRunner(sessionId, {
           client: __classPrivateFieldGet(this, _WorkItemRun_client, "f"),
-          tools,
+          tools: typeof tools === "function" ? tools(ctx) : tools,
           ...worker.maxIdleMs !== void 0 ? { maxIdleMs: worker.maxIdleMs } : {},
           ...maxConcurrentCalls !== void 0 ? { maxConcurrentCalls } : {},
           ...worker.requestOptions !== void 0 ? { requestOptions: worker.requestOptions } : {},
           signal: stopSignal
         });
-        const saves = new BackgroundSaves(stopSignal);
         const sync = async (serving) => memory?.syncIfDue(serving);
         const flush = (serving) => withDeadline(MEMORY_FLUSH_TIMEOUT_MS2, async (deadline) => {
           const stop2 = new AbortController();
@@ -11830,6 +12479,17 @@ var init_worker = __esm({
             if (!__classPrivateFieldGet(this, _BackgroundSaves_controller, "f").signal.aborted)
               await save(__classPrivateFieldGet(this, _BackgroundSaves_controller, "f").signal);
           }), "f");
+        }
+        /** Rejects without running `work` if `signal` aborts before the earlier saves are done. */
+        inTurn(work, signal) {
+          const earlier = __classPrivateFieldGet(this, _BackgroundSaves_last, "f");
+          const done = settledOrAborted(earlier, signal).then(() => {
+            signal.throwIfAborted();
+            return work();
+          });
+          __classPrivateFieldSet(this, _BackgroundSaves_last, earlier.then(() => done.catch(() => {
+          })), "f");
+          return done;
         }
         async interrupt() {
           __classPrivateFieldGet(this, _BackgroundSaves_controller, "f").abort();
@@ -11895,6 +12555,7 @@ var init_work = __esm({
               options?.headers
             ]),
             __qualifiers: { beta: "true" },
+            __sensitiveProperties: [["secret"]],
             __span: startApiCallSpan(this._client, "anthropic.environments.work.retrieve", options, {
               route: "/v1/environments/{environment_id}/work/{work_id}",
               attributes: { "anthropic.environment.id": environment_id, "anthropic.environment.work.id": workID }
@@ -11937,6 +12598,7 @@ var init_work = __esm({
               options?.headers
             ]),
             __qualifiers: { beta: "true" },
+            __sensitiveProperties: [["secret"]],
             __span: startApiCallSpan(this._client, "anthropic.environments.work.update", options, {
               route: "/v1/environments/{environment_id}/work/{work_id}",
               attributes: { "anthropic.environment.id": environment_id, "anthropic.environment.work.id": workID }
@@ -11973,6 +12635,7 @@ var init_work = __esm({
               options?.headers
             ]),
             __qualifiers: { beta: "true" },
+            __sensitiveProperties: [["data", "secret"]],
             __span: startApiCallSpan(this._client, "anthropic.environments.work.list", options, {
               route: "/v1/environments/{environment_id}/work",
               queryParams: ["limit", "page"],
@@ -12006,6 +12669,7 @@ var init_work = __esm({
               options?.headers
             ]),
             __qualifiers: { beta: "true" },
+            __sensitiveProperties: [["secret"]],
             __span: startApiCallSpan(this._client, "anthropic.environments.work.ack", options, {
               route: "/v1/environments/{environment_id}/work/{work_id}/ack",
               attributes: { "anthropic.environment.id": environment_id, "anthropic.environment.work.id": workID }
@@ -12076,6 +12740,7 @@ var init_work = __esm({
               options?.headers
             ]),
             __qualifiers: { beta: "true" },
+            __sensitiveProperties: [["secret"]],
             __span: startApiCallSpan(this._client, "anthropic.environments.work.poll", options, {
               route: "/v1/environments/{environment_id}/work/poll",
               queryParams: ["block_ms", "reclaim_older_than_ms"],
@@ -12142,6 +12807,7 @@ var init_work = __esm({
               options?.headers
             ]),
             __qualifiers: { beta: "true" },
+            __sensitiveProperties: [["secret"]],
             __span: startApiCallSpan(this._client, "anthropic.environments.work.stop", options, {
               route: "/v1/environments/{environment_id}/work/{work_id}/stop",
               attributes: { "anthropic.environment.id": environment_id, "anthropic.environment.work.id": workID }
@@ -12986,7 +13652,7 @@ var init_jsonl = __esm({
         [Symbol.asyncIterator]() {
           return this.decoder();
         }
-        static fromResponse(response, controller) {
+        static fromResponse(response, controller, streamIdleTimeout) {
           if (!response.body) {
             controller.abort();
             if (typeof globalThis.navigator !== "undefined" && globalThis.navigator.product === "ReactNative") {
@@ -12994,7 +13660,8 @@ var init_jsonl = __esm({
             }
             throw new AnthropicError(`Attempted to iterate over a response with no body`);
           }
-          return new JSONLDecoder2(iterBody(response.body), controller, response);
+          const chunks = iterBody(response.body, controller, streamIdleTimeout);
+          return new JSONLDecoder2(chunks, controller, response);
         }
       }
       return JSONLDecoder2;
@@ -13035,6 +13702,7 @@ var init_batches = __esm({
        * @throws {CMEKKeyDisabledError}
        * @throws {OrganizationOnHoldError}
        * @throws {WorkspaceHumanReviewDisabledError}
+       * @throws {LinkedBillingRequiredError}
        * @throws {EnforcedSpendLimitReachedError}
        *
        * @example
@@ -13280,7 +13948,7 @@ var init_batches = __esm({
             route: "/v1/messages/batches/{message_batch_id}/results",
             attributes: { "anthropic.message.batch.id": messageBatchID }
           })
-        })._thenUnwrap((_, props) => JSONLDecoder.fromResponse(props.response, props.controller));
+        })._thenUnwrap((_, props) => JSONLDecoder.fromResponse(props.response, props.controller, props.streamIdleTimeout));
       }
     };
   }
@@ -13303,7 +13971,6 @@ var DEPRECATED_MODELS;
 var init_deprecated_models = __esm({
   "node_modules/@anthropic-ai/sdk/internal/data/deprecated-models.mjs"() {
     DEPRECATED_MODELS = {
-      "claude-mythos-preview": "June 30th, 2026",
       "claude-opus-4-5": "January 22nd, 2027",
       "claude-opus-4-5-20251101": "January 22nd, 2027"
     };
@@ -13314,10 +13981,7 @@ var init_deprecated_models = __esm({
 var MODELS_TO_WARN_WITH_THINKING_ENABLED;
 var init_models_to_warn_with_thinking_enabled = __esm({
   "node_modules/@anthropic-ai/sdk/internal/data/models-to-warn-with-thinking-enabled.mjs"() {
-    MODELS_TO_WARN_WITH_THINKING_ENABLED = [
-      "claude-opus-4-6",
-      "claude-mythos-preview"
-    ];
+    MODELS_TO_WARN_WITH_THINKING_ENABLED = ["claude-opus-4-6"];
   }
 });
 
@@ -13602,17 +14266,17 @@ var init_parser = __esm({
       return tokens;
     };
     strip = (tokens) => {
-      let open2 = [];
+      let open = [];
       for (const token of tokens) {
         if (token.type === "brace" || token.type === "paren") {
           if (token.value === "{" || token.value === "[") {
-            open2.push(token.value);
+            open.push(token.value);
           } else {
-            open2.pop();
+            open.pop();
           }
         }
       }
-      let innermostOpenBracket = open2[open2.length - 1];
+      let innermostOpenBracket = open[open.length - 1];
       let length = tokens.length;
       let JSON_NUMBER = /^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][-+]?[0-9]+)?$/;
       while (length > 0) {
@@ -13800,12 +14464,12 @@ var init_BetaMessageStream = __esm({
             }
             return this._emit("error", new AnthropicError(String(error)));
           });
-          __classPrivateFieldSet(this, _BetaMessageStream_connectedPromise, new Promise((resolve2, reject) => {
-            __classPrivateFieldSet(this, _BetaMessageStream_resolveConnectedPromise, resolve2, "f");
+          __classPrivateFieldSet(this, _BetaMessageStream_connectedPromise, new Promise((resolve, reject) => {
+            __classPrivateFieldSet(this, _BetaMessageStream_resolveConnectedPromise, resolve, "f");
             __classPrivateFieldSet(this, _BetaMessageStream_rejectConnectedPromise, reject, "f");
           }), "f");
-          __classPrivateFieldSet(this, _BetaMessageStream_endPromise, new Promise((resolve2, reject) => {
-            __classPrivateFieldSet(this, _BetaMessageStream_resolveEndPromise, resolve2, "f");
+          __classPrivateFieldSet(this, _BetaMessageStream_endPromise, new Promise((resolve, reject) => {
+            __classPrivateFieldSet(this, _BetaMessageStream_resolveEndPromise, resolve, "f");
             __classPrivateFieldSet(this, _BetaMessageStream_rejectEndPromise, reject, "f");
           }), "f");
           __classPrivateFieldGet(this, _BetaMessageStream_connectedPromise, "f").catch(() => {
@@ -14018,11 +14682,11 @@ var init_BetaMessageStream = __esm({
          *   const message = await stream.emitted('message') // rejects if the stream errors
          */
         emitted(event) {
-          return new Promise((resolve2, reject) => {
+          return new Promise((resolve, reject) => {
             __classPrivateFieldSet(this, _BetaMessageStream_catchingPromiseCreated, true, "f");
             if (event !== "error")
               this.once("error", reject);
-            this.once(event, resolve2);
+            this.once(event, resolve);
           });
         }
         async done() {
@@ -14410,7 +15074,7 @@ var init_BetaMessageStream = __esm({
                 if (done) {
                   return { value: void 0, done: true };
                 }
-                return new Promise((resolve2, reject) => readQueue.push({ resolve: resolve2, reject })).then((chunk2) => chunk2 ? { value: chunk2, done: false } : { value: void 0, done: true });
+                return new Promise((resolve, reject) => readQueue.push({ resolve, reject })).then((chunk2) => chunk2 ? { value: chunk2, done: false } : { value: void 0, done: true });
               }
               const chunk = pushQueue.shift();
               return { value: chunk, done: false };
@@ -14638,7 +15302,7 @@ var init_artifacts = __esm({
        * ```ts
        * // Automatically fetches more pages as needed.
        * for await (const betaAnalyticsArtifactActivity of client.beta.organization.analytics.artifacts.list(
-       *   { date: '2019-12-27' },
+       *   { date: '2026-09-01' },
        * )) {
        *   // ...
        * }
@@ -14764,6 +15428,7 @@ var init_cost = __esm({
               "actor_types",
               "agent_ids",
               "api_key_ids",
+              "claude_project_ids",
               "claude_tag_categories",
               "claude_tag_user_ids",
               "context_windows",
@@ -14786,6 +15451,7 @@ var init_cost = __esm({
               "slack_channel_ids",
               "speeds",
               "starting_at",
+              "tags",
               "time_bucket_width",
               "user_profile_ids",
               "workspace_ids"
@@ -14824,7 +15490,7 @@ var init_cost_report = __esm({
        * ```ts
        * // Automatically fetches more pages as needed.
        * for await (const betaAnalyticsCostReportTimeBucket of client.beta.organization.analytics.costReport.list(
-       *   { starting_at: '2019-12-27T18:11:19.117Z' },
+       *   { starting_at: '2026-09-01T00:00:00Z' },
        * )) {
        *   // ...
        * }
@@ -14873,16 +15539,30 @@ var init_plugins = __esm({
       /**
        * Get per-plugin install + invocation usage for a given day, with pagination.
        *
-       * Returns plugin usage metrics for the organization across Cowork and Claude Code,
-       * sorted by plugin name. The `plugin_name` value `third-party` is an aggregate
-       * bucket, not a plugin: it collects plugin activity, from either surface, for
-       * which the reporting client did not provide a plugin name — so an organization's
-       * own plugins can contribute both to their own named rows and to this bucket. Use
-       * `group_by[]` to break usage out per member, per RBAC group, or per product
-       * surface (Cowork / Claude Code), and `filter[]` to scope results; the parameter
-       * descriptions list the supported dimensions. Requires an API key with the
-       * `read:analytics` scope. `starting_date` / `ending_date` select range-rollup mode
-       * like `/skills`.
+       * Returns plugin usage metrics for the organization across Claude Code, Cowork,
+       * and Chat and Cowork unified (Cowork's features inside claude.ai chat), sorted by
+       * plugin name. The `plugin_name` value `third-party` is an aggregate bucket, not a
+       * plugin: it collects plugin activity, from any surface, for which the reporting
+       * client did not provide a plugin name — so an organization's own plugins can
+       * contribute both to their own named rows and to this bucket.
+       *
+       * The `plugin_name` value `anthropic-skills` is usually not a plugin that members
+       * installed. It collects use of skills that the Claude desktop app adds to some of
+       * the Cowork and Claude Code sessions it runs, such as Anthropic's built-in skills
+       * and skills enabled on a member's account. Skills used in chat or in cloud
+       * sessions almost never add to this row. So it can fall even when skill use does
+       * not, for example when work moves to chat or cloud sessions after Chat and Cowork
+       * unified is turned on.
+       *
+       * Skill use recorded without any plugin is in no `/plugins` row. `third-party`
+       * does not collect it, because that row is for plugins whose name was not
+       * provided. Outside those desktop sessions, this can include skills enabled on a
+       * member's account. Use `/skills` to track skill use.
+       *
+       * Use `group_by[]` to break usage out per member, per RBAC group, or per product
+       * surface, and `filter[]` to scope results; the parameter descriptions list the
+       * supported dimensions. Requires an API key with the `read:analytics` scope.
+       * `starting_date` / `ending_date` select range-rollup mode like `/skills`.
        *
        * @example
        * ```ts
@@ -14933,9 +15613,8 @@ var init_projects = __esm({
        * by project ID. Classic projects are reported by `/apps/chat/projects` instead.
        * Use `group_by[]` to break projects out per member or per RBAC group, and
        * `filter[]` to scope results; the parameter descriptions list the supported
-       * dimensions. Available to organizations on a Claude Enterprise plan that have
-       * these projects turned on; other organizations get a 404. Requires an API key
-       * with the `read:analytics` scope.
+       * dimensions. Available to organizations on a Claude Enterprise plan. Requires an
+       * API key with the `read:analytics` scope.
        *
        * @example
        * ```ts
@@ -15046,7 +15725,7 @@ var init_summaries = __esm({
        * ```ts
        * // Automatically fetches more pages as needed.
        * for await (const betaAnalyticsSingleDayActivitySummary of client.beta.organization.analytics.summaries.list(
-       *   { starting_date: '2019-12-27' },
+       *   { starting_date: '2026-09-01' },
        * )) {
        *   // ...
        * }
@@ -15119,6 +15798,7 @@ var init_usage = __esm({
               "actor_types",
               "agent_ids",
               "api_key_ids",
+              "claude_project_ids",
               "claude_tag_categories",
               "claude_tag_user_ids",
               "context_windows",
@@ -15141,6 +15821,7 @@ var init_usage = __esm({
               "slack_channel_ids",
               "speeds",
               "starting_at",
+              "tags",
               "time_bucket_width",
               "user_profile_ids",
               "workspace_ids"
@@ -15179,7 +15860,7 @@ var init_usage_report = __esm({
        * ```ts
        * // Automatically fetches more pages as needed.
        * for await (const betaAnalyticsUsageReportTimeBucket of client.beta.organization.analytics.usageReport.list(
-       *   { starting_at: '2019-12-27T18:11:19.117Z' },
+       *   { starting_at: '2026-09-01T00:00:00Z' },
        * )) {
        *   // ...
        * }
@@ -15249,7 +15930,7 @@ var init_user_cost_report = __esm({
        * ```ts
        * // Automatically fetches more pages as needed.
        * for await (const betaAnalyticsCostUsersItem of client.beta.organization.analytics.userCostReport.list(
-       *   { starting_at: '2019-12-27T18:11:19.117Z' },
+       *   { starting_at: '2026-09-01T00:00:00Z' },
        * )) {
        *   // ...
        * }
@@ -15322,7 +16003,7 @@ var init_user_usage_report = __esm({
        * ```ts
        * // Automatically fetches more pages as needed.
        * for await (const betaAnalyticsUsageUsersItem of client.beta.organization.analytics.userUsageReport.list(
-       *   { starting_at: '2019-12-27T18:11:19.117Z' },
+       *   { starting_at: '2026-09-01T00:00:00Z' },
        * )) {
        *   // ...
        * }
@@ -15492,14 +16173,14 @@ var init_apps = __esm({
     init_chat();
     init_chat();
     Apps = /* @__PURE__ */ (() => {
-      class Apps3 extends APIResource {
+      class Apps4 extends APIResource {
         constructor() {
           super(...arguments);
           this.chat = new Chat(this._client);
         }
       }
-      Apps3.Chat = Chat;
-      return Apps3;
+      Apps4.Chat = Chat;
+      return Apps4;
     })();
   }
 });
@@ -15576,6 +16257,434 @@ var init_analytics = __esm({
   }
 });
 
+// node_modules/@anthropic-ai/sdk/resources/beta/organization/apps/project-tag-keys/values.mjs
+var Values;
+var init_values2 = __esm({
+  "node_modules/@anthropic-ai/sdk/resources/beta/organization/apps/project-tag-keys/values.mjs"() {
+    init_resource();
+    init_pagination();
+    init_headers();
+    init_tracing();
+    init_path();
+    Values = class extends APIResource {
+      /**
+       * Add a value to a tag key's list. A value that's already on the list is returned
+       * unchanged. If it's archived, it stays archived, so check `archived_at` in the
+       * response.
+       *
+       * If the key's `allow_any_value` is `true`, the request returns a `400` with error
+       * code `tag_key_not_list`. If the key is archived, it returns a `400` with error
+       * code `tag_key_archived`.
+       *
+       * **Accepted credentials:** an organization-level Admin API key with the
+       * `write:project_tags` scope.
+       *
+       * Every request must include the beta header
+       * `anthropic-beta: ce-project-tags-2026-10-09`. The SDKs and the `ant` CLI send it
+       * for you. A request without it, or from an organization that doesn't have access
+       * to project tags, returns `404`. The Admin API for project tags is in beta for
+       * eligible Claude Enterprise organizations. See
+       * [Before you begin](/docs/en/manage-claude/project-tags#before-you-begin).
+       *
+       * A write that returns `503` may have applied. Retrying it is safe.
+       *
+       * @throws {BetaInvalidTagValueError}
+       * @throws {BetaTagKeyArchivedError}
+       * @throws {BetaTagKeyNotListError}
+       * @throws {BetaTooManyListedTagValuesError}
+       * @throws {SandboxEgressRestrictedError}
+       *
+       * @example
+       * ```ts
+       * const betaProjectTagValue =
+       *   await client.beta.organization.apps.projectTagKeys.values.create(
+       *     'project_tag_key_id',
+       *     { value: 'x' },
+       *   );
+       * ```
+       */
+      create(projectTagKeyID, params, options) {
+        const { betas, ...body } = params;
+        return this._client.post(path`/v1/organizations/apps/project_tag_keys/${projectTagKeyID}/values`, {
+          body,
+          ...options,
+          headers: buildHeaders([
+            { "anthropic-beta": [...betas ?? [], "ce-project-tags-2026-10-09"].toString() },
+            options?.headers
+          ]),
+          __qualifiers: { beta: "true" },
+          __span: startApiCallSpan(this._client, "anthropic.organization.apps.project_tag_keys.values.create", options, {
+            route: "/v1/organizations/apps/project_tag_keys/{project_tag_key_id}/values",
+            attributes: { "anthropic.organization.app.project_tag_key.id": projectTagKeyID }
+          })
+        });
+      }
+      /**
+       * List the values on a tag key's list, ordered by their lower-case form.
+       *
+       * If the key's `allow_any_value` is `true`, the request returns a `400` with error
+       * code `tag_key_not_list`, even if the key still has a list from before it was
+       * switched to allow any value.
+       *
+       * **Accepted credentials:** an organization-level Admin API key with the
+       * `read:project_tags` scope.
+       *
+       * Every request must include the beta header
+       * `anthropic-beta: ce-project-tags-2026-10-09`. The SDKs and the `ant` CLI send it
+       * for you. A request without it, or from an organization that doesn't have access
+       * to project tags, returns `404`. The Admin API for project tags is in beta for
+       * eligible Claude Enterprise organizations. See
+       * [Before you begin](/docs/en/manage-claude/project-tags#before-you-begin).
+       *
+       * @throws {BetaTagKeyNotListError}
+       * @throws {SandboxEgressRestrictedError}
+       *
+       * @example
+       * ```ts
+       * // Automatically fetches more pages as needed.
+       * for await (const betaProjectTagValue of client.beta.organization.apps.projectTagKeys.values.list(
+       *   'project_tag_key_id',
+       * )) {
+       *   // ...
+       * }
+       * ```
+       */
+      list(projectTagKeyID, params = {}, options) {
+        const { betas, ...query } = params ?? {};
+        return this._client.getAPIList(path`/v1/organizations/apps/project_tag_keys/${projectTagKeyID}/values`, PageCursor, {
+          query,
+          ...options,
+          headers: buildHeaders([
+            { "anthropic-beta": [...betas ?? [], "ce-project-tags-2026-10-09"].toString() },
+            options?.headers
+          ]),
+          __qualifiers: { beta: "true" },
+          __span: startApiCallSpan(this._client, "anthropic.organization.apps.project_tag_keys.values.list", options, {
+            route: "/v1/organizations/apps/project_tag_keys/{project_tag_key_id}/values",
+            queryParams: ["include_archived", "limit", "page", "prefix"],
+            attributes: { "anthropic.organization.app.project_tag_key.id": projectTagKeyID }
+          })
+        });
+      }
+    };
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/resources/beta/organization/apps/project-tag-keys/project-tag-keys.mjs
+var BetaTagKeyArchivedError, BetaTagKeyNotListError, BetaTagValueArchivedError, BetaTagValueNotOnListError, BetaTooManyListedTagValuesError, BetaTooManyUnlistedTagValuesError, BetaUnknownTagKeyError, ProjectTagKeys;
+var init_project_tag_keys = __esm({
+  "node_modules/@anthropic-ai/sdk/resources/beta/organization/apps/project-tag-keys/project-tag-keys.mjs"() {
+    init_resource();
+    init_values2();
+    init_values2();
+    init_error();
+    init_pagination();
+    init_headers();
+    init_tracing();
+    init_path();
+    BetaTagKeyArchivedError = /* @__PURE__ */ (() => {
+      class BetaTagKeyArchivedError2 extends BadRequestError {
+      }
+      BetaTagKeyArchivedError2._errorName = "BetaTagKeyArchivedError";
+      return BetaTagKeyArchivedError2;
+    })();
+    BetaTagKeyNotListError = /* @__PURE__ */ (() => {
+      class BetaTagKeyNotListError2 extends BadRequestError {
+      }
+      BetaTagKeyNotListError2._errorName = "BetaTagKeyNotListError";
+      return BetaTagKeyNotListError2;
+    })();
+    BetaTagValueArchivedError = /* @__PURE__ */ (() => {
+      class BetaTagValueArchivedError2 extends BadRequestError {
+      }
+      BetaTagValueArchivedError2._errorName = "BetaTagValueArchivedError";
+      return BetaTagValueArchivedError2;
+    })();
+    BetaTagValueNotOnListError = /* @__PURE__ */ (() => {
+      class BetaTagValueNotOnListError2 extends BadRequestError {
+      }
+      BetaTagValueNotOnListError2._errorName = "BetaTagValueNotOnListError";
+      return BetaTagValueNotOnListError2;
+    })();
+    BetaTooManyListedTagValuesError = /* @__PURE__ */ (() => {
+      class BetaTooManyListedTagValuesError2 extends BadRequestError {
+      }
+      BetaTooManyListedTagValuesError2._errorName = "BetaTooManyListedTagValuesError";
+      return BetaTooManyListedTagValuesError2;
+    })();
+    BetaTooManyUnlistedTagValuesError = /* @__PURE__ */ (() => {
+      class BetaTooManyUnlistedTagValuesError2 extends BadRequestError {
+      }
+      BetaTooManyUnlistedTagValuesError2._errorName = "BetaTooManyUnlistedTagValuesError";
+      return BetaTooManyUnlistedTagValuesError2;
+    })();
+    BetaUnknownTagKeyError = /* @__PURE__ */ (() => {
+      class BetaUnknownTagKeyError2 extends BadRequestError {
+      }
+      BetaUnknownTagKeyError2._errorName = "BetaUnknownTagKeyError";
+      return BetaUnknownTagKeyError2;
+    })();
+    ProjectTagKeys = /* @__PURE__ */ (() => {
+      class ProjectTagKeys2 extends APIResource {
+        constructor() {
+          super(...arguments);
+          this.values = new Values(this._client);
+        }
+        /**
+         * Retrieve a tag key, archived or not.
+         *
+         * **Accepted credentials:** an organization-level Admin API key with the
+         * `read:project_tags` scope.
+         *
+         * Every request must include the beta header
+         * `anthropic-beta: ce-project-tags-2026-10-09`. The SDKs and the `ant` CLI send it
+         * for you. A request without it, or from an organization that doesn't have access
+         * to project tags, returns `404`. The Admin API for project tags is in beta for
+         * eligible Claude Enterprise organizations. See
+         * [Before you begin](/docs/en/manage-claude/project-tags#before-you-begin).
+         *
+         * @throws {SandboxEgressRestrictedError}
+         *
+         * @example
+         * ```ts
+         * const betaProjectTagKey =
+         *   await client.beta.organization.apps.projectTagKeys.retrieve(
+         *     'project_tag_key_id',
+         *   );
+         * ```
+         */
+        retrieve(projectTagKeyID, params = {}, options) {
+          const { betas } = params ?? {};
+          return this._client.get(path`/v1/organizations/apps/project_tag_keys/${projectTagKeyID}`, {
+            ...options,
+            headers: buildHeaders([
+              { "anthropic-beta": [...betas ?? [], "ce-project-tags-2026-10-09"].toString() },
+              options?.headers
+            ]),
+            __qualifiers: { beta: "true" },
+            __span: startApiCallSpan(this._client, "anthropic.organization.apps.project_tag_keys.retrieve", options, {
+              route: "/v1/organizations/apps/project_tag_keys/{project_tag_key_id}",
+              attributes: { "anthropic.organization.app.project_tag_key.id": projectTagKeyID }
+            })
+          });
+        }
+        /**
+         * List the organization's tag keys, newest first.
+         *
+         * **Accepted credentials:** an organization-level Admin API key with the
+         * `read:project_tags` scope.
+         *
+         * Every request must include the beta header
+         * `anthropic-beta: ce-project-tags-2026-10-09`. The SDKs and the `ant` CLI send it
+         * for you. A request without it, or from an organization that doesn't have access
+         * to project tags, returns `404`. The Admin API for project tags is in beta for
+         * eligible Claude Enterprise organizations. See
+         * [Before you begin](/docs/en/manage-claude/project-tags#before-you-begin).
+         *
+         * @throws {SandboxEgressRestrictedError}
+         *
+         * @example
+         * ```ts
+         * // Automatically fetches more pages as needed.
+         * for await (const betaProjectTagKey of client.beta.organization.apps.projectTagKeys.list()) {
+         *   // ...
+         * }
+         * ```
+         */
+        list(params = {}, options) {
+          const { betas, ...query } = params ?? {};
+          return this._client.getAPIList("/v1/organizations/apps/project_tag_keys", PageCursor, {
+            query,
+            ...options,
+            headers: buildHeaders([
+              { "anthropic-beta": [...betas ?? [], "ce-project-tags-2026-10-09"].toString() },
+              options?.headers
+            ]),
+            __qualifiers: { beta: "true" },
+            __span: startApiCallSpan(this._client, "anthropic.organization.apps.project_tag_keys.list", options, {
+              route: "/v1/organizations/apps/project_tag_keys",
+              queryParams: ["include_archived", "limit", "page"]
+            })
+          });
+        }
+      }
+      ProjectTagKeys2.BetaTagKeyArchivedError = BetaTagKeyArchivedError;
+      ProjectTagKeys2.BetaTagKeyNotListError = BetaTagKeyNotListError;
+      ProjectTagKeys2.BetaTagValueArchivedError = BetaTagValueArchivedError;
+      ProjectTagKeys2.BetaTagValueNotOnListError = BetaTagValueNotOnListError;
+      ProjectTagKeys2.BetaTooManyListedTagValuesError = BetaTooManyListedTagValuesError;
+      ProjectTagKeys2.BetaTooManyUnlistedTagValuesError = BetaTooManyUnlistedTagValuesError;
+      ProjectTagKeys2.BetaUnknownTagKeyError = BetaUnknownTagKeyError;
+      ProjectTagKeys2.Values = Values;
+      return ProjectTagKeys2;
+    })();
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/resources/beta/organization/apps/projects/tags.mjs
+var Tags;
+var init_tags = __esm({
+  "node_modules/@anthropic-ai/sdk/resources/beta/organization/apps/projects/tags.mjs"() {
+    init_resource();
+    init_headers();
+    init_tracing();
+    init_path();
+    Tags = class extends APIResource {
+      /**
+       * Retrieve a project's tags.
+       *
+       * Not every project can have tags. See
+       * [Which projects can have tags](/docs/en/manage-claude/project-tags#which-projects-can-have-tags).
+       *
+       * **Accepted credentials:** an organization-level Admin API key with the
+       * `read:project_tags` scope.
+       *
+       * Every request must include the beta header
+       * `anthropic-beta: ce-project-tags-2026-10-09`. The SDKs and the `ant` CLI send it
+       * for you. A request without it, or from an organization that doesn't have access
+       * to project tags, returns `404`. The Admin API for project tags is in beta for
+       * eligible Claude Enterprise organizations. See
+       * [Before you begin](/docs/en/manage-claude/project-tags#before-you-begin).
+       *
+       * @throws {SandboxEgressRestrictedError}
+       *
+       * @example
+       * ```ts
+       * const betaProjectTags =
+       *   await client.beta.organization.apps.projects.tags.retrieve(
+       *     'claude_project_id',
+       *   );
+       * ```
+       */
+      retrieve(claudeProjectID, params = {}, options) {
+        const { betas } = params ?? {};
+        return this._client.get(path`/v1/organizations/apps/projects/${claudeProjectID}/tags`, {
+          ...options,
+          headers: buildHeaders([
+            { "anthropic-beta": [...betas ?? [], "ce-project-tags-2026-10-09"].toString() },
+            options?.headers
+          ]),
+          __qualifiers: { beta: "true" },
+          __span: startApiCallSpan(this._client, "anthropic.organization.apps.projects.tags.retrieve", options, {
+            route: "/v1/organizations/apps/projects/{claude_project_id}/tags",
+            attributes: { "anthropic.organization.app.project.id": claudeProjectID }
+          })
+        });
+      }
+      /**
+       * Set or remove a project's tags, merging the changes into the tags it has. Values
+       * for keys you don't name are kept.
+       *
+       * Not every project can have tags. See
+       * [Which projects can have tags](/docs/en/manage-claude/project-tags#which-projects-can-have-tags).
+       *
+       * A tag set with an upgraded project's classic ID stays on the classic project and
+       * doesn't reach the upgraded project.
+       *
+       * On the project that the request names, all of the changes apply, or none do. A
+       * project can have values for at most 16 tag keys, archived keys included. The
+       * limit applies to the result, so one request can remove a tag and add another.
+       *
+       * **Accepted credentials:** an organization-level Admin API key with the
+       * `write:project_tags` scope.
+       *
+       * Every request must include the beta header
+       * `anthropic-beta: ce-project-tags-2026-10-09`. The SDKs and the `ant` CLI send it
+       * for you. A request without it, or from an organization that doesn't have access
+       * to project tags, returns `404`. The Admin API for project tags is in beta for
+       * eligible Claude Enterprise organizations. See
+       * [Before you begin](/docs/en/manage-claude/project-tags#before-you-begin).
+       *
+       * A write that returns `503` may have applied. Retrying it is safe.
+       *
+       * @throws {BetaInvalidTagValueError}
+       * @throws {BetaTagKeyArchivedError}
+       * @throws {BetaTagValueArchivedError}
+       * @throws {BetaTagValueNotOnListError}
+       * @throws {BetaTooManyUnlistedTagValuesError}
+       * @throws {BetaUnknownTagKeyError}
+       * @throws {SandboxEgressRestrictedError}
+       *
+       * @example
+       * ```ts
+       * const betaProjectTags =
+       *   await client.beta.organization.apps.projects.tags.update(
+       *     'claude_project_id',
+       *     { tags: { foo: 'x' } },
+       *   );
+       * ```
+       */
+      update(claudeProjectID, params, options) {
+        const { betas, ...body } = params;
+        return this._client.post(path`/v1/organizations/apps/projects/${claudeProjectID}/tags`, {
+          body,
+          ...options,
+          headers: buildHeaders([
+            { "anthropic-beta": [...betas ?? [], "ce-project-tags-2026-10-09"].toString() },
+            options?.headers
+          ]),
+          __qualifiers: { beta: "true" },
+          __span: startApiCallSpan(this._client, "anthropic.organization.apps.projects.tags.update", options, {
+            route: "/v1/organizations/apps/projects/{claude_project_id}/tags",
+            attributes: { "anthropic.organization.app.project.id": claudeProjectID }
+          })
+        });
+      }
+    };
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/resources/beta/organization/apps/projects/projects.mjs
+var Projects3;
+var init_projects3 = __esm({
+  "node_modules/@anthropic-ai/sdk/resources/beta/organization/apps/projects/projects.mjs"() {
+    init_resource();
+    init_tags();
+    init_tags();
+    Projects3 = /* @__PURE__ */ (() => {
+      class Projects6 extends APIResource {
+        constructor() {
+          super(...arguments);
+          this.tags = new Tags(this._client);
+        }
+      }
+      Projects6.Tags = Tags;
+      return Projects6;
+    })();
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/resources/beta/organization/apps/apps.mjs
+var Apps2;
+var init_apps2 = __esm({
+  "node_modules/@anthropic-ai/sdk/resources/beta/organization/apps/apps.mjs"() {
+    init_resource();
+    init_project_tag_keys();
+    init_project_tag_keys();
+    init_projects3();
+    init_projects3();
+    Apps2 = /* @__PURE__ */ (() => {
+      class Apps4 extends APIResource {
+        constructor() {
+          super(...arguments);
+          this.projectTagKeys = new ProjectTagKeys(this._client);
+          this.projects = new Projects3(this._client);
+        }
+      }
+      Apps4.ProjectTagKeys = ProjectTagKeys;
+      Apps4.BetaTagKeyArchivedError = BetaTagKeyArchivedError;
+      Apps4.BetaTagKeyNotListError = BetaTagKeyNotListError;
+      Apps4.BetaTagValueArchivedError = BetaTagValueArchivedError;
+      Apps4.BetaTagValueNotOnListError = BetaTagValueNotOnListError;
+      Apps4.BetaTooManyListedTagValuesError = BetaTooManyListedTagValuesError;
+      Apps4.BetaTooManyUnlistedTagValuesError = BetaTooManyUnlistedTagValuesError;
+      Apps4.BetaUnknownTagKeyError = BetaUnknownTagKeyError;
+      Apps4.Projects = Projects3;
+      return Apps4;
+    })();
+  }
+});
+
 // node_modules/@anthropic-ai/sdk/resources/beta/organization/compliance-settings.mjs
 var ComplianceSettings;
 var init_compliance_settings = __esm({
@@ -15623,13 +16732,13 @@ var init_compliance_settings = __esm({
        * enabled.
        *
        * A request that sets `state` to its current value succeeds and leaves the
-       * resource unchanged. A `disabled` request stays in effect until a later `enabled`
-       * request or the organization's next provisioning action that enables Access
-       * Transparency: enabling Access Transparency also enables the Compliance API,
-       * which serves its activity events, so such provisioning (including re-runs)
-       * re-enables the Compliance API even after a `disabled` request. Automated
-       * provisioning never disables compliance settings.
+       * resource unchanged. Automated provisioning never disables compliance settings.
        *
+       * A `disabled` request that would turn the Compliance API off can be refused with
+       * a 400 error (`error_code` `compliance_api_in_use`) if the organization has a
+       * feature that requires it. The error message says which feature.
+       *
+       * @throws {ComplianceAPIInUseError}
        * @throws {SandboxEgressRestrictedError}
        *
        * @example
@@ -15656,6 +16765,227 @@ var init_compliance_settings = __esm({
         });
       }
     };
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/resources/beta/organization/connector-request-blocks.mjs
+var BetaBlockNotRecordedError, BetaBlockNotRemovedError, ConnectorRequestBlocks;
+var init_connector_request_blocks = __esm({
+  "node_modules/@anthropic-ai/sdk/resources/beta/organization/connector-request-blocks.mjs"() {
+    init_resource();
+    init_error();
+    init_pagination();
+    init_headers();
+    init_tracing();
+    init_path();
+    BetaBlockNotRecordedError = /* @__PURE__ */ (() => {
+      class BetaBlockNotRecordedError2 extends ServiceUnavailableError {
+      }
+      BetaBlockNotRecordedError2._errorName = "BetaBlockNotRecordedError";
+      return BetaBlockNotRecordedError2;
+    })();
+    BetaBlockNotRemovedError = /* @__PURE__ */ (() => {
+      class BetaBlockNotRemovedError2 extends ServiceUnavailableError {
+      }
+      BetaBlockNotRemovedError2._errorName = "BetaBlockNotRemovedError";
+      return BetaBlockNotRemovedError2;
+    })();
+    ConnectorRequestBlocks = /* @__PURE__ */ (() => {
+      class ConnectorRequestBlocks2 extends APIResource {
+        /**
+         * Retrieve the organization's Connector Request Block for one directory connector.
+         *
+         * Returns `404` when the connector is not blocked.
+         *
+         * **Accepted credentials:** an Admin API key with the `read:connectors` or
+         * `read:org_audit` scope, or a Compliance Access Key with the
+         * `read:compliance_org_data` scope.
+         *
+         * Every request must include the beta header
+         * `anthropic-beta: ce-connectors-2026-09-16`. A request without it returns `404`,
+         * exactly as if the endpoint did not exist. The Connectors API is in beta and is
+         * available to Claude Enterprise organizations only. It is not available to Claude
+         * Platform (Claude Console) organizations, or to organizations with HIPAA
+         * readiness enabled.
+         *
+         * @example
+         * ```ts
+         * const betaConnectorRequestBlock =
+         *   await client.beta.organization.connectorRequestBlocks.retrieve(
+         *     'directory_connector_id',
+         *   );
+         * ```
+         */
+        retrieve(directoryConnectorID, params = {}, options) {
+          const { betas, ...query } = params ?? {};
+          return this._client.get(path`/v1/organizations/connector_request_blocks/${directoryConnectorID}`, {
+            query,
+            ...options,
+            headers: buildHeaders([
+              { "anthropic-beta": [...betas ?? [], "ce-connectors-2026-09-16"].toString() },
+              options?.headers
+            ]),
+            __qualifiers: { beta: "true" },
+            __span: startApiCallSpan(this._client, "anthropic.organization.connector_request_blocks.retrieve", options, {
+              route: "/v1/organizations/connector_request_blocks/{directory_connector_id}",
+              queryParams: ["organization_id"],
+              attributes: { "anthropic.organization.connector_request_block.id": directoryConnectorID }
+            })
+          });
+        }
+        /**
+         * List the organization's Connector Request Blocks, the most recently set first.
+         *
+         * A Connector Request Block stops the organization's members from asking for one
+         * directory connector in claude.ai. It is identified by `directory_connector.id`
+         * and has no ID of its own. A block is set with the Set Connector Request Block
+         * endpoint, by denying a Connector Request with `block`, or by an owner who
+         * declines the connector with a block in claude.ai, and it does not expire. It is
+         * removed with the Delete Connector Request Block endpoint, by approving the
+         * connector's Connector Request, or when an owner enables the connector in
+         * claude.ai. A block can exist for a connector that nobody asked for, and is
+         * independent of a Connector Request's `status`.
+         *
+         * **Accepted credentials:** an Admin API key with the `read:connectors` or
+         * `read:org_audit` scope, or a Compliance Access Key with the
+         * `read:compliance_org_data` scope.
+         *
+         * Every request must include the beta header
+         * `anthropic-beta: ce-connectors-2026-09-16`. A request without it returns `404`,
+         * exactly as if the endpoint did not exist. The Connectors API is in beta and is
+         * available to Claude Enterprise organizations only. It is not available to Claude
+         * Platform (Claude Console) organizations, or to organizations with HIPAA
+         * readiness enabled.
+         *
+         * @example
+         * ```ts
+         * // Automatically fetches more pages as needed.
+         * for await (const betaConnectorRequestBlock of client.beta.organization.connectorRequestBlocks.list()) {
+         *   // ...
+         * }
+         * ```
+         */
+        list(params = {}, options) {
+          const { betas, ...query } = params ?? {};
+          return this._client.getAPIList("/v1/organizations/connector_request_blocks", PageCursor, {
+            query,
+            ...options,
+            headers: buildHeaders([
+              { "anthropic-beta": [...betas ?? [], "ce-connectors-2026-09-16"].toString() },
+              options?.headers
+            ]),
+            __qualifiers: { beta: "true" },
+            __span: startApiCallSpan(this._client, "anthropic.organization.connector_request_blocks.list", options, {
+              route: "/v1/organizations/connector_request_blocks",
+              queryParams: ["limit", "organization_id", "page"]
+            })
+          });
+        }
+        /**
+         * Remove the organization's Connector Request Block for one directory connector,
+         * so that members can ask for the connector again.
+         *
+         * Nothing else changes: members waiting on the connector keep waiting, and the
+         * connector is not enabled. Returns `404` when the connector is not blocked,
+         * including when its block was already removed.
+         *
+         * **Accepted credentials:** an Admin API key with the `write:connector_requests`
+         * scope.
+         *
+         * Every request must include the beta header
+         * `anthropic-beta: ce-connectors-2026-09-16`. A request without it returns `404`,
+         * exactly as if the endpoint did not exist. The Connectors API is in beta and is
+         * available to Claude Enterprise organizations only. It is not available to Claude
+         * Platform (Claude Console) organizations, or to organizations with HIPAA
+         * readiness enabled.
+         *
+         * @throws {SandboxEgressRestrictedError}
+         *
+         * @example
+         * ```ts
+         * const betaDeletedConnectorRequestBlock =
+         *   await client.beta.organization.connectorRequestBlocks.delete(
+         *     'directory_connector_id',
+         *   );
+         * ```
+         */
+        delete(directoryConnectorID, params = {}, options) {
+          const { betas } = params ?? {};
+          return this._client.delete(path`/v1/organizations/connector_request_blocks/${directoryConnectorID}`, {
+            ...options,
+            headers: buildHeaders([
+              { "anthropic-beta": [...betas ?? [], "ce-connectors-2026-09-16"].toString() },
+              options?.headers
+            ]),
+            __qualifiers: { beta: "true" },
+            __span: startApiCallSpan(this._client, "anthropic.organization.connector_request_blocks.delete", options, {
+              route: "/v1/organizations/connector_request_blocks/{directory_connector_id}",
+              attributes: { "anthropic.organization.connector_request_block.id": directoryConnectorID }
+            })
+          });
+        }
+        /**
+         * Block one directory connector for the organization, whether or not any member
+         * asked for it.
+         *
+         * Members can no longer ask for the connector, and every member waiting on it is
+         * denied, as the Deny Connector Request endpoint does. The block is set whatever
+         * the Connector Request's `status`. A block that is already present is left as it
+         * is and returned. Only a connector that the connector directory lists and shows
+         * to the organization can be blocked with this endpoint, and any other returns
+         * `404`. To block one that it no longer shows, deny its Connector Request with
+         * `block`. A block on a connector that the organization has enabled takes effect
+         * once the connector is removed.
+         *
+         * Setting a block is done in steps that each take effect on their own. A `503`
+         * means the call may have stopped part of the way: members it denied stay denied,
+         * no block was recorded, and repeating the call finishes it. A `503` with error
+         * code `block_not_recorded` means that every waiting member was denied but the
+         * block was not recorded. Repeat the call to finish. If the directory has stopped
+         * showing the connector meanwhile, the repeat returns `404`, and denying its
+         * Connector Request with `block` sets the block instead.
+         *
+         * **Accepted credentials:** an Admin API key with the `write:connector_requests`
+         * scope.
+         *
+         * Every request must include the beta header
+         * `anthropic-beta: ce-connectors-2026-09-16`. A request without it returns `404`,
+         * exactly as if the endpoint did not exist. The Connectors API is in beta and is
+         * available to Claude Enterprise organizations only. It is not available to Claude
+         * Platform (Claude Console) organizations, or to organizations with HIPAA
+         * readiness enabled.
+         *
+         * @throws {SandboxEgressRestrictedError}
+         * @throws {BetaBlockNotRecordedError}
+         *
+         * @example
+         * ```ts
+         * const betaConnectorRequestBlock =
+         *   await client.beta.organization.connectorRequestBlocks.set(
+         *     'directory_connector_id',
+         *   );
+         * ```
+         */
+        set(directoryConnectorID, params = {}, options) {
+          const { betas } = params ?? {};
+          return this._client.post(path`/v1/organizations/connector_request_blocks/${directoryConnectorID}`, {
+            ...options,
+            headers: buildHeaders([
+              { "anthropic-beta": [...betas ?? [], "ce-connectors-2026-09-16"].toString() },
+              options?.headers
+            ]),
+            __qualifiers: { beta: "true" },
+            __span: startApiCallSpan(this._client, "anthropic.organization.connector_request_blocks.set", options, {
+              route: "/v1/organizations/connector_request_blocks/{directory_connector_id}",
+              attributes: { "anthropic.organization.connector_request_block.id": directoryConnectorID }
+            })
+          });
+        }
+      }
+      ConnectorRequestBlocks2.BetaBlockNotRecordedError = BetaBlockNotRecordedError;
+      ConnectorRequestBlocks2.BetaBlockNotRemovedError = BetaBlockNotRemovedError;
+      return ConnectorRequestBlocks2;
+    })();
   }
 });
 
@@ -15832,7 +17162,7 @@ var init_external_keys = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/resources/beta/organization/external-storage.mjs
-var BetaExternalStorageInUseError, BetaExternalStorageInWorkspacePolicyError, BetaExternalStorageNotAvailableError, BetaGrantRequiredError, BetaInvalidStorageARNError, BetaProviderNotAllowedError, BetaStorageAttachLimitReachedError, BetaStorageNotAttachableError, BetaStorageProfileStillRequiredError, BetaStorageVerificationFailedError, BetaUnsupportedRegionError, BetaStorageAlreadyRegisteredError, BetaStorageChangedConcurrentlyError, ExternalStorage;
+var BetaExternalStorageInUseError, BetaExternalStorageInWorkspacePolicyError, BetaExternalStorageNotAvailableError, BetaGrantRequiredError, BetaInvalidStorageARNError, BetaProviderNotAllowedError, BetaStorageAttachLimitReachedError, BetaStorageCapacityReachedError, BetaStorageNotAttachableError, BetaStorageProfileStillRequiredError, BetaStorageVerificationFailedError, BetaUnsupportedRegionError, BetaStorageAlreadyRegisteredError, BetaStorageChangedConcurrentlyError, ExternalStorage;
 var init_external_storage = __esm({
   "node_modules/@anthropic-ai/sdk/resources/beta/organization/external-storage.mjs"() {
     init_resource();
@@ -15882,6 +17212,12 @@ var init_external_storage = __esm({
       }
       BetaStorageAttachLimitReachedError2._errorName = "BetaStorageAttachLimitReachedError";
       return BetaStorageAttachLimitReachedError2;
+    })();
+    BetaStorageCapacityReachedError = /* @__PURE__ */ (() => {
+      class BetaStorageCapacityReachedError2 extends BadRequestError {
+      }
+      BetaStorageCapacityReachedError2._errorName = "BetaStorageCapacityReachedError";
+      return BetaStorageCapacityReachedError2;
     })();
     BetaStorageNotAttachableError = /* @__PURE__ */ (() => {
       class BetaStorageNotAttachableError2 extends BadRequestError {
@@ -16129,6 +17465,7 @@ var init_external_storage = __esm({
       ExternalStorage2.BetaInvalidStorageARNError = BetaInvalidStorageARNError;
       ExternalStorage2.BetaProviderNotAllowedError = BetaProviderNotAllowedError;
       ExternalStorage2.BetaStorageAttachLimitReachedError = BetaStorageAttachLimitReachedError;
+      ExternalStorage2.BetaStorageCapacityReachedError = BetaStorageCapacityReachedError;
       ExternalStorage2.BetaStorageNotAttachableError = BetaStorageNotAttachableError;
       ExternalStorage2.BetaStorageProfileStillRequiredError = BetaStorageProfileStillRequiredError;
       ExternalStorage2.BetaStorageVerificationFailedError = BetaStorageVerificationFailedError;
@@ -16253,6 +17590,206 @@ var init_invites = __esm({
         });
       }
     };
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/resources/beta/organization/ip-allowlist.mjs
+var BetaIPAllowlistCannotRemoveLastRangeError, BetaIPAllowlistDuplicateRangeError, BetaIPAllowlistRangeTooBroadError, BetaIPAllowlistTooManyChangesError, BetaIPAllowlistTooManyRangesError, BetaIPAllowlistWouldLockOutError, BetaIPAllowlistChangesDisabledError, BetaIPAllowlistBusyError, BetaIPAllowlistVersionMismatchError, IPAllowlist;
+var init_ip_allowlist = __esm({
+  "node_modules/@anthropic-ai/sdk/resources/beta/organization/ip-allowlist.mjs"() {
+    init_resource();
+    init_error();
+    init_headers();
+    init_tracing();
+    BetaIPAllowlistCannotRemoveLastRangeError = /* @__PURE__ */ (() => {
+      class BetaIPAllowlistCannotRemoveLastRangeError2 extends BadRequestError {
+      }
+      BetaIPAllowlistCannotRemoveLastRangeError2._errorName = "BetaIPAllowlistCannotRemoveLastRangeError";
+      return BetaIPAllowlistCannotRemoveLastRangeError2;
+    })();
+    BetaIPAllowlistDuplicateRangeError = /* @__PURE__ */ (() => {
+      class BetaIPAllowlistDuplicateRangeError2 extends BadRequestError {
+      }
+      BetaIPAllowlistDuplicateRangeError2._errorName = "BetaIPAllowlistDuplicateRangeError";
+      return BetaIPAllowlistDuplicateRangeError2;
+    })();
+    BetaIPAllowlistRangeTooBroadError = /* @__PURE__ */ (() => {
+      class BetaIPAllowlistRangeTooBroadError2 extends BadRequestError {
+      }
+      BetaIPAllowlistRangeTooBroadError2._errorName = "BetaIPAllowlistRangeTooBroadError";
+      return BetaIPAllowlistRangeTooBroadError2;
+    })();
+    BetaIPAllowlistTooManyChangesError = /* @__PURE__ */ (() => {
+      class BetaIPAllowlistTooManyChangesError2 extends BadRequestError {
+      }
+      BetaIPAllowlistTooManyChangesError2._errorName = "BetaIPAllowlistTooManyChangesError";
+      return BetaIPAllowlistTooManyChangesError2;
+    })();
+    BetaIPAllowlistTooManyRangesError = /* @__PURE__ */ (() => {
+      class BetaIPAllowlistTooManyRangesError2 extends BadRequestError {
+      }
+      BetaIPAllowlistTooManyRangesError2._errorName = "BetaIPAllowlistTooManyRangesError";
+      return BetaIPAllowlistTooManyRangesError2;
+    })();
+    BetaIPAllowlistWouldLockOutError = /* @__PURE__ */ (() => {
+      class BetaIPAllowlistWouldLockOutError2 extends BadRequestError {
+      }
+      BetaIPAllowlistWouldLockOutError2._errorName = "BetaIPAllowlistWouldLockOutError";
+      return BetaIPAllowlistWouldLockOutError2;
+    })();
+    BetaIPAllowlistChangesDisabledError = /* @__PURE__ */ (() => {
+      class BetaIPAllowlistChangesDisabledError2 extends PermissionDeniedError {
+      }
+      BetaIPAllowlistChangesDisabledError2._errorName = "BetaIPAllowlistChangesDisabledError";
+      return BetaIPAllowlistChangesDisabledError2;
+    })();
+    BetaIPAllowlistBusyError = /* @__PURE__ */ (() => {
+      class BetaIPAllowlistBusyError2 extends ConflictError {
+      }
+      BetaIPAllowlistBusyError2._errorName = "BetaIPAllowlistBusyError";
+      return BetaIPAllowlistBusyError2;
+    })();
+    BetaIPAllowlistVersionMismatchError = /* @__PURE__ */ (() => {
+      class BetaIPAllowlistVersionMismatchError2 extends ConflictError {
+      }
+      BetaIPAllowlistVersionMismatchError2._errorName = "BetaIPAllowlistVersionMismatchError";
+      return BetaIPAllowlistVersionMismatchError2;
+    })();
+    IPAllowlist = /* @__PURE__ */ (() => {
+      class IPAllowlist2 extends APIResource {
+        /**
+         * Retrieve the organization's IP allowlist and whether it is enforced.
+         *
+         * **Accepted credentials:** in a Claude Enterprise organization, an
+         * organization-level Admin API key with the `read:ip_allowlist`,
+         * `write:ip_allowlist` or `read:org_audit` scope. In a Claude Console
+         * organization, an Admin API key, an OAuth access token with the `org:admin`
+         * scope, or a personal key or service account key that isn't scoped to a workspace
+         * and whose linked account has the admin role.
+         *
+         * While the list is enforced and holds a range, a request from an address outside
+         * it returns `403`.
+         *
+         * Every request must include the beta header
+         * `anthropic-beta: admin-ip-allowlist-2026-10-22`. A request without it, or from
+         * an organization not enabled for this beta, returns `404`. The IP Allowlist API
+         * is in beta and is available to Claude Enterprise and Claude Console
+         * organizations. It is not available to organizations managed through a cloud
+         * provider.
+         *
+         * @throws {OrganizationTypeNotSupportedError}
+         * @throws {BetaIPNotInAllowedRangeError}
+         * @throws {SandboxEgressRestrictedError}
+         *
+         * @example
+         * ```ts
+         * const betaIPAllowlist =
+         *   await client.beta.organization.ipAllowlist.retrieve();
+         * ```
+         */
+        retrieve(params = {}, options) {
+          const { betas } = params ?? {};
+          return this._client.get("/v1/organizations/ip_allowlist", {
+            ...options,
+            headers: buildHeaders([
+              { "anthropic-beta": [...betas ?? [], "admin-ip-allowlist-2026-10-22"].toString() },
+              options?.headers
+            ]),
+            __qualifiers: { beta: "true" },
+            __span: startApiCallSpan(this._client, "anthropic.organization.ip_allowlist.retrieve", options, {
+              route: "/v1/organizations/ip_allowlist"
+            })
+          });
+        }
+        /**
+         * Replace the organization's IP allowlist with a new list, in one atomic write.
+         * Ranges the request leaves out are removed. This does not turn enforcement on or
+         * off.
+         *
+         * Send the `ip_ranges_version` from the read the change is based on. If the list
+         * has changed since then and the request would change it, the request returns
+         * `409` with the error code `ip_allowlist_version_mismatch`: read the list again,
+         * reapply your change to it, and send the new version.
+         *
+         * While the list is enforced, it cannot be empty and must include the address the
+         * request comes from. Only that address is checked, so a replace can shut out your
+         * other systems. A change normally applies within about 15 minutes and can take
+         * longer. Until then, a removed range can still be accepted and an added one
+         * refused, so wait before you move traffic to a new range.
+         *
+         * A request cannot grow the list past 1,000 ranges, and a new range can be no
+         * broader than `/8` in IPv4 or `/32` in IPv6. One request can add and remove up to
+         * 450 ranges in total, so make a larger change over several requests.
+         *
+         * An SDK can retry a request by itself, so an error can follow an attempt that
+         * applied. Wait a few seconds and read the list before you retry.
+         *
+         * **Accepted credentials:** in a Claude Enterprise organization, an
+         * organization-level Admin API key with the `write:ip_allowlist` scope. In a
+         * Claude Console organization, an Admin API key, an OAuth access token with the
+         * `org:admin` scope, or a personal key or service account key that isn't scoped to
+         * a workspace and whose linked account has the admin role.
+         *
+         * While the list is enforced and holds a range, a request from an address outside
+         * it returns `403`.
+         *
+         * Every request must include the beta header
+         * `anthropic-beta: admin-ip-allowlist-2026-10-22`. A request without it, or from
+         * an organization not enabled for this beta, returns `404`. The IP Allowlist API
+         * is in beta and is available to Claude Enterprise and Claude Console
+         * organizations. It is not available to organizations managed through a cloud
+         * provider.
+         *
+         * @throws {BetaIPAllowlistCannotRemoveLastRangeError}
+         * @throws {BetaIPAllowlistDuplicateRangeError}
+         * @throws {BetaIPAllowlistRangeTooBroadError}
+         * @throws {BetaIPAllowlistTooManyChangesError}
+         * @throws {BetaIPAllowlistTooManyRangesError}
+         * @throws {BetaIPAllowlistWouldLockOutError}
+         * @throws {OrganizationTypeNotSupportedError}
+         * @throws {BetaIPAllowlistChangesDisabledError}
+         * @throws {BetaIPNotInAllowedRangeError}
+         * @throws {SandboxEgressRestrictedError}
+         * @throws {BetaIPAllowlistBusyError}
+         * @throws {BetaIPAllowlistVersionMismatchError}
+         *
+         * @example
+         * ```ts
+         * const betaIPAllowlist =
+         *   await client.beta.organization.ipAllowlist.update({
+         *     ip_ranges: ['192.0.2.0/24', '2001:db8::/48'],
+         *     ip_ranges_version:
+         *       '308c1d686d21b8f5ba8ad995ce27a5c68ffb2278b0979e6446406b4fdb02a5ae',
+         *   });
+         * ```
+         */
+        update(params, options) {
+          const { betas, ...body } = params;
+          return this._client.post("/v1/organizations/ip_allowlist", {
+            body,
+            ...options,
+            headers: buildHeaders([
+              { "anthropic-beta": [...betas ?? [], "admin-ip-allowlist-2026-10-22"].toString() },
+              options?.headers
+            ]),
+            __qualifiers: { beta: "true" },
+            __span: startApiCallSpan(this._client, "anthropic.organization.ip_allowlist.update", options, {
+              route: "/v1/organizations/ip_allowlist"
+            })
+          });
+        }
+      }
+      IPAllowlist2.BetaIPAllowlistCannotRemoveLastRangeError = BetaIPAllowlistCannotRemoveLastRangeError;
+      IPAllowlist2.BetaIPAllowlistDuplicateRangeError = BetaIPAllowlistDuplicateRangeError;
+      IPAllowlist2.BetaIPAllowlistRangeTooBroadError = BetaIPAllowlistRangeTooBroadError;
+      IPAllowlist2.BetaIPAllowlistTooManyChangesError = BetaIPAllowlistTooManyChangesError;
+      IPAllowlist2.BetaIPAllowlistTooManyRangesError = BetaIPAllowlistTooManyRangesError;
+      IPAllowlist2.BetaIPAllowlistWouldLockOutError = BetaIPAllowlistWouldLockOutError;
+      IPAllowlist2.BetaIPAllowlistChangesDisabledError = BetaIPAllowlistChangesDisabledError;
+      IPAllowlist2.BetaIPAllowlistBusyError = BetaIPAllowlistBusyError;
+      IPAllowlist2.BetaIPAllowlistVersionMismatchError = BetaIPAllowlistVersionMismatchError;
+      return IPAllowlist2;
+    })();
   }
 });
 
@@ -16403,13 +17940,12 @@ var init_plugin_marketplaces = __esm({
        * Repository.
        *
        * The report says whether `marketplace.json` is well-formed, which plugins a
-       * synchronization would skip and why, and which plugins would synchronize only in
-       * part, with some files left out. An archive that cannot be read as a marketplace
-       * is reported, not refused: the response is a report with `valid: false`. Plugin
-       * sources outside the marketplace are fetched anonymously from GitHub, so a
-       * private one is reported as not found or as needing a GitHub sign-in; a source on
-       * any other host is not fetched here, and the report notes that it will be checked
-       * when the marketplace actually synchronizes.
+       * synchronization would skip and why, and which plugins have warnings. An archive
+       * that cannot be read as a marketplace is reported, not refused: the response is a
+       * report with `valid: false`. Plugin sources outside the marketplace are fetched
+       * anonymously from GitHub, so a private one is reported as not found or as needing
+       * a GitHub sign-in; a source on any other host is not fetched here, and the report
+       * notes that it will be checked when the marketplace actually synchronizes.
        *
        * Nothing is recorded on the Compliance API activity feed.
        *
@@ -16460,13 +17996,13 @@ var init_plugin_marketplaces = __esm({
        * Marketplace Archive.
        *
        * The report says whether `marketplace.json` is well-formed, which plugins a
-       * synchronization would skip and why, and which plugins would synchronize only in
-       * part, with some files left out. A repository that is missing, private, or has no
-       * such branch or commit is reported, not refused: the response is a report with
-       * `valid: false`. Plugin sources outside the marketplace are fetched anonymously
-       * from GitHub, so a private one is reported as not found or as needing a GitHub
-       * sign-in; a source on any other host is not fetched here, and the report notes
-       * that it will be checked when the marketplace actually synchronizes.
+       * synchronization would skip and why, and which plugins have warnings. A
+       * repository that is missing, private, or has no such branch or commit is
+       * reported, not refused: the response is a report with `valid: false`. Plugin
+       * sources outside the marketplace are fetched anonymously from GitHub, so a
+       * private one is reported as not found or as needing a GitHub sign-in; a source on
+       * any other host is not fetched here, and the report notes that it will be checked
+       * when the marketplace actually synchronizes.
        *
        * Nothing is recorded on the Compliance API activity feed.
        *
@@ -16812,6 +18348,7 @@ var init_webhooks2 = __esm({
             options?.headers
           ]),
           __qualifiers: { beta: "true" },
+          __sensitiveProperties: [["signing_secret"], ["url"]],
           __span: startApiCallSpan(this._client, "anthropic.organization.webhooks.create", options, {
             route: "/v1/organizations/webhooks",
             createdIDAttribute: "anthropic.organization.webhook.id"
@@ -16845,6 +18382,7 @@ var init_webhooks2 = __esm({
             options?.headers
           ]),
           __qualifiers: { beta: "true" },
+          __sensitiveProperties: [["url"]],
           __span: startApiCallSpan(this._client, "anthropic.organization.webhooks.retrieve", options, {
             route: "/v1/organizations/webhooks/{webhook_endpoint_id}",
             attributes: { "anthropic.organization.webhook.id": webhookEndpointID }
@@ -16880,6 +18418,7 @@ var init_webhooks2 = __esm({
             options?.headers
           ]),
           __qualifiers: { beta: "true" },
+          __sensitiveProperties: [["url"]],
           __span: startApiCallSpan(this._client, "anthropic.organization.webhooks.update", options, {
             route: "/v1/organizations/webhooks/{webhook_endpoint_id}",
             attributes: { "anthropic.organization.webhook.id": webhookEndpointID }
@@ -16918,6 +18457,7 @@ var init_webhooks2 = __esm({
             options?.headers
           ]),
           __qualifiers: { beta: "true" },
+          __sensitiveProperties: [["data", "url"]],
           __span: startApiCallSpan(this._client, "anthropic.organization.webhooks.list", options, {
             route: "/v1/organizations/webhooks",
             queryParams: ["after_id", "before_id", "limit", "order"]
@@ -16989,6 +18529,7 @@ var init_webhooks2 = __esm({
             options?.headers
           ]),
           __qualifiers: { beta: "true" },
+          __sensitiveProperties: [["signing_secret"]],
           __span: startApiCallSpan(this._client, "anthropic.organization.webhooks.regenerate_signing_secret", options, {
             route: "/v1/organizations/webhooks/{webhook_endpoint_id}/regenerate_signing_secret",
             attributes: { "anthropic.organization.webhook.id": webhookEndpointID }
@@ -17850,6 +19391,191 @@ var init_slack_workspaces = __esm({
   }
 });
 
+// node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-tag/bundles/plugins.mjs
+var Plugins2;
+var init_plugins2 = __esm({
+  "node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-tag/bundles/plugins.mjs"() {
+    init_resource();
+    init_headers();
+    init_tracing();
+    init_path();
+    Plugins2 = class extends APIResource {
+      /**
+       * Get the identifiers of the Plugins a Bundle holds.
+       *
+       * @throws {BetaAPIKeyScopeMissingError}
+       * @throws {BetaClaudeTagWritesNotEnabledError}
+       * @throws {BetaComplianceConfigurationRestrictedError}
+       * @throws {BetaOrganizationLevelScopedAPIKeyRequiredError}
+       *
+       * @example
+       * ```ts
+       * const betaClaudeTagBundlePlugins =
+       *   await client.beta.organization.claudeTag.bundles.plugins.retrieve(
+       *     'capp_011CZkZjLP1cWxj5EtMmdgbq',
+       *   );
+       * ```
+       */
+      retrieve(bundleID, params = {}, options) {
+        const { betas } = params ?? {};
+        return this._client.get(path`/v1/organizations/claude_tag/bundles/${bundleID}/plugins`, {
+          ...options,
+          headers: buildHeaders([
+            { "anthropic-beta": [...betas ?? [], "experimental-claude-tag-2026-10-21"].toString() },
+            options?.headers
+          ]),
+          __qualifiers: { beta: "true" },
+          __span: startApiCallSpan(this._client, "anthropic.organization.claude_tag.bundles.plugins.retrieve", options, {
+            route: "/v1/organizations/claude_tag/bundles/{bundle_id}/plugins",
+            attributes: { "anthropic.organization.claude_tag.bundle.id": bundleID }
+          })
+        });
+      }
+      /**
+       * Replace the Plugins a Bundle holds. `plugin_ids` replaces the whole list, null
+       * or an empty list clears it, and leaving it out changes nothing. Each Plugin the
+       * update adds must be available to the organization; one the Bundle already holds
+       * can always be kept. The later of two updates wins. Some Bundles are managed in
+       * claude.ai, and an update of one returns 400.
+       *
+       * @throws {BetaBundleAttachmentNotSupportedError}
+       * @throws {BetaBundleOnCallError}
+       * @throws {BetaCMEKNotRuledOutError}
+       * @throws {BetaCMEKOperationUnsupportedError}
+       * @throws {BetaPluginLimitExceededError}
+       * @throws {BetaPluginNotAvailableError}
+       * @throws {BetaAPIKeyScopeMissingError}
+       * @throws {BetaClaudeTagWritesNotEnabledError}
+       * @throws {BetaComplianceConfigurationRestrictedError}
+       * @throws {BetaOrganizationLevelScopedAPIKeyRequiredError}
+       * @throws {BetaRemoteSessionsNotEnabledError}
+       * @throws {BetaSlackChannelSetUpSettingsConflictError}
+       *
+       * @example
+       * ```ts
+       * const betaClaudeTagBundlePlugins =
+       *   await client.beta.organization.claudeTag.bundles.plugins.update(
+       *     'capp_011CZkZjLP1cWxj5EtMmdgbq',
+       *     { plugin_ids: ['plugin_01JyHfbRkZvD1gW7oTqXc3Ne'] },
+       *   );
+       * ```
+       */
+      update(bundleID, params, options) {
+        const { betas, ...body } = params;
+        return this._client.post(path`/v1/organizations/claude_tag/bundles/${bundleID}/plugins`, {
+          body,
+          ...options,
+          headers: buildHeaders([
+            { "anthropic-beta": [...betas ?? [], "experimental-claude-tag-2026-10-21"].toString() },
+            options?.headers
+          ]),
+          __qualifiers: { beta: "true" },
+          __span: startApiCallSpan(this._client, "anthropic.organization.claude_tag.bundles.plugins.update", options, {
+            route: "/v1/organizations/claude_tag/bundles/{bundle_id}/plugins",
+            attributes: { "anthropic.organization.claude_tag.bundle.id": bundleID }
+          })
+        });
+      }
+    };
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-tag/bundles/repositories.mjs
+var Repositories;
+var init_repositories = __esm({
+  "node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-tag/bundles/repositories.mjs"() {
+    init_resource();
+    init_headers();
+    init_tracing();
+    init_path();
+    Repositories = class extends APIResource {
+      /**
+       * Get the GitHub repositories a Bundle grants Claude read and write access to, by
+       * their current names. Read-only access, access to a personal account's
+       * repositories, and access that Claude's GitHub App cannot use now are not
+       * returned.
+       *
+       * @throws {BetaAPIKeyScopeMissingError}
+       * @throws {BetaClaudeTagWritesNotEnabledError}
+       * @throws {BetaComplianceConfigurationRestrictedError}
+       * @throws {BetaOrganizationLevelScopedAPIKeyRequiredError}
+       *
+       * @example
+       * ```ts
+       * const betaClaudeTagBundleRepositories =
+       *   await client.beta.organization.claudeTag.bundles.repositories.retrieve(
+       *     'capp_011CZkZjLP1cWxj5EtMmdgbq',
+       *   );
+       * ```
+       */
+      retrieve(bundleID, params = {}, options) {
+        const { betas } = params ?? {};
+        return this._client.get(path`/v1/organizations/claude_tag/bundles/${bundleID}/repositories`, {
+          ...options,
+          headers: buildHeaders([
+            { "anthropic-beta": [...betas ?? [], "experimental-claude-tag-2026-10-21"].toString() },
+            options?.headers
+          ]),
+          __qualifiers: { beta: "true" },
+          __span: startApiCallSpan(this._client, "anthropic.organization.claude_tag.bundles.repositories.retrieve", options, {
+            route: "/v1/organizations/claude_tag/bundles/{bundle_id}/repositories",
+            attributes: { "anthropic.organization.claude_tag.bundle.id": bundleID }
+          })
+        });
+      }
+      /**
+       * Replace the GitHub repositories a Bundle grants Claude read and write access to.
+       * `repositories` left out changes nothing, and null or an empty list clears them.
+       * An entry the Bundle does not hold must be available to the organization. Access
+       * that a read does not return is left as it is, except that adding `owner/*`
+       * removes access to a repository that Claude's GitHub App no longer reaches in
+       * that GitHub organization. The later of two updates wins. Some Bundles are
+       * managed in claude.ai, and an update of one returns 400.
+       *
+       * @throws {BetaBundleAttachmentNotSupportedError}
+       * @throws {BetaBundleOnCallError}
+       * @throws {BetaCMEKNotRuledOutError}
+       * @throws {BetaCMEKOperationUnsupportedError}
+       * @throws {BetaRepositoryLimitExceededError}
+       * @throws {BetaRepositoryNotAvailableError}
+       * @throws {BetaRepositoryReadOnlyError}
+       * @throws {BetaRepositoryRenamedError}
+       * @throws {BetaAPIKeyScopeMissingError}
+       * @throws {BetaClaudeTagWritesNotEnabledError}
+       * @throws {BetaComplianceConfigurationRestrictedError}
+       * @throws {BetaOrganizationLevelScopedAPIKeyRequiredError}
+       * @throws {BetaRemoteSessionsNotEnabledError}
+       * @throws {BetaSlackChannelSetUpSettingsConflictError}
+       *
+       * @example
+       * ```ts
+       * const betaClaudeTagBundleRepositories =
+       *   await client.beta.organization.claudeTag.bundles.repositories.update(
+       *     'capp_011CZkZjLP1cWxj5EtMmdgbq',
+       *     { repositories: ['acme/api', 'acme-labs/*'] },
+       *   );
+       * ```
+       */
+      update(bundleID, params, options) {
+        const { betas, ...body } = params;
+        return this._client.post(path`/v1/organizations/claude_tag/bundles/${bundleID}/repositories`, {
+          body,
+          ...options,
+          headers: buildHeaders([
+            { "anthropic-beta": [...betas ?? [], "experimental-claude-tag-2026-10-21"].toString() },
+            options?.headers
+          ]),
+          __qualifiers: { beta: "true" },
+          __span: startApiCallSpan(this._client, "anthropic.organization.claude_tag.bundles.repositories.update", options, {
+            route: "/v1/organizations/claude_tag/bundles/{bundle_id}/repositories",
+            attributes: { "anthropic.organization.claude_tag.bundle.id": bundleID }
+          })
+        });
+      }
+    };
+  }
+});
+
 // node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-tag/bundles/targets.mjs
 var Targets;
 var init_targets = __esm({
@@ -17898,7 +19624,8 @@ var init_targets = __esm({
           __qualifiers: { beta: "true" },
           __span: startApiCallSpan(this._client, "anthropic.organization.claude_tag.bundles.targets.create", options, {
             route: "/v1/organizations/claude_tag/bundles/{bundle_id}/targets",
-            attributes: { "anthropic.organization.claude_tag.bundle.id": bundleID }
+            attributes: { "anthropic.organization.claude_tag.bundle.id": bundleID },
+            createdIDAttribute: "anthropic.organization.claude_tag.bundle.target.id"
           })
         });
       }
@@ -18020,6 +19747,10 @@ var Bundles;
 var init_bundles = __esm({
   "node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-tag/bundles/bundles.mjs"() {
     init_resource();
+    init_plugins2();
+    init_plugins2();
+    init_repositories();
+    init_repositories();
     init_targets();
     init_targets();
     init_pagination();
@@ -18030,11 +19761,13 @@ var init_bundles = __esm({
       class Bundles2 extends APIResource {
         constructor() {
           super(...arguments);
+          this.plugins = new Plugins2(this._client);
+          this.repositories = new Repositories(this._client);
           this.targets = new Targets(this._client);
         }
         /**
-         * Get one Bundle. What the Bundle grants (connectors, repositories and
-         * credentials) is never returned.
+         * Get one Bundle. What the Bundle grants is not returned. Get Bundle Plugins and
+         * Get Bundle Repositories return its Plugins and repositories.
          *
          * @throws {BetaAPIKeyScopeMissingError}
          * @throws {BetaClaudeTagWritesNotEnabledError}
@@ -18138,6 +19871,8 @@ var init_bundles = __esm({
           });
         }
       }
+      Bundles2.Plugins = Plugins2;
+      Bundles2.Repositories = Repositories;
       Bundles2.Targets = Targets;
       return Bundles2;
     })();
@@ -18145,7 +19880,7 @@ var init_bundles = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-tag/claude-tag.mjs
-var BetaBundleAttachmentNotSupportedError, BetaBundleOnCallError, BetaSlackChannelSetUpSettingsRefusedError, BetaAPIKeyScopeMissingError, BetaClaudeTagWritesNotEnabledError, BetaComplianceConfigurationRestrictedError, BetaOrganizationLevelScopedAPIKeyRequiredError, BetaSlackChannelSetUpEnvironmentNotFoundError, BetaSlackChannelSetUpSettingsConflictError, ClaudeTag;
+var BetaBundleAttachmentNotSupportedError, BetaBundleOnCallError, BetaPluginLimitExceededError, BetaPluginNotAvailableError, BetaRepositoryLimitExceededError, BetaRepositoryNotAvailableError, BetaRepositoryReadOnlyError, BetaRepositoryRenamedError, BetaSlackChannelSetUpSettingsRefusedError, BetaAPIKeyScopeMissingError, BetaClaudeTagWritesNotEnabledError, BetaComplianceConfigurationRestrictedError, BetaOrganizationLevelScopedAPIKeyRequiredError, BetaSlackChannelSetUpEnvironmentNotFoundError, BetaSlackChannelSetUpSettingsConflictError, ClaudeTag;
 var init_claude_tag = __esm({
   "node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-tag/claude-tag.mjs"() {
     init_resource();
@@ -18167,6 +19902,42 @@ var init_claude_tag = __esm({
       }
       BetaBundleOnCallError2._errorName = "BetaBundleOnCallError";
       return BetaBundleOnCallError2;
+    })();
+    BetaPluginLimitExceededError = /* @__PURE__ */ (() => {
+      class BetaPluginLimitExceededError2 extends BadRequestError {
+      }
+      BetaPluginLimitExceededError2._errorName = "BetaPluginLimitExceededError";
+      return BetaPluginLimitExceededError2;
+    })();
+    BetaPluginNotAvailableError = /* @__PURE__ */ (() => {
+      class BetaPluginNotAvailableError2 extends BadRequestError {
+      }
+      BetaPluginNotAvailableError2._errorName = "BetaPluginNotAvailableError";
+      return BetaPluginNotAvailableError2;
+    })();
+    BetaRepositoryLimitExceededError = /* @__PURE__ */ (() => {
+      class BetaRepositoryLimitExceededError2 extends BadRequestError {
+      }
+      BetaRepositoryLimitExceededError2._errorName = "BetaRepositoryLimitExceededError";
+      return BetaRepositoryLimitExceededError2;
+    })();
+    BetaRepositoryNotAvailableError = /* @__PURE__ */ (() => {
+      class BetaRepositoryNotAvailableError2 extends BadRequestError {
+      }
+      BetaRepositoryNotAvailableError2._errorName = "BetaRepositoryNotAvailableError";
+      return BetaRepositoryNotAvailableError2;
+    })();
+    BetaRepositoryReadOnlyError = /* @__PURE__ */ (() => {
+      class BetaRepositoryReadOnlyError2 extends BadRequestError {
+      }
+      BetaRepositoryReadOnlyError2._errorName = "BetaRepositoryReadOnlyError";
+      return BetaRepositoryReadOnlyError2;
+    })();
+    BetaRepositoryRenamedError = /* @__PURE__ */ (() => {
+      class BetaRepositoryRenamedError2 extends BadRequestError {
+      }
+      BetaRepositoryRenamedError2._errorName = "BetaRepositoryRenamedError";
+      return BetaRepositoryRenamedError2;
     })();
     BetaSlackChannelSetUpSettingsRefusedError = /* @__PURE__ */ (() => {
       class BetaSlackChannelSetUpSettingsRefusedError2 extends BadRequestError {
@@ -18221,6 +19992,12 @@ var init_claude_tag = __esm({
       }
       ClaudeTag2.BetaBundleAttachmentNotSupportedError = BetaBundleAttachmentNotSupportedError;
       ClaudeTag2.BetaBundleOnCallError = BetaBundleOnCallError;
+      ClaudeTag2.BetaPluginLimitExceededError = BetaPluginLimitExceededError;
+      ClaudeTag2.BetaPluginNotAvailableError = BetaPluginNotAvailableError;
+      ClaudeTag2.BetaRepositoryLimitExceededError = BetaRepositoryLimitExceededError;
+      ClaudeTag2.BetaRepositoryNotAvailableError = BetaRepositoryNotAvailableError;
+      ClaudeTag2.BetaRepositoryReadOnlyError = BetaRepositoryReadOnlyError;
+      ClaudeTag2.BetaRepositoryRenamedError = BetaRepositoryRenamedError;
       ClaudeTag2.BetaSlackChannelSetUpSettingsRefusedError = BetaSlackChannelSetUpSettingsRefusedError;
       ClaudeTag2.BetaAPIKeyScopeMissingError = BetaAPIKeyScopeMissingError;
       ClaudeTag2.BetaClaudeTagWritesNotEnabledError = BetaClaudeTagWritesNotEnabledError;
@@ -18232,6 +20009,580 @@ var init_claude_tag = __esm({
       ClaudeTag2.SlackWorkspaces = SlackWorkspaces;
       ClaudeTag2.Bundles = Bundles;
       return ClaudeTag2;
+    })();
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/resources/beta/organization/connector-requests/requesters.mjs
+var Requesters;
+var init_requesters = __esm({
+  "node_modules/@anthropic-ai/sdk/resources/beta/organization/connector-requests/requesters.mjs"() {
+    init_resource();
+    init_pagination();
+    init_headers();
+    init_tracing();
+    init_path();
+    Requesters = class extends APIResource {
+      /**
+       * List the members who asked for one directory connector, one entry per request,
+       * newest first.
+       *
+       * A member who asked again after a decision has one entry per request, and only
+       * current members' requests are listed. The entries that one decision answered
+       * share its `resolution_id`, so filter by `resolution_ids[]` to list the members
+       * one decision answered. Returns `404` when no current member of the organization
+       * has asked for the connector.
+       *
+       * **Accepted credentials:** an Admin API key with the `read:connectors` or
+       * `read:org_audit` scope, or a Compliance Access Key with the
+       * `read:compliance_org_data` scope.
+       *
+       * Every request must include the beta header
+       * `anthropic-beta: ce-connectors-2026-09-16`. A request without it returns `404`,
+       * exactly as if the endpoint did not exist. The Connectors API is in beta and is
+       * available to Claude Enterprise organizations only. It is not available to Claude
+       * Platform (Claude Console) organizations, or to organizations with HIPAA
+       * readiness enabled.
+       *
+       * @throws {BetaTooManyConnectorRequestsError}
+       *
+       * @example
+       * ```ts
+       * // Automatically fetches more pages as needed.
+       * for await (const betaConnectorRequestRequester of client.beta.organization.connectorRequests.requesters.list(
+       *   'directory_connector_id',
+       * )) {
+       *   // ...
+       * }
+       * ```
+       */
+      list(directoryConnectorID, params = {}, options) {
+        const { betas, ...query } = params ?? {};
+        return this._client.getAPIList(path`/v1/organizations/connector_requests/${directoryConnectorID}/requesters`, PageCursor, {
+          query,
+          ...options,
+          headers: buildHeaders([
+            { "anthropic-beta": [...betas ?? [], "ce-connectors-2026-09-16"].toString() },
+            options?.headers
+          ]),
+          __qualifiers: { beta: "true" },
+          __span: startApiCallSpan(this._client, "anthropic.organization.connector_requests.requesters.list", options, {
+            route: "/v1/organizations/connector_requests/{directory_connector_id}/requesters",
+            queryParams: ["actor_ids", "limit", "organization_id", "page", "resolution_ids", "status"],
+            attributes: { "anthropic.organization.connector_request.id": directoryConnectorID }
+          })
+        });
+      }
+    };
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/resources/beta/organization/connector-requests/connector-requests.mjs
+var BetaConnectorRequestApprovedError, BetaConnectorRequestDeniedError, BetaTooManyConnectorRequestsError, ConnectorRequests;
+var init_connector_requests = __esm({
+  "node_modules/@anthropic-ai/sdk/resources/beta/organization/connector-requests/connector-requests.mjs"() {
+    init_resource();
+    init_requesters();
+    init_requesters();
+    init_error();
+    init_pagination();
+    init_headers();
+    init_tracing();
+    init_path();
+    BetaConnectorRequestApprovedError = /* @__PURE__ */ (() => {
+      class BetaConnectorRequestApprovedError2 extends BadRequestError {
+      }
+      BetaConnectorRequestApprovedError2._errorName = "BetaConnectorRequestApprovedError";
+      return BetaConnectorRequestApprovedError2;
+    })();
+    BetaConnectorRequestDeniedError = /* @__PURE__ */ (() => {
+      class BetaConnectorRequestDeniedError2 extends BadRequestError {
+      }
+      BetaConnectorRequestDeniedError2._errorName = "BetaConnectorRequestDeniedError";
+      return BetaConnectorRequestDeniedError2;
+    })();
+    BetaTooManyConnectorRequestsError = /* @__PURE__ */ (() => {
+      class BetaTooManyConnectorRequestsError2 extends BadRequestError {
+      }
+      BetaTooManyConnectorRequestsError2._errorName = "BetaTooManyConnectorRequestsError";
+      return BetaTooManyConnectorRequestsError2;
+    })();
+    ConnectorRequests = /* @__PURE__ */ (() => {
+      class ConnectorRequests2 extends APIResource {
+        constructor() {
+          super(...arguments);
+          this.requesters = new Requesters(this._client);
+        }
+        /**
+         * Retrieve the organization's Connector Request for one directory connector.
+         *
+         * Returns `404` when no current member of the organization has asked for the
+         * connector.
+         *
+         * **Accepted credentials:** an Admin API key with the `read:connectors` or
+         * `read:org_audit` scope, or a Compliance Access Key with the
+         * `read:compliance_org_data` scope.
+         *
+         * Every request must include the beta header
+         * `anthropic-beta: ce-connectors-2026-09-16`. A request without it returns `404`,
+         * exactly as if the endpoint did not exist. The Connectors API is in beta and is
+         * available to Claude Enterprise organizations only. It is not available to Claude
+         * Platform (Claude Console) organizations, or to organizations with HIPAA
+         * readiness enabled.
+         *
+         * @throws {BetaTooManyConnectorRequestsError}
+         *
+         * @example
+         * ```ts
+         * const betaConnectorRequest =
+         *   await client.beta.organization.connectorRequests.retrieve(
+         *     'directory_connector_id',
+         *   );
+         * ```
+         */
+        retrieve(directoryConnectorID, params = {}, options) {
+          const { betas, ...query } = params ?? {};
+          return this._client.get(path`/v1/organizations/connector_requests/${directoryConnectorID}`, {
+            query,
+            ...options,
+            headers: buildHeaders([
+              { "anthropic-beta": [...betas ?? [], "ce-connectors-2026-09-16"].toString() },
+              options?.headers
+            ]),
+            __qualifiers: { beta: "true" },
+            __span: startApiCallSpan(this._client, "anthropic.organization.connector_requests.retrieve", options, {
+              route: "/v1/organizations/connector_requests/{directory_connector_id}",
+              queryParams: ["organization_id"],
+              attributes: { "anthropic.organization.connector_request.id": directoryConnectorID }
+            })
+          });
+        }
+        /**
+         * List the organization's Connector Requests, the most recently requested first.
+         *
+         * A Connector Request gathers the requests that the organization's members make,
+         * in claude.ai's connector directory, for one connector. There is one per
+         * directory connector that a current member has asked for, identified by
+         * `directory_connector.id`, with no ID of its own. Its `status` is `pending` while
+         * any member is waiting for a decision, and otherwise reports the most recent
+         * decision, made through this API or by an owner in claude.ai. When a member asks
+         * again after a decision, the same Connector Request returns to `pending`. Only
+         * current members' requests count: when a member leaves, their requests stop
+         * counting, and a Connector Request with no requester left is no longer returned.
+         *
+         * Filters combine, and apply again on every page, so a Connector Request decided
+         * while you page through `status[]=pending` drops out of later pages, and one
+         * asked for again while you page can appear twice or be skipped. A recent decision
+         * or block change, made through this API or in claude.ai, may not show in reads
+         * right away.
+         *
+         * **Accepted credentials:** an Admin API key with the `read:connectors` or
+         * `read:org_audit` scope, or a Compliance Access Key with the
+         * `read:compliance_org_data` scope.
+         *
+         * Every request must include the beta header
+         * `anthropic-beta: ce-connectors-2026-09-16`. A request without it returns `404`,
+         * exactly as if the endpoint did not exist. The Connectors API is in beta and is
+         * available to Claude Enterprise organizations only. It is not available to Claude
+         * Platform (Claude Console) organizations, or to organizations with HIPAA
+         * readiness enabled.
+         *
+         * @throws {BetaTooManyConnectorRequestsError}
+         *
+         * @example
+         * ```ts
+         * // Automatically fetches more pages as needed.
+         * for await (const betaConnectorRequest of client.beta.organization.connectorRequests.list()) {
+         *   // ...
+         * }
+         * ```
+         */
+        list(params = {}, options) {
+          const { betas, ...query } = params ?? {};
+          return this._client.getAPIList("/v1/organizations/connector_requests", PageCursor, {
+            query,
+            ...options,
+            headers: buildHeaders([
+              { "anthropic-beta": [...betas ?? [], "ce-connectors-2026-09-16"].toString() },
+              options?.headers
+            ]),
+            __qualifiers: { beta: "true" },
+            __span: startApiCallSpan(this._client, "anthropic.organization.connector_requests.list", options, {
+              route: "/v1/organizations/connector_requests",
+              queryParams: ["actor_ids", "directory_connector_ids", "limit", "organization_id", "page", "status"]
+            })
+          });
+        }
+        /**
+         * Approve the organization's Connector Request for one directory connector: enable
+         * the connector for the organization and approve every member waiting on it.
+         *
+         * The connector is enabled exactly as when an owner enables it in claude.ai with
+         * no options: under the listing's name and URL, without managed sign-in, and with
+         * no RBAC Role assignment, so members whose role grants all connectors can use it
+         * at once. Every waiting member is approved, with this key as `resolved_by` and
+         * one new `resolution_id`, any Connector Request Block on the connector is
+         * removed, and the returned Connector Request's `connector_id` is the enabled
+         * Connector's ID. If the organization already has a Connector for the listing,
+         * nothing is created and the members are approved against it.
+         *
+         * The call is accepted while the Connector Request is `pending` or `approved`.
+         * While it is `approved` and the organization still has the Connector, the call
+         * enables nothing and only removes any block. While it is `denied`, the call
+         * returns a `400` with error code `connector_request_denied`, because enabling a
+         * connector with nobody waiting would leave the status `denied`. Enable the
+         * connector in claude.ai's settings instead, or remove any Connector Request Block
+         * and approve after a member asks again.
+         *
+         * Some connectors cannot be enabled through this API while the organization has no
+         * Connector for the listing, and return a `400`: one that needs input at enable
+         * time that only claude.ai's settings can take (`connector_requires_setup`, whose
+         * `details.setup` says which input), one the organization enabled earlier and has
+         * since removed (`connector_previously_removed`), any connector while the
+         * organization must accept legal terms each time it enables one
+         * (`legal_attestation_required`), and one that cannot be enabled in claude.ai
+         * either (`connector_unavailable`). In the first three cases an owner can enable
+         * the connector in claude.ai, which approves this request; in the last, deny the
+         * request so that the members waiting on it are answered. Approvals that enable a
+         * connector are also rate limited for each organization, beyond the Admin API's
+         * request limits, and a `429` means nothing changed.
+         *
+         * Approving is done in steps that each take effect on their own. A `503` means the
+         * call may have stopped part of the way: a Connector it enabled stays enabled,
+         * members it approved stay approved, and repeating the call finishes it. A `503`
+         * with error code `block_not_removed` means that everything but removing the block
+         * was done. Repeat the call, or delete the Connector Request Block, to finish.
+         *
+         * **Accepted credentials:** an Admin API key with the `write:connector_requests`
+         * scope.
+         *
+         * Every request must include the beta header
+         * `anthropic-beta: ce-connectors-2026-09-16`. A request without it returns `404`,
+         * exactly as if the endpoint did not exist. The Connectors API is in beta and is
+         * available to Claude Enterprise organizations only. It is not available to Claude
+         * Platform (Claude Console) organizations, or to organizations with HIPAA
+         * readiness enabled.
+         *
+         * @throws {CMEKKeyDisabledError}
+         * @throws {BetaConnectorPreviouslyRemovedError}
+         * @throws {BetaConnectorRequestDeniedError}
+         * @throws {BetaConnectorRequiresSetupError}
+         * @throws {BetaConnectorUnavailableError}
+         * @throws {BetaLegalAttestationRequiredError}
+         * @throws {BetaTooManyConnectorRequestsError}
+         * @throws {SandboxEgressRestrictedError}
+         * @throws {BetaBlockNotRemovedError}
+         *
+         * @example
+         * ```ts
+         * const betaConnectorRequest =
+         *   await client.beta.organization.connectorRequests.approve(
+         *     'directory_connector_id',
+         *   );
+         * ```
+         */
+        approve(directoryConnectorID, params = {}, options) {
+          const { betas } = params ?? {};
+          return this._client.post(path`/v1/organizations/connector_requests/${directoryConnectorID}/approve`, {
+            ...options,
+            headers: buildHeaders([
+              { "anthropic-beta": [...betas ?? [], "ce-connectors-2026-09-16"].toString() },
+              options?.headers
+            ]),
+            __qualifiers: { beta: "true" },
+            __span: startApiCallSpan(this._client, "anthropic.organization.connector_requests.approve", options, {
+              route: "/v1/organizations/connector_requests/{directory_connector_id}/approve",
+              attributes: { "anthropic.organization.connector_request.id": directoryConnectorID }
+            })
+          });
+        }
+        /**
+         * Deny the organization's Connector Request for one directory connector: every
+         * member waiting on it is denied, and with `block` the connector is also blocked,
+         * so that members can no longer ask for it.
+         *
+         * The denial uses this key as `resolved_by` and one new `resolution_id`. Members
+         * are not emailed, and claude.ai shows them the outcome. The call is also accepted
+         * as a retry while the Connector Request is `denied`, and then sets the block if
+         * `block` is true and no block is set yet. While the Connector Request is
+         * `approved`, the call returns a `400` with error code
+         * `connector_request_approved`. Set a Connector Request Block instead if members
+         * should not be able to ask for the connector again.
+         *
+         * Denying is done in steps that each take effect on their own. A `503` means the
+         * call may have stopped part of the way: members it denied stay denied, and
+         * repeating the call finishes it. A `503` with error code `block_not_recorded`
+         * means that the members were denied but the block was not recorded. Repeat the
+         * call to finish.
+         *
+         * **Accepted credentials:** an Admin API key with the `write:connector_requests`
+         * scope.
+         *
+         * Every request must include the beta header
+         * `anthropic-beta: ce-connectors-2026-09-16`. A request without it returns `404`,
+         * exactly as if the endpoint did not exist. The Connectors API is in beta and is
+         * available to Claude Enterprise organizations only. It is not available to Claude
+         * Platform (Claude Console) organizations, or to organizations with HIPAA
+         * readiness enabled.
+         *
+         * @throws {BetaConnectorRequestApprovedError}
+         * @throws {BetaTooManyConnectorRequestsError}
+         * @throws {SandboxEgressRestrictedError}
+         * @throws {BetaBlockNotRecordedError}
+         *
+         * @example
+         * ```ts
+         * const betaConnectorRequest =
+         *   await client.beta.organization.connectorRequests.deny(
+         *     'directory_connector_id',
+         *   );
+         * ```
+         */
+        deny(directoryConnectorID, params = {}, options) {
+          const { betas, ...body } = params ?? {};
+          return this._client.post(path`/v1/organizations/connector_requests/${directoryConnectorID}/deny`, {
+            body,
+            ...options,
+            headers: buildHeaders([
+              { "anthropic-beta": [...betas ?? [], "ce-connectors-2026-09-16"].toString() },
+              options?.headers
+            ]),
+            __qualifiers: { beta: "true" },
+            __span: startApiCallSpan(this._client, "anthropic.organization.connector_requests.deny", options, {
+              route: "/v1/organizations/connector_requests/{directory_connector_id}/deny",
+              attributes: { "anthropic.organization.connector_request.id": directoryConnectorID }
+            })
+          });
+        }
+      }
+      ConnectorRequests2.BetaConnectorRequestApprovedError = BetaConnectorRequestApprovedError;
+      ConnectorRequests2.BetaConnectorRequestDeniedError = BetaConnectorRequestDeniedError;
+      ConnectorRequests2.BetaTooManyConnectorRequestsError = BetaTooManyConnectorRequestsError;
+      ConnectorRequests2.Requesters = Requesters;
+      return ConnectorRequests2;
+    })();
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/resources/beta/organization/connectors/rbac-roles.mjs
+var RBACRoles;
+var init_rbac_roles = __esm({
+  "node_modules/@anthropic-ai/sdk/resources/beta/organization/connectors/rbac-roles.mjs"() {
+    init_resource();
+    init_pagination();
+    init_headers();
+    init_tracing();
+    init_path();
+    RBACRoles = class extends APIResource {
+      /**
+       * List what each of the organization's RBAC Roles grants for one Connector.
+       *
+       * There is one entry per RBAC Role the organization has, whether or not the role
+       * grants the connector, in the order the List RBAC Roles endpoint returns the
+       * roles. RBAC Roles limit only members whose organization role is `managed`. Such
+       * a member may use the connector when any RBAC Role they hold grants it, and the
+       * Connector's `enabled` switch and `tool_policies` still apply. An organization
+       * with no RBAC Roles gets an empty list. Read a role's `display_name` with the Get
+       * RBAC Role endpoint, which needs its own scopes.
+       *
+       * An entry's `permission` is `unknown` when this endpoint did not determine that
+       * role's access, because the role holds more permissions than this endpoint reads
+       * or was no longer found when its permissions were read. Do not read `unknown` as
+       * `blocked`. Read the page again, and if the value persists, list that role's
+       * permissions with the List RBAC Role Permissions endpoint, which needs one of its
+       * own scopes, such as `read:org_audit`.
+       *
+       * **Accepted credentials:** an Admin API key with the `read:connectors` or
+       * `read:org_audit` scope, or a Compliance Access Key with the
+       * `read:compliance_org_data` scope.
+       *
+       * Every request must include the beta header
+       * `anthropic-beta: ce-connectors-2026-09-16`. A request without it returns `404`,
+       * exactly as if the endpoint did not exist. The Connectors API is in beta and is
+       * available to Claude Enterprise organizations only. It is not available to Claude
+       * Platform (Claude Console) organizations, or to organizations with HIPAA
+       * readiness enabled.
+       *
+       * @example
+       * ```ts
+       * // Automatically fetches more pages as needed.
+       * for await (const betaConnectorRBACRole of client.beta.organization.connectors.rbacRoles.list(
+       *   'connector_id',
+       * )) {
+       *   // ...
+       * }
+       * ```
+       */
+      list(connectorID, params = {}, options) {
+        const { betas, ...query } = params ?? {};
+        return this._client.getAPIList(path`/v1/organizations/connectors/${connectorID}/rbac_roles`, PageCursor, {
+          query,
+          ...options,
+          headers: buildHeaders([
+            { "anthropic-beta": [...betas ?? [], "ce-connectors-2026-09-16"].toString() },
+            options?.headers
+          ]),
+          __qualifiers: { beta: "true" },
+          __span: startApiCallSpan(this._client, "anthropic.organization.connectors.rbac_roles.list", options, {
+            route: "/v1/organizations/connectors/{connector_id}/rbac_roles",
+            queryParams: ["limit", "organization_id", "page"],
+            attributes: { "anthropic.organization.connector.id": connectorID }
+          })
+        });
+      }
+    };
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/resources/beta/organization/connectors/connectors.mjs
+var BetaConnectorPreviouslyRemovedError, BetaConnectorRequiresSetupError, BetaConnectorUnavailableError, BetaTooManyConnectorsError, Connectors2;
+var init_connectors2 = __esm({
+  "node_modules/@anthropic-ai/sdk/resources/beta/organization/connectors/connectors.mjs"() {
+    init_resource();
+    init_rbac_roles();
+    init_rbac_roles();
+    init_error();
+    init_pagination();
+    init_headers();
+    init_tracing();
+    init_path();
+    BetaConnectorPreviouslyRemovedError = /* @__PURE__ */ (() => {
+      class BetaConnectorPreviouslyRemovedError2 extends BadRequestError {
+      }
+      BetaConnectorPreviouslyRemovedError2._errorName = "BetaConnectorPreviouslyRemovedError";
+      return BetaConnectorPreviouslyRemovedError2;
+    })();
+    BetaConnectorRequiresSetupError = /* @__PURE__ */ (() => {
+      class BetaConnectorRequiresSetupError2 extends BadRequestError {
+      }
+      BetaConnectorRequiresSetupError2._errorName = "BetaConnectorRequiresSetupError";
+      return BetaConnectorRequiresSetupError2;
+    })();
+    BetaConnectorUnavailableError = /* @__PURE__ */ (() => {
+      class BetaConnectorUnavailableError2 extends BadRequestError {
+      }
+      BetaConnectorUnavailableError2._errorName = "BetaConnectorUnavailableError";
+      return BetaConnectorUnavailableError2;
+    })();
+    BetaTooManyConnectorsError = /* @__PURE__ */ (() => {
+      class BetaTooManyConnectorsError2 extends BadRequestError {
+      }
+      BetaTooManyConnectorsError2._errorName = "BetaTooManyConnectorsError";
+      return BetaTooManyConnectorsError2;
+    })();
+    Connectors2 = /* @__PURE__ */ (() => {
+      class Connectors4 extends APIResource {
+        constructor() {
+          super(...arguments);
+          this.rbacRoles = new RBACRoles(this._client);
+        }
+        /**
+         * Retrieve one of the organization's Connectors by ID.
+         *
+         * A connector the organization has removed returns `404`.
+         *
+         * **Accepted credentials:** an Admin API key with the `read:connectors` or
+         * `read:org_audit` scope, or a Compliance Access Key with the
+         * `read:compliance_org_data` scope.
+         *
+         * Every request must include the beta header
+         * `anthropic-beta: ce-connectors-2026-09-16`. A request without it returns `404`,
+         * exactly as if the endpoint did not exist. The Connectors API is in beta and is
+         * available to Claude Enterprise organizations only. It is not available to Claude
+         * Platform (Claude Console) organizations, or to organizations with HIPAA
+         * readiness enabled.
+         *
+         * @example
+         * ```ts
+         * const betaConnector =
+         *   await client.beta.organization.connectors.retrieve(
+         *     'connector_id',
+         *   );
+         * ```
+         */
+        retrieve(connectorID, params = {}, options) {
+          const { betas, ...query } = params ?? {};
+          return this._client.get(path`/v1/organizations/connectors/${connectorID}`, {
+            query,
+            ...options,
+            headers: buildHeaders([
+              { "anthropic-beta": [...betas ?? [], "ce-connectors-2026-09-16"].toString() },
+              options?.headers
+            ]),
+            __qualifiers: { beta: "true" },
+            __span: startApiCallSpan(this._client, "anthropic.organization.connectors.retrieve", options, {
+              route: "/v1/organizations/connectors/{connector_id}",
+              queryParams: ["organization_id"],
+              attributes: { "anthropic.organization.connector.id": connectorID }
+            })
+          });
+        }
+        /**
+         * List the organization's Connectors, the most recently added first.
+         *
+         * A Connector is a remote MCP server the organization has added for its members:
+         * from the connector directory in claude.ai, as a custom connector by URL, by
+         * approving a Connector Request, or added by Anthropic (see `created_by`). A
+         * removed connector is not listed. `enabled` is the owner's on/off switch, and
+         * `tool_policies` are the most the owner lets members allow for each tool, with
+         * `*` as the connector-wide default. What each RBAC Role grants for a connector is
+         * on the List Connector RBAC Roles endpoint.
+         *
+         * **Accepted credentials:** an Admin API key with the `read:connectors` or
+         * `read:org_audit` scope, or a Compliance Access Key with the
+         * `read:compliance_org_data` scope.
+         *
+         * Every request must include the beta header
+         * `anthropic-beta: ce-connectors-2026-09-16`. A request without it returns `404`,
+         * exactly as if the endpoint did not exist. The Connectors API is in beta and is
+         * available to Claude Enterprise organizations only. It is not available to Claude
+         * Platform (Claude Console) organizations, or to organizations with HIPAA
+         * readiness enabled.
+         *
+         * @throws {BetaTooManyConnectorsError}
+         *
+         * @example
+         * ```ts
+         * // Automatically fetches more pages as needed.
+         * for await (const betaConnector of client.beta.organization.connectors.list()) {
+         *   // ...
+         * }
+         * ```
+         */
+        list(params = {}, options) {
+          const { betas, ...query } = params ?? {};
+          return this._client.getAPIList("/v1/organizations/connectors", PageCursor, {
+            query,
+            ...options,
+            headers: buildHeaders([
+              { "anthropic-beta": [...betas ?? [], "ce-connectors-2026-09-16"].toString() },
+              options?.headers
+            ]),
+            __qualifiers: { beta: "true" },
+            __span: startApiCallSpan(this._client, "anthropic.organization.connectors.list", options, {
+              route: "/v1/organizations/connectors",
+              queryParams: [
+                "created_at[gt]",
+                "created_at[gte]",
+                "created_at[lt]",
+                "created_at[lte]",
+                "directory_connector_ids",
+                "enabled",
+                "installation_source",
+                "limit",
+                "organization_id",
+                "page"
+              ]
+            })
+          });
+        }
+      }
+      Connectors4.BetaConnectorPreviouslyRemovedError = BetaConnectorPreviouslyRemovedError;
+      Connectors4.BetaConnectorRequiresSetupError = BetaConnectorRequiresSetupError;
+      Connectors4.BetaConnectorUnavailableError = BetaConnectorUnavailableError;
+      Connectors4.BetaTooManyConnectorsError = BetaTooManyConnectorsError;
+      Connectors4.RBACRoles = RBACRoles;
+      return Connectors4;
     })();
   }
 });
@@ -19315,8 +21666,8 @@ var init_versions2 = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/resources/beta/organization/plugins/plugins.mjs
-var BetaScanFailedError, BetaPluginNameTakenError, BetaScanPendingError, BetaSkillNameTakenError, BetaRegistrationPendingError, Plugins2;
-var init_plugins2 = __esm({
+var BetaScanFailedError, BetaPluginNameTakenError, BetaScanPendingError, BetaSkillNameTakenError, BetaRegistrationPendingError, Plugins3;
+var init_plugins3 = __esm({
   "node_modules/@anthropic-ai/sdk/resources/beta/organization/plugins/plugins.mjs"() {
     init_resource();
     init_installation_settings();
@@ -19361,8 +21712,8 @@ var init_plugins2 = __esm({
       BetaRegistrationPendingError2._errorName = "BetaRegistrationPendingError";
       return BetaRegistrationPendingError2;
     })();
-    Plugins2 = /* @__PURE__ */ (() => {
-      class Plugins4 extends APIResource {
+    Plugins3 = /* @__PURE__ */ (() => {
+      class Plugins5 extends APIResource {
         constructor() {
           super(...arguments);
           this.versions = new Versions2(this._client);
@@ -19501,8 +21852,8 @@ var init_plugins2 = __esm({
          * accepted. If the scan outcome cannot be read at that moment, the request fails
          * with a retryable 503 instead. When the Plugin is in the organization's library
          * marketplace, a version other than the one served is also refused with a 409 when
-         * an organization skill that this API does not list has since taken the name of
-         * one of its skills: `error_code` `skill_name_taken`, with that name in
+         * it would add a skill with the name of an organization skill that this API does
+         * not list: `error_code` `skill_name_taken`, with that name in
          * `details.skill_name`. A member-owned Plugin cannot be updated here (403).
          *
          * This endpoint does not write installation settings; they are written at
@@ -19660,15 +22011,15 @@ var init_plugins2 = __esm({
           });
         }
       }
-      Plugins4.BetaScanFailedError = BetaScanFailedError;
-      Plugins4.BetaPluginNameTakenError = BetaPluginNameTakenError;
-      Plugins4.BetaScanPendingError = BetaScanPendingError;
-      Plugins4.BetaSkillNameTakenError = BetaSkillNameTakenError;
-      Plugins4.BetaRegistrationPendingError = BetaRegistrationPendingError;
-      Plugins4.Versions = Versions2;
-      Plugins4.InstallationSettings = InstallationSettings;
-      Plugins4.Shares = Shares;
-      return Plugins4;
+      Plugins5.BetaScanFailedError = BetaScanFailedError;
+      Plugins5.BetaPluginNameTakenError = BetaPluginNameTakenError;
+      Plugins5.BetaScanPendingError = BetaScanPendingError;
+      Plugins5.BetaSkillNameTakenError = BetaSkillNameTakenError;
+      Plugins5.BetaRegistrationPendingError = BetaRegistrationPendingError;
+      Plugins5.Versions = Versions2;
+      Plugins5.InstallationSettings = InstallationSettings;
+      Plugins5.Shares = Shares;
+      return Plugins5;
     })();
   }
 });
@@ -19767,21 +22118,21 @@ var init_data_controls = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/resources/beta/organization/providers/google/projects/projects.mjs
-var Projects3;
-var init_projects3 = __esm({
+var Projects4;
+var init_projects4 = __esm({
   "node_modules/@anthropic-ai/sdk/resources/beta/organization/providers/google/projects/projects.mjs"() {
     init_resource();
     init_data_controls();
     init_data_controls();
-    Projects3 = /* @__PURE__ */ (() => {
-      class Projects5 extends APIResource {
+    Projects4 = /* @__PURE__ */ (() => {
+      class Projects6 extends APIResource {
         constructor() {
           super(...arguments);
           this.dataControls = new DataControls(this._client);
         }
       }
-      Projects5.DataControls = DataControls;
-      return Projects5;
+      Projects6.DataControls = DataControls;
+      return Projects6;
     })();
   }
 });
@@ -19791,16 +22142,16 @@ var Google;
 var init_google = __esm({
   "node_modules/@anthropic-ai/sdk/resources/beta/organization/providers/google/google.mjs"() {
     init_resource();
-    init_projects3();
-    init_projects3();
+    init_projects4();
+    init_projects4();
     Google = /* @__PURE__ */ (() => {
       class Google3 extends APIResource {
         constructor() {
           super(...arguments);
-          this.projects = new Projects3(this._client);
+          this.projects = new Projects4(this._client);
         }
       }
-      Google3.Projects = Projects3;
+      Google3.Projects = Projects4;
       return Google3;
     })();
   }
@@ -20137,8 +22488,8 @@ var init_permissions = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/resources/beta/organization/rbac-roles/rbac-roles.mjs
-var RBACRoles;
-var init_rbac_roles = __esm({
+var RBACRoles2;
+var init_rbac_roles2 = __esm({
   "node_modules/@anthropic-ai/sdk/resources/beta/organization/rbac-roles/rbac-roles.mjs"() {
     init_resource();
     init_permissions();
@@ -20146,8 +22497,8 @@ var init_rbac_roles = __esm({
     init_pagination();
     init_tracing();
     init_path();
-    RBACRoles = /* @__PURE__ */ (() => {
-      class RBACRoles3 extends APIResource {
+    RBACRoles2 = /* @__PURE__ */ (() => {
+      class RBACRoles4 extends APIResource {
         constructor() {
           super(...arguments);
           this.permissions = new Permissions(this._client);
@@ -20207,8 +22558,8 @@ var init_rbac_roles = __esm({
           });
         }
       }
-      RBACRoles3.Permissions = Permissions;
-      return RBACRoles3;
+      RBACRoles4.Permissions = Permissions;
+      return RBACRoles4;
     })();
   }
 });
@@ -20391,11 +22742,11 @@ var init_service_accounts = __esm({
          * Create a service account.
          *
          * A service account is a named workload identity that federation rules target.
-         * `organization_role` is `developer` (default) or `admin`; a rule may only be
-         * created or retargeted to grant `org:admin` scope when the target's
-         * `organization_role` is `admin`. Creating an `admin`-role service account
-         * requires an interactive credential (a user OAuth token or a Console session) — a
-         * workload may only create `developer`-role service accounts.
+         * `organization_role` is `developer` (default) or `admin`. A token with
+         * `org:admin` scope can do only what the service account's roles allow. Creating
+         * an `admin`-role service account requires an interactive credential (a user OAuth
+         * token or a Console session) — a workload may only create `developer`-role
+         * service accounts.
          *
          * @throws {SandboxEgressRestrictedError}
          *
@@ -20926,7 +23277,7 @@ var init_workspaces3 = __esm({
        * is empty. The list includes archived workspaces.
        *
        * See the
-       * [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#choose-workspaces-for-a-destination)
+       * [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#choose-workspaces-for-a-destination)
        * to learn more about choosing the workspaces of a destination.
        *
        * @example
@@ -20969,7 +23320,7 @@ var init_workspaces3 = __esm({
        * `workspaces`.
        *
        * See the
-       * [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#choose-workspaces-for-a-destination)
+       * [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#choose-workspaces-for-a-destination)
        * to learn more about choosing the workspaces of a destination.
        *
        * @example
@@ -21009,7 +23360,7 @@ var init_workspaces3 = __esm({
        * `workspaces.type` is `all` doesn't have a list, so the API returns 400.
        *
        * See the
-       * [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#choose-workspaces-for-a-destination)
+       * [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#choose-workspaces-for-a-destination)
        * to learn more about choosing the workspaces of a destination.
        *
        * @example
@@ -21067,7 +23418,7 @@ var init_telemetry_destinations = __esm({
          * destinations, including disabled ones.
          *
          * See the
-         * [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#add-a-destination)
+         * [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#add-a-destination)
          * to learn more about adding a destination.
          *
          * @example
@@ -21101,7 +23452,7 @@ var init_telemetry_destinations = __esm({
          * Read a destination's configuration, state, and most recent delivery results.
          *
          * See the
-         * [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#delivery-and-health)
+         * [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#delivery-and-health)
          * to learn how the API delivers spans and when it disables a destination.
          *
          * @example
@@ -21141,7 +23492,7 @@ var init_telemetry_destinations = __esm({
          * update.
          *
          * See the
-         * [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#delivery-and-health)
+         * [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#delivery-and-health)
          * to learn more about changing a destination.
          *
          * @example
@@ -21174,7 +23525,7 @@ var init_telemetry_destinations = __esm({
          * cover given workspaces.
          *
          * See the
-         * [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#set-up-api-tracing)
+         * [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api)
          * to learn more about destinations.
          *
          * @example
@@ -21209,7 +23560,7 @@ var init_telemetry_destinations = __esm({
          * destination can't be read, listed, or restored.
          *
          * See the
-         * [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#delivery-and-health)
+         * [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#delivery-and-health)
          * to learn more about managing a destination.
          *
          * @example
@@ -21799,6 +24150,7 @@ var init_workspaces4 = __esm({
          * Create Workspace
          *
          * @throws {BetaApprovalRequiredError}
+         * @throws {BAAConfirmationRequiredError}
          * @throws {ExternalKeyValidationFailedError}
          * @throws {ExternalKeyValidationTimedOutError}
          * @throws {BetaExternalStorageNotAvailableError}
@@ -21808,6 +24160,7 @@ var init_workspaces4 = __esm({
          * @throws {BetaInvalidStorageARNError}
          * @throws {KeyProfileMismatchError}
          * @throws {BetaOrganizationNotEligibleError}
+         * @throws {BetaStorageCapacityReachedError}
          * @throws {BetaStorageNotAttachableError}
          * @throws {StorageProfileMismatchError}
          * @throws {BetaStorageVerificationFailedError}
@@ -21873,6 +24226,7 @@ var init_workspaces4 = __esm({
          * Update Workspace
          *
          * @throws {BetaApprovalRequiredError}
+         * @throws {BAAConfirmationRequiredError}
          * @throws {ExternalKeyValidationFailedError}
          * @throws {ExternalKeyValidationTimedOutError}
          * @throws {BetaExternalStorageNotAvailableError}
@@ -21883,6 +24237,7 @@ var init_workspaces4 = __esm({
          * @throws {KeyProfileMismatchError}
          * @throws {BetaOrganizationNotEligibleError}
          * @throws {BetaStorageAttachLimitReachedError}
+         * @throws {BetaStorageCapacityReachedError}
          * @throws {BetaStorageNotAttachableError}
          * @throws {StorageProfileMismatchError}
          * @throws {BetaStorageProfileStillRequiredError}
@@ -21946,7 +24301,15 @@ var init_workspaces4 = __esm({
             __qualifiers: { beta: "true" },
             __span: startApiCallSpan(this._client, "anthropic.organization.workspaces.list", options, {
               route: "/v1/organizations/workspaces",
-              queryParams: ["after_id", "before_id", "ids", "include_archived", "include_default", "limit"]
+              queryParams: [
+                "after_id",
+                "before_id",
+                "ids",
+                "include_archived",
+                "include_default",
+                "limit",
+                "user_profile_ids"
+              ]
             })
           });
         }
@@ -21992,7 +24355,7 @@ var init_workspaces4 = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/resources/beta/organization/organization.mjs
-var BetaApprovalRequiredError, BetaHumanReviewNotAvailableError, BetaOrganizationNotEligibleError, BetaReportPageTooLargeError, BetaTooManyReportGroupsError, BetaAuthorizationCheckUnavailableError, Organization;
+var BetaApprovalRequiredError, BetaHumanReviewNotAvailableError, BetaInvalidTagValueError, BetaLegalAttestationRequiredError, BetaOrganizationNotEligibleError, BetaReportPageTooLargeError, BetaTooManyReportGroupsError, BetaAuthorizationCheckUnavailableError, Organization;
 var init_organization = __esm({
   "node_modules/@anthropic-ai/sdk/resources/beta/organization/organization.mjs"() {
     init_resource();
@@ -22000,12 +24363,16 @@ var init_organization = __esm({
     init_api_keys();
     init_compliance_settings();
     init_compliance_settings();
+    init_connector_request_blocks();
+    init_connector_request_blocks();
     init_external_keys();
     init_external_keys();
     init_external_storage();
     init_external_storage();
     init_invites();
     init_invites();
+    init_ip_allowlist();
+    init_ip_allowlist();
     init_plugin_marketplaces();
     init_plugin_marketplaces();
     init_rate_limits();
@@ -22016,20 +24383,26 @@ var init_organization = __esm({
     init_webhooks2();
     init_analytics();
     init_analytics();
+    init_apps2();
+    init_apps2();
     init_claude_code();
     init_claude_code();
     init_claude_tag();
     init_claude_tag();
+    init_connector_requests();
+    init_connector_requests();
+    init_connectors2();
+    init_connectors2();
     init_federation();
     init_federation();
-    init_plugins2();
-    init_plugins2();
+    init_plugins3();
+    init_plugins3();
     init_providers();
     init_providers();
     init_rbac_groups2();
     init_rbac_groups2();
-    init_rbac_roles();
-    init_rbac_roles();
+    init_rbac_roles2();
+    init_rbac_roles2();
     init_service_accounts();
     init_service_accounts();
     init_spend_limits();
@@ -22051,6 +24424,18 @@ var init_organization = __esm({
       }
       BetaHumanReviewNotAvailableError2._errorName = "BetaHumanReviewNotAvailableError";
       return BetaHumanReviewNotAvailableError2;
+    })();
+    BetaInvalidTagValueError = /* @__PURE__ */ (() => {
+      class BetaInvalidTagValueError2 extends BadRequestError {
+      }
+      BetaInvalidTagValueError2._errorName = "BetaInvalidTagValueError";
+      return BetaInvalidTagValueError2;
+    })();
+    BetaLegalAttestationRequiredError = /* @__PURE__ */ (() => {
+      class BetaLegalAttestationRequiredError2 extends BadRequestError {
+      }
+      BetaLegalAttestationRequiredError2._errorName = "BetaLegalAttestationRequiredError";
+      return BetaLegalAttestationRequiredError2;
     })();
     BetaOrganizationNotEligibleError = /* @__PURE__ */ (() => {
       class BetaOrganizationNotEligibleError2 extends BadRequestError {
@@ -22091,14 +24476,19 @@ var init_organization = __esm({
           this.workspaces = new Workspaces4(this._client);
           this.rateLimits = new RateLimits(this._client);
           this.complianceSettings = new ComplianceSettings(this._client);
+          this.ipAllowlist = new IPAllowlist(this._client);
           this.analytics = new Analytics(this._client);
           this.spendLimits = new SpendLimits(this._client);
           this.rbacGroups = new RBACGroups2(this._client);
-          this.rbacRoles = new RBACRoles(this._client);
-          this.plugins = new Plugins2(this._client);
+          this.rbacRoles = new RBACRoles2(this._client);
+          this.plugins = new Plugins3(this._client);
           this.pluginMarketplaces = new PluginMarketplaces(this._client);
+          this.connectors = new Connectors2(this._client);
+          this.connectorRequests = new ConnectorRequests(this._client);
+          this.connectorRequestBlocks = new ConnectorRequestBlocks(this._client);
           this.telemetryDestinations = new TelemetryDestinations(this._client);
           this.webhooks = new Webhooks2(this._client);
+          this.apps = new Apps2(this._client);
           this.claudeCode = new ClaudeCode(this._client);
           this.claudeTag = new ClaudeTag(this._client);
         }
@@ -22124,6 +24514,8 @@ var init_organization = __esm({
       }
       Organization3.BetaApprovalRequiredError = BetaApprovalRequiredError;
       Organization3.BetaHumanReviewNotAvailableError = BetaHumanReviewNotAvailableError;
+      Organization3.BetaInvalidTagValueError = BetaInvalidTagValueError;
+      Organization3.BetaLegalAttestationRequiredError = BetaLegalAttestationRequiredError;
       Organization3.BetaOrganizationNotEligibleError = BetaOrganizationNotEligibleError;
       Organization3.BetaReportPageTooLargeError = BetaReportPageTooLargeError;
       Organization3.BetaTooManyReportGroupsError = BetaTooManyReportGroupsError;
@@ -22141,6 +24533,7 @@ var init_organization = __esm({
       Organization3.BetaInvalidStorageARNError = BetaInvalidStorageARNError;
       Organization3.BetaProviderNotAllowedError = BetaProviderNotAllowedError;
       Organization3.BetaStorageAttachLimitReachedError = BetaStorageAttachLimitReachedError;
+      Organization3.BetaStorageCapacityReachedError = BetaStorageCapacityReachedError;
       Organization3.BetaStorageNotAttachableError = BetaStorageNotAttachableError;
       Organization3.BetaStorageProfileStillRequiredError = BetaStorageProfileStillRequiredError;
       Organization3.BetaStorageVerificationFailedError = BetaStorageVerificationFailedError;
@@ -22161,25 +24554,54 @@ var init_organization = __esm({
       Organization3.BetaWorkspaceChangedConcurrentlyError = BetaWorkspaceChangedConcurrentlyError;
       Organization3.RateLimits = RateLimits;
       Organization3.ComplianceSettings = ComplianceSettings;
+      Organization3.IPAllowlist = IPAllowlist;
+      Organization3.BetaIPAllowlistCannotRemoveLastRangeError = BetaIPAllowlistCannotRemoveLastRangeError;
+      Organization3.BetaIPAllowlistDuplicateRangeError = BetaIPAllowlistDuplicateRangeError;
+      Organization3.BetaIPAllowlistRangeTooBroadError = BetaIPAllowlistRangeTooBroadError;
+      Organization3.BetaIPAllowlistTooManyChangesError = BetaIPAllowlistTooManyChangesError;
+      Organization3.BetaIPAllowlistTooManyRangesError = BetaIPAllowlistTooManyRangesError;
+      Organization3.BetaIPAllowlistWouldLockOutError = BetaIPAllowlistWouldLockOutError;
+      Organization3.BetaIPAllowlistChangesDisabledError = BetaIPAllowlistChangesDisabledError;
+      Organization3.BetaIPAllowlistBusyError = BetaIPAllowlistBusyError;
+      Organization3.BetaIPAllowlistVersionMismatchError = BetaIPAllowlistVersionMismatchError;
       Organization3.Analytics = Analytics;
       Organization3.SpendLimits = SpendLimits;
       Organization3.BetaSpendLimitsAdminAPIWritesNotEnabledError = BetaSpendLimitsAdminAPIWritesNotEnabledError;
       Organization3.RBACGroups = RBACGroups2;
       Organization3.BetaRBACGroupNotFoundError = BetaRBACGroupNotFoundError;
-      Organization3.RBACRoles = RBACRoles;
-      Organization3.Plugins = Plugins2;
+      Organization3.RBACRoles = RBACRoles2;
+      Organization3.Plugins = Plugins3;
       Organization3.BetaScanFailedError = BetaScanFailedError;
       Organization3.BetaPluginNameTakenError = BetaPluginNameTakenError;
       Organization3.BetaScanPendingError = BetaScanPendingError;
       Organization3.BetaSkillNameTakenError = BetaSkillNameTakenError;
       Organization3.BetaRegistrationPendingError = BetaRegistrationPendingError;
       Organization3.PluginMarketplaces = PluginMarketplaces;
+      Organization3.Connectors = Connectors2;
+      Organization3.BetaConnectorPreviouslyRemovedError = BetaConnectorPreviouslyRemovedError;
+      Organization3.BetaConnectorRequiresSetupError = BetaConnectorRequiresSetupError;
+      Organization3.BetaConnectorUnavailableError = BetaConnectorUnavailableError;
+      Organization3.BetaTooManyConnectorsError = BetaTooManyConnectorsError;
+      Organization3.ConnectorRequests = ConnectorRequests;
+      Organization3.BetaConnectorRequestApprovedError = BetaConnectorRequestApprovedError;
+      Organization3.BetaConnectorRequestDeniedError = BetaConnectorRequestDeniedError;
+      Organization3.BetaTooManyConnectorRequestsError = BetaTooManyConnectorRequestsError;
+      Organization3.ConnectorRequestBlocks = ConnectorRequestBlocks;
+      Organization3.BetaBlockNotRecordedError = BetaBlockNotRecordedError;
+      Organization3.BetaBlockNotRemovedError = BetaBlockNotRemovedError;
       Organization3.TelemetryDestinations = TelemetryDestinations;
       Organization3.Webhooks = Webhooks2;
+      Organization3.Apps = Apps2;
       Organization3.ClaudeCode = ClaudeCode;
       Organization3.ClaudeTag = ClaudeTag;
       Organization3.BetaBundleAttachmentNotSupportedError = BetaBundleAttachmentNotSupportedError;
       Organization3.BetaBundleOnCallError = BetaBundleOnCallError;
+      Organization3.BetaPluginLimitExceededError = BetaPluginLimitExceededError;
+      Organization3.BetaPluginNotAvailableError = BetaPluginNotAvailableError;
+      Organization3.BetaRepositoryLimitExceededError = BetaRepositoryLimitExceededError;
+      Organization3.BetaRepositoryNotAvailableError = BetaRepositoryNotAvailableError;
+      Organization3.BetaRepositoryReadOnlyError = BetaRepositoryReadOnlyError;
+      Organization3.BetaRepositoryRenamedError = BetaRepositoryRenamedError;
       Organization3.BetaSlackChannelSetUpSettingsRefusedError = BetaSlackChannelSetUpSettingsRefusedError;
       Organization3.BetaAPIKeyScopeMissingError = BetaAPIKeyScopeMissingError;
       Organization3.BetaClaudeTagWritesNotEnabledError = BetaClaudeTagWritesNotEnabledError;
@@ -22230,6 +24652,12 @@ var init_events = __esm({
               options?.headers
             ]),
             __qualifiers: { beta: "true" },
+            __sensitiveProperties: [
+              ["data", "agent", "mcp_servers", "url"],
+              ["data", "agent", "multiagent", "agents", "mcp_servers", "url"],
+              ["data", "agent", "multiagent", "subagents", "predefined_agents", "mcp_servers", "url"],
+              ["data", "agent", "multiagent", "workflows", "predefined_agents", "mcp_servers", "url"]
+            ],
             __span: startApiCallSpan(this._client, "anthropic.sessions.events.list", options, {
               route: "/v1/sessions/{session_id}/events",
               queryParams: [
@@ -22565,6 +24993,12 @@ var init_events2 = __esm({
             options?.headers
           ]),
           __qualifiers: { beta: "true" },
+          __sensitiveProperties: [
+            ["data", "agent", "mcp_servers", "url"],
+            ["data", "agent", "multiagent", "agents", "mcp_servers", "url"],
+            ["data", "agent", "multiagent", "subagents", "predefined_agents", "mcp_servers", "url"],
+            ["data", "agent", "multiagent", "workflows", "predefined_agents", "mcp_servers", "url"]
+          ],
           __span: startApiCallSpan(this._client, "anthropic.sessions.threads.events.list", options, {
             route: "/v1/sessions/{session_id}/threads/{thread_id}/events",
             queryParams: ["limit", "page"],
@@ -22653,6 +25087,7 @@ var init_threads = __esm({
               options?.headers
             ]),
             __qualifiers: { beta: "true" },
+            __sensitiveProperties: [["agent", "mcp_servers", "url"]],
             __span: startApiCallSpan(this._client, "anthropic.sessions.threads.retrieve", options, {
               route: "/v1/sessions/{session_id}/threads/{thread_id}",
               attributes: { "anthropic.session.id": session_id, "anthropic.session.thread.id": threadID }
@@ -22685,6 +25120,7 @@ var init_threads = __esm({
               options?.headers
             ]),
             __qualifiers: { beta: "true" },
+            __sensitiveProperties: [["data", "agent", "mcp_servers", "url"]],
             __span: startApiCallSpan(this._client, "anthropic.sessions.threads.list", options, {
               route: "/v1/sessions/{session_id}/threads",
               queryParams: ["limit", "page", "statuses"],
@@ -22716,6 +25152,7 @@ var init_threads = __esm({
               options?.headers
             ]),
             __qualifiers: { beta: "true" },
+            __sensitiveProperties: [["agent", "mcp_servers", "url"]],
             __span: startApiCallSpan(this._client, "anthropic.sessions.threads.archive", options, {
               route: "/v1/sessions/{session_id}/threads/{thread_id}/archive",
               attributes: { "anthropic.session.id": session_id, "anthropic.session.thread.id": threadID }
@@ -22788,7 +25225,13 @@ var init_sessions = __esm({
               },
               options?.headers
             ]),
-            __qualifiers: { beta: "true" }
+            __qualifiers: { beta: "true" },
+            __sensitiveProperties: [
+              ["agent", "mcp_servers", "url"],
+              ["agent", "multiagent", "agents", "mcp_servers", "url"],
+              ["agent", "multiagent", "subagents", "predefined_agents", "mcp_servers", "url"],
+              ["agent", "multiagent", "workflows", "predefined_agents", "mcp_servers", "url"]
+            ]
           };
           return this._client.post("/v1/sessions", {
             ...request,
@@ -22823,6 +25266,12 @@ var init_sessions = __esm({
               options?.headers
             ]),
             __qualifiers: { beta: "true" },
+            __sensitiveProperties: [
+              ["agent", "mcp_servers", "url"],
+              ["agent", "multiagent", "agents", "mcp_servers", "url"],
+              ["agent", "multiagent", "subagents", "predefined_agents", "mcp_servers", "url"],
+              ["agent", "multiagent", "workflows", "predefined_agents", "mcp_servers", "url"]
+            ],
             __span: startApiCallSpan(this._client, "anthropic.sessions.retrieve", options, {
               route: "/v1/sessions/{session_id}",
               attributes: { "anthropic.session.id": sessionID }
@@ -22854,6 +25303,12 @@ var init_sessions = __esm({
               options?.headers
             ]),
             __qualifiers: { beta: "true" },
+            __sensitiveProperties: [
+              ["agent", "mcp_servers", "url"],
+              ["agent", "multiagent", "agents", "mcp_servers", "url"],
+              ["agent", "multiagent", "subagents", "predefined_agents", "mcp_servers", "url"],
+              ["agent", "multiagent", "workflows", "predefined_agents", "mcp_servers", "url"]
+            ],
             __span: startApiCallSpan(this._client, "anthropic.sessions.update", options, {
               route: "/v1/sessions/{session_id}",
               attributes: { "anthropic.session.id": sessionID }
@@ -22884,6 +25339,12 @@ var init_sessions = __esm({
               options?.headers
             ]),
             __qualifiers: { beta: "true" },
+            __sensitiveProperties: [
+              ["data", "agent", "mcp_servers", "url"],
+              ["data", "agent", "multiagent", "agents", "mcp_servers", "url"],
+              ["data", "agent", "multiagent", "subagents", "predefined_agents", "mcp_servers", "url"],
+              ["data", "agent", "multiagent", "workflows", "predefined_agents", "mcp_servers", "url"]
+            ],
             __span: startApiCallSpan(this._client, "anthropic.sessions.list", options, {
               route: "/v1/sessions",
               queryParams: [
@@ -22956,6 +25417,12 @@ var init_sessions = __esm({
               options?.headers
             ]),
             __qualifiers: { beta: "true" },
+            __sensitiveProperties: [
+              ["agent", "mcp_servers", "url"],
+              ["agent", "multiagent", "agents", "mcp_servers", "url"],
+              ["agent", "multiagent", "subagents", "predefined_agents", "mcp_servers", "url"],
+              ["agent", "multiagent", "workflows", "predefined_agents", "mcp_servers", "url"]
+            ],
             __span: startApiCallSpan(this._client, "anthropic.sessions.archive", options, {
               route: "/v1/sessions/{session_id}/archive",
               attributes: { "anthropic.session.id": sessionID }
@@ -23664,6 +26131,7 @@ var init_tunnels = __esm({
               options?.headers
             ]),
             __qualifiers: { beta: "true" },
+            __sensitiveProperties: [["tunnel_token"]],
             __span: startApiCallSpan(this._client, "anthropic.tunnels.reveal_token", options, {
               route: "/v1/tunnels/{tunnel_id}/reveal_token",
               attributes: { "anthropic.tunnel.id": tunnelID }
@@ -23699,6 +26167,7 @@ var init_tunnels = __esm({
               options?.headers
             ]),
             __qualifiers: { beta: "true" },
+            __sensitiveProperties: [["tunnel_token"]],
             __span: startApiCallSpan(this._client, "anthropic.tunnels.rotate_token", options, {
               route: "/v1/tunnels/{tunnel_id}/rotate_token",
               attributes: { "anthropic.tunnel.id": tunnelID }
@@ -23744,12 +26213,13 @@ var init_action_urls = __esm({
           ...options,
           headers: buildHeaders([
             {
-              "anthropic-beta": [...betas ?? [], "user-profiles-2026-08-18"].toString(),
+              ...betas?.toString() != null ? { "anthropic-beta": betas?.toString() } : void 0,
               ...workspace_id != null ? { "anthropic-workspace-id": workspace_id } : void 0
             },
             options?.headers
           ]),
           __qualifiers: { beta: "true" },
+          __sensitiveProperties: [["url"]],
           __span: startApiCallSpan(this._client, "anthropic.user_profiles.action_urls.create", options, {
             route: "/v1/user_profiles/{user_profile_id}/action_urls",
             attributes: { "anthropic.user_profile.id": userProfileID }
@@ -23757,6 +26227,149 @@ var init_action_urls = __esm({
         });
       }
     };
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/resources/beta/user-profiles/eligibility-lists.mjs
+var BetaEligibilityListFileRetiredError, BetaEligibilityListNotFoundError, EligibilityLists;
+var init_eligibility_lists = __esm({
+  "node_modules/@anthropic-ai/sdk/resources/beta/user-profiles/eligibility-lists.mjs"() {
+    init_resource();
+    init_error();
+    init_pagination();
+    init_headers();
+    init_tracing();
+    init_path();
+    BetaEligibilityListFileRetiredError = /* @__PURE__ */ (() => {
+      class BetaEligibilityListFileRetiredError2 extends NotFoundError {
+      }
+      BetaEligibilityListFileRetiredError2._errorName = "BetaEligibilityListFileRetiredError";
+      return BetaEligibilityListFileRetiredError2;
+    })();
+    BetaEligibilityListNotFoundError = /* @__PURE__ */ (() => {
+      class BetaEligibilityListNotFoundError2 extends NotFoundError {
+      }
+      BetaEligibilityListNotFoundError2._errorName = "BetaEligibilityListNotFoundError";
+      return BetaEligibilityListNotFoundError2;
+    })();
+    EligibilityLists = /* @__PURE__ */ (() => {
+      class EligibilityLists2 extends APIResource {
+        /**
+         * Read one version of an eligibility list. Only platforms that Anthropic has
+         * approved for this can call it.
+         *
+         * @throws {BetaEligibilityListNotFoundError}
+         * @throws {BetaAuthorizationCheckUnavailableError}
+         *
+         * @example
+         * ```ts
+         * const betaEligibilityList =
+         *   await client.beta.userProfiles.eligibilityLists.retrieve(
+         *     'elst_011CZkZEw1jJdr7oATSiWoB2',
+         *   );
+         * ```
+         */
+        retrieve(eligibilityListID, params = {}, options) {
+          const { betas, workspace_id } = params ?? {};
+          return this._client.get(path`/v1/user_profiles/eligibility_lists/${eligibilityListID}`, {
+            ...options,
+            headers: buildHeaders([
+              {
+                "anthropic-beta": [...betas ?? [], "platform-efs-attestation-2026-11-05"].toString(),
+                ...workspace_id != null ? { "anthropic-workspace-id": workspace_id } : void 0
+              },
+              options?.headers
+            ]),
+            __qualifiers: { beta: "true" },
+            __span: startApiCallSpan(this._client, "anthropic.user_profiles.eligibility_lists.retrieve", options, {
+              route: "/v1/user_profiles/eligibility_lists/{eligibility_list_id}",
+              attributes: { "anthropic.user_profile.eligibility_list.id": eligibilityListID }
+            })
+          });
+        }
+        /**
+         * List the versions of the eligibility list that `policy` names, newest first. To
+         * learn whether the newest version has changed from the one you hold, send
+         * `limit=1` and compare the `id`. Only platforms that Anthropic has approved for
+         * this can call it.
+         *
+         * @throws {BetaAuthorizationCheckUnavailableError}
+         *
+         * @example
+         * ```ts
+         * // Automatically fetches more pages as needed.
+         * for await (const betaEligibilityList of client.beta.userProfiles.eligibilityLists.list(
+         *   { policy: 'policy' },
+         * )) {
+         *   // ...
+         * }
+         * ```
+         */
+        list(params, options) {
+          const { betas, workspace_id, ...query } = params;
+          return this._client.getAPIList("/v1/user_profiles/eligibility_lists", PageCursor, {
+            query,
+            ...options,
+            headers: buildHeaders([
+              {
+                "anthropic-beta": [...betas ?? [], "platform-efs-attestation-2026-11-05"].toString(),
+                ...workspace_id != null ? { "anthropic-workspace-id": workspace_id } : void 0
+              },
+              options?.headers
+            ]),
+            __qualifiers: { beta: "true" },
+            __span: startApiCallSpan(this._client, "anthropic.user_profiles.eligibility_lists.list", options, {
+              route: "/v1/user_profiles/eligibility_lists",
+              queryParams: ["limit", "page", "policy"]
+            })
+          });
+        }
+        /**
+         * Download the file of one version of an eligibility list. Compare the copy's
+         * length and SHA-256 with the version's `file.size_bytes` and `file.sha256`, and
+         * download again if either differs. Only platforms that Anthropic has approved for
+         * this can call it.
+         *
+         * @throws {BetaEligibilityListFileRetiredError}
+         * @throws {BetaEligibilityListNotFoundError}
+         * @throws {BetaAuthorizationCheckUnavailableError}
+         *
+         * @example
+         * ```ts
+         * const response =
+         *   await client.beta.userProfiles.eligibilityLists.download(
+         *     'elst_011CZkZEw1jJdr7oATSiWoB2',
+         *   );
+         *
+         * const content = await response.blob();
+         * console.log(content);
+         * ```
+         */
+        download(eligibilityListID, params = {}, options) {
+          const { betas, workspace_id } = params ?? {};
+          return this._client.get(path`/v1/user_profiles/eligibility_lists/${eligibilityListID}/content`, {
+            ...options,
+            headers: buildHeaders([
+              {
+                "anthropic-beta": [...betas ?? [], "platform-efs-attestation-2026-11-05"].toString(),
+                Accept: "application/binary",
+                ...workspace_id != null ? { "anthropic-workspace-id": workspace_id } : void 0
+              },
+              options?.headers
+            ]),
+            __qualifiers: { beta: "true" },
+            __binaryResponse: true,
+            __span: startApiCallSpan(this._client, "anthropic.user_profiles.eligibility_lists.download", options, {
+              route: "/v1/user_profiles/eligibility_lists/{eligibility_list_id}/content",
+              attributes: { "anthropic.user_profile.eligibility_list.id": eligibilityListID }
+            })
+          });
+        }
+      }
+      EligibilityLists2.BetaEligibilityListFileRetiredError = BetaEligibilityListFileRetiredError;
+      EligibilityLists2.BetaEligibilityListNotFoundError = BetaEligibilityListNotFoundError;
+      return EligibilityLists2;
+    })();
   }
 });
 
@@ -23888,6 +26501,8 @@ var init_user_profiles = __esm({
     init_resource();
     init_action_urls();
     init_action_urls();
+    init_eligibility_lists();
+    init_eligibility_lists();
     init_providers2();
     init_providers2();
     init_pagination();
@@ -23899,6 +26514,7 @@ var init_user_profiles = __esm({
         constructor() {
           super(...arguments);
           this.actionURLs = new ActionURLs(this._client);
+          this.eligibilityLists = new EligibilityLists(this._client);
           this.providers = new Providers2(this._client);
         }
         /**
@@ -23922,7 +26538,7 @@ var init_user_profiles = __esm({
             ...options,
             headers: buildHeaders([
               {
-                "anthropic-beta": [...betas ?? [], "user-profiles-2026-08-18"].toString(),
+                ...betas?.toString() != null ? { "anthropic-beta": betas?.toString() } : void 0,
                 ...workspace_id != null ? { "anthropic-workspace-id": workspace_id } : void 0
               },
               options?.headers
@@ -23955,7 +26571,7 @@ var init_user_profiles = __esm({
             ...options,
             headers: buildHeaders([
               {
-                "anthropic-beta": [...betas ?? [], "user-profiles-2026-08-18"].toString(),
+                ...betas?.toString() != null ? { "anthropic-beta": betas?.toString() } : void 0,
                 ...workspace_id != null ? { "anthropic-workspace-id": workspace_id } : void 0
               },
               options?.headers
@@ -23991,7 +26607,7 @@ var init_user_profiles = __esm({
             ...options,
             headers: buildHeaders([
               {
-                "anthropic-beta": [...betas ?? [], "user-profiles-2026-08-18"].toString(),
+                ...betas?.toString() != null ? { "anthropic-beta": betas?.toString() } : void 0,
                 ...workspace_id != null ? { "anthropic-workspace-id": workspace_id } : void 0
               },
               options?.headers
@@ -24025,7 +26641,7 @@ var init_user_profiles = __esm({
             ...options,
             headers: buildHeaders([
               {
-                "anthropic-beta": [...betas ?? [], "user-profiles-2026-08-18"].toString(),
+                ...betas?.toString() != null ? { "anthropic-beta": betas?.toString() } : void 0,
                 ...workspace_id != null ? { "anthropic-workspace-id": workspace_id } : void 0
               },
               options?.headers
@@ -24033,7 +26649,7 @@ var init_user_profiles = __esm({
             __qualifiers: { beta: "true" },
             __span: startApiCallSpan(this._client, "anthropic.user_profiles.list", options, {
               route: "/v1/user_profiles",
-              queryParams: ["limit", "order", "order_by", "page"]
+              queryParams: ["enforcement_status", "limit", "order", "order_by", "page"]
             })
           });
         }
@@ -24058,7 +26674,7 @@ var init_user_profiles = __esm({
             ...options,
             headers: buildHeaders([
               {
-                "anthropic-beta": [...betas ?? [], "user-profiles-2026-08-18"].toString(),
+                ...betas?.toString() != null ? { "anthropic-beta": betas?.toString() } : void 0,
                 ...workspace_id != null ? { "anthropic-workspace-id": workspace_id } : void 0
               },
               options?.headers
@@ -24092,12 +26708,13 @@ var init_user_profiles = __esm({
             ...options,
             headers: buildHeaders([
               {
-                "anthropic-beta": [...betas ?? [], "user-profiles-2026-08-18"].toString(),
+                ...betas?.toString() != null ? { "anthropic-beta": betas?.toString() } : void 0,
                 ...workspace_id != null ? { "anthropic-workspace-id": workspace_id } : void 0
               },
               options?.headers
             ]),
             __qualifiers: { beta: "true" },
+            __sensitiveProperties: [["url"]],
             __span: startApiCallSpan(this._client, "anthropic.user_profiles.create_enrollment_url", options, {
               route: "/v1/user_profiles/{user_profile_id}/enrollment_url",
               attributes: { "anthropic.user_profile.id": userProfileID }
@@ -24106,6 +26723,9 @@ var init_user_profiles = __esm({
         }
       }
       UserProfiles3.ActionURLs = ActionURLs;
+      UserProfiles3.EligibilityLists = EligibilityLists;
+      UserProfiles3.BetaEligibilityListFileRetiredError = BetaEligibilityListFileRetiredError;
+      UserProfiles3.BetaEligibilityListNotFoundError = BetaEligibilityListNotFoundError;
       UserProfiles3.Providers = Providers2;
       return UserProfiles3;
     })();
@@ -24154,6 +26774,10 @@ var init_credentials = __esm({
             options?.headers
           ]),
           __qualifiers: { beta: "true" },
+          __sensitiveProperties: [
+            ["auth", "mcp_server_url"],
+            ["auth", "refresh", "token_endpoint"]
+          ],
           __span: startApiCallSpan(this._client, "anthropic.vaults.credentials.create", options, {
             route: "/v1/vaults/{vault_id}/credentials",
             attributes: { "anthropic.vault.id": vaultID },
@@ -24185,6 +26809,10 @@ var init_credentials = __esm({
             options?.headers
           ]),
           __qualifiers: { beta: "true" },
+          __sensitiveProperties: [
+            ["auth", "mcp_server_url"],
+            ["auth", "refresh", "token_endpoint"]
+          ],
           __span: startApiCallSpan(this._client, "anthropic.vaults.credentials.retrieve", options, {
             route: "/v1/vaults/{vault_id}/credentials/{credential_id}",
             attributes: { "anthropic.vault.id": vault_id, "anthropic.vault.credential.id": credentialID }
@@ -24216,6 +26844,10 @@ var init_credentials = __esm({
             options?.headers
           ]),
           __qualifiers: { beta: "true" },
+          __sensitiveProperties: [
+            ["auth", "mcp_server_url"],
+            ["auth", "refresh", "token_endpoint"]
+          ],
           __span: startApiCallSpan(this._client, "anthropic.vaults.credentials.update", options, {
             route: "/v1/vaults/{vault_id}/credentials/{credential_id}",
             attributes: { "anthropic.vault.id": vault_id, "anthropic.vault.credential.id": credentialID }
@@ -24248,6 +26880,10 @@ var init_credentials = __esm({
             options?.headers
           ]),
           __qualifiers: { beta: "true" },
+          __sensitiveProperties: [
+            ["data", "auth", "mcp_server_url"],
+            ["data", "auth", "refresh", "token_endpoint"]
+          ],
           __span: startApiCallSpan(this._client, "anthropic.vaults.credentials.list", options, {
             route: "/v1/vaults/{vault_id}/credentials",
             queryParams: ["include_archived", "limit", "page"],
@@ -24309,6 +26945,10 @@ var init_credentials = __esm({
             options?.headers
           ]),
           __qualifiers: { beta: "true" },
+          __sensitiveProperties: [
+            ["auth", "mcp_server_url"],
+            ["auth", "refresh", "token_endpoint"]
+          ],
           __span: startApiCallSpan(this._client, "anthropic.vaults.credentials.archive", options, {
             route: "/v1/vaults/{vault_id}/credentials/{credential_id}/archive",
             attributes: { "anthropic.vault.id": vault_id, "anthropic.vault.credential.id": credentialID }
@@ -24759,6 +27399,8 @@ var init_ThreadState = __esm({
         this.deferredMessages = [];
         this.replacementHistory = null;
         this.createOnly = threading ? createOnlyJSON(fields) : null;
+        const { system, tools, ...otherFields } = fields;
+        this.otherFields = JSON.stringify(Object.entries(definedEntries(otherFields)).sort(([a], [b]) => a < b ? -1 : 1));
       }
     };
     ThreadState = /* @__PURE__ */ (() => {
@@ -24926,15 +27568,17 @@ var init_ThreadState = __esm({
         /**
          * Whether the turn should be sent again because `error` is a thread rejection this state has now adjusted for. With
          * `'continue_unthreaded'` a replay that finds the new thread lost as well stops threading, because the server may be
-         * unable to store the conversation.
+         * unable to store the conversation. That applies only if `turn` sends the request fields the replay did, because a
+         * change to them may be what lost the thread.
          */
-        recoversFrom(error) {
+        recoversFrom(turn, error) {
           if (!(error instanceof APIError))
             return false;
           const continuesUnthreaded = this.unsupportedRequestBehavior === "continue_unthreaded";
           const reason = replayReason(error);
           if (reason !== null && __classPrivateFieldGet(this, _ThreadState_anchor, "f").type === "continue") {
-            if (reason === "thread_not_found" && __classPrivateFieldGet(this, _ThreadState_anchor, "f").replacesLostThread && continuesUnthreaded) {
+            const { replayedWith } = __classPrivateFieldGet(this, _ThreadState_anchor, "f");
+            if (reason === "thread_not_found" && continuesUnthreaded && replayedWith === turn.otherFields) {
               __classPrivateFieldGet(this, _ThreadState_logger, "f").info(`The server lost the thread again right after a replay; continuing without a thread: previous_message_id=${__classPrivateFieldGet(this, _ThreadState_anchor, "f").previousMessageId}`);
               this.stopThreading();
             } else {
@@ -24984,7 +27628,7 @@ var init_ThreadState = __esm({
               type: "continue",
               previousMessageId: message.id,
               createdWith: turn.createOnly,
-              replacesLostThread: __classPrivateFieldGet(this, _ThreadState_anchor, "f").type === "create" && __classPrivateFieldGet(this, _ThreadState_anchor, "f").replacesLostThread
+              replayedWith: __classPrivateFieldGet(this, _ThreadState_anchor, "f").type === "create" && __classPrivateFieldGet(this, _ThreadState_anchor, "f").replacesLostThread ? turn.otherFields : null
             }, "f");
             if (message.usage.iterations?.some((iteration) => iteration.type === "fallback_message")) {
               __classPrivateFieldGet(this, _ThreadState_instances, "m", _ThreadState_startNewThread).call(this, "fallback_message");
@@ -25198,10 +27842,10 @@ async function generateToolResponse(params, runnable, available, lastMessage, re
       const family = toolUse.toolset_name;
       const sequence = sequences.get(family) ?? { tail: Promise.resolve(), failed: false };
       sequences.set(family, sequence);
-      const registered = params.tools.some((t) => isRunnableToolset(t) && toolsetFamily(t) === family);
+      const registered2 = params.tools.some((t) => isRunnableToolset(t) && toolsetFamily(t) === family);
       const run = started ?? sequence.tail.then(() => sequence.failed ? toolsetResultBlock(toolUse, notExecutedText(family), true) : runToolsetCall(params, family, toolUse, requestOptions, client, toolOtelContext));
       sequence.tail = run.then(({ is_error }) => {
-        if (is_error && registered)
+        if (is_error && registered2)
           sequence.failed = true;
       }, () => {
         sequence.failed = true;
@@ -25438,7 +28082,7 @@ var init_BetaToolRunner = __esm({
           if (!__classPrivateFieldGet(this, _BetaToolRunner_toolRunnerOtelContext, "f")) {
             return fn();
           }
-          return context.with(__classPrivateFieldGet(this, _BetaToolRunner_toolRunnerOtelContext, "f"), fn);
+          return contextManager().with(__classPrivateFieldGet(this, _BetaToolRunner_toolRunnerOtelContext, "f"), fn);
         }, Symbol.asyncIterator)]() {
           var _a2;
           if (__classPrivateFieldGet(this, _BetaToolRunner_consumed, "f")) {
@@ -25448,7 +28092,7 @@ var init_BetaToolRunner = __esm({
           __classPrivateFieldSet(this, _BetaToolRunner_mutated, true, "f");
           __classPrivateFieldSet(this, _BetaToolRunner_toolResponse, void 0, "f");
           const toolRunnerSpan = guardTracing(__classPrivateFieldGet(this, _BetaToolRunner_thread, "f")._client, () => startToolRunnerSpan(__classPrivateFieldGet(this, _BetaToolRunner_thread, "f")._client, this.params, __classPrivateFieldGet(this, _BetaToolRunner_options, "f").openTelemetry?.conversationId));
-          __classPrivateFieldSet(this, _BetaToolRunner_toolRunnerOtelContext, toolRunnerSpan && trace.setSpan(context.active(), toolRunnerSpan), "f");
+          __classPrivateFieldSet(this, _BetaToolRunner_toolRunnerOtelContext, toolRunnerSpan && trace.setSpan(contextManager().active(), toolRunnerSpan), "f");
           try {
             while (true) {
               try {
@@ -25577,7 +28221,7 @@ var init_BetaToolRunner = __esm({
          * }
          */
         async generateToolResponse(signal = __classPrivateFieldGet(this, _BetaToolRunner_options, "f").signal) {
-          const callerOtelContext = __classPrivateFieldGet(this, _BetaToolRunner_thread, "f")._client._tracer ? context.active() : void 0;
+          const callerOtelContext = __classPrivateFieldGet(this, _BetaToolRunner_thread, "f")._client._tracer ? contextManager().active() : void 0;
           const message = await __classPrivateFieldGet(this, _BetaToolRunner_message, "f") ?? __classPrivateFieldGet(this, _BetaToolRunner_thread, "f").messages.at(-1);
           if (!message) {
             return null;
@@ -26157,7 +28801,7 @@ var init_BetaMessageThread = __esm({
               await request;
             return { request, props };
           } catch (error) {
-            if (!this._state.recoversFrom(error))
+            if (!this._state.recoversFrom(turn, error))
               throw error;
           }
         }
@@ -26276,10 +28920,13 @@ Please migrate to a newer model. Visit https://docs.anthropic.com/en/docs/resour
          * @throws {CompactionNothingToSummarizeError}
          * @throws {CompactionSignatureInvalidError}
          * @throws {CompactionToolChangesMismatchError}
+         * @throws {DocumentTextLimitExceededError}
+         * @throws {MediaProcessingFailedError}
          * @throws {OrganizationOnHoldError}
          * @throws {OrganizationURLFetchDisabledError}
          * @throws {RequestBodyEncodingInvalidError}
          * @throws {RequestBodyEncodingUnsupportedError}
+         * @throws {RequestJSONValuesLimitExceededError}
          * @throws {ToolNameConflictError}
          * @throws {ToolReferenceUnresolvedError}
          * @throws {RequestBodyTooLargeAfterDecodingError}
@@ -26383,7 +29030,7 @@ Please migrate to a newer model. Visit https://docs.anthropic.com/en/docs/resour
 });
 
 // node_modules/@anthropic-ai/sdk/resources/beta/beta.mjs
-var BetaCMEKNotApprovedError, BetaExternalKeyNotFoundError, BetaExternalKeyProviderMismatchError, BetaGCPProjectNotVerifiedError, BetaOrganizationNotEnrolledInBetaError, BetaRegionNotSupportedError, BetaRequestBodyTimeoutError, BetaStorageNotApprovedError, BetaUnsupportedCharsetError, BetaGCPProjectControlledByAnotherOrganizationError, BetaStorageInUseError, Beta;
+var BetaCMEKNotApprovedError, BetaCMEKNotRuledOutError, BetaCMEKOperationUnsupportedError, BetaExternalKeyNotFoundError, BetaExternalKeyProviderMismatchError, BetaGCPProjectNotVerifiedError, BetaOrganizationNotEnrolledInBetaError, BetaRegionNotSupportedError, BetaRequestBodyTimeoutError, BetaStorageNotApprovedError, BetaUnsupportedCharsetError, BetaIPNotInAllowedRangeError, BetaRemoteSessionsNotEnabledError, BetaGCPProjectControlledByAnotherOrganizationError, BetaStorageInUseError, Beta;
 var init_beta3 = __esm({
   "node_modules/@anthropic-ai/sdk/resources/beta/beta.mjs"() {
     init_resource();
@@ -26427,6 +29074,18 @@ var init_beta3 = __esm({
       }
       BetaCMEKNotApprovedError2._errorName = "BetaCMEKNotApprovedError";
       return BetaCMEKNotApprovedError2;
+    })();
+    BetaCMEKNotRuledOutError = /* @__PURE__ */ (() => {
+      class BetaCMEKNotRuledOutError2 extends BadRequestError {
+      }
+      BetaCMEKNotRuledOutError2._errorName = "BetaCMEKNotRuledOutError";
+      return BetaCMEKNotRuledOutError2;
+    })();
+    BetaCMEKOperationUnsupportedError = /* @__PURE__ */ (() => {
+      class BetaCMEKOperationUnsupportedError2 extends BadRequestError {
+      }
+      BetaCMEKOperationUnsupportedError2._errorName = "BetaCMEKOperationUnsupportedError";
+      return BetaCMEKOperationUnsupportedError2;
     })();
     BetaExternalKeyNotFoundError = /* @__PURE__ */ (() => {
       class BetaExternalKeyNotFoundError2 extends BadRequestError {
@@ -26476,6 +29135,18 @@ var init_beta3 = __esm({
       BetaUnsupportedCharsetError2._errorName = "BetaUnsupportedCharsetError";
       return BetaUnsupportedCharsetError2;
     })();
+    BetaIPNotInAllowedRangeError = /* @__PURE__ */ (() => {
+      class BetaIPNotInAllowedRangeError2 extends PermissionDeniedError {
+      }
+      BetaIPNotInAllowedRangeError2._errorName = "BetaIPNotInAllowedRangeError";
+      return BetaIPNotInAllowedRangeError2;
+    })();
+    BetaRemoteSessionsNotEnabledError = /* @__PURE__ */ (() => {
+      class BetaRemoteSessionsNotEnabledError2 extends PermissionDeniedError {
+      }
+      BetaRemoteSessionsNotEnabledError2._errorName = "BetaRemoteSessionsNotEnabledError";
+      return BetaRemoteSessionsNotEnabledError2;
+    })();
     BetaGCPProjectControlledByAnotherOrganizationError = /* @__PURE__ */ (() => {
       class BetaGCPProjectControlledByAnotherOrganizationError2 extends ConflictError {
       }
@@ -26512,6 +29183,8 @@ var init_beta3 = __esm({
         }
       }
       Beta2.BetaCMEKNotApprovedError = BetaCMEKNotApprovedError;
+      Beta2.BetaCMEKNotRuledOutError = BetaCMEKNotRuledOutError;
+      Beta2.BetaCMEKOperationUnsupportedError = BetaCMEKOperationUnsupportedError;
       Beta2.BetaExternalKeyNotFoundError = BetaExternalKeyNotFoundError;
       Beta2.BetaExternalKeyProviderMismatchError = BetaExternalKeyProviderMismatchError;
       Beta2.BetaGCPProjectNotVerifiedError = BetaGCPProjectNotVerifiedError;
@@ -26520,6 +29193,8 @@ var init_beta3 = __esm({
       Beta2.BetaRequestBodyTimeoutError = BetaRequestBodyTimeoutError;
       Beta2.BetaStorageNotApprovedError = BetaStorageNotApprovedError;
       Beta2.BetaUnsupportedCharsetError = BetaUnsupportedCharsetError;
+      Beta2.BetaIPNotInAllowedRangeError = BetaIPNotInAllowedRangeError;
+      Beta2.BetaRemoteSessionsNotEnabledError = BetaRemoteSessionsNotEnabledError;
       Beta2.BetaGCPProjectControlledByAnotherOrganizationError = BetaGCPProjectControlledByAnotherOrganizationError;
       Beta2.BetaStorageInUseError = BetaStorageInUseError;
       Beta2.Models = Models;
@@ -26547,6 +29222,8 @@ var init_beta3 = __esm({
       Beta2.Organization = Organization;
       Beta2.BetaApprovalRequiredError = BetaApprovalRequiredError;
       Beta2.BetaHumanReviewNotAvailableError = BetaHumanReviewNotAvailableError;
+      Beta2.BetaInvalidTagValueError = BetaInvalidTagValueError;
+      Beta2.BetaLegalAttestationRequiredError = BetaLegalAttestationRequiredError;
       Beta2.BetaOrganizationNotEligibleError = BetaOrganizationNotEligibleError;
       Beta2.BetaReportPageTooLargeError = BetaReportPageTooLargeError;
       Beta2.BetaTooManyReportGroupsError = BetaTooManyReportGroupsError;
@@ -26718,12 +29395,12 @@ var init_MessageStream = __esm({
             }
             return this._emit("error", new AnthropicError(String(error)));
           });
-          __classPrivateFieldSet(this, _MessageStream_connectedPromise, new Promise((resolve2, reject) => {
-            __classPrivateFieldSet(this, _MessageStream_resolveConnectedPromise, resolve2, "f");
+          __classPrivateFieldSet(this, _MessageStream_connectedPromise, new Promise((resolve, reject) => {
+            __classPrivateFieldSet(this, _MessageStream_resolveConnectedPromise, resolve, "f");
             __classPrivateFieldSet(this, _MessageStream_rejectConnectedPromise, reject, "f");
           }), "f");
-          __classPrivateFieldSet(this, _MessageStream_endPromise, new Promise((resolve2, reject) => {
-            __classPrivateFieldSet(this, _MessageStream_resolveEndPromise, resolve2, "f");
+          __classPrivateFieldSet(this, _MessageStream_endPromise, new Promise((resolve, reject) => {
+            __classPrivateFieldSet(this, _MessageStream_resolveEndPromise, resolve, "f");
             __classPrivateFieldSet(this, _MessageStream_rejectEndPromise, reject, "f");
           }), "f");
           __classPrivateFieldGet(this, _MessageStream_connectedPromise, "f").catch(() => {
@@ -26915,11 +29592,11 @@ var init_MessageStream = __esm({
          *   const message = await stream.emitted('message') // rejects if the stream errors
          */
         emitted(event) {
-          return new Promise((resolve2, reject) => {
+          return new Promise((resolve, reject) => {
             __classPrivateFieldSet(this, _MessageStream_catchingPromiseCreated, true, "f");
             if (event !== "error")
               this.once("error", reject);
-            this.once(event, resolve2);
+            this.once(event, resolve);
           });
         }
         async done() {
@@ -27254,7 +29931,7 @@ var init_MessageStream = __esm({
                 if (done) {
                   return { value: void 0, done: true };
                 }
-                return new Promise((resolve2, reject) => readQueue.push({ resolve: resolve2, reject })).then((chunk2) => chunk2 ? { value: chunk2, done: false } : { value: void 0, done: true });
+                return new Promise((resolve, reject) => readQueue.push({ resolve, reject })).then((chunk2) => chunk2 ? { value: chunk2, done: false } : { value: void 0, done: true });
               }
               const chunk = pushQueue.shift();
               return { value: chunk, done: false };
@@ -27301,6 +29978,7 @@ var init_batches2 = __esm({
        * @throws {CMEKKeyDisabledError}
        * @throws {OrganizationOnHoldError}
        * @throws {WorkspaceHumanReviewDisabledError}
+       * @throws {LinkedBillingRequiredError}
        * @throws {EnforcedSpendLimitReachedError}
        *
        * @example
@@ -27521,14 +30199,14 @@ var init_batches2 = __esm({
             route: "/v1/messages/batches/{message_batch_id}/results",
             attributes: { "anthropic.message.batch.id": messageBatchID }
           })
-        })._thenUnwrap((_, props) => JSONLDecoder.fromResponse(props.response, props.controller));
+        })._thenUnwrap((_, props) => JSONLDecoder.fromResponse(props.response, props.controller, props.streamIdleTimeout));
       }
     };
   }
 });
 
 // node_modules/@anthropic-ai/sdk/resources/messages/messages.mjs
-var AvailableToolsLimitExceededError, CompactionBlockAmbiguousError, CompactionBlockMisplacedError, CompactionContentMismatchError, CompactionIncompleteTurnError, CompactionNothingToSummarizeError, CompactionSignatureInvalidError, CompactionTooManyToolReferencesError, CompactionToolChangesMismatchError, ImageDimensionsTooLargeError, ThreadAlreadyContinuedError, ThreadContinueInFlightError, ThreadFingerprintMismatchError, ThreadUnsupportedRequestError, ToolNameConflictError, ToolReferenceUnresolvedError, ThreadNotFoundError, CompactionUnavailableError, Messages2;
+var AvailableToolsLimitExceededError, CompactionBlockAmbiguousError, CompactionBlockMisplacedError, CompactionContentMismatchError, CompactionIncompleteTurnError, CompactionNothingToSummarizeError, CompactionSignatureInvalidError, CompactionTooManyToolReferencesError, CompactionToolChangesMismatchError, DocumentTextLimitExceededError, ImageDimensionsTooLargeError, MediaDownloadFailedError, MediaProcessingFailedError, ThreadAlreadyContinuedError, ThreadContinueInFlightError, ThreadFingerprintMismatchError, ThreadUnsupportedRequestError, ToolNameConflictError, ToolReferenceUnresolvedError, ThreadNotFoundError, CompactionUnavailableError, Messages2;
 var init_messages3 = __esm({
   "node_modules/@anthropic-ai/sdk/resources/messages/messages.mjs"() {
     init_resource();
@@ -27597,11 +30275,29 @@ var init_messages3 = __esm({
       CompactionToolChangesMismatchError2._errorName = "CompactionToolChangesMismatchError";
       return CompactionToolChangesMismatchError2;
     })();
+    DocumentTextLimitExceededError = /* @__PURE__ */ (() => {
+      class DocumentTextLimitExceededError2 extends BadRequestError {
+      }
+      DocumentTextLimitExceededError2._errorName = "DocumentTextLimitExceededError";
+      return DocumentTextLimitExceededError2;
+    })();
     ImageDimensionsTooLargeError = /* @__PURE__ */ (() => {
       class ImageDimensionsTooLargeError2 extends BadRequestError {
       }
       ImageDimensionsTooLargeError2._errorName = "ImageDimensionsTooLargeError";
       return ImageDimensionsTooLargeError2;
+    })();
+    MediaDownloadFailedError = /* @__PURE__ */ (() => {
+      class MediaDownloadFailedError2 extends BadRequestError {
+      }
+      MediaDownloadFailedError2._errorName = "MediaDownloadFailedError";
+      return MediaDownloadFailedError2;
+    })();
+    MediaProcessingFailedError = /* @__PURE__ */ (() => {
+      class MediaProcessingFailedError2 extends BadRequestError {
+      }
+      MediaProcessingFailedError2._errorName = "MediaProcessingFailedError";
+      return MediaProcessingFailedError2;
     })();
     ThreadAlreadyContinuedError = /* @__PURE__ */ (() => {
       class ThreadAlreadyContinuedError2 extends BadRequestError {
@@ -27755,10 +30451,13 @@ Please migrate to a newer model. Visit https://docs.anthropic.com/en/docs/resour
          * @throws {CompactionNothingToSummarizeError}
          * @throws {CompactionSignatureInvalidError}
          * @throws {CompactionToolChangesMismatchError}
+         * @throws {DocumentTextLimitExceededError}
+         * @throws {MediaProcessingFailedError}
          * @throws {OrganizationOnHoldError}
          * @throws {OrganizationURLFetchDisabledError}
          * @throws {RequestBodyEncodingInvalidError}
          * @throws {RequestBodyEncodingUnsupportedError}
+         * @throws {RequestJSONValuesLimitExceededError}
          * @throws {ToolNameConflictError}
          * @throws {ToolReferenceUnresolvedError}
          * @throws {RequestBodyTooLargeAfterDecodingError}
@@ -27805,7 +30504,10 @@ Please migrate to a newer model. Visit https://docs.anthropic.com/en/docs/resour
       Messages3.CompactionSignatureInvalidError = CompactionSignatureInvalidError;
       Messages3.CompactionTooManyToolReferencesError = CompactionTooManyToolReferencesError;
       Messages3.CompactionToolChangesMismatchError = CompactionToolChangesMismatchError;
+      Messages3.DocumentTextLimitExceededError = DocumentTextLimitExceededError;
       Messages3.ImageDimensionsTooLargeError = ImageDimensionsTooLargeError;
+      Messages3.MediaDownloadFailedError = MediaDownloadFailedError;
+      Messages3.MediaProcessingFailedError = MediaProcessingFailedError;
       Messages3.ThreadAlreadyContinuedError = ThreadAlreadyContinuedError;
       Messages3.ThreadContinueInFlightError = ThreadContinueInFlightError;
       Messages3.ThreadFingerprintMismatchError = ThreadFingerprintMismatchError;
@@ -27913,6 +30615,87 @@ var init_api_keys2 = __esm({
       APIKeys3.OrgAPIKeyLimitExceededError = OrgAPIKeyLimitExceededError;
       APIKeys3.WorkspaceAPIKeyLimitExceededError = WorkspaceAPIKeyLimitExceededError;
       return APIKeys3;
+    })();
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/resources/organization/compliance-settings.mjs
+var ComplianceAPIInUseError, ComplianceSettings2;
+var init_compliance_settings2 = __esm({
+  "node_modules/@anthropic-ai/sdk/resources/organization/compliance-settings.mjs"() {
+    init_resource();
+    init_error();
+    init_tracing();
+    ComplianceAPIInUseError = /* @__PURE__ */ (() => {
+      class ComplianceAPIInUseError2 extends BadRequestError {
+      }
+      ComplianceAPIInUseError2._errorName = "ComplianceAPIInUseError";
+      return ComplianceAPIInUseError2;
+    })();
+    ComplianceSettings2 = /* @__PURE__ */ (() => {
+      class ComplianceSettings3 extends APIResource {
+        /**
+         * Retrieve your organization's Compliance Settings.
+         *
+         * Compliance Settings is a singleton resource: there is exactly one per
+         * organization, addressed without an identifier. The `state` field reflects
+         * whether the Compliance API is enabled. An organization with a parent
+         * organization reads the state inherited from the parent's configuration.
+         *
+         * @example
+         * ```ts
+         * const organizationComplianceSettings =
+         *   await client.organization.complianceSettings.retrieve();
+         * ```
+         */
+        retrieve(options) {
+          return this._client.get("/v1/organizations/compliance_settings", {
+            ...options,
+            __span: startApiCallSpan(this._client, "anthropic.organization.compliance_settings.retrieve", options, {
+              route: "/v1/organizations/compliance_settings"
+            })
+          });
+        }
+        /**
+         * Update your organization's Compliance Settings.
+         *
+         * Setting `state` to `enabled` turns on the Compliance API and begins capturing
+         * organization activity events. Setting it to `disabled` turns both off. Access
+         * Transparency events are an exception: they are still captured while the
+         * Compliance API is disabled, and the Compliance API activity feed returns them
+         * once it is enabled again. `state` reflects whether the Compliance API is
+         * enabled.
+         *
+         * A request that sets `state` to its current value succeeds and leaves the
+         * resource unchanged. Automated provisioning never disables compliance settings.
+         *
+         * A `disabled` request that would turn the Compliance API off can be refused with
+         * a 400 error (`error_code` `compliance_api_in_use`) if the organization has a
+         * feature that requires it. The error message says which feature.
+         *
+         * @throws {ComplianceAPIInUseError}
+         * @throws {SandboxEgressRestrictedError}
+         *
+         * @example
+         * ```ts
+         * const organizationComplianceSettings =
+         *   await client.organization.complianceSettings.update({
+         *     state: { type: 'enabled' },
+         *   });
+         * ```
+         */
+        update(body, options) {
+          return this._client.post("/v1/organizations/compliance_settings", {
+            body,
+            ...options,
+            __span: startApiCallSpan(this._client, "anthropic.organization.compliance_settings.update", options, {
+              route: "/v1/organizations/compliance_settings"
+            })
+          });
+        }
+      }
+      ComplianceSettings3.ComplianceAPIInUseError = ComplianceAPIInUseError;
+      return ComplianceSettings3;
     })();
   }
 });
@@ -28256,76 +31039,6 @@ var init_invites2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/organization/compliance-settings.mjs
-var ComplianceSettings2;
-var init_compliance_settings2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/organization/compliance-settings.mjs"() {
-    init_resource();
-    init_tracing();
-    ComplianceSettings2 = class extends APIResource {
-      /**
-       * Retrieve your organization's Compliance Settings.
-       *
-       * Compliance Settings is a singleton resource: there is exactly one per
-       * organization, addressed without an identifier. The `state` field reflects
-       * whether the Compliance API is enabled. An organization with a parent
-       * organization reads the state inherited from the parent's configuration.
-       *
-       * @example
-       * ```ts
-       * const organizationComplianceSettings =
-       *   await client.organization.complianceSettings.retrieve();
-       * ```
-       */
-      retrieve(options) {
-        return this._client.get("/v1/organizations/compliance_settings", {
-          ...options,
-          __span: startApiCallSpan(this._client, "anthropic.organization.compliance_settings.retrieve", options, {
-            route: "/v1/organizations/compliance_settings"
-          })
-        });
-      }
-      /**
-       * Update your organization's Compliance Settings.
-       *
-       * Setting `state` to `enabled` turns on the Compliance API and begins capturing
-       * organization activity events. Setting it to `disabled` turns both off. Access
-       * Transparency events are an exception: they are still captured while the
-       * Compliance API is disabled, and the Compliance API activity feed returns them
-       * once it is enabled again. `state` reflects whether the Compliance API is
-       * enabled.
-       *
-       * A request that sets `state` to its current value succeeds and leaves the
-       * resource unchanged. A `disabled` request stays in effect until a later `enabled`
-       * request or the organization's next provisioning action that enables Access
-       * Transparency: enabling Access Transparency also enables the Compliance API,
-       * which serves its activity events, so such provisioning (including re-runs)
-       * re-enables the Compliance API even after a `disabled` request. Automated
-       * provisioning never disables compliance settings.
-       *
-       * @throws {SandboxEgressRestrictedError}
-       *
-       * @example
-       * ```ts
-       * const organizationComplianceSettings =
-       *   await client.organization.complianceSettings.update({
-       *     state: { type: 'enabled' },
-       *   });
-       * ```
-       */
-      update(body, options) {
-        return this._client.post("/v1/organizations/compliance_settings", {
-          body,
-          ...options,
-          __span: startApiCallSpan(this._client, "anthropic.organization.compliance_settings.update", options, {
-            route: "/v1/organizations/compliance_settings"
-          })
-        });
-      }
-    };
-  }
-});
-
 // node_modules/@anthropic-ai/sdk/resources/organization/rate-limits.mjs
 var RateLimits3;
 var init_rate_limits3 = __esm({
@@ -28496,7 +31209,7 @@ var init_artifacts2 = __esm({
        * ```ts
        * // Automatically fetches more pages as needed.
        * for await (const analyticsArtifactActivity of client.organization.analytics.artifacts.list(
-       *   { date: '2019-12-27' },
+       *   { date: '2026-09-01' },
        * )) {
        *   // ...
        * }
@@ -28517,13 +31230,13 @@ var init_artifacts2 = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/resources/organization/analytics/connectors.mjs
-var Connectors2;
-var init_connectors2 = __esm({
+var Connectors3;
+var init_connectors3 = __esm({
   "node_modules/@anthropic-ai/sdk/resources/organization/analytics/connectors.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
-    Connectors2 = class extends APIResource {
+    Connectors3 = class extends APIResource {
       /**
        * Get per-connector usage for a given day, with cursor-based pagination.
        *
@@ -28569,26 +31282,40 @@ var init_connectors2 = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/resources/organization/analytics/plugins.mjs
-var Plugins3;
-var init_plugins3 = __esm({
+var Plugins4;
+var init_plugins4 = __esm({
   "node_modules/@anthropic-ai/sdk/resources/organization/analytics/plugins.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
-    Plugins3 = class extends APIResource {
+    Plugins4 = class extends APIResource {
       /**
        * Get per-plugin install + invocation usage for a given day, with pagination.
        *
-       * Returns plugin usage metrics for the organization across Cowork and Claude Code,
-       * sorted by plugin name. The `plugin_name` value `third-party` is an aggregate
-       * bucket, not a plugin: it collects plugin activity, from either surface, for
-       * which the reporting client did not provide a plugin name — so an organization's
-       * own plugins can contribute both to their own named rows and to this bucket. Use
-       * `group_by[]` to break usage out per member, per RBAC group, or per product
-       * surface (Cowork / Claude Code), and `filter[]` to scope results; the parameter
-       * descriptions list the supported dimensions. Requires an API key with the
-       * `read:analytics` scope. `starting_date` / `ending_date` select range-rollup mode
-       * like `/skills`.
+       * Returns plugin usage metrics for the organization across Claude Code, Cowork,
+       * and Chat and Cowork unified (Cowork's features inside claude.ai chat), sorted by
+       * plugin name. The `plugin_name` value `third-party` is an aggregate bucket, not a
+       * plugin: it collects plugin activity, from any surface, for which the reporting
+       * client did not provide a plugin name — so an organization's own plugins can
+       * contribute both to their own named rows and to this bucket.
+       *
+       * The `plugin_name` value `anthropic-skills` is usually not a plugin that members
+       * installed. It collects use of skills that the Claude desktop app adds to some of
+       * the Cowork and Claude Code sessions it runs, such as Anthropic's built-in skills
+       * and skills enabled on a member's account. Skills used in chat or in cloud
+       * sessions almost never add to this row. So it can fall even when skill use does
+       * not, for example when work moves to chat or cloud sessions after Chat and Cowork
+       * unified is turned on.
+       *
+       * Skill use recorded without any plugin is in no `/plugins` row. `third-party`
+       * does not collect it, because that row is for plugins whose name was not
+       * provided. Outside those desktop sessions, this can include skills enabled on a
+       * member's account. Use `/skills` to track skill use.
+       *
+       * Use `group_by[]` to break usage out per member, per RBAC group, or per product
+       * surface, and `filter[]` to scope results; the parameter descriptions list the
+       * supported dimensions. Requires an API key with the `read:analytics` scope.
+       * `starting_date` / `ending_date` select range-rollup mode like `/skills`.
        *
        * @example
        * ```ts
@@ -28698,7 +31425,7 @@ var init_summaries2 = __esm({
        * ```ts
        * // Automatically fetches more pages as needed.
        * for await (const analyticsSingleDayActivitySummary of client.organization.analytics.summaries.list(
-       *   { starting_date: '2019-12-27' },
+       *   { starting_date: '2026-09-01' },
        * )) {
        *   // ...
        * }
@@ -28769,13 +31496,13 @@ var init_users4 = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/resources/organization/analytics/apps/chat/projects.mjs
-var Projects4;
-var init_projects4 = __esm({
+var Projects5;
+var init_projects5 = __esm({
   "node_modules/@anthropic-ai/sdk/resources/organization/analytics/apps/chat/projects.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
-    Projects4 = class extends APIResource {
+    Projects5 = class extends APIResource {
       /**
        * Get per-project activity for a given day, with cursor-based pagination.
        *
@@ -28822,37 +31549,37 @@ var Chat2;
 var init_chat2 = __esm({
   "node_modules/@anthropic-ai/sdk/resources/organization/analytics/apps/chat/chat.mjs"() {
     init_resource();
-    init_projects4();
-    init_projects4();
+    init_projects5();
+    init_projects5();
     Chat2 = /* @__PURE__ */ (() => {
       class Chat3 extends APIResource {
         constructor() {
           super(...arguments);
-          this.projects = new Projects4(this._client);
+          this.projects = new Projects5(this._client);
         }
       }
-      Chat3.Projects = Projects4;
+      Chat3.Projects = Projects5;
       return Chat3;
     })();
   }
 });
 
 // node_modules/@anthropic-ai/sdk/resources/organization/analytics/apps/apps.mjs
-var Apps2;
-var init_apps2 = __esm({
+var Apps3;
+var init_apps3 = __esm({
   "node_modules/@anthropic-ai/sdk/resources/organization/analytics/apps/apps.mjs"() {
     init_resource();
     init_chat2();
     init_chat2();
-    Apps2 = /* @__PURE__ */ (() => {
-      class Apps3 extends APIResource {
+    Apps3 = /* @__PURE__ */ (() => {
+      class Apps4 extends APIResource {
         constructor() {
           super(...arguments);
           this.chat = new Chat2(this._client);
         }
       }
-      Apps3.Chat = Chat2;
-      return Apps3;
+      Apps4.Chat = Chat2;
+      return Apps4;
     })();
   }
 });
@@ -28864,36 +31591,36 @@ var init_analytics2 = __esm({
     init_resource();
     init_artifacts2();
     init_artifacts2();
-    init_connectors2();
-    init_connectors2();
-    init_plugins3();
-    init_plugins3();
+    init_connectors3();
+    init_connectors3();
+    init_plugins4();
+    init_plugins4();
     init_skills4();
     init_skills4();
     init_summaries2();
     init_summaries2();
     init_users4();
     init_users4();
-    init_apps2();
-    init_apps2();
+    init_apps3();
+    init_apps3();
     Analytics2 = /* @__PURE__ */ (() => {
       class Analytics3 extends APIResource {
         constructor() {
           super(...arguments);
           this.summaries = new Summaries2(this._client);
           this.users = new Users4(this._client);
-          this.apps = new Apps2(this._client);
-          this.connectors = new Connectors2(this._client);
-          this.plugins = new Plugins3(this._client);
+          this.apps = new Apps3(this._client);
+          this.connectors = new Connectors3(this._client);
+          this.plugins = new Plugins4(this._client);
           this.skills = new Skills3(this._client);
           this.artifacts = new Artifacts2(this._client);
         }
       }
       Analytics3.Summaries = Summaries2;
       Analytics3.Users = Users4;
-      Analytics3.Apps = Apps2;
-      Analytics3.Connectors = Connectors2;
-      Analytics3.Plugins = Plugins3;
+      Analytics3.Apps = Apps3;
+      Analytics3.Connectors = Connectors3;
+      Analytics3.Plugins = Plugins4;
       Analytics3.Skills = Skills3;
       Analytics3.Artifacts = Artifacts2;
       return Analytics3;
@@ -29733,8 +32460,8 @@ var init_permissions2 = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/resources/organization/rbac-roles/rbac-roles.mjs
-var RBACRoles2;
-var init_rbac_roles2 = __esm({
+var RBACRoles3;
+var init_rbac_roles3 = __esm({
   "node_modules/@anthropic-ai/sdk/resources/organization/rbac-roles/rbac-roles.mjs"() {
     init_resource();
     init_permissions2();
@@ -29742,8 +32469,8 @@ var init_rbac_roles2 = __esm({
     init_pagination();
     init_tracing();
     init_path();
-    RBACRoles2 = /* @__PURE__ */ (() => {
-      class RBACRoles3 extends APIResource {
+    RBACRoles3 = /* @__PURE__ */ (() => {
+      class RBACRoles4 extends APIResource {
         constructor() {
           super(...arguments);
           this.permissions = new Permissions2(this._client);
@@ -29801,8 +32528,8 @@ var init_rbac_roles2 = __esm({
           });
         }
       }
-      RBACRoles3.Permissions = Permissions2;
-      return RBACRoles3;
+      RBACRoles4.Permissions = Permissions2;
+      return RBACRoles4;
     })();
   }
 });
@@ -29966,11 +32693,11 @@ var init_service_accounts3 = __esm({
          * Create a service account.
          *
          * A service account is a named workload identity that federation rules target.
-         * `organization_role` is `developer` (default) or `admin`; a rule may only be
-         * created or retargeted to grant `org:admin` scope when the target's
-         * `organization_role` is `admin`. Creating an `admin`-role service account
-         * requires an interactive credential (a user OAuth token or a Console session) — a
-         * workload may only create `developer`-role service accounts.
+         * `organization_role` is `developer` (default) or `admin`. A token with
+         * `org:admin` scope can do only what the service account's roles allow. Creating
+         * an `admin`-role service account requires an interactive credential (a user OAuth
+         * token or a Console session) — a workload may only create `developer`-role
+         * service accounts.
          *
          * @throws {SandboxEgressRestrictedError}
          *
@@ -30750,7 +33477,7 @@ var init_service_accounts4 = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/resources/organization/workspaces/workspaces.mjs
-var KeyProfileMismatchError, StorageProfileMismatchError, UserProfileClearedError, WorkspaceMemberLimitExceededError, WorkspacePolicyViolationError, StorageAttachedDuringArchiveError, WorkspaceCreatedIncompleteError, Workspaces7;
+var BAAConfirmationRequiredError, KeyProfileMismatchError, StorageProfileMismatchError, UserProfileClearedError, WorkspaceMemberLimitExceededError, WorkspacePolicyViolationError, StorageAttachedDuringArchiveError, WorkspaceCreatedIncompleteError, Workspaces7;
 var init_workspaces7 = __esm({
   "node_modules/@anthropic-ai/sdk/resources/organization/workspaces/workspaces.mjs"() {
     init_resource();
@@ -30764,6 +33491,12 @@ var init_workspaces7 = __esm({
     init_pagination();
     init_tracing();
     init_path();
+    BAAConfirmationRequiredError = /* @__PURE__ */ (() => {
+      class BAAConfirmationRequiredError2 extends BadRequestError {
+      }
+      BAAConfirmationRequiredError2._errorName = "BAAConfirmationRequiredError";
+      return BAAConfirmationRequiredError2;
+    })();
     KeyProfileMismatchError = /* @__PURE__ */ (() => {
       class KeyProfileMismatchError2 extends BadRequestError {
       }
@@ -30867,6 +33600,7 @@ var init_workspaces7 = __esm({
         /**
          * Update Workspace
          *
+         * @throws {BAAConfirmationRequiredError}
          * @throws {ExternalKeyValidationFailedError}
          * @throws {ExternalKeyValidationTimedOutError}
          * @throws {KeyProfileMismatchError}
@@ -30914,7 +33648,15 @@ var init_workspaces7 = __esm({
             ...options,
             __span: startApiCallSpan(this._client, "anthropic.organization.workspaces.list", options, {
               route: "/v1/organizations/workspaces",
-              queryParams: ["after_id", "before_id", "ids", "include_archived", "include_default", "limit"]
+              queryParams: [
+                "after_id",
+                "before_id",
+                "ids",
+                "include_archived",
+                "include_default",
+                "limit",
+                "user_profile_ids"
+              ]
             })
           });
         }
@@ -30942,6 +33684,7 @@ var init_workspaces7 = __esm({
           });
         }
       }
+      Workspaces8.BAAConfirmationRequiredError = BAAConfirmationRequiredError;
       Workspaces8.KeyProfileMismatchError = KeyProfileMismatchError;
       Workspaces8.StorageProfileMismatchError = StorageProfileMismatchError;
       Workspaces8.UserProfileClearedError = UserProfileClearedError;
@@ -30980,8 +33723,8 @@ var init_organization2 = __esm({
     init_federation2();
     init_rbac_groups3();
     init_rbac_groups3();
-    init_rbac_roles2();
-    init_rbac_roles2();
+    init_rbac_roles3();
+    init_rbac_roles3();
     init_service_accounts3();
     init_service_accounts3();
     init_spend_limits2();
@@ -31036,7 +33779,7 @@ var init_organization2 = __esm({
           this.analytics = new Analytics2(this._client);
           this.spendLimits = new SpendLimits2(this._client);
           this.rbacGroups = new RBACGroups3(this._client);
-          this.rbacRoles = new RBACRoles2(this._client);
+          this.rbacRoles = new RBACRoles3(this._client);
         }
         /**
          * Retrieve information about the organization associated with the authenticated
@@ -31080,6 +33823,7 @@ var init_organization2 = __esm({
       Organization3.Users = Users3;
       Organization3.CannotRemoveLastMemberError = CannotRemoveLastMemberError;
       Organization3.Workspaces = Workspaces7;
+      Organization3.BAAConfirmationRequiredError = BAAConfirmationRequiredError;
       Organization3.KeyProfileMismatchError = KeyProfileMismatchError;
       Organization3.StorageProfileMismatchError = StorageProfileMismatchError;
       Organization3.UserProfileClearedError = UserProfileClearedError;
@@ -31089,12 +33833,13 @@ var init_organization2 = __esm({
       Organization3.WorkspaceCreatedIncompleteError = WorkspaceCreatedIncompleteError;
       Organization3.RateLimits = RateLimits3;
       Organization3.ComplianceSettings = ComplianceSettings2;
+      Organization3.ComplianceAPIInUseError = ComplianceAPIInUseError;
       Organization3.Analytics = Analytics2;
       Organization3.SpendLimits = SpendLimits2;
       Organization3.RBACGroups = RBACGroups3;
       Organization3.RBACGroupGrantsOwnerAccessError = RBACGroupGrantsOwnerAccessError;
       Organization3.RBACGroupOwnerAccessUnconfirmedError = RBACGroupOwnerAccessUnconfirmedError;
-      Organization3.RBACRoles = RBACRoles2;
+      Organization3.RBACRoles = RBACRoles3;
       return Organization3;
     })();
   }
@@ -31413,6 +34158,7 @@ var init_action_urls2 = __esm({
             { ...workspace_id != null ? { "anthropic-workspace-id": workspace_id } : void 0 },
             options?.headers
           ]),
+          __sensitiveProperties: [["url"]],
           __span: startApiCallSpan(this._client, "anthropic.user_profiles.action_urls.create", options, {
             route: "/v1/user_profiles/{user_profile_id}/action_urls",
             attributes: { "anthropic.user_profile.id": userProfileID }
@@ -31630,6 +34376,7 @@ var init_error_classes = __esm({
     init_beta3();
     init_messages3();
     init_api_keys2();
+    init_compliance_settings2();
     init_external_keys2();
     init_invites2();
     init_organization2();
@@ -31638,21 +34385,28 @@ var init_error_classes = __esm({
     init_user_profiles2();
     init_environments2();
     init_work();
+    init_connector_request_blocks();
     init_external_storage();
+    init_ip_allowlist();
     init_organization();
     init_users2();
+    init_eligibility_lists();
     init_rbac_groups3();
     init_workspaces7();
     init_claude_tag();
-    init_plugins2();
+    init_connector_requests();
+    init_connectors2();
+    init_plugins3();
     init_rbac_groups2();
     init_spend_limits();
     init_workspaces4();
+    init_project_tag_keys();
     init_managed_settings();
     ERROR_CODE_CLASSES = /* @__PURE__ */ new Map([
       ["400 already_member", AlreadyMemberError],
       ["400 approval_required", BetaApprovalRequiredError],
       ["400 available_tools_limit_exceeded", AvailableToolsLimitExceededError],
+      ["400 baa_confirmation_required", BAAConfirmationRequiredError],
       ["400 bundle_attachment_not_supported", BetaBundleAttachmentNotSupportedError],
       ["400 bundle_on_call", BetaBundleOnCallError],
       ["400 cannot_invite_emails_with_unverified_domains", CannotInviteEmailsWithUnverifiedDomainsError],
@@ -31665,6 +34419,8 @@ var init_error_classes = __esm({
       ["400 cmek_key_disabled", CMEKKeyDisabledError],
       ["400 cmek_key_network_blocked", CMEKKeyNetworkBlockedError],
       ["400 cmek_not_approved", BetaCMEKNotApprovedError],
+      ["400 cmek_not_ruled_out", BetaCMEKNotRuledOutError],
+      ["400 cmek_operation_unsupported", BetaCMEKOperationUnsupportedError],
       ["400 compaction_block_ambiguous", CompactionBlockAmbiguousError],
       ["400 compaction_block_misplaced", CompactionBlockMisplacedError],
       ["400 compaction_content_mismatch", CompactionContentMismatchError],
@@ -31673,6 +34429,13 @@ var init_error_classes = __esm({
       ["400 compaction_signature_invalid", CompactionSignatureInvalidError],
       ["400 compaction_too_many_tool_references", CompactionTooManyToolReferencesError],
       ["400 compaction_tool_changes_mismatch", CompactionToolChangesMismatchError],
+      ["400 compliance_api_in_use", ComplianceAPIInUseError],
+      ["400 connector_previously_removed", BetaConnectorPreviouslyRemovedError],
+      ["400 connector_request_approved", BetaConnectorRequestApprovedError],
+      ["400 connector_request_denied", BetaConnectorRequestDeniedError],
+      ["400 connector_requires_setup", BetaConnectorRequiresSetupError],
+      ["400 connector_unavailable", BetaConnectorUnavailableError],
+      ["400 document_text_limit_exceeded", DocumentTextLimitExceededError],
       ["400 email_domain_not_allowed", EmailDomainNotAllowedError],
       ["400 environment_archived", BetaEnvironmentArchivedError],
       ["400 external_key_in_workspace_policy", ExternalKeyInWorkspacePolicyError],
@@ -31689,11 +34452,22 @@ var init_error_classes = __esm({
       ["400 human_review_not_available", BetaHumanReviewNotAvailableError],
       ["400 human_review_on_with_external_storage", BetaHumanReviewOnWithExternalStorageError],
       ["400 image_dimensions_too_large", ImageDimensionsTooLargeError],
+      ["400 inference_geo_required", InferenceGeoRequiredError],
       ["400 invalid_config_type_change", BetaInvalidConfigTypeChangeError],
       ["400 invalid_metadata", BetaInvalidMetadataError],
       ["400 invalid_storage_arn", BetaInvalidStorageARNError],
+      ["400 invalid_tag_value", BetaInvalidTagValueError],
       ["400 invite_already_exists", InviteAlreadyExistsError],
+      ["400 ip_allowlist_cannot_remove_last_range", BetaIPAllowlistCannotRemoveLastRangeError],
+      ["400 ip_allowlist_duplicate_range", BetaIPAllowlistDuplicateRangeError],
+      ["400 ip_allowlist_range_too_broad", BetaIPAllowlistRangeTooBroadError],
+      ["400 ip_allowlist_too_many_changes", BetaIPAllowlistTooManyChangesError],
+      ["400 ip_allowlist_too_many_ranges", BetaIPAllowlistTooManyRangesError],
+      ["400 ip_allowlist_would_lock_out", BetaIPAllowlistWouldLockOutError],
       ["400 key_profile_mismatch", KeyProfileMismatchError],
+      ["400 legal_attestation_required", BetaLegalAttestationRequiredError],
+      ["400 media_download_failed", MediaDownloadFailedError],
+      ["400 media_processing_failed", MediaProcessingFailedError],
       ["400 org_api_key_limit_exceeded", OrgAPIKeyLimitExceededError],
       ["400 org_member_limit_exceeded", OrgMemberLimitExceededError],
       ["400 organization_not_eligible", BetaOrganizationNotEligibleError],
@@ -31702,34 +34476,51 @@ var init_error_classes = __esm({
       ["400 organization_type_not_supported", OrganizationTypeNotSupportedError],
       ["400 organization_url_fetch_disabled", OrganizationURLFetchDisabledError],
       ["400 parent_organization_required", ParentOrganizationRequiredError],
+      ["400 plugin_limit_exceeded", BetaPluginLimitExceededError],
+      ["400 plugin_not_available", BetaPluginNotAvailableError],
       ["400 provider_not_allowed", BetaProviderNotAllowedError],
       ["400 rbac_group_grants_owner_access", RBACGroupGrantsOwnerAccessError],
       ["400 rbac_group_order_limit_exceeded", BetaRBACGroupOrderLimitExceededError],
       ["400 rbac_group_owner_access_unconfirmed", RBACGroupOwnerAccessUnconfirmedError],
       ["400 region_not_supported", BetaRegionNotSupportedError],
       ["400 report_page_too_large", BetaReportPageTooLargeError],
+      ["400 repository_limit_exceeded", BetaRepositoryLimitExceededError],
+      ["400 repository_not_available", BetaRepositoryNotAvailableError],
+      ["400 repository_read_only", BetaRepositoryReadOnlyError],
+      ["400 repository_renamed", BetaRepositoryRenamedError],
       ["400 request_body_encoding_invalid", RequestBodyEncodingInvalidError],
       ["400 request_body_encoding_unsupported", RequestBodyEncodingUnsupportedError],
       ["400 request_body_timeout", BetaRequestBodyTimeoutError],
+      ["400 request_json_values_limit_exceeded", RequestJSONValuesLimitExceededError],
       ["400 scan_failed", BetaScanFailedError],
       ["400 settings_document_limit_exceeded", BetaSettingsDocumentLimitExceededError],
       ["400 settings_history_limit_exceeded", BetaSettingsHistoryLimitExceededError],
       ["400 slack_channel_set_up_settings_refused", BetaSlackChannelSetUpSettingsRefusedError],
       ["400 storage_attach_limit_reached", BetaStorageAttachLimitReachedError],
+      ["400 storage_capacity_reached", BetaStorageCapacityReachedError],
       ["400 storage_not_approved", BetaStorageNotApprovedError],
       ["400 storage_not_attachable", BetaStorageNotAttachableError],
       ["400 storage_profile_mismatch", StorageProfileMismatchError],
       ["400 storage_profile_still_required", BetaStorageProfileStillRequiredError],
       ["400 storage_quota_exceeded", StorageQuotaExceededError],
       ["400 storage_verification_failed", BetaStorageVerificationFailedError],
+      ["400 tag_key_archived", BetaTagKeyArchivedError],
+      ["400 tag_key_not_list", BetaTagKeyNotListError],
+      ["400 tag_value_archived", BetaTagValueArchivedError],
+      ["400 tag_value_not_on_list", BetaTagValueNotOnListError],
       ["400 thread_already_continued", ThreadAlreadyContinuedError],
       ["400 thread_continue_in_flight", ThreadContinueInFlightError],
       ["400 thread_fingerprint_mismatch", ThreadFingerprintMismatchError],
       ["400 thread_unsupported_request", ThreadUnsupportedRequestError],
+      ["400 too_many_connector_requests", BetaTooManyConnectorRequestsError],
+      ["400 too_many_connectors", BetaTooManyConnectorsError],
+      ["400 too_many_listed_tag_values", BetaTooManyListedTagValuesError],
       ["400 too_many_report_groups", BetaTooManyReportGroupsError],
+      ["400 too_many_unlisted_tag_values", BetaTooManyUnlistedTagValuesError],
       ["400 tool_name_conflict", ToolNameConflictError],
       ["400 tool_reference_unresolved", ToolReferenceUnresolvedError],
       ["400 transcripts_storage_required", BetaTranscriptsStorageRequiredError],
+      ["400 unknown_tag_key", BetaUnknownTagKeyError],
       ["400 unsupported_charset", BetaUnsupportedCharsetError],
       ["400 unsupported_region", BetaUnsupportedRegionError],
       ["400 user_profile_cleared", UserProfileClearedError],
@@ -31751,11 +34542,17 @@ var init_error_classes = __esm({
       ["403 compliance_configuration_restricted", BetaComplianceConfigurationRestrictedError],
       ["403 environment_create_disabled", BetaEnvironmentCreateDisabledError],
       ["403 environment_update_disabled", BetaEnvironmentUpdateDisabledError],
+      ["403 ip_allowlist_changes_disabled", BetaIPAllowlistChangesDisabledError],
+      ["403 ip_not_in_allowed_range", BetaIPNotInAllowedRangeError],
+      ["403 linked_billing_required", LinkedBillingRequiredError],
       ["403 organization_level_scoped_api_key_required", BetaOrganizationLevelScopedAPIKeyRequiredError],
+      ["403 remote_sessions_not_enabled", BetaRemoteSessionsNotEnabledError],
       ["403 sandbox_egress_restricted", SandboxEgressRestrictedError],
       ["403 spend_limits_admin_api_writes_not_enabled", BetaSpendLimitsAdminAPIWritesNotEnabledError],
       ["403 user_profile_billing_not_authorized", UserProfileBillingNotAuthorizedError],
       ["403 user_profile_not_billable", UserProfileNotBillableError],
+      ["404 eligibility_list_file_retired", BetaEligibilityListFileRetiredError],
+      ["404 eligibility_list_not_found", BetaEligibilityListNotFoundError],
       ["404 environment_not_found", BetaEnvironmentNotFoundError],
       ["404 file_expired", FileExpiredError],
       ["404 rbac_group_managed_settings_not_found", BetaRBACGroupManagedSettingsNotFoundError],
@@ -31766,6 +34563,8 @@ var init_error_classes = __esm({
       ["409 concurrent_membership_change", ConcurrentMembershipChangeError],
       ["409 external_key_changed", ExternalKeyChangedError],
       ["409 gcp_project_controlled_by_another_organization", BetaGCPProjectControlledByAnotherOrganizationError],
+      ["409 ip_allowlist_busy", BetaIPAllowlistBusyError],
+      ["409 ip_allowlist_version_mismatch", BetaIPAllowlistVersionMismatchError],
       ["409 plugin_name_taken", BetaPluginNameTakenError],
       ["409 scan_pending", BetaScanPendingError],
       ["409 skill_name_taken", BetaSkillNameTakenError],
@@ -31782,6 +34581,8 @@ var init_error_classes = __esm({
       ["429 enforced_spend_limit_reached", EnforcedSpendLimitReachedError],
       ["429 ramp_limit_exceeded", RampLimitExceededError],
       ["503 authorization_check_unavailable", BetaAuthorizationCheckUnavailableError],
+      ["503 block_not_recorded", BetaBlockNotRecordedError],
+      ["503 block_not_removed", BetaBlockNotRemovedError],
       ["503 change_outcome_unknown", ChangeOutcomeUnknownError],
       ["503 cmek_context_unavailable", CMEKContextUnavailableError],
       ["503 cmek_key_unreachable", CMEKKeyUnreachableError],
@@ -31857,15 +34658,15 @@ function redactSensitive(body) {
   }
   return null;
 }
-async function checkCredentialsFileSafety(path4, onWarn = (m) => console.warn(`anthropic-sdk: ${m}`)) {
+async function checkCredentialsFileSafety(path3, onWarn = (m) => console.warn(`anthropic-sdk: ${m}`)) {
   if (typeof process === "undefined" || process.platform === "win32")
     return;
-  const { fs: fs5 } = await Promise.resolve().then(() => (init_node(), node_exports));
-  let resolved = path4;
+  const { fs: fs4 } = await Promise.resolve().then(() => (init_node2(), node_exports));
+  let resolved = path3;
   let st;
   try {
-    resolved = await fs5.promises.realpath(path4);
-    st = await fs5.promises.stat(resolved);
+    resolved = await fs4.promises.realpath(path3);
+    st = await fs4.promises.stat(resolved);
   } catch {
     return;
   }
@@ -31881,26 +34682,26 @@ async function checkCredentialsFileSafety(path4, onWarn = (m) => console.warn(`a
   }
 }
 async function writeCredentialsFileAtomic(targetPath, data) {
-  const { fs: fs5, path: path4 } = await Promise.resolve().then(() => (init_node(), node_exports));
-  const dir = path4.dirname(targetPath);
-  await fs5.promises.mkdir(dir, { recursive: true, mode: 448 });
+  const { fs: fs4, path: path3 } = await Promise.resolve().then(() => (init_node2(), node_exports));
+  const dir = path3.dirname(targetPath);
+  await fs4.promises.mkdir(dir, { recursive: true, mode: 448 });
   const tmpPath = `${targetPath}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
   try {
-    const fh = await fs5.promises.open(tmpPath, "w", 384);
+    const fh = await fs4.promises.open(tmpPath, "w", 384);
     try {
       await fh.writeFile(JSON.stringify(data, null, 2));
       await fh.sync();
     } finally {
       await fh.close();
     }
-    await fs5.promises.rename(tmpPath, targetPath);
+    await fs4.promises.rename(tmpPath, targetPath);
   } catch (err) {
-    await fs5.promises.unlink(tmpPath).catch(() => {
+    await fs4.promises.unlink(tmpPath).catch(() => {
     });
     throw err;
   }
   try {
-    const dirFh = await fs5.promises.open(dir, "r");
+    const dirFh = await fs4.promises.open(dir, "r");
     try {
       await dirFh.sync();
     } finally {
@@ -31913,18 +34714,13 @@ async function readLimitedText(resp) {
   if (!resp.body) {
     return "";
   }
-  const reader = resp.body.getReader();
   const chunks = [];
   let received = 0;
-  for (; ; ) {
-    const { done, value } = await reader.read();
-    if (done)
-      break;
+  for await (const value of iterBody(resp.body)) {
     if (received + value.length > MAX_TOKEN_RESPONSE_BYTES) {
       const remaining = MAX_TOKEN_RESPONSE_BYTES - received;
       if (remaining > 0)
         chunks.push(value.subarray(0, remaining));
-      await reader.cancel();
       break;
     }
     chunks.push(value);
@@ -31947,6 +34743,7 @@ var GRANT_TYPE_JWT_BEARER, GRANT_TYPE_REFRESH_TOKEN, TOKEN_ENDPOINT, OAUTH_API_B
 var init_types = __esm({
   "node_modules/@anthropic-ai/sdk/lib/credentials/types.mjs"() {
     init_error();
+    init_shims();
     GRANT_TYPE_JWT_BEARER = "urn:ietf:params:oauth:grant-type:jwt-bearer";
     GRANT_TYPE_REFRESH_TOKEN = "refresh_token";
     TOKEN_ENDPOINT = "/v1/oauth/token";
@@ -32143,11 +34940,11 @@ var init_credentials2 = __esm({
         return null;
       }
       validateProfileName(profileName);
-      const { fs: fs5, path: path4 } = await Promise.resolve().then(() => (init_node(), node_exports));
-      const configPath = path4.join(rootConfigPath, "configs", `${profileName}.json`);
+      const { fs: fs4, path: path3 } = await Promise.resolve().then(() => (init_node2(), node_exports));
+      const configPath = path3.join(rootConfigPath, "configs", `${profileName}.json`);
       let configRaw;
       try {
-        configRaw = await fs5.promises.readFile(configPath, "utf-8");
+        configRaw = await fs4.promises.readFile(configPath, "utf-8");
       } catch (err) {
         if (err?.code !== "ENOENT") {
           throw new Error(`failed to read config file ${configPath}: ${err}`);
@@ -32204,37 +35001,37 @@ var init_credentials2 = __esm({
         return null;
       }
       validateProfileName(profileName);
-      const { path: path4 } = await Promise.resolve().then(() => (init_node(), node_exports));
-      return path4.join(rootConfigPath, "credentials", `${profileName}.json`);
+      const { path: path3 } = await Promise.resolve().then(() => (init_node2(), node_exports));
+      return path3.join(rootConfigPath, "credentials", `${profileName}.json`);
     };
     getRootConfigPath = async () => {
       if (!supportsLocalConfigFiles()) {
         return null;
       }
-      const { path: path4 } = await Promise.resolve().then(() => (init_node(), node_exports));
+      const { path: path3 } = await Promise.resolve().then(() => (init_node2(), node_exports));
       const configDir = readEnv("ANTHROPIC_CONFIG_DIR");
       if (configDir) {
         return configDir;
       }
-      const os3 = getPlatformHeaders()["X-Stainless-OS"];
-      if (os3 === "Windows") {
+      const os2 = getPlatformHeaders()["X-Stainless-OS"];
+      if (os2 === "Windows") {
         const appData = readEnv("APPDATA");
         if (appData) {
-          return path4.join(appData, "Anthropic");
+          return path3.join(appData, "Anthropic");
         }
         const userProfile = readEnv("USERPROFILE");
         if (userProfile) {
-          return path4.join(userProfile, "AppData", "Roaming", "Anthropic");
+          return path3.join(userProfile, "AppData", "Roaming", "Anthropic");
         }
         return null;
       }
       const xdgConfigHome = readEnv("XDG_CONFIG_HOME");
       if (xdgConfigHome) {
-        return path4.join(xdgConfigHome, "anthropic");
+        return path3.join(xdgConfigHome, "anthropic");
       }
       const home = readEnv("HOME");
       if (home) {
-        return path4.join(home, ".config", "anthropic");
+        return path3.join(home, ".config", "anthropic");
       }
       return null;
     };
@@ -32251,10 +35048,10 @@ var init_credentials2 = __esm({
       if (profileName) {
         return profileName;
       }
-      const { fs: fs5, path: path4 } = await Promise.resolve().then(() => (init_node(), node_exports));
-      const filePath = path4.join(rootConfigPath, "active_config");
+      const { fs: fs4, path: path3 } = await Promise.resolve().then(() => (init_node2(), node_exports));
+      const filePath = path3.join(rootConfigPath, "active_config");
       try {
-        return (await fs5.promises.readFile(filePath, "utf-8")).trim() || "default";
+        return (await fs4.promises.readFile(filePath, "utf-8")).trim() || "default";
       } catch (err) {
         if (err?.code !== "ENOENT") {
           throw new Error(`failed to read ${filePath}: ${err}`);
@@ -32266,21 +35063,21 @@ var init_credentials2 = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/lib/credentials/identity-token.mjs
-function identityTokenFromFile(path4) {
-  if (!path4) {
+function identityTokenFromFile(path3) {
+  if (!path3) {
     throw new AnthropicError("Identity token file path is empty");
   }
   return async () => {
-    const { fs: fs5 } = await Promise.resolve().then(() => (init_node(), node_exports));
+    const { fs: fs4 } = await Promise.resolve().then(() => (init_node2(), node_exports));
     let content;
     try {
-      content = await fs5.promises.readFile(path4, "utf-8");
+      content = await fs4.promises.readFile(path3, "utf-8");
     } catch (err) {
-      throw new AnthropicError(`Failed to read identity token file at ${path4}: ${err}`);
+      throw new AnthropicError(`Failed to read identity token file at ${path3}: ${err}`);
     }
     const token = content.trim();
     if (!token) {
-      throw new AnthropicError(`Identity token file at ${path4} is empty`);
+      throw new AnthropicError(`Identity token file at ${path3} is empty`);
     }
     return token;
   };
@@ -32331,6 +35128,8 @@ function oidcFederationProvider(config2) {
         body: JSON.stringify(body)
       });
     } catch (err) {
+      if (err instanceof APIConnectionError)
+        throw err;
       if (config2.baseURL.includes("@")) {
         throw new WorkloadIdentityError("Failed to reach token endpoint (the URL and the reason are left out because the URL may hold a password)");
       }
@@ -32361,6 +35160,7 @@ function oidcFederationProvider(config2) {
 var init_oidc_federation = __esm({
   "node_modules/@anthropic-ai/sdk/lib/credentials/oidc-federation.mjs"() {
     init_types();
+    init_error();
     init_time();
     init_version();
   }
@@ -32369,11 +35169,11 @@ var init_oidc_federation = __esm({
 // node_modules/@anthropic-ai/sdk/lib/credentials/user-oauth.mjs
 function userOAuthProvider(config2) {
   return async (opts) => {
-    const { fs: fs5 } = await Promise.resolve().then(() => (init_node(), node_exports));
+    const { fs: fs4 } = await Promise.resolve().then(() => (init_node2(), node_exports));
     await checkCredentialsFileSafety(config2.credentialsPath, config2.onSafetyWarning);
     let raw;
     try {
-      raw = await fs5.promises.readFile(config2.credentialsPath, "utf-8");
+      raw = await fs4.promises.readFile(config2.credentialsPath, "utf-8");
     } catch (err) {
       throw new WorkloadIdentityError(`Credentials file not found at ${config2.credentialsPath}: ${err}`);
     }
@@ -32415,6 +35215,8 @@ function userOAuthProvider(config2) {
         body: JSON.stringify(body)
       });
     } catch (err) {
+      if (err instanceof APIConnectionError)
+        throw err;
       if (config2.baseURL.includes("@")) {
         throw new WorkloadIdentityError("User OAuth refresh failed to reach token endpoint (the reason is left out because the URL may hold a password)");
       }
@@ -32447,6 +35249,7 @@ var init_user_oauth = __esm({
   "node_modules/@anthropic-ai/sdk/lib/credentials/user-oauth.mjs"() {
     init_credentials2();
     init_types();
+    init_error();
     init_time();
     init_version();
   }
@@ -32549,11 +35352,11 @@ function resolveIdentityTokenProvider(auth) {
 }
 function cachedExchangeProvider(exchange, credentialsPath, onCacheWriteError, onSafetyWarning) {
   return async (opts) => {
-    const { fs: fs5 } = await Promise.resolve().then(() => (init_node(), node_exports));
+    const { fs: fs4 } = await Promise.resolve().then(() => (init_node2(), node_exports));
     await checkCredentialsFileSafety(credentialsPath, onSafetyWarning);
     let existing;
     try {
-      const raw = await fs5.promises.readFile(credentialsPath, "utf-8");
+      const raw = await fs4.promises.readFile(credentialsPath, "utf-8");
       existing = JSON.parse(raw);
       const token = existing?.["access_token"];
       if (token && !opts?.forceRefresh) {
@@ -32592,112 +35395,6 @@ var init_credential_chain = __esm({
     init_identity_token();
     init_oidc_federation();
     init_user_oauth();
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/core/middleware.mjs
-function isFetchOriginError(err) {
-  return typeof err === "object" && err !== null && fetchOriginErrors.has(err);
-}
-function isRetryableError(err) {
-  const seen = /* @__PURE__ */ new Set();
-  while (typeof err === "object" && err !== null && !seen.has(err)) {
-    seen.add(err);
-    if (isFetchOriginError(err) || isAbortError(err) || err instanceof APIConnectionError || err instanceof RetryableError) {
-      return true;
-    }
-    err = err.cause;
-  }
-  return false;
-}
-function wrapFetchWithMiddleware(fetchFn, middleware, options, client) {
-  return async (url, init = {}) => {
-    if (middleware.length === 0) {
-      return fetchFn.call(void 0, url, init);
-    }
-    const headers = init.headers instanceof Headers ? init.headers : new Headers(init.headers);
-    const response = await applyMiddleware(fetchFn, middleware, options, client)({
-      ...init,
-      headers,
-      url: typeof url === "string" ? url : url instanceof URL ? url.href : url.url
-    });
-    if (response.bodyUsed || response.body?.locked) {
-      throw new AnthropicError("middleware consumed the response body; use response.clone() to inspect it, or return new Response(body, response) to consume and replace it");
-    }
-    return response;
-  };
-}
-function createMiddlewareContext(options, client) {
-  const cache = /* @__PURE__ */ new WeakMap();
-  return {
-    options,
-    // Resolved per chain, so changes to the client's `logLevel`/`logger`
-    // apply to subsequent requests.
-    logger: client ? loggerFor(client) : defaultLogger(),
-    parse(response) {
-      if (options?.stream && response.ok) {
-        return parseMiddlewareResponse(response, options, client);
-      }
-      let parsed = cache.get(response);
-      if (!parsed) {
-        parsed = parseMiddlewareResponse(response, options, client);
-        cache.set(response, parsed);
-      }
-      return parsed;
-    }
-  };
-}
-async function parseMiddlewareResponse(response, options, client) {
-  if (response.bodyUsed || response.body?.locked) {
-    throw new AnthropicError("cannot ctx.parse() a response whose body was already consumed; call ctx.parse() instead of reading the body, or read via response.clone()");
-  }
-  if (options?.stream && response.ok) {
-    return Stream.fromSSEResponse(response.clone(), new AbortController(), client);
-  }
-  if (response.status === 204) {
-    return null;
-  }
-  if (options?.__binaryResponse) {
-    return response;
-  }
-  const contentType = response.headers.get("content-type");
-  const mediaType = contentType?.split(";")[0]?.trim();
-  const isJSON = mediaType?.includes("application/json") || mediaType?.endsWith("+json");
-  if (isJSON) {
-    if (response.headers.get("content-length") === "0") {
-      return void 0;
-    }
-    return addResponseIDs(await response.clone().json(), response);
-  }
-  return await response.clone().text();
-}
-function applyMiddleware(fetchFn, middleware, options, client) {
-  let next = async ({ url, ...init }) => {
-    try {
-      return await fetchFn.call(void 0, url, init);
-    } catch (err) {
-      const error = castToError(err);
-      fetchOriginErrors.add(error);
-      throw error;
-    }
-  };
-  const ctx = createMiddlewareContext(options, client);
-  for (let i = middleware.length - 1; i >= 0; i--) {
-    const mw = middleware[i];
-    const nextInner = next;
-    next = async (request) => mw(request, nextInner, ctx);
-  }
-  return next;
-}
-var fetchOriginErrors;
-var init_middleware = __esm({
-  "node_modules/@anthropic-ai/sdk/core/middleware.mjs"() {
-    init_errors();
-    init_parse();
-    init_log();
-    init_error();
-    init_streaming();
-    fetchOriginErrors = /* @__PURE__ */ new WeakSet();
   }
 });
 
@@ -32866,12 +35563,16 @@ var init_client = __esm({
     init_tslib();
     init_values();
     init_sleep();
+    init_timeout();
     init_errors();
     init_detect_platform();
     init_request_signal();
     init_shims();
     init_request_options();
     init_tracing();
+    init_trace_headers();
+    init_request_state();
+    init_middleware();
     init_query();
     init_dist();
     init_version();
@@ -32879,9 +35580,7 @@ var init_client = __esm({
     init_error();
     init_types();
     init_token_cache();
-    init_tracing2();
     init_credential_chain();
-    init_middleware();
     init_pagination();
     init_uploads2();
     init_resources2();
@@ -32952,6 +35651,7 @@ var init_client = __esm({
          * @param {string | null | undefined} [opts.webhookKey=process.env['ANTHROPIC_WEBHOOK_SIGNING_KEY'] ?? null]
          * @param {string} [opts.baseURL=process.env['ANTHROPIC_BASE_URL'] ?? https://api.anthropic.com] - Override the default base URL for the API.
          * @param {number} [opts.timeout=10 minutes] - The maximum amount of time (in milliseconds) the client will wait for a response before timing out.
+         * @param {number | null} [opts.streamIdleTimeout=5 minutes] - The maximum amount of time (in milliseconds) that a stream can go without receiving any data.
          * @param {MergedRequestInit} [opts.fetchOptions] - Additional `RequestInit` options to be passed to `fetch` calls.
          * @param {Fetch} [opts.fetch] - Specify a custom `fetch` function implementation.
          * @param {number} [opts.maxRetries=2] - The maximum number of times the client will retry a request.
@@ -32992,6 +35692,7 @@ var init_client = __esm({
           this.baseURL = options.baseURL;
           this._baseURLIsExplicit = opts.__baseURLIsExplicit ?? !!baseURL;
           this.timeout = options.timeout ?? _a.DEFAULT_TIMEOUT;
+          this.streamIdleTimeout = options.streamIdleTimeout === void 0 ? 3e5 : options.streamIdleTimeout;
           this.logger = options.logger ?? console;
           this.logLevel = defaultLogLevel;
           this.logLevel = parseLogLevel(options.logLevel, "ClientOptions.logLevel", loggerFor(this)) ?? parseLogLevel(readEnv("ANTHROPIC_LOG"), "process.env['ANTHROPIC_LOG']", loggerFor(this)) ?? defaultLogLevel;
@@ -33117,9 +35818,23 @@ var init_client = __esm({
          * a minted token is shared across requests, so attributing the exchange
          * to any one request's per-request middleware would be arbitrary. For the
          * same reason, `ctx.options` is undefined for these requests.
+         *
+         * A failure of the underlying `fetch` is raised as an `APIConnectionError`.
          */
         _credentialsFetch() {
-          return wrapFetchWithMiddleware(this.fetch, this.middleware, void 0, this);
+          const fetch2 = async (url, init) => {
+            try {
+              return await this.fetch.call(void 0, url, { ...this.fetchOptions, ...init });
+            } catch (err) {
+              const error = castToError(err);
+              throw new APIConnectionError({
+                message: `Failed to reach token endpoint: ${describeFetchFailure(error)}`,
+                // Some runtimes quote the URL in the error, and it may hold a password.
+                cause: String(url).includes("@") ? void 0 : error
+              });
+            }
+          };
+          return wrapFetchWithMiddleware(fetch2, this.middleware, void 0, this);
         }
         _makeTokenCache(provider) {
           return new TokenCache(provider, (err) => {
@@ -33156,6 +35871,7 @@ var init_client = __esm({
             ...this._baseURLIsExplicit ? { baseURL: this.baseURL } : {},
             maxRetries: this.maxRetries,
             timeout: this.timeout,
+            streamIdleTimeout: this.streamIdleTimeout,
             logger: this.logger,
             logLevel: this.logLevel,
             fetch: this.fetch,
@@ -33289,9 +36005,9 @@ var init_client = __esm({
           }
           return APIError.generate(status, error, message, headers, options);
         }
-        buildURL(path4, query, defaultBaseURL) {
+        buildURL(path3, query, defaultBaseURL) {
           const baseURL = !__classPrivateFieldGet(this, _BaseAnthropic_instances, "m", _BaseAnthropic_baseURLOverridden).call(this) && defaultBaseURL || this.baseURL;
-          const url = isAbsoluteURL(path4) ? new URL(path4) : new URL(baseURL + (baseURL.endsWith("/") && path4.startsWith("/") ? path4.slice(1) : path4));
+          const url = isAbsoluteURL(path3) ? new URL(path3) : new URL(baseURL + (baseURL.endsWith("/") && path3.startsWith("/") ? path3.slice(1) : path3));
           const defaultQuery = this.defaultQuery();
           const pathQuery = Object.fromEntries(url.searchParams);
           if (!isEmptyObj(defaultQuery) || !isEmptyObj(pathQuery)) {
@@ -33348,16 +36064,13 @@ var init_client = __esm({
         /**
          * Internal {@link Middleware} composed innermost in the chain — inside both
          * client-level and per-request middleware, immediately around the underlying
-         * `fetch`. Subclasses for third-party backends override this to adapt the
-         * canonical Anthropic-shaped request to the backend's wire shape (URL/body
-         * rewriting, request signing) and to normalize the wire response back to the
-         * canonical shape (e.g. AWS EventStream to SSE).
+         * `fetch`. Subclasses for other backends override this to adapt the
+         * canonical request to the backend's wire shape (URL/body rewriting, request
+         * signing) and to normalize the wire response back to the canonical shape.
          *
-         * Running inside the user's middleware means user middleware always observes
-         * canonical Anthropic-shaped traffic, and the adaptation re-runs (e.g.
-         * re-signs) on every `next()` invocation, covering whatever the middleware
-         * mutated. It does not see the trace-context headers of a traced call: see
-         * {@link prepareRequest}.
+         * The adaptation re-runs (e.g. re-signs) on every `next()` invocation,
+         * covering whatever the user's middleware mutated. It does not see the
+         * trace-context headers of a traced call: see {@link prepareRequest}.
          *
          * Errors thrown here follow the middleware error policy: they propagate to
          * the caller as-is — no retries, no `APIConnectionError` wrapping — unless
@@ -33367,27 +36080,28 @@ var init_client = __esm({
         backendMiddleware() {
           return [];
         }
-        get(path4, opts) {
-          return this.methodRequest("get", path4, opts);
+        get(path3, opts) {
+          return this.methodRequest("get", path3, opts);
         }
-        post(path4, opts) {
-          return this.methodRequest("post", path4, opts);
+        post(path3, opts) {
+          return this.methodRequest("post", path3, opts);
         }
-        patch(path4, opts) {
-          return this.methodRequest("patch", path4, opts);
+        patch(path3, opts) {
+          return this.methodRequest("patch", path3, opts);
         }
-        put(path4, opts) {
-          return this.methodRequest("put", path4, opts);
+        put(path3, opts) {
+          return this.methodRequest("put", path3, opts);
         }
-        delete(path4, opts) {
-          return this.methodRequest("delete", path4, opts);
+        delete(path3, opts) {
+          return this.methodRequest("delete", path3, opts);
         }
-        methodRequest(method, path4, opts) {
+        methodRequest(method, path3, opts) {
           return this.request(Promise.resolve(opts).then((opts2) => {
-            return { method, path: path4, ...opts2 };
+            return { method, path: path3, ...opts2 };
           }));
         }
         request(options, remainingRetries = null) {
+          options = Promise.resolve(options).then((options2) => ({ ...options2 }));
           if (!this._tracer) {
             return new APIPromise(this, this.makeRequest(options, remainingRetries, void 0));
           }
@@ -33412,7 +36126,7 @@ var init_client = __esm({
          */
         async insideCallSpan(span, options, request) {
           try {
-            return await context.with(trace.setSpan(context.active(), span), request);
+            return await contextManager().with(trace.setSpan(contextManager().active(), span), request);
           } catch (error) {
             const result = { status: "error", options, error };
             guardTracing(this, () => endApiCallSpan(span, result));
@@ -33444,22 +36158,22 @@ var init_client = __esm({
             throw new APIUserAbortError();
           }
           const controller = new AbortController();
-          const response = await this.fetchWithTimeout(url, req, timeout, controller, options, {
-            requestLogID,
-            retryOfRequestLogID
-          }).catch(castToError);
+          let bodyTimeout = timeout;
+          const onFetched = (ms) => bodyTimeout = timeout - ms;
+          const response = await this.fetchWithTimeout(url, req, timeout, controller, options, { requestLogID, retryOfRequestLogID }, onFetched).catch(castToError);
           const headersTime = Date.now();
+          if (continuedCalls.has(options))
+            retriesRemaining = 0;
           if (response instanceof globalThis.Error) {
             releaseRequestSignal(controller);
             const retryMessage = `retrying, ${retriesRemaining} attempts remaining`;
             if (options.signal?.aborted) {
               throw new APIUserAbortError();
             }
-            const isTimeout = isAbortError(response) || /timed? ?out/i.test(String(response) + ("cause" in response ? String(response.cause) : ""));
-            const hasMiddleware = this.middleware.length > 0 || !!options.middleware?.length || this.backendMiddleware().length > 0;
-            if (hasMiddleware && !isTimeout && !isRetryableError(response)) {
-              loggerFor(this).info(`[${requestLogID}] middleware error (not retryable)`);
-              debugLogRequestDetails(loggerFor(this), `[${requestLogID}] middleware error (not retryable)`, {
+            const isTimeout = isAbortError(response) || isFetchOriginError(response) && /timed? ?out/i.test(String(response) + ("cause" in response ? String(response.cause) : ""));
+            if (continuedCalls.has(options) || !isTimeout && !isRetryableError(response)) {
+              loggerFor(this).info(`[${requestLogID}] error (not retryable)`);
+              debugLogRequestDetails(loggerFor(this), `[${requestLogID}] error (not retryable)`, {
                 retryOfRequestLogID,
                 url,
                 durationMs: headersTime - startTime,
@@ -33489,7 +36203,7 @@ var init_client = __esm({
               const waited = controller.signal.aborted ? ` after ${timeout / 1e3}s` : "";
               throw new APIConnectionTimeoutError({ message: `Request to ${host} timed out${waited}` });
             }
-            if (hasMiddleware && !isFetchOriginError(response)) {
+            if (!isFetchOriginError(response)) {
               throw response;
             }
             throw new APIConnectionError({
@@ -33521,7 +36235,7 @@ var init_client = __esm({
             }
             const retryMessage = shouldRetry ? `error; no more retries left` : `error; not retryable`;
             loggerFor(this).info(`${responseInfo} - ${retryMessage}`);
-            const errText = await response.text().catch((err2) => castToError(err2).message);
+            const errText = await withTimeout(response.text(), bodyTimeout, controller, "Timed out reading the response body.").catch((err2) => castToError(err2).message);
             const errJSON = safeJSON(errText);
             const errMessage = errJSON ? void 0 : errText;
             debugLogRequestDetails(loggerFor(this), `[${requestLogID}] response error (${retryMessage})`, {
@@ -33546,7 +36260,7 @@ var init_client = __esm({
           });
           const retries = retriesRemaining;
           let resend;
-          const resent = new Promise((resolve2) => resend = resolve2).then(() => {
+          const resent = new Promise((resolve) => resend = resolve).then(() => {
             loggerFor(this).info(`[${requestLogID}] connection failed while reading the response - retrying, ${retries} attempts remaining`);
             const request = () => this.retryRequest(options, retries, retryOfRequestLogID ?? requestLogID, span);
             return span ? this.insideCallSpan(span, options, request) : request();
@@ -33563,12 +36277,14 @@ var init_client = __esm({
             requestLogID,
             retryOfRequestLogID,
             startTime,
+            bodyTimeout,
+            streamIdleTimeout: options.streamIdleTimeout === void 0 ? this.streamIdleTimeout : options.streamIdleTimeout,
             errorOptions,
             retry
           };
         }
-        getAPIList(path4, Page2, opts) {
-          return this.requestAPIList(Page2, opts && "then" in opts ? opts.then((opts2) => ({ method: "get", path: path4, ...opts2 })) : { method: "get", path: path4, ...opts });
+        getAPIList(path3, Page2, opts) {
+          return this.requestAPIList(Page2, opts && "then" in opts ? opts.then((opts2) => ({ method: "get", path: path3, ...opts2 })) : { method: "get", path: path3, ...opts });
         }
         requestAPIList(Page2, options) {
           if (!this._tracer) {
@@ -33578,7 +36294,7 @@ var init_client = __esm({
           const request = this.makeTracedRequest(options, null);
           return new PagePromise(this, request, Page2);
         }
-        async fetchWithTimeout(url, init, ms, controller, requestOptions, logCtx) {
+        async fetchWithTimeout(url, init, ms, controller, requestOptions, logCtx, onFetched) {
           const { signal, method, ...options } = init || {};
           const abort = this._makeAbort(controller);
           if (signal) {
@@ -33596,12 +36312,28 @@ var init_client = __esm({
             fetchOptions.method = method.toUpperCase();
           }
           const baseFetch = this.fetch;
-          const timedFetch = async (innerUrl, innerInit) => {
-            const timeout = setTimeout(abort, ms);
+          let attempt = controller;
+          attemptAborts.set(controller.signal, abort);
+          const timedFetch = async (innerUrl, innerInit = {}) => {
+            attempt = controller;
+            let abortAttempt = attemptAborts.get(innerInit.signal) ?? abort;
+            if (innerInit.signal === controller.signal) {
+              attempt = new AbortController();
+              abortAttempt = this._makeAbort(attempt);
+              if (controller.signal.aborted)
+                abortAttempt();
+              controller.signal.addEventListener("abort", abortAttempt, { once: true });
+              innerInit = { ...innerInit, signal: attempt.signal };
+            }
+            const timeout = setTimeout(abortAttempt, ms);
+            const fetchStart = performance.now();
             try {
               return await baseFetch.call(void 0, innerUrl, innerInit);
+            } catch (err) {
+              throw toFetchOriginError(err);
             } finally {
               clearTimeout(timeout);
+              onFetched?.(performance.now() - fetchStart);
             }
           };
           const innerFetch = requestOptions === void 0 ? timedFetch : (async (innerUrl, innerInit = {}) => {
@@ -33634,7 +36366,12 @@ var init_client = __esm({
           const requestMiddleware = requestOptions?.middleware;
           const backendMiddleware = requestOptions?.__span ? this.backendMiddleware().map(withoutTraceHeaders) : this.backendMiddleware();
           const allMiddleware = requestMiddleware?.length || backendMiddleware.length ? [...this.middleware, ...requestMiddleware ?? [], ...backendMiddleware] : this.middleware;
-          return await wrapFetchWithMiddleware(innerFetch, allMiddleware, requestOptions, this)(url, fetchOptions);
+          const send = wrapFetchWithMiddleware(innerFetch, requestOptions?.__middleware ?? allMiddleware, requestOptions, this);
+          return await send(url, fetchOptions).catch((err) => {
+            if (attempt.signal.aborted)
+              abort();
+            throw err;
+          });
         }
         async shouldRetry(response, options) {
           const flags = this._authFlags(options);
@@ -33702,14 +36439,14 @@ var init_client = __esm({
         }
         async buildRequest(inputOptions, { retryCount = 0 } = {}) {
           const options = { ...inputOptions };
-          const { method, path: path4, query, defaultBaseURL } = options;
+          const { method, path: path3, query, defaultBaseURL } = options;
           if (this._authState.resolution) {
             await this._authState.resolution;
           }
           if (!this._baseURLIsExplicit && this._authState.baseURL && this.baseURL !== this._authState.baseURL) {
             this.baseURL = this._authState.baseURL;
           }
-          const url = this.buildURL(path4, query, defaultBaseURL);
+          const url = this.buildURL(path3, query, defaultBaseURL);
           if ("timeout" in options)
             validatePositiveInteger("timeout", options.timeout);
           options.timeout = options.timeout ?? this.timeout;
@@ -33847,7 +36584,10 @@ var init_client = __esm({
       Anthropic2.CompactionSignatureInvalidError = CompactionSignatureInvalidError;
       Anthropic2.CompactionTooManyToolReferencesError = CompactionTooManyToolReferencesError;
       Anthropic2.CompactionToolChangesMismatchError = CompactionToolChangesMismatchError;
+      Anthropic2.DocumentTextLimitExceededError = DocumentTextLimitExceededError;
       Anthropic2.ImageDimensionsTooLargeError = ImageDimensionsTooLargeError;
+      Anthropic2.MediaDownloadFailedError = MediaDownloadFailedError;
+      Anthropic2.MediaProcessingFailedError = MediaProcessingFailedError;
       Anthropic2.ThreadAlreadyContinuedError = ThreadAlreadyContinuedError;
       Anthropic2.ThreadContinueInFlightError = ThreadContinueInFlightError;
       Anthropic2.ThreadFingerprintMismatchError = ThreadFingerprintMismatchError;
@@ -33876,6 +36616,8 @@ var init_client = __esm({
       Anthropic2.ChangeOutcomeUnknownError = ChangeOutcomeUnknownError;
       Anthropic2.Beta = Beta;
       Anthropic2.BetaCMEKNotApprovedError = BetaCMEKNotApprovedError;
+      Anthropic2.BetaCMEKNotRuledOutError = BetaCMEKNotRuledOutError;
+      Anthropic2.BetaCMEKOperationUnsupportedError = BetaCMEKOperationUnsupportedError;
       Anthropic2.BetaExternalKeyNotFoundError = BetaExternalKeyNotFoundError;
       Anthropic2.BetaExternalKeyProviderMismatchError = BetaExternalKeyProviderMismatchError;
       Anthropic2.BetaGCPProjectNotVerifiedError = BetaGCPProjectNotVerifiedError;
@@ -33884,21 +36626,26 @@ var init_client = __esm({
       Anthropic2.BetaRequestBodyTimeoutError = BetaRequestBodyTimeoutError;
       Anthropic2.BetaStorageNotApprovedError = BetaStorageNotApprovedError;
       Anthropic2.BetaUnsupportedCharsetError = BetaUnsupportedCharsetError;
+      Anthropic2.BetaIPNotInAllowedRangeError = BetaIPNotInAllowedRangeError;
+      Anthropic2.BetaRemoteSessionsNotEnabledError = BetaRemoteSessionsNotEnabledError;
       Anthropic2.BetaGCPProjectControlledByAnotherOrganizationError = BetaGCPProjectControlledByAnotherOrganizationError;
       Anthropic2.BetaStorageInUseError = BetaStorageInUseError;
       Anthropic2.ClaudeCodeKeyCreatorNotMemberError = ClaudeCodeKeyCreatorNotMemberError;
       Anthropic2.ClaudeCodeVersionTooOldError = ClaudeCodeVersionTooOldError;
       Anthropic2.CMEKKeyDisabledError = CMEKKeyDisabledError;
       Anthropic2.CMEKKeyNetworkBlockedError = CMEKKeyNetworkBlockedError;
+      Anthropic2.InferenceGeoRequiredError = InferenceGeoRequiredError;
       Anthropic2.OrganizationOnHoldError = OrganizationOnHoldError;
       Anthropic2.OrganizationTypeNotSupportedError = OrganizationTypeNotSupportedError;
       Anthropic2.OrganizationURLFetchDisabledError = OrganizationURLFetchDisabledError;
       Anthropic2.ParentOrganizationRequiredError = ParentOrganizationRequiredError;
       Anthropic2.RequestBodyEncodingInvalidError = RequestBodyEncodingInvalidError;
       Anthropic2.RequestBodyEncodingUnsupportedError = RequestBodyEncodingUnsupportedError;
+      Anthropic2.RequestJSONValuesLimitExceededError = RequestJSONValuesLimitExceededError;
       Anthropic2.WorkspaceHumanReviewDisabledError = WorkspaceHumanReviewDisabledError;
       Anthropic2.LinkedOrganizationBillingUnavailableError = LinkedOrganizationBillingUnavailableError;
       Anthropic2.LinkedOrganizationSpendLimitReachedError = LinkedOrganizationSpendLimitReachedError;
+      Anthropic2.LinkedBillingRequiredError = LinkedBillingRequiredError;
       Anthropic2.SandboxEgressRestrictedError = SandboxEgressRestrictedError;
       Anthropic2.RequestBodyTooLargeAfterDecodingError = RequestBodyTooLargeAfterDecodingError;
       Anthropic2.ContractSpendLimitReachedError = ContractSpendLimitReachedError;
