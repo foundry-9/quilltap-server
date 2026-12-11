@@ -6,6 +6,12 @@
 
 > **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
 
+#### Carina caps an answer's length and sets aside gibberish
+
+- Fixed: a Carina answer used the answerer's connection profile as it stood, so a profile tuned for long roleplay turns (a high temperature and a Max Tokens in the hundreds of thousands) could let the model run for minutes, come apart into word salad that mixed alphabets inside words, and post tens of kilobytes of it as the answer. The Salon turn waited behind it, and the answerer formed memories from it. The Carina call now caps Max Tokens at 8,192; a profile set lower keeps its own value, the profile itself is not changed, and its other settings pass through.
+- Added: a coherence check on the finished answer. A reply in which words switch writing system partway (Latin with Cyrillic, Gujarati, Arabic and so on inside one word) in any 600-character stretch, or whose last 300 words repeat the same runs, is not posted and forms no memory. Prospero reports it instead: "(name) was unable to respond — the reply dissolved into gibberish and was set aside unposted; a lower temperature on its connection profile usually cures this", or "…fell into a loop…". Latin with CJK and Latin with Greek inside one word are allowed (Japanese and Chinese runs, technical terms), as are code blocks, inline code and URLs. Checked against 6,206 stored replies in one instance: it flagged the four that had come apart and no others. Salad that stays in one alphabet is not caught; the length cap bounds it. `@Brahma` answers are not checked.
+- Tests: `lib/services/carina/__tests__/answer-guards.test.ts`; two cases in `lib/services/carina/__tests__/carina.service.test.ts`.
+- Docs: `help/carina.md`, `docs/developer/rules/salon-turn.md`.
 #### Docs: the 4.17.0 release notes draft
 
 - Added `docs/releases/4.17.0.md` as a draft (`draft: true`), current through stage 11a of the 4.17 refactor. Repairs counts 92 closed bugs, #620 included.
