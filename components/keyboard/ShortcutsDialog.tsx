@@ -71,16 +71,16 @@ export function ShortcutsDialog({ isOpen, onClose }: { isOpen: boolean; onClose:
           const defs = all.filter((def) => def.scope === scope)
           if (defs.length === 0) return null
           return (
-            <section key={scope} aria-labelledby={`qt-shortcuts-${scope}`}>
-              <h3 id={`qt-shortcuts-${scope}`} className="qt-heading-4">{heading}</h3>
+            <section key={scope} aria-labelledby={`shortcuts-heading-${scope}`}>
+              <h3 id={`shortcuts-heading-${scope}`} className="qt-heading-4">{heading}</h3>
               <p className="qt-text-xs mb-1">{where}</p>
               <ShortcutRows defs={defs} mac={mac} />
             </section>
           )
         })}
         {older.length > 0 && (
-          <section aria-labelledby="qt-shortcuts-older">
-            <h3 id="qt-shortcuts-older" className="qt-heading-4">{OLDER_SHORTCUTS_HEADING}</h3>
+          <section aria-labelledby="shortcuts-heading-older">
+            <h3 id="shortcuts-heading-older" className="qt-heading-4">{OLDER_SHORTCUTS_HEADING}</h3>
             <p className="qt-text-xs mb-1">{OLDER_SHORTCUTS_NOTE}</p>
             <ShortcutRows defs={older} mac={mac} older />
           </section>
