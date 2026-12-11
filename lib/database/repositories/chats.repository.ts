@@ -43,7 +43,7 @@ import { ChatImpersonationOps } from './chats-impersonation.ops';
 import { ChatTokenTrackingOps, CHAT_USAGE_AGGREGATE_FIELDS } from './chats-tokens.ops';
 import type { UsageTally } from '@/lib/llm/profile-usage';
 import { ChatMessagesOps, ChatMessageRowSchema } from './chats-messages.ops';
-import { ChatSearchReplaceOps, type GlobalMessageSearchHit, type MessageReplaceOptions, type FindChatIdsWithMessageTextOptions } from './chats-search.ops';
+import { ChatSearchReplaceOps, type GlobalMessageSearchFilters, type GlobalMessageSearchHit, type MessageReplaceOptions, type FindChatIdsWithMessageTextOptions } from './chats-search.ops';
 import type { MessageReplaceCounts } from '@/lib/search-replace/message-plan';
 
 /**
@@ -841,9 +841,10 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
   async searchMessagesGlobal(
     chatIds: string[],
     searchText: string,
-    limit?: number
+    limit?: number,
+    filters?: GlobalMessageSearchFilters
   ): Promise<GlobalMessageSearchHit[]> {
-    return this.searchOps.searchMessagesGlobal(chatIds, searchText, limit);
+    return this.searchOps.searchMessagesGlobal(chatIds, searchText, limit, filters);
   }
 
   // ============================================================================
