@@ -155,6 +155,8 @@ Max Tokens and Top P are sent on every kind of reply, including the first reply 
 - **Model Class** groups models by capability and shows a tier. It is used when Quilltap picks a stand-in from your other profiles (see "Fallback" below). Auto-Configure sets it for you.
 - **Max Context (tokens)** overrides the model's context window, which is the amount of text (the conversation, memories and instructions together) the model can read at once. Leave it blank to use the provider's figure.
 
+When Max Context is blank, Quilltap looks the window up in this order and uses the first figure it finds: the provider plugin's figure for that exact model, then Quilltap's own table of older models, then the plugin's figure for the provider as a whole, then Quilltap's figure for the provider, and finally 8,192 tokens. The model name must match an entry exactly, apart from capital letters, a `:latest` tag on an Ollama model (`mistral:latest` is the same model as `mistral`), and a vendor prefix such as `openai/`. A longer or dated name, such as `gpt-4o-2024-08-06`, is not taken to be the shorter entry, so it gets the provider's figure. If the window Quilltap uses is wrong for your model, fill in Max Context.
+
 ## Edit or delete a profile
 
 To edit, click the profile's row on its provider card, or **Edit** in the **By kind** list. Change what you need and click **Update Profile**. A change affects future messages, not earlier ones.

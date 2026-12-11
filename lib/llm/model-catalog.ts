@@ -24,13 +24,18 @@
  *    Used for context and output only (plus tool / image support when the
  *    profile's provider *is* OpenRouter): what OpenRouter's route supports is
  *    not evidence about another provider's.
+ * 4. **The host's per-model tables** (`findHostModelFacts`,
+ *    `model-context-data.ts`). Provider-wide figures come after these in the
+ *    one order (profile-kernel spec §5.11), but they are not facts about the
+ *    model, so Auto-Configure's estimate stands in for them here.
+ *
+ * Every table is searched with `findModelEntry` (`model-entry.ts`).
  *
  * @module llm/model-catalog
  */
 
 import { createHash } from 'crypto'
 import type { ModelInfo } from '@quilltap/plugin-sdk'
-import type { Provider } from '@/lib/schemas/types'
 import {
   getConfigRequirements,
   getProviderMetadata,
@@ -39,11 +44,12 @@ import {
   hasModelCatalog,
 } from '@/lib/plugins/provider-registry'
 import { findOpenRouterPublicModel, getPricingCache } from '@/lib/llm/pricing-fetcher'
-import { FALLBACK_PRICING } from '@/lib/llm/pricing'
 import { providerRequiresApiKey } from '@/lib/llm/api-key-support'
 import { CATALOG_LOOKUP_TIMEOUT_MS } from '@/lib/llm/output-ceiling'
 import { processSingleton } from '@/lib/utils/process-singleton'
 import { createSingleFlight } from '@/lib/utils/single-flight'
+import { findModelEntry, withoutLatestTag } from '@/lib/llm/model-entry'
+import { findHostModelFacts } from '@/lib/llm/model-context-data'
 import { describeToolReliability, observeToolReliability, type ToolReliabilitySummary } from '@/lib/llm/tool-reliability'
 import { logger } from '@/lib/logger'
 import { withTimeout } from '@/lib/promise-timeout'
@@ -57,6 +63,7 @@ export type ModelFactSourceKind =
   | 'provider-catalog'
   | 'plugin-table'
   | 'openrouter-public'
+  | 'host-table'
   | 'derived'
   | 'estimated'
   | 'default'
@@ -195,42 +202,6 @@ export async function lookupLiveModelEntry(
   return findModelEntry(live, query.modelName) ?? null
 }
 
-/**
- * A model id without Ollama's default tag: `name:latest` is the model `name`.
- * Only `:latest` is dropped — `mistral:7b` is not `mistral`, and the two can
- * differ in what they support.
- */
-function withoutLatestTag(id: string): string {
-  return id.endsWith(':latest') ? id.slice(0, -':latest'.length) : id
-}
-
-/**
- * Find a model in a list by the id a profile names: exact, then
- * case-insensitive, then case-insensitive with `:latest` read as no tag
- * (`mistral` ≡ `mistral:latest`), then the part after a `vendor/` prefix when
- * exactly one entry has it.
- */
-export function findModelEntry<T extends { id: string }>(models: readonly T[], modelName: string): T | undefined {
-  const exact = models.find(m => m.id === modelName)
-  if (exact) return exact
-
-  const wanted = modelName.trim().toLowerCase()
-  const folded = models.find(m => m.id.toLowerCase() === wanted)
-  if (folded) return folded
-
-  const wantedUntagged = withoutLatestTag(wanted)
-  const untagged = models.find(m => withoutLatestTag(m.id.toLowerCase()) === wantedUntagged)
-  if (untagged) return untagged
-
-  const bare = (id: string) => {
-    const lower = withoutLatestTag(id.toLowerCase())
-    return lower.slice(lower.lastIndexOf('/') + 1)
-  }
-  const wantedBare = bare(wanted)
-  const byBare = models.filter(m => bare(m.id) === wantedBare)
-  return byBare.length === 1 ? byBare[0] : undefined
-}
-
 function positiveInt(value: unknown): number | undefined {
   const n = typeof value === 'number' ? value : Number(value)
   return Number.isFinite(n) && n > 0 ? Math.round(n) : undefined
@@ -354,6 +325,24 @@ export async function lookupModelFacts(query: ModelFactsQuery): Promise<ModelFac
     }
   }
 
+  // 4. The host's per-model tables. Provider-wide figures (the plugin's
+  // `defaultContextWindow`, the host's per-provider table) are not facts
+  // about this model, so they are left to Auto-Configure's estimate.
+  const host = findHostModelFacts(query.provider, query.modelName)
+  if (host) {
+    absorb(
+      facts,
+      {
+        maxContext: host.contextWindow,
+        maxTokens: host.maxOutputTokens,
+        supportsTools: host.supportsTools,
+        supportsImages: host.supportsImages,
+      },
+      { kind: 'host-table', label: "Quilltap's built-in model table" },
+      ['maxContext', 'maxTokens', 'supportsTools', 'supportsImages']
+    )
+  }
+
   logger.debug('[ModelCatalog] Facts gathered', {
     provider: query.provider,
     modelName: query.modelName,
@@ -472,7 +461,7 @@ export interface NativeToolSupport {
  *    provider.
  * 4. The plugin's static model table.
  * 5. The OpenRouter pricing cache (OpenRouter only).
- * 6. The host's `FALLBACK_PRICING` table (exact id).
+ * 6. The host's per-model tables (`findHostModelFacts`: `FALLBACK_PRICING`).
  * 7. Native.
  *
  * The LLM logs' observed reliability is not read here: that costs a read of
@@ -551,10 +540,10 @@ export async function resolveNativeToolSupport(query: NativeToolSupportQuery): P
     return answer(true, 'default')
   }
 
-  // 6. The host's fallback table.
-  const fallback = FALLBACK_PRICING[query.provider as Provider]?.find(m => m.modelId === query.modelName)
-  if (fallback) {
-    return answer(fallback.supportsTools ?? true, 'fallback-table')
+  // 6. The host's per-model tables (`FALLBACK_PRICING`).
+  const hostTools = findHostModelFacts(query.provider, query.modelName)?.supportsTools
+  if (typeof hostTools === 'boolean') {
+    return answer(hostTools, 'fallback-table')
   }
 
   // 7. Native.

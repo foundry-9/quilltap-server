@@ -3,6 +3,7 @@
  */
 
 import { truncateText } from '@/lib/utils/truncate-text'
+import { scenePromptGuidanceLength } from '@/lib/image-gen/prompt-length'
 import { z } from 'zod'
 import type { LLMMessage } from '@/lib/llm/base'
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
@@ -923,11 +924,9 @@ export async function craftStoryBackgroundPrompt(
     ? `\nCharacters to include as figures in the scene:\n${context.characters.map(c => `- ${c.name}: ${c.description}`).join('\n')}`
     : '\nNo specific characters to include - create an atmospheric scene matching the context.'
 
-  // Provider-specific length guidance
-  let lengthGuidance = 'Keep the prompt under 1200 characters.'
-  if (context.provider === 'GROK') {
-    lengthGuidance = 'Keep the prompt under 1000 characters for Grok image generation.'
-  }
+  // Length guidance: the lesser of 1,200 and the image provider's own declared
+  // prompt limit (its plugin's `maxPromptBytes`).
+  const lengthGuidance = `Keep the prompt under ${scenePromptGuidanceLength(context.provider)} characters.`
 
   // Default aesthetics + the Ariel Clause (empty unless any are set).
   const aestheticSection = buildAestheticSection(context)

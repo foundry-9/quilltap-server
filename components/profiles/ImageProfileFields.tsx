@@ -3,26 +3,22 @@
 /**
  * The image profile's own fields, drawn inside `ProfileEditorShell` by
  * `ImageProfileEditor`: the model's options (the plugin's schema through the
- * shared `ProviderOptionsPanel`, or the hand-written `ImageProfileParameters`
- * for a plugin without one), the LoRA adapters a model takes, and the
- * Concierge's uncensored flag.
+ * shared `ProviderOptionsPanel`; a plugin that declares none shows none), the
+ * LoRA adapters a model takes, and the Concierge's uncensored flag.
  *
  * @module components/profiles/ImageProfileFields
  */
 
-import { useQuery } from '@tanstack/react-query'
 import type { ImageLoraSpec, ImageLoraSupport, ProviderOptionsSchema } from '@quilltap/plugin-sdk'
-import { apiFetch } from '@/lib/query/fetcher'
-import { queryKeys } from '@/lib/query/keys'
-import { ImageProfileParameters } from '@/components/image-profiles/ImageProfileParameters'
+import { useImageOptionsSchema } from '@/lib/hooks/use-image-options-schema'
+import { ErrorAlert } from '@/components/ui/ErrorAlert'
+import { apiErrorMessage } from '@/lib/query/fetcher'
 import { LoraListEditor } from '@/components/image-profiles/LoraListEditor'
 import { ProviderOptionsPanel } from '@/components/settings/connection-profiles/ProviderOptionsPanel'
 
 export interface ImageProfileFieldsProps {
   /** The provider the options are asked for (a legacy name already resolved). */
   provider: string
-  /** The provider as the draft holds it (the hand-written panel's switch reads it). */
-  draftProvider: string
   modelName: string
   parameters: Record<string, unknown>
   isDangerousCompatible: boolean
@@ -34,7 +30,6 @@ export interface ImageProfileFieldsProps {
 
 export function ImageProfileFields({
   provider,
-  draftProvider,
   modelName,
   parameters,
   isDangerousCompatible,
@@ -47,30 +42,9 @@ export function ImageProfileFields({
   // *this* model — image gateways route to hundreds of models with different
   // legal sizes — so it is server state keyed on provider + model, re-synced
   // whenever either changes and again once a live catalog fetch lands (a
-  // live model list invalidates it). A provider without the hook answers with
-  // a null schema and the hand-written panel takes over; so does a failed
-  // fetch. While the next answer is in flight the previous one stays up only
-  // if it came from the same provider: a model switch keeps its panel, but a
-  // provider switch drops straight to the hand-written panel rather than
-  // render the old provider's schema and LoRA cap against the new one.
-  const optionsSchemaQuery = useQuery({
-    queryKey: queryKeys.imageProfiles.optionsSchema(provider, modelName),
-    queryFn: ({ signal }) => {
-      const url = new URL('/api/v1/image-profiles', window.location.origin)
-      url.searchParams.set('action', 'options-schema')
-      url.searchParams.set('provider', provider)
-      if (modelName) {
-        url.searchParams.set('model', modelName)
-      }
-      return apiFetch<{ optionsSchema?: ProviderOptionsSchema | null; loraSupport?: ImageLoraSupport | null }>(
-        url.toString(),
-        { signal },
-      )
-    },
-    placeholderData: (previousData, previousQuery) =>
-      previousQuery?.queryKey[2] === provider ? previousData : undefined,
-    retry: false,
-  })
+  // live model list invalidates it). A provider whose plugin declares no
+  // options shows none; a failed read says so, with Retry.
+  const optionsSchemaQuery = useImageOptionsSchema(provider, modelName)
   const optionsSchema: ProviderOptionsSchema | null = optionsSchemaQuery.data?.optionsSchema ?? null
   const loraSupport: ImageLoraSupport | null = optionsSchemaQuery.data?.loraSupport ?? null
 
@@ -100,11 +74,15 @@ export function ImageProfileFields({
 
   return (
     <>
-      {/* A plugin that declares an image options schema gets the shared,
+      {/* The plugin's options for this model, drawn by the shared,
           model-aware renderer — the same one the connection-profile editor
-          uses. The hand-written switch is only for providers whose plugins
-          have not adopted the hook yet. */}
-      {optionsSchema ? (
+          uses. */}
+      {optionsSchemaQuery.isError ? (
+        <ErrorAlert
+          message={`The provider's bill of image options could not be fetched (${apiErrorMessage(optionsSchemaQuery.error, 'the server did not answer')}).`}
+          onRetry={() => { void optionsSchemaQuery.refetch() }}
+        />
+      ) : optionsSchema ? (
         <ProviderOptionsPanel
           schema={optionsSchema}
           parameters={parameters}
@@ -112,9 +90,7 @@ export function ImageProfileFields({
           modelName={modelName}
           onSetParameter={handleSetParameter}
         />
-      ) : (
-        <ImageProfileParameters provider={draftProvider} parameters={parameters} onChange={onParametersChange} />
-      )}
+      ) : null}
 
       {/* LoRA adapters — shown only when this provider/model declares support */}
       <LoraListEditor

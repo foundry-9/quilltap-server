@@ -10,10 +10,10 @@ import { checkModelSupportsTools } from '@/lib/tools/pseudo-tool-support'
 import {
   clearModelCatalogCache,
   clearNativeToolRefusals,
-  findModelEntry,
   NATIVE_TOOL_REFUSAL_TTL_MS,
   recordNativeToolRefusal,
 } from '@/lib/llm/model-catalog'
+import { findModelEntry } from '@/lib/llm/model-entry'
 import {
   getConfigRequirements,
   getProviderModelCatalog,

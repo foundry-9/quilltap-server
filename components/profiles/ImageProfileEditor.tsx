@@ -239,7 +239,6 @@ export function ImageProfileEditor({
     >
       <ImageProfileFields
         provider={provider}
-        draftProvider={formData.provider}
         modelName={formData.modelName}
         parameters={formData.parameters}
         isDangerousCompatible={formData.isDangerousCompatible}

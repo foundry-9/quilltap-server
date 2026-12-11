@@ -13,6 +13,7 @@ import type { ResolvedCharacterAppearance } from '@/lib/image-gen/appearance-res
 import { loadOutwardCast, outwardOf, ROOM_VIEWER, type OutwardCast, type OutwardCharacter } from '@/lib/characters/outward';
 import type { DepictedFigure } from '@/lib/image-gen/depicted-figure';
 import { logger } from '@/lib/logger';
+import { imagePromptTargetLength } from '@/lib/image-gen/prompt-length';
 
 /**
  * Placeholder information extracted from a prompt
@@ -37,15 +38,6 @@ export interface PlaceholderInfo {
    */
   outward?: OutwardCharacter;
 }
-
-/**
- * Provider-specific character limits for image prompts
- */
-const PROVIDER_LIMITS: Record<ImageProvider, number> = {
-  OPENAI: 4000,           // DALL-E 3
-  GROK: 1000,             // Grok
-  GOOGLE_IMAGEN: 1920,    // ~480 tokens at 4 chars/token
-};
 
 /**
  * Parse placeholders from an image prompt
@@ -370,7 +362,7 @@ export function buildExpansionContext(
   return {
     originalPrompt,
     placeholders: placeholderData,
-    targetLength: PROVIDER_LIMITS[provider],
+    targetLength: imagePromptTargetLength(provider),
     provider,
   };
 }
@@ -412,7 +404,7 @@ export async function preparePromptExpansion(
     return {
       hasPlaceholders: false,
       originalPrompt: prompt,
-      targetLength: PROVIDER_LIMITS[provider],
+      targetLength: imagePromptTargetLength(provider),
       provider,
     };
   }

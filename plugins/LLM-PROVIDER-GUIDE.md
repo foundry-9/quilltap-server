@@ -80,7 +80,7 @@ Chat, API keys, the provider pickers in the three profile editors, default model
 
 - **A local provider** goes in the host's list in `lib/plugins/provider-locality.ts` (cheap-model routing, the local task deadline, zero pricing) until the host reads `runsLocally` from the manifest.
 - **A provider that sends images** declares it in its own `text.attachmentSupport`; the host keeps no copy. A bundled provider is added to the expectations in `__tests__/unit/lib/plugins/provider-catalogue.test.ts`, which holds every bundled plugin's declaration.
-- **An image provider** has a case in `components/image-profiles/ImageProfileParameters.tsx` unless it ships an options schema, and belongs in `__tests__/unit/plugins/image-orientation-contract.test.ts`.
+- **An image provider** describes its profile options with `image.getOptionsSchema` (the host keeps no per-provider panel; without a schema the editor shows no options) and its prompt limit with `maxPromptBytes` in `image.getConstraints` (prompt crafting is told that limit, or 4,000 characters without one), and belongs in `__tests__/unit/plugins/image-orientation-contract.test.ts`.
 - **An embedding provider** needs nothing in the host: its picker entry, key and base URL needs come from the plugin.
 
 ## Tests

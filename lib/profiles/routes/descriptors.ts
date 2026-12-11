@@ -525,8 +525,9 @@ async function handleListImageModels(req: NextRequest, { repos }: RequestContext
  * routing to hundreds of image models legitimately answers with different
  * legal sizes and a different `n` ceiling per model, so the editor refetches
  * whenever the model changes. A provider without the hook answers `null` and
- * the editor falls back to its hand-written panel; a plugin that throws costs
- * a warning line, not a broken form.
+ * the editor shows no options (as the quick Generate Image dialog offers no
+ * per-picture choice beyond count and size); a plugin that throws costs a
+ * warning line, not a broken form.
  */
 async function handleOptionsSchema(req: NextRequest) {
   const { searchParams } = req.nextUrl;

@@ -2,12 +2,100 @@
  * ImageGenerationDialog Component Integration Tests
  * Phase 5: UI Integration for Image Generation
  *
- * Tests the image generation dialog component API integration
+ * Tests the image generation dialog component API integration, and that its
+ * per-picture choices come from the provider plugin's image options schema.
  */
 
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { ImageGenerationDialog } from '@/components/images/image-generation-dialog';
+import { renderWithQuery } from '../helpers/renderWithQuery';
+
+type Profile = { id: string; name: string; provider: string; modelName: string };
+
+/**
+ * Serve the dialog's three requests by URL: the image-capable profiles, the
+ * provider's image options schema for the profile's model, and generation.
+ */
+function serve(profile: Profile, optionsSchema: unknown = null, generated: unknown = { data: [] }) {
+  (global.fetch as jest.Mock).mockImplementation(async (url: string) => {
+    if (url.startsWith('/api/v1/connection-profiles')) {
+      return { ok: true, json: async () => ({ profiles: [profile] }) };
+    }
+    if (url.includes('action=options-schema')) {
+      return { ok: true, status: 200, json: async () => ({ optionsSchema, loraSupport: null }) };
+    }
+    return { ok: true, json: async () => generated };
+  });
+}
+
+function generateCall() {
+  const calls = (global.fetch as jest.Mock).mock.calls;
+  return calls.find(([url]) => url === '/api/v1/images?action=generate');
+}
+
+async function generate(props: Partial<React.ComponentProps<typeof ImageGenerationDialog>> = {}) {
+  renderWithQuery(<ImageGenerationDialog isOpen={true} onClose={jest.fn()} {...props} />);
+  await waitFor(() => expect(screen.getByText(/^Generate$/)).not.toBeDisabled(), { timeout: 4000 });
+  return {
+    async submit() {
+      fireEvent.change(screen.getByPlaceholderText('Describe the image you want to generate...'), {
+        target: { value: 'A likeness' },
+      });
+      fireEvent.click(screen.getByText(/^Generate$/));
+      await waitFor(() => expect(generateCall()).toBeDefined(), { timeout: 4000 });
+      return JSON.parse(generateCall()![1].body);
+    },
+  };
+}
+
+const OPENAI_PROFILE: Profile = { id: 'profile-1', name: 'OpenAI GPT', provider: 'OPENAI', modelName: 'gpt-image-1' };
+
+// The shape the OpenAI plugin answers for a GPT Image model: quality and size, no style.
+const GPT_IMAGE_SCHEMA = {
+  groups: [
+    {
+      title: 'Image Parameters',
+      fields: [
+        {
+          key: 'quality', label: 'Quality', type: 'enum', default: '',
+          enumValues: [
+            { value: '', label: '(model default)' },
+            { value: 'low', label: 'Low' },
+            { value: 'high', label: 'High' },
+          ],
+        },
+        {
+          key: 'size', label: 'Default Size', type: 'enum', default: '',
+          enumValues: [
+            { value: '', label: '(model default)' },
+            { value: '1024x1024', label: 'Square (1024×1024)' },
+            { value: '1536x1024', label: 'Landscape (1536×1024)' },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
+// The Google plugin's schema: an aspect ratio and a negative prompt.
+const GOOGLE_SCHEMA = {
+  groups: [
+    {
+      title: 'Google Image Options',
+      fields: [
+        {
+          key: 'aspectRatio', label: 'Default Aspect Ratio', type: 'enum', default: '1:1',
+          enumValues: [
+            { value: '1:1', label: 'Square (1:1)' },
+            { value: '16:9', label: 'Landscape (16:9)' },
+          ],
+        },
+        { key: 'negativePrompt', label: 'Default Negative Prompt', type: 'string' },
+      ],
+    },
+  ],
+};
 
 describe('ImageGenerationDialog - actual component requests', () => {
   beforeEach(() => {
@@ -21,70 +109,92 @@ describe('ImageGenerationDialog - actual component requests', () => {
   // so a wrong URL in the component (/api/v1/images/generate, which no route
   // serves) went unnoticed.
   it('posts generation requests to the v1 action-dispatch route', async () => {
-    (global.fetch as jest.Mock)
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
-          profiles: [{ id: 'profile-1', name: 'OpenAI GPT', provider: 'OPENAI', modelName: 'dall-e-3' }],
-        }),
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
-          data: [{ id: 'img-1', url: 'data:image/png;base64,...', mimeType: 'image/png' }],
-          metadata: { prompt: 'test', provider: 'OpenAI', model: 'dall-e-3', count: 1 },
-        }),
-      });
+    serve(
+      { id: 'profile-1', name: 'OpenAI GPT', provider: 'OPENAI', modelName: 'dall-e-3' },
+      null,
+      {
+        data: [{ id: 'img-1', url: 'data:image/png;base64,...', mimeType: 'image/png' }],
+        metadata: { prompt: 'test', provider: 'OpenAI', model: 'dall-e-3', count: 1 },
+      },
+    );
+    const dialog = await generate();
+    await dialog.submit();
 
-    render(<ImageGenerationDialog isOpen={true} onClose={jest.fn()} />);
-
-    await waitFor(() => expect(screen.getByText(/^Generate$/)).not.toBeDisabled());
-
-    fireEvent.change(screen.getByPlaceholderText('Describe the image you want to generate...'), {
-      target: { value: 'A beautiful sunset over mountains' },
-    });
-    fireEvent.click(screen.getByText(/^Generate$/));
-
-    await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(2));
-
-    expect(global.fetch).toHaveBeenNthCalledWith(
-      2,
+    expect(global.fetch).toHaveBeenCalledWith(
       '/api/v1/images?action=generate',
       expect.objectContaining({ method: 'POST' })
     );
   });
 
-  async function generateAndReadBody(props: Partial<React.ComponentProps<typeof ImageGenerationDialog>>) {
-    (global.fetch as jest.Mock)
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
-          profiles: [{ id: 'profile-1', name: 'OpenAI GPT', provider: 'OPENAI', modelName: 'gpt-image-1' }],
-        }),
-      })
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ data: [] }) });
-
-    render(<ImageGenerationDialog isOpen={true} onClose={jest.fn()} {...props} />);
-    await waitFor(() => expect(screen.getByText(/^Generate$/)).not.toBeDisabled());
-    fireEvent.change(screen.getByPlaceholderText('Describe the image you want to generate...'), {
-      target: { value: 'A likeness' },
-    });
-    fireEvent.click(screen.getByText(/^Generate$/));
-    await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(2));
-    return JSON.parse((global.fetch as jest.Mock).mock.calls[1][1].body);
-  }
-
   it('sends a fixed orientation instead of a size when one is given (the avatar picker)', async () => {
-    const body = await generateAndReadBody({ orientation: 'portrait' });
+    serve(OPENAI_PROFILE);
+    const body = await (await generate({ orientation: 'portrait' })).submit();
     expect(body.options.orientation).toBe('portrait');
     expect(body.options.size).toBeUndefined();
     expect(screen.queryByText('Size')).toBeNull();
   });
 
   it('sends the chosen size when no orientation is given', async () => {
-    const body = await generateAndReadBody({});
+    serve(OPENAI_PROFILE);
+    const body = await (await generate()).submit();
     expect(body.options.size).toBe('1024x1024');
     expect(body.options.orientation).toBeUndefined();
+  });
+
+  it('offers no quality, style or aspect ratio when the plugin declares no options', async () => {
+    serve(OPENAI_PROFILE, null);
+    const body = await (await generate()).submit();
+    expect(screen.queryByLabelText('Quality')).toBeNull();
+    expect(screen.queryByLabelText('Style')).toBeNull();
+    expect(screen.queryByLabelText('Aspect Ratio')).toBeNull();
+    const sizes = within(screen.getByLabelText('Size')).getAllByRole('option').map((o) => o.getAttribute('value'));
+    expect(sizes).toEqual(['1024x1024', '512x512']);
+    expect(body.options).toEqual({ size: '1024x1024' });
+  });
+
+  it("offers the plugin's quality and sizes for the model, and no style it does not list", async () => {
+    serve(OPENAI_PROFILE, GPT_IMAGE_SCHEMA);
+    const dialog = await generate();
+    const quality = await screen.findByLabelText('Quality', {}, { timeout: 4000 });
+    expect(within(quality).getAllByRole('option').map((o) => o.getAttribute('value'))).toEqual(['', 'low', 'high']);
+    expect(screen.queryByLabelText('Style')).toBeNull();
+    const sizes = within(screen.getByLabelText('Size')).getAllByRole('option').map((o) => o.getAttribute('value'));
+    expect(sizes).toEqual(['', '1024x1024', '1536x1024']);
+
+    fireEvent.change(quality, { target: { value: 'high' } });
+    const body = await dialog.submit();
+    expect(body.options).toEqual({ size: '1024x1024', quality: 'high' });
+  });
+
+  it("offers the plugin's aspect ratios for a provider that takes one, sending nothing by default", async () => {
+    serve({ id: 'profile-2', name: 'Gemini', provider: 'GOOGLE', modelName: 'gemini-2.5-flash-image' }, GOOGLE_SCHEMA);
+    const dialog = await generate();
+    const aspect = await screen.findByLabelText('Aspect Ratio', {}, { timeout: 4000 });
+    expect(within(aspect).getAllByRole('option').map((o) => o.getAttribute('value'))).toEqual(['', '1:1', '16:9']);
+    expect(screen.queryByLabelText('Quality')).toBeNull();
+
+    const untouched = await dialog.submit();
+    expect(untouched.options.aspectRatio).toBeUndefined();
+  });
+
+  it('sends a chosen aspect ratio, and none when the shape is fixed', async () => {
+    serve({ id: 'profile-2', name: 'Gemini', provider: 'GOOGLE', modelName: 'gemini-2.5-flash-image' }, GOOGLE_SCHEMA);
+    const dialog = await generate();
+    fireEvent.change(await screen.findByLabelText('Aspect Ratio', {}, { timeout: 4000 }), { target: { value: '16:9' } });
+    const body = await dialog.submit();
+    expect(body.options.aspectRatio).toBe('16:9');
+  });
+
+  it('asks the options schema for the profile\'s provider and model', async () => {
+    serve(OPENAI_PROFILE, GPT_IMAGE_SCHEMA);
+    await generate();
+    await waitFor(() => {
+      const asked = (global.fetch as jest.Mock).mock.calls.map(([url]) => String(url)).find((url) => url.includes('options-schema'));
+      expect(asked).toBeDefined();
+      const query = new URL(asked!).searchParams;
+      expect(query.get('provider')).toBe('OPENAI');
+      expect(query.get('model')).toBe('gpt-image-1');
+    }, { timeout: 4000 });
   });
 });
 

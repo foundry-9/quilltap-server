@@ -409,11 +409,13 @@ class ProviderRegistry extends AbstractProviderRegistry<ProviderPlugin> {
   }
 
   /**
-   * Get default context window for a provider
+   * The context window the provider's plugin declares for a model it has no
+   * other figure for (`defaultContextWindow`), or undefined when it declares
+   * none. Read after the per-model tables (`lib/llm/model-context-data.ts`).
    */
-  getDefaultContextWindow(name: string): number {
+  getDeclaredContextWindow(name: string): number | undefined {
     const plugin = this.getProvider(name);
-    return plugin?.text?.defaultContextWindow ?? 8192;
+    return plugin?.text?.defaultContextWindow;
   }
 
   /**
@@ -719,10 +721,10 @@ export function getCheapModelConfig(name: string): CheapModelConfig | null {
 }
 
 /**
- * Get default context window for a provider
+ * The context window a provider's plugin declares (`defaultContextWindow`), or undefined.
  */
-export function getDefaultContextWindow(name: string): number {
-  return providerRegistry.getDefaultContextWindow(name);
+export function getDeclaredContextWindow(name: string): number | undefined {
+  return providerRegistry.getDeclaredContextWindow(name);
 }
 
 /**

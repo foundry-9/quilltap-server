@@ -5,7 +5,8 @@
  * connection-profile Auto-Configure.
  */
 
-import { clearModelCatalogCache, findModelEntry, lookupModelFacts, readProviderModelCatalog } from '@/lib/llm/model-catalog'
+import { clearModelCatalogCache, lookupModelFacts, readProviderModelCatalog } from '@/lib/llm/model-catalog'
+import { findModelEntry } from '@/lib/llm/model-entry'
 import {
   getProviderMetadata,
   getProviderModelCatalog,

@@ -96,6 +96,15 @@ Quilltap asks each provider's plugin which options the chosen model really uses,
 
 Some providers have only a few options. Google shows **Default Aspect Ratio** and **Default Negative Prompt**. Z.AI shows **Default Size**, with Z.AI's recommended sizes. Grok has no options here; you steer a Grok picture with the prompt. OpenRouter shows no options.
 
+The options always come from the provider's plugin. A provider whose plugin lists no options shows none. If Quilltap cannot fetch the options, the form says so; click **Retry** to ask again. Your saved values are not changed while the options are missing.
+
+### How long a prompt can be
+
+Sometimes a cheap model (the inexpensive model Quilltap uses for background tasks) writes the final prompt for the image provider: for every story background, and for a picture from the image tool or the **Generate Image** page whose prompt names a character with a placeholder such as `{{char}}`. Quilltap tells it how long the prompt may be:
+
+- For pictures from the image tool and the **Generate Image** page, the limit is the one the provider's plugin declares: 8,000 characters for Grok and 4,000 for Z.AI. A provider that declares none, such as OpenAI, Google, NanoGPT or OpenRouter, gets 4,000 characters. A longer prompt is cut at the limit.
+- For story backgrounds, the prompt is kept under 1,200 characters, or under the provider's own limit if that is smaller.
+
 ### Picture shape: portrait, landscape, square
 
 Providers ask for the shape of a picture in different ways. Some want exact pixels, some want an aspect ratio, and some can only be steered by the wording of the prompt. Quilltap hides this. A character calling the image tool names an orientation, and Quilltap translates it for the provider:

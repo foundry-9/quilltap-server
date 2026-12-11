@@ -27,6 +27,7 @@ import type {
   AttachmentSupport,
   EmbeddingModelInfo,
   ImageGenerationModelInfo,
+  ImageProviderConstraints,
   PluginIconData,
   ProviderConfigRequirements,
   ProviderOptionsSchema,
@@ -180,6 +181,27 @@ export function providerConfigRequirements(name: string): ProviderConfigRequirem
   const config = findProviderPlugin(name)?.config ?? null;
   logger.debug('[ProviderCatalogue] providerConfigRequirements', { provider: name, known: !!config });
   return config;
+}
+
+/**
+ * The image provider's declared constraints (`image.getConstraints()`: prompt
+ * limit, sizes, aspect ratios, orientation and LoRA support), by its current
+ * or a legacy name, or null when no installed plugin with an image part
+ * answers to it or the plugin declares none. A plugin that throws costs a
+ * warning line and answers null.
+ */
+export function providerImageConstraints(name: string): ImageProviderConstraints | null {
+  const plugin = findProviderPlugin(name);
+  if (!plugin?.image?.getConstraints) return null;
+  try {
+    return plugin.image.getConstraints() ?? null;
+  } catch (error) {
+    logger.warn('[ProviderCatalogue] Image constraints unavailable', {
+      provider: name,
+      error: getErrorMessage(error),
+    });
+    return null;
+  }
 }
 
 /**

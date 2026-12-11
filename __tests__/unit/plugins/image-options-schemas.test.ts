@@ -4,10 +4,10 @@
  * Google, Grok and Z.AI describe their image-profile options with
  * `image.getOptionsSchema` (refactor-4-17-first-party-plugins.md §6 Phase 10),
  * built from the fields the host's hand-written panel
- * (`components/image-profiles/ImageProfileParameters.tsx`) renders for them,
- * so the profile-kernel spec can retire that panel. Each schema is held here to
- * that panel: the same storage keys, labels, choices, captions and the value
- * shown when nothing is stored.
+ * (`components/image-profiles/ImageProfileParameters.tsx`, deleted in the
+ * profile-kernel spec's Phase 12) rendered for them. Each schema is held here
+ * to what that panel drew: the same storage keys, labels, choices, captions
+ * and the value shown when nothing is stored.
  */
 
 import type { ProviderOptionsSchema, ProviderPlugin } from '@quilltap/plugin-sdk'
