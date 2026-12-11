@@ -72,7 +72,7 @@ The conflict strategy decides what happens when an item in the file matches one 
 
 ## Imported profiles and your defaults
 
-An import never changes which connection, image or embedding profile is your default. A profile that was the default where it was exported arrives here as an ordinary profile. If you overwrite one of your profiles with an imported copy, it keeps whether it was your default. To make an imported profile the default, edit it in **Settings** and tick the default box (for a connection profile, **Set as default profile**).
+An import never changes which connection, image or embedding profile is your default. A profile that was the default where it was exported arrives here as an ordinary profile. If you overwrite one of your profiles with an imported copy, it keeps whether it was your default. To make an imported profile the default, edit it in **Settings** and tick the default box (**Set as default connection profile**, **Set as default image profile** or **Set as default embedding profile**).
 
 Profile names are unique within each kind (connection, image and embedding), ignoring capital letters and extra spaces. If an imported profile has a name already used by a profile of the same kind here, Quilltap adds a number, for example "Flux (2)". With **Duplicate**, the copy is named with "(imported)" at the end, and gets a number too if that name is taken.
 

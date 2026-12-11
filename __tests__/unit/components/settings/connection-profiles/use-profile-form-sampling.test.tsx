@@ -4,9 +4,9 @@
  * knob stays unset, and the provider keeps its own default.
  */
 
-import { act, renderHook } from '@testing-library/react'
+import { renderHook } from '@testing-library/react'
 import { createQueryWrapper } from '../../../../helpers/renderWithQuery'
-import { useProfileForm } from '@/components/settings/connection-profiles/hooks/useProfileForm'
+import { profileToFormData, useProfileForm } from '@/components/settings/connection-profiles/hooks/useProfileForm'
 import type { ConnectionProfile, ProviderConfig } from '@/components/settings/connection-profiles/types'
 
 jest.mock('@/lib/fetch-helpers', () => ({ fetchJson: jest.fn() }))
@@ -33,8 +33,9 @@ const wizardProfile = {
 
 describe('useProfileForm sampling parameters', () => {
   it('leaves absent sampling values absent on save', () => {
-    const { result } = renderHook(() => useProfileForm(PROVIDERS, []), { wrapper: createQueryWrapper().wrapper })
-    act(() => result.current.loadProfileIntoForm(wizardProfile))
+    // The editor opens on the stored profile (its draft's opening value).
+    const opening = profileToFormData(wizardProfile)
+    const { result } = renderHook(() => useProfileForm(PROVIDERS, [], opening), { wrapper: createQueryWrapper().wrapper })
     expect(result.current.form.formData.maxTokens).toBeNull()
     const body = result.current.buildRequestBody() as { parameters: Record<string, unknown> }
     expect(body.parameters).not.toHaveProperty('max_tokens')
@@ -43,13 +44,11 @@ describe('useProfileForm sampling parameters', () => {
   })
 
   it('still sends a value the profile stores', () => {
-    const { result } = renderHook(() => useProfileForm(PROVIDERS, []), { wrapper: createQueryWrapper().wrapper })
-    act(() =>
-      result.current.loadProfileIntoForm({
-        ...wizardProfile,
-        parameters: { max_tokens: 2048, temperature: 0.4 },
-      } as unknown as ConnectionProfile),
-    )
+    const opening = profileToFormData({
+      ...wizardProfile,
+      parameters: { max_tokens: 2048, temperature: 0.4 },
+    } as unknown as ConnectionProfile)
+    const { result } = renderHook(() => useProfileForm(PROVIDERS, [], opening), { wrapper: createQueryWrapper().wrapper })
     const body = result.current.buildRequestBody() as { parameters: Record<string, unknown> }
     expect(body.parameters).toMatchObject({ max_tokens: 2048, temperature: 0.4 })
     expect(body.parameters).not.toHaveProperty('top_p')

@@ -61,7 +61,7 @@ You need an API key first, unless your provider needs none (Ollama on your own c
 1. Open **Settings**, go to the **Connections** group and open the **Providers** card.
 2. If the provider has a card, open it and choose **+ Add**, then **API key**. If not, use **Add an API key** on the **Add a provider** card at the end of the list. See [API Keys](api-keys-settings.md) for details.
 3. Click **Test** on the new key to check it works.
-4. On the provider's card, choose **+ Add**, then **Connection profile**. The form opens with that provider already chosen. If the provider has exactly one key, that key is chosen too. (In the **By kind** view, **+ Add Profile** opens the same form with no provider chosen.)
+4. On the provider's card, choose **+ Add**, then **Connection profile**. The form opens with that provider already chosen. If the provider has exactly one key, that key is chosen too. (In the **By kind** view, **+ Add Profile** opens the same form with OpenAI chosen; pick your provider from **Provider**.)
 5. Fill in the form (the next sections describe each field).
 6. Click **Create Profile**.
 
@@ -69,7 +69,7 @@ If you are new, fill in only the name, provider, key and model, click **Test Mes
 
 If you would rather be walked through the key, model and profile in one guided sequence, use the Setup Wizard. See [Setup Wizard](setup-wizard.md).
 
-An **+ Add** entry is greyed out when the provider cannot do that kind of work: **Connection profile** on a search-only provider, **Image profile** on a provider that makes no images, or **API key** on one that takes no key.
+An **+ Add** entry is greyed out when the provider cannot do that kind of work: **Connection profile** on a search-only provider, **Image profile** on a provider that makes no images, or **API key** on one that takes no key. A card for a provider whose plugin is no longer installed offers only **API key**.
 
 ## The profile form: basics
 
@@ -78,11 +78,13 @@ The form is titled **Create Connection Profile** (or **Edit Connection Profile**
 - **Transport** chooses **API (provider-backed)**, where Quilltap calls the model directly, or **The Courier (manual / clipboard)**. See "The Courier transport" below.
 - **Name** is required and must be unique.
 - **Provider** is the service to use. The list shows the providers installed in your copy of Quilltap that can chat.
-- **API Key** lists the keys stored for the chosen provider. It is marked required for providers that need one. For a provider where a key is optional (OpenAI Compatible), the first choice reads "None — the endpoint needs no key". The field does not appear for providers that take no key at all, such as Ollama.
-- **Base URL** appears only for providers that need an address: Ollama, llama.cpp and OpenAI Compatible. Choosing one of them fills in a typical local address.
+- **API Key** lists the keys stored for the chosen provider. It is marked required for providers that need one. If you have exactly one key stored for such a provider, the form chooses it for you when it opens, and when you pick a provider before any key has been chosen. If you change **Provider** after a key has been chosen, the field goes blank and you choose the new provider's key yourself; the form remembers your earlier choice and shows it again if you switch back. If you have no key for the provider, a note under the field says so. For a provider where a key is optional (OpenAI Compatible), the first choice reads "None — the endpoint needs no key", and no key is chosen for you. The field does not appear for providers that take no key at all, such as Ollama.
+- **Base URL** appears only for providers that need an address: Ollama, llama.cpp and OpenAI Compatible. Choosing one of them fills in a typical local address. If you switch between them, the filled-in address changes to the new provider's; an address you typed yourself is kept.
 - **Model** is required. After you click **Fetch Models** it becomes a searchable list. Before that, type the model name yourself.
 
 Under **Provider** the form also shows a "Non-image attachments" line that says how that provider handles documents and text files.
+
+While you type a name another connection profile has, a note under **Name** says so and **Create Profile** stays greyed out. If you close the form with the **×** button or the Escape key after changing something, Quilltap asks whether to discard your changes first. A click outside the form does not close it while it holds changes. **Cancel** always closes it without saving.
 
 Changing the **Provider** also changes which keys and base URL apply. The API key and base URL belong to the provider they were chosen under. If you move the dropdown to a different provider, the old key and base URL are set aside and not sent or saved. If you move back, your earlier choices are still there. Saving a profile removes any key or base URL left over from the wrong provider.
 
@@ -140,7 +142,7 @@ Max Tokens and Top P are sent on every kind of reply, including the first reply 
 
 ## The profile checkboxes
 
-- **Set as default profile** marks this profile **Default**. To change the default, tick this box on another profile.
+- **Set as default connection profile** marks this profile **Default**. To change the default, tick this box on another profile. It is the last checkbox in the form, below the provider's own options.
 - **Mark as cheap LLM (for cost-effective tasks)** marks the profile **Cheap**. Quilltap prefers cheap profiles for background work. The **Default Cheap** badge appears on the one Quilltap picks for that. See [Chat Settings: AI Services](chat-settings-ai-services.md) for how background work chooses a profile.
 - **Uncensored-compatible (suitable for dangerous/sensitive content routing)** tells the Concierge that this profile may be used when content would be refused elsewhere. The card shows an **Uncensored** badge. See [The Concierge](the-concierge.md).
 - **Allow tool use** is described in its own section below.
@@ -311,7 +313,7 @@ For DeepSeek, NanoGPT, Z.AI (GLM), OpenAI-Compatible and other providers built o
 A profile with **Transport** set to **The Courier (manual / clipboard)** makes no API calls. Quilltap prepares each request as Markdown for you to copy to an outside chat program (a desktop app or web page) and paste the reply back. You need no API key. The form shows:
 
 - **Which LLM will you carry to? (informational)**, a free-text note that appears on the placeholder message so you remember where to paste. Quilltap does not call or check it.
-- **Set as default profile** and **Mark as cheap LLM** checkboxes.
+- **Mark as cheap LLM** and, at the end of the form, **Set as default connection profile** checkboxes.
 - **Delta mode after first turn**. After the character's first paste-back in a chat, only what is new since the last reply is rendered. The outside LLM remembers the rest. A full-context version stays available on the message if the outside conversation loses track.
 
 Courier profiles have no tools, web search or image uploads. They cannot be used as an understudy. Memories, character details, scene state and wardrobe are still included in the prompt. See [The Courier](the-courier.md) for the full workflow.

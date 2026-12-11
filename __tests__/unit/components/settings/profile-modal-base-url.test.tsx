@@ -2,7 +2,7 @@
  * Bug 73 — a base URL picked up from one provider must not follow the profile
  * onto a provider that neither shows nor takes one.
  *
- * The modal is driven through the real gesture (provider dropdown) with the
+ * The editor is driven through the real gesture (provider dropdown) with the
  * real `useProfileForm` hook underneath, and `fetchJson` (saves) and `fetch` (probes) captured, so the
  * assertions are on the bytes that actually leave the form.
  */
@@ -11,7 +11,7 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithQuery } from '../../../helpers/renderWithQuery'
 import React from 'react'
-import { ProfileModal } from '@/components/settings/connection-profiles/ProfileModal'
+import { ConnectionProfileEditor } from '@/components/profiles/ConnectionProfileEditor'
 import { useProfileForm } from '@/components/settings/connection-profiles/hooks/useProfileForm'
 import type { ProviderConfig } from '@/components/settings/connection-profiles/types'
 
@@ -56,53 +56,16 @@ const API_KEYS = [
   { id: 'key-openai', label: 'OpenAI key', provider: 'OPENAI', isActive: true },
 ] as any[]
 
-/** The tab's own wiring of the hook into the modal, minus the list around it. */
+/** The connection editor as the editor host mounts it, minus the host around it. */
 function Harness() {
-  const {
-    form,
-    saveOp,
-    connectOp,
-    fetchModelsOp,
-    testMessageOp,
-    autoConfigureOp,
-    getProviderRequirements,
-    resetForm,
-    handleConnect,
-    handleFetchModels,
-    handleTestMessage,
-    handleAutoConfigure,
-    handleSubmit,
-  } = useProfileForm(PROVIDERS)
-
   return (
-    <ProfileModal
-      isOpen
-      onClose={() => {}}
-      onSuccess={() => {}}
+    <ConnectionProfileEditor
       profile={null}
-      apiKeys={API_KEYS}
       providers={PROVIDERS}
-      takenNames={new Set()}
-      form={{
-        formData: form.formData,
-        setField: form.setField,
-        handleChange: form.handleChange,
-        resetForm,
-      }}
-      operations={{
-        saveLoading: saveOp.loading,
-        connectLoading: connectOp.loading,
-        connectError: connectOp.error,
-        fetchModelsLoading: fetchModelsOp.loading,
-        testMessageLoading: testMessageOp.loading,
-        autoConfigureLoading: autoConfigureOp.loading,
-        handleConnect,
-        handleFetchModels,
-        handleTestMessage,
-        handleAutoConfigure,
-        handleSubmit,
-        getProviderRequirements,
-      }}
+      apiKeys={API_KEYS}
+      profiles={[]}
+      onClose={() => {}}
+      onSaved={() => {}}
     />
   )
 }

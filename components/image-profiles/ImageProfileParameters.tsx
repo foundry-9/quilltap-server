@@ -5,7 +5,7 @@ import { useId } from 'react'
 /**
  * The legacy hand-written per-provider parameter panel.
  *
- * `ImageProfileForm` prefers the schema-driven `ProviderOptionsPanel` whenever
+ * `ImageProfileFields` (`components/profiles/`) prefers the schema-driven `ProviderOptionsPanel` whenever
  * the provider's plugin implements `getImageProviderOptionsSchema`. This
  * remains the fallback for the plugins that have not adopted the hook yet, and
  * for the case where the schema fetch itself fails — a provider whose editor

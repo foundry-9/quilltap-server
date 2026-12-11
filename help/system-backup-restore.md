@@ -90,7 +90,7 @@ Archives that contain symbolic links, or an unreasonable number of entries or am
 - Existing data is left untouched. Items from the backup become additional copies.
 - Your chat and display settings stay as they are. On a new installation where some of them have never been saved, those take the backup's values. A backup setting that points at a profile, template, tag or character points at that item's new copy.
 - A profile from the backup whose name is already used by a profile of the same kind here arrives with a number added, for example "Flux (2)". Names are compared ignoring capital letters and extra spaces.
-- Your default connection, image and embedding profiles stay the defaults. Profiles from the backup arrive as ordinary profiles, even if they were the defaults where the backup was made. To use one as a default, edit it in **Settings** and tick the default box (for a connection profile, **Set as default profile**).
+- Your default connection, image and embedding profiles stay the defaults. Profiles from the backup arrive as ordinary profiles, even if they were the defaults where the backup was made. To use one as a default, edit it in **Settings** and tick the default box (**Set as default connection profile**, **Set as default image profile** or **Set as default embedding profile**).
 
 ## Archived characters and Replace mode
 

@@ -650,7 +650,6 @@ const ERROR_MESSAGE: Block = {
     'components/files/FilePreview/hooks/useFilePreview.ts': 1,
     'components/files/useProjectFileUpload.ts': 1,
     'components/help-chat/hooks/useHelpChatStreaming.ts': 1,
-    'components/image-profiles/ImageProfileForm.tsx': 1,
     'components/images/DeletedImagePlaceholder.tsx': 1,
     'components/images/PhotoGalleryModal.tsx': 4,
     'components/images/avatar-selector.tsx': 1,

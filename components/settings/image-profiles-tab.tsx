@@ -5,14 +5,13 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useAsyncOperation } from '@/hooks/useAsyncOperation'
 import { apiErrorMessage } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
-import { useApiKeysQuery, useImageProfilesQuery, useProvidersQuery, type ApiKeyRow, type ImageProfileRow } from '@/lib/hooks/use-profiles'
+import { useImageProfilesQuery, useProvidersQuery, type ImageProfileRow } from '@/lib/hooks/use-profiles'
 import { isProfileUsable, type ProviderKeyFacts } from '@/lib/profiles/usability'
 import { findProvider } from '@/components/providers/find-provider'
 import { useAutoAssociate } from '@/hooks/useAutoAssociate'
-import { useModalState } from '@/hooks/useModalState'
 import { fetchJson } from '@/lib/fetch-helpers'
 import { ProviderBadge } from '@/components/providers/ProviderIcon'
-import { ImageProfileModal } from '@/components/image-profiles/ImageProfileModal'
+import { ProfileEditorHost, useProfileEditor } from '@/components/profiles/ProfileEditorHost'
 import { SectionHeader } from '@/components/ui/SectionHeader'
 import { LoadingState } from '@/components/ui/LoadingState'
 import { ErrorAlert } from '@/components/ui/ErrorAlert'
@@ -21,7 +20,6 @@ import { MissingApiKeyBadge } from '@/components/ui/MissingApiKeyBadge'
 import { SettingsCard, SettingsCardBadge, SettingsCardMetadata } from '@/components/ui/SettingsCard'
 import { compareTitles } from '@/lib/utils/title-sort'
 
-type ApiKey = ApiKeyRow
 type ImageProfile = ImageProfileRow
 
 /** A provider as `GET /api/v1/providers` lists it, as far as the key question reads one. */
@@ -31,14 +29,25 @@ interface ProviderKeyRow extends ProviderKeyFacts {
 }
 
 const EMPTY_PROFILES: ImageProfile[] = []
-const EMPTY_KEYS: ApiKey[] = []
 const EMPTY_PROVIDERS: ProviderKeyRow[] = []
 
+/**
+ * The Image Profiles card ("By kind"). A profile opens in the shared profile
+ * editor (`useProfileEditor()`).
+ */
 export default function ImageProfilesTab() {
+  return (
+    <ProfileEditorHost>
+      <ImageProfilesList />
+    </ProfileEditorHost>
+  )
+}
+
+function ImageProfilesList() {
+  const editor = useProfileEditor()
   const queryClient = useQueryClient()
   // Shared lists: a profile created or deleted here shows in every picker.
   const profilesQuery = useImageProfilesQuery<ImageProfile>({ refetchOnMount: 'always' })
-  const { data: apiKeys = EMPTY_KEYS } = useApiKeysQuery<ApiKey>()
   // Provider facts for the missing-key warning: a profile whose provider
   // needs no key is not missing one. Until they load, every provider needs one.
   const { data: providers = EMPTY_PROVIDERS } = useProvidersQuery<ProviderKeyRow>()
@@ -62,13 +71,8 @@ export default function ImageProfilesTab() {
 
   const refreshProfiles = () => queryClient.invalidateQueries({ queryKey: queryKeys.imageProfiles.all })
 
-  const {
-    isOpen: isModalOpen,
-    payload: editingProfile,
-    openModal: handleOpenModal,
-    closeModal: handleCloseModal,
-    handleSuccess: handleModalSuccess,
-  } = useModalState<ImageProfile>(() => refreshProfiles())
+  const handleOpenModal = (profile?: ImageProfile) =>
+    profile ? editor.openEdit('image', profile) : editor.openNew('image')
 
   const handleDelete = async (id: string) => {
     const result = await executeDelete(async () => {
@@ -192,15 +196,6 @@ export default function ImageProfilesTab() {
         )}
       </div>
 
-      {/* Image Profile Modal - key ensures remount when switching profiles */}
-      <ImageProfileModal
-        key={editingProfile?.id || 'new'}
-        isOpen={isModalOpen}
-        onClose={handleCloseModal}
-        onSuccess={handleModalSuccess}
-        profile={editingProfile || undefined}
-        apiKeys={apiKeys}
-      />
     </div>
   )
 }

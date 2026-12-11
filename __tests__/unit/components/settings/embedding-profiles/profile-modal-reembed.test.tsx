@@ -1,12 +1,12 @@
 /**
  * #258: making an embedding profile the default queues the re-embed on the
- * server; the modal says so and never posts a second `?action=reindex`.
+ * server; the editor says so and never posts a second `?action=reindex`.
  */
 
 import React from 'react'
 import { screen, fireEvent, waitFor } from '@testing-library/react'
 import { renderWithQuery } from '../../../../helpers/renderWithQuery'
-import { ProfileModal } from '@/components/settings/embedding-profiles/ProfileModal'
+import { EmbeddingProfileEditor } from '@/components/profiles/EmbeddingProfileEditor'
 import { fetchJson } from '@/lib/fetch-helpers'
 import { notifyQueueChange } from '@/components/layout/queue-status-badges'
 import { showInfoToast } from '@/lib/toast'
@@ -28,7 +28,10 @@ jest.mock('@/lib/toast', () => ({
 
 const mockFetchJson = fetchJson as jest.MockedFunction<typeof fetchJson>
 
-const PROVIDERS = [{ name: 'BUILTIN', displayName: 'Built-in' }] as never
+// A catalogue row, as `GET /api/v1/providers` lists the built-in embedder.
+const PROVIDERS = [
+  { name: 'BUILTIN', displayName: 'Built-in', kinds: ['embedding'], configRequirements: { requiresApiKey: false, requiresBaseUrl: false } },
+]
 
 const EXISTING = {
   id: 'emb-1',
@@ -43,13 +46,13 @@ const EXISTING = {
 
 function renderModal(profile: EmbeddingProfile | null, onClose = jest.fn()) {
   renderWithQuery(
-    <ProfileModal
-      isOpen
-      onClose={onClose}
-      onSuccess={jest.fn()}
+    <EmbeddingProfileEditor
       profile={profile}
+      providers={PROVIDERS}
       apiKeys={[]}
-      embeddingProviders={PROVIDERS}
+      profiles={[]}
+      onClose={onClose}
+      onSaved={jest.fn()}
     />,
   )
   return onClose
@@ -59,7 +62,7 @@ function requestedUrls(): string[] {
   return mockFetchJson.mock.calls.map((call) => String(call[0]))
 }
 
-describe('ProfileModal re-embed (#258)', () => {
+describe('embedding profile editor re-embed (#258)', () => {
   afterEach(() => jest.clearAllMocks())
 
   it('marking an existing profile default posts no reindex and announces the server-side re-embed', async () => {

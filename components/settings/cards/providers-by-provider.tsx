@@ -7,12 +7,14 @@
  * any connection, image or embedding profile names — showing its keys (the
  * same rows, and the same Test / Delete actions, the API Keys card shows), then
  * every profile that uses it with a kind badge and a persona badge, and an Add
- * menu that opens the existing key / profile modals with the provider
+ * menu that opens the key modal or the profile editor with the provider
  * preselected. An *Add a provider* card closes the list.
  *
  * Every list is read once, here, through the same `queryKeys` the rest of the
- * page uses; the per-provider cards are views over that one read. The modals
- * are the kind cards' own, hosted once at this level.
+ * page uses; the per-provider cards are views over that one read. A profile
+ * opens in the shared profile editor (`useProfileEditor()`), whose host the
+ * Providers card mounts around both its views; which kinds a provider's card
+ * may add is what its catalogue row serves (`kindsOffered`).
  *
  * @module components/settings/cards/providers-by-provider
  */
@@ -27,7 +29,6 @@ import {
   useEmbeddingProfilesQuery,
   useImageProfilesQuery,
   useProvidersQuery,
-  providersLoadErrorMessage,
 } from '@/lib/hooks/use-profiles'
 import { getErrorMessage } from '@/lib/error-utils'
 import { providerAcceptsApiKey } from '@/lib/llm/api-key-support'
@@ -41,12 +42,11 @@ import type { SettingsPersona } from '@/lib/settings/registry'
 import { ApiKeyModal } from '@/components/settings/api-keys/ApiKeyModal'
 import { ApiKeyCard, type ApiKeyListItem } from '@/components/settings/api-keys/ApiKeyCard'
 import { useApiKeyActions } from '@/components/settings/api-keys/hooks/useApiKeyActions'
-import { useConnectionProfileModal } from '@/components/settings/connection-profiles/useConnectionProfileModal'
-import type { ConnectionProfile, ProviderConfig } from '@/components/settings/connection-profiles/types'
-import { ImageProfileModal } from '@/components/image-profiles/ImageProfileModal'
-import { ProfileModal as EmbeddingProfileModal } from '@/components/settings/embedding-profiles/ProfileModal'
-import { selectEmbeddingProviders } from '@/components/settings/embedding-profiles/hooks/useEmbeddingProfiles'
+import type { ConnectionProfile } from '@/components/settings/connection-profiles/types'
 import type { EmbeddingProfile } from '@/components/settings/embedding-profiles/types'
+import { ProfileEditorHost, useProfileEditor } from '@/components/profiles/ProfileEditorHost'
+import { kindsOffered, providerRow, type ProfileProviderRow } from '@/components/profiles/provider-facts'
+import type { ImageProfileRow } from '@/lib/hooks/use-profiles'
 import {
   COURIER_PROVIDER_GROUP,
   groupByProvider,
@@ -56,21 +56,10 @@ import {
 } from './provider-groups'
 import { slugify } from '@/lib/utils/slug'
 
-/** An image profile as `GET /api/v1/image-profiles` lists it. */
-interface ImageProfile {
-  id: string
-  name: string
-  provider: string
-  apiKeyId?: string
-  baseUrl?: string
-  modelName: string
-  parameters: Record<string, any>
-  isDefault: boolean
-  isDangerousCompatible?: boolean
-}
+type ImageProfile = ImageProfileRow
 
 /** A provider as `GET /api/v1/providers` lists it (LLM and search plugins alike). */
-type ProviderListing = ProviderConfig & { type?: string; kinds?: string[]; description?: string }
+type ProviderListing = ProfileProviderRow
 
 type Group = ProviderGroup<ApiKeyListItem, ConnectionProfile, ImageProfile, EmbeddingProfile>
 
@@ -99,14 +88,17 @@ export function providerCardDomId(provider: string): string {
   return `provider-${slugify(provider, { trimSeparators: false })}`
 }
 
-type ModalRequest =
-  | { kind: 'key'; provider?: string }
-  | { kind: 'image'; provider?: string; profile?: ImageProfile }
-  | { kind: 'embedding'; provider?: string; profile?: EmbeddingProfile }
-  | null
-
 export function ProvidersByProvider({ focusProvider }: { focusProvider?: string | null } = {}) {
+  return (
+    <ProfileEditorHost>
+      <ProviderCards focusProvider={focusProvider} />
+    </ProfileEditorHost>
+  )
+}
+
+function ProviderCards({ focusProvider }: { focusProvider?: string | null }) {
   const queryClient = useQueryClient()
+  const editor = useProfileEditor()
 
   // One read per list, shared with every other reader of the same key
   // (`lib/hooks/use-profiles.ts`). A remount refetches, as a belt to the
@@ -146,7 +138,7 @@ export function ProvidersByProvider({ focusProvider }: { focusProvider?: string 
     [providers],
   )
 
-  // --- Modals: the kind cards' own, hosted once here -------------------------
+  // --- The key modal (the profile editor is the host's) --------------------
 
   const refreshKeys = useCallback(
     () => queryClient.invalidateQueries({ queryKey: queryKeys.apiKeys.all }),
@@ -154,64 +146,23 @@ export function ProvidersByProvider({ focusProvider }: { focusProvider?: string 
   )
   const keyActions = useApiKeyActions(refreshKeys)
 
-  const [request, setRequest] = useState<ModalRequest>(null)
-  // Bumped per opening: the image and embedding modals seed their forms at
-  // mount, so each opening gets a fresh one.
-  const [openSeq, setOpenSeq] = useState(0)
-  const open = useCallback((next: NonNullable<ModalRequest>) => {
-    setOpenSeq((n) => n + 1)
-    setRequest(next)
-  }, [])
-  const closeModal = useCallback(() => setRequest(null), [])
-
-  const providersLoadError = providersLoadErrorMessage(providersQuery.error)
-  const { refetch: refetchProviders } = providersQuery
-  const retryProviders = useCallback(() => void refetchProviders(), [refetchProviders])
-
-  const connectionModal = useConnectionProfileModal({
-    profiles: connectionProfiles,
-    apiKeys,
-    providers,
-    providersLoadError,
-    onRetryProviders: retryProviders,
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.connectionProfiles.all })
-      void refreshKeys()
-    },
-  })
-
-  const embeddingProviders = useMemo(() => selectEmbeddingProviders(providers), [providers])
-  // The embedding modal reads its models itself (the provider door); it
-  // opens once the provider list has settled.
-  const embeddingCatalogueSettled = !providersQuery.isPending
+  // The key modal's provider, when it is open: '' for none chosen.
+  const [keyModalProvider, setKeyModalProvider] = useState<string | null>(null)
 
   // --- What the Add menu may offer for a provider ----------------------------
 
+  const catalogueLoaded = !!providersQuery.data
   const offers = useCallback(
     (provider: string): Record<'key' | ProviderProfileKind, boolean> => {
       if (provider === COURIER_PROVIDER_GROUP) return COURIER_OFFERS
-      const listing = providers.find((p) => p.name === provider)
-      // A provider the list does not know (not loaded, or a plugin gone) is not
-      // evidence against any kind; the modal's own picker has the last word.
-      // The embedding modal's picker lists only the catalogue's embedding
-      // providers, so once the list has loaded an unknown name is not one.
-      if (!listing) {
-        return {
-          key: true,
-          connection: true,
-          image: true,
-          embedding: !providersQuery.data,
-        }
-      }
-      const isLlm = (listing.type ?? 'llm') === 'llm'
+      const listing = providerRow(providers, provider)
       return {
-        key: providerAcceptsApiKey(listing.configRequirements),
-        connection: isLlm && listing.capabilities?.chat !== false,
-        image: isLlm && listing.capabilities?.imageGeneration === true,
-        embedding: listing.kinds ? listing.kinds.includes('embedding') : listing.capabilities?.embeddings === true,
+        // A provider the list does not know (not loaded, or a plugin gone) may still hold a key.
+        key: listing ? providerAcceptsApiKey(listing.configRequirements) : true,
+        ...kindsOffered(listing, catalogueLoaded),
       }
     },
-    [providers, providersQuery.data],
+    [providers, catalogueLoaded],
   )
 
   const loadError = keysQuery.error || connectionQuery.error || imageQuery.error || embeddingQuery.error
@@ -247,62 +198,32 @@ export function ProvidersByProvider({ focusProvider }: { focusProvider?: string 
           keyActions={keyActions}
           offers={offers(group.provider)}
           onAdd={(kind) => {
-            if (kind === 'connection') {
-              connectionModal.openNew(group.provider)
+            if (kind === 'key') {
+              setKeyModalProvider(group.provider)
             } else {
-              open({ kind, provider: group.provider })
+              editor.openNew(kind, { provider: group.provider })
             }
           }}
           onOpenProfile={(entry) => {
             if (entry.kind === 'connection') {
-              connectionModal.openEdit(entry.profile)
+              editor.openEdit('connection', entry.profile)
             } else if (entry.kind === 'image') {
-              open({ kind: 'image', profile: entry.profile })
+              editor.openEdit('image', entry.profile)
             } else {
-              open({ kind: 'embedding', profile: entry.profile })
+              editor.openEdit('embedding', entry.profile)
             }
           }}
         />
       ))}
 
-      <AddProviderCard hasProviders={groups.length > 0} onAddKey={() => open({ kind: 'key' })} />
+      <AddProviderCard hasProviders={groups.length > 0} onAddKey={() => setKeyModalProvider('')} />
 
-      {/* The kind cards' modals, unchanged */}
       <ApiKeyModal
-        isOpen={request?.kind === 'key'}
-        onClose={closeModal}
+        isOpen={keyModalProvider !== null}
+        onClose={() => setKeyModalProvider(null)}
         onSuccess={() => void refreshKeys()}
-        initialProvider={request?.kind === 'key' ? request.provider : undefined}
+        initialProvider={keyModalProvider || undefined}
       />
-
-      {connectionModal.modal}
-
-      {request?.kind === 'image' && (
-        <ImageProfileModal
-          key={`image-${openSeq}`}
-          isOpen
-          onClose={closeModal}
-          onSuccess={() => void queryClient.invalidateQueries({ queryKey: queryKeys.imageProfiles.all })}
-          profile={request.profile}
-          apiKeys={apiKeys}
-          initialProvider={request.provider}
-        />
-      )}
-
-      {request?.kind === 'embedding' && embeddingCatalogueSettled && (
-        <EmbeddingProfileModal
-          key={`embedding-${openSeq}`}
-          isOpen
-          onClose={closeModal}
-          onSuccess={() => void queryClient.invalidateQueries({ queryKey: queryKeys.embeddingProfiles.all })}
-          profile={request.profile ?? null}
-          apiKeys={apiKeys}
-          embeddingProviders={embeddingProviders}
-          providersLoadError={providersLoadError}
-          onRetryProviders={retryProviders}
-          initialProvider={request.provider}
-        />
-      )}
     </div>
   )
 }

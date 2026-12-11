@@ -129,7 +129,6 @@ export const MODAL_DRAFT_BASELINE = new Set([
   'components/settings/api-keys/ExportKeysDialog.tsx',
   'components/settings/api-keys/ImportKeysDialog.tsx',
   'components/settings/connection-profiles/ModelManagerModal.tsx',
-  'components/settings/embedding-profiles/ProfileModal.tsx',
   'components/settings/plugins/PluginConfigModal.tsx',
   'components/settings/roleplay-templates/index.tsx',
   'components/state/StateEditorModal.tsx',

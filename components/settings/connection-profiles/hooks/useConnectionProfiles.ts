@@ -6,7 +6,7 @@ import { useAutoAssociate } from '@/hooks/useAutoAssociate'
 import { useChatSettingsQuery } from '@/hooks/useChatSettingsQuery'
 import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
-import { providersLoadErrorMessage, useApiKeysQuery, useConnectionProfilesQuery, useProvidersQuery } from '@/lib/hooks/use-profiles'
+import { useApiKeysQuery, useConnectionProfilesQuery, useProvidersQuery } from '@/lib/hooks/use-profiles'
 import { showErrorToast } from '@/lib/toast'
 import type { ConnectionProfile, ApiKey, ProviderConfig } from '../types'
 
@@ -26,10 +26,7 @@ export function useConnectionProfiles() {
   const queryClient = useQueryClient()
   const profilesQuery = useConnectionProfilesQuery<ConnectionProfile>({ refetchOnMount: 'always' })
   const { data: apiKeys = EMPTY_KEYS } = useApiKeysQuery<ApiKey>()
-  const providersQuery = useProvidersQuery<ProviderConfig>()
-  const providers = providersQuery.data ?? EMPTY_PROVIDERS
-  const { refetch: refetchProviders } = providersQuery
-  const retryProviders = useCallback(() => void refetchProviders(), [refetchProviders])
+  const { data: providers = EMPTY_PROVIDERS } = useProvidersQuery<ProviderConfig>()
   const { data: cheapDefaultProfileId = null } = useChatSettingsQuery(
     (settings) => settings.cheapLLMSettings?.defaultCheapProfileId ?? null,
   )
@@ -89,28 +86,16 @@ export function useConnectionProfiles() {
     )
   }, [write])
 
-  /** Re-read the profiles and keys (after the modal saves). */
-  const refreshAfterSave = useCallback(async () => {
-    await Promise.all([
-      refreshProfiles(),
-      queryClient.invalidateQueries({ queryKey: queryKeys.apiKeys.all }),
-    ])
-  }, [refreshProfiles, queryClient])
-
   return {
     profiles: profilesQuery.data ?? EMPTY_PROFILES,
     apiKeys,
     providers,
-    /** Why the providers list could not be read (the modal shows it with Retry). */
-    providersLoadError: providersLoadErrorMessage(providersQuery.error),
-    retryProviders,
     cheapDefaultProfileId,
     loading: profilesQuery.isPending,
     error: profilesQuery.error ? apiErrorMessage(profilesQuery.error, 'Failed to fetch profiles') : null,
     deleting,
     /** Re-read the profile list everywhere it is shown. */
     refreshProfiles,
-    refreshAfterSave,
     handleDelete,
     triggerAutoAssociate,
     reorderProfiles,

@@ -48,7 +48,7 @@ quilltap/
 │   ├── files/                # File pickers / file UI
 │   ├── help-chat/            # In-app help chat
 │   ├── homepage/             # Marketing / homepage components
-│   ├── image-profiles/       # Image-generation profile editors
+│   ├── image-profiles/       # Image-profile pieces (options panel, LoRAs, picker)
 │   ├── images/               # Image gallery and tile components
 │   ├── import/               # Import wizard pieces
 │   ├── inventory/            # Pascal's Inventory UI
@@ -59,6 +59,7 @@ quilltap/
 │   ├── memory/               # Commonplace Book UI
 │   ├── new-chat/             # New-chat dialog and dropdowns
 │   ├── profile/              # User profile pieces
+│   ├── profiles/             # The one profile editor: shell, host, kind bodies
 │   ├── providers/            # React context providers
 │   ├── quick-hide/           # Concierge quick-hide UI
 │   ├── search/               # Search surface

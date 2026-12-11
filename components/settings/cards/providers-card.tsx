@@ -14,6 +14,10 @@
  * image-profiles`) arrives as `focusCard` and switches to *By kind* with that
  * card open. The view choice is a per-browser convenience in localStorage.
  *
+ * Both views open profiles through one profile editor host
+ * (`ProfileEditorHost`, mounted here around them), so the editor a provider
+ * card opens and the one a kind card opens are the same editor.
+ *
  * @module components/settings/cards/providers-card
  */
 
@@ -23,6 +27,7 @@ import { hostedCardsOf } from '@/lib/settings/registry'
 import { PersonaBadge } from '@/components/settings/PersonaBadge'
 import { SETTINGS_CARD_COMPONENTS } from '@/components/settings/cards'
 import { ProvidersByProvider } from './providers-by-provider'
+import { ProfileEditorHost } from '@/components/profiles/ProfileEditorHost'
 
 export type ProvidersView = 'provider' | 'kind'
 
@@ -93,48 +98,50 @@ export function ProvidersCard({ focusCard, focusProvider, highlight }: Providers
   )
 
   return (
-    <div className="space-y-4">
-      <div className="qt-tab-group inline-flex" role="group" aria-label="Arrange providers">
-        <button
-          type="button"
-          className={`qt-tab ${view === 'provider' ? 'qt-tab-active' : ''}`}
-          aria-pressed={view === 'provider'}
-          onClick={() => choose('provider')}
-        >
-          By provider
-        </button>
-        <button
-          type="button"
-          className={`qt-tab ${view === 'kind' ? 'qt-tab-active' : ''}`}
-          aria-pressed={view === 'kind'}
-          onClick={() => choose('kind')}
-        >
-          By kind
-        </button>
-      </div>
-
-      {view === 'provider' ? (
-        <ProvidersByProvider focusProvider={focusProvider} />
-      ) : (
-        <div className="space-y-4">
-          {hosted.map((card) => {
-            const Body = SETTINGS_CARD_COMPONENTS[card.id]
-            return (
-              <CollapsibleCard
-                key={card.id}
-                title={card.title}
-                description={card.description}
-                sectionId={card.id}
-                badge={<PersonaBadge persona={card.persona} />}
-                highlight={highlight}
-                forceOpen={focusCard === card.id}
-              >
-                {Body ? <Body /> : null}
-              </CollapsibleCard>
-            )
-          })}
+    <ProfileEditorHost>
+      <div className="space-y-4">
+        <div className="qt-tab-group inline-flex" role="group" aria-label="Arrange providers">
+          <button
+            type="button"
+            className={`qt-tab ${view === 'provider' ? 'qt-tab-active' : ''}`}
+            aria-pressed={view === 'provider'}
+            onClick={() => choose('provider')}
+          >
+            By provider
+          </button>
+          <button
+            type="button"
+            className={`qt-tab ${view === 'kind' ? 'qt-tab-active' : ''}`}
+            aria-pressed={view === 'kind'}
+            onClick={() => choose('kind')}
+          >
+            By kind
+          </button>
         </div>
-      )}
-    </div>
+
+        {view === 'provider' ? (
+          <ProvidersByProvider focusProvider={focusProvider} />
+        ) : (
+          <div className="space-y-4">
+            {hosted.map((card) => {
+              const Body = SETTINGS_CARD_COMPONENTS[card.id]
+              return (
+                <CollapsibleCard
+                  key={card.id}
+                  title={card.title}
+                  description={card.description}
+                  sectionId={card.id}
+                  badge={<PersonaBadge persona={card.persona} />}
+                  highlight={highlight}
+                  forceOpen={focusCard === card.id}
+                >
+                  {Body ? <Body /> : null}
+                </CollapsibleCard>
+              )
+            })}
+          </div>
+        )}
+      </div>
+    </ProfileEditorHost>
   )
 }

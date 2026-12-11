@@ -8,7 +8,7 @@ import React from 'react'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { renderWithQuery } from '../../../../helpers/renderWithQuery'
 import { clickBackdrop } from '@/__tests__/helpers/dialog-draft'
-import { useConnectionProfileModal } from '@/components/settings/connection-profiles/useConnectionProfileModal'
+import { ProfileEditorHarness } from '../../../../helpers/profile-editor'
 import type { ProviderConfig } from '@/components/settings/connection-profiles/types'
 import { fetchJson } from '@/lib/fetch-helpers'
 
@@ -24,20 +24,26 @@ const PROVIDERS = [
   },
 ] as unknown as ProviderConfig[]
 
+/** The editor host, with a button that opens a new profile (on `provider` when given). */
 function Host({ provider }: { provider?: string }) {
-  const { modal, openNew } = useConnectionProfileModal({ profiles: [], apiKeys: [], providers: PROVIDERS, onSuccess: () => {} })
-  return (
-    <>
-      <button type="button" onClick={() => openNew(provider)}>
-        New profile
-      </button>
-      {modal}
-    </>
-  )
+  return <ProfileEditorHarness request={{ kind: 'connection', provider }} label="New profile" />
 }
 
 describe('connection profile dialog: typed work survives a backdrop click (#516)', () => {
-  beforeEach(() => jest.mocked(fetchJson).mockReset().mockResolvedValue({ ok: true, status: 200, data: {} }))
+  beforeEach(() => {
+    jest.mocked(fetchJson).mockReset().mockResolvedValue({ ok: true, status: 200, data: {} })
+    // The lists the host's editor reads: the catalogue, no keys, no profiles.
+    ;(global.fetch as jest.Mock).mockImplementation(async (url: string) => ({
+      ok: true,
+      status: 200,
+      json: async () =>
+        String(url) === '/api/v1/providers'
+          ? { providers: PROVIDERS }
+          : String(url) === '/api/v1/api-keys'
+            ? { apiKeys: [] }
+            : { profiles: [] },
+    }))
+  })
 
   it('keeps the draft open after a mousedown on the overlay', async () => {
     renderWithQuery(<Host />)

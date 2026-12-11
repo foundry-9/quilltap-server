@@ -50,16 +50,19 @@ A "dimension" here is just the length of the list of numbers. Bigger is not alwa
 ## Create an embedding profile
 
 1. If the provider needs a key, add one first. On the provider's card choose **+ Add**, then **API key**. See [API Keys](api-keys-settings.md).
-2. On the provider's card, choose **+ Add**, then **Embedding profile**. The form opens with the provider already chosen, and with its key if the provider holds exactly one. The entry is greyed out for a provider that offers no embeddings. In the **By kind** view, use the button on the Embedding Profiles list (**Create First Profile** when the list is empty) and pick the provider yourself.
+2. On the provider's card, choose **+ Add**, then **Embedding profile**. The form opens with the provider already chosen, and with its key if the provider holds exactly one. The entry is greyed out for a provider that offers no embeddings. In the **By kind** view, use the button on the Embedding Profiles list (**Create First Profile** when the list is empty). The form opens on the first provider in the list; pick the one you want.
 3. Fill in the form:
-   - **Profile Name** (required): any name that is not already used by another embedding profile. See "Profile names must be unique" below.
-   - **Provider** (required). Changing it clears the key and model fields.
-   - **API Key**: for providers that need one. If none are listed, add a key for that provider first. For llama.cpp the field is **API Key (optional)**: leave it on "None — the server needs no key" unless you started the server with `--api-key`.
-   - **Base URL**: for Ollama and llama.cpp. Leave it empty to use the default, `http://localhost:11434` for Ollama and `http://localhost:9931` for llama.cpp.
-   - **Model** (required, except for Built-in): choose from the list, or type a model name. For Ollama and llama.cpp, click **Fetch Installed Models** to list what the server has.
+   - **Name** (required): any name that is not already used by another embedding profile. While you type a name another embedding profile has, a note under the field says so and **Create Profile** stays greyed out. See "Profile names must be unique" below.
+   - **Provider** (required). Changing it clears the key and model fields. If the new provider needs a key and you have exactly one stored for it, that key is chosen for you.
+   - **API Key**: for providers that take one. It is marked required when the provider needs a key. If none are stored for that provider, a note under the field says so; add a key for that provider first. For llama.cpp the key is optional: leave it on "None — the endpoint needs no key" unless you started the server with `--api-key`.
+   - **Base URL**: for Ollama and llama.cpp. Choosing the provider fills in its usual address, `http://localhost:11434` for Ollama and `http://localhost:9931` for llama.cpp, and switching between the two changes it to match. Change it if your server runs elsewhere; an address you typed yourself is kept when you switch.
+   - **Model** (required; not shown for Built-in): choose from the list, or type a model name when there is no list. A line under the field gives the chosen model's name, length and description when Quilltap knows them. For Ollama and llama.cpp, click **Fetch Installed Models** to list what the server has.
+   - **Test** (under **Model**): embeds one short line of text with the chosen provider, key and model, and shows whether it worked and, if so, the length of the vector that came back. It is greyed out until you choose a model, and a key if the provider needs one. Testing a paid provider costs a very small amount.
    - **Dimensions (optional)**: the length of the vectors. Choosing a known model fills this in. Leave it empty to use the model's own length.
    - **Set as default embedding profile**: tick it to make this the profile Quilltap uses.
 4. Click **Create Profile**.
+
+If you close the form with the **×** button or the Escape key after changing something, Quilltap asks whether to discard your changes first. A click outside the form does not close it while it holds changes. **Cancel** always closes it without saving.
 
 If you ticked the default box, Quilltap starts embedding your content with the new profile straight away. See "One embedding standard per instance" below.
 
@@ -75,7 +78,7 @@ When you upgrade to Quilltap 4.17, any embedding profiles that already share a n
 
 1. Install Ollama from ollama.com and start it.
 2. Download an embedding model, for example `ollama pull nomic-embed-text`.
-3. Create an Ollama embedding profile as described above. Leave **Base URL** empty if Ollama runs on the same computer, then click **Fetch Installed Models** and choose your model.
+3. Create an Ollama embedding profile as described above. Keep the **Base URL** the form fills in if Ollama runs on the same computer, then click **Fetch Installed Models** and choose your model.
 
 If Quilltap runs in Docker, `localhost` inside the container is the container itself, not your computer. See [Connection Profiles](connection-profiles.md) for how to reach Ollama from Docker.
 

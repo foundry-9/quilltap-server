@@ -71,7 +71,7 @@ function chainTo(start: string, targets: ReadonlySet<string>, adjacency: Readonl
 describe('client code and the server-only provider modules', () => {
   it('finds the client files to walk', () => {
     expect(clientFiles.length).toBeGreaterThan(100)
-    expect(clientFiles).toContain('components/image-profiles/ImageProfileForm.tsx')
+    expect(clientFiles).toContain('components/profiles/ImageProfileEditor.tsx')
   })
 
   it('reaches none of them from any \'use client\' file', () => {

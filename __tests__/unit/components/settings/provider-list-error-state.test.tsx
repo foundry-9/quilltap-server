@@ -8,11 +8,10 @@
 import React from 'react'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { ProfileModal as ConnectionProfileModal } from '@/components/settings/connection-profiles/ProfileModal'
-import { useProfileForm } from '@/components/settings/connection-profiles/hooks/useProfileForm'
-import { ProfileModal as EmbeddingProfileModal } from '@/components/settings/embedding-profiles/ProfileModal'
-import { selectEmbeddingProviders } from '@/components/settings/embedding-profiles/hooks/useEmbeddingProfiles'
-import { ImageProfileForm } from '@/components/image-profiles/ImageProfileForm'
+import { ConnectionProfileEditor } from '@/components/profiles/ConnectionProfileEditor'
+import { EmbeddingProfileEditor } from '@/components/profiles/EmbeddingProfileEditor'
+import { keyRequirement, providersForKind, takesBaseUrl, defaultBaseUrl } from '@/components/profiles/provider-facts'
+import { ProfileEditorHarness } from '../../../helpers/profile-editor'
 import { findProvider } from '@/components/providers/find-provider'
 import { providersLoadErrorMessage } from '@/lib/hooks/use-profiles'
 import type { ImageProfileRow } from '@/lib/hooks/use-profiles'
@@ -30,40 +29,18 @@ const mockFetch = global.fetch as jest.Mock
 
 const LOAD_ERROR = 'The roster of providers could not be fetched (Failed to fetch providers).'
 
-/** The connection editor as its host wires it, with no providers read. */
+/** The connection editor as its host mounts it, with no providers read. */
 function ConnectionHarness({ onRetry, error }: { onRetry: () => void; error: string | null }) {
-  const form = useProfileForm([], [])
   return (
-    <ConnectionProfileModal
-      isOpen
-      onClose={() => {}}
-      onSuccess={() => {}}
+    <ConnectionProfileEditor
       profile={null}
-      apiKeys={[]}
       providers={[]}
       providersLoadError={error}
       onRetryProviders={onRetry}
-      takenNames={new Set()}
-      form={{
-        formData: form.form.formData,
-        setField: form.form.setField,
-        handleChange: form.form.handleChange,
-        resetForm: form.resetForm,
-      }}
-      operations={{
-        saveLoading: false,
-        connectLoading: false,
-        connectError: null,
-        fetchModelsLoading: false,
-        testMessageLoading: false,
-        autoConfigureLoading: false,
-        handleConnect: form.handleConnect,
-        handleFetchModels: form.handleFetchModels,
-        handleTestMessage: form.handleTestMessage,
-        handleAutoConfigure: form.handleAutoConfigure,
-        handleSubmit: form.handleSubmit,
-        getProviderRequirements: form.getProviderRequirements,
-      }}
+      apiKeys={[]}
+      profiles={[]}
+      onClose={() => {}}
+      onSaved={() => {}}
     />
   )
 }
@@ -93,15 +70,15 @@ describe('the embedding profile editor', () => {
     const user = userEvent.setup()
     const onRetry = jest.fn()
     renderWithQuery(
-      <EmbeddingProfileModal
-        isOpen
-        onClose={jest.fn()}
-        onSuccess={jest.fn()}
+      <EmbeddingProfileEditor
         profile={null}
-        apiKeys={[]}
-        embeddingProviders={[]}
+        providers={[]}
         providersLoadError={LOAD_ERROR}
         onRetryProviders={onRetry}
+        apiKeys={[]}
+        profiles={[]}
+        onClose={jest.fn()}
+        onSaved={jest.fn()}
       />,
     )
     const alert = screen.getByText(LOAD_ERROR).closest('.qt-alert-error') as HTMLElement
@@ -111,13 +88,21 @@ describe('the embedding profile editor', () => {
   })
 
   it('takes its providers and their needs from the catalogue rows', () => {
-    expect(selectEmbeddingProviders([
+    const rows = [
       { name: 'OPENAI', displayName: 'OpenAI', kinds: ['chat', 'image', 'embedding'], configRequirements: { requiresApiKey: true, requiresBaseUrl: false } },
       { name: 'ANTHROPIC', displayName: 'Anthropic', kinds: ['chat'], configRequirements: { requiresApiKey: true, requiresBaseUrl: false } },
       { name: 'LLAMA_CPP', displayName: 'llama.cpp', kinds: ['chat', 'embedding'], configRequirements: { requiresApiKey: false, acceptsApiKey: true, requiresBaseUrl: true, baseUrlDefault: 'http://localhost:9931' } },
-    ])).toEqual([
-      { name: 'OPENAI', displayName: 'OpenAI', requiresApiKey: true, requiresBaseUrl: false },
-      { name: 'LLAMA_CPP', displayName: 'llama.cpp', requiresApiKey: false, acceptsApiKey: true, requiresBaseUrl: true, baseUrlDefault: 'http://localhost:9931' },
+    ]
+    const listed = providersForKind(rows, 'embedding')
+    expect(listed.map((row) => ({
+      name: row.name,
+      displayName: row.displayName,
+      key: keyRequirement(row),
+      requiresBaseUrl: takesBaseUrl(row),
+      baseUrlDefault: defaultBaseUrl(row),
+    }))).toEqual([
+      { name: 'OPENAI', displayName: 'OpenAI', key: 'required', requiresBaseUrl: false, baseUrlDefault: undefined },
+      { name: 'LLAMA_CPP', displayName: 'llama.cpp', key: 'optional', requiresBaseUrl: true, baseUrlDefault: 'http://localhost:9931' },
     ])
   })
 })
@@ -138,6 +123,8 @@ describe('the image profile editor', () => {
       if (url === '/api/v1/providers') {
         return providersFail ? json(500, { error: 'Failed to fetch providers' }) : json(200, { providers: CATALOGUE })
       }
+      if (url === '/api/v1/api-keys') return json(200, { apiKeys: [] })
+      if (url === '/api/v1/image-profiles') return json(200, { profiles: [] })
       if (String(url).includes('action=list-models')) return json(200, { models: [], source: 'builtin' })
       if (String(url).includes('action=options-schema')) return json(200, { optionsSchema: null, loraSupport: null })
       return json(200, {})
@@ -146,15 +133,16 @@ describe('the image profile editor', () => {
 
   it('shows the load error with Retry, and Retry brings the catalogue\'s image providers', async () => {
     const user = userEvent.setup()
-    renderWithQuery(<ImageProfileForm apiKeys={[]} />)
+    renderWithQuery(<ProfileEditorHarness request={{ kind: 'image' }} />)
+    await user.click(screen.getByRole('button', { name: 'Open editor' }))
 
     const message = await screen.findByText(LOAD_ERROR, undefined, { timeout: 4000 })
-    expect(screen.queryByRole('combobox', { name: 'Provider' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: 'Provider *' })).not.toBeInTheDocument()
 
     providersFail = false
     await user.click(within(message.closest('.qt-alert-error') as HTMLElement).getByRole('button', { name: 'Retry' }))
 
-    const picker = await screen.findByRole('combobox', { name: 'Provider' }, { timeout: 4000 })
+    const picker = await screen.findByRole('combobox', { name: 'Provider *' }, { timeout: 4000 })
     await waitFor(() => {
       expect(within(picker).getAllByRole('option').map((o) => o.textContent)).toEqual(['Google Gemini', 'OpenAI'])
     }, { timeout: 4000 })
@@ -163,8 +151,10 @@ describe('the image profile editor', () => {
   it('opens a GOOGLE_IMAGEN profile on Google, as before', async () => {
     providersFail = false
     const legacy = { id: 'img-1', name: 'Old Imagen', provider: 'GOOGLE_IMAGEN', modelName: 'imagen-4', parameters: {}, isDefault: false } as unknown as ImageProfileRow
-    renderWithQuery(<ImageProfileForm apiKeys={[]} profile={legacy} />)
-    const picker = await screen.findByRole('combobox', { name: 'Provider' }, { timeout: 4000 })
+    const user = userEvent.setup()
+    renderWithQuery(<ProfileEditorHarness request={{ kind: 'image', profile: legacy }} />)
+    await user.click(screen.getByRole('button', { name: 'Open editor' }))
+    const picker = await screen.findByRole('combobox', { name: 'Provider *' }, { timeout: 4000 })
     await waitFor(() => expect((picker as HTMLSelectElement).value).toBe('GOOGLE'), { timeout: 4000 })
   })
 })

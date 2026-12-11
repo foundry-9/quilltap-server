@@ -26,7 +26,7 @@ The cost is effort. Every reply needs a copy and a paste, and the character cann
 4. Enter a **Name** that reminds you where you will paste, such as "Claude desktop courier" or "Local Llama".
 5. Under **Which LLM will you carry to? (informational)**, type the name of the model or app. It is only a label shown on the waiting message so you remember which window to use. Quilltap does not check it or call it.
 6. Choose the checkboxes you want:
-   - **Set as default profile** makes new chats use this profile.
+   - **Set as default connection profile** (at the end of the form) makes new chats use this profile.
    - **Mark as cheap LLM (memory extraction, danger classification, etc.)** is available, but see "Housekeeping tasks" below before using it.
    - **Delta mode after first turn** is on by default. See the delta mode section below.
 7. Save the profile.

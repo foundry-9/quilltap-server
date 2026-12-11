@@ -11,7 +11,7 @@ import React from 'react'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithQuery } from '../../../helpers/renderWithQuery'
-import { ImageProfileForm } from '@/components/image-profiles/ImageProfileForm'
+import { ProfileEditorHarness } from '../../../helpers/profile-editor'
 import ImageProfilesTab from '@/components/settings/image-profiles-tab'
 import type { ImageProfileRow } from '@/lib/hooks/use-profiles'
 
@@ -49,8 +49,9 @@ beforeEach(() => {
 })
 
 async function openOn(provider: string) {
-  renderWithQuery(<ImageProfileForm apiKeys={[]} initialProvider={provider} />)
-  const picker = await screen.findByRole('combobox', { name: 'Provider' }, { timeout: 4000 })
+  renderWithQuery(<ProfileEditorHarness request={{ kind: 'image', provider }} />)
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Open editor' }))
+  const picker = await screen.findByRole('combobox', { name: 'Provider *' }, { timeout: 4000 })
   await waitFor(() => expect((picker as HTMLSelectElement).value).toBe(provider), { timeout: 4000 })
 }
 
@@ -58,10 +59,10 @@ describe('the image profile editor', () => {
   it('keeps the key field and requires a key for a provider that needs one', async () => {
     const user = userEvent.setup()
     await openOn('ACME_PAINT')
-    const keyPicker = screen.getByRole('combobox', { name: 'API Key' })
-    expect(within(keyPicker).getByRole('option', { name: 'Select an API key' })).toBeInTheDocument()
-    await user.type(screen.getByRole('textbox', { name: 'Profile Name' }), 'Acme')
-    await user.click(screen.getByRole('button', { name: 'Create' }))
+    const keyPicker = screen.getByRole('combobox', { name: 'API Key *' })
+    expect(within(keyPicker).getByRole('option', { name: 'Select an API Key' })).toBeInTheDocument()
+    await user.type(screen.getByRole('textbox', { name: 'Name *' }), 'Acme')
+    await user.click(screen.getByRole('button', { name: 'Create Profile' }))
     expect(await screen.findByText('API key is required')).toBeInTheDocument()
     expect(saved).toEqual([])
   })
@@ -69,9 +70,9 @@ describe('the image profile editor', () => {
   it('hides the key field and saves without a key for a provider that needs none', async () => {
     const user = userEvent.setup()
     await openOn('EASEL')
-    expect(screen.queryByRole('combobox', { name: 'API Key' })).not.toBeInTheDocument()
-    await user.type(screen.getByRole('textbox', { name: 'Profile Name' }), 'Easel')
-    await user.click(screen.getByRole('button', { name: 'Create' }))
+    expect(screen.queryByRole('combobox', { name: /^API Key/ })).not.toBeInTheDocument()
+    await user.type(screen.getByRole('textbox', { name: 'Name *' }), 'Easel')
+    await user.click(screen.getByRole('button', { name: 'Create Profile' }))
     await waitFor(() => expect(saved).toHaveLength(1), { timeout: 4000 })
     expect(saved[0]).toMatchObject({ provider: 'EASEL', apiKeyId: '' })
     expect(screen.queryByText('API key is required')).not.toBeInTheDocument()

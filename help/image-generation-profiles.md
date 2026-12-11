@@ -54,22 +54,26 @@ See [API Keys](api-keys-settings.md) for details.
 
 ### Step 3: Create the profile
 
-1. On the provider's card, click **+ Add** and choose **Image profile**. The form opens with the provider selected, its first model filled in, and, if the provider has exactly one key, that key chosen. The **Image profile** entry is greyed out for a provider that makes no pictures, such as Ollama. From **By kind**, the **New Profile** button opens the same form with OpenAI selected, and you choose the provider yourself.
+1. On the provider's card, click **+ Add** and choose **Image profile**. The form opens with the provider selected, its first model filled in, and, if the provider has exactly one key, that key chosen. The **Image profile** entry is greyed out for a provider that makes no pictures, such as Ollama. From **By kind**, the **New Profile** button opens the same form with OpenAI selected, and you choose the provider yourself. Whenever the chosen provider needs a key and you have exactly one stored for it, that key is chosen for you.
 2. Fill in the form (described below).
-3. Click **Create**. When editing an existing profile the button reads **Update**.
+3. Click **Create Profile**. When editing an existing profile the button reads **Update Profile**. The button stays greyed out until the form has a name and a model.
+
+If you close the form with the **×** button or the Escape key after changing something, Quilltap asks whether to discard your changes first. A click outside the form does not close it while it holds changes. **Cancel** always closes it without saving.
 
 The form is titled **Create Image Profile** (or **Edit Image Profile**).
 
 ## The profile form
 
-- **Profile Name.** Any name you like, for example "DALL-E HD", as long as no other image profile has it. See "Profile names must be unique" below.
-- **Provider.** The image service.
-- **API Key.** One of your stored keys for that provider. The **Validate** button next to it checks the key. If the provider's plugin says it needs no key, this field is either hidden or offers **None — the provider needs no key**, and you can save the profile without a key.
-- **Model.** Which image model to use. The list starts with the plugin's built-in models. Choose a key and click **Fetch Models** to ask the provider which image models your key can reach. For a provider whose plugin needs no key, Quilltap asks the provider for its models without one. A green count means the list came from the provider. If the provider cannot be reached, a note says you are seeing the built-in list. Only models that make images are listed.
+- **Name.** Any name you like, for example "DALL-E HD", as long as no other image profile has it. While you type a name another image profile has, a note under the field says so and **Create Profile** stays greyed out. See "Profile names must be unique" below.
+- **Provider.** The image service. Changing it starts the profile over on that provider: its first built-in model, no options, and no key unless the provider has exactly one.
+- **API Key.** One of your stored keys for that provider. If you have none for it, a note under the field says so. A provider that needs a key cannot be saved without one: **Create Profile** then shows "API key is required" under the field. If the provider's plugin says it needs no key, this field is either hidden or offers **None — the endpoint needs no key**, and you can save the profile without a key.
+- **Base URL.** Appears only for a provider whose plugin needs an address, such as a plugin for an image program on your own computer. No image provider that comes with Quilltap needs one, so you will not normally see it. Choosing such a provider fills in the address its plugin suggests.
+- **Model.** Which image model to use. The list starts with the plugin's built-in models; with many models it becomes a box you can type into to search. Choose a key and click **Fetch Models** (to the right of the field's label) to ask the provider which image models your key can reach. For a provider whose plugin needs no key, Quilltap asks the provider for its models without one. A green count means the list came from the provider. If the provider cannot be reached, a note says you are seeing the built-in list. Only models that make images are listed. When there is no list at all, type the model's name.
+- **Test.** Asks the provider for its image models with the chosen key and shows "API key is valid" or the provider's error. It is greyed out until you choose a key, for a provider that needs one. It does not make a picture, so it costs nothing.
 - **Options for the model.** The fields below the model change with the model you choose. See the next section.
 - **LoRA Adapters (Optional).** Appears only for models that accept them. See the LoRA section.
-- **Set as default profile for image generation.** Tick it to make this the default profile.
 - **Uncensored-compatible.** Tick it if this profile will paint content that stricter providers refuse. The Concierge uses this tick to choose a profile when another provider refuses a picture. See [The Concierge](the-concierge.md).
+- **Set as default image profile.** Tick it to make this the default profile.
 
 Models you can pick, by provider:
 
@@ -80,7 +84,7 @@ Models you can pick, by provider:
 - **Z.AI:** cogview-4-250304, glm-image.
 - **NanoGPT:** hidream, the flux-2 family, recraft-v3 and gpt-image-1.5 at first, with about two hundred more after **Fetch Models**.
 
-Creating a profile does not call the image service, so it costs nothing. To check that it works, use **Test** on the key, then ask for a picture in a chat. That picture is billed by your provider.
+Creating a profile does not call the image service, so it costs nothing. To check that it works, click **Test** in the form (or **Test** on the key's row), then ask for a picture in a chat. That picture is billed by your provider.
 
 ## Options that depend on the model
 
@@ -186,13 +190,13 @@ To edit a profile:
 
 1. Click its row on the provider's card, or **Edit** on its card in **By kind**.
 2. Change the name, key, model, options or LoRAs. When you change the model, the options rearrange to fit it.
-3. Click **Update**.
+3. Click **Update Profile**.
 
 To delete a profile, go to **By kind**, open **Image Profiles**, click **Delete** on the profile, then **Delete profile** in the small box that asks first. Deleting is not done from the By provider view. A chat that used the deleted profile will need another one.
 
 ## The default profile
 
-Tick **Set as default profile for image generation** on a profile to make it the default. The **By kind** list shows a **Default** badge on it. Quilltap uses the default in these places:
+Tick **Set as default image profile** on a profile to make it the default. The **By kind** list shows a **Default** badge on it. Quilltap uses the default in these places:
 
 - **New chats.** A new chat starts with the project's default image profile if it has one, otherwise the main character's, otherwise your default profile. A chat's own profile is what the image tool uses from then on, so a chat created with no image profile cannot make pictures until you choose one.
 - **Story backgrounds.** Quilltap picks the chat's own profile first, then the project's default image profile, then the default set under **Story Backgrounds** in Settings, and last your default profile. This is decided each time a background is painted, so existing chats follow a change at once.
@@ -295,7 +299,7 @@ Quilltap could not load the list of installed image providers, so the form has n
 
 ### The key does not work
 
-- Click **Test** on the key row in the provider's card, or **Validate** in the profile form.
+- Click **Test** on the key row in the provider's card, or **Test** in the profile form.
 - Check on the provider's site that the key is active and allowed to make images.
 - Make sure the key belongs to the same provider as the profile. The profile list shows a missing-key warning if a profile has lost its key.
 

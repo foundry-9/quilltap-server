@@ -3,15 +3,15 @@
  *
  * *By provider*: one card per configured provider — keys first, then every
  * profile that uses it with a kind badge, and an Add menu that opens the kind's
- * own modal with the provider preselected. A provider no key names but a
+ * editor with the provider preselected. A provider no key names but a
  * profile does (keyless Ollama) still gets a card.
  *
  * *By kind*: the four kind cards as they always were; a deep link to one of
  * them (`focusCard`) opens *By kind* with that card open. The view choice
  * survives a remount (localStorage).
  *
- * The modals and the kind cards are stubbed: their own suites cover them, and
- * what is pinned here is the regrouping and the wiring. One test renders the
+ * The key modal, the profile editor and the kind cards are stubbed: their own
+ * suites cover them, and what is pinned here is the regrouping and the wiring. One test renders the
  * real API key modal to show the preselection reaching its provider picker.
  */
 
@@ -48,36 +48,11 @@ jest.mock('@/components/settings/api-keys/ApiKeyModal', () => ({
     isOpen ? <div role="dialog" aria-label="key modal">key modal for {initialProvider ?? '(none)'}</div> : null,
 }))
 
-jest.mock('@/components/settings/connection-profiles/useConnectionProfileModal', () => {
-  const ReactActual = jest.requireActual('react')
-  return {
-    useConnectionProfileModal: () => {
-      const [state, setState] = ReactActual.useState(null)
-      return {
-        openNew: (provider?: string) => setState({ provider }),
-        openEdit: (profile: { name: string }) => setState({ editing: profile.name }),
-        modal: state ? (
-          <div role="dialog" aria-label="connection modal">
-            {state.editing ? `editing ${state.editing}` : `connection modal for ${state.provider ?? '(none)'}`}
-          </div>
-        ) : null,
-      }
-    },
-  }
-})
-
-jest.mock('@/components/image-profiles/ImageProfileModal', () => ({
-  ImageProfileModal: ({ initialProvider, profile }: { initialProvider?: string; profile?: { name: string } }) => (
-    <div role="dialog" aria-label="image modal">
-      {profile ? `editing ${profile.name}` : `image modal for ${initialProvider ?? '(none)'}`}
-    </div>
-  ),
-}))
-
-jest.mock('@/components/settings/embedding-profiles/ProfileModal', () => ({
-  ProfileModal: ({ initialProvider, profile }: { initialProvider?: string; profile?: { name: string } | null }) => (
-    <div role="dialog" aria-label="embedding modal">
-      {profile ? `editing ${profile.name}` : `embedding modal for ${initialProvider ?? '(none)'}`}
+// The editor the host opens: a stand-in that names its kind and what it opened on.
+jest.mock('@/components/profiles/ProfileEditor', () => ({
+  ProfileEditor: ({ request }: { request: { kind: string; provider?: string; profile?: { name: string } | null } }) => (
+    <div role="dialog" aria-label={`${request.kind} modal`}>
+      {request.profile ? `editing ${request.profile.name}` : `${request.kind} modal for ${request.provider ?? '(none)'}`}
     </div>
   ),
 }))
