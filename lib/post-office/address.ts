@@ -24,6 +24,7 @@ import { isParticipantPresent } from '@/lib/schemas/chat.types';
 import { seatIdForCharacter } from '@/lib/chat/speaker-names';
 import type { CharacterRow } from '@/lib/schemas/character.types';
 import { readLetter, resolveMailPath } from './mailbox';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('PostOffice:Address');
 
@@ -206,7 +207,7 @@ export async function releaseHeldMailForSeat(
     logger.warn('Held-mail release at the mail check failed', {
       chatId,
       participantId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return 0;
   }

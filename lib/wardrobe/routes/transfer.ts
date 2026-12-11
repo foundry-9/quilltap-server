@@ -21,6 +21,7 @@ import {
   transferWardrobeItem,
   wardrobeTransferRequestSchema,
 } from '@/lib/wardrobe/transfers'
+import { toError } from '@/lib/error-utils'
 
 /**
  * Transfer one item. `mode` comes from the action (`move-to-tier` /
@@ -50,7 +51,7 @@ export function handleWardrobeTransfer(mode: 'move' | 'copy') {
       if (error instanceof CharacterArchivedError) {
         return conflict('An archived character\'s wardrobe cannot be changed')
       }
-      logger.error('[WardrobeTransfers v1] Failed to transfer item', {}, error instanceof Error ? error : undefined)
+      logger.error('[WardrobeTransfers v1] Failed to transfer item', {}, toError(error))
       return serverError('Failed to transfer wardrobe item')
     }
   }

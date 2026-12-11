@@ -87,6 +87,7 @@ import {
   CHARACTER_WARDROBE_JSON_PATH,
   type CharacterVaultFilePath,
 } from './paths';
+import { getErrorMessage } from '@/lib/error-utils';
 
 // ============================================================================
 // THE BROKEN-VAULT ERROR
@@ -343,7 +344,7 @@ export function parsePropertiesStrict(raw: string, ctx: VaultContext): Character
   try {
     json = JSON.parse(raw);
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
+    const detail = getErrorMessage(error);
     logger.error('Vault properties.json unparseable — refusing to seed defaults over it', { ...ctx, error: detail });
     throw new CharacterVaultUnavailableError(
       ctx.characterId,

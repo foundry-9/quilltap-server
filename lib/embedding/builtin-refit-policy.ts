@@ -37,6 +37,7 @@ import { createKeyedLock } from '@/lib/utils/keyed-lock'
 import { isLexicalEmbeddingProvider } from './cosine-scale'
 // Direct module, not the index-store barrel (it imports the embedding service).
 import { LEXICAL_TEXT_SHAPE_VERSION } from '@/lib/memory/index-store/embedding-text'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export { LEXICAL_TEXT_SHAPE_VERSION }
 
@@ -195,7 +196,7 @@ export async function checkBuiltinRefit(): Promise<BuiltinRefitCheck> {
     }
   } catch (error) {
     log.warn('TF-IDF refit check failed', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return { profileId: null, reason: null, enqueued: false }
   }

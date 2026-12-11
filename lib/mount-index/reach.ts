@@ -63,13 +63,14 @@ import {
 } from '@/lib/embedding/literal-boost';
 import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export type { GroupMounts, MountTier, TieredMountPool } from '@/lib/mount-index/tiered-mount-pool';
 
 /** A project's stores, official first then every linked store (the project tier). */
 export { resolveProjectMountPointIds };
 
-const errMsg = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+const errMsg = (error: unknown): string => (getErrorMessage(error));
 
 /** The four owners a store can belong to. */
 export type OwnerScope = 'character' | 'group' | 'project' | 'general';

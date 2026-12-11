@@ -25,6 +25,7 @@
 import { getRepositories } from '@/lib/repositories/locator'
 import { logger } from '@/lib/logger'
 import { processSingleton } from '@/lib/utils/process-singleton'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /**
  * A single chunk with everything `searchDocumentChunks` needs — no further
@@ -85,7 +86,7 @@ function tellListener(mountPointId: string): void {
     // pass it on must not turn a committed write into a thrown one.
     logger.warn('Mount chunk cache: invalidation listener failed', {
       mountPointId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
 }

@@ -41,6 +41,7 @@ import {
 import { chunkAndInsertExtractedText } from './chunk-extracted-text';
 import { buildPhotosRelativePath, isPhotosRelativePath, PHOTOS_FOLDER } from './photos-paths';
 import { findFileRowForId, resolveStoredFile } from '@/lib/files/stored-file-ref';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * The request body both Salon save-image routes accept — the message-scoped
@@ -240,7 +241,7 @@ export async function saveImageToAlbum(
   try {
     buffer = await readImageBuffer(fileEntry.id);
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
+    const msg = getErrorMessage(err);
     throw new SaveImageToAlbumError('EMPTY_BYTES', `Failed to read image bytes: ${msg}`);
   }
   if (!buffer || buffer.length === 0) {
@@ -331,7 +332,7 @@ export async function saveImageToAlbum(
   enqueueEmbeddingJobsForMountPoint(mountPointId).catch(err => {
     logger.warn('[saveImageToAlbum] failed to enqueue embedding jobs', {
       mountPointId,
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
   });
   repos.docMountPoints.refreshStats(mountPointId).catch(() => { /* best-effort */ });

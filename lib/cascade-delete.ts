@@ -14,6 +14,7 @@ import { memoryIndex } from '@/lib/memory/index-store'
 import { findFileRowForId, resolveStoredFile } from '@/lib/files/stored-file-ref'
 import { removeFromCharacterGallery } from '@/lib/photos/character-gallery-service'
 import type { ChatMetadata, FileEntry } from '@/lib/schemas/types'
+import { toError } from '@/lib/error-utils'
 
 /**
  * Delete a file's bytes from storage and metadata from repository.
@@ -39,7 +40,7 @@ export async function deleteFileCompletely(fileId: string): Promise<boolean> {
       await fileStorageManager.deleteFile(entry)
 
     } catch (error) {
-      logger.error('Failed to delete file from storage', { fileId, storageKey: entry.storageKey }, error instanceof Error ? error : undefined)
+      logger.error('Failed to delete file from storage', { fileId, storageKey: entry.storageKey }, toError(error))
     }
   } else {
     logger.warn('File has no storage key, cannot delete bytes', { fileId })
@@ -333,7 +334,7 @@ export async function executeCascadeDelete(
           await deleteFileCompletely(image.id)
           deletedImages++
         } catch (err) {
-          logger.error(`Failed to delete chat image ${image.id}`, { context: { imageId: image.id } }, err instanceof Error ? err : undefined)
+          logger.error(`Failed to delete chat image ${image.id}`, { context: { imageId: image.id } }, toError(err))
         }
       }
     }
@@ -345,7 +346,7 @@ export async function executeCascadeDelete(
         await cancelHeldAvatarRefreshes(chat.id)
         deletedChats++
       } catch (err) {
-        logger.error(`Failed to delete chat ${chat.id}`, { context: { chatId: chat.id } }, err instanceof Error ? err : undefined)
+        logger.error(`Failed to delete chat ${chat.id}`, { context: { chatId: chat.id } }, toError(err))
       }
     }
   }
@@ -368,7 +369,7 @@ export async function executeCascadeDelete(
           }
         }
       } catch (err) {
-        logger.error(`Failed to delete character image ${image.id}`, { context: { imageId: image.id } }, err instanceof Error ? err : undefined)
+        logger.error(`Failed to delete character image ${image.id}`, { context: { imageId: image.id } }, toError(err))
       }
     }
   }
@@ -383,7 +384,7 @@ export async function executeCascadeDelete(
       const memoryIds = memories.map(m => m.id)
       deletedMemories = (await retireMemories(memoryIds, { reason: 'character-delete' })).retired
     } catch (err) {
-      logger.error(`Failed to delete memories for character ${characterId}`, { context: { characterId } }, err instanceof Error ? err : undefined)
+      logger.error(`Failed to delete memories for character ${characterId}`, { context: { characterId } }, toError(err))
     }
   }
 
@@ -397,7 +398,7 @@ export async function executeCascadeDelete(
       logger.info(`Deleted ${deletedPluginData} plugin data entries for character ${characterId}`, { context: { characterId, deletedPluginData } })
     }
   } catch (err) {
-    logger.error(`Failed to delete plugin data for character ${characterId}`, { context: { characterId } }, err instanceof Error ? err : undefined)
+    logger.error(`Failed to delete plugin data for character ${characterId}`, { context: { characterId } }, toError(err))
   }
 
   // Fold the character's wear-ledger rows into each item's unattributed row:
@@ -408,7 +409,7 @@ export async function executeCascadeDelete(
     await repos.wardrobeWear.foldWearerIntoUnattributed(characterId)
     logger.debug('[CascadeDelete] Folded wear-ledger rows into unattributed', { context: { characterId } })
   } catch (err) {
-    logger.error(`Failed to fold wear-ledger rows for character ${characterId}`, { context: { characterId } }, err instanceof Error ? err : undefined)
+    logger.error(`Failed to fold wear-ledger rows for character ${characterId}`, { context: { characterId } }, toError(err))
   }
 
   // Drop the character's avatar timelines: a departed character's history has no reader.
@@ -416,7 +417,7 @@ export async function executeCascadeDelete(
     await repos.avatarTimeline.deleteByCharacter(characterId)
     logger.debug('[CascadeDelete] Dropped avatar timeline', { context: { characterId } })
   } catch (err) {
-    logger.error(`Failed to drop avatar timeline for character ${characterId}`, { context: { characterId } }, err instanceof Error ? err : undefined)
+    logger.error(`Failed to drop avatar timeline for character ${characterId}`, { context: { characterId } }, toError(err))
   }
 
   // Drop the character's disguise ledger rows: the wearer is gone, and so are their wearings.
@@ -424,7 +425,7 @@ export async function executeCascadeDelete(
     await repos.disguiseTimeline.deleteByCharacter(characterId)
     logger.debug('[CascadeDelete] Dropped disguise ledger rows', { context: { characterId } })
   } catch (err) {
-    logger.error(`Failed to drop disguise ledger rows for character ${characterId}`, { context: { characterId } }, err instanceof Error ? err : undefined)
+    logger.error(`Failed to drop disguise ledger rows for character ${characterId}`, { context: { characterId } }, toError(err))
   }
 
   // Drop the character's outfit timelines: a departed character's history has no reader.
@@ -432,7 +433,7 @@ export async function executeCascadeDelete(
     await repos.wardrobeHistory.deleteByCharacter(characterId)
     logger.debug('[CascadeDelete] Dropped outfit history', { context: { characterId } })
   } catch (err) {
-    logger.error(`Failed to drop outfit history for character ${characterId}`, { context: { characterId } }, err instanceof Error ? err : undefined)
+    logger.error(`Failed to drop outfit history for character ${characterId}`, { context: { characterId } }, toError(err))
   }
 
   // Finally delete the character

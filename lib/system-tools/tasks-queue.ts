@@ -18,6 +18,7 @@ import { isHeldForNextTurn } from '@/lib/schemas/job.types';
 import { laneForPriority } from '@/lib/background-jobs/job-lanes';
 import { startProcessor, stopProcessor, getProcessorStatus, wakeProcessor } from '@/lib/background-jobs/processor';
 import { getMaxConcurrentJobs, setMaxConcurrentJobs } from '@/lib/instance-settings';
+import { toError } from '@/lib/error-utils';
 
 // ============================================================================
 // Schemas
@@ -242,7 +243,7 @@ export async function handleTasksQueue(_req: NextRequest, context: RequestContex
     logger.error(
       '[System Tools v1] Error fetching tasks queue status',
       { userId: user.id },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError('Failed to fetch queue status');
   }
@@ -283,7 +284,7 @@ export function handleTasksQueueControl(mode: 'start' | 'stop') {
     logger.error(
       '[System Tools v1] Error controlling tasks queue',
       { userId: user.id },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError('Failed to control queue');
   }
@@ -300,7 +301,7 @@ export async function handleJobConcurrency(_req: NextRequest, context: RequestCo
     logger.error(
       '[System Tools v1] Error reading job concurrency cap',
       { userId: user.id },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError('Failed to read job concurrency');
   }
@@ -327,7 +328,7 @@ export async function handleJobConcurrencyControl(req: NextRequest, context: Req
     logger.error(
       '[System Tools v1] Error setting job concurrency cap',
       { userId: user.id },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError('Failed to set job concurrency');
   }

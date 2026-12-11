@@ -21,6 +21,7 @@ import { logger } from '@/lib/logger';
 import { RealtimeClientMessageSchema } from '@/lib/schemas/realtime.types';
 import { attachRealtimeSocket, realtimeListenerCount } from './bus';
 import { authenticateUpgrade, WS_CLOSE_POLICY_VIOLATION } from './upgrade-auth';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const wsLogger = logger.child({ module: 'realtime-ws' });
 
@@ -54,7 +55,7 @@ export async function handleRealtimeUpgrade(
       }
     } catch (err) {
       wsLogger.debug('[Realtime WS] Failed to parse client message', {
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
     }
   });

@@ -28,6 +28,7 @@ import { withIndexPathLock } from './index-path-lock';
 import { isEvictedCloudPlaceholder } from '@/lib/files/cloud-placeholder';
 import { walkTree } from '@/lib/files/walk';
 import { PathOutsideBaseError, resolveInside } from '@/lib/paths/resolve-inside';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('MountIndex:Scanner');
 
@@ -215,7 +216,7 @@ export async function walkDirectory(
         unreadable?.push(relativeDir);
         logger.warn('Unable to read directory during walk', {
           path: relativeDir ? path.join(basePath, relativeDir) : basePath,
-          error: err instanceof Error ? err.message : String(err),
+          error: getErrorMessage(err),
         });
       },
     },
@@ -329,13 +330,13 @@ async function recordIndexedFile(
     logger.warn('Could not write the chunks of a newly indexed file; taking its link out again', {
       mountPointId: link.mountPointId,
       relativePath: link.relativePath,
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
     await repos.docMountFileLinks.deleteWithGC(created.id).catch(gcErr => {
       logger.warn('Could not take out the link of a file whose chunks failed; the next scan may skip it', {
         mountPointId: link.mountPointId,
         relativePath: link.relativePath,
-        error: gcErr instanceof Error ? gcErr.message : String(gcErr),
+        error: getErrorMessage(gcErr),
       });
     });
     throw err;
@@ -636,7 +637,7 @@ export async function scanMountPoint(
       result.filesModified = count;
       await updateMountPointTotals(mountPoint.id);
     } catch (error) {
-      const errorMsg = error instanceof Error ? error.message : String(error);
+      const errorMsg = getErrorMessage(error);
       logger.error('Database-backed rescan failed', {
         mountPointId: mountPoint.id,
         error: errorMsg,
@@ -725,7 +726,7 @@ export async function scanMountPoint(
             break;
         }
       } catch (fileError) {
-        const errorMsg = fileError instanceof Error ? fileError.message : String(fileError);
+        const errorMsg = getErrorMessage(fileError);
         logger.warn('Error processing file during mount scan', {
           relativePath,
           error: errorMsg,
@@ -811,7 +812,7 @@ export async function scanMountPoint(
     }
 
   } catch (error) {
-    const errorMsg = error instanceof Error ? error.message : String(error);
+    const errorMsg = getErrorMessage(error);
     logger.error('Mount point scan failed', {
       mountPointId: mountPoint.id,
       error: errorMsg,
@@ -858,7 +859,7 @@ export async function listFilesystemFolders(
       onReadError: (relativeDir, err) => {
         logger.warn('Unable to read directory while listing mount folders', {
           path: relativeDir ? path.join(basePath, relativeDir) : basePath,
-          error: err instanceof Error ? err.message : String(err),
+          error: getErrorMessage(err),
         });
       },
     },

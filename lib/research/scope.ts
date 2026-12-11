@@ -25,6 +25,7 @@ import type { TieredMountPool } from '@/lib/mount-index/tiered-mount-pool'
 import { classifyMount, resolveOwnerStore, type OwnerScope } from '@/lib/mount-index/reach'
 import { foldName, nearestByName } from './text'
 import { matchStoreRef } from '@/lib/mount-index/store-ref'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('ResearchScope')
 
@@ -78,7 +79,7 @@ export async function withOwners(stores: AccessibleMountPoint[]): Promise<Scoped
     } catch (error) {
       logger.debug('Store owner lookup failed', {
         mountPointId: store.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
     out.push({ ...store, owner })

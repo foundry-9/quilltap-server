@@ -41,6 +41,7 @@ import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 import { publishMountChange } from './realtime';
 import { BasePathUnavailableError } from './base-path-availability';
 import { guardStoreWrite } from './store-write-guard';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('MountIndex:FolderOps');
 
@@ -229,7 +230,7 @@ async function moveFolderWithinMount(input: {
         logger.warn('Could not re-read a file moved out of Disguises/; its next scan applies its settings', {
           mountPointId: mp.id,
           relativePath: newPath,
-          error: err instanceof Error ? err.message : String(err),
+          error: getErrorMessage(err),
         });
       }
     }
@@ -465,7 +466,7 @@ export async function copyFolder(input: FolderTransferInput): Promise<FolderTran
       copied.push(result.destPath);
     }
   } catch (err) {
-    logger.warn('Folder copy failed; undoing', { mountPointId: source.id, fromRel, destMountPointId: dest.id, toRel, copied: copied.length, error: err instanceof Error ? err.message : String(err) });
+    logger.warn('Folder copy failed; undoing', { mountPointId: source.id, fromRel, destMountPointId: dest.id, toRel, copied: copied.length, error: getErrorMessage(err) });
     for (const file of copied) await deleteFile({ mountPointId: dest.id, relativePath: file }).catch(() => undefined);
     await removeEmptyFolders(dest, toRel, madeFolders.filter((f) => f !== toRel)).catch(() => undefined);
     publishMountChange(dest.id);
@@ -507,10 +508,10 @@ export async function moveFolder(input: FolderTransferInput): Promise<FolderTran
       moved.push({ from: file, to: result.destPath });
     }
   } catch (err) {
-    logger.warn('Folder move failed; moving back', { mountPointId: source.id, fromRel, destMountPointId: dest.id, toRel, moved: moved.length, error: err instanceof Error ? err.message : String(err) });
+    logger.warn('Folder move failed; moving back', { mountPointId: source.id, fromRel, destMountPointId: dest.id, toRel, moved: moved.length, error: getErrorMessage(err) });
     for (const { from, to } of moved.reverse()) {
       await moveFile({ sourceMountPointId: dest.id, sourcePath: to, destMountPointId: source.id, destPath: from }).catch((undoErr) => {
-        logger.error('Could not move a file back after a failed folder move', { from: to, to: from, error: undoErr instanceof Error ? undoErr.message : String(undoErr) });
+        logger.error('Could not move a file back after a failed folder move', { from: to, to: from, error: getErrorMessage(undoErr) });
       });
     }
     await removeEmptyFolders(dest, toRel, madeFolders.filter((f) => f !== toRel)).catch(() => undefined);

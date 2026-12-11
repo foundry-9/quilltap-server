@@ -45,6 +45,7 @@ import {
   type SyncReport,
   type SyncSummary,
 } from './types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export class SyncRefusedError extends Error {
   constructor(message: string, public readonly code: string) {
@@ -255,7 +256,7 @@ async function applyPlan(
         relativePath: action.relativePath,
       });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = getErrorMessage(err);
       action.outcome = 'failed';
       action.error = message;
       warnings.push(`${action.kind} ${action.side} ${action.relativePath}: ${message}`);

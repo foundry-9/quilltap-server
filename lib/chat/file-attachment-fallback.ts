@@ -171,7 +171,7 @@ function decodeTextFromBase64(data: string): string {
     // Decode base64 to UTF-8 string
     return Buffer.from(data, 'base64').toString('utf-8')
   } catch (error) {
-    throw new Error(`Failed to decode text file: ${error instanceof Error ? error.message : 'Unknown error'}`)
+    throw new Error(`Failed to decode text file: ${getErrorMessage(error)}`)
   }
 }
 
@@ -206,7 +206,7 @@ export async function convertTextFileToInline(
 
     return {
       type: 'unsupported',
-      error: `Failed to process text file: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      error: `Failed to process text file: ${getErrorMessage(error)}`,
       processingMetadata: {
         originalFilename: file.filename,
         originalMimeType: file.mimeType,
@@ -398,7 +398,7 @@ async function describeImageWithProfile(
     return unsupportedResult(
       imageDescProfile,
       file,
-      `Failed to generate image description: ${error instanceof Error ? error.message : 'Unknown error'}`
+      `Failed to generate image description: ${getErrorMessage(error)}`
     )
   }
 }

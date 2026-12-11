@@ -13,6 +13,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { scanMountPoint, emptyScanResult, ScanResult } from './scanner';
 import { enqueueEmbeddingJobsForMountPoint } from './embedding-scheduler';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('MountIndex:ScanRunner');
 
@@ -114,7 +115,7 @@ export async function scanAllMountPoints(options: ScanAllOptions = {}): Promise<
       }
 
     } catch (error) {
-      const errorMsg = error instanceof Error ? error.message : String(error);
+      const errorMsg = getErrorMessage(error);
       logger.error('Error scanning mount point', {
         mountPointId: mountPoint.id,
         name: mountPoint.name,
@@ -170,7 +171,7 @@ async function enqueueEmbeddingJobs(mountPointId: string): Promise<void> {
   } catch (error) {
     logger.warn('Failed to enqueue embedding jobs for mount point', {
       mountPointId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 }

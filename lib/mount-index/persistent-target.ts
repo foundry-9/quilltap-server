@@ -24,6 +24,7 @@ import fs from 'fs/promises';
 import path from 'path';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { isDockerEnvironment } from '@/lib/paths';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('MountIndex:PersistentTarget');
 
@@ -150,7 +151,7 @@ export async function checkPersistentTarget(
   } catch (err) {
     logger.warn('Could not read the mount table; not checking target persistence', {
       targetPath,
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
     return { persistent: true };
   }

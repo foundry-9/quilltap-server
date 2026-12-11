@@ -56,6 +56,7 @@ import {
 } from '@/lib/mount-index/item-folder-ops';
 import { readGeneralWardrobe } from '@/lib/mount-index/general-wardrobe';
 import type { ItemWriteGuard } from '@/lib/mount-index/item-store';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** The four wardrobe tiers. */
 export type WardrobeMountScope = VaultFolderMountScope;
@@ -153,7 +154,7 @@ async function buildCyclePeers(
       mountPointId: mount.mountPointId,
       scope: mount.scope,
       context: 'wardrobe',
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
   return map;

@@ -44,6 +44,7 @@ import { ensureCharacterVault } from '@/lib/mount-index/character-vault';
 import { CharacterArchivedError } from '@/lib/characters/archive-guard';
 import { compareTitles } from '@/lib/utils/title-sort';
 import { slugify } from '@/lib/utils/slug';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('Subprompts');
 
@@ -315,7 +316,7 @@ export async function listSubpromptsInVault(vaultId: string): Promise<Subprompt[
       logger.warn('Skipping unreadable subprompt file', {
         vaultId,
         relativePath: entry.relativePath,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -411,7 +412,7 @@ export async function resolveSelectedSubprompts(
   } catch (error) {
     logger.warn('Failed to resolve selected subprompts — continuing without them', {
       characterId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return [];
   }

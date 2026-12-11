@@ -329,7 +329,7 @@ S11.P12 touches most files in `lib/`, `app/` and `components/`, so it runs after
 
 | Row | Phase | Needs | Flags | Closes | Done |
 |---|---|---|---|---|---|
-| S11.P12 | The error-message codemod, batches 12a to 12e *(parts)* | S11.P11 | n | | 12a, 12b 2026-12-11 |
+| S11.P12 | The error-message codemod, batches 12a to 12e *(parts)* | S11.P11 | n | | 12a, 12b, 12c 2026-12-11 |
 | S14.P7 | The test type-error burn-down, a directory at a time *(parts)* | S14.P4 | n | | |
 
 ### Stage 14: later releases
@@ -479,6 +479,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-11 — S11.P12 part 12c landed: 431 sites in 198 files (the rest of `lib/`, three of them by hand in `lib/llm/fallback/engine.ts`); the `error-message` baseline is 492 in 225 files.
 - 2026-12-11 — S11.P12: the owner allowed the row to update the five unit tests that pinned a literal fallback for a thrown non-`Error` to expect the thrown string (spec 11 §8); each changes with the part that rewrites its site.
 - 2026-12-11 — S11.P12 part 12b landed: 328 sites in 152 files (`lib/services`, `lib/memory`, `lib/tools`, `lib/background-jobs`); the `error-message` baseline is 923 in 423 files.
 - 2026-12-11 — S11.P12 part 12a landed: 286 sites in 79 files (`lib/database`, `lib/startup`, `lib/backup`, `lib/import`, `lib/export`); the `error-message` baseline is 1,251 in 575 files.

@@ -23,6 +23,7 @@ import { resolveImageProfileForChat } from '@/lib/image-gen/profile-resolution'
 import { enqueueStoryBackgroundGeneration } from '@/lib/background-jobs/queue-service'
 import { logger } from '@/lib/logger'
 import type { InstanceSettings } from '@/lib/instance-settings'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export type AutoTitleSource = 'title-check' | 'summary-fold' | 'regenerate'
 
@@ -160,7 +161,7 @@ export async function queueStoryBackgroundIfEnabled(
   } catch (error) {
     logger.warn('[Auto Title] Failed to queue story background generation', {
       chatId: chat.id,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
 }

@@ -49,6 +49,7 @@ import {
   type TitleLintDoor,
   type TitleLintVerdict,
 } from '@/lib/inventory/title-lint';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export type InventoryDocumentChange =
   | { kind: 'write'; mountPointId: string; relativePath: string; content: string }
@@ -157,7 +158,7 @@ export async function lintInventoryDocumentChange(change: InventoryDocumentChang
       return await priorContent(change.mountPointId, path);
     } catch (error) {
       throw new InventoryTitleCheckUnavailableError(labelOf(path, incoming), [
-        { pool: `${path} in ${location.origin.name ? `store "${location.origin.name}"` : `store ${change.mountPointId}`}`, reason: `its prior state could not be read: ${error instanceof Error ? error.message : String(error)}` },
+        { pool: `${path} in ${location.origin.name ? `store "${location.origin.name}"` : `store ${change.mountPointId}`}`, reason: `its prior state could not be read: ${getErrorMessage(error)}` },
       ]);
     }
   };
@@ -178,7 +179,7 @@ export async function lintInventoryDocumentChange(change: InventoryDocumentChang
       });
     } catch (error) {
       throw new InventoryTitleCheckUnavailableError(change.fromPath, [
-        { pool: `the folder ${change.fromPath}`, reason: `its contents could not be listed: ${error instanceof Error ? error.message : String(error)}` },
+        { pool: `the folder ${change.fromPath}`, reason: `its contents could not be listed: ${getErrorMessage(error)}` },
       ]);
     }
     for (const doc of docs) {

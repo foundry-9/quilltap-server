@@ -46,6 +46,7 @@ import type { FileEntry, FileSource } from '@/lib/schemas/file.types';
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
 import { resolveWardrobeLocation, type WardrobeLocation } from '@/lib/wardrobe/location';
 import type { WardrobeContainerScope } from '@/lib/wardrobe/wardrobe-container';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const LOG_CONTEXT = 'wardrobe.item-images';
 
@@ -501,7 +502,7 @@ export async function cleanupItemImages(
     logger.warn(`${logTag} Could not list wardrobe item images for cleanup`, {
       ...meta,
       itemId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return;
   }
@@ -518,7 +519,7 @@ export async function cleanupItemImages(
         ...meta,
         itemId,
         fileId: file.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -681,7 +682,7 @@ export async function commitMovedImages(
         context: LOG_CONTEXT,
         itemId,
         fileId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -714,7 +715,7 @@ export async function discardMovedImages(
         fileId,
         mountPointId: destinationLink.mountPointId,
         leafName: destinationLink.leafName,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -742,7 +743,7 @@ export async function dropSourceImageLinks(
         itemId,
         mountPointId: link.mountPointId,
         leafName: link.leafName,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }

@@ -41,6 +41,7 @@ import { foldItemName } from '@/lib/mount-index/item-rules';
 import { locationKey, type ItemFolderLocation } from '@/lib/mount-index/item-folder-location';
 import type { ItemWriteGuard } from '@/lib/mount-index/item-store';
 import { ItemMovedElsewhereError } from '@/lib/mount-index/item-refusals';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export type ItemTransferAction = 'move' | 'copy';
 
@@ -247,7 +248,7 @@ export function createItemTransfer<R extends TransferableItem, L extends ItemTra
       logger.warn(`${tag} Picture carry failed part-way; dropping what was carried`, {
         ...meta,
         carried: carried.length,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
         context,
       });
       await takeBack(repos, destination, [], carried, meta);
@@ -329,7 +330,7 @@ export function createItemTransfer<R extends TransferableItem, L extends ItemTra
         logger.error(`${tag} Could not put an item back at its source after a lost race; it stays where it landed`, {
           ...meta,
           travellerId: original.id,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
           context,
         });
       }
@@ -384,7 +385,7 @@ export function createItemTransfer<R extends TransferableItem, L extends ItemTra
         heldAtDestination = null;
         logger.warn(`${tag} Could not read the destination; leaving a move's carried pictures linked`, {
           ...meta,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
           context,
         });
       }

@@ -21,7 +21,7 @@ import { loadDisguiseLedger } from '@/lib/disguises/ledger-loader'
 import type { DisguiseLedger } from '@/lib/disguises/ledger'
 import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward'
 import { logger } from '@/lib/logger'
-import { getErrorMessage } from '@/lib/error-utils'
+import { getErrorMessage, toError } from '@/lib/error-utils'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
 import type { Character, ChatMetadata, ChatParticipantBaseInput } from '@/lib/schemas/types'
 import {
@@ -278,7 +278,7 @@ export async function castChat(
         chatId: chat.id,
         sourceChatId: input.continuationFromChatId,
         error: getErrorMessage(error),
-      }, error instanceof Error ? error : undefined)
+      }, toError(error))
     }
   }
 

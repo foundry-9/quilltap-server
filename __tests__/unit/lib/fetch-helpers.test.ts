@@ -308,8 +308,20 @@ describe('fetchJson', () => {
       });
     });
 
-    it('should handle generic errors', async () => {
+    it('should report a thrown string as its own message', async () => {
       (global.fetch as jest.Mock).mockRejectedValue('Unknown error');
+
+      const result = await fetchJson('https://api.example.com/error');
+
+      expect(result).toEqual({
+        ok: false,
+        status: 0,
+        error: 'Unknown error',
+      });
+    });
+
+    it('should fall back to "Network error" for a thrown value with no message', async () => {
+      (global.fetch as jest.Mock).mockRejectedValue(undefined);
 
       const result = await fetchJson('https://api.example.com/error');
 

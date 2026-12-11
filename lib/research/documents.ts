@@ -42,6 +42,7 @@ import {
 } from './text'
 import { resolveStoreArg, storesInScope, withOwners, type ResearchScope } from './scope'
 import { inFolder, outlineRows, storeAddress } from './outline'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export { COLLAPSE_FOLDER_OVER, BINARY_FOLDERS, outlineRows, storeOutline } from './outline'
 
@@ -132,7 +133,7 @@ async function readFromDisk(scope: ResearchScope, store: AccessibleMountPoint, r
     logger.debug('find_documents: could not read a filesystem-backed file', {
       mountPointId: store.id,
       relativePath,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return null
   }

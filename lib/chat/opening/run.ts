@@ -28,7 +28,7 @@
  */
 
 import { logger } from '@/lib/logger'
-import { getErrorMessage } from '@/lib/error-utils'
+import { getErrorMessage, toError } from '@/lib/error-utils'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
 import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types'
 import type { OutfitSelection } from '@/lib/schemas/wardrobe.types'
@@ -303,7 +303,7 @@ async function walkPhases(input: RunOpeningInput): Promise<void> {
         chatId,
         phase: phase.key,
         error: getErrorMessage(error),
-      }, error instanceof Error ? error : undefined)
+      }, toError(error))
     }
     logger.debug('[Opening] Phase finished', { chatId, phase: phase.key, elapsedMs: Date.now() - startedAt })
     if (!opened) await repos.chats.setOpeningState(chatId, 'running', phase.key)

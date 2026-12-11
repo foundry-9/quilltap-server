@@ -124,7 +124,7 @@ function logFailure(log: AtomicWriteLog | undefined, target: string, temp: strin
     module: LOG_MODULE,
     target,
     temp,
-    error: err instanceof Error ? err.message : String(err),
+    error: getErrorMessage(err),
   });
 }
 

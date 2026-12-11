@@ -31,6 +31,7 @@ import { foldStorePath } from './store-path-fold';
 import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
 import { PathOutsideBaseError, resolveInsideSync } from '@/lib/paths/resolve-inside';
 import { checkBasePathAvailability } from './base-path-availability';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 const logger = createServiceLogger('MountIndex:Conversion');
 
@@ -214,7 +215,7 @@ export async function convertMountPointToDatabase(
         bytes = await fs.readFile(absolutePath);
       } catch (err) {
         const code = (err as NodeJS.ErrnoException)?.code;
-        const msg = err instanceof Error ? err.message : String(err);
+        const msg = getErrorMessage(err);
         if (code !== 'ENOENT') {
           // Unreadable is not gone: the bytes may be there (a permission, a
           // cloud placeholder, a busy volume). The link stays, and the store
@@ -303,7 +304,7 @@ export async function convertMountPointToDatabase(
       });
       result.filesMigrated += 1;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = getErrorMessage(err);
       logger.error(
         'Failed to migrate file during filesystem → database conversion',
         {
@@ -311,7 +312,7 @@ export async function convertMountPointToDatabase(
           relativePath: file.relativePath,
           error: msg,
         },
-        err instanceof Error ? err : undefined
+        toError(err)
       );
       result.errors.push({ relativePath: file.relativePath, error: msg });
     }
@@ -431,7 +432,7 @@ export async function writeStoreToDirectory(
       result.filesWritten += 1;
       result.bytesWritten += bytes;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = getErrorMessage(err);
       logger.error(
         'Failed to write database document to disk',
         {
@@ -439,7 +440,7 @@ export async function writeStoreToDirectory(
           relativePath: doc.relativePath,
           error: msg,
         },
-        err instanceof Error ? err : undefined
+        toError(err)
       );
       result.errors.push({ relativePath: doc.relativePath, error: msg });
     }
@@ -459,7 +460,7 @@ export async function writeStoreToDirectory(
       result.blobsWritten += 1;
       result.bytesWritten += data.length;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = getErrorMessage(err);
       logger.error(
         'Failed to write database blob to disk',
         {
@@ -467,7 +468,7 @@ export async function writeStoreToDirectory(
           relativePath: blob.relativePath,
           error: msg,
         },
-        err instanceof Error ? err : undefined
+        toError(err)
       );
       result.errors.push({ relativePath: blob.relativePath, error: msg });
     }
@@ -510,7 +511,7 @@ export async function writeStoreToDirectory(
     } catch (err) {
       result.errors.push({
         relativePath: file.relativePath,
-        error: `could not be read back: ${err instanceof Error ? err.message : String(err)}`,
+        error: `could not be read back: ${getErrorMessage(err)}`,
       });
     }
   }
@@ -593,7 +594,7 @@ export async function adoptDiskAsSource(mountPoint: DocMountPoint): Promise<Adop
       logger.warn('Could not re-point a link at its file on disk; left as it was', {
         mountPointId: mountPoint.id,
         relativePath: link.relativePath,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
     }
   }

@@ -21,6 +21,7 @@ import { selectionFromProfile, type CheapLLMConfig, type CheapLLMSelection } fro
 import { selectCheapLLMFromProfiles } from '@/lib/llm/cheap-llm-user-selection';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { SubpromptForPrompt } from '@/lib/subprompts/subprompts';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** The model the Green Room will call, and where the choice came from. */
 export interface GreenRoomLLMSelection {
@@ -121,7 +122,7 @@ export async function resolveGreenRoomSubprompts(
     logger.warn('[GreenRoomModel] Could not read subprompts for the green room — continuing without', {
       chatId,
       characterId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return [];
   }

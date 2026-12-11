@@ -30,6 +30,7 @@
 import { isToolUnsupportedError } from '@/lib/llm/errors'
 import { getRepositories } from '@/lib/repositories/factory'
 import { logger } from '@/lib/logger'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** One native-tool request as the logs hold it. */
 export interface NativeToolSample {
@@ -182,7 +183,7 @@ export async function observeToolReliability(profileIds: readonly string[]): Pro
     return summary
   } catch (error) {
     logger.warn('[ToolReliability] Could not read the logs; no observation', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return empty
   }

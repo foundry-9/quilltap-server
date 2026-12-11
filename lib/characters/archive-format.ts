@@ -48,6 +48,7 @@
  */
 
 import crypto from 'crypto';
+import { getErrorMessage } from '@/lib/error-utils';
 
 // Parameters mirror `.dbkey` (lib/startup/dbkey-file.ts) exactly.
 const ALGORITHM = 'aes-256-gcm';
@@ -248,7 +249,7 @@ export function decryptArchive(data: Buffer, passphrase: string): Buffer {
     return runChunked(decipher, ciphertext);
   } catch (error) {
     throw new ArchiveIntegrityError(
-      error instanceof Error ? error.message : 'authentication failed'
+      getErrorMessage(error, 'authentication failed')
     );
   }
 }

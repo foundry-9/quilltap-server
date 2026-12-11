@@ -29,6 +29,7 @@ import { normaliseRelativePath } from './path-utils';
 import { resolveFsAbsolute } from './file-ops';
 import { FileOpError } from './file-op-error';
 import { guardStoreWriteById } from './store-write-guard';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** What {@link unlinkFileFromGroup} did. */
 export interface UnlinkFromGroupResult {
@@ -150,7 +151,7 @@ export async function reindexLinkGroupSiblings(
         siblingLinkId: sibling.id,
         siblingMountPointId: sibling.mountPointId,
         siblingPath: sibling.relativePath,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
     }
   }

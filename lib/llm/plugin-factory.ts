@@ -12,6 +12,7 @@ import type { TextProvider, ImageProvider, EmbeddingProvider, LocalEmbeddingProv
 import { providerRegistry } from '@/lib/plugins/provider-registry';
 import { resolveProviderName } from '@/lib/plugins/provider-catalogue';
 import { searchProviderRegistry } from '@/lib/plugins/search-provider-registry';
+import { getErrorMessage } from '@/lib/error-utils';
 
 // ============================================================================
 // LOGGER SETUP
@@ -67,7 +68,7 @@ export async function createLLMProvider(
   } catch (error) {
     pluginLogger.error('Failed to create provider from plugin registry', {
       provider,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     throw error;
   }
@@ -94,7 +95,7 @@ export function createImageProvider(
   } catch (error) {
     pluginLogger.error('Failed to create image provider', {
       provider: providerName,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     throw error;
   }
@@ -144,7 +145,7 @@ export function createEmbeddingProvider(
   } catch (error) {
     pluginLogger.error('Failed to create embedding provider', {
       provider,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     throw error;
   }

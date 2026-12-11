@@ -20,6 +20,7 @@ import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { DatabaseStoreError } from '@/lib/mount-index/database-store';
 import { fileOpStatus } from '@/lib/mount-index/file-op-status';
 import { InventoryRefusal } from '@/lib/inventory/errors';
+import { toError } from '@/lib/error-utils';
 
 /**
  * @param err   whatever the file op threw
@@ -39,6 +40,6 @@ export function fileOpFailure(
     logger.debug(`[Mount Points v1] The Inventory refused to ${label}`, { ...ctx, code: err.code });
     return errorResponse(err.message, err.status, { code: err.code });
   }
-  logger.error(`[Mount Points v1] Error trying to ${label}`, ctx, err instanceof Error ? err : undefined);
+  logger.error(`[Mount Points v1] Error trying to ${label}`, ctx, toError(err));
   return serverError(`Failed to ${label}`);
 }

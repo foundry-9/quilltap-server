@@ -22,6 +22,7 @@
 
 import { createLogger } from '../../../logging/create-logger';
 import { sleep } from '../../../utils/sleep';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createLogger('file-storage:local:retry');
 
@@ -113,7 +114,7 @@ export async function withFsRetry<T>(
         maxAttempts: MAX_ATTEMPTS,
         backoffMs: backoff,
         code: (err as { code?: string }).code,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
       await sleep(backoff);
     }

@@ -18,6 +18,7 @@ import * as tar from 'tar';
 import { logger } from '@/lib/logger';
 import { safeFetch } from '@/lib/net/safe-fetch';
 import type { PublishedVersion } from './published-versions';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const log = logger.child({ module: 'RegistryClient' });
 
@@ -342,7 +343,7 @@ export async function getPublishedVersions(
   } catch (error) {
     log.warn('Error reading published versions', {
       packageName,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return null;
   }
@@ -421,7 +422,7 @@ export async function installPackageFromRegistry(
 
     return { success: true, version };
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = getErrorMessage(error);
 
     if (error instanceof Error) {
       if (error.name === 'AbortError' || message.includes('abort')) {

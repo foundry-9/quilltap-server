@@ -20,6 +20,7 @@ import { getRepositories } from '@/lib/repositories/factory'
 import { processSingleton } from '@/lib/utils/process-singleton'
 import { createSingleFlight } from '@/lib/utils/single-flight'
 import type { ConnectionProfile } from '@/lib/schemas/types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** How long a resolved model is trusted before it is looked up again. */
 export const CHEAP_MODEL_TTL_MS = 12 * 60 * 60 * 1000
@@ -82,7 +83,7 @@ export function refreshCheapModel(profile: ProfileForResolution): Promise<string
       logger.warn('[CheapModel] Cheap-model lookup failed', {
         context: 'cheap-model-resolver',
         provider: profile.provider,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
       model = null
     }

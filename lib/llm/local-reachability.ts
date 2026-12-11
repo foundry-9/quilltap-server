@@ -27,6 +27,7 @@ import { processSingleton } from '@/lib/utils/process-singleton'
 import { createSingleFlight } from '@/lib/utils/single-flight'
 import type { ConnectionProfile } from '@/lib/schemas/types'
 import { isLocalProvider } from './local-providers'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** How long a server that answered is trusted before it is asked again. */
 export const LOCAL_REACHABLE_TTL_MS = 2 * 60 * 1000
@@ -84,7 +85,7 @@ export function refreshLocalReachability(profile: ProfileForProbe): Promise<bool
       logger.debug('[LocalReachability] Local server check failed', {
         context: 'local-reachability',
         provider: profile.provider,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
       reachable = false
     }

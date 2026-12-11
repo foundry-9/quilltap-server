@@ -12,6 +12,7 @@ import sharp from 'sharp';
 import { createLogger } from '@/lib/logging/create-logger';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import { canResizeImage } from '@/lib/files/image-processing';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createLogger('files:thumbnails');
 
@@ -150,7 +151,7 @@ export async function generateThumbnail(
   }).catch((cacheError) => {
     logger.warn('Failed to cache thumbnail', {
       id: source.id,
-      error: cacheError instanceof Error ? cacheError.message : 'Unknown error',
+      error: getErrorMessage(cacheError),
     });
   });
 

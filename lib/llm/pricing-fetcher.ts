@@ -20,6 +20,7 @@ import {
   sortByCost,
   parseOpenRouterPricing,
 } from './pricing'
+import { getErrorMessage, toError } from '@/lib/error-utils'
 
 // Cache TTL: 24 hours
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000
@@ -135,7 +136,7 @@ async function fetchOpenRouterPublicPricing(): Promise<ModelPricing[]> {
     openRouterPublicFetchFailureAt = Date.now()
     logger.error('Failed to fetch OpenRouter public pricing',
       { context: 'fetchOpenRouterPublicPricing' },
-      error instanceof Error ? error : undefined
+      toError(error)
     )
     return []
   }
@@ -301,7 +302,7 @@ async function fetchOpenRouterPricing(apiKey: string): Promise<ModelPricing[]> {
   try {
     return sortByCost(await requestOpenRouterModels(apiKey))
   } catch (error) {
-    logger.error('Failed to fetch OpenRouter pricing', { context: 'fetchOpenRouterPricing' }, error instanceof Error ? error : undefined)
+    logger.error('Failed to fetch OpenRouter pricing', { context: 'fetchOpenRouterPricing' }, toError(error))
     return []
   }
 }
@@ -403,7 +404,7 @@ async function fetchProviderPricing(
       logger.warn('Failed to read pricing from provider model catalog', {
         context: 'fetchProviderPricing',
         provider,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }

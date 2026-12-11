@@ -31,6 +31,7 @@ import {
 import { profileCanReceiveAttachment } from '@/lib/llm/image-transport'
 import { classifyRefusal } from '@/lib/services/dangerous-content/refusal'
 import { pickTierCandidate } from './tier-picker'
+import { getErrorMessage } from '@/lib/error-utils'
 import type { ConnectionProfile } from '@/lib/schemas/types'
 import type {
   FallbackAttempt,
@@ -129,7 +130,7 @@ const TRANSIENT_STREAM_DECODE_PATTERNS = [
  */
 export function isTransientStreamDecodeError(error: unknown): boolean {
   if (classifyRefusal({ error }).refused) return false
-  const message = error instanceof Error ? error.message : String(error ?? '')
+  const message = getErrorMessage(error, '')
   return TRANSIENT_STREAM_DECODE_PATTERNS.some((p) => p.test(message))
 }
 
@@ -170,7 +171,7 @@ export function classifyFallbackTrigger(error: unknown): FallbackTrigger | null 
   const name = error instanceof Error ? error.name : ''
   if (name === 'ZodError') return null
 
-  const message = error instanceof Error ? error.message : String(error ?? '')
+  const message = getErrorMessage(error, '')
 
   // The cheap path's own deadline. Not an LLMProviderError — it is raised by
   // Quilltap, not the provider — but it means exactly the same thing to the
@@ -335,7 +336,7 @@ export function recordAttempt(
     provider: profile.provider,
     modelName: profile.modelName,
     trigger,
-    error: error instanceof Error ? error.message : String(error ?? 'unknown error'),
+    error: getErrorMessage(error, 'unknown error'),
   }
 }
 

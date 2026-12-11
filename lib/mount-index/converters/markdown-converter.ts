@@ -1,5 +1,6 @@
 import fs from 'fs/promises';
 import { createServiceLogger } from '@/lib/logging/create-logger';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('MountIndex:MarkdownConverter');
 
@@ -93,7 +94,7 @@ export async function convertMarkdownToText(absolutePath: string): Promise<strin
   } catch (error) {
     logger.warn('Failed to read Markdown file', {
       path: absolutePath,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return '';
   }

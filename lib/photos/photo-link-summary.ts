@@ -23,6 +23,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { parseKeptImageFrontmatter } from './keep-image-markdown';
 import { isPhotosRelativePath } from './photos-paths';
 import { logger } from '@/lib/logger';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export interface PhotoLinker {
   /** doc_mount_file_links.id — pass to show_image. */
@@ -111,7 +112,7 @@ export async function getPhotoLinkSummaryBySha256(
   } catch (error) {
     logger.warn('[photo-link-summary] Failed to resolve link summary', {
       sha256,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return EMPTY_SUMMARY;
   }

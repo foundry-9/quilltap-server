@@ -53,6 +53,7 @@ import { tableExists } from '@/lib/database/backends/sqlite/introspection'
 import type { EmbeddingProfile } from '@/lib/schemas/types'
 import { isJobChild } from '@/lib/process/runtime'
 import { createKeyedLock } from '@/lib/utils/keyed-lock'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** Rows read, rewritten and committed per step; the event loop gets a turn between steps. */
 const PAGE_SIZE = 500
@@ -390,7 +391,7 @@ async function reapplyOnParentConnections(
     logger.info('[ReapplyProfile] Main DB backed up', { backupPath })
   } catch (err) {
     logger.error('[ReapplyProfile] Main DB backup failed — aborting', {
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     })
     throw err
   }
@@ -409,7 +410,7 @@ async function reapplyOnParentConnections(
     await runWhenIdle(main, 'vacuum the main database', () => main.exec('VACUUM'))
   } catch (err) {
     logger.warn('[ReapplyProfile] VACUUM on main DB failed (non-fatal)', {
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     })
   }
 
@@ -424,7 +425,7 @@ async function reapplyOnParentConnections(
       logger.info('[ReapplyProfile] Mount index DB backed up', { mountBackupPath })
     } catch (err) {
       logger.error('[ReapplyProfile] Mount index DB backup failed — aborting', {
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       })
       throw err
     }
@@ -437,7 +438,7 @@ async function reapplyOnParentConnections(
       await runWhenIdle(mount, 'vacuum the mount index', () => mount.exec('VACUUM'))
     } catch (err) {
       logger.warn('[ReapplyProfile] VACUUM on mount DB failed (non-fatal)', {
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       })
     }
   }
@@ -449,14 +450,14 @@ async function reapplyOnParentConnections(
     invalidateMountChunkCacheAll()
   } catch (err) {
     logger.warn('[ReapplyProfile] Failed to invalidate mount-chunk cache', {
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     })
   }
   try {
     memoryIndex.reloadAll()
   } catch (err) {
     logger.warn('[ReapplyProfile] Failed to drop the memory index caches', {
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     })
   }
 
@@ -518,7 +519,7 @@ export async function requestEmbeddingProfileReapply(
     memoryIndex.reloadAll()
   } catch (err) {
     logger.warn('[ReapplyProfile] Failed to drop the job child caches', {
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     })
   }
   return result

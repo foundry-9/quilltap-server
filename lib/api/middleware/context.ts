@@ -19,6 +19,7 @@ import { GroupStoreUnavailableError } from '@/lib/groups/group-store/schema';
 import { CharacterVaultUnavailableError } from '@/lib/characters/vault/layout';
 import { CharacterArchivedError } from '@/lib/characters/archive-guard';
 import { refuseUndeclaredAction } from './actions';
+import { toError } from '@/lib/error-utils';
 
 const contextLogger = logger.child({ module: 'api-context-middleware' });
 
@@ -292,7 +293,7 @@ async function handleRouteError(
       contextLogger.warn(`[${method} ${url}] Write refused: character is archived`, { error: error.message });
       return errorResponse('This character is archived; rehydrate it to make changes.', 409);
     }
-    contextLogger.error(`[${method} ${url}] Unhandled route error`, {}, error instanceof Error ? error : undefined);
+    contextLogger.error(`[${method} ${url}] Unhandled route error`, {}, toError(error));
     return serverError('Internal server error');
   }
 }

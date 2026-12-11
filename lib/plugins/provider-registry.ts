@@ -439,7 +439,7 @@ class ProviderRegistry extends AbstractProviderRegistry<ProviderPlugin> {
     } catch (error) {
       this.registryLogger.warn('Provider getModelInfo threw', {
         provider: providerName,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       return [];
     }

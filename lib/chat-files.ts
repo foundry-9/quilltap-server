@@ -25,6 +25,7 @@ import {
   storedFileUrl,
 } from './files/stored-file-ref';
 import type { DocMountFileLinkWithContent } from './schemas/mount-index.types';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 export interface ChatFileUploadResult {
   id: string;
@@ -310,7 +311,7 @@ export async function uploadChatFile(
             logger.error('Failed to delete existing file from storage', {
               context: 'chat-files',
               fileId: conflictingFileId,
-            }, error instanceof Error ? error : undefined);
+            }, toError(error));
           }
           await repos.files.delete(existingFile.id);
         }
@@ -477,7 +478,7 @@ async function uploadFileToProject(
         logger.warn('Auto-describe failed for chat image upload', {
           module: 'chat-files',
           fileId: fileEntry.id,
-          error: err instanceof Error ? err.message : String(err),
+          error: getErrorMessage(err),
         });
       });
   }

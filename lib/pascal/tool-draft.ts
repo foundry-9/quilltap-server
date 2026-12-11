@@ -90,6 +90,7 @@ import { escapeRegex } from '@/lib/utils/regex';
 import { slugify } from '@/lib/utils/slug';
 import { GENERAL_CONTAINER, type WardrobeContainer } from '@/lib/wardrobe/wardrobe-container';
 import type { CustomToolDestinations } from './workbench';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export type { ComparatorKey };
 
@@ -988,7 +989,7 @@ export function parseDefinitionText(text: string): ParsedDefinitionText {
   try {
     raw = JSON.parse(text);
   } catch (error) {
-    return { ok: false, stage: 'json', reason: error instanceof Error ? error.message : String(error) };
+    return { ok: false, stage: 'json', reason: getErrorMessage(error) };
   }
   const validated = QtapCustomToolSchema.safeParse(raw);
   if (!validated.success) return { ok: false, stage: 'schema', raw, error: validated.error };

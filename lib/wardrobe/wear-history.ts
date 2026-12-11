@@ -31,6 +31,7 @@ import type {
   WardrobeWearer,
 } from '@/lib/schemas/wardrobe-wear.types';
 import { neverWornSummary } from '@/lib/schemas/wardrobe-wear.types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 
 /** The label for a wearer whose character can no longer be read. */
@@ -101,7 +102,7 @@ export async function resolveWearers(
     } catch (error) {
       logger.warn('Could not read wearer; labelling as departed', {
         characterId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
         context: 'wardrobe',
       });
       character = null;
@@ -119,7 +120,7 @@ export async function resolveWearers(
       } catch (error) {
         logger.warn('Could not resolve wearer avatar', {
           characterId,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
           context: 'wardrobe',
         });
       }
@@ -162,7 +163,7 @@ export async function buildWearHistoryPayload(
       logger.warn('Could not read last-worn chat', {
         itemId,
         chatId: history.lastWornChatId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
         context: 'wardrobe',
       });
     }

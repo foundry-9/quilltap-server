@@ -14,6 +14,7 @@ import { getInheritedTags, mergeTags } from './files/tag-inheritance';
 import { convertToWebP } from './files/webp-conversion';
 import { safeFetch, SafeFetchError } from '@/lib/net/safe-fetch';
 import { linkIdForFileRow, storedFileUrl } from '@/lib/files/stored-file-ref';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export interface ImageUploadResult {
   id: string;
@@ -279,7 +280,7 @@ export async function importImageFromUrl(url: string, userId: string, linkedTo: 
     if (err instanceof SafeFetchError && err.code === 'TOO_LARGE') {
       throw new Error(`Image size exceeds maximum allowed size of ${MAX_FILE_SIZE / 1024 / 1024} MB`);
     }
-    throw new Error(`Failed to fetch image from URL: ${err instanceof Error ? err.message : String(err)}`);
+    throw new Error(`Failed to fetch image from URL: ${getErrorMessage(err)}`);
   }
 
   if (!response.ok) {

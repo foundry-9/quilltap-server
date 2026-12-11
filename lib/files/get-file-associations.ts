@@ -8,6 +8,7 @@
 
 import { logger } from '@/lib/logger';
 import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export interface FileAssociation {
   characters: { id: string; name: string; usage: 'default' | 'override' }[];
@@ -118,7 +119,7 @@ export async function getFileAssociations(
         context: 'getFileAssociations',
         fileId,
         chatId: chat.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }

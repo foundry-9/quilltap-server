@@ -20,6 +20,7 @@ import { isFileExcludedFromExport } from '@/lib/export/excluded-files';
 import { createNdjsonStream, QTAP_NDJSON_CONTENT_TYPE } from '@/lib/export/ndjson-writer';
 import { getRepositories } from '@/lib/repositories/factory';
 import type { ExportEntityType } from '@/lib/export/types';
+import { toError } from '@/lib/error-utils';
 
 // ============================================================================
 // Schemas
@@ -118,7 +119,7 @@ export async function handleExport(req: NextRequest, context: RequestContext) {
     logger.error(
       '[System Tools v1] Export failed',
       { userId: user.id },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError('Failed to create export');
   }
@@ -285,7 +286,7 @@ export async function handleExportEntities(req: NextRequest, context: RequestCon
     logger.error(
       '[System Tools v1] Failed to fetch entities for export',
       { userId: user.id },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError('Failed to fetch entities');
   }
@@ -327,7 +328,7 @@ export async function handleExportPreview(req: NextRequest, context: RequestCont
     logger.error(
       '[System Tools v1] Export preview failed',
       { userId: user.id },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError('Failed to preview export');
   }

@@ -63,6 +63,7 @@ import type { FileCategory } from '@/lib/schemas/file.types';
 import type { ChatParticipantBase } from '@/lib/schemas/chat.types';
 import { isTextDocumentFileType } from '@/lib/schemas/mount-index.types';
 import type { CharacterArchivedResponse, CharacterRehydratedResponse } from '@/lib/api/contract/responses/characters';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * What an archive and a rehydrate answer. The route sends them as they are, so
@@ -248,7 +249,7 @@ export async function rehydrateCharacter(
       logger.warn('Failed to delete pre-revision archived-avatar thumbnail', {
         characterId,
         fileId: character.archivedAvatarFileId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -340,7 +341,7 @@ async function restoreArchiveBundle(
       logger.warn('Failed to repair the archive row digest; the rehydrate continues', {
         characterId,
         archiveFileId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -431,7 +432,7 @@ async function rechunkAndEmbedVault(characterId: string, mountPointId: string): 
     logger.warn('Failed to re-chunk or re-embed the rehydrated vault; the boot reconcile will catch up', {
       characterId,
       mountPointId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 }
@@ -642,7 +643,7 @@ async function discardWrittenFiles(
     } catch (error) {
       logger.warn('Failed to discard an archive file after a failed archive attempt', {
         fileId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -674,7 +675,7 @@ async function forEachCharacterSeat(
   } catch (error) {
     logger.warn(`Failed to ${label === 'parked' ? 'park character seats during archive' : 'restore character seats during rehydrate'}`, {
       characterId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 }
@@ -757,7 +758,7 @@ async function deleteOwnMemories(characterId: string): Promise<boolean> {
   } catch (error) {
     logger.warn('Failed to delete memories for archived character', {
       characterId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return false;
   }
@@ -856,7 +857,7 @@ async function pruneVault(characterId: string): Promise<boolean> {
   } catch (error) {
     logger.warn('Failed to prune vault for archived character', {
       characterId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return false;
   }

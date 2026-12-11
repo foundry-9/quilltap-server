@@ -34,6 +34,7 @@ import type { InventoryDocumentChange } from '@/lib/inventory/title-lint-documen
 import { guardStoreWriteById } from './store-write-guard';
 import { ensureFolderPath, folderHasContents } from './folder-paths';
 import type { StoreWriteVerb } from './capabilities';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('MountIndex:DatabaseStore');
 
@@ -992,7 +993,7 @@ export async function backfillFolderRowsForMountPoint(
   } catch (error) {
     logger.error('Failed to backfill folder rows for mount point', {
       mountPointId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     throw error;
   }
@@ -1068,7 +1069,7 @@ export async function rescanDatabaseMountPoint(mountPoint: DocMountPoint): Promi
         logger.warn('Failed to re-chunk database document during rescan', {
           mountPointId: mountPoint.id,
           relativePath: link.relativePath,
-          error: err instanceof Error ? err.message : String(err),
+          error: getErrorMessage(err),
         });
       }
     }

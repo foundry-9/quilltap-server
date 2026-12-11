@@ -23,6 +23,7 @@ import { storeMountFile } from '@/lib/mount-index/store-file';
 import { isPhotosRelativePath } from '@/lib/photos/photos-paths';
 import { buildMountBlobStorageKey, parseMountBlobStorageKey } from './mount-blob-key';
 import { likelyLinkOf, type CandidateLink, type MountBlobOwner } from './legacy-row-link';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const LOG_CONTEXT = 'file-storage.store-blob';
 
@@ -151,7 +152,7 @@ export async function resolveInstanceStore(
   } catch (error) {
     logger.warn(`Failed to resolve ${label} store`, {
       context: LOG_CONTEXT,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return null;
   }

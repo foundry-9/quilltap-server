@@ -28,7 +28,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 import type { RequestContext } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
-import { getErrorMessage } from '@/lib/error-utils';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 import { badRequest, errorResponse, serverError } from '@/lib/api/responses';
 import { buildCharacterAvatarPrompt } from '@/lib/image-gen/avatar-prompt';
 import { outwardOf, OPERATOR_VIEWER } from '@/lib/characters/outward';
@@ -262,7 +262,7 @@ const handlePreviewAvatar = async (req: NextRequest, { user, repos }: RequestCon
     logger.error(
       '[Avatar Preview] Failed to save preview image',
       { context: LOG_CONTEXT, characterId },
-      error instanceof Error ? error : undefined,
+      toError(error),
     );
     return serverError('Failed to save avatar preview');
   }

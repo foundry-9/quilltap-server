@@ -34,6 +34,7 @@ import {
 } from '@/lib/files/recursive-watcher';
 import { stat } from 'fs/promises';
 import { processSingleton } from '@/lib/utils/process-singleton';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createLogger('file-storage:watcher');
 
@@ -168,7 +169,7 @@ async function dropRecordOfGoneFile(
     logger.warn('Could not read character file references; keeping the record of a file that left', {
       fileId: record.id,
       storageKey,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return false;
   }
@@ -290,7 +291,7 @@ async function handleFileAdd(filesDir: string, relativePath: string): Promise<vo
   } catch (error) {
     logger.warn('Error handling file add event', {
       relativePath,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 }
@@ -339,7 +340,7 @@ async function handleFileChange(filesDir: string, relativePath: string): Promise
   } catch (error) {
     logger.warn('Error handling file change event', {
       relativePath,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 }
@@ -379,7 +380,7 @@ async function handleFileUnlink(relativePath: string): Promise<boolean> {
       } catch (err) {
         logger.warn('Error executing deferred file deletion', {
           relativePath,
-          error: err instanceof Error ? err.message : String(err),
+          error: getErrorMessage(err),
         });
       }
     }, PENDING_UNLINK_MS);
@@ -389,7 +390,7 @@ async function handleFileUnlink(relativePath: string): Promise<boolean> {
   } catch (error) {
     logger.warn('Error handling file unlink event', {
       relativePath,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return false;
   }
@@ -420,7 +421,7 @@ async function handleDirUnlink(relativePath: string): Promise<void> {
   } catch (error) {
     logger.warn('Error handling directory removal', {
       relativePath,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 }
@@ -507,7 +508,7 @@ export function startWatcher(): void {
     // Startup reconciliation and Sync Now still work without a watcher.
     logger.warn('Filesystem watcher could not start', {
       filesDir,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return;
   }
@@ -552,7 +553,7 @@ export async function stopWatcher(
       } catch (err) {
         logger.warn('Error flushing pending unlink deletion', {
           storageKey,
-          error: err instanceof Error ? err.message : String(err),
+          error: getErrorMessage(err),
         });
       }
     }

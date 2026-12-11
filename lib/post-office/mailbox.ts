@@ -36,6 +36,7 @@ import {
 } from '@/lib/doc-edit/markdown-parser';
 import { formatDateTime } from '@/lib/format-time';
 import { slugify } from '@/lib/utils/slug';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('PostOffice:Mailbox');
 
@@ -350,7 +351,7 @@ export async function markMailAlertsDelivered(
         chatId: context.chatId,
         vaultId: owed.vaultId,
         path,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
     }
   }

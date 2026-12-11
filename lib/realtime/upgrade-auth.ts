@@ -35,6 +35,7 @@ import { checkRequestOrigin } from '@/lib/api/request-origin';
 import { getServerSession } from '@/lib/auth/session';
 import { logger } from '@/lib/logger';
 import { startupState } from '@/lib/startup/startup-state';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const log = logger.child({ module: 'ws-upgrade-auth' });
 
@@ -98,7 +99,7 @@ export async function authenticateUpgrade(req: IncomingMessage): Promise<Upgrade
   } catch (err) {
     log.warn('Rejecting WebSocket upgrade — session lookup failed', {
       url: req.url,
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
     return { ok: false, reason: 'session lookup failed' };
   }

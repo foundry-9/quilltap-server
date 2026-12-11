@@ -14,6 +14,7 @@
 import type { ChatMetadata } from '@/lib/schemas/types'
 import { getRepositories } from '@/lib/repositories/factory'
 import { createServiceLogger } from '@/lib/logging/create-logger'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('ChatWindow')
 
@@ -78,7 +79,7 @@ export async function findChatsInWindow(opts: {
     logger.warn('Could not read chats for a time window', {
       characterId: opts.characterId,
       userId: opts.userId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return []
   }

@@ -51,6 +51,7 @@ import type { FileEntry } from '@/lib/schemas/types';
 import type { GenerationModeration } from '@/lib/schemas/file.types';
 import { withGenerationModeration } from './uncensored-images';
 import { isAvatarFile, isStoryBackgroundFile } from './generated-image-kind';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const log = logger.child({ module: 'photos.chat-gallery' });
 
@@ -243,7 +244,7 @@ export async function resolveMessageAttachmentEntries(
     }
   } catch (err) {
     log.warn('Failed to enumerate mount-file attachments', {
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
       resolvedSoFar: resolved.length,
     });
   }
@@ -286,7 +287,7 @@ export async function listChatGallery(
   const events = await repos.chats.getMessages(chatId).catch((err: unknown) => {
     log.warn('Failed to read chat messages for the gallery', {
       chatId,
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
     return [] as ChatEvent[];
   });
@@ -372,7 +373,7 @@ async function loadCast(chat: ChatMetadata, repos: RepositoryContainer): Promise
   } catch (err) {
     log.warn('Failed to load the chat cast for the gallery', {
       chatId: chat.id,
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
   }
   return { byCharacterId };
@@ -820,7 +821,7 @@ async function addBlobReference(
     log.debug('Inline image reference did not resolve', {
       mountPointId,
       relativePath,
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
     return false;
   }
@@ -1045,7 +1046,7 @@ async function safeResolveAvatar(id: string, repos: RepositoryContainer) {
   } catch (err) {
     log.debug('Avatar id did not resolve', {
       id,
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
     return null;
   }
@@ -1060,7 +1061,7 @@ async function safeLinkSummary(
   } catch (err) {
     log.debug('Photo link summary failed', {
       sha256,
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
     return undefined;
   }

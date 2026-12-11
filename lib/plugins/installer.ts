@@ -21,6 +21,7 @@ import { compareVersions, parseVersion } from '@/lib/utils/semver';
 import { processSingleton } from '@/lib/utils/process-singleton';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import { isJobChild } from '@/lib/process/runtime';
+import { getErrorMessage } from '@/lib/error-utils';
 
 // ============================================================================
 // TYPES
@@ -607,7 +608,7 @@ async function runInstall(packageName: string, options: InstallOptions): Promise
             reload.errors.map((e) => e.error).join('; ') || 'the saved plugin on/off choices could not be read'
           }). Try again in a moment.`;
     } catch (reloadError) {
-      loadError = reloadError instanceof Error ? reloadError.message : String(reloadError);
+      loadError = getErrorMessage(reloadError);
     }
 
     if (loadError) {
@@ -624,7 +625,7 @@ async function runInstall(packageName: string, options: InstallOptions): Promise
         logger.error('Plugin reload after rollback failed', {
           context,
           packageName,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
       });
       return {
@@ -670,7 +671,7 @@ async function runInstall(packageName: string, options: InstallOptions): Promise
         logger.error('Rollback after a failed install failed; the next load will restore it', {
           context,
           packageName,
-          error: rollbackError instanceof Error ? rollbackError.message : String(rollbackError),
+          error: getErrorMessage(rollbackError),
         });
       });
     } else if (hadPrevious && !(await pathExists(pluginDir)) && (await pathExists(previousDir))) {
@@ -765,7 +766,7 @@ export async function uninstallPlugin(
 
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Unknown error',
+      error: getErrorMessage(error),
     };
   }
 }
@@ -959,7 +960,7 @@ async function scanPluginDirectory(
         logger.warn('Failed to load plugin manifest', {
           context: 'PluginInstaller.scanPluginDirectory',
           plugin: entry.name,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
       }
     }

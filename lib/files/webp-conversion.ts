@@ -9,6 +9,7 @@
  */
 
 import { createLogger } from '@/lib/logging/create-logger';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createLogger('files:webp-conversion');
 
@@ -143,7 +144,7 @@ export async function convertToWebP(
       context: 'files.webp-conversion',
       mimeType,
       filename,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
 
     const dims = await measureDimensions(buffer);

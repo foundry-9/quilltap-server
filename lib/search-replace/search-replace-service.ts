@@ -20,6 +20,7 @@ import type {
   SearchReplacePreview,
   SearchReplaceResult,
 } from './types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * The fields of one memory a search and replace would rewrite: content,
@@ -138,7 +139,7 @@ export async function getSearchReplacePreview(
     return preview;
   } catch (error) {
     logger.error('Error getting search/replace preview', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     throw error;
   }
@@ -195,7 +196,7 @@ async function runScopedReplace(
             chatsAffected++;
           }
         } catch (error) {
-          const errorMsg = `Failed to update messages in chat ${chatId}: ${error instanceof Error ? error.message : String(error)}`;
+          const errorMsg = `Failed to update messages in chat ${chatId}: ${getErrorMessage(error)}`;
           logger.error(errorMsg);
           errors.push(errorMsg);
         }
@@ -243,7 +244,7 @@ async function runScopedReplace(
     return result;
   } catch (error) {
     logger.error('Error executing search/replace', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     throw error;
   }

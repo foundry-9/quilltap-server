@@ -17,6 +17,7 @@ import { getRepositories } from '@/lib/repositories/factory'
 import { processSingleton } from '@/lib/utils/process-singleton'
 import { buildCheapLLMConfig, getCheapLLMProvider, type CheapLLMSelection } from './cheap-llm'
 import { getInstanceSettings } from '@/lib/instance-settings'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** Routes already warned about, keyed `profile:limit`, so a chat does not repeat it every turn. */
 const warned = processSingleton('llm.localParallelCallsWarned', () => new Set<string>())
@@ -93,7 +94,7 @@ export async function resolveDefaultBackgroundRoute(): Promise<DefaultBackground
     }
   } catch (error) {
     logger.warn('[Parallel Calls] Could not resolve the default background route', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return null
   }

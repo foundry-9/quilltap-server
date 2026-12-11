@@ -20,6 +20,7 @@ import { z } from 'zod'
 import { successResponse, badRequest, serverError } from '@/lib/api/responses'
 import { analyzeImageForWardrobeItems } from '@/lib/wardrobe/image-analysis'
 import { listVisionProfiles, resolveVisionProfile } from '@/lib/llm/vision-request'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const analyzeImageSchema = z.object({
   image: z.string().min(1, 'Image data is required'),
@@ -90,7 +91,7 @@ export async function handleAnalyzeImage(req: NextRequest, { repos, user }: Requ
       model: result.model,
     })
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Image analysis failed'
+    const message = getErrorMessage(error, 'Image analysis failed')
 
     // User-facing errors (no vision provider, parse failures) are not server errors
     if (message.includes('No vision-capable') ||

@@ -29,6 +29,7 @@ import { createSingleFlight } from '@/lib/utils/single-flight'
 import { isScenarioSeededSummary } from '@/lib/chat/scenario-seeded-summary'
 import { getChatParallelCallsSettings, getInstanceSettings } from '@/lib/instance-settings'
 import { createCallGate, type CallGate } from '@/lib/utils/call-gate'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /**
  * Rolling-window summarization cadence.
@@ -660,7 +661,7 @@ async function runContextSummaryFold(
   } catch (error) {
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Unknown error',
+      error: getErrorMessage(error),
       wasGenerated: false,
     }
   }

@@ -16,6 +16,7 @@ import type { EmbeddingProfile } from '@/lib/schemas/types'
 import { trackActivity } from '@/lib/background-jobs/activity-registry'
 import { processSingleton } from '@/lib/utils/process-singleton'
 import { QUERY_STOP_WORDS } from '@/lib/text/stop-words'
+import { getErrorMessage, toError } from '@/lib/error-utils'
 
 /**
  * Result of an embedding operation.
@@ -276,9 +277,9 @@ async function generateBuiltinEmbedding(
       throw error
     }
     throw new EmbeddingError(
-      `Built-in embedding failed: ${error instanceof Error ? error.message : String(error)}`,
+      `Built-in embedding failed: ${getErrorMessage(error)}`,
       'BUILTIN',
-      error instanceof Error ? error : undefined
+      toError(error)
     )
   }
 }
@@ -304,9 +305,9 @@ export async function generateEmbedding(
       throw error
     }
     throw new EmbeddingError(
-      `Embedding failed for provider ${profile.provider}: ${error instanceof Error ? error.message : String(error)}`,
+      `Embedding failed for provider ${profile.provider}: ${getErrorMessage(error)}`,
       profile.provider,
-      error instanceof Error ? error : undefined
+      toError(error)
     )
   }
 }

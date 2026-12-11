@@ -6,6 +6,12 @@
 
 > **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
 
+#### The error-message codemod, part 12c (S11.P12)
+
+- Changed: the same rewrite in the rest of `lib/`: 428 sites in 197 files by the codemod (335 `String(e)` fallbacks, 36 literal fallbacks, 57 logger arguments), and three by hand in `lib/llm/fallback/engine.ts`, which read `String(error ?? '')`. The fallback engine's transient-stream and failover checks now read a thrown plain object's `message` instead of "[object Object]".
+- Internal: the `error-message` baseline loses those 198 files (492 sites in 225 files left). The CLI's `cli-core.generated.js` is rebuilt.
+- Tests: `fetch-helpers.test.ts` expects a thrown string as its own message, and checks the "Network error" fallback with a thrown `undefined`.
+
 #### The error-message codemod, part 12b (S11.P12)
 
 - Changed: the same rewrite in `lib/services`, `lib/memory`, `lib/tools` and `lib/background-jobs`: 328 sites in 152 files (249 `String(e)` fallbacks, 47 literal fallbacks such as `getErrorMessage(error, 'Analysis failed')`, 32 logger arguments). Where a literal fallback was shown, a thrown string now shows that string instead of the fallback.

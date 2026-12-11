@@ -41,6 +41,7 @@ import { CONVERSATION_CHAT_TYPES, resolveConversationRef } from './conversations
 import type { ResearchOutcome } from './documents'
 import { storeAddress, storeOutline } from './outline'
 import { RESEARCH_RESULT_CEILING, clipLine, dateOf, foldName, joinUnderCeiling, nearestByName } from './text'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('ResearchRecords')
 
@@ -265,7 +266,7 @@ async function memberLine(characterId: string): Promise<string> {
   } catch (error) {
     logger.debug('Research member hydrate failed; listed as unreadable', {
       characterId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return `- ${raw.name}${archived}: (vault unreadable)`
   }
@@ -284,7 +285,7 @@ export async function lookupGroup(ref: string): Promise<ResearchOutcome<{ member
     instructions = group?.instructions ?? null
     description = group?.description ?? null
   } catch (error) {
-    logger.debug('lookup_group: group store unreadable', { groupId: found.id, error: error instanceof Error ? error.message : String(error) })
+    logger.debug('lookup_group: group store unreadable', { groupId: found.id, error: getErrorMessage(error) })
   }
   const members = await repos.groupCharacterMembers.findByGroupId(found.id)
   const memberLines: string[] = []
@@ -324,7 +325,7 @@ export async function lookupProject(ref: string): Promise<ResearchOutcome<{ conv
   try {
     project = await repos.projects.findById(found.id)
   } catch (error) {
-    logger.debug('lookup_project: project store unreadable', { projectId: found.id, error: error instanceof Error ? error.message : String(error) })
+    logger.debug('lookup_project: project store unreadable', { projectId: found.id, error: getErrorMessage(error) })
   }
   const rosterLine = project?.allowAnyCharacter
     ? 'Roster: any character may take part.'
@@ -572,7 +573,7 @@ export async function lookupAtlas(q: LookupAtlasQuery, ctx: { userId: string }):
       const entries = await loc.readEntries(false)
       if (entries.length > 0) tiers.push({ loc, entries })
     } catch (error) {
-      logger.warn('lookup_atlas: a tier could not be read', { mountPointId: loc.mountPointId, error: error instanceof Error ? error.message : String(error) })
+      logger.warn('lookup_atlas: a tier could not be read', { mountPointId: loc.mountPointId, error: getErrorMessage(error) })
     }
   }
 

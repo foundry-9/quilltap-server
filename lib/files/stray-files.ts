@@ -34,6 +34,7 @@ import { normalizeFolderPath } from '@/lib/files/folder-utils';
 import { canGenerateThumbnail, cleanupThumbnails } from '@/lib/files/thumbnail-utils';
 import type { RepositoryContainer } from '@/lib/database/repositories';
 import type { FileEntry } from '@/lib/schemas/file.types';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 type StrayRepos = Pick<RepositoryContainer, 'files' | 'characters'>;
 
@@ -214,8 +215,8 @@ export async function settleStrayFiles(
       await work();
       return true;
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      logger.error(`[StrayFiles] Failed to ${what} a stray file`, { fileId: file.id }, error instanceof Error ? error : undefined);
+      const message = getErrorMessage(error);
+      logger.error(`[StrayFiles] Failed to ${what} a stray file`, { fileId: file.id }, toError(error));
       outcome.errors.push(`${file.originalFilename}: ${message}`);
       return false;
     }

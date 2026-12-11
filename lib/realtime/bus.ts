@@ -34,6 +34,7 @@ import {
   type RealtimeTopic,
 } from '@/lib/schemas/realtime.types';
 import { isJobChild } from '@/lib/process/runtime';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const log = logger.child({ module: 'realtime-bus' });
 
@@ -95,7 +96,7 @@ function fanOut(event: RealtimeEvent): void {
       s.sockets.delete(ws);
       log.debug('Realtime send failed; dropping socket', {
         topic: event.topic,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
     }
   }

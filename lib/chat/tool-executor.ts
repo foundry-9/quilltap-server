@@ -134,6 +134,7 @@ import {
   type ToolEffectSpec,
   type ToolOffer,
 } from '@/lib/tools/effects';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 export interface ToolCallRequest {
   name: string;
@@ -439,7 +440,7 @@ export async function executeToolCallWithContext(
         logger.warn('Failed to load tool config, using defaults', {
           context: 'tool-executor',
           toolName: toolCall.name,
-          error: configError instanceof Error ? configError.message : String(configError),
+          error: getErrorMessage(configError),
         });
       }
       logger.debug('Plugin tool call: saved tool settings read', {
@@ -1304,7 +1305,7 @@ export async function executeToolCallWithContext(
           error: undefined,
         };
       } catch (err) {
-        const errorMsg = err instanceof Error ? err.message : 'Unknown error reading terminal';
+        const errorMsg = getErrorMessage(err, 'Unknown error reading terminal');
         return {
           toolName: 'terminal_read',
           success: false,
@@ -1349,7 +1350,7 @@ export async function executeToolCallWithContext(
           error: undefined,
         };
       } catch (err) {
-        const errorMsg = err instanceof Error ? err.message : 'Unknown error listing terminals';
+        const errorMsg = getErrorMessage(err, 'Unknown error listing terminals');
         return {
           toolName: 'terminal_list',
           success: false,
@@ -1371,7 +1372,7 @@ export async function executeToolCallWithContext(
       toolName: toolCall.name,
       success: false,
       result: null,
-      error: error instanceof Error ? error.message : 'Unknown error',
+      error: getErrorMessage(error),
     };
   }
 }
@@ -1393,7 +1394,7 @@ export function detectToolCalls(
     logger.warn('No provider plugin found for tool call parsing', { context: 'tool-executor', provider })
     return []
   } catch (error) {
-    logger.error('Error detecting tool calls', { context: 'tool-executor', provider }, error instanceof Error ? error : undefined);
+    logger.error('Error detecting tool calls', { context: 'tool-executor', provider }, toError(error));
     return [];
   }
 }

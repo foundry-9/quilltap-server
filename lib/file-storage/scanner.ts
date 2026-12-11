@@ -12,6 +12,7 @@ import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { join, extname } from 'path';
 import { createLogger } from '@/lib/logging/create-logger';
 import { walkTree } from '@/lib/files/walk';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createLogger('file-storage:scanner');
 
@@ -163,7 +164,7 @@ export async function scanDirectory(
         if (error.code === 'ENOENT') return;
         logger.warn('Error reading directory during scan', {
           dir: relativeDir ? join(basePath, relativeDir) : basePath,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
       },
     },

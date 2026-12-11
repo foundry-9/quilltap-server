@@ -20,6 +20,7 @@ import { createLogger } from '../../../logging/create-logger';
 import { withFsRetry } from './retry';
 import { FileContentMissingError } from '../../errors';
 import { PathOutsideBaseError, resolveInsideSync } from '../../../paths/resolve-inside';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createLogger('file-storage:local');
 
@@ -145,7 +146,7 @@ export class LocalFileStorageBackend {
       };
     } catch (error) {
       const errorMsg =
-        error instanceof Error ? error.message : 'Unknown error during connection test';
+        getErrorMessage(error, 'Unknown error during connection test');
 
       logger.error('Connection test failed', {
         error: errorMsg,
@@ -190,7 +191,7 @@ export class LocalFileStorageBackend {
       );
     } catch (error) {
       const errorMsg =
-        error instanceof Error ? error.message : 'Unknown upload error';
+        getErrorMessage(error, 'Unknown upload error');
 
       logger.error('Upload failed', {
         key,
@@ -221,7 +222,7 @@ export class LocalFileStorageBackend {
       return content;
     } catch (error) {
       const errorMsg =
-        error instanceof Error ? error.message : 'Unknown download error';
+        getErrorMessage(error, 'Unknown download error');
 
       // Nothing at that path is a "gone" condition, not a read fault — the
       // caller needs to tell the two apart to answer 404 instead of 500.
@@ -287,7 +288,7 @@ export class LocalFileStorageBackend {
       }
     } catch (error) {
       const errorMsg =
-        error instanceof Error ? error.message : 'Unknown deletion error';
+        getErrorMessage(error, 'Unknown deletion error');
 
       logger.error('Delete failed', {
         key,
@@ -320,7 +321,7 @@ export class LocalFileStorageBackend {
       }
 
       const errorMsg =
-        error instanceof Error ? error.message : 'Unknown existence check error';
+        getErrorMessage(error, 'Unknown existence check error');
 
       logger.error('Existence check failed', {
         key,
@@ -401,7 +402,7 @@ export class LocalFileStorageBackend {
       return results;
     } catch (error) {
       const errorMsg =
-        error instanceof Error ? error.message : 'Unknown listing error';
+        getErrorMessage(error, 'Unknown listing error');
 
       logger.error('Failed to list files', {
         prefix,

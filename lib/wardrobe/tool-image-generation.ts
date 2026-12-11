@@ -16,7 +16,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getErrorMessage } from '@/lib/error-utils';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 import { enqueueWardrobeItemImageGeneration } from '@/lib/background-jobs/queue-service';
 import { resolveWardrobeImageProfile } from '@/lib/image-gen/profile-resolution';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
@@ -127,7 +127,7 @@ export async function maybeQueueWardrobeToolImage(
       callerContext,
       itemId,
       error: getErrorMessage(error),
-    }, error instanceof Error ? error : undefined);
+    }, toError(error));
     return { status: 'failed', message: 'No picture was made: queueing the picture failed.' };
   }
 }

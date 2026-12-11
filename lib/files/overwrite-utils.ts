@@ -12,6 +12,7 @@ import { createLogger } from '@/lib/logging/create-logger';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import { canGenerateThumbnail, cleanupThumbnails } from '@/lib/files/thumbnail-utils';
 import type { FileEntry } from '@/lib/schemas/file.types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createLogger('files:overwrite');
 
@@ -85,7 +86,7 @@ export async function findAndPrepareOverwrite(
   } catch (error) {
     logger.warn('Failed to delete old physical file during overwrite — continuing', {
       fileId: existingFile.id,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 
@@ -96,7 +97,7 @@ export async function findAndPrepareOverwrite(
     } catch (error) {
       logger.warn('Failed to clean up thumbnails during overwrite — continuing', {
         fileId: existingFile.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }

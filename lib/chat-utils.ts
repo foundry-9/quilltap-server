@@ -15,6 +15,7 @@ import { notifyQueueChange } from '@/components/layout/queue-status-badges'
 import type { ChatCardData } from '@/components/chat/ChatCard'
 import type { ConciergeProvenance, ConciergeState } from '@/lib/concierge/chat-override'
 import type { ConciergeModeReason } from '@/lib/schemas/chat.types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 // ----------------------------------------------------------------------------
 // Salon list — chats with full participant + project metadata
@@ -177,7 +178,7 @@ export async function confirmAndDeleteChat(chatId: string): Promise<boolean> {
     if (!res.ok) throw new Error('Failed to delete chat')
     return true
   } catch (err) {
-    showErrorToast(err instanceof Error ? err.message : 'Failed to delete chat')
+    showErrorToast(getErrorMessage(err, 'Failed to delete chat'))
     return false
   }
 }

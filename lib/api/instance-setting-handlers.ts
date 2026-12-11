@@ -21,6 +21,7 @@ import type { z } from 'zod';
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
 import { successResponse, serverError, validationError } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
+import { toError } from '@/lib/error-utils';
 
 export interface InstanceSettingHandlerConfig<T extends object> {
   /**
@@ -79,7 +80,7 @@ export function createInstanceSettingHandlers<T extends object>(
       logger.error(
         `[Settings v1] Error fetching ${label} settings`,
         {},
-        error instanceof Error ? error : undefined,
+        toError(error),
       );
       return serverError(`Failed to fetch ${label} settings`);
     }
@@ -103,7 +104,7 @@ export function createInstanceSettingHandlers<T extends object>(
       logger.error(
         `[Settings v1] Error updating ${label} settings`,
         {},
-        error instanceof Error ? error : undefined,
+        toError(error),
       );
       return serverError(`Failed to update ${label} settings`);
     }

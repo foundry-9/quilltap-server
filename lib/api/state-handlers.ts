@@ -15,6 +15,7 @@ import { logger } from '@/lib/logger';
 import { exists } from '@/lib/api/middleware';
 import { notFound, serverError, successResponse } from '@/lib/api/responses';
 import type { RequestContext } from '@/lib/api/middleware';
+import { toError } from '@/lib/error-utils';
 
 interface StatefulEntity {
   id: string;
@@ -103,7 +104,7 @@ export function createResetStateHandler(cfg: StateHandlerConfig) {
       logger.error(
         `[${cfg.entityName}s v1] Error resetting state`,
         { [cfg.idLogKey]: entityId },
-        error instanceof Error ? error : undefined,
+        toError(error),
       );
       return serverError('Failed to reset state');
     }

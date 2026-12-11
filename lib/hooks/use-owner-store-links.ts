@@ -21,6 +21,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { useDocumentStoresQuery } from './use-document-stores'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export type StoreOwnerKind = 'project' | 'group'
 
@@ -111,7 +112,7 @@ export function useOwnerStoreLinks<S = { id: string; name: string }>(
           owner: owner.kind,
           ownerId: owner.id,
           mountPointId,
-          error: err instanceof Error ? err.message : String(err),
+          error: getErrorMessage(err),
         })
         return false
       }

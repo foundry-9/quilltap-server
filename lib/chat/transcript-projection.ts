@@ -37,6 +37,7 @@ import type { RenderingPattern, DialogueDetection } from '@/lib/schemas/template
 import type { ChatEvent, ChatMetadata } from '@/lib/schemas/types';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { getInstanceSettings } from '@/lib/instance-settings';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** An off-scene character referenced by a bubble whose author is not a participant. */
 export interface OffSceneCharacter {
@@ -193,7 +194,7 @@ export async function projectChatTranscript(
             logger.warn('[Chats v1] Failed to resolve mount-file attachment', {
               messageId: event.id,
               attachmentId,
-              error: err instanceof Error ? err.message : String(err),
+              error: getErrorMessage(err),
             });
           }
         }
@@ -216,7 +217,7 @@ export async function projectChatTranscript(
             // Log but don't fail - client can still render
             logger.warn('[Chats v1] Failed to pre-render message', {
               messageId: event.id,
-              error: err instanceof Error ? err.message : String(err),
+              error: getErrorMessage(err),
             });
           }
         }

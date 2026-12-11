@@ -19,6 +19,7 @@ import {
 } from '@/lib/import/quilltap-import-service';
 import { peekFormat, readNdjsonLines, collectLegacyJson } from '@/lib/import/ndjson-reader';
 import { assembleExportFromStream } from '@/lib/import/quilltap-import-stream';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 // ============================================================================
 // Schemas
@@ -91,7 +92,7 @@ async function loadQtapFromUpload(
     parsed = JSON.parse(text);
   } catch (err) {
     throw new Error(
-      `Invalid JSON: ${err instanceof Error ? err.message : String(err)}`
+      `Invalid JSON: ${getErrorMessage(err)}`
     );
   }
   return parsed as QuilltapExport;
@@ -145,9 +146,9 @@ export async function handleImportPreview(req: NextRequest, context: RequestCont
       } catch (err) {
         logger.warn('[System Tools v1] Import preview file load failed', {
           userId: user.id,
-          error: err instanceof Error ? err.message : String(err),
+          error: getErrorMessage(err),
         });
-        return badRequest(err instanceof Error ? err.message : 'Failed to read export file');
+        return badRequest(getErrorMessage(err, 'Failed to read export file'));
       }
     } else {
       // Legacy JSON-body path — kept for older clients. The frontend uploads
@@ -172,7 +173,7 @@ export async function handleImportPreview(req: NextRequest, context: RequestCont
     logger.error(
       '[System Tools v1] Import preview failed',
       { userId: user.id },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError('Failed to preview import');
   }
@@ -206,9 +207,9 @@ export async function handleImportExecute(req: NextRequest, context: RequestCont
       } catch (err) {
         logger.warn('[System Tools v1] Import execute file load failed', {
           userId: user.id,
-          error: err instanceof Error ? err.message : String(err),
+          error: getErrorMessage(err),
         });
-        return badRequest(err instanceof Error ? err.message : 'Failed to read export file');
+        return badRequest(getErrorMessage(err, 'Failed to read export file'));
       }
 
       let rawOptions: unknown;
@@ -261,7 +262,7 @@ export async function handleImportExecute(req: NextRequest, context: RequestCont
     logger.error(
       '[System Tools v1] Import execution failed',
       { userId: user.id },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError('Failed to execute import');
   }

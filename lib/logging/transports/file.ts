@@ -29,6 +29,7 @@ import path, { join } from 'path';
 import { processSingleton } from '@/lib/utils/process-singleton';
 import { LogLevel } from '@/lib/logging/level';
 import { LogTransport, LogData } from './base';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const STEMS = ['combined', 'error'] as const;
 type Stem = (typeof STEMS)[number];
@@ -102,7 +103,7 @@ export class FileTransport implements LogTransport {
     } catch (error) {
       console.error(
         'Failed to initialize logging directory:',
-        error instanceof Error ? error.message : String(error)
+        getErrorMessage(error)
       );
     }
   }
@@ -183,7 +184,7 @@ export class FileTransport implements LogTransport {
     } catch (error) {
       console.error(
         `Failed to write to ${activeLogName(stem)}:`,
-        error instanceof Error ? error.message : String(error)
+        getErrorMessage(error)
       );
     }
   }
@@ -241,7 +242,7 @@ export class FileTransport implements LogTransport {
     } catch (error) {
       console.error(
         `Failed to rotate ${activeLogName(stem)}:`,
-        error instanceof Error ? error.message : String(error)
+        getErrorMessage(error)
       );
     }
   }

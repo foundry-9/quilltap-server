@@ -11,7 +11,7 @@
 import { logger } from '@/lib/logger';
 import { providerRegistry, getConfigRequirements, getProvider } from './provider-registry';
 import { listProviderNames, providerEmbeddingModels, providerServes } from './provider-catalogue';
-import { getErrorMessage } from '@/lib/error-utils';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 import { providerAcceptsApiKey, providerRequiresApiKey } from '@/lib/llm/api-key-support';
 
 // ============================================================================
@@ -224,7 +224,7 @@ export async function testProviderConnection(
       provider,
       error: errorMessage,
       context: 'provider-validation.testProviderConnection',
-    }, error instanceof Error ? error : undefined);
+    }, toError(error));
 
     return {
       valid: false,

@@ -53,6 +53,7 @@ import { findHostModelFacts } from '@/lib/llm/model-context-data'
 import { describeToolReliability, observeToolReliability, type ToolReliabilitySummary } from '@/lib/llm/tool-reliability'
 import { logger } from '@/lib/logger'
 import { withTimeout } from '@/lib/promise-timeout'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** The facts a structured source can settle. */
 export type ModelFactField = 'maxContext' | 'maxTokens' | 'supportsTools' | 'supportsImages' | 'supportsThinking'
@@ -283,7 +284,7 @@ export async function lookupModelFacts(query: ModelFactsQuery): Promise<ModelFac
       }
     }
   } catch (error) {
-    facts.catalogError = error instanceof Error ? error.message : String(error)
+    facts.catalogError = getErrorMessage(error)
     logger.warn('[ModelCatalog] Live catalog unavailable', {
       provider: query.provider,
       error: facts.catalogError,
@@ -320,7 +321,7 @@ export async function lookupModelFacts(query: ModelFactsQuery): Promise<ModelFac
       }
     } catch (error) {
       logger.debug('[ModelCatalog] OpenRouter public lookup failed', {
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }
@@ -505,7 +506,7 @@ export async function resolveNativeToolSupport(query: NativeToolSupportQuery): P
       logger.debug('[ModelCatalog] Live catalog unavailable for the tool decision; going on without it', {
         provider: query.provider,
         modelName: query.modelName,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }
@@ -519,7 +520,7 @@ export async function resolveNativeToolSupport(query: NativeToolSupportQuery): P
   } catch (error) {
     logger.debug('[ModelCatalog] Plugin model table unavailable for the tool decision', {
       provider: query.provider,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
 
@@ -534,7 +535,7 @@ export async function resolveNativeToolSupport(query: NativeToolSupportQuery): P
     } catch (error) {
       logger.warn('[ModelCatalog] OpenRouter pricing cache unavailable for the tool decision', {
         modelName: query.modelName,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
     return answer(true, 'default')

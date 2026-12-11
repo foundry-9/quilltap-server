@@ -48,6 +48,7 @@ import { getPhotoLinkSummaryBySha256, type PhotoLinkSummary } from './photo-link
 import type { GenerationModeration } from '@/lib/schemas/file.types';
 import { findUncensoredImages, withGenerationModeration } from './uncensored-images';
 import { SceneStateSchema } from '@/lib/schemas/chat.types';
+import { getErrorMessage } from '@/lib/error-utils'
 
 const USER_LINKED_BY_NAME = 'You';
 
@@ -248,7 +249,7 @@ export async function saveToUserGallery(
   enqueueEmbeddingJobsForMountPoint(target.mountPointId).catch(err => {
     logger.warn('Failed to enqueue embedding after saveToUserGallery', {
       mountPointId: target.mountPointId,
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
   });
 

@@ -18,6 +18,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger'
 import { executeLookupMessagesTool } from '@/lib/tools/handlers/brahma-lookup-handler'
 import { findDocuments } from './documents'
 import type { ResearchScope } from './scope'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('ResearchBrief')
 
@@ -91,7 +92,7 @@ export async function buildLoreBrief(subject: string, ctx: { userId: string }): 
   } catch (error) {
     logger.warn('Lore brief failed; the run researches from scratch', {
       subject,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return ''
   }
@@ -111,7 +112,7 @@ export async function buildScenarioBrief(scope: ResearchScope, location: string,
   } catch (error) {
     logger.warn('Scenario brief failed; the run researches from scratch', {
       location,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return ''
   }

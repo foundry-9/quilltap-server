@@ -20,6 +20,7 @@ import { enqueueConversationRender } from '@/lib/background-jobs/queue-service';
 import { logger } from '@/lib/logger';
 import type { TextMatcher } from './text-matcher';
 import type { MessageReplaceClass, MessageReplaceCounts } from './message-plan';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const log = logger.child({ module: 'search-replace:messages' });
 
@@ -64,7 +65,7 @@ export async function replaceInChatMessages(
     // The rows are rewritten either way; the chat's next turn renders it.
     log.warn('Could not queue an archive render after replacing message text', {
       chatId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
   return { counts, messagesUpdated, renderQueued };

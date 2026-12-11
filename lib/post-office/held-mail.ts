@@ -40,6 +40,7 @@ import type { CharacterRow } from '@/lib/schemas/character.types';
 import type { HeldMailRow } from '@/lib/schemas/held-mail.types';
 import { deliverLetter } from './mailbox';
 import { isJobChild } from '@/lib/process/runtime';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('PostOffice:HeldMail');
 
@@ -109,7 +110,7 @@ export async function releaseHeldMail(disguiseId: string, wearer: HeldMailWearer
     } catch (error) {
       logger.warn('The parent could not release held letters; they wait for the next chance', {
         disguiseId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       return 0;
     }
@@ -151,7 +152,7 @@ export function releaseHeldMailOnHost(input: { disguiseId: string; wearer: HeldM
       logger.warn('Could not release every held letter; the rest wait for the next chance', {
         disguiseId,
         delivered: delivered.length,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
     if (delivered.length > 0) {
@@ -161,7 +162,7 @@ export function releaseHeldMailOnHost(input: { disguiseId: string; wearer: HeldM
         logger.warn('Delivered letters could not be struck from the held list', {
           disguiseId,
           delivered: delivered.length,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
       }
     }

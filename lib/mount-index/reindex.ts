@@ -31,6 +31,7 @@ import type {
   DocMountFileLinkWithContent,
 } from '@/lib/schemas/mount-index.types';
 import { isTextDocumentFileType } from '@/lib/schemas/mount-index.types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('MountIndex:Reindex');
 
@@ -226,7 +227,7 @@ async function reindexLink(
       ? await reindexDatabaseLink(mountPoint, link, force)
       : await reindexFolderLink(mountPoint, link, force);
   } catch (err) {
-    const error = err instanceof Error ? err.message : String(err);
+    const error = getErrorMessage(err);
     logger.warn('Reindex failed for link', {
       mountPointId: mountPoint.id,
       linkId: link.id,
@@ -347,7 +348,7 @@ export async function enqueueEmbeddingJobsScoped(
     } catch (err) {
       logger.warn('Failed to enqueue embedding job for chunk', {
         chunkId: chunk.id,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
       skipped++;
     }

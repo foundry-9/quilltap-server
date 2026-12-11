@@ -48,6 +48,7 @@ import { resolveUniqueRelativePath } from '@/lib/file-storage/bridge-path-helper
 import { guardStoreWrite } from './store-write-guard';
 import { isJobChild } from '@/lib/process/runtime';
 import { processSingleton } from '@/lib/utils/process-singleton';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('MountIndex:StoreFile');
 
@@ -223,7 +224,7 @@ export async function extractBlobText(args: {
     });
     return false;
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
+    const msg = getErrorMessage(err);
     logger.warn('extractBlobText: text extraction failed', {
       mountPointId,
       relativePath,
@@ -247,7 +248,7 @@ export async function extractBlobText(args: {
       logger.warn('extractBlobText: could not record the failure', {
         mountPointId,
         relativePath,
-        error: recordErr instanceof Error ? recordErr.message : String(recordErr),
+        error: getErrorMessage(recordErr),
       });
     }
     return false;
@@ -377,7 +378,7 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
       logger.warn('storeMountFile: follow-up failed after a native-text write', {
         mountPointId: mp.id,
         relativePath: rel,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
     });
 
@@ -481,7 +482,7 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
         logger.warn('storeMountFile: background reindex failed for blob', {
           mountPointId: mp.id,
           relativePath: finalPath,
-          error: err instanceof Error ? err.message : String(err),
+          error: getErrorMessage(err),
         });
       });
   } else {

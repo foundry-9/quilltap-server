@@ -137,7 +137,7 @@ class FileStorageManager {
       });
     } catch (error) {
       const errorMsg =
-        error instanceof Error ? error.message : 'Unknown initialization error';
+        getErrorMessage(error, 'Unknown initialization error');
 
       logger.error('Failed to initialize file storage manager', {
         error: errorMsg,
@@ -244,7 +244,7 @@ class FileStorageManager {
       };
     } catch (error) {
       const errorMsg =
-        error instanceof Error ? error.message : 'Unknown upload error';
+        getErrorMessage(error, 'Unknown upload error');
 
       logger.error('File upload failed', {
         filename,
@@ -286,7 +286,7 @@ class FileStorageManager {
       return content;
     } catch (error) {
       const errorMsg =
-        error instanceof Error ? error.message : 'Unknown download error';
+        getErrorMessage(error, 'Unknown download error');
 
       // A row that outlived its bytes is a "gone" condition, not a fault:
       // pass the typed error through un-wrapped so the HTTP layer can answer
@@ -344,7 +344,7 @@ class FileStorageManager {
       });
     } catch (error) {
       const errorMsg =
-        error instanceof Error ? error.message : 'Unknown deletion error';
+        getErrorMessage(error, 'Unknown deletion error');
 
       logger.error('File deletion failed', {
         fileId: file.id,
@@ -373,7 +373,7 @@ class FileStorageManager {
       const backend = await this.getBackend();
       await backend.upload(storageKey, content);
     } catch (error) {
-      const errorMsg = error instanceof Error ? error.message : 'Unknown upload error';
+      const errorMsg = getErrorMessage(error, 'Unknown upload error');
 
       logger.error('Raw upload failed', {
         storageKey,
@@ -424,7 +424,7 @@ class FileStorageManager {
       const backend = await this.getBackend();
       return await backend.list(prefix, maxKeys);
     } catch (error) {
-      const errorMsg = error instanceof Error ? error.message : 'Unknown listing error';
+      const errorMsg = getErrorMessage(error, 'Unknown listing error');
 
       logger.error('Raw list failed', {
         prefix,
@@ -448,7 +448,7 @@ class FileStorageManager {
       const backend = await this.getBackend();
       await backend.delete(storageKey);
     } catch (error) {
-      const errorMsg = error instanceof Error ? error.message : 'Unknown deletion error';
+      const errorMsg = getErrorMessage(error, 'Unknown deletion error');
 
       logger.error('Raw delete failed', {
         storageKey,
@@ -485,7 +485,7 @@ class FileStorageManager {
       return exists;
     } catch (error) {
       const errorMsg =
-        error instanceof Error ? error.message : 'Unknown existence check error';
+        getErrorMessage(error, 'Unknown existence check error');
 
       logger.error('Failed to check if file exists', {
         fileId: file.id,

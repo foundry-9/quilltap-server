@@ -43,6 +43,7 @@ import {
   resolveScenarioLocation,
   type StoreScenarioLocation,
 } from '@/lib/scenarios/location';
+import { toError } from '@/lib/error-utils';
 
 /**
  * The tiered item routes' config shape (`ItemRouteConfigBase`: scope, log
@@ -145,7 +146,7 @@ export function createScenarioItemHandlers<P extends ItemParams>(config: Scenari
         logger.error(
           `${logTag} Failed to read ${owner} scenario`,
           { [logIdKey]: id ?? null, scenarioPath },
-          error instanceof Error ? error : undefined,
+          toError(error),
         );
         return serverError(`Failed to read ${owner} scenario`);
       }
@@ -191,7 +192,7 @@ export function createScenarioItemHandlers<P extends ItemParams>(config: Scenari
         logger.error(
           `${logTag} Failed to update ${owner} scenario`,
           { [logIdKey]: id ?? null, scenarioPath },
-          error instanceof Error ? error : undefined,
+          toError(error),
         );
         return serverError(`Failed to update ${owner} scenario`);
       }
@@ -239,7 +240,7 @@ export function createScenarioItemHandlers<P extends ItemParams>(config: Scenari
         logger.error(
           `${logTag} Failed to rename ${owner} scenario`,
           { [logIdKey]: id ?? null, scenarioPath },
-          error instanceof Error ? error : undefined,
+          toError(error),
         );
         return serverError(`Failed to rename ${owner} scenario`);
       }
@@ -282,7 +283,7 @@ export function createScenarioItemHandlers<P extends ItemParams>(config: Scenari
         logger.error(
           `${logTag} Failed to delete ${owner} scenario`,
           { [logIdKey]: id ?? null, scenarioPath },
-          error instanceof Error ? error : undefined,
+          toError(error),
         );
         return serverError(`Failed to delete ${owner} scenario`);
       }
@@ -357,7 +358,7 @@ export function createScenarioCollectionBodies<P extends Record<string, string>>
       logger.error(
         `${logTag} Failed to list ${owner} scenarios`,
         { [logIdKey]: id ?? null },
-        error instanceof Error ? error : undefined,
+        toError(error),
       );
       return serverError(`Failed to list ${owner} scenarios`);
     }
@@ -390,7 +391,7 @@ export function createScenarioCollectionBodies<P extends Record<string, string>>
       logger.error(
         `${logTag} Failed to create ${owner} scenario`,
         { [logIdKey]: id ?? null },
-        error instanceof Error ? error : undefined,
+        toError(error),
       );
       return serverError(`Failed to create ${owner} scenario`);
     }

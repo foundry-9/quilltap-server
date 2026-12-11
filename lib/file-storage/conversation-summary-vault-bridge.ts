@@ -37,6 +37,7 @@ import {
 import { parseFrontmatter, serializeFrontmatter } from '@/lib/doc-edit/markdown-parser';
 import type { ChatEvent, MessageEvent } from '@/lib/schemas/types';
 import { isJobChild } from '@/lib/process/runtime';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** Folder, inside each character vault, that holds conversation summaries. */
 export const SUMMARIES_FOLDER = 'Conversation Summaries';
@@ -126,7 +127,7 @@ async function resolveCast(
       logger.debug('Skipping character during summary cast resolution', {
         context: 'file-storage.conversation-summary-vault-bridge',
         characterId: id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -256,7 +257,7 @@ export async function writeConversationSummaryToVaults(
         context: 'file-storage.conversation-summary-vault-bridge',
         chatId: input.chatId,
         characterId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -300,7 +301,7 @@ export async function removeConversationSummariesFromVaults(
         context: 'file-storage.conversation-summary-vault-bridge',
         chatId: input.chatId,
         characterId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }

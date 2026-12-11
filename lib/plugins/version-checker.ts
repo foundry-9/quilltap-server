@@ -16,6 +16,7 @@ import { CONTRACT_VERSION, SDK_VERSION } from '@quilltap/plugin-sdk';
 import { getInstalledPlugins } from './installer';
 import { getPublishedVersions } from './registry-client';
 import { chooseInstallableVersion, type PublishedVersion, type RefusedVersion } from './published-versions';
+import { getErrorMessage } from '@/lib/error-utils';
 
 // ============================================================================
 // TYPES
@@ -283,7 +284,7 @@ export async function runUpdateCheck(): Promise<UpdateCheckReport> {
       });
     } catch (error) {
       // Record it and carry on with the other plugins
-      const message = error instanceof Error ? error.message : String(error);
+      const message = getErrorMessage(error);
       failed.push({ packageName, currentVersion: plugin.version, error: message });
       logger.warn('Error checking update for plugin', { context, plugin: packageName, error: message });
     }

@@ -4,6 +4,7 @@
  */
 
 import { logger } from '@/lib/logger'
+import { toError } from '@/lib/error-utils'
 
 export interface STCharacterV2 {
   name: string
@@ -188,7 +189,7 @@ export async function parseSTCharacterPNG(
 
     return null
   } catch (error) {
-    logger.error('Error parsing ST character PNG', { context: {} }, error instanceof Error ? error : undefined)
+    logger.error('Error parsing ST character PNG', { context: {} }, toError(error))
     return null
   }
 }

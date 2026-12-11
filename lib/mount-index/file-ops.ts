@@ -56,6 +56,7 @@ import { assertBasePathAvailable, BasePathUnavailableError } from './base-path-a
 import { PathOutsideBaseError, resolveInsideSync } from '@/lib/paths/resolve-inside';
 import { guardStoreWrite } from './store-write-guard';
 import { isJobChild } from '@/lib/process/runtime';
+import { getErrorMessage } from '@/lib/error-utils';
 
 // Re-exported so existing `import { FileOpError } from '@/lib/mount-index/file-ops'`
 // call sites keep working after the class moved to its own leaf module.
@@ -201,7 +202,7 @@ async function indexFsDestination(mp: DocMountPoint, abs: string, relativePath: 
     logger.warn(`Indexing after ${after} failed`, {
       mountPointId: mp.id,
       relativePath,
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
   }
 }
@@ -606,13 +607,13 @@ async function moveFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
         sourcePath: sourceRel,
         destMountPointId: destMount.id,
         destPath: written.relativePath,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
       await deleteAtDest(destMount, written.relativePath).catch((cleanupErr: unknown) => {
         logger.error('Could not remove the copy a failed move left behind', {
           destMountPointId: destMount.id,
           destPath: written.relativePath,
-          error: cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr),
+          error: getErrorMessage(cleanupErr),
         });
       });
       throw err;
@@ -801,7 +802,7 @@ export async function writeFsFileBytes(
       logger.warn('Replacing a file failed; the file already there is untouched', {
         mountPointId: mp.id,
         relativePath,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
       if (err instanceof AtomicWriteChecksumError) {
         throw new FileOpError(
@@ -932,7 +933,7 @@ export async function deleteAtDest(mp: DocMountPoint, relativePath: string): Pro
     repos.docMountPoints.refreshStats(mp.id).catch((err) => {
       logger.warn('Failed to refresh store stats after a delete', {
         mountPointId: mp.id,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
     });
   }

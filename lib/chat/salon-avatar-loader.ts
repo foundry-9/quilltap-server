@@ -14,6 +14,7 @@ import { logger } from '@/lib/logger';
 import { resolveStoredFileImage } from '@/lib/files/stored-file-ref';
 import type { RepositoryContainer } from '@/lib/database/repositories';
 import type { SalonAvatarSegment } from './salon-avatar';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const log = logger.child({ module: 'salon-avatar' });
 
@@ -35,7 +36,7 @@ export async function loadAvatarTimeline(
       log.warn('Could not resolve an avatar timeline image; treating it as missing', {
         chatId,
         imageId: row.imageId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       urls.set(row.imageId, null);
     }
@@ -111,7 +112,7 @@ async function resolveOwnAvatarUrl(
     log.warn('Could not read a character for their own avatar; showing the placeholder', {
       chatId,
       characterId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return null;
   }

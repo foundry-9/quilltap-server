@@ -18,6 +18,7 @@ import type {
   AIImportStepName,
   AIImportStepResults,
 } from '@/lib/services/ai-import.service';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** Every `AIImportStepName`, as an enum-like object (the mapped type keeps it exhaustive). */
 const AI_IMPORT_STEP_NAMES: { [K in AIImportStepName]: K } = {
@@ -123,7 +124,7 @@ export async function handleAIImportStream(req: NextRequest, context: RequestCon
     });
   } catch (error) {
     if (error instanceof z.ZodError) throw error;
-    const errorMessage = error instanceof Error ? error.message : 'AI import failed';
+    const errorMessage = getErrorMessage(error, 'AI import failed');
     logger.error('[System Tools v1] AI Import stream failed', {
       userId: user.id,
       error: errorMessage,

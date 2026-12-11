@@ -35,6 +35,7 @@ import {
   NON_HUMANOID_IMAGE_DIRECTION,
   pickPhysicalDescription,
 } from '@/lib/characters/physical-description'
+import { getErrorMessage } from '@/lib/error-utils'
 
 // ============================================================================
 // TYPES
@@ -295,7 +296,7 @@ async function speakerNamesForChat(chatId: string): Promise<SpeakerNames> {
     logger.warn('[AppearanceResolution] Could not resolve speaker names; using role fallbacks', {
       context: 'image-gen.appearance-resolution',
       chatId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return new Map()
   }
@@ -324,7 +325,7 @@ async function withCarrying(
     logger.warn('[AppearanceResolution] Could not add carried objects to appearances', {
       context: 'image-gen.appearance-resolution',
       chatId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return appearances
   }
@@ -521,7 +522,7 @@ export async function sanitizeAppearancesIfNeeded(
     logger.error('[AppearanceResolution] Appearance classification failed, passing through', {
       context: 'image-gen.appearance-resolution',
       chatId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return appearances
   }

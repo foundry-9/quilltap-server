@@ -41,6 +41,7 @@ import type {
   WardrobeHistoryProvenance,
 } from '@/lib/schemas/chat-wardrobe-history.types';
 import type { WardrobeTurnContainers } from '@/lib/wardrobe/turn-containers';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** Who changed whose outfit, and the turn's containers if there are any. */
 export interface OutfitChangeContext extends WardrobeTurnContainers {
@@ -78,7 +79,7 @@ async function settleHistory(
       chatId,
       characterId,
       intent,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 }
@@ -124,7 +125,7 @@ export async function scheduleWardrobeAnnouncement(
       context: sourceContext,
       chatId: args.chatId,
       characterId: args.characterId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 }

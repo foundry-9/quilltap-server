@@ -301,10 +301,10 @@ export function handleUnhandledRejection(reason: unknown): void {
   // taking the whole server down over a Cloudflare socket hiccup.
   if (isRecoverableNetworkRejection(reason)) {
     log.warn('Unhandled network rejection (recovered, server kept alive)', {
-      reason: reason instanceof Error ? reason.message : String(reason),
+      reason: getErrorMessage(reason),
       code: (reason as NodeJS.ErrnoException | undefined)?.code,
       cause: reason instanceof Error && reason.cause
-        ? (reason.cause instanceof Error ? reason.cause.message : String(reason.cause))
+        ? (getErrorMessage(reason.cause))
         : undefined,
     });
     return;

@@ -25,6 +25,7 @@ import { generateAndSaveAlmanack } from '@/lib/tools/almanack';
 import type { CoreProgressEvent } from '@/lib/progress/operation-progress';
 import { operationProgressSseResponse } from '@/lib/progress/operation-progress-sse';
 import { fileStorageManager } from '@/lib/file-storage/manager';
+import { toError } from '@/lib/error-utils';
 
 const REPORTS_FOLDER = '/reports';
 
@@ -143,7 +144,7 @@ export async function handleCapabilitiesReportGenerate(req: NextRequest, context
     logger.error(
       '[System Tools v1] Failed to generate Almanack',
       { userId: user.id },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError('Failed to generate report');
   }
@@ -181,7 +182,7 @@ export async function handleCapabilitiesReportList(_req: NextRequest, context: R
     logger.error(
       '[System Tools v1] Failed to list capabilities reports',
       { userId: user.id },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError('Failed to list reports');
   }
@@ -240,7 +241,7 @@ export async function handleCapabilitiesReportGet(req: NextRequest, context: Req
     logger.error(
       '[System Tools v1] Failed to get capabilities report',
       { userId: user.id },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError('Failed to get report');
   }
@@ -276,7 +277,7 @@ export async function handleCapabilitiesReportDelete(req: NextRequest, context: 
     logger.error(
       '[System Tools v1] Failed to delete capabilities report',
       { userId: user.id },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError('Failed to delete report');
   }

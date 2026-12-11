@@ -24,6 +24,7 @@
 import { Terminal } from '@xterm/headless';
 import type { IBuffer, IMarker } from '@xterm/headless';
 import { logger } from '@/lib/logger';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const screenLogger = logger.child({ module: 'terminal-screen' });
 
@@ -115,7 +116,7 @@ export class TerminalScreen {
       screenLogger.warn('[TerminalScreen] Failed to resize emulator', {
         cols,
         rows,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
     }
   }

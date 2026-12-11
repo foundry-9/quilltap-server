@@ -43,6 +43,7 @@ import { buildMountBlobStorageKey } from './mount-blob-key';
 import { sanitizeLeafName } from './bridge-path-helpers';
 import { writeStoreBlob, type StoredBlob } from './store-blob';
 import { isJobChild } from '@/lib/process/runtime';
+import { getErrorMessage } from '@/lib/error-utils';
 
 interface CharacterVaultTarget {
   mountPointId: string;
@@ -96,7 +97,7 @@ export async function getCharacterVaultStore(
     logger.warn('Failed to resolve character vault store', {
       context: 'file-storage.character-vault-bridge',
       characterId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return null;
   }

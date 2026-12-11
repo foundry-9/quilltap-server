@@ -23,6 +23,7 @@
 
 import { logger } from '@/lib/logger';
 import { isJobChild } from '@/lib/process/runtime';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * Re-chunk a just-written database document and every member of its
@@ -47,7 +48,7 @@ export async function reindexAfterDatabaseWrite(
     logger.warn('Failed to chunk database document after write', {
       mountPointId,
       relativePath,
-      error: chunkErr instanceof Error ? chunkErr.message : String(chunkErr),
+      error: getErrorMessage(chunkErr),
     });
   }
 
@@ -62,7 +63,7 @@ export async function reindexAfterDatabaseWrite(
     logger.warn('Failed to re-index hard-link group after database write', {
       mountPointId,
       relativePath,
-      error: groupErr instanceof Error ? groupErr.message : String(groupErr),
+      error: getErrorMessage(groupErr),
     });
   }
 }

@@ -2,6 +2,7 @@
 // a file inside the data layer's `lib/api/contract/**` directory rule (#554). The layering test holds it.
 // eslint-disable-next-line no-restricted-imports
 import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /**
  * Safely parse a JSON response, handling cases where the server returns HTML error pages
@@ -45,7 +46,7 @@ export async function fetchJson<T = unknown>(
     return {
       ok: false,
       status: 0,
-      error: error instanceof Error ? error.message : 'Network error',
+      error: getErrorMessage(error, 'Network error'),
     }
   }
 }

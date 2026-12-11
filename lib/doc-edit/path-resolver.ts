@@ -42,6 +42,7 @@ import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { assertBasePathAvailable, BasePathUnavailableError } from '@/lib/mount-index/base-path-availability';
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('DocEdit:PathResolver');
 
@@ -86,7 +87,7 @@ export async function resolveSelfVaultMountPointId(
   } catch (error) {
     logger.warn('Failed to resolve self-vault mount point id', {
       characterId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return null;
   }

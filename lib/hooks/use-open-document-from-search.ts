@@ -32,6 +32,7 @@ import { openDocumentInChat } from '@/lib/hooks/open-document-in-chat'
 import { showErrorToast } from '@/lib/toast'
 import { standaloneDocKey, type DocumentStandaloneTabPayload, type WorkspaceState } from '@/lib/workspace/types'
 import type { DocumentSearchResultItem } from '@/lib/schemas/search.types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** The workspace-focused Salon, plus the tab it lives in. */
 export interface ActiveSalon {
@@ -119,7 +120,7 @@ export function useOpenDocumentFromSearch(): (
           parentTabId: activeSalon.tabId ?? undefined,
         },
       ).catch((error) => {
-        showErrorToast(error instanceof Error ? error.message : 'Failed to open document')
+        showErrorToast(getErrorMessage(error, 'Failed to open document'))
       })
       return
     }

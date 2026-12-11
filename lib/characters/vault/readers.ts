@@ -15,6 +15,7 @@ import {
   parsePropertiesStrict,
 } from './layout';
 import type { CharacterVaultProperties } from './file-schemas';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * One vault file's content, or null when it is absent **or unreadable** (the
@@ -32,7 +33,7 @@ export async function readVaultFile(
       mountPointId,
       path,
       characterId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return null;
   }
@@ -51,7 +52,7 @@ export async function readVaultFileStrict(
   try {
     return await readDatabaseDocumentIfExists(mountPointId, path);
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
+    const detail = getErrorMessage(error);
     logger.error('Vault file unreadable — refusing to treat it as absent', { mountPointId, characterId, path, error: detail });
     throw new CharacterVaultUnavailableError(characterId, mountPointId, `${path} unreadable: ${detail}`);
   }

@@ -21,6 +21,7 @@ import {
   type CheapLLMLatencyClass,
 } from '@/lib/memory/cheap-llm-tasks'
 import { logger } from '@/lib/logger'
+import { getErrorMessage, toError } from '@/lib/error-utils'
 
 /**
  * Options for context compression
@@ -248,10 +249,10 @@ export async function applyContextCompression(
       })
     }
   } catch (error) {
-    warnings.push(`Error during conversation compression: ${error instanceof Error ? error.message : 'Unknown error'}`)
+    warnings.push(`Error during conversation compression: ${getErrorMessage(error)}`)
     logger.error('[ContextCompression] Error compressing conversation history', {
       context: 'context-compression',
-    }, error instanceof Error ? error : undefined)
+    }, toError(error))
   }
 
   // System prompt compression is disabled — always use fresh per-character prompt

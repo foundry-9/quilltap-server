@@ -11,6 +11,7 @@ import type { NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
 import { errorResponse, serverError } from '@/lib/api/responses';
 import { StoreAdminError, type StoreAdminErrorCode } from '@/lib/mount-index/store-admin';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 const STATUS: Record<StoreAdminErrorCode, number> = {
   NOT_FOUND: 404,
@@ -36,6 +37,6 @@ export function storeAdminFailure(
     logger.debug(`[Mount Points v1] Refused to ${label}`, { ...ctx, code: err.code });
     return errorResponse(err.message, STATUS[err.code], { code: err.code });
   }
-  logger.error(`[Mount Points v1] Error trying to ${label}`, ctx, err instanceof Error ? err : undefined);
-  return serverError(`Failed to ${label}: ${err instanceof Error ? err.message : String(err)}`);
+  logger.error(`[Mount Points v1] Error trying to ${label}`, ctx, toError(err));
+  return serverError(`Failed to ${label}: ${getErrorMessage(err)}`);
 }

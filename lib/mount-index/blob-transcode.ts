@@ -24,6 +24,7 @@
 import { createHash } from 'crypto';
 import sharp from 'sharp';
 import { createServiceLogger } from '@/lib/logging/create-logger';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('MountIndex:BlobTranscode');
 
@@ -138,7 +139,7 @@ export async function transcodeToWebP(
   } catch (error) {
     logger.warn('Failed to transcode blob to WebP; storing original bytes', {
       originalMimeType: mime,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return {
       data: input,

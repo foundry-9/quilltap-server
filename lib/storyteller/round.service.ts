@@ -40,6 +40,7 @@ import { cardFromOutcome } from './cards';
 import { biddableSeats, chooseInvitees, type StorytellerSeat } from './invite';
 import { runWithStorytellerRoundId } from './round-context';
 import type { StorytellerBidCallOutcome, StorytellerTurnContext } from './types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const CONTEXT = 'storyteller.round';
 
@@ -105,7 +106,7 @@ async function bidForSeat(params: {
       runStorytellerBid({ chatId: round.chatId, userId, participantId: card.participantId, roundId: round.id })
     );
   } catch (error) {
-    outcome = { ok: false, reason: error instanceof Error ? error.message : String(error) };
+    outcome = { ok: false, reason: getErrorMessage(error) };
   }
   const answered = cardFromOutcome(card, outcome);
   logger.info('Storyteller bid landed', {

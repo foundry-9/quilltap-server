@@ -45,6 +45,7 @@ import { createSingleFlight } from '@/lib/utils/single-flight'
 import { getPluginsByCapability } from '@/lib/plugins/registry'
 import { countToolSchemaTokens, estimateTokens } from '@/lib/tokens/token-counter'
 import { isLocalProvider } from './local-providers'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** How long a failed catalog read is remembered before trying again. */
 export const FAILED_LOOKUP_RETRY_MS = 10 * 60 * 1000
@@ -139,7 +140,7 @@ async function lookUp(
     logger.debug('[OutputCeiling] Live catalog unavailable; using the declared ceiling for now', {
       provider,
       model,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return { ceiling: declared, contextWindow: null, retryAfter: Date.now() + FAILED_LOOKUP_RETRY_MS }
   }

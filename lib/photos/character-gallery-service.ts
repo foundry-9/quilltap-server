@@ -46,6 +46,7 @@ import type { GenerationModeration } from '@/lib/schemas/file.types';
 import { withGenerationModeration } from './uncensored-images';
 import { buildMountFileUrl } from '@/lib/files/stored-file-ref';
 import type { CharacterPhotoSavedResponse } from '@/lib/api/contract/responses/characters';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export interface SaveToCharacterGalleryInput {
   characterId: string;
@@ -202,7 +203,7 @@ export async function saveToCharacterGallery(
   enqueueEmbeddingJobsForMountPoint(vault.mountPointId).catch(err => {
     logger.warn('Failed to enqueue embedding after saveToCharacterGallery', {
       mountPointId: vault.mountPointId,
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
   });
 

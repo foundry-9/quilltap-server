@@ -64,6 +64,7 @@ import {
   type RecursiveWatcher,
 } from '@/lib/files/recursive-watcher';
 import { isJobChild } from '@/lib/process/runtime';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('MountIndex:Watcher');
 
@@ -148,7 +149,7 @@ function scheduleDatabaseStoreFollowUp(mountPointId: string): void {
       } catch (err) {
         logger.warn('Failed to refresh stats for database-backed store', {
           mountPointId,
-          error: err instanceof Error ? err.message : String(err),
+          error: getErrorMessage(err),
         });
       }
     }
@@ -157,7 +158,7 @@ function scheduleDatabaseStoreFollowUp(mountPointId: string): void {
     } catch (err) {
       logger.warn('Failed to enqueue embedding jobs for database-backed store', {
         mountPointId,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
     }
   }, EMBEDDING_DEBOUNCE_MS);
@@ -197,7 +198,7 @@ function scheduleEmbedding(watcher: MountWatcher): void {
     } catch (err) {
       logger.warn('Failed to enqueue embedding jobs after watcher changes', {
         mountPointId: watcher.mountPoint.id,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
     }
   }, EMBEDDING_DEBOUNCE_MS);
@@ -463,7 +464,7 @@ export async function startMountWatchers(): Promise<void> {
     }
   } catch (err) {
     logger.error('Failed to start mount watchers', {
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
   }
 }

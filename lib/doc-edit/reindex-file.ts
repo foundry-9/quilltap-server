@@ -26,6 +26,7 @@ import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 import { isThemeDraftStorePath } from '@/lib/themes/drafts/location';
 import type { SupportedFileType } from '@/lib/mount-index/converters';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('DocEdit:ReindexFile');
 
@@ -260,7 +261,7 @@ export async function reindexSingleFile(
       status: outcome.status,
     });
   } catch (error) {
-    const errorMsg = error instanceof Error ? error.message : String(error);
+    const errorMsg = getErrorMessage(error);
     logger.warn('Failed to re-index file after edit', {
       mountPointId,
       relativePath,

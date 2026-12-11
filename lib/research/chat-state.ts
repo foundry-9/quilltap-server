@@ -33,6 +33,7 @@ import { getConciergeState } from '@/lib/concierge/chat-override'
 import { CONVERSATION_CHAT_TYPES, resolveConversationRef } from './conversations'
 import type { ResearchOutcome } from './documents'
 import { clipLine, joinUnderCeiling } from './text'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('ResearchChatState')
 
@@ -86,7 +87,7 @@ async function seatBlock(
         : `  Carrying (equipped in this chat): ${carried.map((item) => `${item.emoji ? `${item.emoji} ` : ''}${inventoryDisplayName(item)} [${item.id}]`).join('; ')}`,
     )
   } catch (error) {
-    lines.push(`  Carrying: could not be read (${error instanceof Error ? error.message : String(error)})`)
+    lines.push(`  Carrying: could not be read (${getErrorMessage(error)})`)
   }
 
   try {
@@ -94,7 +95,7 @@ async function seatBlock(
     const worn = slots ? (await describeEquippedOutfitTitleOnly(repos, participant.characterId, slots, projectMountPointIds)).trim() : ''
     lines.push(`  Wearing (equipped in this chat): ${worn || 'nothing recorded'}`)
   } catch (error) {
-    lines.push(`  Wearing: could not be read (${error instanceof Error ? error.message : String(error)})`)
+    lines.push(`  Wearing: could not be read (${getErrorMessage(error)})`)
   }
 
   if (sceneAction?.trim()) {

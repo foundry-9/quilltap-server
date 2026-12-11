@@ -13,6 +13,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import { streamMessage, type StreamOptions } from '@/lib/services/chat-message/streaming.service';
 import { isComputedToolEffect, toolEffectSpecFor, type ToolEffect, type ToolEffectSpec } from '@/lib/tools/effects';
 import type { StorytellerBidCallOutcome, StorytellerBidOffer } from './types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('StorytellerBidCall');
 
@@ -76,7 +77,7 @@ export async function callForBid(
       if (chunk.content) text += chunk.content;
     }
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
+    const reason = getErrorMessage(error);
     logger.warn('Storyteller bid call failed', {
       chatId: options.chatId,
       characterId: options.characterId,

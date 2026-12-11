@@ -38,6 +38,7 @@ import {
   type CommonplaceDigestEntry,
 } from '@/lib/memory/commonplace-file';
 import { isJobChild } from '@/lib/process/runtime';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** One subject bucket's mirror. */
 export interface CommonplaceMirrorFile {
@@ -142,7 +143,7 @@ export async function writeCommonplaceDigestsToVault(
           context,
           characterId: input.holderCharacterId,
           path,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
       }
     }
@@ -182,7 +183,7 @@ export async function writeCommonplaceDigestsToVault(
           context,
           characterId: input.holderCharacterId,
           path,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
       }
     }
@@ -190,7 +191,7 @@ export async function writeCommonplaceDigestsToVault(
     logger.warn('Commonplace mirror failed', {
       context,
       characterId: input.holderCharacterId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 

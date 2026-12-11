@@ -27,6 +27,7 @@ import type { WardrobeLocation } from '@/lib/wardrobe/location'
 import { loadWearablePool } from '@/lib/wardrobe/pool'
 import { GENERAL_WARDROBE_NAME } from '@/lib/wardrobe/wardrobe-container'
 import { readWardrobeInstructionsFile, resolveWardrobeInstructions } from '@/lib/wardrobe/wardrobe-instructions'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const moduleLogger = logger.child({ module: 'wardrobe-design-brief' })
 
@@ -69,7 +70,7 @@ async function part(name: string, build: () => Promise<string | null>, parts: st
   } catch (error) {
     moduleLogger.warn('[Wardrobe Design] A part of the brief could not be read and is left out', {
       part: name,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return null
   }
@@ -161,7 +162,7 @@ export async function buildWardrobeDesignBrief(
       pool = await loadWearablePool(repos, characterId, [])
     } catch (error) {
       moduleLogger.warn("[Wardrobe Design] The wearer's wider wardrobe could not be read", {
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }

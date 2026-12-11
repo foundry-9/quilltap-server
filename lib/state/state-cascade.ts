@@ -31,6 +31,7 @@ import { readGeneralState } from '@/lib/mount-index/general-state';
 import { logger } from '@/lib/logger';
 import type { ChatMetadata } from '@/lib/schemas/chat.types';
 import type { Group } from '@/lib/schemas/group.types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * How to determine which group(s) apply to a state read.
@@ -158,7 +159,7 @@ export async function resolveGroupCandidates(
     } catch (error) {
       logger.warn('[StateCascade] Could not hydrate a candidate group; skipping', {
         groupId: id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -192,7 +193,7 @@ export async function resolveStateCascade(params: {
       logger.warn('[StateCascade] Could not load project state for merge; using {}', {
         chatId: chat.id,
         projectId,
-        error: projectError instanceof Error ? projectError.message : String(projectError),
+        error: getErrorMessage(projectError),
       });
     }
   }
