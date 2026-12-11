@@ -19,6 +19,7 @@ import { classifyContent as classifyDangerousContent } from '@/lib/services/dang
 import { resolveProviderForDangerousContent } from '@/lib/services/dangerous-content/provider-routing.service'
 import type { DangerResolutionResult } from './types'
 import type { InstanceSettings } from '@/lib/instance-settings'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('ChatDangerOrchestrator')
 
@@ -208,7 +209,7 @@ export async function resolveMessageDangerState({
     } catch (error) {
       logger.error('[DangerousContent] Classification failed, continuing with original provider', {
         chatId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }

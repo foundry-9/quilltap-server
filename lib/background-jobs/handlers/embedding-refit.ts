@@ -16,6 +16,7 @@ import { logger } from '@/lib/logger';
 import { lexicalEmbeddingTextFor, LEXICAL_TEXT_SHAPE_VERSION } from '@/lib/memory/index-store';
 import type { EmbeddingRefitPayload } from '../queue-service';
 import { enqueueEmbeddingReindexAll } from '../queue-service';
+import { getErrorMessage } from '@/lib/error-utils';
 
 // Import the TF-IDF vectorizer from the plugin
 // We dynamically require the plugin to avoid circular dependencies
@@ -27,7 +28,7 @@ async function getTfIdfVectorizer(): Promise<any> {
   } catch (error) {
     logger.error('[EmbeddingRefit] Failed to load TF-IDF vectorizer', {
       context: 'getTfIdfVectorizer',
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     throw new Error('Built-in embedding plugin not available');
   }
@@ -105,7 +106,7 @@ export async function handleEmbeddingRefit(job: BackgroundJob): Promise<void> {
   } catch (error) {
     logger.warn('[EmbeddingRefit] Failed to load help docs for corpus, continuing without them', {
       context: 'handleEmbeddingRefit',
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 

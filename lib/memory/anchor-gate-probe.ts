@@ -46,6 +46,7 @@ import {
   type AdmissionDecision,
   type AdmissionNeighbour,
 } from './admission'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('AnchorGateProbe')
 
@@ -273,7 +274,7 @@ export async function runAnchorGateProbe(input: RunAnchorGateProbeInput): Promis
     } catch (error) {
       logger.warn('Probe failed for row; continuing', {
         memoryId: memory.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
     rows.push(row)

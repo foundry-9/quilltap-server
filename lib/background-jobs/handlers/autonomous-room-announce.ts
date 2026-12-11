@@ -19,6 +19,7 @@ import { loadSpeakerNames, nameInForce } from '@/lib/chat/speaker-names';
 import { getActiveCharacterParticipants } from '@/lib/chat/turn-manager';
 import { logger } from '@/lib/logger';
 import type { ChatMetadata, ChatMetadataBase, MessageEvent } from '@/lib/schemas/types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const HANDLER = 'background-jobs.autonomous-room-announce';
 
@@ -104,7 +105,7 @@ export async function postAutonomousRoomAnnouncement(
   } catch (error) {
     logger.warn('Autonomous-room: failed to post announcement', {
       context: HANDLER, chatId, systemKind,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 }

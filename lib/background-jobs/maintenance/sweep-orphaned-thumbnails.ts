@@ -25,6 +25,7 @@ import {
   THUMBNAIL_KEY_PREFIX,
   parseThumbnailStorageKey,
 } from '@/lib/files/thumbnail-utils';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const moduleLogger = logger.child({ module: 'sweep-orphaned-thumbnails' });
 
@@ -84,7 +85,7 @@ export async function sweepOrphanedThumbnails(): Promise<OrphanedThumbnailSweepR
     } catch (error) {
       moduleLogger.warn('Failed to delete orphaned thumbnail — continuing', {
         key,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }

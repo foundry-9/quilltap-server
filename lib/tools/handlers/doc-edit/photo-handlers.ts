@@ -36,6 +36,7 @@ import {
   collectPeerCharacterIdsForReads,
   actingCharacterIsOpaqueToVaults,
 } from './shared';
+import { getErrorMessage } from '@/lib/error-utils';
 
 interface ResolvedCharacterVault {
   characterId: string;
@@ -339,7 +340,7 @@ export async function handleListImages(
         : page.map(img => formatListedImageLine(img)).join('\n');
       return { success: true, result, formattedText: formatted };
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = getErrorMessage(err);
       logger.warn('list_images semantic branch failed; falling back to listing', {
         error: msg,
         characterId: context.characterId,

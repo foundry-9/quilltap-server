@@ -25,6 +25,7 @@ import type { getRepositories } from '@/lib/repositories/factory'
 import type { Character, ChatEvent, ChatMetadataBase, ChatParticipantBase, ConnectionProfile } from '@/lib/schemas/types'
 import type { TurnSkipOffer } from './turn-outcome.service'
 import { resolveChatSetting } from '@/lib/settings/chat-ladder'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('TurnPreparation')
 
@@ -101,7 +102,7 @@ export async function selectTurnCheapLLM(params: {
     return { cheapLLMSelection, allProfiles }
   } catch (error) {
     logger.warn('Failed to get cheap LLM provider, features requiring it will be skipped', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return { cheapLLMSelection: null, allProfiles }
   }
@@ -231,7 +232,7 @@ export async function reinjectProsperoContext(params: {
     logger.warn('[TurnPreparation] Failed to post Prospero group-context whisper', {
       chatId,
       characterId: params.character.id,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
 }

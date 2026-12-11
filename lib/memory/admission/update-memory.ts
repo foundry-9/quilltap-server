@@ -41,6 +41,7 @@ import { mirrorCommonplaceForSubjects } from '../commonplace-mirror'
 import { refreshMemoryTimeZone } from '../time/calendar-refresh'
 import { memoryIndex, embeddingTextFor, lexicalEmbeddingTextFor } from '../index-store'
 import { isJobChild } from '@/lib/process/runtime'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const log = logger.child({ module: 'memory:update-memory' })
 
@@ -179,7 +180,7 @@ export async function updateMemory(
         { lexicalText: lexicalEmbeddingTextFor(merged) },
       )).embedding
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
+      const message = getErrorMessage(error)
       log.warn('Memory edit refused: the edited text could not be embedded', {
         characterId,
         memoryId,

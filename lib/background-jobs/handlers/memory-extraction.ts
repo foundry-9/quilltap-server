@@ -37,6 +37,7 @@ import {
   type MemoryExtractionPayload,
 } from '../queue-service';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * What every extraction job does after its passes: fail for a retry when a
@@ -71,7 +72,7 @@ export async function finishExtractionJob(
     } catch (e) {
       logger.warn('[MemoryExtraction] Failed to store debug logs', {
         jobId: job.id,
-        error: e instanceof Error ? e.message : String(e),
+        error: getErrorMessage(e),
       });
     }
   }
@@ -89,7 +90,7 @@ export async function finishExtractionJob(
     } catch (e) {
       logger.warn('[MemoryExtraction] Failed to emit token tracking event', {
         jobId: job.id,
-        error: e instanceof Error ? e.message : String(e),
+        error: getErrorMessage(e),
       });
     }
   }

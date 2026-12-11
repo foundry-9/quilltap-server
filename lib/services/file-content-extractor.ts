@@ -18,6 +18,7 @@ import { fileStorageManager } from '@/lib/file-storage/manager'
 import { formatBytes } from '@/lib/utils/format-bytes'
 import { convertPdfBufferToText } from '@/lib/mount-index/converters/pdf-converter'
 import type { FileEntry } from '@/lib/schemas/types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /**
  * Result of content extraction
@@ -151,7 +152,7 @@ async function extractTextContent(
   } catch (error) {
     logger.error('Error extracting text content', {
       filename,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return {
       success: false,
@@ -202,7 +203,7 @@ async function extractPdfContent(buffer: Buffer): Promise<ExtractedContent> {
     }
   } catch (error) {
     logger.error('Error extracting PDF content', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return {
       success: false,
@@ -321,7 +322,7 @@ export async function extractFileContent(file: FileEntry): Promise<ExtractedCont
   } catch (error) {
     log.error('Failed to download file from storage', {
       storageKey: file.storageKey,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return {
       success: false,

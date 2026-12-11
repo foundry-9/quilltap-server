@@ -36,6 +36,7 @@ import { IMPORTANCE_FACT_NOT_TELLING_NOTE, IMPORTANCE_WORK_CEILING_NOTE } from '
 import { memoryDateStamp } from '@/lib/memory/time/clock'
 import { executeCheapLLMTask } from './core-execution'
 import type { CheapLLMTaskResult, UncensoredFallbackOptions } from './types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** Task type recorded on the LLM log and the activity registry. */
 export const CONSOLIDATION_TASK_TYPE = 'memory-consolidation'
@@ -381,7 +382,7 @@ export function parseConsolidationResponse(
   } catch (error) {
     return {
       ok: false,
-      reason: `unparseable JSON: ${error instanceof Error ? error.message : String(error)}`,
+      reason: `unparseable JSON: ${getErrorMessage(error)}`,
     }
   }
   return validateConsolidationOutput(raw, inputHandles)

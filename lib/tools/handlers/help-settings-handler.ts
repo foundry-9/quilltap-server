@@ -18,6 +18,7 @@ import {
 } from '../help-settings-tool'
 import { readConciergeSettings } from '@/lib/concierge/resolver'
 import { getInstanceSettings } from '@/lib/instance-settings'
+import { getErrorMessage, toError } from '@/lib/error-utils'
 
 const logger_ = logger.child({ module: 'help-settings-handler' })
 
@@ -257,14 +258,14 @@ export async function executeHelpSettingsTool(
   } catch (error) {
     logger_.error('Help settings tool execution failed', {
       userId: context.userId,
-    }, error instanceof Error ? error : undefined)
+    }, toError(error))
 
     return {
       success: false,
       category: typeof input === 'object' && input !== null && 'category' in input
         ? String((input as Record<string, unknown>).category) as HelpSettingsCategory
         : 'overview',
-      error: error instanceof Error ? error.message : 'Unknown error during settings lookup',
+      error: getErrorMessage(error, 'Unknown error during settings lookup'),
     }
   }
 }

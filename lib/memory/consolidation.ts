@@ -94,6 +94,7 @@ import {
 } from './cheap-llm-tasks/canon'
 import type { UncensoredFallbackOptions } from './cheap-llm-tasks/types'
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const log = logger.child({ module: 'memory:consolidation' })
 
@@ -457,7 +458,7 @@ async function describeBuckets(
       log.debug('Subject canon unavailable for consolidation; continuing without it', {
         characterId: holder.id,
         subjectId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
       canon.set(bucket.key, null)
     }
@@ -576,7 +577,7 @@ export async function consolidate(
   } catch (error) {
     log.debug('Could not read the default embedding profile; clustering on the neural scale', {
       characterId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
   settings.clusterThreshold = resolveClusterThreshold(settings, embeddingProvider, opts.settings?.clusterThreshold)
@@ -821,7 +822,7 @@ export async function consolidate(
         failed.add(digest.clusterIndex)
         log.warn('Digest embedding failed; its cluster is skipped', {
           characterId,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         })
       }
     }

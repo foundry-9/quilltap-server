@@ -22,6 +22,7 @@
 import { getRepositories } from '@/lib/repositories/factory'
 import { logger } from '@/lib/logger'
 import type { ExtractionCursorMap, ExtractionCursorPass } from '@/lib/schemas/memory-extraction-cursor.types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const log = logger.child({ module: 'memory:extraction:cursor-bundle' })
 
@@ -59,7 +60,7 @@ export async function loadBundleCursors(): Promise<ReadonlyMap<string, Extractio
     return byChat instanceof Map ? byChat : null
   } catch (error) {
     log.warn('[ExtractionCursors] Could not read the cursor table for a bundle; reading per chat', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return null
   }
@@ -82,7 +83,7 @@ export async function withBundleCursorFields<T extends { id: string }>(
   } catch (error) {
     log.warn('[ExtractionCursors] Could not read a chat\'s cursors for a bundle; leaving them out', {
       chatId: chat.id,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return { ...chat }
   }
@@ -115,7 +116,7 @@ export async function restoreBundleCursors(chatId: string, cursors: ExtractionCu
       log.warn('[ExtractionCursors] Could not restore a bundled cursor; the pass will re-read', {
         chatId,
         pass,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }

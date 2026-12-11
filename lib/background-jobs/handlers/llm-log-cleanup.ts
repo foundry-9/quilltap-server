@@ -21,6 +21,7 @@ import { getCharacterLogSettings, getInstanceSettings } from '@/lib/instance-set
 import { logger } from '@/lib/logger';
 import type { LLMLogCleanupPayload } from '../queue-service';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export type { LLMLogCleanupPayload };
 
@@ -121,7 +122,7 @@ export async function handleLLMLogCleanup(job: BackgroundJob): Promise<void> {
     logger.error('[LLMLogCleanup] Cleanup failed', {
       jobId: job.id,
       userId: SINGLE_USER_ID,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     throw error;
   }

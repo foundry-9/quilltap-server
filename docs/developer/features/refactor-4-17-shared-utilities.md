@@ -297,12 +297,13 @@ By hand on V4test: after Phase 1, the outfit pull-down and the Wardrobe browser 
 
 ## 8. Decisions
 
-**Decided by the owner (2026-12-07):**
+**Decided by the owner (2026-12-07, and as dated):**
 
 - Grep-tests share one file walker (spec 14); a ratchet baseline may only shrink.
 - Module-level mutable state in a module compiled into more than one server bundle goes through `processSingleton` (spec 10 owns the rule; the helpers here obey it).
 - `safeFetch`-style network helpers are one host service, not copies in plugins (spec 2).
 - Deletes stay permanent; nothing here adds an undo.
+- 2026-12-11: S11.P12 may update the five unit tests that pinned a literal fallback for a thrown non-`Error` (`external-prompt-generator`, `fetch-helpers`, `avatar-rolls` route, `recall-replay`, `useRegeneration`) to expect the thrown string, as §5.3 says; each changes in the batch that rewrites its site.
 
 **Settled in this spec:**
 
@@ -510,3 +511,4 @@ By hand on V4test: after Phase 1, the outfit pull-down and the Wardrobe browser 
 ### Phase 12 (S11.P12)
 
 - **12a, 2026-12-11.** The codemod on `lib/database`, `lib/startup`, `lib/backup`, `lib/import`, `lib/export`, on the tip of `main` (2a6074c99): 286 rewrites in 79 files (283 `String`, 0 literal, 3 logger), against §5.3's 298 in 82 (earlier rows had already moved some, S10.P11 among them). Every file it touched left the baseline at 0, so the baseline lost 79 entries (1,537 sites in 654 files → 1,251 in 575). Left for hand, none of them counted by the gate or the 12e rule: seven `e instanceof Error ? e.stack : undefined` and one `lastErr instanceof Error ? lastErr : new Error(…)` (`db-encryption-state.ts`).
+- **12b, 2026-12-11.** `lib/services`, `lib/memory`, `lib/tools`, `lib/background-jobs`, on ec785d83e: 328 rewrites in 152 files (249 `String`, 47 literal, 32 logger), against §5.3's 253 in 131 (the move of the Concierge readers and other stage 12 rows reshaped these directories). All 152 left the baseline at 0 (923 sites in 423 files left). Left for hand, none counted: four `.stack` reads, four `e instanceof Error ? e : new Error(…)` wraps, an `.name` read in `core-execution.ts`, and a `` `${error.name}: ${error.message}` `` template in `provider-failover.service.ts`. One test changed, by the owner's word (§8, 2026-12-11): `external-prompt-generator.test.ts`'s non-`Error` case now expects the thrown string, and a new case keeps "Generation failed" for a thrown object with no message. A trial run of the codemod over the rest of the tree, put back afterwards, found the other four such tests (12c, 12d) and the 13 hand sites the 12e rule will flag.

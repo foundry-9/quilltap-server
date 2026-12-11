@@ -22,6 +22,7 @@ import { findEquippedSlots, loadToolPool, type WardrobeToolContext } from './war
 import { formatWornRelative } from '@/lib/wardrobe/wear-display';
 import { neverWornSummary } from '@/lib/schemas/wardrobe-wear.types';
 import { formatWardrobeImageHandle } from '@/lib/wardrobe/tool-image-generation';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 /** Every wardrobe tool runs in the same context (see `WardrobeToolContext`). */
 export type WardrobeListToolContext = WardrobeToolContext;
@@ -198,13 +199,13 @@ export async function executeWardrobeListTool(
       userId: context.userId,
       characterId: context.characterId,
       chatId: context.chatId,
-    }, error instanceof Error ? error : undefined);
+    }, toError(error));
 
     return {
       success: false,
       items: [],
       total_count: 0,
-      error: error instanceof Error ? error.message : 'Unknown error during wardrobe list operation',
+      error: getErrorMessage(error, 'Unknown error during wardrobe list operation'),
     };
   }
 }
@@ -224,7 +225,7 @@ async function readCharacterPronouns(
     logger.warn('Wardrobe list could not read the character\'s pronouns; listing unfiltered', {
       context: 'wardrobe-list-handler',
       characterId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return null;
   }

@@ -35,6 +35,7 @@ import { applyImportanceFloor, type RateLimitDecision } from './rate-limit'
 import type { CastMember, ExtractionContext } from './context'
 import { firstValidIso, type TranscriptWindow } from './window'
 import { reviewStaleness } from './staleness'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export type ExtractionPassName = 'self-turn' | 'other-turn' | 'other-fold' | 'episode-fold'
 
@@ -512,7 +513,7 @@ async function admitDraft(
       },
     )
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
+    const message = getErrorMessage(error)
     logger.warn('[Memory] Admission failed for one candidate; continuing', {
       chatId: ctx.chat.id,
       pass: pass.name,

@@ -36,6 +36,7 @@ import type { getRepositories } from '@/lib/repositories/factory'
 import type { ChatMetadataBase, Character } from '@/lib/schemas/types'
 import type { ProcessMessageResult, StreamingState } from './types'
 import { findFileRowForId, resolveStoredFile, storedFileUrl } from '@/lib/files/stored-file-ref'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('CourierTransport')
 
@@ -324,7 +325,7 @@ async function buildCourierDeltaEvents(
         logger.warn('Courier delta: could not load attachment metadata', {
           chatId,
           fileId,
-          error: err instanceof Error ? err.message : String(err),
+          error: getErrorMessage(err),
         })
       }
     }

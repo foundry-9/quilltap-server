@@ -26,6 +26,7 @@ import type { ChatMetadata, ConnectionProfile } from '@/lib/schemas/types'
 import type { UncensoredFallbackOptions } from '../cheap-llm-tasks/types'
 import { logger } from '@/lib/logger'
 import type { InstanceSettings } from '@/lib/instance-settings'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export interface ExtractionRoute {
   cheapLLM: CheapLLMSelection
@@ -59,7 +60,7 @@ export function resolveExtractionRoute(input: ResolveExtractionRouteInput): Extr
   } catch (error) {
     logger.warn('[Memory] Could not resolve the Concierge policy for extraction; running without the uncensored fallback', {
       chatId: chat.id,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
 

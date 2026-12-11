@@ -22,6 +22,7 @@ import { setJobResult } from '@/lib/background-jobs/child/child-repositories-pro
 import { logger } from '@/lib/logger';
 import type { MemoryMaintenancePayload } from '../queue-service';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * Wall-clock budget for one job's consolidation calls. The dispatcher marks a
@@ -74,7 +75,7 @@ async function findOtherRunningMaintenance(job: BackgroundJob): Promise<string |
   } catch (error) {
     log.warn('Could not check for a concurrent maintenance run; running anyway', {
       jobId: job.id,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return null;
   }

@@ -891,7 +891,7 @@ async function classifyAndRouteForDangerousContent(
       // Fail safe - never block on classification errors
       logger.error('[Image Generation] Image prompt classification failed, continuing normally', {
         chatId: context.chatId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -1156,7 +1156,7 @@ async function expandPromptWithContext(
       // Fail safe
       logger.error('[Image Generation] Expanded prompt classification failed, continuing normally', {
         chatId: context.chatId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }

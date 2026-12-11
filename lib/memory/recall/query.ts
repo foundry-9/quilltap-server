@@ -32,6 +32,7 @@ import { parseLLMJson } from '@/lib/llm/llm-json'
 import { llmJsonDebug } from '@/lib/llm/llm-json-log'
 import { generateEmbeddingForUser, type EmbeddingResult } from '@/lib/embedding/embedding-service'
 import { traceStage, type RecallTrace } from './types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
@@ -460,7 +461,7 @@ export async function buildRecallQuery(
       distilled = 'failed'
       logger.debug('[Recall] Query distillation failed; using the recent-window text', {
         characterId: d.characterId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }
@@ -488,7 +489,7 @@ export async function buildRecallQuery(
     try {
       embedding = await embed(text)
     } catch (error) {
-      embeddingError = error instanceof Error ? error.message : String(error)
+      embeddingError = getErrorMessage(error)
       logger.warn('[Recall] Query embedding failed; recall falls back to text search', {
         userId: input.userId,
         query: text.substring(0, 100),
@@ -503,7 +504,7 @@ export async function buildRecallQuery(
           probes.push({ text: probe, embedding: null })
           logger.debug('[Recall] Probe embedding failed; skipping probe', {
             probe: probe.substring(0, 80),
-            error: probeError instanceof Error ? probeError.message : String(probeError),
+            error: getErrorMessage(probeError),
           })
         }
       }

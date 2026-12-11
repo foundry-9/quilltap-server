@@ -339,8 +339,20 @@ describe('generateExternalPrompt', () => {
     expect(result.tokensUsed).toBe(0);
   });
 
-  it('returns generic error message for non-Error throws', async () => {
+  it('returns the thrown string for a non-Error throw', async () => {
     mockSendMessage.mockRejectedValue('something unexpected');
+
+    const repos = makeRepos();
+    const request = makeRequest();
+
+    const result = await generateExternalPrompt('char-1', request, 'user-1', repos);
+
+    expect(result.success).toBe(false);
+    expect(result.error).toBe('something unexpected');
+  });
+
+  it('returns the generic error message for a non-Error throw with no message', async () => {
+    mockSendMessage.mockRejectedValue({ code: 42 });
 
     const repos = makeRepos();
     const request = makeRequest();

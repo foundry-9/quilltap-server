@@ -17,6 +17,7 @@ import { logger } from '@/lib/logger';
 import { memoryIndex, embeddingTextFor, lexicalEmbeddingTextFor } from '@/lib/memory/index-store';
 import { refreshMemoryTimeZone } from '@/lib/memory/time/calendar-refresh';
 import type { EmbeddingGeneratePayload } from '../queue-service';
+import { getErrorMessage } from '@/lib/error-utils';
 
 type EmbeddingEntityType = 'MEMORY' | 'CONVERSATION_CHUNK' | 'HELP_DOC' | 'MOUNT_CHUNK';
 
@@ -185,7 +186,7 @@ export async function handleEmbeddingGenerate(job: BackgroundJob): Promise<void>
       dimensions: embeddingResult.dimensions,
     });
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : String(error);
+    const errorMessage = getErrorMessage(error);
 
     // Mark status as failed
     await repos.embeddingStatus.markAsFailed('MEMORY', payload.entityId, payload.profileId, errorMessage);
@@ -263,7 +264,7 @@ async function handleConversationChunkEmbedding(
       dimensions: embeddingResult.dimensions,
     });
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : String(error);
+    const errorMessage = getErrorMessage(error);
 
     await repos.embeddingStatus.markAsFailed('CONVERSATION_CHUNK', payload.entityId, payload.profileId, errorMessage);
 
@@ -381,7 +382,7 @@ async function embedHelpDocSections(
       failed++;
       lastError = error;
       section.embedding = null;
-      const message = error instanceof Error ? error.message : String(error);
+      const message = getErrorMessage(error);
       const permanent = isPermanentEmbeddingError(message);
       if (!permanent) {
         transientFailed++;
@@ -520,7 +521,7 @@ async function handleHelpDocEmbedding(
       sectionsFailed: sections.failed,
     });
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : String(error);
+    const errorMessage = getErrorMessage(error);
 
     await repos.embeddingStatus.markAsFailed('HELP_DOC', payload.entityId, payload.profileId, errorMessage);
 
@@ -602,7 +603,7 @@ async function handleMountChunkEmbedding(
       dimensions: embeddingResult.dimensions,
     });
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : String(error);
+    const errorMessage = getErrorMessage(error);
 
     await repos.embeddingStatus.markAsFailed('MOUNT_CHUNK', payload.entityId, payload.profileId, errorMessage);
 

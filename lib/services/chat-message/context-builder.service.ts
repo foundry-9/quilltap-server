@@ -1082,7 +1082,7 @@ export async function buildMessageContext(
           // blocking the turn; the announcement passes through as it did before.
           logger.warn('[Context] Could not resolve announcer name', {
             characterId: id,
-            error: error instanceof Error ? error.message : String(error),
+            error: getErrorMessage(error),
           })
         }
       }),

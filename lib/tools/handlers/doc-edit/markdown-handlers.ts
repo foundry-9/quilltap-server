@@ -39,6 +39,7 @@ import {
   managedFieldNoteFor,
   publishedMountPoint,
 } from './shared';
+import { getErrorMessage } from '@/lib/error-utils';
 
 // --- doc_read_frontmatter ---
 
@@ -200,7 +201,7 @@ export async function handleReadHeading(
   } catch (error) {
     return {
       success: false,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     };
   }
 }
@@ -270,7 +271,7 @@ export async function handleUpdateHeading(
   } catch (error) {
     return {
       success: false,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     };
   }
 }

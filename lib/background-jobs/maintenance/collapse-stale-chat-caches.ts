@@ -50,6 +50,7 @@ import { dropInMemoryCompressionCache } from '@/lib/services/chat-message/compre
 import type { ChatMetadata } from '@/lib/schemas/types';
 import { forEachStaleChat } from './collapse-stale-chat-assets';
 import { resolveStaleChatDays, retentionCutoff } from './retention-constants';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const moduleLogger = logger.child({ module: 'maintenance.collapse-stale-chat-caches' });
 
@@ -148,7 +149,7 @@ export async function collapseStaleChatCaches(
     (chat, error) => {
       moduleLogger.warn('Failed to collapse stale chat caches — continuing', {
         chatId: chat.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     },
   );

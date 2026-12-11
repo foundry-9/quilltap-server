@@ -33,6 +33,7 @@ import { encodeCarinaAnswerEvent, encodePascalResultEvent, safeEnqueue, type Tur
 import type { SubmissionLedger } from './turn-stream'
 import type { AttachedFile, PendingToolResultInput } from './types'
 import type { InstanceSettings } from '@/lib/instance-settings'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('OperatorPost')
 
@@ -227,7 +228,7 @@ async function linkAttachments(params: OperatorPostParams, userMessageId: string
       logger.warn('[OperatorPost] Failed to link attachment to user message', {
         chatId: params.chatId,
         fileId: file.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }
@@ -249,7 +250,7 @@ async function announceImageUploads(params: OperatorPostParams): Promise<void> {
     logger.warn('Failed to post Librarian upload announcement', {
       chatId: params.chatId,
       uploadCount: uploads.length,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
 }
@@ -263,7 +264,7 @@ async function attachDangerFlags(params: OperatorPostParams, userMessageId: stri
     logger.warn('[DangerousContent] Failed to attach dangerFlags to user message', {
       chatId: params.chatId,
       messageId: userMessageId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
 }

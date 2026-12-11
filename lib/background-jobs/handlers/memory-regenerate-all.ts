@@ -27,6 +27,7 @@ import {
 } from '../queue-service';
 import { logger } from '@/lib/logger';
 import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export async function handleMemoryRegenerateAll(job: BackgroundJob): Promise<void> {
   const payload = job.payload as unknown as MemoryRegenerateAllPayload;
@@ -45,7 +46,7 @@ export async function handleMemoryRegenerateAll(job: BackgroundJob): Promise<voi
     .catch((error: unknown) => {
       logger.warn('[MemoryRegenerateAll] Could not read in-flight per-chat jobs; relying on the enqueue dedupe', {
         jobId: job.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       return [];
     });
@@ -80,7 +81,7 @@ export async function handleMemoryRegenerateAll(job: BackgroundJob): Promise<voi
     } catch (error) {
       logger.error('[MemoryRegenerateAll] Failed to enqueue per-chat wipe', {
         chatId: chat.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -107,7 +108,7 @@ export async function handleMemoryRegenerateAll(job: BackgroundJob): Promise<voi
     } catch (error) {
       logger.error('[MemoryRegenerateAll] Failed to enqueue orphan wipe', {
         orphanChatId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }

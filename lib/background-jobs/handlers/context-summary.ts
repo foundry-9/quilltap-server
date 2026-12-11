@@ -21,6 +21,7 @@ import { resolveConciergeSettings } from '@/lib/concierge/resolver';
 import type { ContextSummaryPayload } from '../queue-service';
 import { getInstanceSettings } from '@/lib/instance-settings';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * Handle a context summary update job
@@ -96,7 +97,7 @@ export async function handleContextSummary(job: BackgroundJob): Promise<void> {
     logger.warn('[ContextSummary] Failed to chain danger classification job', {
       jobId: job.id,
       chatId: payload.chatId,
-      error: chainError instanceof Error ? chainError.message : String(chainError),
+      error: getErrorMessage(chainError),
     });
   }
 }

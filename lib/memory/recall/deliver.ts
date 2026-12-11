@@ -26,6 +26,7 @@ import { significantQueryWords } from './gather'
 import { appendRecallTurn, appendRetroSignature } from './history'
 import type { RecallBundle } from './assemble'
 import type { RecallPool, RecallTrace, RenderedLine } from './types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** Every recall debug line starts with this. */
 export const RECALL_DEBUG_PREFIX = '[Recall]'
@@ -46,7 +47,7 @@ export function stampAccessed(characterId: string, memoryIds: readonly string[])
     logger.warn('[Recall] Failed to stamp lastAccessedAt on delivered memories', {
       characterId,
       count: ids.length,
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     })
   }
   try {
@@ -159,7 +160,7 @@ export async function deliverRecall(bundle: RecallBundle, opts: DeliverOptions):
     } catch (error) {
       logger.warn('[Recall] Failed to persist the anti-repetition ring', {
         chatId: opts.chat.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }

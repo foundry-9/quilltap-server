@@ -72,6 +72,7 @@ import {
   publishedMountPoint,
 } from './shared';
 import { truncateText } from '@/lib/utils/truncate-text';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * Get the line number for a character offset in content.
@@ -622,7 +623,7 @@ export async function handleGrep(
       searchPattern = new RegExp(escaped, input.case_sensitive ? 'g' : 'gi');
     }
   } catch (err) {
-    return { success: false, error: `Invalid regex pattern: ${err instanceof Error ? err.message : String(err)}` };
+    return { success: false, error: `Invalid regex pattern: ${getErrorMessage(err)}` };
   }
 
   // Helper to search a single file

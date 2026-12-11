@@ -21,6 +21,7 @@ import { refreshMemoryTimeZone } from '../time/calendar-refresh'
 import type { FoldPlan } from './fold'
 import type { AdmissionRow } from './types'
 import { isJobChild } from '@/lib/process/runtime'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const log = logger.child({ module: 'memory:admission:apply' })
 
@@ -92,7 +93,7 @@ export async function reembedRow(memory: Memory): Promise<Float32Array | null> {
   } catch (error) {
     log.warn('Failed to re-embed memory; it keeps its old vector', {
       memoryId: memory.id,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return null
   }

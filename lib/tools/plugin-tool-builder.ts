@@ -119,6 +119,7 @@ import { readMemoryToolDefinition } from '@/lib/tools/read-memory-tool';
 import { editMemoryToolDefinition } from '@/lib/tools/edit-memory-tool';
 import type { UniversalTool, ImageProviderConstraints } from '@quilltap/plugin-sdk';
 import { enabledInventoryToolDefinitions, pickInventoryToolFlags, type InventoryToolFlags } from '@/lib/tools/inventory-tool-flags';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * Apply image provider constraints to the image generation tool
@@ -770,7 +771,7 @@ function formatUniversalTools(
       return formattedTools;
     } catch (error) {
       logger_.error('Error formatting tools with plugin, falling back to universal format', {
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
 
       // Step 5: Fallback to old behavior (return tools in OpenAI format)

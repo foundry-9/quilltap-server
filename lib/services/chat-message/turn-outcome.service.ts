@@ -43,6 +43,7 @@ import { getEmptyResponseReason, type EmptyResponseRecoveryFlags } from './provi
 import { encodeHandAnsweredEvent, encodeHostAnnouncementEvent, encodeTurnDoneEvent, safeEnqueue } from './streaming.service'
 import { saveToolMessages } from './tool-execution.service'
 import type { GeneratedImage, ProcessMessageResult, StreamingState, ToolMessage } from './types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('TurnOutcome')
 
@@ -433,7 +434,7 @@ async function spendTurnInCycle(
       chatId,
       participantId: characterParticipant.id,
       via,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
   return { isPaused, closedCycle }

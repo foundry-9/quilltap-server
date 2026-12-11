@@ -6,6 +6,7 @@ import { logger } from '@/lib/logger';
 import type { ToolContext } from '../registry';
 import type { TerminalReadInput, TerminalReadOutput } from '../terminal-read-tool';
 import type { TerminalListInput, TerminalListOutput } from '../terminal-list-tool';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const moduleLogger = logger.child({ module: 'terminal-tool-handler' });
 
@@ -148,7 +149,7 @@ export async function executeTerminalReadTool(
       moduleLogger.warn('Failed to read transcript file', {
         sessionId: input.sessionId,
         transcriptPath: session.transcriptPath,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
     }
   }

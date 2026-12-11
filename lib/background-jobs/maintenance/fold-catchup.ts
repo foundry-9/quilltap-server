@@ -24,6 +24,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import type { ChatMetadata } from '@/lib/schemas/types';
 import type { ExtractionCursorMap, FoldCursorPass } from '@/lib/schemas/memory-extraction-cursor.types';
 import { findFoldCatchupCandidates, FOLD_CATCHUP_MAX_CHATS } from '@/lib/memory/extraction';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const moduleLogger = logger.child({ module: 'maintenance.fold-catchup' });
 
@@ -75,7 +76,7 @@ export async function enqueueFoldCatchups(
       // Without the job list the enqueue dedupe still stops an identical job.
       moduleLogger.warn('Could not read in-flight jobs; relying on the enqueue dedupe', {
         pass,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -105,7 +106,7 @@ export async function enqueueFoldCatchups(
       moduleLogger.warn('Failed to enqueue fold catch-up', {
         pass,
         chatId: candidate.chatId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }

@@ -26,6 +26,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger'
 import { logEmbeddingSearchDegraded } from '@/lib/embedding/search-degradation-log'
 import { RECALL_MULTIPLIERS } from './tags'
 import { memoryDateStamp, type MemoryClock } from '../time/clock'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('ConversationSummarySearch')
 
@@ -121,7 +122,7 @@ export async function searchVaultConversationSummaries(
       logger.warn('Failed to embed query for vault conversation search', {
         context: 'memory.conversation-summary-search',
         characterId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
       return []
     }

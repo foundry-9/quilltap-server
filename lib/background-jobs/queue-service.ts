@@ -39,6 +39,7 @@ import {
   DEAD_JOB_RETENTION_DAYS,
   retentionCutoff,
 } from './maintenance/retention-constants';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * Options for creating a job
@@ -574,7 +575,7 @@ export async function enqueueDeduped<P extends object>(
       logger.warn(`[${rule.label}] Failed to check for existing jobs during enqueue`, {
         context: 'background-jobs.queue',
         type,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       // Fall through and enqueue anyway.
     }
@@ -803,7 +804,7 @@ async function findPendingMaintenance(characterId?: string): Promise<BackgroundJ
   } catch (error) {
     logger.warn('[Maintenance] Failed to check for pending jobs during enqueue', {
       characterId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     // A duplicate run is wasteful, not harmful.
     return null;
@@ -1138,7 +1139,7 @@ export async function enqueueEmbeddingGenerateMany(
   } catch (error) {
     logger.warn('Embedding batch: could not read queued jobs; enqueueing every entity', {
       requested: payloads.length,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
   const queued = new Set<string>();
@@ -1452,7 +1453,7 @@ export async function releaseHeldAvatarRefreshes(chatId: string): Promise<number
     logger.warn('[CharacterAvatar] Failed to release held avatar refreshes', {
       context: 'background-jobs.queue',
       chatId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return 0;
   }
@@ -1482,7 +1483,7 @@ export async function cancelHeldAvatarRefreshes(chatId: string): Promise<number>
     logger.warn('[CharacterAvatar] Failed to cancel held avatar refreshes', {
       context: 'background-jobs.queue',
       chatId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return 0;
   }

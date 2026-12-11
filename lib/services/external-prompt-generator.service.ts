@@ -23,6 +23,7 @@ import {
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { resolveCharacterKind, type CharacterKind } from '@/lib/characters/kind';
 import { pickPhysicalDescription } from '@/lib/characters/physical-description';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const log = logger.child({ module: 'external-prompt-generator' });
 
@@ -236,13 +237,13 @@ export async function generateExternalPrompt(
       durationMs,
     }).catch(err => {
       log.warn('Failed to log external prompt LLM call', {
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
     });
 
     return { success: true, prompt: response.content, tokensUsed };
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : 'Generation failed';
+    const errorMessage = getErrorMessage(error, 'Generation failed');
     log.error('External prompt generation failed', { characterId, error: errorMessage });
     return { success: false, prompt: '', tokensUsed: 0, error: errorMessage };
   }

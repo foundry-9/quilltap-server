@@ -215,7 +215,7 @@ async function hydrate(
     logger.debug('[Memory] Character unavailable to extraction; leaving it out', {
       chatId,
       characterId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return null
   }
@@ -230,7 +230,7 @@ async function loadProjectDescription(projectId: string | null, chatId: string):
     logger.debug('[Memory] Project description unavailable; continuing without it', {
       chatId,
       projectId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return null
   }

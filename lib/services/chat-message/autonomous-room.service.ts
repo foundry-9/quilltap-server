@@ -24,6 +24,7 @@ import { computeNextRunFromCron } from './autonomous-room-cron';
 import type { ChatMetadataBase } from '@/lib/schemas/types';
 import { getInstanceSettings } from '@/lib/instance-settings';
 import { resolveChatSetting } from '@/lib/settings/chat-ladder';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const HANDLER = 'autonomous-room.service';
 
@@ -567,7 +568,7 @@ export async function reconcileFailedAutonomousTurn(
   } catch (err) {
     logger.error('Autonomous-room: reconcile-after-failure threw', {
       context: HANDLER,
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
   }
 }

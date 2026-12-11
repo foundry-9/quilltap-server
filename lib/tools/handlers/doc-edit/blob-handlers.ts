@@ -40,6 +40,7 @@ import {
   buildDocStoreUriResolver,
   resolveActorOrigin,
 } from './shared';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * Project a blob tool's optional `uri` onto a `{ mountPoint, path }` pair.
@@ -156,7 +157,7 @@ function ownVaultBlobRefusal(
     assertOwnVaultFileOpen({ ownVaultGuarded: mp.ownVaultGuarded, relativePath, mountPointId: mp.id }, context);
     return null;
   } catch (err) {
-    return { success: false, error: err instanceof Error ? err.message : String(err) };
+    return { success: false, error: getErrorMessage(err) };
   }
 }
 
@@ -202,7 +203,7 @@ export async function handleWriteBlob(
   try {
     target = resolveBlobTarget(input);
   } catch (err) {
-    return { success: false, error: err instanceof Error ? err.message : String(err) };
+    return { success: false, error: getErrorMessage(err) };
   }
   if (!target.mountPoint || typeof target.path !== 'string') {
     return { success: false, error: 'A `mount_point` + `path` (or a `uri`) is required.' };
@@ -227,7 +228,7 @@ export async function handleWriteBlob(
   try {
     rawBytes = Buffer.from(input.data_base64, 'base64');
   } catch (err) {
-    return { success: false, error: `Invalid base64 payload: ${err instanceof Error ? err.message : String(err)}` };
+    return { success: false, error: `Invalid base64 payload: ${getErrorMessage(err)}` };
   }
   if (rawBytes.length === 0) {
     return { success: false, error: 'Empty blob payload' };
@@ -256,7 +257,7 @@ export async function handleWriteBlob(
         relativePath: candidatePath,
         characterId: context.characterId,
       });
-      return { success: false, error: err instanceof Error ? err.message : String(err) };
+      return { success: false, error: getErrorMessage(err) };
     }
   }
   // A blob replaces a blob, never a document or a file kept outside the blob
@@ -309,9 +310,9 @@ export async function handleWriteBlob(
     logger.warn('doc_write_blob: the store refused the write', {
       mountPointId: mp.id,
       relativePath: target.path,
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
-    return { success: false, error: `Could not store the blob: ${err instanceof Error ? err.message : String(err)}` };
+    return { success: false, error: `Could not store the blob: ${getErrorMessage(err)}` };
   }
   const sizeBytes = stored.sizeBytes;
   if (!candidatePaths.includes(stored.relativePath)) {
@@ -369,7 +370,7 @@ export async function handleReadBlob(
   try {
     target = resolveBlobTarget(input);
   } catch (err) {
-    return { success: false, error: err instanceof Error ? err.message : String(err) };
+    return { success: false, error: getErrorMessage(err) };
   }
   if (!target.mountPoint || typeof target.path !== 'string') {
     return { success: false, error: 'A `mount_point` + `path` (or a `uri`) is required.' };
@@ -431,7 +432,7 @@ export async function handleListBlobs(
       folder = canonicaliseDocEditPath(folder, { allowRoot: true, scope: 'document_store' });
     }
   } catch (err) {
-    return { success: false, error: err instanceof Error ? err.message : String(err) };
+    return { success: false, error: getErrorMessage(err) };
   }
   if (!mountPointRef) {
     return { success: false, error: 'A `mount_point` or a `uri` is required.' };
@@ -481,7 +482,7 @@ export async function handleDeleteBlob(
   try {
     target = resolveBlobTarget(input);
   } catch (err) {
-    return { success: false, error: err instanceof Error ? err.message : String(err) };
+    return { success: false, error: getErrorMessage(err) };
   }
   if (!target.mountPoint || typeof target.path !== 'string') {
     return { success: false, error: 'A `mount_point` + `path` (or a `uri`) is required.' };
@@ -503,7 +504,7 @@ export async function handleDeleteBlob(
       relativePath: target.path,
       characterId: context.characterId,
     });
-    return { success: false, error: err instanceof Error ? err.message : String(err) };
+    return { success: false, error: getErrorMessage(err) };
   }
   // Only a blob is deleted here: a path whose file carries no blob bytes, or
   // whose file is a document, is refused — documents are deleted through

@@ -31,6 +31,7 @@ import { walkChatSetting } from '@/lib/settings/chat-ladder'
 import { findToolEnabledProfile, profileAllowsTools } from '@/lib/services/console-engine/tool-profile'
 import type { getRepositories } from '@/lib/repositories/factory'
 import type { ConnectionProfile } from '@/lib/schemas/types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('BrahmaInlineProfile')
 
@@ -76,7 +77,7 @@ export async function resolveInlineBrahmaConnectionProfile(
   } catch (error) {
     logger.warn('Could not read chat for inline Brahma profile resolution; skipping project override', {
       chatId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
   return resolveBrahmaConnectionProfileForProject(repos, projectId, { chatId })
@@ -96,7 +97,7 @@ export async function resolveBrahmaConnectionProfileForProject(
     logger.warn('Could not read project for Brahma profile resolution; skipping project override', {
       ...context,
       projectId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
 
   // The order is the chat-setting ladder's `brahmaInlineProfile` row:
@@ -145,7 +146,7 @@ export async function resolveBrahmaConnectionProfileForProject(
         } catch (error) {
           logger.warn('Could not read Brahma Console settings; skipping global inline profile', {
             ...context,
-            error: error instanceof Error ? error.message : String(error),
+            error: getErrorMessage(error),
           })
           return null
         }

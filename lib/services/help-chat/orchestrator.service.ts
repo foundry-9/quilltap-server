@@ -59,6 +59,7 @@ import { buildHelpChatSystemPrompt } from '@/lib/help-chat/system-prompt-builder
 import { resolveAllHelpContentForUrl } from '@/lib/help-chat/context-resolver'
 import { profileParams } from '@/lib/llm/cheap-llm'
 import { getInstanceSettings } from '@/lib/instance-settings'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('HelpChatOrchestrator')
 
@@ -145,11 +146,11 @@ export async function handleHelpChatMessage(
             logger.error('Error processing help response for participant', {
               chatId,
               participantId: participant.id,
-              error: error instanceof Error ? error.message : String(error),
+              error: getErrorMessage(error),
             })
             safeEnqueue(controller, encodeErrorEvent(
               encoder,
-              error instanceof Error ? error.message : 'Failed to generate response',
+              getErrorMessage(error, 'Failed to generate response'),
               'processing_error',
               ''
             ))
@@ -171,12 +172,12 @@ export async function handleHelpChatMessage(
       } catch (error) {
         logger.error('Help chat message error', {
           chatId,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         })
         try {
           safeEnqueue(controller, encodeErrorEvent(
             encoder,
-            error instanceof Error ? error.message : 'Failed to process message',
+            getErrorMessage(error, 'Failed to process message'),
             'fatal_error',
             ''
           ))
@@ -626,7 +627,7 @@ async function triggerAsyncTasks(
     }).catch(error => {
       logger.warn('Failed to trigger context summary check', {
         chatId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     })
 
@@ -641,13 +642,13 @@ async function triggerAsyncTasks(
     }).catch(error => {
       logger.warn('Failed to trigger memory extraction', {
         chatId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     })
   } catch (error) {
     logger.warn('Failed to trigger async tasks', {
       chatId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
 }

@@ -28,6 +28,7 @@ import { cosineSimilarity, generateEmbeddingForUser } from '@/lib/embedding/embe
 import { refreshMemoryTimeZone } from '../time/calendar-refresh'
 import { memoryIndex, embeddingTextFor, lexicalEmbeddingTextFor } from '../index-store'
 import type { AdmissionNeighbour } from './types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const log = logger.child({ module: 'memory:admission:neighbours' })
 
@@ -149,7 +150,7 @@ async function unindexedNeighbourHits(
       log.debug('Could not re-embed an unindexed neighbour; skipping it', {
         characterId,
         memoryId: memory.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }

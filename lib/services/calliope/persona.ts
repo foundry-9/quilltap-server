@@ -33,6 +33,7 @@ import { resolveConsoleConnectionProfile, runConsoleTurn, type ConsoleSendOption
 import { findToolEnabledProfileOrDefault, profileAllowsTools } from '@/lib/services/console-engine/tool-profile'
 import type { ConsolePersona, ConsoleRepos, ConsoleTurnPlanBase } from '@/lib/services/console-engine/persona'
 import { researchOnlyTextBlockToolOptions } from '@/lib/services/chat-message/text-block-tool-options'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('Calliope')
 
@@ -62,7 +63,7 @@ async function settingProfile(repos: ConsoleRepos): Promise<ConnectionProfile | 
     logger.debug('Calliope\'s configured profile is gone; falling back to the default', { connectionProfileId })
   } catch (error) {
     logger.warn('Calliope settings unreadable; falling back to the default profile', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
   return null
@@ -77,7 +78,7 @@ export async function resolveCalliopeMaxAgentTurns(): Promise<number> {
   } catch (error) {
     logger.warn('Calliope turn budget unreadable; using default', {
       default: DEFAULT_CALLIOPE_MAX_AGENT_TURNS,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return DEFAULT_CALLIOPE_MAX_AGENT_TURNS
   }
@@ -91,7 +92,7 @@ async function draftName(draftId: string): Promise<string> {
   } catch (error) {
     logger.debug('Draft unreadable while building Calliope\'s prompt; naming it by id', {
       draftId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return draftId
   }

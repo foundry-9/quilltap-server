@@ -32,6 +32,7 @@ import { logger } from '@/lib/logger';
 import { publishRealtime } from '@/lib/realtime/bus';
 import type { ChatMetadataBase } from '@/lib/schemas/types';
 import { isJobChild } from '@/lib/process/runtime';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const HANDLER = 'background-jobs.autonomous-run-start';
 
@@ -130,7 +131,7 @@ export async function beginAutonomousRun(
       onEnqueueFailure === 'error' ? 'start:enqueue_failed' : 'schedule:enqueue_failed';
     logger.error('Autonomous run-start: enqueue failed, rolling run state back', {
       context: HANDLER, chatId, runId, onEnqueueFailure,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     await repos.chats.update(chatId, {
       runState: onEnqueueFailure,

@@ -51,6 +51,7 @@ import { resolveBrahmaMaxAgentTurns } from './turn-budget'
 import type { ToolEffect } from '@/lib/tools/effects'
 import { researchOnlyTextBlockToolOptions } from '@/lib/services/chat-message/text-block-tool-options'
 import { openAgentRun } from '@/lib/agent-runs/registry'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('BrahmaOneShot')
 
@@ -176,7 +177,7 @@ export async function runBrahmaQuery(opts: RunBrahmaQueryOptions): Promise<Brahm
   } catch (error) {
     logger.debug('Brahma one-shot could not read the asking chat; no asked-from note', {
       chatId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
   const note = askedFromNote(askedFromChat)

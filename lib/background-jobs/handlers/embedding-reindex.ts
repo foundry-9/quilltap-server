@@ -32,6 +32,7 @@ import { newJobRow, type EmbeddingReindexAllPayload } from '../queue-service';
 import { ensureProcessorRunning } from '../processor';
 import { syncHelpDocs } from '@/lib/help/help-doc-sync';
 import { memoryIndex } from '@/lib/memory/index-store';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** Max jobs per batch insert (SQLite variable limit is 999; stay well under). */
 const BATCH_SIZE = 200;
@@ -217,7 +218,7 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
   } catch (error) {
     logger.error('[EmbeddingReindexAll] Failed to process help docs', {
       context: 'handleEmbeddingReindexAll',
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     // Continue with memories and chunks even if help docs fail
   }
@@ -264,7 +265,7 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
   } catch (error) {
     logger.error('[EmbeddingReindexAll] Failed to process conversation chunks', {
       context: 'handleEmbeddingReindexAll',
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 
@@ -286,7 +287,7 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
   } catch (error) {
     logger.error('[EmbeddingReindexAll] Failed to process document mount chunks', {
       context: 'handleEmbeddingReindexAll',
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 

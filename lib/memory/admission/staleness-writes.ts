@@ -30,6 +30,7 @@ import { invalidateFrozenArchive } from '../recall/archive'
 import { withAdmissionLock } from './admit'
 import { linkBothWays } from './links'
 import { isJobChild } from '@/lib/process/runtime'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const log = logger.child({ module: 'memory:admission:staleness' })
 
@@ -152,7 +153,7 @@ export async function supersedeStaleMemoriesOnHost(request: SupersedeStaleReques
     } catch (error) {
       log.debug('Could not tell the job child to drop its memory index cache', {
         characterId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }

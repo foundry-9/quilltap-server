@@ -45,6 +45,7 @@ import type { RouteAttempt } from '@/lib/schemas/chat.types'
 import type { StorytellerTurnContext } from '@/lib/storyteller/types'
 import type { ToolEffect } from '@/lib/tools/effects'
 import { resolveChatSetting } from '@/lib/settings/chat-ladder'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('MessageFinalizer')
 
@@ -338,7 +339,7 @@ export async function finalizeMessageResponse({
       logger.warn('Failed to record the storyteller bid on its message', {
         chatId,
         messageId: assistantMessageId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }
@@ -352,7 +353,7 @@ export async function finalizeMessageResponse({
       logger.warn('Failed to store the recall record on the assistant message', {
         chatId,
         messageId: assistantMessageId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }
@@ -809,7 +810,7 @@ export async function readTurnClosesCycle(
     logger.warn('Cycle-close check failed; treating the cycle as open', {
       chatId,
       participantId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return false
   }
@@ -943,7 +944,7 @@ export async function saveAssistantMessage(
     } catch (error) {
       logger.warn('Failed to link image to assistant message', {
         imageId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }

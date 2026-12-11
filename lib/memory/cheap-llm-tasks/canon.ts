@@ -45,6 +45,7 @@ import {
   commonplaceFileToCanonText,
   truncateToTokenBudget,
 } from '@/lib/memory/commonplace-file'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export const NO_CANON_FALLBACK =
   '(no canonical identity recorded for this character yet)'
@@ -219,7 +220,7 @@ export async function loadCommonplaceCanon(
     logger.debug('[Canon] Commonplace digest unavailable; canon continues without it', {
       characterId: holder.characterId,
       path,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return null
   }

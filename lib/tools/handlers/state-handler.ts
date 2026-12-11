@@ -33,6 +33,7 @@ import {
 } from '@/lib/state/state-cascade';
 import { readGeneralState, writeGeneralState } from '@/lib/mount-index/general-state';
 import type { Group } from '@/lib/schemas/group.types';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 // Re-export the pure path helpers so existing imports (lib/tools/index.ts,
 // tests) keep resolving through the handler. New code should import them
@@ -97,7 +98,7 @@ export function setAtPath(
     return setAtPathPure(obj, path, value);
   } catch (error) {
     throw new StateError(
-      error instanceof Error ? error.message : 'Cannot set root state to non-object value',
+      getErrorMessage(error, 'Cannot set root state to non-object value'),
       'VALIDATION_ERROR'
     );
   }
@@ -385,12 +386,12 @@ export async function executeStateTool(
       context: 'state-handler',
       userId: context.userId,
       chatId: context.chatId,
-    }, error instanceof Error ? error : undefined);
+    }, toError(error));
 
     return {
       success: false,
       operation: operationOf(input),
-      error: error instanceof Error ? error.message : 'Unknown error during state operation',
+      error: getErrorMessage(error, 'Unknown error during state operation'),
     };
   }
 }

@@ -11,6 +11,7 @@ import { getCharacterLogSettings, getInstanceSettings } from '@/lib/instance-set
 import { SINGLE_USER_ID } from '@/lib/auth/single-user';
 import { enqueueLLMLogCleanup, type LLMLogCleanupPayload } from './queue-service';
 import { createIntervalScheduler } from './interval-scheduler';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const moduleLogger = logger.child({ module: 'scheduled-cleanup' });
 
@@ -97,7 +98,7 @@ export async function runScheduledCleanup(): Promise<{ usersProcessed: number; j
       } catch (error) {
         moduleLogger.warn('Failed to enqueue cleanup job for user', {
           userId,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
       }
     } else {
@@ -113,7 +114,7 @@ export async function runScheduledCleanup(): Promise<{ usersProcessed: number; j
     return { usersProcessed, jobsEnqueued };
   } catch (error) {
     moduleLogger.error('Scheduled cleanup failed', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     throw error;
   }

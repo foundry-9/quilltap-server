@@ -43,6 +43,7 @@ import { memoryIndex } from './index-store'
 import { policyProtectionOf, type PolicyProtection } from './policy-protection'
 import { invalidateFrozenArchive } from './recall/archive'
 import { isJobChild } from '@/lib/process/runtime'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const log = logger.child({ module: 'memory:retire' })
 
@@ -364,7 +365,7 @@ async function announceRetirement(characterIds: Iterable<string>, digestRows: It
     }
   } catch (error) {
     log.warn('Commonplace mirror refresh after retiring a digest failed', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
 }

@@ -44,6 +44,7 @@ import { hasTextBlockMarkers } from '@/lib/tools'
 import { characterKindPolicy } from '@/lib/characters/kind'
 import type { FormatToolsFor, ProfileToolFormat } from './types'
 import type { InstanceSettings } from '@/lib/instance-settings'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('TurnTools')
 
@@ -336,7 +337,7 @@ async function projectHasLinkedStores(
     logger.warn('Failed to read project store links; doc tools withheld', {
       chatId: chat.id,
       projectId: chat.projectId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return false
   }
@@ -361,7 +362,7 @@ async function isAskCarinaOffered(
   } catch (error) {
     logger.warn('Failed to probe for Carina answerers; ask_carina tool withheld', {
       chatId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return false
   }

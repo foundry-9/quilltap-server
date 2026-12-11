@@ -59,6 +59,7 @@ import {
   retentionCutoff,
 } from './maintenance/retention-constants';
 import { createIntervalScheduler } from './interval-scheduler';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const moduleLogger = logger.child({ module: 'scheduled-maintenance' });
 
@@ -138,7 +139,7 @@ async function runStartupMaintenanceTick(): Promise<void> {
     }
   } catch (error) {
     moduleLogger.warn('Recent-run check failed; running startup maintenance tick anyway', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
   await runScheduledMaintenance();
@@ -161,7 +162,7 @@ async function runSweep<T>(
   } catch (error) {
     summary.failures.push(key);
     moduleLogger.warn(warnMessage, {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 }
@@ -270,7 +271,7 @@ export async function runScheduledMaintenance(): Promise<MaintenanceSweepSummary
     catchupCursors = await getRepositories().memoryExtractionCursors.findAllByChat();
   } catch (error) {
     moduleLogger.warn('Could not list chats for the fold catch-ups; each will read its own', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 
@@ -298,7 +299,7 @@ export async function runScheduledMaintenance(): Promise<MaintenanceSweepSummary
     await setLastMaintenanceSweepAt();
   } catch (error) {
     moduleLogger.warn('Failed to record lastMaintenanceSweepAt', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 

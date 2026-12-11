@@ -21,6 +21,7 @@ import { computeNextRunFromCron } from '@/lib/services/chat-message/autonomous-r
 import { getInstanceSettings, type InstanceSettings } from '@/lib/instance-settings';
 import { resolveChatSetting } from '@/lib/settings/chat-ladder';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const HANDLER = 'background-jobs.autonomous-room-schedule-tick';
 
@@ -228,7 +229,7 @@ export async function healWedgedRuns(): Promise<number> {
         context: HANDLER,
         chatId: chat.id,
         runId: chat.currentRunId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }

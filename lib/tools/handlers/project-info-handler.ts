@@ -19,6 +19,7 @@ import {
   ProjectDocumentStoreInfo,
   validateProjectInfoInput,
 } from '../project-info-tool'
+import { getErrorMessage, toError } from '@/lib/error-utils'
 
 /**
  * Context required for project info execution
@@ -229,7 +230,7 @@ export async function executeProjectInfoTool(
         }
     }
   } catch (error) {
-    log.error('Project info tool execution error', {}, error instanceof Error ? error : undefined)
+    log.error('Project info tool execution error', {}, toError(error))
 
     const action = typeof input === 'object' && input !== null && 'action' in input
       ? String((input as Record<string, unknown>).action) as any
@@ -238,7 +239,7 @@ export async function executeProjectInfoTool(
     return {
       success: false,
       action,
-      error: error instanceof Error ? error.message : 'Unknown error during project info lookup',
+      error: getErrorMessage(error, 'Unknown error during project info lookup'),
     }
   }
 }

@@ -46,6 +46,7 @@ import { writeDatabaseDocument } from '@/lib/mount-index/database-store';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { Character, CharacterScenario, CharacterSystemPrompt, ConnectionProfile, Memory } from '@/lib/schemas/types';
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 // ============================================================================
 // Types
@@ -924,7 +925,7 @@ export async function runCharacterOptimizer(
           } catch (err) {
             logger.warn('[CharacterOptimizer] Semantic search failed, falling back to text search', {
               characterId,
-              error: err instanceof Error ? err.message : String(err),
+              error: getErrorMessage(err),
             });
           }
           if (!usedSemantic) {
@@ -1057,7 +1058,7 @@ export async function runCharacterOptimizer(
         characterId,
         rawLength: analysisRaw.length,
         rawTail: analysisRaw.slice(-200),
-        error: parseError instanceof Error ? parseError.message : String(parseError),
+        error: getErrorMessage(parseError),
       });
       throw parseError;
     }
@@ -1145,7 +1146,7 @@ export async function runCharacterOptimizer(
         logger.warn('[CharacterOptimizer] Sub-step LLM call failed; continuing', {
           characterId,
           subStep: label,
-          error: callError instanceof Error ? callError.message : String(callError),
+          error: getErrorMessage(callError),
         });
         onProgress({ type: 'substep_complete', step: 'generating', subStep, partialSuggestions: [] });
         return [];
@@ -1168,7 +1169,7 @@ export async function runCharacterOptimizer(
           characterId,
           subStep: label,
           rawTail: raw.slice(-200),
-          error: parseError instanceof Error ? parseError.message : String(parseError),
+          error: getErrorMessage(parseError),
         });
         parsed = [];
       }
@@ -1226,7 +1227,7 @@ export async function runCharacterOptimizer(
         logger.error(
           '[CharacterOptimizer] Sub-step failed unexpectedly; continuing',
           { characterId, subStep: subStep.label },
-          subStepError instanceof Error ? subStepError : undefined,
+          toError(subStepError),
         );
         onProgress({ type: 'substep_complete', step: 'generating', subStep, partialSuggestions: [] });
         return [];
@@ -1301,7 +1302,7 @@ export async function runCharacterOptimizer(
       suggestionsFilePath,
     });
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : 'Character optimization failed';
+    const errorMessage = getErrorMessage(error, 'Character optimization failed');
     logger.error('[CharacterOptimizer] Optimization failed', {
       characterId,
       userId,

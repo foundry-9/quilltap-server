@@ -109,6 +109,7 @@ import { finalizeScriptedOpener } from './message-finalizer.service'
 import { processCharacterTemplates } from '@/lib/templates/processor'
 import { DOC_REFERENCE_READ_TOOL } from '@/lib/chat/context/doc-references-section'
 import { getInstanceSettings } from '@/lib/instance-settings'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('ChatMessageOrchestrator')
 
@@ -402,7 +403,7 @@ export async function runStorytellerBid(params: {
       )
       return result.bid ?? { ok: false, reason: 'The bid could not be built' }
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error)
+      const reason = getErrorMessage(error)
       logger.warn('[Storyteller] Bid build failed', { chatId, participantId, roundId, error: reason })
       return { ok: false, reason }
     }

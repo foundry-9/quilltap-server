@@ -51,6 +51,7 @@ import {
 } from './types'
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 import { isJobChild } from '@/lib/process/runtime'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const log = logger.child({ module: 'memory:maintenance' })
 
@@ -179,7 +180,7 @@ export function announceMaintenance(summary: MaintenanceSummary, opts: { rowsCha
   } catch (error) {
     log.warn('Maintenance announce failed (non-fatal)', {
       characterId: summary.characterId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
 }
@@ -273,7 +274,7 @@ export async function runMaintenance(
     } catch (error) {
       log.debug('Could not read the default embedding profile; folding on the neural scale', {
         characterId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
     const planned = await planNearDuplicateFolds(corpus.all(), admissionThresholdsForProvider(provider), nowMs)

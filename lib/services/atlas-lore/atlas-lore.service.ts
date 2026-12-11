@@ -46,6 +46,7 @@ import { buildAtlasLoreSystemPrompt, buildAtlasLoreUserMessage } from '@/lib/atl
 import { parseAtlasLoreDraft } from '@/lib/atlas/lore-draft/parse'
 import type { AtlasLoreDraft } from '@/lib/atlas/lore-draft/request-schema'
 import { researchOnlyTextBlockToolOptions } from '@/lib/services/chat-message/text-block-tool-options'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('AtlasLoreDraft')
 
@@ -98,7 +99,7 @@ async function describeTarget(
     logger.warn('Could not read the target atlas for a lore draft; going on without its names', {
       scope: target.scope,
       id: target.id,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return { label: targetLabelOf(target.scope, null), takenNames: [] }
   }
@@ -262,7 +263,7 @@ export async function runAtlasLoreDraft(
       logger.debug('Atlas lore draft aborted by the client (during a throw)', { chatId })
       return
     }
-    const detail = error instanceof Error ? error.message : String(error)
+    const detail = getErrorMessage(error)
     logger.error('Atlas lore draft failed', { chatId, error: detail })
     controller.enqueue(
       encodeErrorEvent(

@@ -16,6 +16,7 @@ import { mergeAnnotations, stripAnnotations } from '@/lib/scriptorium';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { renderChatConversation } from '@/lib/scriptorium/render-chat';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 const logger = createServiceLogger('ReadConversationHandler');
 
@@ -178,11 +179,11 @@ export async function executeReadConversationTool(
       userId: context.userId,
       chatId: context.chatId,
       requestedConversationId: (input as Record<string, unknown>)?.conversationId,
-    }, error instanceof Error ? error : undefined);
+    }, toError(error));
 
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Unknown error reading conversation.',
+      error: getErrorMessage(error, 'Unknown error reading conversation.'),
     };
   }
 }

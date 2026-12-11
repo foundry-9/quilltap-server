@@ -59,6 +59,7 @@ import { NAV_ITEMS } from '@/lib/navigation/registry';
 import { toolFormFields, type InventoryChoiceSet, type ToolFieldSource } from './fields';
 import type { ToolFieldChoice, ToolFieldChoices, ToolFormChoices } from './types';
 import { compareTitles } from '@/lib/utils/title-sort';
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** Most files one list offers; a longer store is narrowed by typing the path. */
 const FILE_LIMIT = 1500;
@@ -117,7 +118,7 @@ export async function resolveToolFormChoices(
           toolName: request.toolName,
           field: path,
           source: source.source,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
       }
     }),

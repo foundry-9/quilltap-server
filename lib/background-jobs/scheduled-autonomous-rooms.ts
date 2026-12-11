@@ -13,6 +13,7 @@ import { logger } from '@/lib/logger';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { enqueueAutonomousRoomScheduleTick } from './queue-service';
 import { createIntervalScheduler } from './interval-scheduler';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const moduleLogger = logger.child({ module: 'scheduled-autonomous-rooms' });
 
@@ -52,7 +53,7 @@ async function runAutonomousRoomsScheduleTick(): Promise<void> {
   } catch (error) {
     moduleLogger.warn('Failed to enqueue autonomous-room schedule tick for user', {
       userId: SINGLE_USER_ID,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 }

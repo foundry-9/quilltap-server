@@ -24,6 +24,7 @@ import type { LLMLoggingSettings } from '@/lib/schemas/settings.types';
 
 import { accountLLMCall } from './usage-accounting.service';
 import { getInstanceSettings } from '@/lib/instance-settings';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('llm-logging');
 
@@ -100,7 +101,7 @@ export async function isLoggingEnabled(): Promise<LLMLoggingSettings | null> {
     return null;
   } catch (error) {
     logger.warn('Failed to check LLM logging settings', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     // Default to enabled on error
     return DEFAULT_LOGGING_SETTINGS;
@@ -259,7 +260,7 @@ async function writeLogRow(params: LogLLMCallParams): Promise<LLMLog | null> {
       type: params.type,
       provider: params.provider,
       model: params.modelName,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     // Don't throw - logging failures shouldn't break the main flow
     return null;
@@ -277,7 +278,7 @@ export async function getTotalTokenUsage(
     return usage;
   } catch (error) {
     logger.error('Failed to get total token usage for user', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
   }
@@ -296,7 +297,7 @@ export async function cleanupOldLogs(retentionDays: number): Promise<number> {
   } catch (error) {
     logger.error('Failed to cleanup old logs for user', {
       retentionDays,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return 0;
   }

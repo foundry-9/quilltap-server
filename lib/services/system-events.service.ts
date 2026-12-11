@@ -8,6 +8,7 @@
 
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import type { SystemEventType, SystemEvent } from '@/lib/schemas/types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('system-events');
 
@@ -58,7 +59,7 @@ export async function createSystemEvent(
     logger.error('Failed to create system event', {
       chatId,
       eventType: event.systemEventType,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return null;
   }

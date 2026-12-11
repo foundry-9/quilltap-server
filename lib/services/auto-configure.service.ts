@@ -39,6 +39,7 @@ import { logLLMCall } from '@/lib/services/llm-logging.service'
 import { logger } from '@/lib/logger'
 import type { LLMMessage } from '@/lib/llm/base'
 import type { ConnectionProfile } from '@/lib/schemas/types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** The fields Auto-Configure sets, each reported with its source. */
 export type AutoConfigureField =
@@ -340,7 +341,7 @@ async function cleanupWithCheapLLM(
     durationMs: cleanupDurationMs,
   }).catch(err => {
     logger.warn('[Auto-Configure] Failed to log cheap LLM cleanup call', {
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     })
   })
 
@@ -385,7 +386,7 @@ async function analyzeWithProfile(
     durationMs,
   }).catch(err => {
     logger.warn('[Auto-Configure] Failed to log LLM call', {
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     })
   })
 
@@ -398,11 +399,11 @@ async function analyzeWithProfile(
         profileId: profile.id,
         provider: profile.provider,
         modelName: profile.modelName,
-        primaryError: primaryError instanceof Error ? primaryError.message : String(primaryError),
-        cleanupError: cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
+        primaryError: getErrorMessage(primaryError),
+        cleanupError: getErrorMessage(cleanupError),
       })
       throw new Error(
-        `Failed to parse response from ${profile.provider}: ${primaryError instanceof Error ? primaryError.message : String(primaryError)}`
+        `Failed to parse response from ${profile.provider}: ${getErrorMessage(primaryError)}`
       )
     })
   }
@@ -440,7 +441,7 @@ async function resolveTargetApiKey(target: AutoConfigureTarget): Promise<string>
   } catch (error) {
     logger.warn('[Auto-Configure] Could not read the target profile\'s API key; skipping its live catalog', {
       provider: target.provider,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return ''
   }
@@ -464,7 +465,7 @@ async function resolveRouteProfileIds(target: AutoConfigureTarget): Promise<stri
   } catch (error) {
     logger.warn('[Auto-Configure] Could not list profiles; skipping observed tool reliability', {
       provider: target.provider,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return []
   }
@@ -505,7 +506,7 @@ async function estimateWithLLM(
       }
       return { estimate, failures }
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err)
+      const message = getErrorMessage(err)
       failures.push(`${candidate.provider} (${candidate.modelName}): ${message}`)
       logger.warn('[Auto-Configure] Candidate failed, trying next', {
         provider: candidate.provider,

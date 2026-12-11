@@ -29,6 +29,7 @@ import { runFoldPass, type FoldResult } from './fold'
 import { messagesPastCursor } from './window'
 import { emptyPassResult } from './run'
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** A chat must have been quiet this long before a sweep treats its backlog as stalled. */
 export const FOLD_CATCHUP_IDLE_MS = 2 * 60 * 60 * 1000
@@ -182,7 +183,7 @@ export async function findFoldCatchupCandidates(
       } catch (error) {
         logger.warn('[FoldCatchup] Could not inspect chat; skipping', {
           chatId: chat.id,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         })
         continue
       }

@@ -14,6 +14,7 @@ import {
   setCachedInstanceTimeZone,
 } from './calendar'
 import { getInstanceSettings } from '@/lib/instance-settings'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /**
  * Re-read the instance timezone (`ChatSettings.timezone`) when the cached copy
@@ -37,7 +38,7 @@ export async function refreshMemoryTimeZone(nowMs: number = Date.now()): Promise
   } catch (error) {
     logger.debug('[MemoryCalendar] Could not read the instance timezone; using fallback', {
       effective: getMemoryTimeZone(),
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
   return getMemoryTimeZone()

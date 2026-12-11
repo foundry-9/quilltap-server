@@ -26,6 +26,7 @@ import { enqueueChatDangerClassification, enqueueContextSummary } from './queue-
 import { createIntervalScheduler } from './interval-scheduler';
 import { getInstanceSettings, type InstanceSettings } from '@/lib/instance-settings';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('ScheduledDangerScan');
 
@@ -109,7 +110,7 @@ export async function runScheduledDangerScan(): Promise<{ usersProcessed: number
     return { usersProcessed, chatsEnqueued };
   } catch (error) {
     logger.error('Scheduled danger scan failed', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     throw error;
   }
@@ -210,7 +211,7 @@ async function sweepUnclassifiedChats(): Promise<{ totalChats: number; chatsEnqu
     } catch (enqueueError) {
       logger.warn('Failed to enqueue job for chat', {
         chatId: chat.id,
-        error: enqueueError instanceof Error ? enqueueError.message : String(enqueueError),
+        error: getErrorMessage(enqueueError),
       });
     }
   }

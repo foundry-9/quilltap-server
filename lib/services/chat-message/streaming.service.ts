@@ -49,6 +49,7 @@ import {
   type ToolEffectSpec,
   type ToolOffer,
 } from '@/lib/tools/effects'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('StreamingService')
 
@@ -410,7 +411,7 @@ export async function buildTools(options: BuildToolsOptions): Promise<BuiltTools
   } catch (configError) {
     logger.warn('Failed to load plugin tool configs, using defaults', {
       userId,
-      error: configError instanceof Error ? configError.message : String(configError),
+      error: getErrorMessage(configError),
     })
   }
 
@@ -433,7 +434,7 @@ export async function buildTools(options: BuildToolsOptions): Promise<BuiltTools
       // goes to the table without their custom tools.
       logger.warn('Failed to resolve custom-tool roster; run_custom withheld', {
         chatId: customToolContext.chatId,
-        error: rosterError instanceof Error ? rosterError.message : String(rosterError),
+        error: getErrorMessage(rosterError),
       })
     }
   }
@@ -510,7 +511,7 @@ export async function buildTools(options: BuildToolsOptions): Promise<BuiltTools
         } catch (err) {
           logger.warn('Failed to get tool hierarchy for filtering', {
             plugin: plugin.metadata.toolName,
-            error: err instanceof Error ? err.message : String(err),
+            error: getErrorMessage(err),
           })
         }
       }
@@ -543,7 +544,7 @@ export async function buildTools(options: BuildToolsOptions): Promise<BuiltTools
   } catch (effectsError) {
     logger.warn('Failed to read plugin tool effects; plugin tools count as write', {
       userId,
-      error: effectsError instanceof Error ? effectsError.message : String(effectsError),
+      error: getErrorMessage(effectsError),
     })
   }
 
@@ -659,7 +660,7 @@ export async function* streamMessage(
     }).catch(err => {
       logger.warn('Failed to log LLM call from streaming service', {
         userId,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       })
     })
   }
@@ -740,7 +741,7 @@ export async function* streamMessage(
     }
     exhausted = true
   } catch (error) {
-    failure = error instanceof Error ? error.message : String(error)
+    failure = getErrorMessage(error)
     throw error
   } finally {
     if (!logged) {

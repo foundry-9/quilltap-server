@@ -37,6 +37,7 @@ import {
 } from '../search-scriptorium-tool'
 import type { ChatMetadata } from '@/lib/schemas/types'
 import { truncateText } from '@/lib/utils/truncate-text';
+import { getErrorMessage, toError } from '@/lib/error-utils'
 
 const logger = createServiceLogger('SearchScriptoriumHandler')
 
@@ -336,7 +337,7 @@ export async function executeSearchScriptoriumTool(
       } catch (error) {
         logger.warn('Memory search failed, continuing with other sources', {
           context: 'search-scriptorium-handler',
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         })
       }
     }
@@ -489,7 +490,7 @@ export async function executeSearchScriptoriumTool(
         } catch (error) {
           logger.warn('Knowledge search embedding failed, skipping all tiers', {
             context: 'search-scriptorium-handler',
-            error: error instanceof Error ? error.message : String(error),
+            error: getErrorMessage(error),
           })
         }
       }
@@ -573,11 +574,11 @@ export async function executeSearchScriptoriumTool(
       context: 'search-scriptorium-handler',
       userId: context.userId,
       characterId: context.characterId,
-    }, error instanceof Error ? error : undefined)
+    }, toError(error))
 
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Unknown error during search',
+      error: getErrorMessage(error, 'Unknown error during search'),
       totalFound: 0,
       query: typeof input === 'object' && input !== null && 'query' in input
         ? String((input as Record<string, unknown>).query)

@@ -18,6 +18,7 @@ import { runCarinaQuery } from './carina.service';
 import { postProsperoCarinaError } from '@/lib/services/prospero-notifications/writer';
 import type { MessageEvent } from '@/lib/schemas/types';
 import type { ToolEffect } from '@/lib/tools/effects';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export interface CarinaMarkupLogLabels {
   /** Fills "Carina query detected in <detected>" (e.g. `'user message'`). */
@@ -117,7 +118,7 @@ export async function runCarinaMarkupQuery(opts: CarinaMarkupOptions): Promise<v
   } catch (carinaError) {
     logger.warn(`Carina ${opts.logLabels.failed} query failed`, {
       chatId: opts.chatId,
-      error: carinaError instanceof Error ? carinaError.message : String(carinaError),
+      error: getErrorMessage(carinaError),
     });
   }
 }

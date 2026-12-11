@@ -16,6 +16,7 @@ import { encodeFrame } from '@/lib/chat/stream-frames'
 import { planToolCallSteps } from '@/lib/tools/parallel-calls'
 import { getChatParallelCallsSettings } from '@/lib/instance-settings'
 import { mapLimited } from '@/lib/utils/map-limited'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('ToolExecutionService')
 
@@ -386,7 +387,7 @@ export async function saveToolMessages(
     } catch (error) {
       logger.warn('Failed to link/tag generated image', {
         imageId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }

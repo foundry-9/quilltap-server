@@ -41,6 +41,7 @@ import type { RouteAttempt } from '@/lib/schemas/chat.types'
 import type { MemoryCascadeAction } from '@/lib/schemas/settings.types'
 import { releaseHeldAvatarRefreshes } from '@/lib/background-jobs/queue-service'
 import { getInstanceSettings } from '@/lib/instance-settings'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('RegenerateSwipeService')
 
@@ -406,7 +407,7 @@ export async function regenerateMessageAsSwipe({
       logger.warn('[RegenerateSwipe] Memory cascade failed; swipe kept', {
         chatId: chat.id,
         targetMessageId: targetMessage.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }

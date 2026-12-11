@@ -329,7 +329,7 @@ S11.P12 touches most files in `lib/`, `app/` and `components/`, so it runs after
 
 | Row | Phase | Needs | Flags | Closes | Done |
 |---|---|---|---|---|---|
-| S11.P12 | The error-message codemod, batches 12a to 12e *(parts)* | S11.P11 | n | | 12a 2026-12-11 |
+| S11.P12 | The error-message codemod, batches 12a to 12e *(parts)* | S11.P11 | n | | 12a, 12b 2026-12-11 |
 | S14.P7 | The test type-error burn-down, a directory at a time *(parts)* | S14.P4 | n | | |
 
 ### Stage 14: later releases
@@ -479,6 +479,8 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-11 — S11.P12: the owner allowed the row to update the five unit tests that pinned a literal fallback for a thrown non-`Error` to expect the thrown string (spec 11 §8); each changes with the part that rewrites its site.
+- 2026-12-11 — S11.P12 part 12b landed: 328 sites in 152 files (`lib/services`, `lib/memory`, `lib/tools`, `lib/background-jobs`); the `error-message` baseline is 923 in 423 files.
 - 2026-12-11 — S11.P12 part 12a landed: 286 sites in 79 files (`lib/database`, `lib/startup`, `lib/backup`, `lib/import`, `lib/export`); the `error-message` baseline is 1,251 in 575 files.
 - 2026-12-11 — Stage 13 checkpoint answered: as written. S11.P12 is the only row for 4.17.0 (S14.P7 moved to 4.18). Standing instruction: commit each part of S11.P12 on `main` when its checks pass, push, and watch CI.
 - 2026-12-11 — S10.P11 landed, and with it stage 12 and spec 10: start-up is `SERVER_STARTUP_PHASES` (41 phases, `lib/startup/phases/server.ts`) run by `runStartupPhases` (`phases/runner.ts`, its own module so the job child's bundle does not take in the server table); `instrumentation.ts` is the guard and two lines; the child's two steps are phases too. The three order tests moved into `phase-table.test.ts` and the error-message baseline lost `instrumentation.ts`, as the owner allowed; the coordinator also listed `phases/server.ts` in the fs-boundary allowlist (moved code, same kind of path list). The three Phase 10 recordings replayed identically. Spec 10 is complete; S11.P12 is the one 4.17.0 row left.

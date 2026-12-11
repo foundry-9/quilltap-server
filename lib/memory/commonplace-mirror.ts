@@ -30,6 +30,7 @@ import {
   type CommonplaceMirrorFile,
 } from '@/lib/file-storage/commonplace-digest-vault-bridge'
 import { isJobChild } from '@/lib/process/runtime'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const log = logger.child({ module: 'memory:commonplace-mirror' })
 
@@ -92,7 +93,7 @@ export async function subjectsTouchedByWrites(
         log.debug('Revised digest unreadable while collecting mirror subjects; skipped', {
           characterId: holderId,
           memoryId,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         })
       }
     }
@@ -188,7 +189,7 @@ export async function mirrorCommonplaceForSubjects(
   } catch (error) {
     log.warn('Commonplace mirror failed (the digests are committed regardless)', {
       characterId: holderCharacterId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return 0
   }
@@ -218,7 +219,7 @@ export async function mirrorCommonplaceAfterCommit(
   } catch (error) {
     log.warn('Commonplace mirror after commit failed (non-fatal)', {
       jobType,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
 }
@@ -266,7 +267,7 @@ export async function digestBucketsDeletedByWrites(
     log.debug('Resolved digest buckets a batch deletes', { deletedIds: ids.length, digests: rows.length })
   } catch (error) {
     log.debug('Digest bucket lookup before commit failed; no mirror refresh', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
   return buckets

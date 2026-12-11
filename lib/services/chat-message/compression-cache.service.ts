@@ -22,6 +22,7 @@ import {
   applyContextCompression,
   CompressibleMessage,
 } from '@/lib/chat/context/compression'
+import { getErrorMessage, toError } from '@/lib/error-utils'
 
 /**
  * Build cache key — per-participant in multi-char chats, per-chat in single-char
@@ -196,7 +197,7 @@ async function persistToDatabase(
       logger.error('[CompressionCache] Failed to persist to database', {
         chatId,
         participantId,
-      }, error instanceof Error ? error : undefined)
+      }, toError(error))
       // Don't throw - persistence failure shouldn't break the flow
     }
   })
@@ -245,7 +246,7 @@ async function loadFromDatabase(chatId: string, participantId?: string): Promise
     logger.error('[CompressionCache] Failed to load from database', {
       chatId,
       participantId,
-    }, error instanceof Error ? error : undefined)
+    }, toError(error))
     return null
   }
 }
@@ -285,7 +286,7 @@ async function clearFromDatabase(chatId: string, participantId?: string): Promis
       logger.error('[CompressionCache] Failed to clear from database', {
         chatId,
         participantId,
-      }, error instanceof Error ? error : undefined)
+      }, toError(error))
     }
   })
 }
@@ -378,13 +379,13 @@ export function triggerAsyncCompression(options: AsyncCompressionOptions): void 
       logger.error('[CompressionCache] Async pre-compression failed', {
         chatId,
         participantId,
-      }, error instanceof Error ? error : undefined)
+      }, toError(error))
 
       // Return a "not applied" result instead of throwing
       // This ensures the promise resolves, avoiding unhandled rejections
       const failureResult: ContextCompressionResult = {
         compressionApplied: false,
-        warnings: [`Compression failed: ${error instanceof Error ? error.message : 'Unknown error'}`],
+        warnings: [`Compression failed: ${getErrorMessage(error)}`],
       }
 
       // Update cache with failure result instead of deleting

@@ -59,6 +59,7 @@ import type { AdmissionAction, AdmissionOutcome, AdmissionRow, AdmissionTrace } 
 import { processSingleton } from '@/lib/utils/process-singleton'
 import { createKeyedLock } from '@/lib/utils/keyed-lock'
 import { isJobChild } from '@/lib/process/runtime'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const log = logger.child({ module: 'memory:admission' })
 
@@ -290,7 +291,7 @@ async function patchChildIndex(characterId: string, entries: IndexEntry[]): Prom
   } catch (error) {
     log.debug('Could not patch the job child\'s memory index cache', {
       characterId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
 }

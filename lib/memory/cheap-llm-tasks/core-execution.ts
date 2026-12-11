@@ -387,7 +387,7 @@ async function sendToProvider(
       durationMs,
     }).catch(err => {
       logger.warn('Failed to log cheap LLM call', {
-        error: err instanceof Error ? err.message : String(err)
+        error: getErrorMessage(err)
       })
     })
   }

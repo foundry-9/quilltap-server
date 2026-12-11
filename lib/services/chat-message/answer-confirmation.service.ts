@@ -34,6 +34,7 @@ import { isUserDrivenSeat } from '@/lib/chat/turn-manager/utils'
 import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override'
 import { resolveChatSetting } from '@/lib/settings/chat-ladder'
 import type { ToolMessage } from './types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('AnswerConfirmation')
 
@@ -364,7 +365,7 @@ export async function runAnswerConfirmation(
     )
   } catch (error) {
     logger.warn('Answer confirmation check failed/timed out; marking unverified', {
-      chatId, error: error instanceof Error ? error.message : String(error),
+      chatId, error: getErrorMessage(error),
     })
     return { confirmed: null, revised: false, notes: null, revisedContent: null }
   }
@@ -437,7 +438,7 @@ export async function runAnswerConfirmation(
     )
   } catch (error) {
     logger.warn('Answer re-affirmation failed/timed out; marking unverified', {
-      chatId, error: error instanceof Error ? error.message : String(error),
+      chatId, error: getErrorMessage(error),
     })
     return { confirmed: null, revised: false, notes: discrepancies, revisedContent: null }
   }

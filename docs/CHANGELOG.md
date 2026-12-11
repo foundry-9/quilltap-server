@@ -6,6 +6,12 @@
 
 > **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
 
+#### The error-message codemod, part 12b (S11.P12)
+
+- Changed: the same rewrite in `lib/services`, `lib/memory`, `lib/tools` and `lib/background-jobs`: 328 sites in 152 files (249 `String(e)` fallbacks, 47 literal fallbacks such as `getErrorMessage(error, 'Analysis failed')`, 32 logger arguments). Where a literal fallback was shown, a thrown string now shows that string instead of the fallback.
+- Internal: the `error-message` baseline loses those 152 files (923 sites in 423 files left).
+- Tests: `external-prompt-generator.test.ts` expects the thrown string for a non-`Error` throw, and keeps the "Generation failed" case for a thrown object with no message.
+
 #### The error-message codemod, part 12a (S11.P12)
 
 - Changed: in `lib/database`, `lib/startup`, `lib/backup`, `lib/import` and `lib/export`, caught errors are described through `getErrorMessage` and handed to the logger through `toError` (`lib/error-utils.ts`), by `scripts/codemods/error-message.ts`: 286 sites in 79 files (283 `String(e)` fallbacks, 3 logger arguments). A thrown `Error` reads as before. A thrown `null` or `undefined` now reads "Unknown error", a plain object with a string `message` reads that message instead of "[object Object]", and a non-`Error` value now reaches the logger's error field instead of being dropped.

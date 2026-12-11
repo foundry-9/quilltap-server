@@ -65,6 +65,7 @@ import type {
   TurnToolMode,
 } from './types'
 import type { ResolvedConciergePolicy } from '@/lib/concierge/resolver'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('PrimaryStream')
 
@@ -123,7 +124,7 @@ export function makePreservePartialOnError(
     }
     partialPreserved = true
     const { toolMessages, generatedImagePaths } = getToolArtifacts?.() ?? { toolMessages: [], generatedImagePaths: [] }
-    const errorReason = error instanceof Error ? error.message : String(error)
+    const errorReason = getErrorMessage(error)
     const normalizedPartial = normalizeContentBlockFormat(streaming.fullResponse)
     const cleanedPartial = opts.seatNames
       ? stripCharacterNamePrefix(normalizedPartial, opts.seatNames.ownTerms[0], opts.seatNames.ownTerms.slice(1))
@@ -181,7 +182,7 @@ export function makePreservePartialOnError(
       logger.error('Failed to persist partial streamed response', {
         chatId,
         characterId: character.id,
-        error: persistError instanceof Error ? persistError.message : String(persistError),
+        error: getErrorMessage(persistError),
         originalError: errorReason,
       })
     }
@@ -324,7 +325,7 @@ export async function runPrimaryStream(opts: RunPrimaryStreamOptions): Promise<P
         provider: streaming.effectiveProfile.provider,
         model: streaming.effectiveProfile.modelName,
         toolCount: actualTools.length,
-        error: streamingError instanceof Error ? streamingError.message : String(streamingError),
+        error: getErrorMessage(streamingError),
       })
       recordNativeToolRefusal({
         provider: streaming.effectiveProfile.provider,
@@ -348,7 +349,7 @@ export async function runPrimaryStream(opts: RunPrimaryStreamOptions): Promise<P
         provider: streaming.effectiveProfile.provider,
         model: streaming.effectiveProfile.modelName,
         attachmentCount: attachedFiles.length,
-        error: streamingError instanceof Error ? streamingError.message : String(streamingError),
+        error: getErrorMessage(streamingError),
       })
 
       const recoveryResult = await attemptRequestLimitRecovery({

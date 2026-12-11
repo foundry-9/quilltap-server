@@ -26,6 +26,7 @@ import { isHumanoid, pickPhysicalDescription } from '@/lib/characters/physical-d
 import { loadOutwardCast, ROOM_VIEWER, type OutwardCharacter } from '@/lib/characters/outward';
 import { getInstanceSettings } from '@/lib/instance-settings';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('SceneStateTrackingHandler');
 
@@ -162,7 +163,7 @@ export async function handleSceneStateTracking(job: BackgroundJob): Promise<void
       logger.warn('[SceneStateTracking] Content pre-classification failed, using standard provider', {
         jobId: job.id,
         chatId: payload.chatId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -216,7 +217,7 @@ export async function handleSceneStateTracking(job: BackgroundJob): Promise<void
       logger.warn('[SceneStateTracking] Failed to load equipped wardrobe for character', {
         jobId: job.id,
         characterId: char!.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
 

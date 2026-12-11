@@ -52,6 +52,7 @@ import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { QuilltapExport } from '@/lib/export/types';
 import { isCharacterAuthoredMessage } from '@/lib/chat/chat-activity';
 import type { ChatEvent } from '@/lib/schemas/types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 // ============================================================================
 // Types
@@ -984,7 +985,7 @@ export async function runAIImportStreaming(
           snippet: (analysis.characterName as string) || 'Analysis complete',
         });
       } catch (error) {
-        const msg = error instanceof Error ? error.message : 'Analysis failed';
+        const msg = getErrorMessage(error, 'Analysis failed');
         errors.analyzing = msg;
         onProgress({ type: 'step_error', step: 'analyzing', error: msg });
         logger.warn('[AIImport] Analysis step failed (non-fatal)', { error: msg });
@@ -1013,7 +1014,7 @@ export async function runAIImportStreaming(
           snippet: stepResults.character_basics?.name || 'Basics generated',
         });
       } catch (error) {
-        const msg = error instanceof Error ? error.message : 'Character basics failed';
+        const msg = getErrorMessage(error, 'Character basics failed');
         errors.character_basics = msg;
         onProgress({ type: 'step_error', step: 'character_basics', error: msg });
         logger.error('[AIImport] Character basics step failed', { error: msg });
@@ -1050,7 +1051,7 @@ export async function runAIImportStreaming(
           snippet: getSnippet(stepResults.first_message?.firstMessage || ''),
         });
       } catch (error) {
-        const msg = error instanceof Error ? error.message : 'First message failed';
+        const msg = getErrorMessage(error, 'First message failed');
         errors.first_message = msg;
         onProgress({ type: 'step_error', step: 'first_message', error: msg });
         logger.warn('[AIImport] First message step failed (non-fatal)', { error: msg });
@@ -1074,7 +1075,7 @@ export async function runAIImportStreaming(
           snippet: `${stepResults.system_prompts?.length || 0} prompt(s) generated`,
         });
       } catch (error) {
-        const msg = error instanceof Error ? error.message : 'System prompts failed';
+        const msg = getErrorMessage(error, 'System prompts failed');
         errors.system_prompts = msg;
         onProgress({ type: 'step_error', step: 'system_prompts', error: msg });
         logger.warn('[AIImport] System prompts step failed (non-fatal)', { error: msg });
@@ -1103,7 +1104,7 @@ export async function runAIImportStreaming(
           snippet: getSnippet(stepResults.physical_descriptions?.shortPrompt || ''),
         });
       } catch (error) {
-        const msg = error instanceof Error ? error.message : 'Physical descriptions failed';
+        const msg = getErrorMessage(error, 'Physical descriptions failed');
         errors.physical_descriptions = msg;
         onProgress({ type: 'step_error', step: 'physical_descriptions', error: msg });
         logger.warn('[AIImport] Physical descriptions step failed (non-fatal)', { error: msg });
@@ -1128,7 +1129,7 @@ export async function runAIImportStreaming(
           snippet: `${stepResults.wardrobe_items.length} wardrobe item(s) generated`,
         });
       } catch (error) {
-        const msg = error instanceof Error ? error.message : 'Wardrobe items failed';
+        const msg = getErrorMessage(error, 'Wardrobe items failed');
         errors.wardrobe_items = msg;
         onProgress({ type: 'step_error', step: 'wardrobe_items', error: msg });
         logger.warn('[AIImport] Wardrobe items step failed (non-fatal)', { error: msg });
@@ -1157,7 +1158,7 @@ export async function runAIImportStreaming(
           snippet: describeGeneratedProperties(props, 'pronouns not derivable — left blank'),
         });
       } catch (error) {
-        const msg = error instanceof Error ? error.message : 'Properties extraction failed';
+        const msg = getErrorMessage(error, 'Properties extraction failed');
         errors.pronouns = msg;
         onProgress({ type: 'step_error', step: 'pronouns', error: msg });
         logger.warn('[AIImport] Properties step failed (non-fatal)', { error: msg });
@@ -1181,7 +1182,7 @@ export async function runAIImportStreaming(
           snippet: `${stepResults.memories?.length || 0} memories generated`,
         });
       } catch (error) {
-        const msg = error instanceof Error ? error.message : 'Memories failed';
+        const msg = getErrorMessage(error, 'Memories failed');
         errors.memories = msg;
         onProgress({ type: 'step_error', step: 'memories', error: msg });
         logger.warn('[AIImport] Memories step failed (non-fatal)', { error: msg });
@@ -1205,7 +1206,7 @@ export async function runAIImportStreaming(
           snippet: stepResults.chats?.title || 'Chat generated',
         });
       } catch (error) {
-        const msg = error instanceof Error ? error.message : 'Chat generation failed';
+        const msg = getErrorMessage(error, 'Chat generation failed');
         errors.chats = msg;
         onProgress({ type: 'step_error', step: 'chats', error: msg });
         logger.warn('[AIImport] Chats step failed (non-fatal)', { error: msg });
@@ -1233,7 +1234,7 @@ export async function runAIImportStreaming(
         snippet: `${charName} assembled`,
       });
     } catch (error) {
-      const msg = error instanceof Error ? error.message : 'Assembly failed';
+      const msg = getErrorMessage(error, 'Assembly failed');
       errors.assembly = msg;
       onProgress({ type: 'step_error', step: 'assembly', error: msg });
       logger.error('[AIImport] Assembly step failed', { error: msg });
@@ -1356,7 +1357,7 @@ Return ONLY a JSON object with the same section keys (${Object.keys(sectionsToRe
             });
           }
         } catch (error) {
-          const msg = error instanceof Error ? error.message : 'Repair failed';
+          const msg = getErrorMessage(error, 'Repair failed');
           onProgress({ type: 'step_error', step: 'repair', error: msg });
           logger.warn('[AIImport] Repair attempt error', { attempt: attempt + 1, error: msg });
         }
@@ -1391,7 +1392,7 @@ Return ONLY a JSON object with the same section keys (${Object.keys(sectionsToRe
       errors: Object.keys(errors).length > 0 ? errors : undefined,
     });
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : 'AI import failed';
+    const errorMessage = getErrorMessage(error, 'AI import failed');
     logger.error('[AIImport] Streaming generation failed', { error: errorMessage });
     onProgress({
       type: 'done',

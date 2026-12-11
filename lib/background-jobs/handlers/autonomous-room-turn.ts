@@ -48,6 +48,7 @@ import {
 } from './autonomous-room-announce';
 import { getInstanceSettings } from '@/lib/instance-settings';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const HANDLER = 'background-jobs.autonomous-room-turn';
 
@@ -666,7 +667,7 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
     });
     turnSucceeded = true;
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : String(error);
+    const errorMessage = getErrorMessage(error);
     logger.error('Autonomous-room turn: handleSendMessage failed', {
       context: HANDLER, chatId, runId, respondingParticipantId, error: errorMessage,
     });
@@ -918,7 +919,7 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
     } catch (error) {
       logger.warn('Autonomous-room turn: context-summary fold failed (continuing)', {
         context: HANDLER, chatId, runId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }

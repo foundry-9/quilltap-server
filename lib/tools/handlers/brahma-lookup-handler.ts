@@ -47,6 +47,7 @@ import { resolveCharacterRef, type CharacterMatch } from '@/lib/research/charact
 import { storeAddress, storeOutline } from '@/lib/research/outline'
 import { CONVERSATION_CHAT_TYPES, resolveConversationRef } from '@/lib/research/conversations'
 import { capRecords, containsAll, searchTerms } from '@/lib/research/text'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('BrahmaLookup')
 
@@ -142,7 +143,7 @@ async function loadChats(ids: Iterable<string>): Promise<Map<string, ChatMetadat
     } catch (error) {
       logger.debug('Chat lookup failed while labelling results', {
         chatId: id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }
@@ -285,7 +286,7 @@ export async function executeLookupCharacterTool(
       hint: 'For facts not in these fields (an age when there is no birthday, a date, an event), use lookup_memories with character set to this one, then lookup_messages.',
     }
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
+    const message = getErrorMessage(error)
     logger.warn('lookup_character failed', { userId: context.userId, error: message })
     return { success: false, error: `lookup_character failed: ${message}` }
   }
@@ -383,7 +384,7 @@ export async function executeLookupMemoriesTool(
       (n) => `${n} more memories left out for length; lower \`limit\` or narrow with \`character\` / \`about\`.`,
     )
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
+    const message = getErrorMessage(error)
     logger.warn('lookup_memories failed', { userId: context.userId, error: message })
     return { success: false, error: `lookup_memories failed: ${message}` }
   }
@@ -588,7 +589,7 @@ export async function executeLookupMessagesTool(
       (n) => `${n} more hits left out for length; lower \`limit\` or use group_by: "conversation".`,
     )
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
+    const message = getErrorMessage(error)
     logger.warn('lookup_messages failed', { userId: context.userId, error: message })
     return { success: false, error: `lookup_messages failed: ${message}` }
   }
@@ -660,7 +661,7 @@ export async function executeReadMessagesTool(
       })),
     }
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
+    const message = getErrorMessage(error)
     logger.warn('read_messages failed', { userId: context.userId, error: message })
     return { success: false, error: `read_messages failed: ${message}` }
   }

@@ -60,6 +60,7 @@ import { isPhotosRelativePath } from '@/lib/photos/photos-paths';
 import { parseMountBlobStorageKey } from '@/lib/file-storage/mount-blob-key';
 import type { ChatMetadata, FileEntry } from '@/lib/schemas/types';
 import { resolveStaleChatDays, retentionCutoff } from './retention-constants';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const moduleLogger = logger.child({ module: 'maintenance.collapse-stale-chat-assets' });
 
@@ -335,7 +336,7 @@ export async function collapseStaleChatAssets(
     (chat, error) => {
       moduleLogger.warn('Failed to collapse stale chat — continuing', {
         chatId: chat.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     },
   );

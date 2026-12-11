@@ -41,6 +41,7 @@ import { themeLookupTokensToolInputSchema } from '../theme-lookup-tokens-tool'
 import { themeLookupHooksToolInputSchema } from '../theme-lookup-hooks-tool'
 import { themeCheckContrastToolInputSchema } from '../theme-check-contrast-tool'
 import { themeProposeToolInputSchema } from '../theme-propose-tool'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('ThemeAssistTools')
 
@@ -84,7 +85,7 @@ async function loadConversationDraft(context: ThemeAssistToolContext): Promise<D
     logger.error('Failed to read the conversation\'s theme draft', {
       chatId: context.chatId,
       draftId: chat.themeDraftId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return { ok: false, error: 'The draft could not be read just now.' }
   }

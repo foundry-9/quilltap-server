@@ -27,6 +27,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger'
 import { usageCategoryOf, type LLMLogType } from '@/lib/schemas/llm-log.types'
 import { tallyTokens, type UsageTally } from '@/lib/llm/profile-usage'
 import { estimateCallCost } from './cost-estimation.service'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('usage-accounting')
 
@@ -127,7 +128,7 @@ export async function accountLLMCall(call: AccountableCall): Promise<void> {
       type: call.type,
       connectionProfileId: call.connectionProfileId ?? null,
       chatId: call.chatId ?? null,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
 }

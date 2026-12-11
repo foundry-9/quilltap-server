@@ -31,6 +31,7 @@ import {
 import { buildWardrobeReadFailure, buildWardrobeReadOutput } from './wardrobe-read-handler';
 import { formatWardrobeToolImageLine, maybeQueueWardrobeToolImage } from '@/lib/wardrobe/tool-image-generation';
 import { normalizePronounGuidance } from '@/lib/wardrobe/pronoun-guidance';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 /** Whether a patch changes what a picture of the item would show. */
 function patchChangesLook(item: WardrobeItem, patch: Partial<WardrobeItem>): boolean {
@@ -148,9 +149,9 @@ export async function executeWardrobeUpdateTool(
       userId: context.userId,
       chatId: context.chatId,
       characterId: context.characterId,
-    }, error instanceof Error ? error : undefined);
+    }, toError(error));
     return buildWardrobeReadFailure(
-      error instanceof Error ? error.message : 'Unknown error during wardrobe update',
+      getErrorMessage(error, 'Unknown error during wardrobe update'),
     );
   }
 }

@@ -14,6 +14,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import { enqueueEmbeddingGenerate } from '../queue-service';
 import { laneOfJob } from '../job-lanes';
 import type { ConversationRenderPayload } from '../queue-service';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('ConversationRenderHandler');
 
@@ -116,7 +117,7 @@ export async function handleConversationRender(job: BackgroundJob): Promise<void
       logger.warn('[ConversationRender] Failed to enqueue embedding, continuing', {
         jobId: job.id,
         chatId: payload.chatId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }

@@ -58,6 +58,7 @@ import {
 import { normalizeToolCallSignature, type ResearchLoopGuard } from '@/lib/services/console-engine/loop-guard'
 import { profileParams } from '@/lib/llm/cheap-llm'
 import { extractFinishReason } from '@/lib/llm/extract-finish-reason'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('ToolLoopCore')
 
@@ -279,7 +280,7 @@ export function submitFinalResponseText(value: unknown, fallback: string): strin
       if (typeof json === 'string' && json.length > 0) return json
     } catch (error) {
       logger.debug('submit_final_response response could not be written out as JSON; using the prose', {
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
     return fallback

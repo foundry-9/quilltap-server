@@ -47,6 +47,7 @@ import {
   type TextUnderstudy,
 } from './understudy'
 import type { InstanceSettings } from '@/lib/instance-settings'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('ConciergeRetryUncensored')
 
@@ -148,7 +149,7 @@ export async function resolveTextRetryUnderstudy(opts: {
       logger.debug('Could not resolve the responder profile to exclude from the retry', {
         chatId: chat.id,
         messageId: targetMessage.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }
@@ -159,7 +160,7 @@ export async function resolveTextRetryUnderstudy(opts: {
     logger.debug('Could not list connection profiles to exclude the answering model from the retry', {
       chatId: chat.id,
       messageId: targetMessage.id,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
 
@@ -215,7 +216,7 @@ export async function resolveImageRetryUnderstudy(opts: {
     } catch (error) {
       logger.debug('Could not list image profiles to exclude the answering model from the retry', {
         chatId: chat.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }

@@ -41,6 +41,7 @@ import {
 } from '@/lib/services/markdown-postprocess';
 import { linkifyBareQtapUris } from '@/lib/chat/qtap-linkify';
 import { logger } from '@/lib/logger';
+import { toError } from '@/lib/error-utils';
 
 // Re-export the shared helpers so existing importers keep working. The HTML
 // post-processing functions live in markdown-postprocess.ts (import-safe under
@@ -196,7 +197,7 @@ export async function renderMarkdownToHtml(
     // Note: We don't add the outer container class here - the client handles that
     return html;
   } catch (error) {
-    logger.error('[MarkdownRenderer] Failed to render markdown', { contentLength: content.length }, error instanceof Error ? error : undefined);
+    logger.error('[MarkdownRenderer] Failed to render markdown', { contentLength: content.length }, toError(error));
     // Fall back to returning escaped content as plain text
     return `<p>${escapeHtml(content)}</p>`;
   }

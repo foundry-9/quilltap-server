@@ -35,6 +35,7 @@ import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { getRawLLMLogsDatabase } from '@/lib/database/backends/sqlite/llm-logs-client';
 import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
 import { runSqlToolInputSchema, type RunSqlOutput } from '../run-sql-tool';
+import { getErrorMessage } from '@/lib/error-utils';
 
 // Deliberately no "Oracle" in the logger context — see the spec naming note.
 const sqlLogger = logger.child({ context: 'BrahmaSql' });
@@ -289,7 +290,7 @@ function withheldTableRejection(db: DatabaseType, sql: string, database: SqlData
   } catch (error) {
     sqlLogger.debug('run_sql withheld-table inspection failed; refusing', {
       database,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return WITHHELD_TABLE_REFUSAL;
   }
@@ -528,7 +529,7 @@ export async function executeRunSqlTool(
   try {
     stmt = db.prepare(sql);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = getErrorMessage(error);
     sqlLogger.debug('run_sql prepare failed', {
       userId: context.userId,
       database,
@@ -565,7 +566,7 @@ export async function executeRunSqlTool(
   try {
     rawRows = stmt.reader ? (stmt.all() as Array<Record<string, unknown>>) : [];
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = getErrorMessage(error);
     sqlLogger.debug('run_sql execution failed', {
       userId: context.userId,
       database,

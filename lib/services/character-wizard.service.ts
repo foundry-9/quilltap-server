@@ -48,6 +48,7 @@ import type { FileAttachment } from '@/lib/llm/base';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { DEFAULT_CHARACTER_KIND, resolveCharacterKind, type CharacterKind } from '@/lib/characters/kind';
 import { fitPhysicalPrompt } from '@/lib/characters/physical-description-limits';
+import { getErrorMessage } from '@/lib/error-utils';
 
 // ============================================================================
 // Types
@@ -716,7 +717,7 @@ async function resolveWizardCharacterKind(
   } catch (error) {
     logger.warn('[CharacterWizard] Could not read the character; writing for the default kind', {
       characterId: request.characterId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return DEFAULT_CHARACTER_KIND;
   }
@@ -821,7 +822,7 @@ async function generateWizardFields(
 
     const fail = (error: unknown): void => {
       if (failure !== undefined) return;
-      failure = error instanceof Error ? error.message : 'Generation failed';
+      failure = getErrorMessage(error, 'Generation failed');
       errors[field] = failure;
       onProgress?.({ type: 'field_error', field, error: failure });
       logger.error(`[CharacterWizard] Failed to generate field: ${field}`, { error: failure });
@@ -1068,7 +1069,7 @@ export async function runCharacterWizardStreaming(
 
         onProgress({ type: 'field_complete', field: 'name', snippet: getSnippet(generatedName) });
       } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : 'Generation failed';
+        const errorMessage = getErrorMessage(error, 'Generation failed');
         errors.name = errorMessage;
         onProgress({ type: 'field_error', field: 'name', error: errorMessage });
         logger.error('[CharacterWizard] Failed to generate field: name', { error: errorMessage });
@@ -1124,7 +1125,7 @@ export async function runCharacterWizardStreaming(
       errors: Object.keys(errors).length > 0 ? errors : undefined,
     });
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : 'Generation failed';
+    const errorMessage = getErrorMessage(error, 'Generation failed');
     logger.error('[CharacterWizard] Streaming generation failed', { error: errorMessage });
     onProgress({ type: 'done', error: errorMessage, fullContent: {}, errors: { _fatal: errorMessage } });
   }

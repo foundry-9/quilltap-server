@@ -42,6 +42,7 @@ import { admissionInserted, supersedeStaleMemories, type StaleMove } from '../ad
 import { memoryEventStamp } from '../time'
 import type { ExtractionContext } from './context'
 import type { AdmittedCandidate, PassResult } from './run'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const log = logger.child({ module: 'memory:extraction:staleness' })
 
@@ -307,7 +308,7 @@ export async function reviewStaleness(ctx: ExtractionContext, result: PassResult
       })
     }
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
+    const message = getErrorMessage(error)
     result.debugLogs.push(`[Memory] Staleness review failed: ${message}`)
     log.warn('Staleness review failed; the pass stands', { chatId: ctx.chat.id, error: message })
   }

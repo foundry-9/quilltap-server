@@ -48,6 +48,7 @@ import { isParticipantPresent } from '@/lib/schemas/chat.types';
 import type { LibrarianActorOrigin } from '@/lib/services/librarian-notifications/writer';
 import type { TieredMountPool } from '@/lib/mount-index/tiered-mount-pool';
 import { isJobChild } from '@/lib/process/runtime';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export const logger = createServiceLogger('DocEdit:Handler');
 
@@ -238,7 +239,7 @@ export async function actingCharacterIsOpaqueToVaults(
   } catch (err) {
     logger.warn('systemTransparency lookup failed; defaulting to opaque', {
       characterId: context.characterId,
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
     return true;
   }
@@ -510,7 +511,7 @@ async function refreshOwnIdentityStacks(characterId: string, relativePath: strin
     logger.warn('Could not rebuild identity stacks after an own managed-file write', {
       characterId,
       relativePath,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 }
@@ -779,7 +780,7 @@ export async function resolveGeneralStoreMount(): Promise<OfficialProjectMount |
     return { id: mp.id, name: mp.name, basePath: mp.basePath, mountType: mp.mountType };
   } catch (err) {
     logger.warn('Failed to resolve the Quilltap General store', {
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
     return null;
   }

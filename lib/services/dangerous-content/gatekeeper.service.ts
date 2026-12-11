@@ -301,7 +301,7 @@ async function classifyWithModerationProvider(
     durationMs: moderationDurationMs,
   }).catch(err => {
     logger.warn('[Gatekeeper] Failed to log moderation provider call', {
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     })
   })
 
@@ -429,7 +429,7 @@ async function runClassification(
         durationMs: Date.now() - classificationStartedAt,
       }).catch(err => {
         logger.warn('[Gatekeeper] Failed to log classification call', {
-          error: err instanceof Error ? err.message : String(err),
+          error: getErrorMessage(err),
         })
       })
     }

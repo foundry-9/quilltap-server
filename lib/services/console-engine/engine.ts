@@ -53,6 +53,7 @@ import { researchGuardFor } from './loop-guard'
 import type { ConsolePersona, ConsoleRepos, ConsoleTurnPlanBase } from './persona'
 import { profileAllowsTools } from './tool-profile'
 import { getInstanceSettings } from '@/lib/instance-settings'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('ConsoleEngine')
 
@@ -204,12 +205,12 @@ export async function runConsoleTurn<Plan extends ConsoleTurnPlanBase>(
         logger.error('Console message error', {
           persona: persona.label,
           chatId,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         })
         try {
           safeEnqueue(controller, encodeErrorEvent(
             encoder,
-            error instanceof Error ? error.message : 'Failed to process message',
+            getErrorMessage(error, 'Failed to process message'),
             'fatal_error',
             ''
           ))
@@ -580,13 +581,13 @@ async function triggerAsyncTasks(
     }).catch(error => {
       logger.warn('Failed to trigger context summary check', {
         chatId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     })
   } catch (error) {
     logger.warn('Failed to trigger async tasks', {
       chatId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
 }

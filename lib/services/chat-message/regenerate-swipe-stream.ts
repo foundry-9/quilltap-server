@@ -26,6 +26,7 @@ import {
 } from './streaming.service'
 import { sseStreamResponse } from './request-helpers'
 import { encodeFrame } from '@/lib/chat/stream-frames'
+import { getErrorMessage, toError } from '@/lib/error-utils'
 
 export function streamSwipeRegeneration(
   options: Omit<RegenerateSwipeOptions, 'onProgress'>,
@@ -53,7 +54,7 @@ export function streamSwipeRegeneration(
         logger.error(
           `${logContext} Streaming swipe generation failed`,
           { messageId: options.targetMessage.id, chatId: options.chat.id },
-          error instanceof Error ? error : undefined
+          toError(error)
         )
         safeEnqueue(
           controller,
@@ -61,7 +62,7 @@ export function streamSwipeRegeneration(
             encoder,
             'Failed to generate alternative response',
             'regenerate_failed',
-            error instanceof Error ? error.message : String(error)
+            getErrorMessage(error)
           )
         )
       } finally {

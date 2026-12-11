@@ -24,6 +24,7 @@ import {
 } from '@/lib/file-storage/conversation-summary-vault-bridge';
 import { logger } from '@/lib/logger';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export async function handleRegenerateConversationSummaries(job: BackgroundJob): Promise<void> {
   const repos = getRepositories();
@@ -63,7 +64,7 @@ export async function handleRegenerateConversationSummaries(job: BackgroundJob):
       failed++;
       logger.warn('[RegenerateConversationSummaries] Failed to re-mirror a chat summary', {
         chatId: chat.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }

@@ -27,6 +27,7 @@ import type { SearchProviderPlugin } from '@quilltap/plugin-sdk'
 import { getRepositories } from '@/lib/repositories/factory'
 import { getWebSearchSettings } from '@/lib/instance-settings'
 import { chatSettingCandidates } from '@/lib/settings/chat-ladder'
+import { getErrorMessage, toError } from '@/lib/error-utils'
 
 /** How long one provider search may take before the tool call gives up on it. */
 const WEB_SEARCH_TIMEOUT_MS = 30_000
@@ -308,7 +309,7 @@ async function readSelections(scope: WebSearchScope): Promise<SearchResolution['
       logger.warn('Could not read the chat\'s web search provider; ignoring it', {
         userId: scope.userId,
         chatId: scope.chatId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }
@@ -322,7 +323,7 @@ async function readSelections(scope: WebSearchScope): Promise<SearchResolution['
       logger.warn('Could not read the project\'s web search provider; ignoring it', {
         userId: scope.userId,
         projectId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }
@@ -334,7 +335,7 @@ async function readSelections(scope: WebSearchScope): Promise<SearchResolution['
   } catch (error) {
     logger.warn('Could not read the instance web search provider; ignoring it', {
       userId: scope.userId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
 
@@ -406,7 +407,7 @@ function createKeyLookup(): (providerName: string) => Promise<string | null> {
     try {
       return await getRepositories().connections.getApiKeys()
     } catch (error) {
-      logger.error('Failed to retrieve API keys for search providers', error instanceof Error ? error : undefined)
+      logger.error('Failed to retrieve API keys for search providers', toError(error))
       return null
     }
   }
@@ -511,7 +512,7 @@ export async function executeWebSearchTool(
         }
         failure = providerResult.error ?? 'Search provider returned an error'
       } catch (error) {
-        failure = error instanceof Error ? error.message : String(error)
+        failure = getErrorMessage(error)
       }
 
       logger.warn('Web search provider failed; trying the next one', {
@@ -538,10 +539,10 @@ export async function executeWebSearchTool(
       query,
     }
   } catch (error) {
-    logger.error('Web search tool execution failed', { userId: context.userId }, error instanceof Error ? error : undefined)
+    logger.error('Web search tool execution failed', { userId: context.userId }, toError(error))
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Unknown error during web search',
+      error: getErrorMessage(error, 'Unknown error during web search'),
       totalFound: 0,
       query: typeof input === 'object' && input !== null && 'query' in input
         ? String((input as Record<string, unknown>).query)
@@ -686,7 +687,7 @@ export function formatWebSearchResults(results: WebSearchResult[], providerName?
     } catch (error) {
       logger.warn('Search provider formatResults failed, using built-in formatter', {
         provider: provider.metadata.providerName,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }

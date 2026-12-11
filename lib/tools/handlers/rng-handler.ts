@@ -17,6 +17,7 @@ import {
 import { secureRandomInt, rollDice, flipCoin } from '@/lib/pascal/dice';
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 /**
  * Context required for RNG tool execution
@@ -216,7 +217,7 @@ export async function executeRngTool(
       error: 'Unknown RNG type',
     };
   } catch (error) {
-    logger.error('RNG tool execution failed', { userId: context.userId, chatId: context.chatId }, error instanceof Error ? error : undefined);
+    logger.error('RNG tool execution failed', { userId: context.userId, chatId: context.chatId }, toError(error));
     return {
       success: false,
       type: typeof input === 'object' && input !== null && 'type' in input
@@ -224,7 +225,7 @@ export async function executeRngTool(
         : 6,
       rollCount: 0,
       results: [],
-      error: error instanceof Error ? error.message : 'Unknown error during RNG execution',
+      error: getErrorMessage(error, 'Unknown error during RNG execution'),
     };
   }
 }

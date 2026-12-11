@@ -23,6 +23,7 @@ import {
   validateHelpSearchInput,
 } from '../help-search-tool'
 import { truncateText } from '@/lib/utils/truncate-text'
+import { getErrorMessage, toError } from '@/lib/error-utils'
 
 /**
  * Character budgets for the context block handed to the model.
@@ -176,7 +177,7 @@ export async function executeHelpSearchTool(
       logger.warn('Semantic help search failed, falling back to keyword search', {
         context: 'help-search-handler',
         userId: context.userId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
       results = await keywordSearch(query, limit)
       searchMethod = 'keyword'
@@ -200,11 +201,11 @@ export async function executeHelpSearchTool(
     logger.error('Help search tool execution failed', {
       context: 'help-search-handler',
       userId: context.userId,
-    }, error instanceof Error ? error : undefined)
+    }, toError(error))
 
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Unknown error during help search',
+      error: getErrorMessage(error, 'Unknown error during help search'),
       totalFound: 0,
       query: typeof input === 'object' && input !== null && 'query' in input
         ? String((input as Record<string, unknown>).query)
