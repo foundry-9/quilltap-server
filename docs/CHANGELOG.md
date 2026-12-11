@@ -6,6 +6,10 @@
 
 > **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
 
+#### Docs: the 4.17.0 release notes draft
+
+- Added `docs/releases/4.17.0.md` as a draft (`draft: true`), current through stage 11a of the 4.17 refactor. Repairs counts 92 closed bugs, #620 included.
+
 #### The key file is written atomically; `restore-key` copes with a damaged key file (S3.P11)
 
 - Fixed: `quilltap.dbkey` was written in place, so a crash, a full disk or a power loss during a write could leave it empty or cut short, and the databases could not be opened until the key was restored (#562). Every write of the key file (first-run setup, storing the environment pepper, a passphrase change, the version stamp written at start-up, the legacy-flag clean-up on the server's start-up read, `quilltap instances restore-key` and its backup) now writes a temporary file beside it, sets it to exactly 0600, flushes it to disk, renames it over the key file and then flushes the folder where the platform allows. At every moment the key file is either the whole old file or the whole new one. A failed write removes the temporary file and leaves the old key file as it was.
