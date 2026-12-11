@@ -790,7 +790,7 @@ The body is `ImageProfileCreateSchema` (`lib/image-gen/image-profile-input.ts`),
 
 #### Generation
 
-In `POST /api/v1/images?action=generate`, `options.orientation` (`portrait` | `landscape` | `square`) asks for a shape rather than a size; `buildImageGenParams` (`lib/image-gen/params-builder.ts`) maps it onto the provider's own mechanism, and it outranks `size` and `aspectRatio`. The avatar picker sends `portrait`. The answer is `{ data, metadata }`, where `metadata` names the prompt, provider, model and count. When the provider fails or refuses and the Concierge paints nothing instead, the answer is `502` `Image generation failed: <the provider's reason>`.
+In `POST /api/v1/images?action=generate`, `profileId` names an image profile (from 4.17; before, it named a connection profile, whose text model was sent to the image provider). Its key comes through `resolveProfileApiKey`, so a provider that needs no key draws with `''`; a profile that needs a key and has none is a `400`, and so is a connection profile's id (the message says it is not an image profile) or an id that names no profile. The Concierge's pre-flight reroutes (an Unmoderated chat named by `chatId`, a prompt the pre-screen flags) and the post-hoc failover go to the uncensored image desk, as the other image-profile paths do. `options.orientation` (`portrait` | `landscape` | `square`) asks for a shape rather than a size; `buildImageGenParams` (`lib/image-gen/params-builder.ts`) maps it onto the provider's own mechanism, and it outranks `size` and `aspectRatio`. The avatar picker sends `portrait`. The answer is `{ data, metadata }`, where `metadata` names the prompt, provider, model and count. When the provider fails or refuses and the Concierge paints nothing instead, the answer is `502` `Image generation failed: <the provider's reason>`.
 
 #### Ids
 
@@ -1499,7 +1499,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `61fd0f154a12ce1538127241eee4a3a176ba16da261496bc63e6882651789350`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `b8649d37279f05ee17d62565142e1f40ce2b6516ab04387832d0cc3f3c2cd1ab`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -2258,7 +2258,7 @@ Connection profiles: an LLM provider, model, key and settings that chats and cha
 
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
-| GET | — | read | List connection profiles with their keys and tags; in sort order; `imageCapable=true` keeps image-capable ones |  | json |
+| GET | — | read | List connection profiles with their keys and tags; in sort order |  | json |
 | POST | — | write | Create a connection profile; 409 when the name is taken; 400 when a named key was saved for another provider |  | json |
 | POST | `auto-configure` | read | Suggest settings for an unsaved profile from catalogs, web search and the default LLM; calls the LLM provider |  | json |
 | POST | `reorder` | write | Set the sort index of several profiles at once |  | json |
@@ -2266,7 +2266,6 @@ Connection profiles: an LLM provider, model, key and settings that chats and cha
 | POST | `test-connection` | read | Test a provider, key and base URL, stored or unsaved (the provider door's chat probe; the app uses `POST /api/v1/models?action=probe`); calls the LLM provider | yes | json |
 | POST | `test-message` | read | Send a short test message with a given provider, model and stored key (the provider door's chat probe with a model); calls the LLM provider | yes | json |
 
-- `GET` query: `imageCapable` string
 - `POST ?action=auto-configure` body: `provider` string, required; `modelName` string, required; `baseUrl` string | null; `apiKeyId` string | null
 - `POST ?action=test-connection` body: `provider` string, required; `apiKeyId` string; `apiKey` string; `baseUrl` string
 - `POST ?action=test-message` body: `provider` string, required; `apiKeyId` string; `baseUrl` string; `modelName` string, required; `parameters` object
@@ -2725,7 +2724,7 @@ The bundled help documents the Guide shows and searches.
 |---|---|---|---|---|---|
 | GET | — | read | List image files with their tags and usage counts, optionally by tag; each entry's `id` is its link id, `fileId` its row id |  | json |
 | POST | — | write | Upload an image (multipart) or import one from a URL (JSON); answers with its link id |  | json |
-| POST | `generate` | write | Generate images with a connection profile and store them, answering with their link ids; calls the image provider, and the LLM provider to screen the prompt when the Concierge asks |  | json |
+| POST | `generate` | write | Generate images with an image profile (`profileId`; a connection profile id is a 400) and store them, answering with their link ids; calls the image provider, and the LLM provider to screen the prompt when the Concierge asks |  | json |
 
 - `GET` query: `tagId` string
 

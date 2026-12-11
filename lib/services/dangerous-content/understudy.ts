@@ -57,12 +57,6 @@ export interface TextUnderstudyLookup extends UnderstudyLookup {
    * attachment decision against whichever profile comes back.
    */
   turnAttachmentMimeTypes?: string[]
-  /**
-   * An extra eligibility test, applied to the explicit pick and the scan
-   * alike. The legacy image dialog uses it to keep to connection profiles
-   * whose provider can draw.
-   */
-  filter?: (profile: ConnectionProfile) => boolean
 }
 
 export interface TextUnderstudy {
@@ -127,14 +121,13 @@ function profileCanCarryTurn(profile: ConnectionProfile, mimeTypes: string[]): b
 export async function resolveUncensoredTextUnderstudy(
   lookup: TextUnderstudyLookup,
 ): Promise<TextUnderstudy | null> {
-  const { userId, conciergePolicy, exclude = [], turnAttachmentMimeTypes = [], filter } = lookup
+  const { userId, conciergePolicy, exclude = [], turnAttachmentMimeTypes = [] } = lookup
   const excluded = new Set(exclude)
   const repos = getRepositories()
 
   const eligible = (p: ConnectionProfile): boolean =>
     !excluded.has(p.id) &&
-    p.transport !== 'courier' &&
-    (filter ? filter(p) : true)
+    p.transport !== 'courier'
 
   try {
     const explicitId = conciergePolicy.desk.textProfileId

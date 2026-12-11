@@ -150,7 +150,7 @@ export interface ProfileKindDescriptor<P extends DefaultableProfile, C extends P
   afterWrite?: (write: { profile: P; before: P | null; input: C | U; ctx: RequestContext }) => Promise<Record<string, unknown> | void>;
   /** The list's order. */
   listOrder: (a: EnrichedProfileRow<P>, b: EnrichedProfileRow<P>) => number;
-  /** After the sort: query-string filters and per-row extras (connection `imageCapable`; image `sortByCharacter`; embedding stats). */
+  /** After the sort: query-string filters and per-row extras (image `sortByCharacter`; embedding stats). */
   listView?: (rows: EnrichedProfileRow<P>[], req: NextRequest, ctx: RequestContext) => Promise<unknown[]>;
   /** The answers' shapes (§5.4): a profile alone or under `profile`, and what a delete answers. */
   shapes: { single: 'wrapped' | 'flat'; deleted: Record<string, unknown> };

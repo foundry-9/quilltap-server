@@ -311,7 +311,7 @@ async function runScript(repos: {
   await call('connection POST create, two faults: foreign key and a taken name', cc.POST, 'POST', C, { name: 'alpha', provider: 'OPENAI', modelName: 'm', apiKeyId: ANTHROPIC_KEY })
   await call('connection POST create, second default', cc.POST, 'POST', C, { name: 'Theta', provider: 'ANTHROPIC', modelName: 'claude-y', isDefault: true, sortIndex: 40 })
   await call('connection GET list', cc.GET, 'GET', C)
-  await call('connection GET list, image-capable only', cc.GET, 'GET', `${C}?imageCapable=true`)
+  await call('connection GET list, imageCapable no longer filters', cc.GET, 'GET', `${C}?imageCapable=true`)
   await call('connection GET list, an unknown action', cc.GET, 'GET', `${C}?action=zzz`)
   await call('connection POST an unknown action', cc.POST, 'POST', `${C}?action=zzz`, {})
   await call('connection POST reorder', cc.POST, 'POST', `${C}?action=reorder`, { order: [{ id: alpha.profile.id, sortIndex: 9 }, { id: beta.profile.id, sortIndex: 8 }] })

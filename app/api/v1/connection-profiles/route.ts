@@ -1,7 +1,7 @@
 /**
  * Connection Profiles API v1 - Collection Endpoint
  *
- * GET /api/v1/connection-profiles - List profiles in sort order (`?imageCapable=true` keeps image-capable ones)
+ * GET /api/v1/connection-profiles - List profiles in sort order
  * POST /api/v1/connection-profiles - Create a profile
  * POST /api/v1/connection-profiles?action=test-connection - Test connection settings
  * POST /api/v1/connection-profiles?action=test-message - Send a test message

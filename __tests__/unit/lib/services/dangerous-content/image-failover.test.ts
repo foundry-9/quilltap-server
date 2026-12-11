@@ -231,6 +231,22 @@ describe('generateImageWithConciergeFailover', () => {
     }))
   })
 
+  it('a primary the Concierge sent the call to is labelled so on the trail', async () => {
+    const attempt = jest.fn(async (profile: ImageProfile) => {
+      if (profile.id === PRIMARY.id) throw refusal()
+      return 'picture'
+    })
+    const outcome = await generateImageWithConciergeFailover(
+      { profile: PRIMARY, apiKey: 'k' },
+      attempt,
+      { ...ctx(), primaryVia: 'concierge' },
+    )
+    expect(outcome.trail.map((a) => [a.profileName, a.profileKind, a.via, a.outcome])).toEqual([
+      ['House Painter', 'image', 'concierge', 'refused'],
+      ['Kestrel Studio', 'image', 'concierge', 'answered'],
+    ])
+  })
+
   it('refused, understudy refuses too → rethrow with the full trail', async () => {
     const attempt = jest.fn(async (profile: ImageProfile) => {
       if (profile.id === PRIMARY.id) throw refusal()
@@ -283,23 +299,6 @@ describe('generateImageWithConciergeFailover', () => {
     )
     expect(outcome.rerouted).toBe(true)
     expect(mockAnnounce).not.toHaveBeenCalled()
-  })
-
-  it('uses a caller-supplied understudy resolver and profile kind', async () => {
-    const custom = jest.fn(async (_exclude: string[]) => ({ profile: UNDERSTUDY, apiKey: 'sk-custom' }))
-    const attempt = jest.fn(async (profile: ImageProfile) => {
-      if (profile.id === PRIMARY.id) throw refusal()
-      return 'ok'
-    })
-    const outcome = await generateImageWithConciergeFailover(
-      { profile: PRIMARY, apiKey: 'k' },
-      attempt,
-      { ...ctx(), resolveUnderstudy: custom, profileKind: 'connection', primaryVia: 'concierge' },
-    )
-    expect(custom).toHaveBeenCalledWith([PRIMARY.id])
-    expect(mockResolve).not.toHaveBeenCalled()
-    expect(outcome.trail[0]).toMatchObject({ via: 'concierge' })
-    expect(outcome.trail.every((a) => a.profileKind === undefined)).toBe(true)
   })
 
   describe('the refusal ledger', () => {

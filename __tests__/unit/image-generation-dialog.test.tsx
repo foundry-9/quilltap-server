@@ -11,16 +11,21 @@ import { screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { ImageGenerationDialog } from '@/components/images/image-generation-dialog';
 import { renderWithQuery } from '../helpers/renderWithQuery';
 
-type Profile = { id: string; name: string; provider: string; modelName: string };
+type Profile = { id: string; name: string; provider: string; modelName: string; isDefault?: boolean; apiKey?: unknown };
 
 /**
- * Serve the dialog's three requests by URL: the image-capable profiles, the
- * provider's image options schema for the profile's model, and generation.
+ * Serve the dialog's requests by URL: the image profiles, the providers list
+ * (for the "No API Key" mark), the provider's image options schema for the
+ * profile's model, and generation.
  */
-function serve(profile: Profile, optionsSchema: unknown = null, generated: unknown = { data: [] }) {
+function serve(profile: Profile | Profile[], optionsSchema: unknown = null, generated: unknown = { data: [] }) {
+  const profiles = Array.isArray(profile) ? profile : [profile];
   (global.fetch as jest.Mock).mockImplementation(async (url: string) => {
-    if (url.startsWith('/api/v1/connection-profiles')) {
-      return { ok: true, json: async () => ({ profiles: [profile] }) };
+    if (url.startsWith('/api/v1/image-profiles')) {
+      return { ok: true, json: async () => ({ profiles }) };
+    }
+    if (url.startsWith('/api/v1/providers')) {
+      return { ok: true, json: async () => ({ providers: [] }) };
     }
     if (url.includes('action=options-schema')) {
       return { ok: true, status: 200, json: async () => ({ optionsSchema, loraSupport: null }) };
@@ -185,6 +190,36 @@ describe('ImageGenerationDialog - actual component requests', () => {
     expect(body.options.aspectRatio).toBe('16:9');
   });
 
+  // #634: the dialog offered connection profiles, whose models are text models.
+  it('offers image profiles, named as the other image-profile pickers name them, starting on the default', async () => {
+    serve([
+      { id: 'profile-1', name: 'Brass Easel', provider: 'OPENAI', modelName: 'gpt-image-1', isDefault: false, apiKey: { id: 'k1' } },
+      { id: 'profile-2', name: 'Copper Canvas', provider: 'GOOGLE', modelName: 'gemini-2.5-flash-image', isDefault: true, apiKey: { id: 'k2' } },
+    ]);
+    const body = await (await generate()).submit();
+
+    const picker = screen.getByLabelText('Image Profile');
+    expect(within(picker).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'Brass Easel (gpt-image-1)',
+      'Copper Canvas (gemini-2.5-flash-image) [Default]',
+    ]);
+    expect((picker as HTMLSelectElement).value).toBe('profile-2');
+    expect(body.profileId).toBe('profile-2');
+    const asked = (global.fetch as jest.Mock).mock.calls.map(([url]) => String(url));
+    expect(asked).toContain('/api/v1/image-profiles');
+    expect(asked.some((url) => url.startsWith('/api/v1/connection-profiles'))).toBe(false);
+  });
+
+  it('says there is no image profile, and where to make one, when there is none', async () => {
+    serve([]);
+    renderWithQuery(<ImageGenerationDialog isOpen={true} onClose={jest.fn()} />);
+
+    expect(await screen.findByText(/no image profile has yet been engaged/i, {}, { timeout: 4000 })).toBeInTheDocument();
+    expect(screen.getByText(/Connections group/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Image Profile')).toBeNull();
+    expect(screen.getByText(/^Generate$/)).toBeDisabled();
+  });
+
   it('asks the options schema for the profile\'s provider and model', async () => {
     serve(OPENAI_PROFILE, GPT_IMAGE_SCHEMA);
     await generate();
@@ -202,58 +237,6 @@ describe('Image Generation Dialog - API Integration', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     global.fetch = jest.fn();
-  });
-
-  describe('Profile Loading', () => {
-    it('should request image-capable profiles on component mount', async () => {
-      (global.fetch as jest.Mock).mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
-          profiles: [
-            { id: '1', name: 'OpenAI GPT-4', provider: 'OPENAI', modelName: 'dall-e-3' },
-          ],
-        }),
-      });
-
-      await fetch('/api/profiles?imageCapable=true');
-
-      expect(global.fetch).toHaveBeenCalledWith('/api/profiles?imageCapable=true');
-    });
-
-    it('should handle profile loading errors gracefully', async () => {
-      (global.fetch as jest.Mock).mockResolvedValueOnce({
-        ok: false,
-        json: async () => ({ error: 'Failed to load profiles' }),
-      });
-
-      const response = await fetch('/api/profiles?imageCapable=true');
-      const data = await response.json();
-
-      expect(response.ok).toBe(false);
-      expect(data.error).toBeDefined();
-    });
-
-    it('should filter only image-capable providers', async () => {
-      (global.fetch as jest.Mock).mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
-          profiles: [
-            { id: '1', provider: 'OPENAI', modelName: 'dall-e-3' },
-            { id: '2', provider: 'GOOGLE', modelName: 'gemini-2.5-flash-image' },
-            { id: '3', provider: 'GROK', modelName: 'grok-2-image' },
-            { id: '4', provider: 'OPENROUTER', modelName: 'google/gemini-2.5-flash-image-preview' },
-          ],
-        }),
-      });
-
-      const response = await fetch('/api/profiles?imageCapable=true');
-      const data = await response.json();
-
-      expect(data.profiles).toHaveLength(4);
-      data.profiles.forEach((profile: any) => {
-        expect(['OPENAI', 'GOOGLE', 'GROK', 'OPENROUTER']).toContain(profile.provider);
-      });
-    });
   });
 
   describe('Image Generation Request', () => {

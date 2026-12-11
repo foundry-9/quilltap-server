@@ -15,7 +15,7 @@ export const images = defineResource({
       POST: {
         default: write('Upload an image (multipart) or import one from a URL (JSON); answers with its link id'),
         actions: {
-          generate: write('Generate images with a connection profile and store them, answering with their link ids; calls the image provider, and the LLM provider to screen the prompt when the Concierge asks'),
+          generate: write('Generate images with an image profile (`profileId`; a connection profile id is a 400) and store them, answering with their link ids; calls the image provider, and the LLM provider to screen the prompt when the Concierge asks'),
         },
       },
     },

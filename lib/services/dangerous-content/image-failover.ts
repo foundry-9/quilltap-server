@@ -3,7 +3,7 @@
  * call through.
  *
  * The Salon's `generate_image` tool, the Lantern's story backgrounds, Aurora's
- * avatar job and the legacy image dialog each used to carry their own
+ * avatar job and the Generate with AI dialog each used to carry their own
  * try/catch reroute with its own detection and its own gate. Now each owns
  * only what is profile-specific — building the parameters, LoRA trigger
  * phrases, the LLM-log line — inside an `attempt` closure, and this module
@@ -65,7 +65,7 @@ export interface FailoverProfile {
   isDangerousCompatible?: boolean | null
 }
 
-export interface ImageFailoverContext<P extends FailoverProfile = ImageProfile> {
+export interface ImageFailoverContext {
   userId: string
   /** Announcements need it; the dialog may have none. */
   chatId?: string | null
@@ -80,14 +80,6 @@ export interface ImageFailoverContext<P extends FailoverProfile = ImageProfile> 
    */
   chat?: { conciergeMode?: ConciergeState | null } | null
   /**
-   * Who could stand in, excluding the given ids. Defaults to
-   * `resolveUncensoredImageUnderstudy`. The legacy dialog, which still draws
-   * from connection profiles, supplies its own.
-   */
-  resolveUnderstudy?: (exclude: string[]) => Promise<{ profile: P; apiKey: string } | null>
-  /** How the trail labels the profiles. Default `'image'`. */
-  profileKind?: 'connection' | 'image'
-  /**
    * How the primary came to be asked. `'concierge'` when a pre-flight
    * classifier reroute already swapped it in; default `'primary'`.
    */
@@ -101,10 +93,10 @@ export interface ImageFailoverContext<P extends FailoverProfile = ImageProfile> 
   announceUnresolvedRefusal?: boolean
 }
 
-export interface ImageFailoverOutcome<T, P extends FailoverProfile = ImageProfile> {
+export interface ImageFailoverOutcome<T> {
   result: T
   /** The profile that answered. */
-  profile: P
+  profile: ImageProfile
   apiKey: string
   rerouted: boolean
   /** Empty when the primary answered first time; otherwise ends with the answering row. */
@@ -171,7 +163,6 @@ function truncate(text: string | undefined): string | undefined {
 
 function row(
   profile: FailoverProfile,
-  profileKind: 'connection' | 'image',
   via: RouteAttemptVia,
   outcome: RouteAttempt['outcome'],
   extra: Pick<RouteAttempt, 'trigger' | 'evidence' | 'detail'> = {},
@@ -184,7 +175,7 @@ function row(
     modelName: profile.modelName,
     via,
     outcome,
-    ...(profileKind === 'image' ? { profileKind } : {}),
+    profileKind: 'image',
     ...(extra.trigger ? { trigger: extra.trigger } : {}),
     ...(extra.evidence ? { evidence: extra.evidence } : {}),
     ...(detail ? { detail } : {}),
@@ -192,7 +183,7 @@ function row(
 }
 
 async function announce(
-  ctx: ImageFailoverContext<FailoverProfile>,
+  ctx: ImageFailoverContext,
   kind: ConciergeRefusalKind,
   refusing: FailoverProfile,
   answeringProfileName?: string,
@@ -218,10 +209,10 @@ async function announce(
 /**
  * Put the primary's refusal on the chat's ledger. The ledger decides whether
  * the evidence counts and whether it earns the auto-switch; a chatless call
- * (the legacy dialog) records nothing. Never throws.
+ * records nothing. Never throws.
  */
 async function ledger(
-  ctx: ImageFailoverContext<FailoverProfile>,
+  ctx: ImageFailoverContext,
   refusing: FailoverProfile,
   verdict: RefusalVerdict,
   rerouted: boolean,
@@ -244,12 +235,11 @@ async function ledger(
  * Run an image call, failing over once to an uncensored understudy when the
  * provider refuses on content grounds.
  */
-export async function generateImageWithConciergeFailover<T, P extends FailoverProfile = ImageProfile>(
-  primary: { profile: P; apiKey: string },
-  attempt: (profile: P, apiKey: string) => Promise<T>,
-  ctx: ImageFailoverContext<P>,
-): Promise<ImageFailoverOutcome<T, P>> {
-  const profileKind = ctx.profileKind ?? 'image'
+export async function generateImageWithConciergeFailover<T>(
+  primary: { profile: ImageProfile; apiKey: string },
+  attempt: (profile: ImageProfile, apiKey: string) => Promise<T>,
+  ctx: ImageFailoverContext,
+): Promise<ImageFailoverOutcome<T>> {
   const primaryVia = ctx.primaryVia ?? 'primary'
   const logContext = {
     purpose: ctx.purpose,
@@ -287,7 +277,7 @@ export async function generateImageWithConciergeFailover<T, P extends FailoverPr
 
   // 3. A refusal: the trail's first row.
   const trail: RouteAttempt[] = [
-    row(primary.profile, profileKind, primaryVia, 'refused', {
+    row(primary.profile, primaryVia, 'refused', {
       trigger: 'moderation-refusal',
       evidence: verdict.evidence,
       detail: verdict.detail,
@@ -313,9 +303,9 @@ export async function generateImageWithConciergeFailover<T, P extends FailoverPr
       conciergeState,
     })
     if (ctx.announceUnresolvedRefusal !== false) {
-      await announce(ctx as ImageFailoverContext<FailoverProfile>, 'refusal-not-permitted', primary.profile, undefined, 'locked')
+      await announce(ctx, 'refusal-not-permitted', primary.profile, undefined, 'locked')
     }
-    await ledger(ctx as ImageFailoverContext<FailoverProfile>, primary.profile, verdict, false)
+    await ledger(ctx, primary.profile, verdict, false)
     throw attachTrail(primaryError, trail)
   }
   // The Locked half of `failoverAllowed` was just re-asked against the
@@ -333,26 +323,24 @@ export async function generateImageWithConciergeFailover<T, P extends FailoverPr
       ...logContext,
       conciergeSource: ctx.conciergePolicy.source,
     })
-    await ledger(ctx as ImageFailoverContext<FailoverProfile>, primary.profile, verdict, false)
+    await ledger(ctx, primary.profile, verdict, false)
     throw attachTrail(primaryError, trail)
   }
 
   // 5. Who could stand in?
   const exclude = [primary.profile.id]
-  const understudy = ctx.resolveUnderstudy
-    ? await ctx.resolveUnderstudy(exclude)
-    : ((await resolveUncensoredImageUnderstudy({
-        userId: ctx.userId,
-        conciergePolicy: ctx.conciergePolicy,
-        exclude,
-      })) as { profile: P; apiKey: string } | null)
+  const understudy = await resolveUncensoredImageUnderstudy({
+    userId: ctx.userId,
+    conciergePolicy: ctx.conciergePolicy,
+    exclude,
+  })
 
   if (!understudy) {
     logger.warn('Refusal not rerouted: no uncensored understudy is available', logContext)
     if (ctx.announceUnresolvedRefusal !== false) {
-      await announce(ctx as ImageFailoverContext<FailoverProfile>, 'refusal-no-understudy', primary.profile)
+      await announce(ctx, 'refusal-no-understudy', primary.profile)
     }
-    await ledger(ctx as ImageFailoverContext<FailoverProfile>, primary.profile, verdict, false)
+    await ledger(ctx, primary.profile, verdict, false)
     throw attachTrail(primaryError, trail)
   }
 
@@ -366,19 +354,19 @@ export async function generateImageWithConciergeFailover<T, P extends FailoverPr
   })
   try {
     const result = await attempt(understudy.profile, understudy.apiKey)
-    trail.push(row(understudy.profile, profileKind, 'concierge', 'answered'))
+    trail.push(row(understudy.profile, 'concierge', 'answered'))
     logger.info('Uncensored understudy answered a refused image call', {
       ...logContext,
       understudyProfileId: understudy.profile.id,
       understudyName: understudy.profile.name,
     })
     await announce(
-      ctx as ImageFailoverContext<FailoverProfile>,
+      ctx,
       'refusal-rerouted',
       primary.profile,
       understudy.profile.name,
     )
-    await ledger(ctx as ImageFailoverContext<FailoverProfile>, primary.profile, verdict, true)
+    await ledger(ctx, primary.profile, verdict, true)
     return {
       result,
       profile: understudy.profile,
@@ -391,12 +379,12 @@ export async function generateImageWithConciergeFailover<T, P extends FailoverPr
     const understudyVerdict = classifyRefusal({ error: understudyError })
     trail.push(
       understudyVerdict.refused
-        ? row(understudy.profile, profileKind, 'concierge', 'refused', {
+        ? row(understudy.profile, 'concierge', 'refused', {
             trigger: 'moderation-refusal',
             evidence: understudyVerdict.evidence,
             detail: understudyVerdict.detail,
           })
-        : row(understudy.profile, profileKind, 'concierge', 'failed', {
+        : row(understudy.profile, 'concierge', 'failed', {
             trigger: classifyFallbackTrigger(understudyError) ?? 'provider-error',
             detail: getErrorMessage(understudyError),
           }),
@@ -408,7 +396,7 @@ export async function generateImageWithConciergeFailover<T, P extends FailoverPr
       understudyRefused: understudyVerdict.refused,
       error: getErrorMessage(understudyError),
     })
-    await ledger(ctx as ImageFailoverContext<FailoverProfile>, primary.profile, verdict, false)
+    await ledger(ctx, primary.profile, verdict, false)
     throw attachTrail(understudyError, trail)
   }
 }

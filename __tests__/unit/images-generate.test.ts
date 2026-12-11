@@ -5,17 +5,18 @@
 
 import { POST } from '@/app/api/v1/images/route'
 import { getServerSession } from '@/lib/auth/session'
-import { createImageProvider } from '@/lib/llm'
+import { createImageProvider } from '@/lib/llm/plugin-factory'
 import { getRepositories, getRepositoriesSafe } from '@/lib/repositories/factory'
 import { writeLanternBackgroundToMountStore } from '@/lib/file-storage/lantern-store-bridge'
 import { getInheritedTags } from '@/lib/files/tag-inheritance'
+import { logLLMCall } from '@/lib/services/llm-logging.service'
 import { createMockRepositoryContainer, setupAuthMocks, type MockRepositoryContainer } from '@/__tests__/unit/lib/fixtures/mock-repositories'
 import { NextRequest } from 'next/server'
 
 // Create mock repos before jest.mock
 const mockRepos = createMockRepositoryContainer()
 
-// Note: Mocks for next-auth, @/lib/encryption, @/lib/llm, @/lib/repositories/factory,
+// Note: Mocks for next-auth, @/lib/encryption, @/lib/llm/plugin-factory, @/lib/repositories/factory,
 // @/lib/file-storage/manager, and @/lib/files/tag-inheritance are defined in jest.setup.ts
 
 const mockGetServerSession = jest.mocked(getServerSession)
@@ -39,8 +40,41 @@ function createMockRequest(body: any) {
 
 const VALID_UUID = '550e8400-e29b-41d4-a716-446655440000'
 
+const ONE_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' // 1x1 PNG
+
+/** An image profile as the image profile repository answers it. */
+function imageProfileRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id: VALID_UUID,
+    name: 'Test Image Profile',
+    provider: 'OPENAI',
+    modelName: 'dall-e-3',
+    parameters: {},
+    isDefault: false,
+    isDangerousCompatible: false,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    apiKeyId: 'test-key-id',
+    baseUrl: null,
+    ...overrides,
+  }
+}
+
+const TEST_KEY_ROW = {
+  id: 'test-key-id',
+  userId: 'test-user-id',
+  provider: 'OPENAI',
+  label: 'Test Key',
+  key_value: 'sk-test-api-key',
+  isActive: true,
+  lastUsed: null,
+  createdAt: new Date(),
+  updatedAt: new Date(),
+}
+
 describe('POST /api/v1/images?action=generate', () => {
   let mockConnectionsRepo: any
+  let mockImageProfilesRepo: any
   let mockImagesRepo: any
   let consoleErrorSpy: jest.SpiedFunction<typeof console.error>
 
@@ -59,19 +93,15 @@ describe('POST /api/v1/images?action=generate', () => {
       name: 'Test User',
     })
 
-    // Setup repository mocks structure
+    // The key store, which the key door reads an image profile's key from.
     mockConnectionsRepo = {
-      findById: jest.fn(),
-      findFirst: jest.fn(),
-      getAllApiKeys: jest.fn(),
-      findApiKeyById: jest.fn(),
-      createApiKey: jest.fn(),
-      updateApiKey: jest.fn(),
-      deleteApiKey: jest.fn(),
-      findByUserId: jest.fn(),
-      create: jest.fn(),
-      update: jest.fn(),
-      delete: jest.fn(),
+      findById: jest.fn().mockResolvedValue(null),
+      findApiKeyById: jest.fn().mockResolvedValue(TEST_KEY_ROW),
+    }
+
+    mockImageProfilesRepo = {
+      findById: jest.fn().mockResolvedValue(null),
+      findAll: jest.fn().mockResolvedValue([]),
     }
 
     mockImagesRepo = {
@@ -84,6 +114,7 @@ describe('POST /api/v1/images?action=generate', () => {
 
     // Update the mock repos with specific test repo instances
     mockRepos.connections = mockConnectionsRepo as any
+    mockRepos.imageProfiles = mockImageProfilesRepo as any
     mockRepos.images = mockImagesRepo as any
     mockRepos.files = mockImagesRepo as any
 
@@ -103,6 +134,32 @@ describe('POST /api/v1/images?action=generate', () => {
   afterEach(() => {
     consoleErrorSpy.mockRestore()
   })
+
+  /** Arm one image profile and a provider that draws one picture; returns the provider. */
+  function armImageProfile(overrides: Record<string, unknown> = {}, revisedPrompt?: string) {
+    mockImageProfilesRepo.findById.mockResolvedValue(imageProfileRow(overrides))
+    const provider = {
+      generateImage: jest.fn().mockResolvedValue({
+        images: [{ data: ONE_PNG, mimeType: 'image/png', ...(revisedPrompt ? { revisedPrompt } : {}) }],
+        raw: {},
+      }),
+    }
+    mockCreateImageProvider.mockReturnValue(provider as any)
+    mockImagesRepo.create.mockImplementation(async (row: Record<string, unknown>) => ({
+      id: 'test-image-id',
+      userId: 'test-user-id',
+      originalFilename: 'test.png',
+      mimeType: 'image/png',
+      size: 67,
+      width: null,
+      height: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      storageKey: 'users/test-user-id/images/test-image-id/test.png',
+      ...row,
+    }))
+    return provider
+  }
 
   it('should return 500 when session fails (should not happen in single-user mode)', async () => {
     mockGetServerSession.mockResolvedValueOnce(null)
@@ -130,13 +187,7 @@ describe('POST /api/v1/images?action=generate', () => {
     expect(response.status).toBe(400)
   })
 
-  it('should return 400 if connection profile not found', async () => {
-    mockGetServerSession.mockResolvedValueOnce({
-      user: { id: 'test-user-id', email: 'test@example.com' },
-    } as any)
-
-    mockConnectionsRepo.findById.mockResolvedValueOnce(null)
-
+  it('should return 400 if the image profile is not found', async () => {
     const request = createMockRequest({
       prompt: 'test prompt',
       profileId: VALID_UUID,
@@ -146,27 +197,35 @@ describe('POST /api/v1/images?action=generate', () => {
     expect(response.status).toBe(400)
   })
 
-  it('should return 400 if provider does not support image generation', async () => {
-    mockGetServerSession.mockResolvedValueOnce({
-      user: { id: 'test-user-id', email: 'test@example.com' },
-    } as any)
-
-    mockConnectionsRepo.findById.mockResolvedValueOnce({
+  // #634: the dialog used to post a connection profile, whose model is a text
+  // model, and the route sent that model to the image provider.
+  it("draws with the image profile's model, never a connection profile's text model", async () => {
+    mockConnectionsRepo.findById.mockResolvedValue({
       id: VALID_UUID,
-      userId: 'test-user-id',
-      name: 'Test Profile',
+      name: 'Parlour Chat',
+      provider: 'OPENAI',
+      modelName: 'gpt-4o',
+      parameters: {},
+      apiKeyId: 'test-key-id',
+      baseUrl: null,
+    })
+    const provider = armImageProfile({ modelName: 'gpt-image-1' })
+
+    const response = await POST(createMockRequest({ prompt: 'a lighthouse at dusk', profileId: VALID_UUID }))
+
+    expect(response.status).toBe(201)
+    expect(provider.generateImage).toHaveBeenCalledTimes(1)
+    expect(provider.generateImage.mock.calls[0][0]).toEqual(expect.objectContaining({ model: 'gpt-image-1' }))
+    expect((await response.json()).metadata.model).toBe('gpt-image-1')
+  })
+
+  it('should return 400 if provider does not support image generation', async () => {
+    mockImageProfilesRepo.findById.mockResolvedValue(imageProfileRow({
       provider: 'ANTHROPIC', // Anthropic doesn't support image generation
       modelName: 'claude-3-opus',
-      parameters: {},
-      isDefault: false,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-      apiKeyId: null,
-      baseUrl: null,
-      apiKey: null,
-    } as any)
+    }))
 
-    mockCreateImageProvider.mockImplementationOnce(() => {
+    mockCreateImageProvider.mockImplementation(() => {
       throw new Error('ANTHROPIC does not support image generation');
     })
 
@@ -180,67 +239,7 @@ describe('POST /api/v1/images?action=generate', () => {
   })
 
   it('should successfully generate images', async () => {
-    mockGetServerSession.mockResolvedValueOnce({
-      user: { id: 'test-user-id', email: 'test@example.com' },
-    } as any)
-
-    mockConnectionsRepo.findById.mockResolvedValueOnce({
-      id: VALID_UUID,
-      userId: 'test-user-id',
-      name: 'Test Profile',
-      provider: 'OPENAI',
-      modelName: 'dall-e-3',
-      parameters: {},
-      isDefault: false,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-      apiKeyId: 'test-key-id',
-      baseUrl: null,
-    } as any)
-    mockConnectionsRepo.findApiKeyById.mockResolvedValueOnce({
-      id: 'test-key-id',
-      userId: 'test-user-id',
-      provider: 'OPENAI',
-      label: 'Test Key',
-      key_value: 'sk-test-api-key',
-      isActive: true,
-      lastUsed: null,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    } as any)
-
-
-    const mockProvider = {
-      generateImage: jest.fn().mockResolvedValueOnce({
-        images: [
-          {
-            data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', // 1x1 PNG
-            mimeType: 'image/png',
-            revisedPrompt: 'A test image',
-          },
-        ],
-        raw: {},
-      }),
-    }
-
-    mockCreateImageProvider.mockReturnValueOnce(mockProvider)
-
-    mockImagesRepo.create.mockResolvedValueOnce({
-      id: 'test-image-id',
-      userId: 'test-user-id',
-      originalFilename: 'test.png',
-      mimeType: 'image/png',
-      size: 67,
-      width: null,
-      height: null,
-      source: 'GENERATED',
-      generationPrompt: 'a beautiful landscape',
-      generationModel: 'dall-e-3',
-      createdAt: new Date(),
-      updatedAt: new Date(),
-      tags: [],
-      storageKey: 'users/test-user-id/images/test-image-id/test.png',
-    } as any)
+    const mockProvider = armImageProfile({}, 'A test image')
 
     const request = createMockRequest({
       prompt: 'a beautiful landscape',
@@ -271,66 +270,7 @@ describe('POST /api/v1/images?action=generate', () => {
   })
 
   it('should handle image generation with tags', async () => {
-    mockGetServerSession.mockResolvedValueOnce({
-      user: { id: 'test-user-id', email: 'test@example.com' },
-    } as any)
-
-    mockConnectionsRepo.findById.mockResolvedValueOnce({
-      id: VALID_UUID,
-      userId: 'test-user-id',
-      name: 'Test Profile',
-      provider: 'OPENAI',
-      modelName: 'dall-e-3',
-      parameters: {},
-      isDefault: false,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-      apiKeyId: 'test-key-id',
-      baseUrl: null,
-    } as any)
-    mockConnectionsRepo.findApiKeyById.mockResolvedValueOnce({
-      id: 'test-key-id',
-      userId: 'test-user-id',
-      provider: 'OPENAI',
-      label: 'Test Key',
-      key_value: 'sk-test-api-key',
-      isActive: true,
-      lastUsed: null,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    } as any)
-
-
-    const mockProvider = {
-      generateImage: jest.fn().mockResolvedValueOnce({
-        images: [
-          {
-            data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
-            mimeType: 'image/png',
-          },
-        ],
-        raw: {},
-      }),
-    }
-
-    mockCreateImageProvider.mockReturnValueOnce(mockProvider)
-
-    mockImagesRepo.create.mockResolvedValueOnce({
-      id: 'test-image-id',
-      userId: 'test-user-id',
-      originalFilename: 'test.png',
-      mimeType: 'image/png',
-      size: 67,
-      width: null,
-      height: null,
-      source: 'GENERATED',
-      generationPrompt: 'a warrior character',
-      generationModel: 'dall-e-3',
-      createdAt: new Date(),
-      updatedAt: new Date(),
-      tags: ['inherited-tag-1'],
-      storageKey: 'users/test-user-id/images/test-image-id/test.png',
-    } as any)
+    armImageProfile()
 
     // Mock inherited tags from the character
     mockGetInheritedTags.mockResolvedValueOnce(['inherited-tag-1'])
@@ -355,66 +295,7 @@ describe('POST /api/v1/images?action=generate', () => {
   })
 
   it('should handle generation options', async () => {
-    mockGetServerSession.mockResolvedValueOnce({
-      user: { id: 'test-user-id', email: 'test@example.com' },
-    } as any)
-
-    mockConnectionsRepo.findById.mockResolvedValueOnce({
-      id: VALID_UUID,
-      userId: 'test-user-id',
-      name: 'Test Profile',
-      provider: 'OPENAI',
-      modelName: 'dall-e-3',
-      parameters: {},
-      isDefault: false,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-      apiKeyId: 'test-key-id',
-      baseUrl: null,
-    } as any)
-    mockConnectionsRepo.findApiKeyById.mockResolvedValueOnce({
-      id: 'test-key-id',
-      userId: 'test-user-id',
-      provider: 'OPENAI',
-      label: 'Test Key',
-      key_value: 'sk-test-api-key',
-      isActive: true,
-      lastUsed: null,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    } as any)
-
-
-    const mockProvider = {
-      generateImage: jest.fn().mockResolvedValueOnce({
-        images: [
-          {
-            data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
-            mimeType: 'image/png',
-          },
-        ],
-        raw: {},
-      }),
-    }
-
-    mockCreateImageProvider.mockReturnValueOnce(mockProvider)
-
-    mockImagesRepo.create.mockResolvedValueOnce({
-      id: 'test-image-id',
-      userId: 'test-user-id',
-      originalFilename: 'test.png',
-      mimeType: 'image/png',
-      size: 67,
-      width: null,
-      height: null,
-      source: 'GENERATED',
-      generationPrompt: 'a test image',
-      generationModel: 'dall-e-3',
-      createdAt: new Date(),
-      updatedAt: new Date(),
-      tags: [],
-      storageKey: 'users/test-user-id/images/test-image-id/test.png',
-    } as any)
+    const mockProvider = armImageProfile()
 
     const request = createMockRequest({
       prompt: 'a test image',
@@ -440,6 +321,19 @@ describe('POST /api/v1/images?action=generate', () => {
     )
   })
 
+  it('records the call in llm_logs against the image profile', async () => {
+    armImageProfile()
+
+    const response = await POST(createMockRequest({ prompt: 'a portrait', profileId: VALID_UUID }))
+
+    expect(response.status).toBe(201)
+    expect(jest.mocked(logLLMCall)).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'IMAGE_GENERATION',
+      imageProfileId: VALID_UUID,
+      modelName: 'dall-e-3',
+    }))
+  })
+
   // ---------------------------------------------------------------------
   // Bug 130 — the chat that asked for the image must reach `linkedTo`, so
   // every chat-scoped read (the chat file listing, the chat gallery, the
@@ -448,73 +342,13 @@ describe('POST /api/v1/images?action=generate', () => {
 
   const CHAT_UUID = '11111111-2222-4333-8444-555555555555'
 
-  function armSuccessfulGeneration() {
-    mockGetServerSession.mockResolvedValueOnce({
-      user: { id: 'test-user-id', email: 'test@example.com' },
-    } as any)
-
-    mockConnectionsRepo.findById.mockResolvedValueOnce({
-      id: VALID_UUID,
-      userId: 'test-user-id',
-      name: 'Test Profile',
-      provider: 'OPENAI',
-      modelName: 'dall-e-3',
-      parameters: {},
-      isDefault: false,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-      apiKeyId: 'test-key-id',
-      baseUrl: null,
-    } as any)
-    mockConnectionsRepo.findApiKeyById.mockResolvedValueOnce({
-      id: 'test-key-id',
-      userId: 'test-user-id',
-      provider: 'OPENAI',
-      label: 'Test Key',
-      key_value: 'sk-test-api-key',
-      isActive: true,
-      lastUsed: null,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    } as any)
-
-    mockCreateImageProvider.mockReturnValueOnce({
-      generateImage: jest.fn().mockResolvedValueOnce({
-        images: [
-          {
-            data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
-            mimeType: 'image/png',
-          },
-        ],
-        raw: {},
-      }),
-    })
-
-    mockImagesRepo.create.mockResolvedValueOnce({
-      id: 'test-image-id',
-      userId: 'test-user-id',
-      originalFilename: 'test.png',
-      mimeType: 'image/png',
-      size: 67,
-      width: null,
-      height: null,
-      source: 'GENERATED',
-      generationPrompt: 'a portrait',
-      generationModel: 'dall-e-3',
-      createdAt: new Date(),
-      updatedAt: new Date(),
-      tags: [],
-      storageKey: 'users/test-user-id/images/test-image-id/test.png',
-    } as any)
-  }
-
   function linkedToOfCreatedFile(): string[] {
     const call = (mockRepos.files.create as jest.Mock).mock.calls.at(-1)
     return (call?.[0] as { linkedTo?: string[] })?.linkedTo ?? []
   }
 
   it('links a generated image to the chat that asked for it', async () => {
-    armSuccessfulGeneration()
+    armImageProfile()
 
     const response = await POST(createMockRequest({
       prompt: 'a portrait',
@@ -527,7 +361,7 @@ describe('POST /api/v1/images?action=generate', () => {
   })
 
   it('links the chat exactly once when it also arrives as a CHAT tag', async () => {
-    armSuccessfulGeneration()
+    armImageProfile()
 
     const response = await POST(createMockRequest({
       prompt: 'a portrait',
@@ -541,7 +375,7 @@ describe('POST /api/v1/images?action=generate', () => {
   })
 
   it('keeps tag ids in linkedTo alongside the chat', async () => {
-    armSuccessfulGeneration()
+    armImageProfile()
 
     const response = await POST(createMockRequest({
       prompt: 'a portrait',
@@ -555,7 +389,7 @@ describe('POST /api/v1/images?action=generate', () => {
   })
 
   it('leaves linkedTo to the tags alone when no chat is named', async () => {
-    armSuccessfulGeneration()
+    armImageProfile()
 
     const response = await POST(createMockRequest({
       prompt: 'a portrait',
@@ -568,32 +402,9 @@ describe('POST /api/v1/images?action=generate', () => {
   })
 
   it('answers the provider\'s own sentence when the provider fails (#630)', async () => {
-    mockConnectionsRepo.findById.mockResolvedValueOnce({
-      id: VALID_UUID,
-      userId: 'test-user-id',
-      name: 'Test Profile',
-      provider: 'OPENAI',
-      modelName: 'dall-e-3',
-      parameters: {},
-      isDefault: false,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-      apiKeyId: 'test-key-id',
-      baseUrl: null,
-    } as any)
-    mockConnectionsRepo.findApiKeyById.mockResolvedValueOnce({
-      id: 'test-key-id',
-      userId: 'test-user-id',
-      provider: 'OPENAI',
-      label: 'Test Key',
-      key_value: 'sk-test-api-key',
-      isActive: true,
-      lastUsed: null,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    } as any)
-    mockCreateImageProvider.mockReturnValueOnce({
-      generateImage: jest.fn().mockRejectedValueOnce(new Error('The model dall-e-0 has been retired')),
+    mockImageProfilesRepo.findById.mockResolvedValue(imageProfileRow())
+    mockCreateImageProvider.mockReturnValue({
+      generateImage: jest.fn().mockRejectedValue(new Error('The model dall-e-0 has been retired')),
     } as any)
 
     const response = await POST(createMockRequest({ prompt: 'a lighthouse at dusk', profileId: VALID_UUID }))

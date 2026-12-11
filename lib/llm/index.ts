@@ -49,12 +49,6 @@ export {
   type ConnectionProfileWithAttachmentSupport,
 } from './connection-profile-utils'
 
-// Image generation support
-export {
-  supportsImageGeneration,
-  getImageCapableProviders,
-} from './image-capable'
-
 // Model classes
 export type { ModelClass } from './model-classes'
 export {

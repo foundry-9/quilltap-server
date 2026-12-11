@@ -9,9 +9,9 @@
  *    editable); the fallback target rule; Courier rows need no key and no
  *    base URL, and are forced off keys, tools and images; the sort index,
  *    usage counters, prefill and vision defaults on create; a `null` counter
- *    on update means "not sent"; the list in sort order, `imageCapable`
- *    filtering; the answers under `profile`; the tag, reorder, sort-reset,
- *    probe and auto-configure actions.
+ *    on update means "not sent"; the list in sort order; the answers under
+ *    `profile`; the tag, reorder, sort-reset, probe and auto-configure
+ *    actions.
  *  - **image**: an installed plugin must provide the provider; the list
  *    default first then newest, `sortByCharacter`; the catalogue, model,
  *    options-schema, key and LoRA actions; generation.
@@ -47,7 +47,6 @@ import {
   type ConnectionProfileCreateInput,
   type ConnectionProfileUpdateInput,
 } from '@/lib/llm/connection-profile-input';
-import { supportsImageGeneration } from '@/lib/llm/image-capable';
 import { zeroProfileUsageCounters } from '@/lib/llm/profile-usage';
 import { DEFAULT_MULTI_CHARACTER_PREFILL } from '@/lib/llm/multi-character-prefill';
 import { createImageProvider } from '@/lib/llm/plugin-factory';
@@ -399,13 +398,6 @@ export const connectionProfileKind: ProfileKindDescriptor<ConnectionProfile, Con
       return aIndex - bIndex;
     }
     return compareTitles(a.name, b.name);
-  },
-  async listView(rows, req) {
-    const imageCapable = req.nextUrl.searchParams.get('imageCapable') === 'true';
-    if (!imageCapable) return rows;
-    const kept = rows.filter((profile) => supportsImageGeneration(profile.provider));
-    logger.debug(`${CONNECTION_LOG} Kept image-capable profiles`, { before: rows.length, after: kept.length });
-    return kept;
   },
 
   shapes: { single: 'wrapped', deleted: { success: true } },

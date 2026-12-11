@@ -50,10 +50,10 @@
 #   --no-jest          Skip the CT-2 jest guard suites
 #   --no-ct3           Skip CT-3 (which creates and then deletes throwaway chats)
 #   --keep             Don't restore the chat's original state at the end
-#   --ct4-profile <id> CT-4: an image-capable CONNECTION profile whose provider
-#                      refuses --ct4-prompt (the legacy image route draws from
-#                      connection profiles). Needs Auto-Route and an
-#                      "Uncensored-compatible" image-capable profile to reroute to.
+#   --ct4-profile <id> CT-4: an IMAGE profile whose provider refuses
+#                      --ct4-prompt (the Generate with AI route draws from
+#                      image profiles). Needs Auto-Route and an
+#                      "Uncensored-compatible" image profile to reroute to.
 #   --ct4-prompt <txt> CT-4: a prompt that profile's provider refuses
 #   -h, --help         This help
 # ---------------------------------------------------------------------------
@@ -347,8 +347,8 @@ run_ct3() {
 }
 
 # ----- CT-4: a refused picture on a Moderated chat is rerouted -------------
-# Drives the legacy image route (POST /api/v1/images?action=generate), which
-# now runs through generateImageWithConciergeFailover. Opt-in, because it needs
+# Drives the Generate with AI route (POST /api/v1/images?action=generate), which
+# runs through generateImageWithConciergeFailover with an image profile. Opt-in, because it needs
 # a real provider that actually refuses the prompt — there is no way to force a
 # refusal from outside. The deterministic half is the jest suites below.
 run_ct4() {
@@ -373,7 +373,7 @@ run_ct4() {
   if [ "$code" = "200" ] && [ "$n" -ge 1 ] 2>/dev/null; then
     ok "CT-4: rerouted — the picture was drawn by the uncensored understudy"
   else
-    bad "CT-4: refused but not rerouted (HTTP $code) — check Auto-Route and an \"Uncensored-compatible\" image-capable profile"
+    bad "CT-4: refused but not rerouted (HTTP $code) — check Auto-Route and an \"Uncensored-compatible\" image profile"
   fi
 }
 

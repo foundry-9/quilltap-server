@@ -9,7 +9,6 @@ import { profileRoutes } from '../families/profiles';
 import {
   addTagSchema,
   autoConfigureSchema,
-  listConnectionProfilesQuery,
   removeTagSchema,
   testConnectionSchema,
   testMessageSchema,
@@ -20,7 +19,7 @@ export const connectionProfiles = defineResource({
   summary: 'Connection profiles: an LLM provider, model, key and settings that chats and characters run on',
   routes: {
     ...profileRoutes('connection', {
-      list: { note: 'in sort order; `imageCapable=true` keeps image-capable ones', query: listConnectionProfilesQuery },
+      list: { note: 'in sort order' },
       collection: {
         POST: {
           'test-connection': read('Test a provider, key and base URL, stored or unsaved (the provider door\'s chat probe; the app uses `POST /api/v1/models?action=probe`); calls the LLM provider', { input: testConnectionSchema, agentOnly: true }),

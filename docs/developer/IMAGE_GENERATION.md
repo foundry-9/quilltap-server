@@ -516,13 +516,13 @@ Request validation failed. Check prompt, profileId, and options.
 ```
 The selected profile's provider doesn't support image generation.
 
-### 404 Not Found
+### 400 Not an image profile
 ```json
 {
-  "error": "Connection profile not found"
+  "error": "Image profile not found"
 }
 ```
-The specified profileId doesn't exist or doesn't belong to the user.
+The specified profileId names no image profile. A connection profile's id is refused the same way, with a message saying it is a connection profile, not an image profile.
 
 ### 500 Internal Server Error
 ```json
@@ -785,7 +785,7 @@ result.images.forEach((img) => {
 |-------|-------|----------|
 | "Unauthorized" | No session | Ensure user is logged in |
 | "Validation error" | Invalid input | Check prompt (1-4000 chars), profileId is valid UUID |
-| "Connection profile not found" | Wrong profileId | Use correct profile UUID |
+| "Image profile not found" / "is a connection profile, not an image profile" | Wrong profileId | Use an image profile's UUID |
 | "Provider does not support" | Wrong provider | Use an image-capable provider (OpenAI, Google, Grok) |
 | "Rate limit exceeded" | Too many requests | Wait before retrying |
 | "Invalid API key" | Decryption failed | Check provider API key configuration |

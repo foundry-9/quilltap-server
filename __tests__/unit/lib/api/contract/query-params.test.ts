@@ -41,7 +41,6 @@ const LIB_READERS: Partial<Record<ApiPath, Array<{ file: string; names: string[]
   '/api/v1/characters/[id]/inventory': [{ file: 'lib/inventory/routes/inventory-route-factory.ts', names: ['includeArchived', 'shared', 'projectId', 'chatId'] }],
   '/api/v1/characters/[id]/inventory/[itemId]': [{ file: 'lib/inventory/routes/inventory-route-factory.ts', names: ['projectId', 'chatId', 'force'] }],
   '/api/v1/characters/[id]/wardrobe': [{ file: 'lib/wardrobe/routes/wardrobe-route-factory.ts', names: ['includeArchived', 'shared', 'projectId', 'chatId'] }],
-  '/api/v1/connection-profiles': [{ file: 'lib/profiles/routes/descriptors.ts', names: ['imageCapable'] }],
   '/api/v1/disguises': [{ file: 'lib/disguises/routes/disguise-route-factory.ts', names: ['includeArchived'] }],
   '/api/v1/disguises/[disguiseId]/images': [{ file: 'lib/mount-index/item-images-route.ts', names: ['scope', 'id'] }],
   '/api/v1/embedding-profiles': [{ file: 'lib/profiles/routes/descriptors.ts', names: ['provider', 'apiKeyId', 'baseUrl'] }],

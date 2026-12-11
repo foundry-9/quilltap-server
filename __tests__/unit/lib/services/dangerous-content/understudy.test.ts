@@ -199,21 +199,6 @@ describe('resolveUncensoredTextUnderstudy', () => {
     expect(plain?.profile.id).toBe('text-only')
   })
 
-  it('applies an extra filter to the explicit pick and the scan alike', async () => {
-    wire({
-      connections: [
-        conn('explicit', { provider: 'ANTHROPIC' }),
-        conn('drawer', { isDangerousCompatible: true, provider: 'GROK' }),
-      ],
-    })
-    const result = await resolveUncensoredTextUnderstudy({
-      userId: USER,
-      conciergePolicy: settings({ uncensoredTextProfileId: 'explicit' }),
-      filter: (p) => p.provider === 'GROK',
-    })
-    expect(result?.profile.id).toBe('drawer')
-  })
-
   it('returns null when every candidate is excluded', async () => {
     wire({ connections: [conn('only', { isDangerousCompatible: true })] })
     expect(await resolveUncensoredTextUnderstudy({

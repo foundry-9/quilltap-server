@@ -660,7 +660,7 @@ const ERROR_MESSAGE: Block = {
     'components/images/image-detail/ImageDetailModal.tsx': 1,
     'components/images/image-detail/hooks/useImageActions.ts': 6,
     'components/images/image-gallery.tsx': 3,
-    'components/images/image-generation-dialog.tsx': 2,
+    'components/images/image-generation-dialog.tsx': 1,
     'components/images/image-upload-dialog.tsx': 1,
     'components/import/memory-creation-dialog.tsx': 1,
     'components/inventory/hooks/useInventoryItemActions.ts': 1,

@@ -4,17 +4,23 @@
  * ImageGenerationDialog Component
  * Phase 5: UI Integration for Image Generation
  *
- * Dialog for generating images using configured LLM providers.
+ * Dialog for generating images with one of the user's image profiles (the
+ * shared `useImageProfilesQuery` list), starting on the default one. The
+ * route (`POST /api/v1/images?action=generate`) takes that image profile's
+ * id; a connection profile names a text model and is refused (#634).
  * Which per-picture choices it offers (size list, quality, style, aspect
  * ratio) is the provider plugin's answer for the profile's model, read from
  * its image options schema (`useImageOptionsSchema`); the dialog never asks a
  * provider's name what it supports.
  */
 
-import { useState, useEffect, useId, FormEvent } from 'react';
+import { useState, useId, FormEvent } from 'react';
 import type { ProviderOptionField } from '@quilltap/plugin-sdk';
 import { BaseModal } from '@/components/ui/BaseModal';
+import { ProfileOption } from '@/components/ui/ProfileOption';
 import { findOptionField, useImageOptionsSchema } from '@/lib/hooks/use-image-options-schema';
+import { useImageProfilesQuery, type ImageProfileRow } from '@/lib/hooks/use-profiles';
+import { pickProfileId } from '@/lib/profiles/pick';
 
 interface GenerationOption {
   n?: number;
@@ -39,12 +45,7 @@ interface ImageGenerationDialogProps {
   orientation?: 'portrait' | 'landscape' | 'square';
 }
 
-interface ConnectionProfile {
-  id: string;
-  name: string;
-  provider: string;
-  modelName: string;
-}
+const NO_PROFILES: ImageProfileRow[] = [];
 
 type PreviewImage = {
   id: string;
@@ -86,9 +87,8 @@ export function ImageGenerationDialog({
 }: ImageGenerationDialogProps) {
   const id = useId();
   const [prompt, setPrompt] = useState('');
-  const [selectedProfileId, setSelectedProfileId] = useState('');
-  const [profiles, setProfiles] = useState<ConnectionProfile[]>([]);
-  const [loadingProfiles, setLoadingProfiles] = useState(true);
+  // Null until the user picks one: the default image profile, else the first.
+  const [pickedProfileId, setPickedProfileId] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [previewImages, setPreviewImages] = useState<PreviewImage[]>([]);
@@ -102,33 +102,14 @@ export function ImageGenerationDialog({
     aspectRatio: '',
   });
 
-  // Load image-capable profiles on open
-  useEffect(() => {
-    if (isOpen) {
-      loadProfiles();
-    }
-  }, [isOpen]);
-
-  async function loadProfiles() {
-    setLoadingProfiles(true);
-    setError(null);
-    try {
-      const response = await fetch('/api/v1/connection-profiles?imageCapable=true');
-      if (!response.ok) {
-        throw new Error('Failed to load profiles');
-      }
-      const data = await response.json();
-      setProfiles(data.profiles || []);
-      if (data.profiles && data.profiles.length > 0) {
-        setSelectedProfileId(data.profiles[0].id);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load profiles');
-      setProfiles([]);
-    } finally {
-      setLoadingProfiles(false);
-    }
-  }
+  // The user's image profiles, read only while the dialog is open.
+  const profilesQuery = useImageProfilesQuery<ImageProfileRow>({ enabled: isOpen });
+  const profiles = profilesQuery.data ?? NO_PROFILES;
+  const loadingProfiles = profilesQuery.isLoading;
+  const profilesError = profilesQuery.error
+    ? profilesQuery.error.message || 'Failed to load image profiles'
+    : null;
+  const selectedProfileId = pickedProfileId ?? pickProfileId(profiles, { lastResort: 'first' }) ?? '';
 
   const selectedProfile = profiles.find(p => p.id === selectedProfileId);
 
@@ -164,7 +145,7 @@ export function ImageGenerationDialog({
       }
 
       if (!selectedProfileId) {
-        throw new Error('Please select a provider');
+        throw new Error('Please select an image profile');
       }
 
       const requestBody: any = {
@@ -234,7 +215,7 @@ export function ImageGenerationDialog({
 
   function handleClose() {
     setPrompt('');
-    setSelectedProfileId('');
+    setPickedProfileId(null);
     setError(null);
     setPreviewImages([]);
     setOptions({
@@ -259,30 +240,38 @@ export function ImageGenerationDialog({
     >
       <form onSubmit={handleSubmit}>
         <div className="px-6 py-4 space-y-6">
-          {/* Provider Selection */}
+          {/* Image Profile Selection */}
           <div>
             <label htmlFor={`${id}-profile`} className="qt-label mb-2">
-              Provider
+              Image Profile
             </label>
             {loadingProfiles ? (
-              <div className="qt-text-small">Loading providers...</div>
+              <div className="qt-text-small">Loading image profiles...</div>
+            ) : profilesError ? (
+              <div className="qt-alert-error">
+                <p className="qt-text-small">{profilesError}</p>
+              </div>
             ) : profiles.length === 0 ? (
               <div className="qt-alert-warning">
                 <p className="text-sm">
-                  No image-capable providers configured. Please set up OpenAI, Google, Grok, or OpenRouter in your connection profiles.
+                  The easel stands bare: no image profile has yet been engaged to paint. Commission one
+                  under Settings, in the Connections group&apos;s Providers card, and the brushes will be
+                  at your disposal.
                 </p>
               </div>
             ) : (
               <select
                 id={`${id}-profile`}
                 value={selectedProfileId}
-                onChange={(e) => setSelectedProfileId(e.target.value)}
+                onChange={(e) => setPickedProfileId(e.target.value)}
                 className="qt-select"
               >
                 {profiles.map((profile) => (
-                  <option key={profile.id} value={profile.id}>
-                    {profile.name} ({profile.modelName})
-                  </option>
+                  <ProfileOption
+                    key={profile.id}
+                    profile={profile}
+                    label={`${profile.name} (${profile.modelName})${profile.isDefault ? ' [Default]' : ''}`}
+                  />
                 ))}
               </select>
             )}

@@ -49,11 +49,6 @@ export const autoConfigureSchema = z.strictObject({
   apiKeyId: z.string().nullish(),
 });
 
-/** Describes what `GET /api/v1/connection-profiles` reads; the handler does not parse with it. */
-export const listConnectionProfilesQuery = z.object({
-  imageCapable: z.string().optional(),
-});
-
 // ============================================================================
 // /api/v1/connection-profiles/[id]
 // ============================================================================
