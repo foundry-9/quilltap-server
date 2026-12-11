@@ -29,8 +29,8 @@ import { ProjectItem } from '@/components/homepage/ProjectItem'
 import { CharactersSection } from '@/components/homepage/CharactersSection'
 import { CharacterCard } from '@/components/homepage/CharacterCard'
 import type { RecentChat, HomepageProject, HomepageCharacter } from '@/lib/services/home-data.types'
-import type { ConciergeState } from '@/lib/services/dangerous-content/chat-override'
-import { conciergeStateUsesUncensoredRoute } from '@/lib/services/dangerous-content/chat-override'
+import type { ConciergeState } from '@/lib/concierge/chat-override'
+import { conciergeStateUsesUncensoredRoute } from '@/lib/concierge/chat-override'
 
 // Mock next/link: an anchor that keeps whatever else the link was given
 // (aria-label, title, tabIndex, onClick), as the real one does.

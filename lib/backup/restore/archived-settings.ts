@@ -31,7 +31,7 @@ import { withMemoryMaintenanceFromLegacy } from '@/lib/memory/settings-legacy';
 import {
   getConciergeState,
   withConciergeModeFromLegacy,
-} from '@/lib/services/dangerous-content/chat-override';
+} from '@/lib/concierge/chat-override';
 import {
   withConciergeSettingsFromLegacy,
   type SettingsWithLegacyConcierge,

@@ -6,6 +6,11 @@
 
 > **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
 
+#### The Concierge readers move to lib/concierge (S10.P9)
+
+- Internal: `lib/services/dangerous-content/resolver.service.ts` and `chat-override.ts` moved with `git mv` to `lib/concierge/resolver.ts` and `lib/concierge/chat-override.ts`, a new domain-layer directory; their tests moved to `__tests__/unit/lib/concierge/`. Every importer (including the `add-chat-concierge-mode` migration) now names the new paths; nothing is re-exported from the old ones. No behavior change.
+- Internal: `architecture/baseline.json` loses the 11 `layer` lines in which domain code imported those two files (237 → 226). `platform.md` says the ratchet is the gate for "a domain directory never imports `lib/services`".
+
 #### TabView gets its views from a map (S10.P8)
 
 - Internal: `TabView` no longer imports any view. `app/workspace/views.tsx` builds `WORKSPACE_VIEWS`, one renderer per tab kind (typed as a mapped type over `TabKind`, so a kind without a view does not compile; the old switch's `default: return null` is gone), with `CharacterTab` moved beside it. `app/workspace/page.tsx` hands the map to `WorkspaceHost` through `WorkspaceViewsProvider` (`components/workspace/view-map.tsx`), and `TabView` renders `views[tab.kind](tab)`. `components/` and `lib/` now import nothing from `app/`.

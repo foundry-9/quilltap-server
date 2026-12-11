@@ -10,7 +10,7 @@
 
 import type { PhysicalDescription } from '@/lib/schemas/types'
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
-import type { ResolvedConciergePolicy } from '@/lib/services/dangerous-content/resolver.service'
+import type { ResolvedConciergePolicy } from '@/lib/concierge/resolver'
 import { WARDROBE_SLOT_TYPES } from '@/lib/schemas/wardrobe.types'
 import type { EquippedSlots } from '@/lib/schemas/wardrobe.types'
 import { describeOutfit, buildOutfitSlotValues } from '@/lib/wardrobe/outfit-description'

@@ -26,11 +26,11 @@ jest.mock('@/lib/subprompts/subprompts', () => ({
   resolveSelectedSubprompts: jest.fn(async () => []),
 }))
 
-jest.mock('@/lib/services/dangerous-content/chat-override', () => ({
+jest.mock('@/lib/concierge/chat-override', () => ({
   shouldUseUncensoredRoute: jest.fn(() => false),
 }))
 
-jest.mock('@/lib/services/dangerous-content/resolver.service', () => ({
+jest.mock('@/lib/concierge/resolver', () => ({
   resolveConciergeSettings: jest.fn(() => ({ routeDirect: true, source: 'chat-unmoderated' })),
 }))
 
@@ -40,7 +40,7 @@ jest.mock('@/lib/services/dangerous-content/provider-routing.service', () => ({
 
 import { handleImpersonationVoicePreview } from '@/app/api/v1/chats/[id]/actions/impersonation-voice-preview'
 import { generateInSceneVoicedLine } from '@/lib/services/announcer/in-scene-voiced'
-import { shouldUseUncensoredRoute } from '@/lib/services/dangerous-content/chat-override'
+import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override'
 import { resolveProviderForDangerousContent } from '@/lib/services/dangerous-content/provider-routing.service'
 import { getRepositories } from '@/lib/repositories/factory'
 

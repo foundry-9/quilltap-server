@@ -44,7 +44,7 @@ import {
   getCharacterVaultStore,
   writeCharacterAvatarToVault,
 } from '@/lib/file-storage/character-vault-bridge';
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service';
+import { resolveConciergeSettings } from '@/lib/concierge/resolver';
 import {
   generateImageWithConciergeFailover,
   getConciergeTrail,

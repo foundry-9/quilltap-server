@@ -65,9 +65,9 @@ import {
 } from '@/lib/services/brahma-console/inline-profile';
 import { resolveBrahmaMaxAgentTurns } from '@/lib/services/brahma-console/turn-budget';
 import { BRAHMA_SQL_PROMPT } from '@/lib/brahma-console/brahma-sql-prompt';
-import { shouldUseUncensoredRoute } from '@/lib/services/dangerous-content/chat-override';
+import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override';
 import { resolveProviderForDangerousContent } from '@/lib/services/dangerous-content/provider-routing.service';
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service';
+import { resolveConciergeSettings } from '@/lib/concierge/resolver';
 import {
   actingCharacterIsOpaqueToVaults,
   collectPeerCharacterIdsForReads,

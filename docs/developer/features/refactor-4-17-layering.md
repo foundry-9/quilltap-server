@@ -1,6 +1,6 @@
 # Refactor 4.17 — Server layering and process state
 
-**Status:** In progress (Phases 1–2 landed 2026-12-07, Phases 3 to 8 on 2026-12-11; Phase 6's last move landed with Phase 7). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Names six layers for the tree and holds them with a ratchet that can only shrink; breaks the 37-file repository / document-store import cycle and detaches the UI from the server code; puts process-wide state, the "am I the job child" question and the start-up sequence each behind one door. Fixes #474 and #475.
+**Status:** In progress (Phases 1–2 landed 2026-12-07, Phases 3 to 9 on 2026-12-11; Phase 6's last move landed with Phase 7). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Names six layers for the tree and holds them with a ratchet that can only shrink; breaks the 37-file repository / document-store import cycle and detaches the UI from the server code; puts process-wide state, the "am I the job child" question and the start-up sequence each behind one door. Fixes #474 and #475.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -478,3 +478,16 @@ Departures:
 - `rules/frontend.md` gained "Workspace tab views" (how to add a kind), listed in the rules index.
 
 - Coordinator's live pass on V4test (dev server on :3005, this build): each of the 27 kinds opened through `/workspace?open=<kind>` (with a chat or character id where the kind needs one) and rendered its view in the visible panel, with no error boundary, no console error and no server error: home, salon-list, salon, terminal (an empty portal host, as before: the Salon fills it when the chat has a terminal), document (from its strip tab; the address with no open document falls back to the chat, as before), aurora, character, prospero, scriptorium, settings, files, photos, scenarios, brahma, wardrobe, inventory, atlas, profile, about, generate-image, document-standalone, character-new, settings-wizard, custom-tools, theme-editor, theme-specimens, search-replace.
+
+### Phase 9 (S10.P9), 2026-12-11
+
+Landed as §5.9 describes. `lib/services/dangerous-content/resolver.service.ts` → `lib/concierge/resolver.ts` and `chat-override.ts` → `lib/concierge/chat-override.ts` (`git mv`; the resolver dropped `.service`, since it is a pure reader). Both still imported only `lib/schemas/` and each other, so the move added no edge. `concierge` joined the domain layer in `layers.json`. `layer` lost the 11 lines whose target was one of the two (237 → 226: memory 5, `llm/cheap-llm.ts`, `image-gen/appearance-resolution.ts`, `mount-index/item-family-images.ts`, `wardrobe/item-image-generation.ts`, `research/chat-state.ts`, `dynamic-backgrounds/eligibility.ts`); `appLeaf` (0), `staticCycles` (7) and `lazyCycleDodges` (23) are unchanged. Nothing is re-exported from the old paths. `platform.md` "Layers" already said that a domain never imports `lib/services`; it now names the ratchet as the gate and this move as the pattern.
+
+- Importers: 76 files in `app/`, `components/`, `lib/` and `migrations/` — the `@/lib/services/dangerous-content/…` imports, and in `lib/services/dangerous-content/` the siblings' `./chat-override` and `./resolver.service`, which now import `@/lib/concierge/…`. Comments that named the old paths (`lib/schemas/{chat,settings}.types.ts`, two siblings) name the new ones.
+
+Departures:
+
+- **`migrations/scripts/add-chat-concierge-mode.ts` changed** (its relative import of `deriveConciergeModeFromLegacy`), though §6 says no phase touches `migrations/`: the alternative was a shim at the old path. The migration's id and body are unchanged, and `migrations.generated.js` (the CLI's migration list) is current.
+- Test edits are import and `jest.mock` paths only, in 44 test files; the two tests of the moved modules moved to `__tests__/unit/lib/concierge/{resolver,chat-override}.test.ts` with their imports and header comments. `scripts/concierge-three-state-test.sh` names the moved tests' paths. Neither moved test was in the typecheck baseline.
+- `rules/concierge-and-images.md` names the new paths and says the readers are a domain and the rest of the Concierge is orchestration; `DDL.md` names the resolver's path. Changelog history and the other specs keep the old paths.
+- No module in the CLI's generated core changed.

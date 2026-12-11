@@ -1,5 +1,5 @@
 /**
- * Tests for lib/services/dangerous-content/chat-override.ts
+ * Tests for lib/concierge/chat-override.ts
  *
  * Covers the 3×2 truth table (state × provenance) across every predicate,
  * that the legacy pair (`conciergeOverride`, `isDangerousChat`) no longer
@@ -20,7 +20,7 @@ import {
   mayFailOver,
   deriveConciergeModeFromLegacy,
   withConciergeModeFromLegacy,
-} from '@/lib/services/dangerous-content/chat-override'
+} from '@/lib/concierge/chat-override'
 
 type Mode = 'moderated' | 'unmoderated' | 'locked'
 type SetBy = 'operator' | 'concierge' | null

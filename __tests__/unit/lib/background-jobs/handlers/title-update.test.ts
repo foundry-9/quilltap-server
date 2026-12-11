@@ -34,10 +34,10 @@ jest.mock('@/lib/llm/cheap-llm', () => ({
   getCheapLLMProvider: jest.fn(),
   resolveUncensoredCheapLLMSelection: jest.fn(),
 }))
-jest.mock('@/lib/services/dangerous-content/resolver.service', () => ({
+jest.mock('@/lib/concierge/resolver', () => ({
   resolveConciergeSettings: jest.fn(() => ({ onDuty: false, routeDirect: false, failoverAllowed: false, source: 'off-duty' })),
 }))
-jest.mock('@/lib/services/dangerous-content/chat-override', () => ({
+jest.mock('@/lib/concierge/chat-override', () => ({
   shouldUseUncensoredRoute: () => false,
 }))
 jest.mock('@/lib/services/system-events.service', () => ({

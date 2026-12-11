@@ -57,7 +57,7 @@ jest.mock('@/lib/memory/cheap-llm-tasks/canon', () => ({
   renderOtherCanonBlock: jest.fn(() => 'OTHER CANON'),
 }))
 
-jest.mock('@/lib/services/dangerous-content/resolver.service', () => ({
+jest.mock('@/lib/concierge/resolver', () => ({
   resolveConciergeSettings: jest.fn(() => ({
     onDuty: true,
     routeDirect: false,

@@ -686,7 +686,7 @@ export type ConciergePreScreenSettings = z.infer<typeof ConciergePreScreenSettin
  * The Concierge's settings (Concierge overhaul phase 4), replacing the retired
  * `dangerousContentSettings` and absorbing the uncensored vision fallback and
  * the image-prompt crafter. Read the *effective* policy through
- * `resolveConciergeSettings` (`lib/services/dangerous-content/resolver.service.ts`),
+ * `resolveConciergeSettings` (`lib/concierge/resolver.ts`),
  * never these raw fields.
  */
 export const ConciergeSettingsSchema = z.object({
@@ -726,7 +726,7 @@ export type ConciergeSettings = z.infer<typeof ConciergeSettingsSchema>;
 /**
  * Stated moderation refusals on a Moderated chat before the Concierge switches
  * it to Unmoderated, when the setting is absent. Mirrors the schema default.
- * Re-exported by the Concierge resolver (`lib/services/dangerous-content/resolver.service.ts`).
+ * Re-exported by the Concierge resolver (`lib/concierge/resolver.ts`).
  */
 export const DEFAULT_AUTO_SWITCH_AFTER_REFUSALS = 2;
 

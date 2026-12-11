@@ -18,7 +18,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger'
 import { getErrorMessage } from '@/lib/error-utils'
 import { getRepositories } from '@/lib/repositories/factory'
 import type { ConciergeDangerDetails } from '@/lib/services/concierge-notifications/writer'
-import { getConciergeState, isClassifierOnDuty } from './chat-override'
+import { getConciergeState, isClassifierOnDuty } from '@/lib/concierge/chat-override'
 import { applyConciergeFlip } from './manual-flip'
 import { isJobChild } from '@/lib/process/runtime'
 

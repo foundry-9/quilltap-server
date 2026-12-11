@@ -17,7 +17,7 @@ import { getRepositories, getRepositoriesSafe } from '@/lib/repositories/factory
 import { createImageProvider } from '@/lib/llm/plugin-factory'
 import { resolveProfileApiKey } from '@/lib/profiles/resolve-api-key'
 import { imageProfileBase } from '@/lib/profiles/kind-descriptors'
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
+import { resolveConciergeSettings } from '@/lib/concierge/resolver'
 import { resolveImageProviderForDangerousContent } from '@/lib/services/dangerous-content/provider-routing.service'
 import { classifyContent } from '@/lib/services/dangerous-content/gatekeeper.service'
 import { generateImageWithConciergeFailover } from '@/lib/services/dangerous-content/image-failover'
@@ -28,7 +28,7 @@ import { NextRequest } from 'next/server'
 jest.mock('@/lib/profiles/resolve-api-key', () => ({
   resolveProfileApiKey: jest.fn(),
 }))
-jest.mock('@/lib/services/dangerous-content/resolver.service', () => ({
+jest.mock('@/lib/concierge/resolver', () => ({
   resolveConciergeSettings: jest.fn(),
 }))
 jest.mock('@/lib/services/dangerous-content/provider-routing.service', () => ({

@@ -1,5 +1,5 @@
 import type { ConciergeModeReason, RouteAttempt } from '@/lib/schemas/chat.types'
-import type { ConciergeProvenance, ConciergeState } from '@/lib/services/dangerous-content/chat-override'
+import type { ConciergeProvenance, ConciergeState } from '@/lib/concierge/chat-override'
 import type { DiagramStyle } from '@/lib/markdown/diagrams'
 import type { ChatTurnMode } from '@/lib/schemas/storyteller.types'
 import type { InheritedChatSettings } from '@/lib/settings/chat-ladder'

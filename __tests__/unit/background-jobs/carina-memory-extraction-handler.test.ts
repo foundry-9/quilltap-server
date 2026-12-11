@@ -58,7 +58,7 @@ jest.mock('@/lib/services/system-events.service', () => ({
 jest.mock('@/lib/services/cost-estimation.service', () => ({
   estimateMessageCost: jest.fn().mockResolvedValue({ cost: 0, source: 'estimate' }),
 }));
-jest.mock('@/lib/services/dangerous-content/resolver.service', () => ({
+jest.mock('@/lib/concierge/resolver', () => ({
   resolveConciergeSettings: jest.fn(() => ({ failoverAllowed: false, routeDirect: false, source: 'off-duty' })),
 }));
 

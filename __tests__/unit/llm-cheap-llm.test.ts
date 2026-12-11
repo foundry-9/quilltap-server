@@ -15,7 +15,7 @@ import {
   type CheapLLMSelection,
 } from '@/lib/llm/cheap-llm'
 import type { ConnectionProfile, Provider } from '@/lib/schemas/types'
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
+import { resolveConciergeSettings } from '@/lib/concierge/resolver'
 import { getResolvedCheapModel } from '@/lib/llm/cheap-model-resolver'
 import { isLocalProfileReachable } from '@/lib/llm/local-reachability'
 import { scanBundledLocalProviders } from '../helpers/bundled-local-providers'

@@ -20,8 +20,8 @@
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { isModerationExemptChatType } from '@/lib/schemas/chat.types';
-import { readConciergeSettings } from '@/lib/services/dangerous-content/resolver.service';
-import { isClassifierOnDuty } from '@/lib/services/dangerous-content/chat-override';
+import { readConciergeSettings } from '@/lib/concierge/resolver';
+import { isClassifierOnDuty } from '@/lib/concierge/chat-override';
 import { enqueueChatDangerClassification, enqueueContextSummary } from './queue-service';
 import { createIntervalScheduler } from './interval-scheduler';
 import { getInstanceSettings, type InstanceSettings } from '@/lib/instance-settings';

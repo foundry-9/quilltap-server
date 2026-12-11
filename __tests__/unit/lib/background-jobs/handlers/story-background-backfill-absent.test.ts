@@ -16,8 +16,8 @@ import { handleStoryBackgroundGeneration } from '@/lib/background-jobs/handlers/
 import { getRepositories } from '@/lib/repositories/factory'
 import { createImageProvider } from '@/lib/llm/plugin-factory'
 import { convertToWebP } from '@/lib/files/webp-conversion'
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
-import { shouldUseUncensoredRoute } from '@/lib/services/dangerous-content/chat-override'
+import { resolveConciergeSettings } from '@/lib/concierge/resolver'
+import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override'
 import { getCheapLLMProvider, resolveUncensoredCheapLLMSelection } from '@/lib/llm/cheap-llm'
 import {
   craftStoryBackgroundPrompt,
@@ -42,10 +42,10 @@ jest.mock('@/lib/logger', () => {
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
 jest.mock('@/lib/llm/plugin-factory', () => ({ createImageProvider: jest.fn() }))
 jest.mock('@/lib/files/webp-conversion', () => ({ convertToWebP: jest.fn() }))
-jest.mock('@/lib/services/dangerous-content/resolver.service', () => ({
+jest.mock('@/lib/concierge/resolver', () => ({
   resolveConciergeSettings: jest.fn(),
 }))
-jest.mock('@/lib/services/dangerous-content/chat-override', () => ({
+jest.mock('@/lib/concierge/chat-override', () => ({
   shouldUseUncensoredRoute: jest.fn(),
 }))
 jest.mock('@/lib/services/dangerous-content/understudy', () => ({

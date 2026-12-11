@@ -27,7 +27,7 @@ import { Icon } from '@/components/ui/icon'
 import { chatActivityAt } from '@/lib/chat/chat-activity'
 import { ConciergeMark } from '@/components/chat/ConciergeMark'
 import { Tooltip } from '@/components/ui/Tooltip'
-import type { ConciergeProvenance, ConciergeState } from '@/lib/services/dangerous-content/chat-override'
+import type { ConciergeProvenance, ConciergeState } from '@/lib/concierge/chat-override'
 import type { ConciergeModeReason } from '@/lib/schemas/chat.types'
 import type { ScriptoriumStatus } from '@/lib/scriptorium/status'
 

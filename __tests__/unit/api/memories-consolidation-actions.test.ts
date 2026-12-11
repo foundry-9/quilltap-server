@@ -84,7 +84,7 @@ jest.mock('@/lib/memory/anchor-gate-probe', () => ({}))
 jest.mock('@/lib/embedding/embedding-job-scheduler', () => ({}))
 jest.mock('@/lib/embedding/embedding-service', () => ({}))
 jest.mock('@/lib/background-jobs/processor', () => ({}))
-jest.mock('@/lib/services/dangerous-content/resolver.service', () => ({}))
+jest.mock('@/lib/concierge/resolver', () => ({}))
 
 import { GET, POST } from '@/app/api/v1/memories/route'
 

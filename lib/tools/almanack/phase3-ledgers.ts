@@ -40,7 +40,7 @@ import {
 import { resolveStaleChatDays, retentionCutoff } from '@/lib/background-jobs/maintenance/retention-constants';
 import { isStale } from '@/lib/background-jobs/maintenance/collapse-stale-chat-assets';
 import { getErrorMessage } from '@/lib/error-utils';
-import { readConciergeSettings } from '@/lib/services/dangerous-content/resolver.service';
+import { readConciergeSettings } from '@/lib/concierge/resolver';
 import { EMBEDDING_WIDTH_SQL, mainCount, mainRow, mainRows, num } from './db';
 import type {
   AutonomousRoomInfo,

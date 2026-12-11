@@ -20,7 +20,7 @@ import {
 import {
   DEFAULT_CONCIERGE_SETTINGS,
   resolveConciergeSettings,
-} from '@/lib/services/dangerous-content/resolver.service'
+} from '@/lib/concierge/resolver'
 // The real registry, filled with made-up plugins below.
 import { providerRegistry } from '@/lib/plugins/provider-registry'
 

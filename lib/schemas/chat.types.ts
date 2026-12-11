@@ -1170,7 +1170,7 @@ export const ChatMetadataBaseSchema = z.object({
    * The chat's Concierge posture (Concierge overhaul phase 3), and the only
    * stored field any routing or display decision reads. NULL reads as
    * `'moderated'`. Read it through `getConciergeState`
-   * (`lib/services/dangerous-content/chat-override.ts`), write it only through
+   * (`lib/concierge/chat-override.ts`), write it only through
    * `applyConciergeFlip` (`manual-flip.ts`). The legacy `conciergeOverride`
    * column was dropped in 4.10 (`drop-chat-concierge-override-v1`); old
    * bundles and backups that still carry it are derived through

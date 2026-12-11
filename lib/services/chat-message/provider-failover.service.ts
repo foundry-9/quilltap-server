@@ -33,7 +33,7 @@ import { recordModerationRefusal } from '@/lib/services/dangerous-content/refusa
 import {
   conciergeStateMayFailOver,
   type ConciergeState,
-} from '@/lib/services/dangerous-content/chat-override'
+} from '@/lib/concierge/chat-override'
 import { readCurrentConciergeOnDuty, readCurrentConciergeState } from '@/lib/services/dangerous-content/current-state'
 import { postConciergeRefusalAnnouncement } from '@/lib/services/concierge-notifications/writer'
 import { resolveConnectionProfileApiKey } from '@/lib/services/api-key.service'
@@ -54,7 +54,7 @@ import {
 import type { ConnectionProfile, Character } from '@/lib/schemas/types'
 import { reanchorMultiCharacterTurn } from '@/lib/chat/multi-character-anchor'
 import { profileUsesNamePrefill } from '@/lib/llm/multi-character-prefill'
-import type { ResolvedConciergePolicy } from '@/lib/services/dangerous-content/resolver.service'
+import type { ResolvedConciergePolicy } from '@/lib/concierge/resolver'
 
 /**
  * Reads only. `findApiKeyById` is needed on top of the engine's own surface

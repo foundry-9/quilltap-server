@@ -20,7 +20,7 @@ jest.mock('@/lib/llm/cheap-llm', () => ({
   resolveUncensoredCheapLLMSelection: jest.fn((s: unknown) => s),
 }))
 jest.mock('@/lib/llm/model-context-data', () => ({ resolveMaxTokens: jest.fn(() => 8000) }))
-jest.mock('@/lib/services/dangerous-content/resolver.service', () => ({ resolveConciergeSettings: jest.fn() }))
+jest.mock('@/lib/concierge/resolver', () => ({ resolveConciergeSettings: jest.fn() }))
 jest.mock('@/lib/logger', () => {
   const makeLogger = (): Record<string, unknown> => ({
     debug: jest.fn(),
@@ -33,7 +33,7 @@ jest.mock('@/lib/logger', () => {
 })
 
 import { executeCheapLLMTask } from '@/lib/memory/cheap-llm-tasks/core-execution'
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
+import { resolveConciergeSettings } from '@/lib/concierge/resolver'
 import { runTurnPasses } from '@/lib/memory/extraction/turn'
 import { resolveExtractionRoute } from '@/lib/memory/extraction/route'
 import type { TurnTranscript } from '@/lib/services/chat-message/turn-transcript'

@@ -10,7 +10,7 @@
 
 import { Provider, ConnectionProfile } from '@/lib/schemas/types'
 import { ContextCompressionSettings } from '@/lib/schemas/settings.types'
-import type { ResolvedConciergePolicy } from '@/lib/services/dangerous-content/resolver.service'
+import type { ResolvedConciergePolicy } from '@/lib/concierge/resolver'
 import { CheapLLMSelection } from '@/lib/llm/cheap-llm'
 import {
   compressConversationHistory,

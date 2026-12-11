@@ -37,7 +37,7 @@ import { inheritOptionLabel, inheritedNote, onOffText } from './inherited-settin
 import type { InheritedChatSettings } from '@/lib/settings/chat-ladder'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { triggerUrlDownload } from '@/lib/download-utils'
-import { CONCIERGE_STATES, getConciergeState, shouldShowDangerStyling, type ConciergeState } from '@/lib/services/dangerous-content/chat-override'
+import { CONCIERGE_STATES, getConciergeState, shouldShowDangerStyling, type ConciergeState } from '@/lib/concierge/chat-override'
 import {
   CONCIERGE_STATE_PRESENTATION,
   conciergeToneTextClass,

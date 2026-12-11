@@ -47,7 +47,7 @@ import { buildRouteTrail } from './route-trail'
 import { attemptRequestLimitRecovery } from './recovery.service'
 import { attemptHardErrorFailover } from './provider-failover.service'
 import { collectAttachmentMimeTypes } from '@/lib/chat/image-transport-budget'
-import { getConciergeState } from '@/lib/services/dangerous-content/chat-override'
+import { getConciergeState } from '@/lib/concierge/chat-override'
 import { summarizeFallbackAttempts } from '@/lib/llm/fallback'
 import { isRecoverableRequestError, isToolUnsupportedError } from '@/lib/llm/errors'
 import { recordNativeToolRefusal } from '@/lib/llm/model-catalog'
@@ -64,7 +64,7 @@ import type {
   ToolMessage,
   TurnToolMode,
 } from './types'
-import type { ResolvedConciergePolicy } from '@/lib/services/dangerous-content/resolver.service'
+import type { ResolvedConciergePolicy } from '@/lib/concierge/resolver'
 
 const logger = createServiceLogger('PrimaryStream')
 

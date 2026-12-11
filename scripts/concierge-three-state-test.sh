@@ -382,8 +382,8 @@ run_jest() {
   section "CT-2 guard suites (read-only, deterministic)"
   local suites=(
     "__tests__/unit/lib/services/dangerous-content/manual-flip.test.ts"
-    "__tests__/unit/lib/services/dangerous-content/chat-override.test.ts"
-    "__tests__/unit/lib/services/dangerous-content/resolver.test.ts"
+    "__tests__/unit/lib/concierge/chat-override.test.ts"
+    "__tests__/unit/lib/concierge/resolver.test.ts"
     "__tests__/unit/background-jobs/chat-danger-classification.test.ts"
     "__tests__/unit/lib/services/dangerous-content/refusal.test.ts"
     "__tests__/unit/lib/services/dangerous-content/understudy.test.ts"

@@ -49,11 +49,11 @@ jest.mock('@/lib/services/brahma-console/inline-profile', () => ({
 }))
 jest.mock('@/lib/services/brahma-console/turn-budget', () => ({ resolveBrahmaMaxAgentTurns: jest.fn() }))
 jest.mock('@/lib/brahma-console/brahma-sql-prompt', () => ({ BRAHMA_SQL_PROMPT: 'SQL PROMPT' }))
-jest.mock('@/lib/services/dangerous-content/chat-override', () => ({ shouldUseUncensoredRoute: jest.fn(() => false) }))
+jest.mock('@/lib/concierge/chat-override', () => ({ shouldUseUncensoredRoute: jest.fn(() => false) }))
 jest.mock('@/lib/services/dangerous-content/provider-routing.service', () => ({
   resolveProviderForDangerousContent: jest.fn(),
 }))
-jest.mock('@/lib/services/dangerous-content/resolver.service', () => ({
+jest.mock('@/lib/concierge/resolver', () => ({
   resolveConciergeSettings: jest.fn(() => ({ routeDirect: true, source: 'chat' })),
 }))
 jest.mock('@/lib/tools/handlers/doc-edit/shared', () => ({
@@ -85,7 +85,7 @@ import {
   resolveInlineBrahmaConnectionProfile,
 } from '@/lib/services/brahma-console/inline-profile'
 import { resolveBrahmaMaxAgentTurns } from '@/lib/services/brahma-console/turn-budget'
-import { shouldUseUncensoredRoute } from '@/lib/services/dangerous-content/chat-override'
+import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override'
 import { resolveProviderForDangerousContent } from '@/lib/services/dangerous-content/provider-routing.service'
 import { actingCharacterIsOpaqueToVaults, collectPeerCharacterIdsForReads } from '@/lib/tools/handlers/doc-edit/shared'
 

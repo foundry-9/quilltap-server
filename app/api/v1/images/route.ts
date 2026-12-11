@@ -25,7 +25,7 @@ import { successResponse, badRequest, errorResponse, serverError } from '@/lib/a
 import type { CreatedImage, ImageCreatedResponse } from '@/lib/api/contract/responses/images';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import type { FileCategory, FileSource } from '@/lib/schemas/types';
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service';
+import { resolveConciergeSettings } from '@/lib/concierge/resolver';
 import { classifyContent as classifyDangerousContent } from '@/lib/services/dangerous-content/gatekeeper.service';
 import { getCheapLLMProvider, DEFAULT_CHEAP_LLM_CONFIG, type CheapLLMConfig } from '@/lib/llm/cheap-llm';
 import { getErrorMessage } from '@/lib/error-utils';

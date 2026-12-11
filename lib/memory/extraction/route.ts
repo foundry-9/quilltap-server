@@ -20,8 +20,8 @@
 
 import { buildCheapLLMConfig, getCheapLLMProvider, resolveUncensoredCheapLLMSelection, type CheapLLMSelection } from '@/lib/llm/cheap-llm'
 import { resolveMaxTokens } from '@/lib/llm/model-context-data'
-import { shouldUseUncensoredRoute } from '@/lib/services/dangerous-content/chat-override'
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
+import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override'
+import { resolveConciergeSettings } from '@/lib/concierge/resolver'
 import type { ChatMetadata, ConnectionProfile } from '@/lib/schemas/types'
 import type { UncensoredFallbackOptions } from '../cheap-llm-tasks/types'
 import { logger } from '@/lib/logger'

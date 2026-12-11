@@ -65,7 +65,7 @@ jest.mock('@/lib/embedding/embedding-service', () => ({}));
 jest.mock('@/lib/background-jobs/processor', () => ({}));
 jest.mock('@/lib/background-jobs/queue-service', () => ({}));
 jest.mock('@/lib/instance-settings', () => ({}));
-jest.mock('@/lib/services/dangerous-content/resolver.service', () => ({}));
+jest.mock('@/lib/concierge/resolver', () => ({}));
 
 import { GET } from '@/app/api/v1/memories/route';
 import { MemoriesRepository } from '@/lib/database/repositories/memories.repository';

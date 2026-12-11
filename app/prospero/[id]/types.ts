@@ -4,7 +4,7 @@
  * Shared types for the project detail page components.
  */
 
-import type { ConciergeProvenance, ConciergeState } from '@/lib/services/dangerous-content/chat-override'
+import type { ConciergeProvenance, ConciergeState } from '@/lib/concierge/chat-override'
 import type { ConciergeModeReason } from '@/lib/schemas/chat.types'
 
 export interface ProjectCharacter {

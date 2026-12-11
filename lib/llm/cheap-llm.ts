@@ -17,7 +17,7 @@
 
 import { ConnectionProfile, Provider } from '@/lib/schemas/types'
 import type { CheapLLMSettings } from '@/lib/schemas/settings.types'
-import type { ResolvedConciergePolicy } from '@/lib/services/dangerous-content/resolver.service'
+import type { ResolvedConciergePolicy } from '@/lib/concierge/resolver'
 import { logger } from '@/lib/logger'
 import {
   getAverageCostPer1M,

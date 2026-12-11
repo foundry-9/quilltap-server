@@ -30,8 +30,8 @@ import { getRepositories } from '@/lib/repositories/factory'
 import { getInstanceSettings, defaultInstanceSettings } from '@/lib/instance-settings'
 import { createImageProvider } from '@/lib/llm/plugin-factory'
 import { convertToWebP } from '@/lib/files/webp-conversion'
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
-import { shouldUseUncensoredRoute } from '@/lib/services/dangerous-content/chat-override'
+import { resolveConciergeSettings } from '@/lib/concierge/resolver'
+import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override'
 import { getCheapLLMProvider, resolveUncensoredCheapLLMSelection } from '@/lib/llm/cheap-llm'
 import {
   craftStoryBackgroundPrompt,
@@ -68,15 +68,15 @@ jest.mock('@/lib/instance-settings', () => ({
 }))
 jest.mock('@/lib/llm/plugin-factory', () => ({ createImageProvider: jest.fn() }))
 jest.mock('@/lib/files/webp-conversion', () => ({ convertToWebP: jest.fn() }))
-jest.mock('@/lib/services/dangerous-content/resolver.service', () => ({
-  ...jest.requireActual('@/lib/services/dangerous-content/resolver.service'),
+jest.mock('@/lib/concierge/resolver', () => ({
+  ...jest.requireActual('@/lib/concierge/resolver'),
   resolveConciergeSettings: jest.fn(),
 }))
-jest.mock('@/lib/services/dangerous-content/chat-override', () => ({
+jest.mock('@/lib/concierge/chat-override', () => ({
   // The real derivation and failover gates (anything but Locked may fail
   // over), read by the resolver and the image failover chokepoint the handler
   // calls through; only the route question is steered per test.
-  ...jest.requireActual('@/lib/services/dangerous-content/chat-override'),
+  ...jest.requireActual('@/lib/concierge/chat-override'),
   shouldUseUncensoredRoute: jest.fn(),
 }))
 jest.mock('@/lib/services/dangerous-content/understudy', () => ({
@@ -132,8 +132,8 @@ const mockConvertToWebP = jest.mocked(convertToWebP)
 const mockResolveDanger = jest.mocked(resolveConciergeSettings)
 
 const actualResolver = jest.requireActual(
-  '@/lib/services/dangerous-content/resolver.service',
-) as typeof import('@/lib/services/dangerous-content/resolver.service')
+  '@/lib/concierge/resolver',
+) as typeof import('@/lib/concierge/resolver')
 
 /** A real policy, from the real resolver, for the given global settings and chat state. */
 function policyFor(
@@ -357,7 +357,7 @@ describe('story-background handler — uncensoredImageTarget', () => {
     // asserts the chat spicy, the pre-screen is off, and the prompt must still
     // go out candid and bound for the uncensored profile — with every scan
     // disabled (nothing left to classify).
-    const actualOverride = jest.requireActual('@/lib/services/dangerous-content/chat-override')
+    const actualOverride = jest.requireActual('@/lib/concierge/chat-override')
     mockShouldUseUncensoredRoute.mockImplementation(actualOverride.shouldUseUncensoredRoute)
     mockResolveDanger.mockImplementation(actualResolver.resolveConciergeSettings)
 
@@ -388,7 +388,7 @@ describe('story-background handler — uncensoredImageTarget', () => {
   })
 
   it('crafts candidly for an Unmoderated chat even while the Concierge is off duty (real predicate + resolver)', async () => {
-    const actualOverride = jest.requireActual('@/lib/services/dangerous-content/chat-override')
+    const actualOverride = jest.requireActual('@/lib/concierge/chat-override')
     mockShouldUseUncensoredRoute.mockImplementation(actualOverride.shouldUseUncensoredRoute)
     mockResolveDanger.mockImplementation(actualResolver.resolveConciergeSettings)
 

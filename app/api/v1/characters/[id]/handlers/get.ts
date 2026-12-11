@@ -37,7 +37,7 @@ import {
   getConciergeProvenance,
   getConciergeReason,
   getConciergeState,
-} from '@/lib/services/dangerous-content/chat-override';
+} from '@/lib/concierge/chat-override';
 import { deriveScriptoriumStatus } from '@/lib/scriptorium/status';
 import { resolveInventoryLocation } from '@/lib/inventory/location';
 import { API } from '@/lib/api/contract';

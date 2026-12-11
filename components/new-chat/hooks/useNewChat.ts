@@ -47,7 +47,7 @@ import type {
 import type { TimestampConfig } from '@/lib/schemas/types'
 import type { OutfitSelectionMode } from '@/lib/schemas/wardrobe.types'
 import type { DisguiseSelectionMode } from '@/lib/schemas/disguise.types'
-import type { ConciergeState } from '@/lib/services/dangerous-content/chat-override'
+import type { ConciergeState } from '@/lib/concierge/chat-override'
 import type { CastingDefaults } from '@/lib/chat/opening/defaults'
 import type { PreviousOutfitSummary } from '@/components/wardrobe'
 import {

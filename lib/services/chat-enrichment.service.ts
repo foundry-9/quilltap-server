@@ -36,7 +36,7 @@ import type {
   EnrichedStoryBackground,
   EnrichedTag,
 } from '@/lib/api/contract/responses/chats'
-import { getConciergeProvenance, getConciergeReason, getConciergeState } from '@/lib/services/dangerous-content/chat-override'
+import { getConciergeProvenance, getConciergeReason, getConciergeState } from '@/lib/concierge/chat-override'
 import { deriveScriptoriumStatus } from '@/lib/scriptorium/status'
 import { diagramStyleOrDefault } from '@/lib/markdown/diagrams'
 

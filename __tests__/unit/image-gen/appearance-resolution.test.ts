@@ -8,7 +8,7 @@ import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
 import {
   DEFAULT_CONCIERGE_SETTINGS,
   resolveConciergeSettings,
-} from '@/lib/services/dangerous-content/resolver.service'
+} from '@/lib/concierge/resolver'
 
 // Mock the dependencies using the same pattern as other codebase tests
 jest.mock('@/lib/memory/cheap-llm-tasks', () => ({

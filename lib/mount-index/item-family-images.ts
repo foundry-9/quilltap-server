@@ -37,7 +37,7 @@ import { withArtDirection } from '@/lib/image-gen/avatar-prompt';
 import { resolveWardrobeImageProfile } from '@/lib/image-gen/profile-resolution';
 import { resolveProfileApiKey } from '@/lib/profiles/resolve-api-key';
 import { decodeProviderImage, makeLoggedImageAttempt } from '@/lib/image-gen/image-attempt';
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service';
+import { resolveConciergeSettings } from '@/lib/concierge/resolver';
 import { generateImageWithConciergeFailover, getConciergeTrail } from '@/lib/services/dangerous-content/image-failover';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { RouteAttempt } from '@/lib/schemas/chat.types';

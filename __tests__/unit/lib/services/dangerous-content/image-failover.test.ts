@@ -35,7 +35,7 @@ import {
 import {
   DEFAULT_CONCIERGE_SETTINGS,
   resolveConciergeSettings,
-} from '@/lib/services/dangerous-content/resolver.service'
+} from '@/lib/concierge/resolver'
 import type { ImageProfile } from '@/lib/schemas/types'
 
 const mockResolve = jest.mocked(resolveUncensoredImageUnderstudy)

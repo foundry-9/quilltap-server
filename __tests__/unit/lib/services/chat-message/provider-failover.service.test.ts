@@ -1,6 +1,6 @@
 import { describe, it, expect, jest, beforeEach } from '@jest/globals'
 import { formatToolsForFixture, toolsShapedFor } from '@/__tests__/helpers/failover-tools'
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
+import { resolveConciergeSettings } from '@/lib/concierge/resolver'
 
 /** The Concierge on duty with a Moderated chat: a refusal may fail over. */
 const failoverPolicy = (uncensoredTextProfileId: string) =>

@@ -12,7 +12,7 @@ import { DisguiseSelector, type DisguiseSelection } from '@/components/disguises
 import { useUserCharacterDisplayName } from '@/hooks/usePersonaDisplayName'
 import { booleanCodec, usePersistentState } from '@/hooks/usePersistentState'
 import type { TimestampConfig } from '@/lib/schemas/types'
-import { CONCIERGE_STATES, type ConciergeState } from '@/lib/services/dangerous-content/chat-override'
+import { CONCIERGE_STATES, type ConciergeState } from '@/lib/concierge/chat-override'
 import { ConciergeOffDutyHint } from '@/components/chat/ConciergeOffDutyHint'
 import {
   CONCIERGE_STATE_PRESENTATION,

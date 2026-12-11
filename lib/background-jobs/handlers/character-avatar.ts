@@ -21,7 +21,7 @@ import { getErrorMessage } from '@/lib/error-utils';
 import type { CharacterAvatarGenerationPayload } from '../queue-service';
 import {
   resolveConciergeSettings,
-} from '@/lib/services/dangerous-content/resolver.service';
+} from '@/lib/concierge/resolver';
 import {
   classifyContent as classifyDangerousContent,
 } from '@/lib/services/dangerous-content/gatekeeper.service';

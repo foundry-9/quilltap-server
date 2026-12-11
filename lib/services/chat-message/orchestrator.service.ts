@@ -71,7 +71,7 @@ import { sinkController, sharedStreamController } from '@/lib/storyteller/sse-ta
 import { seatedFrameEncoder } from '@/lib/chat/stream-frames'
 import { finalizeMessageResponse, runStorytellerRoundHousekeeping } from './message-finalizer.service'
 import { dispatchCourierTransport } from './courier-transport.service'
-import { getConciergeState } from '@/lib/services/dangerous-content/chat-override'
+import { getConciergeState } from '@/lib/concierge/chat-override'
 import { triggerAfterTurnsHousekeeping } from './memory-trigger.service'
 import { countMessagesTokens } from '@/lib/tokens/token-counter'
 import { profileParams } from '@/lib/llm/cheap-llm'

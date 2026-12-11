@@ -14,7 +14,7 @@ import type { DangerFlag } from '@/lib/schemas/chat.types'
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
 
 import { encodeStatusEvent, safeEnqueue } from './streaming.service'
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
+import { resolveConciergeSettings } from '@/lib/concierge/resolver'
 import { classifyContent as classifyDangerousContent } from '@/lib/services/dangerous-content/gatekeeper.service'
 import { resolveProviderForDangerousContent } from '@/lib/services/dangerous-content/provider-routing.service'
 import type { DangerResolutionResult } from './types'

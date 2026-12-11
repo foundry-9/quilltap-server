@@ -37,8 +37,8 @@ import {
 } from '@/lib/services/concierge-notifications/writer'
 import { resolveUncensoredImageUnderstudy } from '@/lib/services/dangerous-content/understudy'
 import { generateImageWithConciergeFailover } from '@/lib/services/dangerous-content/image-failover'
-import { shouldUseUncensoredRoute } from '@/lib/services/dangerous-content/chat-override'
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
+import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override'
+import { resolveConciergeSettings } from '@/lib/concierge/resolver'
 import type { ImageProfile } from '@/lib/schemas/types'
 
 const HOUSE = { id: 'house', name: 'House Painter', provider: 'GOOGLE', modelName: 'imagen' } as unknown as ImageProfile

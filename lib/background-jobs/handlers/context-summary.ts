@@ -17,7 +17,7 @@ import { generateContextSummary } from '@/lib/chat/context-summary';
 import { throwIfLostToTimeout } from '@/lib/memory/cheap-llm-tasks';
 import { enqueueChatDangerClassification } from '../queue-service';
 import { laneOfJob } from '../job-lanes';
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service';
+import { resolveConciergeSettings } from '@/lib/concierge/resolver';
 import type { ContextSummaryPayload } from '../queue-service';
 import { getInstanceSettings } from '@/lib/instance-settings';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';

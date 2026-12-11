@@ -23,7 +23,7 @@ import {
   DEFAULT_CONCIERGE_SETTINGS,
   resolveConciergeSettings,
   type ResolvedConciergePolicy,
-} from '@/lib/services/dangerous-content/resolver.service'
+} from '@/lib/concierge/resolver'
 import type { ConciergeSettings } from '@/lib/schemas/settings.types'
 
 const USER = 'user-1'

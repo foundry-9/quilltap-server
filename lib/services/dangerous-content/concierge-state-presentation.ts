@@ -2,8 +2,9 @@
  * How the Concierge's three states are *shown* — the single source for every
  * word, icon and tone a UI puts on screen.
  *
- * Its sibling, `chat-override.ts`, is the single source for *deriving* a state
- * (and its provenance) from a chat. This module never derives anything; hand
+ * Its counterpart, `lib/concierge/chat-override.ts`, is the single source for
+ * *deriving* a state (and its provenance) from a chat. This module never
+ * derives anything; hand
  * it a {@link ConciergeState} — and, for Unmoderated, who put the chat there —
  * and it hands back the presentation.
  *
@@ -15,7 +16,7 @@
 
 import type { IconName } from '@/lib/icons/registry';
 import type { ConciergeModeReason } from '@/lib/schemas/chat.types';
-import type { ConciergeProvenance, ConciergeState } from './chat-override';
+import type { ConciergeProvenance, ConciergeState } from '@/lib/concierge/chat-override';
 
 /**
  * The colour families the states speak in. `danger` is the red of the

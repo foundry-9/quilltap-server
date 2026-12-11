@@ -28,7 +28,7 @@ Read before adding a dependency or native module, changing the build, the standa
 - **A file's layer** is its first matching path rule, else its top-level `lib/` entry, else its root.
 - **Every kind of import counts:** static, `export … from`, type-only, lazy `import()` and `require`.
 - **`app/` is a leaf:** nothing outside `app/` imports from `app/`, whatever the layers.
-- **`lib/services` is orchestration:** it composes domains, and a domain directory never imports it. Move what a domain needs out of it instead.
+- **`lib/services` is orchestration:** it composes domains, and a domain directory never imports it. Move what a domain needs out of it instead, into a domain directory of its own, as the Concierge's readers went to `lib/concierge/`. The ratchet is the gate: a new domain → `lib/services` import fails the layering test.
 - **A change that adds a top-level entry under `lib/` (a directory or a loose file) gives it a layer in `architecture/layers.json` in the same change.** The test fails on an unassigned entry, and on a map entry that no longer exists.
 - Outside the map, and unchecked in both directions: `instrumentation.ts`, `server.ts`, `proxy.ts`, `migrations/`, `scripts/`, `packages/`, `plugins/`, `first-startup/`, `types/` and tests.
 

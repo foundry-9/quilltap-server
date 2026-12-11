@@ -73,7 +73,7 @@ import { logger } from '@/lib/logger';
 import { MemoryListSortSchema, MemoryListSortOrderSchema } from '@/lib/memory/list-sort';
 import { notFound, badRequest, serverError, validationError, successResponse, errorResponse } from '@/lib/api/responses';
 import type { ChatEvent, MessageEvent, ChatMetadata } from '@/lib/schemas/types';
-import { readConciergeSettings } from '@/lib/services/dangerous-content/resolver.service';
+import { readConciergeSettings } from '@/lib/concierge/resolver';
 import { API } from '@/lib/api/contract';
 import type {
   ChatMemoryCountResponse,

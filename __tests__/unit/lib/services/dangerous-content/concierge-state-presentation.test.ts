@@ -13,7 +13,7 @@ import {
   conciergeToneTextClass,
   describeConciergeState,
 } from '@/lib/services/dangerous-content/concierge-state-presentation'
-import { CONCIERGE_STATES, type ConciergeState } from '@/lib/services/dangerous-content/chat-override'
+import { CONCIERGE_STATES, type ConciergeState } from '@/lib/concierge/chat-override'
 
 const ALL_STATES: readonly ConciergeState[] = CONCIERGE_STATES
 

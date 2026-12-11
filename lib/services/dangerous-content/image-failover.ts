@@ -42,12 +42,12 @@ import { classifyFallbackTrigger } from '@/lib/llm/fallback'
 import type { RouteAttempt, RouteAttemptVia } from '@/lib/schemas/chat.types'
 import type { ImageProfile } from '@/lib/schemas/types'
 import type { GenerationModeration } from '@/lib/schemas/file.types'
-import type { ResolvedConciergePolicy } from './resolver.service'
+import type { ResolvedConciergePolicy } from '@/lib/concierge/resolver'
 import {
   postConciergeRefusalAnnouncement,
   type ConciergeRefusalKind,
 } from '@/lib/services/concierge-notifications/writer'
-import { conciergeStateMayFailOver, getConciergeState, type ConciergeState } from './chat-override'
+import { conciergeStateMayFailOver, getConciergeState, type ConciergeState } from '@/lib/concierge/chat-override'
 import { readCurrentConciergeOnDuty, readCurrentConciergeState } from './current-state'
 import { classifyRefusal, type RefusalVerdict } from './refusal'
 import { recordModerationRefusal } from './refusal-ledger'

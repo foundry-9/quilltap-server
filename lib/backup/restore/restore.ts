@@ -16,7 +16,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { writeLibraryFileBytes } from '@/lib/file-storage/library-file-writer';
 import { settleRestoredFileReferences, type RestoredFileRowId } from './stored-file-map';
 import { stripScenarioSeededSummary } from '@/lib/chat/scenario-seeded-summary';
-import { withConciergeModeFromLegacy } from '@/lib/services/dangerous-content/chat-override';
+import { withConciergeModeFromLegacy } from '@/lib/concierge/chat-override';
 import { makeCarriedStoreRowsResolver } from './carried-store-rows';
 import { parseMountBlobStorageKey } from '@/lib/file-storage/mount-blob-key';
 import { getThemesDir } from '@/lib/paths';

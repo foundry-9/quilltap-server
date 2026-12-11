@@ -38,12 +38,12 @@ import {
 } from '@/lib/image-gen/aesthetic';
 import {
   resolveConciergeSettings,
-} from '@/lib/services/dangerous-content/resolver.service';
+} from '@/lib/concierge/resolver';
 import {
   generateImageWithConciergeFailover,
   getConciergeTrail,
 } from '@/lib/services/dangerous-content/image-failover';
-import { shouldUseUncensoredRoute } from '@/lib/services/dangerous-content/chat-override';
+import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override';
 import { resolveImageProviderForDangerousContent } from '@/lib/services/dangerous-content/provider-routing.service';
 import { decodeProviderImage, makeLoggedImageAttempt, type ImageAttempt } from '@/lib/image-gen/image-attempt';
 import { createGeneratedFileRow, type StoredImageBytes } from '@/lib/files/generated-file-row';

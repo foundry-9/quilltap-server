@@ -13,7 +13,7 @@ import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { apiFetch, apiErrorMessage } from '@/lib/query/fetcher'
 import { notifyQueueChange } from '@/components/layout/queue-status-badges'
 import type { ChatCardData } from '@/components/chat/ChatCard'
-import type { ConciergeProvenance, ConciergeState } from '@/lib/services/dangerous-content/chat-override'
+import type { ConciergeProvenance, ConciergeState } from '@/lib/concierge/chat-override'
 import type { ConciergeModeReason } from '@/lib/schemas/chat.types'
 
 // ----------------------------------------------------------------------------

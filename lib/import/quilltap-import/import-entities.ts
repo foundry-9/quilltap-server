@@ -22,7 +22,7 @@ import type {
 } from '@/lib/schemas/types';
 import { isRetiredChatEventType } from '@/lib/schemas/types';
 import { stripScenarioSeededSummary } from '@/lib/chat/scenario-seeded-summary';
-import { withConciergeModeFromLegacy } from '@/lib/services/dangerous-content/chat-override';
+import { withConciergeModeFromLegacy } from '@/lib/concierge/chat-override';
 import { type ImportOptions, type IdMappingState, type ImportCounts, countsFrom, noteWritten } from './types';
 import { insertUnderPolicy, OutcomeTally } from '@/lib/backup/insert-policy';
 import { remintChatMessageIds, remapImportedMessageId, type RemintedChatMessages } from './message-id-remap';

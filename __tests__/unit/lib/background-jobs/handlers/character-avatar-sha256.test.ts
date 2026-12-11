@@ -27,7 +27,7 @@ import { getRepositories } from '@/lib/repositories/factory'
 import { createImageProvider } from '@/lib/llm/plugin-factory'
 import { convertToWebP } from '@/lib/files/webp-conversion'
 import { buildCharacterAvatarPrompt } from '@/lib/image-gen/avatar-prompt'
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
+import { resolveConciergeSettings } from '@/lib/concierge/resolver'
 import { writeCharacterAvatarToVault } from '@/lib/file-storage/character-vault-bridge'
 import { resolveImageProviderForDangerousContent } from '@/lib/services/dangerous-content/provider-routing.service'
 import { deriveAvatarCacheKey, lookupCachedAvatar } from '@/lib/image-gen/avatar-cache'
@@ -45,7 +45,7 @@ jest.mock('@/lib/image-gen/avatar-prompt', () => ({
   buildCharacterAvatarPrompt: jest.fn(),
 }))
 
-jest.mock('@/lib/services/dangerous-content/resolver.service', () => ({
+jest.mock('@/lib/concierge/resolver', () => ({
   resolveConciergeSettings: jest.fn(),
 }))
 

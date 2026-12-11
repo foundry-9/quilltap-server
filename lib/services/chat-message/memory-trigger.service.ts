@@ -16,8 +16,8 @@
 
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { checkAndGenerateSummaryIfNeeded } from '@/lib/chat/context-summary'
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
-import { isClassifierOnDuty } from '@/lib/services/dangerous-content/chat-override'
+import { resolveConciergeSettings } from '@/lib/concierge/resolver'
+import { isClassifierOnDuty } from '@/lib/concierge/chat-override'
 import {
   enqueueChatDangerClassification,
   enqueueSceneStateTracking,

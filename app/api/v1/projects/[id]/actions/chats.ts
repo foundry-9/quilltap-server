@@ -15,7 +15,7 @@ import { notFound, serverError, successResponse } from '@/lib/api/responses';
 import { addChatSchema, removeChatSchema } from '@/lib/api/contract/schemas/projects';
 import type { RequestContext } from '@/lib/api/middleware';
 import { byChatActivityDesc } from '@/lib/chat/chat-activity';
-import { getConciergeProvenance, getConciergeReason, getConciergeState } from '@/lib/services/dangerous-content/chat-override';
+import { getConciergeProvenance, getConciergeReason, getConciergeState } from '@/lib/concierge/chat-override';
 
 /**
  * List chats associated with project (paginated)

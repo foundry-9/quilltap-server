@@ -35,8 +35,8 @@ jest.mock('@/lib/logger', () => ({
 
 
 // The Concierge off duty: no Concierge state at creation, no uncensored greeting.
-jest.mock('@/lib/services/dangerous-content/resolver.service', () => {
-  const actual = jest.requireActual('@/lib/services/dangerous-content/resolver.service')
+jest.mock('@/lib/concierge/resolver', () => {
+  const actual = jest.requireActual('@/lib/concierge/resolver')
   return {
     ...actual,
     resolveConciergeSettings: jest.fn(() => actual.resolveConciergeSettings({ conciergeSettings: { enabled: false } })),

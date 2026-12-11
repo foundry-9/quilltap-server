@@ -24,7 +24,7 @@ import { isIconName } from '@/lib/icons/registry';
 import { getRepositories } from '@/lib/repositories/factory';
 import { resolveCheapLLMSelectionForUser } from '@/lib/llm/cheap-llm-user-selection';
 import { getErrorMessage } from '@/lib/error-utils';
-import { readConciergeSettings } from '@/lib/services/dangerous-content/resolver.service';
+import { readConciergeSettings } from '@/lib/concierge/resolver';
 import { describeWebSearchBackends } from '@/lib/tools/handlers/web-search-handler';
 import { getAllSearchProviders, hasSearchProvider } from '@/lib/plugins/search-provider-registry';
 import type { LoadedPlugin } from '@/lib/plugins/manifest-loader';

@@ -44,8 +44,8 @@ import { getErrorMessage } from '@/lib/error-utils';
 import {
   resolveConciergeSettings,
   type ResolvedConciergePolicy,
-} from '@/lib/services/dangerous-content/resolver.service';
-import { shouldUseUncensoredRoute, type ConciergeState } from '@/lib/services/dangerous-content/chat-override';
+} from '@/lib/concierge/resolver';
+import { shouldUseUncensoredRoute, type ConciergeState } from '@/lib/concierge/chat-override';
 import {
   classifyContent as classifyDangerousContent,
 } from '@/lib/services/dangerous-content/gatekeeper.service';

@@ -19,7 +19,7 @@ import {
   OPENAI_TOOLS,
   formatToolsForFixture,
 } from '@/__tests__/helpers/failover-tools'
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
+import { resolveConciergeSettings } from '@/lib/concierge/resolver'
 
 const streamCalls: Array<Record<string, unknown>> = []
 let streamScripts: Array<() => AsyncGenerator<Record<string, unknown>>> = []

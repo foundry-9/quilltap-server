@@ -16,7 +16,7 @@ import {
   HelpSettingsCategory,
   validateHelpSettingsInput,
 } from '../help-settings-tool'
-import { readConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
+import { readConciergeSettings } from '@/lib/concierge/resolver'
 import { getInstanceSettings } from '@/lib/instance-settings'
 
 const logger_ = logger.child({ module: 'help-settings-handler' })

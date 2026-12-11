@@ -46,7 +46,7 @@ jest.mock('@/lib/memory/time/calendar-refresh', () => ({
   refreshMemoryTimeZone: jest.fn(async () => 'UTC'),
 }))
 
-jest.mock('@/lib/services/dangerous-content/resolver.service', () => ({
+jest.mock('@/lib/concierge/resolver', () => ({
   resolveConciergeSettings: jest.fn(() => ({
     onDuty: true,
     routeDirect: false,

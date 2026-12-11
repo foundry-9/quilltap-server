@@ -55,7 +55,7 @@ jest.mock('@/lib/files/webp-conversion', () => ({
 }))
 
 const mockResolveConcierge = jest.fn<(...args: unknown[]) => unknown>()
-jest.mock('@/lib/services/dangerous-content/resolver.service', () => ({
+jest.mock('@/lib/concierge/resolver', () => ({
   resolveConciergeSettings: (...args: unknown[]) => mockResolveConcierge(...args),
 }))
 

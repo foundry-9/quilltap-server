@@ -37,7 +37,7 @@ import type { ProfileKeyRule } from '@/lib/profiles/usability'
 import { getErrorMessage } from '@/lib/error-utils'
 import { profileCanReceiveAttachment } from '@/lib/llm/image-transport'
 import type { ConnectionProfile, ImageProfile } from '@/lib/schemas/types'
-import type { ResolvedConciergePolicy } from './resolver.service'
+import type { ResolvedConciergePolicy } from '@/lib/concierge/resolver'
 
 const logger = createServiceLogger('ConciergeUnderstudy')
 

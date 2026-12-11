@@ -13,7 +13,7 @@ import { BaseModal, ModalTitle } from '@/components/ui/BaseModal'
 import { NewChatFormProvider, useNewChatForm } from './NewChatFormContext'
 import { NewChatDialogBody, useNewChatCanSubmit } from './NewChatDialogBody'
 import type { TimestampConfig } from '@/lib/schemas/types'
-import type { ConciergeState } from '@/lib/services/dangerous-content/chat-override'
+import type { ConciergeState } from '@/lib/concierge/chat-override'
 
 interface NewChatModalProps {
   onClose: () => void

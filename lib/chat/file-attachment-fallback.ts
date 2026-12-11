@@ -16,7 +16,7 @@ import { getErrorMessage } from '@/lib/error-utils'
 import { resolveVisionProfile, sendVisionRequest } from '@/lib/llm/vision-request'
 
 import type { ConnectionProfile } from '@/lib/schemas/types'
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
+import { resolveConciergeSettings } from '@/lib/concierge/resolver'
 import { profileParams } from '@/lib/llm/cheap-llm'
 import { isTruncatedFinishReason } from '@/lib/llm/extract-finish-reason'
 import { resolveSamplingParams } from '@/lib/llm/sampling-params'

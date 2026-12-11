@@ -1,5 +1,5 @@
 /**
- * Tests for lib/services/dangerous-content/resolver.service.ts
+ * Tests for lib/concierge/resolver.ts
  *
  * `resolveConciergeSettings` turns the global `conciergeSettings` and one
  * chat's Concierge state into the effective policy (Concierge overhaul
@@ -12,7 +12,7 @@ import {
   readConciergeSettings,
   resolveConciergeSettings,
   type ResolvedConciergePolicy,
-} from '@/lib/services/dangerous-content/resolver.service'
+} from '@/lib/concierge/resolver'
 import type { InstanceSettings } from '@/lib/schemas/types'
 import type { ConciergeSettings } from '@/lib/schemas/settings.types'
 

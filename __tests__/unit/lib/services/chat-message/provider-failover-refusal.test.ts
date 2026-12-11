@@ -54,7 +54,7 @@ const { buildRouteTrail } =
 
 import type { ConnectionProfile } from '@/lib/schemas/types'
 import type { StreamingState } from '@/lib/services/chat-message/types'
-import { resolveConciergeSettings, type ResolvedConciergePolicy } from '@/lib/services/dangerous-content/resolver.service'
+import { resolveConciergeSettings, type ResolvedConciergePolicy } from '@/lib/concierge/resolver'
 
 function makeProfile(overrides: Partial<ConnectionProfile> = {}): ConnectionProfile {
   return {

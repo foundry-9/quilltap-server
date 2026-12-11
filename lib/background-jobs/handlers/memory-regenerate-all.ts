@@ -26,7 +26,7 @@ import {
   type MemoryRegenerateChatPayload,
 } from '../queue-service';
 import { logger } from '@/lib/logger';
-import { shouldUseUncensoredRoute } from '@/lib/services/dangerous-content/chat-override';
+import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override';
 
 export async function handleMemoryRegenerateAll(job: BackgroundJob): Promise<void> {
   const payload = job.payload as unknown as MemoryRegenerateAllPayload;

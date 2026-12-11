@@ -42,7 +42,7 @@ import type {
   WardrobeImageSettings as WardrobeImageSettingsType,
 } from '@/lib/schemas/settings.types'
 import type { AvatarDisplayMode } from '@/lib/schemas/common.types'
-import { DEFAULT_CONCIERGE_SETTINGS as SERVER_DEFAULT_CONCIERGE_SETTINGS } from '@/lib/services/dangerous-content/resolver.service'
+import { DEFAULT_CONCIERGE_SETTINGS as SERVER_DEFAULT_CONCIERGE_SETTINGS } from '@/lib/concierge/resolver'
 import type { ApiKeyRow, ImageProfileRow } from '@/lib/hooks/use-profiles'
 
 /*

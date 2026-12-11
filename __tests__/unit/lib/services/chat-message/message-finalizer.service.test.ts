@@ -10,7 +10,7 @@ import * as compressionCache from '@/lib/services/chat-message/compression-cache
 import * as costEstimation from '@/lib/services/cost-estimation.service'
 import * as rngDetector from '@/lib/services/chat-message/rng-pattern-detector.service'
 import * as rngHandler from '@/lib/tools/handlers/rng-handler'
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
+import { resolveConciergeSettings } from '@/lib/concierge/resolver'
 import { markMailAlertsDelivered } from '@/lib/post-office/mailbox'
 import { runTriggeredCustomTools } from '@/lib/pascal/trigger-runner'
 

@@ -5,7 +5,7 @@ import { getInstanceSettings } from '@/lib/instance-settings'
 import { getCheapLLMProvider, resolveUncensoredCheapLLMSelection } from '@/lib/llm/cheap-llm'
 import { updateSceneState, extractRoomConversation } from '@/lib/memory/cheap-llm-tasks'
 import { createSystemEvent } from '@/lib/services/system-events.service'
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
+import { resolveConciergeSettings } from '@/lib/concierge/resolver'
 import { classifyContent } from '@/lib/services/dangerous-content/gatekeeper.service'
 import { hashEquippedSlots } from '@/lib/wardrobe/outfit-hash'
 
@@ -47,7 +47,7 @@ jest.mock('@/lib/services/system-events.service', () => ({
   createSystemEvent: jest.fn().mockResolvedValue(null),
 }))
 
-jest.mock('@/lib/services/dangerous-content/resolver.service', () => ({
+jest.mock('@/lib/concierge/resolver', () => ({
   resolveConciergeSettings: jest.fn(),
 }))
 

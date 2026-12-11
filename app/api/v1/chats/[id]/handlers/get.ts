@@ -60,7 +60,7 @@ import {
 } from '../actions';
 import { getChatGallery } from '@/lib/photos/chat-gallery';
 import type { RequestContext } from '@/lib/api/middleware';
-import { getConciergeProvenance, getConciergeReason, getConciergeState } from '@/lib/services/dangerous-content/chat-override';
+import { getConciergeProvenance, getConciergeReason, getConciergeState } from '@/lib/concierge/chat-override';
 import { API } from '@/lib/api/contract';
 import { loadChatLadderContext } from '@/lib/settings/chat-ladder-context';
 import { resolveInheritedChatSettings } from '@/lib/settings/chat-ladder';

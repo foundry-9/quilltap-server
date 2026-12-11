@@ -43,7 +43,7 @@ import {
   getConciergeReason,
   getConciergeState,
   type ConciergeState,
-} from '@/lib/services/dangerous-content/chat-override';
+} from '@/lib/concierge/chat-override';
 import { isJobChild } from '@/lib/process/runtime';
 
 const logger = createServiceLogger('ConciergeManualFlip');

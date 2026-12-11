@@ -32,11 +32,11 @@ jest.mock('@/lib/memory/cheap-llm-tasks', () => ({
   generateHelpChatTitleFromSummary: jest.fn(),
 }))
 
-jest.mock('@/lib/services/dangerous-content/chat-override', () => ({
+jest.mock('@/lib/concierge/chat-override', () => ({
   shouldUseUncensoredRoute: jest.fn(() => false),
 }))
 
-jest.mock('@/lib/services/dangerous-content/resolver.service', () => ({
+jest.mock('@/lib/concierge/resolver', () => ({
   resolveConciergeSettings: jest.fn(() => ({ routeDirect: false, source: 'off-duty' })),
 }))
 

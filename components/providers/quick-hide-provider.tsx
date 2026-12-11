@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo } from 'reac
 import { useSession } from '@/components/providers/session-provider'
 import { useTagsQuery } from '@/lib/hooks/use-tags'
 import { booleanCodec, usePersistentState, type PersistentStateCodec } from '@/hooks/usePersistentState'
-import { conciergeStateUsesUncensoredRoute, type ConciergeState } from '@/lib/services/dangerous-content/chat-override'
+import { conciergeStateUsesUncensoredRoute, type ConciergeState } from '@/lib/concierge/chat-override'
 
 interface QuickHideTag {
   id: string

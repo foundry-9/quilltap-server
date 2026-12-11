@@ -34,12 +34,12 @@ import { resolveConnectionProfile } from '@/lib/chat/connection-resolver'
 import { getRepositories } from '@/lib/repositories/factory'
 import type { RouteAttempt } from '@/lib/schemas/chat.types'
 import type { ChatMetadataBase, MessageEvent } from '@/lib/schemas/types'
-import { conciergeStateMayFailOver, getConciergeState } from './chat-override'
+import { conciergeStateMayFailOver, getConciergeState } from '@/lib/concierge/chat-override'
 import {
   resolveConciergeSettings,
   resolveConfiguredConciergeDesk,
   type ResolvedConciergePolicy,
-} from './resolver.service'
+} from '@/lib/concierge/resolver'
 import {
   resolveUncensoredImageUnderstudy,
   resolveUncensoredTextUnderstudy,

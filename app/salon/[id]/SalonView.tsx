@@ -27,8 +27,8 @@ import {
   getConciergeReason,
   getConciergeState,
   shouldShowDangerStyling,
-} from '@/lib/services/dangerous-content/chat-override'
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
+} from '@/lib/concierge/chat-override'
+import { resolveConciergeSettings } from '@/lib/concierge/resolver'
 import {
   CONCIERGE_STATE_PRESENTATION,
   conciergeToneSuffix,
