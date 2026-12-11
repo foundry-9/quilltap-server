@@ -88,12 +88,12 @@ export const mountPoints = defineResource({
           'render-html': read('Render a .docx file as HTML for the read-only viewer'),
         },
       },
-      PUT: { default: write('Write a file from JSON or multipart; a file already there needs `force`') },
+      PUT: { default: write('Write a file from JSON or multipart; a file already there needs `force`', { response: 'MountFileWrittenResponse' }) },
       PATCH: { default: write('Rename a file, set its description, or both') },
       DELETE: { default: destructive('Delete the file at a path') },
     },
     '/api/v1/mount-points/[id]/folders': {
-      POST: { default: write('Create a folder in a store', { input: createFolderSchema }) },
+      POST: { default: write('Create a folder in a store', { input: createFolderSchema, response: 'MountFolderCreatedResponse' }) },
     },
   },
 });

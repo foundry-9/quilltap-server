@@ -6,6 +6,13 @@
 
 > **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
 
+#### Typed API responses: the Scriptorium (S9.P8, part 3)
+
+- Changed: `GET /api/v1/system/api-schema` and the API.md reference name a response type for two more operations: `POST /api/v1/mount-points/[id]/folders` (`MountFolderCreatedResponse`) and `PUT /api/v1/mount-points/[id]/files/[...path]` (`MountFileWrittenResponse`). Nothing any route sends changed.
+- Internal: new `lib/api/contract/responses/mount-points.ts`. The two handlers build their bodies as those types; Pascal's Workbench reads a file write's answer as `MountFileWrittenResponse`.
+- Left untyped by the owner's ruling, because the handler answers a result type `lib/mount-index/` owns: `POST /api/v1/mount-points?action=semantic-search`; the store actions `scan`, `write-file`, `delete-file`, `move-file`, `copy-file`, `link-file`, `delete-folder`, `move-folder`, `sync`, `reindex` and `embed`; and `GET` and `DELETE /api/v1/mount-points/[id]/files/[...path]`. All but the file `DELETE` are called by the CLI.
+- Docs: §9 of `docs/developer/features/refactor-4-17-api-contract.md`; the API.md region.
+
 #### Typed API responses: memories (S9.P8, part 2)
 
 - Changed: `GET /api/v1/system/api-schema` and the API.md reference name a response type for three more operations: `GET /api/v1/memories` (`MemoryListResponse`, one of three answers by `characterId`, `chatId` or `messageId`), `POST /api/v1/memories?action=search` (`MemorySearchResponse`) and `PUT /api/v1/memories/[id]` (`MemoryUpdatedResponse`). Nothing any route sends changed.

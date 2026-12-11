@@ -54,6 +54,7 @@ import { SideEffectsSection } from './SideEffectsSection'
 import { ProvingBench } from './ProvingBench'
 import { DestinationPicker, type PickedDestination } from './DestinationPicker'
 import { useCustomToolDestinations } from './use-custom-tool-destinations'
+import type { MountFileWrittenResponse } from '@/lib/api/contract/responses/mount-points'
 
 interface WorkbenchEditorProps {
   /** Edit an existing file. */
@@ -293,7 +294,7 @@ export function WorkbenchEditor({ source, create, onBack, onOpenOther }: Readonl
     const hasMtime = opts.expectedMtime !== null && opts.expectedMtime !== undefined && !opts.force
     if (hasMtime) body.expected_mtime = opts.expectedMtime
     if (opts.force || hasMtime) body.force = true
-    return apiFetch<{ mtime: number }>(buildMountFileItemUrl(mountPointId, path), {
+    return apiFetch<MountFileWrittenResponse>(buildMountFileItemUrl(mountPointId, path), {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),

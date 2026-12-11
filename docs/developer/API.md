@@ -1501,7 +1501,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `e985f929a1c77f547d6f24ee5eb2bd59883630212791596f216837ece384cd3e`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `05890073617079d0137be637d49e1d6cbd6a8d1c464e94455d05130267d8127d`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -3082,6 +3082,7 @@ Provider models: the cached model lists, the one door that lists and probes a pr
 | DELETE | — | destructive | Delete the file at a path |  | json |
 
 - `GET` query: `encoding` 'utf-8' | 'base64'; `offset` integer; `limit` integer; `raw` boolean; `download` string
+- `PUT` response: `MountFileWrittenResponse`
 
 #### `/api/v1/mount-points/[id]/folders`
 
@@ -3090,6 +3091,7 @@ Provider models: the cached model lists, the one door that lists and probes a pr
 | POST | — | write | Create a folder in a store |  | json |
 
 - `POST` body: `path` string, required
+- `POST` response: `MountFolderCreatedResponse`
 
 ### `photos`
 

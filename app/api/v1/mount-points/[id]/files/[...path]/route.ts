@@ -45,6 +45,7 @@ import type { DocMountLinkLocation } from '@/lib/schemas/mount-index.types';
 import { compareTitles } from '@/lib/utils/title-sort';
 import { API } from '@/lib/api/contract';
 import { readQuerySchema } from '@/lib/api/contract/schemas/mount-points';
+import type { MountFileWrittenResponse } from '@/lib/api/contract/responses/mount-points';
 
 type Params = { id: string; path: string[] };
 
@@ -246,7 +247,7 @@ export const PUT = createContextParamsHandler<Params>(
         sizeBytes: result.sizeBytes,
       });
 
-      return successResponse({
+      return successResponse<MountFileWrittenResponse>({
         mountPointId: result.mountPointId,
         relativePath: result.relativePath,
         kind: result.kind,

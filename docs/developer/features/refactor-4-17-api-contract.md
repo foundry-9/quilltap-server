@@ -544,3 +544,35 @@ Departures and why:
 Client and server differences found: none. Every client reads only fields the server sends. Found, not fixed: the CLI's `memories search` reads a refusal's `error` directly rather than through `errorSentence` (S9.P7's reader); for a body that fails the route's validation it would show the label "Validation error" instead of the field sentence.
 
 Tests: no new test; `responses.test.ts` covers the three new names. No test was edited.
+
+### Phase 8 (S9.P8), part 3, 2026-12-11
+
+The Scriptorium batch (`/api/v1/mount-points…`). Counts rerun on 2026-12-11 by part 1's method, with one clarification: a site is a place that sends the request and reads (or declares) its answer. A wrapper that does both (`useDocumentStoresQuery`, `fetchDocumentStore`, `document-store-requests.ts`, `useLibrarySource`'s `postAction`) is one site for each action its callers pass. A function that only builds the URL (`buildMountFileItemUrl`) counts each caller that sends it. The byte routes are out: `blobs/[...path]` `GET` and `files/[...path]` `GET ?raw=1` (`buildMountFileRawUrl`). The server-side URL builders in `lib/` (stored-file links, galleries, transcript attachments) put a URL in an answer and send nothing, so they count as no site.
+
+The CLI (`docs-commands.js`, `sync-command.js`) calls 15 operations here, and one more operation qualifies on client sites alone. Sixteen qualify:
+
+| Operation | CLI | Client sites | Typed |
+|---|---|---|---|
+| `POST /mount-points?action=semantic-search` | yes | 0 | no: `DocumentSearchResult` (`lib/mount-index/document-search.ts`) |
+| `POST /mount-points/[id]?action=scan` | yes | 1 (the Scriptorium) | no: `scanStore`'s result (`store-admin.ts`) |
+| `…?action=write-file` | yes | 0 | no: `writeFile`'s result (`file-ops.ts`) |
+| `…?action=delete-file` | yes | 0 | no: `DeleteResult` (`file-ops.ts`) |
+| `…?action=move-file`, `copy-file`, `link-file` | yes | 1 each (`useLibrarySource`) | no: the file-op results (`file-ops.ts`) |
+| `…?action=delete-folder` | yes | 1 | no: the folder-op result (`folder-ops.ts`) |
+| `…?action=move-folder` | yes | 2 (rename and move, `useLibrarySource`) | no: the folder-op result |
+| `…?action=sync` | yes | 0 | no: the sync report (`lib/mount-index/sync`) |
+| `…?action=reindex`, `embed` | yes | 0 | no: the index passes' results (`reindex.ts`), spread under the handler's `mountPointId` and `mountName` |
+| `POST /mount-points/[id]/folders` | yes | 2 (the destination dialog, `useLibrarySource`) | `MountFolderCreatedResponse` |
+| `GET /mount-points/[id]/files/[...path]` (JSON) | yes | 7 (the Workbench library and editor ×4, the run dialog's preset load, the document viewer) | no: `ReadMountFileResult` (`read-file.ts`) |
+| `PUT /mount-points/[id]/files/[...path]` | yes | 3 (the Workbench editor, the run dialog's preset save, `useLibrarySource`) | `MountFileWrittenResponse` |
+| `DELETE /mount-points/[id]/files/[...path]` | | 4 (the Workbench library and editor, `useLibrarySource`, the file preview's delete) | no: `DeleteResult` |
+
+Every other operation has two sites or fewer: two for the file `PATCH` (rename, describe); one each for the store list, create, get, update and delete, `search-files`, `stray-files`, `settle-stray-files`, `convert`, `deconvert`, `copy-folder`, `unlink-file`, the file listing, `links` and `render-html`. The blobs list, upload, `PATCH` and `DELETE` have none.
+
+Typed (two). `MountFolderCreatedResponse` is `{ path }`. `MountFileWrittenResponse` is the eight fields the item route's `PUT` picks out of `storeMountFile`'s result: `fileType` is `DocMountFile['fileType']` from `lib/schemas/`, `kind` is written as its three literals, and the rest are strings and numbers. Both handlers moved to `successResponse<T>`; the folder route has two returns, so both were changed. The one client site that reads a body, the Workbench editor's `putFile` (`mtime`), reads `apiFetch<MountFileWrittenResponse>`. The other sites read nothing on success. The CLI's readers (`mkdir`'s `path`; `write --base64`'s `relativePath`, `sha256`, `sizeBytes`) read fields the server sends. The registry now names 33 operations and 29 types.
+
+Left untyped by the owner's ruling (§8), as the table says: in each case the handler answers a result type `lib/mount-index/` owns, as it is or spread. Declaring it in the contract would be a second declaration of it. The item `PUT` is typed because its handler builds the body field by field from `lib/schemas/` types and primitives. The item `DELETE` answers `DeleteResult` as it is, so it is not typed.
+
+Client and server differences found: none. The Workbench's `{ mtime: number }` was a narrower copy of the `PUT` answer and is replaced. `fetchDocumentStore` and `document-store-requests.ts` declare their own types for store records and action results (`DocumentStore`, `ScanResponse`, …); those operations either fall below the rule or are left untyped, so the declarations stay.
+
+Tests: none new; `responses.test.ts` covers the two names. No test was edited.

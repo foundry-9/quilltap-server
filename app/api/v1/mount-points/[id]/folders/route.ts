@@ -18,6 +18,7 @@ import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { isSafeRelativePath, normaliseRelativePath } from '@/lib/mount-index/path-utils';
 import { guardStoreWrite } from '@/lib/mount-index/store-write-guard';
 import { createFolderSchema } from '@/lib/api/contract/schemas/mount-points';
+import type { MountFolderCreatedResponse } from '@/lib/api/contract/responses/mount-points';
 
 // No actions on POST: an unknown `?action=` is a 400 and creates nothing.
 export const POST = createContextParamsHandler<{ id: string }>(
@@ -55,7 +56,7 @@ export const POST = createContextParamsHandler<{ id: string }>(
           path: result.path,
         });
         publishMountChange(id);
-        return successResponse({ path: result.path });
+        return successResponse<MountFolderCreatedResponse>({ path: result.path });
       }
 
       const baseDir = mountPoint.basePath;
@@ -90,7 +91,7 @@ export const POST = createContextParamsHandler<{ id: string }>(
       });
 
       publishMountChange(id);
-      return successResponse({ path: rel });
+      return successResponse<MountFolderCreatedResponse>({ path: rel });
     } catch (error) {
       // A FileOpError / DatabaseStoreError keeps its own status (a refused
       // store is a 409); anything else is logged and answered as a 500.
