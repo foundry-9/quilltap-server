@@ -9,6 +9,7 @@ import { QuickSetup } from '@/components/setup-wizard/QuickSetup'
 export default function QuickSetupPage() {
   return (
     <QuickSetup
+      firstRunStep={3}
       onComplete={() => {
         // Full page load to re-initialize session provider and all client state
         // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- full page load wanted to re-initialize the session provider and all client state after first-run setup

@@ -81,7 +81,7 @@ This document tracks planned features and improvements for Quilltap.
   - [ ] server layering and process state
   - [ ] shared utilities
   - [x] workspace navigation: titles, address bar, search, narrow screens, shortcuts — complete 2026-12-10
-  - [ ] dialogs, feedback and wording
+  - [x] dialogs, feedback and wording — complete 2026-12-10
   - [ ] gates and tooling
 - [x] Refactor 4.12 — seven deep-refactor specs for what the 4.12-dev cycle touched, ranked and with the things examined and left alone — complete 2026-11-29
   - [x] one document core for the operator routes and the `doc_*` tools

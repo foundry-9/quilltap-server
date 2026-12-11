@@ -145,7 +145,7 @@ quilltap instances restore-key <name> --dry-run
 quilltap instances restore-key <name> --no-passphrase --write
 ```
 
-Every instance has a key file, `quilltap.dbkey`, in its `data/` folder. The file does not hold the secret itself. It wraps the instance's encryption key, which the setup screen calls your recovery key and the command-line tool calls the pepper, behind a passphrase if you set one. The recovery key is shown once, on the **Setup Complete** screen the first time you run Quilltap. If you kept it, you can always get back in: this command builds a new key file from the pepper. It is the only way back in from outside the app when the key file is lost or the passphrase is forgotten.
+Every instance has a key file, `quilltap.dbkey`, in its `data/` folder. The file does not hold the secret itself. It wraps the instance's encryption key, which the setup screen calls your recovery key and the command-line tool calls the pepper, behind a passphrase if you set one. The recovery key is shown once, on the **Save your recovery key** screen the first time you run Quilltap. If you kept it, you can always get back in: this command builds a new key file from the pepper. It is the only way back in from outside the app when the key file is lost or the passphrase is forgotten.
 
 How it works:
 

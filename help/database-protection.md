@@ -24,7 +24,9 @@ What this means for you:
 
 ## The key file and the key
 
-The encryption key, which the setup screen calls your recovery key, is a 44-character string. Quilltap generates it the first time you run it and shows it to you exactly once, on the **Setup Complete** screen, with a **Copy** button. Write it down and keep it somewhere that is not this computer.
+The encryption key, which the setup screen calls your recovery key, is a 44-character string. Quilltap generates it the first time you run it and shows it to you exactly once, on the **Save your recovery key** screen (**Step 1 of 3** of first-run setup). The screen has a **Copy** button and a **Download as file** button, which saves the key in a text file named `quilltap-recovery-key.txt`, built in your browser. **Continue to Quilltap** stays greyed out until you tick **I've saved it**. Write the key down or keep the file somewhere that is not this computer, such as a password manager.
+
+Treat the key and the downloaded file like a password. Anyone who has the key and a copy of your data can open the databases.
 
 The key is also stored on disk in a file named `quilltap.dbkey`, in the `data/` folder of your data directory. For example, on macOS it is `~/Library/Application Support/Quilltap/data/quilltap.dbkey`. Things to know:
 

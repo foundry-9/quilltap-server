@@ -2,7 +2,7 @@
 
 import { useId, useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { useCopyToClipboard } from '@/hooks/useCopyToClipboard';
+import { RecoveryKeyScreen } from '@/components/setup-wizard/RecoveryKeyScreen';
 import type { DbKeyState as ServerDbKeyState } from '@/lib/startup/dbkey';
 
 type DbKeyState = ServerDbKeyState | 'loading';
@@ -80,7 +80,6 @@ export default function SetupPage() {
   /** Set when the unlock-state check itself failed; the page then offers Retry instead of a spinner (#328). */
   const [checkError, setCheckError] = useState('');
   const [loading, setLoading] = useState(false);
-  const { copied, copy } = useCopyToClipboard();
 
   /** Navigate to /setup/profile if no user character exists, then /setup/providers if no profiles, otherwise / */
   const navigateAfterSetup = useCallback(async () => {
@@ -220,8 +219,6 @@ export default function SetupPage() {
     }
   };
 
-  const handleCopy = () => copy(generatedPepper);
-
   if (checkError) {
     return (
       <div className="qt-auth-page flex items-center justify-center min-h-screen p-4">
@@ -251,46 +248,14 @@ export default function SetupPage() {
     );
   }
 
-  // After setup, show the generated pepper
+  // After setup, show the generated key once: step 1 of first run
   if (generatedPepper) {
     return (
-      <div className="qt-auth-page flex items-center justify-center min-h-screen p-4">
-        <div className="qt-card max-w-lg w-full p-6 space-y-4">
-          <h1 className="qt-heading-2">Setup Complete</h1>
-          <div className="qt-alert qt-alert-warning">
-            <p className="qt-text-small font-semibold">Save this recovery key now. It will not be shown again.</p>
-            <p className="qt-text-xs qt-text-muted mt-1">
-              If you ever need to recover your data without a passphrase, you will need this value
-              set as the <code className="qt-code-inline">ENCRYPTION_MASTER_PEPPER</code> environment variable.
-            </p>
-          </div>
-          <div className="relative">
-            <pre className="qt-code-block p-3 text-sm break-all whitespace-pre-wrap select-all">{generatedPepper}</pre>
-            <button
-              onClick={handleCopy}
-              className="qt-button qt-button-ghost absolute top-2 right-2 text-xs px-2 py-1"
-            >
-              {copied ? 'Copied!' : 'Copy'}
-            </button>
-          </div>
-          {requiresRestart && (
-            <div className="qt-alert qt-alert-warning">
-              <p className="qt-text-small font-semibold">One last formality: please restart Quilltap.</p>
-              <p className="qt-text-xs qt-text-muted mt-1">
-                Your key is safely stored and your data is entirely intact — the strongroom door
-                simply refused to swing back open on the first ask. Stop Quilltap and start it
-                again, and the establishment will be in perfect working order.
-              </p>
-            </div>
-          )}
-          <button
-            onClick={() => navigateAfterSetup()}
-            className="qt-button qt-button-primary w-full py-2"
-          >
-            {requiresRestart ? 'Continue Anyway' : 'Continue to Quilltap'}
-          </button>
-        </div>
-      </div>
+      <RecoveryKeyScreen
+        recoveryKey={generatedPepper}
+        requiresRestart={requiresRestart}
+        onContinue={() => navigateAfterSetup()}
+      />
     );
   }
 

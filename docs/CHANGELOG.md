@@ -6,6 +6,16 @@
 
 > **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
 
+#### First run: Save your recovery key, and three counted steps (S13.P10)
+
+- Changed: the generated-key screen on `/setup` is headed **Save your recovery key** (was "Setup Complete") and marked **Step 1 of 3**. One line says the key is what you need to recover your data; the `ENCRYPTION_MASTER_PEPPER` sentence is behind a **Details** disclosure (`aria-expanded`, closed at first). The screen is `components/setup-wizard/RecoveryKeyScreen.tsx`.
+- Added: **Download as file** saves `quilltap-recovery-key.txt`: a line naming it and its creation date, a line saying it recovers this Quilltap's data if the passphrase or `quilltap.dbkey` is lost, then the key. It is built in the browser and handed to `triggerDownload` (object URL revoked after the click; the Electron shell's save dialog); no request is made and nothing is stored.
+- Added: an **I've saved it** checkbox. **Continue to Quilltap**, and **Continue Anyway** when the databases asked for a restart, stay disabled until it is ticked.
+- Changed: **Copy** is a full-width button beside **Download as file**. When the clipboard refuses, the screen says to select the key by hand or download it; before, nothing happened.
+- Added: `/setup/profile` is marked **Step 2 of 3**; `/setup/providers` and `/setup/quick` are marked **Step 3 of 3** above their own content (`FirstRunStep`, passed by those route pages only, so the Settings wizard shows no step line).
+- Tests: `__tests__/unit/app/setup/setup-page-recovery-key.test.tsx`, `__tests__/unit/components/setup-wizard/first-run-step.test.tsx`, and a step-line case in `__tests__/unit/components/setup-wizard/quick-setup.test.tsx`.
+- Docs: `help/startup-wizard.md`, `help/database-protection.md`, `help/cli-instances.md` (the screen's name), and §9 of `docs/developer/features/refactor-4-17-dialogs-feedback-wording.md`.
+
 #### Activity chips are buttons with names and a failure state (S13.P9)
 
 - Changed: the five toolbar chips are buttons. The visible text stays "Mem", "Emb", "Sum", "Dgr", "Img" with the running count; the plain names **Memory**, **Indexing**, **Summaries**, **Content checks** and **Images** (`ACTIVITY_CHIPS[].name`) are in each chip's accessible name ("Memory: 2 running, 1 failed", or "Memory: nothing running") and in a `Tooltip` that also opens on keyboard focus. A click opens the Tasks Queue filtered to the chip's kind (`tasksQueueHref(kind)`, `/settings?section=tasks-queue&kind=<kind>`) through `useWorkspaceNavigate`.

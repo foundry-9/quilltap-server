@@ -193,4 +193,15 @@ describe('QuickSetup', () => {
     // A new default embedding profile starts its own jobs when saved
     expect(startBuiltinEmbeddingJobs).not.toHaveBeenCalled()
   })
+
+  it('shows Step 3 of 3 above its heading only when first run passes the step', async () => {
+    const { unmount } = renderWithQuery(<QuickSetup onComplete={jest.fn()} firstRunStep={3} />)
+    await screen.findByRole('heading', { name: 'The Express Route' }, { timeout: 4000 })
+    expect(screen.getByText('Step 3 of 3')).toBeTruthy()
+    unmount()
+
+    renderWithQuery(<QuickSetup onComplete={jest.fn()} />)
+    await screen.findByRole('heading', { name: 'The Express Route' }, { timeout: 4000 })
+    expect(screen.queryByText(/^Step \d of 3$/)).toBeNull()
+  })
 })
