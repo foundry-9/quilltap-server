@@ -6,6 +6,12 @@
 
 > **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
 
+#### `quilltap db optimize` exits 1 when a database fails (S4.P10)
+
+- Fixed: `db optimize` exited 0 when a database could not be opened or a `VACUUM`, `ANALYZE` or `PRAGMA optimize` step failed; the failure showed only inside the report (#564). Now any failed database makes the run exit 1 with code `ERROR` and the message "N of M databases could not be optimized"; the full per-database report is `error.details` under `--json`. The other databases are still optimized. A failed entry holds `ok: false`, `step` (`open`, `VACUUM`, `ANALYZE` or `PRAGMA optimize`) and `error`; a database the instance never had is still a skip. A clean run and `--dry-run` are unchanged. The instance lock is released on the failure path as before.
+- Tests: `__tests__/unit/packages/quilltap/db-optimize-failure.integration.test.js`.
+- Docs: `packages/quilltap/README.md`; §9 of `docs/developer/features/refactor-4-17-cli-surface.md`.
+
 #### Local providers are the ones whose plugin manifest says so (S5.P13)
 
 - Changed: whether a provider runs models on your own machine (cheap-model routing, the longer local task deadline, zero pricing, the local server check, the provider list's `runsLocally`) now comes from the plugin manifest's `providerConfig.runsLocally` instead of a host list of two names (`OLLAMA`, `LLAMA_CPP`). The plugin registry reads it from every manifest the plugin scan reads, at each scan (start-up, install, uninstall, upgrade), and hands the names to `lib/plugins/provider-locality.ts`. A plugin that is switched off, left out by `SITE_PLUGINS_DISABLED`, refused by its contract stamp after its manifest passed the schema, or whose code fails to load still counts, so Ollama and llama.cpp answer as before in every state. An uninstalled plugin, or one whose manifest cannot be read, does not. Names are compared ignoring case. Before the first scan nothing is local; nothing that asks runs that early.

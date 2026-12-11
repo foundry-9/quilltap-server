@@ -1,6 +1,6 @@
 # Refactor 4.17 — One instance core for the server and the CLI
 
-**Status:** In progress (Phases 1, 2 and 3 landed 2026-12-07; Phases 4, 5, 6, 7, 8 and 9 2026-12-08; no phase remains, and Phase 3's hand check with two CLI versions waits for a release). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). The npm CLI stops re-implementing the server's instance decisions by hand: it takes them from one generated bundle of the server's own source, decides "which instance" in one place, and no longer writes to document stores while the server is down. Fixes #502, #505, #507 and #508, and six smaller drifts between the two copies: #503, #504, #506, #530, #509 and #510.
+**Status:** In progress (Phases 1, 2 and 3 landed 2026-12-07; Phases 4, 5, 6, 7, 8 and 9 2026-12-08; no planned phase remains, and Phase 3's hand check with two CLI versions waits for a release; follow-up Phase 11, a high-risk bug fix added 2026-12-11, is open). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). The npm CLI stops re-implementing the server's instance decisions by hand: it takes them from one generated bundle of the server's own source, decides "which instance" in one place, and no longer writes to document stores while the server is down. Fixes #502, #505, #507 and #508, and six smaller drifts between the two copies: #503, #504, #506, #530, #509 and #510.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -269,6 +269,10 @@ Each phase is one PR, leaves `npm run lint`, `npx tsc` and the unit suite green,
 Order with the CLI-surface spec, which edits the same package: that spec needs Phases 1 and 6 before its global-flag and catalogue phases. Phases 7 and 8 edit `db-commands.js` and `lock-helpers.js`, which that spec also edits. Each lands between that spec's phases, never in parallel with one. Within this spec, Phases 1–3 stand alone and Phases 5–9 need Phase 4.
 
 No phase is a migration. CLAUDE.md's `packages/` hard stop does not apply (the CLI publishes at release). The plugin hard stop does not apply.
+
+**Follow-up phase (added 2026-12-11, owner): two bug issues fixed before 4.17.0.** High-risk by the owner's decision: a second independent review, a live check on a throwaway instance only, and the owner's look at the diff before it lands.
+
+11. **The key file is written atomically; `restore-key` copes with a corrupt one.** #562: `writeDbKeyFile` and the legacy-field rewrite in `readDbKeyFile` write a temporary file in the same folder (mode 0600), flush it, and rename it over the key file, as the lock core's `writeLockFile` does; the `atomic-write` gate's pattern is widened so a write of a variable is counted. #563: `quilltap restore-key`, finding a key file it cannot parse, says so, keeps the file as a timestamped backup byte for byte, and writes the restored key; its read-back check stays strict.
 
 ## 7. Tests and gates
 

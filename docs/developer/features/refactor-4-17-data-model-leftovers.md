@@ -1,6 +1,6 @@
 # Refactor 4.17 — Data-model leftovers
 
-**Status:** All ten phases landed 2026-12-09. Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). It removes the second copy of the chat schema, the unread `context-summary` message rows, four never-read fields and the unused authentication columns on `users`, gives a subprompt an identity that survives a file rename, makes the project roster default agree with itself, corrects three DDL.md statements, and takes `userId` out of the one-user data model in four phases. It fixes no filed issue: the two defect candidates in its slice (a character's default roleplay template, a renamed subprompt) were judged not bugs and are handled here as cleanups.
+**Status:** All ten planned phases landed 2026-12-09; follow-up Phase 11, a bug fix added 2026-12-11, is open. Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). It removes the second copy of the chat schema, the unread `context-summary` message rows, four never-read fields and the unused authentication columns on `users`, gives a subprompt an identity that survives a file rename, makes the project roster default agree with itself, corrects three DDL.md statements, and takes `userId` out of the one-user data model in four phases. It fixes no filed issue: the two defect candidates in its slice (a character's default roleplay template, a renamed subprompt) were judged not bugs and are handled here as cleanups.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -191,6 +191,10 @@ Each phase is one pull request, green and releasable on its own. Phases 1–6 ar
 10. **U4, unused parameters** (§5.7). Requires Phase 9. Several PRs by directory are fine. Behaviour-neutral.
 
 No phase changes `packages/` contents that publish separately (the CLI publishes at release) or a plugin.
+
+**Follow-up phase (added 2026-12-11, owner): a bug issue fixed before 4.17.0.** The issue's body names its symptom and fix site.
+
+11. **`lookup_messages` filters in the query.** #596: `searchMessagesGlobal` (`lib/database/repositories/chats-search.ops.ts`) takes an optional time window and participant set and applies them in the SQL `WHERE`, before the limit, on both the full-text and the `LIKE` path; `executeLookupMessagesTool` passes its `since`, `until` and `speaker` into the query and no longer filters the capped rows afterwards.
 
 ## 7. Tests and gates
 

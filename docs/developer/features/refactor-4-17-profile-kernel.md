@@ -1,6 +1,6 @@
 # Refactor 4.17 — Profiles: three tables, one code path
 
-**Status:** Complete (Phases 1, 2, 3 and 4 landed 2026-12-07; Phases 5, 6, 7 and 8 landed 2026-12-10; Phases 9, 10, 11, 12 and 13 landed 2026-12-11). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Keeps `connection_profiles`, `image_profiles` and `embedding_profiles` and puts one repository base, one route factory, one editor shell, one name rule, one "make default", one import/restore helper and one key-association loop under all three; asks plugins, through one catalogue and one model/probe door, for every provider fact the host now spells by name; and gives model metadata one order. Fixes #511, #512 and #513, and finishes #481, which the plugin-contract spec fixes first.
+**Status:** All thirteen planned phases landed (Phases 1, 2, 3 and 4 2026-12-07; Phases 5, 6, 7 and 8 2026-12-10; Phases 9, 10, 11, 12 and 13 2026-12-11); follow-up Phases 14 and 15, bug fixes added 2026-12-11, are open. Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Keeps `connection_profiles`, `image_profiles` and `embedding_profiles` and puts one repository base, one route factory, one editor shell, one name rule, one "make default", one import/restore helper and one key-association loop under all three; asks plugins, through one catalogue and one model/probe door, for every provider fact the host now spells by name; and gives model metadata one order. Fixes #511, #512 and #513, and finishes #481, which the plugin-contract spec fixes first.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -260,6 +260,11 @@ Each phase is one PR; the tree is green and releasable after each. CHANGELOG, he
 13. **`runsLocally` from the manifest.** Needs the plugin-contract spec's contract version with `runsLocally?: boolean` (default false). Ollama and llama.cpp manifests declare `true`; the catalogue reads it; `LOCAL_PROVIDERS` goes. If it lands with that spec's contract rebuild, no separate bump; alone, it is a plugin patch bump and `npm run build:plugins` (CLAUDE.md hard stop).
 
 No phase changes `packages/`. Phases 2 and 8 are migrations. Only Phase 13 touches plugin manifests. Phases 1–8 and 10–12 depend on no sibling (Phase 12's second half waits on the first-party-plugins spec); Phase 9 waits on the API-contract spec's Phase 3; Phase 13 on the plugin-contract spec's contract version.
+
+**Follow-up phases (added 2026-12-11, owner): bug issues fixed before 4.17.0.** Each issue's body names its symptom and fix site.
+
+14. **Generate Image: `{{me}}` and the provider's reason.** #591: the image profile's generate action resolves the user-driven seat of the chat (through `isUserDrivenSeat`, so an impersonated seat counts) and passes it as the caller, so `{{me}}` is the user's own character; the first-character fallback in `resolvePlaceholders` stays for a request from no chat participant and logs a warning when taken (owner, 2026-12-11). #630: a refused picture answers the provider's own sentence, not a bare code.
+15. **The Concierge's text understudy and a profile that needs no key.** #622: `lib/services/dangerous-content/understudy.ts` resolves a candidate's key through `resolveProfileApiKey`, so a profile whose provider needs no key is usable and one that needs a key and has none is not.
 
 ## 7. Tests and gates
 

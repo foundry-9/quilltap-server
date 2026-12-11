@@ -1,6 +1,6 @@
 # Refactor 4.17 — The CLI as a tool for agents and people
 
-**Status:** All phases landed (Phase 1 2026-12-07, Phases 2, 3 and 4 2026-12-08, Phases 5, 6, 7 and 8 2026-12-09). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Puts every `quilltap` subcommand behind one flag parser, one output module with one JSON envelope and one exit-code table, one server client that checks it reached the right instance, and one command catalogue that generates help, completions, `quilltap commands --json` and, last, `quilltap mcp`. Adds read verbs for chats, characters, settings, jobs and profiles, plus `start`, `status` and `doctor`. Fixes #488, #489, #490, #491, #492, #493, #494, #495, #496, #497, #498, #499, #500 and #501.
+**Status:** All planned phases landed (Phase 1 2026-12-07, Phases 2, 3 and 4 2026-12-08, Phases 5, 6, 7 and 8 2026-12-09); follow-up Phase 10, a bug fix added 2026-12-11, landed 2026-12-11. Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Puts every `quilltap` subcommand behind one flag parser, one output module with one JSON envelope and one exit-code table, one server client that checks it reached the right instance, and one command catalogue that generates help, completions, `quilltap commands --json` and, last, `quilltap mcp`. Adds read verbs for chats, characters, settings, jobs and profiles, plus `start`, `status` and `doctor`. Fixes #488, #489, #490, #491, #492, #493, #494, #495, #496, #497, #498, #499, #500 and #501.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -425,6 +425,10 @@ Each phase is one PR, with the tree green and releasable after it, except that P
 8. **`quilltap mcp`.** `mcp-server.js`; the SDK as a root devDependency. Additive.
 9. **A passphrase from a file, an `https`-only download, a trimmed probe environment (added 2026-12-10, owner; stage 9b).** `--passphrase-file <path>` joins the global flags; `--passphrase <pass>` still works, with a warning on stderr, and leaves the help and the hints. The server tarball download refuses a redirect that leaves `https:` (it already downloads into the CLI's own versions folder). The process probe behind the lock check is given the environment without the passphrase and the pepper. Tests first. Additive apart from the warning. Private findings: see `.claude/plans/`.
 
+**Follow-up phase (added 2026-12-11, owner): a bug issue fixed before 4.17.0.** The issue's body names its symptom and fix site; the phase is that fix and its tests, and nothing beyond them.
+
+10. **`db optimize` fails when a step fails.** #564: when a database cannot be opened or a `VACUUM` or `ANALYZE` step fails, the command exits 1 (`ERROR`) with the per-database report in `error.details`, as `db backup` does; a clean run is unchanged.
+
 ## 7. Tests and gates
 
 All files are under `packages/quilltap/lib/__tests__/` unless named otherwise. They run in the root Jest run.
@@ -708,3 +712,9 @@ Departures:
 - An unreadable `--passphrase-file` is refused for every command, those that address no instance (`themes create`) and those that need no key (`logs`) included, as any other bad value on the line is; a readable one is ignored there, as `--passphrase` is.
 
 Found, not fixed: `quilltap start` accepts both passphrase flags and does nothing with them: the server it forks does not read `QUILLTAP_DB_PASSPHRASE` or any passphrase from its launcher (it is unlocked from its own page), as before this phase. #535 (`themes` refusing the global `--passphrase` and `--port`) no longer reproduces: since Phase 2 the parser takes global flags under `themes` as under every command; `quilltap --passphrase x themes list`, `-p 4000 themes list` and `--passphrase-file <path> themes list` all exit 0 (the first with the new warning).
+
+### Phase 10 (S4.P10), 2026-12-11
+
+Fixes #564. `optimizeTargets` (`packages/quilltap/lib/db-commands.js`) now throws `CliError('ERROR', 'N of M databases could not be optimized', { details: { results } })` when any target failed, as `cmdBackup` does; the text-mode lines and the summary are printed first, the other targets are still optimized, and `cmdOptimize`'s `finally` releases the lock on the failure path. A failed target is one that could not be opened or whose `VACUUM`, `ANALYZE` or `PRAGMA optimize` threw. Its entry holds `ok: false`, `step` (`open` or the step's name) and `error`; a step failure also keeps `sizeBefore`, `sizeAfter` and `steps`. Clean entries gain no field, so a clean run and `--dry-run` are as before. Departure from the issue's wording: a failed open used to be reported as `skipped: true, reason`, which is now `skipped: false, ok: false, step: 'open', error`; only a database file the instance never had stays a skip.
+
+Tests: `db-optimize-failure.integration.test.js` (an unreadable database file and a `VACUUM` blocked by a writer: exit 1 with and without `--json`, report in `error.details`, the others optimized, a missing database still a skip, no lock file left behind). They failed on `HEAD` with exit 0.

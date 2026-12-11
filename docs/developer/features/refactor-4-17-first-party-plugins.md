@@ -1,6 +1,6 @@
 # Refactor 4.17 — First-party plugins built in-tree; the provider kit
 
-**Status:** Complete 2026-12-08 (all eleven phases landed; see §9). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Builds the 17 bundled plugins with one script from one lockfile, moves them onto the SDK runtime the host lends, and replaces the per-provider boilerplate, the four OpenAI-style stream loops, the five embedding clients, the two search plugins' shared copy and the plugins' own URL fetchers with one kit. Fixes #484, #485, #486, #487, #483 and #528.
+**Status:** All eleven planned phases landed 2026-12-08 (see §9); follow-up Phases 12 and 13, plugin bug fixes added 2026-12-11, are open. Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Builds the 17 bundled plugins with one script from one lockfile, moves them onto the SDK runtime the host lends, and replaces the per-provider boilerplate, the four OpenAI-style stream loops, the five embedding clients, the two search plugins' shared copy and the plugins' own URL fetchers with one kit. Fixes #484, #485, #486, #487, #483 and #528.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -269,6 +269,11 @@ Phases 1–5 need nothing from spec 1. Phases 6–10 move the plugins in five ba
 9. **One stream loop; batch D: OpenAI-compatible, DeepSeek, NanoGPT, Z.AI.** First, stream-parity fixtures recorded from today's code (§7). Then §5.7, `openAIClient`, the embedding client for NanoGPT, `toModerationRejection` and `downloadImage`; Z.AI onto the base class; the two `remote-image.ts` go. Not neutral at one edge (nameless tool calls). Large; the highest-risk phase, because the Salon depends on the exact chunk sequence.
 10. **Batch E: OpenAI, Grok, OpenRouter, Anthropic, Google.** `defineProvider` for all five; `openAIClient` for OpenAI and Grok (no plugin bundles `openai` after this); the embedding client for OpenAI and OpenRouter; the image helpers; `normalizeCacheUsage` in the Responses-API and `fetch` providers; OpenRouter's manifest gains `EMBEDDING_PROVIDER`. Google, Grok and Z.AI gain `image.getOptionsSchema`, built from the fields the host's hand-written image options panel renders for them today, so [the profile-kernel spec](refactor-4-17-profile-kernel.md) can retire that panel. The legacy build mode, its aliases and `paths` go. Unblocks spec 1 Phase 9. Neutral (parity tests). Large.
 11. **`@google/genai` evaluated.** §5.10 second half: fixtures first, then the decision rule. Neutral if adopted (the fixtures are the proof). Medium.
+
+**Follow-up phases (added 2026-12-11, owner): plugin bug issues fixed before 4.17.0.** Each issue's body names its symptom and fix site. Each phase changes plugin source and rebuilds the bundles (`npm run build:plugins`); the recorded parity fixtures change where an issue says so. Grok and Google are checked live on V4test, where the owner added keys on 2026-12-11.
+
+12. **OpenRouter, OpenAI, Grok, Z.AI.** #538: OpenRouter's image-model filter reads `architecture.output_modalities`. #542: the OpenAI and Grok stream loops throw on `response.failed` with the event's error and stream `response.refusal.delta` text. #626: the Z.AI table's `glm-4.6v` rows carry the window Z.AI documents (131,072), each variant checked against Z.AI's page.
+13. **Google and Anthropic.** #544: Google's stream collects every `functionCall` part across chunks onto the final chunk's raw response. #545: thought signatures are read from whichever part carries them and put back on the function-call part on replay. #629 (and with it #627): the image models the plugin lists and defaults to are ones Google serves; the retired Imagen names go or are re-mapped. #548: Anthropic's stream keeps `redacted_thinking` blocks and sends them back in the tool loop.
 
 ## 7. Tests and gates
 

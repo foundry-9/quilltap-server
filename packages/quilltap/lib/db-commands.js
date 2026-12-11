@@ -1378,15 +1378,23 @@ function optimizeTargets(targets, ctx, json) {
     results.push(result);
   }
 
-  if (json) return { results };
+  if (!json) {
+    // Final summary
+    const totalSaved = results
+      .filter(r => !r.skipped && r.sizeBefore != null && r.sizeAfter != null)
+      .reduce((acc, r) => acc + (r.sizeBefore - r.sizeAfter), 0);
+    if (totalSaved > 0) {
+      say('');
+      say(`Total reclaimed: ${formatBytes(totalSaved)}`);
+    }
+  }
 
-  // Final summary
-  const totalSaved = results
-    .filter(r => !r.skipped && r.sizeBefore != null && r.sizeAfter != null)
-    .reduce((acc, r) => acc + (r.sizeBefore - r.sizeAfter), 0);
-  if (totalSaved > 0) {
-    say('');
-    say(`Total reclaimed: ${formatBytes(totalSaved)}`);
+  const failedCount = results.filter(r => r.ok === false).length;
+  if (failedCount > 0) {
+    // A target that could not be opened, or whose step failed, fails the run
+    // (exit 1) so a script can tell, as `db backup` does; the rest were still
+    // optimized, and the whole report is the error's details (#564).
+    throw new CliError('ERROR', `${failedCount} of ${results.length} database${results.length === 1 ? '' : 's'} could not be optimized`, { details: { results } });
   }
   return { results };
 }
@@ -1411,7 +1419,9 @@ function optimizeOneDb(key, dbPath, ctx, json = false) {
     db = opener(ctx.dataDir, ctx.pepper, { readonly: false });
   } catch (err) {
     say(`  open failed: ${err.message}`);
-    return { target: target.label, skipped: true, reason: err.message };
+    // An open that fails is a failed target, not a skip: only a database the
+    // instance never had is skipped (#564).
+    return { target: target.label, skipped: false, ok: false, step: 'open', error: err.message };
   }
 
   const steps = [];
@@ -1437,7 +1447,12 @@ function optimizeOneDb(key, dbPath, ctx, json = false) {
     runStep('PRAGMA optimize', () => { db.pragma('optimize'); });
   } catch {
     try { db.close(); } catch {}
-    return { target: target.label, skipped: false, sizeBefore, sizeAfter: fileSize(dbPath), steps };
+    const failedStep = steps.find(st => !st.ok);
+    return {
+      target: target.label, skipped: false, ok: false,
+      step: failedStep.name, error: failedStep.error,
+      sizeBefore, sizeAfter: fileSize(dbPath), steps,
+    };
   } finally {
     try { db.close(); } catch {}
   }
