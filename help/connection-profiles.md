@@ -80,7 +80,7 @@ The form is titled **Create Connection Profile** (or **Edit Connection Profile**
 - **Provider** is the service to use. The list shows the providers installed in your copy of Quilltap that can chat.
 - **API Key** lists the keys stored for the chosen provider. It is marked required for providers that need one. For a provider where a key is optional (OpenAI Compatible), the first choice reads "None — the endpoint needs no key". The field does not appear for providers that take no key at all, such as Ollama.
 - **Base URL** appears only for providers that need an address: Ollama, llama.cpp and OpenAI Compatible. Choosing one of them fills in a typical local address.
-- **Model** is required. After you click **Fetch Models** it becomes a searchable list. Before that, you can type a model name, and the box suggests some.
+- **Model** is required. After you click **Fetch Models** it becomes a searchable list. Before that, type the model name yourself.
 
 Under **Provider** the form also shows a "Non-image attachments" line that says how that provider handles documents and text files.
 
@@ -479,6 +479,10 @@ Open the provider's card, find the key and click **Test**. Check with the provid
 ### The model is not found
 
 The provider may have retired the model. Click **Fetch Models** and choose one from the current list, then click **Update Profile**.
+
+### The Provider field shows an error and a Retry button
+
+Quilltap could not load the list of installed providers, so the form has nothing to offer in the **Provider** list. This can happen while Quilltap is still starting up or if the server stopped answering for a moment. Click **Retry**. If the error comes back, reload the page, and check that Quilltap is still running.
 
 ### Save is refused or the name is rejected
 

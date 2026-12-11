@@ -76,12 +76,12 @@ Create `plugins/dist/qtap-plugin-<name>/` with `manifest.json` and `index.ts`; t
 
 ### Host code a new provider still touches
 
-Chat and API keys are driven entirely by the manifest and the plugin. A few places in the host still name providers:
+Chat, API keys, the provider pickers in the three profile editors, default model lists and attachment support are driven entirely by the manifest and the plugin: the host reads them through the provider catalogue (`lib/plugins/provider-catalogue.ts`), and the browser reads the same facts from `GET /api/v1/providers`. A few places in the host still name providers:
 
-- **A local provider** goes in `LOCAL_PROVIDERS` in `lib/llm/local-providers.ts` (cheap-model routing, the local task deadline, zero pricing) until the host reads `runsLocally` from the manifest.
-- **A provider that sends images** goes in the static mirror in `lib/llm/attachment-support.ts`; `__tests__/unit/lib/llm/image-transport.test.ts` holds every bundled plugin's built `text.attachmentSupport` against it.
-- **An image provider** has fallback entries in `components/image-profiles/ImageProfileForm.tsx` (`FALLBACK_PROVIDERS`) and a case in `components/image-profiles/ImageProfileParameters.tsx`, and belongs in `__tests__/unit/plugins/image-orientation-contract.test.ts`.
-- **An embedding provider** gets its picker details (key and base URL needs) from `PROVIDER_METADATA` in `components/settings/embedding-profiles/hooks/useEmbeddingProfiles.ts`; without an entry it is shown as needing a key and no base URL.
+- **A local provider** goes in the host's list in `lib/plugins/provider-locality.ts` (cheap-model routing, the local task deadline, zero pricing) until the host reads `runsLocally` from the manifest.
+- **A provider that sends images** declares it in its own `text.attachmentSupport`; the host keeps no copy. A bundled provider is added to the expectations in `__tests__/unit/lib/plugins/provider-catalogue.test.ts`, which holds every bundled plugin's declaration.
+- **An image provider** has a case in `components/image-profiles/ImageProfileParameters.tsx` unless it ships an options schema, and belongs in `__tests__/unit/plugins/image-orientation-contract.test.ts`.
+- **An embedding provider** needs nothing in the host: its picker entry, key and base URL needs come from the plugin.
 
 ## Tests
 

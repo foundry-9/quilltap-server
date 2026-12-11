@@ -12,6 +12,7 @@
  */
 
 import { useProviders } from '@/hooks/useProviders'
+import { findProvider } from './find-provider'
 
 /**
  * Icon data structure that can be provided by plugins
@@ -69,13 +70,14 @@ function isDrawable(icon: PluginIconData | null | undefined): icon is PluginIcon
 }
 
 /**
- * The catalogue's facts for one provider name. A name no plugin serves (a
- * removed plugin, a legacy name, the list still loading) keeps the raw name as
- * its label and the first three letters as its abbreviation.
+ * The catalogue's facts for one provider name, a legacy name resolved to its
+ * plugin (`GOOGLE_IMAGEN` → Google). A name no plugin serves (a removed
+ * plugin, the list still loading) keeps the raw name as its label and the
+ * first three letters as its abbreviation.
  */
 function useProviderMark(provider: string): ProviderMark {
   const { providers } = useProviders()
-  const entry = providers.find((p) => p.name === provider)
+  const entry = findProvider(providers, provider)
   if (!entry) {
     return { label: provider, abbreviation: provider.slice(0, 3).toUpperCase(), icon: null }
   }

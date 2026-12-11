@@ -6,9 +6,10 @@
  * network, no vision model.
  */
 
-import { afterAll, beforeEach, describe, expect, it } from '@jest/globals'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from '@jest/globals'
 import { getRepositories } from '@/lib/repositories/factory'
 import { getInstanceSettings, defaultInstanceSettings } from '@/lib/instance-settings'
+import { providerRegistry } from '@/lib/plugins/provider-registry'
 
 jest.mock('@/lib/instance-settings', () => ({
   ...jest.requireActual('@/lib/instance-settings'),
@@ -183,7 +184,23 @@ describe('wardrobe image analysis — the proposed outfit', () => {
   })
 })
 
+/** The bundled Ollama plugin's attachment declaration, as the registry holds it. */
+const OLLAMA_DECLARATION = {
+  metadata: { providerName: 'OLLAMA', displayName: 'Ollama' },
+  text: { attachmentSupport: { supportsAttachments: false, supportedMimeTypes: [] } },
+} as unknown as Parameters<typeof providerRegistry.initialize>[0][number]
+
 describe('wardrobe image analysis — the shared vision path (bug 197)', () => {
+  // What the bundled Ollama plugin declares: it sends no attachments. The
+  // host's static copy of the declarations is gone (the provider catalogue),
+  // so the plugin registry holds it here as it does in production.
+  beforeAll(async () => {
+    await providerRegistry.initialize([OLLAMA_DECLARATION])
+  })
+  afterAll(async () => {
+    await providerRegistry.initialize([])
+  })
+
   beforeEach(() => {
     jest.clearAllMocks()
     jest.mocked(getInstanceSettings).mockResolvedValue(defaultInstanceSettings())

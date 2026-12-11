@@ -576,7 +576,7 @@ const ERROR_MESSAGE: Block = {
     'app/api/v1/projects/[id]/actions/project-crud.ts': 2,
     'app/api/v1/projects/[id]/actions/roster.ts': 1,
     'app/api/v1/projects/route.ts': 2,
-    'app/api/v1/providers/route.ts': 2,
+    'app/api/v1/providers/route.ts': 1,
     'app/api/v1/roleplay-templates/route.ts': 2,
     'app/api/v1/scenario-builder/route.ts': 3,
     'app/api/v1/scenarios/route.ts': 1,

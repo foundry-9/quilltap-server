@@ -13,6 +13,7 @@ import { notifyQueueChange } from '@/components/layout/queue-status-badges'
 import type { EmbeddingProfile } from './types'
 import { settingsCardHref } from '@/lib/settings/hrefs'
 import { compareTitles } from '@/lib/utils/title-sort'
+import { useProvidersQuery } from '@/lib/hooks/use-profiles'
 
 /** A queued-job notice: what was queued, a link to the Tasks Queue, and Dismiss. */
 function QueuedNotice({ message, onDismiss }: { message: string; onDismiss: () => void }) {
@@ -37,6 +38,19 @@ function QueuedNotice({ message, onDismiss }: { message: string; onDismiss: () =
   )
 }
 
+/** A provider as `GET /api/v1/providers` lists it, as far as the key badge reads one. */
+interface ProviderKeyRow {
+  name: string
+  configRequirements?: { requiresApiKey?: boolean }
+}
+
+/** The names of the providers whose plugin requires an API key. */
+function selectKeyedProviders(rows: ProviderKeyRow[]): Set<string> {
+  return new Set(rows.filter((row) => row.configRequirements?.requiresApiKey === true).map((row) => row.name))
+}
+
+const NO_PROVIDERS: Set<string> = new Set()
+
 interface ProfileListProps {
   profiles: EmbeddingProfile[]
   onEdit: (profile: EmbeddingProfile) => void
@@ -54,6 +68,9 @@ export function ProfileList({
   onAdd,
   onProfilesChange,
 }: ProfileListProps) {
+  const { data: keyedProviders = NO_PROVIDERS } = useProvidersQuery<ProviderKeyRow, Set<string>>({
+    select: selectKeyedProviders,
+  })
   const [deleteConfirming, setDeleteConfirming] = useState<string | null>(null)
   const [refitSuccess, setRefitSuccess] = useState<string | null>(null)
   const [reapplyConfirming, setReapplyConfirming] = useState<string | null>(null)
@@ -174,8 +191,8 @@ export function ProfileList({
     )
   }
 
-  // Check if any provider needs an API key but doesn't have one
-  const needsApiKey = (provider: string) => ['OPENAI', 'OPENROUTER', 'NANOGPT'].includes(provider)
+  // Whether a provider needs an API key: its catalogue fact; an unknown provider does not
+  const needsApiKey = (provider: string) => keyedProviders.has(provider)
 
   return (
     <div className="space-y-4">

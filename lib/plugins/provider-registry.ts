@@ -128,6 +128,34 @@ class ProviderRegistry extends AbstractProviderRegistry<ProviderPlugin> {
   }
 
   // =========================================================================
+  // LEGACY NAMES
+  // =========================================================================
+
+  /**
+   * The name a provider is registered under: `name` itself when a plugin is
+   * registered under it, else the current name of the plugin that lists it
+   * among its `metadata.legacyNames` (compared ignoring case:
+   * `GOOGLE_IMAGEN` → `GOOGLE`). A name no plugin knows comes back
+   * unchanged. Stored rows are never rewritten; the provider catalogue
+   * (`lib/plugins/provider-catalogue.ts`) resolves through here at lookup.
+   * `getProvider` itself stays exact.
+   */
+  resolveProviderName(name: string): string {
+    if (!name || this.getProvider(name)) return name;
+    const folded = name.toUpperCase();
+    for (const plugin of this.getAllProviders()) {
+      if (plugin.metadata.legacyNames?.some((legacy) => legacy.toUpperCase() === folded)) {
+        this.registryLogger.debug('Resolved a legacy provider name', {
+          legacyName: name,
+          provider: plugin.metadata.providerName,
+        });
+        return plugin.metadata.providerName;
+      }
+    }
+    return name;
+  }
+
+  // =========================================================================
   // LLM-SPECIFIC HELPERS
   // =========================================================================
 

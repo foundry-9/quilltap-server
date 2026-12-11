@@ -17,7 +17,7 @@ import { supportsImageGeneration } from '@/lib/llm/image-capable';
 import { createLLMProvider } from '@/lib/llm';
 import { zeroProfileUsageCounters } from '@/lib/llm/profile-usage';
 import { requiresBaseUrl, testProviderConnection, validateProviderConfig } from '@/lib/plugins/provider-validation';
-import { supportsMimeType as providerSupportsMimeType } from '@/lib/llm/attachment-support';
+import { providerAttachmentMimeTypes } from '@/lib/plugins/provider-catalogue';
 import { logger } from '@/lib/logger';
 import { badRequest, serverError, notFound, successResponse, created, conflict } from '@/lib/api/responses';
 import { normalizeProfileName } from '@/lib/llm/connection-profile-names';
@@ -138,13 +138,13 @@ async function handleCreate(req: NextRequest, context: RequestContext) {
     sent: typeof input.multiCharacterPrefill === 'boolean',
   });
 
-  // Default supportsImageUpload from the historic per-provider capability map
-  // so clients that don't send the field keep their current behavior on
-  // providers that used to be hardcoded vision-capable.
+  // Default supportsImageUpload from the provider plugin's attachment
+  // declaration (the provider catalogue), so clients that don't send the
+  // field get a vision-capable default on providers whose plugin sends images.
   const supportsImageUpload =
     typeof input.supportsImageUpload === 'boolean'
       ? input.supportsImageUpload
-      : providerSupportsMimeType(input.provider, 'image/jpeg', input.baseUrl || undefined);
+      : providerAttachmentMimeTypes(input.provider).includes('image/jpeg');
 
   // If setting as default, unset other defaults
   if (input.isDefault) {

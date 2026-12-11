@@ -21,6 +21,13 @@ interface ProfileModalProps {
   embeddingModels: Record<string, EmbeddingModel[]>
   embeddingProviders: EmbeddingProviderInfo[]
   /**
+   * Why the providers list could not be read, when it could not: the picker
+   * gives way to an error with Retry ({@link onRetryProviders}).
+   */
+  providersLoadError?: string | null
+  /** Read the providers list again. */
+  onRetryProviders?: () => void
+  /**
    * Provider to preselect on a new profile (the per-provider card's Add menu);
    * honoured only when it is one of `embeddingProviders`. Ignored when editing.
    */
@@ -35,6 +42,8 @@ export function ProfileModal({
   apiKeys,
   embeddingModels,
   embeddingProviders,
+  providersLoadError = null,
+  onRetryProviders,
   initialProvider,
 }: ProfileModalProps) {
   const id = useId()
@@ -241,19 +250,23 @@ export function ProfileModal({
               <label className="qt-label mb-1" htmlFor={`${id}-provider`}>
                 Provider *
               </label>
-              <select
-                id={`${id}-provider`}
-                name="provider"
-                value={form.formData.provider}
-                onChange={handleProviderChange}
-                className="qt-select"
-              >
-                {embeddingProviders.map(provider => (
-                  <option key={provider.name} value={provider.name}>
-                    {provider.displayName}
-                  </option>
-                ))}
-              </select>
+              {providersLoadError ? (
+                <ErrorAlert message={providersLoadError} onRetry={onRetryProviders} />
+              ) : (
+                <select
+                  id={`${id}-provider`}
+                  name="provider"
+                  value={form.formData.provider}
+                  onChange={handleProviderChange}
+                  className="qt-select"
+                >
+                  {embeddingProviders.map(provider => (
+                    <option key={provider.name} value={provider.name}>
+                      {provider.displayName}
+                    </option>
+                  ))}
+                </select>
+              )}
               {currentProviderInfo?.description && (
                 <p className="mt-1 qt-text-xs qt-text-warning">
                   {currentProviderInfo.description}

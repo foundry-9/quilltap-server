@@ -13,7 +13,7 @@ import {
   parseToolResultVerbatimTurns,
   resolveMaxImagesPerRequest,
   resolveToolResultVerbatimTurns,
-} from '@/lib/llm/connection-profile-utils'
+} from '@/lib/llm/profile-limits'
 import { DEFAULT_MAX_IMAGES_PER_REQUEST, DEFAULT_TOOL_RESULT_VERBATIM_TURNS } from '@/lib/schemas/profile.types'
 import type { AutoConfigureResult } from '@/lib/services/auto-configure.service'
 import type { ModelInfo } from '../../model-selector'

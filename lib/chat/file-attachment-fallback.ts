@@ -9,6 +9,7 @@
 import { findFileRowForId } from '@/lib/files/stored-file-ref'
 import { truncateText } from '@/lib/utils/truncate-text'
 import { providerCanTransportImages, profileCanReceiveAttachment } from '@/lib/llm/image-transport'
+import { imageTransportingProviderNames } from '@/lib/plugins/provider-catalogue'
 import { buildFallbackChain } from '@/lib/llm/fallback'
 import { trackActivity } from '@/lib/background-jobs/activity-registry'
 import { getErrorMessage } from '@/lib/error-utils'
@@ -293,17 +294,20 @@ async function describeImageWithProfile(
             file,
             `Image description profile (${imageDescProfile.provider} ${imageDescProfile.modelName}) does not support image files`
           )
-        case 'plugin-cannot-send':
-          // The provider list below names every entry in
-          // PROVIDER_ATTACHMENT_CAPABILITIES (lib/llm/attachment-support.ts)
-          // that carries an image/* MIME type — keep it in step with that map
-          // (bug 97; __tests__/unit/lib/llm/image-transport.test.ts holds the
-          // two sources together).
+        case 'plugin-cannot-send': {
+          // The providers named are the installed plugins whose attachment
+          // declaration carries an image/* MIME type (the provider catalogue).
+          const transporting = imageTransportingProviderNames()
+          logger.debug('[FileAttachmentFallback] Describer plugin cannot send images', {
+            provider: imageDescProfile.provider,
+            transporting,
+          })
           return unsupportedResult(
             imageDescProfile,
             file,
-            `Image description profile (${imageDescProfile.provider} ${imageDescProfile.modelName}) cannot send images — the ${imageDescProfile.provider} plugin does not forward image attachments. Pick a describer on a provider that does (OpenAI, Anthropic, Google, Grok, OpenRouter, NanoGPT, Z.AI).`
+            `Image description profile (${imageDescProfile.provider} ${imageDescProfile.modelName}) cannot send images — the ${imageDescProfile.provider} plugin does not forward image attachments. Pick a describer on a provider that does${transporting.length > 0 ? ` (${transporting.join(', ')})` : ''}.`
           )
+        }
         case 'image-not-received':
           return unsupportedResult(
             imageDescProfile,

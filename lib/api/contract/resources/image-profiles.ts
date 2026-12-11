@@ -14,7 +14,7 @@ export const imageProfiles = defineResource({
       GET: {
         default: read('List image profiles with their keys and tags; `sortByCharacter` puts those matching a character\'s tags first', { query: listImageProfilesQuery }),
         actions: {
-          'list-providers': read('List the available image providers'),
+          'list-providers': read('List the image providers with their declared models and legacy names (the provider catalogue, filtered)', { agentOnly: true }),
           'list-models': write('List a provider\'s image models, live with a key or its built-in list, and cache them; calls the image provider', { query: listImageModelsQuery }),
           'options-schema': read('Get the option fields and LoRA support the profile editor shows for a provider and model', { query: imageOptionsSchemaQuery }),
         },

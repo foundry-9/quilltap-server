@@ -26,9 +26,9 @@ import {
   useApiKeysQuery,
   useConnectionProfilesQuery,
   useEmbeddingProfilesQuery,
-  useEmbeddingProviderNamesQuery,
   useImageProfilesQuery,
   useProvidersQuery,
+  providersLoadErrorMessage,
 } from '@/lib/hooks/use-profiles'
 import { getErrorMessage } from '@/lib/error-utils'
 import { providerAcceptsApiKey } from '@/lib/llm/api-key-support'
@@ -46,7 +46,7 @@ import { useConnectionProfileModal } from '@/components/settings/connection-prof
 import type { ConnectionProfile, ProviderConfig } from '@/components/settings/connection-profiles/types'
 import { ImageProfileModal } from '@/components/image-profiles/ImageProfileModal'
 import { ProfileModal as EmbeddingProfileModal } from '@/components/settings/embedding-profiles/ProfileModal'
-import { toEmbeddingProviderInfo } from '@/components/settings/embedding-profiles/hooks/useEmbeddingProfiles'
+import { selectEmbeddingProviders } from '@/components/settings/embedding-profiles/hooks/useEmbeddingProfiles'
 import type { EmbeddingModel, EmbeddingProfile } from '@/components/settings/embedding-profiles/types'
 import {
   COURIER_PROVIDER_GROUP,
@@ -71,7 +71,7 @@ interface ImageProfile {
 }
 
 /** A provider as `GET /api/v1/providers` lists it (LLM and search plugins alike). */
-type ProviderListing = ProviderConfig & { type?: string }
+type ProviderListing = ProviderConfig & { type?: string; kinds?: string[]; description?: string }
 
 type Group = ProviderGroup<ApiKeyListItem, ConnectionProfile, ImageProfile, EmbeddingProfile>
 
@@ -117,14 +117,12 @@ export function ProvidersByProvider({ focusProvider }: { focusProvider?: string 
   const imageQuery = useImageProfilesQuery<ImageProfile>({ refetchOnMount: 'always' })
   const embeddingQuery = useEmbeddingProfilesQuery<EmbeddingProfile>({ refetchOnMount: 'always' })
   const providersQuery = useProvidersQuery<ProviderListing>()
-  const embeddingProviderNamesQuery = useEmbeddingProviderNamesQuery()
 
   const apiKeys = keysQuery.data ?? EMPTY
   const connectionProfiles = connectionQuery.data ?? EMPTY
   const imageProfiles = imageQuery.data ?? EMPTY
   const embeddingProfiles = embeddingQuery.data ?? EMPTY
   const providers = providersQuery.data ?? EMPTY
-  const embeddingProviderNames = embeddingProviderNamesQuery.data
 
   const groups = useMemo(() => {
     const grouped = groupByProvider({
@@ -167,10 +165,16 @@ export function ProvidersByProvider({ focusProvider }: { focusProvider?: string 
   }, [])
   const closeModal = useCallback(() => setRequest(null), [])
 
+  const providersLoadError = providersLoadErrorMessage(providersQuery.error)
+  const { refetch: refetchProviders } = providersQuery
+  const retryProviders = useCallback(() => void refetchProviders(), [refetchProviders])
+
   const connectionModal = useConnectionProfileModal({
     profiles: connectionProfiles,
     apiKeys,
     providers,
+    providersLoadError,
+    onRetryProviders: retryProviders,
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.connectionProfiles.all })
       void refreshKeys()
@@ -185,12 +189,8 @@ export function ProvidersByProvider({ focusProvider }: { focusProvider?: string 
       apiFetch<Record<string, EmbeddingModel[]>>('/api/v1/embedding-profiles?action=list-models', { signal }),
     enabled: wantsEmbeddingModal,
   })
-  const embeddingProviders = useMemo(
-    () => toEmbeddingProviderInfo(embeddingProviderNames ?? Object.keys(embeddingModelsQuery.data ?? {})),
-    [embeddingProviderNames, embeddingModelsQuery.data],
-  )
-  const embeddingCatalogueSettled =
-    !embeddingModelsQuery.isPending && !embeddingProviderNamesQuery.isPending
+  const embeddingProviders = useMemo(() => selectEmbeddingProviders(providers), [providers])
+  const embeddingCatalogueSettled = !embeddingModelsQuery.isPending && !providersQuery.isPending
 
   // --- What the Add menu may offer for a provider ----------------------------
 
@@ -200,12 +200,14 @@ export function ProvidersByProvider({ focusProvider }: { focusProvider?: string 
       const listing = providers.find((p) => p.name === provider)
       // A provider the list does not know (not loaded, or a plugin gone) is not
       // evidence against any kind; the modal's own picker has the last word.
+      // The embedding modal's picker lists only the catalogue's embedding
+      // providers, so once the list has loaded an unknown name is not one.
       if (!listing) {
         return {
           key: true,
           connection: true,
           image: true,
-          embedding: !embeddingProviderNames || embeddingProviderNames.includes(provider),
+          embedding: !providersQuery.data,
         }
       }
       const isLlm = (listing.type ?? 'llm') === 'llm'
@@ -213,12 +215,10 @@ export function ProvidersByProvider({ focusProvider }: { focusProvider?: string 
         key: providerAcceptsApiKey(listing.configRequirements),
         connection: isLlm && listing.capabilities?.chat !== false,
         image: isLlm && listing.capabilities?.imageGeneration === true,
-        embedding: embeddingProviderNames
-          ? embeddingProviderNames.includes(provider)
-          : listing.capabilities?.embeddings === true,
+        embedding: listing.kinds ? listing.kinds.includes('embedding') : listing.capabilities?.embeddings === true,
       }
     },
-    [providers, embeddingProviderNames],
+    [providers, providersQuery.data],
   )
 
   const loadError = keysQuery.error || connectionQuery.error || imageQuery.error || embeddingQuery.error
@@ -306,6 +306,8 @@ export function ProvidersByProvider({ focusProvider }: { focusProvider?: string 
           apiKeys={apiKeys}
           embeddingModels={embeddingModelsQuery.data ?? {}}
           embeddingProviders={embeddingProviders}
+          providersLoadError={providersLoadError}
+          onRetryProviders={retryProviders}
           initialProvider={request.provider}
         />
       )}

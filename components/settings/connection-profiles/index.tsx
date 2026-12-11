@@ -19,6 +19,8 @@ export default function ConnectionProfilesTab() {
     profiles,
     apiKeys,
     providers,
+    providersLoadError,
+    retryProviders,
     cheapDefaultProfileId,
     loading,
     error,
@@ -49,6 +51,8 @@ export default function ConnectionProfilesTab() {
     profiles,
     apiKeys,
     providers,
+    providersLoadError,
+    onRetryProviders: retryProviders,
     onSuccess: handleModalSuccess,
   })
   const handleOpenModal = useCallback(() => openNew(), [openNew])

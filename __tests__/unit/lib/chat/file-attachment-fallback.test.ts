@@ -34,6 +34,7 @@ import { textOnlyTokenCeiling, verifyImageReachedModel } from '@/lib/llm/vision-
 import { profileSupportsMimeType } from '@/lib/llm/connection-profile-utils'
 import { createLLMProvider } from '@/lib/llm'
 import { getInstanceSettings, defaultInstanceSettings } from '@/lib/instance-settings'
+import { providerRegistry } from '@/lib/plugins/provider-registry'
 
 const mockProfileSupportsMimeType = profileSupportsMimeType as jest.MockedFunction<typeof profileSupportsMimeType>
 const mockCreateLLMProvider = createLLMProvider as jest.MockedFunction<typeof createLLMProvider>
@@ -112,7 +113,23 @@ const mockFileAttachment: FileAttachment = {
   size: 1024,
 }
 
+/** The bundled Ollama plugin's attachment declaration, as the registry holds it. */
+const OLLAMA_DECLARATION = {
+  metadata: { providerName: 'OLLAMA', displayName: 'Ollama' },
+  text: { attachmentSupport: { supportsAttachments: false, supportedMimeTypes: [] } },
+} as unknown as Parameters<typeof providerRegistry.initialize>[0][number]
+
 describe('lib/chat/file-attachment-fallback', () => {
+  // What the bundled Ollama plugin declares: it sends no attachments. The
+  // host's static copy of the declarations is gone (the provider catalogue),
+  // so the plugin registry holds it here as it does in production.
+  beforeAll(async () => {
+    await providerRegistry.initialize([OLLAMA_DECLARATION])
+  })
+  afterAll(async () => {
+    await providerRegistry.initialize([])
+  })
+
   beforeEach(() => {
     jest.clearAllMocks()
     jest.mocked(getInstanceSettings).mockReset()

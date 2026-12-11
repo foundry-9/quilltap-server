@@ -20,6 +20,10 @@ export interface UseConnectionProfileModalOptions {
   profiles: ConnectionProfile[]
   apiKeys: ApiKey[]
   providers: ProviderConfig[]
+  /** Why the providers list could not be read; the modal shows it with Retry. */
+  providersLoadError?: string | null
+  /** Read the providers list again. */
+  onRetryProviders?: () => void
   /** Called after a save, to refresh whichever list shows the profiles. */
   onSuccess: () => void
 }
@@ -37,6 +41,8 @@ export function useConnectionProfileModal({
   profiles,
   apiKeys,
   providers,
+  providersLoadError = null,
+  onRetryProviders,
   onSuccess,
 }: UseConnectionProfileModalOptions): ConnectionProfileModalHandle {
   const {
@@ -127,6 +133,8 @@ export function useConnectionProfileModal({
       profile={editingProfile}
       apiKeys={apiKeys}
       providers={providers}
+      providersLoadError={providersLoadError}
+      onRetryProviders={onRetryProviders}
       takenNames={takenNames}
       allProfiles={profiles}
       initialProvider={initialProvider}

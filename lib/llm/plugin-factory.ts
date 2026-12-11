@@ -10,6 +10,7 @@
 import { logger } from '@/lib/logger';
 import type { TextProvider, ImageProvider, EmbeddingProvider, LocalEmbeddingProvider } from '@quilltap/plugin-sdk';
 import { providerRegistry } from '@/lib/plugins/provider-registry';
+import { resolveProviderName } from '@/lib/plugins/provider-catalogue';
 import { searchProviderRegistry } from '@/lib/plugins/search-provider-registry';
 
 // ============================================================================
@@ -84,9 +85,10 @@ export function createImageProvider(
   provider: string,
   baseUrl?: string
 ): ImageProvider {
-  // Map legacy provider names if needed
-  const providerName = provider.toUpperCase() === 'GOOGLE_IMAGEN' ? 'GOOGLE' : provider;
-
+  // A legacy name (a row saved as `GOOGLE_IMAGEN`) resolves through the
+  // provider catalogue, from the plugin's own `metadata.legacyNames`.
+  const providerName = resolveProviderName(provider);
+  pluginLogger.debug('Creating image provider', { provider, providerName, hasBaseUrl: !!baseUrl });
   try {
     return providerRegistry.createImageProvider(providerName, baseUrl);
   } catch (error) {

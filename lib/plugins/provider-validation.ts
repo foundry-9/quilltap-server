@@ -10,6 +10,7 @@
 
 import { logger } from '@/lib/logger';
 import { providerRegistry, getConfigRequirements, getProvider } from './provider-registry';
+import { listProviderNames, providerEmbeddingModels, providerServes } from './provider-catalogue';
 import { getErrorMessage } from '@/lib/error-utils';
 import { providerAcceptsApiKey, providerRequiresApiKey } from '@/lib/llm/api-key-support';
 
@@ -233,30 +234,26 @@ export async function testProviderConnection(
 }
 
 /**
- * Get all providers that support embeddings
+ * Get all providers that support embeddings (the provider catalogue's list).
  *
  * @returns Array of provider names that support embeddings
  */
 export function getEmbeddingProviders(): string[] {
-  return providerRegistry
-    .getAllProviders()
-    .filter(p => !!p.embedding)
-    .map(p => p.metadata.providerName);
+  return listProviderNames('embedding');
 }
 
 /**
  * Why an embedding profile may not use this provider, or null when it may.
  *
  * The profile schemas take any provider name (#511), so the embedding routes
- * ask here instead: a name is usable when an installed plugin provides
- * embeddings under it, bundled or third-party.
+ * ask the provider catalogue instead (`providerServes`): a name is usable when
+ * an installed plugin provides embeddings under it, bundled or third-party.
  *
  * @param provider The provider name from the request
  * @returns The refusal message, or null
  */
 export function embeddingProviderRefusal(provider: string): string | null {
-  const available = getEmbeddingProviders();
-  if (available.includes(provider)) {
+  if (providerServes(provider, 'embedding')) {
     logger.debug('Embedding provider is available', {
       provider,
       context: 'provider-validation.embeddingProviderRefusal',
@@ -265,18 +262,15 @@ export function embeddingProviderRefusal(provider: string): string | null {
   }
   logger.debug('Embedding provider is not available', {
     provider,
-    available,
+    available: getEmbeddingProviders(),
     context: 'provider-validation.embeddingProviderRefusal',
   });
   return `Provider ${provider} is not available`;
 }
 
 /**
- * Get embedding models for a specific provider
- *
- * Queries the provider plugin for its embedding model information.
- * Returns the models from the plugin's getModelInfo if available,
- * filtered to only those that are suitable for embeddings.
+ * Get embedding models for a specific provider: the plugin's declared
+ * embedding models, from the provider catalogue.
  *
  * @param provider The provider name
  * @returns Array of embedding model info or empty array
@@ -287,26 +281,15 @@ export function getEmbeddingModels(provider: string): Array<{
   dimensions?: number;
   description?: string;
 }> {
-  const providerPlugin = getProvider(provider);
-  if (!providerPlugin) {
+  const models = providerEmbeddingModels(provider);
+  if (!models) {
     logger.warn('Provider not found for embedding models', {
       provider,
       context: 'provider-validation.getEmbeddingModels',
     });
     return [];
   }
-
-  if (!providerPlugin.embedding) {
-    return [];
-  }
-
-  // Use the embedding part's model list
-  if (providerPlugin.embedding.getModels) {
-    return providerPlugin.embedding.getModels();
-  }
-
-  // Fallback: return empty array if plugin doesn't implement embedding models
-  return [];
+  return models;
 }
 
 /**

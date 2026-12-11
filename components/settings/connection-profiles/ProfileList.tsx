@@ -15,6 +15,7 @@ import {
   sortableKeyboardCoordinates,
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable'
+import { attachmentMimeTypes } from '@/lib/llm/attachment-support'
 import { ProfileCard } from './ProfileCard'
 import { providerRequiresApiKey } from '@/lib/llm/api-key-support'
 import { EmptyState } from '@/components/ui/EmptyState'
@@ -61,6 +62,10 @@ export function ProfileList({
   // Whether a provider requires an API key; an unknown provider is taken to (safer)
   const requiresApiKey = (providerName: string): boolean =>
     providerRequiresApiKey(providers.find((p) => p.name === providerName)?.configRequirements)
+
+  // What attachments the provider's plugin can send; none for an unknown provider
+  const providerMimeTypes = (providerName: string): string[] =>
+    attachmentMimeTypes(providers.find((p) => p.name === providerName)?.attachmentSupport)
 
   // Whether a provider takes temperature / top_p; unknown providers show them
   const providerTakesSamplingParameters = (providerName: string): boolean => {
@@ -161,6 +166,7 @@ export function ProfileList({
                   cheapDefaultProfileId={cheapDefaultProfileId}
                   providerRequiresApiKey={requiresApiKey(profile.provider)}
                   providerTakesSamplingParameters={providerTakesSamplingParameters(profile.provider)}
+                  providerAttachmentMimeTypes={providerMimeTypes(profile.provider)}
                   onEdit={onEdit}
                   onDelete={onDelete}
                   deleteConfirming={deleteConfirming}

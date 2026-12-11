@@ -531,9 +531,6 @@ async function expandPromptWithDescriptions(
   imagePromptProfileId?: string | null
 ): Promise<{ expandedPrompt: string; wasExpanded: boolean }> {
   try {
-    // Map ImageProvider string to the enum type
-    const imageProvider = provider as 'OPENAI' | 'GROK' | 'GOOGLE_IMAGEN';
-
     // The Atlas: things the prompt names, with what each looks like. A
     // `{{Name}}` that names no character but an Atlas term becomes the
     // entry's canonical name. With no reference the call is exactly as it was.
@@ -562,7 +559,7 @@ async function expandPromptWithDescriptions(
     const expansionContext = buildExpansionContext(
       workingPrompt,
       resolvedPlaceholders,
-      imageProvider,
+      provider,
       resolvedAppearances
     );
 

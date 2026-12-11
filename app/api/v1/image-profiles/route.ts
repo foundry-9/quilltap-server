@@ -19,6 +19,7 @@ import { ImageProfileCreateSchema } from '@/lib/image-gen/image-profile-input';
 import { apiKeyExists } from '@/lib/schemas/profile-input';
 import { createImageProvider } from '@/lib/llm/plugin-factory';
 import { providerRegistry } from '@/lib/plugins/provider-registry';
+import { listProviderFacts } from '@/lib/plugins/provider-catalogue';
 import { resolveLoraSupport } from '@/lib/image-gen/lora-support';
 import { lookupHuggingFaceLora } from '@/lib/image-gen/huggingface-lookup';
 import type { ImageLoraSupport, ProviderOptionsSchema } from '@quilltap/plugin-sdk';
@@ -33,7 +34,7 @@ export const GET = createContextHandler(async (req, context) =>
     req,
     API['/api/v1/image-profiles'].GET,
     {
-      'list-providers': () => handleListProviders(req, context),
+      'list-providers': async () => handleListProviders(),
       'list-models': () => handleListModels(req, context),
       'options-schema': async () => handleOptionsSchema(req),
     },
@@ -285,41 +286,22 @@ function handleOptionsSchema(req: NextRequest) {
 }
 
 /**
- * Handle list-providers action
- * Returns all available image providers from the registry
+ * Handle list-providers action (kept for scripts and agents; the editor reads
+ * `GET /api/v1/providers`). An adapter over the provider catalogue with the
+ * shape this action has always answered.
  */
-async function handleListProviders(req: NextRequest, context: RequestContext) {
+function handleListProviders() {
   try {
-
-    // Get all providers with image generation capability
-    const allProviders = providerRegistry.getAllProviders();
-    const imageProviders = allProviders
-      .filter(p => !!p.image)
-      .map(p => {
-        // Get default models from the image part's model list if available
-        let defaultModels: string[] = [];
-        if (p.image?.getModels) {
-          defaultModels = p.image.getModels().map(m => m.id);
-        } else if (p.image) {
-          // Try to get supportedModels from the image provider instance
-          try {
-            const imageProvider = p.image.createProvider();
-            if (imageProvider.supportedModels && Array.isArray(imageProvider.supportedModels)) {
-              defaultModels = imageProvider.supportedModels;
-            }
-          } catch (err) {}
-        }
-
-        return {
-          value: p.metadata.providerName,
-          label: p.metadata.displayName || p.metadata.providerName,
-          defaultModels,
-          // Use the provider name as the API key provider (API keys are registered under provider names)
-          apiKeyProvider: p.metadata.providerName,
-          // Include legacy names for backward compatibility
-          legacyNames: p.metadata.legacyNames || [],
-        };
-      });return successResponse({
+    const imageProviders = listProviderFacts({ capability: 'image' }).map((facts) => ({
+      value: facts.name,
+      label: facts.displayName || facts.name,
+      defaultModels: facts.imageModels.map((model) => model.id),
+      // API keys are registered under provider names
+      apiKeyProvider: facts.name,
+      legacyNames: facts.legacyNames,
+    }));
+    logger.debug('[Image Profiles v1] Listed image providers', { count: imageProviders.length });
+    return successResponse({
       providers: imageProviders,
       count: imageProviders.length,
     });

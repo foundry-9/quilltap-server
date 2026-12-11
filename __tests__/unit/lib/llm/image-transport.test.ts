@@ -1,26 +1,23 @@
 /**
  * @jest-environment node
  *
- * `providerCanTransportImages` reads two sources: the live plugin registry
- * when it is up, and the client-safe static mirror in
- * `lib/llm/attachment-support.ts` when it is not. Bug 91 made that predicate
- * load-bearing — it gates the describe-fallback, the image-description-profile
- * guard, and the describer auto-pick — and bug 97 was what happens when the
- * two sources disagree: OpenRouter's plugin still declared the pre-vision
- * `supportsAttachments: false` long after its provider learned to serialise
- * `image_url` parts, so *production* (registry up) routed every OpenRouter
- * image to the describe-fallback while *jest* (registry down, static mirror
- * wins) reported the feature working. The suite was green over behaviour
- * production never exhibited.
+ * `providerCanTransportImages` reads the plugin's own attachment declaration
+ * through the provider catalogue (the live plugin registry). Bug 91 made that
+ * predicate load-bearing — it gates the describe-fallback, the
+ * image-description-profile guard, and the describer auto-pick — and bug 97
+ * was what happens when two copies of the declaration disagree: OpenRouter's
+ * plugin still declared the pre-vision `supportsAttachments: false` long
+ * after its provider learned to serialise `image_url` parts. The host's static
+ * mirror of the declarations is gone (refactor 4.17, the provider catalogue);
+ * `__tests__/unit/lib/plugins/provider-catalogue.test.ts` holds every bundled
+ * plugin's built declaration to the values the mirror gave.
  *
- * So this file does three things the old coverage did not:
- *   1. exercises the registry-initialised branch explicitly,
- *   2. feeds the **real, built** plugin declarations through it and holds them
- *      against the static mirror, so the next stale declaration fails here
- *      instead of silently degrading a user's vision profile, and
- *   3. holds each plugin's `manifest.json` against its own build (bug 118).
+ * So this file does two things:
+ *   1. exercises the registry branch with fixed and with the **real, built**
+ *      plugin declarations, and
+ *   2. holds each plugin's `manifest.json` against its own build (bug 118).
  *
- * On (3): the build stays authoritative — a manifest/build disagreement is a
+ * On (2): the build stays authoritative — a manifest/build disagreement is a
  * *manifest* bug, and that is the direction the assertions read. But leaving
  * the manifest out of the comparison entirely, as this file originally did,
  * made it the one copy of the declaration with nothing gating it, and so the
@@ -34,37 +31,20 @@ import fs from 'fs'
 import path from 'path'
 
 import { providerCanTransportImages } from '@/lib/llm/image-transport'
-import {
-  PROVIDER_ATTACHMENT_CAPABILITIES,
-  staticProviderCanTransportImages,
-} from '@/lib/llm/attachment-support'
-import {
-  getAttachmentSupport,
-  isProviderRegistryInitialized,
-} from '@/lib/plugins/provider-registry'
+import { getAttachmentSupport } from '@/lib/plugins/provider-registry'
 import type { AttachmentSupport } from '@quilltap/plugin-sdk'
 
 jest.mock('@/lib/plugins/provider-registry', () => ({
   getAttachmentSupport: jest.fn(),
-  isProviderRegistryInitialized: jest.fn(),
 }))
 
 const mockGetAttachmentSupport = jest.mocked(getAttachmentSupport)
-const mockIsInitialized = jest.mocked(isProviderRegistryInitialized)
 
 /** Stand the registry up with a fixed set of plugin declarations. */
 function registryUp(declarations: Record<string, AttachmentSupport>): void {
-  mockIsInitialized.mockReturnValue(true)
   mockGetAttachmentSupport.mockImplementation(
     name => declarations[name.toUpperCase()] ?? null
   )
-}
-
-function registryDown(): void {
-  mockIsInitialized.mockReturnValue(false)
-  mockGetAttachmentSupport.mockImplementation(() => {
-    throw new Error('registry must not be consulted while it is down')
-  })
 }
 
 // ---- The real, built plugin declarations --------------------------------
@@ -168,61 +148,19 @@ describe('providerCanTransportImages', () => {
       expect(providerCanTransportImages('PAPERONLY')).toBe(false)
     })
 
-    it('falls through to the static mirror for a provider the registry has never heard of', () => {
+    it('assumes a provider no plugin declares for can send images', () => {
       registryUp({})
-      // OPENAI is in the static mirror with image types.
-      expect(providerCanTransportImages('OPENAI')).toBe(true)
       // Nothing knows this one; we assume capability rather than cripple it.
       expect(providerCanTransportImages('SOME_THIRD_PARTY')).toBe(true)
     })
   })
 
-  describe('with the registry down (startup, the job child, jest)', () => {
-    it('answers from the static mirror without consulting the registry', () => {
-      registryDown()
-      expect(providerCanTransportImages('OPENROUTER')).toBe(true)
-      expect(providerCanTransportImages('OLLAMA')).toBe(false)
-      expect(mockGetAttachmentSupport).not.toHaveBeenCalled()
-    })
-  })
-
-  /**
-   * Bug 97's actual regression guard. Every bundled plugin's built declaration
-   * has to give the same answer as the static mirror, or the feature behaves
-   * one way in production and another in the tests that are supposed to prove
-   * it.
-   */
-  describe('built plugin declarations agree with the static mirror', () => {
+  describe('with the real, built plugin declarations', () => {
     const declarations = loadBuiltPluginDeclarations()
-    const shared = Object.keys(declarations).filter(
-      name => name in PROVIDER_ATTACHMENT_CAPABILITIES
-    )
 
-    it('found the built plugins to compare', () => {
-      expect(shared).toContain('OPENROUTER')
-      expect(shared.length).toBeGreaterThan(5)
-    })
-
-    it.each(shared)('%s answers the same either side of registry init', name => {
-      registryUp(declarations)
-      const fromRegistry = providerCanTransportImages(name)
-      registryDown()
-      const fromStaticMirror = providerCanTransportImages(name)
-      expect(fromRegistry).toBe(fromStaticMirror)
-    })
-
-    it.each(shared)('%s declares the same image MIME types in both sources', name => {
-      const pluginImages = (declarations[name].supportedMimeTypes ?? [])
-        .filter(t => t.startsWith('image/'))
-        .sort()
-      const mirrorImages = [
-        ...PROVIDER_ATTACHMENT_CAPABILITIES[
-          name as keyof typeof PROVIDER_ATTACHMENT_CAPABILITIES
-        ].types,
-      ]
-        .filter(t => t.startsWith('image/'))
-        .sort()
-      expect(pluginImages).toEqual(mirrorImages)
+    it('found the built plugins', () => {
+      expect(Object.keys(declarations)).toContain('OPENROUTER')
+      expect(Object.keys(declarations).length).toBeGreaterThan(5)
     })
 
     it('OpenRouter transports images — the bug 97 case, read the way production reads it', () => {
@@ -235,7 +173,11 @@ describe('providerCanTransportImages', () => {
         'image/webp',
       ])
       expect(providerCanTransportImages('OPENROUTER')).toBe(true)
-      expect(staticProviderCanTransportImages('OPENROUTER')).toBe(true)
+    })
+
+    it.each(['OLLAMA', 'DEEPSEEK', 'OPENAI_COMPATIBLE'])('%s does not transport images', (name) => {
+      registryUp(declarations)
+      expect(providerCanTransportImages(name)).toBe(false)
     })
   })
 
@@ -286,7 +228,6 @@ describe('providerCanTransportImages', () => {
         'image/webp',
       ])
       expect(built.NANOGPT.supportsAttachments).toBe(true)
-      expect(staticProviderCanTransportImages('NANOGPT')).toBe(true)
     })
   })
 })

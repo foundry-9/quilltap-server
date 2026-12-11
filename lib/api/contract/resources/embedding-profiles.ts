@@ -15,7 +15,7 @@ export const embeddingProfiles = defineResource({
         actions: {
           'list-models': write('List the known embedding models, for one provider or all, and cache them', { query: listEmbeddingModelsQuery }),
           'fetch-models': read('Fetch the models a provider has installed (Ollama and the like); calls the embedding provider', { query: fetchEmbeddingModelsQuery }),
-          'list-providers': read('List the providers that support embeddings'),
+          'list-providers': read('List the names of the providers that support embeddings (the provider catalogue, filtered)', { agentOnly: true }),
         },
       },
       POST: {

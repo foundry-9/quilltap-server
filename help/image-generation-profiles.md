@@ -271,6 +271,10 @@ The chat has no image profile. Open the chat sidebar, find **Image Provider** an
 
 The profile may not exist yet, its API key may be missing (the profile list shows a missing-key warning), or the chat may point at a profile you have since deleted. Create or repair the profile, then choose it under **Image Provider** in the chat sidebar.
 
+### The Provider field shows an error and a Retry button
+
+Quilltap could not load the list of installed image providers, so the form has nothing to offer in the **Provider** list. This can happen while Quilltap is still starting up or if the server stopped answering for a moment. Click **Retry**. If the error comes back, reload the page, and check that Quilltap is still running.
+
 ### The key does not work
 
 - Click **Test** on the key row in the provider's card, or **Validate** in the profile form.

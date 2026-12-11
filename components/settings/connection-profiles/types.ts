@@ -2,7 +2,7 @@
  * Type definitions for connection profiles
  */
 
-import type { ProviderOptionsSchema, ThinkingTurnRule } from '@quilltap/plugin-sdk'
+import type { AttachmentSupport, ProviderOptionsSchema, ThinkingTurnRule } from '@quilltap/plugin-sdk'
 import { DEFAULT_MAX_IMAGES_PER_REQUEST, DEFAULT_TOOL_RESULT_VERBATIM_TURNS } from '@/lib/schemas/profile.types'
 import type { ProfileUsageCounters } from '@/lib/llm/profile-usage'
 import type { ApiKeyRow } from '@/lib/hooks/use-profiles'
@@ -77,6 +77,12 @@ export interface ProviderConfig {
    * Manage Models button.
    */
   managesModels?: boolean
+  /**
+   * What attachments the provider's plugin can send with a chat request (the
+   * provider catalogue's fact); null for a provider with no text part. Read it
+   * through `attachmentMimeTypes` (`lib/llm/attachment-support.ts`).
+   */
+  attachmentSupport?: AttachmentSupport | null
 }
 
 export interface ConnectionProfile extends ProfileUsageCounters {

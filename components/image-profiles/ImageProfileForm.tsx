@@ -6,7 +6,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ImageLoraSpec, ImageLoraSupport, ProviderOptionsSchema } from '@quilltap/plugin-sdk'
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
-import type { ApiKeyRow, ImageProfileRow } from '@/lib/hooks/use-profiles'
+import { providersLoadErrorMessage, useProvidersQuery, type ApiKeyRow, type ImageProfileRow } from '@/lib/hooks/use-profiles'
+import { ErrorAlert } from '@/components/ui/ErrorAlert'
 import { ImageProfileParameters } from './ImageProfileParameters'
 import { LoraListEditor } from './LoraListEditor'
 import { ProviderOptionsPanel } from '@/components/settings/connection-profiles/ProviderOptionsPanel'
@@ -40,14 +41,30 @@ function matchImageProvider(name: string, providers: ImageProviderInfo[]): Image
   return providers.find((p) => p.value === name) ?? providers.find((p) => p.apiKeyProvider === name)
 }
 
-// Fallback providers when API is unavailable
-const FALLBACK_PROVIDERS: ImageProviderInfo[] = [
-  { value: 'OPENAI', label: 'OpenAI (DALL-E / GPT Image)', defaultModels: ['gpt-image-2.5-sunburst', 'gpt-image-2.5-flare', 'gpt-image-2', 'gpt-image-1.5', 'gpt-image-1', 'gpt-image-1-mini', 'dall-e-3', 'dall-e-2'], apiKeyProvider: 'OPENAI' },
-  { value: 'GROK', label: 'Grok (xAI)', defaultModels: ['grok-2-image'], apiKeyProvider: 'GROK' },
-  { value: 'GOOGLE', label: 'Google Gemini', defaultModels: ['imagen-4.0-generate-001', 'imagen-3.0-generate-002', 'imagen-3.0-fast-generate-001'], apiKeyProvider: 'GOOGLE', legacyNames: ['GOOGLE_IMAGEN'] },
-  { value: 'Z_AI', label: 'Z.AI (CogView / GLM-Image)', defaultModels: ['cogview-4-250304', 'glm-image'], apiKeyProvider: 'Z_AI' },
-  { value: 'NANOGPT', label: 'NanoGPT (Flux / HiDream / Recraft)', defaultModels: ['hidream', 'flux-2-flash', 'flux-2-dev', 'flux-2-pro', 'recraft-v3', 'gpt-image-1.5'], apiKeyProvider: 'NANOGPT' },
-]
+/** A provider as `GET /api/v1/providers` lists it, as far as this form reads one. */
+interface ProviderCatalogueRow {
+  name: string
+  displayName?: string
+  kinds?: string[]
+  legacyNames?: string[]
+  imageModels?: Array<{ id: string }>
+}
+
+/** The catalogue's image providers, in the shape this form works with. */
+function selectImageProviders(rows: ProviderCatalogueRow[]): ImageProviderInfo[] {
+  return rows
+    .filter((row) => row.kinds?.includes('image'))
+    .map((row) => ({
+      value: row.name,
+      label: row.displayName || row.name,
+      defaultModels: (row.imageModels ?? []).map((model) => model.id),
+      // API keys are registered under provider names
+      apiKeyProvider: row.name,
+      legacyNames: row.legacyNames ?? [],
+    }))
+}
+
+const NO_IMAGE_PROVIDERS: ImageProviderInfo[] = []
 
 // Build a legacy name mapping from provider data
 function buildLegacyNameMap(providers: ImageProviderInfo[]): Record<string, string> {
@@ -76,8 +93,16 @@ export function ImageProfileForm({
   initialProvider,
 }: ImageProfileFormProps) {
   const id = useId()
+  // The image providers from the provider catalogue, re-read on every opening.
+  // When the read fails the picker gives way to an error with Retry.
+  const providersQuery = useProvidersQuery<ProviderCatalogueRow, ImageProviderInfo[]>({
+    select: selectImageProviders,
+    refetchOnMount: 'always',
+  })
+  const imageProviders = providersQuery.data ?? NO_IMAGE_PROVIDERS
+  const isFetchingProviders = providersQuery.isPending
   const presetProvider = !profile && initialProvider
-    ? matchImageProvider(initialProvider, FALLBACK_PROVIDERS)
+    ? matchImageProvider(initialProvider, imageProviders)
     : undefined
   const presetKeys = !profile && initialProvider
     ? apiKeys.filter((k) => k.provider === (presetProvider?.apiKeyProvider ?? initialProvider))
@@ -105,22 +130,8 @@ export function ImageProfileForm({
   const [keyValidationStatus, setKeyValidationStatus] = useState<string | null>(null)
   const queryClient = useQueryClient()
 
-  // The image providers, re-read on every opening; the fallback list stands in
-  // until they load, and for good when the read fails or comes back empty.
-  const providersQuery = useQuery({
-    queryKey: queryKeys.imageProfiles.providers,
-    queryFn: ({ signal }) =>
-      apiFetch<{ providers?: ImageProviderInfo[] }>('/api/v1/image-profiles?action=list-providers', { signal }),
-    refetchOnMount: 'always',
-    retry: false,
-  })
-  const loadedProviders = providersQuery.data?.providers
-  const imageProviders = loadedProviders && loadedProviders.length > 0 ? loadedProviders : FALLBACK_PROVIDERS
-  const isFetchingProviders = providersQuery.isPending
-
-  // A preselected provider the fallback list did not know is matched again
-  // against the loaded list (a plugin image provider, or a key-provider name
-  // that differs from the image provider's own), once.
+  // A preselected provider the list did not hold at the first render (it was
+  // still loading) is matched against the loaded list, once.
   const [presetResolved, setPresetResolved] = useState(!initialProvider || !!profile || !!presetProvider)
   useEffect(() => {
     if (presetResolved || isFetchingProviders || !initialProvider) return
@@ -432,19 +443,26 @@ export function ImageProfileForm({
         <label htmlFor={`${id}-provider`} className="qt-label mb-1">
           Provider
         </label>
-        <select
-          id={`${id}-provider`}
-          value={formData.provider}
-          onChange={handleProviderChange}
-          className="qt-select"
-          disabled={isFetchingProviders}
-        >
-          {imageProviders.map(p => (
-            <option key={p.value} value={p.value}>
-              {p.label}
-            </option>
-          ))}
-        </select>
+        {providersQuery.isError ? (
+          <ErrorAlert
+            message={providersLoadErrorMessage(providersQuery.error) ?? ''}
+            onRetry={() => void providersQuery.refetch()}
+          />
+        ) : (
+          <select
+            id={`${id}-provider`}
+            value={formData.provider}
+            onChange={handleProviderChange}
+            className="qt-select"
+            disabled={isFetchingProviders}
+          >
+            {imageProviders.map(p => (
+              <option key={p.value} value={p.value}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+        )}
         {validationErrors.provider && (
           <p className="qt-text-destructive text-sm mt-1">{validationErrors.provider}</p>
         )}

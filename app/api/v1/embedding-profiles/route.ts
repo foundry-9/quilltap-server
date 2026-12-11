@@ -23,6 +23,7 @@ import {
 } from '@/lib/plugins/provider-validation';
 import { providerRegistry } from '@/lib/plugins/provider-registry';
 import { resolveProviderTarget } from '@/lib/plugins/provider-target';
+import { listProviderNames } from '@/lib/plugins/provider-catalogue';
 import { isLocalEmbeddingProvider } from '@quilltap/plugin-sdk';
 import type { EmbeddingProfile } from '@/lib/schemas/profile.types';
 import { API } from '@/lib/api/contract';
@@ -113,12 +114,14 @@ async function handleListProfiles({ repos }: RequestContext): Promise<NextRespon
 }
 
 /**
- * Handle list-providers action
- * Returns the list of providers that support embeddings
+ * Handle list-providers action (kept for scripts and agents; the editor reads
+ * `GET /api/v1/providers`). An adapter over the provider catalogue: the names
+ * of the providers that serve embeddings, as this action has always answered.
  */
 function handleListProviders() {
   try {
-    const providers = getEmbeddingProviders();
+    const providers = listProviderNames('embedding');
+    logger.debug('[Embedding Profiles v1] Listed embedding providers', { count: providers.length });
     return successResponse({ providers });
   } catch (error) {
     logger.error('[Embedding Profiles v1] Error in list-providers', {}, error instanceof Error ? error : undefined);

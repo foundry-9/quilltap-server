@@ -20,6 +20,8 @@ export default function EmbeddingProfilesTab() {
     apiKeys,
     embeddingModels,
     embeddingProviders,
+    providersLoadError,
+    retryProviders,
     loading: initialLoading,
     error: loadError,
     refreshProfiles,
@@ -93,6 +95,8 @@ export default function EmbeddingProfilesTab() {
         apiKeys={apiKeys}
         embeddingModels={embeddingModels}
         embeddingProviders={embeddingProviders}
+        providersLoadError={providersLoadError}
+        onRetryProviders={retryProviders}
       />
       )}
     </div>

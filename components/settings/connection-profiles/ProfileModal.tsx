@@ -5,7 +5,8 @@ import { fetchJson } from '@/lib/fetch-helpers'
 import { TagEditor } from '@/components/tags/tag-editor'
 import { BaseModal } from '@/components/ui/BaseModal'
 import { ModelSelector, type ModelInfo } from '../model-selector'
-import { getAttachmentSupportDescription, supportsMimeType } from '@/lib/llm/attachment-support'
+import { attachmentMimeTypes, describeMimeTypes } from '@/lib/llm/attachment-support'
+import { ErrorAlert } from '@/components/ui/ErrorAlert'
 import { FormActions } from '@/components/ui/FormActions'
 import { MODEL_CLASSES, getModelClass } from '@/lib/llm/model-classes'
 import type { ApiKey, ProviderConfig, ProfileFormData, ConnectionProfile } from './types'
@@ -34,6 +35,13 @@ interface ProfileModalProps {
   profile?: ConnectionProfile | null
   apiKeys: ApiKey[]
   providers: ProviderConfig[]
+  /**
+   * Why the providers list could not be read, when it could not: the picker
+   * gives way to an error with Retry ({@link onRetryProviders}).
+   */
+  providersLoadError?: string | null
+  /** Read the providers list again. */
+  onRetryProviders?: () => void
   /** Normalized names already taken by other profiles (duplicate-name guard). */
   takenNames: Set<string>
   /**
@@ -83,6 +91,8 @@ export function ProfileModal({
   profile,
   apiKeys,
   providers,
+  providersLoadError = null,
+  onRetryProviders,
   takenNames,
   allProfiles = [],
   initialProvider,
@@ -247,23 +257,6 @@ export function ProfileModal({
     onClose()
   }
 
-  const getModelSuggestions = (provider: string): string[] => {
-    const models: Record<string, string[]> = {
-      OPENAI: ['gpt-4', 'gpt-3.5-turbo', 'gpt-4-turbo'],
-      // Anthropic: none — every ID is a pinned snapshot that retires; the live
-      // list (fetched with the key) is the only trustworthy source
-      ANTHROPIC: [],
-      GOOGLE: ['gemini-1.5-flash-latest', 'gemini-1.5-pro-latest', 'gemini-1.0-pro', 'gemini-pro-vision'],
-      GROK: ['grok-beta', 'grok-2', 'grok-vision-beta'],
-      OLLAMA: ['llama2', 'neural-chat', 'mistral'],
-      // llama.cpp: none — the server serves whatever it was started with
-      LLAMA_CPP: [],
-      OPENROUTER: ['openai/gpt-4', 'anthropic/claude-2', 'meta-llama/llama-2-70b'],
-      OPENAI_COMPATIBLE: ['gpt-3.5-turbo'],
-    }
-    return (models[provider] || ['gpt-3.5-turbo']).sort()
-  }
-
   const getSelectedModelInfo = useCallback(() => {
     if (!form.formData.modelName || fetchedModelsWithInfo.length === 0) return null
     return fetchedModelsWithInfo.find((m) => m.id === form.formData.modelName) || null
@@ -361,17 +354,10 @@ export function ProfileModal({
     if (!profile?.id) {
       const supportsToolUse = providerConfig?.capabilities?.toolUse ?? false
       form.setField('allowToolUse', supportsToolUse)
-      // Only the providers that take a base URL may be judged by one — on the
-      // rest the field is hidden and its value belongs to a provider the user
-      // has moved off (Bug 73).
-      const takesBaseUrl = providerConfig?.configRequirements?.requiresBaseUrl ?? false
+      // The seed is the provider plugin's own attachment declaration.
       form.setField(
         'supportsImageUpload',
-        supportsMimeType(
-          newProvider,
-          'image/jpeg',
-          (takesBaseUrl && form.formData.baseUrl) || undefined
-        )
+        attachmentMimeTypes(providerConfig?.attachmentSupport).includes('image/jpeg')
       )
     }
   }
@@ -486,35 +472,27 @@ export function ProfileModal({
                   <label htmlFor="provider" className="block qt-text-label mb-2">
                     Provider *
                   </label>
-                  <select
-                    id="provider"
-                    name="provider"
-                    value={form.formData.provider}
-                    onChange={(e) => handleProviderChange(e.target.value)}
-                    className="qt-select"
-                  >
-                    {providers.length > 0 ? (
-                      providers
+                  {providersLoadError ? (
+                    <ErrorAlert message={providersLoadError} onRetry={onRetryProviders} />
+                  ) : (
+                    <select
+                      id="provider"
+                      name="provider"
+                      value={form.formData.provider}
+                      onChange={(e) => handleProviderChange(e.target.value)}
+                      className="qt-select"
+                    >
+                      {providers
                         .filter((p) => p.capabilities?.chat)
                         .map((p) => (
                           <option key={p.name} value={p.name}>
                             {p.displayName}
                           </option>
-                        ))
-                    ) : (
-                      <>
-                        <option value="OPENAI">OpenAI</option>
-                        <option value="ANTHROPIC">Anthropic</option>
-                        <option value="GOOGLE">Google</option>
-                        <option value="GROK">Grok</option>
-                        <option value="OLLAMA">Ollama</option>
-                        <option value="OPENROUTER">OpenRouter</option>
-                        <option value="OPENAI_COMPATIBLE">OpenAI Compatible</option>
-                      </>
-                    )}
-                  </select>
+                        ))}
+                    </select>
+                  )}
                   <p className="qt-text-xs mt-1">
-                    Non-image attachments: {getAttachmentSupportDescription(form.formData.provider, (reqs.requiresBaseUrl && form.formData.baseUrl) || undefined)}
+                    Non-image attachments: {describeMimeTypes(attachmentMimeTypes(activeProviderConfig?.attachmentSupport))}
                   </p>
                 </div>
               )}
@@ -789,11 +767,7 @@ export function ProfileModal({
                     className="qt-input"
                   />
                   <datalist id="modelSuggestions">
-                    {fetchedModels.length > 0
-                      ? fetchedModels.map((model) => <option key={model} value={model} />)
-                      : getModelSuggestions(form.formData.provider).map((model) => (
-                          <option key={model} value={model} />
-                        ))}
+                    {fetchedModels.map((model) => <option key={model} value={model} />)}
                   </datalist>
                 </>
               ) : fetchedModels.length > 0 ? (
@@ -816,14 +790,8 @@ export function ProfileModal({
                     value={form.formData.modelName}
                     onChange={(e) => handleModelChange(e.target.value)}
                     placeholder="e.g., gpt-4"
-                    list="modelSuggestions"
                     className="qt-input"
                   />
-                  <datalist id="modelSuggestions">
-                    {getModelSuggestions(form.formData.provider).map((model) => (
-                      <option key={model} value={model} />
-                    ))}
-                  </datalist>
                 </>
               )}
             </div>

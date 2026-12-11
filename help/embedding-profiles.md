@@ -16,7 +16,7 @@ The Commonplace Book (a character's long-term memory) needs a default embedding 
 
 Embedding profiles live in **Settings** under the **Connections** group, on the **Providers** card. There are two views, chosen with the buttons at the top of the card.
 
-- **By provider** (the default) shows one card per provider. Open the card for the provider that does your embedding (OpenAI, Ollama (Local), llama.cpp (Local), NanoGPT, OpenRouter, or Built-in (TF-IDF)). Its profiles are listed under **Profiles**, and embedding profiles carry an **Embedding** badge. Click a row to open that profile.
+- **By provider** (the default) shows one card per provider. Open the card for the provider that does your embedding (OpenAI, Ollama, llama.cpp, NanoGPT, OpenRouter, or Built-in (TF-IDF)). Its profiles are listed under **Profiles**, and embedding profiles carry an **Embedding** badge. Click a row to open that profile.
 - **By kind** shows four lists: **API Keys**, **Connection Profiles**, **Image Profiles** and **Embedding Profiles**. The Embedding Profiles list shows each profile with a badge for its provider (the provider's icon and name), its model, dimensions, API key or base URL, and how many items are embedded. It also has the buttons for editing, deleting and re-embedding.
 
 Quilltap remembers your choice of view in this browser. A link to this page opens **By kind** with the Embedding Profiles list already open.
@@ -167,6 +167,8 @@ Deleting is only done from the **By kind** list. Make another profile the defaul
 **llama.cpp search finds the start of long passages but not the rest.** The server's `--ubatch-size` is smaller than your passages, so Quilltap shortened them. Restart the server with a larger `--ubatch-size`, then use **Re-embed Everything** on the profile.
 
 **An OpenAI key does not work.** Use **Test** on the key row. An invalid result usually means a typo, a revoked key, or an account with no credit. Embeddings are billed separately from chat, so confirm that your OpenAI account has credit.
+
+**The Provider field shows an error and a Retry button.** Quilltap could not load the list of installed providers, so the form has nothing to offer in the **Provider** list. This can happen while Quilltap is still starting up or if the server stopped answering for a moment. Click **Retry**. If the error comes back, reload the page, and check that Quilltap is still running.
 
 **Saving says "Provider NAME is not available".** No installed plugin offers embeddings under that provider name. This happens when the plugin that supplied the provider was removed or failed to load. Reinstall or turn on the plugin (see [Plugins](plugins.md)), or choose another provider in the profile.
 

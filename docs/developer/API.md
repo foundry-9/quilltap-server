@@ -660,7 +660,7 @@ These actions use the same document core as the chat-scoped document actions (`l
 
 #### Providers
 
-Any provider an installed plugin offers embeddings for (`getEmbeddingProviders()`) is accepted, bundled or third-party. Create, a `PUT` that names a provider, and `?action=test` answer `400` `Provider <name> is not available` otherwise.
+Any provider an installed plugin offers embeddings for (the provider catalogue's `providerServes`) is accepted, bundled or third-party. `?action=list-providers` (agent-only) answers the names of those providers; the editor reads `GET /api/v1/providers?capability=embedding` instead. Create, a `PUT` that names a provider, and `?action=test` answer `400` `Provider <name> is not available` otherwise.
 
 #### Validation
 
@@ -761,6 +761,7 @@ The body is `ImageProfileCreateSchema` (`lib/image-gen/image-profile-input.ts`),
 #### Model lists and options
 
 - `GET ?action=list-models`: with `apiKeyId`, the provider's API is queried and filtered to image-producing models. `source` is `provider` for a live fetch or `builtin` for the plugin's curated list (no key, or the live fetch failed, with the reason in `fetchError`). Only live lists are cached in `provider_models`. `loraSupport` is keyed by model id and lists only models that support adapters (resolved server-side: exact id, then longest-prefix family, then provider constraint); a model absent from it takes no LoRAs.
+- `GET ?action=list-providers` (agent-only) answers `{ providers, count }`, each `{ value, label, defaultModels, apiKeyProvider, legacyNames }`: an adapter over the provider catalogue's image providers (`defaultModels` is the catalogue's `imageModels` ids). The editor reads `GET /api/v1/providers?capability=image` instead.
 - `GET ?action=options-schema` answers from the plugin's `getImageProviderOptionsSchema` hook (same `ProviderOptionsSchema` type and renderer as the LLM side). `model` matters here, so the editor refetches when the model changes. A provider without the hook answers `optionsSchema: null`; a hook that throws is logged and treated the same way. A field's `appliesToModels` (exact id, `*` glob or family prefix) limits it to those models; a field without it, or any field when the model is unknown, always renders.
 
 #### LoRA metadata lookup
@@ -1057,7 +1058,10 @@ The project tier sits in the wardrobe lookup order character vault, group stores
 
 #### Entry shape
 
-- Answers `{ providers, count }`: LLM providers first, then search providers, told apart by `type` (`llm` or `search`).
+- The route is the provider catalogue (`listProviderFacts`, `lib/plugins/provider-catalogue.ts`): every fact the host knows about a provider, read from the plugin registries at request time, so a plugin enabled, disabled, installed or upgraded shows on the next request. Before plugins have loaded the list is empty.
+- Answers `{ providers, count }`: LLM providers first, then search providers, told apart by `type` (`llm` or `search`). `?capability=chat|image|embedding|search` keeps only the providers that serve that kind (`count` counts what is returned); any other value is a `400`.
+- Every entry also carries the catalogue's facts: `kinds` (the kinds it serves: `chat`, `image`, `embedding` from the plugin's parts, `search` for a search plugin), `runsLocally` (it runs models on the user's own hardware: Ollama and llama.cpp), `legacyNames` (older names stored rows may still carry; `GOOGLE_IMAGEN` for Google), `attachmentSupport` (the plugin's declaration of what a chat request may carry, or `null` without a chat part), `imageModels` (the plugin's declared image models, or its image provider's own model list as `{ id, name }` when it declares none) and `embeddingModels` (its declared embedding models). A search entry has `runsLocally: false`, `legacyNames: []`, `attachmentSupport: null` and empty model lists.
+- A legacy name is resolved when the catalogue is asked about it (`getProviderFacts`); stored rows keep the name they were saved with, and the list never shows a legacy name as a provider of its own.
 - Every entry carries `icon`: the plugin's icon data, or `null`. The badge (`components/providers/ProviderIcon.tsx`) draws the `abbreviation` on a neutral tile when it is `null`.
 - LLM entries also carry `capabilities`, `optionsSchema` (the plugin's `getProviderOptionsSchema()` output, or `null`), `thinkingTurnRule` and `managesModels`. Search entries carry none of these.
 - `thinkingTurnRule` (`{ optionKey, enabledValues, disabledValues }` or `null`) names the `parameters` key that turns reasoning on or off. It is declarative so the browser's connection-profile editor gets the same answer as the server, to warn when `multiCharacterPrefill` is on for a thinking model.
@@ -1483,7 +1487,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `e6dc5915568cd64c573d33343c25b43b49c9d1fa028ffa313dc08e05acfe0631`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `8fbbfa941d9666e7de217e1b7c93fbfbd58ff01e07f4dfb10d7023b018a05ba7`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -2369,7 +2373,7 @@ Embedding profiles: the provider and model that turn memories, documents and hel
 | GET | — | read | List embedding profiles with their keys and tags |  | json |
 | GET | `fetch-models` | read | Fetch the models a provider has installed (Ollama and the like); calls the embedding provider |  | json |
 | GET | `list-models` | write | List the known embedding models, for one provider or all, and cache them |  | json |
-| GET | `list-providers` | read | List the providers that support embeddings |  | json |
+| GET | `list-providers` | read | List the names of the providers that support embeddings (the provider catalogue, filtered) | yes | json |
 | POST | — | write | Create an embedding profile |  | json |
 | POST | `test` | read | Embed one short text with an unsaved profile's settings; calls the embedding provider |  | json |
 
@@ -2680,7 +2684,7 @@ The bundled help documents the Guide shows and searches.
 |---|---|---|---|---|---|
 | GET | — | read | List image profiles with their keys and tags; `sortByCharacter` puts those matching a character's tags first |  | json |
 | GET | `list-models` | write | List a provider's image models, live with a key or its built-in list, and cache them; calls the image provider |  | json |
-| GET | `list-providers` | read | List the available image providers |  | json |
+| GET | `list-providers` | read | List the image providers with their declared models and legacy names (the provider catalogue, filtered) | yes | json |
 | GET | `options-schema` | read | Get the option fields and LoRA support the profile editor shows for a provider and model |  | json |
 | POST | — | write | Create an image profile |  | json |
 | POST | `lora-metadata` | read | Ask HuggingFace what it knows about a LoRA source; renders no verdict |  | json |
@@ -3323,7 +3327,9 @@ The LLM and search providers registered by plugins.
 
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
-| GET | — | read | List registered LLM and search providers with capabilities, config needs and options schemas |  | json |
+| GET | — | read | List the provider catalogue: each registered LLM and search provider with its capabilities, config needs, options schema, the kinds it serves, whether it runs locally, its legacy names, attachment support and declared models; `capability` keeps only the providers that serve one kind |  | json |
+
+- `GET` query: `capability` 'chat' | 'image' | 'embedding' | 'search'
 
 ### `roleplay-templates`
 

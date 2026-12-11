@@ -239,8 +239,6 @@ export const queryKeys = {
     all: ['embedding-profiles'] as const,
     /** The static embedding-model catalogue (`?action=list-models`) the profile modal offers. */
     models: ['embedding-profiles', 'models'] as const,
-    /** The embedding providers the profile modal's picker offers (`?action=list-providers`). */
-    providerNames: ['embedding-profiles', 'provider-names'] as const,
   },
   imageProfiles: {
     all: ['image-profiles'] as const,
@@ -250,8 +248,6 @@ export const queryKeys = {
     /** The per-model options schema + LoRA support flag the profile editor renders from. */
     optionsSchema: (provider: string, model: string) =>
       ['image-profiles', 'options-schema', provider, model] as const,
-    /** The image providers the profile editor offers (`?action=list-providers`). */
-    providers: ['image-profiles', 'providers'] as const,
   },
   providers: {
     all: ['providers'] as const,
