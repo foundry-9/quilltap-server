@@ -25,6 +25,7 @@ import {
   persistChatTerminalState,
   spawnTerminalSession,
 } from './terminalModeApi'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export type { TerminalMode } from './terminalModeApi'
 
@@ -93,7 +94,7 @@ export function useTerminalMode({ chatId, chat, fetchChat }: UseTerminalModePara
     } catch (error) {
       console.error('[TerminalMode] Failed to persist chat terminal state', {
         chatId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }, [chatId])

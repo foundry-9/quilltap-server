@@ -6,6 +6,14 @@
 
 > **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
 
+#### The error-message codemod, part 12e, and the ESLint rule (S11.P12)
+
+- Changed: the same rewrite in `components/` and `hooks/`: 151 sites in 85 files by the codemod (67 `String(e)` fallbacks, 84 literal fallbacks), and eight by hand whose fallback is a variable (`useAgentStreamRun`, `useInventoryItemActions`, `item-tier.ts`, `DraftList`, `WardrobeBrowser` twice, `useAutonomousRoomAction`) or the value itself (`import-from-image-modal.tsx`'s warning). A thrown string now shows itself in those toasts where a fixed message was shown.
+- New: an ESLint rule, a second `no-restricted-syntax` selector in the bug-65 block of `eslint.config.mjs`, fails on `e instanceof Error ? e.message : …` in `lib/`, `app/`, `components/`, `hooks/`, `instrumentation.ts` and `first-startup/` ("Use getErrorMessage(e, fallback?) from @/lib/error-utils."). The block's `files` gain `hooks/**/*.tsx`, `instrumentation.ts` and `first-startup/**/*.ts`.
+- Removed: `scripts/codemods/error-message.ts` and its test, and the `error-message` block of `utility-chokepoints.test.ts` (its 91 remaining files reached zero).
+- Docs: `platform.md`'s error-door rule names the ESLint rule and where its selector lives; specs 9, 10 and 11 are ticked in `ROADMAP.md`.
+- Tests: `item-tier.test.ts`'s `describeItemRefusal` case expects a thrown string as itself, and checks the fallback with a thrown `undefined`.
+
 #### The error-message codemod, part 12d (S11.P12)
 
 - Changed: the same rewrite in `app/` and `first-startup/index.ts`: 331 sites in 134 files by the codemod (108 `String(e)` fallbacks, 47 literal fallbacks, 176 logger arguments), and two by hand whose fallback is a variable (the avatar-roll route's `respondToError`, Aurora's field toggle). `instrumentation.ts` had none left. A thrown string now shows itself where a fixed message was shown, for example in the avatar-roll and recall-replay responses and the Salon's regenerate toast.

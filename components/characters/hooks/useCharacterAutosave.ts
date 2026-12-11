@@ -32,6 +32,7 @@ import { showErrorToast } from '@/lib/toast'
 import type { Character, CharacterPhysicalDescription } from '../types'
 import type { CharacterResponse } from '@/lib/api/contract/responses/characters'
 import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** Prefix of the physical description's draft keys. */
 export const PHYSICAL_KEY_PREFIX = 'physicalDescription.'
@@ -206,7 +207,7 @@ export function useCharacterAutosave(characterId: string): CharacterAutosave {
             console.warn('[CharacterPage] autosave failed', {
               characterId,
               fields: Object.keys(body),
-              error: err instanceof Error ? err.message : String(err),
+              error: getErrorMessage(err),
             })
             throw err
           }
@@ -229,7 +230,7 @@ export function useCharacterAutosave(characterId: string): CharacterAutosave {
         console.warn('[CharacterPage] save failed', {
           characterId,
           fields: Object.keys(patch),
-          error: err instanceof Error ? err.message : String(err),
+          error: getErrorMessage(err),
         })
         return false
       }
@@ -245,7 +246,7 @@ export function useCharacterAutosave(characterId: string): CharacterAutosave {
         showErrorToast(err instanceof Error && err.message ? err.message : failureMessage)
         console.warn('[CharacterPage] action failed', {
           characterId,
-          error: err instanceof Error ? err.message : String(err),
+          error: getErrorMessage(err),
         })
         return undefined
       }

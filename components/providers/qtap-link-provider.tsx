@@ -12,6 +12,7 @@ import { apiFetch } from '@/lib/query/fetcher'
 import { showErrorToast, showWarningToast } from '@/lib/toast'
 import { standaloneDocKey, type DocumentStandaloneTabPayload, type WorkspaceState, type WorkspaceTab } from '@/lib/workspace/types'
 import { focusedActiveTab } from '@/lib/workspace/workspace-reducer'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface QtapLinkProviderProps {
   children: ReactNode
@@ -185,7 +186,7 @@ export function QtapLinkProvider({ children }: QtapLinkProviderProps) {
       { filePath: parts.path, scope: parts.scope, mountPoint: resolution.mountPointId ?? parts.mountPoint, mode: 'split' },
       { openTab: inWorkspace ? ws!.openTab : null },
     ).catch((error) => {
-      showErrorToast(error instanceof Error ? error.message : 'Failed to open document')
+      showErrorToast(getErrorMessage(error, 'Failed to open document'))
     })
   }, [focusChat, inWorkspace, pathname, router, ws])
 

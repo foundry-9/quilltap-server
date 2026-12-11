@@ -5,6 +5,7 @@ import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { formatTokenCount, formatCostForDisplay } from '@/lib/utils/format-tokens'
 import { Icon } from '@/components/ui/icon'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export interface ChatCostSummaryProps {
   chatId: string
@@ -49,7 +50,7 @@ export function ChatCostSummary({
         // Warn rather than error: a missing cost breakdown is a UI
         // degradation, not a red console alarm. Aborts are expected.
         if (!signal.aborted) {
-          const message = error instanceof Error ? error.message : String(error)
+          const message = getErrorMessage(error)
           console.warn(`ChatCostSummary: ${message} (chatId=${chatId})`)
         }
         throw error

@@ -26,6 +26,7 @@ import {
   type AgentToolCallState,
 } from './parse-agent-stream'
 import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export type AgentStreamPhase = 'idle' | 'running' | 'done' | 'error'
 
@@ -134,7 +135,7 @@ export function useAgentStreamRun<TInput, T>({ url, readDone, messages }: AgentS
         setState(initialState<T>())
         return null
       }
-      return fail(error instanceof Error ? error.message : words.failed)
+      return fail(getErrorMessage(error, words.failed))
     } finally {
       if (abortRef.current === controller) abortRef.current = null
     }

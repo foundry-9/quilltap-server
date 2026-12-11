@@ -42,6 +42,7 @@ import { disguiseImagesUrl } from '@/lib/disguises/container'
 import { disguiseRequest } from '@/lib/disguises/request'
 import type { ItemKind } from '@/lib/folder-browser/item-kind'
 import type { WardrobeContainer } from '@/lib/wardrobe/wardrobe-container'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface KindSpec {
   /** The filename stem when a title has nothing usable in it. */
@@ -134,7 +135,7 @@ export function ItemImageViewer({
       if (done) showSuccessToast(done)
     } catch (error) {
       console.error(`Failed to ${verb} ${spec.label}:`, {
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
       showErrorToast(verb === 'copy' ? 'Failed to copy image to clipboard' : `Failed to ${verb} image`)
     }

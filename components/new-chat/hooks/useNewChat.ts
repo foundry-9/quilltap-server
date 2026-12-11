@@ -59,6 +59,7 @@ import {
 import { toAutonomousSettingsHint, type AutonomousSettingsHint } from '../autonomous-settings-hint'
 import { resolveDefaultSystemPromptId } from '@/lib/characters/default-system-prompt'
 import { settingsCardHref } from '@/lib/settings/hrefs'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export interface UseNewChatOptions {
   initialCharacterId?: string
@@ -414,7 +415,7 @@ export function useNewChat(options: UseNewChatOptions = {}): UseNewChatReturn {
       } catch (error) {
         console.warn('[useNewChat] Scenario tier refetch failed', {
           queryKey: opts.queryKey,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         })
         return null
       }

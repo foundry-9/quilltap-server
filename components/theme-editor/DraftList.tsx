@@ -15,6 +15,7 @@ import { DeleteDraftDialog, NewDraftDialog } from './DraftDialogs'
 import { FileChooser } from './assets/shared'
 import { useImportThemeDraft, useThemeDraftList, type DraftDetail, type DraftImportResult } from './use-theme-drafts'
 import { PageTitle } from '@/components/layout/PageTitle'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** What a refused theme file is told: the reason, and each error the archive had. */
 export interface ImportRefusal {
@@ -36,7 +37,7 @@ export function importRefusal(fileName: string, err: unknown): ImportRefusal {
     if (listed.length > 0) return { fileName, message: 'This file is not a theme that would install, for these reasons:', errors: listed }
     return { fileName, message: apiErrorMessage(err, fallback), errors: [] }
   }
-  return { fileName, message: err instanceof Error ? err.message : fallback, errors: [] }
+  return { fileName, message: getErrorMessage(err, fallback), errors: [] }
 }
 
 /** Said when an imported draft could not keep the file's own id. */

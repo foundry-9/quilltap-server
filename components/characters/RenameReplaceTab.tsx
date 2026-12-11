@@ -5,6 +5,7 @@ import { Icon } from '@/components/ui/icon'
 import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { showAlert } from '@/lib/alert'
 import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface ReplacementPair {
   id: string
@@ -140,7 +141,7 @@ export function RenameReplaceTab({ characterId, characterName, onRenameComplete 
       const data: RenamePreviewResponse = await res.json()
       setPreviewState({ key: requestKey, data })
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'An error occurred'
+      const message = getErrorMessage(err, 'An error occurred')
       setError(message)
       console.error('Preview failed', { error: message })
     } finally {
@@ -192,7 +193,7 @@ export function RenameReplaceTab({ characterId, characterName, onRenameComplete 
         onRenameComplete()
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'An error occurred'
+      const message = getErrorMessage(err, 'An error occurred')
       setError(message)
       showErrorToast(message)
       console.error('Rename execution failed', { error: message })

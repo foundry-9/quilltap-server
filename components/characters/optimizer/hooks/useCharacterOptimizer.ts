@@ -33,6 +33,7 @@ import type {
   OptimizerSourceOptions,
   OptimizerSubStep,
 } from '../types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** Where the suggestion passes stand: which are in flight, and how many are done. */
 export interface OptimizerPassProgress {
@@ -280,9 +281,7 @@ export function useCharacterOptimizer(): UseCharacterOptimizerReturn {
       }
     } catch (err) {
       const errorMessage =
-        err instanceof Error
-          ? err.message
-          : 'The refinement endeavour encountered an unexpected impediment.';
+        getErrorMessage(err, 'The refinement endeavour encountered an unexpected impediment.');
       setError(errorMessage);
       setLoading(false);
     }
@@ -513,9 +512,7 @@ export function useCharacterOptimizer(): UseCharacterOptimizerReturn {
         return true;
       } catch (err) {
         const errorMessage =
-          err instanceof Error
-            ? err.message
-            : 'The application of refinements met with an unforeseen impediment.';
+          getErrorMessage(err, 'The application of refinements met with an unforeseen impediment.');
         setError(errorMessage);
         return false;
       } finally {

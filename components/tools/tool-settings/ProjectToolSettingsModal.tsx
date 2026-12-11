@@ -18,6 +18,7 @@ import { useToolSettingsDraft } from './useToolSettingsDraft'
 import type { AvailableTool } from './types'
 import type { ToolListResponse } from '@/lib/api/contract/responses/tools'
 import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface ProjectToolSettingsModalProps {
   isOpen: boolean
@@ -73,7 +74,7 @@ export function ProjectToolSettingsModal({
       onSuccess?.(Array.from(localDisabledTools), Array.from(localDisabledGroups))
       onClose()
     } catch (error) {
-      showErrorToast(error instanceof Error ? error.message : 'Failed to save tool settings')
+      showErrorToast(getErrorMessage(error, 'Failed to save tool settings'))
       console.error('Error saving tool settings:', error)
     } finally {
       setSaving(false)

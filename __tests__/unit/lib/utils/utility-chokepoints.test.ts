@@ -514,129 +514,6 @@ const BLOCKS: Block[] = [
   },
 ]
 
-/**
- * The error-message family is gated on its own below: its baseline is the
- * codemod's work list (§5.3), batch by batch, to zero in Phase 12e, when the
- * ESLint rule replaces this block (settled 3).
- */
-const ERROR_MESSAGE: Block = {
-  name: 'error-message',
-  door:
-    'getErrorMessage(e, fallback?) for text, toError(e) for the logger (lib/error-utils.ts); ' +
-    'scripts/codemods/error-message.ts rewrites a batch of directories',
-  // §1 row 3's loose form and row 3b, across line breaks, for an identifier,
-  // `this` or a property chain.
-  patterns: [
-    /((?:this|[\w$]+)(?:\??\.[\w$]+)*)\s+instanceof\s+Error\s*\?\s*\1\.message\s*:/,
-    /((?:this|[\w$]+)(?:\??\.[\w$]+)*)\s+instanceof\s+Error\s*\?\s*\1\s*:\s*undefined\b/,
-  ],
-  homes: ['lib/error-utils.ts'],
-  // The inline copies left, per file: 1,666 in 669 files at Phase 11; 1,251 in 575
-  // after 12a; 923 in 423 after 12b; 492 in 225 after 12c; 159 in 91 after 12d.
-  // Phases 12a–12e lower it batch by batch (§5.3); 12e removes this block for
-  // the ESLint rule.
-  baseline: {
-    'components/agent-stream/useAgentStreamRun.ts': 1,
-    'components/brahma-console/BrahmaConsolePanel.tsx': 1,
-    'components/brahma-console/WritingOutputCard.tsx': 1,
-    'components/brahma-console/hooks/useBrahmaConsoleStreaming.ts': 1,
-    'components/brahma-console/hooks/useConsoleAttachments.ts': 2,
-    'components/character/character-conversations-tab.tsx': 2,
-    'components/characters/RenameReplaceTab.tsx': 2,
-    'components/characters/ai-wizard/steps/DescriptionSourceStep.tsx': 2,
-    'components/characters/hooks/useCharacterAutosave.ts': 3,
-    'components/characters/optimizer/hooks/useCharacterOptimizer.ts': 2,
-    'components/characters/system-prompts-editor/hooks/useSystemPrompts.ts': 3,
-    'components/chat/AddCharacterDialog.tsx': 2,
-    'components/chat/BulkCharacterReplaceModal.tsx': 2,
-    'components/chat/ChatCostSummary.tsx': 1,
-    'components/chat/ChatGalleryImageViewModal.tsx': 2,
-    'components/chat/ChatRenameModal.tsx': 2,
-    'components/chat/ChatScenarioControl.tsx': 1,
-    'components/chat/CreateNPCDialog.tsx': 2,
-    'components/chat/ImageModal.tsx': 5,
-    'components/chat/InformDialog.tsx': 1,
-    'components/chat/InsertAnnouncementDialog.tsx': 2,
-    'components/chat/RngDropdown.tsx': 1,
-    'components/chat/SaveImageDialog.tsx': 2,
-    'components/chat/diagrams/DiagramBlock.tsx': 3,
-    'components/chat/diagrams/DiagramLightbox.tsx': 1,
-    'components/chat/diagrams/export-png.ts': 2,
-    'components/chat/diagrams/render-graphviz.ts': 1,
-    'components/chat/hooks/useDocumentMode.ts': 1,
-    'components/chat/hooks/useTerminalMode.ts': 1,
-    'components/chat/lexical/slash-commands/context.ts': 1,
-    'components/files/FilePreview/FilePreviewPdf.tsx': 2,
-    'components/files/FilePreview/hooks/useFileActions.ts': 3,
-    'components/files/FilePreview/hooks/useFilePreview.ts': 1,
-    'components/files/useProjectFileUpload.ts': 1,
-    'components/help-chat/hooks/useHelpChatStreaming.ts': 1,
-    'components/images/DeletedImagePlaceholder.tsx': 1,
-    'components/images/PhotoGalleryModal.tsx': 4,
-    'components/images/avatar-selector.tsx': 1,
-    'components/images/embedded-gallery/EmbeddedPhotoGallery.tsx': 1,
-    'components/images/embedded-gallery/hooks/useAvatarRolls.ts': 3,
-    'components/images/embedded-gallery/hooks/useGalleryData.ts': 7,
-    'components/images/embedded-gallery/hooks/useWardrobeImages.ts': 1,
-    'components/images/image-detail/ImageDetailModal.tsx': 1,
-    'components/images/image-detail/hooks/useImageActions.ts': 6,
-    'components/images/image-gallery.tsx': 3,
-    'components/images/image-generation-dialog.tsx': 1,
-    'components/images/image-upload-dialog.tsx': 1,
-    'components/import/memory-creation-dialog.tsx': 1,
-    'components/inventory/hooks/useInventoryItemActions.ts': 1,
-    'components/item-browser/DestinationPickerDialog.tsx': 1,
-    'components/item-browser/ItemImageViewer.tsx': 1,
-    'components/item-browser/item-tier.ts': 1,
-    'components/new-chat/AutonomousRoomCard.tsx': 1,
-    'components/new-chat/hooks/useNewChat.ts': 1,
-    'components/profile/DataDirectorySection.tsx': 2,
-    'components/profile/ProfileEditSection.tsx': 2,
-    'components/providers/qtap-link-provider.tsx': 1,
-    'components/providers/theme/ThemeProvider.tsx': 1,
-    'components/scenario-builder/SaveScenarioDialog.tsx': 1,
-    'components/scenarios/use-scenario-mutator.ts': 4,
-    'components/settings/AestheticEditorField.tsx': 2,
-    'components/settings/ai-import/hooks/useAIImport.ts': 4,
-    'components/settings/appearance/components/ThemeBrowser.tsx': 1,
-    'components/settings/connection-profiles/index.tsx': 1,
-    'components/settings/prompts/hooks/usePrompts.ts': 1,
-    'components/setup-wizard/steps/ApiKeyEntryStep.tsx': 1,
-    'components/setup-wizard/steps/EmbeddingProviderStep.tsx': 1,
-    'components/setup-wizard/steps/ImageProviderStep.tsx': 1,
-    'components/setup-wizard/steps/ModelSelectionStep.tsx': 1,
-    'components/setup-wizard/steps/ProviderSelectionStep.tsx': 2,
-    'components/setup-wizard/steps/TestConfirmStep.tsx': 4,
-    'components/startup/plugin-initializer.tsx': 1,
-    'components/startup/startup-notices.ts': 1,
-    'components/state/StateEditorModal.tsx': 5,
-    'components/tags/tag-editor.tsx': 2,
-    'components/theme-editor/DraftList.tsx': 1,
-    'components/theme-editor/assets/FontsSection.tsx': 1,
-    'components/theme-editor/assets/use-draft-operations.ts': 1,
-    'components/tools/search-replace/hooks/useSearchReplace.ts': 2,
-    'components/tools/tool-settings/ProjectToolSettingsModal.tsx': 1,
-    'components/wardrobe/AvatarGenerationPane.tsx': 1,
-    'components/wardrobe/WardrobeBrowser.tsx': 2,
-    'components/wardrobe/WardrobeTransferDialog.tsx': 1,
-    'components/wardrobe/hooks/useWardrobeItemActions.ts': 1,
-    'components/wardrobe/import-from-image-modal.tsx': 2,
-    'components/wardrobe/wardrobe-item-editor/WardrobeItemImageSection.tsx': 4,
-    'components/workspace/StandaloneDocumentView.tsx': 1,
-    'hooks/useAutonomousRoomAction.ts': 1,
-    'hooks/useCopyToClipboard.ts': 1,
-    'hooks/useShare.ts': 1,
-    'hooks/useStoryBackground.ts': 1,
-  },
-  catches: [
-    'error: e instanceof Error ? e.message : String(e)',
-    "const msg = err instanceof Error ? err.message : 'Failed to save'",
-    "logger.error('x', {}, error instanceof Error ? error : undefined)",
-    'const m =\n  result.error instanceof Error\n    ? result.error.message\n    : String(result.error)',
-  ],
-  passes: ['error: getErrorMessage(e)', "logger.error('x', {}, toError(error))", 'if (e instanceof Error) throw e'],
-}
-
 // ─── The scan ────────────────────────────────────────────────────────────────
 
 const FILES = readSourceFiles(SCAN).map((f) => ({ rel: f.rel, code: stripComments(f.text) }))
@@ -717,7 +594,7 @@ describe('shared-helper gates', () => {
     }
   })
 
-  for (const block of [...BLOCKS, ERROR_MESSAGE]) {
+  for (const block of BLOCKS) {
     describe(`${block.name} (${block.baseline === undefined ? 'strict' : 'tolerant'})`, () => {
       it('no copy beyond the door, its allowances and its baseline', () => checkBlock(block))
       if (block.allowed) it('every allowance still applies', () => checkAllowances(block))

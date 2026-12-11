@@ -26,6 +26,7 @@ import { InventoryRequestError, useInventoryMutations } from '@/lib/hooks/use-in
 import { inventoryLabel } from '@/lib/inventory/resolve'
 import { useItemOverlays } from '@/components/item-browser/useItemOverlays'
 import type { ConfirmFn } from '@/lib/alert'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export type InventoryEditorState =
   | { kind: 'create'; mode: 'item' | 'kit' | 'archetype'; folder: string }
@@ -67,7 +68,7 @@ export function describeInventoryRefusal(error: unknown, fallback: string): stri
     }
     return error.message
   }
-  return error instanceof Error ? error.message : fallback
+  return getErrorMessage(error, fallback)
 }
 
 export function useInventoryItemActions({ container, requestConfirmation, requestAlert }: InventoryItemActionsOptions) {

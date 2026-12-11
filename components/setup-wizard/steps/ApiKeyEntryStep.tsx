@@ -6,6 +6,7 @@ import type { WizardState, WizardAction, ProviderInfo } from '../useProviderWiza
 import { createApiKey, testConnection, updateApiKeyValue } from '../wizard-api'
 import { planKeyValidation } from '../key-validation'
 import { ProviderTile } from '../ProviderTile'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface ApiKeyEntryStepProps {
   state: WizardState
@@ -146,7 +147,7 @@ export function ApiKeyEntryStep({ state, dispatch }: ApiKeyEntryStepProps) {
         updateFormState(provider.id, {
           validating: false,
           validated: false,
-          error: err instanceof Error ? err.message : 'Validation failed',
+          error: getErrorMessage(err, 'Validation failed'),
         })
       }
     },

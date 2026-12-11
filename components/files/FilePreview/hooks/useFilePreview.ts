@@ -13,6 +13,7 @@ import { queryKeys } from '@/lib/query/keys'
 import { FileInfo } from '../../types'
 import { buildMountBlobUrl } from '../../mountBlobUrl'
 import { PreviewType, getPreviewType } from '../types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const MAX_TEXT_SIZE = 1024 * 1024 // 1MB max for text preview
 
@@ -99,7 +100,7 @@ export function useFilePreview({
     }
 
     if (swrTextError) {
-      const message = swrTextError instanceof Error ? swrTextError.message : 'Failed to load file'
+      const message = getErrorMessage(swrTextError, 'Failed to load file')
       setTextError(message)
       console.warn('[useFilePreview] Failed to load text content', {
         fileId: file.id,

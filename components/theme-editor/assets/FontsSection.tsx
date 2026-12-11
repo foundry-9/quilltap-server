@@ -34,6 +34,7 @@ import {
   type FontEntry,
 } from './model'
 import { ConfirmRemoveDialog, FileChooser, LicencePicker, ProprietaryNote } from './shared'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const SAMPLE = 'The quick brown fox jumps over the lazy dog — 0123456789'
 const STYLES = ['normal', 'italic', 'oblique'] as const
@@ -250,7 +251,7 @@ function AddFontForm({ files, detail, onClose }: { files: File[]; detail: DraftD
               }
             : { status: 'ready', family: font.guess.family, weight: font.guess.weight, style: asStyle(font.guess.style), guessed: true, reason: font.reason }
         } catch (err) {
-          next = { status: 'failed', error: err instanceof Error ? err.message : 'The font could not be read.' }
+          next = { status: 'failed', error: getErrorMessage(err, 'The font could not be read.') }
         }
         setRows((prev) => prev.map((r, j) => (j === i ? { ...r, ...next } : r)))
         return next.licenceHint ?? null

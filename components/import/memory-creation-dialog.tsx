@@ -4,6 +4,7 @@ import { useState, useCallback, useMemo } from 'react'
 import { BaseModal } from '@/components/ui/BaseModal'
 import { showSuccessToast, showErrorToast, showInfoToast } from '@/lib/toast'
 import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** The imported chat the dialog analyses: the fields it reads. */
 export interface MemoryCreationChat {
@@ -95,7 +96,7 @@ export function MemoryCreationDialog({ chat, onClose }: MemoryCreationDialogProp
     } catch (err) {
       console.error('Failed to queue memory analysis', {
         chatId: chat.id,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       })
       showErrorToast(err instanceof Error && err.message ? err.message : 'Failed to queue memory analysis')
     } finally {

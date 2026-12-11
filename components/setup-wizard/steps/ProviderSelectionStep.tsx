@@ -5,6 +5,7 @@ import { Icon } from '@/components/ui/icon'
 import { providersWithCapability, type WizardState, type WizardAction, type ProviderInfo } from '../useProviderWizardState'
 import { fetchProviders } from '../wizard-api'
 import { ProviderTile } from '../ProviderTile'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface ProviderSelectionStepProps {
   state: WizardState
@@ -36,7 +37,7 @@ export function ProviderSelectionStep({ state, dispatch }: ProviderSelectionStep
       })
       .catch((err) => {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Failed to load providers')
+          setError(getErrorMessage(err, 'Failed to load providers'))
           setLoading(false)
         }
       })
@@ -85,7 +86,7 @@ export function ProviderSelectionStep({ state, dispatch }: ProviderSelectionStep
                 dispatch({ type: 'SET_AVAILABLE_PROVIDERS', providers })
               })
               .catch((err) => {
-                setError(err instanceof Error ? err.message : 'Failed to load providers')
+                setError(getErrorMessage(err, 'Failed to load providers'))
               })
               .finally(() => setLoading(false))
           }}

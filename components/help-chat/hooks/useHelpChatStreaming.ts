@@ -13,6 +13,7 @@ import { getSettingsCard, getSettingsGroup, resolveSettingsHref } from '@/lib/se
 import { readFrameStream } from '@/components/agent-stream/parse-agent-stream'
 import type { ToolResultFrame } from '@/lib/chat/stream-frames'
 import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export interface NavigationLink {
   url: string
@@ -281,7 +282,7 @@ export function useHelpChatStreaming({ chatId, onMessageComplete }: UseHelpChatS
       setState(prev => ({
         ...prev,
         isStreaming: false,
-        error: error instanceof Error ? error.message : 'Failed to send message',
+        error: getErrorMessage(error, 'Failed to send message'),
       }))
     }
   }, [chatId])

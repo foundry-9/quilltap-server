@@ -198,7 +198,25 @@ const eslintConfig = defineConfig([
     // it. Every other app-side reach into `migrations/` already uses
     // `await import(...)`; this makes the next sync require a build failure
     // instead of a silent one.
-    files: ['lib/**/*.ts', 'lib/**/*.tsx', 'app/**/*.ts', 'app/**/*.tsx', 'components/**/*.ts', 'components/**/*.tsx', 'hooks/**/*.ts'],
+    //
+    // The same block carries the error-to-message door (refactor-4-17
+    // shared-utilities §5.3, §7): a caught value becomes text through
+    // `getErrorMessage(e, fallback?)` in `lib/error-utils.ts`, never an inline
+    // `e instanceof Error ? e.message : …`. It shares this block because flat
+    // config replaces a rule's options per block: a second block setting
+    // `no-restricted-syntax` would drop the bug-65 selector for these files.
+    files: [
+      'lib/**/*.ts',
+      'lib/**/*.tsx',
+      'app/**/*.ts',
+      'app/**/*.tsx',
+      'components/**/*.ts',
+      'components/**/*.tsx',
+      'hooks/**/*.ts',
+      'hooks/**/*.tsx',
+      'instrumentation.ts',
+      'first-startup/**/*.ts',
+    ],
     rules: {
       'no-restricted-syntax': [
         'error',
@@ -207,6 +225,11 @@ const eslintConfig = defineConfig([
             'CallExpression[callee.name="require"][arguments.0.value=/^(@\\/migrations|(\\.\\.\\/)+migrations)(\\/|$)/]',
           message:
             "Bug 65: never require('@/migrations/...') synchronously from app code — modules under migrations/ are async in the bundler's server graph and a sync require returns an empty exports object. Use `await import(...)` instead.",
+        },
+        {
+          selector:
+            "ConditionalExpression[test.operator='instanceof'][test.right.name='Error'][consequent.property.name='message']",
+          message: 'Use getErrorMessage(e, fallback?) from @/lib/error-utils.',
         },
       ],
     },

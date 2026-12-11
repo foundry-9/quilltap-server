@@ -16,6 +16,7 @@ import { Spinner } from '@/components/ui/Spinner'
 import { errorSentence } from '@/lib/api/contract/errors'
 import type { ImageCreatedResponse } from '@/lib/api/contract/responses/images'
 import type { FileUploadedResponse } from '@/lib/api/contract/responses/files'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface DescriptionSourceStepProps {
   source: DescriptionSourceType
@@ -87,7 +88,7 @@ export function DescriptionSourceStep({
       const created = (data as ImageCreatedResponse).data
       onImageUpload(created.id, created.url || `/api/v1/files/${created.id}`)
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : 'Failed to upload image')
+      setUploadError(getErrorMessage(err, 'Failed to upload image'))
     } finally {
       setUploading(false)
       // Reset file input
@@ -126,7 +127,7 @@ export function DescriptionSourceStep({
 
       onDocumentUpload((data as FileUploadedResponse).data.id, file.name)
     } catch (err) {
-      setDocumentUploadError(err instanceof Error ? err.message : 'Failed to upload document')
+      setDocumentUploadError(getErrorMessage(err, 'Failed to upload document'))
     } finally {
       setUploadingDocument(false)
       // Reset file input

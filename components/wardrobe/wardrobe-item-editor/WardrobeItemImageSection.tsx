@@ -52,6 +52,7 @@ import {
   type WardrobeItemImagesResponse,
 } from '@/lib/wardrobe/item-images-client'
 import { pickProfileId } from '@/lib/profiles/pick'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** Types accepted by Upload — the same set as Import from image. */
 export const WARDROBE_IMAGE_ACCEPT = 'image/jpeg,image/png,image/webp,image/gif'
@@ -201,7 +202,7 @@ function ActiveImageSection({
         setPickerOpen(true)
         return
       }
-      showErrorToast(error instanceof Error ? error.message : 'Failed to generate a picture')
+      showErrorToast(getErrorMessage(error, 'Failed to generate a picture'))
     },
   })
 
@@ -214,7 +215,7 @@ function ActiveImageSection({
       await afterChange()
     },
     onError: (error) => {
-      showErrorToast(error instanceof Error ? error.message : 'Failed to upload the picture')
+      showErrorToast(getErrorMessage(error, 'Failed to upload the picture'))
     },
   })
 
@@ -222,7 +223,7 @@ function ActiveImageSection({
     mutationFn: (fileId: string) => setCurrentWardrobeItemImage(item.id, container, fileId),
     onSuccess: afterChange,
     onError: (error) => {
-      showErrorToast(error instanceof Error ? error.message : 'Failed to change the picture')
+      showErrorToast(getErrorMessage(error, 'Failed to change the picture'))
     },
   })
 
@@ -233,7 +234,7 @@ function ActiveImageSection({
       await afterChange()
     },
     onError: (error) => {
-      showErrorToast(error instanceof Error ? error.message : 'Failed to delete the picture')
+      showErrorToast(getErrorMessage(error, 'Failed to delete the picture'))
     },
   })
 

@@ -20,6 +20,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import MarkdownLexicalEditor from '@/components/markdown-editor/MarkdownLexicalEditor'
 import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface AestheticEditorFieldProps {
   label: string
@@ -85,7 +86,7 @@ export function AestheticEditorField({
         setError(null)
       })
       .catch((err) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : 'Failed to load')
+        if (!cancelled) setError(getErrorMessage(err, 'Failed to load'))
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -129,7 +130,7 @@ export function AestheticEditorField({
       }
       setSaved(true)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save')
+      setError(getErrorMessage(err, 'Failed to save'))
     } finally {
       setSaving(false)
     }

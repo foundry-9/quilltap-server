@@ -46,6 +46,7 @@ import {
   fetchThemePreference,
   saveThemePreference,
 } from './theme-utils';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** The notice shown when the preferred theme is not registered. */
 function fallbackNotice(themeId: string, refused: RefusedTheme | undefined): string {
@@ -244,7 +245,7 @@ export function ThemeProvider({
         }
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = getErrorMessage(err);
       setError(message);
     }
   }, [status, loadThemeTokens]);

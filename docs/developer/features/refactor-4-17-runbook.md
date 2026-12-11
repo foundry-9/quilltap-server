@@ -1,6 +1,6 @@
 # Refactor 4.17: the runbook
 
-**Status:** In progress (stages 1 to 12 done; stage 13 next). Written 2026-12-07 against `HEAD` = db061c67a (4.17.0-dev.0).
+**Status:** In progress (stages 1 to 13 done for 4.17.0; S14.P7 and stage 14 go on in later releases). Written 2026-12-07 against `HEAD` = db061c67a (4.17.0-dev.0).
 
 This is the order in which the [4.17 refactor set](refactor-4-17.md) is carried out. The fourteen specs hold 134 phases; here they are one queue, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, when it stops and asks) is in the [`/refactor-4-17`](../../../.claude/commands/refactor-4-17.md) command.
 
@@ -329,7 +329,7 @@ S11.P12 touches most files in `lib/`, `app/` and `components/`, so it runs after
 
 | Row | Phase | Needs | Flags | Closes | Done |
 |---|---|---|---|---|---|
-| S11.P12 | The error-message codemod, batches 12a to 12e *(parts)* | S11.P11 | n | | 12a–12d 2026-12-11 |
+| S11.P12 | The error-message codemod, batches 12a to 12e *(parts)* | S11.P11 | n | | 2026-12-11 (12a: database, start-up, backup, import, export; 12b: services, memory, tools, background jobs; 12c: the rest of `lib/`; 12d: `app/`, `first-startup/`; 12e: `components/`, `hooks/`, the ESLint rule) |
 | S14.P7 | The test type-error burn-down, a directory at a time *(parts)* | S14.P4 | n | | |
 
 ### Stage 14: later releases
@@ -479,6 +479,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-11 — S11.P12 part 12e landed, and with it S11.P12, spec 11 and stage 13 for 4.17.0: 159 sites in 91 files in `components/` and `hooks/` (eight by hand); the `error-message` gate block is gone and the ESLint rule holds the count at zero; the codemod is deleted. One 12e test changed under the owner's ruling (`item-tier.test.ts`). Specs 9, 10 and 11 ticked in `ROADMAP.md` (9 and 10 had been missed when they finished). Before 4.17.0: the release notes' catch-up and the dependency update.
 - 2026-12-11 — S11.P12: the owner widened the test ruling to the two `avatar-rolls/[fileId]` route tests and any 12e test that pins a fixed fallback for a thrown non-`Error`, each keeping a fallback case (spec 11 §8).
 - 2026-12-11 — S11.P12 part 12d landed: 333 sites in 134 files in `app/` and `first-startup/index.ts` (two by hand); the `error-message` baseline is 159 in 91 files.
 - 2026-12-11 — S11.P12 part 12c landed: 431 sites in 198 files (the rest of `lib/`, three of them by hand in `lib/llm/fallback/engine.ts`); the `error-message` baseline is 492 in 225 files.

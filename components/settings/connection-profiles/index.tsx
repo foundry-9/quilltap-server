@@ -9,6 +9,7 @@ import { ProfileEditorHost, useProfileEditor } from '@/components/profiles/Profi
 import { fetchJson } from '@/lib/fetch-helpers'
 import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import type { ConnectionProfile } from './types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /**
  * The Connection Profiles card ("By kind"): the list and its operations. A
@@ -79,7 +80,7 @@ function ConnectionProfilesList() {
         void refreshProfiles()
       }
     } catch (err) {
-      showErrorToast(err instanceof Error ? err.message : 'Auto-configure failed')
+      showErrorToast(getErrorMessage(err, 'Auto-configure failed'))
     } finally {
       setAutoConfiguringId(null)
     }

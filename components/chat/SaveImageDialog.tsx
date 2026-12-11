@@ -38,6 +38,7 @@ import type { MessageAttachment } from './types'
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 type AlbumKind = 'character' | 'project' | 'document-store' | 'general'
 
@@ -167,7 +168,7 @@ export function SaveImageDialog({
         return await apiFetch<{ albums?: AlbumOption[] }>(albumsSource.url, { signal })
       } catch (err) {
         const status = (err as { status?: number }).status
-        throw new Error(status ? `Failed to load photo albums (${status})` : err instanceof Error ? err.message : String(err))
+        throw new Error(status ? `Failed to load photo albums (${status})` : getErrorMessage(err))
       }
     },
     staleTime: 0,
@@ -226,7 +227,7 @@ export function SaveImageDialog({
       onSaved?.(info)
       onClose()
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : String(err))
+      setSubmitError(getErrorMessage(err))
     } finally {
       setSubmitting(false)
     }

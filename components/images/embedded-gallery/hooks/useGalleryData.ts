@@ -12,6 +12,7 @@ import {
   type CharacterGalleryListResponse,
 } from './useCharacterPhotosQuery'
 import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export function useGalleryData(entityId: string, _entityType: EntityType) {
   const [missingImages, setMissingImages] = useState<Set<string>>(new Set())
@@ -75,7 +76,7 @@ export function useGalleryData(entityId: string, _entityType: EntityType) {
       onAvatarChange(image.id)
       showSuccessToast('Avatar updated!')
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
+      const message = getErrorMessage(error)
       showErrorToast(message || 'Failed to set avatar')
       console.error('Error setting avatar:', { error: message, entityId, imageId: image.id })
     }
@@ -102,7 +103,7 @@ export function useGalleryData(entityId: string, _entityType: EntityType) {
       onAvatarChange(null)
       showSuccessToast('Avatar cleared!')
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
+      const message = getErrorMessage(error)
       showErrorToast(message || 'Failed to clear avatar')
       console.error('Error clearing avatar:', { error: message, entityId })
     }
@@ -121,7 +122,7 @@ export function useGalleryData(entityId: string, _entityType: EntityType) {
       const blob = await res.blob()
       await triggerDownload(blob, image.filename)
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
+      const message = getErrorMessage(error)
       showErrorToast('Failed to download image')
       console.error('Error downloading image:', { error: message, entityId, imageId: image.id })
     }
@@ -153,9 +154,9 @@ export function useGalleryData(entityId: string, _entityType: EntityType) {
       showSuccessToast('Image deleted')
       return true
     } catch (error) {
-      showErrorToast(error instanceof Error ? error.message : 'Failed to delete image')
+      showErrorToast(getErrorMessage(error, 'Failed to delete image'))
       console.error('Error deleting image:', {
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
       return false
     }
@@ -185,9 +186,9 @@ export function useGalleryData(entityId: string, _entityType: EntityType) {
       showSuccessToast('Image uploaded')
       return true
     } catch (error) {
-      showErrorToast(error instanceof Error ? error.message : 'Failed to upload image')
+      showErrorToast(getErrorMessage(error, 'Failed to upload image'))
       console.error('Error uploading image:', {
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
       return false
     }

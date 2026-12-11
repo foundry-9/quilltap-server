@@ -27,6 +27,7 @@ import { renderGraphviz } from './render-graphviz'
 import { renderSvg } from './render-svg'
 import { openDiagramLightbox } from './diagram-lightbox-host'
 import type { RenderedDiagram } from './types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export interface DiagramBlockProps {
   engine: DiagramEngine
@@ -112,7 +113,7 @@ export function DiagramBlock({ engine, language, source, style, streaming = fals
           if (!cancelled) setResult({ key: cacheKey, svg: drawn })
         })
         .catch((err: unknown) => {
-          const message = err instanceof Error ? err.message : String(err)
+          const message = getErrorMessage(err)
           console.warn('[diagrams] Diagram could not be drawn', { engine, error: message })
           if (!cancelled) setResult({ key: cacheKey, error: message })
         })
@@ -134,7 +135,7 @@ export function DiagramBlock({ engine, language, source, style, streaming = fals
       await navigator.clipboard.writeText(source)
       flashCopied('source')
     } catch (err) {
-      console.error('Failed to copy diagram source', { error: err instanceof Error ? err.message : String(err) })
+      console.error('Failed to copy diagram source', { error: getErrorMessage(err) })
     }
   }
 
@@ -144,7 +145,7 @@ export function DiagramBlock({ engine, language, source, style, streaming = fals
       await navigator.clipboard.writeText(svg)
       flashCopied('svg')
     } catch (err) {
-      console.error('Failed to copy diagram SVG', { error: err instanceof Error ? err.message : String(err) })
+      console.error('Failed to copy diagram SVG', { error: getErrorMessage(err) })
     }
   }
 

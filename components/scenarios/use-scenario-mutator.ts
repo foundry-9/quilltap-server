@@ -23,6 +23,7 @@ import { queryKeys } from '@/lib/query/keys'
 import { withArchivedParam } from '@/components/scenarios/archived-query'
 import type { Scenario, ScenarioMutator } from '@/components/scenarios/types'
 import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface ListResponse {
   mountPointId?: string | null
@@ -124,7 +125,7 @@ export function useScenarioMutator(
         applyMutateResponse(body as MutateResponse)
         return { ok: true, path: body.path as string }
       } catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : String(err) }
+        return { ok: false, error: getErrorMessage(err) }
       }
     },
     [collectionUrl, applyMutateResponse],
@@ -145,7 +146,7 @@ export function useScenarioMutator(
         applyMutateResponse(body as MutateResponse)
         return { ok: true }
       } catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : String(err) }
+        return { ok: false, error: getErrorMessage(err) }
       }
     },
     [itemUrl, applyMutateResponse],
@@ -166,7 +167,7 @@ export function useScenarioMutator(
         applyMutateResponse(body as MutateResponse)
         return { ok: true, path: body.path as string }
       } catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : String(err) }
+        return { ok: false, error: getErrorMessage(err) }
       }
     },
     [itemUrl, applyMutateResponse],
@@ -183,7 +184,7 @@ export function useScenarioMutator(
         applyMutateResponse(body as MutateResponse)
         return { ok: true }
       } catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : String(err) }
+        return { ok: false, error: getErrorMessage(err) }
       }
     },
     [itemUrl, applyMutateResponse],

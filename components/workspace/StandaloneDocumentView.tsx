@@ -37,6 +37,7 @@ import { useTabTitle } from '@/components/workspace/useTabTitle'
 import { entityTabTitle } from '@/lib/workspace/tab-meta'
 import { showErrorToast } from '@/lib/toast'
 import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' }
 
@@ -217,7 +218,7 @@ export function StandaloneDocumentView({ payload }: { payload: DocumentStandalon
       })
       .catch((error: unknown) => {
         if (cancelled) return
-        const message = error instanceof Error ? error.message : String(error)
+        const message = getErrorMessage(error)
         console.warn('[StandaloneDocument] Failed to open document', { message, payload })
         setLoadError(message)
       })

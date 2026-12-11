@@ -7,6 +7,7 @@ import { AvatarSelector } from '@/components/images/avatar-selector'
 import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { Icon } from '@/components/ui/icon'
 import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export interface ProfileEditSectionProps {
   profile: UserProfile
@@ -54,7 +55,7 @@ export function ProfileEditSection({
       onProfileUpdate(updatedProfile)
       showSuccessToast('Profile updated successfully')
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to update profile'
+      const message = getErrorMessage(err, 'Failed to update profile')
       console.error('Failed to update profile', { error: message })
       showErrorToast(message)
     } finally {
@@ -82,7 +83,7 @@ export function ProfileEditSection({
       setShowAvatarSelector(false)
       showSuccessToast('Avatar updated successfully')
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to update avatar'
+      const message = getErrorMessage(err, 'Failed to update avatar')
       console.error('Failed to update avatar', { error: message })
       showErrorToast(message)
     }

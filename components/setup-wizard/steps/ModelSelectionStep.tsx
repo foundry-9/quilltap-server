@@ -5,6 +5,7 @@ import { providersWithCapability, type WizardState, type WizardAction, type Prov
 import { fetchModels } from '../wizard-api'
 import { ModelSelector } from '@/components/settings/model-selector'
 import { ProviderTile } from '../ProviderTile'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface ModelSelectionStepProps {
   state: WizardState
@@ -40,7 +41,7 @@ export function ModelSelectionStep({ state, dispatch }: ModelSelectionStepProps)
       } catch (err) {
         setModelErrors((prev) => ({
           ...prev,
-          [provider.id]: err instanceof Error ? err.message : 'Failed to fetch models',
+          [provider.id]: getErrorMessage(err, 'Failed to fetch models'),
         }))
       } finally {
         setLoadingModels((prev) => ({ ...prev, [provider.id]: false }))

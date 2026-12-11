@@ -10,6 +10,7 @@ import { queryKeys } from '@/lib/query/keys'
 import { useDraft } from '@/lib/hooks/use-draft'
 import { Spinner } from '@/components/ui/Spinner'
 import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export type StateEntityType = 'chat' | 'project' | 'group' | 'general'
 
@@ -126,7 +127,7 @@ export default function StateEditorModal({
       JSON.parse(value)
       setJsonError(null)
     } catch (e) {
-      setJsonError(e instanceof Error ? e.message : 'Invalid JSON')
+      setJsonError(getErrorMessage(e, 'Invalid JSON'))
     }
   }
 
@@ -159,9 +160,9 @@ export default function StateEditorModal({
       onSuccess?.()
     } catch (error) {
       console.error('[StateEditorModal] Failed to save state', {
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
-      showErrorToast(error instanceof Error ? error.message : 'Failed to save state')
+      showErrorToast(getErrorMessage(error, 'Failed to save state'))
     } finally {
       setSaving(false)
     }
@@ -191,9 +192,9 @@ export default function StateEditorModal({
       onSuccess?.()
     } catch (error) {
       console.error('[StateEditorModal] Failed to reset state', {
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
-      showErrorToast(error instanceof Error ? error.message : 'Failed to reset state')
+      showErrorToast(getErrorMessage(error, 'Failed to reset state'))
     } finally {
       setResetting(false)
     }

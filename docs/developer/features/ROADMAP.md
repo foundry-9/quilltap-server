@@ -78,9 +78,9 @@ This document tracks planned features and improvements for Quilltap.
   - [ ] one instance-settings store; one inheritance rule
   - [ ] one identity for a stored file; one Library browser
   - [x] data-model leftovers — complete 2026-12-09
-  - [ ] the API's contract as data
-  - [ ] server layering and process state
-  - [ ] shared utilities
+  - [x] the API's contract as data — complete 2026-12-11
+  - [x] server layering and process state — complete 2026-12-11
+  - [x] shared utilities — complete 2026-12-11
   - [x] workspace navigation: titles, address bar, search, narrow screens, shortcuts — complete 2026-12-10
   - [x] dialogs, feedback and wording — complete 2026-12-10
   - [ ] gates and tooling

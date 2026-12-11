@@ -40,6 +40,7 @@ import type { ResolvedConsoleContext } from '@/lib/brahma-console/writing-contex
 import { DestructiveActions } from '@/components/ui/DestructiveActions'
 import { pickProfileId } from '@/lib/profiles/pick'
 import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface PastChat {
   id: string
@@ -354,7 +355,7 @@ export function BrahmaConsolePanel({ session, active, children }: BrahmaConsoleP
       setChatDetail(prev => (prev ? { ...prev, contextRefs: result.contextRefs, context: result.context } : prev))
     } catch (error) {
       setChatDetail(previous)
-      setContextError(error instanceof Error ? error.message : 'The context could not be changed.')
+      setContextError(getErrorMessage(error, 'The context could not be changed.'))
     } finally {
       setContextSaving(false)
     }

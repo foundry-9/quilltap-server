@@ -9,6 +9,7 @@ import { copyImageToClipboard } from '@/lib/clipboard-utils'
 import { useShare } from '@/hooks/useShare'
 import { Icon } from '@/components/ui/icon'
 import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface ImageModalProps {
   isOpen: boolean
@@ -64,7 +65,7 @@ export default function ImageModal({
       // to disk through `will-download` rather than through renderer memory.
       await downloadImageUrl(src, filename)
     } catch (error) {
-      console.error('Failed to download image:', { error: error instanceof Error ? error.message : String(error) })
+      console.error('Failed to download image:', { error: getErrorMessage(error) })
     }
   }
 
@@ -98,8 +99,8 @@ export default function ImageModal({
 
       showSuccessToast(`Saved to ${albumOwner}'s photo album`)
     } catch (error) {
-      console.error(`Failed to save to ${logLabel}:`, { error: error instanceof Error ? error.message : String(error) })
-      showErrorToast(error instanceof Error ? error.message : 'Failed to save to photo album')
+      console.error(`Failed to save to ${logLabel}:`, { error: getErrorMessage(error) })
+      showErrorToast(getErrorMessage(error, 'Failed to save to photo album'))
     } finally {
       setIsTagging(false)
     }
@@ -136,8 +137,8 @@ export default function ImageModal({
       onDelete?.()
       onClose()
     } catch (error) {
-      console.error('Failed to delete image:', { error: error instanceof Error ? error.message : String(error) })
-      showErrorToast(error instanceof Error ? error.message : 'Failed to delete image')
+      console.error('Failed to delete image:', { error: getErrorMessage(error) })
+      showErrorToast(getErrorMessage(error, 'Failed to delete image'))
     } finally {
       setIsDeleting(false)
     }

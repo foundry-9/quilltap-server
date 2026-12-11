@@ -12,6 +12,7 @@ import { useCharactersList } from '@/lib/hooks/use-characters-list'
 import { SeatThumb, type AudienceCandidate } from '@/components/chat/SeatThumb'
 import { compareTitles } from '@/lib/utils/title-sort'
 import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 type StaffId =
   | 'lantern'
@@ -269,7 +270,7 @@ export default function InsertAnnouncementDialog({
       onPosted?.()
       onClose()
     } catch (error) {
-      const msg = error instanceof Error ? error.message : 'Failed to post announcement'
+      const msg = getErrorMessage(error, 'Failed to post announcement')
       showErrorToast(msg)
     } finally {
       setIsPosting(false)
@@ -311,7 +312,7 @@ export default function InsertAnnouncementDialog({
       setProposedMarkdown(proposed)
       setStage('review')
     } catch (error) {
-      const msg = error instanceof Error ? error.message : 'Failed to generate in-character announcement'
+      const msg = getErrorMessage(error, 'Failed to generate in-character announcement')
       showErrorToast(msg)
       setStage('compose')
     }

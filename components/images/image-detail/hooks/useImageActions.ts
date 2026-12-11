@@ -8,6 +8,7 @@ import { useShare } from '@/hooks/useShare'
 import type { ImageData, Character, EntityType, CharacterGalleryLink } from '../types'
 import { errorSentence } from '@/lib/api/contract/errors'
 import type { CharacterPhotoSavedResponse } from '@/lib/api/contract/responses/characters'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface UseImageActionsReturn {
   characterGalleryLinks: CharacterGalleryLink[]
@@ -75,7 +76,7 @@ export function useImageActions(
         ])
         showSuccessToast(`Saved to ${character?.name ?? 'character'}'s photo album`)
       } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : 'Failed to save to photo album'
+        const errorMessage = getErrorMessage(error, 'Failed to save to photo album')
         console.error('Save to character gallery failed', { characterId, error: errorMessage })
         showErrorToast(errorMessage)
       } finally {
@@ -110,7 +111,7 @@ export function useImageActions(
         setCharacterGalleryLinks((prev) => prev.filter((l) => l.characterId !== characterId))
         showSuccessToast(`Removed from ${link.characterName}'s photo album`)
       } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : 'Failed to remove from photo album'
+        const errorMessage = getErrorMessage(error, 'Failed to remove from photo album')
         console.error('Remove from character gallery failed', { characterId, error: errorMessage })
         showErrorToast(errorMessage)
       } finally {
@@ -149,7 +150,7 @@ export function useImageActions(
         showSuccessToast('Set as avatar for character')
         onAvatarSet?.()
       } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : 'Failed to set avatar'
+        const errorMessage = getErrorMessage(error, 'Failed to set avatar')
         console.error('Set avatar failed', { entityType, entityId, error: errorMessage })
         showErrorToast(errorMessage)
       } finally {
@@ -171,7 +172,7 @@ export function useImageActions(
       const blob = await response.blob()
       await triggerDownload(blob, image.filename)
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : String(error)
+      const errorMessage = getErrorMessage(error)
       console.error('Failed to download image', { imageId: image.id, error: errorMessage })
     }
   }, [image.id, image.filename, image.url, image.filepath])
@@ -191,7 +192,7 @@ export function useImageActions(
       }
       showSuccessToast('Saved to your gallery')
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to save to gallery'
+      const message = getErrorMessage(error, 'Failed to save to gallery')
       console.error('Save to gallery failed', { imageId: image.id, error: message })
       showErrorToast(message)
     } finally {
@@ -206,7 +207,7 @@ export function useImageActions(
       await copyImageToClipboard(src)
       showSuccessToast('Image copied to clipboard')
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : String(error)
+      const errorMessage = getErrorMessage(error)
       console.error('Failed to copy image to clipboard', { imageId: image.id, error: errorMessage })
       showErrorToast('Failed to copy image to clipboard')
     }

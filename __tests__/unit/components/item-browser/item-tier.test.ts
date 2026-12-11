@@ -35,10 +35,11 @@ describe('describeItemRefusal', () => {
     expect(describeItemRefusal(new FamilyError('x', 'NAME_TAKEN', { name: 'Orlov' }), 'f', family)).toBe('"Orlov" is taken here.')
     expect(describeItemRefusal(new FamilyError('x', 'NAME_TAKEN', {}), 'f', family)).toBe('"that name" is taken here.')
   })
-  it('passes any other coded refusal and plain errors through, else the fallback', () => {
+  it('passes any other coded refusal, plain errors and thrown strings through, else the fallback', () => {
     expect(describeItemRefusal(new FamilyError('Too many', 'CAP_EXCEEDED', {}), 'f', family)).toBe('Too many')
     expect(describeItemRefusal(new Error('boom'), 'f', family)).toBe('boom')
-    expect(describeItemRefusal('nope', 'fallback', family)).toBe('fallback')
+    expect(describeItemRefusal('nope', 'fallback', family)).toBe('nope')
+    expect(describeItemRefusal(undefined, 'fallback', family)).toBe('fallback')
   })
 })
 

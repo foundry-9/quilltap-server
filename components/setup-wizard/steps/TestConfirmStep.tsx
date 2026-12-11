@@ -8,6 +8,7 @@ import { useInvalidateProfileLists } from '@/lib/hooks/use-profiles'
 import type { WizardState, WizardAction, TestStatus } from '../useProviderWizardState'
 import { testMessage, testEmbedding } from '../wizard-api'
 import { saveStackConfiguration } from '../save-configuration'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface StepProps {
   state: WizardState
@@ -94,7 +95,7 @@ export function TestConfirmStep({ state, dispatch, onComplete }: StepProps) {
       if (!result.success) errors.chat = result.error || 'Chat test failed'
     } catch (err) {
       dispatch({ type: 'SET_TEST_RESULT', key: 'chat', status: 'error' })
-      errors.chat = err instanceof Error ? err.message : 'Chat test failed'
+      errors.chat = getErrorMessage(err, 'Chat test failed')
     }
 
     if (cheapTestable && state.cheapConfig.provider && state.cheapConfig.model) {
@@ -111,7 +112,7 @@ export function TestConfirmStep({ state, dispatch, onComplete }: StepProps) {
         if (!result.success) errors.cheap = result.error || 'Background model test failed'
       } catch (err) {
         dispatch({ type: 'SET_TEST_RESULT', key: 'cheap', status: 'error' })
-        errors.cheap = err instanceof Error ? err.message : 'Background model test failed'
+        errors.cheap = getErrorMessage(err, 'Background model test failed')
       }
     }
 
@@ -130,7 +131,7 @@ export function TestConfirmStep({ state, dispatch, onComplete }: StepProps) {
         if (!result.success) errors.embedding = result.error || 'Embedding test failed'
       } catch (err) {
         dispatch({ type: 'SET_TEST_RESULT', key: 'embedding', status: 'error' })
-        errors.embedding = err instanceof Error ? err.message : 'Embedding test failed'
+        errors.embedding = getErrorMessage(err, 'Embedding test failed')
       }
     }
 
@@ -183,7 +184,7 @@ export function TestConfirmStep({ state, dispatch, onComplete }: StepProps) {
     } catch (err) {
       dispatch({
         type: 'SET_ERROR',
-        error: err instanceof Error ? err.message : 'Failed to save configuration',
+        error: getErrorMessage(err, 'Failed to save configuration'),
       })
       dispatch({ type: 'SET_SAVING', saving: false })
     }

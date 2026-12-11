@@ -4,6 +4,7 @@ import { showConfirmation } from '@/lib/alert'
 import { showErrorToast } from '@/lib/toast'
 import { Icon } from '@/components/ui/icon'
 import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface DeletedImagePlaceholderProps {
   imageId: string
@@ -54,7 +55,7 @@ export default function DeletedImagePlaceholder({
 
       onCleanup?.()
     } catch (error) {
-      showErrorToast(error instanceof Error ? error.message : 'Failed to remove image reference')
+      showErrorToast(getErrorMessage(error, 'Failed to remove image reference'))
     }
   }
 

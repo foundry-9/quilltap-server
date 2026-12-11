@@ -13,6 +13,7 @@ import {
   INITIAL_FORM_DATA,
 } from '../types'
 import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const EMPTY_TEMPLATES: PromptTemplate[] = []
 
@@ -190,7 +191,7 @@ export function useSystemPrompts(
       onUpdate?.()
       setTimeout(() => setSuccess(null), 3000)
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'An error occurred'
+      const message = getErrorMessage(err, 'An error occurred')
       setError(message)
       console.error('Error saving prompt', { error: message })
     } finally {
@@ -218,7 +219,7 @@ export function useSystemPrompts(
       onUpdate?.()
       setTimeout(() => setSuccess(null), 3000)
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'An error occurred'
+      const message = getErrorMessage(err, 'An error occurred')
       setError(message)
     } finally {
       setSaving(false)
@@ -264,7 +265,7 @@ export function useSystemPrompts(
       onUpdate?.()
       setTimeout(() => setSuccess(null), 3000)
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'An error occurred'
+      const message = getErrorMessage(err, 'An error occurred')
       if (previous) {
         queryClient.setQueryData(queryKeys.characters.prompts(characterId), previous)
       }

@@ -26,6 +26,7 @@ import { Spinner } from '@/components/ui/Spinner'
 import { errorSentence } from '@/lib/api/contract/errors'
 import type { CharacterCreatedResponse } from '@/lib/api/contract/responses/characters'
 import type { ImageCreatedResponse } from '@/lib/api/contract/responses/images'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface ConnectionProfile {
   id: string
@@ -248,9 +249,9 @@ export default function CreateNPCDialog({
       onClose()
     } catch (error) {
       console.error('[CreateNPCDialog] Error creating NPC', {
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
-      showErrorToast(error instanceof Error ? error.message : 'Failed to create NPC')
+      showErrorToast(getErrorMessage(error, 'Failed to create NPC'))
     } finally {
       setIsCreating(false)
     }

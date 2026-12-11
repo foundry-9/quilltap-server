@@ -21,6 +21,7 @@ import { copyImageToClipboard } from '@/lib/clipboard-utils'
 import { Icon } from '@/components/ui/icon'
 import { UncensoredBadge } from '@/components/images/UncensoredBadge'
 import type { ChatGalleryEntry, ChatGallerySource } from '@/lib/photos/chat-gallery'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface ChatGalleryImageViewModalProps {
   isOpen: boolean
@@ -70,7 +71,7 @@ export default function ChatGalleryImageViewModal({
       await copyImageToClipboard(entry.url)
       showSuccessToast('Image copied to clipboard')
     } catch (error) {
-      console.error('Failed to copy image to clipboard:', { error: error instanceof Error ? error.message : String(error) })
+      console.error('Failed to copy image to clipboard:', { error: getErrorMessage(error) })
       showErrorToast('Failed to copy image to clipboard')
     }
   }
@@ -79,7 +80,7 @@ export default function ChatGalleryImageViewModal({
     try {
       await downloadGalleryEntry(entry)
     } catch (error) {
-      console.error('Failed to download image:', { error: error instanceof Error ? error.message : String(error) })
+      console.error('Failed to download image:', { error: getErrorMessage(error) })
       showErrorToast('Failed to download image')
     }
   }

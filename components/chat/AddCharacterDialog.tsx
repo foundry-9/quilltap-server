@@ -36,6 +36,7 @@ import { Icon } from '@/components/ui/icon'
 import { Spinner } from '@/components/ui/Spinner'
 import { compareTitles } from '@/lib/utils/title-sort'
 import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface CharacterOption {
   id: string
@@ -246,9 +247,9 @@ export default function AddCharacterDialog({
       onClose()
     } catch (error) {
       console.error('[AddCharacterDialog] Error adding character', {
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
-      showErrorToast(error instanceof Error ? error.message : 'Failed to add character')
+      showErrorToast(getErrorMessage(error, 'Failed to add character'))
     } finally {
       setIsAdding(false)
     }

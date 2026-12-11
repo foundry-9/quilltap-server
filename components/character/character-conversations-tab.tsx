@@ -20,6 +20,7 @@ import {
   type CharacterChatShape,
 } from '@/lib/chat-utils'
 import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 type Chat = CharacterChatShape & {
   character?: {
@@ -197,7 +198,7 @@ export function CharacterConversationsTab({ characterId, characterName, refreshK
         showErrorToast(errorSentence(data) ?? 'Failed to queue conversation rendering')
       }
     } catch (err) {
-      showErrorToast(err instanceof Error ? err.message : 'Failed to render conversation')
+      showErrorToast(getErrorMessage(err, 'Failed to render conversation'))
     }
   }
 
@@ -221,7 +222,7 @@ export function CharacterConversationsTab({ characterId, characterName, refreshK
         showErrorToast(errorSentence(data) ?? 'Failed to refresh conversation archive')
       }
     } catch (err) {
-      showErrorToast(err instanceof Error ? err.message : 'Failed to refresh conversation archive')
+      showErrorToast(getErrorMessage(err, 'Failed to refresh conversation archive'))
     } finally {
       setRefreshingArchive(false)
     }

@@ -11,6 +11,7 @@ import { UncensoredBadge } from '@/components/images/UncensoredBadge'
 import { useImageActions } from './hooks/useImageActions'
 import type { ImageDetailModalProps, Character, CharacterGalleryLink } from './types'
 import { useCharactersList } from '@/lib/hooks/use-characters-list'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const EMPTY_CHARACTERS: Character[] = []
 
@@ -76,7 +77,7 @@ export default function ImageDetailModal({
       } catch (error) {
         if (cancelled) return
         console.error('Failed to load entities:', {
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         })
       } finally {
         if (!cancelled) setLoadingLinks(false)

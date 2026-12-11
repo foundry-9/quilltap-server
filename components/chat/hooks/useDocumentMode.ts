@@ -31,6 +31,7 @@ import {
   toActiveDocument,
 } from './documentModeApi'
 import type { DocumentViewTarget } from '@/lib/folder-browser/document-actions'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export interface ActiveDocument {
   id: string
@@ -435,7 +436,7 @@ export function useDocumentMode({ chatId, chat, onLibrarianMessage }: UseDocumen
       // Surface to the user as a toast and log without console.error so we don't
       // trigger Next's red-screen overlay for a recoverable miss (e.g. the
       // picker pointed at a file since deleted from the vault).
-      const rawMessage = error instanceof Error ? error.message : String(error)
+      const rawMessage = getErrorMessage(error)
       const toastMessage = friendlyOpenDocumentError(error, params.filePath, params.title)
       showErrorToast(toastMessage)
       console.warn('[DocumentMode] Failed to open document', { rawMessage, params })

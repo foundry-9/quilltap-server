@@ -25,6 +25,7 @@ import { useGroupsQuery } from '@/lib/hooks/use-groups'
 import { showSuccessToast } from '@/lib/toast'
 import { compareTitles } from '@/lib/utils/title-sort'
 import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export interface ScenarioBuilderCastMember {
   id: string
@@ -205,7 +206,7 @@ export function SaveScenarioDialog({
       if (saved) onSaved(saved)
       onClose()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'The scenario could not be filed.')
+      setError(getErrorMessage(err, 'The scenario could not be filed.'))
     } finally {
       setSaving(false)
     }

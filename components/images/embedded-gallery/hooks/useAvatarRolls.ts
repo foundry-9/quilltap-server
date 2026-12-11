@@ -9,6 +9,7 @@ import { triggerDownload } from '@/lib/download-utils'
 import type { GenerationModeration } from '@/lib/schemas/file.types'
 import type { AvatarRoll, GalleryImage } from '../types'
 import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface AvatarRollEntry {
   fileId: string
@@ -117,7 +118,7 @@ export function useAvatarRolls(characterId: string) {
         // `successResponse` answers with the payload bare, not wrapped in `data`.
         return body
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error)
+        const message = getErrorMessage(error)
         showErrorToast(message)
         console.error('Avatar roll action failed', { action, characterId, rollId, error: message })
         return null
@@ -169,7 +170,7 @@ export function useAvatarRolls(characterId: string) {
         const kept = body?.keptInAlbum
         showSuccessToast(kept ? 'Roll discarded; the album copy stays' : 'Roll discarded')
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error)
+        const message = getErrorMessage(error)
         showErrorToast(message)
         console.error('Avatar roll delete failed', { characterId, rollId: roll.id, error: message })
       } finally {
@@ -189,7 +190,7 @@ export function useAvatarRolls(characterId: string) {
         const blob = await res.blob()
         await triggerDownload(blob, roll.filename)
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error)
+        const message = getErrorMessage(error)
         showErrorToast('Failed to download image')
         console.error('Error downloading avatar roll', { characterId, rollId: roll.id, error: message })
       }

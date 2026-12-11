@@ -21,6 +21,7 @@ import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { triggerDownload } from '@/lib/download-utils'
 import type { EquippedSlots } from '@/lib/schemas/wardrobe.types'
 import { pickProfileId } from '@/lib/profiles/pick'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface ImageProfileSummary {
   id: string
@@ -109,7 +110,7 @@ export function AvatarGenerationPane({
       await triggerDownload(blob, preview.filename)
     } catch (error) {
       console.error('Failed to download avatar preview:', {
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
       showErrorToast('Failed to download avatar preview')
     }

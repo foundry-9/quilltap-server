@@ -6,6 +6,7 @@ import { BaseModal } from '@/components/ui/BaseModal'
 import { usePatchChat } from '@/lib/hooks/use-patch-chat'
 import { Spinner } from '@/components/ui/Spinner'
 import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface ChatRenameModalProps {
   isOpen: boolean
@@ -77,10 +78,10 @@ export default function ChatRenameModal({
         onClose()
       } catch (error) {
         console.error('[ChatRenameModal] Failed to regenerate title', {
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         })
         showErrorToast(
-          error instanceof Error ? error.message : 'Failed to regenerate title'
+          getErrorMessage(error, 'Failed to regenerate title')
         )
         // Revert toggle on error
         setUseAutoRename(false)

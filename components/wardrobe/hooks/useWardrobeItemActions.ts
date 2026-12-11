@@ -47,6 +47,7 @@ import {
   type WardrobeContainer,
 } from '@/lib/wardrobe/wardrobe-container'
 import type { ConfirmFn } from '@/lib/alert'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export type EditorRequest =
   | { kind: 'edit'; item: WardrobeItem }
@@ -366,7 +367,7 @@ export function useWardrobeItemActions({
         void queryClient.invalidateQueries({ queryKey: queryKeys.wardrobe.images(item.id) })
         await refresh()
       } catch (error) {
-        showErrorToast(error instanceof Error ? error.message : 'Failed to generate a picture')
+        showErrorToast(getErrorMessage(error, 'Failed to generate a picture'))
       } finally {
         setGeneratingImageIds((prev) => {
           const next = new Set(prev)

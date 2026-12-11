@@ -61,6 +61,7 @@ import {
 import { PronounAwareToggle } from './PronounAwareToggle'
 import { PronounGuidanceScopeDialog } from './PronounGuidanceScopeDialog'
 import type { PronounGuidanceFilter } from '@/lib/hooks/use-pronoun-guidance-filter'
+import { getErrorMessage } from '@/lib/error-utils'
 
 type SlotFilter = 'all' | WardrobeItemType
 const SLOT_FILTERS: SlotFilter[] = ['all', ...WARDROBE_SLOT_TYPES]
@@ -108,7 +109,7 @@ const WARDROBE_PICKER_WORDING: ItemFolderPickerWording = {
   rests: ['hangs', 'hang'],
   moveNote: 'Folders are for your browsing; what anyone can wear stays exactly as it was.',
   copyNote: 'Each copy is a new item with its own ID and a "(copy)" title, filed in the folder you choose.',
-  describeError: (error, fallback) => (error instanceof Error ? error.message : fallback),
+  describeError: (error, fallback) => getErrorMessage(error, fallback),
 }
 
 export function WardrobeBrowser({
@@ -227,7 +228,7 @@ export function WardrobeBrowser({
       },
     },
     confirm: actions.confirm,
-    describeError: (error, fallback) => (error instanceof Error ? error.message : fallback),
+    describeError: (error, fallback) => getErrorMessage(error, fallback),
   })
 
   // ---- filing items -------------------------------------------------------

@@ -16,6 +16,7 @@ import { safeJsonParse } from '@/lib/fetch-helpers'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { errorSentence } from '@/lib/api/contract/errors'
 import type { FileUploadedResponse } from '@/lib/api/contract/responses/files'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export interface UploadedProjectFile {
   id: string
@@ -79,7 +80,7 @@ export function useProjectFileUpload({
 
         uploadedFiles.push(data.data)
       } catch (err) {
-        const errorMessage = err instanceof Error ? err.message : String(err)
+        const errorMessage = getErrorMessage(err)
         console.error('[useProjectFileUpload] Failed to upload file', {
           filename: file.name,
           error: errorMessage,

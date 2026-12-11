@@ -22,6 +22,7 @@ import { findOptionField, useImageOptionsSchema } from '@/lib/hooks/use-image-op
 import { useImageProfilesQuery, type ImageProfileRow } from '@/lib/hooks/use-profiles';
 import { pickProfileId } from '@/lib/profiles/pick';
 import { errorSentence } from '@/lib/api/contract/errors';
+import { getErrorMessage } from '@/lib/error-utils';
 
 interface GenerationOption {
   n?: number;
@@ -203,7 +204,7 @@ export function ImageGenerationDialog({
 
       setPreviewImages(previews);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to generate images');
+      setError(getErrorMessage(err, 'Failed to generate images'));
     } finally {
       setGenerating(false);
     }

@@ -6,6 +6,7 @@
  */
 
 import type { WardrobeContainer } from '@/lib/wardrobe/wardrobe-container'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** True when an item lives in the tier being browsed (one with no origin does). */
 export function canManageInTier(
@@ -41,5 +42,5 @@ export function describeItemRefusal(
     }
     return error.message
   }
-  return error instanceof Error ? error.message : fallback
+  return getErrorMessage(error, fallback)
 }

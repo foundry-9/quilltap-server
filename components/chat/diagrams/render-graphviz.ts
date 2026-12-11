@@ -11,6 +11,7 @@ import { enqueueRender, seedFromSource } from './render-queue'
 import { readDiagramPalette } from './diagram-theme'
 import { sanitizeSvgElement } from './sanitize-svg'
 import type { RenderedDiagram } from './types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** Loaded once per page; a failed load is retried by the next diagram. */
 const loadGraphviz: () => Promise<Graphviz> = lazyAsync(() =>
@@ -101,7 +102,7 @@ export function renderGraphviz(
       return { svg: serializer.serializeToString(sketched) }
     } catch (err) {
       console.warn('[diagrams] Hand-drawn Graphviz sketch failed; showing the clean drawing', {
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       })
       return { svg: cleanMarkup }
     }

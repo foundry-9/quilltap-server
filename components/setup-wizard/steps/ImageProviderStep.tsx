@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useId } from 'react'
 import { providersWithCapability, type WizardState, type WizardAction } from '../useProviderWizardState'
 import { fetchImageModels } from '../wizard-api'
 import { ProviderTile } from '../ProviderTile'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface StepProps {
   state: WizardState
@@ -34,7 +35,7 @@ export function ImageProviderStep({ state, dispatch }: StepProps) {
         const fetched = await fetchImageModels(provider, apiKeyId)
         setModels(fetched)
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to fetch image models')
+        setError(getErrorMessage(err, 'Failed to fetch image models'))
         setModels([])
       } finally {
         setLoading(false)

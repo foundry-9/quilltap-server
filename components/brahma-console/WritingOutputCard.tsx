@@ -21,6 +21,7 @@ import { ThinkingBlock } from '@/components/chat/ThinkingBlock'
 import { DocumentDestinationDialog, type DocumentDestination } from '@/components/library/DocumentDestinationDialog'
 import { ApiFetchError, apiFetch } from '@/lib/query/fetcher'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface WritingOutputCardProps {
   chatId: string | null
@@ -88,7 +89,7 @@ export function WritingOutputCard({ chatId, messageId, content, filename, reason
       if (error instanceof ApiFetchError && error.status === 409) {
         setConflict(destination)
       } else {
-        showErrorToast(error instanceof Error ? error.message : 'The piece could not be saved')
+        showErrorToast(getErrorMessage(error, 'The piece could not be saved'))
       }
     } finally {
       setSaving(false)

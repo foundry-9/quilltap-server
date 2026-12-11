@@ -18,6 +18,7 @@ import { useShare } from '@/hooks/useShare'
 import { FileInfo } from '../../types'
 import { buildMountBlobUrl, buildMountFileItemUrl } from '../../mountBlobUrl'
 import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface FileAssociation {
   characters: { id: string; name: string; usage: string }[]
@@ -100,7 +101,7 @@ export function useFileActions({
       await triggerUrlDownload(url, filename)
       showSuccessToast('Download started')
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to download file'
+      const message = getErrorMessage(error, 'Failed to download file')
       console.error('[useFileActions] Download failed', { fileId: file.id, error: message })
       showErrorToast(message)
     }
@@ -143,7 +144,7 @@ export function useFileActions({
         throw new Error(errorSentence(data) ?? 'Failed to delete file')
       }
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to delete file'
+      const message = getErrorMessage(error, 'Failed to delete file')
       console.error('[useFileActions] Delete failed', {
         fileId: file.id,
         error: message,
@@ -178,7 +179,7 @@ export function useFileActions({
         throw new Error(errorSentence(data) ?? 'Failed to delete file')
       }
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to delete file'
+      const message = getErrorMessage(error, 'Failed to delete file')
       console.error('[useFileActions] Delete with dissociation failed', {
         fileId: pendingDelete.fileId,
         error: message,

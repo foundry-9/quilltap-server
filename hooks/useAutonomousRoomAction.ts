@@ -25,6 +25,7 @@ import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { showErrorToast } from '@/lib/toast'
 import type { AutonomousRoomListResponse, AutonomousRoomRow } from '@/lib/api/contract/responses/system'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export type AutonomousRoomActionVerb = 'start' | 'pause' | 'stop' | 'resume'
 
@@ -55,7 +56,7 @@ export function useAutonomousRoomAction(errorLabel: string) {
         queryClient.setQueryData(queryKeys.system.autonomousRooms, context.previous)
       }
       console.error(errorLabel, err)
-      showErrorToast(err instanceof Error ? err.message : errorLabel)
+      showErrorToast(getErrorMessage(err, errorLabel))
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.system.autonomousRooms })

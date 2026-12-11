@@ -12,6 +12,7 @@
 import type { ComposerAction } from '@/lib/slash-commands'
 import { requestRngPendingResult, type RngPendingResult, type RngRequestArgs } from '@/components/chat/rng-request'
 import { showErrorToast } from '@/lib/toast'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** A custom tool as the slash menu names it to the dialog or the run route. */
 export interface SlashCustomToolRef {
@@ -59,7 +60,7 @@ export function buildQuickRollActions(
       requestRngPendingResult(chatId, args)
         .then(onPendingResult)
         .catch((err: unknown) => {
-          showErrorToast(err instanceof Error ? err.message : 'The dice would not roll')
+          showErrorToast(getErrorMessage(err, 'The dice would not roll'))
         })
     }
   }

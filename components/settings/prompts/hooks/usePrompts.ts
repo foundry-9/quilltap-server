@@ -6,6 +6,7 @@ import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { usePromptTemplatesQuery } from '@/lib/hooks/use-profiles'
 import { PromptTemplate, TemplateFormData } from '../types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const NO_TEMPLATES: PromptTemplate[] = []
 
@@ -91,7 +92,7 @@ export function usePrompts() {
       setTimeout(() => setCopiedId(null), 2000)
     } catch (err) {
       console.error('Failed to copy to clipboard', {
-        error: err instanceof Error ? err.message : 'Unknown error',
+        error: getErrorMessage(err),
       })
     }
   }, [])

@@ -7,6 +7,7 @@ import { useCopyToClipboard } from '@/hooks/useCopyToClipboard'
 import { queryKeys } from '@/lib/query/keys'
 import { Icon } from '@/components/ui/icon'
 import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /**
  * Data directory info from the API
@@ -44,7 +45,7 @@ export function DataDirectorySection() {
   const dirInfo = data || null
   const [opening, setOpening] = useState(false)
   const { copied, copy } = useCopyToClipboard()
-  const [error, setError] = useState<string | null>(loadError ? (loadError instanceof Error ? loadError.message : 'Failed to load data directory info') : null)
+  const [error, setError] = useState<string | null>(loadError ? (getErrorMessage(loadError, 'Failed to load data directory info')) : null)
 
   const handleOpenFolder = async () => {
     if (!dirInfo?.canOpen) return
@@ -62,7 +63,7 @@ export function DataDirectorySection() {
         throw new Error(errorSentence(data) ?? 'Failed to open folder')
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to open folder'
+      const message = getErrorMessage(err, 'Failed to open folder')
       setError(message)
       console.error('Failed to open data directory', { error: message })
     } finally {

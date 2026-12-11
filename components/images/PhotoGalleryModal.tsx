@@ -38,6 +38,7 @@ import DeletedImagePlaceholder from './DeletedImagePlaceholder'
 import { UncensoredBadge } from './UncensoredBadge'
 import type { GenerationModeration } from '@/lib/schemas/file.types'
 import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface GalleryImage {
   id: string
@@ -207,7 +208,7 @@ export default function PhotoGalleryModal(props: PhotoGalleryModalProps) {
 
   useEffect(() => {
     if (!albumError) return
-    console.error('Failed to load gallery items:', { error: albumError instanceof Error ? albumError.message : String(albumError) })
+    console.error('Failed to load gallery items:', { error: getErrorMessage(albumError) })
     showErrorToast(apiErrorMessage(albumError, 'Failed to load gallery items'))
   }, [albumError])
 
@@ -256,7 +257,7 @@ export default function PhotoGalleryModal(props: PhotoGalleryModalProps) {
     try {
       await downloadGalleryEntry(entry)
     } catch (error) {
-      console.error('Failed to download image:', { error: error instanceof Error ? error.message : String(error) })
+      console.error('Failed to download image:', { error: getErrorMessage(error) })
       showErrorToast('Failed to download image')
     }
   }, [])
@@ -286,8 +287,8 @@ export default function PhotoGalleryModal(props: PhotoGalleryModalProps) {
         invalidateGallery()
         onImageDeleted?.(entry.id)
       } catch (error) {
-        console.error('Failed to delete image:', { error: error instanceof Error ? error.message : String(error) })
-        showErrorToast(error instanceof Error ? error.message : 'Failed to delete image')
+        console.error('Failed to delete image:', { error: getErrorMessage(error) })
+        showErrorToast(getErrorMessage(error, 'Failed to delete image'))
       }
     },
     [invalidateGallery, onImageDeleted],

@@ -50,6 +50,7 @@ import type {
 import { STAFF_AVATARS } from '@/lib/chat/staff-display-names'
 import { useImagesHidden } from '@/components/quick-hide/images-hidden-context'
 import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 // Loaded on demand: the builder (and the Markdown renderer behind its thinking
 // block) stays out of this surface's bundle until the Host is asked.
@@ -370,7 +371,7 @@ export function ChatScenarioControl({
       await queryClient.invalidateQueries({ queryKey: queryKeys.chats.scenarioSource(chatId) })
       onChatUpdated?.()
     } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error)
+      const msg = getErrorMessage(error)
       showErrorToast(msg || 'Failed to update scenario')
     } finally {
       setSaving(false)

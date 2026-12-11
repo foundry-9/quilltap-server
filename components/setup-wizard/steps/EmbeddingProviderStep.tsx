@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useId } from 'react'
 import { providersWithCapability, type WizardState, type WizardAction } from '../useProviderWizardState'
 import { fetchEmbeddingModels } from '../wizard-api'
 import { ProviderTile } from '../ProviderTile'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface StepProps {
   state: WizardState
@@ -48,7 +49,7 @@ export function EmbeddingProviderStep({ state, dispatch }: StepProps) {
       const fetched = await fetchEmbeddingModels(provider)
       setModels(fetched)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to fetch embedding models')
+      setError(getErrorMessage(err, 'Failed to fetch embedding models'))
       setModels([])
     } finally {
       setLoading(false)

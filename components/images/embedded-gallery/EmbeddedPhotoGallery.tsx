@@ -12,6 +12,7 @@ import { AvatarRollsSection } from './AvatarRollsSection'
 import { WardrobeImagesSection } from './WardrobeImagesSection'
 import { useGalleryData } from './hooks/useGalleryData'
 import type { EmbeddedPhotoGalleryProps, GalleryImage } from './types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const THUMBNAIL_SIZES = [80, 100, 120, 150, 180, 200]
 const DEFAULT_THUMBNAIL_INDEX = 2
@@ -79,7 +80,7 @@ export function EmbeddedPhotoGallery({
       await handleClearAvatar(currentAvatarId, onAvatarChange)
     } catch (error) {
       console.error('Error clearing avatar:', {
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }

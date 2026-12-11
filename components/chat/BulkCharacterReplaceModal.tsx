@@ -15,6 +15,7 @@ import { BaseModal } from '@/components/ui/BaseModal'
 import { Icon } from '@/components/ui/icon'
 import { Spinner } from '@/components/ui/Spinner'
 import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface ParticipantData {
   id: string
@@ -167,9 +168,9 @@ export default function BulkCharacterReplaceModal({
       onClose()
     } catch (error) {
       console.error('[BulkCharacterReplaceModal] Error during bulk re-attribution', {
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
-      showErrorToast(error instanceof Error ? error.message : 'Failed to re-attribute messages')
+      showErrorToast(getErrorMessage(error, 'Failed to re-attribute messages'))
     } finally {
       setIsSubmitting(false)
     }
