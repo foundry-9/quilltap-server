@@ -18,17 +18,17 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import DocumentPane from '@/app/salon/[id]/components/DocumentPane'
-import { DocumentViewerPane } from '@/app/salon/[id]/components/DocumentViewerPane'
+import DocumentPane from '@/components/chat/DocumentPane'
+import { DocumentViewerPane } from '@/components/chat/DocumentViewerPane'
 import type { DocumentViewTarget } from '@/lib/folder-browser/document-actions'
-import { UNSAVED_EDITS_MESSAGE, type ActiveDocument } from '@/app/salon/[id]/hooks/useDocumentMode'
+import { UNSAVED_EDITS_MESSAGE, type ActiveDocument } from '@/components/chat/hooks/useDocumentMode'
 import {
   absorbsFirstChange,
   DocumentSaver,
   documentWriteOutcome,
   refusalMessage,
   type DocumentChangeOrigin,
-} from '@/app/salon/[id]/hooks/document-saver'
+} from '@/components/chat/hooks/document-saver'
 import type { DocumentStandaloneTabPayload } from '@/lib/workspace/types'
 import { useWorkspace } from '@/components/providers/workspace-provider'
 import { useCloseSelfTab } from '@/components/workspace/useCloseSelfTab'

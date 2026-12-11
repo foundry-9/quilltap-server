@@ -12,7 +12,7 @@
  *
  * Scriptorium Phase 3.5
  *
- * @module app/salon/[id]/components/DocumentPickerModal
+ * @module components/chat/DocumentPickerModal
  */
 
 import { useState, useEffect, useCallback, useMemo } from 'react'

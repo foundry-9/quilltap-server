@@ -27,7 +27,7 @@ import {
   type ToolResultFrame,
   type ToolsDetectedFrame,
 } from '@/lib/chat/stream-frames'
-import type { Message } from '../types'
+import type { Message } from '@/components/chat/types'
 import {
   assistantMessageFromDone,
   buildFailedAttachmentWarning,

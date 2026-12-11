@@ -17,7 +17,7 @@
  *
  * Scriptorium Phase 3.6
  *
- * @module app/salon/[id]/components/DocumentChangeTracker
+ * @module components/chat/DocumentChangeTracker
  */
 
 import { useEffect, useRef } from 'react'

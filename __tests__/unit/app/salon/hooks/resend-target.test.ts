@@ -4,7 +4,7 @@
  */
 
 import { canResendMessage } from '@/app/salon/[id]/hooks/resend-target'
-import type { Message } from '@/app/salon/[id]/types'
+import type { Message } from '@/components/chat/types'
 
 function msg(id: string, role: Message['role'], content = 'words'): Message {
   return { id, role, content, createdAt: '2026-01-01T00:00:00Z' }

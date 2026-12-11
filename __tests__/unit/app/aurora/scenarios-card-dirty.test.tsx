@@ -12,8 +12,8 @@ import { clickBackdrop } from '@/__tests__/helpers/dialog-draft'
 import { AutosaveEngine } from '@/lib/autosave/autosave-engine'
 import { CharacterPageContext, type CharacterPageContextValue } from '@/app/aurora/[id]/CharacterPageContext'
 import { ScenariosCard } from '@/app/aurora/[id]/cards/ScenariosCard'
-import { validateCharacterDraft } from '@/app/aurora/[id]/hooks/useCharacterAutosave'
-import type { Character } from '@/app/aurora/[id]/types'
+import { validateCharacterDraft } from '@/components/characters/hooks/useCharacterAutosave'
+import type { Character } from '@/components/characters/types'
 
 jest.mock('@/components/markdown-editor/MarkdownLexicalEditor', () => ({
   __esModule: true,

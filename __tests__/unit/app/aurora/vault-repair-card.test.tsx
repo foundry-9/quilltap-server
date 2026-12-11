@@ -17,7 +17,7 @@ import { ApiFetchError } from '@/lib/query/fetcher'
 jest.mock('@/lib/toast', () => ({ showErrorToast: jest.fn(), showSuccessToast: jest.fn() }))
 
 const mockUseCharacter = jest.fn()
-jest.mock('@/app/aurora/[id]/hooks/useCharacter', () => ({
+jest.mock('@/components/characters/hooks/useCharacter', () => ({
   useCharacter: (...args: unknown[]) => mockUseCharacter(...args),
   useCharacterStats: () => ({ stats: null, groups: [], vault: null, refetch: jest.fn() }),
   useCharacterPageSupport: () => ({ profiles: [], userControlledCharacters: [] }),

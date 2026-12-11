@@ -14,7 +14,7 @@
  * @module app/salon/[id]/hooks/resend-target
  */
 
-import type { Message } from '../types'
+import type { Message } from '@/components/chat/types'
 
 /** Whether Resend is offered on the message with this id. */
 export function canResendMessage(messages: readonly Message[], messageId: string): boolean {

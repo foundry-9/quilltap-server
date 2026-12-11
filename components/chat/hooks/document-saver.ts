@@ -14,10 +14,10 @@
  *
  * Plain TypeScript, no React: a caller keeps one instance per open document.
  *
- * @module app/salon/[id]/hooks/document-saver
+ * @module components/chat/hooks/document-saver
  */
 
-import { documentEditorKind } from '../components/document-editor-kind'
+import { documentEditorKind } from '../document-editor-kind'
 import { errorSentence } from '@/lib/api/contract/errors'
 
 /** How long a pane waits after the last keystroke before writing. */

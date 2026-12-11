@@ -9,7 +9,7 @@
  * `/salon/[id]` route drives the same hook through the "focused document"
  * conveniences (`documentMode`, `activeDocument`, `toggleFocusMode`).
  *
- * @module app/salon/[id]/hooks/useDocumentMode
+ * @module components/chat/hooks/useDocumentMode
  */
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'

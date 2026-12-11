@@ -10,7 +10,7 @@
 
 import { BaseModal } from '@/components/ui/BaseModal'
 import { Icon } from '@/components/ui/icon'
-import type { TerminalSessionMeta } from '../hooks/terminalModeApi'
+import type { TerminalSessionMeta } from '@/components/chat/hooks/terminalModeApi'
 
 interface TerminalSessionPickerProps {
   isOpen: boolean

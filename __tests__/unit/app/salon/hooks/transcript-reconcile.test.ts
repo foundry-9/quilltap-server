@@ -16,7 +16,7 @@ import {
   reconcileTranscript,
 } from '@/app/salon/[id]/hooks/transcript-reconcile'
 import type { SwipeState } from '@/app/salon/[id]/hooks/useChatData'
-import type { Message } from '@/app/salon/[id]/types'
+import type { Message } from '@/components/chat/types'
 
 const T0 = '2026-09-11T12:49:25.818Z'
 const T1 = '2026-09-11T12:49:25.859Z'

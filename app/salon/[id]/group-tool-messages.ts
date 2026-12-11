@@ -1,4 +1,4 @@
-import type { Message } from './types'
+import type { Message } from '@/components/chat/types'
 
 /**
  * Parse the JSON content of a TOOL message and read its `initiatedBy` field.

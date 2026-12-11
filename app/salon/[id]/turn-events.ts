@@ -11,7 +11,7 @@
  */
 
 import type { ChatEvent } from '@/lib/schemas/types'
-import type { Message } from './types'
+import type { Message } from '@/components/chat/types'
 
 /**
  * Project the live message list onto the event shape the turn manager reads.

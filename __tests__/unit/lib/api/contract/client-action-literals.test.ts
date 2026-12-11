@@ -34,7 +34,7 @@ const TEMPLATE_SITES: Record<string, Array<{ route: ApiPath; actions: string[] }
       ],
     },
   ],
-  'app/salon/[id]/hooks/documentModeApi.ts': [
+  'components/chat/hooks/documentModeApi.ts': [
     {
       route: '/api/v1/chats/[id]',
       actions: ['open-documents', 'read-document', 'resolve-document', 'open-document', 'close-document', 'rename-document', 'delete-document'],

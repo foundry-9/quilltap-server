@@ -7,7 +7,7 @@ import { queryKeys } from '@/lib/query/keys'
 import { showErrorToast } from '@/lib/toast'
 import type { LLMLog } from '@/lib/schemas/types'
 import type { LLMLogListResponse } from '@/lib/api/contract/responses/llm-logs'
-import type { Message } from '../types'
+import type { Message } from '@/components/chat/types'
 
 interface UseLLMLogsParams {
   chatId: string

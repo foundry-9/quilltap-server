@@ -15,7 +15,7 @@ import { readSourceFiles, stripComments } from '../../../helpers/source-tree'
 const ALLOWED: Record<string, { count: number; reason: string }> = {
   'components/providers/theme/theme-utils.ts': { count: 1, reason: 'themes, not profiles' },
   'components/chat/LibraryFilePickerModal.tsx': { count: 1, reason: 'photo albums, not profiles' },
-  'app/salon/[id]/components/SaveImageDialog.tsx': { count: 1, reason: 'photo albums, not profiles' },
+  'components/chat/SaveImageDialog.tsx': { count: 1, reason: 'photo albums, not profiles' },
   'app/aurora/[id]/CharacterPage.tsx': { count: 1, reason: "a character's system prompts, not profiles" },
   'app/aurora/[id]/components/ExternalPromptDialog.tsx': { count: 1, reason: "a character's system prompts, not profiles" },
   'app/api/v1/characters/handlers/post.ts': { count: 1, reason: "a new character's system prompts, not profiles" },

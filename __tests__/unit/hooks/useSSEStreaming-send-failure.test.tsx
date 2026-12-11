@@ -15,7 +15,7 @@ import {
   SUBMISSION_RESTORED_NOTE,
   sendFailureToastText,
 } from '@/app/salon/[id]/hooks/useSSEStreaming'
-import type { Message, PendingToolResult } from '@/app/salon/[id]/types'
+import type { Message, PendingToolResult } from '@/components/chat/types'
 import { showErrorToast } from '@/lib/toast'
 import type { StreamFrame } from '@/lib/chat/stream-frames'
 import { doneFrame } from '../../helpers/salon-stream-golden'

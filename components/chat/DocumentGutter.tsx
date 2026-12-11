@@ -9,7 +9,7 @@
  *
  * Scriptorium Phase 3.6
  *
- * @module app/salon/[id]/components/DocumentGutter
+ * @module components/chat/DocumentGutter
  */
 
 import { useMemo } from 'react'

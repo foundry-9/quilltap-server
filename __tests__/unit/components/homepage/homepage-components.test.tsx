@@ -93,7 +93,7 @@ jest.mock('next/navigation', () => ({
 }))
 
 // Mock CreateProjectDialog
-jest.mock('@/app/prospero/components', () => ({
+jest.mock('@/components/projects/CreateProjectDialog', () => ({
   CreateProjectDialog: function MockCreateProjectDialog({
     open,
     onClose,

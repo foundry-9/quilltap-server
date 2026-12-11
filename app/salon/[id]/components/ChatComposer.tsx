@@ -24,7 +24,7 @@ import type { ComposerSubmitOptions } from '@/components/chat/lexical/plugins/Ke
 import { showInfoToast } from '@/lib/toast'
 import { useMacKeyboard } from '@/lib/keyboard/use-shortcut'
 import { shortcutLabel } from '@/lib/keyboard/shortcuts'
-import type { AttachedFile, PendingToolResult } from '../types'
+import type { AttachedFile, PendingToolResult } from '@/components/chat/types'
 import type { NarrationDelimiters } from '@/lib/schemas/template.types'
 
 interface ChatComposerProps {

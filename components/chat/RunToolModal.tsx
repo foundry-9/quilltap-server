@@ -29,7 +29,7 @@ import { buildArguments, schemaDefaults, type ObjectSchema } from '@/components/
 import type { ToolFormChoices } from '@/lib/tools/operator-form/types'
 import { toolFormFields, toolFormLabels } from '@/lib/tools/operator-form/fields'
 import type { AvailableTool, ToolListResponse } from '@/lib/api/contract/responses/tools'
-import type { Participant } from '@/app/salon/[id]/types'
+import type { Participant } from '@/components/chat/types'
 import { Spinner } from '@/components/ui/Spinner'
 
 interface RunToolModalProps {

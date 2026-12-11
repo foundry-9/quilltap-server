@@ -12,7 +12,7 @@ import { BRAHMA_CARINA_ANSWERER_ID } from '@/lib/services/carina/brahma-answerer
 import { staffAvatar } from '@/lib/chat/staff-display-names'
 import { avatarAt, indexAvatarTimeline, type SalonAvatarSegment } from '@/lib/chat/salon-avatar'
 import { EMPTY_DISGUISE_OVERLAY, type DisguiseOverlay } from '@/lib/hooks/use-disguise-ledger'
-import type { Chat, CharacterData, Message } from '../types'
+import type { Chat, CharacterData, Message } from '@/components/chat/types'
 import type { useParticipants } from './useParticipants'
 
 /** Fallback re-read cadence for the avatar watch, while the socket is down. */

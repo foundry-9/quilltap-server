@@ -8,7 +8,7 @@
  * too large to highlight comfortably — stays in the plain `<textarea>`, whose
  * bytes go straight to and from disk.
  *
- * @module app/salon/[id]/components/document-editor-kind
+ * @module components/chat/document-editor-kind
  */
 
 export type DocumentEditorKind = 'markdown' | 'json' | 'css' | 'plain'

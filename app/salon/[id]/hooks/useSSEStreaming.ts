@@ -7,7 +7,7 @@ import { errorSentence } from '@/lib/api/contract/errors'
 import { notifyQueueChange } from '@/components/layout/queue-status-badges'
 import type { ChatParticipantBase } from '@/lib/schemas/types'
 import { findActiveUserParticipant, isAllLLMChat } from '@/lib/chat/turn-manager'
-import type { Message, MessageAttachment, PendingToolResult } from '../types'
+import type { Message, MessageAttachment, PendingToolResult } from '@/components/chat/types'
 import type { ComposerEditorHandle } from '@/components/chat/lexical/types'
 import { useToolExecutionStatus } from './useToolExecutionStatus'
 import { useStreamingBuffers } from './useStreamingBuffers'
@@ -100,7 +100,7 @@ interface UseSSEStreamingParams {
   scrollOnStreamComplete: () => void
   setAttachedFiles: (files: any[]) => void
   inputRef: React.RefObject<ComposerEditorHandle | null>
-  getFirstCharacterParticipant: () => import('../types').Participant | undefined
+  getFirstCharacterParticipant: () => import('@/components/chat/types').Participant | undefined
   setPauseState: (paused: boolean) => void
   /** Called when a tool result arrives, allowing the page to react to specific tools */
   onToolResult?: (name: string, success: boolean, result: unknown) => void

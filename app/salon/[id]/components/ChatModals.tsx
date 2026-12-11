@@ -21,7 +21,7 @@ import FileConflictDialog from '@/components/chat/FileConflictDialog'
 import SelectLLMProfileDialog from '@/components/chat/SelectLLMProfileDialog'
 import { MemoryCascadeDialog } from '@/components/ui/MemoryCascadeDialog'
 import { getNextPauseThreshold } from '@/lib/chat/turn-manager'
-import type { Chat, Message } from '../types'
+import type { Chat, Message } from '@/components/chat/types'
 import LibraryFilePickerModal from '@/components/chat/LibraryFilePickerModal'
 import StandaloneGenerateImageDialog from '@/components/chat/StandaloneGenerateImageDialog'
 import InsertAnnouncementDialog from '@/components/chat/InsertAnnouncementDialog'
@@ -64,7 +64,7 @@ interface ChatModalsProps {
   // Memory cascade
   memoryCascadeConfirmation: { memoryCount: number; isSwipeGroup: boolean; swipeCount?: number } | null
   cancelMemoryCascadeConfirmation: () => void
-  handleMemoryCascadeConfirm: (action: import('../types').MemoryCascadeAction, rememberChoice: boolean) => Promise<void>
+  handleMemoryCascadeConfirm: (action: import('@/components/chat/types').MemoryCascadeAction, rememberChoice: boolean) => Promise<void>
   // All-LLM pause
   allLLMPauseTurnCount: number
   llmParticipants: Array<{ id: string; characterId: string; characterName: string; character: any }>

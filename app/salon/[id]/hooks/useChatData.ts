@@ -3,7 +3,7 @@
 import { useCallback, useRef, useState } from 'react'
 import { useRealtimeTopic } from '@/hooks/useRealtime'
 import { isProvisionalMessage, reconcileTranscript } from './transcript-reconcile'
-import type { Chat, Message } from '../types'
+import type { Chat, Message } from '@/components/chat/types'
 import type { ChatMemoryCountResponse } from '@/lib/api/contract/responses/memories'
 
 export interface SwipeState {

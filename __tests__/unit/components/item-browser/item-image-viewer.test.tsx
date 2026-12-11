@@ -15,7 +15,7 @@ import type { ItemKind } from '@/lib/folder-browser/item-kind'
 jest.mock('@/lib/alert', () => ({ showConfirmation: jest.fn(async () => true) }))
 jest.mock('@/lib/toast', () => ({ showErrorToast: jest.fn(), showSuccessToast: jest.fn() }))
 const mockSaveDialog = jest.fn()
-jest.mock('@/app/salon/[id]/components/SaveImageDialog', () => ({
+jest.mock('@/components/chat/SaveImageDialog', () => ({
   SaveImageDialog: (props: unknown) => {
     mockSaveDialog(props)
     return null

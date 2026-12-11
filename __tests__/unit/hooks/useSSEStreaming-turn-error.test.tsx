@@ -10,7 +10,7 @@ import { renderHook, act } from '@testing-library/react'
 
 import { useSSEStreaming } from '@/app/salon/[id]/hooks/useSSEStreaming'
 import { canResendMessage } from '@/app/salon/[id]/hooks/resend-target'
-import type { Message } from '@/app/salon/[id]/types'
+import type { Message } from '@/components/chat/types'
 import { showErrorToast } from '@/lib/toast'
 import type { StreamFrame } from '@/lib/chat/stream-frames'
 import { doneFrame } from '../../helpers/salon-stream-golden'

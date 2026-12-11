@@ -40,7 +40,7 @@ jest.mock('@/components/tools/tasks-queue/hooks/useOpenTasksQueueAction', () => 
 
 import { useChatControls } from '@/app/salon/[id]/hooks/useChatControls'
 import { patchChat } from '@/lib/chat/patch-chat'
-import type { Chat } from '@/app/salon/[id]/types'
+import type { Chat } from '@/components/chat/types'
 import { useOpenTasksQueueAction } from '@/components/tools/tasks-queue/hooks/useOpenTasksQueueAction'
 
 const mockPatchChat = patchChat as jest.MockedFunction<typeof patchChat>

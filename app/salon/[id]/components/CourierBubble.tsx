@@ -2,7 +2,7 @@
 
 import { useCallback, useState } from 'react'
 import { formatBytes } from '@/lib/utils/format-bytes'
-import type { Message } from '../types'
+import type { Message } from '@/components/chat/types'
 
 interface CourierBubbleProps {
   chatId: string

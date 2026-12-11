@@ -9,14 +9,14 @@
  *
  * Scriptorium Phase 3.6
  *
- * @module app/salon/[id]/components/DocumentFocusPlugin
+ * @module components/chat/DocumentFocusPlugin
  */
 
 import { useEffect } from 'react'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { $getRoot } from 'lexical'
 import { $isHeadingNode } from '@lexical/rich-text'
-import type { FocusRequest } from '../hooks/useDocumentMode'
+import type { FocusRequest } from './hooks/useDocumentMode'
 import { markdownBlockIndexForLine } from './markdown-source-lines'
 
 interface DocumentFocusPluginProps {

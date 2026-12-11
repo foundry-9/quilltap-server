@@ -29,10 +29,10 @@ import {
   useCharacterPhotosQuery,
 } from '@/components/images/embedded-gallery/hooks/useCharacterPhotosQuery'
 import { downloadGalleryEntry } from '@/lib/download-utils'
-import { useChatGallery } from '@/app/salon/[id]/hooks/useChatGallery'
+import { useChatGallery } from '@/components/chat/hooks/useChatGallery'
 import type { ChatGalleryEntry, ChatGallerySource } from '@/lib/photos/chat-gallery'
 import ChatGalleryImageViewModal from '@/components/chat/ChatGalleryImageViewModal'
-import { SaveImageDialog } from '@/app/salon/[id]/components/SaveImageDialog'
+import { SaveImageDialog } from '@/components/chat/SaveImageDialog'
 import ImageDetailModal from './ImageDetailModal'
 import DeletedImagePlaceholder from './DeletedImagePlaceholder'
 import { UncensoredBadge } from './UncensoredBadge'

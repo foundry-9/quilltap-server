@@ -88,7 +88,6 @@
     {"from":"lib/disguises/wear.ts","to":"lib/chat/chat-avatar.ts","fromLayer":"domain","toLayer":"orchestration"},
     {"from":"lib/disguises/wear.ts","to":"lib/chat/turn-control.ts","fromLayer":"domain","toLayer":"orchestration"},
     {"from":"lib/disguises/wear.ts","to":"lib/services/host-notifications/disguise-announcements.ts","fromLayer":"domain","toLayer":"orchestration"},
-    {"from":"lib/documents/open-document-in-chat.ts","to":"app/salon/[id]/hooks/documentModeApi.ts","fromLayer":"domain","toLayer":"ui"},
     {"from":"lib/documents/operator-doc-http.ts","to":"lib/api/responses.ts","fromLayer":"domain","toLayer":"api"},
     {"from":"lib/dynamic-backgrounds/eligibility.ts","to":"lib/services/dangerous-content/chat-override.ts","fromLayer":"domain","toLayer":"orchestration"},
     {"from":"lib/embedding/builtin-refit-policy.ts","to":"lib/background-jobs/queue-service.ts","fromLayer":"domain","toLayer":"orchestration"},
@@ -241,21 +240,6 @@
     {"from":"lib/wardrobe/wearable-ref.ts","to":"lib/pascal/placeholders.ts","fromLayer":"domain","toLayer":"orchestration"}
   ],
   "appLeaf": [
-    {"from":"components/characters/optimizer/hooks/useCharacterOptimizer.ts","to":"app/aurora/[id]/hooks/useCharacterAutosave.ts"},
-    {"from":"components/characters/optimizer/hooks/useCharacterOptimizer.ts","to":"app/aurora/[id]/types.ts"},
-    {"from":"components/characters/progressions/useCharacterProgressions.ts","to":"app/aurora/[id]/hooks/useCharacter.ts"},
-    {"from":"components/chat/RunToolModal.tsx","to":"app/salon/[id]/types.ts"},
-    {"from":"components/homepage/QuickActionsRow.tsx","to":"app/prospero/components/index.ts"},
-    {"from":"components/images/PhotoGalleryModal.tsx","to":"app/salon/[id]/components/SaveImageDialog.tsx"},
-    {"from":"components/images/PhotoGalleryModal.tsx","to":"app/salon/[id]/hooks/useChatGallery.ts"},
-    {"from":"components/item-browser/ItemImageViewer.tsx","to":"app/salon/[id]/components/SaveImageDialog.tsx"},
-    {"from":"components/layout/left-sidebar/sidebar-footer.tsx","to":"app/salon/[id]/components/DocumentPickerModal.tsx"},
-    {"from":"components/providers/qtap-link-provider.tsx","to":"app/salon/[id]/hooks/documentModeApi.ts"},
-    {"from":"components/terminal/TerminalEmbed.tsx","to":"app/salon/[id]/hooks/useTerminalMode.ts"},
-    {"from":"components/workspace/StandaloneDocumentView.tsx","to":"app/salon/[id]/components/DocumentPane.tsx"},
-    {"from":"components/workspace/StandaloneDocumentView.tsx","to":"app/salon/[id]/components/DocumentViewerPane.tsx"},
-    {"from":"components/workspace/StandaloneDocumentView.tsx","to":"app/salon/[id]/hooks/document-saver.ts"},
-    {"from":"components/workspace/StandaloneDocumentView.tsx","to":"app/salon/[id]/hooks/useDocumentMode.ts"},
     {"from":"components/workspace/TabView.tsx","to":"app/about/AboutView.tsx"},
     {"from":"components/workspace/TabView.tsx","to":"app/aurora/AuroraView.tsx"},
     {"from":"components/workspace/TabView.tsx","to":"app/aurora/[id]/CharacterPage.tsx"},
@@ -274,8 +258,7 @@
     {"from":"components/workspace/TabView.tsx","to":"app/scriptorium/ScriptoriumView.tsx"},
     {"from":"components/workspace/TabView.tsx","to":"app/search-replace/SearchReplaceView.tsx"},
     {"from":"components/workspace/TabView.tsx","to":"app/settings/SettingsView.tsx"},
-    {"from":"components/workspace/TabView.tsx","to":"app/settings/wizard/SettingsWizardView.tsx"},
-    {"from":"lib/documents/open-document-in-chat.ts","to":"app/salon/[id]/hooks/documentModeApi.ts"}
+    {"from":"components/workspace/TabView.tsx","to":"app/settings/wizard/SettingsWizardView.tsx"}
   ],
   "staticCycles": [
     ["components/alert-dialog.tsx","components/prompt-dialog.tsx","components/ui/BaseModal.tsx","lib/alert.tsx"],

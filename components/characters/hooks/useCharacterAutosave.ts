@@ -20,7 +20,7 @@
  * text fields, which are `physicalDescription.<field>` — that record is sent
  * whole, merged over the stored one (its id is the server's).
  *
- * @module app/aurora/[id]/hooks/useCharacterAutosave
+ * @module components/characters/hooks/useCharacterAutosave
  */
 
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'

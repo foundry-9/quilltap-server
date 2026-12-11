@@ -7,7 +7,7 @@
  * and the body is the Scriptorium's `DocumentViewer`, which reads the bytes
  * from the store itself. Nothing here writes, so nothing autosaves.
  *
- * @module app/salon/[id]/components/DocumentViewerPane
+ * @module components/chat/DocumentViewerPane
  */
 
 import { Icon } from '@/components/ui/icon'

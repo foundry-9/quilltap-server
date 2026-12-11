@@ -17,8 +17,8 @@ import {
   PHYSICAL_TEXT_FIELDS,
   mergePhysicalDescription,
   type PhysicalTextField,
-} from '@/app/aurora/[id]/hooks/useCharacterAutosave';
-import type { CharacterPhysicalDescription } from '@/app/aurora/[id]/types';
+} from '@/components/characters/hooks/useCharacterAutosave';
+import type { CharacterPhysicalDescription } from '@/components/characters/types';
 import { errorSentence } from '@/lib/api/contract/errors';
 
 const isPhysicalTextField = (key: string): key is PhysicalTextField =>

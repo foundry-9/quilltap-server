@@ -14,7 +14,7 @@ import { renderWithQuery } from '../../../helpers/renderWithQuery'
 import { FilesView } from '@/app/files/FilesView'
 import { DocumentStoreDetailView } from '@/app/scriptorium/[id]/DocumentStoreDetailView'
 import { FilesCard } from '@/app/prospero/[id]/components/FilesCard'
-import DocumentPickerModal from '@/app/salon/[id]/components/DocumentPickerModal'
+import DocumentPickerModal from '@/components/chat/DocumentPickerModal'
 
 jest.mock('@/lib/toast', () => ({ showErrorToast: jest.fn(), showSuccessToast: jest.fn() }))
 jest.mock('@/lib/alert', () => ({ showConfirmation: jest.fn(async () => true) }))

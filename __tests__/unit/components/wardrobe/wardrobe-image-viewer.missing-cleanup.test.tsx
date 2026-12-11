@@ -23,7 +23,7 @@ jest.mock('@/lib/toast', () => ({
   showErrorToast: jest.fn(),
   showSuccessToast: jest.fn(),
 }))
-jest.mock('@/app/salon/[id]/components/SaveImageDialog', () => ({
+jest.mock('@/components/chat/SaveImageDialog', () => ({
   SaveImageDialog: () => null,
 }))
 

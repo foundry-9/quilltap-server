@@ -449,3 +449,19 @@ Departures:
 - §6's "1 `appLeaf`" for this phase was the PATCH schema's, which S9.P5 already removed.
 - Test edits are import and `jest.mock` paths only: 4 icon tests, 6 theme-editor tests, `theme-dom-features.test.ts`, 2 search tests, 5 `ParticipantData` tests, the homepage components test, 3 `use-patch-chat` mocks and the moved `use-patch-chat` test.
 - No module in the CLI's generated core or theme engine changed.
+
+### Phase 7 (S10.P7), 2026-12-11
+
+Landed as §5.3's app-leaf row describes. 21 files moved with `git mv`, `'use client'` and file names kept: the 14 `app/` files that `components/` or `lib/` imported (`CreateProjectDialog` standing for the Prospero barrel), the 6 `app/` files those imported in turn (moving a file without them would have been a new `appLeaf` line), and `lib/documents/open-document-in-chat.ts`, the move S10.P6 left here. `appLeaf` lost 16 lines (35 → 19) and `layer` lost the last line whose target was ui (238 → 237); `staticCycles` (7) and `lazyCycleDodges` (23) are unchanged. No move added an edge or a cycle, and nothing was re-exported from an old path. The 19 `appLeaf` lines left are all `components/workspace/TabView.tsx`'s view imports, Phase 8's.
+
+- **Salon** → `components/chat/`: `types.ts`; `SaveImageDialog`, `DocumentPickerModal`, `DocumentPane`, `DocumentViewerPane`, and with the pane `DocumentGutter`, `DocumentChangeTracker`, `DocumentFocusPlugin`, `markdown-source-lines.ts` and `document-editor-kind.ts`. → `components/chat/hooks/`: `useChatGallery`, `useTerminalMode` (with `terminalModeApi`), `useDocumentMode`, `documentModeApi`, `document-saver`.
+- **Character page** → `components/characters/`: `types.ts`, and `hooks/useCharacter.ts`, `hooks/useCharacterAutosave.ts`.
+- **Prospero** → `components/projects/CreateProjectDialog.tsx`. Only the dialog moved: `QuickActionsRow` imports it directly, and `app/prospero/components/index.ts` re-exports it for `ProsperoView` beside `ProjectCard` and `ProjectsGrid`, which stay. `app/salon/[id]/hooks/index.ts` likewise re-exports `useChatGallery` from its new home.
+- **S10.P6's held move.** With `documentModeApi.ts` out of `app/`, `open-document-in-chat.ts` went to `lib/hooks/` under its own name; its `layer` and `appLeaf` lines both went, and its two importers (`qtap-link-provider.tsx`, `use-open-document-from-search.ts`) and the test's `jest.mock` followed.
+- The `RunToolModal` type had already moved: S9.P8 part 6 put `AvailableTool` in `lib/api/contract/responses/tools.ts` and deleted its `appLeaf` line. `RunToolModal`'s remaining `app/` import (`Participant`) went with the Salon's `types.ts`. So §6's 17 for this phase is 16 here.
+
+Departures:
+
+- Test edits are import and `jest.mock` paths only, in 36 test files, plus the path-keyed lists of three grep-tests (`utility-chokepoints.test.ts`, four keys; `default-pick-chokepoint.test.ts`, one; `client-action-literals.test.ts`, one) and of `scripts/check-modal-shell.mjs` (two). `homepage-components.test.tsx` mocked the Prospero barrel, which `QuickActionsRow` no longer imports, so its mock names the dialog's new path. No test file moved: the tests of the moved files are under `__tests__/unit/app/`, not beside them, and stay there.
+- Moved files that imported each other by a relative path keep doing so; `app/` files that imported a moved file by `./` or `../` now use `@/components/…`. The `@module` tags in the moved files name their new paths.
+- `DDL.md`, `rules/frontend.md` and `rules/themes.md` name the new paths. `DEAD_CODE_REPORT.md`, changelog history and the other specs keep the old ones as records of their day.

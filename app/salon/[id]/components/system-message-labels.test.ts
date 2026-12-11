@@ -5,7 +5,7 @@ import {
   getAnnouncementSenderName,
   getSystemKindDisplayLabel,
 } from './system-message-labels'
-import type { Message } from '../types'
+import type { Message } from '@/components/chat/types'
 
 function ann(
   systemSender: NonNullable<Message['systemSender']>,

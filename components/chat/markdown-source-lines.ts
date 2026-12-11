@@ -11,7 +11,7 @@
  * makes is the one the target line belongs to, because a line that continues
  * a list or a code block lands in the block already open.
  *
- * @module app/salon/[id]/components/markdown-source-lines
+ * @module components/chat/markdown-source-lines
  */
 
 import { createEditor, $getRoot, type Klass, type LexicalNode } from 'lexical'

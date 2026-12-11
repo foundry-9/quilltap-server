@@ -14,7 +14,7 @@ import {
 } from '@/lib/hooks/use-open-document-from-search'
 import { useWorkspaceOptional } from '@/components/providers/workspace-provider'
 import { usePathname, useRouter } from 'next/navigation'
-import { openDocumentInChat } from '@/lib/documents/open-document-in-chat'
+import { openDocumentInChat } from '@/lib/hooks/open-document-in-chat'
 import type { DocumentSearchResultItem } from '@/lib/schemas/search.types'
 import type { WorkspaceState } from '@/lib/workspace/types'
 
@@ -27,7 +27,7 @@ jest.mock('@/components/providers/workspace-provider', () => ({
   useWorkspaceOptional: jest.fn(),
 }))
 
-jest.mock('@/lib/documents/open-document-in-chat', () => ({
+jest.mock('@/lib/hooks/open-document-in-chat', () => ({
   openDocumentInChat: jest.fn(),
 }))
 

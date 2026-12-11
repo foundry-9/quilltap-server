@@ -7,7 +7,7 @@
 import React, { useState } from 'react'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { clickBackdrop } from '@/__tests__/helpers/dialog-draft'
-import { CreateProjectDialog } from '@/app/prospero/components/CreateProjectDialog'
+import { CreateProjectDialog } from '@/components/projects/CreateProjectDialog'
 
 function Host() {
   const [open, setOpen] = useState(false)

@@ -19,10 +19,10 @@
  * silent alternative is standalone Document Mode
  * (`document-standalone` / `/api/v1/documents`), which touches no chat at all.
  *
- * @module lib/documents/open-document-in-chat
+ * @module lib/hooks/open-document-in-chat
  */
 
-import { openDocumentForChat } from '@/app/salon/[id]/hooks/documentModeApi'
+import { openDocumentForChat } from '@/components/chat/hooks/documentModeApi'
 import type { TabKind } from '@/lib/workspace/types'
 
 /** Scope of the document being opened, as the chat API understands it. */

@@ -12,7 +12,7 @@
  * connection profiles and the user-controlled characters for the partner
  * picker), shared with every other surface that reads them.
  *
- * @module app/aurora/[id]/hooks/useCharacter
+ * @module components/characters/hooks/useCharacter
  */
 
 import { useCallback } from 'react'

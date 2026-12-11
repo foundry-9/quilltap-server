@@ -9,7 +9,7 @@
  */
 
 import type { AutosaveEngine } from '@/lib/autosave/autosave-engine'
-import { useAutosaveStatus } from '../hooks/useCharacterAutosave'
+import { useAutosaveStatus } from '@/components/characters/hooks/useCharacterAutosave'
 
 export function SaveStatusChip({ engine }: { engine: AutosaveEngine }) {
   const status = useAutosaveStatus(engine)

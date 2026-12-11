@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { BaseModal } from '@/components/ui/BaseModal'
-import { UserControlledCharacter } from '../types'
+import { UserControlledCharacter } from '@/components/characters/types'
 
 interface ReverseUserDialogProps {
   /** User-controlled characters to choose from (already excludes the current character). */

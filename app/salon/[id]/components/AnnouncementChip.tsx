@@ -14,7 +14,7 @@ import {
   getAnnouncementOutcomeState,
   getAnnouncementAccentClasses,
 } from './system-message-labels'
-import type { Message } from '../types'
+import type { Message } from '@/components/chat/types'
 import { resolveWhisperTargetLabel } from '../whisper-visibility'
 
 /**

@@ -28,7 +28,7 @@
 import { useState } from 'react'
 import { useQueryClient, type QueryKey } from '@tanstack/react-query'
 import { FullScreenImageViewer } from '@/components/images/FullScreenImageViewer'
-import { SaveImageDialog } from '@/app/salon/[id]/components/SaveImageDialog'
+import { SaveImageDialog } from '@/components/chat/SaveImageDialog'
 import { downloadImageUrl } from '@/lib/download-utils'
 import { copyImageToClipboard } from '@/lib/clipboard-utils'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'

@@ -7,8 +7,8 @@ import {
   buildCharacterPatch,
   mergePhysicalDescription,
   validateCharacterDraft,
-} from '@/app/aurora/[id]/hooks/useCharacterAutosave'
-import type { Character } from '@/app/aurora/[id]/types'
+} from '@/components/characters/hooks/useCharacterAutosave'
+import type { Character } from '@/components/characters/types'
 
 const stored: Character = {
   id: 'c1',

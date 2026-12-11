@@ -32,7 +32,7 @@ jest.mock('@/components/images/ImageDetailModal', () => ({
   default: () => <div>ImageDetailModal</div>,
 }))
 
-jest.mock('@/app/salon/[id]/components/SaveImageDialog', () => ({
+jest.mock('@/components/chat/SaveImageDialog', () => ({
   __esModule: true,
   SaveImageDialog: ({ target }: { target: { kind: string; fileId: string } }) => (
     <div data-testid="save-image-dialog" data-kind={target.kind} data-file-id={target.fileId}>

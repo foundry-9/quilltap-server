@@ -13,7 +13,7 @@ import { renderHook, act } from '@testing-library/react'
 
 import { useSSEStreaming, type StorytellerStreamEvent } from '@/app/salon/[id]/hooks/useSSEStreaming'
 import type { GreenRoomEvent } from '@/lib/chat/stream-frames'
-import type { Message } from '@/app/salon/[id]/types'
+import type { Message } from '@/components/chat/types'
 import { showErrorToast, showWarningToast } from '@/lib/toast'
 import { notifyQueueChange } from '@/components/layout/queue-status-badges'
 import { loadFrameStream, sseText, type GoldenStream } from '../../helpers/salon-stream-golden'

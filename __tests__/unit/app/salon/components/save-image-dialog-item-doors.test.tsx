@@ -6,7 +6,7 @@
  */
 
 import React from 'react'
-import { SaveImageDialog, type SaveImageTarget } from '@/app/salon/[id]/components/SaveImageDialog'
+import { SaveImageDialog, type SaveImageTarget } from '@/components/chat/SaveImageDialog'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { renderWithQuery } from '../../../../helpers/renderWithQuery'
 

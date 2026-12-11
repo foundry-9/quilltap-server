@@ -1,4 +1,4 @@
-import type { Message } from './types'
+import type { Message } from '@/components/chat/types'
 import { readToolAnchorOffset } from './intersperse-tool-messages'
 
 /**

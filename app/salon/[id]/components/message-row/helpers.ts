@@ -2,7 +2,7 @@
  * Shared helpers for the MessageRow subcomponents.
  */
 
-import type { Message } from '../../types'
+import type { Message } from '@/components/chat/types'
 import type { ParticipantData } from '@/lib/chat/turn-manager/types'
 import { diagramStyleOrDefault, type DiagramStyle } from '@/lib/markdown/diagrams'
 

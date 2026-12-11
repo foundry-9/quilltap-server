@@ -13,7 +13,7 @@ import { useOpenTasksQueueAction } from '@/components/tools/tasks-queue/hooks/us
 import type { ParticipantData } from '@/lib/chat/turn-manager/types'
 import type { ChatParticipantBase } from '@/lib/schemas/types'
 import type { TurnState } from '@/lib/chat/turn-manager'
-import type { Chat } from '../types'
+import type { Chat } from '@/components/chat/types'
 import type { ChatTurnMode, TurnPosition } from '@/lib/schemas/storyteller.types'
 import { resolveChatSettingWithInherited } from '@/lib/settings/chat-ladder'
 

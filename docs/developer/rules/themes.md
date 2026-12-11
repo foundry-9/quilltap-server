@@ -52,7 +52,7 @@ Read before changing anything under `lib/themes/`, `themes/bundled/`, `app/style
 
 ## The code editor
 
-**Highlighted source is edited only in `components/code-editor/`** (Lexical plain text + `@lexical/code-prism`, JSON and CSS): the theme editor's CSS section and Document Mode's `.json` / `.css` branch (`app/salon/[id]/components/document-editor-kind.ts`, textarea past 100,000 characters) both use it. It must hand back exactly the bytes it was given — tabs, line endings, final newline — emit nothing on open, own its text and emit debounced changes (no per-keystroke whole-document state). Never add a second highlighting editor beside it.
+**Highlighted source is edited only in `components/code-editor/`** (Lexical plain text + `@lexical/code-prism`, JSON and CSS): the theme editor's CSS section and Document Mode's `.json` / `.css` branch (`components/chat/document-editor-kind.ts`, textarea past 100,000 characters) both use it. It must hand back exactly the bytes it was given — tabs, line endings, final newline — emit nothing on open, own its text and emit debounced changes (no per-keystroke whole-document state). Never add a second highlighting editor beside it.
 
 ## Specimens and the inspector
 

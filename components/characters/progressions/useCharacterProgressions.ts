@@ -27,7 +27,7 @@ import { queryKeys } from '@/lib/query/keys'
 import { parseProgressions } from '@/lib/progressions/engine'
 import { PROGRESSIONS_METADATA_KEY, type Progression } from '@/lib/progressions/schema'
 import { slugify } from '@/lib/utils/slug'
-import { useCharacter } from '@/app/aurora/[id]/hooks/useCharacter'
+import { useCharacter } from '@/components/characters/hooks/useCharacter'
 
 export interface UseCharacterProgressionsResult {
   /** The character's valid progressions, keyed by id. Malformed entries are dropped. */

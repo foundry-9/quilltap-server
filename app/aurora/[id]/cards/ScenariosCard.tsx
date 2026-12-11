@@ -23,7 +23,7 @@ import { placeholderFromHint } from '@/components/characters/fields/MarkdownFiel
 import { showSuccessToast } from '@/lib/toast'
 import { SectionCard } from '../components/SectionCard'
 import { useCharacterPage } from '../CharacterPageContext'
-import type { CharacterScenario } from '../types'
+import type { CharacterScenario } from '@/components/characters/types'
 import { errorSentence } from '@/lib/api/contract/errors'
 
 async function scenarioRequest(

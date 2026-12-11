@@ -6,7 +6,7 @@ import { useState, useCallback, useEffect, useRef } from 'react';
 import { Terminal } from './Terminal';
 import { useTerminalSession } from '@/hooks/useTerminalSession';
 import { showErrorToast } from '@/lib/toast';
-import { useTerminalModeContext } from '@/app/salon/[id]/hooks/useTerminalMode';
+import { useTerminalModeContext } from '@/components/chat/hooks/useTerminalMode';
 import { useWorkspaceOptional } from '@/components/providers/workspace-provider';
 import { useWorkspaceTabId } from '@/components/workspace/workspace-tab-context';
 

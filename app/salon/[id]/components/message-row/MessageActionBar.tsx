@@ -6,7 +6,7 @@ import { formatMessageTime } from '@/lib/format-time'
 import { TokenBadge } from '@/components/chat/TokenBadge'
 import { ConfirmationBadge } from './ConfirmationBadge'
 import { getImageAttachments } from './helpers'
-import type { Message, TokenDisplaySettings } from '../../types'
+import type { Message, TokenDisplaySettings } from '@/components/chat/types'
 import type { ParticipantData } from '@/lib/chat/turn-manager/types'
 
 interface MessageActionBarProps {

@@ -5,7 +5,7 @@
  * Pure and client-safe.
  */
 
-import type { Message } from './types'
+import type { Message } from '@/components/chat/types'
 import { errorSentence } from '@/lib/api/contract/errors'
 
 /** The endpoint that re-rolls an assistant line on the uncensored desk, narrated. */

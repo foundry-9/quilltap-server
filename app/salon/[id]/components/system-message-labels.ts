@@ -1,4 +1,4 @@
-import type { Message } from '../types'
+import type { Message } from '@/components/chat/types'
 import { staffDisplayName } from '@/lib/chat/staff-display-names'
 import { isEstablishedFactAnnouncement } from '@/lib/chat/established-fact'
 import { formatValue } from '@/lib/pascal/expressions'

@@ -6,7 +6,7 @@
  * it without rendering anything.
  */
 
-import type { Message } from '../types'
+import type { Message } from '@/components/chat/types'
 import type { StorytellerBid, StorytellerRound } from '@/lib/schemas/storyteller.types'
 import type { DoneFrame, PostedFrame } from '@/lib/chat/stream-frames'
 

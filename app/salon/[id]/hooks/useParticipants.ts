@@ -9,7 +9,7 @@ import {
   isGroupChat as isGroupChatOf,
   isAllLLMChat,
 } from '@/lib/chat/turn-manager'
-import type { Chat, Participant, CharacterData, Message } from '../types'
+import type { Chat, Participant, CharacterData, Message } from '@/components/chat/types'
 import { compareTitles } from '@/lib/utils/title-sort'
 
 interface UseParticipantsParams {

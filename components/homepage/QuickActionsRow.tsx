@@ -11,7 +11,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { Icon } from '@/components/ui/icon'
-import { CreateProjectDialog } from '@/app/prospero/components'
+import { CreateProjectDialog } from '@/components/projects/CreateProjectDialog'
 import { useCreateProject } from '@/lib/hooks/use-projects'
 
 export function QuickActionsRow() {

@@ -24,7 +24,7 @@ import { useCallback, useRef, useState } from 'react'
 import { parseCarinaQuery } from '@/lib/chat/carina-parser'
 import { showErrorToast } from '@/lib/toast'
 import type { ImpersonationVoiceMode } from '@/lib/schemas/settings.types'
-import type { AttachedFile, PendingToolResult } from '../types'
+import type { AttachedFile, PendingToolResult } from '@/components/chat/types'
 import { errorSentence } from '@/lib/api/contract/errors'
 
 /** The minimum a gate decision needs to know about the speaking seat. */

@@ -28,7 +28,7 @@ import { DeleteConfirmPopover } from '@/components/ui/DeleteConfirmPopover'
 import { SectionCard } from '../components/SectionCard'
 import { useMarkdownBinding, useTextBinding } from '../components/autosave-bindings'
 import { useCharacterPage } from '../CharacterPageContext'
-import { PHYSICAL_KEY_PREFIX, mergePhysicalDescription } from '../hooks/useCharacterAutosave'
+import { PHYSICAL_KEY_PREFIX, mergePhysicalDescription } from '@/components/characters/hooks/useCharacterAutosave'
 import type { CharacterResponse } from '@/lib/api/contract/responses/characters'
 
 interface PromptVariant {

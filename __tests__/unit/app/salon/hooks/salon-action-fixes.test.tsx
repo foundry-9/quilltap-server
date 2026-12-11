@@ -28,7 +28,7 @@ jest.mock('@/lib/realtime/client', () => ({
   subscribeRealtimeStatus: () => () => {},
   getRealtimeStatus: () => 'connected',
 }))
-jest.mock('@/app/salon/[id]/hooks/terminalModeApi', () => ({
+jest.mock('@/components/chat/hooks/terminalModeApi', () => ({
   getTerminalSession: jest.fn(async (id: string) => ({ id, exitedAt: null })),
   isLiveSession: () => true,
   killTerminalSessionApi: jest.fn(),
@@ -41,11 +41,11 @@ import { useMessageActions } from '@/app/salon/[id]/hooks/useMessageActions'
 import { useChatData } from '@/app/salon/[id]/hooks/useChatData'
 import { useTurnManagement } from '@/app/salon/[id]/hooks/useTurnManagement'
 import { useImpersonation } from '@/app/salon/[id]/hooks/useImpersonation'
-import { useTerminalMode } from '@/app/salon/[id]/hooks/useTerminalMode'
+import { useTerminalMode } from '@/components/chat/hooks/useTerminalMode'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { showConfirmation } from '@/lib/alert'
 import type { SwipeState } from '@/app/salon/[id]/hooks/useChatData'
-import type { Chat, Message, ChatSettings } from '@/app/salon/[id]/types'
+import type { Chat, Message, ChatSettings } from '@/components/chat/types'
 
 const fetchMock = global.fetch as jest.Mock
 

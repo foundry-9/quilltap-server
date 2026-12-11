@@ -8,7 +8,7 @@
  *
  * Scriptorium Phase 3.5
  *
- * @module app/salon/[id]/components/DocumentPane
+ * @module components/chat/DocumentPane
  */
 
 import { useRef, useState, useCallback, useMemo, useEffect, useLayoutEffect } from 'react'
@@ -47,8 +47,8 @@ import { showSuccessToast } from '@/lib/toast'
 import { useWorkspaceTabId } from '@/components/workspace/workspace-tab-context'
 import { activateOnKey } from '@/components/ui/activate-on-key'
 import { CodeEditor, type CodeEditorHandle } from '@/components/code-editor'
-import type { ActiveDocument, DocumentMode, FocusRequest } from '../hooks/useDocumentMode'
-import type { DocumentChangeOrigin } from '../hooks/document-saver'
+import type { ActiveDocument, DocumentMode, FocusRequest } from './hooks/useDocumentMode'
+import type { DocumentChangeOrigin } from './hooks/document-saver'
 import { documentEditorKind, documentTypeLabel, focusLineInText } from './document-editor-kind'
 import { DOCUMENT_EDITOR_NODES, frontmatterLineCount } from './markdown-source-lines'
 

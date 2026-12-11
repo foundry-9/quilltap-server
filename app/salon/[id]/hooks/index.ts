@@ -24,5 +24,5 @@ export type { ImpersonationVoiceState, RehearsalSeat, RehearsalTarget } from './
 export { useChatControls } from './useChatControls'
 export { useSSEStreaming } from './useSSEStreaming'
 export type { PendingToolCall, ToolExecutionStatus, ResponseStatus } from './useSSEStreaming'
-export { useChatGallery } from './useChatGallery'
-export type { ChatGalleryEntry, ChatGallerySource, ChatGalleryResponse } from './useChatGallery'
+export { useChatGallery } from '@/components/chat/hooks/useChatGallery'
+export type { ChatGalleryEntry, ChatGallerySource, ChatGalleryResponse } from '@/components/chat/hooks/useChatGallery'
