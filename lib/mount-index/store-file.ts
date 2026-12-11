@@ -47,6 +47,7 @@ import { enqueueEmbeddingJobsForMountPoint } from './embedding-scheduler';
 import { resolveUniqueRelativePath } from '@/lib/file-storage/bridge-path-helpers';
 import { guardStoreWrite } from './store-write-guard';
 import { isJobChild } from '@/lib/process/runtime';
+import { processSingleton } from '@/lib/utils/process-singleton';
 
 const logger = createServiceLogger('MountIndex:StoreFile');
 
@@ -55,9 +56,11 @@ const logger = createServiceLogger('MountIndex:StoreFile');
  * `resolveUniqueRelativePath` only checks; without this, two concurrent writes
  * aiming at the same free path (two pictures of one item in the same second)
  * would both pick it, and the second `linkBlobContent` would re-point the
- * first's link. Parent-process only, like every caller of this module.
+ * first's link. Parent-process only, like every caller of this module; one
+ * set per process, since the routes and the bridges may each hold a bundle
+ * copy of this module.
  */
-const reservedBlobPaths = new Set<string>();
+const reservedBlobPaths = processSingleton('mount-index.storeFile.reservedBlobPaths', () => new Set<string>());
 
 function reservationKey(mountPointId: string, relativePath: string): string {
   return `${mountPointId}:${relativePath}`;

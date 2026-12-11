@@ -1,6 +1,6 @@
 # Refactor 4.17 — Server layering and process state
 
-**Status:** In progress (Phases 1–2 landed 2026-12-07, Phase 3 on 2026-12-11). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Names six layers for the tree and holds them with a ratchet that can only shrink; breaks the 37-file repository / document-store import cycle and detaches the UI from the server code; puts process-wide state, the "am I the job child" question and the start-up sequence each behind one door. Fixes #474 and #475.
+**Status:** In progress (Phases 1–2 landed 2026-12-07, Phases 3 and 4 on 2026-12-11). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Names six layers for the tree and holds them with a ratchet that can only shrink; breaks the 37-file repository / document-store import cycle and detaches the UI from the server code; puts process-wide state, the "am I the job child" question and the start-up sequence each behind one door. Fixes #474 and #475.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -64,6 +64,7 @@ The 37-file cycle has one hub: `lib/repositories/factory.ts` statically imports 
 **Traced, not reproduced** (each gets a failing test before its fix; strike it if the test passes on `HEAD`):
 
 - Per-copy locks that are not shared: `lib/mount-index/store-file.ts` `reservedBlobPaths`, `lib/mount-index/sync/index.ts` `inFlight`, `lib/services/chat-message/compression-cache.service.ts` `persistLocks`, `lib/themes/drafts/operations.ts` `queues`, `lib/themes/drafts/service.ts` `createChain`, `lib/services/dangerous-content/refusal-ledger.ts` `switchChecks`, `lib/embedding/reapply-profile.ts` `inFlight`.
+  - Phase 4 (2026-12-11): the two-copy tests for `reservedBlobPaths`, `sync` `inFlight` and `reapply-profile` `inFlight` failed on `HEAD`, so none is struck. `persistLocks`, `queues`, `createChain` and `switchChecks` were already on `createKeyedLock` (shared-utilities Phase 3) when Phase 4 began; `keyed-lock.test.ts`'s two-copy case covers them, and they got no test of their own.
 - Module duplication in a production (`standalone`) build was not inspected. The conversions are correct either way.
 
 ## 5. Design
@@ -392,3 +393,29 @@ Departures:
 - Not moved, as allowed: six comments in five files that name the variable, and `child-entry.ts`'s refusal message (`… without QUILLTAP_JOB_CHILD=1 …`), a string.
 - No module in the CLI's generated core is among the 51 files; no bundle changed.
 - The CLAUDE.md row for `platform.md` now names the runtime role too (§5.11), and the rules index (`docs/developer/rules/README.md`) lists the section. That index does not list Phase 2's "Layers" section; left as found.
+
+### Phase 4 (S10.P4), 2026-12-11
+
+Landed as §5.4 describes: `architecture/module-state-allowlist.json`, `__tests__/unit/architecture/module-state.test.ts` and its detector `__tests__/helpers/module-state.ts` (the TypeScript compiler API over the shared walker; the ui layer comes from `layers.json`), and "Process-wide state" in `platform.md`. Re-inventoried on `HEAD`: 63 items in 47 files (the spec counted 71 in 50; Phase 1 and shared-utilities Phases 3–4 had converted the rest). Nine converted, 54 listed in 39 files: `memo-cache` 18, `per-copy-by-design` 11, `constant-after-init` 9, `job-child-only` 8, `already-process-wide` 8, `owned-by` none.
+
+Conversions:
+
+- Through `processSingleton`: `file-storage/watcher.ts` `watcher` and `pendingUnlinks` (one `file-storage.watcher` object), `mount-index/store-file.ts` `reservedBlobPaths`, `mount-index/sync/index.ts` `inFlight`, `compression-cache.service.ts` `compressionCache`, `scriptorium/cold-chunk-reembed.ts` `lastScanAt`.
+- Onto `createKeyedLock('embedding.reapplyProfile')` with one constant key: `embedding/reapply-profile.ts` `inFlight`, a hand-rolled single-key queue with the helper's semantics (the next pass runs after a failed one).
+- Already converted before this phase, by shared-utilities Phase 3: `persistLocks`, `queues`, `createChain`, `switchChecks`. `keyed-lock.test.ts` ("two module copies and two locks of one name share a lock") covers them.
+
+Two-copy tests, each run on `HEAD` first: `store-file-process-wide.test.ts` (a write through a second copy took the path the first had reserved), `sync/sync-process-wide.test.ts` (a run through a second copy was not refused while one was in flight) and `reapply-profile-process-wide.test.ts` (a pass through a second copy started while one was waiting for the connection) all failed, so §4 strikes none of them.
+
+Departures:
+
+- **Two items beyond the Phase-4 row, converted with failing-first tests, because no allowlist reason was true of them.** `lib/plugins/route-loader.ts` `pluginRouteRegistry`: the loader registers plugin API routes in the copy that runs a load, and `/api/plugin-routes/[...path]` looks them up through its own copy, so a route bundle could find none (`route-loader-process-wide.test.ts` failed on `HEAD`). No bundled plugin declares API routes, so only a third-party plugin's would 404. `lib/plugins/loader.ts` `providerViews`: the views are compared by identity with `state.active`, a `processSingleton`; a reload through another copy made a second view of a provider whose module carries an undeclared part, counted the first as departed, and called the plugin's `dispose()` while it stayed loaded (`loader-provider-views-process-wide.test.ts` failed on `HEAD`). Settled point 7 converts only locks, single-flights, debounces and watchers; these two convert because the alternative was a false reason.
+- **`help/help-doc-sync.ts` `reconcilePromise` is listed, not converted** (`per-copy-by-design`), as the coordinator decided in shared-utilities Phase 4: a once-and-keep memo that retries after a failure, whose copy per bundle costs at most one extra reconcile, and whose test takes a fresh module per case.
+- `compressionCache` is not a lock but a cache the routes and maintenance invalidate; §5.4's Phase-4 row lists it, and it went through `processSingleton`, not `createCache`, so its keys, entries and size reads stay as they were.
+- `startup/plugin-initialization.ts` no longer has `initializationPromise` or `initialized`: the plugin-contract spec (S1.P4) moved them into the loader's `processSingleton`. No `owned-by` entry was needed.
+- The detector counts a mutated object literal (`child-entry.ts` `state`, `markdown-renderer.service.ts` `cachedProcessors`, the route table) as well as the kinds §5.4 names; mutation is judged by name within the file, so a local of the same name that is mutated would count (none does today). Not counted: typed-array scratch buffers (`float32-conversion.ts`), `AsyncLocalStorage` instances, class static fields and state inside an IIFE.
+- No existing test was edited.
+
+Findings, not acted on:
+
+- Seven top-level `AsyncLocalStorage` instances (`activity-registry.ts`, `autonomous-run-context.ts`, `child-repositories-proxy.ts`, `job-folder-cache.ts`, `strict-failures.ts`, `dry-scope.ts`, `round-context.ts`) are one per copy. A scope entered through one copy is invisible to `getStore()` in another; this matters only where one call chain crosses copies (a callback held in a process-wide registry). Traced, not reproduced.
+- `lib/tools/registry.ts` `getToolRegistry` has no caller outside its index; listed as `constant-after-init`, and a dead-code candidate.

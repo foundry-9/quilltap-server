@@ -376,8 +376,13 @@ const PROVIDER_PARTS = [
   ['embedding', 'EMBEDDING_PROVIDER'],
 ] as const;
 
-/** Each contract-1 provider export's registry view, so a reload hands over the same object. */
-const providerViews = new WeakMap<object, ProviderPlugin>();
+/**
+ * Each contract-1 provider export's registry view, so a reload hands over the
+ * same object. One map per process, like the loader's state: a reload through
+ * another bundle copy must find the view `state.active` holds, or it would
+ * count that view as departed and dispose it.
+ */
+const providerViews = processSingleton('plugins.loader.providerViews', () => new WeakMap<object, ProviderPlugin>());
 
 /**
  * A contract-1 provider export as the provider registry gets it: only the

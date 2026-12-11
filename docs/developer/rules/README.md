@@ -149,6 +149,7 @@ Read before adding a dependency or native module, changing the build, the standa
 - The filesystem boundary
 - Layers: the layer map and its ratchet (`architecture/`)
 - Runtime role: `lib/process/runtime.ts` (`isJobChild`, `hasParentChannel`, `jobChildEnvironment`)
+- Process-wide state: `processSingleton`, `architecture/module-state-allowlist.json` and its gate
 - Shared helpers (`lib/utils/`): `createKeyedLock`, `createSingleFlight`, `createCache`, `writeFileAtomic` (`lib/files/`), `getErrorMessage` and `toError` (`lib/error-utils.ts`), `sleepSync`
 - Next.js 16
 - Plugin on/off state

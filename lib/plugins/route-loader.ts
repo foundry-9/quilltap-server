@@ -8,6 +8,7 @@
 
 import { logger } from '@/lib/logger';
 import { getEnabledPluginsByCapability } from './registry';
+import { processSingleton } from '@/lib/utils/process-singleton';
 import type { LoadedPlugin } from './manifest-loader';
 import type { APIRoute } from '@/lib/schemas/plugin-manifest';
 import path from 'node:path';
@@ -48,13 +49,15 @@ export interface PluginRouteRegistry {
 // ============================================================================
 
 /**
- * Global plugin route registry instance
+ * Global plugin route registry instance, one per process: the loader fills it
+ * in the bundle copy that runs a plugin load, and `/api/plugin-routes/[...path]`
+ * reads it through its own copy.
  */
-const pluginRouteRegistry: PluginRouteRegistry = {
+const pluginRouteRegistry = processSingleton<PluginRouteRegistry>('plugins.routeRegistry', () => ({
   routes: new Map(),
   initialized: false,
   skipValidation: false,
-};
+}));
 
 // ============================================================================
 // PUBLIC API

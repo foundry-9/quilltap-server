@@ -15,6 +15,7 @@
 
 import { logger } from '@/lib/logger'
 import { createKeyedLock } from '@/lib/utils/keyed-lock'
+import { processSingleton } from '@/lib/utils/process-singleton'
 import {
   ContextCompressionResult,
   ContextCompressionOptions,
@@ -74,7 +75,12 @@ export interface AsyncCompressionOptions {
 // In-memory cache for compression results (fast path)
 // Key: cacheKey(chatId, participantId) = "chatId" for single-char or "chatId:participantId" for multi-char
 // Value: CompressionCacheEntry
-const compressionCache = new Map<string, CompressionCacheEntry>()
+// One per process: the finalizer that fills it and the routes and maintenance
+// that clear it may run through different bundle copies of this module.
+const compressionCache = processSingleton(
+  'chat-message.compression-cache.entries',
+  () => new Map<string, CompressionCacheEntry>(),
+)
 
 // Per-chat persistence lock. Serializes load-modify-save of `chat.compressionCache`
 // so two finalizers writing different participantId keys can't clobber each other.

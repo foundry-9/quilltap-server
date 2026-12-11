@@ -33,6 +33,7 @@ import {
   type RecursiveWatcher,
 } from '@/lib/files/recursive-watcher';
 import { stat } from 'fs/promises';
+import { processSingleton } from '@/lib/utils/process-singleton';
 
 const logger = createLogger('file-storage:watcher');
 
@@ -40,14 +41,21 @@ const logger = createLogger('file-storage:watcher');
 // STATE
 // ============================================================================
 
-let watcher: RecursiveWatcher | null = null;
-
 /** Buffer for pending unlink events to detect file moves (unlink + add pair) */
 interface PendingUnlink {
   record: any;
   timer: NodeJS.Timeout;
 }
-const pendingUnlinks = new Map<string, PendingUnlink>();
+
+/**
+ * The running watcher and its pending unlinks, one per process: start-up
+ * starts the watcher in one bundle copy and the shutdown hook may stop it
+ * through another.
+ */
+const state = processSingleton('file-storage.watcher', () => ({
+  watcher: null as RecursiveWatcher | null,
+  pendingUnlinks: new Map<string, PendingUnlink>(),
+}));
 const PENDING_UNLINK_MS = 3000;
 
 // ============================================================================
@@ -207,11 +215,11 @@ async function handleFileAdd(filesDir: string, relativePath: string): Promise<vo
     const folderPath = deriveFolderPathFromStorageKey(relativePath);
 
     // Check pending unlinks for a SHA-256 match (file move: unlink + add)
-    for (const [oldKey, pending] of pendingUnlinks.entries()) {
+    for (const [oldKey, pending] of state.pendingUnlinks.entries()) {
       if (pending.record.sha256 === sha256) {
         // Found a match — this is a move, not a delete + create
         clearTimeout(pending.timer);
-        pendingUnlinks.delete(oldKey);
+        state.pendingUnlinks.delete(oldKey);
 
         await repos.files.update(pending.record.id, {
           storageKey: relativePath,
@@ -238,10 +246,10 @@ async function handleFileAdd(filesDir: string, relativePath: string): Promise<vo
     if (movedRecord) {
       // The record's old path may still be waiting out its deferred delete;
       // it has moved, so the delete must not land.
-      for (const [oldKey, pending] of pendingUnlinks.entries()) {
+      for (const [oldKey, pending] of state.pendingUnlinks.entries()) {
         if (pending.record.id === movedRecord.id) {
           clearTimeout(pending.timer);
-          pendingUnlinks.delete(oldKey);
+          state.pendingUnlinks.delete(oldKey);
         }
       }
       // Update existing record with new storageKey (file was moved on disk)
@@ -359,7 +367,7 @@ async function handleFileUnlink(relativePath: string): Promise<boolean> {
 
     // Defer the deletion — stash in pending buffer
     const timer = setTimeout(async () => {
-      pendingUnlinks.delete(relativePath);
+      state.pendingUnlinks.delete(relativePath);
       try {
         if (await dropRecordOfGoneFile(repos, existing, relativePath)) {
           logger.info('Deleted file record after on-disk removal (deferred)', {
@@ -376,7 +384,7 @@ async function handleFileUnlink(relativePath: string): Promise<boolean> {
       }
     }, PENDING_UNLINK_MS);
 
-    pendingUnlinks.set(relativePath, { record: existing, timer });
+    state.pendingUnlinks.set(relativePath, { record: existing, timer });
     return true;
   } catch (error) {
     logger.warn('Error handling file unlink event', {
@@ -473,7 +481,7 @@ async function snapshotFiles(filesDir: string): Promise<Map<string, PolledFile>>
  * Watches the files directory for changes and syncs with the database.
  */
 export function startWatcher(): void {
-  if (watcher) {
+  if (state.watcher) {
     logger.warn('File watcher already running, skipping start');
     return;
   }
@@ -483,7 +491,7 @@ export function startWatcher(): void {
   logger.info('Starting filesystem watcher', { filesDir });
 
   try {
-    watcher = createRecursiveWatcher({
+    state.watcher = createRecursiveWatcher({
       root: filesDir,
       normalize: toStorageKey,
       ignore: shouldIgnore,
@@ -506,7 +514,7 @@ export function startWatcher(): void {
 
   logger.info('Filesystem watcher started successfully', {
     filesDir,
-    polling: watcher.mode === 'polling',
+    polling: state.watcher.mode === 'polling',
   });
 }
 
@@ -523,18 +531,18 @@ export function startWatcher(): void {
 export async function stopWatcher(
   options: { flushPendingDeletes?: boolean } = {}
 ): Promise<void> {
-  if (!watcher) {
+  if (!state.watcher) {
     return;
   }
 
   logger.info('Stopping filesystem watcher');
 
-  watcher.close();
-  watcher = null;
+  state.watcher.close();
+  state.watcher = null;
 
-  const pending = Array.from(pendingUnlinks.entries());
+  const pending = Array.from(state.pendingUnlinks.entries());
   for (const [, entry] of pending) clearTimeout(entry.timer);
-  pendingUnlinks.clear();
+  state.pendingUnlinks.clear();
 
   if (options.flushPendingDeletes !== false && pending.length > 0) {
     const repos = await getRepos();

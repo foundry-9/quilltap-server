@@ -6,6 +6,12 @@
 
 > **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
 
+#### Process-wide state through processSingleton (S10.P4)
+
+- Fixed: state that must be one per server process was one per bundle copy of its module, so callers reaching a module through different bundles did not share it. Now shared: the `unique-suffix` path reservations in `storeMountFile` (two uploads to one free path through different routes could both take it), the document-store sync's one-run-per-store guard, the embedding profile re-apply queue (two passes could overlap), the file watcher and its pending deletes, the compression cache, the cold-chunk re-embed debounce, the plugin API route table (`/api/plugin-routes/...` could find no route the loader had registered), and the loader's provider views (a plugin reload through another bundle could call `dispose()` on a provider that stayed loaded).
+- Internal: new gate `__tests__/unit/architecture/module-state.test.ts` with `architecture/module-state-allowlist.json` (54 entries, each with a reason). Module-level mutable state in server code must go through `processSingleton` or a shared helper, or be listed. Detector in `__tests__/helpers/module-state.ts`. Five two-copy tests, each failing before its fix.
+- Docs: "Process-wide state" in `docs/developer/rules/platform.md`; §9 of `docs/developer/features/refactor-4-17-layering.md`.
+
 #### Typed API responses: the rest (S9.P8, part 6)
 
 - Changed: `GET /api/v1/system/api-schema` and the API.md reference name a response type for seven more operations: `DELETE /api/v1/chat-files/[id]`, `POST /api/v1/files?action=upload`, `DELETE /api/v1/files/[id]`, `POST /api/v1/images`, `GET /api/v1/llm-logs`, `DELETE /api/v1/messages/[id]` and `GET /api/v1/tools`. The registry now names 45 operations with 41 types. Nothing any route sends changed.

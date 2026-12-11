@@ -52,6 +52,7 @@ import { blobToFloat32, float32ToBlob, EMBEDDING_DIM_SQL } from '@/lib/embedding
 import { tableExists } from '@/lib/database/backends/sqlite/introspection'
 import type { EmbeddingProfile } from '@/lib/schemas/types'
 import { isJobChild } from '@/lib/process/runtime'
+import { createKeyedLock } from '@/lib/utils/keyed-lock'
 
 /** Rows read, rewritten and committed per step; the event loop gets a turn between steps. */
 const PAGE_SIZE = 500
@@ -327,21 +328,12 @@ export async function reapplyEmbeddingProfile(
       'reapplyEmbeddingProfile runs in the parent; the job child asks through host-RPC (reapplyEmbeddingProfile)',
     )
   }
-  const previous = inFlight
-  let release: () => void = () => {}
-  inFlight = new Promise<void>((resolve) => {
-    release = resolve
-  })
-  try {
-    await previous
-    return await reapplyOnParentConnections(profile)
-  } finally {
-    release()
-  }
+  return serialisePass(PASS_KEY, () => reapplyOnParentConnections(profile))
 }
 
-/** The pass in flight, if any: the next one waits for it. */
-let inFlight: Promise<void> = Promise.resolve()
+/** One pass at a time per process, whichever bundle copy starts it: the next waits for the one in flight. */
+const serialisePass = createKeyedLock('embedding.reapplyProfile')
+const PASS_KEY = 'pass'
 
 async function reapplyOnParentConnections(
   profile: EmbeddingProfile,

@@ -28,14 +28,15 @@
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { enqueueEmbeddingGenerate } from '@/lib/background-jobs/queue-service';
+import { processSingleton } from '@/lib/utils/process-singleton';
 
 const moduleLogger = logger.child({ module: 'scriptorium.cold-chunk-reembed' });
 
 /** Don't re-scan a chat's chunks more than once per window per process. */
 const DEBOUNCE_MS = 5 * 60 * 1000;
 
-/** chatId → epoch ms of the last scan kicked off for it. */
-const lastScanAt = new Map<string, number>();
+/** chatId → epoch ms of the last scan kicked off for it; one map per process, whichever bundle copy scans. */
+const lastScanAt = processSingleton('scriptorium.coldChunkReembed.lastScanAt', () => new Map<string, number>());
 
 /** Test hook: forget all debounce state. */
 export function _resetColdChunkReembedDebounceForTesting(): void {
