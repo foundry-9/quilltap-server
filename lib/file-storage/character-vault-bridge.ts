@@ -42,6 +42,7 @@ import { emitDocumentWritten } from '@/lib/mount-index/db-store-events';
 import { buildMountBlobStorageKey } from './mount-blob-key';
 import { sanitizeLeafName } from './bridge-path-helpers';
 import { writeStoreBlob, type StoredBlob } from './store-blob';
+import { isJobChild } from '@/lib/process/runtime';
 
 interface CharacterVaultTarget {
   mountPointId: string;
@@ -137,7 +138,7 @@ export async function writeCharacterAvatarToVault(
   // persisted into `files.create`; a buffered/synthetic id would dangle. Route
   // the whole write to the parent's RW connection via host-RPC and return the
   // real result. Mirrors `FileStorageManager.uploadFile`.
-  if (process.env.QUILLTAP_JOB_CHILD === '1') {
+  if (isJobChild()) {
     const { callHost } = await import('@/lib/background-jobs/child/host-rpc-client');
     return callHost<StoredBlob>('writeCharacterAvatarToVault', input);
   }

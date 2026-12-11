@@ -30,6 +30,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import type { ChatDangerClassificationPayload } from '../queue-service';
 import { getInstanceSettings } from '@/lib/instance-settings';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
+import { isJobChild } from '@/lib/process/runtime';
 
 const logger = createServiceLogger('ChatDangerClassificationHandler');
 
@@ -240,7 +241,7 @@ export async function handleChatDangerClassification(job: BackgroundJob): Promis
     dangerClassifiedAtMessageCount: finalMessageCount,
   }, verdict);
 
-  if (verdict && process.env.QUILLTAP_JOB_CHILD !== '1') {
+  if (verdict && !isJobChild()) {
     const { switched } = await maybeSwitchAfterClassification(payload.chatId, verdict);
     logger.debug('[ChatDangerClassification] Dangerous verdict applied in the parent', {
       jobId: job.id,

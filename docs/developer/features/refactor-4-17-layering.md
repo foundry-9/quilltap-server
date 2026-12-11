@@ -1,6 +1,6 @@
 # Refactor 4.17 — Server layering and process state
 
-**Status:** In progress (Phases 1–2 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Names six layers for the tree and holds them with a ratchet that can only shrink; breaks the 37-file repository / document-store import cycle and detaches the UI from the server code; puts process-wide state, the "am I the job child" question and the start-up sequence each behind one door. Fixes #474 and #475.
+**Status:** In progress (Phases 1–2 landed 2026-12-07, Phase 3 on 2026-12-11). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Names six layers for the tree and holds them with a ratchet that can only shrink; breaks the 37-file repository / document-store import cycle and detaches the UI from the server code; puts process-wide state, the "am I the job child" question and the start-up sequence each behind one door. Fixes #474 and #475.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -378,3 +378,17 @@ Departures:
 - Type-only imports count for the layer rule but not for cycles; a lazy import "closes a cycle" when its target reaches the importer through static edges. A baseline cycle with members gone fails naming them, so every fix is still a deletion.
 - ESLint gives a file one `no-restricted-imports` setting, from the last matching block, so the `@/app/**` block comes first and each layer block repeats `@/app/**`; `app/api/**` gets its own block; co-located tests and mocks under `lib/` are ignored, matching the walker; `ignores` paths escape glob characters (`[id]`, `(group)`).
 - The CLAUDE.md row for `platform.md` names the server layers (§5.11); the other three sections it lists arrive with Phases 3, 4 and 11.
+
+### Phase 3 (S10.P3), 2026-12-11
+
+Landed as §5.5 describes: `lib/process/runtime.ts` (core, no imports) with `isJobChild()`, `hasParentChannel()`, `isJobChildWithParent()`, `runtimeRole()` and `jobChildEnvironment()`, each reading at the call. Re-inventoried on `HEAD`: 68 code lines in 51 files (the spec counted 64 in 46), and the same 11 private copies. By kind: 54 `=== '1'` reads became `isJobChild()` (9 of them the bodies of private copies, now deleted, whose callers import the shared function under the same name); 6 `!== '1'` became `!isJobChild()`; the 2 copies that also tested `typeof process.send` (`agent-runs/registry.ts`, `background-jobs/activity-registry.ts`) became `isJobChildWithParent()` at their 4 call sites; 5 `typeof process.send !== 'function'` (`child-entry.ts` ×2, `host-rpc-client.ts`, `parent-channel.ts`, `logger.ts`) became `!hasParentChannel()`; the fork's `QUILLTAP_JOB_CHILD: '1'` became `...jobChildEnvironment()`. Every site tested exactly `'1'`; none tested truthiness. S10.P1's logger check and S6.P2's settings writer moved with the rest. `child-env-chokepoint.test.ts` passes unchanged (`processor-host.ts` is still its one exemption), and no existing test was edited. A probe file with the four forbidden forms failed the new test once each; a comment naming the variable did not.
+
+Departures:
+
+- `lib/realtime/bus.ts` fixed its answer at module load (`const IS_JOB_CHILD = …`); it still does, now as `const IS_JOB_CHILD = isJobChild()`, so its behaviour is unchanged. It is the one load-time read.
+- With the inline `typeof` gone, TypeScript no longer narrows `process.send`, so `child-entry.ts`'s `trySend` and `parent-channel.ts` call `process.send!(…)` after the `hasParentChannel()` guard, as `registry.ts`, `activity-registry.ts` and `host-rpc-client.ts` already did.
+- `isJobChild()` and `hasParentChannel()` first check `typeof process !== 'undefined'`, for the browser; in Node both give what the old expressions gave. `runtimeRole()` says `'browser'` when `window` exists, so `runtime.ts` itself holds one `typeof window`.
+- "The root entry files" are every source file at the repository root except Jest's own (`jest.*`): `instrumentation.ts`, `server.ts`, `proxy.ts` and the config files.
+- Not moved, as allowed: six comments in five files that name the variable, and `child-entry.ts`'s refusal message (`… without QUILLTAP_JOB_CHILD=1 …`), a string.
+- No module in the CLI's generated core is among the 51 files; no bundle changed.
+- The CLAUDE.md row for `platform.md` now names the runtime role too (§5.11), and the rules index (`docs/developer/rules/README.md`) lists the section. That index does not list Phase 2's "Layers" section; left as found.

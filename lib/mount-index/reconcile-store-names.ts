@@ -26,6 +26,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { getRawMountIndexDatabase, isMountIndexDegraded } from '@/lib/database/backends/sqlite/mount-index-client';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { planFormerNames, planStoreNames, type StoreRename } from './store-names';
+import { isJobChild } from '@/lib/process/runtime';
 
 const log = logger.child({ module: 'mount-index:reconcile-store-names' });
 
@@ -35,7 +36,7 @@ export interface StoreNameReconcileResult {
 }
 
 export async function reconcileStoreNames(trigger: string): Promise<StoreNameReconcileResult> {
-  if (process.env.QUILLTAP_JOB_CHILD === '1') {
+  if (isJobChild()) {
     log.debug('Store-name reconcile skipped in the job child', { trigger });
     return { renamed: [], skippedReason: 'job-child' };
   }

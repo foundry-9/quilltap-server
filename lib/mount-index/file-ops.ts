@@ -55,6 +55,7 @@ import { copyDatabaseFile, deleteDatabaseDocument, moveDatabaseFile } from './da
 import { assertBasePathAvailable, BasePathUnavailableError } from './base-path-availability';
 import { PathOutsideBaseError, resolveInsideSync } from '@/lib/paths/resolve-inside';
 import { guardStoreWrite } from './store-write-guard';
+import { isJobChild } from '@/lib/process/runtime';
 
 // Re-exported so existing `import { FileOpError } from '@/lib/mount-index/file-ops'`
 // call sites keep working after the class moved to its own leaf module.
@@ -927,7 +928,7 @@ export async function deleteAtDest(mp: DocMountPoint, relativePath: string): Pro
   // store with no watcher running never would. Coalesced per store, so the
   // watcher's own refresh costs nothing extra. Not in the job child, whose
   // writes are buffered to the parent: a count read there would not see them.
-  if (link && process.env.QUILLTAP_JOB_CHILD !== '1') {
+  if (link && !isJobChild()) {
     repos.docMountPoints.refreshStats(mp.id).catch((err) => {
       logger.warn('Failed to refresh store stats after a delete', {
         mountPointId: mp.id,

@@ -31,6 +31,7 @@ import { runStartPatch, postRunStartAnnouncement } from './autonomous-room-annou
 import { logger } from '@/lib/logger';
 import { publishRealtime } from '@/lib/realtime/bus';
 import type { ChatMetadataBase } from '@/lib/schemas/types';
+import { isJobChild } from '@/lib/process/runtime';
 
 const HANDLER = 'background-jobs.autonomous-run-start';
 
@@ -160,7 +161,7 @@ export async function beginAutonomousRun(
 export async function startScheduledAutonomousRun(
   input: BeginAutonomousRunInput,
 ): Promise<BeginAutonomousRunResult> {
-  if (process.env.QUILLTAP_JOB_CHILD === '1') {
+  if (isJobChild()) {
     logger.debug('Autonomous run-start: routing scheduled start to host via RPC', {
       context: HANDLER, chatId: input.chatId, runId: input.runId,
     });

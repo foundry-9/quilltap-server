@@ -20,6 +20,7 @@ import { calculateReinforcedImportance } from '../scoring'
 import { refreshMemoryTimeZone } from '../time/calendar-refresh'
 import type { FoldPlan } from './fold'
 import type { AdmissionRow } from './types'
+import { isJobChild } from '@/lib/process/runtime'
 
 const log = logger.child({ module: 'memory:admission:apply' })
 
@@ -118,7 +119,7 @@ export async function applyFold(
   plan: FoldPlan,
   opts: { userId?: string } = {},
 ): Promise<Memory | null> {
-  if (process.env.QUILLTAP_JOB_CHILD === '1') {
+  if (isJobChild()) {
     throw new Error('applyFold writes in the parent only; the job child cannot read its buffered writes back')
   }
   const repos = getRepositories()

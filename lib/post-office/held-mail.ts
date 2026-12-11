@@ -39,6 +39,7 @@ import { runSerialized } from '@/lib/mount-index/item-folder-ops';
 import type { CharacterRow } from '@/lib/schemas/character.types';
 import type { HeldMailRow } from '@/lib/schemas/held-mail.types';
 import { deliverLetter } from './mailbox';
+import { isJobChild } from '@/lib/process/runtime';
 
 const logger = createServiceLogger('PostOffice:HeldMail');
 
@@ -94,7 +95,7 @@ export type HeldMailWearer = Pick<CharacterRow, 'id' | 'name' | 'characterDocume
  * every release is serialised in one process against real rows.
  */
 export async function releaseHeldMail(disguiseId: string, wearer: HeldMailWearer): Promise<number> {
-  if (process.env.QUILLTAP_JOB_CHILD === '1') {
+  if (isJobChild()) {
     logger.debug('Job child: asking the parent to release held letters', { disguiseId, wearerId: wearer.id });
     try {
       const { callHost } = await import('@/lib/background-jobs/child/host-rpc-client');

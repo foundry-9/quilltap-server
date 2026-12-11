@@ -16,6 +16,7 @@ import { MAIN_DATABASE_CONNECTION, prepareConnection } from './prepare-connectio
 import { applyJournalMode } from './journal-mode';
 import { stopPeriodicCheckpoints, runShutdownCheckpoint } from './protection';
 import { closeReadonlyQueryClients } from './readonly-query-client';
+import { isJobChild } from '@/lib/process/runtime';
 
 // ============================================================================
 // Singleton State
@@ -67,7 +68,7 @@ export function getSQLiteClient(config: SQLiteConfig): DatabaseType {
     return existing;
   }
 
-  if (process.env.QUILLTAP_JOB_CHILD === '1') {
+  if (isJobChild()) {
     // Lazy require to keep this import out of the parent's startup graph.
     const { getReadonlyChildSQLiteClient } = require('./child-client') as
       typeof import('./child-client');

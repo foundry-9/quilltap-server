@@ -55,6 +55,7 @@ import { blobToText } from '@/lib/database/text-compression';
 import { parseLegacyEmbeddingText } from '@/lib/embedding/float32-conversion';
 import { logger } from '@/lib/logger';
 import { needsLegacyOwner, withLegacyOwner } from '@/lib/database/legacy-owner-columns';
+import { isJobChild } from '@/lib/process/runtime';
 
 // ============================================================================
 // SQLite Collection Implementation
@@ -652,7 +653,7 @@ export class SQLiteBackend implements DatabaseBackend {
       // pass — and the process's shutdown. Run here, every fork scanned three
       // databases, started three timers and could write a backup or delete
       // old ones (#404).
-      if (process.env.QUILLTAP_JOB_CHILD === '1') {
+      if (isJobChild()) {
         this.openSiblings({ upkeep: false });
         logger.info('SQLite backend connected read-only in the job child', { path: this.config.path });
         return;

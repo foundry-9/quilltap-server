@@ -50,15 +50,12 @@ import {
   type PhaseSkipReason,
 } from './types'
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
+import { isJobChild } from '@/lib/process/runtime'
 
 const log = logger.child({ module: 'memory:maintenance' })
 
 /** The share of a run's time budget the near-duplicate fold may spend; consolidation gets the rest. */
 export const FOLD_BUDGET_SHARE = 0.4
-
-function isJobChild(): boolean {
-  return process.env.QUILLTAP_JOB_CHILD === '1'
-}
 
 /** The phases a request exempts from the switches (see `MaintenanceRequest.exemptPhases`). */
 export function exemptPhasesFor(

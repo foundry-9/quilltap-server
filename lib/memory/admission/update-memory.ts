@@ -40,6 +40,7 @@ import { invalidateFrozenArchive } from '../recall/archive'
 import { mirrorCommonplaceForSubjects } from '../commonplace-mirror'
 import { refreshMemoryTimeZone } from '../time/calendar-refresh'
 import { memoryIndex, embeddingTextFor, lexicalEmbeddingTextFor } from '../index-store'
+import { isJobChild } from '@/lib/process/runtime'
 
 const log = logger.child({ module: 'memory:update-memory' })
 
@@ -244,7 +245,7 @@ export interface MemoryEditRequest {
  * over the `editMemory` host-RPC, which calls {@link editMemoryOnHost}.
  */
 export async function requestMemoryEdit(request: MemoryEditRequest): Promise<UpdateMemoryResult> {
-  if (process.env.QUILLTAP_JOB_CHILD === '1') {
+  if (isJobChild()) {
     log.debug('Routing memory edit to the parent over host-RPC', {
       characterId: request.characterId,
       memoryId: request.memoryId,

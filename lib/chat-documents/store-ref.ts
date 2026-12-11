@@ -28,6 +28,7 @@ import { getRepositories, type RepositoryContainer } from '@/lib/repositories/fa
 import { getErrorMessage } from '@/lib/error-utils';
 import { matchStoreRef, type StoreRefTarget } from '@/lib/mount-index/store-ref';
 import type { ChatDocument } from '@/lib/schemas/chat-document.types';
+import { isJobChild } from '@/lib/process/runtime';
 
 /** Carried on every line here, so this module's lines can be told apart. */
 const CONTEXT = { context: 'chat-documents:store-ref' } as const;
@@ -114,7 +115,7 @@ export interface ChatDocumentStoreReconcileResult {
  */
 export async function reconcileChatDocumentStores(trigger: string): Promise<ChatDocumentStoreReconcileResult> {
   const result: ChatDocumentStoreReconcileResult = { rewritten: 0, merged: 0 };
-  if (process.env.QUILLTAP_JOB_CHILD === '1') {
+  if (isJobChild()) {
     logger.debug('Chat-document store reconcile skipped in the job child', { ...CONTEXT, trigger });
     return result;
   }

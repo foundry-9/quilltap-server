@@ -20,6 +20,7 @@ import { chooseInstallableVersion } from './published-versions';
 import { compareVersions, parseVersion } from '@/lib/utils/semver';
 import { processSingleton } from '@/lib/utils/process-singleton';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
+import { isJobChild } from '@/lib/process/runtime';
 
 // ============================================================================
 // TYPES
@@ -181,7 +182,7 @@ export async function recoverInterruptedPluginInstalls(
 ): Promise<{ restored: string[]; stagingRemoved: string[] }> {
   const outcome = { restored: [] as string[], stagingRemoved: [] as string[] };
 
-  if (process.env.QUILLTAP_JOB_CHILD === '1') {
+  if (isJobChild()) {
     logger.debug('Skipping interrupted-install recovery in the job child', {
       context: 'PluginInstaller.recoverInterruptedPluginInstalls',
     });

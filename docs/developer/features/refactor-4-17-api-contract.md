@@ -254,7 +254,7 @@ Client: `apiErrorMessage(err, fallback)` returns `errorSentence(err.info) ?? fal
 
 ### 5.9 Typed responses
 
-A response type is shared when the CLI calls the operation, or when three or more client call sites read it. On 2026-12-07 the client count (URL literals in `app/`, `components/`, `hooks/`, `lib/`) gives 41 operations with three or more sites, 36 after removing the five that serve bytes (`files/[id]` and its thumbnail, `mount-points/[id]/blobs/[...path]`, theme assets); the CLI adds about a dozen (`memories` actions `search`, `maintain`, `repair`, `maintenance-status`, `anchor-gate-probe`, `memories/[id]` PUT, `mount-points?action=semantic-search`, `system/jobs/[id]`, `chats/[id]`, `characters/[id]`). Rerun both counts at the start of each batch; the rule, not this list, decides.
+A response type is shared when the CLI calls the operation, or when three or more client call sites read it. On 2026-12-07 the client count (URL literals in `app/`, `components/`, `hooks/`, `lib/`) gives 41 operations with three or more sites, 36 after removing the five that serve bytes (`files/[id]` and its thumbnail, `mount-points/[id]/blobs/[...path]`, theme assets); the CLI adds about a dozen (`memories` actions `search`, `maintain`, `repair`, `maintenance-status`, `anchor-gate-probe`, `memories/[id]` PUT, `mount-points?action=semantic-search`, `system/jobs/[id]`, `chats/[id]`, `characters/[id]`). Rerun both counts at the start of each batch; the rule, not this list, decides. An operation that qualifies but whose body is built from types a module above the data layer owns (the transcript projection, the settings ladder, Pascal, the recall trace) stays untyped, and the batch records it with that reason (owner, 2026-12-11).
 
 Each shared type is exported from `lib/api/contract/responses/<resource>.ts` and named in the operation's `response`. The handler builds its body as `successResponse<ChatListResponse>({ chats })` (or `created<…>`), so the server is checked against it; the client calls `apiFetch<ChatListResponse>(url)` and deletes its own declaration. Entity types are imported from `lib/schemas/` with `import type`. Profile responses are written by spec 5 into `responses/profiles.ts` when it builds the factory; this spec's batches skip them.
 
@@ -296,12 +296,13 @@ No phase changes `packages/`, a plugin or the schema: no publish, plugin rebuild
 
 ## 8. Decisions
 
-**Decided by the owner (2026-12-07):**
+**Decided by the owner (2026-12-07, and as dated):**
 
 - 4: pull requests into `main` or `bugfix` run the unit and integration suites, so every test above runs before a merge.
 - 5: the CLI's store writes go through the running server, which is why the status endpoint's identity check matters.
 - 6: sending a chat message from the CLI is later work; no non-streaming turn form is designed here.
 - 7: MCP is a thin layer over the CLI's catalogue; the api-schema endpoint is for HTTP clients, not an MCP server.
+- 2026-12-11, during Phase 8: an operation whose response is built from types owned above the data layer stays untyped, with the reason recorded in §9; those types do not move into `lib/schemas/` for this phase. Applies to `GET /chats/[id]`, `GET /chats/[id]/custom-tools` and `POST /chats/[id]?action=recall-replay` from part 1, and to the same case in every later batch.
 
 **Settled in this spec:**
 

@@ -36,6 +36,12 @@ Read before adding a dependency or native module, changing the build, the standa
 
 **ESLint** reads the same two files and generates one `no-restricted-imports` block per layer below ui, plus one forbidding `@/app/**` outside `app/`; each ignores the files the baseline still lists. It sees only static `@/` imports at directory granularity, so it is the editor's quick signal; the Jest test is the gate.
 
+## Runtime role
+
+**"Am I the job child?" and "can I post to the parent?" have one door, `lib/process/runtime.ts`** (core, no imports, safe in the browser and the child): `isJobChild()` (`QUILLTAP_JOB_CHILD === '1'`), `hasParentChannel()` (`process.send` exists), `isJobChildWithParent()` (both), `runtimeRole()` (`'server'`, `'job-child'` or `'browser'`) and `jobChildEnvironment()`, which `processor-host.ts` spreads over the fork's environment. Each reads at the call, because tests set the variable per case; a module that wants the answer fixed at load stores a call's result. Never read `process.env.QUILLTAP_JOB_CHILD`, write a `QUILLTAP_JOB_CHILD:` key or test `typeof process.send` yourself: `__tests__/unit/lib/process/runtime-chokepoint.test.ts` fails on any of them in `lib/`, `app/`, `components/`, `hooks/` or the root entry files outside `runtime.ts` (comments may name the variable). How the child uses it: [BACKGROUND_JOBS_CHILD.md](../BACKGROUND_JOBS_CHILD.md#am-i-the-job-child).
+
+Two runtime checks stay literal on purpose: `process.env.NEXT_RUNTIME === 'nodejs'` in `instrumentation.ts`, because the bundler drops Edge code only behind that literal (`instrumentation-edge-safety.test.ts` holds it), and `typeof window`, an SSR guard rather than a process role.
+
 ## Shared helpers (`lib/utils/`)
 
 Each helper the tree used to write again in every file has one home here and one signature ([refactor-4-17-shared-utilities.md](../features/refactor-4-17-shared-utilities.md) §5). Use it; never hand-roll a copy beside it. Every concurrency and cache helper takes a required name, unique per family, and keeps its state in a `processSingleton` under `<helper>.<name>`, so a caller never has to know whether its module is compiled into more than one bundle.

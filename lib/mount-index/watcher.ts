@@ -63,6 +63,7 @@ import {
   type PolledFile,
   type RecursiveWatcher,
 } from '@/lib/files/recursive-watcher';
+import { isJobChild } from '@/lib/process/runtime';
 
 const logger = createServiceLogger('MountIndex:Watcher');
 
@@ -140,7 +141,7 @@ function scheduleDatabaseStoreFollowUp(mountPointId: string): void {
     state!.timer = null;
     if (!state!.pending) return;
     state!.pending = false;
-    if (process.env.QUILLTAP_JOB_CHILD !== '1') {
+    if (!isJobChild()) {
       try {
         await getRepositories().docMountPoints.refreshStats(mountPointId);
         logger.debug('Refreshed database-backed store stats after changes', { mountPointId });

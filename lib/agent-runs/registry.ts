@@ -51,6 +51,7 @@ import {
 } from '@/lib/chat/tool-call-fold'
 import type { ChildAgentRunMessage } from '@/lib/background-jobs/ipc-types'
 import type { AgentRunKind, AgentRunToolCallView, AgentRunView } from './types'
+import { isJobChildWithParent } from '@/lib/process/runtime'
 
 const CONTEXT = 'agent-runs'
 
@@ -80,11 +81,6 @@ interface RegistryState {
 }
 
 const state = processSingleton<RegistryState>('agentRuns.registry', () => ({ runs: new Map() }))
-
-/** True when this module is running inside the forked job-runner child. */
-function isJobChild(): boolean {
-  return process.env.QUILLTAP_JOB_CHILD === '1' && typeof process.send === 'function'
-}
 
 function sendToParent(message: ChildAgentRunMessage): void {
   try {
@@ -189,7 +185,7 @@ export function openAgentRun(init: OpenAgentRunInit): AgentRunHandle {
 
   const changed = (): void => {
     announce(base.scope)
-    if (!isJobChild() || mirrorTimer) return
+    if (!isJobChildWithParent() || mirrorTimer) return
     mirrorTimer = setTimeout(() => {
       mirrorTimer = null
       if (!ended) sendToParent({ type: 'agent-run', event: 'update', run: read() })
@@ -227,7 +223,7 @@ export function openAgentRun(init: OpenAgentRunInit): AgentRunHandle {
 
   state.runs.set(id, { origin: 'local', read })
   announce(base.scope)
-  if (isJobChild()) sendToParent({ type: 'agent-run', event: 'update', run: read() })
+  if (isJobChildWithParent()) sendToParent({ type: 'agent-run', event: 'update', run: read() })
   logger.debug('Agent run opened', {
     context: CONTEXT,
     runId: id,
@@ -251,7 +247,7 @@ export function openAgentRun(init: OpenAgentRunInit): AgentRunHandle {
       reasoningTimer = null
       state.runs.delete(id)
       announce(base.scope)
-      if (isJobChild()) sendToParent({ type: 'agent-run', event: 'end', id })
+      if (isJobChildWithParent()) sendToParent({ type: 'agent-run', event: 'end', id })
       logger.debug('Agent run ended', {
         context: CONTEXT,
         runId: id,

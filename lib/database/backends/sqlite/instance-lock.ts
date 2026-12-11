@@ -85,6 +85,7 @@ import {
   type LockFileContent,
   type LockFileRead,
 } from './instance-lock-core';
+import { isJobChild } from '@/lib/process/runtime';
 
 const moduleLogger = logger.child({ module: 'database:instance-lock' });
 
@@ -380,7 +381,7 @@ function shutdownAfterLockLoss(): void {
 export function startLockHeartbeat(lockPath: string): void {
   // Forked job-runner children share the parent's lock; they must not run
   // their own heartbeat or compete with the parent for ownership.
-  if (process.env.QUILLTAP_JOB_CHILD === '1') return;
+  if (isJobChild()) return;
 
   // Stop any existing heartbeat first (HMR safety)
   stopLockHeartbeat();
@@ -722,7 +723,7 @@ function describeHeldLock(existing: LockFileContent, decision: LockClaimDecision
  */
 export function acquireInstanceLock(lockPath: string): void {
   // Forked job-runner children share the parent's lock; the parent holds it.
-  if (process.env.QUILLTAP_JOB_CHILD === '1') return;
+  if (isJobChild()) return;
 
   for (let attempt = 1; attempt <= MAX_ACQUIRE_ATTEMPTS; attempt++) {
     const read = readLockFile(lockPath);
@@ -924,7 +925,7 @@ function reenterOwnLock(lockPath: string, existing: LockFileContent, ownRecord: 
  * Never throws — safe to call in shutdown handlers.
  */
 export function releaseInstanceLock(lockPath: string): void {
-  if (process.env.QUILLTAP_JOB_CHILD === '1') return;
+  if (isJobChild()) return;
 
   stopLockHeartbeat();
   try {
@@ -991,7 +992,7 @@ export function releaseInstanceLock(lockPath: string): void {
  * Never throws.
  */
 export function releaseActiveInstanceLock(): void {
-  if (process.env.QUILLTAP_JOB_CHILD === '1') return;
+  if (isJobChild()) return;
 
   stopLockHeartbeat();
   const lockPath = getActiveLockPath();

@@ -59,6 +59,7 @@ import { initializeSearchProviderRegistry, searchProviderRegistry } from './sear
 import { initializeModerationProviderRegistry, moderationProviderRegistry } from './moderation-provider-registry';
 import { initializeSystemPromptRegistry, systemPromptRegistry } from './system-prompt-registry';
 import { provideHostServicesToPlugins, withdrawHostServicesFromPlugins } from './host-services';
+import { isJobChild } from '@/lib/process/runtime';
 
 const CONTEXT = 'plugin-loader';
 
@@ -593,7 +594,7 @@ async function runOwedReloadTail(result: PluginInitializationResult, seq: number
   if (owedFrom === null || seq < owedFrom) return;
   state.reloadTailOwedFrom = null;
 
-  if (process.env.QUILLTAP_JOB_CHILD !== '1') {
+  if (!isJobChild()) {
     await reseedBuiltInPrompts();
   }
 

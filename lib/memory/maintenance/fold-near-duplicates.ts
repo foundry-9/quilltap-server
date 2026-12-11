@@ -39,6 +39,7 @@ import { calculateReinforcedImportance, protection } from '../scoring'
 import type { AdmissionThresholds } from '../settings-defaults'
 import type { MaintenanceCorpus } from './corpus'
 import type { NearDuplicateGroup } from './types'
+import { isJobChild } from '@/lib/process/runtime'
 
 const log = logger.child({ module: 'memory:maintenance:fold' })
 
@@ -144,10 +145,6 @@ export interface ApplyNearDuplicateFoldsRequest {
   userId: string
   /** Epoch ms after which no further group is started. */
   deadlineAt?: number
-}
-
-function isJobChild(): boolean {
-  return process.env.QUILLTAP_JOB_CHILD === '1'
 }
 
 /**

@@ -29,6 +29,7 @@ import {
   writeCommonplaceDigestsToVault,
   type CommonplaceMirrorFile,
 } from '@/lib/file-storage/commonplace-digest-vault-bridge'
+import { isJobChild } from '@/lib/process/runtime'
 
 const log = logger.child({ module: 'memory:commonplace-mirror' })
 
@@ -47,10 +48,6 @@ export interface CommittedMemoryWrite {
 
 /** The job types whose committed batch can change a Commonplace mirror. */
 const MIRRORING_JOB_TYPES = new Set<string>(['MEMORY_MAINTENANCE'])
-
-function isJobChild(): boolean {
-  return process.env.QUILLTAP_JOB_CHILD === '1'
-}
 
 /**
  * The holders and digest-subject buckets a committed consolidation batch

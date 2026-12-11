@@ -74,7 +74,7 @@ The code is built on chokepoints: for most decisions there is one function allow
 | Schema, migrations, background jobs, realtime, search, search and replace, import / export | [data-and-jobs.md](docs/developer/rules/data-and-jobs.md) · [DDL.md](docs/developer/DDL.md) · [BACKGROUND_JOBS_CHILD.md](docs/developer/BACKGROUND_JOBS_CHILD.md) |
 | Client data fetching, modals, settings cards, accessibility | [frontend.md](docs/developer/rules/frontend.md) |
 | Themes, CSS classes, CSS variables, `app/styles/` | [themes.md](docs/developer/rules/themes.md) |
-| Dependencies, native modules, builds, Next.js conventions, server layers (the layer map and ratchet) | [platform.md](docs/developer/rules/platform.md) |
+| Dependencies, native modules, builds, Next.js conventions, server layers (the layer map and ratchet), the runtime role (am I the job child) | [platform.md](docs/developer/rules/platform.md) |
 | Help pages (`help/*.md`) | [help-docs.md](docs/developer/rules/help-docs.md) |
 | Tests | [TESTING_GUIDE.md](docs/developer/TESTING_GUIDE.md) |
 

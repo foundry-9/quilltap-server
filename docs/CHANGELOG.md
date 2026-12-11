@@ -6,6 +6,12 @@
 
 > **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
 
+#### The runtime-role module (S10.P3)
+
+- Internal: new `lib/process/runtime.ts` (core layer, no imports) answers which process code is running in: `isJobChild()`, `hasParentChannel()`, `isJobChildWithParent()`, `runtimeRole()`, and `jobChildEnvironment()` for the fork. Each reads at the call. The 68 lines in 51 files that read `QUILLTAP_JOB_CHILD`, set it as a key or tested `typeof process.send` now call it, and the 11 private `isJobChild()` copies are gone. The two that also required `process.send` (the agent-run and activity mirrors) use `isJobChildWithParent()`; the realtime bus still fixes its answer at module load. `processor-host.ts` forks the child with `{ ...process.env, ...jobChildEnvironment() }`. No behavior change.
+- Tests: new `__tests__/unit/lib/process/runtime-chokepoint.test.ts` fails on `process.env.QUILLTAP_JOB_CHILD` (dotted or bracketed), a `QUILLTAP_JOB_CHILD:` key or `typeof process.send` in `lib/`, `app/`, `components/`, `hooks/` or the root entry files outside `runtime.ts`, and checks that the predicates read the environment at each call.
+- Docs: a "Runtime role" section in `docs/developer/rules/platform.md`; "Am I the job child?" in `docs/developer/BACKGROUND_JOBS_CHILD.md`; §9 of `docs/developer/features/refactor-4-17-layering.md`.
+
 #### Typed API responses: chats and characters (S9.P8, part 1)
 
 - Changed: `GET /api/v1/system/api-schema` now names an operation's response type in `response` (it was `null` everywhere), and the endpoint reference in `docs/developer/API.md` lists it under each route. 28 operations name one of 24 types: the 12 character operations below, `GET /api/v1/chats`, and each profile kind's list, create, get, update and delete (15, named from the types `responses/profiles.ts` already held). Nothing any route sends changed.

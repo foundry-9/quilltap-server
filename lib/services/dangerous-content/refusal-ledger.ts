@@ -37,6 +37,7 @@ import { applyConciergeFlip } from './manual-flip'
 import type { RefusalEvidence } from './refusal'
 import { resolveConciergeSettings } from './resolver.service'
 import { getInstanceSettings } from '@/lib/instance-settings'
+import { isJobChild } from '@/lib/process/runtime'
 
 const logger = createServiceLogger('ConciergeRefusalLedger')
 
@@ -79,10 +80,6 @@ const RECORDABLE_EVIDENCE: ReadonlySet<RefusalEvidence> = new Set<RefusalEvidenc
 
 export function isRecordableRefusalEvidence(evidence: RefusalEvidence | undefined | null): boolean {
   return !!evidence && RECORDABLE_EVIDENCE.has(evidence)
-}
-
-function isJobChild(): boolean {
-  return process.env.QUILLTAP_JOB_CHILD === '1'
 }
 
 /**

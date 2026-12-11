@@ -22,6 +22,7 @@
  */
 
 import { logger } from '@/lib/logger';
+import { isJobChild } from '@/lib/process/runtime';
 
 /**
  * Re-chunk a just-written database document and every member of its
@@ -34,7 +35,7 @@ export async function reindexAfterDatabaseWrite(
   mountPointId: string,
   relativePath: string
 ): Promise<void> {
-  if (process.env.QUILLTAP_JOB_CHILD === '1') return;
+  if (isJobChild()) return;
 
   // Chunk the just-written content so it is immediately searchable.
   // reindexSingleFile reads the content back out of doc_mount_documents and

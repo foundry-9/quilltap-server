@@ -8,12 +8,13 @@
  */
 
 import { LogTransport, LogData } from './base';
+import { hasParentChannel } from '@/lib/process/runtime';
 
 export class ParentChannelTransport implements LogTransport {
   write(data: LogData): void {
-    if (typeof process.send !== 'function') return;
+    if (!hasParentChannel()) return;
     try {
-      process.send({
+      process.send!({
         type: 'log',
         record: {
           level: data.level,

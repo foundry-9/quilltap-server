@@ -51,6 +51,7 @@ import { memoryIndex } from '@/lib/memory/index-store'
 import { blobToFloat32, float32ToBlob, EMBEDDING_DIM_SQL } from '@/lib/embedding/float32-conversion'
 import { tableExists } from '@/lib/database/backends/sqlite/introspection'
 import type { EmbeddingProfile } from '@/lib/schemas/types'
+import { isJobChild } from '@/lib/process/runtime'
 
 /** Rows read, rewritten and committed per step; the event loop gets a turn between steps. */
 const PAGE_SIZE = 500
@@ -60,10 +61,6 @@ const IDLE_WAIT_MS = 60_000
 const IDLE_POLL_MS = 25
 
 const MAIN_DB_TABLES = ['memories', 'conversation_chunks', 'help_docs', 'help_doc_chunks'] as const
-
-function isJobChild(): boolean {
-  return process.env.QUILLTAP_JOB_CHILD === '1'
-}
 
 /** What the job child sends the parent: ids only, never a vector. */
 export interface ReapplyEmbeddingProfileRequest {

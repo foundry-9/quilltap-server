@@ -6,6 +6,7 @@
 import { LogTransport, ConsoleTransport, getFileTransport } from '@/lib/logging/transports';
 import { env } from '@/lib/env';
 import { getLogsDir, isDockerEnvironment } from '@/lib/paths';
+import { hasParentChannel, isJobChild } from '@/lib/process/runtime';
 
 export enum LogLevel {
   ERROR = 'error',
@@ -46,7 +47,7 @@ interface LogContext {
  * imports are still evaluating already goes to the parent.
  */
 function initializeTransports(): LogTransport[] {
-  if (process.env.QUILLTAP_JOB_CHILD === '1') {
+  if (isJobChild()) {
     return [createParentChannelTransport()];
   }
 
@@ -285,7 +286,7 @@ export { Logger };
  * Safe no-op if `process.send` is unavailable (i.e. running standalone).
  */
 export function installChildLoggerTransport(): void {
-  if (typeof process.send !== 'function') return;
+  if (!hasParentChannel()) return;
 
   const transport = createParentChannelTransport();
 

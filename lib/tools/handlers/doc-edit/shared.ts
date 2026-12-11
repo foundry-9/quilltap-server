@@ -47,6 +47,7 @@ export {
 import { isParticipantPresent } from '@/lib/schemas/chat.types';
 import type { LibrarianActorOrigin } from '@/lib/services/librarian-notifications/writer';
 import type { TieredMountPool } from '@/lib/mount-index/tiered-mount-pool';
+import { isJobChild } from '@/lib/process/runtime';
 
 export const logger = createServiceLogger('DocEdit:Handler');
 
@@ -479,7 +480,7 @@ export async function managedFieldNoteFor(
  * the parent, so a rebuild there would read the file as it was.
  */
 function canRefreshIdentityStacks(): boolean {
-  return process.env.QUILLTAP_JOB_CHILD !== '1';
+  return !isJobChild();
 }
 
 /**

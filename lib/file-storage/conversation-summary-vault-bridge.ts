@@ -36,6 +36,7 @@ import {
 } from '@/lib/mount-index/database-store';
 import { parseFrontmatter, serializeFrontmatter } from '@/lib/doc-edit/markdown-parser';
 import type { ChatEvent, MessageEvent } from '@/lib/schemas/types';
+import { isJobChild } from '@/lib/process/runtime';
 
 /** Folder, inside each character vault, that holds conversation summaries. */
 export const SUMMARIES_FOLDER = 'Conversation Summaries';
@@ -202,7 +203,7 @@ async function findExistingSummaryPaths(
 export async function writeConversationSummaryToVaults(
   input: WriteConversationSummaryInput
 ): Promise<void> {
-  if (process.env.QUILLTAP_JOB_CHILD === '1') {
+  if (isJobChild()) {
     const { callHost } = await import('@/lib/background-jobs/child/host-rpc-client');
     await callHost<void>('writeConversationSummaryToVaults', input);
     return;
@@ -269,7 +270,7 @@ export async function writeConversationSummaryToVaults(
 export async function removeConversationSummariesFromVaults(
   input: RemoveConversationSummaryInput
 ): Promise<void> {
-  if (process.env.QUILLTAP_JOB_CHILD === '1') {
+  if (isJobChild()) {
     const { callHost } = await import('@/lib/background-jobs/child/host-rpc-client');
     await callHost<void>('removeConversationSummariesFromVaults', input);
     return;

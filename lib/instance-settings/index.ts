@@ -74,6 +74,7 @@ import {
   WebSearchSettingsSchema,
   type WebSearchSettings,
 } from '@/lib/schemas/settings.types';
+import { isJobChild } from '@/lib/process/runtime';
 
 const KEY_MAX_CONCURRENT_JOBS = 'maxConcurrentJobs';
 const KEY_MEMORY_EXTRACTION_LIMITS = 'memoryExtractionLimits';
@@ -574,7 +575,7 @@ export async function isFileReferenceRetargetDone(): Promise<boolean> {
  * {@link InstanceSettingsWriteInChildError}.
  */
 export async function markFileReferenceRetargetDone(): Promise<void> {
-  if (process.env.QUILLTAP_JOB_CHILD === '1') {
+  if (isJobChild()) {
     throw new InstanceSettingsWriteInChildError([KEY_FILE_REFERENCE_RETARGET]);
   }
   await writeSetting(KEY_FILE_REFERENCE_RETARGET, JSON.stringify('done'));
@@ -725,7 +726,7 @@ export async function getInstanceSettings(): Promise<InstanceSettings> {
  */
 export async function updateInstanceSettings(patch: InstanceSettingsPatch): Promise<InstanceSettings> {
   const fields = Object.keys(patch);
-  if (process.env.QUILLTAP_JOB_CHILD === '1') {
+  if (isJobChild()) {
     logger.warn('[InstanceSettings] Refused a settings write in the job child', { fields });
     throw new InstanceSettingsWriteInChildError(fields);
   }

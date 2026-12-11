@@ -27,6 +27,7 @@ import { writeProjectFileToMountStore } from './project-store-bridge';
 import { isMountBlobStorageKey } from './mount-blob-key';
 import { getErrorMessage } from '@/lib/error-utils';
 import { readMountBlob, mountBlobExists, deleteMountBlob } from './store-blob';
+import { isJobChild } from '@/lib/process/runtime';
 
 const logger = createLogger('file-storage:manager');
 
@@ -191,7 +192,7 @@ class FileStorageManager {
     // issues, and the buffered-write proxy can't model the server-computed
     // return values those calls produce. The host runs the upload immediately
     // against its RW connection and returns the real storage key.
-    if (process.env.QUILLTAP_JOB_CHILD === '1') {
+    if (isJobChild()) {
       const { callHost } = await import(
         '@/lib/background-jobs/child/host-rpc-client'
       );

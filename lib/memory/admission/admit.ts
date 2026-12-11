@@ -58,6 +58,7 @@ import { recordAdmissionInsert } from './rate-ledger'
 import type { AdmissionAction, AdmissionOutcome, AdmissionRow, AdmissionTrace } from './types'
 import { processSingleton } from '@/lib/utils/process-singleton'
 import { createKeyedLock } from '@/lib/utils/keyed-lock'
+import { isJobChild } from '@/lib/process/runtime'
 
 const log = logger.child({ module: 'memory:admission' })
 
@@ -112,10 +113,6 @@ export interface AdmitPreparedRequest {
 /** The candidate's text, for neighbours the index cannot compare (bug 237). */
 function neighbourProbe(row: AdmissionRow, userId: string): NeighbourProbe {
   return { text: `${row.summary}\n${row.content}`, userId }
-}
-
-function isJobChild(): boolean {
-  return process.env.QUILLTAP_JOB_CHILD === '1'
 }
 
 function rejected(reason: 'embedding-failed' | 'empty', notes: string[], attempts: number): AdmissionOutcome {

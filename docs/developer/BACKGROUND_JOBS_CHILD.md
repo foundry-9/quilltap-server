@@ -23,6 +23,19 @@ Moving the processor into a child process means the HTTP event loop is free rega
 
 The parent owns the only read-write SQLite connections (main, mount index, LLM logs), the instance lock at `<dataDir>/data/quilltap.lock`, and the only file logger. The child opens its own read-only encrypted connection to each of the three databases, using the same `ENCRYPTION_MASTER_PEPPER` from inherited environment. Connecting the backend in the child does nothing else: no integrity checks, no checkpoint timers, no startup backups or retention pass, no journal-mode pragma and no process handlers — all of that is the parent's (#404). A dedicated-database repository first reached in the child runs no DDL and neither first-access hook (`onTableEnsured`, `afterTableReady`); the parent runs them on its own first access.
 
+### Am I the job child?
+
+Code asks through `lib/process/runtime.ts`, never by reading the variable itself. The parent forks the child with `{ ...process.env, ...jobChildEnvironment() }` (`host/processor-host.ts`), which sets `QUILLTAP_JOB_CHILD=1`; after that:
+
+| Question | Function |
+|---|---|
+| Am I the job child? | `isJobChild()` (`QUILLTAP_JOB_CHILD === '1'`) |
+| Can I post to the parent? | `hasParentChannel()` (`process.send` exists) |
+| Both — I am the child and can mirror state to the parent (the activity and agent-run mirrors) | `isJobChildWithParent()` |
+| Which process is this? | `runtimeRole()`: `'server'`, `'job-child'` or `'browser'` |
+
+Every answer is read at the call, so a test can set or clear the variable per case; a module that wants the answer fixed at load (the realtime bus) stores the result of a call. `runtime.ts` imports nothing, so the logger, the browser bundle and the core layer can load it. `__tests__/unit/lib/process/runtime-chokepoint.test.ts` fails on `process.env.QUILLTAP_JOB_CHILD` (dotted or bracketed), a `QUILLTAP_JOB_CHILD:` key or `typeof process.send` anywhere in `lib/`, `app/`, `components/`, `hooks/` or the root entry files outside `runtime.ts`; comments may name the variable.
+
 ## IPC protocol
 
 Parent → child:
@@ -241,7 +254,7 @@ An override never restates the prefix rule: the guard test below fails on one th
 
 **Child-unsupported (tailored throw, NOT a buffered write)**: `linkFilesystemFile` (doc-mount file links). It find-or-creates a file + link row and returns ids that its in-child callers (`scanner.processMountFile`, `reindexSingleFile`'s filesystem branch — reached only via `doc_copy`/`doc_move` to a *filesystem* mount and the fire-and-forget post-edit reindex) immediately consume to insert chunk rows. A buffered write can't supply the parent-generated link id, so the chunks would dangle and the link's `chunkCount` would lie. It is listed in `CHILD_UNSUPPORTED_METHODS` so the proxy throws a tailored message instead of inviting a naive `'write'` override; the throw is always caught by those best-effort callers (file written, left unindexed). Making the filesystem-mount reindex work in the child would require host-RPC (run the link + chunk inserts on the parent so the real id is returned), the same pattern `FileStorageManager.uploadFile` already uses — this remains a follow-up.
 
-The analogous image-bridge writers `writeCharacterAvatarToVault` / `writeLanternBackgroundToMountStore` consumed `linkBlobContent`'s `blobId`/`linkId` on their project-less vault paths and had the same root cause. **These are now fixed via host-RPC** (4.7-dev): each bridge short-circuits to `callHost('writeCharacterAvatarToVault' | 'writeLanternBackgroundToMountStore', input)` when `QUILLTAP_JOB_CHILD === '1'`, so the whole write (including the sha-deduped blob/link inserts and the server-computed `storageKey`) runs on the parent's RW connection and the real ids come back synchronously. Because the short-circuit lives **inside the bridge** rather than at the call sites, every in-child caller is covered — not just the `character-avatar`/`story-background` handlers but also the `generate_image` tool handler when a character invokes it during an autonomous turn. Parent-side callers (startup seed, HTTP routes) skip the short-circuit because `QUILLTAP_JOB_CHILD` is unset there, so there is no re-dispatch loop. See `host/host-rpc-dispatcher.ts`.
+The analogous image-bridge writers `writeCharacterAvatarToVault` / `writeLanternBackgroundToMountStore` consumed `linkBlobContent`'s `blobId`/`linkId` on their project-less vault paths and had the same root cause. **These are now fixed via host-RPC** (4.7-dev): each bridge short-circuits to `callHost('writeCharacterAvatarToVault' | 'writeLanternBackgroundToMountStore', input)` in the job child (`isJobChild()`), so the whole write (including the sha-deduped blob/link inserts and the server-computed `storageKey`) runs on the parent's RW connection and the real ids come back synchronously. Because the short-circuit lives **inside the bridge** rather than at the call sites, every in-child caller is covered — not just the `character-avatar`/`story-background` handlers but also the `generate_image` tool handler when a character invokes it during an autonomous turn. Parent-side callers (startup seed, HTTP routes) skip the short-circuit because `QUILLTAP_JOB_CHILD` is unset there, so there is no re-dispatch loop. See `host/host-rpc-dispatcher.ts`.
 
 `doc_write_blob` takes the same road (#427). Its handler runs every gate in whichever process the tool was called in, then hands the bytes to `writeDocToolBlob` (`lib/file-storage/doc-tool-blob-bridge.ts`), which short-circuits to `callHost('writeDocToolBlob', input)` in the child. The reason here is the ingest pipeline rather than an id: `storeMountFile` transcodes, extracts a PDF's or DOCX's text, chunks it and fires the store's event, all on real rows, and the tool reports the path, size and sha256 of what was stored. The write commits at once and is not undone if the turn's batch later fails; a document write buffered earlier in the same turn lands after it, at commit. The dispatcher turns the structured-cloned bytes back into a `Buffer` before calling the bridge.
 
@@ -281,7 +294,7 @@ calls `publishRealtime`. Separate concern from the caches above (that one is abo
 in-memory state, this one about every tab's query cache), same moment: the writes have committed and
 are readable.
 
-The child never publishes. `publishRealtime` is a no-op when `QUILLTAP_JOB_CHILD=1`, so shared modules
+The child never publishes. `publishRealtime` is a no-op in the job child (`isJobChild()`), so shared modules
 that run on both sides — `queue-service`, `activity-registry` — need no guard of their own. A handler's
 changes reach the socket through the parent: the write batch here, `topicsForCompletedJob(job.type,
 job.payload)` on `markCompleted`, and `applyChildActivityDelta` for the mirrored activity spans.

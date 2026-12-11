@@ -14,16 +14,13 @@
 
 import { logger } from '@/lib/logger'
 import { processSingleton } from '@/lib/utils/process-singleton'
+import { isJobChild } from '@/lib/process/runtime'
 
 /** How far back the ledger keeps insert times. */
 export const RATE_LEDGER_WINDOW_MS = 60 * 60 * 1000
 
 /** characterId → insert times (ms), oldest first. */
 const inserts = processSingleton('memory.admission.rateLedger', () => new Map<string, number[]>())
-
-function isJobChild(): boolean {
-  return process.env.QUILLTAP_JOB_CHILD === '1'
-}
 
 function prune(characterId: string, now: number): number[] {
   const times = (inserts.get(characterId) ?? []).filter(t => now - t <= RATE_LEDGER_WINDOW_MS)

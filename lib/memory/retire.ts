@@ -42,6 +42,7 @@ import { publishRealtime } from '@/lib/realtime/bus'
 import { memoryIndex } from './index-store'
 import { policyProtectionOf, type PolicyProtection } from './policy-protection'
 import { invalidateFrozenArchive } from './recall/archive'
+import { isJobChild } from '@/lib/process/runtime'
 
 const log = logger.child({ module: 'memory:retire' })
 
@@ -343,7 +344,7 @@ function digestBucketsOf(rows: Iterable<RetireRow>): Map<string, Set<string>> {
  * `topicsForCompletedJob`), so this does nothing there.
  */
 async function announceRetirement(characterIds: Iterable<string>, digestRows: Iterable<RetireRow>): Promise<void> {
-  if (process.env.QUILLTAP_JOB_CHILD === '1') {
+  if (isJobChild()) {
     log.debug('Retired in the job child; the dispatcher announces after commit')
     return
   }

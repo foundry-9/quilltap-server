@@ -32,6 +32,7 @@ import { installChildCrashContainment } from './crash-containment';
 import { runAttributedToJob } from '../activity-registry';
 import { activityKindForJobType } from '../activity-kinds';
 import type { BackgroundJob } from '@/lib/schemas/types';
+import { hasParentChannel, isJobChild } from '@/lib/process/runtime';
 
 // Bootstrap: replace the singleton logger's transports so every record
 // produced inside this process — including from `logger.child(...)` loggers
@@ -40,7 +41,7 @@ installChildLoggerTransport();
 
 const log = logger.child({ module: 'jobs:child:entry' });
 
-if (process.env.QUILLTAP_JOB_CHILD !== '1') {
+if (!isJobChild()) {
   log.error('child-entry started without QUILLTAP_JOB_CHILD=1; refusing to run');
   process.exit(1);
 }
@@ -50,7 +51,7 @@ if (!process.env.ENCRYPTION_MASTER_PEPPER) {
   process.exit(1);
 }
 
-if (typeof process.send !== 'function') {
+if (!hasParentChannel()) {
   log.error('child-entry started without an IPC channel; refusing to run');
   process.exit(1);
 }
@@ -339,9 +340,9 @@ installChildCrashContainment();
 // ============================================================================
 
 function trySend(msg: unknown): void {
-  if (typeof process.send !== 'function') return;
+  if (!hasParentChannel()) return;
   try {
-    process.send(msg);
+    process.send!(msg);
   } catch (err) {
     log.warn('Failed to post IPC message', {
       type: (msg as { type?: unknown })?.type,

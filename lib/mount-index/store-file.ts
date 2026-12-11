@@ -46,6 +46,7 @@ import { reindexSingleFile } from '@/lib/doc-edit/reindex-file';
 import { enqueueEmbeddingJobsForMountPoint } from './embedding-scheduler';
 import { resolveUniqueRelativePath } from '@/lib/file-storage/bridge-path-helpers';
 import { guardStoreWrite } from './store-write-guard';
+import { isJobChild } from '@/lib/process/runtime';
 
 const logger = createServiceLogger('MountIndex:StoreFile');
 
@@ -255,7 +256,7 @@ export async function extractBlobText(args: {
  * regardless of which surface (REST / bridge / CLI) called in.
  */
 export async function storeMountFile(input: StoreFileInput): Promise<StoreFileResult> {
-  if (process.env.QUILLTAP_JOB_CHILD === '1') {
+  if (isJobChild()) {
     // Raw mount-index DB writes (linkBlobContent etc.) bypass the child's
     // buffered repo proxy, so they must run in the parent. Bridges bounce to
     // the host before reaching here; if we ever see a child context it's a

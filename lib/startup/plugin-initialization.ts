@@ -14,6 +14,7 @@
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { setPluginReloadListener } from '@/lib/plugins/loader';
+import { isJobChild } from '@/lib/process/runtime';
 
 export {
   initializePlugins,
@@ -29,7 +30,7 @@ export {
  * forked later loads the current plugins at its start).
  */
 async function notifyJobChildPluginsChanged(): Promise<void> {
-  if (process.env.QUILLTAP_JOB_CHILD === '1') return;
+  if (isJobChild()) return;
   try {
     const { sendToChild } = await import('@/lib/background-jobs/host/processor-host');
     const sent = sendToChild({ type: 'plugins-changed' });

@@ -71,6 +71,7 @@ import {
   type RunSnapshot,
 } from '@/lib/pascal/intervention/recompute';
 import { getInstanceSettings } from '@/lib/instance-settings';
+import { isJobChild } from '@/lib/process/runtime';
 
 const CONTEXT = 'pascal.run-service';
 
@@ -335,7 +336,7 @@ async function mayHoldRun(params: RunCustomToolParams, chat: ChatMetadata | null
   };
   if (!params.mayHold) return skip('this entrance never holds (the operator\'s own run)');
   // The job child has nobody watching and cannot wait on the parent's dialog.
-  if (process.env.QUILLTAP_JOB_CHILD === '1') return skip('running in the job child');
+  if (isJobChild()) return skip('running in the job child');
   if (chat?.chatType === 'autonomous') return skip('an autonomous room');
 
   try {

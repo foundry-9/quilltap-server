@@ -20,6 +20,7 @@ import { getRepositories } from '@/lib/repositories/factory'
 import type { ConciergeDangerDetails } from '@/lib/services/concierge-notifications/writer'
 import { getConciergeState, isClassifierOnDuty } from './chat-override'
 import { applyConciergeFlip } from './manual-flip'
+import { isJobChild } from '@/lib/process/runtime'
 
 const logger = createServiceLogger('ConciergeClassifierSwitch')
 
@@ -34,7 +35,7 @@ export async function maybeSwitchAfterClassification(
   chatId: string,
   verdict: ConciergeDangerDetails | null | undefined,
 ): Promise<{ switched: boolean }> {
-  if (process.env.QUILLTAP_JOB_CHILD === '1') {
+  if (isJobChild()) {
     logger.warn('Classifier switch refused in the job child; the parent decides', { chatId })
     return { switched: false }
   }

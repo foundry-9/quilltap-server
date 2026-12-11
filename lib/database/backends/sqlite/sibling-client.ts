@@ -30,6 +30,7 @@ import {
   setSiblingDegraded,
   type SiblingDatabaseSpec,
 } from './sibling-database';
+import { isJobChild } from '@/lib/process/runtime';
 
 /**
  * The two protection steps a close runs. Passed in by the sibling's client
@@ -77,7 +78,7 @@ export function createSiblingClient(
     // writes are buffered and applied by the parent. Opening read-only makes
     // that a fact rather than a convention — a write that slips past the
     // buffer fails loudly instead of landing beside the parent's applier.
-    const readOnly = process.env.QUILLTAP_JOB_CHILD === '1';
+    const readOnly = isJobChild();
     const db = readOnly ? new Database(config.path, { readonly: true }) : new Database(config.path);
     let configured = false;
     try {

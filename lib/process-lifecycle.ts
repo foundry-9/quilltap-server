@@ -46,6 +46,7 @@
 
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
+import { isJobChild } from '@/lib/process/runtime';
 
 const log = logger.child({ module: 'process-lifecycle' });
 
@@ -358,7 +359,7 @@ export function isRecoverableUnhandledRejection(reason: unknown): boolean {
  * nothing in the forked job child.
  */
 export function installProcessLifecycleHandlers(): void {
-  if (process.env.QUILLTAP_JOB_CHILD === '1') {
+  if (isJobChild()) {
     log.debug('Not installing process lifecycle handlers in the job child; the parent stops it over IPC');
     return;
   }
