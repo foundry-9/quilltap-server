@@ -65,6 +65,7 @@ This document tracks planned features and improvements for Quilltap.
 - [X] Retired `@quilltap/theme-storybook` and `create-quilltap-theme`: the Atelier and its specimen gallery replace the Storybook preset; `quilltap themes create` writes the Atelier's blank bundle itself; the qt-* layer is compiled in memory for the styled-by table only. Both packages deprecated on npm, nothing unpublished
 - [X] **The theme author's guide** — [help/making-a-theme.md](../../../help/making-a-theme.md) (2026-11-16). Written from the Atelier's reference page and the code; not yet walked through against a running instance
 - [ ] Layout variants — themes that change layout, not only appearance (no design yet)
+- [ ] Emoji fields and SVG glyphs — `:smile:` shortcodes, with the composer's suggestion menu, in every plain field that expects an emoji; and an optional SVG that stands in for the emoji on tags, groups, projects, Atlas entries and Inventory objects, through one sanitiser, one renderer and one editor. To be built after the 4.17 refactor (design: [emoji-fields-and-svg-glyphs.md](emoji-fields-and-svg-glyphs.md))
 
 ### Refactor programmes
 
