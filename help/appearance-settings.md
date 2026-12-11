@@ -57,7 +57,7 @@ Click **Design a theme** at the top of the **Theme** section to open Calliope's 
 
 ### Themes That Cannot Be Used
 
-Theme bundles in the old version 1 format were made for an earlier version of Quilltap, and Quilltap cannot use them. They appear below the theme cards under **Garments Left at the Door**, with an explanation, a **Read the Themes help page** button and an **Uninstall** button. Nothing is deleted unless you click it. If the theme you were using is one of these, Quilltap goes back to the Default theme and tells you once. See [Themes](themes.md).
+Theme bundles in the old version 1 format were made for an earlier version of Quilltap, and Quilltap cannot use them. They appear below the theme cards under **Garments Left at the Door**, with an explanation, a **Read the Themes help page** button (it opens the Themes page in the **Help** dialog) and an **Uninstall** button. Nothing is deleted unless you click it. If the theme you were using is one of these, Quilltap goes back to the Default theme and tells you once. See [Themes](themes.md).
 
 ## Dynamic Backgrounds
 

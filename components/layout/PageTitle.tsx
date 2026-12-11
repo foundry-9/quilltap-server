@@ -6,12 +6,16 @@
  * ("Settings · The Foundry"). The words live in `DEFAULT_TAB_META`
  * (`lib/workspace/tab-meta.ts`); a page never writes its own.
  *
+ * When the row names a help page (`help`), a help button sits beside the
+ * heading, not inside it, so the heading's accessible name stays the label.
+ *
  * @module components/layout/PageTitle
  */
 
 import type { ReactNode } from 'react'
 import { DEFAULT_TAB_META, TITLE_SEPARATOR } from '@/lib/workspace/tab-meta'
 import type { TabKind } from '@/lib/workspace/types'
+import { HelpTopicButton } from '@/components/help-chat/HelpTopicButton'
 
 export interface PageTitleProps {
   /** The destination whose label this heading shows. */
@@ -23,8 +27,8 @@ export interface PageTitleProps {
 }
 
 export function PageTitle({ kind, className, leading }: PageTitleProps) {
-  const { label, houseName } = DEFAULT_TAB_META[kind]
-  return (
+  const { label, houseName, help } = DEFAULT_TAB_META[kind]
+  const heading = (
     <h1 className={className}>
       {leading}
       {label}
@@ -35,5 +39,14 @@ export function PageTitle({ kind, className, leading }: PageTitleProps) {
         </>
       )}
     </h1>
+  )
+  if (!help) return heading
+  // min-w-0 lets a long heading wrap beside the button on a narrow screen
+  // instead of pushing it past the edge.
+  return (
+    <div className="flex items-center gap-2 min-w-0">
+      {heading}
+      <HelpTopicButton slug={help} topic={label} />
+    </div>
   )
 }

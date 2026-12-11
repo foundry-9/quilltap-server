@@ -45,7 +45,7 @@ export function RefusedThemes({ refused, onUninstall, disabled = false }: Refuse
                   {help && (
                     <button
                       type="button"
-                      onClick={help.openHelpChat}
+                      onClick={() => help.openHelpTopic('themes')}
                       className="qt-button-secondary qt-button-sm"
                     >
                       Read the Themes help page

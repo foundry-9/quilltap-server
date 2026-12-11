@@ -39,11 +39,30 @@ export interface HelpChatEligibleCharacter {
   hasToolCapableProfile: boolean
 }
 
+/** A help page asked for by {@link HelpChatContextValue.openHelpTopic}. */
+export interface HelpTopicRequest {
+  slug: string
+  /** New for every request; a consumer acts when it changes. */
+  nonce: number
+}
+
 interface HelpChatContextValue {
   /** Whether the help chat dialog is open */
   isOpen: boolean
   /** Open the help chat dialog */
   openHelpChat: () => void
+  /**
+   * Open the dialog on the Guide tab showing the help page `slug` (a file name
+   * in `help/` without `.md`). The one way to open a given help page from the
+   * app; a help button calls it.
+   */
+  openHelpTopic: (slug: string) => void
+  /**
+   * The page last asked for by {@link openHelpTopic}, with a nonce so asking for
+   * the same page twice in a row shows it again. Null after the dialog closes
+   * or is opened without a page. Read only by the help dialog and its Guide.
+   */
+  helpTopicRequest: HelpTopicRequest | null
   /** Close the help chat dialog */
   closeHelpChat: () => void
   /** Currently active help chat ID */
@@ -126,6 +145,8 @@ export function HelpChatProvider({ children }: { children: ReactNode }) {
     loadStorageArray(STORAGE_KEY_SELECTED)
   )
   const [workspacePageUrl, setWorkspacePageUrl] = useState<string | null>(null)
+  const [helpTopicRequest, setHelpTopicRequest] = useState<HelpTopicRequest | null>(null)
+  const topicNonceRef = useRef(0)
   const currentPageUrl = isWorkspacePath(pathname) && workspacePageUrl ? workspacePageUrl : pathname
   const previousPageUrl = useRef(currentPageUrl)
 
@@ -180,11 +201,23 @@ export function HelpChatProvider({ children }: { children: ReactNode }) {
   const openHelpChat = useCallback(() => {
     // Always open to the launcher view so past chats are visible
     setCurrentChatId(null)
+    setHelpTopicRequest(null)
     setIsOpen(true)
   }, [])
 
+  const openHelpTopic = useCallback((slug: string) => {
+    topicNonceRef.current += 1
+    console.debug('[HelpChat] Opening help topic', { slug, alreadyOpen: isOpen })
+    // A closed dialog opens to the Ask launcher as openHelpChat does; an open
+    // one keeps its conversation, so nothing typed in it is lost.
+    if (!isOpen) setCurrentChatId(null)
+    setHelpTopicRequest({ slug, nonce: topicNonceRef.current })
+    setIsOpen(true)
+  }, [isOpen])
+
   const closeHelpChat = useCallback(() => {
     setIsOpen(false)
+    setHelpTopicRequest(null)
   }, [])
 
   const handleSetCurrentChatId = useCallback((id: string | null) => {
@@ -212,6 +245,8 @@ export function HelpChatProvider({ children }: { children: ReactNode }) {
   const value: HelpChatContextValue = {
     isOpen,
     openHelpChat,
+    openHelpTopic,
+    helpTopicRequest,
     closeHelpChat,
     currentChatId,
     setCurrentChatId: handleSetCurrentChatId,

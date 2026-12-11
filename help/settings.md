@@ -14,6 +14,12 @@ The Settings page, whose heading reads **Settings · The Foundry** (The Foundry 
 2. Quilltap opens the **Connections** group, unless something needs your attention. In that case it opens the group that holds the first problem (see "The Attention Strip" below).
 3. Choose a group from the list on the left. On a narrow screen, use the **Section** menu at the top. Then open the card you want by clicking its title.
 
+## Help for a Card
+
+Every card has a small question-mark button at the right end of its title bar, after the arrow that opens and closes the card. Click it to open the **Help** dialog on the help page that explains that card. The card stays open or closed as it was. A screen reader names the button "Help:" followed by the card's title, for example "Help: API Keys".
+
+The heading at the top of the page has the same button. It opens this page.
+
 You can also link straight to a place in Settings:
 
 | Address | Where it goes |

@@ -231,6 +231,7 @@ function SettingsPage({ address }: { address: AddressParams }) {
         title={card.title}
         description={card.description}
         sectionId={card.id}
+        helpSlug={card.help}
         badge={<PersonaBadge persona={card.persona} />}
         highlight={terms}
         forceOpen={forced}

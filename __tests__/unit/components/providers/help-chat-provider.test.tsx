@@ -2,6 +2,9 @@
  * The help chat knows which page the user is on inside the workspace (#247):
  * the focused pane's active tab, not the always-`/workspace` pathname, and a
  * tab switch with a help chat open updates the chat's context once.
+ *
+ * `openHelpTopic` (S13.P6) opens the dialog with a page request whose nonce is
+ * new every time, and keeps an open dialog's conversation.
  */
 
 import React from 'react'
@@ -102,5 +105,46 @@ describe('HelpChatProvider inside the workspace', () => {
     const [url, init] = (global.fetch as jest.Mock).mock.calls[0]
     expect(url).toBe('/api/v1/help-chats/help-1?action=update-context')
     expect(JSON.parse(init.body)).toEqual({ pageUrl: '/salon/c9' })
+  })
+})
+
+describe('openHelpTopic', () => {
+  it('opens the dialog with the page asked for', () => {
+    render(tree())
+    expect(latestRef.current!.helpTopicRequest).toBeNull()
+    act(() => latestRef.current!.openHelpTopic('settings'))
+    expect(latestRef.current!.isOpen).toBe(true)
+    expect(latestRef.current!.helpTopicRequest).toEqual({ slug: 'settings', nonce: expect.any(Number) })
+  })
+
+  it('gives the same page asked for twice a new nonce', () => {
+    render(tree())
+    act(() => latestRef.current!.openHelpTopic('themes'))
+    const first = latestRef.current!.helpTopicRequest!
+    act(() => latestRef.current!.openHelpTopic('themes'))
+    const second = latestRef.current!.helpTopicRequest!
+    expect(second.slug).toBe('themes')
+    expect(second.nonce).not.toBe(first.nonce)
+  })
+
+  it('keeps the conversation of a dialog that is already open', () => {
+    render(tree())
+    act(() => latestRef.current!.openHelpChat())
+    act(() => latestRef.current!.setCurrentChatId('help-7'))
+    act(() => latestRef.current!.openHelpTopic('chats'))
+    expect(latestRef.current!.currentChatId).toBe('help-7')
+    expect(latestRef.current!.helpTopicRequest?.slug).toBe('chats')
+  })
+
+  it('drops the request when the dialog closes or opens without a page', () => {
+    render(tree())
+    act(() => latestRef.current!.openHelpTopic('settings'))
+    act(() => latestRef.current!.closeHelpChat())
+    expect(latestRef.current!.isOpen).toBe(false)
+    expect(latestRef.current!.helpTopicRequest).toBeNull()
+
+    act(() => latestRef.current!.openHelpTopic('settings'))
+    act(() => latestRef.current!.openHelpChat())
+    expect(latestRef.current!.helpTopicRequest).toBeNull()
   })
 })

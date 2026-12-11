@@ -6,6 +6,17 @@
 
 > **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
 
+#### Help links on page headings and settings cards (S13.P6)
+
+- Added: a help button (the `help` icon, `qt-button-icon qt-button-ghost`, named "Help: <label>") beside the heading of every page whose `DEFAULT_TAB_META` row has a `help` slug: Characters, Chats, Scenarios, Projects, Files, My Photos (no album chosen), The Scriptorium, Search & Replace, Custom Tools, Theme Editor, Theme Gallery, Settings and Profile. Generate Image has none. The button sits beside the `<h1>`, not inside it, so the heading's accessible name is unchanged.
+- Added: a help button at the end of every Settings card's title bar (`CollapsibleCard`'s new `helpSlug`, passed `card.help` by `SettingsView`), beside the toggle, not inside it; a click does not open or close the card. Named "Help: <card title>".
+- Added: `openHelpTopic(slug)` on the help chat provider, the one way to open a given help page. It opens the Help dialog on the Guide showing that page; the request carries a nonce, so asking for the same page again shows it again. An open dialog keeps its conversation. Shared button: `components/help-chat/HelpTopicButton.tsx`.
+- Changed: the Help dialog keeps both tabs mounted while open, so switching tabs, or a help button moving the dialog to the Guide, no longer clears a question typed in **Ask** or the page being read in **Guide**.
+- Changed: the Guide reader's back button reads "Guide" for a page no category lists; it was blank.
+- Changed: **Read the Themes help page** on a refused theme opens the Themes page instead of the Help dialog's front page.
+- Tests: new `__tests__/unit/components/layout/PageTitle.test.tsx`, `__tests__/unit/components/help-chat/HelpGuideTab-topic.test.tsx`, `__tests__/unit/components/settings/RefusedThemes-help.test.tsx`; `CollapsibleCard.test.tsx`, `HelpChatDialog.test.tsx` and `help-chat-provider.test.tsx` extended.
+- Docs: `help/settings.md`, `help/help-chat.md`, `help/appearance-settings.md`, `docs/developer/rules/frontend.md`, and §9 of `docs/developer/features/refactor-4-17-dialogs-feedback-wording.md`.
+
 #### Labels: plain first, the house name after (S13.P5)
 
 - Changed: four rail rows that were house names are plain: **Console** (was Brahma Console), **Atlas** (was The Atlas), **Custom Tools** (was Pascal's Workbench) and **Theme Editor** (was The Atelier). The narrow drawer's sheets, the desktop app's menu bar and the help chat's page list follow, since they read the same registry.

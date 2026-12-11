@@ -22,6 +22,10 @@ The **Help** button is a question mark near the bottom of the rail, the vertical
 
 The dialog floats above the page, so you can read the help and see the screen it is about at the same time. You can drag it by its title, resize it, and it remembers its size and position in your browser. The tab you chose last is remembered until you close the browser tab or window.
 
+### Help buttons on pages and cards
+
+Many screens also have a smaller question-mark button beside their heading, for example **Characters · Aurora** or **Settings · The Foundry**, and every card on the Settings page has one at the right end of its title bar. Each opens the **Help** dialog on the **Guide** tab, already showing the help page for that screen or card. The arrow at the top of the page returns to the list of topics. If the dialog is already open, it switches to the **Guide** and shows that page. A question you were typing on the **Ask** tab stays there; click **Ask** to go back to it.
+
 ## The Guide Tab
 
 The **Guide** tab lists every help page, grouped into categories such as Characters, Chats and Settings.
