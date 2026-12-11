@@ -46,3 +46,4 @@
 @import "./_typography.css";   /* Semantic typography classes */
 @import "./_workspace.css";    /* Tabbed workspace: panes, tab strip, divider, drop-zones */
 @import "./_utilities.css";    /* Background, border, text color utilities */
+@import "./_narrow.css";       /* The narrow layout (<= 639px, NARROW_MAX_WIDTH) — keep last */

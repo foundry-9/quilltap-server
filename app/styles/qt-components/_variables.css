@@ -282,6 +282,12 @@
   --qt-left-sidebar-item-icon-size: 1.125rem;
   --qt-left-sidebar-z: 50;
 
+  /* How wide the left rail is when it opens as a drawer on a narrow screen (below 640 pixels). */
+  --qt-narrow-drawer-width: min(20rem, 85vw);
+
+  /* The shade over the page behind the left rail's drawer on a narrow screen. */
+  --qt-narrow-scrim-bg: var(--qt-overlay-medium-bg);
+
   /* ==========================================================================
      APP HEADER
      ========================================================================== */

@@ -412,6 +412,8 @@
     "--qt-link-decoration": "underline",
     "--qt-link-decoration-hover": "underline",
     "--qt-link-hover-color": "hsl(43 70% 28%)",
+    "--qt-narrow-drawer-width": "min(20rem, 85vw)",
+    "--qt-narrow-scrim-bg": "color-mix(in srgb, rgb(16.32 11.56 9.18) 60%, transparent)",
     "--qt-navbar-bg": "hsl(38 30% 97%)",
     "--qt-navbar-blur": "blur(8px)",
     "--qt-navbar-border": "hsl(38 30% 78%)",

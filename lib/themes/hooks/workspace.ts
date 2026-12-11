@@ -68,6 +68,15 @@ export const WORKSPACE_HOOKS: readonly HookDef[] = [
     since: 1,
   },
   {
+    className: 'qt-narrow-pane-switch',
+    surface: 'workspace',
+    label: 'Pane switch (narrow screens)',
+    description:
+      'On a narrow screen (below 640 pixels) a split workspace shows one pane at a time; this button, at the end of the shown pane\'s strip, shows the other pane ("Other pane · 3 tabs"). Not drawn otherwise.',
+    within: ['qt-workspace-pane-chrome'],
+    since: 2,
+  },
+  {
     className: 'qt-tab-select',
     surface: 'workspace',
     label: 'Tab button',

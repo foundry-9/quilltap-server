@@ -35,6 +35,8 @@ import FooterWrapper from '@/components/footer-wrapper'
 import { StartupProgress, useStartupPhase } from '@/components/loading/StartupProgress'
 import { useDictionaryFeed } from '@/lib/spellcheck/useDictionaryFeed'
 import { WorkspaceProviders } from '@/components/workspace/WorkspaceProviders'
+import { NarrowLayoutProvider } from '@/hooks/useNarrowLayout'
+import { NarrowDrawerProvider } from './narrow-drawer'
 
 interface AppLayoutProps {
   children: React.ReactNode
@@ -138,7 +140,11 @@ function AppLayoutInner({ children }: AppLayoutProps) {
                 <DictionaryFeedMount />
                 <WorkspaceProviders>
                   <ThemeFallbackNotice />
-                  <QtapLinkProvider>{railAndContent}</QtapLinkProvider>
+                  <QtapLinkProvider>
+                    <NarrowLayoutProvider>
+                      <NarrowDrawerProvider>{railAndContent}</NarrowDrawerProvider>
+                    </NarrowLayoutProvider>
+                  </QtapLinkProvider>
                 </WorkspaceProviders>
                 <HelpChatDialog />
                 <ShortcutsDialogHost />

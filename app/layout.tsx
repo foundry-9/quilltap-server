@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 // KaTeX styles for rendered math ($$…$$ / \(...\) / \[...\]) in chat messages,
 // help docs, and Scriptorium file previews. Loaded globally because server
@@ -15,6 +15,15 @@ import { AppLayout } from "@/components/layout/app-layout";
 export const metadata: Metadata = {
   title: "Quilltap - AI Chat Platform",
   description: "AI-powered roleplay chat with multiple LLM providers",
+};
+
+// A phone lays the page out at its own width, and an on-screen keyboard
+// shrinks the layout instead of covering it (the narrow layout, `_narrow.css`;
+// `NarrowLayoutProvider` covers browsers that ignore interactive-widget).
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  interactiveWidget: "resizes-content",
 };
 
 export default function RootLayout({

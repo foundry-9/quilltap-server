@@ -3,6 +3,8 @@
  * a tab between panes — must NEVER unmount a tab's view. A streaming Salon would
  * otherwise lose its EventSource. We mock `TabView` with a per-tab mount counter
  * and assert every view mounts exactly once across activations and a split.
+ * On a narrow viewport a split shows one pane at a time: the other pane's
+ * views stay mounted, hidden, and the saved layout does not change.
  */
 
 import { useWorkspace, WorkspaceProvider } from '@/components/providers/workspace-provider'
@@ -11,7 +13,7 @@ import { WorkspaceHost } from '@/components/workspace/WorkspaceHost'
 import { WorkspaceAddress } from '@/components/workspace/WorkspaceAddress'
 import { useSearchParams } from 'next/navigation'
 import { useNewChatModalOptional } from '@/components/providers/new-chat-provider'
-import { render, screen, fireEvent, within } from '@testing-library/react'
+import { act, render, screen, fireEvent, within } from '@testing-library/react'
 
 const mockMountCounts: Record<string, number> = {}
 
@@ -26,11 +28,15 @@ jest.mock('@/components/providers/new-chat-provider', () => ({
 jest.mock('@/components/workspace/TabView', () => {
   const React = require('react')
   return {
-    TabView: ({ tab }: { tab: { id: string; title: string } }) => {
+    TabView: ({ tab, visible }: { tab: { id: string; title: string }; visible: boolean }) => {
       React.useEffect(() => {
         mockMountCounts[tab.id] = (mockMountCounts[tab.id] ?? 0) + 1
       }, [tab.id])
-      return React.createElement('div', { 'data-view': tab.id }, `view:${tab.title}`)
+      return React.createElement(
+        'div',
+        { 'data-view': tab.id, 'data-visible': String(visible) },
+        `view:${tab.title}`,
+      )
     },
   }
 })
@@ -38,13 +44,44 @@ jest.mock('@/components/workspace/TabView', () => {
 function Controls() {
   const { openTab, state, splitTo } = useWorkspace()
   const firstNonHome = Object.values(state.tabs).find((t) => t.kind !== 'home')
+  const salon = Object.values(state.tabs).find((t) => t.kind === 'salon')
   return (
     <div>
       <button onClick={() => openTab('aurora')}>open-aurora</button>
       <button onClick={() => openTab('prospero')}>open-prospero</button>
+      <button onClick={() => openTab('salon', { chatId: 'chat-1' })}>open-salon</button>
       <button onClick={() => firstNonHome && splitTo(firstNonHome.id, 'right')}>split-first</button>
+      <button onClick={() => salon && splitTo(salon.id, 'right')}>split-salon</button>
+      <output data-testid="layout">
+        {`focused:${state.focusedPane} right:${state.panes.right ? state.panes.right.order.length : 'none'}`}
+      </output>
     </div>
   )
+}
+
+/** A controllable viewport media query: `set(true)` narrows the window. */
+function installMatchMedia(initial: boolean) {
+  let matches = initial
+  const listeners = new Set<() => void>()
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    writable: true,
+    value: (query: string) =>
+      ({
+        get matches() {
+          return matches
+        },
+        media: query,
+        addEventListener: (_: string, fn: () => void) => listeners.add(fn),
+        removeEventListener: (_: string, fn: () => void) => listeners.delete(fn),
+      }) as unknown as MediaQueryList,
+  })
+  return {
+    set(next: boolean) {
+      matches = next
+      for (const fn of [...listeners]) fn()
+    },
+  }
 }
 
 function renderHost({ withAddress = false }: { withAddress?: boolean } = {}) {
@@ -130,5 +167,73 @@ describe('WorkspaceHost keep-alive', () => {
     } finally {
       replaceSpy.mockRestore()
     }
+  })
+  describe('on a narrow viewport', () => {
+    const originalMatchMedia = window.matchMedia
+    afterEach(() => {
+      Object.defineProperty(window, 'matchMedia', { configurable: true, writable: true, value: originalMatchMedia })
+    })
+
+    const view = (title: string) => screen.getByText(`view:${title}`)
+    const paneOf = (title: string) => view(title).closest('.qt-tab-pane') as HTMLElement
+    const chrome = (pane: 'left' | 'right') =>
+      document.querySelector(`.qt-workspace-pane-chrome[data-pane="${pane}"]`) as HTMLElement
+
+    it('shows only the focused pane of a split, keeps the other mounted, and switches with the pane switch', () => {
+      const media = installMatchMedia(true)
+      renderHost()
+      fireEvent.click(screen.getByText('open-aurora'))
+      fireEvent.click(screen.getByText('open-salon'))
+      fireEvent.click(screen.getByText('split-salon'))
+      // Show the Salon's pane first, whichever pane the move focused.
+      if (screen.getByTestId('layout').textContent?.startsWith('focused:left')) {
+        fireEvent.mouseDown(paneOf('Conversation'))
+      }
+      expect(screen.getByTestId('layout')).toHaveTextContent('focused:right right:1')
+
+      const grid = document.querySelector('.qt-workspace') as HTMLElement
+      expect(grid.style.gridTemplateColumns).toBe('1fr')
+      expect(chrome('left').style.display).toBe('none')
+      expect(chrome('right').style.display).toBe('')
+      expect(paneOf('Conversation').style.display).toBe('')
+      expect(view('Conversation')).toHaveAttribute('data-visible', 'true')
+      expect(paneOf('Characters').style.display).toBe('none')
+      expect(view('Characters')).toHaveAttribute('data-visible', 'false')
+      expect(document.querySelector('.qt-workspace-divider-cell')).toHaveStyle({ display: 'none' })
+
+      // The pane switch ends the shown strip and names the other pane's tabs.
+      const toggle = within(chrome('right')).getByRole('button', { name: /show the other pane \(2 tabs\)/i })
+      expect(toggle).toHaveTextContent('Other pane · 2 tabs')
+      fireEvent.click(toggle)
+
+      expect(screen.getByTestId('layout')).toHaveTextContent('focused:left right:1')
+      expect(chrome('left').style.display).toBe('')
+      expect(chrome('right').style.display).toBe('none')
+      expect(view('Characters')).toHaveAttribute('data-visible', 'true')
+      // The Salon in the hidden pane is still mounted, hidden, never remounted.
+      expect(view('Conversation')).toBeInTheDocument()
+      expect(view('Conversation')).toHaveAttribute('data-visible', 'false')
+      expect(paneOf('Conversation').style.display).toBe('none')
+      expect(within(chrome('left')).getByRole('button', { name: /show the other pane \(1 tab\)/i })).toBeInTheDocument()
+
+      // Widening restores the split as it was saved; nothing remounted.
+      act(() => media.set(false))
+      expect(grid.style.gridTemplateColumns).not.toBe('1fr')
+      expect(chrome('left').style.display).toBe('')
+      expect(chrome('right').style.display).toBe('')
+      expect(view('Characters')).toHaveAttribute('data-visible', 'true')
+      expect(view('Conversation')).toHaveAttribute('data-visible', 'true')
+      expect(document.querySelector('.qt-narrow-pane-switch')).toBeNull()
+      expect(screen.getByTestId('layout')).toHaveTextContent('right:1')
+      expect(Object.values(mockMountCounts).every((c) => c === 1)).toBe(true)
+    })
+
+    it('draws no pane switch when the workspace is not split', () => {
+      installMatchMedia(true)
+      renderHost()
+      fireEvent.click(screen.getByText('open-aurora'))
+      expect(document.querySelector('.qt-narrow-pane-switch')).toBeNull()
+      expect(view('Characters')).toHaveAttribute('data-visible', 'true')
+    })
   })
 })

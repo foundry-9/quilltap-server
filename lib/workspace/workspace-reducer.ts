@@ -135,12 +135,33 @@ export function isActiveInItsPane(state: WorkspaceState, tabId: string): boolean
 }
 
 /**
+ * The pane on screen: the focused pane, or the left one when the focused pane
+ * is the right and there is no right pane.
+ */
+export function focusedPaneId(state: WorkspaceState): PaneId {
+  return state.focusedPane === 'right' && state.panes.right ? 'right' : 'left'
+}
+
+/**
+ * Whether a tab's view is on screen. Wide, or narrow and unsplit, that is its
+ * pane's active tab; narrow and split, only the focused pane is drawn, so the
+ * other pane's active tab is hidden too (still mounted). This is the
+ * `visible` every view reads (`useWorkspaceTabVisible`), so a hidden pane's
+ * Salon answers no chord and shows no overlay.
+ */
+export function isTabShown(state: WorkspaceState, tabId: string, narrow: boolean): boolean {
+  if (!isActiveInItsPane(state, tabId)) return false
+  if (!narrow || !state.panes.right) return true
+  return paneOfTab(state, tabId) === focusedPaneId(state)
+}
+
+/**
  * The tab in front: the focused pane's active tab. The one answer to "what is
  * the user looking at" — read by the browser title, the toolbar and help
  * bridges, and the Salon's keyboard ownership.
  */
 export function focusedActiveTab(state: WorkspaceState): WorkspaceTab | null {
-  const pane = getPaneState(state, state.focusedPane) ?? state.panes.left
+  const pane = getPaneState(state, focusedPaneId(state)) ?? state.panes.left
   const id = pane?.activeTabId
   return id ? state.tabs[id] ?? null : null
 }

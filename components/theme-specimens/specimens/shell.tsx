@@ -76,6 +76,25 @@ export const SHELL_SPECIMENS: SpecimenTable = {
       </div>
     ),
   },
+  'qt-narrow-menu-button': {
+    render: ({ el }) => (
+      <div className="qt-page-toolbar">
+        <div className="qt-page-toolbar-left">
+          <button type="button" {...el}>Menu</button>
+        </div>
+      </div>
+    ),
+    note: 'Drawn only on a narrow screen (below 640 pixels): narrow the window to see it.',
+  },
+  'qt-narrow-drawer-scrim': {
+    render: ({ el }) => (
+      <div style={{ position: 'relative', height: '6rem', overflow: 'hidden' }}>
+        {PLACEHOLDER}
+        <div {...el} aria-hidden="true" />
+      </div>
+    ),
+    note: 'Drawn only behind the open drawer on a narrow screen (below 640 pixels), where it covers the window.',
+  },
   'qt-page-toolbar-center': {
     render: ({ el }) => (
       <div className="qt-page-toolbar">
@@ -117,6 +136,17 @@ export const SHELL_SPECIMENS: SpecimenTable = {
         <div className="qt-workspace-backdrop"><div {...el} /></div>
       </div>
     ),
+  },
+  'qt-narrow-pane-switch': {
+    render: ({ el }) => (
+      <div className="qt-workspace">
+        <div className="qt-workspace-pane-chrome" data-pane="left">
+          <div className="qt-tab-strip" data-pane="left"><Tab active /></div>
+          <button type="button" {...el}>Other pane · 2 tabs</button>
+        </div>
+      </div>
+    ),
+    note: 'Drawn only when the workspace is split and the screen is narrow (below 640 pixels).',
   },
   'qt-workspace-pane-chrome': {
     render: ({ el }) => (
@@ -320,6 +350,17 @@ export const SHELL_SPECIMENS: SpecimenTable = {
         <a {...el} href="#specimen" aria-label="A navigation item"><Icon name="characters" className="w-5 h-5" /></a>
       </nav>
     ),
+  },
+  'qt-collapsed-nav-label': {
+    render: ({ el }) => (
+      <nav className="qt-collapsed-nav" aria-label="Specimen navigation">
+        <a className="qt-collapsed-nav-button" data-nav="characters" href="#specimen">
+          <Icon name="characters" className="w-5 h-5" />
+          <span {...el}>Characters</span>
+        </a>
+      </nav>
+    ),
+    note: 'Shown only in the drawer on a narrow screen (below 640 pixels); elsewhere the name is in the tooltip.',
   },
   'qt-left-sidebar-footer': { render: ({ el }) => <Rail part="footer" el={el} /> },
   'qt-left-sidebar-footer-actions': { render: ({ el }) => <Rail part="actions" el={el} /> },

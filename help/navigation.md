@@ -79,6 +79,18 @@ Rest the pointer on any button to see its name. The button for the page you are 
 - Inside the workspace, choosing a row opens the page as a tab, so a chat that is still being written is not interrupted. To open a page row in a new browser tab instead, hold **Cmd** (Mac) or **Ctrl** (Windows and Linux) while you click, or click with the middle mouse button. See [The Tabbed Workspace](tabbed-workspace.md).
 - On a phone-sized screen, a menu rises from the bottom of the screen as a sheet instead of opening beside the rail.
 
+## The Rail on a Phone or Narrow Window
+
+When the window is narrower than 640 pixels (most phones, or a desktop window made very narrow), the rail is hidden to leave the whole width for the page. A **Menu** button appears at the left end of the toolbar at the top of the page.
+
+1. Press **Menu**. The rail slides in from the left as a drawer, and the rest of the page is shaded behind it.
+2. Each button in the drawer shows its name beside its icon, so you do not need to rest the pointer on it.
+3. Press a plain button such as **Home** or **Characters**, or open one of the four menus and choose a row. The menu rises from the bottom of the screen above the drawer. When you make a choice, the page opens and the drawer closes.
+
+To close the drawer without choosing anything, press **Escape**, tap the shaded part of the page, or press **Menu** again. Keyboard focus returns to the **Menu** button. While the drawer is open, **Tab** moves only through the buttons in the drawer.
+
+If you widen the window past 640 pixels, the drawer closes and the rail returns to its usual place.
+
 ## In the Desktop App
 
 The Quilltap desktop app keeps the rail as it is. It can also show a menu bar along the top of the window with the same menu names: **Conversations**, **Objects**, **Library** and **Studio**, plus a **Go** menu that holds Home, Characters, Help, Quick-hide, Settings, Profile and About. Choosing from the menu bar does the same thing as choosing from the rail.
@@ -97,6 +109,10 @@ Use the search bar at the top of the page to find chats, characters and files. S
 
 Cmd-click or Ctrl-click the row, or middle-click it.
 
+### The rail is gone
+
+The window is narrower than 640 pixels, so the rail is folded away. Press **Menu** at the left end of the toolbar to open it as a drawer, or make the window wider.
+
 ## In-Chat Navigation
 
 Characters with help tools enabled can navigate directly to this page:
@@ -109,4 +125,4 @@ Characters with help tools enabled can navigate directly to this page:
 - [Settings](settings.md) — The Settings page and its groups
 - [Theme Quick-Switcher](theme-quick-switcher.md) — The **Theme…** row in Studio, in detail
 - [Quick-Hide](quick-hide.md) — What the Quick-hide button hides
-- [The Tabbed Workspace](tabbed-workspace.md) — Tabs, panes, and why a choice opens in place
+- [The Tabbed Workspace](tabbed-workspace.md) — Tabs, panes, why a choice opens in place, and one pane at a time on a narrow screen

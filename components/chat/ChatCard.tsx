@@ -21,6 +21,7 @@ import { useUserCharacterDisplayName } from '@/hooks/usePersonaDisplayName'
 import AvatarStack from '@/components/ui/AvatarStack'
 import { formatChatListDate } from '@/lib/format-time'
 import { DAY_GRANULARITY_MS, useNow } from '@/hooks/useNow'
+import { useNarrowLayout } from '@/hooks/useNarrowLayout'
 import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { Icon } from '@/components/ui/icon'
 import { chatActivityAt } from '@/lib/chat/chat-activity'
@@ -174,6 +175,9 @@ export function ChatCard({
   // this readout needs to roll "today" over to "Yesterday" on a list that
   // has been open since last night.
   const nowMs = useNow(DAY_GRANULARITY_MS)
+  // On a phone four large portraits (about 320 pixels) are wider than the
+  // card; two small ones take the thumbnail's width, so the words keep room.
+  const narrow = useNarrowLayout()
 
   const participantNames = formatParticipantNames(chat.participants)
   const dateStr = formatChatListDate(
@@ -240,7 +244,11 @@ export function ChatCard({
               />
             </div>
           ) : showAvatars && chat.participants.length > 0 ? (
-            <AvatarStack entities={chat.participants} size="lg" />
+            <AvatarStack
+              entities={chat.participants}
+              size={narrow ? 'sm' : 'lg'}
+              maxDisplay={narrow ? 2 : undefined}
+            />
           ) : null}
 
           {/* Content */}

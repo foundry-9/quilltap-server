@@ -92,6 +92,17 @@ The editor is the same as in a chat: formatted or source Markdown, autosave, ren
 
 If you pick a file that is already open, its existing tab comes to the front rather than opening a copy. Standalone document tabs are remembered between visits and reopen their files. Each document you open this way is added to the recent documents list used by the dialog.
 
+## One pane at a time on a narrow screen
+
+When the window is narrower than 640 pixels (most phones, or a desktop window made very narrow), there is no room for two panes side by side. If the workspace is split, Quilltap shows one pane at a time: the pane you used last, with its tab strip.
+
+- The end of the tab strip has a button that reads **Other pane** and how many tabs that pane holds, for example **Other pane · 3 tabs**. Press it to show the other pane instead. The browser's title and address follow the pane you switch to.
+- The hidden pane is not closed. Its tabs stay open, and a chat that is replying there keeps replying.
+- Your split is not changed. Widen the window past 640 pixels and both panes come back side by side, as they were.
+- You cannot drag a tab to the other pane while only one pane shows. Widen the window to move tabs between panes.
+
+On a narrow screen the rail is folded into a drawer behind the **Menu** button. See [The Rail and Its Menus](navigation.md).
+
 ## Chat sidebar in a narrow pane
 
 When a chat is squeezed into a narrow pane (under about 640 pixels wide), its sidebar shrinks to a thin strip of avatars. Open it and the sidebar floats over the chat as an overlay. Click anywhere outside it, or press **Escape**, to return it to a strip. Give the pane more room and the sidebar goes back to its normal fixed place.
@@ -137,6 +148,8 @@ The workspace follows your theme. Tabs, dividers and drop areas use the active t
 **The workspace is all one pane and I want two.** Drag a tab to start a split, or press Ctrl + Alt + \\ (Cmd + Option + \\ on a Mac) with at least two tabs open.
 
 **The other pane is empty.** Drag a tab across, or open something from the rail. Moving all tabs out of a pane rejoins the panes.
+
+**On a phone I only see one pane.** The window is narrower than 640 pixels, so only one pane of a split shows. Press **Other pane** at the end of the tab strip to switch, or widen the window to see both.
 
 **My tabs are different on another computer or browser.** The layout is stored per browser, not in your instance.
 

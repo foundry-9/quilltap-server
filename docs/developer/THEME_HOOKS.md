@@ -2,7 +2,7 @@
 
 <!-- GENERATED FILE — DO NOT EDIT BY HAND. Source: lib/themes/hooks/. Regenerate with `npm run generate:theme-hooks-doc`. -->
 
-The structural hooks a theme's custom CSS may rely on — catalogue version **2**, 232 hooks. Anything not listed here is an implementation detail and may change without notice. The catalogue lives in `lib/themes/hooks/`; `npm run lint` fails when the markup and the catalogue drift apart.
+The structural hooks a theme's custom CSS may rely on — catalogue version **2**, 236 hooks. Anything not listed here is an implementation detail and may change without notice. The catalogue lives in `lib/themes/hooks/`; `npm run lint` fails when the markup and the catalogue drift apart.
 
 ## Conventions
 
@@ -27,6 +27,8 @@ The catalogue version rises by one in any change that removes a hook, removes a 
 | `.qt-app-scroll` | Content scroll area. The scrolling region under the page toolbar that holds the page or the workspace. | `.qt-app-content` |  |  |
 | `.qt-page-toolbar` | Page toolbar. The one global toolbar across the top of the content; it follows the focused workspace pane. | `.qt-app-content` |  |  |
 | `.qt-page-toolbar-left` | Page toolbar, left group | `.qt-page-toolbar` |  |  |
+| `.qt-narrow-menu-button` | Menu button (narrow screens). The first thing in the page toolbar's left group on a narrow screen (below 640 pixels): it opens and closes the left rail as a drawer. Not drawn at wider widths. | `.qt-page-toolbar-left` |  | `aria-expanded="true"` / `aria-expanded="false"` — The drawer is open |
+| `.qt-narrow-drawer-scrim` | Drawer scrim (narrow screens). The shade over the page behind the open drawer on a narrow screen; a click on it closes the drawer. Its colour is `--qt-narrow-scrim-bg`. | `.qt-app-layout` |  |  |
 | `.qt-page-toolbar-center` | Page toolbar, centre group | `.qt-page-toolbar` |  |  |
 | `.qt-page-toolbar-right` | Page toolbar, right group | `.qt-page-toolbar` |  |  |
 | `.qt-footer` | Footer. The line at the foot of the main column: version, data directory, copyright. | `.qt-app-main` |  |  |
@@ -40,6 +42,7 @@ The catalogue version rises by one in any change that removes a hook, removes a 
 | `.qt-workspace-backdrop-layer` | Workspace backdrop layer | `.qt-workspace-backdrop` |  |  |
 | `.qt-workspace-pane-chrome` | Pane chrome. A pane's tab strip area, above its content. | `.qt-workspace` | `data-pane`: `left`, `right` |  |
 | `.qt-tab-strip` | Tab strip | `.qt-workspace-pane-chrome` | `data-pane`: `left`, `right` |  |
+| `.qt-narrow-pane-switch` | Pane switch (narrow screens). On a narrow screen (below 640 pixels) a split workspace shows one pane at a time; this button, at the end of the shown pane's strip, shows the other pane ("Other pane · 3 tabs"). Not drawn otherwise. | `.qt-workspace-pane-chrome` |  |  |
 | `.qt-tab-select` | Tab button. The focusable part of a workspace tab (icon and title). | `.qt-tab` |  | `aria-selected="true"` / `aria-selected="false"` — The visible tab in its pane |
 | `.qt-tab-icon` | Tab icon | `.qt-tab` |  |  |
 | `.qt-tab-label` | Tab title | `.qt-tab-select` |  |  |
@@ -76,10 +79,11 @@ The catalogue version rises by one in any change that removes a hook, removes a 
 
 | Class | What it is | Inside | Variants | States |
 |---|---|---|---|---|
-| `.qt-left-sidebar` | Left rail. The permanent icon rail down the left of the window. | `.qt-app-layout` |  | `.qt-left-sidebar-collapsed` — Collapsed (always, today: the rail has no expanded form) |
+| `.qt-left-sidebar` | Left rail. The permanent icon rail down the left of the window. On a narrow screen (below 640 pixels) it is a drawer, off-canvas until the Menu button opens it, its width `--qt-narrow-drawer-width`. | `.qt-app-layout` | `data-drawer`: `open`, `closed` | `.qt-left-sidebar-collapsed` — Collapsed (always, today: the rail has no expanded form) |
 | `.qt-left-sidebar-content` | Rail navigation area | `.qt-left-sidebar` |  |  |
 | `.qt-collapsed-nav` | Rail navigation | `.qt-left-sidebar-content` |  |  |
 | `.qt-collapsed-nav-button` | Rail navigation button. An icon link (Home, Characters) or a group button that opens its flyout menu (Conversations, Objects, Library, Studio). Its name is in `title` / `aria-label`; the text label is in the flyout. | `.qt-collapsed-nav` | `data-nav`: `home`, `characters`, `conversations`, `objects`, `library`, `studio` | `aria-current="page"` — The button for the focused workspace pane's active tab — for a group, when one of its rows is (none when nothing corresponds)<br>`aria-expanded="true"` / `aria-expanded="false"` — A group button's flyout is open |
+| `.qt-collapsed-nav-label` | Rail button label (narrow screens). A rail button's name in text, beside its icon. Drawn only in the narrow screen's drawer; at wider widths the name is in the button's `title` and `aria-label`. Worn by the top buttons, the group buttons, the footer's pinned buttons and the profile button. | `.qt-collapsed-nav-button`, `.qt-left-sidebar-item`, `.qt-left-sidebar-profile` |  |  |
 | `.qt-left-sidebar-footer` | Rail footer | `.qt-left-sidebar` |  |  |
 | `.qt-left-sidebar-footer-actions` | Rail footer buttons | `.qt-left-sidebar-footer` |  |  |
 | `.qt-left-sidebar-item` | Rail footer button. A pinned button: Help, Quick-hide, Settings. | `.qt-left-sidebar-footer-actions` | `data-nav`: `help`, `quick-hide`, `settings` | `aria-expanded="true"` / `aria-expanded="false"` — Its flyout is open (quick-hide)<br>`aria-current="page"` — Settings, when it is the focused pane's active tab |

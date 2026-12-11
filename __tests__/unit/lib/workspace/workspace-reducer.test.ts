@@ -14,6 +14,8 @@ import {
   isActiveInItsPane,
   isSplit,
   focusedActiveTab,
+  focusedPaneId,
+  isTabShown,
   type WorkspaceAction,
 } from '@/lib/workspace/workspace-reducer'
 import {
@@ -391,5 +393,44 @@ describe('focusedActiveTab', () => {
   it('is null when the focused pane has no active tab', () => {
     const s = createInitialState('home')
     expect(focusedActiveTab({ ...s, panes: { ...s.panes, left: { order: [], activeTabId: null } } })).toBeNull()
+  })
+})
+
+describe('isTabShown (the narrow layout)', () => {
+  function splitState(): WorkspaceState {
+    return reduce(
+      createInitialState('home'),
+      openTyped('a', 'aurora'),
+      openTyped('b', 'prospero', { pane: 'right' })
+    )
+  }
+
+  it('is its pane\'s active tab when wide, for both panes of a split', () => {
+    const s = splitState()
+    expect(isTabShown(s, 'a', false)).toBe(true)
+    expect(isTabShown(s, 'b', false)).toBe(true)
+    expect(isTabShown(s, 'home', false)).toBe(false)
+  })
+
+  it('is only the focused pane\'s active tab when narrow and split', () => {
+    let s = splitState()
+    expect(s.focusedPane).toBe('right')
+    expect(isTabShown(s, 'b', true)).toBe(true)
+    expect(isTabShown(s, 'a', true)).toBe(false)
+    s = workspaceReducer(s, { type: 'SET_FOCUSED_PANE', pane: 'left' })
+    expect(isTabShown(s, 'a', true)).toBe(true)
+    expect(isTabShown(s, 'b', true)).toBe(false)
+  })
+
+  it('is the active tab when narrow and unsplit', () => {
+    const s = reduce(createInitialState('home'), openTyped('a', 'aurora'))
+    expect(isTabShown(s, 'a', true)).toBe(true)
+    expect(isTabShown(s, 'home', true)).toBe(false)
+  })
+
+  it('treats a focused right pane that is gone as the left', () => {
+    const s = { ...createInitialState('home'), focusedPane: 'right' as const }
+    expect(focusedPaneId(s)).toBe('left')
+    expect(isTabShown(s, 'home', true)).toBe(true)
   })
 })

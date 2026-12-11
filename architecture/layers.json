@@ -24,6 +24,7 @@
       "fetch-helpers.ts",
       "format-time.ts",
       "host-rewrite.ts",
+      "layout",
       "logger.ts",
       "logging",
       "net",

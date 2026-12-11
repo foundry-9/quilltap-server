@@ -61,6 +61,7 @@ export function SidebarFooter() {
                 aria-label={item.label}
               >
                 <QuickHideIcon hasHidden={hasAnyHidden} className="qt-left-sidebar-item-icon w-7 h-7" />
+                <span className="qt-collapsed-nav-label">{item.label}</span>
               </button>
             )
           }
@@ -82,6 +83,7 @@ export function SidebarFooter() {
                 aria-label={item.label}
               >
                 <Icon name={item.icon} className="qt-left-sidebar-item-icon w-7 h-7" />
+                <span className="qt-collapsed-nav-label">{item.label}</span>
               </a>
             )
           }
@@ -98,6 +100,7 @@ export function SidebarFooter() {
               aria-label={item.label}
             >
               <Icon name={item.icon} className="qt-left-sidebar-item-icon w-7 h-7" />
+              <span className="qt-collapsed-nav-label">{item.label}</span>
             </button>
           )
         })}

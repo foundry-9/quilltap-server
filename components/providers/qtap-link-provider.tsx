@@ -11,6 +11,7 @@ import { QtapLinkContext, type QtapLinkOrigin, type QtapTargetKind, type QtapTar
 import { apiFetch } from '@/lib/query/fetcher'
 import { showErrorToast, showWarningToast } from '@/lib/toast'
 import { standaloneDocKey, type DocumentStandaloneTabPayload, type WorkspaceState, type WorkspaceTab } from '@/lib/workspace/types'
+import { focusedActiveTab } from '@/lib/workspace/workspace-reducer'
 
 interface QtapLinkProviderProps {
   children: ReactNode
@@ -54,8 +55,7 @@ export function chatIdForLink(
   if (fromPath) return fromPath
   if (!state) return null
   if (tabId) return getChatIdFromTab(state.tabs[tabId])
-  const focused = state.panes[state.focusedPane] ?? state.panes.left
-  return focused.activeTabId ? getChatIdFromTab(state.tabs[focused.activeTabId]) : null
+  return getChatIdFromTab(focusedActiveTab(state) ?? undefined)
 }
 
 /** A target the chat-less route can address (no `self`, no on-disk `project`). */
