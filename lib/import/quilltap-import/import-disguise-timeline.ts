@@ -50,6 +50,7 @@ import {
 import { remapDisguiseKnownTo } from '@/lib/backup/disguise-known-to';
 import { remapImportedMessageId } from './message-id-remap';
 import type { IdMappingState } from './types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const moduleLogger = logger.child({ module: 'import:disguise-timeline' });
 
@@ -183,7 +184,7 @@ async function loadLandedChats(
     } catch (error) {
       moduleLogger.warn('Failed to read chat while importing the disguise ledger', {
         chatId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -213,7 +214,7 @@ export async function importDisguiseTimeline(
     localMountPointIds = new Set((await globalRepos.docMountPoints.findAll()).map((mp) => mp.id));
   } catch (error) {
     moduleLogger.warn('Could not read local stores for the disguise ledger; unmapped source stores are cleared', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 

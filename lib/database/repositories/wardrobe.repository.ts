@@ -25,6 +25,7 @@ import {
   updateInMount,
   type WardrobeMount,
 } from '@/lib/wardrobe/vault-writes';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** Create options: a caller restoring or transferring an item keeps its id and stamps. */
 export interface WardrobeCreateOptions {
@@ -53,7 +54,7 @@ export class WardrobeRepository {
       logger.error('Error finding wardrobe items by character ID', {
         characterId,
         includeArchived,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       throw error;
     }
@@ -88,7 +89,7 @@ export class WardrobeRepository {
         logger.warn('Failed to read shared wardrobe tier; skipping', {
           mountPointId,
           context: 'wardrobe',
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
       }
     }

@@ -23,6 +23,7 @@ import { logger } from '@/lib/logger';
 import { getDbKeyPath } from '@/lib/startup/dbkey';
 import { readDbKeyFile, writeDbKeyFile } from '@/lib/startup/dbkey-file';
 import { startupState } from '@/lib/startup/startup-state';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** Version assumed for databases without an instance_settings table */
 const LEGACY_ASSUMED_VERSION = '3.3.0-dev.127';
@@ -135,7 +136,7 @@ export async function checkVersionGuard(): Promise<VersionGuardResult> {
     // But a guard that cannot tell you it is broken is not a guard (bug 65):
     // announce the failure through the migration-warnings channel so it reaches
     // a human instead of dying at `error` level in a log nobody reads.
-    const message = error instanceof Error ? error.message : String(error);
+    const message = getErrorMessage(error);
     log.error('Version guard check failed — allowing startup to proceed', {
       error: message,
     });
@@ -161,7 +162,7 @@ function announceGuardFailure(warning: string, log: ReturnType<typeof logger.chi
     startupState.addMigrationWarning(warning);
   } catch (error) {
     log.error('Failed to surface version guard failure to the user', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 }
@@ -219,7 +220,7 @@ export async function storeCurrentVersion(): Promise<void> {
     // reject launches before even opening the database.
     storeMinServerVersionInDbKeys(currentVersion, log);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = getErrorMessage(error);
     log.error('Failed to store current version in instance_settings', {
       error: message,
     });
@@ -254,7 +255,7 @@ function patchDbKeyFileVersion(filePath: string, version: string, log: ReturnTyp
   } catch (error) {
     log.error('Failed to write minServerVersion to .dbkey file', {
       path: filePath,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 }

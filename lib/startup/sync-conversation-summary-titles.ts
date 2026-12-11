@@ -49,6 +49,7 @@ import {
   databaseDocumentExists,
 } from '@/lib/mount-index/database-store';
 import { parseFrontmatter, updateFrontmatterInContent } from '@/lib/doc-edit/markdown-parser';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('Startup:ConversationSummaryTitleSync');
 
@@ -117,7 +118,7 @@ export async function syncConversationSummaryTitles(): Promise<ConversationSumma
     } catch (error) {
       logger.debug('Could not read chat for summary title sync', {
         chatId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
     titleCache.set(chatId, title);
@@ -136,7 +137,7 @@ export async function syncConversationSummaryTitles(): Promise<ConversationSumma
       result.errors++;
       logger.warn('Could not resolve character vault for summary title sync', {
         characterId: character.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       continue;
     }
@@ -149,7 +150,7 @@ export async function syncConversationSummaryTitles(): Promise<ConversationSumma
       logger.warn('Could not list conversation summaries in vault', {
         characterId: character.id,
         mountPointId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       continue;
     }
@@ -208,7 +209,7 @@ export async function syncConversationSummaryTitles(): Promise<ConversationSumma
           characterId: character.id,
           mountPointId,
           path: entry.relativePath,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
       }
     }

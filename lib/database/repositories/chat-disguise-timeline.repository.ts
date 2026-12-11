@@ -37,6 +37,7 @@ import {
   type DisguiseLedgerEntryInput,
 } from '@/lib/schemas/chat-disguise-timeline.types';
 import { StoredDisguiseSnapshotSchema } from '@/lib/schemas/disguise.types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const log = ledgerLog('disguise-timeline');
 
@@ -138,7 +139,7 @@ export class ChatDisguiseTimelineRepository {
         chatId: entry.chatId,
         participantId: entry.participantId,
         kind: entry.kind,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       return null;
     }

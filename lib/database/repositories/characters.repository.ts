@@ -41,6 +41,7 @@ import { parseVaultMetadata } from '@/lib/characters/vault/parsers';
 // (the shared item-folder ops) can raise it without importing a repository.
 export { CharacterArchivedError, validateCharacterArchivePatch } from '@/lib/characters/archive-guard';
 import { CharacterArchivedError, validateCharacterArchivePatch } from '@/lib/characters/archive-guard';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * What `update()` takes: any field of the character except the two
@@ -86,7 +87,7 @@ async function reconcileVaultNames(trigger: string, characterId: string): Promis
     logger.warn('Store-name reconcile after a character change failed', {
       trigger,
       characterId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 }

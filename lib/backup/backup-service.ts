@@ -41,6 +41,7 @@ import type {
 } from './types';
 import type { ChatEvent } from '@/lib/schemas/types';
 import type { DocMountBlobMetadata } from '@/lib/schemas/mount-index.types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const execFileAsync = promisify(execFile);
 
@@ -82,7 +83,7 @@ function dumpMountIndexTable<T = Record<string, unknown>>(table: string): T[] {
   } catch (error) {
     moduleLogger.debug('Mount-index table missing or unreadable; skipping', {
       table,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return [];
   }
@@ -98,7 +99,7 @@ function dumpInstanceSettings(): InstanceSettingRow[] {
     return dumpInstanceSettingRowsSync() ?? [];
   } catch (error) {
     moduleLogger.debug('instance_settings table missing or unreadable; skipping', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return [];
   }
@@ -462,7 +463,7 @@ function countNpmPlugins(): number {
     return entries.filter(entry => entry.isDirectory()).length;
   } catch (error) {
     moduleLogger.warn('Failed to count npm plugins', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return 0;
   }
@@ -482,7 +483,7 @@ function countUserInstalledThemes(): number {
     return entries.filter(entry => entry.isDirectory() && entry.name !== '.cache').length;
   } catch (error) {
     moduleLogger.warn('Failed to count user-installed themes', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return 0;
   }
@@ -775,7 +776,7 @@ export async function createBackup(
           moduleLogger.warn('Failed to download file for backup, skipping', {
             fileId: file.id,
             storageKey: file.storageKey,
-            error: error instanceof Error ? error.message : String(error),
+            error: getErrorMessage(error),
           });
           // Continue with backup even if some files fail
         }
@@ -800,7 +801,7 @@ export async function createBackup(
           moduleLogger.warn('Failed to stage doc-mount blob bytes, skipping', {
             blobId: meta.id,
             sizeBytes: meta.sizeBytes,
-            error: error instanceof Error ? error.message : String(error),
+            error: getErrorMessage(error),
           });
         }
       }
@@ -825,7 +826,7 @@ export async function createBackup(
         }
       } catch (error) {
         moduleLogger.warn('Failed to add npm plugins to backup', {
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
         // Continue with backup even if npm plugins fail
       }
@@ -851,7 +852,7 @@ export async function createBackup(
         }
       } catch (error) {
         moduleLogger.warn('Failed to add theme bundles to backup', {
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
         // Continue with backup even if themes fail
       }

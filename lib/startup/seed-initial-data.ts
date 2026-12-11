@@ -27,6 +27,7 @@ import {
 } from '@/lib/file-storage/character-vault-bridge';
 import { ensureCharacterVault } from '@/lib/mount-index/character-vault';
 import { resolveStoredFileImage } from '@/lib/files/stored-file-ref';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * Seed initial data if the database is empty
@@ -58,7 +59,7 @@ export async function seedInitialData(): Promise<void> {
     } catch (templateError) {
       logger.error('Failed to seed built-in roleplay templates', {
         context,
-        error: templateError instanceof Error ? templateError.message : String(templateError),
+        error: getErrorMessage(templateError),
       });
     }
 
@@ -70,7 +71,7 @@ export async function seedInitialData(): Promise<void> {
     } catch (promptError) {
       logger.error('Failed to seed built-in prompt templates', {
         context,
-        error: promptError instanceof Error ? promptError.message : String(promptError),
+        error: getErrorMessage(promptError),
       });
     }
 
@@ -86,7 +87,7 @@ export async function seedInitialData(): Promise<void> {
     } catch (probeError) {
       logger.error('Skipping initial-data seeding — could not determine whether the database is empty', {
         context,
-        error: probeError instanceof Error ? probeError.message : String(probeError),
+        error: getErrorMessage(probeError),
       });
       return;
     }
@@ -117,7 +118,7 @@ export async function seedInitialData(): Promise<void> {
           logger.error('Failed to seed character', {
             context,
             characterName: seedData.name,
-            error: charError instanceof Error ? charError.message : String(charError),
+            error: getErrorMessage(charError),
           });
           // Continue with other characters even if one fails
         }
@@ -142,7 +143,7 @@ export async function seedInitialData(): Promise<void> {
   } catch (error) {
     logger.error('Error during initial data seeding', {
       context,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     // Don't throw - seeding failure should not prevent startup
   }
@@ -168,7 +169,7 @@ async function seedEmbeddingProfiles(
     } catch (probeError) {
       logger.error('Skipping embedding-profile seeding — could not determine whether any profiles exist', {
         context,
-        error: probeError instanceof Error ? probeError.message : String(probeError),
+        error: getErrorMessage(probeError),
       });
       return;
     }
@@ -208,7 +209,7 @@ async function seedEmbeddingProfiles(
         logger.error('Failed to seed embedding profile', {
           context,
           profileName: seedData.name,
-          error: profileError instanceof Error ? profileError.message : String(profileError),
+          error: getErrorMessage(profileError),
         });
         // Continue with other profiles even if one fails
       }
@@ -216,7 +217,7 @@ async function seedEmbeddingProfiles(
   } catch (error) {
     logger.error('Error seeding embedding profiles', {
       context,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     // Don't throw - this is non-critical
   }
@@ -263,7 +264,7 @@ async function seedFromImports(context: string): Promise<void> {
         logger.error('Failed to execute seed import', {
           context,
           filename,
-          error: importError instanceof Error ? importError.message : String(importError),
+          error: getErrorMessage(importError),
         });
         // Continue with other import files
       }
@@ -271,7 +272,7 @@ async function seedFromImports(context: string): Promise<void> {
   } catch (error) {
     logger.error('Error during seed imports', {
       context,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     // Don't throw - seed import failure should not prevent startup
   }
@@ -379,7 +380,7 @@ async function seedAvatars(
         logger.error('Failed to seed avatar for character', {
           context,
           characterName: avatar.characterName,
-          error: avatarError instanceof Error ? avatarError.message : String(avatarError),
+          error: getErrorMessage(avatarError),
         });
         // Continue with other avatars
       }
@@ -387,7 +388,7 @@ async function seedAvatars(
   } catch (error) {
     logger.error('Error during avatar seeding', {
       context,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     // Don't throw - avatar seeding failure should not prevent startup
   }

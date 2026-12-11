@@ -23,6 +23,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { readInstanceSettingTextSync, writeInstanceSettingTextSync } from '@/lib/instance-settings/raw-sync';
 import { projectVaultWardrobe } from '@/lib/wardrobe/vault-sync';
 import { hasAnyLegacyWardrobeRows, readLegacyWardrobeRows } from '@/migrations/lib/legacy-wardrobe-rows';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('Startup:VaultWardrobeRefresh');
 
@@ -88,7 +89,7 @@ export async function refreshVaultWardrobe(): Promise<VaultWardrobeRefreshResult
       logger.error('Failed to migrate wardrobe folders for character', {
         characterId: character.id,
         mountPointId,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
         stack: err instanceof Error ? err.stack : undefined,
       });
     }
@@ -111,7 +112,7 @@ function hasRefreshRun(): boolean {
     return readInstanceSettingTextSync(REFRESH_FLAG_KEY) === 'true';
   } catch (err) {
     logger.warn('Failed to read wardrobe refresh flag; treating as not-yet-run', {
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
     return false;
   }
@@ -122,7 +123,7 @@ function markRefreshRun(): void {
     writeInstanceSettingTextSync(REFRESH_FLAG_KEY, 'true');
   } catch (err) {
     logger.warn('Failed to record wardrobe refresh flag', {
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
   }
 }

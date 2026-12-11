@@ -11,6 +11,7 @@ import { logger } from '@/lib/logger';
 import { ProviderModelSchema, type ProviderModel, type ModelType } from '@/lib/schemas/types';
 import { AbstractBaseRepository, type UpsertByKeyResult } from './base.repository';
 import { TypedQueryFilter } from '../interfaces';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * Provider Models Repository
@@ -118,7 +119,7 @@ export class ProviderModelsRepository extends AbstractBaseRepository<ProviderMod
           provider,
           modelId: modelData.modelId,
           modelType,
-          error: modelError instanceof Error ? modelError.message : String(modelError),
+          error: getErrorMessage(modelError),
         });
       }
     }

@@ -26,6 +26,7 @@
 
 import { logger } from '@/lib/logger'
 import { embeddingToBlob, parseLegacyEmbeddingText } from '@/lib/embedding/float32-conversion'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface RepairResult {
   memoriesRepaired: number
@@ -218,7 +219,7 @@ export async function repairTextEmbeddings(): Promise<RepairResult> {
   } catch (error) {
     logger.error('TEXT embedding repair failed', {
       context: 'startup.repair-text-embeddings',
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
       ...buildResult(),
     })
     // Non-fatal — don't block startup

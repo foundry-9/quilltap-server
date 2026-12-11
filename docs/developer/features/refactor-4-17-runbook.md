@@ -329,7 +329,7 @@ S11.P12 touches most files in `lib/`, `app/` and `components/`, so it runs after
 
 | Row | Phase | Needs | Flags | Closes | Done |
 |---|---|---|---|---|---|
-| S11.P12 | The error-message codemod, batches 12a to 12e *(parts)* | S11.P11 | n | | |
+| S11.P12 | The error-message codemod, batches 12a to 12e *(parts)* | S11.P11 | n | | 12a 2026-12-11 |
 | S14.P7 | The test type-error burn-down, a directory at a time *(parts)* | S14.P4 | n | | |
 
 ### Stage 14: later releases
@@ -479,6 +479,8 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-11 — S11.P12 part 12a landed: 286 sites in 79 files (`lib/database`, `lib/startup`, `lib/backup`, `lib/import`, `lib/export`); the `error-message` baseline is 1,251 in 575 files.
+- 2026-12-11 — Stage 13 checkpoint answered: as written. S11.P12 is the only row for 4.17.0 (S14.P7 moved to 4.18). Standing instruction: commit each part of S11.P12 on `main` when its checks pass, push, and watch CI.
 - 2026-12-11 — S10.P11 landed, and with it stage 12 and spec 10: start-up is `SERVER_STARTUP_PHASES` (41 phases, `lib/startup/phases/server.ts`) run by `runStartupPhases` (`phases/runner.ts`, its own module so the job child's bundle does not take in the server table); `instrumentation.ts` is the guard and two lines; the child's two steps are phases too. The three order tests moved into `phase-table.test.ts` and the error-message baseline lost `instrumentation.ts`, as the owner allowed; the coordinator also listed `phases/server.ts` in the fs-boundary allowlist (moved code, same kind of path list). The three Phase 10 recordings replayed identically. Spec 10 is complete; S11.P12 is the one 4.17.0 row left.
 - 2026-12-11 — S10.P12 landed, after the owner's look at the diff ("Yes, fix and land"): `lib/repositories/locator.ts` holds `getRepositories`/`getRepositoriesSafe` (the old factory's logic unchanged, plus `RepositoriesNotComposedError` with no builder); `factory.ts` is the composition root and registers the builder; the 19 store, vault and overlay modules and three repositories import the locator. The 34-file cycle is gone (`staticCycles` 7 → 6, `lazyCycleDodges` 23 → 16). Jest maps the locator to a shim over the factory; the spec's mapper pattern had to match the SWC-rewritten relative forms too. The independent review found nothing blocking; its three fixes went in before landing: `repository-locator.test.ts` (only listed modules import the locator; every entry that reaches a store module reaches the factory, measured on the emitted import graph), the folder backfill takes the container before marking itself done, and fuller comments on `chats.repository.ts`'s lazy imports. `single-user.ts` stays on the factory and `doc-mount-points`' lazy `./index` stays (moving either would need a test edit or an entry without the factory). Proof: the full gate, `npm run build`, and on V4test from the production build a chat, a character edit, a database-store write and delete, and an embedding job run in the job child.
 - 2026-12-11 — Owner: "S14.P7 can wait for 4.18." The test type-error burn-down is no longer part of 4.17.0; 4.17.0 waits on stage 12's last two rows and S11.P12, then the dependency update. §7 and "Waiting on the owner" say so.

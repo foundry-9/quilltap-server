@@ -27,6 +27,7 @@ import {
   encryptPepperWithParams,
   hashPepper,
 } from './pepper-crypto';
+import { getErrorMessage } from '@/lib/error-utils';
 
 // ============================================================================
 // Types
@@ -247,7 +248,7 @@ export async function provisionPepper(): Promise<PepperState> {
     return 'needs-setup';
   } catch (error) {
     log.error('Error during pepper provisioning', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     // If we can't even check the vault, fall through to needs-setup
     setCurrentPepperState('needs-setup');

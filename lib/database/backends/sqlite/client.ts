@@ -17,6 +17,7 @@ import { applyJournalMode } from './journal-mode';
 import { stopPeriodicCheckpoints, runShutdownCheckpoint } from './protection';
 import { closeReadonlyQueryClients } from './readonly-query-client';
 import { isJobChild } from '@/lib/process/runtime';
+import { getErrorMessage } from '@/lib/error-utils';
 
 // ============================================================================
 // Singleton State
@@ -113,7 +114,7 @@ export function getSQLiteClient(config: SQLiteConfig): DatabaseType {
   } catch (error) {
     logger.error('Failed to initialize SQLite database', {
       path: config.path,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     throw error;
   }
@@ -130,7 +131,7 @@ function closeAfterFailedSetup(db: DatabaseType, dbPath: string): void {
   } catch (closeError) {
     logger.debug('Could not close the main database handle after a failed set-up', {
       path: dbPath,
-      error: closeError instanceof Error ? closeError.message : String(closeError),
+      error: getErrorMessage(closeError),
     });
   }
 }
@@ -150,7 +151,7 @@ function logDriverVersions(db: DatabaseType): void {
     });
   } catch (error) {
     logger.debug('Could not read SQLCipher driver versions', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 }
@@ -245,7 +246,7 @@ export function closeSQLiteClient(): boolean {
         db.pragma('optimize');
       } catch (error) {
         logger.debug('PRAGMA optimize failed while closing the main database', {
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
       }
     }
@@ -255,7 +256,7 @@ export function closeSQLiteClient(): boolean {
     return true;
   } catch (error) {
     logger.error('Error closing SQLite connection', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     // Never throw — shutdown must proceed
     return false;
@@ -297,7 +298,7 @@ export function runCheckpoint(mode: 'PASSIVE' | 'FULL' | 'RESTART' | 'TRUNCATE' 
   } catch (error) {
     logger.error('Error running WAL checkpoint', {
       mode,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 }
@@ -337,7 +338,7 @@ export function vacuumDatabase(): void {
     logger.info('VACUUM completed');
   } catch (error) {
     logger.error('Error running VACUUM', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     throw error;
   }

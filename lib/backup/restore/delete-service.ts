@@ -17,6 +17,7 @@ import { getRawMountIndexDatabase, isMountIndexDegraded } from '@/lib/database/b
 import type { FileEntry } from '@/lib/schemas/types';
 import { readOwnedCharacters, readOwnedProjects, readOwnedGroups } from '../owned-rows';
 import { deleteInstancePreferences } from '@/lib/instance-settings/restore-rows';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const moduleLogger = logger.child({ module: 'backup:restore-service' });
 
@@ -79,7 +80,7 @@ async function clearFormat3Entities(): Promise<void> {
     } catch (error) {
       moduleLogger.debug('Skipping table truncate (table missing or empty)', {
         table,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -116,7 +117,7 @@ async function clearFormat3Entities(): Promise<void> {
     } catch (error) {
       moduleLogger.debug('Skipping mount-index table truncate', {
         table,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -226,7 +227,7 @@ export async function deleteUserData(
     } catch (error) {
       moduleLogger.warn('Failed to delete file during cleanup', {
         fileId: file.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -350,7 +351,7 @@ export async function deleteAllUserData(
     } catch (error) {
       moduleLogger.warn('Failed to delete API key', {
         apiKeyId: apiKey.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }

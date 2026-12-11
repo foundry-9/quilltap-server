@@ -27,6 +27,7 @@
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { resolveScenarioLocation } from '@/lib/scenarios/location';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export async function ensureProjectScenariosForAllProjects(): Promise<{
   total: number;
@@ -50,7 +51,7 @@ export async function ensureProjectScenariosForAllProjects(): Promise<{
     projects = await repos.projects.findAllRaw();
   } catch (error) {
     logger.error('ensure-project-scenarios: failed to list projects', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return { total: 0, provisioned: 0, healed: 0, failed: 1 };
   }
@@ -77,7 +78,7 @@ export async function ensureProjectScenariosForAllProjects(): Promise<{
       logger.warn('ensure-project-scenarios: failed for project; continuing', {
         projectId: project.id,
         projectName: project.name,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }

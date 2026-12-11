@@ -11,6 +11,7 @@ import { DatabaseBackend, DatabaseCollection, DatabaseCapabilities } from './int
 import { getDatabaseConfig, DatabaseBackendType } from './config';
 import { createSQLiteBackend, SQLiteBackend } from './backends/sqlite';
 import { logger } from '@/lib/logger';
+import { getErrorMessage } from '@/lib/error-utils';
 
 // ============================================================================
 // Global State Persistence
@@ -152,7 +153,7 @@ export async function initializeDatabase(): Promise<DatabaseBackend> {
       return backend;
     } catch (error) {
       logger.error('Failed to initialize database backend', {
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       throw error;
     } finally {
@@ -297,7 +298,7 @@ export async function closeDatabase(): Promise<void> {
     logger.info('Database connection closed');
   } catch (error) {
     logger.error('Error closing database connection', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     throw error;
   }

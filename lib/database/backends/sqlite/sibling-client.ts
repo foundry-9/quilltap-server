@@ -31,6 +31,7 @@ import {
   type SiblingDatabaseSpec,
 } from './sibling-database';
 import { isJobChild } from '@/lib/process/runtime';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * The two protection steps a close runs. Passed in by the sibling's client
@@ -158,7 +159,7 @@ export function createSiblingClient(
       log.error(`Failed to initialize ${spec.label} database — entering degraded mode`, {
         path: config.path,
         attempts: result.attempts,
-        error: result.error instanceof Error ? result.error.message : String(result.error),
+        error: getErrorMessage(result.error),
       });
       setSiblingDegraded(spec, true);
       return null;
@@ -192,7 +193,7 @@ export function createSiblingClient(
         return true;
       } catch (error) {
         log.error(`Error closing ${spec.label} database connection`, {
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
         // Never throw — shutdown must proceed
         return false;

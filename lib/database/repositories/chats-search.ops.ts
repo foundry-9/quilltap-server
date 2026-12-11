@@ -24,6 +24,7 @@ import {
   type MessageReplaceClass,
   type MessageReplaceCounts,
 } from '@/lib/search-replace/message-plan';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** Maximum allowed search query length to prevent excessive memory usage */
 export const MAX_SEARCH_QUERY_LENGTH = 1000;
@@ -312,7 +313,7 @@ export class ChatSearchReplaceOps {
           // at every boot, so this should not happen — but a search bar that
           // returns nothing is a worse failure than a slow one.
           logger.warn('FTS message search failed; falling back to an exact scan', {
-            error: ftsError instanceof Error ? ftsError.message : String(ftsError),
+            error: getErrorMessage(ftsError),
           });
           rows = null;
         }

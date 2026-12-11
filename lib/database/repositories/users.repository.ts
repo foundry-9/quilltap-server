@@ -20,6 +20,7 @@ import {
   rehomeOwnerRows,
   type RehomeTableResult,
 } from '../rehome-owner-rows';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * Users Repository
@@ -210,7 +211,7 @@ export class UsersRepository extends AbstractBaseRepository<User> {
             logger.warn('Could not migrate userId in table', {
               context: 'UsersRepository.migrateUserId',
               table: 'chat_settings',
-              error: tableError instanceof Error ? tableError.message : String(tableError),
+              error: getErrorMessage(tableError),
             });
           }
 

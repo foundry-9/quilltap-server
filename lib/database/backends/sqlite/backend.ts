@@ -56,6 +56,7 @@ import { parseLegacyEmbeddingText } from '@/lib/embedding/float32-conversion';
 import { logger } from '@/lib/logger';
 import { needsLegacyOwner, withLegacyOwner } from '@/lib/database/legacy-owner-columns';
 import { isJobChild } from '@/lib/process/runtime';
+import { getErrorMessage } from '@/lib/error-utils';
 
 // ============================================================================
 // SQLite Collection Implementation
@@ -138,7 +139,7 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
     } catch (error) {
       logger.error('SQLite findOne error', {
         table: this.name,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       throw error;
     }
@@ -156,7 +157,7 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
     } catch (error) {
       logger.error('SQLite find error', {
         table: this.name,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       throw error;
     }
@@ -186,7 +187,7 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
     } catch (error) {
       logger.error('SQLite insertOne error', {
         table: this.name,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       throw error;
     }
@@ -225,7 +226,7 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
     } catch (error) {
       logger.error('SQLite insertMany error', {
         table: this.name,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       throw error;
     }
@@ -253,7 +254,7 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
     } catch (error) {
       logger.error('SQLite updateOne error', {
         table: this.name,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       throw error;
     }
@@ -275,7 +276,7 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
     } catch (error) {
       logger.error('SQLite updateMany error', {
         table: this.name,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       throw error;
     }
@@ -326,7 +327,7 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
     } catch (error) {
       logger.error('SQLite findOneAndUpdate error', {
         table: this.name,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       throw error;
     }
@@ -354,7 +355,7 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
     } catch (error) {
       logger.error('SQLite deleteOne error', {
         table: this.name,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       throw error;
     }
@@ -375,7 +376,7 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
     } catch (error) {
       logger.error('SQLite deleteMany error', {
         table: this.name,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       throw error;
     }
@@ -394,7 +395,7 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
     } catch (error) {
       logger.error('SQLite countDocuments error', {
         table: this.name,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       throw error;
     }
@@ -673,7 +674,7 @@ export class SQLiteBackend implements DatabaseBackend {
         .then(() => applyRetentionPolicy())
         .catch((error) => {
           logger.error('Startup physical backup or retention policy failed', {
-            error: error instanceof Error ? error.message : String(error),
+            error: getErrorMessage(error),
           });
         });
 
@@ -685,7 +686,7 @@ export class SQLiteBackend implements DatabaseBackend {
     } catch (error) {
       this._state = 'error';
       logger.error('Failed to connect SQLite backend', {
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       throw error;
     }
@@ -712,13 +713,13 @@ export class SQLiteBackend implements DatabaseBackend {
           // Create a physical backup of the sibling DB (async, non-blocking)
           sibling.createPhysicalBackup(siblingDb).catch((error) => {
             logger.error(sibling.words.backupFailed, {
-              error: error instanceof Error ? error.message : String(error),
+              error: getErrorMessage(error),
             });
           });
         }
       } catch (error) {
         logger.error(sibling.words.initFailed, {
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
         // Do NOT rethrow — main DB is fine, only this sibling is affected
       }
@@ -768,7 +769,7 @@ export class SQLiteBackend implements DatabaseBackend {
         closeFailures.push(sibling.words.name);
         logger.error(sibling.words.closeFailed, {
           reason,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
       }
     }
@@ -781,7 +782,7 @@ export class SQLiteBackend implements DatabaseBackend {
       closeFailures.push('main');
       logger.error('Error closing the main database', {
         reason,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
     this.db = null;
@@ -793,7 +794,7 @@ export class SQLiteBackend implements DatabaseBackend {
       } catch (error) {
         logger.error('Error releasing the instance lock', {
           reason,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
       }
     } else {
@@ -949,7 +950,7 @@ export class SQLiteBackend implements DatabaseBackend {
     } catch (error) {
       logger.error('Failed to ensure collection', {
         table: name,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       throw error;
     }
@@ -972,7 +973,7 @@ export class SQLiteBackend implements DatabaseBackend {
       return result.map(r => r.name);
     } catch (error) {
       logger.error('Failed to list collections', {
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       throw error;
     }
@@ -1003,7 +1004,7 @@ export class SQLiteBackend implements DatabaseBackend {
     } catch (error) {
       logger.error('Raw query failed', {
         query,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       throw error;
     }
@@ -1052,7 +1053,7 @@ export class SQLiteBackend implements DatabaseBackend {
       return {
         healthy: false,
         latencyMs: Date.now() - startTime,
-        message: error instanceof Error ? error.message : String(error),
+        message: getErrorMessage(error),
       };
     }
   }

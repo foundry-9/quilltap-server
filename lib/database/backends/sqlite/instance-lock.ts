@@ -86,6 +86,7 @@ import {
   type LockFileRead,
 } from './instance-lock-core';
 import { isJobChild } from '@/lib/process/runtime';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const moduleLogger = logger.child({ module: 'database:instance-lock' });
 
@@ -315,7 +316,7 @@ function reportHeartbeatWriteFailure(lockPath: string, error: unknown): void {
     consecutiveFailures: failures,
     heartbeatIntervalMs: HEARTBEAT_INTERVAL_MS,
     heartbeatFreshMs: HEARTBEAT_FRESH_MS,
-    error: error instanceof Error ? error.message : String(error),
+    error: getErrorMessage(error),
   };
   if (failures >= HEARTBEAT_FAILURES_BEFORE_ERROR) {
     moduleLogger.error(
@@ -361,7 +362,7 @@ function shutdownAfterLockLoss(): void {
         return;
       } catch (closeErr) {
         moduleLogger.error('Error closing database during lock-loss shutdown', {
-          error: closeErr instanceof Error ? closeErr.message : String(closeErr),
+          error: getErrorMessage(closeErr),
         });
       }
     } else {
@@ -969,7 +970,7 @@ export function releaseInstanceLock(lockPath: string): void {
     } catch (unlinkError) {
       moduleLogger.debug('Could not delete lock file after release', {
         lockPath,
-        error: unlinkError instanceof Error ? unlinkError.message : String(unlinkError),
+        error: getErrorMessage(unlinkError),
       });
     }
 
@@ -982,7 +983,7 @@ export function releaseInstanceLock(lockPath: string): void {
   } catch (error) {
     moduleLogger.warn('Error releasing instance lock', {
       lockPath,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 }

@@ -13,6 +13,7 @@ import type { ExportOptions, ExportPreview } from './types';
 import type { Memory } from '@/lib/schemas/types';
 import { listPortableInstanceSettings } from '@/lib/instance-settings';
 import { isFileExcludedFromExport } from './excluded-files';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = baseLogger.child({ module: 'export:quilltap-export-service' });
 
@@ -87,7 +88,7 @@ async function summarizeCharacterVaults(
     } catch (error) {
       logger.warn('Failed to summarize a character vault for export preview', {
         mountPointId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }

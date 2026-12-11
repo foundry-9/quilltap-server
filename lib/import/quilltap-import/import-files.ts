@@ -32,6 +32,7 @@ import type { ExportedFileWithBytes } from '@/lib/export/types';
 import type { ImportOptions, IdMappingState } from './types';
 import { insertUnderPolicy, OutcomeTally } from '@/lib/backup/insert-policy';
 import { linkIdForFileRow } from '@/lib/files/stored-file-ref';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const moduleLogger = logger.child({ module: 'import:quilltap-import-service' });
 
@@ -254,12 +255,12 @@ export async function importFiles(
     } catch (error) {
       warnings.push(
         `Failed to import file "${file.originalFilename}": ${
-          error instanceof Error ? error.message : String(error)
+          getErrorMessage(error)
         }`
       );
       moduleLogger.warn('Failed to import file', {
         fileId: file.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       tally.add({ status: 'failed' });
     }

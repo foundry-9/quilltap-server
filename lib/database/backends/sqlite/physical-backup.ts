@@ -23,6 +23,7 @@ import fs from 'fs';
 import path from 'path';
 import { logger } from '@/lib/logger';
 import { getBackupsDir } from '@/lib/paths';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const moduleLogger = logger.child({ module: 'database:physical-backup' });
 
@@ -281,7 +282,7 @@ async function createBackup(spec: BackupSpec, db: DatabaseType): Promise<string 
   } catch (error) {
     moduleLogger.error(spec.words.failed, {
       destination: backupPath,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
 
     // Clean up partial file on failure
@@ -293,7 +294,7 @@ async function createBackup(spec: BackupSpec, db: DatabaseType): Promise<string 
     } catch (cleanupError) {
       moduleLogger.error(spec.words.cleanupFailed, {
         path: backupPath,
-        error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
+        error: getErrorMessage(cleanupError),
       });
     }
 
@@ -458,7 +459,7 @@ export async function applyRetentionPolicy(): Promise<void> {
           } catch (error) {
             moduleLogger.warn('Failed to delete old backup', {
               filename: backup.filename,
-              error: error instanceof Error ? error.message : String(error),
+              error: getErrorMessage(error),
             });
           }
         }
@@ -480,7 +481,7 @@ export async function applyRetentionPolicy(): Promise<void> {
     }
   } catch (error) {
     moduleLogger.error('Failed to apply retention policy', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     // Never throw — retention policy failure should not affect startup
   }

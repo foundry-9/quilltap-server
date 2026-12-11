@@ -34,6 +34,7 @@ import {
   sanitizeFileName,
 } from '@/lib/mount-index/character-vault';
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('Startup:MoveSharedWardrobe');
 
@@ -190,7 +191,7 @@ export async function moveSharedWardrobeToGeneral(): Promise<MoveSharedWardrobeR
       logger.error('Failed to write shared wardrobe item into Quilltap General', {
         itemId: item.id,
         title: item.title,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
     }
   }
@@ -232,7 +233,7 @@ function markRun(): void {
     writeInstanceSettingTextSync(FLAG_KEY, 'true');
   } catch (err) {
     logger.warn('Failed to record shared-wardrobe move flag', {
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
   }
 }

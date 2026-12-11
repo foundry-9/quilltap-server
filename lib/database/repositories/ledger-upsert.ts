@@ -15,6 +15,7 @@
 
 import { rawQuery } from '../manager';
 import { logger } from '@/lib/logger';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** One ledger table's upsert: where the rows go and how a row is bound. */
 export interface LedgerUpsertSpec<R extends { id: string }> {
@@ -75,7 +76,7 @@ export async function upsertLedgerRows<R extends { id: string }>(
         module: spec.module,
         id: row.id,
         ...(spec.describe ? spec.describe(row) : {}),
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }

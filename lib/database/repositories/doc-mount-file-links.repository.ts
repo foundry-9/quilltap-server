@@ -103,7 +103,7 @@ function dropChunksForLinks(db: SyncDb, linkIds: string[]): number {
   try {
     return db.prepare(`DELETE FROM doc_mount_chunks WHERE linkId IN ${list.sql}`).run(...list.params).changes;
   } catch (err) {
-    if (!/no such table/i.test(err instanceof Error ? err.message : String(err))) throw err;
+    if (!/no such table/i.test(getErrorMessage(err))) throw err;
     return 0;
   }
 }

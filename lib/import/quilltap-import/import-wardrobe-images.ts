@@ -103,7 +103,7 @@ export async function importWardrobeItemImages(
           created++;
         } catch (error) {
           warnings.push(
-            `Failed to import a picture of wardrobe item "${item.title}": ${error instanceof Error ? error.message : String(error)}`,
+            `Failed to import a picture of wardrobe item "${item.title}": ${getErrorMessage(error)}`,
           );
         }
       }
@@ -120,7 +120,7 @@ export async function importWardrobeItemImages(
           await repos.wardrobe.update(item.id, { imageFileId: current }, newCharacterId);
         } catch (error) {
           warnings.push(
-            `Failed to repoint the picture of wardrobe item "${item.title}": ${error instanceof Error ? error.message : String(error)}`,
+            `Failed to repoint the picture of wardrobe item "${item.title}": ${getErrorMessage(error)}`,
           );
         }
       }

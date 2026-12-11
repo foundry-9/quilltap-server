@@ -29,6 +29,7 @@ import { remintChatMessageIds, remapImportedMessageId, type RemintedChatMessages
 import { importResolver } from './reconcile';
 import { remapEntity, type IdTarget } from '@/lib/backup/id-fields';
 import { withoutLegacyOwner } from '@/lib/database/legacy-owner-columns';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const CHARACTER_TARGETS = { side: 'import' as const, targets: new Set<IdTarget>(['character']) };
 
@@ -270,13 +271,13 @@ async function addImportedMessages(
     } catch (msgError) {
       warnings.push(
         `Failed to import message in chat "${chat.title}": ${
-          msgError instanceof Error ? msgError.message : String(msgError)
+          getErrorMessage(msgError)
         }`
       );
       moduleLogger.warn('Failed to import chat message', {
         newChatId,
         messageId: message.id,
-        error: msgError instanceof Error ? msgError.message : String(msgError),
+        error: getErrorMessage(msgError),
       });
     }
   }
@@ -494,12 +495,12 @@ export async function importMemories(
     } catch (error) {
       warnings.push(
         `Failed to import memory: ${
-          error instanceof Error ? error.message : String(error)
+          getErrorMessage(error)
         }`
       );
       moduleLogger.warn('Failed to import memory', {
         memoryId: memory.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       skipped++;
     }

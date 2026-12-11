@@ -84,6 +84,7 @@ import {
   orderedComponentIds,
   upgradeLegacyEquippedSlots,
 } from './legacy-migrations';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const execFileAsync = promisify(execFile);
 
@@ -98,7 +99,7 @@ export async function cleanupDir(dirPath: string): Promise<void> {
   } catch (error) {
     moduleLogger.warn('Failed to clean up temp directory', {
       dirPath,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 }

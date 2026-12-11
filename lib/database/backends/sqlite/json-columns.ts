@@ -25,7 +25,7 @@ export function toJson(value: unknown): string | null {
     return JSON.stringify(value);
   } catch (error) {
     logger.error('Failed to serialize value to JSON', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     throw error;
   }
@@ -223,6 +223,7 @@ export function jsonArrayObjectMatchAny(
 
 import { embeddingToBlob, blobToEmbedding, parseLegacyEmbeddingText } from '@/lib/embedding/float32-conversion';
 import { textToBlob } from '@/lib/database/text-compression';
+import { getErrorMessage } from '@/lib/error-utils';
 export { embeddingToBlob, blobToEmbedding, parseLegacyEmbeddingText };
 
 // ============================================================================

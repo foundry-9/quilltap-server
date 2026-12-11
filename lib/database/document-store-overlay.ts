@@ -37,6 +37,7 @@ import {
   writeDatabaseDocument,
   readDatabaseDocumentIfExists,
 } from '@/lib/mount-index/database-store';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** The minimal shape a store-backed row must expose to the overlay engine. */
 export interface StoreBackedRow {
@@ -151,7 +152,7 @@ export function createDocumentStoreOverlay<T extends StoreBackedRow, P>(
       throw config.createUnavailableError(
         row.id,
         mountId,
-        `properties.json unparseable: ${err instanceof Error ? err.message : String(err)}`,
+        `properties.json unparseable: ${getErrorMessage(err)}`,
       );
     }
 
@@ -203,7 +204,7 @@ export function createDocumentStoreOverlay<T extends StoreBackedRow, P>(
           logger.error(`Dropping ${label} from list — document store unavailable`, {
             [idLogKey]: row.id,
             officialMountPointId: row.officialMountPointId ?? null,
-            reason: err instanceof Error ? err.message : String(err),
+            reason: getErrorMessage(err),
           });
           continue;
         }
@@ -260,7 +261,7 @@ export function createDocumentStoreOverlay<T extends StoreBackedRow, P>(
     try {
       content = await readDatabaseDocumentIfExists(mountPointId, paths.properties);
     } catch (err) {
-      const detail = err instanceof Error ? err.message : String(err);
+      const detail = getErrorMessage(err);
       logger.error(`${Label} ${paths.properties} unreadable — refusing to treat as absent`, {
         [idLogKey]: entityId,
         officialMountPointId: mountPointId,
@@ -283,7 +284,7 @@ export function createDocumentStoreOverlay<T extends StoreBackedRow, P>(
     try {
       return config.parseProperties(JSON.parse(content));
     } catch (err) {
-      const detail = err instanceof Error ? err.message : String(err);
+      const detail = getErrorMessage(err);
       logger.error(`${Label} ${paths.properties} unparseable — refusing to treat as absent`, {
         [idLogKey]: entityId,
         officialMountPointId: mountPointId,

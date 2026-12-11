@@ -28,6 +28,7 @@ import { extractBlobText } from '@/lib/mount-index/store-file';
 import { EXTRACTABLE_BLOB_EXTENSIONS } from '@/lib/mount-index/path-utils';
 import { reindexSingleFile } from '@/lib/doc-edit/reindex-file';
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('Startup:UploadBlobTextBackfill');
 
@@ -84,7 +85,7 @@ export async function backfillUploadBlobText(): Promise<UploadBlobTextBackfillRe
         logger.warn('Chunking a backfilled blob failed; its text is still readable', {
           mountPointId: blob.mountPointId,
           relativePath: blob.relativePath,
-          error: err instanceof Error ? err.message : String(err),
+          error: getErrorMessage(err),
         });
       }
     }
@@ -96,7 +97,7 @@ export async function backfillUploadBlobText(): Promise<UploadBlobTextBackfillRe
       } catch (err) {
         logger.warn('Queueing embeddings for a backfilled store failed', {
           mountPointId,
-          error: err instanceof Error ? err.message : String(err),
+          error: getErrorMessage(err),
         });
       }
     }
@@ -105,7 +106,7 @@ export async function backfillUploadBlobText(): Promise<UploadBlobTextBackfillRe
     logger.info('Uploaded-blob text backfill finished', { ...result });
   } catch (err) {
     logger.warn('Uploaded-blob text backfill failed', {
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
       ...result,
     });
   }

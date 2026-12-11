@@ -30,6 +30,7 @@ import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { resolveScenarioLocation } from '@/lib/scenarios/location';
 import { ensureGroupKnowledgeFolder } from '@/lib/mount-index/group-knowledge';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export async function ensureGroupScenariosForAllGroups(): Promise<{
   total: number;
@@ -53,7 +54,7 @@ export async function ensureGroupScenariosForAllGroups(): Promise<{
     groups = await repos.groups.findAllRaw();
   } catch (error) {
     logger.error('ensure-group-scenarios: failed to list groups', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return { total: 0, provisioned: 0, healed: 0, failed: 1 };
   }
@@ -81,7 +82,7 @@ export async function ensureGroupScenariosForAllGroups(): Promise<{
       logger.warn('ensure-group-scenarios: failed for group; continuing', {
         groupId: group.id,
         groupName: group.name,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }

@@ -6,6 +6,11 @@
 
 > **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
 
+#### The error-message codemod, part 12a (S11.P12)
+
+- Changed: in `lib/database`, `lib/startup`, `lib/backup`, `lib/import` and `lib/export`, caught errors are described through `getErrorMessage` and handed to the logger through `toError` (`lib/error-utils.ts`), by `scripts/codemods/error-message.ts`: 286 sites in 79 files (283 `String(e)` fallbacks, 3 logger arguments). A thrown `Error` reads as before. A thrown `null` or `undefined` now reads "Unknown error", a plain object with a string `message` reads that message instead of "[object Object]", and a non-`Error` value now reaches the logger's error field instead of being dropped.
+- Internal: the `error-message` gate's baseline in `utility-chokepoints.test.ts` loses those 79 files (1,537 sites in 654 files → 1,251 in 575). The CLI's `cli-core.generated.js` is rebuilt, since it bundles the instance-lock code.
+
 #### The start-up phase table (S10.P11)
 
 - Internal: the server's start-up moved out of `instrumentation.ts` into a table, `SERVER_STARTUP_PHASES` in `lib/startup/phases/server.ts`: 41 phases in the old order, one per old block, each with its `roles`, its `needs` and its `onError` (`propagate`, `fail-startup`, or a warn/error line with the old message). `register()` now only loads `lib/startup/run-phases.ts` and awaits `runServerStartup()`.

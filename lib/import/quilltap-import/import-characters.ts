@@ -15,6 +15,7 @@ import type { ExportedCharacter, ExportedWardrobeItem } from '@/lib/export/types
 import { type LegacyOutfitPreset, legacyPresetToComposite } from './legacy-presets';
 import { type ImportOptions, type IdMappingState, type ImportCounts, countsFrom, noteWritten } from './types';
 import { insertUnderPolicy, OutcomeTally } from '@/lib/backup/insert-policy';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const moduleLogger = logger.child({ module: 'import:quilltap-import-service' });
 
@@ -178,12 +179,12 @@ export async function importCharacters(
     } catch (error) {
       warnings.push(
         `Failed to import the wardrobe or plugin data of character "${character.name}": ${
-          error instanceof Error ? error.message : String(error)
+          getErrorMessage(error)
         }`
       );
       moduleLogger.warn('Failed to import character sidecars', {
         characterId: outcome.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -321,13 +322,13 @@ async function importCharacterWardrobeItems(
     } catch (error) {
       warnings.push(
         `Failed to import wardrobe item "${item.title}": ${
-          error instanceof Error ? error.message : String(error)
+          getErrorMessage(error)
         }`
       );
       moduleLogger.warn('Failed to import wardrobe item', {
         wardrobeItemId: item.id,
         characterId: newCharacterId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -360,13 +361,13 @@ async function importCharacterPluginData(
     } catch (error) {
       warnings.push(
         `Failed to import plugin data for "${pluginName}": ${
-          error instanceof Error ? error.message : String(error)
+          getErrorMessage(error)
         }`
       );
       moduleLogger.warn('Failed to import plugin data', {
         pluginName,
         characterId: newCharacterId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }

@@ -46,6 +46,7 @@ import { ChatMessagesOps, ChatMessageRowSchema } from './chats-messages.ops';
 import { ChatSearchReplaceOps, type GlobalMessageSearchFilters, type GlobalMessageSearchHit, type MessageReplaceOptions, type FindChatIdsWithMessageTextOptions } from './chats-search.ops';
 import type { MessageReplaceCounts } from '@/lib/search-replace/message-plan';
 import { getRepositories } from '@/lib/repositories/locator';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * The chat's Concierge state columns — patch-only on this table (see
@@ -133,7 +134,7 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
       this.messagesCollectionInitialized = true;
     } catch (error) {
       logger.error('Failed to ensure chat_messages collection', {
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       // Don't throw - allow continued operation even if schema setup fails
     }
@@ -324,7 +325,7 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
             // best-effort — proceed with the delete regardless
             logger.warn('Pre-delete sweep failed; deleting the chat anyway', {
               chatId: id,
-              error: error instanceof Error ? error.message : String(error),
+              error: getErrorMessage(error),
             });
           }
         }
@@ -345,7 +346,7 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
         } catch (error) {
           logger.warn('Failed to terminate terminal sessions for deleted chat', {
             chatId: id,
-            error: error instanceof Error ? error.message : String(error),
+            error: getErrorMessage(error),
           });
         }
 
@@ -356,7 +357,7 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
         } catch (error) {
           logger.warn('Failed to delete chat messages', {
             chatId: id,
-            error: error instanceof Error ? error.message : String(error),
+            error: getErrorMessage(error),
           });
         }
 
@@ -369,7 +370,7 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
         } catch (error) {
           logger.warn('Failed to delete conversation annotations for chat', {
             chatId: id,
-            error: error instanceof Error ? error.message : String(error),
+            error: getErrorMessage(error),
           });
         }
 
@@ -387,7 +388,7 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
           } catch (error) {
             logger.warn('Failed to sweep conversation summaries from vaults', {
               chatId: id,
-              error: error instanceof Error ? error.message : String(error),
+              error: getErrorMessage(error),
             });
           }
         }

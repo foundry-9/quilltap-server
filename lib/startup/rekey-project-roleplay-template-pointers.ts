@@ -17,6 +17,7 @@
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { deleteInstanceSettingSync, readInstanceSettingTextSync } from '@/lib/instance-settings/raw-sync';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('Startup:RekeyProjectRoleplayTemplates');
 
@@ -37,7 +38,7 @@ function readRekeys(): Record<string, string> | null {
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, string>) : null;
   } catch (err) {
     logger.warn('Failed to read the built-in template re-key map; leaving it for the next boot', {
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
     return null;
   }
@@ -70,7 +71,7 @@ export async function rekeyProjectRoleplayTemplatePointers(): Promise<ProjectTem
       result.errors++;
       logger.warn('Failed to re-point a project at a built-in roleplay template', {
         projectId: project.id,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
     }
   }

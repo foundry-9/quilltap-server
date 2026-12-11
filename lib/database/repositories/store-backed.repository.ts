@@ -30,6 +30,7 @@
 import { BaseEntity, TypedQueryFilter, UpdateSpec } from '../interfaces';
 import { AbstractBaseRepository, CreateOptions } from './base.repository';
 import { logger } from '@/lib/logger';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** The minimal row shape a store-backed repository operates on. */
 export type StoreBackedEntity = BaseEntity & { name: string };
@@ -202,14 +203,14 @@ export abstract class AbstractStoreBackedRepository<
           logger.warn(`${label} store provisioning failed; removing the row just written`, {
             [this.store.idLogKey]: row.id,
             name: row.name,
-            error: provisionError instanceof Error ? provisionError.message : String(provisionError),
+            error: getErrorMessage(provisionError),
           });
           try {
             await this._delete(row.id);
           } catch (rollbackError) {
             logger.error(`Could not remove ${lower} row after failed store provisioning`, {
               [this.store.idLogKey]: row.id,
-              error: rollbackError instanceof Error ? rollbackError.message : String(rollbackError),
+              error: getErrorMessage(rollbackError),
             });
           }
           throw provisionError;

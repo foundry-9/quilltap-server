@@ -19,6 +19,7 @@ import { ensureFolderNocaseUniqueIndex } from './mount-index-case-repair';
 import { foldStorePath } from '@/lib/mount-index/store-path-fold';
 import { getRepositories } from '@/lib/repositories/locator';
 import { backfillFolderRowsForMountPoint } from '@/lib/mount-index/database-store';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * Document Mount Folders Repository
@@ -87,14 +88,14 @@ export class DocMountFoldersRepository extends AbstractDedicatedDbRepository<Doc
           } catch (err) {
             logger.warn('Failed to backfill folder rows for mount point', {
               mountPointId: mount.id,
-              error: err instanceof Error ? err.message : String(err),
+              error: getErrorMessage(err),
             });
           }
         }
       }
     } catch (err) {
       logger.warn('Failed to run folder backfill', {
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
     }
   }

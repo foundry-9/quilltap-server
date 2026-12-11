@@ -34,6 +34,7 @@ import { logger } from '@/lib/logger';
 import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
 import { locationFileType } from '@/lib/mount-index/path-utils';
 import { sqlInList } from '../backends/sqlite/in-list';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** Link columns of the joined row, in order, under alias `l`. */
 const LINK_COLUMN_NAMES = [
@@ -156,7 +157,7 @@ export function resolveLinkSources<T extends Pick<DocMountFileLinkWithContent, '
   } catch (error) {
     logger.debug('Store kinds unreadable; links keep the source their content rows give', {
       stores: askAbout.length,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return rows;
   }

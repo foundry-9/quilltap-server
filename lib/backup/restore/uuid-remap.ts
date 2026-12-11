@@ -73,6 +73,7 @@ import type {
   GroupCharacterMember,
   DocMountLinkAlias,
 } from '@/lib/schemas/mount-index.types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const moduleLogger = logger.child({ module: 'backup:uuid-remap' });
 
@@ -116,7 +117,7 @@ export function instanceSettingValueRemapper(remapper: UuidRemapper): InstanceSe
     } catch (error) {
       moduleLogger.warn('Instance setting is not valid JSON; leaving it as is', {
         key,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       return value;
     }

@@ -41,6 +41,7 @@ import {
   rewrapDbKey,
   writeDbKeyFile,
 } from './dbkey-file';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * Internal passphrase used when the user opts out of setting a custom one.
@@ -137,7 +138,7 @@ function readDbKeyFile(filePath: string): DbKeyFileData | null {
   } catch (error) {
     log.error('Failed to read .dbkey file', {
       path: filePath,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return null;
   }
@@ -259,7 +260,7 @@ export async function provisionDbKey(): Promise<DbKeyState> {
     return 'needs-setup';
   } catch (error) {
     log.error('Error during database key provisioning', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     // If we can't even check the file, fall through to needs-setup
     setCurrentState('needs-setup');

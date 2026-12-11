@@ -41,6 +41,7 @@ import {
   writeGroupStoreManagedFields,
   readGroupStoreProperties,
 } from '@/lib/groups/group-store/write-overlay';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('Startup:GroupStoreBackfill');
 
@@ -113,7 +114,7 @@ export async function backfillGroupStores(): Promise<GroupStoreBackfillResult> {
       logger.error('Failed to backfill group store', {
         groupId: group.id,
         name: group.name,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
         stack: err instanceof Error ? err.stack : undefined,
       });
     }

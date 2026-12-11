@@ -77,12 +77,12 @@ export async function importPromptTemplates(
     } catch (error) {
       warnings.push(
         `Failed to import prompt template "${template.name}": ${
-          error instanceof Error ? error.message : String(error)
+          getErrorMessage(error)
         }`
       );
       moduleLogger.warn('Failed to import prompt template', {
         templateId: template.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -118,12 +118,12 @@ export async function importProviderModels(
     } catch (error) {
       warnings.push(
         `Failed to import provider model "${model.modelId}": ${
-          error instanceof Error ? error.message : String(error)
+          getErrorMessage(error)
         }`
       );
       moduleLogger.warn('Failed to import provider model', {
         modelId: model.modelId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       skipped++;
     }
@@ -328,12 +328,12 @@ export async function importInstanceSettings(
     } catch (error) {
       warnings.push(
         `Failed to import instance setting "${setting.key}": ${
-          error instanceof Error ? error.message : String(error)
+          getErrorMessage(error)
         }`
       );
       moduleLogger.warn('Failed to import instance setting', {
         key: setting.key,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       skipped++;
     }

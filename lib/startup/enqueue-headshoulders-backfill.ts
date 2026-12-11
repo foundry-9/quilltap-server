@@ -22,6 +22,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { readInstanceSettingTextSync, writeInstanceSettingTextSync } from '@/lib/instance-settings/raw-sync';
 import { enqueueCharacterHeadShouldersBackfill } from '@/lib/background-jobs/queue-service';
 import { hasPhysicalDescription, isHumanoid } from '@/lib/characters/physical-description';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('Startup:HeadShouldersBackfill');
 
@@ -90,7 +91,7 @@ export async function enqueueHeadShouldersBackfill(): Promise<HeadShouldersBackf
     } catch (err) {
       logger.warn('Failed to enqueue head-and-shoulders backfill', {
         characterId: character.id,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
     }
 
@@ -113,7 +114,7 @@ function hasRun(): boolean {
     return readInstanceSettingTextSync(FLAG_KEY) === 'true';
   } catch (err) {
     logger.warn('Failed to read head-and-shoulders backfill flag; treating as not-yet-run', {
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
     return false;
   }
@@ -124,7 +125,7 @@ function markRun(): void {
     writeInstanceSettingTextSync(FLAG_KEY, 'true');
   } catch (err) {
     logger.warn('Failed to record head-and-shoulders backfill flag', {
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
   }
 }

@@ -31,6 +31,7 @@
 import type { Database as DatabaseType } from 'better-sqlite3';
 import { createCache } from '@/lib/utils/cache';
 import { checkRegexSafety } from '@/lib/utils/safe-regex';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** The SQL-visible name. SQLite's `REGEXP` operator resolves to it. */
 export const REGEXP_FUNCTION_NAME = 'regexp';
@@ -65,7 +66,7 @@ export function compileSqlRegexp(
     return { ok: true, regexp };
   } catch (error) {
     // V8 already says "Invalid regular expression: …"; the callers add their own prefix.
-    const message = error instanceof Error ? error.message : String(error);
+    const message = getErrorMessage(error);
     return { ok: false, reason: message.replace(/^Invalid regular expression:\s*/, '') };
   }
 }

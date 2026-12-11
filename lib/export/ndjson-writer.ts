@@ -39,6 +39,7 @@ import { listPortableInstanceSettings } from '@/lib/instance-settings';
 import { createInstanceSettingNameIndex, instanceSettingRefs } from './instance-setting-names';
 import { isWardrobeItemDocumentPath, wardrobeItemIdForDocument } from '@/lib/wardrobe/vault-parsers';
 import { isDisguiseDocumentPath, parseDisguiseFile } from '@/lib/disguises/vault-readers';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 const logger = baseLogger.child({ module: 'export:ndjson-writer' });
 const APP_VERSION = packageJson.version;
@@ -207,7 +208,7 @@ async function exportedWardrobeImageFiles(
   } catch (error) {
     logger.warn('Failed to load wardrobe item pictures for export', {
       itemId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return [];
   }
@@ -265,7 +266,7 @@ async function* streamCharacters(
     } catch (error) {
       logger.warn('Failed to load wardrobe items for character export', {
         characterId: id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
 
@@ -284,7 +285,7 @@ async function* streamCharacters(
     } catch (error) {
       logger.warn('Failed to load plugin data for character export', {
         characterId: id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
 
@@ -309,7 +310,7 @@ async function* streamCharacters(
         logger.warn('Failed to export character vault', {
           characterId: id,
           mountPointId: character.characterDocumentMountPointId,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
       }
     }
@@ -327,7 +328,7 @@ async function* streamCharacters(
       } catch (error) {
         logger.warn('Failed to load memories for character export', {
           characterId: id,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
       }
     }
@@ -397,7 +398,7 @@ async function* streamChats(
     } catch (error) {
       logger.warn('Failed to load chat messages for export', {
         chatId: id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
 
@@ -416,7 +417,7 @@ async function* streamChats(
     } catch (error) {
       logger.warn('Failed to load chat informs for export', {
         chatId: id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
 
@@ -431,7 +432,7 @@ async function* streamChats(
     } catch (error) {
       logger.warn('Failed to load outfit history for export', {
         chatId: id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
 
@@ -446,7 +447,7 @@ async function* streamChats(
     } catch (error) {
       logger.warn('Failed to load avatar timeline for export', {
         chatId: id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
 
@@ -462,7 +463,7 @@ async function* streamChats(
     } catch (error) {
       logger.warn('Failed to load disguise ledger for export', {
         chatId: id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
 
@@ -478,7 +479,7 @@ async function* streamChats(
     } catch (error) {
       logger.warn('Failed to load conversation annotations for export', {
         chatId: id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
 
@@ -491,7 +492,7 @@ async function* streamChats(
     } catch (error) {
       logger.warn('Failed to load chat documents for export', {
         chatId: id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
 
@@ -651,7 +652,7 @@ async function* streamGroups(
     } catch (error) {
       logger.warn('Failed to load group members for export', {
         groupId: id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
 
@@ -664,7 +665,7 @@ async function* streamGroups(
     } catch (error) {
       logger.warn('Failed to load group linked stores for export', {
         groupId: id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
 
@@ -892,7 +893,7 @@ async function* streamWardrobeWear(
   } catch (error) {
     logger.warn('Failed to load wardrobe wear ledger for export', {
       itemCount: wardrobeItemIds.size,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return;
   }
@@ -928,7 +929,7 @@ async function* streamHeldMail(
   } catch (error) {
     logger.warn('Failed to load held mail for export', {
       disguiseCount: disguiseIds.size,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return;
   }
@@ -977,7 +978,7 @@ async function* streamFiles(
     } catch (error) {
       logger.warn('Failed to read file bytes for export — exporting metadata only', {
         fileId: file.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
 
@@ -1273,7 +1274,7 @@ export function createNdjsonStream(
         logger.error(
           'NDJSON export stream failed',
           { type: options.type },
-          err instanceof Error ? err : undefined
+          toError(err)
         );
         controller.error(err);
       }
@@ -1281,7 +1282,7 @@ export function createNdjsonStream(
     async cancel(reason) {
       logger.warn('NDJSON export stream cancelled', {
         type: options.type,
-        reason: reason instanceof Error ? reason.message : String(reason),
+        reason: getErrorMessage(reason),
       });
       if (iterator && typeof iterator.return === 'function') {
         try {

@@ -23,6 +23,7 @@ import { execFileSync } from 'child_process';
 import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
+import { getErrorMessage } from '@/lib/error-utils';
 
 // ============================================================================
 // Types
@@ -253,7 +254,7 @@ export function readLockFile(lockPath: string, log?: LockLog): LockFileRead {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
       return { status: 'absent' };
     }
-    const reason = error instanceof Error ? error.message : String(error);
+    const reason = getErrorMessage(error);
     log?.debug('Lock file exists but could not be read', { lockPath, reason });
     return { status: 'unreadable', reason };
   }
@@ -264,7 +265,7 @@ export function readLockFile(lockPath: string, log?: LockLog): LockFileRead {
   } catch (error) {
     const reason = raw.length === 0
       ? 'the file is empty'
-      : `not valid JSON (${error instanceof Error ? error.message : String(error)})`;
+      : `not valid JSON (${getErrorMessage(error)})`;
     log?.debug('Lock file is not valid JSON', { lockPath, reason, bytes: raw.length });
     return { status: 'corrupt', reason, raw };
   }
@@ -321,7 +322,7 @@ function writeAndSync(fd: number, data: string, log?: LockLog): void {
   } catch (error) {
     // Not every filesystem can; nothing depends on it.
     log?.debug('Could not fsync the instance lock record', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 }
@@ -362,7 +363,7 @@ export function linkFileIntoPlace(
       log?.debug('Could not hard-link a file into place — the caller falls back to an exclusive create', {
         targetPath,
         code,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       return 'no-hard-links';
     }
@@ -526,7 +527,7 @@ export function pidLooksLikeNode(pid: number, { env, log }: { env: NodeJS.Proces
     log?.debug('Could not identify the process the instance lock names — assuming it may be Quilltap', {
       pid,
       platform: process.platform,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return true;
   }
@@ -655,7 +656,7 @@ export function breakAbandonedClaimMutex(mutexPath: string, log?: LockLog): bool
     } catch (error) {
       log?.warn('Could not put a live claim mutex back', {
         mutexPath,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   } else {
@@ -729,7 +730,7 @@ function underClaimMutex<T extends string>(
       // Left behind, it is removed by the next claimer once it has settled.
       log?.debug('Could not remove the instance lock claim mutex', {
         mutexPath,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }

@@ -29,6 +29,7 @@ import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
 import { pathEquals } from './doc-mount-link-projection';
 import { LIKE_ESCAPE_CHAR, escapeLikeLiteral } from './like-escape';
 import { getRepositories } from '@/lib/repositories/locator';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * Joined view: a blob row with the link metadata callers need to know where
@@ -178,7 +179,7 @@ export class DocMountBlobsRepository {
       logger.debug('Verified doc-mount blob table structure', { table: TABLE, ok: missing.length === 0 });
       return missing.length === 0 ? null : `${TABLE} in mount-index database is missing columns: ${missing.join(', ')}`;
     } catch (error) {
-      return `${TABLE} in mount-index database: ${error instanceof Error ? error.message : String(error)}`;
+      return `${TABLE} in mount-index database: ${getErrorMessage(error)}`;
     }
   }
 
@@ -190,7 +191,7 @@ export class DocMountBlobsRepository {
       ).get(id) as Record<string, unknown> | undefined;
       return row ? rowToMetadata(row) : null;
     } catch (error) {
-      logger.warn('Failed to find blob by id', { id, error: error instanceof Error ? error.message : String(error) });
+      logger.warn('Failed to find blob by id', { id, error: getErrorMessage(error) });
       return null;
     }
   }
@@ -205,7 +206,7 @@ export class DocMountBlobsRepository {
     } catch (error) {
       logger.warn('Failed to find blob by fileId', {
         fileId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       return null;
     }
@@ -225,7 +226,7 @@ export class DocMountBlobsRepository {
     } catch (error) {
       logger.warn('Failed to read blob data', {
         id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       return null;
     }
@@ -240,7 +241,7 @@ export class DocMountBlobsRepository {
     } catch (error) {
       logger.warn('Failed to read blob data by fileId', {
         fileId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       return null;
     }
@@ -313,7 +314,7 @@ export class DocMountBlobsRepository {
       logger.warn('Failed to find blob by path', {
         mountPointId,
         relativePath,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       return null;
     }
@@ -332,7 +333,7 @@ export class DocMountBlobsRepository {
     } catch (error) {
       logger.warn('Failed to find blob by link id', {
         linkId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       return null;
     }
@@ -370,7 +371,7 @@ export class DocMountBlobsRepository {
     } catch (error) {
       logger.warn('Failed to list blobs by mount point', {
         mountPointId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       return [];
     }
@@ -398,7 +399,7 @@ export class DocMountBlobsRepository {
     } catch (error) {
       logger.warn('Failed to list unextracted blobs', {
         extensions,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       return [];
     }
@@ -441,7 +442,7 @@ export class DocMountBlobsRepository {
     } catch (error) {
       logger.warn('Failed to update blob description', {
         id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       return null;
     }
@@ -483,7 +484,7 @@ export class DocMountBlobsRepository {
     } catch (error) {
       logger.warn('Failed to update blob extracted text', {
         id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       return null;
     }

@@ -49,6 +49,7 @@ import {
   normalizeEquippedSlots,
   type EquippedSlots,
 } from '@/lib/schemas/wardrobe.types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const log = ledgerLog('wardrobe-history');
 
@@ -193,7 +194,7 @@ export class ChatWardrobeHistoryRepository {
         chatId,
         characterId,
         intent,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       return { kind: 'skipped', reason: 'error' };
     }

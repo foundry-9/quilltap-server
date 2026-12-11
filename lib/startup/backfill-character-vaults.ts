@@ -19,6 +19,7 @@ import { processSingleton } from '@/lib/utils/process-singleton';
 import { ensureCharacterVault } from '@/lib/mount-index/character-vault';
 import { ensureCharacterMetadataFile, ensureCharacterPropertiesFile } from '@/lib/characters/vault/scaffold';
 import { readCharacterVaultPropertiesForWrite } from '@/lib/characters/vault/readers';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('Startup:CharacterVaultBackfill');
 
@@ -114,7 +115,7 @@ export async function backfillCharacterVaults(): Promise<BackfillResult> {
             });
           }
         } catch (keystoneErr) {
-          const detail = keystoneErr instanceof Error ? keystoneErr.message : String(keystoneErr);
+          const detail = getErrorMessage(keystoneErr);
           result.keystonesInvalid++;
           result.invalidKeystones.push({
             characterId: character.id,
@@ -146,7 +147,7 @@ export async function backfillCharacterVaults(): Promise<BackfillResult> {
       logger.error('Failed to create character vault', {
         characterId: character.id,
         name: character.name,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
         stack: err instanceof Error ? err.stack : undefined,
       });
     }

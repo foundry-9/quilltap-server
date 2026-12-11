@@ -18,6 +18,7 @@ import { TypedQueryFilter, QueryOptions } from '../interfaces';
 import { getRawLLMLogsDatabase, isLLMLogsDegraded } from '../backends/sqlite/llm-logs-client';
 import { requireLLMLogsDb } from '../backends/sqlite/llm-logs-guard';
 import { sqlInList } from '../backends/sqlite/in-list';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * Columns stored brotli-compressed (`lib/database/text-compression.ts`).
@@ -556,7 +557,7 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
       return rows.some(r => r.name === 'connectionProfileId');
     } catch (error) {
       logger.warn('LLM logs column check failed', {
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       return false;
     }

@@ -118,6 +118,7 @@ import { ChatDisguiseTimelineRepository } from './chat-disguise-timeline.reposit
 import { HeldMailRepository } from './held-mail.repository';
 import { TerminalSessionsRepository } from './terminal-sessions.repository';
 import { TextReplacementRulesRepository } from './text-replacement-rules.repository';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * Container interface for all repository instances.
@@ -248,7 +249,7 @@ export function createRepositories(): RepositoryContainer {
     return repositories;
   } catch (error) {
     logger.error('Failed to create database repository container', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     throw error;
   }

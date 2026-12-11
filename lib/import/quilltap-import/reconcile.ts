@@ -185,7 +185,7 @@ async function discardScaffoldVault(
       await storeRepos.docMountPoints.update(importedVaultId, { name: scaffold.name });
     }
   } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error);
+    const msg = getErrorMessage(error);
     warnings.push(`Failed to remove the placeholder vault for an imported character: ${msg}`);
     moduleLogger.warn('Failed to discard scaffold vault', {
       characterId,
@@ -236,7 +236,7 @@ async function loadLocalIds(repos: RepositoryContainer): Promise<LocalIds> {
     } catch (error) {
       moduleLogger.warn('Could not read local rows for reconciliation; their pointers are kept', {
         target,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       return [target, null];
     }
@@ -361,11 +361,11 @@ export async function reconcileRelationships(
       moduleLogger.debug('Reconciled imported row', { entity, id, fields: [...changed] });
     } catch (error) {
       warnings.push(
-        `Failed to reconcile ${noun} relationships: ${error instanceof Error ? error.message : String(error)}`
+        `Failed to reconcile ${noun} relationships: ${getErrorMessage(error)}`
       );
       moduleLogger.warn(`Failed to reconcile ${noun}`, {
         id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   };
@@ -482,12 +482,12 @@ export async function reconcileRelationships(
     } catch (error) {
       warnings.push(
         `Failed to reconcile character relationships: ${
-          error instanceof Error ? error.message : String(error)
+          getErrorMessage(error)
         }`
       );
       moduleLogger.warn('Failed to reconcile character', {
         characterId: newId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -590,12 +590,12 @@ export async function reconcileRelationships(
     } catch (error) {
       warnings.push(
         `Failed to reconcile chat relationships: ${
-          error instanceof Error ? error.message : String(error)
+          getErrorMessage(error)
         }`
       );
       moduleLogger.warn('Failed to reconcile chat', {
         chatId: newId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
