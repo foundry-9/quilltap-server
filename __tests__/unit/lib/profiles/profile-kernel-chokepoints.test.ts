@@ -10,9 +10,14 @@
  *    neither call `unsetAllDefaults` nor write an `isDefault` literal of their
  *    own: a new default is made with the repository's `makeDefault`.
  *
- * The rest of §7's list for this file (each profile route file calls the
- * factory; no `findApiKeyById` in those routes) arrives with the route
- * factory, Phase 9.
+ *  - **One route factory** (Phase 9). Each of the six profile route files is
+ *    a call of `createProfileCollectionRoutes` or `createProfileItemRoutes`
+ *    (`lib/profiles/routes/profile-route-factory.ts`) and holds no handler of
+ *    its own: no `findApiKeyById` (the shared key check is
+ *    `lib/profiles/key-reference.ts`), no request wrapper, no dispatch. The
+ *    factory never asks which kind it serves: what differs by kind is the
+ *    descriptor's (`lib/profiles/routes/descriptors.ts`). `unsetAllDefaults`
+ *    is gone from the repositories.
  */
 
 import fs from 'node:fs'
@@ -73,6 +78,50 @@ describe('profile kernel chokepoints: one "make default"', () => {
       if (/\bunsetAllDefaults\s*\(/.test(code)) offenders.push(`${rel}: calls unsetAllDefaults`)
       if (/\bisDefault\s*:\s*(true|false)\b/.test(code)) offenders.push(`${rel}: writes an isDefault literal`)
     }
+    expect(offenders).toEqual([])
+  })
+})
+
+describe('profile kernel chokepoints: one route factory', () => {
+  const ROUTE_FILES = [
+    ['app/api/v1/connection-profiles/route.ts', 'createProfileCollectionRoutes', 'connectionProfileKind'],
+    ['app/api/v1/connection-profiles/[id]/route.ts', 'createProfileItemRoutes', 'connectionProfileKind'],
+    ['app/api/v1/image-profiles/route.ts', 'createProfileCollectionRoutes', 'imageProfileKind'],
+    ['app/api/v1/image-profiles/[id]/route.ts', 'createProfileItemRoutes', 'imageProfileKind'],
+    ['app/api/v1/embedding-profiles/route.ts', 'createProfileCollectionRoutes', 'embeddingProfileKind'],
+    ['app/api/v1/embedding-profiles/[id]/route.ts', 'createProfileItemRoutes', 'embeddingProfileKind'],
+  ] as const
+
+  it('each profile route file is one factory call over its kind', () => {
+    const offenders: string[] = []
+    for (const [rel, factory, kind] of ROUTE_FILES) {
+      const code = stripComments(fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8'))
+      const call = new RegExp(`export\\s+const\\s*\\{[^}]*\\}\\s*=\\s*${factory}\\(\\s*${kind}\\s*\\)`)
+      if (!call.test(code)) offenders.push(`${rel}: is not \`export const { … } = ${factory}(${kind})\``)
+      if (/\bfindApiKeyById\b/.test(code)) offenders.push(`${rel}: reads an API key itself`)
+      if (/\b(createContextHandler|createContextParamsHandler|dispatchAction|withActionDispatch)\b/.test(code)) {
+        offenders.push(`${rel}: builds a handler of its own`)
+      }
+    }
+    expect(offenders).toEqual([])
+  })
+
+  it('every profile route directory holds only its route file', () => {
+    const routes = readSourceFiles({
+      roots: ['app/api/v1/connection-profiles', 'app/api/v1/image-profiles', 'app/api/v1/embedding-profiles'],
+    })
+    expect(routes.map(({ rel }) => rel).sort()).toEqual(ROUTE_FILES.map(([rel]) => rel).sort())
+  })
+
+  it('the factory never branches on the kind it serves', () => {
+    const code = stripComments(fs.readFileSync(path.join(REPO_ROOT, 'lib/profiles/routes/profile-route-factory.ts'), 'utf8'))
+    expect(code.match(/\.kind\s*[!=]==|['"](connection|image|embedding)['"]/g) ?? []).toEqual([])
+  })
+
+  it('unsetAllDefaults is gone', () => {
+    const offenders = productionFiles()
+      .filter(({ text }) => /\bunsetAllDefaults\b/.test(stripComments(text)))
+      .map(({ rel }) => rel)
     expect(offenders).toEqual([])
   })
 })

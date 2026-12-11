@@ -21,7 +21,7 @@
 import { logger } from '@/lib/logger'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
 import { requiresApiKey, requiresBaseUrl } from './provider-validation'
-import { resolveProviderName } from './provider-catalogue'
+import { isSameProvider } from './provider-catalogue'
 
 /** What the caller asked to reach. */
 export interface ProviderTargetInput {
@@ -51,13 +51,6 @@ export type ProviderTargetResult =
   | { ok: true; provider: string; apiKey: string; baseUrl: string | undefined }
   | { ok: false; status: 400 | 404; message: string }
 
-/** Whether a key saved under `keyProvider` belongs to the provider the request names. */
-function keyBelongsTo(keyProvider: string, provider: string): boolean {
-  if (keyProvider.toUpperCase() === provider) return true
-  // A legacy name and the current name are one plugin (`GOOGLE_IMAGEN` → `GOOGLE`).
-  return resolveProviderName(keyProvider).toUpperCase() === resolveProviderName(provider).toUpperCase()
-}
-
 /**
  * Resolve and check a provider request's target. A stored key's value is
  * read from the key store by id; an unsaved key comes from the request.
@@ -82,7 +75,7 @@ export async function resolveProviderTarget(
     }
     // A stored key goes only to the provider it was saved for — the rule a
     // profile save enforces — never to whatever address the request names.
-    if (!keyBelongsTo(keyRow.provider, provider)) {
+    if (!isSameProvider(keyRow.provider, provider)) {
       logger.warn('[ProviderTarget] Named API key belongs to another provider', {
         provider,
         keyProvider: keyRow.provider,

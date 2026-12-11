@@ -144,24 +144,4 @@ export abstract class DefaultableProfileRepository<
       { id }
     );
   }
-
-  /**
-   * Clear `isDefault` on every profile, so a new default stands alone.
-   * No caller since `makeDefault` (S5.P8); deleted with the route factory
-   * (refactor 4.17 profile kernel, Phase 9).
-   */
-  async unsetAllDefaults(): Promise<number> {
-    return this.safeQuery(
-      async () => {
-        const count = await this.updateMany(
-          { isDefault: true } as TypedQueryFilter<T>,
-          { isDefault: false } as Partial<T>
-        );
-        logger.info(`All default ${this.noun}s unset`, { modifiedCount: count });
-        return count;
-      },
-      `Error unsetting all default ${this.noun}s`,
-      {}
-    );
-  }
 }

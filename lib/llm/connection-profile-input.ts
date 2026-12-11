@@ -9,7 +9,8 @@
  * coerced it; the fallback-profile rules were written twice. Here the body is
  * one schema derived from `ConnectionProfileSchema` (strict — an unknown key is
  * a 400), the update is its `patchSchemaOf`, and the rules that need the
- * database or the stored row live in two functions both routes call.
+ * database or the stored row live in functions the connection kind's
+ * descriptor (`lib/profiles/routes/descriptors.ts`) runs for both.
  *
  * Where the copies disagreed, the stricter behaviour won. The profile editor
  * (`components/settings/connection-profiles/hooks/useProfileForm.ts`) and the
@@ -134,18 +135,19 @@ export function applyCourierForcing<T extends Record<string, unknown>>(data: T, 
 }
 
 /**
- * The checks that need the database: the named fallback (not the profile
- * itself, the user's own, not a Courier profile) and the API key (exists,
- * same provider). Returns the message for a 400, or `null` when the input is
- * sound. `profileId` is the row being updated (absent on create); `provider`
- * the profile's effective provider after this write.
+ * The connection kind's own reference rule: the named fallback is not the
+ * profile itself, exists, and is not a Courier profile. Returns the refusal
+ * for a 400, or `null` when the fallback is sound. `profileId` is the row
+ * being updated (absent on create). The named API key is the shared check
+ * every profile kind makes (`lib/profiles/key-reference.ts`), run after this
+ * one.
  */
-export async function checkConnectionProfileReferences(
-  input: { fallbackProfileId?: string | null; apiKeyId?: string | null },
-  ctx: Pick<RequestContext, 'repos' | 'user'>,
-  options: { profileId?: string; provider: string; isCourier: boolean },
-): Promise<{ status: 400 | 404; message: string } | null> {
-  const { fallbackProfileId, apiKeyId } = input;
+export async function checkConnectionFallback(
+  input: { fallbackProfileId?: string | null },
+  ctx: Pick<RequestContext, 'repos'>,
+  profileId?: string,
+): Promise<{ status: 400; message: string } | null> {
+  const { fallbackProfileId } = input;
 
   // The fallback chain's named understudy. Two rules, both structural: a
   // profile cannot understudy itself (the chain would be one attempt wearing
@@ -153,7 +155,7 @@ export async function checkConnectionProfileReferences(
   // transport is a human carrying the request by hand, which is no kind of
   // automatic failover). A cycle A->B / B->A is legal; chains never recurse.
   if (fallbackProfileId) {
-    if (options.profileId && fallbackProfileId === options.profileId) {
+    if (profileId && fallbackProfileId === profileId) {
       return { status: 400, message: 'A connection profile cannot be its own fallback' };
     }
     const target = await ctx.repos.connections.findById(fallbackProfileId);
@@ -169,21 +171,9 @@ export async function checkConnectionProfileReferences(
     }
   }
 
-  // Courier profiles never carry a key, so there is nothing to check.
-  if (apiKeyId && !options.isCourier) {
-    const apiKey = await ctx.repos.connections.findApiKeyById(apiKeyId);
-    if (!apiKey) {
-      return { status: 404, message: 'API key not found' };
-    }
-    if (apiKey.provider !== options.provider) {
-      return { status: 400, message: 'API key provider does not match profile provider' };
-    }
-  }
-
-  logger.debug('[Connection profile input] References checked', {
-    profileId: options.profileId ?? null,
+  logger.debug('[Connection profile input] Fallback checked', {
+    profileId: profileId ?? null,
     hasFallback: Boolean(fallbackProfileId),
-    hasApiKey: Boolean(apiKeyId),
   });
   return null;
 }

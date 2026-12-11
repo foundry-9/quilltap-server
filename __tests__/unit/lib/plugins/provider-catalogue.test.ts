@@ -18,6 +18,7 @@ import {
   providerRunsLocally,
   providerServes,
   imageTransportingProviderNames,
+  isSameProvider,
   resolveProviderName,
 } from '@/lib/plugins/provider-catalogue'
 import {
@@ -99,6 +100,16 @@ describe('legacy names', () => {
     expect(resolveProviderName('GOOGLE_IMAGEN')).toBe('GOOGLE')
     expect(resolveProviderName('GOOGLE')).toBe('GOOGLE')
     expect(resolveProviderName('NOT_A_PROVIDER')).toBe('NOT_A_PROVIDER')
+  })
+
+  it('treats a legacy name and the name it resolves to as one provider', () => {
+    expect(isSameProvider('GOOGLE', 'GOOGLE')).toBe(true)
+    expect(isSameProvider('GOOGLE_IMAGEN', 'GOOGLE')).toBe(true)
+    expect(isSameProvider('GOOGLE', 'GOOGLE_IMAGEN')).toBe(true)
+    expect(isSameProvider('google', 'GOOGLE')).toBe(true)
+    expect(isSameProvider('GOOGLE_IMAGEN', 'OPENAI')).toBe(false)
+    expect(isSameProvider('NOT_A_PROVIDER', 'NOT_A_PROVIDER')).toBe(true)
+    expect(isSameProvider('NOT_A_PROVIDER', 'GOOGLE')).toBe(false)
   })
 
   it('are not listed as providers of their own', () => {

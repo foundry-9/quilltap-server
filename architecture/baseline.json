@@ -214,7 +214,6 @@
     {"from":"lib/schemas/inventory.types.ts","to":"lib/inventory/folders.ts","fromLayer":"data","toLayer":"domain"},
     {"from":"lib/schemas/memory.types.ts","to":"lib/embedding/float32-conversion.ts","fromLayer":"data","toLayer":"domain"},
     {"from":"lib/schemas/mount-index.types.ts","to":"lib/embedding/float32-conversion.ts","fromLayer":"data","toLayer":"domain"},
-    {"from":"lib/schemas/profile-input.ts","to":"lib/api/middleware/index.ts","fromLayer":"data","toLayer":"api"},
     {"from":"lib/schemas/scriptorium.types.ts","to":"lib/embedding/float32-conversion.ts","fromLayer":"data","toLayer":"domain"},
     {"from":"lib/schemas/storyteller.types.ts","to":"lib/tools/effect-types.ts","fromLayer":"data","toLayer":"orchestration"},
     {"from":"lib/schemas/wardrobe.types.ts","to":"lib/characters/pronoun-presets.ts","fromLayer":"data","toLayer":"domain"},

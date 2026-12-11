@@ -42,6 +42,8 @@ const FACTORIES: Record<string, string> = {
   createOwnerMountLinkRoutes: 'lib/mount-index/owner-mount-links-routes.ts',
   createScenarioItemHandlers: 'lib/mount-index/scenario-item-route-factory.ts',
   createInstanceSettingHandlers: 'lib/api/instance-setting-handlers.ts',
+  createProfileCollectionRoutes: 'lib/profiles/routes/profile-route-factory.ts',
+  createProfileItemRoutes: 'lib/profiles/routes/profile-route-factory.ts',
 }
 
 /** `/api/health` is in the registry for the reference and answers unwrapped, during start-up. */

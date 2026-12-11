@@ -609,7 +609,7 @@ Whether a profile runs a thinking turn is decided per profile by `evaluateThinki
 - A name already in use is a `409`.
 - `PUT` takes any subset plus `sortIndex`. An absent key is left alone and `null` clears a nullable column; `null` for `maxImagesPerRequest` or `toolResultVerbatimTurns` means "not sent".
 - A `courier` profile, whenever the transport after the write is `courier`, has `apiKeyId`, `baseUrl`, tools, web search, image upload and `isDangerousCompatible` forced off and `pseudoToolMode` forced to `auto`.
-- An `apiKeyId` that names no key is a `404`; a key for another provider or a bad `fallbackProfileId` is a `400` (`checkConnectionProfileReferences`, shared by `POST` and `PUT`).
+- A bad `fallbackProfileId` is a `400` (`checkConnectionFallback`, checked first). An `apiKeyId` that names no key is a `404`, and a key saved for another provider is a `400` `API key provider does not match profile provider`: the key rule every profile kind shares (`lib/profiles/key-reference.ts`). A `courier` profile's key is not checked, since it is forced off.
 
 #### Tags and auto-configure
 
@@ -664,7 +664,7 @@ Any provider an installed plugin offers embeddings for (the provider catalogue's
 
 #### Validation
 
-The body is `EmbeddingProfileCreateSchema` (`lib/embedding/embedding-profile-input.ts`), strict. `''` or `null` clears `apiKeyId` and `baseUrl`; `normalizeL2` defaults to `true`. `PUT` takes any subset; `null` clears.
+The body is `EmbeddingProfileCreateSchema` (`lib/embedding/embedding-profile-input.ts`), strict. `''` or `null` clears `apiKeyId` and `baseUrl`; `normalizeL2` defaults to `true`. `PUT` takes any subset; `null` clears. An `apiKeyId` that names no key is a `404`, and a key saved for another provider than the profile's (after the write) is a `400` `API key provider does not match profile provider`, as for connection profiles.
 
 Names are unique among embedding profiles, ignoring case and surrounding spaces (`isNameTaken`, backed by `idx_embedding_profiles_userId_name`): a create or rename onto a taken name is a `409` `An embedding profile named "<name>" already exists`. A profile may keep its own name in another case. Saving with `isDefault: true` makes it the only default (`makeDefault`).
 
@@ -754,7 +754,7 @@ A character is eligible for help chats when it has help tools enabled (`defaultH
 
 #### Validation
 
-The body is `ImageProfileCreateSchema` (`lib/image-gen/image-profile-input.ts`), strict. `''` clears `apiKeyId` / `baseUrl` (on `PUT`, `null` does too). An unavailable provider is a `400`; an `apiKeyId` that names no key is a `404`. Names are unique among image profiles, ignoring case and surrounding spaces (`isNameTaken`, backed by `idx_image_profiles_userId_name`): a create or rename onto a taken name is a `409` `An image profile named "<name>" already exists`. A profile may keep its own name in another case. Saving with `isDefault: true` makes it the only default (`makeDefault`).
+The body is `ImageProfileCreateSchema` (`lib/image-gen/image-profile-input.ts`), strict. `''` clears `apiKeyId` / `baseUrl` (on `PUT`, `null` does too). An unavailable provider is a `400`; an `apiKeyId` that names no key is a `404`, and a key saved for another provider than the profile's (after the write) is a `400` `API key provider does not match profile provider`, as for connection profiles. Names are unique among image profiles, ignoring case and surrounding spaces (`isNameTaken`, backed by `idx_image_profiles_userId_name`): a create or rename onto a taken name is a `409` `An image profile named "<name>" already exists`. A profile may keep its own name in another case. Saving with `isDefault: true` makes it the only default (`makeDefault`).
 
 #### Parameters and LoRAs
 
@@ -1495,7 +1495,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `637a41f36e987e378ed6799c9b9039e1537cf45169c9dafcfb1da8f8bd081af8`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `61fd0f154a12ce1538127241eee4a3a176ba16da261496bc63e6882651789350`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -2254,8 +2254,8 @@ Connection profiles: an LLM provider, model, key and settings that chats and cha
 
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
-| GET | — | read | List connection profiles in sort order with their keys and tags; `imageCapable=true` keeps image-capable ones |  | json |
-| POST | — | write | Create a connection profile; 409 when the name is taken |  | json |
+| GET | — | read | List connection profiles with their keys and tags; in sort order; `imageCapable=true` keeps image-capable ones |  | json |
+| POST | — | write | Create a connection profile; 409 when the name is taken; 400 when a named key was saved for another provider |  | json |
 | POST | `auto-configure` | read | Suggest settings for an unsaved profile from catalogs, web search and the default LLM; calls the LLM provider |  | json |
 | POST | `reorder` | write | Set the sort index of several profiles at once |  | json |
 | POST | `reset-sort` | write | Reset the sort order: default first, then others, then cheap ones, each alphabetically |  | json |
@@ -2271,12 +2271,12 @@ Connection profiles: an LLM provider, model, key and settings that chats and cha
 
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
-| GET | — | read | Get one connection profile with its key information |  | json |
+| GET | — | read | Get one connection profile with its key information and tags |  | json |
 | GET | `get-tags` | read | Get the profile's tags for the editor |  | json |
 | POST | `add-tag` | write | Tag the profile |  | json |
 | POST | `auto-configure` | write | Fill in the profile's settings from catalogs, web search and the default LLM and save them; calls the LLM provider |  | json |
 | POST | `remove-tag` | write | Remove a tag from the profile |  | json |
-| PUT | — | write | Update a connection profile; any subset of fields, `null` clears one |  | json |
+| PUT | — | write | Update a connection profile; any subset of fields, `null` clears one; 409 when the new name is taken; 400 when a named key was saved for another provider |  | json |
 | DELETE | — | destructive | Delete a connection profile |  | json |
 
 - `POST ?action=add-tag` body: `tagId` string (uuid), required
@@ -2378,11 +2378,11 @@ Embedding profiles: the provider and model that turn memories, documents and hel
 
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
-| GET | — | read | List embedding profiles with their keys and tags |  | json |
+| GET | — | read | List embedding profiles with their keys and tags; a Built-in profile adds its vocabulary stats, and each profile its embedding status counts |  | json |
 | GET | `fetch-models` | read | Fetch the models a provider has installed, Ollama and the like (the provider door's live embedding list); calls the embedding provider | yes | json |
 | GET | `list-models` | write | List the plugins' declared embedding models, for one provider or all, and cache them (the provider door's built-in embedding list) | yes | json |
 | GET | `list-providers` | read | List the names of the providers that support embeddings (the provider catalogue, filtered) | yes | json |
-| POST | — | write | Create an embedding profile; 409 when the name is taken |  | json |
+| POST | — | write | Create an embedding profile; 409 when the name is taken; 400 when a named key was saved for another provider |  | json |
 | POST | `test` | read | Embed one short text with an unsaved profile's settings (the provider door's embedding probe); calls the embedding provider | yes | json |
 
 - `GET ?action=fetch-models` query: `provider` string; `baseUrl` string; `apiKeyId` string
@@ -2392,11 +2392,11 @@ Embedding profiles: the provider and model that turn memories, documents and hel
 
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
-| GET | — | read | Get one embedding profile |  | json |
+| GET | — | read | Get one embedding profile with its key information and tags |  | json |
 | POST | `reapply` | destructive | Queue slicing and renormalising stored vectors to the profile's truncated dimension; backs up each database first |  | json |
 | POST | `refit` | write | Queue a vocabulary refit and re-embedding for a built-in (TF-IDF) profile |  | json |
 | POST | `reindex` | write | Queue re-embedding of everything, or only rows whose stored dimension differs; the jobs call the embedding provider |  | json |
-| PUT | — | write | Update an embedding profile; 409 when the new name is taken; queues re-embedding when the default's output changes |  | json |
+| PUT | — | write | Update an embedding profile; any subset of fields, `null` clears one; 409 when the new name is taken; 400 when a named key was saved for another provider; queues re-embedding when the default's output changes |  | json |
 | DELETE | — | destructive | Delete an embedding profile |  | json |
 
 ### `files`
@@ -2694,7 +2694,7 @@ The bundled help documents the Guide shows and searches.
 | GET | `list-models` | write | List a provider's image models, live with a key (or none, for a provider that needs none) or its built-in list, and cache a live list (the provider door's image list); calls the image provider | yes | json |
 | GET | `list-providers` | read | List the image providers with their declared models and legacy names (the provider catalogue, filtered) | yes | json |
 | GET | `options-schema` | read | Get the option fields and LoRA support the profile editor shows for a provider and model |  | json |
-| POST | — | write | Create an image profile; 409 when the name is taken |  | json |
+| POST | — | write | Create an image profile; 409 when the name is taken; 400 when a named key was saved for another provider |  | json |
 | POST | `lora-metadata` | read | Ask HuggingFace what it knows about a LoRA source; renders no verdict |  | json |
 | POST | `validate-key` | read | Check a stored key by listing the provider's models (the provider door's image probe); calls the image provider | yes | json |
 
@@ -2706,9 +2706,9 @@ The bundled help documents the Guide shows and searches.
 
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
-| GET | — | read | Get one image profile with its key information |  | json |
+| GET | — | read | Get one image profile with its key information and tags |  | json |
 | POST | `generate` | write | Generate images with this profile and store them; calls the image provider, and the LLM provider to expand placeholders |  | json |
-| PUT | — | write | Update an image profile; 409 when the new name is taken |  | json |
+| PUT | — | write | Update an image profile; any subset of fields, `null` clears one; 409 when the new name is taken; 400 when a named key was saved for another provider |  | json |
 | DELETE | — | destructive | Delete an image profile |  | json |
 
 ### `images`

@@ -113,6 +113,16 @@ export function resolveProviderName(name: string): string {
   return providerRegistry.resolveProviderName(name);
 }
 
+/**
+ * Whether two provider names mean one plugin: the same name, or a legacy name
+ * and the name it resolves to (`GOOGLE_IMAGEN` and `GOOGLE`). Case is ignored.
+ * This is the one comparison behind "was this key saved for this provider".
+ */
+export function isSameProvider(a: string, b: string): boolean {
+  if (a === b) return true;
+  return resolveProviderName(a).toUpperCase() === resolveProviderName(b).toUpperCase();
+}
+
 /** The provider plugin a current or legacy name means, or null. */
 function findProviderPlugin(name: string): ProviderPlugin | null {
   return providerRegistry.getProvider(resolveProviderName(name));

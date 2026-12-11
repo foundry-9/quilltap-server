@@ -180,6 +180,8 @@ Deleting is only done from the **By kind** list. Make another profile the defaul
 
 **Saving says a profile with that name already exists.** Another embedding profile already has that name, ignoring capital letters and extra spaces. Choose a different name.
 
+**Saving says "API key provider does not match profile provider".** The profile names a key that was stored for a different provider. A profile can only use a key stored for its own provider. Open the profile, choose a key for its provider under **API Key**, and save again.
+
 **Saving says "Provider NAME is not available".** No installed plugin offers embeddings under that provider name. This happens when the plugin that supplied the provider was removed or failed to load. Reinstall or turn on the plugin (see [Plugins](plugins.md)), or choose another provider in the profile.
 
 **Memory search returns poor results.** The usual causes are the Built-in profile (weak matching), a small model, or a re-embed that has not finished. Check the **Emb** badge for pending work. Switching to a stronger model makes the biggest difference.

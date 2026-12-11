@@ -59,10 +59,6 @@ const PARENT_ONLY_METHODS: Record<string, string> = {
   'connections.makeDefault': 'the connection-profile routes only; one raw statement on the main connection',
   'imageProfiles.makeDefault': 'the image-profile routes only; one raw statement on the main connection',
   'embeddingProfiles.makeDefault': 'the embedding-profile routes only; one raw statement on the main connection',
-  // No caller since makeDefault; deleted with the route factory (profile kernel Phase 9).
-  'connections.unsetAllDefaults': 'no caller; deleted with the profile route factory',
-  'embeddingProfiles.unsetAllDefaults': 'no caller; deleted with the profile route factory',
-  'imageProfiles.unsetAllDefaults': 'no caller; deleted with the profile route factory',
   'promptTemplates.seedSamplePrompts': 'start-up seeding',
   'roleplayTemplates.seedBuiltInTemplates': 'start-up seeding',
   'users.migrateUserId': 'the start-up move of a legacy user id to the single user',

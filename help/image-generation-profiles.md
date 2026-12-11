@@ -285,6 +285,10 @@ The profile may not exist yet, its API key may be missing (the profile list show
 
 Another image profile already has that name, ignoring capital letters and extra spaces. Choose a different name. If you are not sure which profile has it, look at the **Image Profiles** list in **By kind**.
 
+### Saving says "API key provider does not match profile provider"
+
+The profile names a key that was stored for a different provider. A profile can only use a key stored for its own provider. Open the profile, choose a key for the provider in the **Provider** field under **API Key**, and save again. If you have no key for that provider, add one first (see [API Keys](api-keys-settings.md)).
+
 ### The Provider field shows an error and a Retry button
 
 Quilltap could not load the list of installed image providers, so the form has nothing to offer in the **Provider** list. This can happen while Quilltap is still starting up or if the server stopped answering for a moment. Click **Retry**. If the error comes back, reload the page, and check that Quilltap is still running.

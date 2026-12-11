@@ -1,0 +1,1439 @@
+[
+  {
+    "name": "connection GET list, empty",
+    "status": 200,
+    "body": "{\"profiles\":[],\"count\":0}",
+    "effects": []
+  },
+  {
+    "name": "connection POST create, minimal",
+    "status": 201,
+    "body": "{\"profile\":{\"id\":\"<id:7>\",\"name\":\"Alpha\",\"provider\":\"OPENAI\",\"transport\":\"api\",\"courierDeltaMode\":true,\"apiKeyId\":null,\"baseUrl\":null,\"modelName\":\"gpt-x\",\"parameters\":{},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"modelClass\":null,\"fallbackProfileId\":null,\"allowTierFallback\":false,\"maxContext\":null,\"isDangerousCompatible\":false,\"supportsImageUpload\":true,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":0,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:02.000Z\",\"updatedAt\":\"2026-06-01T12:00:02.000Z\",\"apiKey\":null}}",
+    "effects": []
+  },
+  {
+    "name": "connection POST create, key, default and settings",
+    "status": 201,
+    "body": "{\"profile\":{\"id\":\"<id:8>\",\"name\":\"Beta\",\"provider\":\"OPENAI\",\"transport\":\"api\",\"courierDeltaMode\":true,\"apiKeyId\":\"<OPENAI_KEY>\",\"baseUrl\":null,\"modelName\":\"gpt-y\",\"parameters\":{\"temperature\":0.4,\"top_p\":0.9},\"isDefault\":true,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":true,\"modelClass\":null,\"fallbackProfileId\":null,\"allowTierFallback\":false,\"maxContext\":32000,\"isDangerousCompatible\":false,\"supportsImageUpload\":true,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":1,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:03.000Z\",\"updatedAt\":\"2026-06-01T12:00:03.000Z\",\"apiKey\":{\"id\":\"<OPENAI_KEY>\",\"label\":\"Invented OpenAI key\",\"provider\":\"OPENAI\",\"isActive\":true}}}",
+    "effects": []
+  },
+  {
+    "name": "connection POST create, Courier with a foreign key and tools on",
+    "status": 201,
+    "body": "{\"profile\":{\"id\":\"<id:9>\",\"name\":\"Carrier\",\"provider\":\"OPENAI\",\"transport\":\"courier\",\"courierDeltaMode\":true,\"apiKeyId\":null,\"baseUrl\":null,\"modelName\":\"gpt-z\",\"parameters\":{},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":false,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"modelClass\":null,\"fallbackProfileId\":null,\"allowTierFallback\":false,\"maxContext\":null,\"isDangerousCompatible\":false,\"supportsImageUpload\":false,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":2,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:04.000Z\",\"updatedAt\":\"2026-06-01T12:00:04.000Z\",\"apiKey\":null}}",
+    "effects": []
+  },
+  {
+    "name": "connection POST create, taken name in other case and spaces",
+    "status": 409,
+    "body": "{\"error\":\"A connection profile named \\\"ALPHA\\\" already exists\"}",
+    "effects": []
+  },
+  {
+    "name": "connection POST create, missing key",
+    "status": 404,
+    "body": "{\"error\":\"API key not found\"}",
+    "effects": []
+  },
+  {
+    "name": "connection POST create, key for another provider",
+    "status": 400,
+    "body": "{\"error\":\"API key provider does not match profile provider\"}",
+    "effects": []
+  },
+  {
+    "name": "connection POST create, base URL required",
+    "status": 400,
+    "body": "{\"error\":\"Base URL is required for OLLAMA\"}",
+    "effects": []
+  },
+  {
+    "name": "connection POST create, base URL given",
+    "status": 201,
+    "body": "{\"profile\":{\"id\":\"<id:10>\",\"name\":\"Local\",\"provider\":\"OLLAMA\",\"transport\":\"api\",\"courierDeltaMode\":true,\"apiKeyId\":\"<OLLAMA_KEY>\",\"baseUrl\":\"http://localhost:11434\",\"modelName\":\"llama\",\"parameters\":{},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"modelClass\":null,\"fallbackProfileId\":null,\"allowTierFallback\":false,\"maxContext\":null,\"isDangerousCompatible\":false,\"supportsImageUpload\":false,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":3,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:09.000Z\",\"updatedAt\":\"2026-06-01T12:00:09.000Z\",\"apiKey\":{\"id\":\"<OLLAMA_KEY>\",\"label\":\"Invented Ollama key\",\"provider\":\"OLLAMA\",\"isActive\":true}}}",
+    "effects": []
+  },
+  {
+    "name": "connection POST create, Courier needs no base URL",
+    "status": 201,
+    "body": "{\"profile\":{\"id\":\"<id:11>\",\"name\":\"Local Courier\",\"provider\":\"OLLAMA\",\"transport\":\"courier\",\"courierDeltaMode\":true,\"apiKeyId\":null,\"baseUrl\":null,\"modelName\":\"llama\",\"parameters\":{},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":false,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"modelClass\":null,\"fallbackProfileId\":null,\"allowTierFallback\":false,\"maxContext\":null,\"isDangerousCompatible\":false,\"supportsImageUpload\":false,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":4,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:10.000Z\",\"updatedAt\":\"2026-06-01T12:00:10.000Z\",\"apiKey\":null}}",
+    "effects": []
+  },
+  {
+    "name": "connection POST create, blank name",
+    "status": 400,
+    "body": "{\"error\":\"Validation error\",\"message\":\"name: Name is required\",\"details\":[{\"origin\":\"string\",\"code\":\"too_small\",\"minimum\":1,\"inclusive\":true,\"path\":[\"name\"],\"message\":\"Name is required\"}]}",
+    "effects": []
+  },
+  {
+    "name": "connection POST create, unknown field",
+    "status": 400,
+    "body": "{\"error\":\"Validation error\",\"message\":\"Unrecognized key: \\\"colour\\\"\",\"details\":[{\"code\":\"unrecognized_keys\",\"keys\":[\"colour\"],\"path\":[],\"message\":\"Unrecognized key: \\\"colour\\\"\"}]}",
+    "effects": []
+  },
+  {
+    "name": "connection POST create, unparseable body",
+    "status": 400,
+    "body": "{\"error\":\"Request body could not be parsed as JSON\"}",
+    "effects": []
+  },
+  {
+    "name": "connection POST create, provider no plugin serves",
+    "status": 201,
+    "body": "{\"profile\":{\"id\":\"<id:12>\",\"name\":\"Orphan\",\"provider\":\"NOPE\",\"transport\":\"api\",\"courierDeltaMode\":true,\"apiKeyId\":null,\"baseUrl\":null,\"modelName\":\"m\",\"parameters\":{},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"modelClass\":null,\"fallbackProfileId\":null,\"allowTierFallback\":false,\"maxContext\":null,\"isDangerousCompatible\":false,\"supportsImageUpload\":false,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":5,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:14.000Z\",\"updatedAt\":\"2026-06-01T12:00:14.000Z\",\"apiKey\":null}}",
+    "effects": []
+  },
+  {
+    "name": "connection POST create, missing fallback",
+    "status": 400,
+    "body": "{\"error\":\"Fallback profile not found\"}",
+    "effects": []
+  },
+  {
+    "name": "connection POST create, Courier fallback",
+    "status": 400,
+    "body": "{\"error\":\"A Courier profile cannot be used as a fallback — its requests are carried by hand, so it cannot stand in automatically\"}",
+    "effects": []
+  },
+  {
+    "name": "connection POST create, fallback and a cheap model",
+    "status": 201,
+    "body": "{\"profile\":{\"id\":\"<id:13>\",\"name\":\"Zeta\",\"provider\":\"ANTHROPIC\",\"transport\":\"api\",\"courierDeltaMode\":true,\"apiKeyId\":\"<ANTHROPIC_KEY>\",\"baseUrl\":null,\"modelName\":\"claude-x\",\"parameters\":{},\"isDefault\":false,\"isCheap\":true,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"modelClass\":null,\"fallbackProfileId\":\"<id:7>\",\"allowTierFallback\":false,\"maxContext\":null,\"isDangerousCompatible\":false,\"supportsImageUpload\":false,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":6,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:17.000Z\",\"updatedAt\":\"2026-06-01T12:00:17.000Z\",\"apiKey\":{\"id\":\"<ANTHROPIC_KEY>\",\"label\":\"Invented Anthropic key\",\"provider\":\"ANTHROPIC\",\"isActive\":true}}}",
+    "effects": []
+  },
+  {
+    "name": "connection POST create, two faults: bad fallback and missing key",
+    "status": 400,
+    "body": "{\"error\":\"Fallback profile not found\"}",
+    "effects": []
+  },
+  {
+    "name": "connection POST create, two faults: missing key and no base URL",
+    "status": 404,
+    "body": "{\"error\":\"API key not found\"}",
+    "effects": []
+  },
+  {
+    "name": "connection POST create, two faults: no base URL and a taken name",
+    "status": 400,
+    "body": "{\"error\":\"Base URL is required for OLLAMA\"}",
+    "effects": []
+  },
+  {
+    "name": "connection POST create, two faults: foreign key and a taken name",
+    "status": 400,
+    "body": "{\"error\":\"API key provider does not match profile provider\"}",
+    "effects": []
+  },
+  {
+    "name": "connection POST create, second default",
+    "status": 201,
+    "body": "{\"profile\":{\"id\":\"<id:14>\",\"name\":\"Theta\",\"provider\":\"ANTHROPIC\",\"transport\":\"api\",\"courierDeltaMode\":true,\"apiKeyId\":null,\"baseUrl\":null,\"modelName\":\"claude-y\",\"parameters\":{},\"isDefault\":true,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"modelClass\":null,\"fallbackProfileId\":null,\"allowTierFallback\":false,\"maxContext\":null,\"isDangerousCompatible\":false,\"supportsImageUpload\":true,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":7,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:22.000Z\",\"updatedAt\":\"2026-06-01T12:00:22.000Z\",\"apiKey\":null}}",
+    "effects": []
+  },
+  {
+    "name": "connection GET list",
+    "status": 200,
+    "body": "{\"profiles\":[{\"id\":\"<id:7>\",\"name\":\"Alpha\",\"provider\":\"OPENAI\",\"transport\":\"api\",\"courierDeltaMode\":true,\"modelName\":\"gpt-x\",\"parameters\":{},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":true,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":0,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:02.000Z\",\"updatedAt\":\"2026-06-01T12:00:02.000Z\",\"apiKey\":null},{\"id\":\"<id:8>\",\"name\":\"Beta\",\"provider\":\"OPENAI\",\"transport\":\"api\",\"courierDeltaMode\":true,\"apiKeyId\":\"<OPENAI_KEY>\",\"modelName\":\"gpt-y\",\"parameters\":{\"temperature\":0.4,\"top_p\":0.9},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":true,\"allowTierFallback\":false,\"maxContext\":32000,\"isDangerousCompatible\":false,\"supportsImageUpload\":true,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":1,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:03.000Z\",\"updatedAt\":\"2026-06-01T12:00:22.000Z\",\"apiKey\":{\"id\":\"<OPENAI_KEY>\",\"label\":\"Invented OpenAI key\",\"provider\":\"OPENAI\",\"isActive\":true}},{\"id\":\"<id:9>\",\"name\":\"Carrier\",\"provider\":\"OPENAI\",\"transport\":\"courier\",\"courierDeltaMode\":true,\"modelName\":\"gpt-z\",\"parameters\":{},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":false,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":false,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":2,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:04.000Z\",\"updatedAt\":\"2026-06-01T12:00:04.000Z\",\"apiKey\":null},{\"id\":\"<id:10>\",\"name\":\"Local\",\"provider\":\"OLLAMA\",\"transport\":\"api\",\"courierDeltaMode\":true,\"apiKeyId\":\"<OLLAMA_KEY>\",\"baseUrl\":\"http://localhost:11434\",\"modelName\":\"llama\",\"parameters\":{},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":false,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":3,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:09.000Z\",\"updatedAt\":\"2026-06-01T12:00:09.000Z\",\"apiKey\":{\"id\":\"<OLLAMA_KEY>\",\"label\":\"Invented Ollama key\",\"provider\":\"OLLAMA\",\"isActive\":true}},{\"id\":\"<id:11>\",\"name\":\"Local Courier\",\"provider\":\"OLLAMA\",\"transport\":\"courier\",\"courierDeltaMode\":true,\"modelName\":\"llama\",\"parameters\":{},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":false,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":false,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":4,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:10.000Z\",\"updatedAt\":\"2026-06-01T12:00:10.000Z\",\"apiKey\":null},{\"id\":\"<id:12>\",\"name\":\"Orphan\",\"provider\":\"NOPE\",\"transport\":\"api\",\"courierDeltaMode\":true,\"modelName\":\"m\",\"parameters\":{},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":false,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":5,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:14.000Z\",\"updatedAt\":\"2026-06-01T12:00:14.000Z\",\"apiKey\":null},{\"id\":\"<id:13>\",\"name\":\"Zeta\",\"provider\":\"ANTHROPIC\",\"transport\":\"api\",\"courierDeltaMode\":true,\"apiKeyId\":\"<ANTHROPIC_KEY>\",\"modelName\":\"claude-x\",\"parameters\":{},\"isDefault\":false,\"isCheap\":true,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"fallbackProfileId\":\"<id:7>\",\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":false,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":6,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:17.000Z\",\"updatedAt\":\"2026-06-01T12:00:17.000Z\",\"apiKey\":{\"id\":\"<ANTHROPIC_KEY>\",\"label\":\"Invented Anthropic key\",\"provider\":\"ANTHROPIC\",\"isActive\":true}},{\"id\":\"<id:14>\",\"name\":\"Theta\",\"provider\":\"ANTHROPIC\",\"transport\":\"api\",\"courierDeltaMode\":true,\"modelName\":\"claude-y\",\"parameters\":{},\"isDefault\":true,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":true,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":7,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:22.000Z\",\"updatedAt\":\"2026-06-01T12:00:22.000Z\",\"apiKey\":null}],\"count\":8}",
+    "effects": []
+  },
+  {
+    "name": "connection GET list, image-capable only",
+    "status": 200,
+    "body": "{\"profiles\":[{\"id\":\"<id:7>\",\"name\":\"Alpha\",\"provider\":\"OPENAI\",\"transport\":\"api\",\"courierDeltaMode\":true,\"modelName\":\"gpt-x\",\"parameters\":{},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":true,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":0,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:02.000Z\",\"updatedAt\":\"2026-06-01T12:00:02.000Z\",\"apiKey\":null},{\"id\":\"<id:8>\",\"name\":\"Beta\",\"provider\":\"OPENAI\",\"transport\":\"api\",\"courierDeltaMode\":true,\"apiKeyId\":\"<OPENAI_KEY>\",\"modelName\":\"gpt-y\",\"parameters\":{\"temperature\":0.4,\"top_p\":0.9},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":true,\"allowTierFallback\":false,\"maxContext\":32000,\"isDangerousCompatible\":false,\"supportsImageUpload\":true,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":1,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:03.000Z\",\"updatedAt\":\"2026-06-01T12:00:22.000Z\",\"apiKey\":{\"id\":\"<OPENAI_KEY>\",\"label\":\"Invented OpenAI key\",\"provider\":\"OPENAI\",\"isActive\":true}},{\"id\":\"<id:9>\",\"name\":\"Carrier\",\"provider\":\"OPENAI\",\"transport\":\"courier\",\"courierDeltaMode\":true,\"modelName\":\"gpt-z\",\"parameters\":{},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":false,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":false,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":2,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:04.000Z\",\"updatedAt\":\"2026-06-01T12:00:04.000Z\",\"apiKey\":null}],\"count\":3}",
+    "effects": []
+  },
+  {
+    "name": "connection GET list, an unknown action",
+    "status": 400,
+    "body": "{\"error\":\"Unknown action: zzz\",\"availableActions\":[]}",
+    "effects": []
+  },
+  {
+    "name": "connection POST an unknown action",
+    "status": 400,
+    "body": "{\"error\":\"Unknown action: zzz\",\"availableActions\":[\"test-connection\",\"test-message\",\"reorder\",\"reset-sort\",\"auto-configure\"]}",
+    "effects": []
+  },
+  {
+    "name": "connection POST reorder",
+    "status": 200,
+    "body": "{\"success\":true,\"updated\":2}",
+    "effects": []
+  },
+  {
+    "name": "connection POST reorder, not an array",
+    "status": 400,
+    "body": "{\"error\":\"order must be an array of { id, sortIndex } objects\"}",
+    "effects": []
+  },
+  {
+    "name": "connection POST reorder, a bad entry",
+    "status": 400,
+    "body": "{\"error\":\"Each entry must have id (string) and sortIndex (number)\"}",
+    "effects": []
+  },
+  {
+    "name": "connection POST reorder, an unknown id",
+    "status": 404,
+    "body": "{\"error\":\"Connection profile not found\"}",
+    "effects": []
+  },
+  {
+    "name": "connection POST reorder, unparseable body",
+    "status": 500,
+    "body": "{\"error\":\"Failed to reorder profiles\"}",
+    "effects": []
+  },
+  {
+    "name": "connection GET list after reorder",
+    "status": 200,
+    "body": "{\"profiles\":[{\"id\":\"<id:9>\",\"name\":\"Carrier\",\"provider\":\"OPENAI\",\"transport\":\"courier\",\"courierDeltaMode\":true,\"modelName\":\"gpt-z\",\"parameters\":{},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":false,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":false,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":2,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:04.000Z\",\"updatedAt\":\"2026-06-01T12:00:04.000Z\",\"apiKey\":null},{\"id\":\"<id:10>\",\"name\":\"Local\",\"provider\":\"OLLAMA\",\"transport\":\"api\",\"courierDeltaMode\":true,\"apiKeyId\":\"<OLLAMA_KEY>\",\"baseUrl\":\"http://localhost:11434\",\"modelName\":\"llama\",\"parameters\":{},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":false,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":3,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:09.000Z\",\"updatedAt\":\"2026-06-01T12:00:09.000Z\",\"apiKey\":{\"id\":\"<OLLAMA_KEY>\",\"label\":\"Invented Ollama key\",\"provider\":\"OLLAMA\",\"isActive\":true}},{\"id\":\"<id:11>\",\"name\":\"Local Courier\",\"provider\":\"OLLAMA\",\"transport\":\"courier\",\"courierDeltaMode\":true,\"modelName\":\"llama\",\"parameters\":{},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":false,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":false,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":4,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:10.000Z\",\"updatedAt\":\"2026-06-01T12:00:10.000Z\",\"apiKey\":null},{\"id\":\"<id:12>\",\"name\":\"Orphan\",\"provider\":\"NOPE\",\"transport\":\"api\",\"courierDeltaMode\":true,\"modelName\":\"m\",\"parameters\":{},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":false,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":5,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:14.000Z\",\"updatedAt\":\"2026-06-01T12:00:14.000Z\",\"apiKey\":null},{\"id\":\"<id:13>\",\"name\":\"Zeta\",\"provider\":\"ANTHROPIC\",\"transport\":\"api\",\"courierDeltaMode\":true,\"apiKeyId\":\"<ANTHROPIC_KEY>\",\"modelName\":\"claude-x\",\"parameters\":{},\"isDefault\":false,\"isCheap\":true,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"fallbackProfileId\":\"<id:7>\",\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":false,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":6,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:17.000Z\",\"updatedAt\":\"2026-06-01T12:00:17.000Z\",\"apiKey\":{\"id\":\"<ANTHROPIC_KEY>\",\"label\":\"Invented Anthropic key\",\"provider\":\"ANTHROPIC\",\"isActive\":true}},{\"id\":\"<id:14>\",\"name\":\"Theta\",\"provider\":\"ANTHROPIC\",\"transport\":\"api\",\"courierDeltaMode\":true,\"modelName\":\"claude-y\",\"parameters\":{},\"isDefault\":true,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":true,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":7,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:22.000Z\",\"updatedAt\":\"2026-06-01T12:00:22.000Z\",\"apiKey\":null},{\"id\":\"<id:8>\",\"name\":\"Beta\",\"provider\":\"OPENAI\",\"transport\":\"api\",\"courierDeltaMode\":true,\"apiKeyId\":\"<OPENAI_KEY>\",\"modelName\":\"gpt-y\",\"parameters\":{\"temperature\":0.4,\"top_p\":0.9},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":true,\"allowTierFallback\":false,\"maxContext\":32000,\"isDangerousCompatible\":false,\"supportsImageUpload\":true,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":8,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:03.000Z\",\"updatedAt\":\"2026-06-01T12:00:27.000Z\",\"apiKey\":{\"id\":\"<OPENAI_KEY>\",\"label\":\"Invented OpenAI key\",\"provider\":\"OPENAI\",\"isActive\":true}},{\"id\":\"<id:7>\",\"name\":\"Alpha\",\"provider\":\"OPENAI\",\"transport\":\"api\",\"courierDeltaMode\":true,\"modelName\":\"gpt-x\",\"parameters\":{},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":true,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":9,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:02.000Z\",\"updatedAt\":\"2026-06-01T12:00:27.000Z\",\"apiKey\":null}],\"count\":8}",
+    "effects": []
+  },
+  {
+    "name": "connection POST reset-sort",
+    "status": 200,
+    "body": "{\"success\":true,\"updated\":8}",
+    "effects": []
+  },
+  {
+    "name": "connection GET list after reset-sort",
+    "status": 200,
+    "body": "{\"profiles\":[{\"id\":\"<id:14>\",\"name\":\"Theta\",\"provider\":\"ANTHROPIC\",\"transport\":\"api\",\"courierDeltaMode\":true,\"modelName\":\"claude-y\",\"parameters\":{},\"isDefault\":true,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":true,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":0,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:22.000Z\",\"updatedAt\":\"2026-06-01T12:00:33.000Z\",\"apiKey\":null},{\"id\":\"<id:7>\",\"name\":\"Alpha\",\"provider\":\"OPENAI\",\"transport\":\"api\",\"courierDeltaMode\":true,\"modelName\":\"gpt-x\",\"parameters\":{},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":true,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":1,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:02.000Z\",\"updatedAt\":\"2026-06-01T12:00:33.000Z\",\"apiKey\":null},{\"id\":\"<id:8>\",\"name\":\"Beta\",\"provider\":\"OPENAI\",\"transport\":\"api\",\"courierDeltaMode\":true,\"apiKeyId\":\"<OPENAI_KEY>\",\"modelName\":\"gpt-y\",\"parameters\":{\"temperature\":0.4,\"top_p\":0.9},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":true,\"allowTierFallback\":false,\"maxContext\":32000,\"isDangerousCompatible\":false,\"supportsImageUpload\":true,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":2,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:03.000Z\",\"updatedAt\":\"2026-06-01T12:00:33.000Z\",\"apiKey\":{\"id\":\"<OPENAI_KEY>\",\"label\":\"Invented OpenAI key\",\"provider\":\"OPENAI\",\"isActive\":true}},{\"id\":\"<id:9>\",\"name\":\"Carrier\",\"provider\":\"OPENAI\",\"transport\":\"courier\",\"courierDeltaMode\":true,\"modelName\":\"gpt-z\",\"parameters\":{},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":false,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":false,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":3,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:04.000Z\",\"updatedAt\":\"2026-06-01T12:00:33.000Z\",\"apiKey\":null},{\"id\":\"<id:10>\",\"name\":\"Local\",\"provider\":\"OLLAMA\",\"transport\":\"api\",\"courierDeltaMode\":true,\"apiKeyId\":\"<OLLAMA_KEY>\",\"baseUrl\":\"http://localhost:11434\",\"modelName\":\"llama\",\"parameters\":{},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":false,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":4,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:09.000Z\",\"updatedAt\":\"2026-06-01T12:00:33.000Z\",\"apiKey\":{\"id\":\"<OLLAMA_KEY>\",\"label\":\"Invented Ollama key\",\"provider\":\"OLLAMA\",\"isActive\":true}},{\"id\":\"<id:11>\",\"name\":\"Local Courier\",\"provider\":\"OLLAMA\",\"transport\":\"courier\",\"courierDeltaMode\":true,\"modelName\":\"llama\",\"parameters\":{},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":false,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":false,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":5,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:10.000Z\",\"updatedAt\":\"2026-06-01T12:00:33.000Z\",\"apiKey\":null},{\"id\":\"<id:12>\",\"name\":\"Orphan\",\"provider\":\"NOPE\",\"transport\":\"api\",\"courierDeltaMode\":true,\"modelName\":\"m\",\"parameters\":{},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":false,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":6,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:14.000Z\",\"updatedAt\":\"2026-06-01T12:00:33.000Z\",\"apiKey\":null},{\"id\":\"<id:13>\",\"name\":\"Zeta\",\"provider\":\"ANTHROPIC\",\"transport\":\"api\",\"courierDeltaMode\":true,\"apiKeyId\":\"<ANTHROPIC_KEY>\",\"modelName\":\"claude-x\",\"parameters\":{},\"isDefault\":false,\"isCheap\":true,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"fallbackProfileId\":\"<id:7>\",\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":false,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":7,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:17.000Z\",\"updatedAt\":\"2026-06-01T12:00:33.000Z\",\"apiKey\":{\"id\":\"<ANTHROPIC_KEY>\",\"label\":\"Invented Anthropic key\",\"provider\":\"ANTHROPIC\",\"isActive\":true}}],\"count\":8}",
+    "effects": []
+  },
+  {
+    "name": "connection POST test-connection, passes",
+    "status": 200,
+    "body": "{\"valid\":true,\"provider\":\"OPENAI\",\"message\":\"Connected\"}",
+    "effects": []
+  },
+  {
+    "name": "connection POST test-connection, provider fails",
+    "status": 400,
+    "body": "{\"valid\":false,\"provider\":\"FAILING\",\"error\":\"The provider said no\"}",
+    "effects": []
+  },
+  {
+    "name": "connection POST test-connection, missing key",
+    "status": 404,
+    "body": "{\"error\":\"API key not found\"}",
+    "effects": []
+  },
+  {
+    "name": "connection POST test-connection, foreign key",
+    "status": 400,
+    "body": "{\"valid\":false,\"provider\":\"OPENAI\",\"error\":\"API key provider does not match the requested provider\"}",
+    "effects": []
+  },
+  {
+    "name": "connection POST test-connection, bad body",
+    "status": 400,
+    "body": "{\"error\":\"Validation error\",\"message\":\"provider: Invalid input: expected string, received number\",\"details\":[{\"expected\":\"string\",\"code\":\"invalid_type\",\"path\":[\"provider\"],\"message\":\"Invalid input: expected string, received number\"}]}",
+    "effects": []
+  },
+  {
+    "name": "connection POST test-message, passes",
+    "status": 200,
+    "body": "{\"success\":true,\"provider\":\"OPENAI\",\"modelName\":\"gpt-x\",\"message\":\"Connected\",\"responsePreview\":\"Hello there\"}",
+    "effects": []
+  },
+  {
+    "name": "connection POST test-message, provider fails",
+    "status": 500,
+    "body": "{\"success\":false,\"provider\":\"FAILING\",\"error\":\"The provider said no\"}",
+    "effects": []
+  },
+  {
+    "name": "connection POST test-message, missing key",
+    "status": 404,
+    "body": "{\"error\":\"API key not found\"}",
+    "effects": []
+  },
+  {
+    "name": "connection POST test-message, foreign key",
+    "status": 400,
+    "body": "{\"error\":\"API key provider does not match the requested provider\"}",
+    "effects": []
+  },
+  {
+    "name": "connection POST auto-configure",
+    "status": 200,
+    "body": "{\"suggestions\":{\"maxContext\":128000,\"maxTokens\":4096,\"temperature\":0.7,\"topP\":1,\"modelClass\":null,\"isDangerousCompatible\":false,\"supportsTools\":true,\"supportsImages\":true,\"fieldSources\":{\"maxContext\":{\"kind\":\"catalog\"},\"maxTokens\":{\"kind\":\"catalog\"}}}}",
+    "effects": []
+  },
+  {
+    "name": "connection POST auto-configure, fails",
+    "status": 500,
+    "body": "{\"error\":\"No catalog knows this model\"}",
+    "effects": []
+  },
+  {
+    "name": "connection POST auto-configure, bad body",
+    "status": 400,
+    "body": "{\"error\":\"Validation error\",\"message\":\"modelName: Invalid input: expected string, received undefined\",\"details\":[{\"expected\":\"string\",\"code\":\"invalid_type\",\"path\":[\"modelName\"],\"message\":\"Invalid input: expected string, received undefined\"}]}",
+    "effects": []
+  },
+  {
+    "name": "connection item GET",
+    "status": 200,
+    "body": "{\"profile\":{\"id\":\"<id:7>\",\"name\":\"Alpha\",\"provider\":\"OPENAI\",\"transport\":\"api\",\"courierDeltaMode\":true,\"modelName\":\"gpt-x\",\"parameters\":{},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":true,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":1,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:02.000Z\",\"updatedAt\":\"2026-06-01T12:00:33.000Z\",\"apiKey\":null}}",
+    "effects": []
+  },
+  {
+    "name": "connection item GET, unknown id",
+    "status": 404,
+    "body": "{\"error\":\"Connection profile not found\"}",
+    "effects": []
+  },
+  {
+    "name": "connection item GET get-tags, none",
+    "status": 200,
+    "body": "{\"tags\":[]}",
+    "effects": []
+  },
+  {
+    "name": "connection item GET get-tags, unknown id",
+    "status": 404,
+    "body": "{\"error\":\"Connection profile not found\"}",
+    "effects": []
+  },
+  {
+    "name": "connection item GET an unknown action",
+    "status": 400,
+    "body": "{\"error\":\"Unknown action: zzz\",\"availableActions\":[\"get-tags\"]}",
+    "effects": []
+  },
+  {
+    "name": "connection item POST add-tag",
+    "status": 201,
+    "body": "{\"success\":true,\"tag\":{\"id\":\"<id:15>\",\"name\":\"Noir\",\"nameLower\":\"noir\",\"quickHide\":false,\"createdAt\":\"2026-05-01T09:00:00.000Z\",\"updatedAt\":\"2026-05-01T09:00:00.000Z\"}}",
+    "effects": []
+  },
+  {
+    "name": "connection item POST add-tag, second",
+    "status": 201,
+    "body": "{\"success\":true,\"tag\":{\"id\":\"<id:16>\",\"name\":\"Pastel\",\"nameLower\":\"pastel\",\"quickHide\":false,\"createdAt\":\"2026-05-01T09:00:00.000Z\",\"updatedAt\":\"2026-05-01T09:00:00.000Z\"}}",
+    "effects": []
+  },
+  {
+    "name": "connection item POST add-tag, unknown tag",
+    "status": 404,
+    "body": "{\"error\":\"Tag not found\"}",
+    "effects": []
+  },
+  {
+    "name": "connection item POST add-tag, bad body",
+    "status": 400,
+    "body": "{\"error\":\"Validation error\",\"message\":\"tagId: Invalid UUID\",\"details\":[{\"origin\":\"string\",\"code\":\"invalid_format\",\"format\":\"uuid\",\"pattern\":\"/^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|<id:17>|<id:18>)$/\",\"path\":[\"tagId\"],\"message\":\"Invalid UUID\"}]}",
+    "effects": []
+  },
+  {
+    "name": "connection item POST add-tag, unknown id",
+    "status": 404,
+    "body": "{\"error\":\"Connection profile not found\"}",
+    "effects": []
+  },
+  {
+    "name": "connection item GET get-tags",
+    "status": 200,
+    "body": "{\"tags\":[{\"id\":\"<id:15>\",\"name\":\"Noir\"},{\"id\":\"<id:16>\",\"name\":\"Pastel\"}]}",
+    "effects": []
+  },
+  {
+    "name": "connection item GET with tags",
+    "status": 200,
+    "body": "{\"profile\":{\"id\":\"<id:7>\",\"name\":\"Alpha\",\"provider\":\"OPENAI\",\"transport\":\"api\",\"courierDeltaMode\":true,\"modelName\":\"gpt-x\",\"parameters\":{},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":true,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[{\"tagId\":\"<id:15>\",\"tag\":{\"id\":\"<id:15>\",\"name\":\"Noir\",\"nameLower\":\"noir\",\"quickHide\":false,\"createdAt\":\"2026-05-01T09:00:00.000Z\",\"updatedAt\":\"2026-05-01T09:00:00.000Z\"}},{\"tagId\":\"<id:16>\",\"tag\":{\"id\":\"<id:16>\",\"name\":\"Pastel\",\"nameLower\":\"pastel\",\"quickHide\":false,\"createdAt\":\"2026-05-01T09:00:00.000Z\",\"updatedAt\":\"2026-05-01T09:00:00.000Z\"}}],\"sortIndex\":1,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:02.000Z\",\"updatedAt\":\"2026-06-01T12:00:53.000Z\",\"apiKey\":null}}",
+    "effects": []
+  },
+  {
+    "name": "connection item POST remove-tag",
+    "status": 200,
+    "body": "{\"success\":true}",
+    "effects": []
+  },
+  {
+    "name": "connection item POST no action",
+    "status": 400,
+    "body": "{\"error\":\"Action parameter required\",\"availableActions\":[\"add-tag\",\"remove-tag\",\"auto-configure\"]}",
+    "effects": []
+  },
+  {
+    "name": "connection item POST no action, unknown id",
+    "status": 404,
+    "body": "{\"error\":\"Connection profile not found\"}",
+    "effects": []
+  },
+  {
+    "name": "connection item POST an unknown action",
+    "status": 400,
+    "body": "{\"error\":\"Unknown action: zzz\",\"availableActions\":[\"add-tag\",\"remove-tag\",\"auto-configure\"]}",
+    "effects": []
+  },
+  {
+    "name": "connection item POST auto-configure",
+    "status": 200,
+    "body": "{\"profile\":{\"id\":\"<id:7>\",\"name\":\"Alpha\",\"provider\":\"OPENAI\",\"transport\":\"api\",\"courierDeltaMode\":true,\"modelName\":\"gpt-x\",\"parameters\":{\"temperature\":0.7,\"max_tokens\":4096,\"top_p\":1},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"modelClass\":null,\"allowTierFallback\":false,\"maxContext\":128000,\"maxTokens\":4096,\"isDangerousCompatible\":false,\"supportsImageUpload\":true,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[{\"tagId\":\"<id:15>\",\"tag\":{\"id\":\"<id:15>\",\"name\":\"Noir\",\"nameLower\":\"noir\",\"quickHide\":false,\"createdAt\":\"2026-05-01T09:00:00.000Z\",\"updatedAt\":\"2026-05-01T09:00:00.000Z\"}}],\"sortIndex\":1,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:02.000Z\",\"updatedAt\":\"2026-06-01T12:01:03.000Z\",\"apiKey\":null},\"autoConfigureResult\":{\"maxContext\":128000,\"maxTokens\":4096,\"temperature\":0.7,\"topP\":1,\"modelClass\":null,\"isDangerousCompatible\":false,\"supportsTools\":true,\"supportsImages\":true,\"fieldSources\":{\"maxContext\":{\"kind\":\"catalog\"},\"maxTokens\":{\"kind\":\"catalog\"}}}}",
+    "effects": []
+  },
+  {
+    "name": "connection item PUT rename",
+    "status": 200,
+    "body": "{\"profile\":{\"id\":\"<id:7>\",\"name\":\"Alpha Prime\",\"provider\":\"OPENAI\",\"transport\":\"api\",\"courierDeltaMode\":true,\"modelName\":\"gpt-x\",\"parameters\":{\"temperature\":0.7,\"max_tokens\":4096,\"top_p\":1},\"isDefault\":false,\"isCheap\":true,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"maxContext\":128000,\"maxTokens\":4096,\"isDangerousCompatible\":false,\"supportsImageUpload\":true,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[{\"tagId\":\"<id:15>\",\"tag\":{\"id\":\"<id:15>\",\"name\":\"Noir\",\"nameLower\":\"noir\",\"quickHide\":false,\"createdAt\":\"2026-05-01T09:00:00.000Z\",\"updatedAt\":\"2026-05-01T09:00:00.000Z\"}}],\"sortIndex\":1,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:02.000Z\",\"updatedAt\":\"2026-06-01T12:01:04.000Z\",\"apiKey\":null}}",
+    "effects": []
+  },
+  {
+    "name": "connection item PUT keep own name in another case",
+    "status": 200,
+    "body": "{\"profile\":{\"id\":\"<id:7>\",\"name\":\"ALPHA PRIME\",\"provider\":\"OPENAI\",\"transport\":\"api\",\"courierDeltaMode\":true,\"modelName\":\"gpt-x\",\"parameters\":{\"temperature\":0.7,\"max_tokens\":4096,\"top_p\":1},\"isDefault\":false,\"isCheap\":true,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"maxContext\":128000,\"maxTokens\":4096,\"isDangerousCompatible\":false,\"supportsImageUpload\":true,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[{\"tagId\":\"<id:15>\",\"tag\":{\"id\":\"<id:15>\",\"name\":\"Noir\",\"nameLower\":\"noir\",\"quickHide\":false,\"createdAt\":\"2026-05-01T09:00:00.000Z\",\"updatedAt\":\"2026-05-01T09:00:00.000Z\"}}],\"sortIndex\":1,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:02.000Z\",\"updatedAt\":\"2026-06-01T12:01:05.000Z\",\"apiKey\":null}}",
+    "effects": []
+  },
+  {
+    "name": "connection item PUT taken name",
+    "status": 409,
+    "body": "{\"error\":\"A connection profile named \\\"beta\\\" already exists\"}",
+    "effects": []
+  },
+  {
+    "name": "connection item PUT unknown id",
+    "status": 404,
+    "body": "{\"error\":\"Connection profile not found\"}",
+    "effects": []
+  },
+  {
+    "name": "connection item PUT missing key",
+    "status": 404,
+    "body": "{\"error\":\"API key not found\"}",
+    "effects": []
+  },
+  {
+    "name": "connection item PUT key for another provider",
+    "status": 400,
+    "body": "{\"error\":\"API key provider does not match profile provider\"}",
+    "effects": []
+  },
+  {
+    "name": "connection item PUT key matching a new provider",
+    "status": 200,
+    "body": "{\"profile\":{\"id\":\"<id:7>\",\"name\":\"ALPHA PRIME\",\"provider\":\"ANTHROPIC\",\"transport\":\"api\",\"courierDeltaMode\":true,\"apiKeyId\":\"<ANTHROPIC_KEY>\",\"modelName\":\"gpt-x\",\"parameters\":{\"temperature\":0.7,\"max_tokens\":4096,\"top_p\":1},\"isDefault\":false,\"isCheap\":true,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"maxContext\":128000,\"maxTokens\":4096,\"isDangerousCompatible\":false,\"supportsImageUpload\":true,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[{\"tagId\":\"<id:15>\",\"tag\":{\"id\":\"<id:15>\",\"name\":\"Noir\",\"nameLower\":\"noir\",\"quickHide\":false,\"createdAt\":\"2026-05-01T09:00:00.000Z\",\"updatedAt\":\"2026-05-01T09:00:00.000Z\"}}],\"sortIndex\":1,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:02.000Z\",\"updatedAt\":\"2026-06-01T12:01:10.000Z\",\"apiKey\":{\"id\":\"<ANTHROPIC_KEY>\",\"label\":\"Invented Anthropic key\",\"provider\":\"ANTHROPIC\",\"isActive\":true}}}",
+    "effects": []
+  },
+  {
+    "name": "connection item PUT own fallback",
+    "status": 400,
+    "body": "{\"error\":\"A connection profile cannot be its own fallback\"}",
+    "effects": []
+  },
+  {
+    "name": "connection item PUT two faults: taken name and foreign key",
+    "status": 400,
+    "body": "{\"error\":\"API key provider does not match profile provider\"}",
+    "effects": []
+  },
+  {
+    "name": "connection item PUT two faults: own fallback and missing key",
+    "status": 400,
+    "body": "{\"error\":\"A connection profile cannot be its own fallback\"}",
+    "effects": []
+  },
+  {
+    "name": "connection item PUT bad pseudoToolMode",
+    "status": 400,
+    "body": "{\"error\":\"Validation error\",\"message\":\"pseudoToolMode: Invalid option: expected one of \\\"auto\\\"|\\\"native\\\"|\\\"simple-json\\\"|\\\"text-block\\\"\",\"details\":[{\"code\":\"invalid_value\",\"values\":[\"auto\",\"native\",\"simple-json\",\"text-block\"],\"path\":[\"pseudoToolMode\"],\"message\":\"Invalid option: expected one of \\\"auto\\\"|\\\"native\\\"|\\\"simple-json\\\"|\\\"text-block\\\"\"}]}",
+    "effects": []
+  },
+  {
+    "name": "connection item PUT unparseable body",
+    "status": 400,
+    "body": "{\"error\":\"Request body could not be parsed as JSON\"}",
+    "effects": []
+  },
+  {
+    "name": "connection item PUT null counters ignored",
+    "status": 200,
+    "body": "{\"profile\":{\"id\":\"<id:7>\",\"name\":\"ALPHA PRIME\",\"provider\":\"ANTHROPIC\",\"transport\":\"api\",\"courierDeltaMode\":true,\"apiKeyId\":\"<ANTHROPIC_KEY>\",\"modelName\":\"gpt-x\",\"parameters\":{\"temperature\":0.7,\"max_tokens\":4096,\"top_p\":1},\"isDefault\":false,\"isCheap\":true,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"maxContext\":null,\"maxTokens\":4096,\"isDangerousCompatible\":false,\"supportsImageUpload\":true,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[{\"tagId\":\"<id:15>\",\"tag\":{\"id\":\"<id:15>\",\"name\":\"Noir\",\"nameLower\":\"noir\",\"quickHide\":false,\"createdAt\":\"2026-05-01T09:00:00.000Z\",\"updatedAt\":\"2026-05-01T09:00:00.000Z\"}}],\"sortIndex\":1,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:02.000Z\",\"updatedAt\":\"2026-06-01T12:01:16.000Z\",\"apiKey\":{\"id\":\"<ANTHROPIC_KEY>\",\"label\":\"Invented Anthropic key\",\"provider\":\"ANTHROPIC\",\"isActive\":true}}}",
+    "effects": []
+  },
+  {
+    "name": "connection item PUT clear the base URL of a local profile",
+    "status": 200,
+    "body": "{\"profile\":{\"id\":\"<id:10>\",\"name\":\"Local\",\"provider\":\"OLLAMA\",\"transport\":\"api\",\"courierDeltaMode\":true,\"apiKeyId\":\"<OLLAMA_KEY>\",\"baseUrl\":null,\"modelName\":\"llama\",\"parameters\":{},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":false,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":4,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:09.000Z\",\"updatedAt\":\"2026-06-01T12:01:17.000Z\",\"apiKey\":{\"id\":\"<OLLAMA_KEY>\",\"label\":\"Invented Ollama key\",\"provider\":\"OLLAMA\",\"isActive\":true}}}",
+    "effects": []
+  },
+  {
+    "name": "connection item PUT become Courier",
+    "status": 200,
+    "body": "{\"profile\":{\"id\":\"<id:10>\",\"name\":\"Local\",\"provider\":\"OLLAMA\",\"transport\":\"courier\",\"courierDeltaMode\":true,\"apiKeyId\":null,\"baseUrl\":null,\"modelName\":\"llama\",\"parameters\":{},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":false,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":false,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":4,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:09.000Z\",\"updatedAt\":\"2026-06-01T12:01:18.000Z\",\"apiKey\":null}}",
+    "effects": []
+  },
+  {
+    "name": "connection item PUT Courier keeps a foreign key out",
+    "status": 200,
+    "body": "{\"profile\":{\"id\":\"<id:9>\",\"name\":\"Carrier\",\"provider\":\"OPENAI\",\"transport\":\"courier\",\"courierDeltaMode\":true,\"apiKeyId\":null,\"baseUrl\":null,\"modelName\":\"gpt-z\",\"parameters\":{},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":false,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":false,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":3,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:04.000Z\",\"updatedAt\":\"2026-06-01T12:01:19.000Z\",\"apiKey\":null}}",
+    "effects": []
+  },
+  {
+    "name": "connection item PUT make default",
+    "status": 200,
+    "body": "{\"profile\":{\"id\":\"<id:7>\",\"name\":\"ALPHA PRIME\",\"provider\":\"ANTHROPIC\",\"transport\":\"api\",\"courierDeltaMode\":true,\"apiKeyId\":\"<ANTHROPIC_KEY>\",\"modelName\":\"gpt-x\",\"parameters\":{\"temperature\":0.7,\"max_tokens\":4096,\"top_p\":1},\"isDefault\":true,\"isCheap\":true,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"maxTokens\":4096,\"isDangerousCompatible\":false,\"supportsImageUpload\":true,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[{\"tagId\":\"<id:15>\",\"tag\":{\"id\":\"<id:15>\",\"name\":\"Noir\",\"nameLower\":\"noir\",\"quickHide\":false,\"createdAt\":\"2026-05-01T09:00:00.000Z\",\"updatedAt\":\"2026-05-01T09:00:00.000Z\"}}],\"sortIndex\":1,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:02.000Z\",\"updatedAt\":\"2026-06-01T12:01:20.000Z\",\"apiKey\":{\"id\":\"<ANTHROPIC_KEY>\",\"label\":\"Invented Anthropic key\",\"provider\":\"ANTHROPIC\",\"isActive\":true}}}",
+    "effects": []
+  },
+  {
+    "name": "connection item PUT make default again",
+    "status": 200,
+    "body": "{\"profile\":{\"id\":\"<id:7>\",\"name\":\"ALPHA PRIME\",\"provider\":\"ANTHROPIC\",\"transport\":\"api\",\"courierDeltaMode\":true,\"apiKeyId\":\"<ANTHROPIC_KEY>\",\"modelName\":\"gpt-x\",\"parameters\":{\"temperature\":0.7,\"max_tokens\":4096,\"top_p\":1},\"isDefault\":true,\"isCheap\":true,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"maxTokens\":4096,\"isDangerousCompatible\":false,\"supportsImageUpload\":true,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[{\"tagId\":\"<id:15>\",\"tag\":{\"id\":\"<id:15>\",\"name\":\"Noir\",\"nameLower\":\"noir\",\"quickHide\":false,\"createdAt\":\"2026-05-01T09:00:00.000Z\",\"updatedAt\":\"2026-05-01T09:00:00.000Z\"}}],\"sortIndex\":1,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:02.000Z\",\"updatedAt\":\"2026-06-01T12:01:21.000Z\",\"apiKey\":{\"id\":\"<ANTHROPIC_KEY>\",\"label\":\"Invented Anthropic key\",\"provider\":\"ANTHROPIC\",\"isActive\":true}}}",
+    "effects": []
+  },
+  {
+    "name": "connection GET list after default moves",
+    "status": 200,
+    "body": "{\"profiles\":[{\"id\":\"<id:14>\",\"name\":\"Theta\",\"provider\":\"ANTHROPIC\",\"transport\":\"api\",\"courierDeltaMode\":true,\"modelName\":\"claude-y\",\"parameters\":{},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":true,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":0,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:22.000Z\",\"updatedAt\":\"2026-06-01T12:01:20.000Z\",\"apiKey\":null},{\"id\":\"<id:7>\",\"name\":\"ALPHA PRIME\",\"provider\":\"ANTHROPIC\",\"transport\":\"api\",\"courierDeltaMode\":true,\"apiKeyId\":\"<ANTHROPIC_KEY>\",\"modelName\":\"gpt-x\",\"parameters\":{\"temperature\":0.7,\"max_tokens\":4096,\"top_p\":1},\"isDefault\":true,\"isCheap\":true,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"maxTokens\":4096,\"isDangerousCompatible\":false,\"supportsImageUpload\":true,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[{\"tagId\":\"<id:15>\",\"tag\":{\"id\":\"<id:15>\",\"name\":\"Noir\",\"nameLower\":\"noir\",\"quickHide\":false,\"createdAt\":\"2026-05-01T09:00:00.000Z\",\"updatedAt\":\"2026-05-01T09:00:00.000Z\"}}],\"sortIndex\":1,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:02.000Z\",\"updatedAt\":\"2026-06-01T12:01:21.000Z\",\"apiKey\":{\"id\":\"<ANTHROPIC_KEY>\",\"label\":\"Invented Anthropic key\",\"provider\":\"ANTHROPIC\",\"isActive\":true}},{\"id\":\"<id:8>\",\"name\":\"Beta\",\"provider\":\"OPENAI\",\"transport\":\"api\",\"courierDeltaMode\":true,\"apiKeyId\":\"<OPENAI_KEY>\",\"modelName\":\"gpt-y\",\"parameters\":{\"temperature\":0.4,\"top_p\":0.9},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":true,\"allowTierFallback\":false,\"maxContext\":32000,\"isDangerousCompatible\":false,\"supportsImageUpload\":true,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":2,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:03.000Z\",\"updatedAt\":\"2026-06-01T12:00:33.000Z\",\"apiKey\":{\"id\":\"<OPENAI_KEY>\",\"label\":\"Invented OpenAI key\",\"provider\":\"OPENAI\",\"isActive\":true}},{\"id\":\"<id:9>\",\"name\":\"Carrier\",\"provider\":\"OPENAI\",\"transport\":\"courier\",\"courierDeltaMode\":true,\"modelName\":\"gpt-z\",\"parameters\":{},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":false,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":false,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":3,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:04.000Z\",\"updatedAt\":\"2026-06-01T12:01:19.000Z\",\"apiKey\":null},{\"id\":\"<id:10>\",\"name\":\"Local\",\"provider\":\"OLLAMA\",\"transport\":\"courier\",\"courierDeltaMode\":true,\"modelName\":\"llama\",\"parameters\":{},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":false,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":false,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":4,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:09.000Z\",\"updatedAt\":\"2026-06-01T12:01:18.000Z\",\"apiKey\":null},{\"id\":\"<id:11>\",\"name\":\"Local Courier\",\"provider\":\"OLLAMA\",\"transport\":\"courier\",\"courierDeltaMode\":true,\"modelName\":\"llama\",\"parameters\":{},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":false,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":false,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":5,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:10.000Z\",\"updatedAt\":\"2026-06-01T12:00:33.000Z\",\"apiKey\":null},{\"id\":\"<id:12>\",\"name\":\"Orphan\",\"provider\":\"NOPE\",\"transport\":\"api\",\"courierDeltaMode\":true,\"modelName\":\"m\",\"parameters\":{},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":false,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":6,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:14.000Z\",\"updatedAt\":\"2026-06-01T12:00:33.000Z\",\"apiKey\":null},{\"id\":\"<id:13>\",\"name\":\"Zeta\",\"provider\":\"ANTHROPIC\",\"transport\":\"api\",\"courierDeltaMode\":true,\"apiKeyId\":\"<ANTHROPIC_KEY>\",\"modelName\":\"claude-x\",\"parameters\":{},\"isDefault\":false,\"isCheap\":true,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"fallbackProfileId\":\"<id:7>\",\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":false,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":7,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:17.000Z\",\"updatedAt\":\"2026-06-01T12:00:33.000Z\",\"apiKey\":{\"id\":\"<ANTHROPIC_KEY>\",\"label\":\"Invented Anthropic key\",\"provider\":\"ANTHROPIC\",\"isActive\":true}}],\"count\":8}",
+    "effects": []
+  },
+  {
+    "name": "connection item PUT sampling dropped for a provider that refuses it",
+    "status": 200,
+    "body": "{\"profile\":{\"id\":\"<id:8>\",\"name\":\"Beta\",\"provider\":\"NOSAMPLING\",\"transport\":\"api\",\"courierDeltaMode\":true,\"apiKeyId\":\"<OPENAI_KEY>\",\"modelName\":\"gpt-y\",\"parameters\":{},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":true,\"allowTierFallback\":false,\"maxContext\":32000,\"isDangerousCompatible\":false,\"supportsImageUpload\":true,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":2,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:03.000Z\",\"updatedAt\":\"2026-06-01T12:01:23.000Z\",\"apiKey\":{\"id\":\"<OPENAI_KEY>\",\"label\":\"Invented OpenAI key\",\"provider\":\"OPENAI\",\"isActive\":true}}}",
+    "effects": []
+  },
+  {
+    "name": "connection item DELETE an unknown action",
+    "status": 400,
+    "body": "{\"error\":\"Unknown action: zzz\",\"availableActions\":[]}",
+    "effects": []
+  },
+  {
+    "name": "connection item DELETE unknown id",
+    "status": 404,
+    "body": "{\"error\":\"Connection profile not found\"}",
+    "effects": []
+  },
+  {
+    "name": "connection item DELETE the default, named as a fallback",
+    "status": 200,
+    "body": "{\"success\":true}",
+    "effects": []
+  },
+  {
+    "name": "connection item GET the profile whose fallback was deleted",
+    "status": 200,
+    "body": "{\"profile\":{\"id\":\"<id:13>\",\"name\":\"Zeta\",\"provider\":\"ANTHROPIC\",\"transport\":\"api\",\"courierDeltaMode\":true,\"apiKeyId\":\"<ANTHROPIC_KEY>\",\"modelName\":\"claude-x\",\"parameters\":{},\"isDefault\":false,\"isCheap\":true,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":false,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":7,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:17.000Z\",\"updatedAt\":\"2026-06-01T12:01:26.000Z\",\"apiKey\":{\"id\":\"<ANTHROPIC_KEY>\",\"label\":\"Invented Anthropic key\",\"provider\":\"ANTHROPIC\",\"isActive\":true}}}",
+    "effects": []
+  },
+  {
+    "name": "connection item POST auto-configure, fails",
+    "status": 500,
+    "body": "{\"error\":\"No catalog knows this model\"}",
+    "effects": []
+  },
+  {
+    "name": "connection GET list at the end",
+    "status": 200,
+    "body": "{\"profiles\":[{\"id\":\"<id:14>\",\"name\":\"Theta\",\"provider\":\"ANTHROPIC\",\"transport\":\"api\",\"courierDeltaMode\":true,\"modelName\":\"claude-y\",\"parameters\":{},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":true,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":0,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:22.000Z\",\"updatedAt\":\"2026-06-01T12:01:20.000Z\",\"apiKey\":null},{\"id\":\"<id:8>\",\"name\":\"Beta\",\"provider\":\"NOSAMPLING\",\"transport\":\"api\",\"courierDeltaMode\":true,\"apiKeyId\":\"<OPENAI_KEY>\",\"modelName\":\"gpt-y\",\"parameters\":{},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":true,\"allowTierFallback\":false,\"maxContext\":32000,\"isDangerousCompatible\":false,\"supportsImageUpload\":true,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":2,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:03.000Z\",\"updatedAt\":\"2026-06-01T12:01:23.000Z\",\"apiKey\":{\"id\":\"<OPENAI_KEY>\",\"label\":\"Invented OpenAI key\",\"provider\":\"OPENAI\",\"isActive\":true}},{\"id\":\"<id:9>\",\"name\":\"Carrier\",\"provider\":\"OPENAI\",\"transport\":\"courier\",\"courierDeltaMode\":true,\"modelName\":\"gpt-z\",\"parameters\":{},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":false,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":false,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":3,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:04.000Z\",\"updatedAt\":\"2026-06-01T12:01:19.000Z\",\"apiKey\":null},{\"id\":\"<id:10>\",\"name\":\"Local\",\"provider\":\"OLLAMA\",\"transport\":\"courier\",\"courierDeltaMode\":true,\"modelName\":\"llama\",\"parameters\":{},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":false,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":false,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":4,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:09.000Z\",\"updatedAt\":\"2026-06-01T12:01:18.000Z\",\"apiKey\":null},{\"id\":\"<id:11>\",\"name\":\"Local Courier\",\"provider\":\"OLLAMA\",\"transport\":\"courier\",\"courierDeltaMode\":true,\"modelName\":\"llama\",\"parameters\":{},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":false,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":false,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":5,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:10.000Z\",\"updatedAt\":\"2026-06-01T12:00:33.000Z\",\"apiKey\":null},{\"id\":\"<id:12>\",\"name\":\"Orphan\",\"provider\":\"NOPE\",\"transport\":\"api\",\"courierDeltaMode\":true,\"modelName\":\"m\",\"parameters\":{},\"isDefault\":false,\"isCheap\":false,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":false,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":6,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:14.000Z\",\"updatedAt\":\"2026-06-01T12:00:33.000Z\",\"apiKey\":null},{\"id\":\"<id:13>\",\"name\":\"Zeta\",\"provider\":\"ANTHROPIC\",\"transport\":\"api\",\"courierDeltaMode\":true,\"apiKeyId\":\"<ANTHROPIC_KEY>\",\"modelName\":\"claude-x\",\"parameters\":{},\"isDefault\":false,\"isCheap\":true,\"allowWebSearch\":false,\"useNativeWebSearch\":false,\"allowToolUse\":true,\"pseudoToolMode\":\"auto\",\"multiCharacterPrefill\":false,\"allowTierFallback\":false,\"isDangerousCompatible\":false,\"supportsImageUpload\":false,\"maxImagesPerRequest\":4,\"toolResultVerbatimTurns\":3,\"tags\":[],\"sortIndex\":7,\"chatCallCount\":0,\"chatPromptTokens\":0,\"chatCompletionTokens\":0,\"chatCacheReadTokens\":0,\"chatCacheWriteTokens\":0,\"automaticCallCount\":0,\"automaticPromptTokens\":0,\"automaticCompletionTokens\":0,\"automaticCacheReadTokens\":0,\"automaticCacheWriteTokens\":0,\"createdAt\":\"2026-06-01T12:00:17.000Z\",\"updatedAt\":\"2026-06-01T12:01:26.000Z\",\"apiKey\":{\"id\":\"<ANTHROPIC_KEY>\",\"label\":\"Invented Anthropic key\",\"provider\":\"ANTHROPIC\",\"isActive\":true}}],\"count\":7}",
+    "effects": []
+  },
+  {
+    "name": "image GET list, empty",
+    "status": 200,
+    "body": "{\"profiles\":[],\"count\":0}",
+    "effects": []
+  },
+  {
+    "name": "image POST create, minimal",
+    "status": 201,
+    "body": "{\"id\":\"<id:19>\",\"name\":\"Flux\",\"provider\":\"OPENAI\",\"apiKeyId\":null,\"baseUrl\":null,\"modelName\":\"img-a\",\"parameters\":{},\"isDefault\":false,\"isDangerousCompatible\":false,\"tags\":[],\"createdAt\":\"2026-06-01T12:01:31.000Z\",\"updatedAt\":\"2026-06-01T12:01:31.000Z\",\"apiKey\":null}",
+    "effects": []
+  },
+  {
+    "name": "image POST create, key, default, parameters",
+    "status": 201,
+    "body": "{\"id\":\"<id:20>\",\"name\":\"Daguerre\",\"provider\":\"OPENAI\",\"apiKeyId\":\"<OPENAI_KEY>\",\"baseUrl\":null,\"modelName\":\"img-b\",\"parameters\":{\"quality\":\"hd\",\"loras\":[{\"source\":\"invented/lora\",\"weight\":0.5}]},\"isDefault\":true,\"isDangerousCompatible\":true,\"tags\":[],\"createdAt\":\"2026-06-01T12:01:32.000Z\",\"updatedAt\":\"2026-06-01T12:01:32.000Z\",\"apiKey\":{\"id\":\"<OPENAI_KEY>\",\"label\":\"Invented OpenAI key\",\"provider\":\"OPENAI\",\"isActive\":true}}",
+    "effects": []
+  },
+  {
+    "name": "image POST create, second default",
+    "status": 201,
+    "body": "{\"id\":\"<id:21>\",\"name\":\"Grok Pictures\",\"provider\":\"GROK\",\"apiKeyId\":null,\"baseUrl\":\"http://example.invalid\",\"modelName\":\"g-1\",\"parameters\":{},\"isDefault\":true,\"isDangerousCompatible\":false,\"tags\":[],\"createdAt\":\"2026-06-01T12:01:33.000Z\",\"updatedAt\":\"2026-06-01T12:01:33.000Z\",\"apiKey\":null}",
+    "effects": []
+  },
+  {
+    "name": "image POST create, provider no plugin serves",
+    "status": 400,
+    "body": "{\"error\":\"Provider NOPE is not available\"}",
+    "effects": []
+  },
+  {
+    "name": "image POST create, missing key",
+    "status": 404,
+    "body": "{\"error\":\"API key not found\"}",
+    "effects": []
+  },
+  {
+    "name": "image POST create, taken name",
+    "status": 409,
+    "body": "{\"error\":\"An image profile named \\\"FLUX\\\" already exists\"}",
+    "effects": []
+  },
+  {
+    "name": "image POST create, two faults: unknown provider and missing key",
+    "status": 400,
+    "body": "{\"error\":\"Provider NOPE is not available\"}",
+    "effects": []
+  },
+  {
+    "name": "image POST create, two faults: missing key and a taken name",
+    "status": 404,
+    "body": "{\"error\":\"API key not found\"}",
+    "effects": []
+  },
+  {
+    "name": "image POST create, two faults: unknown provider and a taken name",
+    "status": 400,
+    "body": "{\"error\":\"Provider NOPE is not available\"}",
+    "effects": []
+  },
+  {
+    "name": "image POST create, blank model",
+    "status": 400,
+    "body": "{\"error\":\"Validation error\",\"message\":\"modelName: Model name is required\",\"details\":[{\"origin\":\"string\",\"code\":\"too_small\",\"minimum\":1,\"inclusive\":true,\"path\":[\"modelName\"],\"message\":\"Model name is required\"}]}",
+    "effects": []
+  },
+  {
+    "name": "image POST create, malformed LoRA list",
+    "status": 400,
+    "body": "{\"error\":\"Validation error\",\"message\":\"parameters.loras: Invalid input: expected array, received string\",\"details\":[{\"code\":\"custom\",\"message\":\"Invalid input: expected array, received string\",\"path\":[\"parameters\",\"loras\"]}]}",
+    "effects": []
+  },
+  {
+    "name": "image POST create, unparseable body",
+    "status": 400,
+    "body": "{\"error\":\"Request body could not be parsed as JSON\"}",
+    "effects": []
+  },
+  {
+    "name": "image POST an unknown action",
+    "status": 400,
+    "body": "{\"error\":\"Unknown action: zzz\",\"availableActions\":[\"validate-key\",\"lora-metadata\"]}",
+    "effects": []
+  },
+  {
+    "name": "image GET list",
+    "status": 200,
+    "body": "{\"profiles\":[{\"id\":\"<id:21>\",\"name\":\"Grok Pictures\",\"provider\":\"GROK\",\"baseUrl\":\"http://example.invalid\",\"modelName\":\"g-1\",\"parameters\":{},\"isDefault\":true,\"isDangerousCompatible\":false,\"tags\":[{\"tagId\":\"<id:16>\",\"tag\":{\"id\":\"<id:16>\",\"name\":\"Pastel\",\"nameLower\":\"pastel\",\"quickHide\":false,\"createdAt\":\"2026-05-01T09:00:00.000Z\",\"updatedAt\":\"2026-05-01T09:00:00.000Z\"}},{\"tagId\":\"<id:15>\",\"tag\":{\"id\":\"<id:15>\",\"name\":\"Noir\",\"nameLower\":\"noir\",\"quickHide\":false,\"createdAt\":\"2026-05-01T09:00:00.000Z\",\"updatedAt\":\"2026-05-01T09:00:00.000Z\"}}],\"createdAt\":\"2026-06-01T12:01:33.000Z\",\"updatedAt\":\"2026-06-01T12:01:43.000Z\",\"apiKey\":null},{\"id\":\"<id:20>\",\"name\":\"Daguerre\",\"provider\":\"OPENAI\",\"apiKeyId\":\"<OPENAI_KEY>\",\"modelName\":\"img-b\",\"parameters\":{\"quality\":\"hd\",\"loras\":[{\"source\":\"invented/lora\",\"weight\":0.5}]},\"isDefault\":false,\"isDangerousCompatible\":true,\"tags\":[],\"createdAt\":\"2026-06-01T12:01:32.000Z\",\"updatedAt\":\"2026-06-01T12:01:33.000Z\",\"apiKey\":{\"id\":\"<OPENAI_KEY>\",\"label\":\"Invented OpenAI key\",\"provider\":\"OPENAI\",\"isActive\":true}},{\"id\":\"<id:19>\",\"name\":\"Flux\",\"provider\":\"OPENAI\",\"modelName\":\"img-a\",\"parameters\":{},\"isDefault\":false,\"isDangerousCompatible\":false,\"tags\":[{\"tagId\":\"<id:15>\",\"tag\":{\"id\":\"<id:15>\",\"name\":\"Noir\",\"nameLower\":\"noir\",\"quickHide\":false,\"createdAt\":\"2026-05-01T09:00:00.000Z\",\"updatedAt\":\"2026-05-01T09:00:00.000Z\"}}],\"createdAt\":\"2026-06-01T12:01:31.000Z\",\"updatedAt\":\"2026-06-01T12:01:43.000Z\",\"apiKey\":null}],\"count\":3}",
+    "effects": []
+  },
+  {
+    "name": "image GET list, sorted for a character",
+    "status": 200,
+    "body": "{\"profiles\":[{\"id\":\"<id:21>\",\"name\":\"Grok Pictures\",\"provider\":\"GROK\",\"baseUrl\":\"http://example.invalid\",\"modelName\":\"g-1\",\"parameters\":{},\"isDefault\":true,\"isDangerousCompatible\":false,\"tags\":[{\"tagId\":\"<id:16>\",\"tag\":{\"id\":\"<id:16>\",\"name\":\"Pastel\",\"nameLower\":\"pastel\",\"quickHide\":false,\"createdAt\":\"2026-05-01T09:00:00.000Z\",\"updatedAt\":\"2026-05-01T09:00:00.000Z\"}},{\"tagId\":\"<id:15>\",\"tag\":{\"id\":\"<id:15>\",\"name\":\"Noir\",\"nameLower\":\"noir\",\"quickHide\":false,\"createdAt\":\"2026-05-01T09:00:00.000Z\",\"updatedAt\":\"2026-05-01T09:00:00.000Z\"}}],\"createdAt\":\"2026-06-01T12:01:33.000Z\",\"updatedAt\":\"2026-06-01T12:01:43.000Z\",\"apiKey\":null,\"matchingTags\":[{\"id\":\"<id:15>\",\"name\":\"Noir\",\"nameLower\":\"noir\",\"quickHide\":false,\"createdAt\":\"2026-05-01T09:00:00.000Z\",\"updatedAt\":\"2026-05-01T09:00:00.000Z\"}],\"matchingTagCount\":1},{\"id\":\"<id:19>\",\"name\":\"Flux\",\"provider\":\"OPENAI\",\"modelName\":\"img-a\",\"parameters\":{},\"isDefault\":false,\"isDangerousCompatible\":false,\"tags\":[{\"tagId\":\"<id:15>\",\"tag\":{\"id\":\"<id:15>\",\"name\":\"Noir\",\"nameLower\":\"noir\",\"quickHide\":false,\"createdAt\":\"2026-05-01T09:00:00.000Z\",\"updatedAt\":\"2026-05-01T09:00:00.000Z\"}}],\"createdAt\":\"2026-06-01T12:01:31.000Z\",\"updatedAt\":\"2026-06-01T12:01:43.000Z\",\"apiKey\":null,\"matchingTags\":[{\"id\":\"<id:15>\",\"name\":\"Noir\",\"nameLower\":\"noir\",\"quickHide\":false,\"createdAt\":\"2026-05-01T09:00:00.000Z\",\"updatedAt\":\"2026-05-01T09:00:00.000Z\"}],\"matchingTagCount\":1},{\"id\":\"<id:20>\",\"name\":\"Daguerre\",\"provider\":\"OPENAI\",\"apiKeyId\":\"<OPENAI_KEY>\",\"modelName\":\"img-b\",\"parameters\":{\"quality\":\"hd\",\"loras\":[{\"source\":\"invented/lora\",\"weight\":0.5}]},\"isDefault\":false,\"isDangerousCompatible\":true,\"tags\":[],\"createdAt\":\"2026-06-01T12:01:32.000Z\",\"updatedAt\":\"2026-06-01T12:01:33.000Z\",\"apiKey\":{\"id\":\"<OPENAI_KEY>\",\"label\":\"Invented OpenAI key\",\"provider\":\"OPENAI\",\"isActive\":true},\"matchingTags\":[],\"matchingTagCount\":0}],\"count\":3}",
+    "effects": []
+  },
+  {
+    "name": "image GET list, sorted for an unknown character",
+    "status": 200,
+    "body": "{\"profiles\":[{\"id\":\"<id:21>\",\"name\":\"Grok Pictures\",\"provider\":\"GROK\",\"baseUrl\":\"http://example.invalid\",\"modelName\":\"g-1\",\"parameters\":{},\"isDefault\":true,\"isDangerousCompatible\":false,\"tags\":[{\"tagId\":\"<id:16>\",\"tag\":{\"id\":\"<id:16>\",\"name\":\"Pastel\",\"nameLower\":\"pastel\",\"quickHide\":false,\"createdAt\":\"2026-05-01T09:00:00.000Z\",\"updatedAt\":\"2026-05-01T09:00:00.000Z\"}},{\"tagId\":\"<id:15>\",\"tag\":{\"id\":\"<id:15>\",\"name\":\"Noir\",\"nameLower\":\"noir\",\"quickHide\":false,\"createdAt\":\"2026-05-01T09:00:00.000Z\",\"updatedAt\":\"2026-05-01T09:00:00.000Z\"}}],\"createdAt\":\"2026-06-01T12:01:33.000Z\",\"updatedAt\":\"2026-06-01T12:01:43.000Z\",\"apiKey\":null,\"matchingTags\":[],\"matchingTagCount\":0},{\"id\":\"<id:20>\",\"name\":\"Daguerre\",\"provider\":\"OPENAI\",\"apiKeyId\":\"<OPENAI_KEY>\",\"modelName\":\"img-b\",\"parameters\":{\"quality\":\"hd\",\"loras\":[{\"source\":\"invented/lora\",\"weight\":0.5}]},\"isDefault\":false,\"isDangerousCompatible\":true,\"tags\":[],\"createdAt\":\"2026-06-01T12:01:32.000Z\",\"updatedAt\":\"2026-06-01T12:01:33.000Z\",\"apiKey\":{\"id\":\"<OPENAI_KEY>\",\"label\":\"Invented OpenAI key\",\"provider\":\"OPENAI\",\"isActive\":true},\"matchingTags\":[],\"matchingTagCount\":0},{\"id\":\"<id:19>\",\"name\":\"Flux\",\"provider\":\"OPENAI\",\"modelName\":\"img-a\",\"parameters\":{},\"isDefault\":false,\"isDangerousCompatible\":false,\"tags\":[{\"tagId\":\"<id:15>\",\"tag\":{\"id\":\"<id:15>\",\"name\":\"Noir\",\"nameLower\":\"noir\",\"quickHide\":false,\"createdAt\":\"2026-05-01T09:00:00.000Z\",\"updatedAt\":\"2026-05-01T09:00:00.000Z\"}}],\"createdAt\":\"2026-06-01T12:01:31.000Z\",\"updatedAt\":\"2026-06-01T12:01:43.000Z\",\"apiKey\":null,\"matchingTags\":[],\"matchingTagCount\":0}],\"count\":3}",
+    "effects": []
+  },
+  {
+    "name": "image GET an unknown action",
+    "status": 400,
+    "body": "{\"error\":\"Unknown action: zzz\",\"availableActions\":[\"list-providers\",\"list-models\",\"options-schema\"]}",
+    "effects": []
+  },
+  {
+    "name": "image GET list-providers",
+    "status": 200,
+    "body": "{\"providers\":[{\"value\":\"OPENAI\",\"label\":\"Openai\",\"defaultModels\":[\"img-a\",\"img-b\"],\"apiKeyProvider\":\"OPENAI\",\"legacyNames\":[]},{\"value\":\"GROK\",\"label\":\"Grok\",\"defaultModels\":[\"img-a\",\"img-b\"],\"apiKeyProvider\":\"GROK\",\"legacyNames\":[]}],\"count\":2}",
+    "effects": []
+  },
+  {
+    "name": "image GET list-models",
+    "status": 200,
+    "body": "{\"provider\":\"OPENAI\",\"models\":[\"m-1\",\"m-2\"],\"supportedModels\":[\"m-1\"],\"source\":\"live\",\"loraSupport\":{\"maxLoras\":2}}",
+    "effects": []
+  },
+  {
+    "name": "image GET list-models, with a fetch error",
+    "status": 200,
+    "body": "{\"provider\":\"FLAKY\",\"models\":[\"m-1\",\"m-2\"],\"supportedModels\":[\"m-1\"],\"source\":\"live\",\"fetchError\":\"Timed out\"}",
+    "effects": []
+  },
+  {
+    "name": "image GET list-models, no provider",
+    "status": 400,
+    "body": "{\"error\":\"Provider is required\"}",
+    "effects": []
+  },
+  {
+    "name": "image GET list-models, refused",
+    "status": 400,
+    "body": "{\"error\":\"Provider NOPE is not available\"}",
+    "effects": []
+  },
+  {
+    "name": "image GET options-schema",
+    "status": 200,
+    "body": "{\"provider\":\"OPENAI\",\"model\":\"img-a\",\"optionsSchema\":null,\"loraSupport\":{\"maxLoras\":2}}",
+    "effects": []
+  },
+  {
+    "name": "image GET options-schema, no model",
+    "status": 200,
+    "body": "{\"provider\":\"GROK\",\"model\":null,\"optionsSchema\":null,\"loraSupport\":null}",
+    "effects": []
+  },
+  {
+    "name": "image GET options-schema, no provider",
+    "status": 400,
+    "body": "{\"error\":\"Provider is required\"}",
+    "effects": []
+  },
+  {
+    "name": "image GET options-schema, unknown provider",
+    "status": 400,
+    "body": "{\"error\":\"Provider NOPE is not available\"}",
+    "effects": []
+  },
+  {
+    "name": "image POST validate-key",
+    "status": 200,
+    "body": "{\"valid\":true,\"message\":\"Connected\",\"modelCount\":3}",
+    "effects": []
+  },
+  {
+    "name": "image POST validate-key, provider fails",
+    "status": 400,
+    "body": "{\"valid\":false,\"message\":\"API key provider does not match the requested provider\"}",
+    "effects": []
+  },
+  {
+    "name": "image POST validate-key, missing key",
+    "status": 200,
+    "body": "{\"valid\":false,\"message\":\"API key not found\"}",
+    "effects": []
+  },
+  {
+    "name": "image POST validate-key, foreign key",
+    "status": 400,
+    "body": "{\"valid\":false,\"message\":\"API key provider does not match the requested provider\"}",
+    "effects": []
+  },
+  {
+    "name": "image POST validate-key, no provider",
+    "status": 400,
+    "body": "{\"error\":\"Provider is required\"}",
+    "effects": []
+  },
+  {
+    "name": "image POST validate-key, no key",
+    "status": 400,
+    "body": "{\"error\":\"API key ID is required\"}",
+    "effects": []
+  },
+  {
+    "name": "image POST lora-metadata",
+    "status": 200,
+    "body": "{\"ok\":true,\"source\":\"invented/lora\",\"usedToken\":true}",
+    "effects": []
+  },
+  {
+    "name": "image POST lora-metadata, no source",
+    "status": 400,
+    "body": "{\"error\":\"A LoRA source is required\"}",
+    "effects": []
+  },
+  {
+    "name": "image POST lora-metadata, array body",
+    "status": 400,
+    "body": "{\"error\":\"A JSON body with a `source` is required\"}",
+    "effects": []
+  },
+  {
+    "name": "image POST lora-metadata, bad token",
+    "status": 400,
+    "body": "{\"error\":\"hfToken must be a string when supplied\"}",
+    "effects": []
+  },
+  {
+    "name": "image POST lora-metadata, unparseable body",
+    "status": 400,
+    "body": "{\"error\":\"A JSON body with a `source` is required\"}",
+    "effects": []
+  },
+  {
+    "name": "image item GET",
+    "status": 200,
+    "body": "{\"id\":\"<id:19>\",\"name\":\"Flux\",\"provider\":\"OPENAI\",\"modelName\":\"img-a\",\"parameters\":{},\"isDefault\":false,\"isDangerousCompatible\":false,\"tags\":[{\"tagId\":\"<id:15>\",\"tag\":{\"id\":\"<id:15>\",\"name\":\"Noir\",\"nameLower\":\"noir\",\"quickHide\":false,\"createdAt\":\"2026-05-01T09:00:00.000Z\",\"updatedAt\":\"2026-05-01T09:00:00.000Z\"}}],\"createdAt\":\"2026-06-01T12:01:31.000Z\",\"updatedAt\":\"2026-06-01T12:01:43.000Z\",\"apiKey\":null}",
+    "effects": []
+  },
+  {
+    "name": "image item GET, key and default",
+    "status": 200,
+    "body": "{\"id\":\"<id:20>\",\"name\":\"Daguerre\",\"provider\":\"OPENAI\",\"apiKeyId\":\"<OPENAI_KEY>\",\"modelName\":\"img-b\",\"parameters\":{\"quality\":\"hd\",\"loras\":[{\"source\":\"invented/lora\",\"weight\":0.5}]},\"isDefault\":false,\"isDangerousCompatible\":true,\"tags\":[],\"createdAt\":\"2026-06-01T12:01:32.000Z\",\"updatedAt\":\"2026-06-01T12:01:33.000Z\",\"apiKey\":{\"id\":\"<OPENAI_KEY>\",\"label\":\"Invented OpenAI key\",\"provider\":\"OPENAI\",\"isActive\":true}}",
+    "effects": []
+  },
+  {
+    "name": "image item GET, unknown id",
+    "status": 404,
+    "body": "{\"error\":\"Image profile not found\"}",
+    "effects": []
+  },
+  {
+    "name": "image item GET an unknown action",
+    "status": 400,
+    "body": "{\"error\":\"Unknown action: zzz\",\"availableActions\":[]}",
+    "effects": []
+  },
+  {
+    "name": "image item PUT rename",
+    "status": 200,
+    "body": "{\"id\":\"<id:19>\",\"name\":\"Flux Two\",\"provider\":\"OPENAI\",\"modelName\":\"img-a\",\"parameters\":{\"size\":\"1024x1024\"},\"isDefault\":false,\"isDangerousCompatible\":false,\"tags\":[{\"tagId\":\"<id:15>\",\"tag\":{\"id\":\"<id:15>\",\"name\":\"Noir\",\"nameLower\":\"noir\",\"quickHide\":false,\"createdAt\":\"2026-05-01T09:00:00.000Z\",\"updatedAt\":\"2026-05-01T09:00:00.000Z\"}}],\"createdAt\":\"2026-06-01T12:01:31.000Z\",\"updatedAt\":\"2026-06-01T12:02:12.000Z\",\"apiKey\":null}",
+    "effects": []
+  },
+  {
+    "name": "image item PUT keep own name in another case",
+    "status": 200,
+    "body": "{\"id\":\"<id:19>\",\"name\":\"flux two\",\"provider\":\"OPENAI\",\"modelName\":\"img-a\",\"parameters\":{\"size\":\"1024x1024\"},\"isDefault\":false,\"isDangerousCompatible\":false,\"tags\":[{\"tagId\":\"<id:15>\",\"tag\":{\"id\":\"<id:15>\",\"name\":\"Noir\",\"nameLower\":\"noir\",\"quickHide\":false,\"createdAt\":\"2026-05-01T09:00:00.000Z\",\"updatedAt\":\"2026-05-01T09:00:00.000Z\"}}],\"createdAt\":\"2026-06-01T12:01:31.000Z\",\"updatedAt\":\"2026-06-01T12:02:13.000Z\",\"apiKey\":null}",
+    "effects": []
+  },
+  {
+    "name": "image item PUT taken name",
+    "status": 409,
+    "body": "{\"error\":\"An image profile named \\\"daguerre\\\" already exists\"}",
+    "effects": []
+  },
+  {
+    "name": "image item PUT unknown provider",
+    "status": 400,
+    "body": "{\"error\":\"Provider NOPE is not available\"}",
+    "effects": []
+  },
+  {
+    "name": "image item PUT missing key",
+    "status": 404,
+    "body": "{\"error\":\"API key not found\"}",
+    "effects": []
+  },
+  {
+    "name": "image item PUT two faults: taken name and unknown provider",
+    "status": 409,
+    "body": "{\"error\":\"An image profile named \\\"Daguerre\\\" already exists\"}",
+    "effects": []
+  },
+  {
+    "name": "image item PUT two faults: unknown provider and missing key",
+    "status": 400,
+    "body": "{\"error\":\"Provider NOPE is not available\"}",
+    "effects": []
+  },
+  {
+    "name": "image item PUT two faults: taken name and missing key",
+    "status": 409,
+    "body": "{\"error\":\"An image profile named \\\"Daguerre\\\" already exists\"}",
+    "effects": []
+  },
+  {
+    "name": "image item PUT unknown id",
+    "status": 404,
+    "body": "{\"error\":\"Image profile not found\"}",
+    "effects": []
+  },
+  {
+    "name": "image item PUT unknown field",
+    "status": 400,
+    "body": "{\"error\":\"Validation error\",\"message\":\"Unrecognized key: \\\"colour\\\"\",\"details\":[{\"code\":\"unrecognized_keys\",\"keys\":[\"colour\"],\"path\":[],\"message\":\"Unrecognized key: \\\"colour\\\"\"}]}",
+    "effects": []
+  },
+  {
+    "name": "image item PUT unparseable body",
+    "status": 400,
+    "body": "{\"error\":\"Request body could not be parsed as JSON\"}",
+    "effects": []
+  },
+  {
+    "name": "image item PUT clear the key",
+    "status": 200,
+    "body": "{\"id\":\"<id:20>\",\"name\":\"Daguerre\",\"provider\":\"OPENAI\",\"apiKeyId\":null,\"modelName\":\"img-b\",\"parameters\":{\"quality\":\"hd\",\"loras\":[{\"source\":\"invented/lora\",\"weight\":0.5}]},\"isDefault\":false,\"isDangerousCompatible\":true,\"tags\":[],\"createdAt\":\"2026-06-01T12:01:32.000Z\",\"updatedAt\":\"2026-06-01T12:02:23.000Z\",\"apiKey\":null}",
+    "effects": []
+  },
+  {
+    "name": "image item PUT a key for its own provider",
+    "status": 200,
+    "body": "{\"id\":\"<id:20>\",\"name\":\"Daguerre\",\"provider\":\"OPENAI\",\"apiKeyId\":\"<OPENAI_KEY>\",\"modelName\":\"img-b\",\"parameters\":{\"quality\":\"hd\",\"loras\":[{\"source\":\"invented/lora\",\"weight\":0.5}]},\"isDefault\":false,\"isDangerousCompatible\":true,\"tags\":[],\"createdAt\":\"2026-06-01T12:01:32.000Z\",\"updatedAt\":\"2026-06-01T12:02:24.000Z\",\"apiKey\":{\"id\":\"<OPENAI_KEY>\",\"label\":\"Invented OpenAI key\",\"provider\":\"OPENAI\",\"isActive\":true}}",
+    "effects": []
+  },
+  {
+    "name": "image item PUT make default",
+    "status": 200,
+    "body": "{\"id\":\"<id:19>\",\"name\":\"flux two\",\"provider\":\"OPENAI\",\"modelName\":\"img-a\",\"parameters\":{\"size\":\"1024x1024\"},\"isDefault\":true,\"isDangerousCompatible\":false,\"tags\":[{\"tagId\":\"<id:15>\",\"tag\":{\"id\":\"<id:15>\",\"name\":\"Noir\",\"nameLower\":\"noir\",\"quickHide\":false,\"createdAt\":\"2026-05-01T09:00:00.000Z\",\"updatedAt\":\"2026-05-01T09:00:00.000Z\"}}],\"createdAt\":\"2026-06-01T12:01:31.000Z\",\"updatedAt\":\"2026-06-01T12:02:25.000Z\",\"apiKey\":null}",
+    "effects": []
+  },
+  {
+    "name": "image GET list after default moves",
+    "status": 200,
+    "body": "{\"profiles\":[{\"id\":\"<id:19>\",\"name\":\"flux two\",\"provider\":\"OPENAI\",\"modelName\":\"img-a\",\"parameters\":{\"size\":\"1024x1024\"},\"isDefault\":true,\"isDangerousCompatible\":false,\"tags\":[{\"tagId\":\"<id:15>\",\"tag\":{\"id\":\"<id:15>\",\"name\":\"Noir\",\"nameLower\":\"noir\",\"quickHide\":false,\"createdAt\":\"2026-05-01T09:00:00.000Z\",\"updatedAt\":\"2026-05-01T09:00:00.000Z\"}}],\"createdAt\":\"2026-06-01T12:01:31.000Z\",\"updatedAt\":\"2026-06-01T12:02:25.000Z\",\"apiKey\":null},{\"id\":\"<id:21>\",\"name\":\"Grok Pictures\",\"provider\":\"GROK\",\"baseUrl\":\"http://example.invalid\",\"modelName\":\"g-1\",\"parameters\":{},\"isDefault\":false,\"isDangerousCompatible\":false,\"tags\":[{\"tagId\":\"<id:16>\",\"tag\":{\"id\":\"<id:16>\",\"name\":\"Pastel\",\"nameLower\":\"pastel\",\"quickHide\":false,\"createdAt\":\"2026-05-01T09:00:00.000Z\",\"updatedAt\":\"2026-05-01T09:00:00.000Z\"}},{\"tagId\":\"<id:15>\",\"tag\":{\"id\":\"<id:15>\",\"name\":\"Noir\",\"nameLower\":\"noir\",\"quickHide\":false,\"createdAt\":\"2026-05-01T09:00:00.000Z\",\"updatedAt\":\"2026-05-01T09:00:00.000Z\"}}],\"createdAt\":\"2026-06-01T12:01:33.000Z\",\"updatedAt\":\"2026-06-01T12:02:25.000Z\",\"apiKey\":null},{\"id\":\"<id:20>\",\"name\":\"Daguerre\",\"provider\":\"OPENAI\",\"apiKeyId\":\"<OPENAI_KEY>\",\"modelName\":\"img-b\",\"parameters\":{\"quality\":\"hd\",\"loras\":[{\"source\":\"invented/lora\",\"weight\":0.5}]},\"isDefault\":false,\"isDangerousCompatible\":true,\"tags\":[],\"createdAt\":\"2026-06-01T12:01:32.000Z\",\"updatedAt\":\"2026-06-01T12:02:24.000Z\",\"apiKey\":{\"id\":\"<OPENAI_KEY>\",\"label\":\"Invented OpenAI key\",\"provider\":\"OPENAI\",\"isActive\":true}}],\"count\":3}",
+    "effects": []
+  },
+  {
+    "name": "image item POST generate",
+    "status": 201,
+    "body": "{\"success\":true,\"data\":[{\"id\":\"img-1\",\"url\":\"/x\"}],\"expandedPrompt\":\"A lighthouse at dusk, expanded\",\"metadata\":{\"originalPrompt\":\"A lighthouse at dusk\",\"provider\":\"OPENAI\",\"model\":\"img-a\",\"count\":1}}",
+    "effects": []
+  },
+  {
+    "name": "image item POST generate, fails",
+    "status": 400,
+    "body": "{\"error\":\"The muse is out\"}",
+    "effects": []
+  },
+  {
+    "name": "image item POST generate, bad body",
+    "status": 400,
+    "body": "{\"error\":\"Validation error\",\"message\":\"prompt: Too small: expected string to have >=1 characters\",\"details\":[{\"origin\":\"string\",\"code\":\"too_small\",\"minimum\":1,\"inclusive\":true,\"path\":[\"prompt\"],\"message\":\"Too small: expected string to have >=1 characters\"}]}",
+    "effects": []
+  },
+  {
+    "name": "image item POST generate, unknown id",
+    "status": 404,
+    "body": "{\"error\":\"Image profile not found\"}",
+    "effects": []
+  },
+  {
+    "name": "image item POST generate, unknown id and bad body",
+    "status": 404,
+    "body": "{\"error\":\"Image profile not found\"}",
+    "effects": []
+  },
+  {
+    "name": "image item POST no action",
+    "status": 400,
+    "body": "{\"error\":\"Action parameter required\",\"availableActions\":[\"generate\"]}",
+    "effects": []
+  },
+  {
+    "name": "image item POST no action, unknown id",
+    "status": 400,
+    "body": "{\"error\":\"Action parameter required\",\"availableActions\":[\"generate\"]}",
+    "effects": []
+  },
+  {
+    "name": "image item DELETE unknown id",
+    "status": 404,
+    "body": "{\"error\":\"Image profile not found\"}",
+    "effects": []
+  },
+  {
+    "name": "image item DELETE an unknown action",
+    "status": 400,
+    "body": "{\"error\":\"Unknown action: zzz\",\"availableActions\":[]}",
+    "effects": []
+  },
+  {
+    "name": "image item DELETE the default",
+    "status": 200,
+    "body": "{\"message\":\"Image profile deleted successfully\"}",
+    "effects": []
+  },
+  {
+    "name": "image GET list at the end",
+    "status": 200,
+    "body": "{\"profiles\":[{\"id\":\"<id:21>\",\"name\":\"Grok Pictures\",\"provider\":\"GROK\",\"baseUrl\":\"http://example.invalid\",\"modelName\":\"g-1\",\"parameters\":{},\"isDefault\":false,\"isDangerousCompatible\":false,\"tags\":[{\"tagId\":\"<id:16>\",\"tag\":{\"id\":\"<id:16>\",\"name\":\"Pastel\",\"nameLower\":\"pastel\",\"quickHide\":false,\"createdAt\":\"2026-05-01T09:00:00.000Z\",\"updatedAt\":\"2026-05-01T09:00:00.000Z\"}},{\"tagId\":\"<id:15>\",\"tag\":{\"id\":\"<id:15>\",\"name\":\"Noir\",\"nameLower\":\"noir\",\"quickHide\":false,\"createdAt\":\"2026-05-01T09:00:00.000Z\",\"updatedAt\":\"2026-05-01T09:00:00.000Z\"}}],\"createdAt\":\"2026-06-01T12:01:33.000Z\",\"updatedAt\":\"2026-06-01T12:02:25.000Z\",\"apiKey\":null},{\"id\":\"<id:20>\",\"name\":\"Daguerre\",\"provider\":\"OPENAI\",\"apiKeyId\":\"<OPENAI_KEY>\",\"modelName\":\"img-b\",\"parameters\":{\"quality\":\"hd\",\"loras\":[{\"source\":\"invented/lora\",\"weight\":0.5}]},\"isDefault\":false,\"isDangerousCompatible\":true,\"tags\":[],\"createdAt\":\"2026-06-01T12:01:32.000Z\",\"updatedAt\":\"2026-06-01T12:02:24.000Z\",\"apiKey\":{\"id\":\"<OPENAI_KEY>\",\"label\":\"Invented OpenAI key\",\"provider\":\"OPENAI\",\"isActive\":true}}],\"count\":2}",
+    "effects": []
+  },
+  {
+    "name": "embedding GET list, empty",
+    "status": 200,
+    "body": "{\"profiles\":[],\"count\":0}",
+    "effects": []
+  },
+  {
+    "name": "embedding POST create, minimal",
+    "status": 201,
+    "body": "{\"id\":\"<id:22>\",\"name\":\"Vector\",\"provider\":\"OPENAI\",\"apiKeyId\":null,\"baseUrl\":null,\"modelName\":\"openai-embed\",\"dimensions\":null,\"truncateToDimensions\":null,\"normalizeL2\":true,\"isDefault\":false,\"tags\":[],\"createdAt\":\"2026-06-01T12:02:39.000Z\",\"updatedAt\":\"2026-06-01T12:02:39.000Z\",\"apiKey\":null}",
+    "effects": []
+  },
+  {
+    "name": "embedding POST create, Built-in default",
+    "status": 201,
+    "body": "{\"id\":\"<id:23>\",\"name\":\"Built-in\",\"provider\":\"BUILTIN\",\"apiKeyId\":null,\"baseUrl\":null,\"modelName\":\"tfidf\",\"dimensions\":null,\"truncateToDimensions\":null,\"normalizeL2\":true,\"isDefault\":true,\"tags\":[],\"createdAt\":\"2026-06-01T12:02:40.000Z\",\"updatedAt\":\"2026-06-01T12:02:40.000Z\",\"apiKey\":null}",
+    "effects": [
+      "enqueueEmbeddingReindexAll([{\"profileId\":\"<id:23>\"}])"
+    ]
+  },
+  {
+    "name": "embedding POST create, default whose re-embed cannot be queued",
+    "status": 201,
+    "body": "{\"id\":\"<id:24>\",\"name\":\"Local Vectors\",\"provider\":\"OLLAMA\",\"apiKeyId\":\"<OLLAMA_KEY>\",\"baseUrl\":\"http://localhost:11434\",\"modelName\":\"nomic\",\"dimensions\":768,\"truncateToDimensions\":512,\"normalizeL2\":false,\"isDefault\":true,\"tags\":[],\"createdAt\":\"2026-06-01T12:02:41.000Z\",\"updatedAt\":\"2026-06-01T12:02:41.000Z\",\"apiKey\":{\"id\":\"<OLLAMA_KEY>\",\"label\":\"Invented Ollama key\",\"provider\":\"OLLAMA\",\"isActive\":true}}",
+    "effects": [
+      "enqueueEmbeddingReindexAll([{\"profileId\":\"<id:24>\"}])"
+    ]
+  },
+  {
+    "name": "embedding POST create, quiet (no stats)",
+    "status": 201,
+    "body": "{\"id\":\"<id:25>\",\"name\":\"Quiet\",\"provider\":\"OPENAI\",\"apiKeyId\":null,\"baseUrl\":null,\"modelName\":\"openai-embed\",\"dimensions\":1536,\"truncateToDimensions\":null,\"normalizeL2\":true,\"isDefault\":false,\"tags\":[],\"createdAt\":\"2026-06-01T12:02:42.000Z\",\"updatedAt\":\"2026-06-01T12:02:42.000Z\",\"apiKey\":null}",
+    "effects": []
+  },
+  {
+    "name": "embedding POST create, stats that throw",
+    "status": 201,
+    "body": "{\"id\":\"<id:26>\",\"name\":\"Stats Throw\",\"provider\":\"OPENAI\",\"apiKeyId\":null,\"baseUrl\":null,\"modelName\":\"openai-embed\",\"dimensions\":null,\"truncateToDimensions\":null,\"normalizeL2\":true,\"isDefault\":false,\"tags\":[],\"createdAt\":\"2026-06-01T12:02:43.000Z\",\"updatedAt\":\"2026-06-01T12:02:43.000Z\",\"apiKey\":null}",
+    "effects": []
+  },
+  {
+    "name": "embedding POST create, provider no plugin serves",
+    "status": 400,
+    "body": "{\"error\":\"Provider NOPE is not available\"}",
+    "effects": []
+  },
+  {
+    "name": "embedding POST create, missing key",
+    "status": 404,
+    "body": "{\"error\":\"API key not found\"}",
+    "effects": []
+  },
+  {
+    "name": "embedding POST create, taken name",
+    "status": 409,
+    "body": "{\"error\":\"An embedding profile named \\\"vector\\\" already exists\"}",
+    "effects": []
+  },
+  {
+    "name": "embedding POST create, two faults: unknown provider and missing key",
+    "status": 400,
+    "body": "{\"error\":\"Provider NOPE is not available\"}",
+    "effects": []
+  },
+  {
+    "name": "embedding POST create, two faults: missing key and a taken name",
+    "status": 404,
+    "body": "{\"error\":\"API key not found\"}",
+    "effects": []
+  },
+  {
+    "name": "embedding POST create, blank provider",
+    "status": 400,
+    "body": "{\"error\":\"Validation error\",\"message\":\"provider: Embedding provider is required\",\"details\":[{\"origin\":\"string\",\"code\":\"too_small\",\"minimum\":1,\"inclusive\":true,\"path\":[\"provider\"],\"message\":\"Embedding provider is required\"}]}",
+    "effects": []
+  },
+  {
+    "name": "embedding POST create, bad dimensions",
+    "status": 400,
+    "body": "{\"error\":\"Validation error\",\"message\":\"dimensions: Dimensions must be a positive number\",\"details\":[{\"origin\":\"number\",\"code\":\"too_small\",\"minimum\":0,\"inclusive\":false,\"path\":[\"dimensions\"],\"message\":\"Dimensions must be a positive number\"}]}",
+    "effects": []
+  },
+  {
+    "name": "embedding POST create, unparseable body",
+    "status": 400,
+    "body": "{\"error\":\"Request body could not be parsed as JSON\"}",
+    "effects": []
+  },
+  {
+    "name": "embedding POST an unknown action",
+    "status": 400,
+    "body": "{\"error\":\"Unknown action: zzz\",\"availableActions\":[\"test\"]}",
+    "effects": []
+  },
+  {
+    "name": "embedding GET list",
+    "status": 200,
+    "body": "{\"profiles\":[{\"id\":\"<id:24>\",\"name\":\"Local Vectors\",\"provider\":\"OLLAMA\",\"apiKeyId\":\"<OLLAMA_KEY>\",\"baseUrl\":\"http://localhost:11434\",\"modelName\":\"nomic\",\"dimensions\":768,\"truncateToDimensions\":512,\"normalizeL2\":false,\"isDefault\":true,\"tags\":[],\"createdAt\":\"2026-06-01T12:02:41.000Z\",\"updatedAt\":\"2026-06-01T12:02:41.000Z\",\"apiKey\":{\"id\":\"<OLLAMA_KEY>\",\"label\":\"Invented Ollama key\",\"provider\":\"OLLAMA\",\"isActive\":true},\"vocabularyStats\":null,\"embeddingStats\":{\"total\":5,\"embedded\":3,\"pending\":1,\"failed\":1}},{\"id\":\"<id:26>\",\"name\":\"Stats Throw\",\"provider\":\"OPENAI\",\"modelName\":\"openai-embed\",\"normalizeL2\":true,\"isDefault\":false,\"tags\":[],\"createdAt\":\"2026-06-01T12:02:43.000Z\",\"updatedAt\":\"2026-06-01T12:02:43.000Z\",\"apiKey\":null,\"vocabularyStats\":null,\"embeddingStats\":null},{\"id\":\"<id:25>\",\"name\":\"Quiet\",\"provider\":\"OPENAI\",\"modelName\":\"openai-embed\",\"dimensions\":1536,\"normalizeL2\":true,\"isDefault\":false,\"tags\":[],\"createdAt\":\"2026-06-01T12:02:42.000Z\",\"updatedAt\":\"2026-06-01T12:02:42.000Z\",\"apiKey\":null,\"vocabularyStats\":null,\"embeddingStats\":null},{\"id\":\"<id:23>\",\"name\":\"Built-in\",\"provider\":\"BUILTIN\",\"modelName\":\"tfidf\",\"normalizeL2\":true,\"isDefault\":false,\"tags\":[],\"createdAt\":\"2026-06-01T12:02:40.000Z\",\"updatedAt\":\"2026-06-01T12:02:41.000Z\",\"apiKey\":null,\"vocabularyStats\":{\"vocabularySize\":1200,\"avgDocLength\":42.5,\"includeBigrams\":true,\"fittedAt\":\"2026-02-03T04:05:06.000Z\"},\"embeddingStats\":{\"total\":5,\"embedded\":3,\"pending\":1,\"failed\":1}},{\"id\":\"<id:22>\",\"name\":\"Vector\",\"provider\":\"OPENAI\",\"modelName\":\"openai-embed\",\"normalizeL2\":true,\"isDefault\":false,\"tags\":[],\"createdAt\":\"2026-06-01T12:02:39.000Z\",\"updatedAt\":\"2026-06-01T12:02:39.000Z\",\"apiKey\":null,\"vocabularyStats\":null,\"embeddingStats\":{\"total\":5,\"embedded\":3,\"pending\":1,\"failed\":1}}],\"count\":5}",
+    "effects": []
+  },
+  {
+    "name": "embedding GET an unknown action",
+    "status": 400,
+    "body": "{\"error\":\"Unknown action: zzz\",\"availableActions\":[\"list-models\",\"fetch-models\",\"list-providers\"]}",
+    "effects": []
+  },
+  {
+    "name": "embedding GET list-providers",
+    "status": 200,
+    "body": "{\"providers\":[\"OPENAI\",\"OLLAMA\",\"BUILTIN\"]}",
+    "effects": []
+  },
+  {
+    "name": "embedding GET list-models, all",
+    "status": 200,
+    "body": "{\"OPENAI\":[{\"id\":\"m-1\",\"name\":\"Model One\"},{\"id\":\"m-2\",\"name\":\"Model Two\"}],\"OLLAMA\":[{\"id\":\"m-1\",\"name\":\"Model One\"},{\"id\":\"m-2\",\"name\":\"Model Two\"}]}",
+    "effects": []
+  },
+  {
+    "name": "embedding GET list-models, one",
+    "status": 200,
+    "body": "{\"provider\":\"OPENAI\",\"models\":[{\"id\":\"m-1\",\"name\":\"Model One\"},{\"id\":\"m-2\",\"name\":\"Model Two\"}]}",
+    "effects": []
+  },
+  {
+    "name": "embedding GET list-models, refused",
+    "status": 400,
+    "body": "{\"error\":\"Provider NOPE is not available\"}",
+    "effects": []
+  },
+  {
+    "name": "embedding GET fetch-models",
+    "status": 200,
+    "body": "{\"provider\":\"OLLAMA\",\"models\":[{\"id\":\"m-1\",\"name\":\"Model One\"},{\"id\":\"m-2\",\"name\":\"Model Two\"}]}",
+    "effects": []
+  },
+  {
+    "name": "embedding GET fetch-models, no provider",
+    "status": 400,
+    "body": "{\"error\":\"Provider is required\"}",
+    "effects": []
+  },
+  {
+    "name": "embedding GET fetch-models, refused",
+    "status": 400,
+    "body": "{\"error\":\"Provider NOPE is not available\"}",
+    "effects": []
+  },
+  {
+    "name": "embedding POST test",
+    "status": 200,
+    "body": "{\"success\":true,\"message\":\"Connected\"}",
+    "effects": []
+  },
+  {
+    "name": "embedding POST test, Built-in",
+    "status": 200,
+    "body": "{\"success\":true,\"message\":\"Built-in embeddings need no connection.\"}",
+    "effects": []
+  },
+  {
+    "name": "embedding POST test, provider fails",
+    "status": 200,
+    "body": "{\"success\":false,\"error\":\"The provider said no\"}",
+    "effects": []
+  },
+  {
+    "name": "embedding POST test, foreign key",
+    "status": 400,
+    "body": "{\"error\":\"API key provider does not match the requested provider\"}",
+    "effects": []
+  },
+  {
+    "name": "embedding POST test, bad body",
+    "status": 400,
+    "body": "{\"error\":\"Validation error\",\"message\":\"modelName: Invalid input: expected string, received undefined\",\"details\":[{\"expected\":\"string\",\"code\":\"invalid_type\",\"path\":[\"modelName\"],\"message\":\"Invalid input: expected string, received undefined\"}]}",
+    "effects": []
+  },
+  {
+    "name": "embedding item GET",
+    "status": 200,
+    "body": "{\"id\":\"<id:22>\",\"name\":\"Vector\",\"provider\":\"OPENAI\",\"modelName\":\"openai-embed\",\"normalizeL2\":true,\"isDefault\":false,\"tags\":[],\"createdAt\":\"2026-06-01T12:02:39.000Z\",\"updatedAt\":\"2026-06-01T12:02:39.000Z\",\"apiKey\":null}",
+    "effects": []
+  },
+  {
+    "name": "embedding item GET, key",
+    "status": 200,
+    "body": "{\"id\":\"<id:24>\",\"name\":\"Local Vectors\",\"provider\":\"OLLAMA\",\"apiKeyId\":\"<OLLAMA_KEY>\",\"baseUrl\":\"http://localhost:11434\",\"modelName\":\"nomic\",\"dimensions\":768,\"truncateToDimensions\":512,\"normalizeL2\":false,\"isDefault\":true,\"tags\":[],\"createdAt\":\"2026-06-01T12:02:41.000Z\",\"updatedAt\":\"2026-06-01T12:02:41.000Z\",\"apiKey\":{\"id\":\"<OLLAMA_KEY>\",\"label\":\"Invented Ollama key\",\"provider\":\"OLLAMA\",\"isActive\":true}}",
+    "effects": []
+  },
+  {
+    "name": "embedding item GET, unknown id",
+    "status": 404,
+    "body": "{\"error\":\"Embedding profile not found\"}",
+    "effects": []
+  },
+  {
+    "name": "embedding item PUT rename a non-default",
+    "status": 200,
+    "body": "{\"id\":\"<id:22>\",\"name\":\"Vector Two\",\"provider\":\"OPENAI\",\"modelName\":\"openai-embed\",\"normalizeL2\":true,\"isDefault\":false,\"tags\":[],\"createdAt\":\"2026-06-01T12:02:39.000Z\",\"updatedAt\":\"2026-06-01T12:03:10.000Z\",\"apiKey\":null,\"reembeddingTriggered\":false}",
+    "effects": []
+  },
+  {
+    "name": "embedding item PUT change the model of a non-default",
+    "status": 200,
+    "body": "{\"id\":\"<id:22>\",\"name\":\"Vector Two\",\"provider\":\"OPENAI\",\"modelName\":\"other-embed\",\"dimensions\":256,\"truncateToDimensions\":128,\"normalizeL2\":true,\"isDefault\":false,\"tags\":[],\"createdAt\":\"2026-06-01T12:02:39.000Z\",\"updatedAt\":\"2026-06-01T12:03:11.000Z\",\"apiKey\":null,\"reembeddingTriggered\":false}",
+    "effects": []
+  },
+  {
+    "name": "embedding item PUT taken name",
+    "status": 409,
+    "body": "{\"error\":\"An embedding profile named \\\"built-in\\\" already exists\"}",
+    "effects": []
+  },
+  {
+    "name": "embedding item PUT keep own name in another case",
+    "status": 200,
+    "body": "{\"id\":\"<id:22>\",\"name\":\"VECTOR TWO\",\"provider\":\"OPENAI\",\"modelName\":\"other-embed\",\"dimensions\":256,\"truncateToDimensions\":128,\"normalizeL2\":true,\"isDefault\":false,\"tags\":[],\"createdAt\":\"2026-06-01T12:02:39.000Z\",\"updatedAt\":\"2026-06-01T12:03:13.000Z\",\"apiKey\":null,\"reembeddingTriggered\":false}",
+    "effects": []
+  },
+  {
+    "name": "embedding item PUT unknown provider",
+    "status": 400,
+    "body": "{\"error\":\"Provider NOPE is not available\"}",
+    "effects": []
+  },
+  {
+    "name": "embedding item PUT missing key",
+    "status": 404,
+    "body": "{\"error\":\"API key not found\"}",
+    "effects": []
+  },
+  {
+    "name": "embedding item PUT two faults: unknown provider and a taken name",
+    "status": 400,
+    "body": "{\"error\":\"Provider NOPE is not available\"}",
+    "effects": []
+  },
+  {
+    "name": "embedding item PUT two faults: taken name and missing key",
+    "status": 409,
+    "body": "{\"error\":\"An embedding profile named \\\"Quiet\\\" already exists\"}",
+    "effects": []
+  },
+  {
+    "name": "embedding item PUT unknown id",
+    "status": 404,
+    "body": "{\"error\":\"Embedding profile not found\"}",
+    "effects": []
+  },
+  {
+    "name": "embedding item PUT bad dimensions",
+    "status": 400,
+    "body": "{\"error\":\"Validation error\",\"message\":\"dimensions: Dimensions must be a positive number\",\"details\":[{\"origin\":\"number\",\"code\":\"too_small\",\"minimum\":0,\"inclusive\":false,\"path\":[\"dimensions\"],\"message\":\"Dimensions must be a positive number\"}]}",
+    "effects": []
+  },
+  {
+    "name": "embedding item PUT unparseable body",
+    "status": 500,
+    "body": "{\"error\":\"Failed to update embedding profile\"}",
+    "effects": []
+  },
+  {
+    "name": "embedding item PUT the default, saved unchanged",
+    "status": 200,
+    "body": "{\"id\":\"<id:24>\",\"name\":\"Local Vectors\",\"provider\":\"OLLAMA\",\"apiKeyId\":\"<OLLAMA_KEY>\",\"baseUrl\":\"http://localhost:11434\",\"modelName\":\"nomic\",\"dimensions\":768,\"truncateToDimensions\":512,\"normalizeL2\":false,\"isDefault\":true,\"tags\":[],\"createdAt\":\"2026-06-01T12:02:41.000Z\",\"updatedAt\":\"2026-06-01T12:03:21.000Z\",\"apiKey\":{\"id\":\"<OLLAMA_KEY>\",\"label\":\"Invented Ollama key\",\"provider\":\"OLLAMA\",\"isActive\":true},\"reembeddingTriggered\":false}",
+    "effects": []
+  },
+  {
+    "name": "embedding item PUT the default, truncation narrowed",
+    "status": 200,
+    "body": "{\"id\":\"<id:24>\",\"name\":\"Local Vectors\",\"provider\":\"OLLAMA\",\"apiKeyId\":\"<OLLAMA_KEY>\",\"baseUrl\":\"http://localhost:11434\",\"modelName\":\"nomic\",\"dimensions\":768,\"truncateToDimensions\":256,\"normalizeL2\":false,\"isDefault\":true,\"tags\":[],\"createdAt\":\"2026-06-01T12:02:41.000Z\",\"updatedAt\":\"2026-06-01T12:03:22.000Z\",\"apiKey\":{\"id\":\"<OLLAMA_KEY>\",\"label\":\"Invented Ollama key\",\"provider\":\"OLLAMA\",\"isActive\":true},\"reembeddingTriggered\":true}",
+    "effects": [
+      "enqueueEmbeddingReapplyProfile([{\"profileId\":\"<id:24>\"}])"
+    ]
+  },
+  {
+    "name": "embedding item PUT the default, truncation widened",
+    "status": 200,
+    "body": "{\"id\":\"<id:24>\",\"name\":\"Local Vectors\",\"provider\":\"OLLAMA\",\"apiKeyId\":\"<OLLAMA_KEY>\",\"baseUrl\":\"http://localhost:11434\",\"modelName\":\"nomic\",\"dimensions\":768,\"truncateToDimensions\":1024,\"normalizeL2\":false,\"isDefault\":true,\"tags\":[],\"createdAt\":\"2026-06-01T12:02:41.000Z\",\"updatedAt\":\"2026-06-01T12:03:23.000Z\",\"apiKey\":{\"id\":\"<OLLAMA_KEY>\",\"label\":\"Invented Ollama key\",\"provider\":\"OLLAMA\",\"isActive\":true},\"reembeddingTriggered\":true}",
+    "effects": [
+      "invalidateAllEmbeddings([\"<id:24>\"])",
+      "enqueueEmbeddingReindexAll([{\"profileId\":\"<id:24>\"}])"
+    ]
+  },
+  {
+    "name": "embedding item PUT the default, truncation cleared",
+    "status": 200,
+    "body": "{\"id\":\"<id:24>\",\"name\":\"Local Vectors\",\"provider\":\"OLLAMA\",\"apiKeyId\":\"<OLLAMA_KEY>\",\"baseUrl\":\"http://localhost:11434\",\"modelName\":\"nomic\",\"dimensions\":768,\"truncateToDimensions\":null,\"normalizeL2\":false,\"isDefault\":true,\"tags\":[],\"createdAt\":\"2026-06-01T12:02:41.000Z\",\"updatedAt\":\"2026-06-01T12:03:24.000Z\",\"apiKey\":{\"id\":\"<OLLAMA_KEY>\",\"label\":\"Invented Ollama key\",\"provider\":\"OLLAMA\",\"isActive\":true},\"reembeddingTriggered\":true}",
+    "effects": [
+      "invalidateAllEmbeddings([\"<id:24>\"])",
+      "enqueueEmbeddingReindexAll([{\"profileId\":\"<id:24>\"}])"
+    ]
+  },
+  {
+    "name": "embedding item PUT the default, model changed",
+    "status": 200,
+    "body": "{\"id\":\"<id:24>\",\"name\":\"Local Vectors\",\"provider\":\"OLLAMA\",\"apiKeyId\":\"<OLLAMA_KEY>\",\"baseUrl\":\"http://localhost:11434\",\"modelName\":\"nomic-2\",\"dimensions\":768,\"normalizeL2\":false,\"isDefault\":true,\"tags\":[],\"createdAt\":\"2026-06-01T12:02:41.000Z\",\"updatedAt\":\"2026-06-01T12:03:25.000Z\",\"apiKey\":{\"id\":\"<OLLAMA_KEY>\",\"label\":\"Invented Ollama key\",\"provider\":\"OLLAMA\",\"isActive\":true},\"reembeddingTriggered\":true}",
+    "effects": [
+      "invalidateAllEmbeddings([\"<id:24>\"])",
+      "enqueueEmbeddingReindexAll([{\"profileId\":\"<id:24>\"}])"
+    ]
+  },
+  {
+    "name": "embedding item PUT the default, dimensions changed",
+    "status": 200,
+    "body": "{\"id\":\"<id:24>\",\"name\":\"Local Vectors\",\"provider\":\"OLLAMA\",\"apiKeyId\":\"<OLLAMA_KEY>\",\"baseUrl\":\"http://localhost:11434\",\"modelName\":\"nomic-2\",\"dimensions\":1024,\"normalizeL2\":false,\"isDefault\":true,\"tags\":[],\"createdAt\":\"2026-06-01T12:02:41.000Z\",\"updatedAt\":\"2026-06-01T12:03:26.000Z\",\"apiKey\":{\"id\":\"<OLLAMA_KEY>\",\"label\":\"Invented Ollama key\",\"provider\":\"OLLAMA\",\"isActive\":true},\"reembeddingTriggered\":true}",
+    "effects": [
+      "invalidateAllEmbeddings([\"<id:24>\"])",
+      "enqueueEmbeddingReindexAll([{\"profileId\":\"<id:24>\"}])"
+    ]
+  },
+  {
+    "name": "embedding item PUT the default, provider changed",
+    "status": 200,
+    "body": "{\"id\":\"<id:24>\",\"name\":\"Local Vectors\",\"provider\":\"OPENAI\",\"apiKeyId\":\"<OPENAI_KEY>\",\"baseUrl\":null,\"modelName\":\"nomic-2\",\"dimensions\":1024,\"normalizeL2\":false,\"isDefault\":true,\"tags\":[],\"createdAt\":\"2026-06-01T12:02:41.000Z\",\"updatedAt\":\"2026-06-01T12:03:27.000Z\",\"apiKey\":{\"id\":\"<OPENAI_KEY>\",\"label\":\"Invented OpenAI key\",\"provider\":\"OPENAI\",\"isActive\":true},\"reembeddingTriggered\":true}",
+    "effects": [
+      "invalidateAllEmbeddings([\"<id:24>\"])",
+      "enqueueEmbeddingReindexAll([{\"profileId\":\"<id:24>\"}])"
+    ]
+  },
+  {
+    "name": "embedding item PUT a non-default becomes the default",
+    "status": 200,
+    "body": "{\"id\":\"<id:23>\",\"name\":\"Built-in\",\"provider\":\"BUILTIN\",\"modelName\":\"tfidf\",\"normalizeL2\":true,\"isDefault\":true,\"tags\":[],\"createdAt\":\"2026-06-01T12:02:40.000Z\",\"updatedAt\":\"2026-06-01T12:03:28.000Z\",\"apiKey\":null,\"reembeddingTriggered\":true}",
+    "effects": [
+      "invalidateAllEmbeddings([\"<id:23>\"])",
+      "enqueueEmbeddingRefit([{\"profileId\":\"<id:23>\",\"triggerReindex\":true}])"
+    ]
+  },
+  {
+    "name": "embedding item PUT the Built-in default, model changed",
+    "status": 200,
+    "body": "{\"id\":\"<id:23>\",\"name\":\"Built-in\",\"provider\":\"BUILTIN\",\"modelName\":\"tfidf-2\",\"normalizeL2\":true,\"isDefault\":true,\"tags\":[],\"createdAt\":\"2026-06-01T12:02:40.000Z\",\"updatedAt\":\"2026-06-01T12:03:29.000Z\",\"apiKey\":null,\"reembeddingTriggered\":true}",
+    "effects": [
+      "invalidateAllEmbeddings([\"<id:23>\"])",
+      "enqueueEmbeddingRefit([{\"profileId\":\"<id:23>\",\"triggerReindex\":true}])"
+    ]
+  },
+  {
+    "name": "embedding item PUT a non-default, isDefault false",
+    "status": 200,
+    "body": "{\"id\":\"<id:22>\",\"name\":\"VECTOR TWO\",\"provider\":\"OPENAI\",\"modelName\":\"other-embed\",\"dimensions\":256,\"truncateToDimensions\":64,\"normalizeL2\":true,\"isDefault\":false,\"tags\":[],\"createdAt\":\"2026-06-01T12:02:39.000Z\",\"updatedAt\":\"2026-06-01T12:03:30.000Z\",\"apiKey\":null,\"reembeddingTriggered\":false}",
+    "effects": []
+  },
+  {
+    "name": "embedding GET list after default moves",
+    "status": 200,
+    "body": "{\"profiles\":[{\"id\":\"<id:23>\",\"name\":\"Built-in\",\"provider\":\"BUILTIN\",\"modelName\":\"tfidf-2\",\"normalizeL2\":true,\"isDefault\":true,\"tags\":[],\"createdAt\":\"2026-06-01T12:02:40.000Z\",\"updatedAt\":\"2026-06-01T12:03:29.000Z\",\"apiKey\":null,\"vocabularyStats\":{\"vocabularySize\":1200,\"avgDocLength\":42.5,\"includeBigrams\":true,\"fittedAt\":\"2026-02-03T04:05:06.000Z\"},\"embeddingStats\":{\"total\":5,\"embedded\":3,\"pending\":1,\"failed\":1}},{\"id\":\"<id:26>\",\"name\":\"Stats Throw\",\"provider\":\"OPENAI\",\"modelName\":\"openai-embed\",\"normalizeL2\":true,\"isDefault\":false,\"tags\":[],\"createdAt\":\"2026-06-01T12:02:43.000Z\",\"updatedAt\":\"2026-06-01T12:02:43.000Z\",\"apiKey\":null,\"vocabularyStats\":null,\"embeddingStats\":null},{\"id\":\"<id:25>\",\"name\":\"Quiet\",\"provider\":\"OPENAI\",\"modelName\":\"openai-embed\",\"dimensions\":1536,\"normalizeL2\":true,\"isDefault\":false,\"tags\":[],\"createdAt\":\"2026-06-01T12:02:42.000Z\",\"updatedAt\":\"2026-06-01T12:02:42.000Z\",\"apiKey\":null,\"vocabularyStats\":null,\"embeddingStats\":null},{\"id\":\"<id:24>\",\"name\":\"Local Vectors\",\"provider\":\"OPENAI\",\"apiKeyId\":\"<OPENAI_KEY>\",\"modelName\":\"nomic-2\",\"dimensions\":1024,\"normalizeL2\":false,\"isDefault\":false,\"tags\":[],\"createdAt\":\"2026-06-01T12:02:41.000Z\",\"updatedAt\":\"2026-06-01T12:03:28.000Z\",\"apiKey\":{\"id\":\"<OPENAI_KEY>\",\"label\":\"Invented OpenAI key\",\"provider\":\"OPENAI\",\"isActive\":true},\"vocabularyStats\":null,\"embeddingStats\":{\"total\":5,\"embedded\":3,\"pending\":1,\"failed\":1}},{\"id\":\"<id:22>\",\"name\":\"VECTOR TWO\",\"provider\":\"OPENAI\",\"modelName\":\"other-embed\",\"dimensions\":256,\"truncateToDimensions\":64,\"normalizeL2\":true,\"isDefault\":false,\"tags\":[],\"createdAt\":\"2026-06-01T12:02:39.000Z\",\"updatedAt\":\"2026-06-01T12:03:30.000Z\",\"apiKey\":null,\"vocabularyStats\":null,\"embeddingStats\":{\"total\":5,\"embedded\":3,\"pending\":1,\"failed\":1}}],\"count\":5}",
+    "effects": []
+  },
+  {
+    "name": "embedding item POST refit",
+    "status": 200,
+    "body": "{\"message\":\"Vocabulary refit job enqueued\",\"jobId\":\"job-10\"}",
+    "effects": [
+      "enqueueEmbeddingRefit([{\"profileId\":\"<id:23>\",\"triggerReindex\":true}])"
+    ]
+  },
+  {
+    "name": "embedding item POST refit, not Built-in",
+    "status": 400,
+    "body": "{\"error\":\"Refit is only available for built-in embedding profiles. Use reindex action for external providers.\"}",
+    "effects": []
+  },
+  {
+    "name": "embedding item POST refit, unknown id",
+    "status": 404,
+    "body": "{\"error\":\"Embedding profile not found\"}",
+    "effects": []
+  },
+  {
+    "name": "embedding item POST reindex, no body",
+    "status": 200,
+    "body": "{\"message\":\"Re-embedding job enqueued\",\"jobId\":\"job-11\",\"scope\":\"all\",\"invalidatedCount\":7}",
+    "effects": [
+      "invalidateAllEmbeddings([\"<id:22>\"])",
+      "enqueueEmbeddingReindexAll([{\"profileId\":\"<id:22>\",\"scope\":\"all\"}])"
+    ]
+  },
+  {
+    "name": "embedding item POST reindex, all",
+    "status": 200,
+    "body": "{\"message\":\"Re-embedding job enqueued\",\"jobId\":\"job-12\",\"scope\":\"all\",\"invalidatedCount\":7}",
+    "effects": [
+      "invalidateAllEmbeddings([\"<id:22>\"])",
+      "enqueueEmbeddingReindexAll([{\"profileId\":\"<id:22>\",\"scope\":\"all\"}])"
+    ]
+  },
+  {
+    "name": "embedding item POST reindex, mismatched-dim",
+    "status": 200,
+    "body": "{\"message\":\"Partial re-embedding job enqueued — only rows whose stored vector dim differs from the profile target will be re-embedded.\",\"jobId\":\"job-13\",\"scope\":\"mismatched-dim\",\"invalidatedCount\":0}",
+    "effects": [
+      "enqueueEmbeddingReindexAll([{\"profileId\":\"<id:22>\",\"scope\":\"mismatched-dim\"}])"
+    ]
+  },
+  {
+    "name": "embedding item POST reindex, mismatched-dim without a size",
+    "status": 400,
+    "body": "{\"error\":\"Profile <id:23> has no truncateToDimensions or dimensions set, so 'mismatched-dim' has nothing to compare against. Use scope='all' instead.\"}",
+    "effects": []
+  },
+  {
+    "name": "embedding item POST reindex, bad scope",
+    "status": 400,
+    "body": "{\"error\":\"Invalid scope: some. Expected 'all' or 'mismatched-dim'.\"}",
+    "effects": []
+  },
+  {
+    "name": "embedding item POST reindex, unknown id",
+    "status": 404,
+    "body": "{\"error\":\"Embedding profile not found\"}",
+    "effects": []
+  },
+  {
+    "name": "embedding item POST reapply",
+    "status": 200,
+    "body": "{\"message\":\"Embedding profile re-apply job enqueued. A backup of each affected database will be created before any rewrite.\",\"jobId\":\"job-14\",\"targetDimensions\":64}",
+    "effects": [
+      "enqueueEmbeddingReapplyProfile([{\"profileId\":\"<id:22>\"}])"
+    ]
+  },
+  {
+    "name": "embedding item POST reapply, no truncation",
+    "status": 400,
+    "body": "{\"error\":\"Profile has no truncateToDimensions set. Re-apply only slices Matryoshka vectors; nothing to do.\"}",
+    "effects": []
+  },
+  {
+    "name": "embedding item POST reapply, unknown id",
+    "status": 404,
+    "body": "{\"error\":\"Embedding profile not found\"}",
+    "effects": []
+  },
+  {
+    "name": "embedding item POST no action",
+    "status": 400,
+    "body": "{\"error\":\"Action parameter required\",\"availableActions\":[\"refit\",\"reindex\",\"reapply\"]}",
+    "effects": []
+  },
+  {
+    "name": "embedding item POST no action, unknown id",
+    "status": 400,
+    "body": "{\"error\":\"Action parameter required\",\"availableActions\":[\"refit\",\"reindex\",\"reapply\"]}",
+    "effects": []
+  },
+  {
+    "name": "embedding item POST an unknown action",
+    "status": 400,
+    "body": "{\"error\":\"Unknown action: zzz\",\"availableActions\":[\"refit\",\"reindex\",\"reapply\"]}",
+    "effects": []
+  },
+  {
+    "name": "embedding item DELETE unknown id",
+    "status": 404,
+    "body": "{\"error\":\"Embedding profile not found\"}",
+    "effects": []
+  },
+  {
+    "name": "embedding item DELETE the default",
+    "status": 200,
+    "body": "{\"message\":\"Embedding profile deleted successfully\"}",
+    "effects": []
+  },
+  {
+    "name": "embedding GET list at the end",
+    "status": 200,
+    "body": "{\"profiles\":[{\"id\":\"<id:26>\",\"name\":\"Stats Throw\",\"provider\":\"OPENAI\",\"modelName\":\"openai-embed\",\"normalizeL2\":true,\"isDefault\":false,\"tags\":[],\"createdAt\":\"2026-06-01T12:02:43.000Z\",\"updatedAt\":\"2026-06-01T12:02:43.000Z\",\"apiKey\":null,\"vocabularyStats\":null,\"embeddingStats\":null},{\"id\":\"<id:25>\",\"name\":\"Quiet\",\"provider\":\"OPENAI\",\"modelName\":\"openai-embed\",\"dimensions\":1536,\"normalizeL2\":true,\"isDefault\":false,\"tags\":[],\"createdAt\":\"2026-06-01T12:02:42.000Z\",\"updatedAt\":\"2026-06-01T12:02:42.000Z\",\"apiKey\":null,\"vocabularyStats\":null,\"embeddingStats\":null},{\"id\":\"<id:24>\",\"name\":\"Local Vectors\",\"provider\":\"OPENAI\",\"apiKeyId\":\"<OPENAI_KEY>\",\"modelName\":\"nomic-2\",\"dimensions\":1024,\"normalizeL2\":false,\"isDefault\":false,\"tags\":[],\"createdAt\":\"2026-06-01T12:02:41.000Z\",\"updatedAt\":\"2026-06-01T12:03:28.000Z\",\"apiKey\":{\"id\":\"<OPENAI_KEY>\",\"label\":\"Invented OpenAI key\",\"provider\":\"OPENAI\",\"isActive\":true},\"vocabularyStats\":null,\"embeddingStats\":{\"total\":5,\"embedded\":3,\"pending\":1,\"failed\":1}},{\"id\":\"<id:22>\",\"name\":\"VECTOR TWO\",\"provider\":\"OPENAI\",\"modelName\":\"other-embed\",\"dimensions\":256,\"truncateToDimensions\":64,\"normalizeL2\":true,\"isDefault\":false,\"tags\":[],\"createdAt\":\"2026-06-01T12:02:39.000Z\",\"updatedAt\":\"2026-06-01T12:03:30.000Z\",\"apiKey\":null,\"vocabularyStats\":null,\"embeddingStats\":{\"total\":5,\"embedded\":3,\"pending\":1,\"failed\":1}}],\"count\":4}",
+    "effects": []
+  },
+  {
+    "name": "image POST create with a key saved for another provider",
+    "status": 201,
+    "body": "{\"id\":\"<id:27>\",\"name\":\"Borrowed\",\"provider\":\"OPENAI\",\"apiKeyId\":\"<ANTHROPIC_KEY>\",\"baseUrl\":null,\"modelName\":\"m\",\"parameters\":{},\"isDefault\":false,\"isDangerousCompatible\":false,\"tags\":[],\"createdAt\":\"2026-06-01T12:03:50.000Z\",\"updatedAt\":\"2026-06-01T12:03:50.000Z\",\"apiKey\":{\"id\":\"<ANTHROPIC_KEY>\",\"label\":\"Invented Anthropic key\",\"provider\":\"ANTHROPIC\",\"isActive\":true}}",
+    "effects": []
+  },
+  {
+    "name": "image PUT a key saved for another provider",
+    "status": 200,
+    "body": "{\"id\":\"<id:20>\",\"name\":\"Daguerre\",\"provider\":\"OPENAI\",\"apiKeyId\":\"<ANTHROPIC_KEY>\",\"modelName\":\"img-b\",\"parameters\":{\"quality\":\"hd\",\"loras\":[{\"source\":\"invented/lora\",\"weight\":0.5}]},\"isDefault\":false,\"isDangerousCompatible\":true,\"tags\":[],\"createdAt\":\"2026-06-01T12:01:32.000Z\",\"updatedAt\":\"2026-06-01T12:03:51.000Z\",\"apiKey\":{\"id\":\"<ANTHROPIC_KEY>\",\"label\":\"Invented Anthropic key\",\"provider\":\"ANTHROPIC\",\"isActive\":true}}",
+    "effects": []
+  },
+  {
+    "name": "embedding POST create with a key saved for another provider",
+    "status": 201,
+    "body": "{\"id\":\"<id:28>\",\"name\":\"Borrowed\",\"provider\":\"OPENAI\",\"apiKeyId\":\"<OLLAMA_KEY>\",\"baseUrl\":null,\"modelName\":\"m\",\"dimensions\":null,\"truncateToDimensions\":null,\"normalizeL2\":true,\"isDefault\":false,\"tags\":[],\"createdAt\":\"2026-06-01T12:03:52.000Z\",\"updatedAt\":\"2026-06-01T12:03:52.000Z\",\"apiKey\":{\"id\":\"<OLLAMA_KEY>\",\"label\":\"Invented Ollama key\",\"provider\":\"OLLAMA\",\"isActive\":true}}",
+    "effects": []
+  },
+  {
+    "name": "embedding PUT a key saved for another provider",
+    "status": 200,
+    "body": "{\"id\":\"<id:22>\",\"name\":\"VECTOR TWO\",\"provider\":\"OPENAI\",\"apiKeyId\":\"<ANTHROPIC_KEY>\",\"modelName\":\"other-embed\",\"dimensions\":256,\"truncateToDimensions\":64,\"normalizeL2\":true,\"isDefault\":false,\"tags\":[],\"createdAt\":\"2026-06-01T12:02:39.000Z\",\"updatedAt\":\"2026-06-01T12:03:53.000Z\",\"apiKey\":{\"id\":\"<ANTHROPIC_KEY>\",\"label\":\"Invented Anthropic key\",\"provider\":\"ANTHROPIC\",\"isActive\":true},\"reembeddingTriggered\":false}",
+    "effects": []
+  }
+]

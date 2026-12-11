@@ -30,6 +30,8 @@ const SERVER_ONLY = [
   'lib/plugins/provider-registry.ts',
   'lib/plugins/provider-target.ts',
   'lib/plugins/search-provider-registry.ts',
+  'lib/profiles/routes/descriptors.ts',
+  'lib/profiles/routes/profile-route-factory.ts',
 ]
 
 const USE_CLIENT = /^(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*['"]use client['"]/

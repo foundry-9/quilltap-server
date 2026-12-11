@@ -94,14 +94,6 @@ describe('DefaultableProfileRepository', () => {
     ['embedding profile', () => new EmbeddingProfilesRepository()],
   ] as const)('%s binding', (noun, make) => {
 
-    it('clears every default', async () => {
-      const repo = make()
-      const db = stub(repo, PRIMITIVES)
-      db.updateMany.mockResolvedValue(2)
-      expect(await repo.unsetAllDefaults()).toBe(2)
-      expect(db.updateMany).toHaveBeenCalledWith({ isDefault: true }, { isDefault: false })
-    })
-
     it('passes a patch to _update whole, through the base update', async () => {
       const repo = make()
       const db = stub(repo, PRIMITIVES)
