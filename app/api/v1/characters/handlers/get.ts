@@ -5,9 +5,10 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
+import type { CharacterListResponse } from '@/lib/api/contract/responses/characters';
 import { enrichWithDefaultImage } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
-import { serverError } from '@/lib/api/responses';
+import { serverError, successResponse } from '@/lib/api/responses';
 import type { RequestContext } from '@/lib/api/middleware';
 import { diagramStyleOrDefault } from '@/lib/markdown/diagrams';
 import { resolveCharacterKind } from '@/lib/characters/kind';
@@ -111,7 +112,7 @@ export async function handleGet(
       })
     );
 
-    return NextResponse.json({
+    return successResponse<CharacterListResponse>({
       characters: enrichedCharacters,
       count: enrichedCharacters.length,
     });

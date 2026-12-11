@@ -1501,7 +1501,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `b8649d37279f05ee17d62565142e1f40ce2b6516ab04387832d0cc3f3c2cd1ab`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `5946e64df92fa396498f497cdb2cc57dfeae7327d45e9bc9b911d2c1cef5c611`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -1739,6 +1739,8 @@ Each route lists its verbs. A row with no action (—) is what the verb does wit
 | POST | `reset-builtins` | destructive | Delete the built-in characters and import them again under their old ids |  | json |
 
 - `GET` query: `archived` string; `npc` string; `controlledBy` string
+- `GET` response: `CharacterListResponse`
+- `POST` response: `CharacterCreatedResponse`
 - `POST ?action=ai-wizard` body: `primaryProfileId` string (uuid), required; `visionProfileId` string (uuid); `sourceType` 'existing' | 'upload' | 'gallery' | 'document' | 'skip', required; `imageId` string (uuid); `documentId` string (uuid); `characterName` string, required; `existingData` object; `background` string, required; `fieldsToGenerate` ('name' | 'title' | 'identity' | 'description' | 'manifesto' | 'personality' | 'scenarios' | 'exampleDialogues' | 'firstMessage' | 'systemPrompt' | 'properties' | 'physicalDescription' | 'wardrobeItems')[], required; `characterId` string (uuid)
 - `POST ?action=ai-wizard-stream` body: `primaryProfileId` string (uuid), required; `visionProfileId` string (uuid); `sourceType` 'existing' | 'upload' | 'gallery' | 'document' | 'skip', required; `imageId` string (uuid); `documentId` string (uuid); `characterName` string, required; `existingData` object; `background` string, required; `fieldsToGenerate` ('name' | 'title' | 'identity' | 'description' | 'manifesto' | 'personality' | 'scenarios' | 'exampleDialogues' | 'firstMessage' | 'systemPrompt' | 'properties' | 'physicalDescription' | 'wardrobeItems')[], required; `characterId` string (uuid)
 - `POST ?action=quick-create` body: `name` string, required; `defaultConnectionProfileId` string (uuid)
@@ -1775,14 +1777,19 @@ Each route lists its verbs. A row with no action (—) is what the verb does wit
 | PUT | `patch-metadata` | write | Set and remove keys in the character's fact sheet |  | json |
 | DELETE | — | destructive | Delete the character, optionally with the chats and images only it uses |  | json |
 
+- `GET` response: `CharacterResponse`
 - `GET ?action=chats` query: `search` string; `limit` string; `offset` string
 - `GET ?action=export` query: `format` string
 - `POST ?action=add-tag` body: `tagId` string (uuid), required
+- `POST ?action=archive` response: `CharacterArchivedResponse`
 - `POST ?action=avatar` body: `imageId` string | null, required
+- `POST ?action=avatar` response: `CharacterAvatarResponse`
 - `POST ?action=generate-external-prompt` body: `connectionProfileId` string (uuid), required; `systemPromptId` string (uuid), required; `scenarioId` string (uuid); `maxTokens` integer, required
+- `POST ?action=rehydrate` response: `CharacterRehydratedResponse`
 - `POST ?action=remove-tag` body: `tagId` string (uuid), required
 - `POST ?action=rename` body: `primaryRename` object; `additionalReplacements` object[]; `dryRun` boolean
 - `POST ?action=set-default-partner` body: `partnerId` string (uuid) | null, required
+- `PUT` response: `CharacterUpdatedResponse`
 - `PUT ?action=patch-metadata` body: `set` Record<string, any>; `unset` string[]
 - `DELETE` query: `cascadeChats` string; `cascadeImages` string
 
@@ -1900,12 +1907,15 @@ Each route lists its verbs. A row with no action (—) is what the verb does wit
 | POST | — | write | Add a photo to the character's album from an upload, a file id or a link id |  | json |
 
 - `GET` query: `limit` integer; `offset` integer
+- `POST` response: `CharacterPhotoSavedResponse`
 
 #### `/api/v1/characters/[id]/photos/[linkId]`
 
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
 | DELETE | — | destructive | Remove a photo from the character's album and clear avatar pointers to it |  | json |
+
+- `DELETE` response: `CharacterPhotoRemovedResponse`
 
 #### `/api/v1/characters/[id]/plugin-data`
 
@@ -1932,6 +1942,7 @@ Each route lists its verbs. A row with no action (—) is what the verb does wit
 | POST | — | write | Add a system prompt to the character |  | json |
 
 - `POST` body: `name` string, required; `content` string, required; `isDefault` boolean
+- `POST` response: `CharacterPromptResponse`
 
 #### `/api/v1/characters/[id]/prompts/[promptId]`
 
@@ -1942,6 +1953,7 @@ Each route lists its verbs. A row with no action (—) is what the verb does wit
 | DELETE | — | destructive | Delete a system prompt |  | json |
 
 - `PUT` body: `name` string; `content` string; `isDefault` boolean
+- `PUT` response: `CharacterPromptResponse`
 
 #### `/api/v1/characters/[id]/scenarios`
 
@@ -1954,6 +1966,7 @@ Each route lists its verbs. A row with no action (—) is what the verb does wit
 
 - `GET` query: `includeArchived` string
 - `POST` body: `title` string, required; `content` string, required; `description` string; `archived` boolean
+- `POST` response: `CharacterScenarioResponse`
 - `PUT` body: `title` string; `content` string; `description` string; `archived` boolean
 - `PUT` query: `scenarioId` string
 - `DELETE` query: `scenarioId` string
@@ -2037,6 +2050,7 @@ Stored files seen as chat attachments: tagging one with a character and deleting
 | POST | `import` | write | Import a SillyTavern chat, multi-character with mappings or single-character; may queue memory jobs |  | json |
 
 - `GET` query: `excludeTagIds` string; `includeAutonomous` string; `q` string; `limit` string; `offset` string
+- `GET` response: `ChatListResponse`
 - `GET ?action=casting-defaults` query: `characterIds` string; `userCharacterIds` string; `projectId` string; `continuationFromChatId` string; `chatType` string
 
 #### `/api/v1/chats/[id]`
@@ -2268,6 +2282,8 @@ Connection profiles: an LLM provider, model, key and settings that chats and cha
 | POST | `test-connection` | read | Test a provider, key and base URL, stored or unsaved (the provider door's chat probe; the app uses `POST /api/v1/models?action=probe`); calls the LLM provider | yes | json |
 | POST | `test-message` | read | Send a short test message with a given provider, model and stored key (the provider door's chat probe with a model); calls the LLM provider | yes | json |
 
+- `GET` response: `ConnectionProfileListResponse`
+- `POST` response: `ConnectionProfileCreatedResponse`
 - `POST ?action=auto-configure` body: `provider` string, required; `modelName` string, required; `baseUrl` string | null; `apiKeyId` string | null
 - `POST ?action=test-connection` body: `provider` string, required; `apiKeyId` string; `apiKey` string; `baseUrl` string
 - `POST ?action=test-message` body: `provider` string, required; `apiKeyId` string; `baseUrl` string; `modelName` string, required; `parameters` object
@@ -2284,8 +2300,11 @@ Connection profiles: an LLM provider, model, key and settings that chats and cha
 | PUT | — | write | Update a connection profile; any subset of fields, `null` clears one; 409 when the new name is taken; 400 when a named key was saved for another provider |  | json |
 | DELETE | — | destructive | Delete a connection profile |  | json |
 
+- `GET` response: `ConnectionProfileResponse`
 - `POST ?action=add-tag` body: `tagId` string (uuid), required
 - `POST ?action=remove-tag` body: `tagId` string (uuid), required
+- `PUT` response: `ConnectionProfileResponse`
+- `DELETE` response: `ConnectionProfileDeletedResponse`
 
 ### `custom-tools`
 
@@ -2390,8 +2409,10 @@ Embedding profiles: the provider and model that turn memories, documents and hel
 | POST | — | write | Create an embedding profile; 409 when the name is taken; 400 when a named key was saved for another provider |  | json |
 | POST | `test` | read | Embed one short text with an unsaved profile's settings (the provider door's embedding probe); calls the embedding provider | yes | json |
 
+- `GET` response: `EmbeddingProfileListResponse`
 - `GET ?action=fetch-models` query: `provider` string; `baseUrl` string; `apiKeyId` string
 - `GET ?action=list-models` query: `provider` string
+- `POST` response: `EmbeddingProfileCreatedResponse`
 
 #### `/api/v1/embedding-profiles/[id]`
 
@@ -2403,6 +2424,10 @@ Embedding profiles: the provider and model that turn memories, documents and hel
 | POST | `reindex` | write | Queue re-embedding of everything, or only rows whose stored dimension differs; the jobs call the embedding provider |  | json |
 | PUT | — | write | Update an embedding profile; any subset of fields, `null` clears one; 409 when the new name is taken; 400 when a named key was saved for another provider; queues re-embedding when the default's output changes |  | json |
 | DELETE | — | destructive | Delete an embedding profile |  | json |
+
+- `GET` response: `EmbeddingProfileResponse`
+- `PUT` response: `EmbeddingProfileUpdatedResponse`
+- `DELETE` response: `ProfileDeletedMessageResponse`
 
 ### `files`
 
@@ -2704,8 +2729,10 @@ The bundled help documents the Guide shows and searches.
 | POST | `validate-key` | read | Check a stored key by listing the provider's models (the provider door's image probe); calls the image provider | yes | json |
 
 - `GET` query: `sortByCharacter` string
+- `GET` response: `ImageProfileListResponse`
 - `GET ?action=list-models` query: `provider` string; `apiKeyId` string
 - `GET ?action=options-schema` query: `provider` string; `model` string
+- `POST` response: `ImageProfileCreatedResponse`
 
 #### `/api/v1/image-profiles/[id]`
 
@@ -2715,6 +2742,10 @@ The bundled help documents the Guide shows and searches.
 | POST | `generate` | write | Generate images with this profile and store them; calls the image provider, and the LLM provider to expand placeholders |  | json |
 | PUT | — | write | Update an image profile; any subset of fields, `null` clears one; 409 when the new name is taken; 400 when a named key was saved for another provider |  | json |
 | DELETE | — | destructive | Delete an image profile |  | json |
+
+- `GET` response: `ImageProfileResponse`
+- `PUT` response: `ImageProfileResponse`
+- `DELETE` response: `ProfileDeletedMessageResponse`
 
 ### `images`
 

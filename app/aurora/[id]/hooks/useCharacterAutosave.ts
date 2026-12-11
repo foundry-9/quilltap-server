@@ -30,7 +30,7 @@ import { AutosaveEngine, type AutosaveStatus } from '@/lib/autosave/autosave-eng
 import { useWorkspaceTabVisible } from '@/components/workspace/workspace-tab-context'
 import { showErrorToast } from '@/lib/toast'
 import type { Character, CharacterPhysicalDescription } from '../types'
-import type { CharacterResponse } from './useCharacter'
+import type { CharacterResponse } from '@/lib/api/contract/responses/characters'
 import { errorSentence } from '@/lib/api/contract/errors'
 
 /** Prefix of the physical description's draft keys. */
@@ -173,8 +173,11 @@ export function useCharacterAutosave(characterId: string): CharacterAutosave {
 
   const patchCache = useCallback(
     (patch: Partial<Character>) => {
+      // The patch is in the page's shape (a physical description without the
+      // id the server mints, say); the cached body is the server's until the
+      // refetch replaces the optimistic copy.
       queryClient.setQueryData<CharacterResponse>(detailKey, (prev) =>
-        prev ? { ...prev, character: { ...prev.character, ...patch } } : prev,
+        prev ? { ...prev, character: { ...prev.character, ...(patch as Partial<CharacterResponse['character']>) } } : prev,
       )
       if (Object.keys(patch).some((key) => LIST_FIELDS.has(key))) {
         void queryClient.invalidateQueries({

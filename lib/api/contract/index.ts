@@ -252,7 +252,7 @@ export interface ApiSchemaOperation {
   input: JsonSchema | null;
   /** The query parameters other than `action`, or null when the route declares none. */
   query: JsonSchema | null;
-  /** The name of a shared response type in `lib/api/contract/responses/`; null until one is declared. */
+  /** The name of the shared type in `lib/api/contract/responses/` the operation answers with; null when it declares none. */
   response: string | null;
 }
 
@@ -333,7 +333,7 @@ function describeOperation(op: OperationSpec): ApiSchemaOperation {
     returns: op.returns ?? 'json',
     input: op.input ? toJsonSchema(op.input) : null,
     query: op.query ? toJsonSchema(op.query) : null,
-    response: null,
+    response: op.response ?? null,
   };
 }
 

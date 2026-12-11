@@ -14,7 +14,8 @@ interface AvatarSelectorProps {
   isOpen: boolean;
   onClose: () => void;
   onSelect: (imageId: string) => void | Promise<void>;
-  currentImageId?: string;
+  /** The character's avatar link id; null or absent when it has none. */
+  currentImageId?: string | null;
   contextType?: 'CHARACTER' | 'CHAT';
   contextId?: string;
 }
@@ -27,7 +28,7 @@ export function AvatarSelector({
   contextType,
   contextId,
 }: AvatarSelectorProps) {
-  const [selectedImageId, setSelectedImageId] = useState<string | undefined>(
+  const [selectedImageId, setSelectedImageId] = useState<string | null | undefined>(
     isOpen ? currentImageId : undefined
   );
   const [showUploadDialog, setShowUploadDialog] = useState(false);

@@ -12,6 +12,7 @@ import { logger } from '@/lib/logger';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { CharacterArchivedError } from '@/lib/characters/archive-guard';
 import { notFound, serverError, successResponse } from '@/lib/api/responses';
+import type { CharacterPromptResponse } from '@/lib/api/contract/responses/characters';
 
 // GET /api/v1/characters/[id]/prompts/[promptId]
 export const GET = createContextParamsHandler<{ id: string; promptId: string }>(
@@ -81,7 +82,7 @@ export const PUT = createContextParamsHandler<{ id: string; promptId: string }>(
     });
 
     publishRealtime('characters', characterId);
-    return successResponse({ prompt });
+    return successResponse<CharacterPromptResponse>({ prompt });
   }
 );
 

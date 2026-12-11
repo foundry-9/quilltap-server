@@ -40,11 +40,11 @@ export interface Character {
   name: string
   title?: string | null
   avatarUrl?: string
-  defaultImageId?: string
+  defaultImageId?: string | null
   defaultImage?: {
     id: string
     filepath: string
-    url?: string
+    url?: string | null
   } | null
   defaultConnectionProfileId?: string | null
   controlledBy?: 'llm' | 'user'

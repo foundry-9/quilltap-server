@@ -57,6 +57,7 @@ import { Icon } from '@/components/ui/icon'
 import { useWorkspaceNavigate } from '@/components/workspace/useWorkspaceNavigate'
 import { useCloseSelfTab } from '@/components/workspace/useCloseSelfTab'
 import { errorSentence } from '@/lib/api/contract/errors'
+import type { CharacterCreatedResponse } from '@/lib/api/contract/responses/characters'
 
 type Prose = Record<DossierField | 'systemPrompt' | 'scenario', string>
 
@@ -202,8 +203,8 @@ export function NewCharacterView() {
         const data = await res.json()
         throw new Error(errorSentence(data) ?? 'Failed to create character')
       }
-      const data = await res.json()
-      const characterId = data.character.id as string
+      const data = (await res.json()) as CharacterCreatedResponse
+      const characterId = data.character.id
 
       if (pendingScenarios.current && pendingScenarios.current.length > 0) {
         const { failed } = await saveGeneratedScenarios(characterId, pendingScenarios.current)

@@ -17,6 +17,7 @@ import { createScenarioSchema, updateScenarioSchema } from '@/lib/api/contract/s
 import { createContextParamsHandler, exists } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { successResponse, notFound, serverError, badRequest, created } from '@/lib/api/responses';
+import type { CharacterScenarioResponse } from '@/lib/api/contract/responses/characters';
 import { readIncludeArchived } from '@/lib/api/query-params';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { CharacterArchivedError } from '@/lib/characters/archive-guard';
@@ -76,7 +77,7 @@ export const POST = createContextParamsHandler<{ id: string }>(
     });
 
     publishRealtime('characters', characterId);
-    return created({ scenario });
+    return created<CharacterScenarioResponse>({ scenario });
   }
 );
 

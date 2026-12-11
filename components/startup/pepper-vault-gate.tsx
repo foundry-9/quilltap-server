@@ -3,6 +3,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import type { DbKeyState } from '@/lib/startup/dbkey';
+import type { CharacterListResponse } from '@/lib/api/contract/responses/characters';
 
 /** Track whether the gate check has succeeded (not just attempted) */
 let gateResolved = false;
@@ -71,7 +72,7 @@ export function PepperVaultGate() {
             const charRes = await fetch('/api/v1/characters?controlledBy=user&limit=1');
             if (cancelled) return;
             if (charRes.ok) {
-              const charData = await charRes.json();
+              const charData = (await charRes.json()) as CharacterListResponse;
               const characters = charData.characters || [];
               if (characters.length === 0) {
                 router.push('/setup/profile');

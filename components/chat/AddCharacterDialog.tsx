@@ -47,7 +47,7 @@ interface CharacterOption {
   defaultImage?: {
     id: string
     filepath: string
-    url?: string
+    url?: string | null
   } | null
 }
 

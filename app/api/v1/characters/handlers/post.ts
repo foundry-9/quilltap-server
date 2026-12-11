@@ -15,6 +15,7 @@ import { importSTCharacter, parseSTCharacterPNG } from '@/lib/sillytavern/charac
 import { runCharacterWizard, runCharacterWizardStreaming, type WizardRequest, type WizardProgressEvent } from '@/lib/services/character-wizard.service';
 import { logger } from '@/lib/logger';
 import { badRequest, created, serverError } from '@/lib/api/responses';
+import type { CharacterCreatedResponse } from '@/lib/api/contract/responses/characters';
 import { executeCascadeDelete } from '@/lib/cascade-delete';
 import { getSeedImports } from '@/first-startup';
 import { executeImport } from '@/lib/import/quilltap-import-service';
@@ -214,7 +215,7 @@ async function handleCreate(req: NextRequest, context: RequestContext) {
     fields: Object.keys(fields),
   });
 
-  return created({ character });
+  return created<CharacterCreatedResponse>({ character });
 }
 
 async function handleQuickCreate(req: NextRequest, context: RequestContext) {

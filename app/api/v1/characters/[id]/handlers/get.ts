@@ -24,6 +24,7 @@ import { isCharacterAlbumRelativePath } from '@/lib/photos/photos-paths';
 import { CHARACTER_VAULT_FILE_PATHS } from '@/lib/characters/vault/layout';
 import { inspectCharacterVault } from '@/lib/characters/vault/health';
 import type { Character } from '@/lib/schemas/types';
+import type { CharacterResponse } from '@/lib/api/contract/responses/characters';
 import { logger } from '@/lib/logger';
 import { readPagination } from '@/lib/api/query-params';
 import { buildContentDisposition } from '@/lib/api/content-disposition';
@@ -113,7 +114,7 @@ function hydratedGetHandlers(
         },
       };
 
-      return NextResponse.json({ character: enrichedCharacter });
+      return successResponse<CharacterResponse>({ character: enrichedCharacter });
     } catch (error) {
       logger.error('[Characters v1] Error fetching character', { characterId: id }, error instanceof Error ? error : undefined);
       return serverError('Failed to fetch character');

@@ -29,7 +29,7 @@ import { SectionCard } from '../components/SectionCard'
 import { useMarkdownBinding, useTextBinding } from '../components/autosave-bindings'
 import { useCharacterPage } from '../CharacterPageContext'
 import { PHYSICAL_KEY_PREFIX, mergePhysicalDescription } from '../hooks/useCharacterAutosave'
-import type { CharacterResponse } from '../hooks/useCharacter'
+import type { CharacterResponse } from '@/lib/api/contract/responses/characters'
 
 interface PromptVariant {
   field: 'headAndShouldersPrompt' | 'shortPrompt' | 'mediumPrompt' | 'longPrompt' | 'completePrompt' | 'fullDescription'

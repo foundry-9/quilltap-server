@@ -43,7 +43,7 @@ export interface EmbeddedPhotoGalleryProps {
   entityId: string
   entityName: string
   /** Current `defaultImageId` — vault link id. Used to render the Avatar badge. */
-  currentAvatarId?: string
+  currentAvatarId?: string | null
   onAvatarChange?: (imageId: string | null) => void
   onRefresh?: () => void
   /**

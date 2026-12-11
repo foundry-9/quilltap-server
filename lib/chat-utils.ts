@@ -29,13 +29,17 @@ interface SalonChatParticipantShape {
   character?: {
     id: string
     name: string
-    avatarUrl?: string
-    defaultImageId?: string
-    defaultImage?: { id: string; filepath: string; url?: string }
+    avatarUrl?: string | null
+    defaultImageId?: string | null
+    defaultImage?: { id: string; filepath: string; url?: string | null } | null
     tags?: string[]
-  }
+  } | null
 }
 
+/**
+ * What the card transform reads from a Salon list row. The rows themselves are
+ * `ChatListRow` (`lib/api/contract/responses/chats.ts`), which satisfies this.
+ */
 export interface SalonChatShape {
   id: string
   title: string

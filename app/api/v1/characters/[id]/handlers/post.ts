@@ -22,7 +22,8 @@ import { dispatchAction } from '@/lib/api/middleware/actions';
 import { requireLinkIdField } from '@/lib/api/stored-file-field';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
-import { notFound, badRequest, serverError, conflict } from '@/lib/api/responses';
+import { notFound, badRequest, serverError, conflict, successResponse } from '@/lib/api/responses';
+import type { CharacterArchivedResponse, CharacterAvatarResponse, CharacterRehydratedResponse } from '@/lib/api/contract/responses/characters';
 import { runCharacterOptimizer } from '@/lib/services/character-optimizer.service';
 import { OPTIMIZER_INSTRUCTIONS_MAX_LENGTH } from '@/lib/characters/optimizer-limits';
 import type { OptimizerProgressEvent } from '@/lib/services/character-optimizer.service';
@@ -243,7 +244,7 @@ function hydratedPostHandlers(
       });
 
       // `{ character }`, like every other character-returning action.
-      return NextResponse.json({
+      return successResponse<CharacterAvatarResponse>({
         character: {
           ...updatedCharacter,
           defaultImage,
@@ -414,7 +415,7 @@ function hydratedPostHandlers(
           archiveFileId: result.archiveFileId,
           pruneComplete: result.pruneComplete,
         });
-        return NextResponse.json(result);
+        return successResponse<CharacterArchivedResponse>(result);
       } catch (error) {
         if (error instanceof ArchiveKeyUnavailableError) {
           return badRequest(
@@ -445,7 +446,7 @@ function hydratedPostHandlers(
           restored: result.restored,
           warningCount: result.warnings.length,
         });
-        return NextResponse.json(result);
+        return successResponse<CharacterRehydratedResponse>(result);
       } catch (error) {
         // Operator-fixable conditions are 400s with the named diagnosis: the
         // passphrase this bundle was sealed under (predates a change), or a

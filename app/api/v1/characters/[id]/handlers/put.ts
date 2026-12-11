@@ -17,6 +17,7 @@ import { dispatchAction } from '@/lib/api/middleware/actions';
 import type { CharacterRow, PhysicalDescription } from '@/lib/schemas/types';
 import { logger } from '@/lib/logger';
 import { badRequest, conflict, notFound, successResponse } from '@/lib/api/responses';
+import type { CharacterUpdatedResponse } from '@/lib/api/contract/responses/characters';
 import type { RequestContext } from '@/lib/api/middleware';
 import { writeStoreFile, DEPICTION_GUIDELINES_FILENAME } from '@/lib/image-gen/aesthetic';
 import { readVaultFile } from '@/lib/characters/vault/readers';
@@ -175,5 +176,5 @@ async function handleUpdateCharacter(
 
   logger.info('[Characters v1] Character updated', { characterId: id, fields: Object.keys(validated) });
 
-  return NextResponse.json({ character });
+  return successResponse<CharacterUpdatedResponse>({ character });
 }

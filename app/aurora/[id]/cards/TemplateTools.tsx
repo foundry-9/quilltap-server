@@ -29,7 +29,7 @@ import {
 import { applyCharacterFieldUpdates } from '@/components/characters/apply-character-field-updates'
 import { ReverseUserDialog } from '../components/ReverseUserDialog'
 import { useCharacterPage } from '../CharacterPageContext'
-import type { CharacterResponse } from '../hooks/useCharacter'
+import type { CharacterResponse } from '@/lib/api/contract/responses/characters'
 
 type Busy = 'char' | 'user' | 'restore-char' | 'restore-user' | null
 

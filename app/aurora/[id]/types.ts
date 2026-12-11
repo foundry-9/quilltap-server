@@ -78,7 +78,7 @@ export interface Character {
   systemPrompts?: CharacterSystemPrompt[]
   physicalDescription?: CharacterPhysicalDescription | null
   avatarUrl?: string
-  defaultImageId?: string
+  defaultImageId?: string | null
   defaultConnectionProfileId?: string | null
   defaultImageProfileId?: string | null
   defaultPartnerId?: string | null
@@ -113,8 +113,8 @@ export interface Character {
   defaultImage?: {
     id: string
     filepath: string
-    url?: string
-  }
+    url?: string | null
+  } | null
   tags?: string[]
 }
 

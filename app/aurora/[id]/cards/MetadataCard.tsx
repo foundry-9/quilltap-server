@@ -25,6 +25,7 @@ import { PROGRESSIONS_METADATA_KEY } from '@/lib/progressions/schema'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { SectionCard } from '../components/SectionCard'
 import { useCharacterPage } from '../CharacterPageContext'
+import type { CharacterResponse } from '@/lib/api/contract/responses/characters'
 
 type MetadataObject = Record<string, unknown>
 
@@ -66,10 +67,6 @@ export function metadataPatchForSave(
   openedKeys: readonly string[],
 ): { set: MetadataObject; unset: string[] } {
   return { set: { ...edited }, unset: openedKeys.filter((key) => !(key in edited)) }
-}
-
-interface CharacterResponse {
-  character?: { metadata?: unknown }
 }
 
 export function MetadataCard() {

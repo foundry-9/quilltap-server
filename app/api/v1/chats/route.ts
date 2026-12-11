@@ -27,6 +27,7 @@ import {
   filterChatsByExcludedTags,
   cleanEnrichedChats,
 } from '@/lib/services/chat-enrichment.service';
+import type { ChatListResponse } from '@/lib/api/contract/responses/chats';
 import {
   importMultiCharacterChat,
   importLegacyChat,
@@ -92,7 +93,7 @@ async function handleList(req: NextRequest, context: RequestContext) {
       openingState: unopened.get(chat.id) ?? 'done',
     }));
 
-    return successResponse({ chats: result });
+    return successResponse<ChatListResponse>({ chats: result });
   } catch (error) {
     logger.error('[Chats v1] Error listing chats', {}, error instanceof Error ? error : undefined);
     return serverError('Failed to fetch chats');

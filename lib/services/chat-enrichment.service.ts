@@ -22,11 +22,23 @@ import {
 } from '@/lib/files/stored-file-ref'
 import { logger } from '@/lib/logger'
 import { byChatActivityDesc } from '@/lib/chat/chat-activity'
+import type {
+  EnrichedCharacterDetail,
+  EnrichedCharacterSystemPrompt,
+  EnrichedImage,
+  EnrichedCharacterSummary,
+  EnrichedChatSummary,
+  EnrichedConnectionProfile,
+  EnrichedImageProfile,
+  EnrichedParticipantDetail,
+  EnrichedParticipantSummary,
+  EnrichedProject,
+  EnrichedStoryBackground,
+  EnrichedTag,
+} from '@/lib/api/contract/responses/chats'
 import { getConciergeProvenance, getConciergeReason, getConciergeState } from '@/lib/services/dangerous-content/chat-override'
-import type { ConciergeProvenance, ConciergeState } from '@/lib/services/dangerous-content/chat-override'
-import type { ConciergeModeReason } from '@/lib/schemas/chat.types'
-import { deriveScriptoriumStatus, type ScriptoriumStatus } from '@/lib/scriptorium/status'
-import { diagramStyleOrDefault, type DiagramStyle } from '@/lib/markdown/diagrams'
+import { deriveScriptoriumStatus } from '@/lib/scriptorium/status'
+import { diagramStyleOrDefault } from '@/lib/markdown/diagrams'
 
 type Repos = RepositoryContainer
 
@@ -62,183 +74,23 @@ export interface ChatListPreloaded {
 // Types
 // ============================================================================
 
-/**
- * Image info for enriched entities
- */
-export interface EnrichedImage {
-  id: string
-  filepath: string
-  url: string | null
-}
-
-/**
- * Base character info shared between summary and detailed views
- */
-export interface EnrichedCharacterBase {
-  id: string
-  name: string
-  title: string | null
-  avatarUrl: string | null
-  defaultImageId: string | null
-  defaultImage: EnrichedImage | null
-  talkativeness: number
-}
-
-/**
- * Named system prompt summary for detail view
- */
-export interface EnrichedCharacterSystemPrompt {
-  id: string
-  name: string
-  isDefault: boolean
-}
-
-/**
- * Character info for list/summary view (includes tags)
- */
-export interface EnrichedCharacterSummary extends EnrichedCharacterBase {
-  tags: string[]
-}
-
-/**
- * Character info for detail view (no tags, used with full participant).
- * Includes the character's named system prompts so per-participant overrides
- * can be chosen from the sidebar.
- */
-export interface EnrichedCharacterDetail extends EnrichedCharacterBase {
-  systemPrompts: EnrichedCharacterSystemPrompt[]
-  /** Archive tombstone timestamp — participant chips badge archived seats
-   *  (character-archive spec §5.2). Mirrors the enrichment in
-   *  `app/api/v1/chats/[id]/helpers.ts`. */
-  archivedAt: string | null
-  /** How the character's diagrams look in the Salon (vault `diagramStyle`). */
-  diagramStyle: DiagramStyle
-}
-
-
-/**
- * Connection profile info for detailed participant view
- */
-export interface EnrichedConnectionProfile {
-  id: string
-  name: string
-  provider: string
-  modelName: string
-  /** Whether this profile permits tool use — surfaced so the tool-settings
-   *  dialog can warn that per-chat tool toggles are moot when it's false. */
-  allowToolUse: boolean
-  apiKey: {
-    id: string
-    provider: string
-    label: string
-  } | null
-}
-
-/**
- * Image profile info for detailed participant view
- */
-export interface EnrichedImageProfile {
-  id: string
-  name: string
-  provider: string
-  modelName: string
-}
-
-/**
- * Participant info for list/summary view (simpler, for chat lists)
- */
-export interface EnrichedParticipantSummary {
-  id: string
-  type: 'CHARACTER'
-  displayOrder: number
-  isActive: boolean
-  status: string
-  removedAt?: string | null
-  character: EnrichedCharacterSummary | null
-}
-
-/**
- * Participant info for detail view (fuller, for single chat view)
- */
-export interface EnrichedParticipantDetail {
-  id: string
-  type: 'CHARACTER'
-  controlledBy: 'llm' | 'user'
-  displayOrder: number
-  isActive: boolean
-  status: string
-  removedAt?: string | null
-  character: EnrichedCharacterDetail | null
-  connectionProfile: EnrichedConnectionProfile | null
-  imageProfile: EnrichedImageProfile | null
-  selectedSystemPromptId: string | null
-  /** Ids of the character's subprompts in play for this chat. */
-  selectedSubpromptIds: string[]
-  /** Per-chat talkativeness override (0.1–1.0). Null/undefined → inherit from character. */
-  talkativeness?: number | null
-  createdAt: string
-  updatedAt: string
-}
-
-/**
- * Tag info for enriched chats
- */
-export interface EnrichedTag {
-  tag: {
-    id: string
-    name: string
-  }
-}
-
-/**
- * Project info for enriched chats
- */
-export interface EnrichedProject {
-  id: string
-  name: string
-  color: string | null
-}
-
-/**
- * Story background info for enriched chats
- */
-export interface EnrichedStoryBackground {
-  id: string
-  filepath: string
-}
-
-/**
- * Enriched chat for list view
- */
-export interface EnrichedChatSummary {
-  id: string
-  title: string
-  contextSummary: string | null
-  createdAt: string
-  updatedAt: string
-  lastMessageAt: string | null
-  participants: EnrichedParticipantSummary[]
-  tags: EnrichedTag[]
-  project: EnrichedProject | null
-  storyBackground: EnrichedStoryBackground | null
-  /**
-   * The derived Concierge state (Moderated / Unmoderated / Locked). Lists
-   * carry this instead of the stored columns so nothing downstream has to
-   * read them (and get it wrong).
-   */
-  conciergeState: ConciergeState
-  /** Who put the chat in its state; `null` for Moderated. */
-  conciergeSetBy: ConciergeProvenance
-  /** Why the chat is in its state; `null` for Moderated. */
-  conciergeReason: ConciergeModeReason | null
-  /** The classifier's categories, for the mark's tooltip. `[]` when none. */
-  dangerCategories: string[]
-  chatType: 'salon' | 'help' | 'autonomous' | 'brahma' | 'calliope'
-  /** Scriptorium status, derived from chunk embeddings (lib/scriptorium/status.ts). */
-  scriptoriumStatus: ScriptoriumStatus
-  _count: { messages: number; memories: number }
-  _allTagIds: string[] // Internal field for filtering
-}
+// The enriched shapes are what the chat routes answer, so they are declared in
+// the API contract (`lib/api/contract/responses/chats.ts`) and built here.
+export type {
+  EnrichedImage,
+  EnrichedCharacterBase,
+  EnrichedCharacterSystemPrompt,
+  EnrichedCharacterSummary,
+  EnrichedCharacterDetail,
+  EnrichedConnectionProfile,
+  EnrichedImageProfile,
+  EnrichedParticipantSummary,
+  EnrichedParticipantDetail,
+  EnrichedTag,
+  EnrichedProject,
+  EnrichedStoryBackground,
+  EnrichedChatSummary,
+} from '@/lib/api/contract/responses/chats'
 
 // ============================================================================
 // Character Enrichment

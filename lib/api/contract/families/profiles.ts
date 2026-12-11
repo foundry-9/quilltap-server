@@ -14,6 +14,37 @@
 import type { ZodType } from 'zod';
 import { PROFILE_KIND_INFO, type ProfileKind } from '@/lib/profiles/kinds';
 import { destructive, read, write, type ActionSet, type OperationSpec } from '../define';
+import type { ResponseName } from '../responses';
+
+/**
+ * What each kind's shared verbs answer (`../responses/profiles.ts`): the
+ * shapes differ by kind on purpose, so each kind names its own.
+ */
+const PROFILE_RESPONSES: {
+  readonly [K in ProfileKind]: { list: ResponseName; created: ResponseName; item: ResponseName; updated: ResponseName; deleted: ResponseName };
+} = {
+  connection: {
+    list: 'ConnectionProfileListResponse',
+    created: 'ConnectionProfileCreatedResponse',
+    item: 'ConnectionProfileResponse',
+    updated: 'ConnectionProfileResponse',
+    deleted: 'ConnectionProfileDeletedResponse',
+  },
+  image: {
+    list: 'ImageProfileListResponse',
+    created: 'ImageProfileCreatedResponse',
+    item: 'ImageProfileResponse',
+    updated: 'ImageProfileResponse',
+    deleted: 'ProfileDeletedMessageResponse',
+  },
+  embedding: {
+    list: 'EmbeddingProfileListResponse',
+    created: 'EmbeddingProfileCreatedResponse',
+    item: 'EmbeddingProfileResponse',
+    updated: 'EmbeddingProfileUpdatedResponse',
+    deleted: 'ProfileDeletedMessageResponse',
+  },
+};
 
 /** What a kind adds to the shared shape. */
 export interface ProfileRouteExtras<CG extends string, CP extends string, IG extends string, IP extends string> {
@@ -67,18 +98,25 @@ export function profileRoutes<
     `Update ${info.withArticle}; any subset of fields, \`null\` clears one; 409 when the new name is taken; ` +
     `400 when a named key was saved for another provider${extra.updateNote ? `; ${extra.updateNote}` : ''}`;
 
+  const responses = PROFILE_RESPONSES[kind];
+
   const collection = {
-    GET: verb(read(listSummary, extra.list?.query ? { query: extra.list.query } : {}), extra.collection.GET),
+    GET: verb(
+      read(listSummary, { ...(extra.list?.query ? { query: extra.list.query } : {}), response: responses.list }),
+      extra.collection.GET,
+    ),
     POST: verb(
-      write(`Create ${info.withArticle}; 409 when the name is taken; 400 when a named key was saved for another provider`),
+      write(`Create ${info.withArticle}; 409 when the name is taken; 400 when a named key was saved for another provider`, {
+        response: responses.created,
+      }),
       extra.collection.POST,
     ),
   };
   const item = {
-    GET: verb(read(`Get one ${info.noun} with its key information and tags`), extra.item.GET),
+    GET: verb(read(`Get one ${info.noun} with its key information and tags`, { response: responses.item }), extra.item.GET),
     POST: { actions: extra.item.POST },
-    PUT: { default: write(updateSummary) },
-    DELETE: { default: destructive(`Delete ${info.withArticle}`) },
+    PUT: { default: write(updateSummary, { response: responses.updated }) },
+    DELETE: { default: destructive(`Delete ${info.withArticle}`, { response: responses.deleted }) },
   };
   return { [info.apiPath]: collection, [`${info.apiPath}/[id]`]: item } as unknown as ProfileRoutes<K, CG, CP, IG, IP>;
 }

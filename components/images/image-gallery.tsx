@@ -42,7 +42,7 @@ interface ImageGalleryProps {
   tagType?: 'CHARACTER' | 'CHAT' | 'THEME';
   tagId?: string;
   onSelectImage?: (image: ImageData) => void;
-  selectedImageId?: string;
+  selectedImageId?: string | null;
   className?: string;
 }
 

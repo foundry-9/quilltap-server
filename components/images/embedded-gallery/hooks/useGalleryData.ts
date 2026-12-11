@@ -56,7 +56,7 @@ export function useGalleryData(entityId: string, _entityType: EntityType) {
 
   const handleSetAvatar = async (
     image: GalleryImage,
-    _currentAvatarId: string | undefined,
+    _currentAvatarId: string | null | undefined,
     onAvatarChange?: (imageId: string | null) => void
   ) => {
     if (!onAvatarChange) return
@@ -82,7 +82,7 @@ export function useGalleryData(entityId: string, _entityType: EntityType) {
   }
 
   const handleClearAvatar = async (
-    currentAvatarId: string | undefined,
+    currentAvatarId: string | null | undefined,
     onAvatarChange?: (imageId: string | null) => void
   ) => {
     if (!currentAvatarId || !onAvatarChange) return
@@ -129,7 +129,7 @@ export function useGalleryData(entityId: string, _entityType: EntityType) {
 
   const handleDeleteImage = async (
     image: GalleryImage,
-    currentAvatarId: string | undefined,
+    currentAvatarId: string | null | undefined,
     onAvatarChange?: (imageId: string | null) => void
   ): Promise<boolean> => {
     try {

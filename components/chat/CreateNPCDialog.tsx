@@ -24,6 +24,7 @@ import { jsonEqual } from '@/lib/hooks/use-draft'
 import MarkdownLexicalEditor from '@/components/markdown-editor/MarkdownLexicalEditor'
 import { Spinner } from '@/components/ui/Spinner'
 import { errorSentence } from '@/lib/api/contract/errors'
+import type { CharacterCreatedResponse } from '@/lib/api/contract/responses/characters'
 
 interface ConnectionProfile {
   id: string
@@ -205,7 +206,7 @@ export default function CreateNPCDialog({
       }
 
       // `{ character }`, like every character-returning route.
-      const { character: createdCharacter } = (await createResponse.json()) as { character: { id: string } }
+      const { character: createdCharacter } = (await createResponse.json()) as CharacterCreatedResponse
       const characterId = createdCharacter.id
 
       // Step 3: Set avatar if it was uploaded

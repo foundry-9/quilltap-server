@@ -18,6 +18,7 @@ import { createContextParamsHandler } from '@/lib/api/middleware';
 import { photosListQuerySchema } from '@/lib/api/contract/schemas/characters';
 import { logger } from '@/lib/logger';
 import { successResponse, created, badRequest, notFound, serverError } from '@/lib/api/responses';
+import type { CharacterPhotoSavedResponse } from '@/lib/api/contract/responses/characters';
 import {
   saveToCharacterGallery,
   saveLinkToCharacterGallery,
@@ -106,7 +107,7 @@ export const POST = createContextParamsHandler<{ id: string }>(
           repos,
         });
 
-        return created(result);
+        return created<CharacterPhotoSavedResponse>(result);
       }
 
       const formData = await req.formData().catch(() => null);
@@ -134,7 +135,7 @@ export const POST = createContextParamsHandler<{ id: string }>(
         repos,
       });
 
-      return created(result);
+      return created<CharacterPhotoSavedResponse>(result);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Failed to save photo';
       if (message.startsWith('Character not found')) {

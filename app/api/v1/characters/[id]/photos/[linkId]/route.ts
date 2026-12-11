@@ -13,6 +13,7 @@
 import { createContextParamsHandler } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { successResponse, badRequest, notFound, serverError } from '@/lib/api/responses';
+import type { CharacterPhotoRemovedResponse } from '@/lib/api/contract/responses/characters';
 import { removeFromCharacterGallery } from '@/lib/photos/character-gallery-service';
 
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
@@ -29,7 +30,7 @@ export const DELETE = createContextParamsHandler<{ id: string; linkId: string }>
       });
       if (!result.deleted) return notFound('Gallery entry');
 
-      return successResponse({ deleted: true, fileGC: result.fileGC });
+      return successResponse<CharacterPhotoRemovedResponse>({ deleted: true, fileGC: result.fileGC });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Failed to delete photo';
       if (message.startsWith('Character not found')) {

@@ -62,31 +62,14 @@ import { CHARACTER_VAULT_KEEP_PATHS } from '@/lib/characters/vault/layout';
 import type { FileCategory } from '@/lib/schemas/file.types';
 import type { ChatParticipantBase } from '@/lib/schemas/chat.types';
 import { isTextDocumentFileType } from '@/lib/schemas/mount-index.types';
+import type { CharacterArchivedResponse, CharacterRehydratedResponse } from '@/lib/api/contract/responses/characters';
 
-export interface ArchiveCharacterResult {
-  archived: boolean;
-  archiveFileId: string | null;
-  /**
-   * False when any prune step failed. The character is still archived and the
-   * bundle is still good; re-run `archiveCharacter` to finish the prune.
-   */
-  pruneComplete: boolean;
-}
-
-export interface RehydrateCharacterResult {
-  rehydrated: boolean;
-  archived: boolean;
-  /**
-   * The ARCHIVE bundle file deliberately left in the library after a
-   * successful restore (§6 step 6 — cheap insurance). Null when the tombstone
-   * had no bundle. The UI offers deletion; nothing here deletes it.
-   */
-  archiveBundleFileId: string | null;
-  /** What the bundle import actually put back (absent when there was no bundle). */
-  restored?: { memories: number; documents: number; blobs: number };
-  /** Non-fatal import warnings, surfaced so a partial restore is visible. */
-  warnings: string[];
-}
+/**
+ * What an archive and a rehydrate answer. The route sends them as they are, so
+ * the shapes are the API contract's (`lib/api/contract/responses/characters.ts`).
+ */
+export type ArchiveCharacterResult = CharacterArchivedResponse;
+export type RehydrateCharacterResult = CharacterRehydratedResponse;
 
 /**
  * Thrown when the restore cannot run or did not complete: the bundle file is

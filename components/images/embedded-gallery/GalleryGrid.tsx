@@ -6,7 +6,7 @@ import type { GalleryImage as GalleryImageType, GalleryImageCaption } from './ty
 interface GalleryGridProps {
   images: GalleryImageType[]
   thumbnailSize: number
-  currentAvatarId?: string
+  currentAvatarId?: string | null
   missingImages: Set<string>
   settingAvatar: string | null
   deletingImage: string | null

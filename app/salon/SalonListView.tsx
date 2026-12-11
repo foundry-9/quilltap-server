@@ -18,14 +18,13 @@ import {
   confirmAndDeleteChat,
   confirmAndReextractChatMemories,
   transformSalonChatToCardData,
-  type SalonChatShape,
 } from '@/lib/chat-utils'
+import type { ChatListResponse } from '@/lib/api/contract/responses/chats'
 import { useSubsystemBackgroundStyle } from '@/components/providers/theme-provider'
 import { useChatSettingsQuery } from '@/hooks/useChatSettingsQuery'
 import { PageTitle } from '@/components/layout/PageTitle'
 import { errorSentence } from '@/lib/api/contract/errors'
 
-type Chat = SalonChatShape
 
 interface AutonomousRoomsListResponse {
   rooms: Array<{ id: string }>
@@ -50,7 +49,7 @@ export function SalonListView() {
   const { data: chatsData, isLoading: chatsLoading, error: chatsError, refetch: mutateChats } = useQuery({
     queryKey: queryKeys.chats.list({ includeAutonomous: effectiveIncludeAutonomous }),
     queryFn: ({ signal }) =>
-      apiFetch<{ chats: Chat[] }>(
+      apiFetch<ChatListResponse>(
         effectiveIncludeAutonomous ? '/api/v1/chats?includeAutonomous=true' : '/api/v1/chats',
         { signal }
       ),

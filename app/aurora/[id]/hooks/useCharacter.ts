@@ -22,6 +22,7 @@ import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { useCharactersList } from '@/lib/hooks/use-characters-list'
 import { useConnectionProfiles } from '@/hooks/useConnectionProfiles'
+import type { CharacterResponse } from '@/lib/api/contract/responses/characters'
 import type {
   Character,
   CharacterStats,
@@ -29,10 +30,6 @@ import type {
   GroupBadge,
   UserControlledCharacter,
 } from '../types'
-
-export interface CharacterResponse {
-  character: Character
-}
 
 export function useCharacter(characterId: string) {
   const query = useQuery({

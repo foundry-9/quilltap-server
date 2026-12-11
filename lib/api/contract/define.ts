@@ -7,13 +7,14 @@
  * `lib/api/middleware/actions.ts` take a verb's entry and are typed by it, so a
  * handler table that disagrees with the registry does not compile; the request
  * wrappers answer an undeclared action with a 400 before any handler runs
- * (`check.ts`). Design: docs/developer/features/refactor-4-17-api-contract.md §5.1–§5.4.
+ * (`check.ts`). Design: docs/developer/features/refactor-4-17-api-contract.md §5.1–§5.4, §5.9.
  *
  * Data and types only: nothing here touches the database, the file system or
  * Next.js, so the server, the client and the scripts can all import it.
  */
 
 import type { ZodType } from 'zod';
+import type { ResponseName } from './responses';
 
 export type Verb = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
@@ -51,6 +52,16 @@ export interface OperationSpec {
    * the names the route reads.
    */
   readonly query?: ZodType;
+  /**
+   * The shared type of the JSON body the operation answers with on success,
+   * by name: one of `ResponseTypes`' keys (`lib/api/contract/responses/`).
+   * Declared where §5.9 of the API-contract spec asks for it (the CLI calls
+   * the operation, or three or more client call sites do); the handler builds
+   * its body as that type and the clients read it as that type.
+   * `__tests__/unit/lib/api/contract/responses.test.ts` holds each name to
+   * one declaration, in that folder.
+   */
+  readonly response?: ResponseName;
 }
 
 /** What an operation may carry besides its summary and effect. */

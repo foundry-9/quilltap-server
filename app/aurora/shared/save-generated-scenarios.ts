@@ -7,6 +7,7 @@
  */
 
 import type { CharacterScenario } from '@/lib/schemas/character.types'
+import type { CharacterScenarioResponse } from '@/lib/api/contract/responses/characters'
 
 /** The error-toast text for scenarios that did not save. */
 export function scenarioFailureMessage(failed: number): string {
@@ -29,7 +30,7 @@ export async function saveGeneratedScenarios(
         body: JSON.stringify({ title: scenario.title, content: scenario.content }),
       })
       if (res.ok) {
-        const resData = await res.json()
+        const resData = (await res.json()) as CharacterScenarioResponse
         saved++
         // Collect saved scenario with its server-assigned ID
         if (resData.scenario) {

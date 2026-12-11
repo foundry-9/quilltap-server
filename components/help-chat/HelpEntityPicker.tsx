@@ -15,6 +15,7 @@ import { queryKeys } from '@/lib/query/keys'
 import { useCharactersList } from '@/lib/hooks/use-characters-list'
 import { useProjectsQuery } from '@/lib/hooks/use-projects'
 import { Icon } from '@/components/ui/icon'
+import type { ChatListResponse } from '@/lib/api/contract/responses/chats'
 
 /** Maps URL param patterns to their entity type and API source */
 interface ParamRoute {
@@ -98,7 +99,7 @@ export function HelpEntityPicker({ urlTemplate, onSelect, onCancel }: HelpEntity
   const projectsQuery = useProjectsQuery<Row>({ enabled: source === 'projects' })
   const chatsQuery = useQuery({
     queryKey: queryKeys.helpChat.entity(CHATS_URL),
-    queryFn: ({ signal }) => apiFetch<{ chats?: Row[] }>(CHATS_URL, { signal }),
+    queryFn: ({ signal }) => apiFetch<ChatListResponse>(CHATS_URL, { signal }),
     select: (data) => data.chats ?? [],
     enabled: source === 'chats',
   })

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { RecoveryKeyScreen } from '@/components/setup-wizard/RecoveryKeyScreen';
 import type { DbKeyState as ServerDbKeyState } from '@/lib/startup/dbkey';
 import { errorSentence } from '@/lib/api/contract/errors';
+import type { CharacterListResponse } from '@/lib/api/contract/responses/characters';
 
 type DbKeyState = ServerDbKeyState | 'loading';
 
@@ -87,7 +88,7 @@ export default function SetupPage() {
     try {
       const charRes = await fetch('/api/v1/characters?controlledBy=user&limit=1');
       if (charRes.ok) {
-        const charData = await charRes.json();
+        const charData = (await charRes.json()) as CharacterListResponse;
         const characters = charData.characters || [];
         if (characters.length === 0) {
           router.push('/setup/profile');

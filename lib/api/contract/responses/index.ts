@@ -1,0 +1,55 @@
+/**
+ * Every shared response type (API contract §5.9), and the names an operation's
+ * `response` may give (`define.ts`).
+ *
+ * One file per resource: `profiles.ts` (spec 5's profile kernel),
+ * `characters.ts`, `chats.ts`. A new shared type is exported from its
+ * resource's file and listed in `ResponseTypes` under its own name, so the
+ * registry can name it; `__tests__/unit/lib/api/contract/responses.test.ts`
+ * holds each registry name to an export of that name here and to no other
+ * declaration outside this folder.
+ *
+ * Data layer: types only.
+ */
+
+import type * as Characters from './characters';
+import type * as Chats from './chats';
+import type * as Profiles from './profiles';
+
+export type * from './characters';
+export type * from './chats';
+export type * from './profiles';
+
+/** Every type an operation may name as its `response`, keyed by its own name. */
+export interface ResponseTypes {
+  // Profiles (spec 5's profile kernel)
+  ConnectionProfileListResponse: Profiles.ConnectionProfileListResponse;
+  ConnectionProfileResponse: Profiles.ConnectionProfileResponse;
+  ConnectionProfileCreatedResponse: Profiles.ConnectionProfileCreatedResponse;
+  ConnectionProfileDeletedResponse: Profiles.ConnectionProfileDeletedResponse;
+  ImageProfileListResponse: Profiles.ImageProfileListResponse;
+  ImageProfileResponse: Profiles.ImageProfileResponse;
+  ImageProfileCreatedResponse: Profiles.ImageProfileCreatedResponse;
+  EmbeddingProfileListResponse: Profiles.EmbeddingProfileListResponse;
+  EmbeddingProfileResponse: Profiles.EmbeddingProfileResponse;
+  EmbeddingProfileCreatedResponse: Profiles.EmbeddingProfileCreatedResponse;
+  EmbeddingProfileUpdatedResponse: Profiles.EmbeddingProfileUpdatedResponse;
+  ProfileDeletedMessageResponse: Profiles.ProfileDeletedMessageResponse;
+  // Characters
+  CharacterListResponse: Characters.CharacterListResponse;
+  CharacterCreatedResponse: Characters.CharacterCreatedResponse;
+  CharacterResponse: Characters.CharacterResponse;
+  CharacterUpdatedResponse: Characters.CharacterUpdatedResponse;
+  CharacterAvatarResponse: Characters.CharacterAvatarResponse;
+  CharacterArchivedResponse: Characters.CharacterArchivedResponse;
+  CharacterRehydratedResponse: Characters.CharacterRehydratedResponse;
+  CharacterPhotoSavedResponse: Characters.CharacterPhotoSavedResponse;
+  CharacterPhotoRemovedResponse: Characters.CharacterPhotoRemovedResponse;
+  CharacterPromptResponse: Characters.CharacterPromptResponse;
+  CharacterScenarioResponse: Characters.CharacterScenarioResponse;
+  // Chats
+  ChatListResponse: Chats.ChatListResponse;
+}
+
+/** A name an operation's `response` may give. */
+export type ResponseName = keyof ResponseTypes;

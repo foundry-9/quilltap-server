@@ -22,15 +22,7 @@ import { useDocumentStoresQuery } from '@/lib/hooks/use-document-stores'
 import { contextItemKey } from './console-context-chips'
 import type { PendingContextItem } from './hooks/useBrahmaConsoleSession'
 import { compareTitles } from '@/lib/utils/title-sort'
-
-interface ChatRow {
-  id: string
-  title: string
-  chatType: string
-  lastMessageAt: string | null
-  updatedAt: string
-  participants: Array<{ character: { name?: string | null } | null; removedAt?: string | null }>
-}
+import type { ChatListResponse, ChatListRow } from '@/lib/api/contract/responses/chats'
 
 interface NamedRow {
   id: string
@@ -47,7 +39,7 @@ interface ConsoleContextDialogProps {
   onAdd: (items: PendingContextItem[]) => void
 }
 
-function castOf(chat: ChatRow): string {
+function castOf(chat: ChatListRow): string {
   const names = chat.participants
     .map(p => p.character?.name)
     .filter((n): n is string => !!n)
@@ -75,7 +67,7 @@ export function ConsoleContextDialog({ isOpen, onClose, existingKeys, onAdd }: C
     queryFn: ({ signal }) => {
       const params = new URLSearchParams({ includeAutonomous: 'true', limit: '50' })
       if (debounced) params.set('q', debounced)
-      return apiFetch<{ chats: ChatRow[] }>(`/api/v1/chats?${params.toString()}`, { signal })
+      return apiFetch<ChatListResponse>(`/api/v1/chats?${params.toString()}`, { signal })
     },
     enabled: isOpen,
   })

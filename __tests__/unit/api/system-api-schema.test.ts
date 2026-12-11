@@ -123,7 +123,7 @@ describe('buildApiSchema', () => {
         agentOnly: op.agentOnly === true,
         returns: op.returns ?? 'json',
       })
-      expect(out.response).toBeNull()
+      expect({ key, response: out.response }).toEqual({ key, response: op.response ?? null })
     }
   })
 

@@ -7,6 +7,7 @@ import { copyImageToClipboard } from '@/lib/clipboard-utils'
 import { useShare } from '@/hooks/useShare'
 import type { ImageData, Character, EntityType, CharacterGalleryLink } from '../types'
 import { errorSentence } from '@/lib/api/contract/errors'
+import type { CharacterPhotoSavedResponse } from '@/lib/api/contract/responses/characters'
 
 interface UseImageActionsReturn {
   characterGalleryLinks: CharacterGalleryLink[]
@@ -61,7 +62,7 @@ export function useImageActions(
           throw new Error(errorSentence(data) ?? 'Failed to save to photo album')
         }
 
-        const data = await response.json()
+        const data = (await response.json()) as CharacterPhotoSavedResponse
         const character = characters.find((c) => c.id === characterId)
 
         setCharacterGalleryLinks((prev) => [

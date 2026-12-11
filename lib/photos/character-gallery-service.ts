@@ -45,6 +45,7 @@ import { getPhotoLinkSummaryBySha256, type PhotoLinkSummary } from './photo-link
 import type { GenerationModeration } from '@/lib/schemas/file.types';
 import { withGenerationModeration } from './uncensored-images';
 import { buildMountFileUrl } from '@/lib/files/stored-file-ref';
+import type { CharacterPhotoSavedResponse } from '@/lib/api/contract/responses/characters';
 
 export interface SaveToCharacterGalleryInput {
   characterId: string;
@@ -59,13 +60,8 @@ export interface SaveToCharacterGalleryInput {
   repos: ReturnType<typeof getRepositories>;
 }
 
-export interface SaveToCharacterGalleryOutput {
-  linkId: string;
-  mountPointId: string;
-  relativePath: string;
-  keptAt: string;
-  sha256: string;
-}
+/** Where a saved photo now lives; the photos route answers it as it is (`lib/api/contract/responses/characters.ts`). */
+export type SaveToCharacterGalleryOutput = CharacterPhotoSavedResponse;
 
 export interface CharacterGalleryEntry {
   /** doc_mount_file_links.id — pass to delete or set-as-avatar. */

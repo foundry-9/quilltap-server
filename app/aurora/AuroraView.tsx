@@ -16,6 +16,7 @@ import { getAvatarClasses } from '@/lib/avatar-styles'
 import { useQuickHide } from '@/components/providers/quick-hide-provider'
 import { CharacterDeleteDialog } from '@/components/character-delete-dialog'
 import { deleteCharacter, deletionSummary, type CharacterDeleteOptions } from '@/components/characters/delete-character'
+import type { CharacterListRow } from '@/lib/api/contract/responses/characters'
 import { characterAvatarSrc } from '@/lib/characters/avatar-src'
 import { ProviderModelBadge } from '@/components/ui/ProviderModelBadge'
 import { useConnectionProfiles } from '@/hooks/useConnectionProfiles'
@@ -48,32 +49,6 @@ const GroupDetailView = dynamic(
   { ssr: false, loading: () => <p className="qt-text-muted p-8 text-center">Loading group…</p> }
 )
 
-interface Character {
-  id: string
-  name: string
-  title?: string | null
-  description: string
-  avatarUrl?: string
-  defaultImageId?: string
-  defaultImage?: {
-    id: string
-    filepath: string
-    url?: string
-  }
-  isFavorite: boolean
-  controlledBy: 'llm' | 'user'
-  canBeCarina?: boolean
-  npc: boolean
-  archivedAt?: string | null
-  defaultPartnerName?: string | null
-  createdAt: string
-  tags?: string[]
-  defaultConnectionProfileId?: string | null
-  _count: {
-    chats: number
-  }
-}
-
 export interface AuroraViewProps {
   /** Deep-link target: open with this group's editor shown (workspace tab only). */
   initialGroupId?: string
@@ -86,7 +61,7 @@ export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
   const [aiImportDialogOpen, setAIImportDialogOpen] = useState(false)
   const [resetBuiltinsDialogOpen, setResetBuiltinsDialogOpen] = useState(false)
   const [resetBuiltinsInProgress, setResetBuiltinsInProgress] = useState(false)
-  const [deleteDialogCharacter, setDeleteDialogCharacter] = useState<Character | null>(null)
+  const [deleteDialogCharacter, setDeleteDialogCharacter] = useState<CharacterListRow | null>(null)
   const [createGroupDialogOpen, setCreateGroupDialogOpen] = useState(false)
   const [newGroupName, setNewGroupName] = useState('')
   const [newGroupDescription, setNewGroupDescription] = useState('')
@@ -115,7 +90,7 @@ export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
     () => queryKeys.characters.list(showArchived ? { archived: 'include' } : undefined),
     [showArchived]
   )
-  const { data, isLoading: loading, error: loadError } = useCharactersList<Character>(
+  const { data, isLoading: loading, error: loadError } = useCharactersList<CharacterListRow>(
     showArchived ? { archived: 'include' } : undefined,
   )
   // Cache writer for the handlers below: with an updater it edits the cached
@@ -123,11 +98,11 @@ export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
   // revalidates unless `{ revalidate: false }`; with no args it revalidates.
   const mutateCharacters = useCallback(
     async (
-      updater?: (prev: { characters: Character[] } | undefined) => { characters: Character[] } | undefined,
+      updater?: (prev: { characters: CharacterListRow[] } | undefined) => { characters: CharacterListRow[] } | undefined,
       opts?: { revalidate?: boolean }
     ): Promise<void> => {
       if (updater) {
-        queryClient.setQueryData<{ characters: Character[] }>(charactersListKey, updater)
+        queryClient.setQueryData<{ characters: CharacterListRow[] }>(charactersListKey, updater)
         if (opts?.revalidate !== false) {
           // Prefix invalidation so the other archived-filter variant refreshes too.
           await queryClient.invalidateQueries({ queryKey: queryKeys.characters.all })
@@ -169,7 +144,7 @@ export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
     [characters, shouldHideByIds]
   )
 
-  const openDeleteDialog = (character: Character) => {
+  const openDeleteDialog = (character: CharacterListRow) => {
     setDeleteDialogCharacter(character)
   }
 

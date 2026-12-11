@@ -467,3 +467,50 @@ Second round, after the coordinator's review:
 - **`API.md`'s api-keys notes** now give `import-preview`'s real answers (200 preview; 400 `{ valid: false, error }` for a file that will not open; 500) and the `test` action's (200, 400, 404, 500).
 
 Tests: `__tests__/unit/lib/api/error-body-chokepoint.test.ts` (no hand-built body in `app/api/` or `lib/` outside `responses.ts`, across lines; no second `.error` / `.message` reader in `lib/query/` or `lib/fetch-helpers.ts`, an `Error`'s own `message` excepted; each with a planted case), `__tests__/unit/packages/quilltap/error-body.test.js`; `api-error-message.test.ts` gained "a validation failure shows what was wrong", written first and failing on `HEAD` (`Expected: "name: Name is required"`, `Received: "Validation error"`), and its "prefers error over message" case now prefers `message`. Edited because the design changed them: `responses.test.ts` (the options form; `code`, `extra`, `headers`, the blank guard, `categoryErrorResponse`), `fetch-helpers.test.ts` (`readErrorMessage` gone; the fixture through `fetchJson`), `image-generate-action.test.ts` and `route-factory.test.ts` with its fixture (top-level `code`), `retry-image-uncensored-action.test.ts` (asserts the body).
+
+### Phase 8 (S9.P8), part 1, 2026-12-11
+
+The infrastructure, the profile names, and the characters batch and the chat list of the chats batch. `OperationSpec.response` is typed: it must be a key of `ResponseTypes` in `lib/api/contract/responses/index.ts`, which re-exports every responses file and lists each shared type under its own name, so `tsc` refuses a name with no type behind it. `buildApiSchema` reports the declared name (`op.response ?? null`), the API.md region prints it as "`VERB` response: `Name`" under the route (the generator already did, given a name), and the registry hash changed with it. The profile kinds' list, create, get, update and delete name the types `responses/profiles.ts` already held (15 operations, through a per-kind table in `families/profiles.ts`; `profiles.ts` unchanged). In all 28 operations name 24 types.
+
+The counts, rerun on 2026-12-11 for `/api/v1/chats…` and `/api/v1/characters…`: client sites are URL literals in `app/` (outside `app/api/`), `components/`, `hooks/` and `lib/` (the registry's own path strings and the Almanack's text left out), a literal whose action is a template counted once for each name its callers pass; a base held in a variable is one site for each verb and action it serves; byte and SSE operations are out. The CLI calls three operations here: `POST characters/[id]?action=archive` and `rehydrate` (`db-commands.js`), `POST chats/[id]?action=recall-replay` (`recall-replay-command.js`); its `extract-memories-dry-run` streams NDJSON (bytes). Sixteen operations qualify:
+
+| Operation | CLI | Client sites |
+|---|---|---|
+| `GET /characters` | | 5 (setup page, `user-profile.ts` ×2, the pepper-vault gate, `useCharactersList`) |
+| `POST /characters` | | 3 (New Character, Create NPC, `user-profile.ts`) |
+| `GET /characters/[id]` | | 4 (`useCharacter`, `MetadataCard`, the optimizer, the pronoun-guidance filter) |
+| `PUT /characters/[id]` | | 3 (the autosave, the generated physical description, `apply-character-field-updates`) |
+| `POST /characters/[id]?action=avatar` | | 5 (image actions, Create NPC, the gallery ×2, the character page) |
+| `POST /characters/[id]?action=archive` | yes | 1 |
+| `POST /characters/[id]?action=rehydrate` | yes | 1 |
+| `POST /characters/[id]/photos` | | 3 |
+| `DELETE /characters/[id]/photos/[linkId]` | | 3 |
+| `POST /characters/[id]/prompts` | | 3 |
+| `PUT /characters/[id]/prompts/[promptId]` | | 3 |
+| `POST /characters/[id]/scenarios` | | 3 (the Scenarios card, generated scenarios, the Scenario Builder's save) |
+| `GET /chats` | | 4 (the Salon list, the Brahma Console's picker, Merge Conversation, the Help entity picker) |
+| `GET /chats/[id]` | | 5 (`useChatData`, the avatar watch, Document Mode's state read, the sidebar activators ×2) |
+| `GET /chats/[id]/custom-tools` | | 3 (the Salon gutter, the run dialog, the slash-command menu) |
+| `POST /chats/[id]?action=recall-replay` | yes | 0 |
+
+Every other operation of the two resources has two sites or fewer: two each for `GET /chats?action=casting-defaults`, `photo-albums`, `get-background`, `render-conversation`, `equip`, custom-tools `run`, `favorite`, `rename`, `set-default-partner`, `patch-metadata`, `PUT …/scenarios`; one for the rest. The family routes under a character (Atlas, Disguises, Inventory, Wardrobe) are each one base URL in their container module.
+
+The first thirteen landed. `responses/characters.ts` holds `CharacterListResponse` (rows `CharacterListRow`, the list's projection, a type alias so a `Record<string, unknown>` reader takes it), `CharacterCreatedResponse`, `CharacterResponse`, `CharacterUpdatedResponse`, `CharacterAvatarResponse`, `CharacterArchivedResponse`, `CharacterRehydratedResponse`, `CharacterPhotoSavedResponse`, `CharacterPhotoRemovedResponse`, `CharacterPromptResponse` (the prompt create and update) and `CharacterScenarioResponse`; `responses/chats.ts` holds `ChatListResponse` (rows `ChatListRow`) and the enriched chat, participant and character shapes, moved from `lib/services/chat-enrichment.service.ts`, which imports and re-exports them. `archive-service.ts`'s two result types and `character-gallery-service.ts`'s save result are aliases of the contract's. Every handler builds its body as `successResponse<T>` / `created<T>`; six of them used `NextResponse.json`, which sends the same bytes. Client sites that read the body read it as the type (`apiFetch<T>`, or the parsed body cast where the site uses `fetch`); sites that read nothing on success are unchanged.
+
+Departures and why:
+
+- **Three operations wait.** `GET /chats/[id]`, `GET /chats/[id]/custom-tools` and `recall-replay` meet the rule, but their bodies are built from types the data layer cannot import: the transcript projection's message shape (inferred in `lib/chat/transcript-projection.ts`, with `PhotoLinkSummary` from `lib/photos`), `InheritedChatSettings` and its value table (`lib/settings/chat-ladder.ts`), the custom-tool definition, vocabulary and roster types (`lib/pascal/`), and `MemorySearchExtraction` and `RecallTrace` (`lib/memory/recall/`). Typing them means moving those types down, into the contract or `lib/schemas/`, with the domain modules importing them back; that is a ruling about who owns memory, Pascal and settings types, not a move of response types, so it is left for one. The chat detail would also retype the Salon's `Chat` state (`app/salon/[id]/types.ts`).
+- **A client's own type stays where it is an input, not a copy.** `SalonChatShape` (the Salon card transform's parameter, which a test builds), the Aurora page's `Character` model and the New Chat `Character` (both built by tests) are kept; each is now satisfied by the server's type at the fetch site, and its fields were corrected where the server sends something else. `useCharactersList<C>` keeps its row parameter but refuses one that requires a field the list does not send (`C extends ListedAs<C>`). Of its 19 callers, AuroraView now reads `CharacterListRow`, New Chat and Add Character had their rows corrected (below), and the other 16 pass unchanged.
+- **The detail cache's optimistic patch is cast.** The Aurora autosave lays a page-shaped patch (a physical description without the id the server mints) over the cached server body until the refetch; the cast is at that one line.
+- **Pure response copies are gone:** `CharacterResponse` in `useCharacter.ts` and in `MetadataCard.tsx`, `CharacterPronounsResponse`, AuroraView's `Character`, the Brahma Console's `ChatRow`, Merge Conversation's `MergeChatRow` and `MergeChatParticipant`, and the inline casts at the create, prompt, archive and rehydrate sites.
+
+Client and server differences found (the types now say what the server sends; nothing a client does changed):
+
+- `defaultImageId` and `defaultImage` are `null` when absent, and `defaultImage.url` is always `null`, where the Aurora page, AuroraView, New Chat, Add Character and the Salon card shape said `string | undefined`. `EmbeddedPhotoGallery`, `GalleryGrid`, `AvatarSelector` and `ImageGallery` widen their avatar-id props to take the `null` they were already given.
+- A chat list participant's `character` is `null` when the character is gone, and its `avatarUrl` can be `null`; the Salon card shape had them optional and non-null.
+- AuroraView declared `description: string`; the list sends `null` or omits it.
+- The list's scenarios carry only `id`, `title` and `content`; AuroraView read them as whole `CharacterScenario`s (it never touches the missing fields).
+- Optional fields declared but never sent: `avatarUrl` on the Aurora `Character`, New Chat's `Character` and Add Character's option (the character GET and list send none).
+- Found, not fixed: the character optimizer reads `characterData.character ?? characterData.data ?? characterData` from `GET /characters/[id]`; the server never sends `data` or a bare character, so the fallbacks are dead. The site is left untyped rather than change it. AuroraView's list updater writes `{ characters }` back to the cache, dropping `count` (nothing reads it). The Scenario Builder's save reads one inline union over four endpoints and is left as it is.
+
+Tests: new `__tests__/unit/lib/api/contract/responses.test.ts` (every named response is a type exported under that name from the folder; `ResponseTypes` keys each type under its own name; no file in `app/`, `components/`, `hooks/`, `lib/`, `packages/`, `plugins/`, `scripts/` or `types/` outside the folder declares a type of a response name; a planted second declaration is caught). `__tests__/unit/api/system-api-schema.test.ts` checks each operation's `response` against its registry entry instead of `null` (the one expected edit). No other test changed; `typecheck:tests` stays at its baseline.

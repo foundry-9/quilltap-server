@@ -39,10 +39,13 @@ export const characters = defineResource({
   routes: {
     '/api/v1/characters': {
       GET: {
-        default: read('List characters, newest first, filtered by archive state, NPC flag and controller', { query: listCharactersQuery }),
+        default: read('List characters, newest first, filtered by archive state, NPC flag and controller', {
+          query: listCharactersQuery,
+          response: 'CharacterListResponse',
+        }),
       },
       POST: {
-        default: write('Create a character from the full set of writable fields'),
+        default: write('Create a character from the full set of writable fields', { response: 'CharacterCreatedResponse' }),
         actions: {
           'ai-wizard': read('Generate character fields with the AI wizard; calls the LLM provider and saves nothing', { input: wizardRequestSchema }),
           'ai-wizard-stream': read('Generate character fields with the AI wizard as an event stream; calls the LLM provider and saves nothing', {
@@ -57,7 +60,7 @@ export const characters = defineResource({
     },
     '/api/v1/characters/[id]': {
       GET: {
-        default: read('Get one character with its default image and chat count'),
+        default: read('Get one character with its default image and chat count', { response: 'CharacterResponse' }),
         actions: {
           export: read('Download the character as a SillyTavern JSON file or PNG card', { query: exportCharacterQuery, returns: 'bytes' }),
           chats: read("List a page of the character's chats, most recently active first, optionally searched", { query: characterChatsQuery }),
@@ -72,7 +75,7 @@ export const characters = defineResource({
       POST: {
         actions: {
           favorite: write('Toggle the favourite mark'),
-          avatar: write("Set or clear the character's avatar image", { input: avatarSchema }),
+          avatar: write("Set or clear the character's avatar image", { input: avatarSchema, response: 'CharacterAvatarResponse' }),
           'add-tag': write('Add a tag to the character', { input: addTagSchema }),
           'remove-tag': write('Remove a tag from the character', { input: removeTagSchema }),
           'toggle-controlled-by': write('Switch the character between user and LLM control'),
@@ -85,8 +88,8 @@ export const characters = defineResource({
             input: generateExternalPromptSchema,
           }),
           'refresh-archive': write("Queue a re-render and re-embed of every chat the character is in"),
-          archive: destructive('Pack the character into an encrypted bundle and prune its vault'),
-          rehydrate: destructive('Restore an archived character from its bundle'),
+          archive: destructive('Pack the character into an encrypted bundle and prune its vault', { response: 'CharacterArchivedResponse' }),
+          rehydrate: destructive('Restore an archived character from its bundle', { response: 'CharacterRehydratedResponse' }),
           rename: destructive('Find and replace text across the character, its memories and its chats; a dry run by default', {
             input: renameSchema,
           }),
@@ -94,7 +97,7 @@ export const characters = defineResource({
         },
       },
       PUT: {
-        default: write("Update the character's fields"),
+        default: write("Update the character's fields", { response: 'CharacterUpdatedResponse' }),
         actions: {
           'depiction-guidelines': write("Write the depiction-guidelines file in the character's vault; empty content clears it"),
           'patch-metadata': write("Set and remove keys in the character's fact sheet", { input: patchMetadataSchema }),
@@ -124,10 +127,14 @@ export const characters = defineResource({
     '/api/v1/characters/[id]/inventory/[itemId]': inventoryItemRoute(),
     '/api/v1/characters/[id]/photos': {
       GET: { default: read("List the photos in the character's vault album", { query: photosListQuerySchema }) },
-      POST: { default: write("Add a photo to the character's album from an upload, a file id or a link id") },
+      POST: {
+        default: write("Add a photo to the character's album from an upload, a file id or a link id", { response: 'CharacterPhotoSavedResponse' }),
+      },
     },
     '/api/v1/characters/[id]/photos/[linkId]': {
-      DELETE: { default: destructive("Remove a photo from the character's album and clear avatar pointers to it") },
+      DELETE: {
+        default: destructive("Remove a photo from the character's album and clear avatar pointers to it", { response: 'CharacterPhotoRemovedResponse' }),
+      },
     },
     '/api/v1/characters/[id]/plugin-data': {
       GET: { default: read("Get every plugin's data for the character") },
@@ -140,16 +147,16 @@ export const characters = defineResource({
     },
     '/api/v1/characters/[id]/prompts': {
       GET: { default: read("List the character's system prompts") },
-      POST: { default: write('Add a system prompt to the character', { input: createPromptSchema }) },
+      POST: { default: write('Add a system prompt to the character', { input: createPromptSchema, response: 'CharacterPromptResponse' }) },
     },
     '/api/v1/characters/[id]/prompts/[promptId]': {
       GET: { default: read('Get one system prompt') },
-      PUT: { default: write("Update a system prompt's name, content or default flag", { input: updatePromptSchema }) },
+      PUT: { default: write("Update a system prompt's name, content or default flag", { input: updatePromptSchema, response: 'CharacterPromptResponse' }) },
       DELETE: { default: destructive('Delete a system prompt') },
     },
     '/api/v1/characters/[id]/scenarios': {
       GET: { default: read("List the character's scenarios; archived ones only when asked", { query: listCharacterScenariosQuery }) },
-      POST: { default: write('Add a scenario to the character', { input: createScenarioSchema }) },
+      POST: { default: write('Add a scenario to the character', { input: createScenarioSchema, response: 'CharacterScenarioResponse' }) },
       PUT: { default: write('Update one scenario, named by the scenarioId parameter', { input: updateScenarioSchema, query: characterScenarioItemQuery }) },
       DELETE: { default: destructive('Remove one scenario, named by the scenarioId parameter', { query: characterScenarioItemQuery }) },
     },

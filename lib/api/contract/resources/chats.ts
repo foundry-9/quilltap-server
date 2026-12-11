@@ -68,7 +68,10 @@ export const chats = defineResource({
   routes: {
     '/api/v1/chats': {
       GET: {
-        default: read('List salon chats (and autonomous rooms when asked), with a title search and tag exclusion', { query: listChatsQuery }),
+        default: read('List salon chats (and autonomous rooms when asked), with a title search and tag exclusion', {
+          query: listChatsQuery,
+          response: 'ChatListResponse',
+        }),
         actions: {
           'casting-defaults': read('Resolve the defaults a prospective cast would get, before the chat is created', { query: castingDefaultsQuery }),
         },

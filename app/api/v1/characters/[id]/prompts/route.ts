@@ -10,6 +10,7 @@ import { createContextParamsHandler, exists } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { notFound, serverError, created, successResponse } from '@/lib/api/responses';
+import type { CharacterPromptResponse } from '@/lib/api/contract/responses/characters';
 
 // GET /api/v1/characters/[id]/prompts
 export const GET = createContextParamsHandler<{ id: string }>(
@@ -61,6 +62,6 @@ export const POST = createContextParamsHandler<{ id: string }>(
     });
 
     publishRealtime('characters', characterId);
-    return created({ prompt });
+    return created<CharacterPromptResponse>({ prompt });
   }
 );
