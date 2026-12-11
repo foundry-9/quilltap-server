@@ -10,6 +10,7 @@ import { getModelPricing } from '@/lib/llm/pricing-fetcher'
 import { getProviderModelCatalog, hasModelCatalog } from '@/lib/plugins/provider-registry'
 import { getRepositories } from '@/lib/repositories/factory'
 import { clearModelCatalogCache } from '@/lib/llm/model-catalog'
+import { scanBundledLocalProviders } from '../../../helpers/bundled-local-providers'
 
 jest.mock('@/lib/logger', () => ({
   logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
@@ -27,6 +28,12 @@ jest.mock('@/lib/repositories/factory', () => ({
 
 const mockCatalog = jest.mocked(getProviderModelCatalog)
 const mockHasCatalog = jest.mocked(hasModelCatalog)
+
+// Which providers run locally is read from the scanned plugin manifests;
+// this file scans none, so it is told what the bundled ones declare.
+beforeAll(() => {
+  scanBundledLocalProviders()
+})
 
 describe('pricing from a provider model catalog', () => {
   let now = 1_800_000_000_000

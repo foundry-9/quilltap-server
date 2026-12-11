@@ -206,8 +206,9 @@ export function providerImageConstraints(name: string): ImageProviderConstraints
 
 /**
  * Whether the provider runs models on the user's own hardware (the answer
- * `isLocalProvider` gives). Name-based until the manifest is read, so it also
- * answers before plugins have loaded.
+ * `isLocalProvider` gives): the plugin manifest's `runsLocally`, read from
+ * every installed plugin's manifest at the plugin scan, whether the plugin is
+ * switched on or not (`lib/plugins/provider-locality.ts`).
  */
 export { providerRunsLocally };
 

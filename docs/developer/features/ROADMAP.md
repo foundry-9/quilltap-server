@@ -12,7 +12,7 @@ This document tracks planned features and improvements for Quilltap.
 ### Plugin architecture (The Foundry)
 
 - [ ] Ability to have simplified architecture for:
-  - [ ] connection profiles/images/embedding (design: [refactor-4-17-profile-kernel.md](refactor-4-17-profile-kernel.md))
+  - [x] connection profiles/images/embedding (design: [refactor-4-17-profile-kernel.md](refactor-4-17-profile-kernel.md)) — complete 2026-12-11
   - [ ] API
 
 ### Chat & Conversation (The Salon)

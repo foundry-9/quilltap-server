@@ -16,6 +16,7 @@ import { selectCheapLLMFromProfiles } from '@/lib/llm/cheap-llm-user-selection'
 import { providerRegistry } from '@/lib/plugins/provider-registry'
 import { getRepositories } from '@/lib/repositories/factory'
 import type { ConnectionProfile } from '@/lib/schemas/types'
+import { scanBundledLocalProviders } from '../../../helpers/bundled-local-providers'
 
 jest.mock('@/lib/plugins/provider-registry', () => ({
   providerRegistry: { validateApiKey: jest.fn() },
@@ -46,6 +47,12 @@ const ollama = profile('ollama', 'OLLAMA', { baseUrl: 'http://localhost:11434' }
 
 /** Let the background probe finish. */
 const settle = () => new Promise<void>(resolve => setImmediate(resolve))
+
+// Which providers run locally is read from the scanned plugin manifests;
+// this file scans none, so it is told what the bundled ones declare.
+beforeAll(() => {
+  scanBundledLocalProviders()
+})
 
 beforeEach(() => {
   clearLocalReachabilityCache()

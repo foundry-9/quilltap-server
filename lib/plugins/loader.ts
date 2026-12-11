@@ -713,6 +713,7 @@ async function performLoad(load: Promise<PluginInitializationResult>): Promise<P
         source: e.source,
         packageName: e.packageName,
       })),
+      localProviderNames: scanResult.localProviderNames,
     });
 
     const stats = pluginRegistry.getStats();

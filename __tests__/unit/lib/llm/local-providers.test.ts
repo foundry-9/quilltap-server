@@ -11,6 +11,7 @@ import { getApiKeyForCheapLLMSelection } from '@/lib/services/api-key.service'
 import { getRepositories } from '@/lib/repositories/factory'
 import { getDefaultBaseUrl } from '@/lib/plugins/provider-validation'
 import type { ConnectionProfile } from '@/lib/schemas/types'
+import { scanBundledLocalProviders } from '../../../helpers/bundled-local-providers'
 
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(),
@@ -38,6 +39,12 @@ function profile(id: string, provider: string, extra: Partial<ConnectionProfile>
     ...extra,
   } as unknown as ConnectionProfile
 }
+
+// Which providers run locally is read from the scanned plugin manifests;
+// this file scans none, so it is told what the bundled ones declare.
+beforeAll(() => {
+  scanBundledLocalProviders()
+})
 
 describe('isLocalProvider', () => {
   it.each(['OLLAMA', 'LLAMA_CPP', 'llama_cpp'])('counts %s as local', (provider) => {

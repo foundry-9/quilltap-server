@@ -107,7 +107,7 @@ For plugins with `LLM_PROVIDER`, `EMBEDDING_PROVIDER` or `IMAGE_PROVIDER`.
 | `requiresApiKey` | boolean | no | `true` | A provider with `false` is called with `''` as its key. |
 | `acceptsApiKey` | boolean | no | follows `requiresApiKey` | For a provider that may hold a key but does not need one (a self-hosted gateway). |
 | `requiresBaseUrl` | boolean | no | `false` | |
-| `runsLocally` | boolean | no | `false` | The provider runs on the user's own machine (Ollama, llama.cpp): free, slower, serving whatever model is loaded. Declare it for such a provider. As of 4.17 the host still decides "local" from its own list of provider names (`lib/llm/local-providers.ts`) and does not read this field yet. |
+| `runsLocally` | boolean | no | `false` | The provider runs on the user's own machine (Ollama, llama.cpp): free, slower, serving whatever model is loaded. Declare it for such a provider. The host reads it from the manifest of every installed plugin at the plugin scan, whether the plugin is switched on or not, and it is the only thing that makes a provider local (`isLocalProvider`, `lib/llm/local-providers.ts`); the host keeps no list of its own. |
 | `maxOutputTokens` | positive integer | no | | The most `max_tokens` the provider accepts on any model. The plugin clamps to it, and a startup check warns about connection profiles set above it. Omit when there is no single ceiling. |
 | `apiKeyLabel` | string | no | `"API Key"` | 1-100 characters. |
 | `baseUrlLabel` | string | no | `"Base URL"` | 1-100 characters. |

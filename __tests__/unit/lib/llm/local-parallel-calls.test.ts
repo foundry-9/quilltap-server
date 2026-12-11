@@ -14,6 +14,7 @@ import {
   warnIfParallelCallsOnLocal,
 } from '@/lib/llm/local-parallel-calls'
 import type { ConnectionProfile } from '@/lib/schemas/types'
+import { scanBundledLocalProviders } from '../../../helpers/bundled-local-providers'
 
 jest.mock('@/lib/logger', () => ({
   logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
@@ -44,6 +45,12 @@ function profile(id: string, provider: string, over: Partial<ConnectionProfile> 
 }
 
 const local = (id: string) => ({ isLocal: true, provider: 'OLLAMA', modelName: 'llama', connectionProfileId: id })
+
+// Which providers run locally is read from the scanned plugin manifests;
+// this file scans none, so it is told what the bundled ones declare.
+beforeAll(() => {
+  scanBundledLocalProviders()
+})
 
 beforeEach(() => {
   warn.mockClear()

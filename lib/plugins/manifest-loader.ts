@@ -60,6 +60,15 @@ export interface PluginLoadError {
 export interface PluginScanResult {
   plugins: LoadedPlugin[];
   errors: PluginLoadError[];
+  /**
+   * The `providerConfig.providerName` of every manifest the scan read whose
+   * `providerConfig.runsLocally` is true: the plugins listed in `plugins`,
+   * and also those the site configuration leaves out and those refused by
+   * their contract stamp after their manifest was read. The source of
+   * `lib/plugins/provider-locality.ts`. Absent, the plugin registry takes it
+   * from `plugins`.
+   */
+  localProviderNames?: string[];
 }
 
 // ============================================================================
@@ -163,7 +172,12 @@ async function readPackageJson(pluginPath: string): Promise<PackageJsonShape | n
 /** A manifest read and judged: the form the host holds, and what it declared. */
 export type ManifestReadResult =
   | { success: true; manifest: PluginManifest; capabilities: PluginCapability[] }
-  | { success: false; error: string; details?: unknown };
+  /**
+   * `manifest` is set when the manifest passed the contract's schema and was
+   * refused by its contract stamp: it was read, and what it declares about
+   * itself (whether its provider runs locally) still holds.
+   */
+  | { success: false; error: string; details?: unknown; manifest?: PluginManifest };
 
 /** The name and stamp fields of raw manifest data, for `assessContract`. */
 function contractStampOf(data: unknown): ContractStampSource {
@@ -203,7 +217,7 @@ export function readManifestData(data: unknown, source: PluginSource): ManifestR
       contract: result.data.contract,
       sdkVersion: result.data.sdkVersion,
     });
-    return { success: false, error: assessment.message, details: { code: assessment.code } };
+    return { success: false, error: assessment.message, details: { code: assessment.code }, manifest: result.data };
   }
   return { success: true, manifest: result.data, capabilities: [...result.data.capabilities] };
 }
@@ -349,6 +363,20 @@ export async function scanPlugins(): Promise<PluginScanResult> {
   const result: PluginScanResult = {
     plugins: [],
     errors: [],
+    localProviderNames: [],
+  };
+
+  // Where a provider's models run is the manifest's own statement: it is
+  // noted for every manifest read, before the site filter, so a plugin left
+  // out or refused after its manifest was read still answers.
+  const noteLocality = (manifest: PluginManifest | undefined) => {
+    const config = manifest?.providerConfig;
+    if (!config?.runsLocally || !config.providerName) return;
+    result.localProviderNames!.push(config.providerName);
+    logger.debug('Plugin manifest declares a local provider', {
+      plugin: manifest!.name,
+      provider: config.providerName,
+    });
   };
 
   const scanDirectory = async (folder: PluginFolder) => {
@@ -379,6 +407,8 @@ export async function scanPlugins(): Promise<PluginScanResult> {
         }
 
         const loadResult = await loadPluginManifestSafe(manifestPath, source);
+
+        noteLocality(loadResult.manifest);
 
         if (!loadResult.success) {
           result.errors.push({

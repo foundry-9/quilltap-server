@@ -18,6 +18,7 @@ import type { ConnectionProfile, Provider } from '@/lib/schemas/types'
 import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
 import { getResolvedCheapModel } from '@/lib/llm/cheap-model-resolver'
 import { isLocalProfileReachable } from '@/lib/llm/local-reachability'
+import { scanBundledLocalProviders } from '../helpers/bundled-local-providers'
 
 // Anthropic names its cheap model at run time; stand in for the cached answer
 jest.mock('@/lib/llm/cheap-model-resolver', () => ({
@@ -55,6 +56,12 @@ function createMockProfile(
     updatedAt: new Date().toISOString(),
   }
 }
+
+// Which providers run locally is read from the scanned plugin manifests;
+// this file scans none, so it is told what the bundled ones declare.
+beforeAll(() => {
+  scanBundledLocalProviders()
+})
 
 describe('Cheap LLM Provider Selection', () => {
   describe('getCheapestModel', () => {

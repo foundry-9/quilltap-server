@@ -32,6 +32,9 @@ import { attachmentMimeTypes, MIME_TYPE_CATEGORIES, profileAcceptsMimeType } fro
 import { profileSupportsMimeType } from '@/lib/llm/connection-profile-utils'
 import type { ConnectionProfile } from '@/lib/schemas/types'
 import { loadBundledProviderPlugins } from '../../../helpers/bundled-provider-plugins'
+import { bundledLocalProviderNames, scanBundledLocalProviders } from '../../../helpers/bundled-local-providers'
+import { setLocalProviders } from '@/lib/plugins/provider-locality'
+import { pluginRegistry } from '@/lib/plugins/registry'
 
 const { createImageProvider } = jest.requireActual<typeof import('@/lib/llm/plugin-factory')>('@/lib/llm/plugin-factory')
 
@@ -40,6 +43,10 @@ const bundled = loadBundledProviderPlugins()
 beforeAll(async () => {
   await providerRegistry.initialize(bundled.providers)
   await searchProviderRegistry.initialize(bundled.searchProviders)
+  // Which providers run locally is read from the scanned plugin manifests;
+  // this file fills the registries without a scan, so it is told what the
+  // bundled manifests declare.
+  scanBundledLocalProviders()
 })
 
 afterAll(async () => {
@@ -153,13 +160,24 @@ describe('runsLocally', () => {
     }
   })
 
-  it('answers by name before plugins load', async () => {
+  it('comes from the scanned manifests, not from which provider plugins are loaded', async () => {
+    // Nothing scanned: nothing is local, Ollama included.
+    setLocalProviders([])
+    expect(providerRunsLocally('OLLAMA')).toBe(false)
+    expect(providerRunsLocally('LLAMA_CPP')).toBe(false)
+
+    // Scanned and declared: local whether or not the plugin's code is in the
+    // provider registry (switched off, or failed to load).
     await providerRegistry.initialize([])
     try {
+      await pluginRegistry.initialize({ plugins: [], errors: [], localProviderNames: bundledLocalProviderNames() })
       expect(providerRunsLocally('OLLAMA')).toBe(true)
+      expect(providerRunsLocally('llama_cpp')).toBe(true)
       expect(providerRunsLocally('OPENAI')).toBe(false)
     } finally {
       await providerRegistry.initialize(bundled.providers)
+      pluginRegistry.reset()
+      scanBundledLocalProviders()
     }
   })
 })

@@ -23,6 +23,7 @@ import { getRepositories, getRepositoriesSafe } from '@/lib/repositories/factory
 import { createMockRepositoryContainer, setupAuthMocks } from '../../../../lib/fixtures/mock-repositories'
 import { loadBundledProviderPlugins } from '../../../../../helpers/bundled-provider-plugins'
 import pinned from '../../../../../fixtures/providers/head-provider-responses.json'
+import { scanBundledLocalProviders } from '../../../../../helpers/bundled-local-providers'
 
 type Entry = Record<string, unknown> & { id: string }
 
@@ -42,6 +43,12 @@ async function listProviders(query = ''): Promise<{ status: number; body: { prov
   const res = await get(GET, `/api/v1/providers${query}`)
   return { status: res.status, body: await res.json() }
 }
+
+// Which providers run locally is read from the scanned plugin manifests;
+// this file scans none, so it is told what the bundled ones declare.
+beforeAll(() => {
+  scanBundledLocalProviders()
+})
 
 beforeAll(async () => {
   const { providers, searchProviders } = loadBundledProviderPlugins()

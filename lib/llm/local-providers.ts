@@ -17,9 +17,12 @@
  * `baseUrlDefault` (`getDefaultBaseUrl`, `lib/plugins/provider-validation.ts`),
  * not restated here.
  *
- * The answer is the provider catalogue's `runsLocally` fact, read from its
- * source (`lib/plugins/provider-locality.ts`) rather than the catalogue module,
- * which sits above the provider registry and so above this module's readers.
+ * The answer is the provider catalogue's `runsLocally` fact — the plugin
+ * manifest's `providerConfig.runsLocally`, read from every installed plugin's
+ * manifest at the plugin scan whether the plugin is switched on or not — taken
+ * from its source (`lib/plugins/provider-locality.ts`) rather than the
+ * catalogue module, which sits above the provider registry and so above this
+ * module's readers.
  *
  * @module llm/local-providers
  */

@@ -12,6 +12,7 @@ import { AbstractRegistry } from './base-registry';
 import type { BaseRegistryState } from './base-registry';
 import type { LoadedPlugin, PluginScanResult, PluginSource } from './manifest-loader';
 import type { PluginCapability } from '@/lib/schemas/plugin-manifest';
+import { listLocalProviders, setLocalProviders } from './provider-locality';
 
 // ============================================================================
 // TYPES
@@ -83,9 +84,34 @@ class PluginRegistry extends AbstractRegistry<PluginRegistryState> {
       });
     }
 
+    // Which providers run locally is read from the manifests the scan read,
+    // whatever became of each plugin (on, off, left out by the site
+    // configuration, refused by its stamp, or failing to load later). The
+    // on/off switch never changes it; the next scan does.
+    setLocalProviders(
+      scanResult.localProviderNames ??
+        scanResult.plugins
+          .map((plugin) => plugin.manifest.providerConfig)
+          .filter((config) => config?.runsLocally === true && !!config.providerName)
+          .map((config) => config!.providerName),
+    );
+    logger.debug('Local providers read from the scanned plugin manifests', {
+      context: this.registryName,
+      providers: listLocalProviders(),
+    });
+
     this.state.initialized = true;
     this.state.lastScanTime = new Date();
     this.state.lastInitTime = this.state.lastScanTime;
+  }
+
+  /**
+   * Forget every plugin, and with them every provider their manifests
+   * declared local.
+   */
+  override reset(): void {
+    super.reset();
+    setLocalProviders([]);
   }
 
   /**

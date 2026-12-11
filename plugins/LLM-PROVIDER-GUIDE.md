@@ -78,7 +78,7 @@ Create `plugins/dist/qtap-plugin-<name>/` with `manifest.json` and `index.ts`; t
 
 Chat, API keys, the provider pickers in the three profile editors, default model lists and attachment support are driven entirely by the manifest and the plugin: the host reads them through the provider catalogue (`lib/plugins/provider-catalogue.ts`), and the browser reads the same facts from `GET /api/v1/providers`. A few places in the host still name providers:
 
-- **A local provider** goes in the host's list in `lib/plugins/provider-locality.ts` (cheap-model routing, the local task deadline, zero pricing) until the host reads `runsLocally` from the manifest.
+- **A local provider** needs nothing in the host: declare `providerConfig.runsLocally: true` in the manifest. The host reads it from the manifest of every installed plugin at the plugin scan, whether the plugin is switched on or not (`lib/plugins/provider-locality.ts`), and it decides cheap-model routing, the local task deadline and zero pricing.
 - **A provider that sends images** declares it in its own `text.attachmentSupport`; the host keeps no copy. A bundled provider is added to the expectations in `__tests__/unit/lib/plugins/provider-catalogue.test.ts`, which holds every bundled plugin's declaration.
 - **An image provider** describes its profile options with `image.getOptionsSchema` (the host keeps no per-provider panel; without a schema the editor shows no options) and its prompt limit with `maxPromptBytes` in `image.getConstraints` (prompt crafting is told that limit, or 4,000 characters without one), and belongs in `__tests__/unit/plugins/image-orientation-contract.test.ts`.
 - **An embedding provider** needs nothing in the host: its picker entry, key and base URL needs come from the plugin.
