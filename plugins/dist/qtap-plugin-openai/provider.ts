@@ -518,6 +518,19 @@ export class OpenAIProvider implements TextProvider {
     }
   }
 
+  /**
+   * The error for a response the provider failed, streamed or not: its
+   * `error.message`, worded as the non-streamed path always has.
+   */
+  private failedResponseError(response: ResponsesResponse, context: string): Error {
+    logger.error('Responses API returned error', {
+      context,
+      code: response.error?.code,
+      message: response.error?.message,
+    });
+    return new Error(`OpenAI API error: ${response.error?.message ?? 'the response failed'}`);
+  }
+
   async sendMessage(params: LLMParams, apiKey: string): Promise<LLMResponse> {
     // The turn's own budget: a caller-supplied one is a ceiling with no
     // retries; without one, five minutes and the SDK's two retries.
@@ -537,12 +550,7 @@ export class OpenAIProvider implements TextProvider {
     const response = await this.createResponse(client, requestParams);
 
     if (response.error) {
-      logger.error('Responses API returned error', {
-        context: 'OpenAIProvider.sendMessage',
-        code: response.error.code,
-        message: response.error.message,
-      });
-      throw new Error(`OpenAI API error: ${response.error.message}`);
+      throw this.failedResponseError(response, 'OpenAIProvider.sendMessage');
     }
 
     return this.buildLLMResponse(response, attachmentResults);
@@ -575,6 +583,10 @@ export class OpenAIProvider implements TextProvider {
         // Cumulative: append delta to accumulator and emit the full string
         streamReasoning += (event as any).delta;
         yield { content: '', done: false, reasoningContent: streamReasoning };
+      } else if (event.type === 'response.failed') {
+        // The provider failed the response mid-stream: the same error the
+        // non-streamed path throws, never an empty done chunk (#542).
+        throw this.failedResponseError(event.response, 'OpenAIProvider.streamMessage');
       } else if (event.type === 'response.completed' || event.type === 'response.incomplete') {
         // An incomplete response (`incomplete_details.reason: 'content_filter'`)
         // ends the stream too, and its reason is the one the host needs.

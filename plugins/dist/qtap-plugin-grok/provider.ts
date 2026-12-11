@@ -368,6 +368,19 @@ export class GrokProvider implements TextProvider {
     });
   }
 
+  /**
+   * The error for a response the provider failed, streamed or not: its
+   * `error.message`, worded as the non-streamed path always has.
+   */
+  private failedResponseError(response: ResponsesResponse, context: string): Error {
+    logger.error('Responses API returned error', {
+      context,
+      code: response.error?.code,
+      message: response.error?.message,
+    });
+    return new Error(`Grok API error: ${response.error?.message ?? 'the response failed'}`);
+  }
+
   async sendMessage(params: LLMParams, apiKey: string): Promise<LLMResponse> {
     if (!apiKey) {
       throw new Error('Grok provider requires an API key');
@@ -430,12 +443,7 @@ export class GrokProvider implements TextProvider {
     const response = await client.responses.create(requestParams);
 
     if (response.error) {
-      logger.error('Responses API returned error', {
-        context: 'GrokProvider.sendMessage',
-        code: response.error.code,
-        message: response.error.message,
-      });
-      throw new Error(`Grok API error: ${response.error.message}`);
+      throw this.failedResponseError(response, 'GrokProvider.sendMessage');
     }
 
     const text = this.extractTextFromResponse(response);
@@ -523,6 +531,10 @@ export class GrokProvider implements TextProvider {
         // DISPLAY ONLY — never re-fed to the model.
         streamReasoning += (event as { delta?: string }).delta ?? '';
         yield { content: '', done: false, reasoningContent: streamReasoning };
+      } else if (event.type === 'response.failed') {
+        // The provider failed the response mid-stream: the same error the
+        // non-streamed path throws, never an empty done chunk (#542).
+        throw this.failedResponseError(event.response, 'GrokProvider.streamMessage');
       } else if (event.type === 'response.completed' || event.type === 'response.incomplete') {
         // An incomplete response ends the stream too, and carries the reason.
         finalResponse = event.response;

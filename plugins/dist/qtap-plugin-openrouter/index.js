@@ -948,7 +948,7 @@ Use a ${params.style} artistic style.`;
   /**
    * Get available image generation models.
    * Dynamically discovers models via the OpenRouter models API by checking
-   * each model's output_modalities for "image" support.
+   * each model's architecture.output_modalities for "image" support.
    * Returns the static list if no API key is provided; with a key, throws on
    * transport failure or an empty result so the caller can fall back to
    * `supportedModels` and label the list as built-in rather than live.
@@ -963,22 +963,16 @@ Use a ${params.style} artistic style.`;
     const models = await listOpenRouterModels(apiKey);
     const imageModels = [];
     for (const model of models) {
-      const outputModalities = model.output_modalities || model.outputModalities;
+      const outputModalities = model.architecture?.output_modalities;
       if (Array.isArray(outputModalities) && outputModalities.includes("image")) {
         imageModels.push(model.id);
-        continue;
-      }
-      const outputModality = model.architecture?.outputModality;
-      if (typeof outputModality === "string" && outputModality.includes("image")) {
-        imageModels.push(model.id);
-        continue;
-      }
-      const genMethods = model.supported_generation_methods;
-      if (Array.isArray(genMethods) && genMethods.includes("image")) {
-        imageModels.push(model.id);
-        continue;
       }
     }
+    logger4.debug("Filtered OpenRouter model list for image output", {
+      context: "OpenRouterImageProvider.getAvailableModels",
+      listed: models.length,
+      imageModels: imageModels.length
+    });
     if (imageModels.length === 0) {
       throw new Error("OpenRouter listed no image-output models for this API key");
     }

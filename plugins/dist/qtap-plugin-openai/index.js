@@ -564,6 +564,18 @@ var OpenAIProvider = class {
       return await client.responses.create(stripPromptCacheControls(requestParams));
     }
   }
+  /**
+   * The error for a response the provider failed, streamed or not: its
+   * `error.message`, worded as the non-streamed path always has.
+   */
+  failedResponseError(response, context) {
+    logger.error("Responses API returned error", {
+      context,
+      code: response.error?.code,
+      message: response.error?.message
+    });
+    return new Error(`OpenAI API error: ${response.error?.message ?? "the response failed"}`);
+  }
   async sendMessage(params, apiKey) {
     const client = (0, import_openai_compatible.openAIClient)({ apiKey, call: { requestTimeoutMs: params.requestTimeoutMs } });
     const { input, instructions, attachmentResults } = this.formatMessagesForResponsesAPI(params.messages);
@@ -574,12 +586,7 @@ var OpenAIProvider = class {
     };
     const response = await this.createResponse(client, requestParams);
     if (response.error) {
-      logger.error("Responses API returned error", {
-        context: "OpenAIProvider.sendMessage",
-        code: response.error.code,
-        message: response.error.message
-      });
-      throw new Error(`OpenAI API error: ${response.error.message}`);
+      throw this.failedResponseError(response, "OpenAIProvider.sendMessage");
     }
     return this.buildLLMResponse(response, attachmentResults);
   }
@@ -603,6 +610,8 @@ var OpenAIProvider = class {
       } else if (event.type === "response.reasoning_summary_text.delta") {
         streamReasoning += event.delta;
         yield { content: "", done: false, reasoningContent: streamReasoning };
+      } else if (event.type === "response.failed") {
+        throw this.failedResponseError(event.response, "OpenAIProvider.streamMessage");
       } else if (event.type === "response.completed" || event.type === "response.incomplete") {
         finalResponse = event.response;
       }

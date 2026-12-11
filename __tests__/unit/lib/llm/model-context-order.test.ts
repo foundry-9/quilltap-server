@@ -172,9 +172,11 @@ describe('the bundled plugins', () => {
   // Names whose window this phase changed, with the rule that moved each.
   it.each([
     // The plugin's own row for the model, where a substring of another row answered before.
-    ['Z_AI', 'glm-4.6v', 65536],
-    ['Z_AI', 'glm-4.6v-flashx', 65536],
-    ['Z_AI', 'glm-4.6v-flash', 65536],
+    // The GLM-4.6V series and GLM-5V-Turbo carry Z.AI's published windows (#626).
+    ['Z_AI', 'glm-4.6v', 131072],
+    ['Z_AI', 'glm-4.6v-flashx', 131072],
+    ['Z_AI', 'glm-4.6v-flash', 131072],
+    ['Z_AI', 'glm-5v-turbo', 200000],
     ['Z_AI', 'glm-4.5v', 65536],
     ['GROK', 'grok-4-1-fast', 2097152],
     // FALLBACK_PRICING's own row, where `o1` answered for `o1-mini` before.

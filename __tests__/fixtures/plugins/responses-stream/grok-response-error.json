@@ -39,21 +39,8 @@
       "maxRetries": 2,
       "quilltapUserAgent": true
     },
-    "chunks": [
-      {
-        "content": "",
-        "done": true,
-        "usage": {
-          "promptTokens": 0,
-          "completionTokens": 0,
-          "totalTokens": 0
-        },
-        "attachmentResults": {
-          "sent": [],
-          "failed": []
-        }
-      }
-    ]
+    "chunks": [],
+    "error": "Grok API error: The archive is closed."
   },
   "send": {
     "requests": [

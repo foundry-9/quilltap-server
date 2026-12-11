@@ -308,6 +308,18 @@ ${textContent}`
       cacheReads: response.usage?.input_tokens_details?.cached_tokens
     });
   }
+  /**
+   * The error for a response the provider failed, streamed or not: its
+   * `error.message`, worded as the non-streamed path always has.
+   */
+  failedResponseError(response, context) {
+    logger.error("Responses API returned error", {
+      context,
+      code: response.error?.code,
+      message: response.error?.message
+    });
+    return new Error(`Grok API error: ${response.error?.message ?? "the response failed"}`);
+  }
   async sendMessage(params, apiKey) {
     if (!apiKey) {
       throw new Error("Grok provider requires an API key");
@@ -348,12 +360,7 @@ ${textContent}`
     }
     const response = await client.responses.create(requestParams);
     if (response.error) {
-      logger.error("Responses API returned error", {
-        context: "GrokProvider.sendMessage",
-        code: response.error.code,
-        message: response.error.message
-      });
-      throw new Error(`Grok API error: ${response.error.message}`);
+      throw this.failedResponseError(response, "GrokProvider.sendMessage");
     }
     const text = this.extractTextFromResponse(response);
     const finishReason = this.getFinishReason(response);
@@ -419,6 +426,8 @@ ${textContent}`
       } else if (event.type === "response.reasoning_summary_text.delta") {
         streamReasoning += event.delta ?? "";
         yield { content: "", done: false, reasoningContent: streamReasoning };
+      } else if (event.type === "response.failed") {
+        throw this.failedResponseError(event.response, "GrokProvider.streamMessage");
       } else if (event.type === "response.completed" || event.type === "response.incomplete") {
         finalResponse = event.response;
       }

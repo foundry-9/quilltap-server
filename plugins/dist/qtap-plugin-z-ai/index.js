@@ -98,7 +98,7 @@ var STATIC_MODELS = [
   {
     id: "glm-4.6v",
     name: "GLM-4.6V (Vision)",
-    contextWindow: 65536,
+    contextWindow: 131072,
     maxOutputTokens: 32768,
     supportsImages: true,
     supportsTools: true
@@ -106,7 +106,7 @@ var STATIC_MODELS = [
   {
     id: "glm-4.6v-flashx",
     name: "GLM-4.6V-FlashX (Vision)",
-    contextWindow: 65536,
+    contextWindow: 131072,
     maxOutputTokens: 32768,
     supportsImages: true,
     supportsTools: true
@@ -114,7 +114,7 @@ var STATIC_MODELS = [
   {
     id: "glm-4.6v-flash",
     name: "GLM-4.6V-Flash (Vision)",
-    contextWindow: 65536,
+    contextWindow: 131072,
     maxOutputTokens: 32768,
     supportsImages: true,
     supportsTools: true
@@ -122,8 +122,8 @@ var STATIC_MODELS = [
   {
     id: "glm-5v-turbo",
     name: "GLM-5V-Turbo (Vision)",
-    contextWindow: 65536,
-    maxOutputTokens: 32768,
+    contextWindow: 2e5,
+    maxOutputTokens: 128e3,
     supportsImages: true,
     supportsTools: true
   },

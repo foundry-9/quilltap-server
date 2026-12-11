@@ -159,20 +159,48 @@ describe('OpenRouterImageProvider', () => {
     return { ok: true, status: 200, json: async () => ({ data }), text: async () => '' }
   }
 
-  it('discovers image models from the model list fetch', async () => {
+  /**
+   * One model as OpenRouter's `GET /models` documents it
+   * (https://openrouter.ai/docs/api-reference/models/get-models): the output
+   * types are `architecture.output_modalities`, an array (#538). No
+   * `/models` answer is recorded in the fixtures; these are built from the
+   * documented model object.
+   */
+  function documentedModel(id: string, inputs: string[], outputs: string[]) {
+    return {
+      id,
+      canonical_slug: id,
+      name: id,
+      created: 1767225600,
+      description: 'An invented model',
+      context_length: 32768,
+      architecture: {
+        modality: `${inputs.join('+')}->${outputs.join('+')}`,
+        input_modalities: inputs,
+        output_modalities: outputs,
+        tokenizer: 'Other',
+        instruct_type: null,
+      },
+      pricing: { prompt: '0.000001', completion: '0.000004', image: '0.00004' },
+      top_provider: { context_length: 32768, max_completion_tokens: 8192, is_moderated: false },
+      per_request_limits: null,
+      supported_parameters: ['max_tokens', 'temperature'],
+    }
+  }
+
+  it('discovers image models from the documented architecture.output_modalities field', async () => {
     // Model discovery reads `GET /models` over a direct, bounded fetch (the
-    // OpenRouter SDK is gone, refactor 4.17 spec 2 Phase 4). The models below
-    // carry the three fields discovery reads, unchanged by the move.
+    // OpenRouter SDK is gone, refactor 4.17 spec 2 Phase 4).
     fetchMock.mockResolvedValue(modelList([
-      { id: 'vendor/paints', output_modalities: ['image'] },
-      { id: 'vendor/talks', output_modalities: ['text'] },
-      { id: 'vendor/draws', architecture: { outputModality: 'image' } },
-      { id: 'vendor/sketches', supported_generation_methods: ['image'] },
+      documentedModel('vendor/paints', ['text', 'image'], ['image', 'text']),
+      documentedModel('vendor/talks', ['text'], ['text']),
+      documentedModel('vendor/sees', ['text', 'image'], ['text']),
+      documentedModel('vendor/draws', ['text'], ['image']),
     ]))
 
     const models = await provider.getAvailableModels(apiKey)
 
-    expect(models).toEqual(['vendor/paints', 'vendor/draws', 'vendor/sketches'])
+    expect(models).toEqual(['vendor/paints', 'vendor/draws'])
     expect(models).not.toEqual(FALLBACK_IMAGE_MODELS)
     expect(fetchMock).toHaveBeenCalledTimes(1)
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
@@ -183,7 +211,10 @@ describe('OpenRouterImageProvider', () => {
   })
 
   it('throws when the API reports no image models, so callers can label the fallback honestly', async () => {
-    fetchMock.mockResolvedValue(modelList([{ id: 'vendor/talks', output_modalities: ['text'] }]))
+    fetchMock.mockResolvedValue(modelList([
+      documentedModel('vendor/talks', ['text'], ['text']),
+      documentedModel('vendor/sees', ['text', 'image'], ['text']),
+    ]))
 
     await expect(provider.getAvailableModels(apiKey)).rejects.toThrow(
       'no image-output models'
