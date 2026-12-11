@@ -16,6 +16,7 @@
   "lib/database/text-compression.ts",
   "lib/doc-edit/qtap-uri.ts",
   "lib/error-utils.ts",
+  "lib/files/atomic-write-core.ts",
   "lib/mount-index/store-names.ts",
   "lib/mount-index/store-ref.ts",
   "lib/mount-index/unique-mount-point-name.ts",
@@ -29,5 +30,6 @@
   "lib/utils/safe-json.ts",
   "lib/utils/safe-regex.ts",
   "lib/utils/semver.ts",
+  "lib/utils/sha256.ts",
   "lib/utils/truncate-text.ts"
 ]

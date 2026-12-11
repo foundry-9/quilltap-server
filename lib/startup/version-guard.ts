@@ -248,7 +248,7 @@ function patchDbKeyFileVersion(filePath: string, version: string, log: ReturnTyp
     }
 
     data.minServerVersion = version;
-    writeDbKeyFile(filePath, data);
+    writeDbKeyFile(filePath, data, log);
 
     log.info('Wrote minServerVersion to .dbkey file', { path: filePath, minServerVersion: version });
   } catch (error) {

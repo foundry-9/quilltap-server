@@ -11,6 +11,9 @@ import { describe, it, expect, jest, beforeEach, afterEach } from '@jest/globals
 // In-memory filesystem store - persists across resetModules since it lives
 // in test scope. Cleared in beforeEach.
 let mockFiles: Record<string, string> = {};
+// Descriptors the mock has handed out, by number: the key file is written
+// atomically (#562), through a temporary file's descriptor and a rename.
+const mockOpenPaths: string[] = [];
 
 // Store original env
 const originalEnv = { ...process.env };
@@ -22,10 +25,33 @@ function createFsMock() {
       if (!(p in mockFiles)) throw new Error(`ENOENT: no such file or directory, open '${p}'`);
       return mockFiles[p];
     }),
-    writeFileSync: jest.fn((p: string, content: string | Buffer) => {
-      mockFiles[p] = typeof content === 'string' ? content : content.toString();
+    writeFileSync: jest.fn((p: string | number, content: string | Buffer) => {
+      const target = typeof p === 'number' ? mockOpenPaths[p] : p;
+      mockFiles[target] = typeof content === 'string' ? content : content.toString();
     }),
     mkdirSync: jest.fn(),
+    lstatSync: jest.fn((p: string) => {
+      if (!(p in mockFiles)) {
+        throw Object.assign(new Error(`ENOENT: no such file or directory, lstat '${p}'`), { code: 'ENOENT' });
+      }
+      // Owned by this process, so the write keeps the owner without a chown.
+      return { isSymbolicLink: () => false, uid: process.geteuid?.(), gid: process.getegid?.() };
+    }),
+    // The write refuses a key file it may not write (rework 2) and sets the
+    // temporary file to exactly 0600 (rework 4).
+    accessSync: jest.fn(),
+    constants: { W_OK: 2 },
+    fchmodSync: jest.fn(),
+    openSync: jest.fn((p: string) => mockOpenPaths.push(p) - 1),
+    fsyncSync: jest.fn(),
+    closeSync: jest.fn(),
+    renameSync: jest.fn((from: string, to: string) => {
+      mockFiles[to] = mockFiles[from];
+      delete mockFiles[from];
+    }),
+    rmSync: jest.fn((p: string) => {
+      delete mockFiles[p];
+    }),
   };
 }
 

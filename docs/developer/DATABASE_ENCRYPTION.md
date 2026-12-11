@@ -114,7 +114,9 @@ The `.dbkey` file is a JSON document containing all cryptographic parameters nee
 
 ### Security Properties
 
-- **File permissions**: Set to `0o600` (owner read/write only).
+- **File permissions**: Set to exactly `0o600` (owner read/write only) by every safe write, whatever the umask or the old mode. The owner is kept: when the existing file's uid/gid differ from the writer's, the temporary file is `fchown`ed to them before the rename. A key file the process may not write (`access W_OK`) is refused, as before.
+- **Atomic writes**: Every write goes through `writeDbKeyFileContent` (`lib/startup/dbkey-file.ts`): a temporary file beside the key file, `fchmod` 0600, flushed, renamed over it, and the folder flushed where the platform allows. A crash or a full disk mid-write leaves the whole old file. A symlinked key file is written through to its target (a relative link read against the real folder that holds it). Hard links, extended attributes and ACLs are not carried across a replacement.
+- **In-place fallback**: where a rename is impossible (an existing key file, and the safe write failed with `EBUSY`, `EXDEV`, `EACCES`, `EPERM` or `EROFS`, or the owner could not be kept: a single-file bind mount, an unwritable folder, a file held open on Windows), the bytes are written in place and flushed, owner and mode unchanged, with a warning that the write was not crash-safe. Never on `ENOSPC`, `EIO` or any other failure.
 - **Opaque design**: The file does not reveal whether a user passphrase was used. The `hasPassphrase` field was intentionally removed to prevent information leakage — an attacker cannot determine whether to attempt cracking a passphrase.
 - **Tamper detection**: The GCM auth tag ensures that any modification to the file (including the ciphertext, IV, or salt) causes decryption to fail.
 - **Fresh random values**: Each encryption operation generates a new random salt and IV, even when re-wrapping with the same passphrase.

@@ -147,10 +147,13 @@ describe('the key file crosses between the server and the CLI', () => {
     await expect(server.provisionDbKey()).resolves.toBe('needs-setup');
   });
 
-  it('both sides strip the legacy hasPassphrase flag and rewrite the file', async () => {
+  it('both sides drop the legacy hasPassphrase flag; only the server rewrites the file', async () => {
     const core = await importCore();
     core.writeDbKeyFile(keyPath(), { ...core.wrapPepper(PEPPER, core.INTERNAL_PASSPHRASE), hasPassphrase: false });
     expect(cliDbKey.readDbKeyFile(tmpDir)).not.toHaveProperty('hasPassphrase');
+    // A CLI read writes nothing (S3.P11 rework 10): the flag stays on disk.
+    expect(JSON.parse(fs.readFileSync(keyPath(), 'utf8'))).toHaveProperty('hasPassphrase');
+    core.readDbKeyFile(keyPath());
     expect(JSON.parse(fs.readFileSync(keyPath(), 'utf8'))).not.toHaveProperty('hasPassphrase');
 
     core.writeDbKeyFile(keyPath(), { ...core.wrapPepper(PEPPER, core.INTERNAL_PASSPHRASE), hasPassphrase: true });

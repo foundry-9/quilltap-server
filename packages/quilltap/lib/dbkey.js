@@ -16,9 +16,31 @@
  * key file loads none of it.
  */
 
+const fs = require('fs');
+
 function core() {
   return require('./cli-core.generated');
 }
+
+/**
+ * What the key file's writes tell the person running the command. One thing
+ * reaches them: a write that had to be made in place, because the key file
+ * cannot be replaced by a rename where it is (a key file bind-mounted on its
+ * own, a folder that cannot be written). The context carries the path and the
+ * system error's code, never the content. It is a warning in the envelope
+ * under `--json` and a line on stderr otherwise.
+ */
+const keyFileLog = {
+  debug() {},
+  info() {},
+  error() {},
+  warn(message, context) {
+    const where = context && context.path
+      ? ` (${context.path}${context.code ? `, ${context.code}` : ''})`
+      : '';
+    require('./cli/output').out().warn('KEY_FILE_WRITE', `${message}${where}`);
+  },
+};
 
 /** What `decryptDbKey` throws when the passphrase or the file is wrong. */
 const UNWRAP_FAILED_MESSAGE =
@@ -35,11 +57,13 @@ function hashPepper(pepper) {
 
 /**
  * Read and parse `<dataDir>/quilltap.dbkey`, returning null when absent and
- * throwing when it cannot be read or parsed. Strips the legacy
- * `hasPassphrase` flag in passing, as the server does.
+ * throwing when it cannot be read or parsed. Drops the legacy
+ * `hasPassphrase` flag from what it returns but never rewrites the file
+ * (`readOnly`): a CLI read writes nothing, and `restore-key` backs the file
+ * up byte for byte.
  */
 function readDbKeyFile(dataDir) {
-  return core().readDbKeyFile(getDbKeyPath(dataDir));
+  return core().readDbKeyFile(getDbKeyPath(dataDir), undefined, { readOnly: true });
 }
 
 /**
@@ -82,9 +106,32 @@ function preserveExtraFields(existing, fresh) {
   return fresh;
 }
 
-/** Write the key file at mode 0600, creating the data directory if needed. */
+/**
+ * Write the key file at mode 0600, creating the data directory if needed.
+ * Atomic: a write cut short leaves the old file whole. Where the file's
+ * place allows no rename it is written in place, and the person is warned.
+ */
 function writeDbKeyFile(dataDir, data) {
-  core().writeDbKeyFile(getDbKeyPath(dataDir), data);
+  core().writeDbKeyFile(getDbKeyPath(dataDir), data, keyFileLog);
+}
+
+/**
+ * Put a backup's bytes back as the key file, byte for byte, through the same
+ * atomic write (mode 0600, folder flushed, a symlink written through). Throws
+ * when the backup cannot be read or the write fails; the backup is never
+ * touched.
+ */
+function putBackDbKeyFile(dataDir, backupPath) {
+  core().writeDbKeyFileContent(getDbKeyPath(dataDir), fs.readFileSync(backupPath), keyFileLog);
+}
+
+/**
+ * Copy the key file's bytes, byte for byte, to `backupPath` through the same
+ * safe write (exactly 0600, flushed, renamed into place), so a copy cut short
+ * leaves no partial backup behind. Throws on a failure.
+ */
+function writeDbKeyBackup(dataDir, backupPath) {
+  core().writeDbKeyFileContent(backupPath, fs.readFileSync(getDbKeyPath(dataDir)), keyFileLog);
 }
 
 module.exports = {
@@ -102,4 +149,6 @@ module.exports = {
   tryDecryptDbKey,
   encryptDbKey,
   writeDbKeyFile,
+  putBackDbKeyFile,
+  writeDbKeyBackup,
 };

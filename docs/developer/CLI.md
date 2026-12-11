@@ -471,7 +471,7 @@ is the one exception and gets the whole environment. `child-process-env.test.js`
 
 And it carries the key file and the archive bundle. `lib/startup/dbkey-file.ts` is the server's own
 `.dbkey` format: `dbKeyPathFor`, `readDbKeyFile` (null when absent, throws on a file it cannot
-parse, strips the legacy `hasPassphrase` flag), `writeDbKeyFile` (mode 0600), `wrapPepper`,
+parse, drops the legacy `hasPassphrase` flag; the CLI's wrapper passes `readOnly`, so a CLI read never rewrites the file), `writeDbKeyFile` (mode 0600, owner kept, atomic through `lib/files/atomic-write-core.ts`, in place with a warning where no rename is possible; `writeDbKeyFileContent` is the one write, which `restore-key` also uses for its backup and to put a backup back), `wrapPepper`,
 `unwrapPepper` (a 16-byte GCM tag and the `pepperHash` check; null on any failure) and
 `rewrapDbKey`, which carries every field outside `KEY_WRAPPER_FIELDS` across. `dbkey.js` keeps the
 CLI's `dataDir` signatures around it, so `db-helpers.loadDbKey`, `instances.verifyPassphrase` and

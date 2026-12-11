@@ -293,7 +293,7 @@ export function setupDbKey(passphrase: string): { pepper: string } {
   const dbKeyPath = getDbKeyPath();
   const fileData = rewrapDbKey(readDbKeyFile(dbKeyPath), pepper, actualPassphrase, log);
 
-  writeDbKeyFile(dbKeyPath, fileData);
+  writeDbKeyFile(dbKeyPath, fileData, log);
 
   // Set in process.env so the app can use it immediately
   process.env.ENCRYPTION_MASTER_PEPPER = pepper;
@@ -421,7 +421,7 @@ export function changePassphrase(
   // logs, mount index) open with the same key, unwrapped from this file alone —
   // see the client modules under lib/database/backends/sqlite/, which each read
   // ENCRYPTION_MASTER_PEPPER rather than a key file of their own.
-  writeDbKeyFile(dbKeyPath, newFileData);
+  writeDbKeyFile(dbKeyPath, newFileData, log);
   log.info('.dbkey file updated with new passphrase', { dbKeyPath });
 
   // Update the cached passphrase state
@@ -462,7 +462,7 @@ export function storeEnvPepperInDbKey(passphrase: string): void {
   const dbKeyPath = getDbKeyPath();
   const fileData = rewrapDbKey(readDbKeyFile(dbKeyPath), pepper, actualPassphrase, log);
 
-  writeDbKeyFile(dbKeyPath, fileData);
+  writeDbKeyFile(dbKeyPath, fileData, log);
 
   global.__quilltapHasUserPassphrase = passphrase.length > 0;
   cacheRuntimePassphrase(actualPassphrase);

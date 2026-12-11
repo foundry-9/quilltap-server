@@ -84,8 +84,9 @@ export {
 // same keys): the CLI's process probe and its other children use it.
 export { CHILD_ENV_WITHHELD_KEYS, withoutWithheldEnv } from '@/lib/process/withheld-env';
 
-// The key file: its path, read, write, wrap and unwrap. The CLI's
-// dbkey.js wraps these with its dataDir signatures.
+// The key file: its path, read, write (atomic, through
+// lib/files/atomic-write-core.ts), wrap and unwrap. The CLI's dbkey.js wraps
+// these with its dataDir signatures.
 export {
   DBKEY_FILENAME,
   INTERNAL_PASSPHRASE,
@@ -97,6 +98,7 @@ export {
   unwrapPepper,
   wrapPepper,
   writeDbKeyFile,
+  writeDbKeyFileContent,
 } from '@/lib/startup/dbkey-file';
 export { hashPepper } from '@/lib/startup/pepper-crypto';
 

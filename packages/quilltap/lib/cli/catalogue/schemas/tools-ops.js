@@ -183,7 +183,7 @@ module.exports = {
         },
       },
       proved: { type: 'boolean' },
-      existing: { enum: ['none', 'same-pepper', 'different-pepper'] },
+      existing: { enum: ['none', 'same-pepper', 'different-pepper', 'damaged'] },
       backupPath: nullableStr,
       passphrase: { enum: ['set', 'none'] },
       registryPassphrase: { enum: ['updated', 'cleared', null] },

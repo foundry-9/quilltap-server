@@ -34,6 +34,10 @@ The key is also stored on disk in a file named `quilltap.dbkey`, in the `data/` 
 - If you move or copy your data to another computer, copy `quilltap.dbkey` with it. Without the key file (or the key itself), the databases cannot be opened.
 - The file sits in `data/`, next to the databases, not in the folder above. A copy command aimed one level too high can appear to succeed while copying nothing useful.
 - If you find a `quilltap-llm-logs.dbkey` next to it, that is a leftover from an older version. Nothing reads it, and it is safe to delete.
+- Quilltap replaces the key file whole whenever it writes it, so a crash or a full disk during the write leaves the old file as it was. A hidden file named like `.quilltap.dbkey.<long id>.qtwrite` next to it is left over from a write that was cut off. Nothing reads it, and it is safe to delete.
+- After a write, the key file can be read and written only by its owner (permissions 0600 on macOS and Linux), and it keeps the owner it had. A key file you have made read-only is not changed: the write fails, as it always has.
+- Where the key file cannot be replaced (for example a key file mounted into a Docker container on its own, or a `data/` folder Quilltap cannot write to), Quilltap writes it in place as before, keeps its permissions, and logs a warning that the write was not protected against a crash. The command-line tool prints the same warning.
+- If `quilltap.dbkey` is a symbolic link, Quilltap writes to the file it points to and leaves the link in place. Hard links, extended attributes and access-control lists on the key file are not kept when it is replaced.
 - Backups made with Backup & Restore do not include the key file. See the Backup & Restore page.
 - If you start Quilltap with the `ENCRYPTION_MASTER_PEPPER` environment variable set to the key (common with Docker), Quilltap checks it against the key file and uses it. A value that does not match the key file stops startup.
 
@@ -68,7 +72,7 @@ If you kept the recovery key from setup, you lose nothing. The `.dbkey` file onl
 3. Paste the recovery key at the hidden prompt. You can also set the `ENCRYPTION_MASTER_PEPPER` environment variable first.
 4. Enter a new passphrase to protect the rebuilt file, or leave it blank for none.
 
-Before it writes anything, the command tries your key on every encrypted database it finds and lists which ones open. If a database does not open, the command stops. This is deliberate: a key file holding the wrong key is worse than none, because Quilltap would report your healthy database as corrupt. An existing key file is set aside as `quilltap.dbkey.bak-<timestamp>`.
+Before it writes anything, the command tries your key on every encrypted database it finds and lists which ones open. If a database does not open, the command stops. This is deliberate: a key file holding the wrong key is worse than none, because Quilltap would report your healthy database as corrupt. An existing key file is set aside as `quilltap.dbkey.bak-<timestamp>`, even one that is damaged and cannot be read.
 
 One limit: archived-character bundles are tied to the passphrase, not to the key. If you rebuild with a different passphrase than the one in force when a character was archived, that bundle still needs the old one. If you still remember your passphrase, change it from the **Encryption Passphrase** card instead, which rewrites every bundle.
 

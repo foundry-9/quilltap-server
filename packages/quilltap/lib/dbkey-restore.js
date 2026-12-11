@@ -34,6 +34,8 @@ const {
   encryptDbKey,
   preserveExtraFields,
   writeDbKeyFile,
+  putBackDbKeyFile,
+  writeDbKeyBackup,
 } = require('./dbkey');
 const { promptPassphrase, openEncryptedDb, resolveDataDirAndPassphrase } = require('./db-helpers');
 const { acquireWriteLock, releaseWriteLock } = require('./lock-helpers');
@@ -106,13 +108,16 @@ function provePepper(dataDir, pepper) {
   return { proved, results };
 }
 
-/** Back an existing key file up beside itself, returning the backup path. */
+/**
+ * Back an existing key file up beside itself, byte for byte, returning the
+ * backup path. Written through the key file's safe write (exactly 0600,
+ * flushed, renamed into place), so a copy cut short leaves no partial backup.
+ */
 function backupDbKey(dataDir) {
   const dbkeyPath = getDbKeyPath(dataDir);
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const backupPath = `${dbkeyPath}.bak-${stamp}`;
-  fs.copyFileSync(dbkeyPath, backupPath);
-  try { fs.chmodSync(backupPath, 0o600); } catch { /* best effort */ }
+  writeDbKeyBackup(dataDir, backupPath);
   return backupPath;
 }
 
@@ -290,8 +295,25 @@ async function restoreKey(opts) {
       }
     }
 
-    // ---- 3. What is already on disk.
-    const existing = readDbKeyFile(dataDir);
+    // ---- 3. What is already on disk. A key file that is there but cannot be
+    // parsed (a write cut short, a damaged disk) is what this command exists
+    // for: it is kept as a backup, byte for byte, and replaced (#563). One
+    // that cannot be read at all (an fs error: permissions, an I/O error) is
+    // not damaged: stop, naming the path and the system error, and change
+    // nothing. A parse error's message quotes the file's text, so it is
+    // never repeated; an fs error's names only the call and the path.
+    let existing = null;
+    let existingDamaged = false;
+    try {
+      existing = readDbKeyFile(dataDir);
+    } catch (err) {
+      if (err && err.code) {
+        throw new CliError('ERROR', `Could not read the existing .dbkey at ${record.dbkeyPath}: ${err.message}`);
+      }
+      existingDamaged = true;
+      record.existing = 'damaged';
+      o.line('The existing .dbkey cannot be parsed; it will be kept as a backup and replaced.');
+    }
     let replacingDifferentPepper = false;
     if (existing) {
       if (existing.pepperHash === hashPepper(pepper)) {
@@ -316,7 +338,7 @@ async function restoreKey(opts) {
     // ---- 4. The guard: the preview above, then --write, the terminal's
     // "Apply?", --dry-run, or WRITE_REQUIRED.
     if (!opts.write) {
-      o.line(`Would write ${record.dbkeyPath}${existing ? ' (the current file is kept as a timestamped backup)' : ''}.`);
+      o.line(`Would write ${record.dbkeyPath}${existing || existingDamaged ? ' (the current file is kept as a timestamped backup)' : ''}.`);
     }
     if (!(await guard.confirmWrite(record, { writeHint: passphraseGiven(opts) ? null : PASSPHRASE_CHOICE_HINT }))) {
       return guard.dryRun(record);
@@ -346,31 +368,83 @@ async function restoreKey(opts) {
     const effective = newPassphrase.length > 0 ? newPassphrase : INTERNAL_PASSPHRASE;
 
     // ---- 6. Write, then read back and prove the round trip.
+    // The backup is taken before the write; if it cannot be taken, nothing is
+    // written, so the only copy of the old file stays where it is.
     let backupPath = null;
-    if (existing) {
-      backupPath = backupDbKey(dataDir);
+    if (existing || existingDamaged) {
+      try {
+        backupPath = backupDbKey(dataDir);
+      } catch (err) {
+        throw new CliError('ERROR', `Could not keep the existing .dbkey as a backup (${err && err.message ? err.message : String(err)}); nothing was written.`);
+      }
     }
 
     // `minServerVersion` (the Electron shell's version floor) rides along in
     // the same file without belonging to the wrapping — carry it, and anything
     // like it, across the rebuild.
-    writeDbKeyFile(dataDir, preserveExtraFields(existing, encryptDbKey(pepper, effective)));
+    const rebuilt = preserveExtraFields(existing, encryptDbKey(pepper, effective));
+    try {
+      writeDbKeyFile(dataDir, rebuilt);
+    } catch (err) {
+      // A refused write (a key file this process may not write, a full disk)
+      // is reported with the path and the system error, which names the call
+      // and the path only. The backup taken above stays where it is, so the
+      // message names it.
+      throw new CliError(
+        'ERROR',
+        `Could not write the .dbkey at ${getDbKeyPath(dataDir)} (${err && err.message ? err.message : String(err)}).` +
+        (backupPath ? ` The previous key file is kept at ${backupPath}.` : ''),
+      );
+    }
 
-    const written = readDbKeyFile(dataDir);
+    // The read-back is strict: a file that cannot be read back, or does not
+    // unwrap to this pepper, is a failed round trip. A read that throws is
+    // one too; its message is never printed (a parse error quotes the
+    // file's text, and the new file holds a wrapping).
+    let written = null;
+    try {
+      written = readDbKeyFile(dataDir);
+    } catch {
+      written = null;
+    }
     record.backupPath = backupPath;
     record.passphrase = newPassphrase ? 'set' : 'none';
     const roundTrip = written && tryDecryptDbKey(written, effective);
     if (roundTrip !== pepper) {
-      if (backupPath) {
-        fs.copyFileSync(backupPath, getDbKeyPath(dataDir));
+      if (!backupPath) {
+        // No previous file: nothing to put back. Say so, and leave the
+        // unverified file where it is for the operator to inspect.
+        throw new CliError(
+          'ERROR',
+          'Wrote the .dbkey but could not read the pepper back. There was no previous key file to put back; ' +
+          `the unverified file is left at ${getDbKeyPath(dataDir)}.`,
+        );
+      }
+      // Put the previous file back through the same safe write as the
+      // rebuild, never a copy over the key file in place. The backup is left
+      // where it is either way; if the put-back fails, it is the one copy of
+      // the old key, so the error names it.
+      try {
+        putBackDbKeyFile(dataDir, backupPath);
+      } catch (err) {
+        throw new CliError(
+          'ERROR',
+          'Wrote the .dbkey but could not read the pepper back, and could not put the previous file back ' +
+          `(${err && err.message ? err.message : String(err)}). The previous key file is kept at ${backupPath}.`,
+        );
       }
       throw new CliError('ERROR', 'Wrote the .dbkey but could not read the pepper back — restored the previous file.');
     }
 
     o.line('');
-    o.line(`Wrote ${getDbKeyPath(dataDir)} (mode 0600).`);
+    // 0600 after the safe write; a key file written in place (where its place
+    // allows no rename) keeps the mode it had, so the line reads it back.
+    const writtenMode = (fs.statSync(getDbKeyPath(dataDir)).mode & 0o777).toString(8).padStart(4, '0');
+    o.line(`Wrote ${getDbKeyPath(dataDir)} (mode ${writtenMode}).`);
     if (backupPath) {
-      o.line(`Previous file kept at ${path.basename(backupPath)}.`);
+      o.line(existingDamaged
+        ? `The existing .dbkey could not be parsed and has been kept as ${backupPath}.`
+        : `Previous file kept at ${path.basename(backupPath)}.`);
     }
     o.line(
       newPassphrase

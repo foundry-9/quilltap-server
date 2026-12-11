@@ -157,6 +157,39 @@ function findOwnTtls(code: string): Hit[] {
   return hits
 }
 
+/**
+ * The first argument of a `writeFile` call: a name, or an expression with one
+ * level of parentheses (`path.join(dir, 'x.json')`), up to its comma
+ * (S3.P11 rework 8).
+ */
+const WRITE_TARGET = String.raw`(?:[^,()]|\([^()]*\))+`
+/** §1 row 5: a JSON state file written in place, its body built in the call. */
+const STATE_WRITE_INLINE = new RegExp(String.raw`writeFile(?:Sync)?\(${WRITE_TARGET},\s*(?:\`\$\{)?JSON\.stringify`, 'g')
+/** A name given a `JSON.stringify(…)` body in the file (`const content = JSON.stringify(data)`). */
+const JSON_BODY_NAME = /\b(?:(?:const|let|var)\s+)?([A-Za-z_$][\w$]*)\s*(?::[^=\n]+)?=\s*(?:`\$\{)?JSON\.stringify\(/g
+/** A `writeFile` / `writeFileSync` whose data argument is a bare name. */
+const WRITE_OF_NAME = new RegExp(String.raw`\bwriteFile(?:Sync)?\(\s*${WRITE_TARGET},\s*([A-Za-z_$][\w$]*)\s*[,)]`, 'g')
+
+/**
+ * §1 row 5, widened by refactor-4-17-instance-core.md §6 Phase 11 (#562): the
+ * inline form, and a write whose data is a name the same file gave a
+ * `JSON.stringify(…)` body. A write of any other name (a buffer, a body read
+ * from elsewhere) is not counted: it is not known to be a state file.
+ */
+function findStateFileWrites(code: string): Hit[] {
+  const hits: Hit[] = []
+  for (const m of code.matchAll(STATE_WRITE_INLINE)) {
+    hits.push({ line: lineOf(code, m.index ?? 0), text: snippet(code, m.index ?? 0, m[0].length) })
+  }
+  const jsonBodies = new Set([...code.matchAll(JSON_BODY_NAME)].map((m) => m[1]))
+  for (const m of code.matchAll(WRITE_OF_NAME)) {
+    if (jsonBodies.has(m[1])) {
+      hits.push({ line: lineOf(code, m.index ?? 0), text: snippet(code, m.index ?? 0, m[0].length) })
+    }
+  }
+  return hits.sort((a, b) => a.line - b.line)
+}
+
 // ─── The blocks ──────────────────────────────────────────────────────────────
 
 const BLOCKS: Block[] = [
@@ -286,28 +319,47 @@ const BLOCKS: Block[] = [
   {
     name: 'atomic-write',
     door: 'writeFileAtomic / writeFileAtomicSync (lib/files/atomic-write.ts) for a state file',
-    // §1 row 5: a JSON state file written in place.
-    patterns: [/writeFile(?:Sync)?\([^,]+,\s*(?:`\$\{)?JSON\.stringify/],
-    homes: ['lib/files/atomic-write.ts'],
+    // §1 row 5: a JSON state file written in place, inline or through a
+    // name given a JSON.stringify body (widened for #562).
+    patterns: [],
+    find: findStateFileWrites,
+    homes: ['lib/files/atomic-write-core.ts'],
     // The five reasons of §5.5.
     baseline: {
       'lib/database/backends/sqlite/instance-lock-core.ts': 1, // spec 3 (the instance lock's own temp-then-rename)
       'lib/backup/backup-service.ts': 1, // a backup staging directory
       'lib/themes/convert-images.ts': 2, // one-shot theme conversion output
       'lib/themes/convert-fonts.ts': 1, // one-shot theme conversion output
+      // Seen by the #562 widening: the text of a scaffolded plugin's own
+      // build script (a template string), not a write Quilltap makes.
+      'lib/cli-core/plugins/templates/index.ts': 1,
     },
     catches: [
       'await fs.writeFile(registryPath, JSON.stringify(registry, null, 2))',
       'fs.writeFileSync(file, `${JSON.stringify(state)}\\n`)',
+      // #562: the key file's in-place writes, through a name.
+      'const content = JSON.stringify(data, null, 2);\nfs.writeFileSync(filePath, content, { mode: 0o600 });',
+      'const cleaned = JSON.stringify(raw, null, 2)\nfs.writeFileSync(filePath, cleaned)',
+      'let body: string = JSON.stringify(state)\nawait fs.promises.writeFile(target, body)',
+      // S3.P11 rework 8: a target built with path.join.
+      "const body = JSON.stringify(state)\nfs.writeFileSync(path.join(dir, 'x.json'), body)",
+      "fs.writeFileSync(path.join(dir, 'x.json'), JSON.stringify(state))",
     ],
-    passes: ['await writeFileAtomic(registryPath, JSON.stringify(registry, null, 2))'],
+    passes: [
+      'await writeFileAtomic(registryPath, JSON.stringify(registry, null, 2))',
+      'const body = JSON.stringify(state)\nwriteFileAtomicSync(target, body, { mode: 0o600 })',
+      'fs.writeFileSync(outPath, buffer)',
+      'const meta = JSON.stringify(m)\nfs.writeFileSync(outPath, bytes)',
+    ],
   },
   {
     name: 'atomic-write-temp',
     door: 'writeFileAtomic(target, data, { tempSuffix? }) (lib/files/atomic-write.ts), never a hand-rolled temp-then-rename',
-    // §7: a `.tmp` / `.qtwrite` / DISK_TEMP_SUFFIX temporary name.
+    // §7: a `.tmp` / `.qtwrite` / DISK_TEMP_SUFFIX temporary name. The body
+    // lives in the logger-free core (instance-core §6 Phase 11);
+    // atomic-write.ts only binds the server's logger to it.
     patterns: [/['"`][^'"`\n]*\.(?:tmp|qtwrite)\b[^'"`\n]*['"`]/, /\bDISK_TEMP_SUFFIX\b/],
-    homes: ['lib/files/atomic-write.ts'],
+    homes: ['lib/files/atomic-write-core.ts'],
     allowed: {
       'lib/mount-index/sync/types.ts': 'defines DISK_TEMP_SUFFIX (§7)',
       'lib/mount-index/sync/apply-disk.ts': 'passes DISK_TEMP_SUFFIX to writeFileAtomic as tempSuffix (§5.5)',
@@ -834,7 +886,7 @@ const ERROR_MESSAGE: Block = {
     'lib/file-storage/scanner.ts': 1,
     'lib/file-storage/store-blob.ts': 1,
     'lib/file-storage/watcher.ts': 8,
-    'lib/files/atomic-write.ts': 1,
+    'lib/files/atomic-write-core.ts': 1, // moved with the body from atomic-write.ts (instance-core §6 Phase 11)
     'lib/files/get-file-associations.ts': 1,
     'lib/files/llm-image-budget.ts': 1,
     'lib/files/overwrite-utils.ts': 2,
