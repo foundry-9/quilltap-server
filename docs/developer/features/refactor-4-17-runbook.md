@@ -317,7 +317,7 @@ Neutral work that the ratchet from S10.P2 has kept from growing. S10.P11 follows
 | S10.P5 | The logger's level module and two renames | S10.P3 | n | | 2026-12-11 |
 | S10.P6 | The UI cut, part 1: `lib` stops importing UI | S10.P2 | n | | 2026-12-11 (`open-document-in-chat.ts` carried to S10.P7) |
 | S10.P7 | The UI cut, part 2: shared `app/` files move to `components/` | S10.P6 | n | | 2026-12-11 |
-| S10.P8 | `TabView` gets its views from a map | S10.P7 | n | | |
+| S10.P8 | `TabView` gets its views from a map | S10.P7 | n | | 2026-12-11 |
 | S10.P9 | `lib/services` and the Concierge readers | S10.P2 | n | | |
 | S10.P10 | The start-up trace | S10.P3 | n | | |
 | S10.P11 | The start-up phase table | S10.P10 | n | | |
@@ -479,6 +479,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-11 — S10.P8 landed: `TabView` renders `views[tab.kind](tab)` from a `WorkspaceViewsProvider` (`components/workspace/view-map.tsx`); `app/workspace/views.tsx` builds `WORKSPACE_VIEWS`, typed so a missing or extra kind fails to compile. `appLeaf` 19 → 0, and the ESLint `app/` block lost its `TabView` exception. No existing test edited. Live on V4test: all 27 tab kinds opened and rendered, with no console or server error.
 - 2026-12-11 — S10.P7 landed: 21 files left `app/` for `components/chat/`, `components/chat/hooks/`, `components/characters/` and `components/projects/` (fourteen that `components/` or `lib/` imported, six they imported in turn, and S10.P6's held `open-document-in-chat.ts`, now `lib/hooks/`). `appLeaf` 35 → 19, all of them `TabView`'s view imports for S10.P8; `layer` 238 → 237, the last edge into ui gone. Test edits were path updates only.
 - 2026-12-11 — S10.P6 landed, one move short: the icon registry (`lib/icons/registry.ts`, core), the theme-editor model (`lib/themes/editor-model.ts`, with `ThemePreview`; `ThemeFeatureFlags`, `ThemeDomFeatures` and `THEME_FEATURE_ATTRIBUTES` in `lib/themes/feature-attributes.ts`, `SubsystemOverride` in `lib/themes/types.ts`, so no new edge), the search types (`lib/schemas/search.types.ts`), the three type moves, `usePatchChat` (`lib/hooks/`) and `QueryProvider` (`components/providers/query-provider.tsx`). The chat PATCH schema had already moved in S9.P5. `layer` 251 → 238. Coordinator's ruling: `lib/documents/open-document-in-chat.ts` moves in S10.P7, with `app/salon/[id]/hooks/documentModeApi.ts`, which it imports; moved now, its `appLeaf` line would only be renamed. Not filed: `themes/tools/check-madmans-box-icons.mjs` reports four names missing from the redesign preview, which is the owner's work in progress, outside lint.
 - 2026-12-11 — S10.P5 landed: `lib/logging/level.ts` holds `LogLevel` and `LOG_LEVELS`; the six-file logger cycle and its lazy `parent-channel` dodge left the baseline (`staticCycles` 8 → 7, `lazyCycleDodges` 24 → 23). `lib/images-v2.ts` and `lib/chat-files-v2.ts` are `lib/images.ts` and `lib/chat-files.ts`, with their five tests renamed and seven `jest.mock` paths following; the chat-files module now logs as `chat-files`. Test edits were path updates only.

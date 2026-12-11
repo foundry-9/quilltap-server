@@ -6,6 +6,11 @@
 
 > **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
 
+#### TabView gets its views from a map (S10.P8)
+
+- Internal: `TabView` no longer imports any view. `app/workspace/views.tsx` builds `WORKSPACE_VIEWS`, one renderer per tab kind (typed as a mapped type over `TabKind`, so a kind without a view does not compile; the old switch's `default: return null` is gone), with `CharacterTab` moved beside it. `app/workspace/page.tsx` hands the map to `WorkspaceHost` through `WorkspaceViewsProvider` (`components/workspace/view-map.tsx`), and `TabView` renders `views[tab.kind](tab)`. `components/` and `lib/` now import nothing from `app/`.
+- Internal: `architecture/baseline.json` loses the last 19 `appLeaf` lines (19 → 0), so the generated ESLint block that forbids `@/app/**` outside `app/` ignores only test files.
+
 #### The UI cut, part 2 (S10.P7)
 
 - Internal: `components/` and `lib/` no longer import from `app/`, except `TabView`'s view imports. Moved with `git mv`: the Salon's `types.ts` to `components/chat/types.ts`; `useChatGallery`, `useTerminalMode`, `terminalModeApi`, `useDocumentMode`, `documentModeApi` and `document-saver` to `components/chat/hooks/`; `SaveImageDialog`, `DocumentPickerModal`, `DocumentPane`, `DocumentViewerPane`, `DocumentGutter`, `DocumentChangeTracker`, `DocumentFocusPlugin`, `markdown-source-lines` and `document-editor-kind` to `components/chat/`; the character page's `types.ts` to `components/characters/types.ts` and `useCharacter` and `useCharacterAutosave` to `components/characters/hooks/`; `CreateProjectDialog` to `components/projects/`; `lib/documents/open-document-in-chat.ts` to `lib/hooks/`. Importers, `jest.mock` paths and path-keyed lists in tests and `scripts/check-modal-shell.mjs` follow; no re-exports were left behind.

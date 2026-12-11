@@ -239,27 +239,7 @@
     {"from":"lib/wardrobe/wear-history.ts","to":"lib/api/middleware/enrichment.ts","fromLayer":"domain","toLayer":"api"},
     {"from":"lib/wardrobe/wearable-ref.ts","to":"lib/pascal/placeholders.ts","fromLayer":"domain","toLayer":"orchestration"}
   ],
-  "appLeaf": [
-    {"from":"components/workspace/TabView.tsx","to":"app/about/AboutView.tsx"},
-    {"from":"components/workspace/TabView.tsx","to":"app/aurora/AuroraView.tsx"},
-    {"from":"components/workspace/TabView.tsx","to":"app/aurora/[id]/CharacterPage.tsx"},
-    {"from":"components/workspace/TabView.tsx","to":"app/aurora/new/NewCharacterView.tsx"},
-    {"from":"components/workspace/TabView.tsx","to":"app/calliope/ThemeEditorView.tsx"},
-    {"from":"components/workspace/TabView.tsx","to":"app/calliope/specimens/SpecimenGalleryView.tsx"},
-    {"from":"components/workspace/TabView.tsx","to":"app/custom-tools/CustomToolsView.tsx"},
-    {"from":"components/workspace/TabView.tsx","to":"app/files/FilesView.tsx"},
-    {"from":"components/workspace/TabView.tsx","to":"app/generate-image/GenerateImageView.tsx"},
-    {"from":"components/workspace/TabView.tsx","to":"app/photos/PhotosView.tsx"},
-    {"from":"components/workspace/TabView.tsx","to":"app/profile/ProfileView.tsx"},
-    {"from":"components/workspace/TabView.tsx","to":"app/prospero/ProsperoView.tsx"},
-    {"from":"components/workspace/TabView.tsx","to":"app/salon/SalonListView.tsx"},
-    {"from":"components/workspace/TabView.tsx","to":"app/salon/[id]/SalonView.tsx"},
-    {"from":"components/workspace/TabView.tsx","to":"app/scenarios/ScenariosView.tsx"},
-    {"from":"components/workspace/TabView.tsx","to":"app/scriptorium/ScriptoriumView.tsx"},
-    {"from":"components/workspace/TabView.tsx","to":"app/search-replace/SearchReplaceView.tsx"},
-    {"from":"components/workspace/TabView.tsx","to":"app/settings/SettingsView.tsx"},
-    {"from":"components/workspace/TabView.tsx","to":"app/settings/wizard/SettingsWizardView.tsx"}
-  ],
+  "appLeaf": [],
   "staticCycles": [
     ["components/alert-dialog.tsx","components/prompt-dialog.tsx","components/ui/BaseModal.tsx","lib/alert.tsx"],
     ["components/providers/quick-hide-provider.tsx","components/providers/session-provider.tsx","components/providers/tag-style-provider.tsx","components/providers/theme-provider.tsx","components/providers/theme/ThemeProvider.tsx","components/providers/theme/useSubsystemBackgroundStyle.ts","components/providers/theme/useSubsystemInfo.ts","components/providers/theme/useTheme.ts","components/theme-inspect/InspectProvider.tsx"],
