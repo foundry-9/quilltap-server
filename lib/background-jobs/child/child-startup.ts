@@ -22,6 +22,7 @@
 
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
+import { startupTrace } from '@/lib/startup/startup-trace';
 
 const log = logger.child({ module: 'jobs:child:startup' });
 
@@ -38,6 +39,7 @@ export interface ChildRuntimeSteps {
  * failure is logged and the next step still runs.
  */
 export async function initializeChildRuntime(steps: ChildRuntimeSteps): Promise<void> {
+  startupTrace('connect-databases', log);
   try {
     await steps.initDatabase();
     log.info('Database backend connected in child');
@@ -47,6 +49,7 @@ export async function initializeChildRuntime(steps: ChildRuntimeSteps): Promise<
     });
   }
 
+  startupTrace('load-plugins', log);
   try {
     await steps.initPlugins();
   } catch (err) {

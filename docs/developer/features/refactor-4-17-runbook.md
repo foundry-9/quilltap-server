@@ -319,7 +319,7 @@ Neutral work that the ratchet from S10.P2 has kept from growing. S10.P11 follows
 | S10.P7 | The UI cut, part 2: shared `app/` files move to `components/` | S10.P6 | n | | 2026-12-11 |
 | S10.P8 | `TabView` gets its views from a map | S10.P7 | n | | 2026-12-11 |
 | S10.P9 | `lib/services` and the Concierge readers | S10.P2 | n | | 2026-12-11 |
-| S10.P10 | The start-up trace | S10.P3 | n | | |
+| S10.P10 | The start-up trace | S10.P3 | n | | 2026-12-11 |
 | S10.P11 | The start-up phase table | S10.P10 | n | | |
 | S10.P12 | The repository knot | S10.P2, S8.P8 | n ! | | |
 
@@ -479,6 +479,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-11 — S10.P10 landed: `startupTrace(id)` (`lib/startup/startup-trace.ts`) at the head of each of today's 41 server start-up blocks (two more than the spec's 39: `mark-migrations-settled` from S1.P16 and `settle-legacy-file-references` from S7.P4) and the job child's two steps; nothing else changed. The coordinator made the three recordings S10.P11 must repeat (normal start, locked start then unlock on a throwaway instance, a deliberately failing optional phase); they are in spec 10 §9. No existing test edited. Findings for S10.P11: `daily-db-optimize`'s catch logs at error, not warn; `boot-progress` sets the migrations-pending flag itself; `track-background-settling` also waits on `settle-legacy-file-references`.
 - 2026-12-11 — S10.P9 landed: the Concierge's two readers are `lib/concierge/resolver.ts` and `lib/concierge/chat-override.ts` (domain), with 76 importers updated and no shim; `layer` 237 → 226, the eleven edges the spec measured. One edit under `migrations/`, beyond §6's "no phase touches migrations": `add-chat-concierge-mode.ts`'s import path and a comment, id and body unchanged, accepted by the coordinator as the alternative was a shim. Test edits were path updates only.
 - 2026-12-11 — S10.P8 landed: `TabView` renders `views[tab.kind](tab)` from a `WorkspaceViewsProvider` (`components/workspace/view-map.tsx`); `app/workspace/views.tsx` builds `WORKSPACE_VIEWS`, typed so a missing or extra kind fails to compile. `appLeaf` 19 → 0, and the ESLint `app/` block lost its `TabView` exception. No existing test edited. Live on V4test: all 27 tab kinds opened and rendered, with no console or server error.
 - 2026-12-11 — S10.P7 landed: 21 files left `app/` for `components/chat/`, `components/chat/hooks/`, `components/characters/` and `components/projects/` (fourteen that `components/` or `lib/` imported, six they imported in turn, and S10.P6's held `open-document-in-chat.ts`, now `lib/hooks/`). `appLeaf` 35 → 19, all of them `TabView`'s view imports for S10.P8; `layer` 238 → 237, the last edge into ui gone. Test edits were path updates only.

@@ -46,6 +46,9 @@ async function exitAfterFailedStartup(reason: string): Promise<never> {
 export async function register() {
   // Only run in Node.js runtime (not Edge Runtime)
   if (process.env.NEXT_RUNTIME === 'nodejs') {
+    // Each block below starts with a debug line naming it: the start-up trace.
+    const { startupTrace } = await import('./lib/startup/startup-trace');
+
     // ================================================================
     // PHASE -1: Pre-materialize cloud-evicted data files
     // ================================================================
@@ -57,6 +60,7 @@ export async function register() {
     // it never throws and a stalled download trips a stall guard rather than
     // hanging the boot. The logger isn't imported yet, so failures go to the
     // console; the existing retry-next-restart path is the backstop.
+    startupTrace('materialize-cloud-files');
     if (process.env.SKIP_ENV_VALIDATION !== 'true' &&
         process.env.NEXT_PHASE !== 'phase-production-build') {
       try {
@@ -75,6 +79,7 @@ export async function register() {
     // ================================================================
     // Must run before logger/env imports since those now allow optional pepper.
     // Uses standalone migration logger and file-based .dbkey system.
+    startupTrace('provision-db-key');
     let dbKeyState: string = 'needs-setup';
     if (process.env.SKIP_ENV_VALIDATION !== 'true' &&
         process.env.NEXT_PHASE !== 'phase-production-build') {
@@ -115,6 +120,7 @@ export async function register() {
       (global as any).__quilltapPepperState = dbKeyState;
     }
 
+    startupTrace('boot-progress');
     // Use dynamic import for logger to avoid Edge Runtime issues
     const { logger } = await import('./lib/logger');
     const { startupState } = await import('./lib/startup/startup-state');
@@ -137,6 +143,7 @@ export async function register() {
     }
 
     // If in locked mode, stop here and wait for passphrase via unlock endpoint
+    startupTrace('locked-mode-gate', logger);
     if (startupState.isLockedMode()) {
       startupState.setPhase('locked');
       startupProgress.setCurrent('subsystem:locked');
@@ -158,6 +165,7 @@ export async function register() {
     // ================================================================
     // This check MUST happen before any other initialization to prevent
     // starting with unsupported authentication configuration.
+    startupTrace('enforce-single-user', logger);
     const { enforceSingleUserMode } = await import('./lib/startup/enforce-single-user');
     enforceSingleUserMode();
 
@@ -171,6 +179,7 @@ export async function register() {
       // empty database in the data directory, so stop before anything opens a
       // database file. The thrown error reaches the startup screen through
       // the catch at the bottom.
+      startupTrace('refuse-retired-db-paths', logger);
       const { assertNoRetiredDatabasePathOverrides } = await import('./lib/database/config');
       assertNoRetiredDatabasePathOverrides();
 
@@ -178,6 +187,7 @@ export async function register() {
       // PHASE 0: Migrate Legacy Data Files (before any database access)
       // ================================================================
       // This MUST happen before database initialization to copy the actual database
+      startupTrace('ensure-data-directories', logger);
       const {
         ensureDataDirectoriesExist,
         getPlatform,
@@ -219,6 +229,7 @@ export async function register() {
       // Once claimed, a stop signal or a failure before the backend connects
       // still closes the migration connection and releases the lock: start-up
       // registers a provisional teardown the backend replaces.
+      startupTrace('claim-instance-lock', logger);
       {
         const { claimInstanceLockForStartup } = await import('./lib/startup/instance-lock-conflict');
         if (!(await claimInstanceLockForStartup())) {
@@ -231,6 +242,7 @@ export async function register() {
       }
 
       // On macOS/Windows, check if we need to copy legacy data BEFORE database init
+      startupTrace('copy-legacy-data', logger);
       if (platform === 'darwin' || platform === 'win32') {
         const legacy = getLegacyPaths();
         const newDataDir = getDataDir();
@@ -333,6 +345,7 @@ export async function register() {
       // PHASE -0.5b: DB Encryption Conversion (plaintext → SQLCipher)
       // ================================================================
       // Only runs if: pepper is resolved + DB file exists + DB is plaintext
+      startupTrace('encrypt-databases', logger);
       if (startupState.isPepperResolved() && process.env.ENCRYPTION_MASTER_PEPPER) {
         // Close any existing database connections before encryption conversion.
         // During deferred startup (after passphrase unlock), the pepper-vault
@@ -464,6 +477,7 @@ export async function register() {
       // Prevents an older app version from running against a database
       // that was touched by a newer version (which could have run
       // schema-altering migrations).
+      startupTrace('version-guard', logger);
       {
         const { checkVersionGuard } = await import('./lib/startup/version-guard');
         const versionGuardResult = await checkVersionGuard();
@@ -489,6 +503,7 @@ export async function register() {
       // First launch of each local day: back up (24 h gated, as ever), then
       // VACUUM / ANALYZE / PRAGMA optimize all three databases, exactly as
       // `quilltap db optimize` does. Never fatal.
+      startupTrace('daily-db-optimize', logger);
       try {
         const { runDailyDbOptimize } = await import('./lib/startup/daily-db-optimize');
         await runDailyDbOptimize();
@@ -503,6 +518,7 @@ export async function register() {
       // PHASE 1: Run Migrations FIRST - before anything else
       // ================================================================
       // This ensures data compatibility before any API requests
+      startupTrace('run-migrations', logger);
       startupState.setPhase('migrations');
       startupProgress.setCurrent('subsystem:migrations:start');
 
@@ -554,6 +570,7 @@ export async function register() {
       // ================================================================
       // Hot-reloads can cause embeddings to be written as JSON text instead
       // of Float32 BLOBs. This converts any TEXT embeddings back to BLOBs.
+      startupTrace('repair-text-embeddings', logger);
       try {
         const { repairTextEmbeddings } = await import('./lib/startup/repair-text-embeddings');
         await repairTextEmbeddings();
@@ -567,6 +584,7 @@ export async function register() {
 
       // The database is migrated: the saved plugin on/off choices can be read,
       // and the plugin loader may load plugin modules from here on.
+      startupTrace('mark-migrations-settled', logger);
       startupState.markStartupMigrationsSettled();
 
       // ================================================================
@@ -576,6 +594,7 @@ export async function register() {
       // upgrades from Settings > Plugins > Upgrades). The check waits for the
       // plugin load below, runs in the background without holding startup,
       // and only when an npm-installed plugin exists.
+      startupTrace('plugin-updates', logger);
       startupState.setPhase('plugin-updates');
       startupProgress.setCurrent('subsystem:plugin-updates:start', { prettyLabel: 'Polishing the plugin brass' });
       startupState.markPluginUpdateCheckStarted();
@@ -619,6 +638,7 @@ export async function register() {
       // ================================================================
       // PHASE 2: Initialize Plugins (MongoDB support removed)
       // ================================================================
+      startupTrace('initialize-plugins', logger);
       const { initializePlugins } = await import('./lib/startup/plugin-initialization');
       startupState.setPhase('plugins');
       startupProgress.setCurrent('subsystem:plugins:start');
@@ -643,6 +663,7 @@ export async function register() {
       // ================================================================
       // PHASE 3: Initialize File Storage
       // ================================================================
+      startupTrace('file-storage', logger);
       const { fileStorageManager } = await import('./lib/file-storage/manager');
       startupState.setPhase('file-storage');
       startupProgress.setCurrent('subsystem:file-storage:start');
@@ -656,6 +677,7 @@ export async function register() {
       // Ledgered migrations are never asked again, so this is the one boot
       // step that looks at the mount-index and help-chunks tables. Damage is
       // logged and reported by /api/health; it does not stop the boot.
+      startupTrace('verify-structural-tables', logger);
       try {
         const { verifyStructuralTables } = await import('./lib/startup/verify-structural-tables');
         await verifyStructuralTables();
@@ -674,6 +696,7 @@ export async function register() {
       // and before anything writes: every writer refuses a store marked as
       // mid-conversion (#424), so the seeding and backfills below would be
       // turned away from a store nothing is converting.
+      startupTrace('settle-interrupted-store-work', logger);
       try {
         const { settleInterruptedStoreWork } = await import('./lib/mount-index/store-admin');
         await settleInterruptedStoreWork();
@@ -691,6 +714,7 @@ export async function register() {
       // storage and the structural-table check (3.1), which creates every
       // mount-index table: seeding before them left the sample characters as
       // bare rows whose vault writes failed (no doc_mount_files yet).
+      startupTrace('seed-initial-data', logger);
       startupState.setPhase('seeding');
       startupProgress.setCurrent('subsystem:seeding');
 
@@ -708,6 +732,7 @@ export async function register() {
       // ================================================================
       // PHASE 3.25: Filesystem Reconciliation (after file storage init)
       // ================================================================
+      startupTrace('reconcile-filesystem', logger);
       try {
         const { reconcileFilesystem } = await import('./lib/file-storage/reconciliation');
         await reconcileFilesystem();
@@ -735,6 +760,7 @@ export async function register() {
       // holds the progress screen until both settle (see markBackgroundSettled
       // after Phase 4). Default to resolved so an import failure can't wedge
       // the gate.
+      startupTrace('character-vault-backfill', logger);
       let vaultBackfillSettled: Promise<unknown> = Promise.resolve();
       let mountScanSettled: Promise<unknown> = Promise.resolve();
 
@@ -837,6 +863,7 @@ export async function register() {
       // gate: their scan time is bounded only by the folder, and a store
       // pointed at an iCloud-synced ~/Documents once held the gate for its
       // whole five-minute cap.
+      startupTrace('mount-point-scan', logger);
       try {
         const { scanAllMountPoints } = await import('./lib/mount-index/scan-runner');
         mountScanSettled = scanAllMountPoints({ only: 'database' })
@@ -883,6 +910,7 @@ export async function register() {
       // behind. Read connections keep FKs off, so these sit silent until a
       // backup carries them into a restore that fails with a FK error. Cheap,
       // synchronous, and idempotent; the daily maintenance sweep repeats it.
+      startupTrace('reap-orphaned-store-children', logger);
       try {
         const { getRepositories } = await import('./lib/repositories/factory');
         await getRepositories().docMountFileLinks.sweepOrphanedStoreChildren();
@@ -904,6 +932,7 @@ export async function register() {
       // (pre-Phase 3); this is the self-heal for imports and any project a
       // blocked migration left storeless while its columns still exist.
       // Synchronous so files exist before the first request hits.
+      startupTrace('project-store-backfill', logger);
       try {
         const { backfillProjectStores } = await import('./lib/startup/backfill-project-stores');
         await backfillProjectStores();
@@ -918,6 +947,7 @@ export async function register() {
       // re-pointed the main database; a project's pointer lives in its store,
       // so it is re-pointed here, through the repository, once the stores exist.
       // A no-op once the migration's re-key map has been applied and cleared.
+      startupTrace('rekey-project-roleplay-templates', logger);
       try {
         const { rekeyProjectRoleplayTemplatePointers } = await import('./lib/startup/rekey-project-roleplay-template-pointers');
         await rekeyProjectRoleplayTemplatePointers();
@@ -936,6 +966,7 @@ export async function register() {
       // `Scenarios/` folder exists inside it. Idempotent — steady-state
       // boots are a no-op for healed projects. Synchronous so newly
       // created stores are visible before the first request hits.
+      startupTrace('project-scenarios', logger);
       try {
         const { ensureProjectScenariosForAllProjects } = await import(
           './lib/startup/ensure-project-scenarios'
@@ -957,6 +988,7 @@ export async function register() {
       // store is missing them (imports / a blocked migration), then ensure the
       // official store pointer and the two folders exist. Both idempotent and
       // synchronous so stores are visible before the first request hits.
+      startupTrace('group-store-backfill', logger);
       try {
         const { backfillGroupStores } = await import('./lib/startup/backfill-group-stores');
         await backfillGroupStores();
@@ -966,6 +998,7 @@ export async function register() {
           error: backfillError instanceof Error ? backfillError.message : String(backfillError),
         });
       }
+      startupTrace('group-scenarios', logger);
       try {
         const { ensureGroupScenariosForAllGroups } = await import(
           './lib/startup/ensure-group-scenarios'
@@ -981,6 +1014,7 @@ export async function register() {
       // Companion: ensure the instance-wide "Quilltap General" mount has its
       // Scenarios/ folder. Idempotent and silent when the provisioning
       // migration hasn't run yet (returns null mountPointId).
+      startupTrace('general-scenarios-folder', logger);
       try {
         const { resolveScenarioLocation } = await import('./lib/scenarios/location');
         const { getRepositories } = await import('./lib/repositories/factory');
@@ -996,6 +1030,7 @@ export async function register() {
       // root state.json (the bottom tier of the state cascade). Idempotent and
       // silent when the mount hasn't been provisioned yet; never heals existing
       // content.
+      startupTrace('general-state-file', logger);
       try {
         const { ensureGeneralStateFile } = await import(
           './lib/mount-index/general-state'
@@ -1023,6 +1058,7 @@ export async function register() {
       // After the vault backfills (items live in vaults) and the database-store
       // scan; held inside the UI gate below, so no one is editing while it
       // runs. A no-op once it has recorded `fileReferenceRetarget: "done"`.
+      startupTrace('settle-legacy-file-references', logger);
       const fileReferencesSettled: Promise<unknown> = Promise.allSettled([vaultBackfillSettled, mountScanSettled])
         .then(async () => {
           const { settleLegacyFileReferences } = await import('./lib/startup/settle-legacy-file-references');
@@ -1039,6 +1075,7 @@ export async function register() {
       // ================================================================
       // PHASE 3.5: Start Background Schedulers (non-critical)
       // ================================================================
+      startupTrace('schedulers-and-watchers', logger);
       try {
         const { scheduleCleanup } = await import('./lib/background-jobs/scheduled-cleanup');
         scheduleCleanup();
@@ -1127,6 +1164,7 @@ export async function register() {
       // when the turn fired). Fire-and-forget so a backlog can't delay
       // readiness; a no-op on a healthy instance. Runs every boot because the
       // gap recurs. Enqueued here, after the job processor is available.
+      startupTrace('reconcile-conversation-rendering', logger);
       try {
         const { reconcileConversationRendering } = await import(
           './lib/startup/reconcile-conversation-rendering'
@@ -1154,6 +1192,7 @@ export async function register() {
       // on a healthy instance. Awaited rather than fire-and-forget: it is a
       // no-op in the common case, and a stale index is what the search bar
       // reads the moment the UI is up.
+      startupTrace('reconcile-chat-message-fts', logger);
       try {
         const { reconcileChatMessageFts } = await import(
           './lib/startup/reconcile-chat-message-fts'
@@ -1176,6 +1215,7 @@ export async function register() {
       // chunks. Awaited: it is file reads plus two small queries when nothing
       // changed, and it must finish its writes before Phase 3.7 can enqueue a
       // reindex whose job-child sync would otherwise race it.
+      startupTrace('reconcile-help-docs', logger);
       try {
         const { ensureHelpDocsSynced } = await import('./lib/help/help-doc-sync');
         await ensureHelpDocsSynced();
@@ -1197,6 +1237,7 @@ export async function register() {
       // Fire-and-forget: a large backlog must not delay readiness; a no-op
       // (COUNT-only) on a conforming corpus. Runs every boot because the gap
       // recurs (killed reindexes, restored backups, provider outages).
+      startupTrace('reconcile-embedding-dimensions', logger);
       try {
         const { reconcileEmbeddingDimensions } = await import(
           './lib/startup/reconcile-embedding-dimensions'
@@ -1222,6 +1263,7 @@ export async function register() {
       // fitted before the BUILTIN path stopped embedding anchor lines, or when
       // the corpus has drifted (builtin-tfidf-memory-tuning §6). Fire-and-
       // forget; a no-op on neural defaults and current vocabularies.
+      startupTrace('builtin-refit-check', logger);
       try {
         const { checkBuiltinRefit } = await import('./lib/embedding/builtin-refit-policy');
         void checkBuiltinRefit();
@@ -1235,6 +1277,7 @@ export async function register() {
       // ================================================================
       // PHASE 4: Mark startup complete
       // ================================================================
+      startupTrace('mark-ready', logger);
       startupState.setPhase('complete');
       startupState.markReady();
       startupProgress.setCurrent('subsystem:ready');
@@ -1256,6 +1299,7 @@ export async function register() {
       // the progress screen until then and refresh server-rendered content on
       // release. Bounded by a cap so a hung job can't wedge the gate forever;
       // this never gates request handling (that's `isReady`).
+      startupTrace('track-background-settling', logger);
       const SETTLE_CAP_MS = 5 * 60_000;
       void Promise.race([
         Promise.allSettled([vaultBackfillSettled, mountScanSettled, fileReferencesSettled]),

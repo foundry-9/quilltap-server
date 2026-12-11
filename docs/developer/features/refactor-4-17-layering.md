@@ -1,6 +1,6 @@
 # Refactor 4.17 — Server layering and process state
 
-**Status:** In progress (Phases 1–2 landed 2026-12-07, Phases 3 to 9 on 2026-12-11; Phase 6's last move landed with Phase 7). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Names six layers for the tree and holds them with a ratchet that can only shrink; breaks the 37-file repository / document-store import cycle and detaches the UI from the server code; puts process-wide state, the "am I the job child" question and the start-up sequence each behind one door. Fixes #474 and #475.
+**Status:** In progress (Phases 1–2 landed 2026-12-07, Phases 3 to 10 on 2026-12-11; Phase 6's last move landed with Phase 7). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Names six layers for the tree and holds them with a ratchet that can only shrink; breaks the 37-file repository / document-store import cycle and detaches the UI from the server code; puts process-wide state, the "am I the job child" question and the start-up sequence each behind one door. Fixes #474 and #475.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -491,3 +491,72 @@ Departures:
 - Test edits are import and `jest.mock` paths only, in 44 test files; the two tests of the moved modules moved to `__tests__/unit/lib/concierge/{resolver,chat-override}.test.ts` with their imports and header comments. `scripts/concierge-three-state-test.sh` names the moved tests' paths. Neither moved test was in the typecheck baseline.
 - `rules/concierge-and-images.md` names the new paths and says the readers are a domain and the rest of the Concierge is orchestration; `DDL.md` names the resolver's path. Changelog history and the other specs keep the old paths.
 - No module in the CLI's generated core changed.
+
+### Phase 10 (S10.P10), 2026-12-11
+
+Landed as §6 entry 10 describes. `lib/startup/startup-trace.ts` exports `startupTrace(id, logger?)`: with a logger it logs `Startup trace` at debug with `{ context: 'startup.trace', id }`; without one it prints `[startup] Startup trace: <id>` with `console.debug`, under the logger's own level rule (`LOG_LEVEL`, else info, read at the call), so it shows exactly when the logger would write a debug line. The module imports only `lib/logging/level.ts` (which imports nothing), so it is safe before `provision-db-key`. `instrumentation.ts` loads it with one `await import()` as the first statement under the `NEXT_RUNTIME === 'nodejs'` guard (the edge-safety test allows no value import) and calls it as the first statement of each block, after the block's comments; the logger is passed from `locked-mode-gate` on. `initializeChildRuntime` calls it before each of its two steps with its own child logger. No statement moved and no existing test was edited; `__tests__/unit/lib/startup/startup-trace.test.ts` covers the function.
+
+Re-inventoried on `HEAD`: 41 blocks, §5.7's 39 in §5.7's order plus two added since 2026-12-07. The trace ids, in run order (today's `PHASE` number; `own catch` = the block catches and logs its own error and start-up goes on; `propagate` = outside the main `try`, a throw rejects `register()`; `fail-startup` = inside the main `try` with no catch of its own; `f&f` = starts work it does not await):
+
+1. `materialize-cloud-files` (-1): own catch, `console.warn`; its body never throws.
+2. `provision-db-key` (-0.5a): propagate; the legacy pepper extraction inside has a silent catch.
+3. `boot-progress`: propagate. Changed since §5.7: S1.P16 added `startupState.markStartupMigrationsPending()` between loading the state and `subsystem:booting`.
+4. `locked-mode-gate`: propagate; halts when locked.
+5. `enforce-single-user` (-1): propagate.
+6. `refuse-retired-db-paths` (-0.9): fail-startup.
+7. `ensure-data-directories` (0): fail-startup.
+8. `claim-instance-lock` (0): fail-startup; halts on a conflict.
+9. `copy-legacy-data` (0): fail-startup; the two copies have their own catches, logged at `error`.
+10. `encrypt-databases` (-0.5b): fail-startup; a failed main-database conversion exits the process, the other two warn and go on.
+11. `version-guard` (0.5): fail-startup; halts when blocked.
+12. `daily-db-optimize` (0.75): own catch, logged at **error** ("Daily database optimize failed — continuing startup"), not warn as §5.7's table says.
+13. `run-migrations` (1): fail-startup; exits on failed migrations; stores the version and closes the runner.
+14. `repair-text-embeddings` (1.1): own catch, warn.
+15. `mark-migrations-settled`: **new** (S1.P16): `startupState.markStartupMigrationsSettled()`, two lines between 1.1 and 1.5 with no catch (fail-startup). Its own block rather than the tail of 14 (a one-`try` phase) or the head of 16 (whose progress and state phase the runner would set before it).
+16. `plugin-updates` (1.5): fail-startup for its state and progress lines; the check itself is f&f with its own catch, warn. Changed since §5.7: S1.P1 made it check only, after the plugin load.
+17. `initialize-plugins` (2): fail-startup; a load that reports failure logs at error and goes on.
+18. `file-storage` (3): fail-startup.
+19. `verify-structural-tables` (3.1): own catch, warn.
+20. `settle-interrupted-store-work` (3.12): own catch, warn.
+21. `seed-initial-data` (3.15): own catch, warn (state and progress are set outside the `try`).
+22. `reconcile-filesystem` (3.25): own catch, warn.
+23. `character-vault-backfill` (3.2): f&f chain; own catches, warn.
+24. `mount-point-scan` (3.3): f&f, two passes; own catches, warn.
+25. `reap-orphaned-store-children` (3.3b): own catch, warn.
+26. `project-store-backfill` (3.4a): own catch, warn.
+27. `rekey-project-roleplay-templates`: own catch, warn.
+28. `project-scenarios` (3.4): own catch, warn.
+29. `group-store-backfill` (3.4b): own catch, warn.
+30. `group-scenarios` (3.4b): own catch, warn.
+31. `general-scenarios-folder`: own catch, warn.
+32. `general-state-file`: own catch, warn.
+33. `settle-legacy-file-references` (3.4c): **new** (S7.P4): f&f after 23 and 24 settle; its promise's catch warns ("Error settling legacy file references; it runs again next boot"); no `try`, since nothing in it runs synchronously. `needs` 23, 24.
+34. `schedulers-and-watchers` (3.5): own catch, warn; a throw skips the rest of the block.
+35. `reconcile-conversation-rendering` (3.6): f&f; own catches, warn.
+36. `reconcile-chat-message-fts` (3.65): own catch, warn.
+37. `reconcile-help-docs` (3.66): own catch, warn.
+38. `reconcile-embedding-dimensions` (3.7): f&f; own catches, warn.
+39. `builtin-refit-check` (3.8): f&f; own catch (import only), warn.
+40. `mark-ready` (4): fail-startup.
+41. `track-background-settling` (4.5): fail-startup; f&f, 5-minute cap. Changed since §5.7: S7.P4 added the file-reference settle (33) to what it waits for, so its `needs` gain 33.
+
+The job child: `connect-databases`, then `load-plugins`, each in its own catch logged at error.
+
+Departures:
+
+- Two ids beyond §5.7's 39, `mark-migrations-settled` and `settle-legacy-file-references`, for the blocks added since. Phase 11's frozen list has 41 server phases.
+- The trace's one `import()` is a line §6 entry 10 does not list; the edge-safety test forbids a static import.
+- A trace before the logger is loaded (`materialize-cloud-files`, `provision-db-key`, `boot-progress`) goes to the console only, so it is in `quilltap-stdout.log` / the terminal, not in `combined.log`. After an unlock, `register()` runs again from the top, so the trace repeats from `materialize-cloud-files`.
+
+Findings, for Phase 11:
+
+- `daily-db-optimize`'s `onError` must be `{ level: 'error', … }` to be neutral (item 12).
+- `boot-progress` sets the migrations-pending flag before `subsystem:booting`; the runner cannot set that progress label before the phase has loaded `startupProgress`, so `boot-progress` keeps setting it in its body.
+- The vault-backfill chain's "Chat-document store reconcile failed at boot; rows still open by name" warning carries no `context: 'instrumentation.register'`, so a recording filtered on that context misses it; the same holds after the move unless the field is added (not neutral, so not done here).
+- No setting, file or permission outside the code was found that reaches an optional block's own catch in `instrumentation.ts`. The bodies read (the daily optimize, the plugin update check, the structural check, seeding, the filesystem reconcile, the scans, the project and group backfills, the re-key, the help sync, the embedding reconcile, the refit check) catch and log their own failures, or fall back to an empty read, so those `catch` blocks fire on a failed `import()` or an unexpected database error, which cannot be arranged from outside without breaking the required blocks too. The runner's `warn` path is proved by §7's phase-table test with mocked bodies; a live recording of it needs a temporary `throw` placed at the same point in both builds.
+
+**The three recordings (coordinator, 2026-12-11, on this build).** Each with `LOG_LEVEL=debug`; trace ids from stdout (the first three) and `combined.log` (the rest), progress events from `GET /api/v1/system/startup-status` once `backgroundSettled`, and every log line with `context: 'instrumentation.register'`. The full extracts are kept outside the repository (the coordinator's `.claude/plans/s10-startup-recordings/`); what S10.P11 must repeat is below.
+
+1. **Normal start (V4test).** Trace: the 41 server ids in the order listed above, then the child's `connect-databases`, `load-plugins` once the job child forks. Events: `subsystem:booting`/pending, `migrations:start`, `migrations:complete`, `plugin-updates:start`, `plugins:start`, `file-storage:start`, `seeding`, `reconcile:start`, `reconcile:complete`, `vault-backfill:start`, `mount-index:start`, `project-store-backfill:start`, then the fire-and-forget completions (`mount-index`, `project-store-backfill`, `group-store-backfill` start and complete), `ready`/complete, `vault-backfill:complete`. The completions of fire-and-forget work interleave by timing and are not part of the comparison; the order of the start events is. `instrumentation.register` lines (13): "Server starting - initializing services", "Quilltap data directory configuration", "Phase 0: Ensuring data directories exist", three "Phase -0.5b: pre-encryption copy sweep" (debug), "Running startup migrations", "Migrations completed successfully", "Plugin system initialized successfully", "Background-job processor started at boot" (debug), "Background schedulers and filesystem watchers started", "All services initialized successfully", "Plugin update check complete".
+2. **Locked start, then unlock (a throwaway instance, set up with a passphrase on its first run and started again).** Trace: `materialize-cloud-files`, `provision-db-key`, `boot-progress`, `locked-mode-gate`, and the start halts (events `booting`/pending, `locked`/locked; "Server entering locked mode — passphrase required to proceed"). After the unlock `register()` runs again from `materialize-cloud-files`, and the trace and the `instrumentation.register` lines are recording 1's exactly (events add `unlocking`/locked and `booting`/locked before the migrations; on this instance the update check logs "No npm-installed plugins; skipping the update check" instead). S10.P11 repeats it on a fresh throwaway instance made the same way.
+3. **A failing optional phase (V4test).** A temporary, uncommitted `throw new Error('deliberate optional failure')` at the top of `reconcile-chat-message-fts`'s `try`. Trace and events: recording 1's exactly. `instrumentation.register` lines: recording 1's plus one warn, "Chat message FTS reconciliation failed" (`error: 'deliberate optional failure'`), after "Background schedulers and filesystem watchers started"; start-up carried on to ready. The throw was removed and `instrumentation.ts` restored byte for byte before the commit. S10.P11 puts the same throw at the top of that phase's `run`.
