@@ -10,7 +10,7 @@ export const llmLogs = defineResource({
   summary: 'Logs of the requests sent to LLM providers and their responses',
   routes: {
     '/api/v1/llm-logs': {
-      GET: { default: read('List LLM logs by message, chat, character, type or standalone, paginated', { query: listLlmLogsQuery }) },
+      GET: { default: read('List LLM logs by message, chat, character, type or standalone, paginated', { query: listLlmLogsQuery, response: 'LLMLogListResponse' }) },
     },
     '/api/v1/llm-logs/[id]': {
       GET: { default: read('Get one LLM log') },

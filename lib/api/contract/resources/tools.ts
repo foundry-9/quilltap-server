@@ -10,7 +10,12 @@ export const tools = defineResource({
   summary: 'The LLM tools a chat can enable: built-in and plugin-provided',
   routes: {
     '/api/v1/tools': {
-      GET: { default: read('List built-in and plugin tools, with availability for a chat and parameter schemas on request', { query: listToolsQuery }) },
+      GET: {
+        default: read('List built-in and plugin tools, with availability for a chat and parameter schemas on request', {
+          query: listToolsQuery,
+          response: 'ToolListResponse',
+        }),
+      },
     },
   },
 });

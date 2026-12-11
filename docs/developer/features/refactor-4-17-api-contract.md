@@ -1,6 +1,6 @@
 # Refactor 4.17 — The API's contract as data
 
-**Status:** In progress (Phases 1–2 landed 2026-12-07, Phases 3–6 on 2026-12-08, Phase 7 on 2026-12-11; Phase 8 later). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Every route's verbs and `?action=` names become one registry that the dispatcher, the type checker, a grep-test, the generated reference in `API.md` and a new `GET /api/v1/system/api-schema` all read; an unknown action answers 400 on every verb. Adds a status endpoint that proves which instance a server holds, settles the error body and the one client helper that reads it, and gives shared response types to the endpoints that cross a process boundary. Fixes #521, #522 and #523, and tests #524.
+**Status:** Complete (Phases 1–2 landed 2026-12-07, Phases 3–6 on 2026-12-08, Phases 7 and 8 on 2026-12-11). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Every route's verbs and `?action=` names become one registry that the dispatcher, the type checker, a grep-test, the generated reference in `API.md` and a new `GET /api/v1/system/api-schema` all read; an unknown action answers 400 on every verb. Adds a status endpoint that proves which instance a server holds, settles the error body and the one client helper that reads it, and gives shared response types to the endpoints that cross a process boundary. Fixes #521, #522 and #523, and tests #524.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -636,3 +636,61 @@ The registry now names 38 operations and 34 types.
 Client and server differences found: `ApiKeyListItem` declared `lastUsed: string | null`. A key never used has no `lastUsed`, so the field can be absent. The card shows "Last used" only when the field is set, so it already handled a missing value. The other callers' row types (`ApiKeyRow`, the local `ApiKey`s) need nothing the list does not send.
 
 Tests: none new; `responses.test.ts` covers the name. No test was edited.
+
+### Phase 8 (S9.P8), part 6, 2026-12-11
+
+"The rest": every resource not covered by parts 1–5. That is everything in `resources/` except chats, characters, the three profile kinds, memories, mount-points, system, settings, api-keys and user. Counts were rerun on 2026-12-11 by part 3's method. The Atlas, Disguises, Inventory and Wardrobe families count once per container base-URL builder, as in part 1. Excluded: byte and SSE operations (`files/[id]` `GET` and `?action=thumbnail`, `files/proxy`, the message stream `POST /messages`, `messages/[id]?action=swipe`, `terminals/[id]/stream`) and the server-side URL builders in `lib/`.
+
+The CLI calls four operations here, all in `plugin-server-commands.js` and `plugin-commands.js`: `GET /plugins`, `GET ?action=check-upgrades`, `POST ?action=install` and `POST ?action=reload`. With the client counts, thirteen qualify:
+
+| Operation | CLI | Client sites | Typed |
+|---|---|---|---|
+| `GET /plugins` | yes | 1 | no: the plugin registry's exported state (plugins, stats, errors) |
+| `GET /plugins?action=check-upgrades` | yes | 1 | no: the upgrade check's metadata and failures |
+| `POST /plugins?action=install` | yes | 1 | no: the installed manifest |
+| `POST /plugins?action=reload` | yes | 0 | no: the reload's stats and errors |
+| `DELETE /chat-files/[id]` | | 3 (the image modal, a tool message's image, the photo gallery) | `ChatFileDeletedResponse` |
+| `POST /files?action=upload` | | 3 (the AI Wizard's document, a project upload, the AI import) | `FileUploadedResponse` |
+| `DELETE /files/[id]` | | 3 (the rehydrate dialog's bundle, the file preview ×2) | `FileDeletedResponse` |
+| `POST /images` | | 4 (the AI Wizard, Create NPC, the upload dialog ×2) | `ImageCreatedResponse` |
+| `GET /llm-logs` | | 3 (the Salon, a character's logs, the Tools card) | `LLMLogListResponse` |
+| `DELETE /messages/[id]` | | 4 (`useMessageActions`) | `MessageDeleteResponse` |
+| `GET /scenarios` | | 3 (the General scenarios page, the chat's scenario picker, New Chat) | no: the scenario store's parsed entries (`lib/scenarios`) |
+| `GET /projects/[id]/scenarios` | | 3 (the project page, the chat's scenario picker, New Chat) | no: the same, through the scenario route factory |
+| `GET /tools` | | 4 (the chat and project tool settings, Run Tool, the slash-command menu) | `ToolListResponse` |
+
+Every other operation has two sites or fewer: two each for `GET /groups`, `GET /groups?action=scenarios`, `GET /messages`, `DELETE /images/[id]`, `GET /photos`, the template and provider lists, `GET /tags` and `/tags/[id]`, `ui/search`, `themes/[themeId]?action=tokens`, the terminal list and `kill`, `projects/[id]?action=get-background` and `aesthetic`, and the help-chat routes. One each for the rest.
+
+Typed (seven), each built field by field from `lib/schemas/` entities and primitives:
+
+- **`ChatFileDeletedResponse` and `FileDeletedResponse`** are `{ success: true }`.
+- **`FileUploadedResponse`** is `{ data: StoredFileEntry }`. `StoredFileEntry` is `serializeFileEntry`'s shape over `FileEntry`, and `serializeFileEntry` (`app/api/v1/files/shared.ts`) now declares that return type. The file list `GET` uses it too but is not named, having one site.
+- **`ImageCreatedResponse`** is `{ data: CreatedImage }`, the object both upload branches build. Each branch's `responseData` is annotated, since an unannotated `source: 'import'` widens to `string`.
+- **`LLMLogListResponse`** is `{ logs: LLMLog[], count, total, limit, offset }`.
+- **`MessageDeleteResponse`** is the union of the memory-cascade confirmation and the deletion. The deletion member declares `requiresConfirmation?: never`, so a reader can test the flag on either.
+- **`ToolListResponse`** is `{ tools: AvailableTool[], count }`. `AvailableTool` moved here from `app/api/v1/tools/route.ts`, which now imports it.
+
+Client sites:
+- The three LLM-log readers' `{ logs: LLMLog[] }` became the type.
+- The tool readers' inline shapes became the type, and the slash-command menu's `ToolsResponse` is gone. That menu, Run Tool and the tool-settings dialogs now read one type for `queryKeys.tools.byChat` and `.availability`.
+- `components/tools/tool-settings/types.ts`'s copy of `AvailableTool` is gone; the file re-exports the contract's, so its importers did not change.
+- Run Tool imported `AvailableTool` from the route file, an `app/` import out of `components/`. It now imports from the contract, and the `appLeaf` baseline line for it is deleted. `__tests__/unit/components/chat/RunToolModal.test.tsx` changed its import path to match: the one test edit, an import path only.
+- `useMessageActions` reads its two body-reading deletes as the types.
+- The AI Wizard, Create NPC, the AI import and the project upload read the upload answers as the types; the project upload's own `UploadResponse` is gone, and it keeps `UploadedProjectFile` as its output type.
+
+The registry names 45 operations and 41 types.
+
+Left untyped by the owner's ruling (§8), as the table says: the four plugin operations answer the plugin registry's and the installer's types (`lib/plugins`), and the two scenario lists answer the scenario store's parsed entries.
+
+Client and server differences found: none that change what a reader shows. The deletion sites that read a body before checking `ok` (`useMessageActions`' confirmation probe) read an error body as the answer type until the `ok` check, as they did before.
+
+#### Phase 8 totals
+
+Across the six parts, the registry names 45 operations with 41 shared types:
+
+- **From spec 5:** 15 profile operations name the 12 types its profile kernel wrote.
+- **From this phase:** 30 operations name 29 types it added: 13 in part 1, 3 in part 2, 2 in part 3, 4 in part 4, 1 in part 5 and 7 in part 6.
+- **Left untyped by the owner's ruling:** 28 operations that met the rule but whose body is a type owned above the data layer: 3 in part 1, 4 in part 2, 14 in part 3, 1 in part 4 and 6 in part 6. The CLI calls most of them, and its JavaScript gains nothing from a type. A later spec that moves those types into `lib/schemas/` can name them.
+
+Every named type has one declaration, in `lib/api/contract/responses/`. Its handler builds the body as that type, and its clients read it as that type; client copies of the shapes were deleted or corrected to the server's. No route changed what it sends.
+

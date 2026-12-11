@@ -6,6 +6,7 @@ import { getFileAssociations } from '@/lib/files/get-file-associations';
 import { getRepositories } from '@/lib/repositories/factory';
 import { canGenerateThumbnail, cleanupThumbnails } from '@/lib/files/thumbnail-utils';
 import { badRequest, notFound, serverError, successResponse } from '@/lib/api/responses';
+import type { FileDeletedResponse } from '@/lib/api/contract/responses/files';
 import { dissociateFileFromAll } from '../shared';
 
 export async function handleDeleteFile(
@@ -106,7 +107,7 @@ export async function handleDeleteFile(
       hadStorageKey: !!fileEntry.storageKey,
     });
 
-    return successResponse({ success: true });
+    return successResponse<FileDeletedResponse>({ success: true });
   } catch (error) {
     logger.error('[Files v1] Error deleting file', { fileId }, error instanceof Error ? error : undefined);
     return serverError('Failed to delete file');

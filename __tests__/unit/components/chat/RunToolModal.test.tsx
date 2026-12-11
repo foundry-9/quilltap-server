@@ -48,7 +48,7 @@ jest.mock('@/components/chat/JsonSchemaForm', () => ({
 import RunToolModal from '@/components/chat/RunToolModal'
 import { renderWithQuery } from '../../../helpers/renderWithQuery'
 import { showErrorToast } from '@/lib/toast'
-import type { AvailableTool } from '@/app/api/v1/tools/route'
+import type { AvailableTool } from '@/lib/api/contract/responses/tools'
 
 // Helper to create mock tools
 function createMockTool(overrides: Partial<AvailableTool> = {}): AvailableTool {

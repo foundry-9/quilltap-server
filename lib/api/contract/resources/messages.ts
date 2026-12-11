@@ -54,7 +54,10 @@ export const messages = defineResource({
         default: write("Edit a message's content, optionally regenerating the memories it formed", { input: editMessageSchema }),
       },
       DELETE: {
-        default: destructive('Delete a message or its swipe group, asking first when memories came from it', { query: deleteMessageQuery }),
+        default: destructive('Delete a message or its swipe group, asking first when memories came from it', {
+          query: deleteMessageQuery,
+          response: 'MessageDeleteResponse',
+        }),
       },
     },
   },

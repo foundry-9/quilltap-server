@@ -1501,7 +1501,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `3d9339b516875e67cb9866a9357f4caf3249c246353df67d6053a032f964d4d9`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `7da07aefed29bd6970442c2f518fec42daec13c163121fb369e3b2f2ee7357e4`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -2037,6 +2037,7 @@ Stored files seen as chat attachments: tagging one with a character and deleting
 | DELETE | — | destructive | Delete a chat file and its stored bytes |  | json |
 
 - `POST ?action=tag` body: `tagType` 'CHARACTER', required; `tagId` string, required
+- `DELETE` response: `ChatFileDeletedResponse`
 
 ### `chats`
 
@@ -2443,6 +2444,7 @@ Stored files as file rows: the Files page's view of uploads, project files and t
 | POST | `upload` | write | Upload a file (multipart) to a project or the Uploads store; a same-named file in the folder is overwritten; answers with the stored file's link id |  | json |
 
 - `GET` query: `projectId` string; `folderPath` string; `filter` string; `category` string
+- `POST ?action=upload` response: `FileUploadedResponse`
 
 #### `/api/v1/files/[id]`
 
@@ -2455,6 +2457,7 @@ Stored files as file rows: the Files page's view of uploads, project files and t
 - `GET` query: `download` string
 - `GET ?action=thumbnail` query: `size` string
 - `DELETE` query: `force` string; `dissociate` string
+- `DELETE` response: `FileDeletedResponse`
 
 #### `/api/v1/files/proxy/[...key]`
 
@@ -2762,6 +2765,7 @@ The bundled help documents the Guide shows and searches.
 | POST | `generate` | write | Generate images with an image profile (`profileId`; a connection profile id is a 400) and store them, answering with their link ids; calls the image provider, and the LLM provider to screen the prompt when the Concierge asks |  | json |
 
 - `GET` query: `tagId` string
+- `POST` response: `ImageCreatedResponse`
 
 #### `/api/v1/images/[id]`
 
@@ -2849,6 +2853,7 @@ Logs of the requests sent to LLM providers and their responses.
 | GET | — | read | List LLM logs by message, chat, character, type or standalone, paginated |  | json |
 
 - `GET` query: `messageId` string; `chatId` string; `characterId` string; `type` string; `standalone` string; `includeMessages` string; `limit` string; `offset` string
+- `GET` response: `LLMLogListResponse`
 
 #### `/api/v1/llm-logs/[id]`
 
@@ -2953,6 +2958,7 @@ Salon chat messages: listing, sending, editing, swiping, re-attributing and dele
 - `POST ?action=swipe` query: `stream` string
 - `PUT` body: `content` string, required; `regenerateMemories` boolean
 - `DELETE` query: `memoryAction` string; `skipConfirmation` string
+- `DELETE` response: `MessageDeleteResponse`
 
 ### `model-classes`
 
@@ -3919,6 +3925,7 @@ The LLM tools a chat can enable: built-in and plugin-provided.
 | GET | — | read | List built-in and plugin tools, with availability for a chat and parameter schemas on request |  | json |
 
 - `GET` query: `chatId` string; `includeSchemas` string
+- `GET` response: `ToolListResponse`
 
 ### `ui`
 

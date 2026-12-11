@@ -25,6 +25,7 @@ import MarkdownLexicalEditor from '@/components/markdown-editor/MarkdownLexicalE
 import { Spinner } from '@/components/ui/Spinner'
 import { errorSentence } from '@/lib/api/contract/errors'
 import type { CharacterCreatedResponse } from '@/lib/api/contract/responses/characters'
+import type { ImageCreatedResponse } from '@/lib/api/contract/responses/images'
 
 interface ConnectionProfile {
   id: string
@@ -165,7 +166,7 @@ export default function CreateNPCDialog({
         }
 
         // The upload route answers `{ data: { id, … } }` (#243).
-        const uploadData = (await uploadResponse.json()) as { data?: { id?: string } }
+        const uploadData = (await uploadResponse.json()) as ImageCreatedResponse
         uploadedImageId = uploadData.data?.id ?? null
         if (!uploadedImageId) {
           throw new Error('The avatar upload returned no image id')

@@ -17,6 +17,7 @@ import { NextRequest } from 'next/server';
 import { createContextHandler } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { successResponse, serverError } from '@/lib/api/responses';
+import type { AvailableTool, ToolListResponse } from '@/lib/api/contract/responses/tools';
 import { toolRegistry } from '@/lib/plugins/tool-registry';
 import { loadSavedToolConfigs } from '@/lib/plugins/tool-configs';
 import type { UniversalTool } from '@quilltap/plugin-sdk';
@@ -27,27 +28,6 @@ import {
   toolAvailability,
   type ToolAvailabilityContext,
 } from '@/lib/tools/tool-picker';
-
-export interface AvailableTool {
-  id: string;
-  name: string;
-  description: string;
-  source: 'built-in' | 'plugin';
-  category?: string;
-  pluginName?: string;
-  /** Subgroup identifier within the plugin (e.g., MCP server name) */
-  subgroupId?: string;
-  /** Human-readable subgroup name */
-  subgroupDisplayName?: string;
-  /** Whether the tool is actually available in the current context (only set when chatId provided) */
-  available?: boolean;
-  /** Reason why the tool is unavailable (only set when available is false) */
-  unavailableReason?: string;
-  /** Whether the tool can be invoked directly by the user (false for internal-only tools) */
-  userInvocable?: boolean;
-  /** JSON Schema for the tool's parameters (only included when includeSchemas=true) */
-  parameters?: Record<string, unknown>;
-}
 
 /**
  * GET /api/v1/tools
@@ -291,7 +271,7 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
       });
     }
 
-    return successResponse({
+    return successResponse<ToolListResponse>({
       tools,
       count: tools.length,
     });

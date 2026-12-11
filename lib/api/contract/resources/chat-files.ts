@@ -14,7 +14,7 @@ export const chatFiles = defineResource({
         default: read('Answers 400: an action is required'),
         actions: { tag: write("Tag a chat file with a character", { input: tagSchema }) },
       },
-      DELETE: { default: destructive('Delete a chat file and its stored bytes') },
+      DELETE: { default: destructive('Delete a chat file and its stored bytes', { response: 'ChatFileDeletedResponse' }) },
     },
   },
 });

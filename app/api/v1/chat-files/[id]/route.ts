@@ -12,6 +12,7 @@ import { createContextParamsHandler, type RequestContext } from '@/lib/api/middl
 import { withActionDispatch } from '@/lib/api/middleware/actions';
 import { logger } from '@/lib/logger';
 import { notFound, badRequest, serverError, validationError, successResponse } from '@/lib/api/responses';
+import type { ChatFileDeletedResponse } from '@/lib/api/contract/responses/chat-files';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import { API } from '@/lib/api/contract';
 import { tagSchema } from '@/lib/api/contract/schemas/chat-files';
@@ -165,7 +166,7 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
         return notFound('File');
       }
 
-      return successResponse({ success: true });
+      return successResponse<ChatFileDeletedResponse>({ success: true });
     } catch (error) {
       logger.error(
         'Error deleting file',

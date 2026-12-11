@@ -11,14 +11,25 @@ export const files = defineResource({
   routes: {
     '/api/v1/files': {
       GET: { default: read('List file rows, newest first, filtered by project, folder, category or `filter=general`; each entry\'s `id` is its link id, `fileId` its row id', { query: listFilesQuery }) },
-      POST: { actions: { upload: write('Upload a file (multipart) to a project or the Uploads store; a same-named file in the folder is overwritten; answers with the stored file\'s link id') } },
+      POST: {
+        actions: {
+          upload: write('Upload a file (multipart) to a project or the Uploads store; a same-named file in the folder is overwritten; answers with the stored file\'s link id', {
+            response: 'FileUploadedResponse',
+          }),
+        },
+      },
     },
     '/api/v1/files/[id]': {
       GET: {
         default: read('Serve a stored file\'s bytes by its link id (or a `files.id` from before 4.17); `download=1` makes it an attachment', { returns: 'bytes', query: downloadFileQuery }),
         actions: { thumbnail: read('Serve a WebP thumbnail of an image file by its link id or `files.id`, generating and caching it under that id when needed', { returns: 'bytes', query: thumbnailQuery }) },
       },
-      DELETE: { default: destructive('Delete a file row (named by its link id or `files.id`) and its bytes; refuses a linked file unless `force` or `dissociate` is set', { query: deleteFileQuery }) },
+      DELETE: {
+        default: destructive('Delete a file row (named by its link id or `files.id`) and its bytes; refuses a linked file unless `force` or `dissociate` is set', {
+          query: deleteFileQuery,
+          response: 'FileDeletedResponse',
+        }),
+      },
     },
     '/api/v1/files/proxy/[...key]': {
       GET: { default: read('Serve a file\'s bytes by its storage key; `download=1` makes it an attachment', { returns: 'bytes', query: downloadFileQuery }) },

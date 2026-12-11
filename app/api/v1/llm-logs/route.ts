@@ -18,6 +18,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextHandler } from '@/lib/api/middleware';
 import { successResponse, badRequest, serverError, notFound } from '@/lib/api/responses';
+import type { LLMLogListResponse } from '@/lib/api/contract/responses/llm-logs';
 import { logger } from '@/lib/logger';
 import { readPagination } from '@/lib/api/query-params';
 import type { LLMLogType } from '@/lib/schemas/types';
@@ -89,7 +90,7 @@ export const GET = createContextHandler(async (req, { repos }) => {
       logs = logs.slice(offset, offset + limit);
     }
 
-    return successResponse({
+    return successResponse<LLMLogListResponse>({
       logs,
       count: logs.length,
       total: totalCount,

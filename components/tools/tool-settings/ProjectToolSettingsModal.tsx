@@ -16,6 +16,7 @@ import { BaseModal } from '@/components/ui/BaseModal'
 import { ToolSettingsContent } from './ToolSettingsContent'
 import { useToolSettingsDraft } from './useToolSettingsDraft'
 import type { AvailableTool } from './types'
+import type { ToolListResponse } from '@/lib/api/contract/responses/tools'
 import { errorSentence } from '@/lib/api/contract/errors'
 
 interface ProjectToolSettingsModalProps {
@@ -44,7 +45,7 @@ export function ProjectToolSettingsModal({
   // Fetch available tools via TanStack Query (gated by isOpen)
   const { data: toolsData, isLoading: loading } = useQuery({
     queryKey: queryKeys.tools.all,
-    queryFn: ({ signal }) => apiFetch<{ tools: AvailableTool[] }>('/api/v1/tools', { signal }),
+    queryFn: ({ signal }) => apiFetch<ToolListResponse>('/api/v1/tools', { signal }),
     enabled: isOpen,
   })
 

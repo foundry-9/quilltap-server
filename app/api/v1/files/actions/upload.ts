@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import type { RequestContext } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { badRequest, serverError, successResponse } from '@/lib/api/responses';
+import type { FileUploadedResponse } from '@/lib/api/contract/responses/files';
 import {
   inferMimeType,
   normalizeAndValidateFolderPath,
@@ -68,7 +69,7 @@ export async function handleUploadFile(
       createLogMessage: '[Files v1] File uploaded successfully',
     });
 
-    return successResponse(
+    return successResponse<FileUploadedResponse>(
       {
         data: serializeFileEntry(fileEntry),
       },

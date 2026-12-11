@@ -3,7 +3,8 @@
  * `response` may give (`define.ts`).
  *
  * One file per resource: `profiles.ts` (spec 5's profile kernel),
- * `api-keys.ts`, `characters.ts`, `chats.ts`, `memories.ts`, `mount-points.ts`, `system.ts`. A new shared type is exported from its
+ * `api-keys.ts`, `characters.ts`, `chat-files.ts`, `chats.ts`, `files.ts`, `images.ts`,
+ * `llm-logs.ts`, `memories.ts`, `messages.ts`, `mount-points.ts`, `system.ts`, `tools.ts`. A new shared type is exported from its
  * resource's file and listed in `ResponseTypes` under its own name, so the
  * registry can name it; `__tests__/unit/lib/api/contract/responses.test.ts`
  * holds each registry name to an export of that name here and to no other
@@ -14,18 +15,30 @@
 
 import type * as ApiKeys from './api-keys';
 import type * as Characters from './characters';
+import type * as ChatFiles from './chat-files';
 import type * as Chats from './chats';
+import type * as Files from './files';
+import type * as Images from './images';
+import type * as LlmLogs from './llm-logs';
 import type * as Memories from './memories';
+import type * as Messages from './messages';
 import type * as MountPoints from './mount-points';
 import type * as System from './system';
+import type * as Tools from './tools';
 import type * as Profiles from './profiles';
 
 export type * from './api-keys';
 export type * from './characters';
+export type * from './chat-files';
 export type * from './chats';
+export type * from './files';
+export type * from './images';
+export type * from './llm-logs';
 export type * from './memories';
+export type * from './messages';
 export type * from './mount-points';
 export type * from './system';
+export type * from './tools';
 export type * from './profiles';
 
 /** Every type an operation may name as its `response`, keyed by its own name. */
@@ -71,6 +84,14 @@ export interface ResponseTypes {
   UnlockStateResponse: System.UnlockStateResponse;
   BackgroundJobResponse: System.BackgroundJobResponse;
   AutonomousRoomListResponse: System.AutonomousRoomListResponse;
+  // The rest
+  ChatFileDeletedResponse: ChatFiles.ChatFileDeletedResponse;
+  FileUploadedResponse: Files.FileUploadedResponse;
+  FileDeletedResponse: Files.FileDeletedResponse;
+  ImageCreatedResponse: Images.ImageCreatedResponse;
+  LLMLogListResponse: LlmLogs.LLMLogListResponse;
+  MessageDeleteResponse: Messages.MessageDeleteResponse;
+  ToolListResponse: Tools.ToolListResponse;
 }
 
 /** A name an operation's `response` may give. */

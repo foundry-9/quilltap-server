@@ -15,6 +15,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, dispatchAction } from '@/lib/api/middleware';
 import { badRequest, notFound, serverError, successResponse, created, validationError } from '@/lib/api/responses';
+import type { MessageDeleteResponse } from '@/lib/api/contract/responses/messages';
 import {
   regenerateMessageAsSwipe,
   streamSwipeRegeneration,
@@ -235,7 +236,7 @@ const result = await findMessageInUserChats(repos, messageId);
       const memoryCount = await repos.memories.countBySourceMessageIds(messageIdsToDelete);
 
       // If memories exist and no action specified, return info for confirmation dialog
-      if (memoryCount > 0 && !memoryAction && !skipConfirmation) {return successResponse({
+      if (memoryCount > 0 && !memoryAction && !skipConfirmation) {return successResponse<MessageDeleteResponse>({
           requiresConfirmation: true,
           memoryCount,
           messageIds: messageIdsToDelete,
@@ -280,7 +281,7 @@ const result = await findMessageInUserChats(repos, messageId);
         memoriesDeleted,
       });
 
-      return successResponse({
+      return successResponse<MessageDeleteResponse>({
         success: true,
         memoriesDeleted,
       });

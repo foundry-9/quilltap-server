@@ -4,23 +4,10 @@
  * Shared type definitions for tool settings components.
  */
 
-/**
- * Represents an available tool that can be enabled/disabled
- */
-export interface AvailableTool {
-  id: string
-  name: string
-  description: string
-  source: 'built-in' | 'plugin'
-  category?: string
-  pluginName?: string
-  subgroupId?: string
-  subgroupDisplayName?: string
-  /** Whether the tool is actually available in the current context */
-  available?: boolean
-  /** Reason why the tool is unavailable */
-  unavailableReason?: string
-}
+import type { AvailableTool } from '@/lib/api/contract/responses/tools'
+
+/** One tool as `GET /api/v1/tools` answers it; declared in the API contract. */
+export type { AvailableTool }
 
 /**
  * Hierarchical structure for displaying tool groups

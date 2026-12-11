@@ -10,6 +10,7 @@ import { apiFetch } from '@/lib/query/fetcher'
 import type { MessageEditImpact } from '@/lib/schemas/message-edit-impact.types'
 import type { SwipeState } from './useChatData'
 import { canResendMessage as canResendInTranscript } from './resend-target'
+import type { MessageDeletedResponse, MessageDeleteResponse } from '@/lib/api/contract/responses/messages'
 
 /** The open editor's impact check: in flight, answered, or failed. */
 export interface EditImpactState {
@@ -146,7 +147,8 @@ export function useMessageActions(
 
       if (!res.ok) throw new Error('Failed to delete message')
 
-      const result = await res.json()
+      // With skipConfirmation the server deletes and never asks.
+      const result = (await res.json()) as MessageDeletedResponse
 
       // Remove message from display (handle swipe groups too)
       setMessages(prev => withoutDeleted(prev, messageId))
@@ -248,7 +250,7 @@ export function useMessageActions(
         method: 'DELETE',
       })
 
-      const result = await res.json()
+      const result = (await res.json()) as MessageDeleteResponse
 
       // If confirmation is required (memories exist), show the dialog
       if (result.requiresConfirmation) {

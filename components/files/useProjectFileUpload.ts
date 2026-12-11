@@ -15,6 +15,7 @@ import { useRef, useState, useCallback } from 'react'
 import { safeJsonParse } from '@/lib/fetch-helpers'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { errorSentence } from '@/lib/api/contract/errors'
+import type { FileUploadedResponse } from '@/lib/api/contract/responses/files'
 
 export interface UploadedProjectFile {
   id: string
@@ -30,11 +31,6 @@ interface UseProjectFileUploadOptions {
   projectId: string
   folderPath?: string
   onSuccess?: (files: UploadedProjectFile[]) => void
-}
-
-interface UploadResponse {
-  data?: UploadedProjectFile
-  error?: string
 }
 
 export function useProjectFileUpload({
@@ -75,7 +71,7 @@ export function useProjectFileUpload({
           body: formData,
         })
 
-        const data = await safeJsonParse<UploadResponse>(res)
+        const data = await safeJsonParse<Partial<FileUploadedResponse>>(res)
 
         if (!res.ok || !data.data) {
           throw new Error(errorSentence(data) ?? 'Failed to upload file')

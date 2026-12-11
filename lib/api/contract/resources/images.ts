@@ -13,7 +13,7 @@ export const images = defineResource({
     '/api/v1/images': {
       GET: { default: read('List image files with their tags and usage counts, optionally by tag; each entry\'s `id` is its link id, `fileId` its row id', { query: listImagesQuery }) },
       POST: {
-        default: write('Upload an image (multipart) or import one from a URL (JSON); answers with its link id'),
+        default: write('Upload an image (multipart) or import one from a URL (JSON); answers with its link id', { response: 'ImageCreatedResponse' }),
         actions: {
           generate: write('Generate images with an image profile (`profileId`; a connection profile id is a 400) and store them, answering with their link ids; calls the image provider, and the LLM provider to screen the prompt when the Concierge asks'),
         },

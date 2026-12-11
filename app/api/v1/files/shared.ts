@@ -8,6 +8,7 @@ import { resolveEffectiveFolderPath, normalizeFolderPath, validateFolderPath } f
 import { findAndPrepareOverwrite } from '@/lib/files/overwrite-utils';
 import { logger } from '@/lib/logger';
 import type { FileCategory } from '@/lib/schemas/file.types';
+import type { StoredFileEntry } from '@/lib/api/contract/responses/files';
 
 /**
  * A `files` row as the Files API answers with it. `id` is the stored file's
@@ -17,7 +18,7 @@ import type { FileCategory } from '@/lib/schemas/file.types';
  * before then, through its alias). A row no link holds answers with its row
  * id in both.
  */
-export function serializeFileEntry(file: any, linkId?: string | null) {
+export function serializeFileEntry(file: any, linkId?: string | null): StoredFileEntry {
   const id: string = file.mountLinkId || linkId || file.id;
   return {
     id,

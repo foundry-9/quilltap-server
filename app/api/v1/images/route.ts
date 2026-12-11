@@ -22,6 +22,7 @@ import { getInheritedTags } from '@/lib/files/tag-inheritance';
 import { z } from 'zod';
 import { imageQualitySchema } from '@/lib/image-gen/quality';
 import { successResponse, badRequest, errorResponse, serverError } from '@/lib/api/responses';
+import type { CreatedImage, ImageCreatedResponse } from '@/lib/api/contract/responses/images';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import type { FileCategory, FileSource } from '@/lib/schemas/types';
 import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service';
@@ -623,7 +624,7 @@ async function handleUploadOrImport(request: NextRequest, user: { id: string }, 
     logger.info('[Images v1] Image imported from URL', { imageId: imageData.id, userId: user.id });
 
     // Transform response - use filepath from ImageUploadResult
-    const responseData = {
+    const responseData: CreatedImage = {
       id: imageData.id,
       userId: user.id,
       filename: imageData.filename,
@@ -639,7 +640,7 @@ async function handleUploadOrImport(request: NextRequest, user: { id: string }, 
       tags: tags || [],
     };
 
-    return successResponse({ data: responseData }, 201);
+    return successResponse<ImageCreatedResponse>({ data: responseData }, 201);
   }
 
   // Handle file upload (multipart/form-data)
@@ -679,7 +680,7 @@ async function handleUploadOrImport(request: NextRequest, user: { id: string }, 
     logger.info('[Images v1] Image uploaded', { imageId: imageData.id, userId: user.id });
 
     // Transform response - use filepath from ImageUploadResult
-    const responseData = {
+    const responseData: CreatedImage = {
       id: imageData.id,
       userId: user.id,
       filename: imageData.filename,
@@ -695,7 +696,7 @@ async function handleUploadOrImport(request: NextRequest, user: { id: string }, 
       tags: tags || [],
     };
 
-    return successResponse({ data: responseData }, 201);
+    return successResponse<ImageCreatedResponse>({ data: responseData }, 201);
   }
 
   return badRequest('Invalid content type');

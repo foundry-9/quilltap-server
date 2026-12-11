@@ -16,6 +16,7 @@ import { BaseModal } from '@/components/ui/BaseModal'
 import { ToolSettingsContent } from '@/components/tools/tool-settings'
 import { useToolSettingsDraft } from '@/components/tools/tool-settings/useToolSettingsDraft'
 import type { AvailableTool } from '@/components/tools/tool-settings'
+import type { ToolListResponse } from '@/lib/api/contract/responses/tools'
 
 interface ChatToolSettingsModalProps {
   isOpen: boolean
@@ -43,7 +44,7 @@ export default function ChatToolSettingsModal({
     queryKey: queryKeys.tools.availability(chatId),
     // chatId gives availability for the context-dependent tools.
     queryFn: ({ signal }) =>
-      apiFetch<{ tools?: AvailableTool[] }>(`/api/v1/tools?chatId=${encodeURIComponent(chatId)}`, { signal }),
+      apiFetch<ToolListResponse>(`/api/v1/tools?chatId=${encodeURIComponent(chatId)}`, { signal }),
     select: (data) => data.tools ?? EMPTY_TOOLS,
     enabled: isOpen,
   })

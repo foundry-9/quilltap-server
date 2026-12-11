@@ -22,6 +22,7 @@ import type {
 } from '../types';
 import { pickProfileId } from '@/lib/profiles/pick';
 import { errorSentence } from '@/lib/api/contract/errors';
+import type { FileUploadedResponse } from '@/lib/api/contract/responses/files';
 
 const INITIAL_STEPS: Record<AIImportStepName, StepProgress> = {
   analyzing: { status: 'pending' },
@@ -159,7 +160,7 @@ export function useAIImport() {
         }
 
         newFiles.push({
-          id: data.data.id,
+          id: (data as FileUploadedResponse).data.id,
           name: file.name,
           size: file.size,
         });

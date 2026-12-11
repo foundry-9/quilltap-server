@@ -6,6 +6,13 @@
 
 > **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
 
+#### Typed API responses: the rest (S9.P8, part 6)
+
+- Changed: `GET /api/v1/system/api-schema` and the API.md reference name a response type for seven more operations: `DELETE /api/v1/chat-files/[id]`, `POST /api/v1/files?action=upload`, `DELETE /api/v1/files/[id]`, `POST /api/v1/images`, `GET /api/v1/llm-logs`, `DELETE /api/v1/messages/[id]` and `GET /api/v1/tools`. The registry now names 45 operations with 41 types. Nothing any route sends changed.
+- Internal: new `lib/api/contract/responses/` files `chat-files.ts`, `files.ts`, `images.ts`, `llm-logs.ts`, `messages.ts` and `tools.ts`. `AvailableTool` moved there from the tools route file, so Run Tool no longer imports from `app/` (its baseline line is gone). The handlers build their bodies as the types; client copies (the tool-settings and slash-menu tool shapes, the LLM-log readers' and the project upload's shapes) are gone.
+- Left untyped by the owner's ruling, because the body is a type owned above the data layer: the four plugin operations the CLI calls (`GET /api/v1/plugins`, `?action=check-upgrades`, `?action=install`, `?action=reload`) and the General and project scenario lists.
+- Docs: §9 of `docs/developer/features/refactor-4-17-api-contract.md`, including the Phase 8 totals; the spec's status is complete. The API.md region.
+
 #### Typed API responses: settings (S9.P8, part 5)
 
 - Changed: `GET /api/v1/system/api-schema` and the API.md reference name a response type for `GET /api/v1/api-keys` (`ApiKeyListResponse`). Nothing any route sends changed.

@@ -14,6 +14,8 @@ import type { ConnectionProfile } from '@/lib/schemas/types'
 import type { DescriptionSourceType } from '../types'
 import { Spinner } from '@/components/ui/Spinner'
 import { errorSentence } from '@/lib/api/contract/errors'
+import type { ImageCreatedResponse } from '@/lib/api/contract/responses/images'
+import type { FileUploadedResponse } from '@/lib/api/contract/responses/files'
 
 interface DescriptionSourceStepProps {
   source: DescriptionSourceType
@@ -82,7 +84,8 @@ export function DescriptionSourceStep({
         throw new Error(errorSentence(data) ?? 'Failed to upload image')
       }
 
-      onImageUpload(data.data.id, data.data.url || `/api/v1/files/${data.data.id}`)
+      const created = (data as ImageCreatedResponse).data
+      onImageUpload(created.id, created.url || `/api/v1/files/${created.id}`)
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : 'Failed to upload image')
     } finally {
@@ -121,7 +124,7 @@ export function DescriptionSourceStep({
         throw new Error(errorSentence(data) ?? 'Failed to upload document')
       }
 
-      onDocumentUpload(data.data.id, file.name)
+      onDocumentUpload((data as FileUploadedResponse).data.id, file.name)
     } catch (err) {
       setDocumentUploadError(err instanceof Error ? err.message : 'Failed to upload document')
     } finally {
