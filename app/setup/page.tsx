@@ -6,6 +6,7 @@ import { RecoveryKeyScreen } from '@/components/setup-wizard/RecoveryKeyScreen';
 import type { DbKeyState as ServerDbKeyState } from '@/lib/startup/dbkey';
 import { errorSentence } from '@/lib/api/contract/errors';
 import type { CharacterListResponse } from '@/lib/api/contract/responses/characters';
+import type { UnlockStateResponse } from '@/lib/api/contract/responses/system';
 
 type DbKeyState = ServerDbKeyState | 'loading';
 
@@ -129,7 +130,7 @@ export default function SetupPage() {
     try {
       const res = await fetch('/api/v1/system/unlock');
       const data = await res.json().catch(() => null);
-      const state = data?.state as ServerDbKeyState | undefined;
+      const state = data?.state as UnlockStateResponse['state'] | undefined;
       if (!res.ok || !state) {
         setCheckError(
           errorSentence(data) ??

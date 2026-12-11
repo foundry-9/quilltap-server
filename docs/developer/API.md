@@ -1501,7 +1501,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `05890073617079d0137be637d49e1d6cbd6a8d1c464e94455d05130267d8127d`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `7eb9cdaa15208e2473017fe55a9adac41c49cacd792f9484955991f5aca15f58`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -3590,6 +3590,8 @@ The server itself: start-up, unlock, backup and restore, background jobs, plugin
 |---|---|---|---|---|---|
 | GET | — | read | List every autonomous room with its run state, schedule and budgets |  | json |
 
+- `GET` response: `AutonomousRoomListResponse`
+
 #### `/api/v1/system/backup`
 
 | Verb | Action | Effect | Summary | Agent-only | Returns |
@@ -3674,6 +3676,8 @@ The server itself: start-up, unlock, backup and restore, background jobs, plugin
 | POST | `resume` | write | Resume a paused background job and start the processor |  | json |
 | DELETE | — | destructive | Delete a background job that is not processing |  | json |
 
+- `GET` response: `BackgroundJobResponse`
+
 #### `/api/v1/system/migration-warnings`
 
 | Verb | Action | Effect | Summary | Agent-only | Returns |
@@ -3726,6 +3730,8 @@ The server itself: start-up, unlock, backup and restore, background jobs, plugin
 |---|---|---|---|---|---|
 | GET | — | read | Identify the server: version, uptime, ready and locked, and the instance-lock record it holds |  | json |
 
+- `GET` response: `SystemStatusResponse`
+
 #### `/api/v1/system/tools`
 
 | Verb | Action | Effect | Summary | Agent-only | Returns |
@@ -3764,6 +3770,8 @@ The server itself: start-up, unlock, backup and restore, background jobs, plugin
 | POST | `setup` | write | First-run setup: create the database key under a passphrase and encrypt existing databases |  | json |
 | POST | `store` | write | Store the environment pepper in a .dbkey file under a passphrase |  | json |
 | POST | `unlock` | write | Unlock with the passphrase: reopen after a lock, or resume a start-up waiting for it; throttled |  | json |
+
+- `GET` response: `UnlockStateResponse`
 
 ### `tags`
 

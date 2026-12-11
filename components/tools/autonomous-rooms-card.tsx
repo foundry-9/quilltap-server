@@ -7,40 +7,9 @@ import { queryKeys } from '@/lib/query/keys'
 import { useRealtimeRefetchInterval } from '@/hooks/useRealtime'
 import { useAutonomousRoomAction } from '@/hooks/useAutonomousRoomAction'
 import { EditEnclaveModal } from '@/components/new-chat/EditEnclaveModal'
+import type { AutonomousRoomListResponse, AutonomousRoomRow } from '@/lib/api/contract/responses/system'
 
-interface AutonomousRoom {
-  id: string
-  title: string
-  participants: Array<{
-    id: string
-    type: string
-    characterId: string | null
-    status: string
-  }>
-  runState: 'idle' | 'running' | 'paused' | 'stopped' | 'budgetExhausted' | 'error' | null
-  runStateMessage: string | null
-  currentRunId: string | null
-  runStartedAt: string | null
-  runEndedAt: string | null
-  runPausedAccumMs: number
-  runTurnsConsumed: number
-  runTokensConsumed: number
-  runSpendUSD?: number
-  scheduleCron: string | null
-  scheduleNextRunAt: string | null
-  scheduleLastRunAt: string | null
-  scheduleFreshnessWindowMs: number | null
-  budgetMaxTurns: number | null
-  budgetMaxTokens: number | null
-  budgetMaxWallClockMs: number | null
-  budgetEstimatedSpendCapUSD: number | null
-  runDestructiveToolsAllowed: number
-  runVisibility: string | null
-  createdAt: string
-  updatedAt: string
-}
-
-function badgeClass(state: AutonomousRoom['runState']): string {
+function badgeClass(state: AutonomousRoomRow['runState']): string {
   switch (state) {
     case 'running': return 'qt-badge-autonomous-running'
     case 'idle': return 'qt-badge-autonomous-idle'
@@ -57,7 +26,7 @@ function formatTimestamp(iso: string | null): string {
   try { return new Date(iso).toLocaleString() } catch { return iso }
 }
 
-function summarizeBudget(room: AutonomousRoom): string {
+function summarizeBudget(room: AutonomousRoomRow): string {
   const parts: string[] = []
   if (room.budgetMaxTurns != null) parts.push(`${room.runTurnsConsumed}/${room.budgetMaxTurns} turns`)
   else parts.push(`${room.runTurnsConsumed} turns`)
@@ -82,7 +51,7 @@ const ROOMS_POLL_INTERVAL_MS = 5_000
 export function AutonomousRoomsCard() {
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: queryKeys.system.autonomousRooms,
-    queryFn: ({ signal }) => apiFetch<{ rooms: AutonomousRoom[] }>('/api/v1/system/autonomous-rooms', { signal }),
+    queryFn: ({ signal }) => apiFetch<AutonomousRoomListResponse>('/api/v1/system/autonomous-rooms', { signal }),
     // Same reading as the toolbar badges: pushed by `autonomousRooms`, with
     // the original 5 s cadence held in reserve.
     refetchInterval: useRealtimeRefetchInterval(ROOMS_POLL_INTERVAL_MS),

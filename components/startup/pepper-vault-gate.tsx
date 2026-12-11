@@ -4,6 +4,7 @@ import { useEffect, useState, useRef } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import type { DbKeyState } from '@/lib/startup/dbkey';
 import type { CharacterListResponse } from '@/lib/api/contract/responses/characters';
+import type { UnlockStateResponse } from '@/lib/api/contract/responses/system';
 
 /** Track whether the gate check has succeeded (not just attempted) */
 let gateResolved = false;
@@ -45,7 +46,7 @@ export function PepperVaultGate() {
           return;
         }
 
-        const data = await res.json();
+        const data = (await res.json()) as UnlockStateResponse;
         const state: DbKeyState = data.state;
 
         // Mark as resolved so we don't re-check

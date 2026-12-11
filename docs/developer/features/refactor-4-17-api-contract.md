@@ -576,3 +576,41 @@ Left untyped by the owner's ruling (§8), as the table says: in each case the ha
 Client and server differences found: none. The Workbench's `{ mtime: number }` was a narrower copy of the `PUT` answer and is replaced. `fetchDocumentStore` and `document-store-requests.ts` declare their own types for store records and action results (`DocumentStore`, `ScanResponse`, …); those operations either fall below the rule or are left untyped, so the declarations stay.
 
 Tests: none new; `responses.test.ts` covers the two names. No test was edited.
+
+### Phase 8 (S9.P8), part 4, 2026-12-11
+
+The system batch (`/api/v1/system/…`). Counts were rerun on 2026-12-11 by part 3's method. Excluded: byte, SSE and WebSocket operations (`backup/[id]`, `dynamic-backgrounds?action=image`, `tools?action=export`, `capabilities-report-progress`, `ai-import-stream`, `capabilities-report-get` with `download=true`, `realtime/stream`). Excluded too: `lib/api/middleware/context.ts`'s mention of `startup-status`, which is a server path, not a request.
+
+The CLI calls four operations: `GET status` (`server-client.js`'s identity probe), `GET jobs/[id]` (`docs-commands.js`'s `pollJob`), `GET plugins?action=upgrades` (`plugin-server-commands.js`) and `POST tools?action=export` (bytes). Five qualify:
+
+| Operation | CLI | Client sites | Typed |
+|---|---|---|---|
+| `GET /system/status` | yes | 0 | `SystemStatusResponse` |
+| `GET /system/jobs/[id]` | yes | 1 (the Tasks Queue's job dialog) | `BackgroundJobResponse` |
+| `GET /system/plugins?action=upgrades` | yes | 1 (the plugin update notice) | no: its `check` is the start-up plugin update check, a type the start-up state owns |
+| `GET /system/autonomous-rooms` | | 3 (the Salon list, the room badges, the management card) | `AutonomousRoomListResponse` |
+| `GET /system/unlock` | | 5 (setup, the unlock page, the start-up gate, the auto-lock provider, its settings card) | `UnlockStateResponse` |
+
+Every other operation has two sites or fewer. Two each: `data-dir` `GET`, `tools?action=tasks-queue` and `tools?action=import-execute`. One each for the rest. `GET /system/api-schema` has none and no CLI caller, so it does not qualify and names no response. Had it qualified, `ApiSchema` (exported from `lib/api/contract/index.ts`) could be named through a re-export in `responses/`, which is not a second declaration. Nothing was added for it.
+
+Typed (four):
+
+- **`SystemStatusResponse`** is the route file's unexported `SystemStatusBody`, moved as Phase 4 said it would be. The route still answers with `NextResponse.json<SystemStatusResponse>(body, { headers })`, because it sends `Cache-Control: no-store` and `successResponse` takes no headers.
+- **`UnlockStateResponse`** writes the key state as its four literals. The handler builds the body field by field from `DbKeyState` (`lib/startup/dbkey.ts`), so `tsc` checks the two against each other. A fifth state in `DbKeyState` fails the handler until the contract names it.
+- **`BackgroundJobResponse`** is `{ job: BackgroundJob }` from `lib/schemas/`.
+- **`AutonomousRoomListResponse`** has rows whose fields are typed from `ChatMetadata`. The handler read every run, schedule and budget field through an `unknown` record cast. It now reads them from the chat row itself, the same object, so it sends the same values. That is the one handler change beyond the response type; `projectId` keeps its own guard.
+
+Client sites:
+- **Room readers:** the Salon list's `AutonomousRoomsListResponse`, the badges' and the card's `AutonomousRoom` and `RunState`, and `useAutonomousRoomAction`'s `CachedRoom` are deleted. All four share `queryKeys.system.autonomousRooms`; they now read and patch one type, where they had declared four.
+- **Job dialog:** `FullJobDetail` (`components/tools/tasks-queue/types.ts`) described the job dialog's body as the queue listing's row plus three fields. It is deleted; the dialog and `TaskDetails` take `BackgroundJob`.
+- **Unlock readers:** the auto-lock provider and its settings card (one query key) read `apiFetch<UnlockStateResponse>`. The unlock page and the start-up gate cast the parsed body. Setup types its `state` read from the contract.
+
+The registry now names 37 operations and 33 types.
+
+Client and server differences found:
+
+- `FullJobDetail` declared `typeName` and `estimatedTokens` (queue-listing fields the single-job read never sends). It also limited `status` to five values, where the row can also be `COMPLETED` or `DEAD`. `TaskDetails` reads none of the missing fields, so nothing showed wrong.
+- The management card declared `runSpendUSD` optional; the server always sends it.
+- **A live bug, found and not fixed:** the CLI's `pollJob` (`packages/quilltap/lib/docs-commands.js`, behind `quilltap stores reindex` / `embed --wait`) treats `COMPLETED`, `FAILED` and `CANCELLED` as terminal. The server has no `CANCELLED`. A failed attempt is `FAILED` while retries remain and `DEAD` after the last (`background-jobs.repository.ts`). So the poll stops early on a job that is about to retry, and polls forever on a job that has died. It also reads a `body.data.job` fallback that the server never sends.
+
+Tests: none new; `responses.test.ts` covers the four names, and `system-status.test.ts` holds the status body's six keys unchanged. No test was edited.

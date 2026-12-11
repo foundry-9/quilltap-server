@@ -11,7 +11,8 @@
  * `lock.startedAt` with the lock file it read; both equal means this server
  * holds that lock, `lock: null` means no lock is held yet.
  *
- * The body is exactly these six keys. Nothing else goes in it: no path,
+ * The body is exactly these six keys (`SystemStatusResponse`, in
+ * `lib/api/contract/responses/system.ts`). Nothing else goes in it: no path,
  * hostname, port, or job and migration counts.
  */
 
@@ -22,22 +23,13 @@ import { getInstanceLockOwnership } from '@/lib/database/backends/sqlite/instanc
 import { serverError } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import { createContextFreeHandler } from '@/lib/api/middleware';
+import type { SystemStatusResponse } from '@/lib/api/contract/responses/system';
 
 export const dynamic = 'force-dynamic';
 
-/** The body of `GET /api/v1/system/status`. */
-interface SystemStatusBody {
-  service: 'quilltap';
-  version: string;
-  uptimeSeconds: number;
-  ready: boolean;
-  locked: boolean;
-  lock: { pid: number; startedAt: string } | null;
-}
-
 export const GET = createContextFreeHandler(async () => {
   try {
-    const body: SystemStatusBody = {
+    const body: SystemStatusResponse = {
       service: 'quilltap',
       version: packageJson.version,
       uptimeSeconds: Math.floor(process.uptime()),
@@ -53,7 +45,7 @@ export const GET = createContextFreeHandler(async () => {
       lockHeld: body.lock !== null,
     });
 
-    return NextResponse.json(body, { headers: { 'Cache-Control': 'no-store' } });
+    return NextResponse.json<SystemStatusResponse>(body, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     logger.error(
       'Error getting server status',

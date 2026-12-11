@@ -14,7 +14,8 @@ import { ensureProcessorRunning } from '@/lib/background-jobs';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
-import { notFound, forbidden, badRequest, serverError } from '@/lib/api/responses';
+import { notFound, forbidden, badRequest, serverError, successResponse } from '@/lib/api/responses';
+import type { BackgroundJobResponse } from '@/lib/api/contract/responses/system';
 import { API } from '@/lib/api/contract';
 
 /**
@@ -30,7 +31,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
         return notFound('Job');
       }
 
-      return NextResponse.json({ job });
+      return successResponse<BackgroundJobResponse>({ job });
     } catch (error) {
       const errorMessage = getErrorMessage(error);
       logger.error('[System Jobs v1] Error in GET', { error: errorMessage });

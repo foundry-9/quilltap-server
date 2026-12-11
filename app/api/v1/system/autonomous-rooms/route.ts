@@ -15,6 +15,7 @@ import {
 } from '@/lib/api/middleware';
 import { successResponse, serverError } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
+import type { AutonomousRoomListResponse, AutonomousRoomRow } from '@/lib/api/contract/responses/system';
 
 const HANDLER = 'api.v1.system.autonomous-rooms';
 
@@ -37,7 +38,7 @@ export const GET = createContextHandler(
         if (project) projectNameById.set(projectId, project.name);
       }
 
-      const rooms = autonomousChats.map((c) => {
+      const rooms = autonomousChats.map((c): AutonomousRoomRow => {
         const cAny = c as unknown as Record<string, unknown>;
         const projectId =
           typeof cAny.projectId === 'string' && cAny.projectId.length > 0
@@ -54,25 +55,25 @@ export const GET = createContextHandler(
             characterId: p.characterId ?? null,
             status: p.status,
           })),
-          runState: cAny.runState ?? null,
-          runStateMessage: cAny.runStateMessage ?? null,
-          currentRunId: cAny.currentRunId ?? null,
-          runStartedAt: cAny.runStartedAt ?? null,
-          runEndedAt: cAny.runEndedAt ?? null,
-          runPausedAccumMs: cAny.runPausedAccumMs ?? 0,
-          runTurnsConsumed: cAny.runTurnsConsumed ?? 0,
-          runTokensConsumed: cAny.runTokensConsumed ?? 0,
-          runSpendUSD: cAny.runSpendUSD ?? 0,
-          scheduleCron: cAny.scheduleCron ?? null,
-          scheduleNextRunAt: cAny.scheduleNextRunAt ?? null,
-          scheduleLastRunAt: cAny.scheduleLastRunAt ?? null,
-          scheduleFreshnessWindowMs: cAny.scheduleFreshnessWindowMs ?? null,
-          budgetMaxTurns: cAny.budgetMaxTurns ?? null,
-          budgetMaxTokens: cAny.budgetMaxTokens ?? null,
-          budgetMaxWallClockMs: cAny.budgetMaxWallClockMs ?? null,
-          budgetEstimatedSpendCapUSD: cAny.budgetEstimatedSpendCapUSD ?? null,
-          runDestructiveToolsAllowed: cAny.runDestructiveToolsAllowed ?? 0,
-          runVisibility: cAny.runVisibility ?? null,
+          runState: c.runState ?? null,
+          runStateMessage: c.runStateMessage ?? null,
+          currentRunId: c.currentRunId ?? null,
+          runStartedAt: c.runStartedAt ?? null,
+          runEndedAt: c.runEndedAt ?? null,
+          runPausedAccumMs: c.runPausedAccumMs ?? 0,
+          runTurnsConsumed: c.runTurnsConsumed ?? 0,
+          runTokensConsumed: c.runTokensConsumed ?? 0,
+          runSpendUSD: c.runSpendUSD ?? 0,
+          scheduleCron: c.scheduleCron ?? null,
+          scheduleNextRunAt: c.scheduleNextRunAt ?? null,
+          scheduleLastRunAt: c.scheduleLastRunAt ?? null,
+          scheduleFreshnessWindowMs: c.scheduleFreshnessWindowMs ?? null,
+          budgetMaxTurns: c.budgetMaxTurns ?? null,
+          budgetMaxTokens: c.budgetMaxTokens ?? null,
+          budgetMaxWallClockMs: c.budgetMaxWallClockMs ?? null,
+          budgetEstimatedSpendCapUSD: c.budgetEstimatedSpendCapUSD ?? null,
+          runDestructiveToolsAllowed: c.runDestructiveToolsAllowed ?? 0,
+          runVisibility: c.runVisibility ?? null,
           createdAt: c.createdAt,
           updatedAt: c.updatedAt,
         };
@@ -93,7 +94,7 @@ export const GET = createContextHandler(
         if (aOrder !== bOrder) return aOrder - bOrder;
         return (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '');
       });
-      return successResponse({ rooms });
+      return successResponse<AutonomousRoomListResponse>({ rooms });
     } catch (error) {
       logger.error('Failed to list autonomous rooms', {
         context: HANDLER,

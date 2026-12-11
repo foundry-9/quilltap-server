@@ -44,12 +44,6 @@ export interface JobDetail {
   awaitingTurn?: boolean
 }
 
-export interface FullJobDetail extends JobDetail {
-  payload: Record<string, unknown>
-  createdAt: string
-  updatedAt: string
-}
-
 export interface QueueData {
   stats: QueueStats
   jobs: JobDetail[]

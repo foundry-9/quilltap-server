@@ -23,25 +23,7 @@ import { useAutonomousRoomAction } from '@/hooks/useAutonomousRoomAction'
 import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
-
-type RunState = 'idle' | 'running' | 'paused' | 'stopped' | 'budgetExhausted' | 'error'
-
-interface AutonomousRoom {
-  id: string
-  title: string
-  projectId: string | null
-  projectName: string | null
-  runState: RunState | null
-  runStateMessage: string | null
-  runStartedAt: string | null
-  runEndedAt: string | null
-  runPausedAccumMs: number
-  runTurnsConsumed: number
-  runTokensConsumed: number
-  budgetMaxTurns: number | null
-  budgetMaxTokens: number | null
-  budgetMaxWallClockMs: number | null
-}
+import type { AutonomousRoomListResponse, AutonomousRoomRow } from '@/lib/api/contract/responses/system'
 
 const POLL_INTERVAL_MS = 5_000
 const TICK_INTERVAL_MS = 1_000
@@ -83,7 +65,7 @@ function formatTime(ms: number): string {
   return `${mm}:${ss.toString().padStart(2, '0')}`
 }
 
-function timeRemainingMs(room: AutonomousRoom, nowMs: number): number {
+function timeRemainingMs(room: AutonomousRoomRow, nowMs: number): number {
   const max = room.budgetMaxWallClockMs
   if (!max) return 0
   if (!room.runStartedAt) return max
@@ -106,7 +88,7 @@ type BudgetReadout =
   | { kind: 'time'; label: string; usedMs: number; totalMs: number }
   | null
 
-function selectBudgetReadout(room: AutonomousRoom, nowMs: number): BudgetReadout {
+function selectBudgetReadout(room: AutonomousRoomRow, nowMs: number): BudgetReadout {
   if (room.budgetMaxTokens != null) {
     const total = room.budgetMaxTokens
     const used = Math.max(0, room.runTokensConsumed ?? 0)
@@ -128,7 +110,7 @@ function selectBudgetReadout(room: AutonomousRoom, nowMs: number): BudgetReadout
   return null
 }
 
-function buildLabel(room: AutonomousRoom): string {
+function buildLabel(room: AutonomousRoomRow): string {
   const chat = abbreviate(room.title || 'untitled')
   if (room.projectName) {
     const project = abbreviate(room.projectName)
@@ -137,7 +119,7 @@ function buildLabel(room: AutonomousRoom): string {
   return chat || '?'
 }
 
-function buildTooltip(room: AutonomousRoom, readout: BudgetReadout): string {
+function buildTooltip(room: AutonomousRoomRow, readout: BudgetReadout): string {
   const projectLine = room.projectName ?? '(no project)'
   const titleLine = room.title || '(untitled autonomous room)'
   const status = room.runState ?? 'idle'
@@ -157,7 +139,7 @@ export function AutonomousRoomBadges() {
   const { data } = useQuery({
     queryKey: queryKeys.system.autonomousRooms,
     queryFn: ({ signal }) =>
-      apiFetch<{ rooms: AutonomousRoom[] }>('/api/v1/system/autonomous-rooms', { signal, cache: 'no-store' }),
+      apiFetch<AutonomousRoomListResponse>('/api/v1/system/autonomous-rooms', { signal, cache: 'no-store' }),
     // Pushed by the `autonomousRooms` topic; the 5 s poll is the fallback
     // for a dropped socket.
     refetchInterval: useRealtimeRefetchInterval(POLL_INTERVAL_MS),
@@ -181,7 +163,7 @@ export function AutonomousRoomBadges() {
 
   if (rooms.length === 0) return null
 
-  const handleToggle = async (room: AutonomousRoom, e: React.MouseEvent) => {
+  const handleToggle = async (room: AutonomousRoomRow, e: React.MouseEvent) => {
     e.preventDefault()
     e.stopPropagation()
     const isRunning = room.runState === 'running'

@@ -2,14 +2,15 @@
 
 import { Icon } from '@/components/ui/icon'
 import { BaseModal, ModalTitle } from '@/components/ui/BaseModal'
-import type { FullJobDetail } from './types'
+import type { BackgroundJob } from '@/lib/schemas/job.types'
 import { isHeldForNextTurn } from '@/lib/schemas/job.types'
 import { jobStatusColor } from './job-status'
 import { laneDisplayForPriority } from '@/lib/background-jobs/job-lanes'
 import { Spinner } from '@/components/ui/Spinner'
 
 interface TaskDetailsProps {
-  job: FullJobDetail
+  /** The job as `GET /api/v1/system/jobs/[id]` answers it: the stored row. */
+  job: BackgroundJob
   isOpen: boolean
   jobActionLoading: string | null
   onClose: () => void

@@ -3,7 +3,7 @@
  * `response` may give (`define.ts`).
  *
  * One file per resource: `profiles.ts` (spec 5's profile kernel),
- * `characters.ts`, `chats.ts`, `memories.ts`, `mount-points.ts`. A new shared type is exported from its
+ * `characters.ts`, `chats.ts`, `memories.ts`, `mount-points.ts`, `system.ts`. A new shared type is exported from its
  * resource's file and listed in `ResponseTypes` under its own name, so the
  * registry can name it; `__tests__/unit/lib/api/contract/responses.test.ts`
  * holds each registry name to an export of that name here and to no other
@@ -16,12 +16,14 @@ import type * as Characters from './characters';
 import type * as Chats from './chats';
 import type * as Memories from './memories';
 import type * as MountPoints from './mount-points';
+import type * as System from './system';
 import type * as Profiles from './profiles';
 
 export type * from './characters';
 export type * from './chats';
 export type * from './memories';
 export type * from './mount-points';
+export type * from './system';
 export type * from './profiles';
 
 /** Every type an operation may name as its `response`, keyed by its own name. */
@@ -60,6 +62,11 @@ export interface ResponseTypes {
   // The Scriptorium (mount points)
   MountFolderCreatedResponse: MountPoints.MountFolderCreatedResponse;
   MountFileWrittenResponse: MountPoints.MountFileWrittenResponse;
+  // System
+  SystemStatusResponse: System.SystemStatusResponse;
+  UnlockStateResponse: System.UnlockStateResponse;
+  BackgroundJobResponse: System.BackgroundJobResponse;
+  AutonomousRoomListResponse: System.AutonomousRoomListResponse;
 }
 
 /** A name an operation's `response` may give. */

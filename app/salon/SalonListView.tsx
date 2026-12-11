@@ -20,15 +20,12 @@ import {
   transformSalonChatToCardData,
 } from '@/lib/chat-utils'
 import type { ChatListResponse } from '@/lib/api/contract/responses/chats'
+import type { AutonomousRoomListResponse } from '@/lib/api/contract/responses/system'
 import { useSubsystemBackgroundStyle } from '@/components/providers/theme-provider'
 import { useChatSettingsQuery } from '@/hooks/useChatSettingsQuery'
 import { PageTitle } from '@/components/layout/PageTitle'
 import { errorSentence } from '@/lib/api/contract/errors'
 
-
-interface AutonomousRoomsListResponse {
-  rooms: Array<{ id: string }>
-}
 
 export function SalonListView() {
   const queryClient = useQueryClient()
@@ -62,7 +59,7 @@ export function SalonListView() {
   // the management endpoint is already user-scoped.
   const { data: autonomousRoomsData } = useQuery({
     queryKey: queryKeys.system.autonomousRooms,
-    queryFn: ({ signal }) => apiFetch<AutonomousRoomsListResponse>('/api/v1/system/autonomous-rooms', { signal }),
+    queryFn: ({ signal }) => apiFetch<AutonomousRoomListResponse>('/api/v1/system/autonomous-rooms', { signal }),
     enabled: !effectiveIncludeAutonomous,
   })
   const hasHiddenAutonomous = !effectiveIncludeAutonomous && (autonomousRoomsData?.rooms?.length ?? 0) > 0

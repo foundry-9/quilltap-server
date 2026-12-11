@@ -24,6 +24,7 @@ import {
 } from '@/lib/startup/unlock-throttle';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { API } from '@/lib/api/contract';
+import type { UnlockStateResponse } from '@/lib/api/contract/responses/system';
 import { createContextFreeHandler } from '@/lib/api/middleware';
 import { getInstanceSettings } from '@/lib/instance-settings';
 
@@ -63,7 +64,7 @@ export const GET = createContextFreeHandler(async () => {
       }
     }
 
-    return successResponse({ state, hasUserPassphrase, autoLockMinutes });
+    return successResponse<UnlockStateResponse>({ state, hasUserPassphrase, autoLockMinutes });
   } catch (error) {
     unlockLogger.error('Error getting database key status', {
       error: error instanceof Error ? error.message : String(error),

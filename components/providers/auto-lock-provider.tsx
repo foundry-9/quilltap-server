@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
 import { showWarningToast } from '@/lib/toast';
+import type { UnlockStateResponse } from '@/lib/api/contract/responses/system';
 
 interface LockConfig {
   hasUserPassphrase: boolean;
@@ -84,7 +85,7 @@ export function AutoLockProvider() {
   const { data: unlockData } = useQuery({
     queryKey: queryKeys.system.unlock,
     queryFn: ({ signal }) =>
-      apiFetch<{ hasUserPassphrase?: boolean; autoLockMinutes?: number | null }>('/api/v1/system/unlock', { signal }),
+      apiFetch<UnlockStateResponse>('/api/v1/system/unlock', { signal }),
     enabled: active,
   });
 

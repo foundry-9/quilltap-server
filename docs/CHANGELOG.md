@@ -6,6 +6,13 @@
 
 > **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
 
+#### Typed API responses: system (S9.P8, part 4)
+
+- Changed: `GET /api/v1/system/api-schema` and the API.md reference name a response type for four more operations: `GET /api/v1/system/status` (`SystemStatusResponse`), `GET /api/v1/system/unlock` (`UnlockStateResponse`), `GET /api/v1/system/jobs/[id]` (`BackgroundJobResponse`) and `GET /api/v1/system/autonomous-rooms` (`AutonomousRoomListResponse`). Nothing any route sends changed.
+- Internal: new `lib/api/contract/responses/system.ts`. The status route's body type moved there from the route file. The four handlers build their bodies as those types (the autonomous-rooms list now reads the chat row's own fields instead of an untyped cast; same values). The unlock page, setup, the start-up gate, the auto-lock provider and its settings card, the Tasks Queue's job dialog, the Salon list, the autonomous-room badges and the management card read them as those types; their own copies (`FullJobDetail`, three `AutonomousRoom` shapes, the Salon's room list shape and the auto-lock readers' inline shapes) are gone.
+- Left untyped by the owner's ruling: `GET /api/v1/system/plugins?action=upgrades`, whose `check` is a type the start-up state owns. `GET /api/v1/system/api-schema` does not meet the rule (no CLI caller, no client site).
+- Docs: §9 of `docs/developer/features/refactor-4-17-api-contract.md`; the API.md region; `components/tools/tasks-queue/README.md`.
+
 #### Typed API responses: the Scriptorium (S9.P8, part 3)
 
 - Changed: `GET /api/v1/system/api-schema` and the API.md reference name a response type for two more operations: `POST /api/v1/mount-points/[id]/folders` (`MountFolderCreatedResponse`) and `PUT /api/v1/mount-points/[id]/files/[...path]` (`MountFileWrittenResponse`). Nothing any route sends changed.

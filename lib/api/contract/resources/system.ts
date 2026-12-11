@@ -29,7 +29,7 @@ export const system = defineResource({
       GET: { default: read('List the stream-less tool loops running in one scope (a chat id or "workbench")', { query: listAgentRunsQuery }) },
     },
     '/api/v1/system/autonomous-rooms': {
-      GET: { default: read('List every autonomous room with its run state, schedule and budgets') },
+      GET: { default: read('List every autonomous room with its run state, schedule and budgets', { response: 'AutonomousRoomListResponse' }) },
     },
     '/api/v1/system/backup': {
       POST: { default: write('Build a backup zip on disk and hold it 30 minutes for download') },
@@ -69,7 +69,7 @@ export const system = defineResource({
       POST: { default: write('Start a background job of a listed type by hand (an operator tool), its payload checked by the type\'s schema; any other type is a 400 that names the list') },
     },
     '/api/v1/system/jobs/[id]': {
-      GET: { default: read('Get one background job') },
+      GET: { default: read('Get one background job', { response: 'BackgroundJobResponse' }) },
       POST: {
         actions: {
           pause: write('Pause a pending or failed background job'),
@@ -116,7 +116,11 @@ export const system = defineResource({
       GET: { default: read('Get the live start-up phase, current label, progress and recent events') },
     },
     '/api/v1/system/status': {
-      GET: { default: read('Identify the server: version, uptime, ready and locked, and the instance-lock record it holds') },
+      GET: {
+        default: read('Identify the server: version, uptime, ready and locked, and the instance-lock record it holds', {
+          response: 'SystemStatusResponse',
+        }),
+      },
     },
     '/api/v1/system/tools': {
       GET: {
@@ -147,7 +151,7 @@ export const system = defineResource({
       },
     },
     '/api/v1/system/unlock': {
-      GET: { default: read('Get the database key state, whether a passphrase is set, and the auto-lock minutes') },
+      GET: { default: read('Get the database key state, whether a passphrase is set, and the auto-lock minutes', { response: 'UnlockStateResponse' }) },
       POST: {
         actions: {
           setup: write('First-run setup: create the database key under a passphrase and encrypt existing databases'),
