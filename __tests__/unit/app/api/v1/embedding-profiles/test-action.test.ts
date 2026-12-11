@@ -41,7 +41,7 @@ beforeEach(() => {
   jest.mocked(getRepositoriesSafe).mockResolvedValue(mockRepos)
   setupAuthMocks(getServerSession as unknown as Parameters<typeof setupAuthMocks>[0], mockRepos)
   mockRepos.connections.findApiKeyById.mockImplementation(async (id: string) =>
-    id === KEY_ID ? { id, provider: 'OPENAI', label: 'k', isActive: true } : null,
+    id === KEY_ID ? { id, provider: 'OPENAI', label: 'k', isActive: true, key_value: 'invented-key-value' } : null,
   )
   mockRepos.embeddingProfiles.create = jest.fn()
 })
@@ -56,6 +56,8 @@ describe('POST /api/v1/embedding-profiles?action=test', () => {
     expect(generateEmbedding).toHaveBeenCalledWith(
       expect.any(String),
       expect.objectContaining({ provider: 'OPENAI', modelName: 'text-embedding-3-small', apiKeyId: KEY_ID }),
+      // The key is resolved by the provider door (`resolveProviderTarget`) and handed over.
+      { resolvedApiKey: 'invented-key-value' },
     )
     expect(mockRepos.embeddingProfiles.create).not.toHaveBeenCalled()
   })

@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
-import { fetchJson } from '@/lib/fetch-helpers'
+import { useProviderModels } from '@/lib/hooks/use-provider-models'
 import { TagEditor } from '@/components/tags/tag-editor'
 import { BaseModal } from '@/components/ui/BaseModal'
 import { ModelSelector, type ModelInfo } from '../model-selector'
@@ -148,40 +148,25 @@ export function ProfileModal({
   const savedProviderTakesApiKey =
     !savedProvider || providerAcceptsApiKey(savedProvider.configRequirements)
 
-  // Auto-fetch models when editing
-  useEffect(() => {
-    if (isOpen && profile?.id) {
-      const fetchModelsForEdit = async () => {
-        try {
-          const result = await fetchJson<FetchModelsResult>('/api/v1/models', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              provider: profile.provider,
-              apiKeyId: (savedProviderTakesApiKey && profile.apiKeyId) || undefined,
-              baseUrl: (savedProviderTakesBaseUrl && profile.baseUrl) || undefined,
-            }),
-          })
-          if (result.ok) {
-            setFetchedModels(result.data?.models || [])
-            setFetchedModelsWithInfo(result.data?.modelsWithInfo || [])
-            setModelsMessage(`Found ${result.data?.models?.length || 0} models`)
-          }
-        } catch {
-          // Silently ignore
+  // Fetch the models when editing, through the provider door; a failure is
+  // silent here (Fetch Models shows its own).
+  const editModels = useProviderModels(
+    'chat',
+    isOpen && profile?.id
+      ? {
+          provider: profile.provider,
+          apiKeyId: (savedProviderTakesApiKey && profile.apiKeyId) || undefined,
+          baseUrl: (savedProviderTakesBaseUrl && profile.baseUrl) || undefined,
         }
-      }
-      fetchModelsForEdit()
-    }
-  }, [
-    isOpen,
-    profile?.id,
-    profile?.provider,
-    profile?.apiKeyId,
-    profile?.baseUrl,
-    savedProviderTakesBaseUrl,
-    savedProviderTakesApiKey,
-  ])
+      : null,
+  )
+  const [appliedEditModels, setAppliedEditModels] = useState<unknown>(null)
+  if (editModels.data && editModels.data !== appliedEditModels) {
+    setAppliedEditModels(editModels.data)
+    setFetchedModels(editModels.data.models || [])
+    setFetchedModelsWithInfo((editModels.data.modelsWithInfo as ModelInfo[] | undefined) || [])
+    setModelsMessage(`Found ${editModels.data.models?.length || 0} models`)
+  }
 
   const handleConnectClick = useCallback(async () => {
     const result = await operations.handleConnect((data) => {

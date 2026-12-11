@@ -237,8 +237,6 @@ export const queryKeys = {
   },
   embeddingProfiles: {
     all: ['embedding-profiles'] as const,
-    /** The static embedding-model catalogue (`?action=list-models`) the profile modal offers. */
-    models: ['embedding-profiles', 'models'] as const,
   },
   imageProfiles: {
     all: ['image-profiles'] as const,
@@ -258,6 +256,22 @@ export const queryKeys = {
      */
     modelServer: (provider: string, baseUrl: string, apiKeyId: string | null) =>
       ['providers', 'model-server', provider, baseUrl, apiKeyId] as const,
+  },
+  /**
+   * A provider's model lists through the provider door (`POST /api/v1/models`,
+   * `lib/hooks/use-provider-models.ts`): one per capability, provider, stored
+   * key, address and source. Never an unsaved key: a list is asked with a
+   * stored key or none.
+   */
+  providerModels: {
+    all: ['provider-models'] as const,
+    list: (
+      capability: string,
+      provider: string,
+      apiKeyId: string | null,
+      baseUrl: string | null,
+      source: string,
+    ) => ['provider-models', capability, provider, apiKeyId, baseUrl, source] as const,
   },
   projects: {
     all: ['projects'] as const,

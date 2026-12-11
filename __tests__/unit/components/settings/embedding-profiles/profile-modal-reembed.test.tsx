@@ -4,7 +4,8 @@
  */
 
 import React from 'react'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { screen, fireEvent, waitFor } from '@testing-library/react'
+import { renderWithQuery } from '../../../../helpers/renderWithQuery'
 import { ProfileModal } from '@/components/settings/embedding-profiles/ProfileModal'
 import { fetchJson } from '@/lib/fetch-helpers'
 import { notifyQueueChange } from '@/components/layout/queue-status-badges'
@@ -41,14 +42,13 @@ const EXISTING = {
 } as unknown as EmbeddingProfile
 
 function renderModal(profile: EmbeddingProfile | null, onClose = jest.fn()) {
-  render(
+  renderWithQuery(
     <ProfileModal
       isOpen
       onClose={onClose}
       onSuccess={jest.fn()}
       profile={profile}
       apiKeys={[]}
-      embeddingModels={{}}
       embeddingProviders={PROVIDERS}
     />,
   )

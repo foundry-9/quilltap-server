@@ -5,7 +5,8 @@
 
 import type { ProviderInfo } from './useProviderWizardState'
 import { putChatSettings, type ChatSettingsPatch } from '@/hooks/useChatSettingsMutation'
-import { apiErrorMessage } from '@/lib/query/fetcher'
+import { ApiFetchError, apiErrorMessage } from '@/lib/query/fetcher'
+import { requestProviderModels, requestProviderProbe } from '@/lib/hooks/use-provider-models'
 
 // ============================================================================
 // Provider Discovery
@@ -100,8 +101,8 @@ export async function importApiKeyFile(
 }
 
 /**
- * Test a connection to validate an API key works with a provider.
- * Uses the test-connection action on connection-profiles.
+ * Test a connection to validate an API key works with a provider, through the
+ * provider door's chat probe (`POST /api/v1/models?action=probe`).
  *
  * Pass `apiKey` to test a key that has not been stored yet, or `apiKeyId` to
  * test a stored one.
@@ -112,17 +113,17 @@ export async function testConnection(params: {
   apiKeyId?: string
   baseUrl?: string
 }): Promise<{ valid: boolean; error?: string }> {
-  const res = await fetch('/api/v1/connection-profiles?action=test-connection', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(params),
-  })
-  const data = await res.json()
-  return { valid: data.valid === true, error: data.error }
+  try {
+    const result = await requestProviderProbe('chat', params)
+    return { valid: result.ok, error: result.error }
+  } catch (err) {
+    if (!(err instanceof ApiFetchError)) throw err
+    return { valid: false, error: apiErrorMessage(err, 'Connection test failed') }
+  }
 }
 
 // ============================================================================
-// Model Discovery
+// Model Discovery (the provider door's lists, `POST /api/v1/models`)
 // ============================================================================
 
 /**
@@ -133,40 +134,26 @@ export async function fetchModels(
   apiKeyId?: string,
   baseUrl?: string
 ): Promise<string[]> {
-  const res = await fetch('/api/v1/models', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ provider, apiKeyId, baseUrl }),
-  })
-  if (!res.ok) {
-    const data = await res.json().catch(() => ({}))
-    throw new Error(data.error || 'Failed to fetch models')
+  try {
+    const data = await requestProviderModels('chat', { provider, apiKeyId, baseUrl })
+    return data.models || []
+  } catch (err) {
+    throw new Error(apiErrorMessage(err, 'Failed to fetch models'))
   }
-  const data = await res.json()
-  return data.models || []
 }
 
 /**
- * Fetch available embedding models, optionally filtered by provider.
+ * Fetch a provider's declared embedding models.
  */
 export async function fetchEmbeddingModels(
-  provider?: string
+  provider: string
 ): Promise<Array<{ id: string; name: string; dimensions: number; description: string }>> {
-  const url = provider
-    ? `/api/v1/embedding-profiles?action=list-models&provider=${encodeURIComponent(provider)}`
-    : '/api/v1/embedding-profiles?action=list-models'
-  const res = await fetch(url)
-  if (!res.ok) throw new Error('Failed to fetch embedding models')
-  const data = await res.json()
-  // If provider-filtered, data has { provider, models }
-  // If all, data is Record<string, models[]>
-  if (provider) return data.models || []
-  // Flatten all providers
-  const allModels: Array<{ id: string; name: string; dimensions: number; description: string }> = []
-  for (const models of Object.values(data)) {
-    if (Array.isArray(models)) allModels.push(...models)
+  try {
+    const data = await requestProviderModels('embedding', { provider, source: 'builtin' })
+    return (data.modelsWithInfo || []) as Array<{ id: string; name: string; dimensions: number; description: string }>
+  } catch {
+    throw new Error('Failed to fetch embedding models')
   }
-  return allModels
 }
 
 /**
@@ -176,12 +163,12 @@ export async function fetchImageModels(
   provider: string,
   apiKeyId?: string
 ): Promise<string[]> {
-  let url = `/api/v1/image-profiles?action=list-models&provider=${encodeURIComponent(provider)}`
-  if (apiKeyId) url += `&apiKeyId=${encodeURIComponent(apiKeyId)}`
-  const res = await fetch(url)
-  if (!res.ok) throw new Error('Failed to fetch image models')
-  const data = await res.json()
-  return data.models || data.supportedModels || []
+  try {
+    const data = await requestProviderModels('image', { provider, apiKeyId })
+    return data.models || data.supportedModels || []
+  } catch {
+    throw new Error('Failed to fetch image models')
+  }
 }
 
 // ============================================================================
@@ -394,7 +381,8 @@ export async function updateChatSettings(cheapLLMSettings: {
 }
 
 /**
- * Send a test message to verify a connection profile works end-to-end.
+ * Send a test message to verify a connection profile works end-to-end (the
+ * provider door's chat probe with a model).
  */
 export async function testMessage(params: {
   provider: string
@@ -402,28 +390,25 @@ export async function testMessage(params: {
   baseUrl?: string
   modelName: string
 }): Promise<{ success: boolean; message?: string; error?: string }> {
-  const res = await fetch('/api/v1/connection-profiles?action=test-message', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
+  try {
+    const result = await requestProviderProbe('chat', {
       provider: params.provider,
       apiKeyId: params.apiKeyId,
       baseUrl: params.baseUrl,
       modelName: params.modelName,
       parameters: { max_tokens: 50 },
-    }),
-  })
-  const data = await res.json()
-  return {
-    success: data.success === true,
-    message: data.message,
-    error: data.error,
+    })
+    return { success: result.ok, message: result.message, error: result.error }
+  } catch (err) {
+    if (!(err instanceof ApiFetchError)) throw err
+    return { success: false, error: apiErrorMessage(err, 'Test message failed') }
   }
 }
 
 /**
  * Embed one short text with an unsaved embedding profile's settings, so Test
- * All can check the embedding step. Nothing is stored.
+ * All can check the embedding step (the provider door's embedding probe).
+ * Nothing is stored.
  */
 export async function testEmbedding(params: {
   provider: string
@@ -432,22 +417,13 @@ export async function testEmbedding(params: {
   modelName: string
   dimensions?: number
 }): Promise<{ success: boolean; error?: string }> {
-  const res = await fetch('/api/v1/embedding-profiles?action=test', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      provider: params.provider,
-      apiKeyId: params.apiKeyId,
-      baseUrl: params.baseUrl,
-      modelName: params.modelName,
-      ...(params.dimensions ? { dimensions: params.dimensions } : {}),
-    }),
-  })
-  const data = await res.json()
-  if (!res.ok) {
-    return { success: false, error: data.error || 'Embedding test failed' }
+  try {
+    const result = await requestProviderProbe('embedding', params)
+    return { success: result.ok, error: result.error }
+  } catch (err) {
+    if (!(err instanceof ApiFetchError)) throw err
+    return { success: false, error: apiErrorMessage(err, 'Embedding test failed') }
   }
-  return { success: data.success === true, error: data.error }
 }
 
 // ============================================================================

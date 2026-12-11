@@ -18,7 +18,6 @@ export default function EmbeddingProfilesTab() {
   const {
     profiles,
     apiKeys,
-    embeddingModels,
     embeddingProviders,
     providersLoadError,
     retryProviders,
@@ -93,7 +92,6 @@ export default function EmbeddingProfilesTab() {
         onSuccess={handleModalSuccess}
         profile={editingProfile}
         apiKeys={apiKeys}
-        embeddingModels={embeddingModels}
         embeddingProviders={embeddingProviders}
         providersLoadError={providersLoadError}
         onRetryProviders={retryProviders}

@@ -3,7 +3,8 @@
  * #294 — a new profile reopens clean: no earlier error carried over.
  */
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { renderWithQuery } from '../../../../helpers/renderWithQuery'
 import React from 'react'
 import { useConnectionProfileModal } from '@/components/settings/connection-profiles/useConnectionProfileModal'
 import type { ProviderConfig } from '@/components/settings/connection-profiles/types'
@@ -40,7 +41,7 @@ describe('connection profile modal failures', () => {
 
   it('shows a refused save, and a fresh opening does not', async () => {
     mockFetchJson.mockResolvedValue({ ok: false, error: 'The name is spoken for' })
-    render(<Host />)
+    renderWithQuery(<Host />)
     fireEvent.click(screen.getByRole('button', { name: 'New profile' }))
 
     fireEvent.change(await screen.findByLabelText(/^Name/), { target: { value: 'Mine' } })

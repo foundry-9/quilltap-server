@@ -1,12 +1,12 @@
 'use client'
 
 import { useCallback } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { useAutoAssociate } from '@/hooks/useAutoAssociate'
-import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher'
+import { apiErrorMessage } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { providersLoadErrorMessage, useApiKeysQuery, useEmbeddingProfilesQuery, useProvidersQuery } from '@/lib/hooks/use-profiles'
-import type { ApiKey, EmbeddingModel, EmbeddingProfile, EmbeddingProvider } from '../types'
+import type { ApiKey, EmbeddingProfile, EmbeddingProvider } from '../types'
 
 /**
  * Provider info returned from the API
@@ -29,7 +29,6 @@ export interface EmbeddingProviderInfo {
 interface UseEmbeddingProfilesResult {
   profiles: EmbeddingProfile[]
   apiKeys: ApiKey[]
-  embeddingModels: Record<string, EmbeddingModel[]>
   /** Available embedding providers from the plugin system */
   embeddingProviders: EmbeddingProviderInfo[]
   /** Why the providers list could not be read (the modal shows it with Retry). */
@@ -80,7 +79,6 @@ export function selectEmbeddingProviders(rows: ProviderCatalogueRow[]): Embeddin
 
 const EMPTY_PROFILES: EmbeddingProfile[] = []
 const EMPTY_KEYS: ApiKey[] = []
-const EMPTY_MODELS: Record<string, EmbeddingModel[]> = {}
 const EMPTY_PROVIDERS: EmbeddingProviderInfo[] = []
 
 /**
@@ -92,11 +90,6 @@ export function useEmbeddingProfiles(): UseEmbeddingProfilesResult {
   const queryClient = useQueryClient()
   const profilesQuery = useEmbeddingProfilesQuery<EmbeddingProfile>({ refetchOnMount: 'always' })
   const { data: apiKeys = EMPTY_KEYS } = useApiKeysQuery<ApiKey>()
-  const { data: embeddingModels = EMPTY_MODELS } = useQuery({
-    queryKey: queryKeys.embeddingProfiles.models,
-    queryFn: ({ signal }) =>
-      apiFetch<Record<string, EmbeddingModel[]>>('/api/v1/embedding-profiles?action=list-models', { signal }),
-  })
   // The catalogue's embedding providers; when the read fails the modal says so.
   const providersQuery = useProvidersQuery<ProviderCatalogueRow, EmbeddingProviderInfo[]>({
     select: selectEmbeddingProviders,
@@ -114,7 +107,6 @@ export function useEmbeddingProfiles(): UseEmbeddingProfilesResult {
   return {
     profiles: profilesQuery.data ?? EMPTY_PROFILES,
     apiKeys,
-    embeddingModels,
     embeddingProviders,
     providersLoadError: providersLoadErrorMessage(providersQuery.error),
     retryProviders,

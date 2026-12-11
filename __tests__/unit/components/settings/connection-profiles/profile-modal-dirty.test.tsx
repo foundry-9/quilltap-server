@@ -5,7 +5,8 @@
  */
 
 import React from 'react'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { renderWithQuery } from '../../../../helpers/renderWithQuery'
 import { clickBackdrop } from '@/__tests__/helpers/dialog-draft'
 import { useConnectionProfileModal } from '@/components/settings/connection-profiles/useConnectionProfileModal'
 import type { ProviderConfig } from '@/components/settings/connection-profiles/types'
@@ -39,7 +40,7 @@ describe('connection profile dialog: typed work survives a backdrop click (#516)
   beforeEach(() => jest.mocked(fetchJson).mockReset().mockResolvedValue({ ok: true, status: 200, data: {} }))
 
   it('keeps the draft open after a mousedown on the overlay', async () => {
-    render(<Host />)
+    renderWithQuery(<Host />)
     fireEvent.click(screen.getByRole('button', { name: 'New profile' }))
     const dialog = await screen.findByRole('dialog', { name: 'Create Connection Profile' })
     fireEvent.change(within(dialog).getByLabelText(/^Name/), { target: { value: 'Night shift' } })
@@ -51,7 +52,7 @@ describe('connection profile dialog: typed work survives a backdrop click (#516)
   })
 
   it('a provider preselected on opening is not a change: the backdrop still closes it', async () => {
-    render(<Host provider="OLLAMA" />)
+    renderWithQuery(<Host provider="OLLAMA" />)
     fireEvent.click(screen.getByRole('button', { name: 'New profile' }))
     const dialog = await screen.findByRole('dialog', { name: 'Create Connection Profile' })
     await waitFor(() => expect(within(dialog).getByLabelText(/^Provider/)).toHaveValue('OLLAMA'))

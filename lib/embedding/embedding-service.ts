@@ -96,6 +96,16 @@ export interface EmbeddingCallOptions {
   lexicalText?: string
 }
 
+/** Per-call options for {@link generateEmbedding}. */
+export interface GenerateEmbeddingOptions extends Pick<EmbeddingCallOptions, 'lexicalText'> {
+  /**
+   * The API key, already resolved by the caller (the provider door's probe
+   * resolves it through `resolveProviderTarget`). Absent, the profile's own
+   * stored key is read.
+   */
+  resolvedApiKey?: string
+}
+
 /** Interactive embeddings in flight, process-wide so every bundle copy of this module agrees (bug 235). */
 const interactive = processSingleton('embedding.interactivePending', () => ({ pending: 0 }))
 
@@ -142,7 +152,8 @@ async function getApiKeyForProfile(
  */
 async function generateApiEmbedding(
   text: string,
-  profile: EmbeddingProfile
+  profile: EmbeddingProfile,
+  resolvedApiKey?: string
 ): Promise<EmbeddingResult> {
   const providerName = profile.provider
 
@@ -156,10 +167,14 @@ async function generateApiEmbedding(
   let apiKey = ''
   const plugin = providerRegistry.getProvider(providerName)
   const keyRequired = plugin?.config.requiresApiKey === true
-  const keyOffered = !!profile.apiKeyId && !!plugin && providerAcceptsApiKey(plugin.config)
+  // A caller that has already resolved the key (the provider door's probe,
+  // through `resolveProviderTarget`) passes it; otherwise the profile's own
+  // stored key is read here.
+  const keyNamed = resolvedApiKey !== undefined ? !!resolvedApiKey : !!profile.apiKeyId
+  const keyOffered = keyNamed && !!plugin && providerAcceptsApiKey(plugin.config)
 
   if (keyRequired || keyOffered) {
-    const key = await getApiKeyForProfile(profile)
+    const key = resolvedApiKey !== undefined ? resolvedApiKey : await getApiKeyForProfile(profile)
     if (!key) {
       throw new EmbeddingError(`No API key found for ${providerName} embedding profile`, providerName)
     }
@@ -274,7 +289,7 @@ async function generateBuiltinEmbedding(
 export async function generateEmbedding(
   text: string,
   profile: EmbeddingProfile,
-  opts: Pick<EmbeddingCallOptions, 'lexicalText'> = {}
+  opts: GenerateEmbeddingOptions = {}
 ): Promise<EmbeddingResult> {
   try {
     // Built-in provider has special handling for vocabulary state
@@ -283,7 +298,7 @@ export async function generateEmbedding(
     }
 
     // All other providers use the API-based flow
-    return generateApiEmbedding(text, profile)
+    return generateApiEmbedding(text, profile, opts.resolvedApiKey)
   } catch (error) {
     if (error instanceof EmbeddingError) {
       throw error

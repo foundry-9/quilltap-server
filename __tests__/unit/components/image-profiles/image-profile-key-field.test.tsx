@@ -37,7 +37,7 @@ beforeEach(() => {
     }
     const body = u.includes('/api/v1/providers')
       ? { providers: PROVIDERS }
-      : u.includes('action=list-models')
+      : u.includes('/api/v1/models')
         ? { models: [], source: 'builtin' }
         : u.includes('action=options-schema')
           ? { optionsSchema: null, loraSupport: null }

@@ -4,6 +4,8 @@ import { useState, useId } from 'react'
 import { useFormState } from '@/hooks/useFormState'
 import { useAsyncOperation } from '@/hooks/useAsyncOperation'
 import { fetchJson } from '@/lib/fetch-helpers'
+import { apiErrorMessage } from '@/lib/query/fetcher'
+import { useFetchProviderModels, useProviderModels } from '@/lib/hooks/use-provider-models'
 import { BaseModal } from '@/components/ui/BaseModal'
 import { FormActions } from '@/components/ui/FormActions'
 import { ErrorAlert } from '@/components/ui/ErrorAlert'
@@ -12,13 +14,14 @@ import { showInfoToast } from '@/lib/toast'
 import type { ApiKey, EmbeddingModel, EmbeddingProfile, EmbeddingProfileFormData } from './types'
 import type { EmbeddingProviderInfo } from './hooks/useEmbeddingProfiles'
 
+const NO_MODELS: EmbeddingModel[] = []
+
 interface ProfileModalProps {
   isOpen: boolean
   onClose: () => void
   onSuccess: () => void
   profile?: EmbeddingProfile | null
   apiKeys: ApiKey[]
-  embeddingModels: Record<string, EmbeddingModel[]>
   embeddingProviders: EmbeddingProviderInfo[]
   /**
    * Why the providers list could not be read, when it could not: the picker
@@ -40,7 +43,6 @@ export function ProfileModal({
   onSuccess,
   profile,
   apiKeys,
-  embeddingModels,
   embeddingProviders,
   providersLoadError = null,
   onRetryProviders,
@@ -75,10 +77,21 @@ export function ProfileModal({
     isDefault: profile?.isDefault || false,
   })
 
+  // The plugin's declared models for the chosen provider, through the
+  // provider door (the built-in embedder has none to choose from).
+  const declaredModelsQuery = useProviderModels(
+    'embedding',
+    form.formData.provider && form.formData.provider !== 'BUILTIN'
+      ? { provider: form.formData.provider, source: 'builtin' }
+      : null,
+  )
+  const staticModels = (declaredModelsQuery.data?.modelsWithInfo ?? NO_MODELS) as EmbeddingModel[]
+  const fetchProviderModels = useFetchProviderModels('embedding')
+
   const handleModelSelect = (modelId: string) => {
     form.setField('modelName', modelId)
     // Auto-fill dimensions if we know them from static or fetched models
-    const staticModel = (embeddingModels[form.formData.provider] || []).find(m => m.id === modelId)
+    const staticModel = staticModels.find(m => m.id === modelId)
     const fetchedModel = fetchedModels.find(m => m.id === modelId)
     const dims = staticModel?.dimensions || fetchedModel?.dimensions
     if (dims) {
@@ -158,23 +171,17 @@ export function ProfileModal({
     setFetchModelsError(null)
     const provider = form.formData.provider
     try {
-      const baseUrl = form.formData.baseUrl || undefined
-      const params = new URLSearchParams({
-        action: 'fetch-models',
-        provider: form.formData.provider,
+      // The models the provider has installed, asked of the provider alone.
+      const result = await fetchProviderModels({
+        provider,
+        apiKeyId: form.formData.apiKeyId || undefined,
+        baseUrl: form.formData.baseUrl || undefined,
+        source: 'provider',
       })
-      if (baseUrl) params.set('baseUrl', baseUrl)
-      if (form.formData.apiKeyId) params.set('apiKeyId', form.formData.apiKeyId)
-
-      const result = await fetchJson<{ models: EmbeddingModel[] }>(
-        `/api/v1/embedding-profiles?${params.toString()}`
-      )
-      if (result.ok && result.data?.models) {
-        setFetchedModels(result.data.models)
-        setFetchedModelsProvider(provider)
-      } else if (!result.ok) {
-        setFetchModelsError(result.error || 'Models could not be fetched')
-      }
+      setFetchedModels(result.modelsWithInfo as EmbeddingModel[])
+      setFetchedModelsProvider(provider)
+    } catch (err) {
+      setFetchModelsError(apiErrorMessage(err, 'Models could not be fetched'))
     } finally {
       setFetchingModels(false)
     }
@@ -193,7 +200,6 @@ export function ProfileModal({
   const offersApiKey = needsApiKey || (currentProviderInfo?.acceptsApiKey ?? false)
   const needsBaseUrl = currentProviderInfo?.requiresBaseUrl ?? false
 
-  const staticModels = embeddingModels[form.formData.provider] || []
   // Merge fetched models with static models, preferring fetched (they're installed)
   const fetchedForProvider = fetchedModelsProvider === form.formData.provider ? fetchedModels : []
   const currentModels = fetchedForProvider.length > 0

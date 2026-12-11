@@ -9,14 +9,13 @@
  * POST /api/v1/connection-profiles?action=reset-sort - Reset sort order to default
  */
 
-import { truncateText } from '@/lib/utils/truncate-text'
 import { NextRequest } from 'next/server';
 import { createContextHandler, RequestContext, enrichWithApiKey, enrichWithTags } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { supportsImageGeneration } from '@/lib/llm/image-capable';
-import { createLLMProvider } from '@/lib/llm';
 import { zeroProfileUsageCounters } from '@/lib/llm/profile-usage';
-import { requiresBaseUrl, testProviderConnection, validateProviderConfig } from '@/lib/plugins/provider-validation';
+import { requiresBaseUrl } from '@/lib/plugins/provider-validation';
+import { probeProvider } from '@/lib/plugins/provider-door';
 import { providerAttachmentMimeTypes } from '@/lib/plugins/provider-catalogue';
 import { logger } from '@/lib/logger';
 import { badRequest, serverError, notFound, successResponse, created, conflict } from '@/lib/api/responses';
@@ -195,169 +194,46 @@ async function handleCreate(req: NextRequest, context: RequestContext) {
 }
 
 /**
- * Test connection settings
+ * Test connection settings — kept for scripts and agents; an adapter over the
+ * provider door's chat probe (`probeProvider`), with this action's own bodies.
  */
-async function handleTestConnection(req: NextRequest, context: RequestContext) {
-  const { repos } = context;
+async function handleTestConnection(req: NextRequest, { repos }: RequestContext) {
+  const { provider, apiKeyId, apiKey, baseUrl } = testConnectionSchema.parse(await req.json());
+  const result = await probeProvider(repos, { capability: 'chat', provider, apiKeyId, apiKey, baseUrl });
 
-  const body = await req.json();
-  const { provider, apiKeyId, apiKey: unsavedKey, baseUrl } = testConnectionSchema.parse(body);
-  // Use the unsaved key if one was sent, otherwise the stored key, if any
-  let decryptedKey = '';
-  if (unsavedKey) {
-    logger.debug('[Connection Profiles v1] Testing an unsaved API key', { provider });
-    decryptedKey = unsavedKey;
-  } else if (apiKeyId) {
-    const apiKey = await repos.connections.findApiKeyById(apiKeyId);
-
-    if (!apiKey) {
-      return notFound('API key');
-    }
-
-    decryptedKey = apiKey.key_value;
+  if (!result.ok) {
+    if (result.reason === 'key-not-found') return notFound('API key');
+    logger.warn('[Connection Profiles v1] Connection test refused', { provider, reason: result.reason });
+    return successResponse({ valid: false, provider, error: result.message }, 400);
   }
-
-  // Validate configuration
-  const configValidation = validateProviderConfig(provider, {
-    apiKey: decryptedKey,
-    baseUrl,
-  });
-
-  if (!configValidation.valid) {
-    logger.warn('[Connection Profiles v1] Config validation failed', {
-      provider,
-      errors: configValidation.errors,
-    });
-    return successResponse(
-      {
-        valid: false,
-        provider,
-        error: configValidation.errors[0] || 'Configuration validation failed',
-      },
-      400
-    );
+  if (result.passed) {
+    return successResponse({ valid: true, provider, message: result.message });
   }
-
-  // Test the connection
-  const result = await testProviderConnection(provider, decryptedKey, baseUrl);
-
-  if (result.valid) {
-    logger.info('[Connection Profiles v1] Connection test successful', { provider });
-    return successResponse({
-      valid: true,
-      provider,
-      message: `Successfully connected to ${provider}`,
-    });
-  }
-
-  logger.warn('[Connection Profiles v1] Connection test failed', {
-    provider,
-    error: result.error,
-  });
-  return successResponse(
-    {
-      valid: false,
-      provider,
-      error: result.error,
-    },
-    400
-  );
+  return successResponse({ valid: false, provider, error: result.error }, 400);
 }
 
 /**
- * Send test message to verify provider functionality
+ * Send a test message to verify provider functionality — kept for scripts
+ * and agents; an adapter over the provider door's chat probe with a model.
  */
-async function handleTestMessage(req: NextRequest, context: RequestContext) {
-  const { repos } = context;
+async function handleTestMessage(req: NextRequest, { repos }: RequestContext) {
+  const { provider, apiKeyId, baseUrl, modelName, parameters } = testMessageSchema.parse(await req.json());
+  const result = await probeProvider(repos, { capability: 'chat', provider, apiKeyId, baseUrl, modelName, parameters });
 
-  const body = await req.json();
-  const { provider, apiKeyId, baseUrl, modelName, parameters = {} } = testMessageSchema.parse(body);
-
-  // Get API key if provided
-  let decryptedKey = '';
-  if (apiKeyId) {
-    const apiKey = await repos.connections.findApiKeyById(apiKeyId);
-
-    if (!apiKey) {
-      return notFound('API key');
-    }
-
-    decryptedKey = apiKey.key_value;
+  if (!result.ok) {
+    if (result.reason === 'key-not-found') return notFound('API key');
+    return badRequest(result.message);
   }
-
-  // Validate configuration
-  const configValidation = validateProviderConfig(provider, {
-    apiKey: decryptedKey,
-    baseUrl,
-  });
-  if (!configValidation.valid) {
-    return badRequest(configValidation.errors[0]);
+  if (result.passed) {
+    return successResponse({
+      success: true,
+      provider,
+      modelName,
+      message: result.message,
+      responsePreview: result.responsePreview,
+    });
   }
-
-  // Create provider instance
-  const llmProvider = await createLLMProvider(provider, baseUrl);
-
-  // Send test message
-  const testPrompt = 'Hello! Please respond with a brief greeting to confirm the connection is working.';
-
-  const requestParams = {
-    model: modelName,
-    messages: [
-      {
-        role: 'user' as const,
-        content: testPrompt,
-      },
-    ],
-    temperature: parameters.temperature,
-    maxTokens: parameters.max_tokens || 50,
-    topP: parameters.top_p,
-  };try {
-    const response = await llmProvider.sendMessage(requestParams, decryptedKey);
-
-    if (!response) {
-      return successResponse(
-        {
-          success: false,
-          provider,
-          error: 'No response received from model',
-        },
-        500
-      );
-    }
-
-    if (response.content !== undefined && response.content !== null) {
-      const preview = truncateText(response.content, 100, { ellipsis: '...' });
-      const message =
-        preview.length === 0
-          ? 'Test message successful! Model responded but returned empty content.'
-          : `Test message successful! Model responded: "${preview}"`;
-
-      return successResponse({
-        success: true,
-        provider,
-        modelName,
-        message,
-        responsePreview: truncateText(response.content, 200, { ellipsis: '' }),
-      });
-    }
-
-    return successResponse(
-      {
-        success: false,
-        provider,
-        error: 'No response received from model',
-      },
-      500
-    );
-  } catch (error) {return successResponse(
-      {
-        success: false,
-        provider,
-        error: error instanceof Error ? error.message : 'Failed to send test message',
-      },
-      500
-    );
-  }
+  return successResponse({ success: false, provider, error: result.error }, 500);
 }
 
 /**

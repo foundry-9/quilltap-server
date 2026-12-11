@@ -1,13 +1,15 @@
 /**
  * Browser code never reaches the server-only provider modules.
  *
- * The provider catalogue (`lib/plugins/provider-catalogue.ts`) and the plugin
- * registries read plugin code, the logger and, through them, the database and
- * Node built-ins. A `'use client'` file that imports one of them, directly or
+ * The provider catalogue (`lib/plugins/provider-catalogue.ts`), the provider
+ * door and its target check (`provider-door.ts`, `provider-target.ts`, which
+ * also read the key store) and the plugin registries read plugin code, the
+ * logger and, through them, the database and Node built-ins. A `'use client'` file that imports one of them, directly or
  * through any chain of value imports, makes the bundler pull all of that into
  * the browser bundle and the build fails; `tsc` and jest cannot see it. Browser
  * code reads provider facts from `GET /api/v1/providers` instead
- * (`useProvidersQuery` with a `select`; docs/developer/rules/platform.md).
+ * (`useProvidersQuery` with a `select`; docs/developer/rules/platform.md), and
+ * lists or probes a provider through `lib/hooks/use-provider-models.ts`.
  *
  * Walked: every `'use client'` file under `app/`, `components/`, `hooks/` and
  * `lib/`, along static and lazy (`import()`) edges — a bundler follows both —
@@ -24,7 +26,9 @@ import { readSourceFiles } from '../../helpers/source-tree'
 /** Modules a browser bundle must never contain. */
 const SERVER_ONLY = [
   'lib/plugins/provider-catalogue.ts',
+  'lib/plugins/provider-door.ts',
   'lib/plugins/provider-registry.ts',
+  'lib/plugins/provider-target.ts',
   'lib/plugins/search-provider-registry.ts',
 ]
 

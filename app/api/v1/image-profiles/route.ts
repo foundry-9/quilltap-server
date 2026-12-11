@@ -13,7 +13,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextHandler, RequestContext, enrichWithApiKey, enrichWithTags } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
-import { successResponse, created, conflict, notFound, badRequest, serverError } from '@/lib/api/responses';
+import { successResponse, created, conflict, notFound, badRequest, serverError, errorResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import { ImageProfileCreateSchema } from '@/lib/image-gen/image-profile-input';
 import { apiKeyExists } from '@/lib/schemas/profile-input';
@@ -21,6 +21,7 @@ import { createImageProvider } from '@/lib/llm/plugin-factory';
 import { providerRegistry } from '@/lib/plugins/provider-registry';
 import { listProviderFacts } from '@/lib/plugins/provider-catalogue';
 import { resolveLoraSupport } from '@/lib/image-gen/lora-support';
+import { listProviderModels, probeProvider } from '@/lib/plugins/provider-door';
 import { lookupHuggingFaceLora } from '@/lib/image-gen/huggingface-lookup';
 import type { ImageLoraSupport, ProviderOptionsSchema } from '@quilltap/plugin-sdk';
 import { API } from '@/lib/api/contract';
@@ -118,7 +119,9 @@ async function handleListProfiles(req: NextRequest, { repos }: RequestContext): 
 }
 
 /**
- * Handle list-models action
+ * Handle list-models action — kept for scripts and agents; an adapter over
+ * the provider door's image list (`listProviderModels`), with this action's
+ * own body.
  */
 async function handleListModels(req: NextRequest, context: RequestContext) {
   try {
@@ -126,100 +129,24 @@ async function handleListModels(req: NextRequest, context: RequestContext) {
     const provider = searchParams.get('provider');
     const apiKeyId = searchParams.get('apiKeyId');
 
-
     if (!provider) {
       return badRequest('Provider is required');
     }
 
-    // Validate provider by attempting to get it
-    let imageProvider;
-    try {
-      imageProvider = createImageProvider(provider);
-    } catch (error) {
-      logger.error('[Image Profiles v1] Provider not available', { provider, error: error instanceof Error ? error.message : String(error) });
-      return badRequest(`Provider ${provider} is not available`);
+    const result = await listProviderModels(context.repos, { capability: 'image', provider, apiKeyId });
+    if (!result.ok) {
+      return errorResponse(result.message, result.status);
     }
-
-    // Get available models. `source` is honest: 'provider' only when the
-    // provider's API was actually queried and answered; otherwise 'builtin'
-    // (the plugin's curated list), with the live-fetch error surfaced.
-    let models: string[] = [];
-    let source: 'provider' | 'builtin' = 'builtin';
-    let fetchError: string | undefined;
-
-    if (apiKeyId) {
-      const apiKey = await context.repos.connections.findApiKeyById(apiKeyId);
-
-      if (!apiKey) {
-        return notFound('API key');
-      }
-
-      try {
-        models = await imageProvider.getAvailableModels(apiKey.key_value);
-        source = 'provider';
-        logger.debug('[Image Profiles v1] Live-fetched image models', {
-          provider,
-          count: models.length,
-        });
-      } catch (error) {
-        fetchError = error instanceof Error ? error.message : String(error);
-        logger.error('[Image Profiles v1] Failed to get models with API key', { provider }, error instanceof Error ? error : undefined);
-        models = imageProvider.supportedModels;
-      }
-    } else {
-      models = imageProvider.supportedModels;
-      logger.debug('[Image Profiles v1] No API key; returning built-in image models', {
-        provider,
-        count: models.length,
-      });
-    }
-
-    // Cache only genuinely live-fetched image models in the database — the
-    // built-in list would masquerade as provider-confirmed on later reads.
-    if (source === 'provider') {
-      try {
-        await context.repos.providerModels.upsertModelsForProvider(
-          provider,
-          models.map(modelId => ({
-            modelId,
-            displayName: modelId,
-          })),
-          'image',
-          undefined
-        );
-      } catch (cacheError) {
-        logger.warn('[Image Profiles v1] Failed to cache image models', {
-          error: cacheError instanceof Error ? cacheError.message : String(cacheError),
-        });
-      }
-    }
-
-    // Resolve LoRA support here rather than in the browser: the resolution
-    // order (exact id -> longest-prefix family -> provider constraint) lives
-    // in one host module, and the plugin registry it reads is server-side
-    // only. Models that resolve nothing are simply absent from the map, which
-    // is the editor's signal to offer no LoRA rows at all.
-    const loraSupport: Record<string, ImageLoraSupport> = {};
-    for (const modelId of models) {
-      const support = resolveLoraSupport(provider, modelId);
-      if (support) {
-        loraSupport[modelId] = support;
-      }
-    }
-
-    logger.debug('[Image Profiles v1] Resolved LoRA support for the model list', {
-      provider,
-      modelCount: models.length,
-      loraCapableCount: Object.keys(loraSupport).length,
-    });
+    const { list } = result;
+    logger.debug('[Image Profiles v1] Listed image models', { provider, count: list.count, source: list.source });
 
     return NextResponse.json({
-      provider,
-      models,
-      supportedModels: imageProvider.supportedModels,
-      source,
-      loraSupport,
-      ...(fetchError ? { fetchError } : {}),
+      provider: list.provider,
+      models: list.models,
+      supportedModels: list.supportedModels,
+      source: list.source,
+      loraSupport: list.loraSupport,
+      ...(list.fetchError ? { fetchError: list.fetchError } : {}),
     });
   } catch (error) {
     logger.error('[Image Profiles v1] Error in list-models', {}, error instanceof Error ? error : undefined);
@@ -312,14 +239,14 @@ function handleListProviders() {
 }
 
 /**
- * Handle validate-key action
- * Validates an API key by attempting to get models from the provider
+ * Handle validate-key action — kept for scripts and agents; an adapter over
+ * the provider door's image probe (a model list with the key), with this
+ * action's own bodies.
  */
 async function handleValidateKey(req: NextRequest, context: RequestContext) {
   try {
     const body = await req.json();
     const { provider, apiKeyId } = body;
-
 
     if (!provider) {
       return badRequest('Provider is required');
@@ -329,38 +256,17 @@ async function handleValidateKey(req: NextRequest, context: RequestContext) {
       return badRequest('API key ID is required');
     }
 
-    // Get the API key
-    const apiKey = await context.repos.connections.findApiKeyById(apiKeyId);
-    if (!apiKey) {
-      return NextResponse.json({ valid: false, message: 'API key not found' });
+    const result = await probeProvider(context.repos, { capability: 'image', provider, apiKeyId });
+    if (!result.ok) {
+      // A key saved for another provider is refused with its own status; the
+      // other refusals answer as this action always has.
+      const status = result.reason === 'key-for-another-provider' ? result.status : 200;
+      return NextResponse.json({ valid: false, message: result.message }, { status });
     }
-
-    // Create provider instance
-    let imageProvider;
-    try {
-      imageProvider = createImageProvider(provider);
-    } catch (error) {
-      return NextResponse.json({ 
-        valid: false, 
-        message: `Provider ${provider} is not available` 
-      });
+    if (result.passed) {
+      return NextResponse.json({ valid: true, message: result.message, modelCount: result.modelCount });
     }
-
-    // Validate by attempting to get models
-    try {
-      const models = await imageProvider.getAvailableModels(apiKey.key_value);
-      
-      if (models && models.length > 0) {
-        logger.info('[Image Profiles v1] API key validated successfully', { provider, modelCount: models.length });
-        return NextResponse.json({ valid: true, message: 'API key is valid', modelCount: models.length });
-      } else {
-        return NextResponse.json({ valid: false, message: 'No models available with this API key' });
-      }
-    } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-      logger.warn('[Image Profiles v1] API key validation failed', { provider, error: errorMessage });
-      return NextResponse.json({ valid: false, message: `Validation failed: ${errorMessage}` });
-    }
+    return NextResponse.json({ valid: false, message: result.error });
   } catch (error) {
     logger.error('[Image Profiles v1] Error in validate-key', {}, error instanceof Error ? error : undefined);
     return serverError('Failed to validate API key');

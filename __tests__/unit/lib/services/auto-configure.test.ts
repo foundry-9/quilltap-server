@@ -27,6 +27,7 @@ import { REASONING_HEADROOM_TOKENS } from '@/lib/llm/reasoning-headroom'
 import { getRepositories } from '@/lib/repositories/factory'
 import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks'
 import { logLLMCall } from '@/lib/services/llm-logging.service'
+import { resolveProviderTarget } from '@/lib/plugins/provider-target'
 
 // ============================================================================
 // Mocks
@@ -77,6 +78,12 @@ jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(),
 }))
 
+// The provider target's own rule (a stored key goes only to the provider it
+// was saved for) is held by provider-target.test.ts; here it is a stand-in.
+jest.mock('@/lib/plugins/provider-target', () => ({
+  resolveProviderTarget: jest.fn(),
+}))
+
 jest.mock('@/lib/plugins/provider-registry', () => ({
   getProviderMetadata: jest.fn((name: string) => ({ displayName: name === 'ANTHROPIC' ? 'Anthropic' : name })),
 }))
@@ -90,6 +97,7 @@ const mockGetCheapLLMProvider = jest.mocked(getCheapLLMProvider)
 const mockGetRepositories = jest.mocked(getRepositories)
 const mockLogLLMCall = jest.mocked(logLLMCall)
 const mockLookupModelFacts = jest.mocked(lookupModelFacts)
+const mockResolveProviderTarget = jest.mocked(resolveProviderTarget)
 
 // ============================================================================
 // Fixtures
@@ -183,6 +191,13 @@ describe('autoConfigureProfile', () => {
     mockLogLLMCall.mockResolvedValue(undefined)
 
     mockLookupModelFacts.mockResolvedValue({ sources: {} })
+
+    mockResolveProviderTarget.mockImplementation(async (_repos, input) => ({
+      ok: true,
+      provider: input.provider.toUpperCase(),
+      apiKey: input.apiKeyId ? 'sk-test-key' : '',
+      baseUrl: input.baseUrl || undefined,
+    }))
   })
 
   // --------------------------------------------------------------------------
@@ -550,6 +565,41 @@ describe('autoConfigureProfile', () => {
         baseUrl: 'https://example.test/v1',
         routeProfileIds: [],
       })
+    })
+
+    it('should load the target key through the provider target, with the provider and base URL the request names', async () => {
+      await autoConfigureProfile(
+        { provider: 'NANOGPT', modelName: 'google/gemini-2.5-pro', baseUrl: 'https://example.test/v1', apiKeyId: 'key-1' },
+        TEST_USER_ID
+      )
+
+      expect(mockResolveProviderTarget).toHaveBeenCalledTimes(1)
+      const [, input, options] = mockResolveProviderTarget.mock.calls[0]
+      expect(input).toEqual({ provider: 'NANOGPT', apiKeyId: 'key-1', baseUrl: 'https://example.test/v1' })
+      expect(options).toEqual({ baseUrlOptional: true, keyOptional: true })
+    })
+
+    it('should send no key, and still answer, when the target refuses a key saved for another provider', async () => {
+      mockResolveProviderTarget.mockResolvedValue({
+        ok: false,
+        status: 400,
+        message: 'API key provider does not match the requested provider',
+      })
+
+      const result = await autoConfigureProfile(
+        { provider: 'NANOGPT', modelName: 'google/gemini-2.5-pro', baseUrl: 'https://example.test/v1', apiKeyId: 'key-1' },
+        TEST_USER_ID
+      )
+
+      expect(mockLookupModelFacts).toHaveBeenCalledWith(expect.objectContaining({ provider: 'NANOGPT', apiKey: '' }))
+      expect(result.maxContext).toBeGreaterThan(0)
+    })
+
+    it('should not ask the provider target when the target names no key', async () => {
+      await autoConfigureProfile({ provider: 'NANOGPT', modelName: 'google/gemini-2.5-pro' }, TEST_USER_ID)
+
+      expect(mockResolveProviderTarget).not.toHaveBeenCalled()
+      expect(mockLookupModelFacts).toHaveBeenCalledWith(expect.objectContaining({ apiKey: '' }))
     })
 
     it('should hand over the profiles on the same route as the observed-tool evidence', async () => {

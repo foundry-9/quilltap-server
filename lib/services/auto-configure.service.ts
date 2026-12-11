@@ -33,6 +33,7 @@ import { lookupModelFacts, type ModelFacts, type ModelFactSource } from '@/lib/l
 import { sameRouteProfileIds } from '@/lib/llm/tool-reliability'
 import { getProviderMetadata } from '@/lib/plugins/provider-registry'
 import { requiresApiKey } from '@/lib/plugins/provider-validation'
+import { resolveProviderTarget } from '@/lib/plugins/provider-target'
 import { getRepositories } from '@/lib/repositories/factory'
 import { logLLMCall } from '@/lib/services/llm-logging.service'
 import { logger } from '@/lib/logger'
@@ -415,8 +416,27 @@ async function analyzeWithProfile(
 async function resolveTargetApiKey(target: AutoConfigureTarget): Promise<string> {
   if (!target.apiKeyId) return ''
   try {
-    const key = await getRepositories().connections.findApiKeyById(target.apiKeyId)
-    return key?.key_value ?? ''
+    // A stored key is loaded through the provider target, as every model list
+    // and probe loads one: it goes only to the provider it was saved for. A
+    // key that is gone, or was saved for another provider, is not sent, and
+    // only the live catalog is lost.
+    const resolved = await resolveProviderTarget(
+      getRepositories(),
+      { provider: target.provider, apiKeyId: target.apiKeyId, baseUrl: target.baseUrl },
+      { baseUrlOptional: true, keyOptional: true },
+    )
+    if (!resolved.ok) {
+      logger.warn('[Auto-Configure] The target profile\'s API key cannot be used for this provider; skipping its live catalog', {
+        provider: target.provider,
+        reason: resolved.message,
+      })
+      return ''
+    }
+    logger.debug('[Auto-Configure] Target key resolved for the live catalog', {
+      provider: resolved.provider,
+      hasApiKey: !!resolved.apiKey,
+    })
+    return resolved.apiKey
   } catch (error) {
     logger.warn('[Auto-Configure] Could not read the target profile\'s API key; skipping its live catalog', {
       provider: target.provider,

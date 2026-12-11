@@ -8,7 +8,6 @@
 import React from 'react'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { render } from '@testing-library/react'
 import { ProfileModal as ConnectionProfileModal } from '@/components/settings/connection-profiles/ProfileModal'
 import { useProfileForm } from '@/components/settings/connection-profiles/hooks/useProfileForm'
 import { ProfileModal as EmbeddingProfileModal } from '@/components/settings/embedding-profiles/ProfileModal'
@@ -73,7 +72,7 @@ describe('the connection profile editor', () => {
   it('shows the load error with Retry in place of the provider picker', async () => {
     const user = userEvent.setup()
     const onRetry = jest.fn()
-    render(<ConnectionHarness onRetry={onRetry} error={LOAD_ERROR} />)
+    renderWithQuery(<ConnectionHarness onRetry={onRetry} error={LOAD_ERROR} />)
 
     const alert = screen.getByText(LOAD_ERROR).closest('.qt-alert-error') as HTMLElement
     expect(alert).toBeInTheDocument()
@@ -83,7 +82,7 @@ describe('the connection profile editor', () => {
   })
 
   it('offers no built-in providers when the list is empty', () => {
-    render(<ConnectionHarness onRetry={jest.fn()} error={null} />)
+    renderWithQuery(<ConnectionHarness onRetry={jest.fn()} error={null} />)
     const picker = screen.getByRole('combobox', { name: /Provider/ })
     expect(within(picker).queryAllByRole('option')).toHaveLength(0)
   })
@@ -93,14 +92,13 @@ describe('the embedding profile editor', () => {
   it('shows the load error with Retry in place of the provider picker', async () => {
     const user = userEvent.setup()
     const onRetry = jest.fn()
-    render(
+    renderWithQuery(
       <EmbeddingProfileModal
         isOpen
         onClose={jest.fn()}
         onSuccess={jest.fn()}
         profile={null}
         apiKeys={[]}
-        embeddingModels={{}}
         embeddingProviders={[]}
         providersLoadError={LOAD_ERROR}
         onRetryProviders={onRetry}

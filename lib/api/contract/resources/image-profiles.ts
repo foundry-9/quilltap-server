@@ -15,14 +15,14 @@ export const imageProfiles = defineResource({
         default: read('List image profiles with their keys and tags; `sortByCharacter` puts those matching a character\'s tags first', { query: listImageProfilesQuery }),
         actions: {
           'list-providers': read('List the image providers with their declared models and legacy names (the provider catalogue, filtered)', { agentOnly: true }),
-          'list-models': write('List a provider\'s image models, live with a key or its built-in list, and cache them; calls the image provider', { query: listImageModelsQuery }),
+          'list-models': write('List a provider\'s image models, live with a key (or none, for a provider that needs none) or its built-in list, and cache a live list (the provider door\'s image list); calls the image provider', { query: listImageModelsQuery, agentOnly: true }),
           'options-schema': read('Get the option fields and LoRA support the profile editor shows for a provider and model', { query: imageOptionsSchemaQuery }),
         },
       },
       POST: {
         default: write('Create an image profile'),
         actions: {
-          'validate-key': read('Check a stored key by listing the provider\'s models; calls the image provider'),
+          'validate-key': read('Check a stored key by listing the provider\'s models (the provider door\'s image probe); calls the image provider', { agentOnly: true }),
           'lora-metadata': read('Ask HuggingFace what it knows about a LoRA source; renders no verdict'),
         },
       },

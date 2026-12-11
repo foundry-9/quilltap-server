@@ -101,4 +101,19 @@ describe('embedding API key resolution', () => {
     await generateEmbedding('hello', profile('OPENAI', 'k1'))
     expect(keySent()).toBe('sekrit')
   })
+
+  it('sends a key the caller already resolved, without looking one up', async () => {
+    await generateEmbedding('hello', profile('OPENAI', 'k1'), { resolvedApiKey: 'invented-resolved-value' })
+    expect(keySent()).toBe('invented-resolved-value')
+    expect(findApiKeyById).not.toHaveBeenCalled()
+  })
+
+  it('applies the same rules to a resolved key: none for Ollama, required for OpenAI', async () => {
+    await generateEmbedding('hello', profile('OLLAMA', 'stray'), { resolvedApiKey: 'invented-resolved-value' })
+    expect(keySent()).toBe('')
+    await expect(
+      generateEmbedding('hello', profile('OPENAI', null), { resolvedApiKey: '' }),
+    ).rejects.toThrow('No API key found')
+    expect(findApiKeyById).not.toHaveBeenCalled()
+  })
 })

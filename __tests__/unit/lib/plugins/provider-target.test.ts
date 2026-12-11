@@ -14,6 +14,7 @@ jest.mock('@/lib/plugins/provider-validation', () => ({
 }))
 
 import { requiresApiKey, requiresBaseUrl } from '@/lib/plugins/provider-validation'
+import { providerRegistry } from '@/lib/plugins/provider-registry'
 
 const findApiKeyById = jest.fn()
 const repos = { connections: { findApiKeyById } } as never
@@ -71,5 +72,35 @@ describe('resolveProviderTarget', () => {
       resolveProviderTarget(repos, { provider: 'LLAMA_CPP', apiKeyId: null, baseUrl: 'http://localhost:9931' }),
     ).resolves.toEqual({ ok: true, provider: 'LLAMA_CPP', apiKey: '', baseUrl: 'http://localhost:9931' })
     expect(findApiKeyById).not.toHaveBeenCalled()
+  })
+
+  it('uses an unsaved key in place of a stored one, without loading the stored one', async () => {
+    await expect(
+      resolveProviderTarget(repos, { provider: 'OPENAI', apiKeyId: 'k1', apiKey: 'invented-unsaved-value' }),
+    ).resolves.toEqual({ ok: true, provider: 'OPENAI', apiKey: 'invented-unsaved-value', baseUrl: undefined })
+    expect(findApiKeyById).not.toHaveBeenCalled()
+  })
+
+  it('does not refuse a missing key for a caller with its own answer, and still refuses a key for another provider', async () => {
+    await expect(resolveProviderTarget(repos, { provider: 'OPENAI' }, { keyOptional: true })).resolves.toEqual({
+      ok: true, provider: 'OPENAI', apiKey: '', baseUrl: undefined,
+    })
+    await expect(
+      resolveProviderTarget(repos, { provider: 'OLLAMA', apiKeyId: 'k1' }, { keyOptional: true, baseUrlOptional: true }),
+    ).resolves.toEqual({ ok: false, status: 400, message: 'API key provider does not match the requested provider' })
+  })
+
+  it('takes a key saved under a legacy name of the same plugin', async () => {
+    await providerRegistry.initialize([
+      { metadata: { providerName: 'GOOGLE', displayName: 'Google', legacyNames: ['GOOGLE_IMAGEN'] }, config: {} } as never,
+    ])
+    findApiKeyById.mockResolvedValue({ provider: 'GOOGLE', key_value: 'invented-google-value' })
+    try {
+      await expect(resolveProviderTarget(repos, { provider: 'GOOGLE_IMAGEN', apiKeyId: 'k2' })).resolves.toMatchObject({
+        ok: true, apiKey: 'invented-google-value',
+      })
+    } finally {
+      await providerRegistry.initialize([])
+    }
   })
 })

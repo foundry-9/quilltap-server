@@ -1,11 +1,12 @@
 'use client'
 
 import { readErrorMessage } from '@/lib/fetch-helpers'
-import { useState, useEffect, useCallback, useId, useRef } from 'react'
+import { useState, useEffect, useId } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ImageLoraSpec, ImageLoraSupport, ProviderOptionsSchema } from '@quilltap/plugin-sdk'
-import { apiFetch } from '@/lib/query/fetcher'
+import { ApiFetchError, apiErrorMessage, apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
+import { useProviderModels, useProviderProbe } from '@/lib/hooks/use-provider-models'
 import { providersLoadErrorMessage, useProvidersQuery, type ApiKeyRow, type ImageProfileRow } from '@/lib/hooks/use-profiles'
 import { ErrorAlert } from '@/components/ui/ErrorAlert'
 import { providerAcceptsApiKey, providerRequiresApiKey, type ApiKeyConfigRequirements } from '@/lib/llm/api-key-support'
@@ -130,11 +131,6 @@ export function ImageProfileForm({
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [validationErrors, setValidationErrors] = useState<Record<string, string>>({})
-  const [isFetchingModels, setIsFetchingModels] = useState(false)
-  const [availableModels, setAvailableModels] = useState<string[]>([])
-  const [modelsSource, setModelsSource] = useState<'provider' | 'builtin' | null>(null)
-  const [modelsFetchError, setModelsFetchError] = useState<string | null>(null)
-  const [isValidatingKey, setIsValidatingKey] = useState(false)
   const [keyValidationStatus, setKeyValidationStatus] = useState<string | null>(null)
   const queryClient = useQueryClient()
 
@@ -168,70 +164,42 @@ export function ImageProfileForm({
     }
   }, [isFetchingProviders, imageProviders, formData.provider])
 
-  // Query the provider (or its plugin's built-in list) for image models.
-  // Shared by the auto-load below and the explicit Fetch Models button.
-  // Only the newest request may write the list: switching provider or key
-  // mid-fetch must not let the slower, older answer land last (#295).
-  const modelsRequestRef = useRef(0)
-  const fetchModels = useCallback(async () => {
-    const requestId = ++modelsRequestRef.current
-    const isCurrent = () => requestId === modelsRequestRef.current
-    try {
-      setIsFetchingModels(true)
-      setModelsFetchError(null)
-      // Normalize provider name for API calls (e.g., GOOGLE_IMAGEN -> GOOGLE)
-      const normalizedProvider = normalizeProviderName(formData.provider, imageProviders)
-      const url = new URL('/api/v1/image-profiles', window.location.origin)
-      url.searchParams.set('action', 'list-models')
-      url.searchParams.set('provider', normalizedProvider)
-      if (formData.apiKeyId) {
-        url.searchParams.set('apiKeyId', formData.apiKeyId)
-      }
-
-      const res = await fetch(url.toString())
-      if (!isCurrent()) return
-      if (res.ok) {
-        const data = await res.json()
-        if (!isCurrent()) return
-        setAvailableModels(data.models)
-        setModelsSource(data.source === 'provider' ? 'provider' : 'builtin')
-        setModelsFetchError(data.fetchError || null)
-        if (data.source === 'provider') {
-          // A plugin may build its options schema from a catalog it can only
-          // load with an API key, so the first schema fetch on a cold cache
-          // gets the generic answer; ask again now that catalog exists.
-          void queryClient.invalidateQueries({ queryKey: queryKeys.imageProfiles.all })
-        }
-      } else {
-        // Fall back to default models from provider info
-        const providerInfo = imageProviders.find(p => p.value === normalizedProvider || p.value === formData.provider)
-        setAvailableModels(providerInfo?.defaultModels || [])
-        setModelsSource('builtin')
-      }
-    } catch {
-      if (!isCurrent()) return
-      // Fall back to default models on error
-      const normalizedProvider = normalizeProviderName(formData.provider, imageProviders)
-      const providerInfo = imageProviders.find(p => p.value === normalizedProvider || p.value === formData.provider)
-      setAvailableModels(providerInfo?.defaultModels || [])
-      setModelsSource('builtin')
-    } finally {
-      if (isCurrent()) setIsFetchingModels(false)
-    }
-  }, [formData.provider, formData.apiKeyId, imageProviders, queryClient])
-
-  // Fetch available models when provider or API key changes
+  // Query the provider (or its plugin's built-in list) for image models,
+  // through the provider door, whenever the provider or key changes; the
+  // Fetch Models button asks again. A list the request could not get falls
+  // back to the plugin's built-in models.
+  const modelsQuery = useProviderModels('image', {
+    // Normalize provider name for API calls (e.g., GOOGLE_IMAGEN -> GOOGLE)
+    provider: normalizeProviderName(formData.provider, imageProviders),
+    apiKeyId: formData.apiKeyId || undefined,
+  })
+  const isFetchingModels = modelsQuery.isFetching
+  const fallbackModels = (() => {
+    const normalizedProvider = normalizeProviderName(formData.provider, imageProviders)
+    return imageProviders.find(p => p.value === normalizedProvider || p.value === formData.provider)?.defaultModels || []
+  })()
+  const availableModels: string[] = modelsQuery.data
+    ? modelsQuery.data.models ?? fallbackModels
+    : modelsQuery.isError ? fallbackModels : []
+  const modelsSource: 'provider' | 'builtin' | null = modelsQuery.data
+    ? (modelsQuery.data.source === 'provider' ? 'provider' : 'builtin')
+    : modelsQuery.isError ? 'builtin' : null
+  const modelsFetchError = modelsQuery.data?.fetchError || null
+  const liveModelsData = modelsQuery.data?.source === 'provider' ? modelsQuery.data : null
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- model list is server state re-synced whenever provider/key change; the same callback backs the explicit Fetch Models button
-    fetchModels()
-  }, [fetchModels])
+    if (!liveModelsData) return
+    // A plugin may build its options schema from a catalog it can only
+    // load with an API key, so the first schema fetch on a cold cache
+    // gets the generic answer; ask again now that catalog exists.
+    void queryClient.invalidateQueries({ queryKey: queryKeys.imageProfiles.all })
+  }, [liveModelsData, queryClient])
 
   // Ask the provider's plugin what this model's options look like, and
   // whether it takes LoRA adapters. The schema is the plugin's answer for
   // *this* model — image gateways route to hundreds of models with different
   // legal sizes — so it is server state keyed on provider + model, re-synced
   // whenever either changes and again once a live catalog fetch lands
-  // (`fetchModels` invalidates). A provider without the hook answers with a
+  // (a live model list invalidates it). A provider without the hook answers with a
   // null schema and the legacy hand-written panel below takes over; so does
   // a failed fetch, rather than leaving the previous provider's schema on
   // screen. While the next answer is in flight the previous one stays up only
@@ -312,30 +280,23 @@ export function ImageProfileForm({
     setKeyValidationStatus(null)
   }
 
+  const keyProbe = useProviderProbe('image')
+  const isValidatingKey = keyProbe.isPending
   const handleValidateKey = async () => {
     if (!formData.apiKeyId) return
 
     try {
-      setIsValidatingKey(true)
-      const res = await fetch('/api/v1/image-profiles?action=validate-key', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          provider: formData.provider,
-          apiKeyId: formData.apiKeyId,
-        }),
-      })
-
-      const data = await res.json()
-      if (data.valid) {
+      const data = await keyProbe.mutateAsync({ provider: formData.provider, apiKeyId: formData.apiKeyId })
+      if (data.ok) {
         setKeyValidationStatus('✓ API key is valid')
       } else {
-        setKeyValidationStatus(`✗ ${data.message || 'API key is invalid'}`)
+        setKeyValidationStatus(`✗ ${data.error || 'API key is invalid'}`)
       }
     } catch (err) {
-      setKeyValidationStatus('✗ Failed to validate API key')
-    } finally {
-      setIsValidatingKey(false)
+      // A refused request carries its reason (a key that does not exist, or
+      // a provider that is not available).
+      const reason = err instanceof ApiFetchError ? apiErrorMessage(err, '') : ''
+      setKeyValidationStatus(reason ? `✗ ${reason}` : '✗ Failed to validate API key')
     }
   }
 
@@ -553,7 +514,7 @@ export function ImageProfileForm({
           </select>
           <button
             type="button"
-            onClick={fetchModels}
+            onClick={() => void modelsQuery.refetch()}
             disabled={(requiresApiKey && !formData.apiKeyId) || isFetchingModels}
             title={formData.apiKeyId || !requiresApiKey ? 'Query the provider for its image models' : 'Select an API key first'}
             className="qt-button px-3 py-2 qt-button-primary"

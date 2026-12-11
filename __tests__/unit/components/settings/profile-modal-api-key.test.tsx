@@ -4,12 +4,13 @@
  *
  * The twin of `profile-modal-base-url.test.tsx` (Bug 73), and driven the same
  * way: the real modal over the real `useProfileForm`, the real provider
- * dropdown gesture, and `fetchJson` captured — so the assertions are on the
+ * dropdown gesture, and `fetchJson` (saves) and `fetch` (probes) captured — so the assertions are on the
  * bytes that actually leave the form.
  */
 
-import { render, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { renderWithQuery } from '../../../helpers/renderWithQuery'
 import React from 'react'
 import { ProfileModal } from '@/components/settings/connection-profiles/ProfileModal'
 import { useProfileForm } from '@/components/settings/connection-profiles/hooks/useProfileForm'
@@ -130,11 +131,17 @@ describe('ProfileModal api key (Bug 76)', () => {
       }
       return { ok: true, data: { message: 'ok', id: 'profile-1' } }
     })
+    // Probes and model lists go through the provider door's hooks (global fetch).
+    ;(global.fetch as jest.Mock).mockImplementation(async (url: string) => ({
+      ok: true,
+      status: 200,
+      json: async () => (String(url).includes('action=probe') ? { ok: true, message: 'ok' } : { models: [], modelsWithInfo: [] }),
+    }))
   })
 
   it('saves no api key after ANTHROPIC → OLLAMA, where the select is not even rendered', async () => {
     const user = userEvent.setup()
-    render(<Harness />)
+    renderWithQuery(<Harness />)
 
     await user.selectOptions(screen.getByLabelText('Provider *'), 'ANTHROPIC')
     await user.selectOptions(screen.getByLabelText('API Key *'), 'key-anthropic')
@@ -156,7 +163,7 @@ describe('ProfileModal api key (Bug 76)', () => {
 
   it('sends no api key on a hosted → hosted switch, where the select reads blank', async () => {
     const user = userEvent.setup()
-    render(<Harness />)
+    renderWithQuery(<Harness />)
 
     await user.selectOptions(screen.getByLabelText('Provider *'), 'ANTHROPIC')
     await user.selectOptions(screen.getByLabelText('API Key *'), 'key-anthropic')
@@ -173,13 +180,13 @@ describe('ProfileModal api key (Bug 76)', () => {
       expect(screen.getByText(/API Key is required for this provider/)).toBeInTheDocument()
     })
     expect(
-      bodiesFor(fetchJsonMock, '/api/v1/connection-profiles?action=test-connection')
+      bodiesFor(global.fetch as jest.Mock, '/api/v1/models?action=probe')
     ).toHaveLength(0)
   })
 
   it('clears the column on save after a hosted → hosted switch', async () => {
     const user = userEvent.setup()
-    render(<Harness />)
+    renderWithQuery(<Harness />)
 
     await user.selectOptions(screen.getByLabelText('Provider *'), 'ANTHROPIC')
     await user.selectOptions(screen.getByLabelText('API Key *'), 'key-anthropic')
@@ -199,7 +206,7 @@ describe('ProfileModal api key (Bug 76)', () => {
 
   it('still sends the key the user picked for the provider that takes it', async () => {
     const user = userEvent.setup()
-    render(<Harness />)
+    renderWithQuery(<Harness />)
 
     await user.selectOptions(screen.getByLabelText('Provider *'), 'OPENAI')
     await user.selectOptions(screen.getByLabelText('API Key *'), 'key-openai')
@@ -207,17 +214,17 @@ describe('ProfileModal api key (Bug 76)', () => {
 
     await waitFor(() => {
       expect(
-        bodiesFor(fetchJsonMock, '/api/v1/connection-profiles?action=test-connection')
+        bodiesFor(global.fetch as jest.Mock, '/api/v1/models?action=probe')
       ).toHaveLength(1)
     })
-    const [body] = bodiesFor(fetchJsonMock, '/api/v1/connection-profiles?action=test-connection')
+    const [body] = bodiesFor(global.fetch as jest.Mock, '/api/v1/models?action=probe')
     expect(body.provider).toBe('OPENAI')
     expect(body.apiKeyId).toBe('key-openai')
   })
 
   it('restores the remembered key when the provider is switched back', async () => {
     const user = userEvent.setup()
-    render(<Harness />)
+    renderWithQuery(<Harness />)
 
     await user.selectOptions(screen.getByLabelText('Provider *'), 'ANTHROPIC')
     await user.selectOptions(screen.getByLabelText('API Key *'), 'key-anthropic')
@@ -231,10 +238,10 @@ describe('ProfileModal api key (Bug 76)', () => {
     await user.click(screen.getByRole('button', { name: 'Connect' }))
     await waitFor(() => {
       expect(
-        bodiesFor(fetchJsonMock, '/api/v1/connection-profiles?action=test-connection')
+        bodiesFor(global.fetch as jest.Mock, '/api/v1/models?action=probe')
       ).toHaveLength(1)
     })
-    const [body] = bodiesFor(fetchJsonMock, '/api/v1/connection-profiles?action=test-connection')
+    const [body] = bodiesFor(global.fetch as jest.Mock, '/api/v1/models?action=probe')
     expect(body.apiKeyId).toBe('key-anthropic')
   })
 
@@ -258,7 +265,7 @@ describe('ProfileModal api key (Bug 76)', () => {
         </button>
       )
     }
-    render(<EmptyListsHarness />)
+    renderWithQuery(<EmptyListsHarness />)
 
     await user.click(screen.getByRole('button', { name: 'Save' }))
 
@@ -290,7 +297,7 @@ describe('ProfileModal api key (Bug 76)', () => {
         </button>
       )
     }
-    render(<PoisonedRowHarness />)
+    renderWithQuery(<PoisonedRowHarness />)
 
     await user.click(screen.getByRole('button', { name: 'Save' }))
 

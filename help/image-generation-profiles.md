@@ -65,7 +65,7 @@ The form is titled **Create Image Profile** (or **Edit Image Profile**).
 - **Profile Name.** Any name you like, for example "DALL-E HD".
 - **Provider.** The image service.
 - **API Key.** One of your stored keys for that provider. The **Validate** button next to it checks the key. If the provider's plugin says it needs no key, this field is either hidden or offers **None — the provider needs no key**, and you can save the profile without a key.
-- **Model.** Which image model to use. The list starts with the plugin's built-in models. Choose a key and click **Fetch Models** to ask the provider which image models your key can reach. A green count means the list came from the provider. If the provider cannot be reached, a note says you are seeing the built-in list. Only models that make images are listed.
+- **Model.** Which image model to use. The list starts with the plugin's built-in models. Choose a key and click **Fetch Models** to ask the provider which image models your key can reach. For a provider whose plugin needs no key, Quilltap asks the provider for its models without one. A green count means the list came from the provider. If the provider cannot be reached, a note says you are seeing the built-in list. Only models that make images are listed.
 - **Options for the model.** The fields below the model change with the model you choose. See the next section.
 - **LoRA Adapters (Optional).** Appears only for models that accept them. See the LoRA section.
 - **Set as default profile for image generation.** Tick it to make this the default profile.

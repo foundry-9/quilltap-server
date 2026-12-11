@@ -3,12 +3,13 @@
  * onto a provider that neither shows nor takes one.
  *
  * The modal is driven through the real gesture (provider dropdown) with the
- * real `useProfileForm` hook underneath, and `fetchJson` captured, so the
+ * real `useProfileForm` hook underneath, and `fetchJson` (saves) and `fetch` (probes) captured, so the
  * assertions are on the bytes that actually leave the form.
  */
 
-import { render, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { renderWithQuery } from '../../../helpers/renderWithQuery'
 import React from 'react'
 import { ProfileModal } from '@/components/settings/connection-profiles/ProfileModal'
 import { useProfileForm } from '@/components/settings/connection-profiles/hooks/useProfileForm'
@@ -126,11 +127,17 @@ describe('ProfileModal base URL (Bug 73)', () => {
       }
       return { ok: true, data: { message: 'ok', id: 'profile-1' } }
     })
+    // Probes and model lists go through the provider door's hooks (global fetch).
+    ;(global.fetch as jest.Mock).mockImplementation(async (url: string) => ({
+      ok: true,
+      status: 200,
+      json: async () => (String(url).includes('action=probe') ? { ok: true, message: 'ok' } : { models: [], modelsWithInfo: [] }),
+    }))
   })
 
   it('fills the base URL for Ollama and hides it again on OpenAI', async () => {
     const user = userEvent.setup()
-    render(<Harness />)
+    renderWithQuery(<Harness />)
 
     await user.selectOptions(screen.getByLabelText('Provider *'), 'OLLAMA')
     expect((screen.getByLabelText('Base URL *') as HTMLInputElement).value).toBe(
@@ -143,7 +150,7 @@ describe('ProfileModal base URL (Bug 73)', () => {
 
   it('does not send the stale base URL when connecting on the new provider', async () => {
     const user = userEvent.setup()
-    render(<Harness />)
+    renderWithQuery(<Harness />)
 
     await user.selectOptions(screen.getByLabelText('Provider *'), 'OLLAMA')
     await user.selectOptions(screen.getByLabelText('Provider *'), 'OPENAI')
@@ -153,17 +160,17 @@ describe('ProfileModal base URL (Bug 73)', () => {
 
     await waitFor(() => {
       expect(
-        bodiesFor(fetchJsonMock, '/api/v1/connection-profiles?action=test-connection')
+        bodiesFor(global.fetch as jest.Mock, '/api/v1/models?action=probe')
       ).toHaveLength(1)
     })
-    const [body] = bodiesFor(fetchJsonMock, '/api/v1/connection-profiles?action=test-connection')
+    const [body] = bodiesFor(global.fetch as jest.Mock, '/api/v1/models?action=probe')
     expect(body.provider).toBe('OPENAI')
     expect(body.baseUrl).toBeUndefined()
   })
 
   it('saves the profile with an empty base URL, so the row cannot be written broken', async () => {
     const user = userEvent.setup()
-    render(<Harness />)
+    renderWithQuery(<Harness />)
 
     await user.selectOptions(screen.getByLabelText('Provider *'), 'OLLAMA')
     await user.selectOptions(screen.getByLabelText('Provider *'), 'OPENAI')
@@ -183,17 +190,17 @@ describe('ProfileModal base URL (Bug 73)', () => {
 
   it('still sends the base URL on a provider that takes one', async () => {
     const user = userEvent.setup()
-    render(<Harness />)
+    renderWithQuery(<Harness />)
 
     await user.selectOptions(screen.getByLabelText('Provider *'), 'OLLAMA')
     await user.click(screen.getByRole('button', { name: 'Connect' }))
 
     await waitFor(() => {
       expect(
-        bodiesFor(fetchJsonMock, '/api/v1/connection-profiles?action=test-connection')
+        bodiesFor(global.fetch as jest.Mock, '/api/v1/models?action=probe')
       ).toHaveLength(1)
     })
-    const [body] = bodiesFor(fetchJsonMock, '/api/v1/connection-profiles?action=test-connection')
+    const [body] = bodiesFor(global.fetch as jest.Mock, '/api/v1/models?action=probe')
     expect(body.baseUrl).toBe('http://localhost:11434')
   })
 
@@ -217,7 +224,7 @@ describe('ProfileModal base URL (Bug 73)', () => {
         </button>
       )
     }
-    render(<EmptyProvidersHarness />)
+    renderWithQuery(<EmptyProvidersHarness />)
 
     await user.click(screen.getByRole('button', { name: 'Save' }))
 
@@ -230,7 +237,7 @@ describe('ProfileModal base URL (Bug 73)', () => {
 
   it('does not swap a typed endpoint for ollama’s default on the way back', async () => {
     const user = userEvent.setup()
-    render(<Harness />)
+    renderWithQuery(<Harness />)
 
     await user.selectOptions(screen.getByLabelText('Provider *'), 'OPENAI_COMPATIBLE')
     const baseUrl = screen.getByLabelText('Base URL *') as HTMLInputElement

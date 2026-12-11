@@ -675,8 +675,10 @@ The body is `EmbeddingProfileCreateSchema` (`lib/embedding/embedding-profile-inp
 
 #### Test and model lists
 
+These three are agent-only adapters over the provider door (see "Model lists and probes" under the models notes); the editor lists and probes through `POST /api/v1/models`.
+
 - `POST /api/v1/embedding-profiles?action=test` stores nothing. A `BUILTIN` profile succeeds without a call; an unknown `apiKeyId` is a `404`; a provider failure is still a `200` with `{ success: false, error }`.
-- `GET ?action=list-models` returns `{ provider, models }` with `provider`, otherwise every provider's models grouped by name; either way the result is cached in `provider_models` so the editor works offline.
+- `GET ?action=list-models` returns `{ provider, models }` with `provider`, otherwise every provider's models grouped by name; either way the result is cached in `provider_models`.
 - `GET ?action=fetch-models` asks the provider what it has installed. `provider` is required. A blank `baseUrl` means the provider's default address. An `apiKeyId` that matches no key is a `404`; a provider that requires a key and gets none is a `400`. Local providers, and plugins without `getAvailableModels`, answer an empty list. Fetched models found in the static catalogue get its name, dimensions and description merged in; every returned model has `installed: true`.
 
 ### Notes: files
@@ -760,7 +762,7 @@ The body is `ImageProfileCreateSchema` (`lib/image-gen/image-profile-input.ts`),
 
 #### Model lists and options
 
-- `GET ?action=list-models`: with `apiKeyId`, the provider's API is queried and filtered to image-producing models. `source` is `provider` for a live fetch or `builtin` for the plugin's curated list (no key, or the live fetch failed, with the reason in `fetchError`). Only live lists are cached in `provider_models`. `loraSupport` is keyed by model id and lists only models that support adapters (resolved server-side: exact id, then longest-prefix family, then provider constraint); a model absent from it takes no LoRAs.
+- `GET ?action=list-models` (agent-only; the editor uses `POST /api/v1/models` with `capability: 'image'`, the same provider door): with `apiKeyId`, or with none for a provider whose plugin needs no key, the provider's API is queried and filtered to image-producing models. `source` is `provider` for a live fetch or `builtin` for the plugin's curated list (no key, or the live fetch failed, with the reason in `fetchError`). Only live lists are cached in `provider_models`. `loraSupport` is keyed by model id and lists only models that support adapters (resolved server-side: exact id, then longest-prefix family, then provider constraint); a model absent from it takes no LoRAs.
 - `GET ?action=list-providers` (agent-only) answers `{ providers, count }`, each `{ value, label, defaultModels, apiKeyProvider, legacyNames }`: an adapter over the provider catalogue's image providers (`defaultModels` is the catalogue's `imageModels` ids). The editor reads `GET /api/v1/providers?capability=image` instead.
 - `GET ?action=options-schema` answers from the plugin's `getImageProviderOptionsSchema` hook (same `ProviderOptionsSchema` type and renderer as the LLM side). `model` matters here, so the editor refetches when the model changes. A provider without the hook answers `optionsSchema: null`; a hook that throws is logged and treated the same way. A field's `appliesToModels` (exact id, `*` glob or family prefix) limits it to those models; a field without it, or any field when the model is unknown, always renders.
 
@@ -906,9 +908,13 @@ data: {"kind":"chainComplete","reason":"user_turn","nextSpeakerId":null,"chainDe
 
 ### Notes: models
 
-#### Live fetch
+#### Model lists and probes (the provider door)
 
-`POST /api/v1/models` matches `provider` case-insensitively. An `apiKeyId` that names no stored key is a `404`; a provider that requires a base URL or key answers `400` when it is missing. The same target rule (`resolveProviderTarget`, `lib/plugins/provider-target.ts`) serves the model-management actions. In `modelsWithInfo`, `supportsThinking` and `thinksByDefault` come from the plugin's static `getModelInfo()` catalogue and are absent for models it does not list. `supportsThinking` is a capability; `thinksByDefault` means the model reasons even when the profile never asked, which the profile editor uses to warn about `multiCharacterPrefill`.
+`POST /api/v1/models` and `POST /api/v1/models?action=probe` are the one door the app uses to list a provider's models and to probe it, for every kind of profile (`lib/plugins/provider-door.ts`). `capability` is `chat` (the default), `image` or `embedding`. Every list and probe resolves its target through `resolveProviderTarget` (`lib/plugins/provider-target.ts`), which also serves the model-management actions: `provider` matches case-insensitively; an `apiKeyId` that names no stored key is a `404`; a stored key saved for another provider (a legacy name of the same plugin counts as the same provider) is a `400` `API key provider does not match the requested provider`, and nothing is sent.
+
+- **Lists.** A chat list answers `{ provider, models, modelsWithInfo, count }` as it always has: a provider that requires a base URL or key answers `400` when it is missing, and the list is cached in `provider_models` (`modelType: 'chat'`, with the base URL). An image or embedding list adds `source` (`provider` when the provider answered, `builtin` for the plugin's own list) and, when asking the provider failed, `fetchError`; an image list adds `supportedModels` and `loraSupport`. `source` in the body chooses: `builtin` never asks the provider; `provider` (embedding) asks the provider alone, a failure being a `500`; `auto` (the default) asks when it can and falls back to the plugin's list. An image list asks live with a stored key, or with none for a provider whose plugin needs none, and caches only a live list (`'image'`); an embedding list caches only the plugin's declared list (`'embedding'`). In a chat list's `modelsWithInfo`, `supportsThinking` and `thinksByDefault` come from the plugin's static `getModelInfo()` catalogue and are absent for models it does not list. `supportsThinking` is a capability; `thinksByDefault` means the model reasons even when the profile never asked, which the profile editor uses to warn about `multiCharacterPrefill`.
+- **Probes.** Chat without `modelName` checks the key and address (`testProviderConnection`); chat with `modelName` sends one short test message (`parameters` carries `temperature`, `max_tokens`, default 50, and `top_p`); image lists the provider's models with the key (a provider that needs a key is refused without one); embedding embeds one short text with `modelName` and `dimensions` (the built-in embedder answers that it needs no connection). `apiKey` is a key that has not been stored (the setup wizard tests before it saves): it is used instead of `apiKeyId`, never stored, logged or echoed. A refused request (the target refusals above, a missing required key or base URL, a provider that is not available) is a 4xx `{ error }`. A provider that was asked answers `200` with `{ ok, capability, provider }` and either the line to show (`message`, with `modelName` and `responsePreview` for a test message, `modelCount` for an image key, `dimensions` for an embedding) or `error`.
+- **The older actions** — connection-profile `?action=test-connection` and `?action=test-message`, image-profile `?action=list-models` and `?action=validate-key`, embedding-profile `?action=list-models`, `?action=fetch-models` and `?action=test` — are agent-only adapters over the same door. Each keeps its own response bodies; each refuses a stored key saved for another provider with the status and sentence above (`validate-key` as `{ valid: false, message }`, `test-connection` as `{ valid: false, provider, error }`).
 
 #### Server model management
 
@@ -1487,7 +1493,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `8fbbfa941d9666e7de217e1b7c93fbfbd58ff01e07f4dfb10d7023b018a05ba7`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `d86942b139c1d9519e25a5266f62b9626944aa93bb812e27517993a7f4203184`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -1519,7 +1525,7 @@ Each route lists its verbs. A row with no action (—) is what the verb does wit
 | [`memories`](#memories) | The Commonplace Book | Character memories, their embeddings, and the maintenance, extraction and recall settings that govern them | 2 |
 | [`messages`](#messages) |  | Salon chat messages: listing, sending, editing, swiping, re-attributing and deleting them | 2 |
 | [`model-classes`](#model-classes) |  | LLM model classes: the capability tiers a connection profile may name | 1 |
-| [`models`](#models) |  | LLM models: the cached model lists and, for providers that manage their own models, the provider's server | 1 |
+| [`models`](#models) |  | Provider models: the cached model lists, the one door that lists and probes a provider for chat, image and embedding profiles, and, for providers that manage their own models, the provider's server | 1 |
 | [`mount-points`](#mount-points) | The Scriptorium | Document stores: folders on disk or in the database, with their files, folders, blobs and search index | 7 |
 | [`photos`](#photos) |  | Stored files as gallery entries: the /photos view, the user's saved pictures and every album it can show | 2 |
 | [`plugins`](#plugins) | The Foundry | Plugins: the registered ones, npm search, install, upgrade, enablement and per-plugin configuration | 2 |
@@ -2251,8 +2257,8 @@ Connection profiles: an LLM provider, model, key and settings that chats and cha
 | POST | `auto-configure` | read | Suggest settings for an unsaved profile from catalogs, web search and the default LLM; calls the LLM provider |  | json |
 | POST | `reorder` | write | Set the sort index of several profiles at once |  | json |
 | POST | `reset-sort` | write | Reset the sort order: default first, then others, then cheap ones, each alphabetically |  | json |
-| POST | `test-connection` | read | Test a provider, key and base URL, stored or unsaved; calls the LLM provider |  | json |
-| POST | `test-message` | read | Send a short test message with a given provider, model and stored key; calls the LLM provider |  | json |
+| POST | `test-connection` | read | Test a provider, key and base URL, stored or unsaved (the provider door's chat probe; the app uses `POST /api/v1/models?action=probe`); calls the LLM provider | yes | json |
+| POST | `test-message` | read | Send a short test message with a given provider, model and stored key (the provider door's chat probe with a model); calls the LLM provider | yes | json |
 
 - `GET` query: `imageCapable` string
 - `POST ?action=auto-configure` body: `provider` string, required; `modelName` string, required; `baseUrl` string | null; `apiKeyId` string | null
@@ -2371,11 +2377,11 @@ Embedding profiles: the provider and model that turn memories, documents and hel
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
 | GET | — | read | List embedding profiles with their keys and tags |  | json |
-| GET | `fetch-models` | read | Fetch the models a provider has installed (Ollama and the like); calls the embedding provider |  | json |
-| GET | `list-models` | write | List the known embedding models, for one provider or all, and cache them |  | json |
+| GET | `fetch-models` | read | Fetch the models a provider has installed, Ollama and the like (the provider door's live embedding list); calls the embedding provider | yes | json |
+| GET | `list-models` | write | List the plugins' declared embedding models, for one provider or all, and cache them (the provider door's built-in embedding list) | yes | json |
 | GET | `list-providers` | read | List the names of the providers that support embeddings (the provider catalogue, filtered) | yes | json |
 | POST | — | write | Create an embedding profile |  | json |
-| POST | `test` | read | Embed one short text with an unsaved profile's settings; calls the embedding provider |  | json |
+| POST | `test` | read | Embed one short text with an unsaved profile's settings (the provider door's embedding probe); calls the embedding provider | yes | json |
 
 - `GET ?action=fetch-models` query: `provider` string; `baseUrl` string; `apiKeyId` string
 - `GET ?action=list-models` query: `provider` string
@@ -2683,12 +2689,12 @@ The bundled help documents the Guide shows and searches.
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
 | GET | — | read | List image profiles with their keys and tags; `sortByCharacter` puts those matching a character's tags first |  | json |
-| GET | `list-models` | write | List a provider's image models, live with a key or its built-in list, and cache them; calls the image provider |  | json |
+| GET | `list-models` | write | List a provider's image models, live with a key (or none, for a provider that needs none) or its built-in list, and cache a live list (the provider door's image list); calls the image provider | yes | json |
 | GET | `list-providers` | read | List the image providers with their declared models and legacy names (the provider catalogue, filtered) | yes | json |
 | GET | `options-schema` | read | Get the option fields and LoRA support the profile editor shows for a provider and model |  | json |
 | POST | — | write | Create an image profile |  | json |
 | POST | `lora-metadata` | read | Ask HuggingFace what it knows about a LoRA source; renders no verdict |  | json |
-| POST | `validate-key` | read | Check a stored key by listing the provider's models; calls the image provider |  | json |
+| POST | `validate-key` | read | Check a stored key by listing the provider's models (the provider door's image probe); calls the image provider | yes | json |
 
 - `GET` query: `sortByCharacter` string
 - `GET ?action=list-models` query: `provider` string; `apiKeyId` string
@@ -2917,24 +2923,26 @@ LLM model classes: the capability tiers a connection profile may name.
 
 ### `models`
 
-LLM models: the cached model lists and, for providers that manage their own models, the provider's server.
+Provider models: the cached model lists, the one door that lists and probes a provider for chat, image and embedding profiles, and, for providers that manage their own models, the provider's server.
 
 #### `/api/v1/models`
 
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
 | GET | — | read | List cached models, optionally for one provider |  | json |
-| POST | — | write | Fetch a provider's model list and cache it; calls the LLM provider |  | json |
+| POST | — | write | List a provider's chat, image or embedding models (`capability`, default chat) and cache them as each kind does; calls the provider |  | json |
 | POST | `download` | write | Ask the provider's server to download a model; calls the LLM provider |  | json |
 | POST | `load` | write | Load a model into the provider server's memory; calls the LLM provider |  | json |
+| POST | `probe` | read | Probe a provider for a chat, image or embedding profile, with a stored or unsaved key; calls the provider |  | json |
 | POST | `remove` | destructive | Delete a model from the provider server's cache; calls the LLM provider |  | json |
 | POST | `server-state` | read | Get the models a provider's own server holds and what each is doing; calls the LLM provider |  | json |
 | POST | `unload` | write | Unload a model, or pause its download; calls the LLM provider |  | json |
 
 - `GET` query: `provider` string
-- `POST` body: `provider` string, required; `apiKeyId` string | null; `baseUrl` string | null
+- `POST` body: `provider` string, required; `apiKeyId` string | null; `baseUrl` string | null; `capability` 'chat' | 'image' | 'embedding'; `source` 'auto' | 'provider' | 'builtin'
 - `POST ?action=download` body: `provider` string, required; `apiKeyId` string | null; `baseUrl` string | null; `model` string, required
 - `POST ?action=load` body: `provider` string, required; `apiKeyId` string | null; `baseUrl` string | null; `model` string, required
+- `POST ?action=probe` body: `capability` 'chat' | 'image' | 'embedding'; `provider` string, required; `apiKeyId` string | null; `apiKey` string; `baseUrl` string | null; `modelName` string | null; `parameters` object; `dimensions` integer | null
 - `POST ?action=remove` body: `provider` string, required; `apiKeyId` string | null; `baseUrl` string | null; `model` string, required
 - `POST ?action=server-state` body: `provider` string, required; `apiKeyId` string | null; `baseUrl` string | null
 - `POST ?action=unload` body: `provider` string, required; `apiKeyId` string | null; `baseUrl` string | null; `model` string, required

@@ -4,6 +4,8 @@ import { useCallback } from 'react'
 import { useFormState } from '@/hooks/useFormState'
 import { useAsyncOperation } from '@/hooks/useAsyncOperation'
 import { fetchJson } from '@/lib/fetch-helpers'
+import { apiErrorMessage } from '@/lib/query/fetcher'
+import { useFetchProviderModels, useProviderProbe, type ProviderProbeInput } from '@/lib/hooks/use-provider-models'
 import { DEFAULT_MULTI_CHARACTER_PREFILL } from '@/lib/llm/multi-character-prefill'
 import { providerAcceptsApiKey, providerRequiresApiKey } from '@/lib/llm/api-key-support'
 import type { ApiKey, ProfileFormData, ConnectionProfile, ProviderConfig } from '../types'
@@ -18,7 +20,7 @@ import { DEFAULT_MAX_IMAGES_PER_REQUEST, DEFAULT_TOOL_RESULT_VERBATIM_TURNS } fr
 import type { AutoConfigureResult } from '@/lib/services/auto-configure.service'
 import type { ModelInfo } from '../../model-selector'
 
-/** `?action=test-connection` and `?action=test-message` answer with a line to show. */
+/** A probe (`POST /api/v1/models?action=probe`) that passed answers with a line to show. */
 export interface ProfileCheckResult {
   message?: string
 }
@@ -32,6 +34,25 @@ export interface FetchModelsResult {
 /** `?action=auto-configure`: the catalog's figures and where each came from. */
 export interface AutoConfigureResponse {
   suggestions: AutoConfigureResult
+}
+
+/**
+ * Run a chat probe and give back the line to show, or throw the sentence to
+ * show: the server's refusal, or the provider's own failure.
+ */
+async function runProbe(
+  probe: (input: ProviderProbeInput) => Promise<{ ok: boolean; message?: string; error?: string }>,
+  input: ProviderProbeInput,
+  fallback: string,
+): Promise<ProfileCheckResult> {
+  let result: { ok: boolean; message?: string; error?: string }
+  try {
+    result = await probe(input)
+  } catch (err) {
+    throw new Error(apiErrorMessage(err, fallback))
+  }
+  if (!result.ok) throw new Error(result.error || fallback)
+  return { message: result.message }
 }
 
 /** A sampling field as a number, or null when it is unset or unparseable. */
@@ -67,6 +88,9 @@ export function useProfileForm(providers: ProviderConfig[], apiKeys: ApiKey[] = 
   const fetchModelsOp = useAsyncOperation<FetchModelsResult | undefined>()
   const testMessageOp = useAsyncOperation<ProfileCheckResult | undefined>()
   const autoConfigureOp = useAsyncOperation<AutoConfigureResponse | undefined>()
+  const fetchProviderModels = useFetchProviderModels('chat')
+  const connectProbe = useProviderProbe('chat')
+  const testMessageProbe = useProviderProbe('chat')
 
   // Get provider config requirements - returns defaults if provider not found
   const getProviderRequirements = useCallback(
@@ -332,22 +356,12 @@ export function useProfileForm(providers: ProviderConfig[], apiKeys: ApiKey[] = 
           throw new Error('API Key is required for this provider')
         }
 
-        // Test the connection
-        const fetchResult = await fetchJson<ProfileCheckResult>('/api/v1/connection-profiles?action=test-connection', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            provider: form.formData.provider,
-            apiKeyId: outboundApiKeyId() || undefined,
-            baseUrl: outboundBaseUrl() || undefined,
-          }),
-        })
-
-        if (!fetchResult.ok) {
-          throw new Error(fetchResult.error || 'Connection test failed')
-        }
-
-        return fetchResult.data
+        // Test the connection (the provider door's chat probe)
+        return runProbe(connectProbe.mutateAsync, {
+          provider: form.formData.provider,
+          apiKeyId: outboundApiKeyId() || undefined,
+          baseUrl: outboundBaseUrl() || undefined,
+        }, 'Connection test failed')
       })
 
       if (result && onSuccess) {
@@ -356,7 +370,7 @@ export function useProfileForm(providers: ProviderConfig[], apiKeys: ApiKey[] = 
 
       return result
     },
-    [form.formData, connectOp, getProviderRequirements, outboundBaseUrl, outboundApiKeyId]
+    [form.formData, connectOp, connectProbe.mutateAsync, getProviderRequirements, outboundBaseUrl, outboundApiKeyId]
   )
 
   const handleFetchModels = useCallback(
@@ -368,21 +382,15 @@ export function useProfileForm(providers: ProviderConfig[], apiKeys: ApiKey[] = 
           throw new Error('Base URL is required for this provider')
         }
 
-        const fetchResult = await fetchJson<FetchModelsResult>('/api/v1/models', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
+        try {
+          return await fetchProviderModels({
             provider: form.formData.provider,
             apiKeyId: outboundApiKeyId() || undefined,
             baseUrl: outboundBaseUrl() || undefined,
-          }),
-        })
-
-        if (!fetchResult.ok) {
-          throw new Error(fetchResult.error || 'Failed to fetch models')
+          })
+        } catch (err) {
+          throw new Error(apiErrorMessage(err, 'Failed to fetch models'))
         }
-
-        return fetchResult.data
       })
 
       if (result && onSuccess) {
@@ -391,7 +399,7 @@ export function useProfileForm(providers: ProviderConfig[], apiKeys: ApiKey[] = 
 
       return result
     },
-    [form.formData, fetchModelsOp, getProviderRequirements, outboundBaseUrl, outboundApiKeyId]
+    [form.formData, fetchModelsOp, fetchProviderModels, getProviderRequirements, outboundBaseUrl, outboundApiKeyId]
   )
 
   const handleTestMessage = useCallback(
@@ -402,23 +410,13 @@ export function useProfileForm(providers: ProviderConfig[], apiKeys: ApiKey[] = 
           throw new Error('Model name is required')
         }
 
-        const fetchResult = await fetchJson<ProfileCheckResult>('/api/v1/connection-profiles?action=test-message', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            provider: form.formData.provider,
-            apiKeyId: outboundApiKeyId() || undefined,
-            baseUrl: outboundBaseUrl() || undefined,
-            modelName: form.formData.modelName,
-            parameters: outboundSamplingParameters(),
-          }),
-        })
-
-        if (!fetchResult.ok) {
-          throw new Error(fetchResult.error || 'Test message failed')
-        }
-
-        return fetchResult.data
+        return runProbe(testMessageProbe.mutateAsync, {
+          provider: form.formData.provider,
+          apiKeyId: outboundApiKeyId() || undefined,
+          baseUrl: outboundBaseUrl() || undefined,
+          modelName: form.formData.modelName,
+          parameters: outboundSamplingParameters(),
+        }, 'Test message failed')
       })
 
       if (result && onSuccess) {
@@ -427,7 +425,7 @@ export function useProfileForm(providers: ProviderConfig[], apiKeys: ApiKey[] = 
 
       return result
     },
-    [form.formData, testMessageOp, outboundBaseUrl, outboundApiKeyId, outboundSamplingParameters]
+    [form.formData, testMessageOp, testMessageProbe.mutateAsync, outboundBaseUrl, outboundApiKeyId, outboundSamplingParameters]
   )
 
   const handleAutoConfigure = useCallback(

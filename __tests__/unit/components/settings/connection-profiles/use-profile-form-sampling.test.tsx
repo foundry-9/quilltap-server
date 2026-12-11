@@ -5,6 +5,7 @@
  */
 
 import { act, renderHook } from '@testing-library/react'
+import { createQueryWrapper } from '../../../../helpers/renderWithQuery'
 import { useProfileForm } from '@/components/settings/connection-profiles/hooks/useProfileForm'
 import type { ConnectionProfile, ProviderConfig } from '@/components/settings/connection-profiles/types'
 
@@ -32,7 +33,7 @@ const wizardProfile = {
 
 describe('useProfileForm sampling parameters', () => {
   it('leaves absent sampling values absent on save', () => {
-    const { result } = renderHook(() => useProfileForm(PROVIDERS, []))
+    const { result } = renderHook(() => useProfileForm(PROVIDERS, []), { wrapper: createQueryWrapper().wrapper })
     act(() => result.current.loadProfileIntoForm(wizardProfile))
     expect(result.current.form.formData.maxTokens).toBeNull()
     const body = result.current.buildRequestBody() as { parameters: Record<string, unknown> }
@@ -42,7 +43,7 @@ describe('useProfileForm sampling parameters', () => {
   })
 
   it('still sends a value the profile stores', () => {
-    const { result } = renderHook(() => useProfileForm(PROVIDERS, []))
+    const { result } = renderHook(() => useProfileForm(PROVIDERS, []), { wrapper: createQueryWrapper().wrapper })
     act(() =>
       result.current.loadProfileIntoForm({
         ...wizardProfile,

@@ -6,6 +6,20 @@
 
 > **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
 
+#### One door for model lists and probes (S5.P7)
+
+- Added: `lib/plugins/provider-door.ts` (server only): `listProviderModels` and `probeProvider`, for chat, image and embedding profiles. Both resolve the provider, key and address through `resolveProviderTarget`, the one place a stored key is loaded for a list or a probe. A stored key is sent only to the provider it was saved for (or a legacy name of the same plugin); any other request is a 400 `API key provider does not match the requested provider`, and no provider is asked.
+- Changed: `resolveProviderTarget` (`lib/plugins/provider-target.ts`) takes an unsaved key (`apiKey`, used instead of a stored one and never stored or logged) and `keyOptional` for callers that have their own answer to a missing key.
+- Changed: `POST /api/v1/models` takes an optional `capability` (`chat`, the default, `image` or `embedding`) and `source` (`auto`, `provider`, `builtin`). A chat list answers exactly as before. New: `POST /api/v1/models?action=probe`.
+- Changed: connection-profile `?action=test-connection` and `?action=test-message`, image-profile `?action=list-models` and `?action=validate-key`, and embedding-profile `?action=list-models`, `?action=fetch-models` and `?action=test` are adapters over the door, marked agent-only. Their response bodies are unchanged.
+- Changed: connection-profile auto-configure (`lib/services/auto-configure.service.ts`) loads the target profile's stored key through `resolveProviderTarget` too. A key that is gone or was saved for another provider is not sent; the live model catalog is skipped and the answer is otherwise the same.
+- Changed: the connection, image and embedding profile editors and the setup wizard list models and probe through `lib/hooks/use-provider-models.ts` (`useProviderModels`, `useFetchProviderModels`, `useProviderProbe`; the wizard uses the same requests). The embedding editor reads the model suggestions for the chosen provider itself; the Settings embedding views no longer load every provider's list up front. What each editor shows on success and on failure is the same.
+- Changed: the image editor asks a provider whose plugin needs no key for its live model list without a key. Bundled image providers all need a key and behave as before.
+- Changed: `generateEmbedding` takes an already-resolved key (`resolvedApiKey`); the embedding probe passes the one the door resolved.
+- Deleted: the `embeddingProfiles.models` query key.
+- Tests: `__tests__/unit/lib/plugins/provider-door.test.ts`; `__tests__/unit/app/api/v1/provider-door-adapters.test.ts` (each old handler's success and failure bodies, recorded before the change, and the refusal of a key saved for another provider); the grep-test `__tests__/unit/lib/plugins/provider-door-chokepoint.test.ts`; `__tests__/unit/components/setup-wizard/wizard-api-provider-door.test.ts`; new cases in `provider-target.test.ts` and `embedding-api-key.test.ts`; the door and the target are on the client-bundle gate's server-only list.
+- Docs: `docs/developer/API.md` (models notes and the generated reference), `help/image-generation-profiles.md`, §9 of `docs/developer/features/refactor-4-17-profile-kernel.md`.
+
 #### Keyless image providers and one default pick (S5.P6)
 
 - Added: `lib/profiles/usability.ts` (`profileNeedsKey`, `isProfileUsable`; pure, client-safe) and `lib/profiles/resolve-api-key.ts` (`resolveProfileApiKey`, `isStoredProfileUsable`; server only). "Needs a key" is the provider's `configRequirements.requiresApiKey`, read from the provider catalogue (new narrow reader `providerConfigRequirements`) on the server and from `GET /api/v1/providers` in the browser. A provider no installed plugin answers to still needs a key.

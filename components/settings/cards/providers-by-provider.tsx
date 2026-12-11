@@ -19,8 +19,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { apiFetch } from '@/lib/query/fetcher'
+import { useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '@/lib/query/keys'
 import {
   useApiKeysQuery,
@@ -47,7 +46,7 @@ import type { ConnectionProfile, ProviderConfig } from '@/components/settings/co
 import { ImageProfileModal } from '@/components/image-profiles/ImageProfileModal'
 import { ProfileModal as EmbeddingProfileModal } from '@/components/settings/embedding-profiles/ProfileModal'
 import { selectEmbeddingProviders } from '@/components/settings/embedding-profiles/hooks/useEmbeddingProfiles'
-import type { EmbeddingModel, EmbeddingProfile } from '@/components/settings/embedding-profiles/types'
+import type { EmbeddingProfile } from '@/components/settings/embedding-profiles/types'
 import {
   COURIER_PROVIDER_GROUP,
   groupByProvider,
@@ -181,16 +180,10 @@ export function ProvidersByProvider({ focusProvider }: { focusProvider?: string 
     },
   })
 
-  // The embedding modal's catalogue is read only once someone opens it.
-  const wantsEmbeddingModal = request?.kind === 'embedding'
-  const embeddingModelsQuery = useQuery({
-    queryKey: queryKeys.embeddingProfiles.models,
-    queryFn: ({ signal }) =>
-      apiFetch<Record<string, EmbeddingModel[]>>('/api/v1/embedding-profiles?action=list-models', { signal }),
-    enabled: wantsEmbeddingModal,
-  })
   const embeddingProviders = useMemo(() => selectEmbeddingProviders(providers), [providers])
-  const embeddingCatalogueSettled = !embeddingModelsQuery.isPending && !providersQuery.isPending
+  // The embedding modal reads its models itself (the provider door); it
+  // opens once the provider list has settled.
+  const embeddingCatalogueSettled = !providersQuery.isPending
 
   // --- What the Add menu may offer for a provider ----------------------------
 
@@ -304,7 +297,6 @@ export function ProvidersByProvider({ focusProvider }: { focusProvider?: string 
           onSuccess={() => void queryClient.invalidateQueries({ queryKey: queryKeys.embeddingProfiles.all })}
           profile={request.profile ?? null}
           apiKeys={apiKeys}
-          embeddingModels={embeddingModelsQuery.data ?? {}}
           embeddingProviders={embeddingProviders}
           providersLoadError={providersLoadError}
           onRetryProviders={retryProviders}

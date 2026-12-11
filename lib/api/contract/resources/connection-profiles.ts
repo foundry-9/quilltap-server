@@ -21,8 +21,8 @@ export const connectionProfiles = defineResource({
       POST: {
         default: write('Create a connection profile; 409 when the name is taken'),
         actions: {
-          'test-connection': read('Test a provider, key and base URL, stored or unsaved; calls the LLM provider', { input: testConnectionSchema }),
-          'test-message': read('Send a short test message with a given provider, model and stored key; calls the LLM provider', { input: testMessageSchema }),
+          'test-connection': read('Test a provider, key and base URL, stored or unsaved (the provider door\'s chat probe; the app uses `POST /api/v1/models?action=probe`); calls the LLM provider', { input: testConnectionSchema, agentOnly: true }),
+          'test-message': read('Send a short test message with a given provider, model and stored key (the provider door\'s chat probe with a model); calls the LLM provider', { input: testMessageSchema, agentOnly: true }),
           reorder: write('Set the sort index of several profiles at once'),
           'reset-sort': write('Reset the sort order: default first, then others, then cheap ones, each alphabetically'),
           'auto-configure': read('Suggest settings for an unsaved profile from catalogs, web search and the default LLM; calls the LLM provider', { input: autoConfigureSchema }),

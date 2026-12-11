@@ -13,15 +13,15 @@ export const embeddingProfiles = defineResource({
       GET: {
         default: read('List embedding profiles with their keys and tags'),
         actions: {
-          'list-models': write('List the known embedding models, for one provider or all, and cache them', { query: listEmbeddingModelsQuery }),
-          'fetch-models': read('Fetch the models a provider has installed (Ollama and the like); calls the embedding provider', { query: fetchEmbeddingModelsQuery }),
+          'list-models': write('List the plugins\' declared embedding models, for one provider or all, and cache them (the provider door\'s built-in embedding list)', { query: listEmbeddingModelsQuery, agentOnly: true }),
+          'fetch-models': read('Fetch the models a provider has installed, Ollama and the like (the provider door\'s live embedding list); calls the embedding provider', { query: fetchEmbeddingModelsQuery, agentOnly: true }),
           'list-providers': read('List the names of the providers that support embeddings (the provider catalogue, filtered)', { agentOnly: true }),
         },
       },
       POST: {
         default: write('Create an embedding profile'),
         actions: {
-          test: read('Embed one short text with an unsaved profile\'s settings; calls the embedding provider'),
+          test: read('Embed one short text with an unsaved profile\'s settings (the provider door\'s embedding probe); calls the embedding provider', { agentOnly: true }),
         },
       },
     },
