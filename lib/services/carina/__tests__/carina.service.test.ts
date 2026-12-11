@@ -1471,3 +1471,43 @@ describe('runCarinaQuery — the agent run', () => {
     expect(listAgentRuns('chat-1')).toEqual([]);
   });
 });
+
+// ── Answer guards: length cap and coherence ──────────────────────────────────
+
+describe('runCarinaQuery answer guards', () => {
+  it('caps the answerer profile\'s Max Tokens for the Carina call and keeps its other knobs', async () => {
+    const repos = makeMockRepos();
+    repos.connections.findDefault.mockResolvedValue({
+      ...MOCK_CONNECTION_PROFILE,
+      parameters: { max_tokens: 384000, temperature: 1.1, top_p: 0.9 },
+    });
+    jest.mocked(getRepositories).mockReturnValue(repos as never);
+
+    const result = await runCarinaQuery(BASE_OPTS);
+
+    expect(result).toMatchObject({ ok: true, answer: 'Paris.' });
+    const call = jest.mocked(streamMessage).mock.calls[0][0] as { modelParams: Record<string, unknown> };
+    expect(call.modelParams).toEqual({ max_tokens: 8192, temperature: 1.1, top_p: 0.9 });
+  });
+
+  it('does not post a reply that dissolves into script salad, and reports it as llm-failed', async () => {
+    const salad =
+      'The gardener said the roses would keep until Thursday. ' +
+      'Then: brokeнcrate wilowд ferμnт tonθκ rainsю hollowж bridgeש pondك marble丘ϟ quietЖtoast. '.repeat(3);
+    jest.mocked(streamMessage).mockImplementation(async function* () {
+      yield { content: salad };
+      yield { done: true, rawResponse: { finishReason: 'stop' } };
+    } as never);
+    const onPosted = jest.fn();
+
+    const result = await runCarinaQuery({ ...BASE_OPTS, onPosted });
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: { kind: 'llm-failed', detail: expect.stringContaining('gibberish') },
+    });
+    expect(postCarinaResponse).not.toHaveBeenCalled();
+    expect(onPosted).not.toHaveBeenCalled();
+    expect(enqueueCarinaMemoryExtraction).not.toHaveBeenCalled();
+  });
+});

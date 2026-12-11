@@ -24,6 +24,11 @@
  * offered, so the answerer must compose a reply from what it already gathered
  * rather than failing with a misleading empty response.
  *
+ * The call's Max Tokens is capped (`capCarinaModelParams`), and the finished
+ * reply must pass `assessAnswerCoherence` before it posts: a reply that has
+ * come apart into script salad or a loop is returned as an `llm-failed` error
+ * for Prospero to report, never posted (`answer-guards.ts`).
+ *
  * v1 runs entirely server-side (no live token streaming): the answer is
  * accumulated, posted as a `systemSender: 'carina'` message, and surfaced to the
  * client by the existing post-turn `fetchChat()` refresh. While the answerer
@@ -58,6 +63,7 @@ import { supportsCapability } from '@/lib/plugins/provider-registry';
 import { searchMemories } from '@/lib/memory/recall/search';
 import { stampAccessed } from '@/lib/memory/recall/deliver';
 import { findCharactersByName } from '@/lib/services/character-resolver';
+import { capCarinaModelParams, assessAnswerCoherence } from './answer-guards';
 import { renderRelevant } from '@/lib/memory/recall/render';
 import { buildMemorySubjectContext } from '@/lib/memory/recall/subject';
 import { buildCommonplaceLLMContext } from '@/lib/services/commonplace-notifications/writer';
@@ -732,7 +738,19 @@ export async function runCarinaQuery(opts: RunCarinaQueryOptions): Promise<Carin
       return name !== 'ask_carina';
     });
     const useNativeWebSearch = built.useNativeWebSearch;
-    const modelParams = (connectionProfile.parameters ?? {}) as Record<string, unknown>;
+    // A Carina answer is a short reference reply: cap its length whatever the
+    // answerer's roleplay profile allows, so a model that comes apart cannot
+    // run on for minutes and hold up the turn behind it.
+    const lengthCap = capCarinaModelParams(connectionProfile.parameters as Record<string, unknown> | undefined);
+    const modelParams = lengthCap.params;
+    logger.debug('[Carina] Answer length capped', {
+      context: 'carina',
+      chatId,
+      answererId: answerer.id,
+      profileMaxTokens: lengthCap.profileMaxTokens,
+      maxTokens: modelParams.max_tokens,
+      capped: lengthCap.capped,
+    });
 
     // 6. Run the LLM call + tool loop server-side (no live client streaming of
     // the answer). The work itself is shown through an agent run: its
@@ -867,6 +885,40 @@ export async function runCarinaQuery(opts: RunCarinaQueryOptions): Promise<Carin
     if (!finalAnswer) {
       return { ok: false, error: { kind: 'llm-failed', detail: 'empty response', characterName: answerer.name } };
     }
+
+    // 6a. A reply that has come apart (script salad, a loop) is not posted: it
+    // would sit in the transcript and feed the answerer's memories. Prospero
+    // reports it instead.
+    const coherence = assessAnswerCoherence(finalAnswer);
+    if (!coherence.ok) {
+      logger.warn('[Carina] Answer judged incoherent; not posted', {
+        context: 'carina',
+        chatId,
+        answererId: answerer.id,
+        reason: coherence.reason,
+        at: coherence.at,
+        measure: coherence.measure,
+        answerLength: finalAnswer.length,
+        temperature: modelParams.temperature,
+      });
+      return {
+        ok: false,
+        error: {
+          kind: 'llm-failed',
+          detail:
+            coherence.reason === 'repetition-loop'
+              ? 'the reply fell into a loop and was set aside unposted'
+              : 'the reply dissolved into gibberish and was set aside unposted; a lower temperature on its connection profile usually cures this',
+          characterName: answerer.name,
+        },
+      };
+    }
+    logger.debug('[Carina] Answer passed coherence check', {
+      context: 'carina',
+      chatId,
+      answererId: answerer.id,
+      answerLength: finalAnswer.length,
+    });
 
     // 7. Post the answer. The systemSender:'carina' tag keeps it out of the
     // NORMAL per-turn extraction; the answerer's own memories are formed
