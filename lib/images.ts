@@ -162,7 +162,7 @@ async function createFile(params: CreateFileParams): Promise<FileEntry> {
   // Generate a new file ID
   const fileId = crypto.randomUUID();
 
-  // images-v2 covers paste/drag-drop image uploads and URL imports — neither
+  // This module covers paste/drag-drop image uploads and URL imports — neither
   // ever carries a projectId, so route directly into the Quilltap Uploads
   // mount under images/ rather than the catch-all _general/.
   const written = await writeUserUploadToMountStore({
@@ -321,8 +321,8 @@ export async function importImageFromUrl(url: string, userId: string, linkedTo: 
 
 /**
  * Ingest an in-memory image buffer as a FileEntry. Used by recovery paths that
- * have raw bytes from a non-images-v2 source (e.g. a mount-file blob whose
- * original images-v2 sister was reaped) and need a synthesized FileEntry to
+ * have raw bytes from a source other than this module (e.g. a mount-file blob whose
+ * original sister row from this module was reaped) and need a synthesized FileEntry to
  * carry on with downstream flows.
  */
 export async function ingestImageBuffer(params: {

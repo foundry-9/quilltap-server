@@ -28,7 +28,7 @@ import {
   findConsoleAttachmentLink,
   storeConsoleAttachment,
 } from '@/lib/brahma-console/attachments';
-import { validateChatFile } from '@/lib/chat-files-v2';
+import { validateChatFile } from '@/lib/chat-files';
 import { getErrorMessage } from '@/lib/error-utils';
 import { BRAHMA_CONSOLE_PERSONA } from '@/lib/services/brahma-console/orchestrator.service';
 import { resolveConsolePinnedProfile } from '@/lib/services/console-engine/engine';

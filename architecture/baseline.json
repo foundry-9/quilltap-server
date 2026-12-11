@@ -297,7 +297,6 @@
     ["lib/background-jobs/host/job-dispatcher.ts","lib/background-jobs/host/processor-host.ts"],
     ["lib/llm/model-catalog.ts","lib/llm/pricing-fetcher.ts"],
     ["lib/llm/output-ceiling.ts","lib/plugins/provider-registry.ts","lib/tokens/token-counter.ts"],
-    ["lib/logger.ts","lib/logging/transports/base.ts","lib/logging/transports/console.ts","lib/logging/transports/file.ts","lib/logging/transports/index.ts","lib/logging/transports/parent-channel.ts"],
     ["lib/tools/index.ts","lib/tools/plugin-tool-builder.ts"]
   ],
   "lazyCycleDodges": [
@@ -313,7 +312,6 @@
     {"from":"lib/database/repositories/doc-mount-points.repository.ts","to":"lib/database/repositories/index.ts"},
     {"from":"lib/database/repositories/wardrobe.repository.ts","to":"lib/mount-index/shared-wardrobe.ts"},
     {"from":"lib/llm/output-ceiling.ts","to":"lib/llm/model-catalog.ts"},
-    {"from":"lib/logger.ts","to":"lib/logging/transports/parent-channel.ts"},
     {"from":"lib/mount-index/database-store.ts","to":"lib/doc-edit/reindex-file.ts"},
     {"from":"lib/mount-index/database-store.ts","to":"lib/inventory/title-lint-documents.ts"},
     {"from":"lib/mount-index/database-store.ts","to":"lib/mount-index/folder-paths.ts"},

@@ -152,7 +152,7 @@ async function findReusableUpload(sha256: string): Promise<FileEntry | null> {
     const link = await resolveStoredFile(row.mountLinkId, repos);
     if (link && link.via === 'link' && link.link.mountPointId === uploads.mountPointId) {
       logger.debug('Chat upload reuses an existing link in Quilltap Uploads', {
-        context: 'chat-files-v2',
+        context: 'chat-files',
         fileId: row.id,
         linkId: row.mountLinkId,
       });
@@ -160,7 +160,7 @@ async function findReusableUpload(sha256: string): Promise<FileEntry | null> {
     }
   }
   logger.debug('No earlier upload of these bytes lives in Quilltap Uploads; storing anew', {
-    context: 'chat-files-v2',
+    context: 'chat-files',
     sha256,
     rowsWithHash: rows.length,
   });
@@ -201,7 +201,7 @@ export async function uploadChatFile(
   const inputMimeType = getBestMimeType(textDetection, file.type);
 
   // Bug 117: run the transcode the storage bridge is about to run, here,
-  // before anything is hashed — the same shape `lib/images-v2.ts` has always
+  // before anything is hashed — the same shape `lib/images.ts` has always
   // had, and the reason all 2541 of its generated rows join cleanly while
   // 118 of 239 chat uploads did not.
   //
@@ -217,7 +217,7 @@ export async function uploadChatFile(
   // The residual: sharp's WebP encoding has to be deterministic for dedup to
   // keep working across two uploads of the same source file. It is, for a
   // given sharp version; a version bump can cost a missed duplicate (a second
-  // row, nothing worse), which is the same bargain images-v2 has always made.
+  // row, nothing worse), which is the same bargain `lib/images.ts` has always made.
   const stored = await transcodeToWebP(inputBuffer, inputMimeType);
   const buffer = stored.data;
   const mimeType = stored.storedMimeType;
@@ -308,7 +308,7 @@ export async function uploadChatFile(
             await fileStorageManager.deleteFile(existingFile);
           } catch (error) {
             logger.error('Failed to delete existing file from storage', {
-              context: 'chat-files-v2',
+              context: 'chat-files',
               fileId: conflictingFileId,
             }, error instanceof Error ? error : undefined);
           }
@@ -430,7 +430,7 @@ async function uploadFileToProject(
   // rather than let the join rot silently a second time. The bridge wins.
   if (storedSha256 !== sha256) {
     logger.warn('Stored-bytes hash differs from the pre-upload hash; recording the stored one', {
-      context: 'chat-files-v2',
+      context: 'chat-files',
       filename,
       preUploadSha256: sha256,
       storedSha256,
@@ -468,14 +468,14 @@ async function uploadFileToProject(
   // are logged inside the orchestrator — the upload still succeeds.
   if (category === 'IMAGE') {
     logger.debug('Auto-describing chat image upload', {
-      module: 'chat-files-v2',
+      module: 'chat-files',
       fileId: fileEntry.id,
       chatId,
     });
     void autoDescribeChatImageAttachment({ fileEntryId: fileEntry.id, userId, chatId, repos })
       .catch(err => {
         logger.warn('Auto-describe failed for chat image upload', {
-          module: 'chat-files-v2',
+          module: 'chat-files',
           fileId: fileEntry.id,
           error: err instanceof Error ? err.message : String(err),
         });
@@ -485,7 +485,7 @@ async function uploadFileToProject(
   // The chat references the upload by the link the write created; the row
   // records it as `mountLinkId` (refactor 4.17, Phase 3).
   logger.debug('Chat upload stored; referenced by its link', {
-    context: 'chat-files-v2',
+    context: 'chat-files',
     fileId: fileEntry.id,
     linkId: mountLinkId,
     chatId,
@@ -545,7 +545,7 @@ async function fitImageForModel(
     const maxBase64Size = getProviderMaxBase64Size(provider);
     const base64Size = calculateBase64Size(buffer);
     if (base64Size > maxBase64Size) {
-      logger.info('[chat-files-v2] Image exceeds provider limits, resizing', {
+      logger.info('[chat-files] Image exceeds provider limits, resizing', {
         fileId,
         originalSize: buffer.length,
         base64Size,
@@ -598,7 +598,7 @@ async function loadMountFileAsAttachment(
         };
       }
     }
-    logger.warn('[chat-files-v2] Mount file has no blob or document row', {
+    logger.warn('[chat-files] Mount file has no blob or document row', {
       mountFileId,
       mountPointId: mountLink.mountPointId,
       relativePath: mountLink.relativePath,
@@ -608,7 +608,7 @@ async function loadMountFileAsAttachment(
 
   const bytes = await repos.docMountBlobs.readData(blob.id);
   if (!bytes) {
-    logger.warn('[chat-files-v2] Mount blob bytes unreadable', {
+    logger.warn('[chat-files] Mount blob bytes unreadable', {
       mountFileId,
       blobId: blob.id,
     });

@@ -19,7 +19,7 @@ import type { UncensoredFallbackOptions } from '@/lib/memory/cheap-llm-tasks'
 import type { ContextCompressionSettings } from '@/lib/schemas/settings.types'
 import { formatMessagesForProvider } from '@/lib/llm/message-formatter'
 import { profileUsesNamePrefill } from '@/lib/llm/multi-character-prefill'
-import { loadChatFilesForLLM } from '@/lib/chat-files-v2'
+import { loadChatFilesForLLM } from '@/lib/chat-files'
 import { applyImageTransportBudget, tagForTransport } from '@/lib/chat/image-transport-budget'
 import { getErrorMessage } from '@/lib/error-utils'
 import {

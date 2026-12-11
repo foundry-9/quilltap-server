@@ -118,7 +118,7 @@ jest.mock('@/lib/photos/auto-describe-attachment', () => ({
   autoDescribeChatImageAttachment: jest.fn(),
 }));
 
-jest.mock('@/lib/images-v2', () => ({
+jest.mock('@/lib/images', () => ({
   getImageById: jest.fn(),
   readImageBuffer: jest.fn(),
 }));
@@ -194,7 +194,7 @@ jest.mock('@/lib/repositories/factory', () => ({
 
 import { executeDocEditTool, DOC_EDIT_TOOL_NAMES } from '@/lib/tools/handlers/doc-edit-handler';
 import { getCharacterVaultStore } from '@/lib/file-storage/character-vault-bridge';
-import { getImageById, readImageBuffer } from '@/lib/images-v2';
+import { getImageById, readImageBuffer } from '@/lib/images';
 import { autoDescribeChatImageAttachment } from '@/lib/photos/auto-describe-attachment';
 import { chunkAndInsertExtractedText } from '@/lib/photos/chunk-extracted-text';
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';

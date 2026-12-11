@@ -51,7 +51,7 @@ export interface FileImportCounts {
  * file alive forever.
  *
  * Message ids are the common companion of a chat id in the same array
- * (`chat-files-v2` writes `[chatId, messageId]`), so once a chat resolves we
+ * (`lib/chat-files.ts` writes `[chatId, messageId]`), so once a chat resolves we
  * check its message ids too rather than dropping the attachment's finer link.
  */
 async function remapLinkedTo(

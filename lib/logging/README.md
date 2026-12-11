@@ -75,12 +75,19 @@ LOG_FILE_MAX_FILES="10"
 ```
 lib/logging/
 ├── README.md              # This file
+├── create-logger.ts       # createLogger / createServiceLogger / createPluginLogger
+├── level.ts               # LogLevel enum and LOG_LEVELS order (imports nothing)
 └── transports/
     ├── base.ts           # LogTransport interface and LogData type
     ├── console.ts        # Console transport (stdout/stderr)
     ├── file.ts           # File transport with rotation
+    ├── parent-channel.ts # Job-child transport: sends entries to the parent
     └── index.ts          # Export barrel
 ```
+
+`LogLevel` lives in `level.ts` so the transports can name a level without
+importing `lib/logger.ts`, which imports them. `lib/logger.ts` re-exports it;
+code outside `lib/logging/` keeps importing `LogLevel` from `@/lib/logger`.
 
 ## Transports
 

@@ -12,9 +12,9 @@ import {
   normalizeWhisperRoles,
   rehydrateUserAttachments,
 } from '@/lib/services/chat-message/context-builder.service'
-import { loadChatFilesForLLM } from '@/lib/chat-files-v2'
+import { loadChatFilesForLLM } from '@/lib/chat-files'
 
-jest.mock('@/lib/chat-files-v2', () => ({
+jest.mock('@/lib/chat-files', () => ({
   loadChatFilesForLLM: jest.fn(),
 }))
 

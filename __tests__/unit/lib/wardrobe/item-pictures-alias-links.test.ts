@@ -36,7 +36,7 @@ jest.mock('@/lib/instance-settings', () => ({
   getInstanceSettings: jest.fn(async () => ({})),
 }))
 jest.mock('@/lib/background-jobs/activity-registry', () => ({ trackActivity: (_k: string, fn: () => unknown) => fn() }))
-jest.mock('@/lib/images-v2', () => ({ validateImageFile: jest.fn() }))
+jest.mock('@/lib/images', () => ({ validateImageFile: jest.fn() }))
 jest.mock('@/lib/files/webp-conversion', () => ({ convertToWebP: jest.fn() }))
 jest.mock('@/lib/photos/photo-album-options', () => ({ listAllPhotoAlbumOptions: jest.fn(async () => []) }))
 jest.mock('@/lib/mount-index/character-vault', () => ({ getArchivedCharacterVaultMountPointIds: jest.fn(async () => []) }))

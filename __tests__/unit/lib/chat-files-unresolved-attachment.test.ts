@@ -25,7 +25,7 @@ jest.mock('@/lib/file-storage/manager', () => ({
   fileStorageManager: { downloadFile: jest.fn() },
 }));
 
-import { loadChatFilesForLLM } from '@/lib/chat-files-v2';
+import { loadChatFilesForLLM } from '@/lib/chat-files';
 
 const { getRepositories } = jest.requireMock('@/lib/repositories/factory') as {
   getRepositories: jest.Mock;

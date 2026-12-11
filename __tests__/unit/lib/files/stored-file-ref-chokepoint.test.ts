@@ -39,7 +39,7 @@ const FILES_ROW_READ = /\bfiles\.findById\(/
  */
 const ROW_READ_RETIREMENT_LIST: Record<string, string> = {
   'lib/cascade-delete.ts': 'deleteFileCompletely deletes a row by its row id (deleteStoredFile, Phase 9; Phase 11)',
-  'lib/images-v2.ts': 'reads a row and its bytes by row id (readers on link meta, Phase 8)',
+  'lib/images.ts': 'reads a row and its bytes by row id (readers on link meta, Phase 8)',
   'lib/photos/auto-describe-attachment.ts': "describes an upload's row by row id (setDescription on the link, Phase 8)",
   'lib/tools/handlers/doc-edit/photo-handlers.ts': 'describe_image re-reads the row it just described (Phase 8)',
   'lib/export/quilltap-export-service.ts': 'the files export reads rows by row id (Phase 10)',
@@ -63,7 +63,7 @@ const ROW_OR_RECORDED_LINK_READ = /\bfiles\.findByIdOrMountLinkId\(/
  */
 const ROW_OR_RECORDED_LINK_LIST: Record<string, string> = {
   'lib/files/stored-file-ref.ts': 'the door itself (findFileRowForId)',
-  'lib/chat-files-v2.ts': "an upload conflict's keep/replace, a delete path (switch with a per-path test)",
+  'lib/chat-files.ts': "an upload conflict's keep/replace, a delete path (switch with a per-path test)",
   'app/api/v1/files/[id]/actions/delete.ts': 'a delete path (switch with a per-path test; deleteStoredFile, Phase 9)',
   'app/api/v1/chat-files/[id]/route.ts': 'tag and delete of a chat file, a delete path (switch with a per-path test)',
   'app/api/v1/files/[id]/actions/thumbnail.ts': 'byte route fallback for bytes outside every store, by row id (Phase 11)',

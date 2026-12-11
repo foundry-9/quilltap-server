@@ -327,7 +327,7 @@
     "TS2353": 2,
     "TS2739": 4
   },
-  "__tests__/unit/lib/chat-files-v2-mount-document.test.ts": {
+  "__tests__/unit/lib/chat-files-mount-document.test.ts": {
     "TS2769": 1
   },
   "__tests__/unit/lib/chat-utils.test.ts": {

@@ -21,7 +21,7 @@ jest.mock('@/lib/logger', () => {
   return { logger: l };
 });
 
-import { loadChatFilesForLLM } from '@/lib/chat-files-v2';
+import { loadChatFilesForLLM } from '@/lib/chat-files';
 
 const { getRepositories } = jest.requireMock('@/lib/repositories/factory') as {
   getRepositories: jest.Mock;

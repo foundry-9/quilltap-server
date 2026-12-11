@@ -16,7 +16,7 @@ jest.mock('@/lib/api/middleware', () => ({
   withActionDispatch: jest.requireActual('@/lib/api/middleware/actions').withActionDispatch,
 }))
 jest.mock('@/lib/background-jobs/activity-registry', () => ({ trackActivity: (_k: string, fn: () => unknown) => fn() }))
-jest.mock('@/lib/images-v2', () => ({ validateImageFile: jest.fn() }))
+jest.mock('@/lib/images', () => ({ validateImageFile: jest.fn() }))
 jest.mock('@/lib/files/webp-conversion', () => ({ convertToWebP: jest.fn() }))
 jest.mock('@/lib/wardrobe/item-images', () => ({ toWardrobeImageSummary: jest.fn((f: { id: string }) => ({ fileId: f.id })) }))
 jest.mock('@/lib/inventory/item-images', () => ({

@@ -18,7 +18,7 @@
  */
 
 import { createServiceLogger } from '@/lib/logging/create-logger'
-import { loadChatFilesForLLM } from '@/lib/chat-files-v2'
+import { loadChatFilesForLLM } from '@/lib/chat-files'
 import { prepareTurnAttachments } from '@/lib/services/chat-message/context-builder.service'
 import { consoleAttachmentUri } from '@/lib/console-engine/attachments'
 import { getErrorMessage } from '@/lib/error-utils'

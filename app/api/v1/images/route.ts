@@ -10,7 +10,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextHandler } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
-import { uploadImage, importImageFromUrl } from '@/lib/images-v2';
+import { uploadImage, importImageFromUrl } from '@/lib/images';
 import { createImageProvider } from '@/lib/llm/plugin-factory';
 import { trackActivity } from '@/lib/background-jobs/activity-registry';
 import { logger } from '@/lib/logger';

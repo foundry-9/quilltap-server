@@ -1,6 +1,6 @@
 # Refactor 4.17 — Server layering and process state
 
-**Status:** In progress (Phases 1–2 landed 2026-12-07, Phases 3 and 4 on 2026-12-11). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Names six layers for the tree and holds them with a ratchet that can only shrink; breaks the 37-file repository / document-store import cycle and detaches the UI from the server code; puts process-wide state, the "am I the job child" question and the start-up sequence each behind one door. Fixes #474 and #475.
+**Status:** In progress (Phases 1–2 landed 2026-12-07, Phases 3 to 5 on 2026-12-11). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Names six layers for the tree and holds them with a ratchet that can only shrink; breaks the 37-file repository / document-store import cycle and detaches the UI from the server code; puts process-wide state, the "am I the job child" question and the start-up sequence each behind one door. Fixes #474 and #475.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -419,3 +419,14 @@ Findings, not acted on:
 
 - Seven top-level `AsyncLocalStorage` instances (`activity-registry.ts`, `autonomous-run-context.ts`, `child-repositories-proxy.ts`, `job-folder-cache.ts`, `strict-failures.ts`, `dry-scope.ts`, `round-context.ts`) are one per copy. A scope entered through one copy is invisible to `getStore()` in another; this matters only where one call chain crosses copies (a callback held in a process-wide registry). Traced, not reproduced.
 - `lib/tools/registry.ts` `getToolRegistry` has no caller outside its index; listed as `constant-after-init`, and a dead-code candidate.
+
+### Phase 5 (S10.P5), 2026-12-11
+
+Landed as §5.3's logger paragraph and §5.10 describe. `lib/logging/level.ts` holds `LogLevel` and `LOG_LEVELS` and imports nothing; `base.ts`, `console.ts` and `file.ts` import it, and `lib/logger.ts` imports it and re-exports `LogLevel`, so no importer outside `lib/logging/` changed. Every member of the logger cycle had reached `logger.ts` only through the transports' `LogLevel` import, so the whole cycle went, not just four files of it: `staticCycles` lost the six-file line (`logger.ts`, `transports/base.ts`, `console.ts`, `file.ts`, `index.ts`, `parent-channel.ts`; 8 lines → 7), and `lazyCycleDodges` lost `logger.ts` → `transports/parent-channel.ts` (24 → 23), which no longer closes a cycle. It did not move to `lazyByDesign`: that list holds lazy imports that close a cycle on purpose, and this one closes none. `lib/images-v2.ts` → `lib/images.ts` and `lib/chat-files-v2.ts` → `lib/chat-files.ts` with `git mv`; their five tests dropped `-v2` (`images.test.ts`, `images-dedup.test.ts`, `lib/chat-files-{mount-document,stored-sha256,unresolved-attachment}.test.ts`). `layers.json` lists them under the new names; no `baseline.json` line named either file.
+
+Departures:
+
+- Seven `jest.mock` paths followed, not six (`inventory/images-route`, `mount-index/item-images-route`, `photos/save-image-to-album`, `chat-message-context.service`, `chat-message/context-builder.service`, `doc-edit-handler-photos`, `wardrobe/item-pictures-alias-links`), plus five test imports. Path-keyed lists in two grep-tests followed too (`stored-file-ref-chokepoint.test.ts`, two entries; `utility-chokepoints.test.ts`, two), as did the typecheck baseline's key for the renamed mount-document test and three comments that name a renamed file. No other test changed; `describe('images-v2', …)` labels and comments that say "images-v2" as a word were left.
+- `lib/chat-files.ts` logs under `chat-files` (context, module and message prefix), not `chat-files-v2`.
+- Comments in `lib/` and `app/` that named the old modules now name the new ones. Migration scripts keep their names and comments; the other 4.17 specs, `DEAD_CODE_REPORT.md` and changelog history keep the old names as records of their day.
+- No module in the CLI's generated core changed.

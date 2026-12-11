@@ -10,7 +10,7 @@
  * scoped to a character vault instead of the global Uploads mount.
  *
  * The save path here writes a fresh upload directly into the vault
- * (no `images-v2 FileEntry` involved). The list path returns every
+ * (no `lib/images.ts` FileEntry involved). The list path returns every
  * link in the vault's `photos/` folder. The remove path uses
  * `deleteWithGC` so the last reference to the bytes drops the file row
  * and its blob.
@@ -413,7 +413,7 @@ export interface SaveLinkToCharacterGalleryInput {
  * dedup-guards against re-uploading into the same vault.
  *
  * This is the gallery-to-gallery path: post-Phase-3 photos live as
- * `doc_mount_file_links` (no images-v2 FileEntry), so the legacy
+ * `doc_mount_file_links` (no `lib/images.ts` FileEntry), so the legacy
  * `saveFileToCharacterGallery` lookup by `fileId` would miss them.
  */
 export async function saveLinkToCharacterGallery(

@@ -1,5 +1,5 @@
 /**
- * Regression tests for the SHA-256 image deduplication flow in lib/images-v2.ts.
+ * Regression tests for the SHA-256 image deduplication flow in lib/images.ts.
  *
  * The hash itself comes from `sha256OfBuffer` (`lib/utils/sha256`); this file covers
  * the *dedup decision* that consumes the hash inside createFile() — the part the
@@ -40,7 +40,7 @@ jest.mock('@/lib/files/webp-conversion', () => ({
   })),
 }));
 
-import { ingestImageBuffer } from '@/lib/images-v2';
+import { ingestImageBuffer } from '@/lib/images';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { getRepositories } from '@/lib/repositories/factory';
 import { fileStorageManager } from '@/lib/file-storage/manager';

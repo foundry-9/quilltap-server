@@ -10,7 +10,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, dispatchAction, getFilePath, type RequestContext } from '@/lib/api/middleware';
-import { uploadChatFile, type ConflictResolution } from '@/lib/chat-files-v2';
+import { uploadChatFile, type ConflictResolution } from '@/lib/chat-files';
 import { logger } from '@/lib/logger';
 import { notFound, badRequest, serverError, successResponse } from '@/lib/api/responses';
 import { postLibrarianAttachAnnouncement } from '@/lib/services/librarian-notifications/writer';
@@ -174,7 +174,7 @@ function chatFilePayload(entry: {
  *
  * No mount-link table is involved — the announcement message *is* the
  * attachment record. The existing assistant-attachment walker surfaces it to
- * the LLM, and the resolver in chat-files-v2 turns the id into bytes.
+ * the LLM, and the resolver in `lib/chat-files.ts` turns the id into bytes.
  */
 /**
  * Ensure an image blob has a description in `doc_mount_blobs.description`,

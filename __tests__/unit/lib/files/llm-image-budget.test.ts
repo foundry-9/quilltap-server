@@ -202,7 +202,7 @@ describe('shrinkImageForLlmTransport', () => {
     expect(atTinyCeiling.buffer.length).toBeLessThan(atDefaultCeiling.buffer.length)
 
     // And it still returns the image. An unreachable ceiling is not a reason
-    // to send nothing: `resizeImageForProvider` in `lib/chat-files-v2.ts` runs
+    // to send nothing: `resizeImageForProvider` in `lib/chat-files.ts` runs
     // straight after this as the hard backstop, shrinking dimensions further,
     // and that layering is why this module never has to refuse.
     expect(atTinyCeiling.wasShrunk).toBe(true)

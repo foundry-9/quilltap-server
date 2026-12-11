@@ -40,7 +40,7 @@ import type { RequestContext } from '@/lib/api/middleware/context';
 import { logger } from '@/lib/logger';
 import { badRequest, conflict, created, errorResponse, notFound, successResponse } from '@/lib/api/responses';
 import { trackActivity } from '@/lib/background-jobs/activity-registry';
-import { validateImageFile } from '@/lib/images-v2';
+import { validateImageFile } from '@/lib/images';
 import { convertToWebP } from '@/lib/files/webp-conversion';
 import { saveImageToAlbum, SaveImageToAlbumError, SaveImageRequestSchema } from '@/lib/photos/save-image-to-album';
 import { savedImageResponse, saveImageErrorResponse } from '@/lib/photos/save-image-response';

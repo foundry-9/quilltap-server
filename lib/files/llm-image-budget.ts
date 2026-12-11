@@ -11,7 +11,7 @@
  *
  * So nothing here touches a stored file. `shrinkImageForLlmTransport` is
  * applied at the two points where bytes are loaded *for a model*
- * (`lib/chat-files-v2.ts`), and its output is thrown away after the request.
+ * (`lib/chat-files.ts`), and its output is thrown away after the request.
  *
  * Two budgets, and both are needed:
  *

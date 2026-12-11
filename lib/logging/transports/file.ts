@@ -27,7 +27,7 @@
 import { promises as fs } from 'fs';
 import path, { join } from 'path';
 import { processSingleton } from '@/lib/utils/process-singleton';
-import { LogLevel } from '@/lib/logger';
+import { LogLevel } from '@/lib/logging/level';
 import { LogTransport, LogData } from './base';
 
 const STEMS = ['combined', 'error'] as const;

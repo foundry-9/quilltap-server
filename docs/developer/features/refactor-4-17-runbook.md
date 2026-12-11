@@ -314,7 +314,7 @@ Neutral work that the ratchet from S10.P2 has kept from growing. S10.P11 follows
 | S9.P8 | Typed responses, a resource at a time *(parts)* | S9.P5 | n | | 2026-12-11 (part 1: infrastructure, profiles, characters, chat list; part 2: memories; part 3: the Scriptorium; part 4: system; part 5: settings; part 6: the rest) |
 | S10.P3 | The runtime-role module | S10.P1, S10.P2 | n | | 2026-12-11 |
 | S10.P4 | Process-wide state through `processSingleton` | S10.P2, S11.P3, S11.P4 | n | | 2026-12-11 |
-| S10.P5 | The logger's level module and two renames | S10.P3 | n | | |
+| S10.P5 | The logger's level module and two renames | S10.P3 | n | | 2026-12-11 |
 | S10.P6 | The UI cut, part 1: `lib` stops importing UI | S10.P2 | n | | |
 | S10.P7 | The UI cut, part 2: shared `app/` files move to `components/` | S10.P6 | n | | |
 | S10.P8 | `TabView` gets its views from a map | S10.P7 | n | | |
@@ -479,6 +479,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-11 — S10.P5 landed: `lib/logging/level.ts` holds `LogLevel` and `LOG_LEVELS`; the six-file logger cycle and its lazy `parent-channel` dodge left the baseline (`staticCycles` 8 → 7, `lazyCycleDodges` 24 → 23). `lib/images-v2.ts` and `lib/chat-files-v2.ts` are `lib/images.ts` and `lib/chat-files.ts`, with their five tests renamed and seven `jest.mock` paths following; the chat-files module now logs as `chat-files`. Test edits were path updates only.
 - 2026-12-11 — S10.P4 landed: the module-state rule and its gate (`module-state.test.ts`, `architecture/module-state-allowlist.json`, 54 entries with reasons); 63 items in 47 files on `HEAD`, 9 converted. The three traced locks still per copy (`store-file` path reservations, the sync's `inFlight`, the reapply-profile queue) each failed a two-copy test first; none was struck. Coordinator's ruling on a departure: the plugin route registry and the loader's provider views were converted too, beyond §8 point 7's list, because each was a reproduced bug (an empty route table in another copy; a live plugin disposed by a reload through another copy) and no allowlist reason was true. Filed under the owner's standing rule: #643 (seven top-level `AsyncLocalStorage` instances are per bundle copy; traced, not reproduced). `help-doc-sync`'s `reconcilePromise` stays per copy, as S11.P4 ruled.
 - 2026-12-11 — S9.P8 part 6 landed (the rest), and with it S9.P8 and spec 9: thirteen operations qualify; seven typed (chat-file and file deletes, the upload, `POST /images`, `GET /llm-logs`, `DELETE /messages/[id]`, `GET /tools`), six untyped by the ruling (the four CLI plugin operations, both scenario lists). `AvailableTool` moved from its route into the contract, which removed one `appLeaf` baseline entry. Across the phase: 45 operations name 41 types; 28 qualifying operations are untyped by the owner's ruling. One test import path changed; no other test was edited.
 - 2026-12-11 — S9.P8 part 5 landed (settings): one operation qualifies, `GET /api/v1/api-keys`, now `ApiKeyListResponse`. The CLI's `settings get` reads the database, not the API. The other routes the Foundry's cards read belong to their own resources and go with "the rest".

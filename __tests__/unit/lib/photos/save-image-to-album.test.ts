@@ -8,7 +8,7 @@
  * record a sha that won't match the servable bytes.
  */
 
-jest.mock('@/lib/images-v2', () => ({
+jest.mock('@/lib/images', () => ({
   getImageById: jest.fn(),
   readImageBuffer: jest.fn(),
   ingestImageBuffer: jest.fn(),
@@ -43,7 +43,7 @@ jest.mock('@/lib/photos/chunk-extracted-text', () => ({
 }));
 
 import { saveImageToAlbum, SaveImageToAlbumError } from '@/lib/photos/save-image-to-album';
-import { getImageById, readImageBuffer } from '@/lib/images-v2';
+import { getImageById, readImageBuffer } from '@/lib/images';
 import { getRepositories } from '@/lib/repositories/factory';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 

@@ -163,9 +163,9 @@ export async function saveImageToAlbum(
 ): Promise<SaveImageToAlbumOutput> {
   const { mountPointId, fileId, caption = null, tags = [], chatId = null, attribution } = input;
 
-  // Lazy-import images-v2 so the photos module doesn't pull sharp/webp into
+  // Lazy-import `lib/images.ts` so the photos module doesn't pull sharp/webp into
   // unrelated consumers' module load (mirrors the pattern in keep_image).
-  const { readImageBuffer, ingestImageBuffer } = await import('@/lib/images-v2');
+  const { readImageBuffer, ingestImageBuffer } = await import('@/lib/images');
 
   // `fileId` is a stored file's link id (what every writer binds from 4.17,
   // and what the Librarian attach announcement surfaces) or a `files.id`. The

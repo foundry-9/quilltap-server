@@ -26,7 +26,7 @@ import {
 import { CALLIOPE_ATTACHMENT_FOLDER, CALLIOPE_PERSONA } from '@/lib/services/calliope/persona';
 import { resolveConsolePinnedProfile } from '@/lib/services/console-engine/engine';
 import { readDraft, ThemeDraftNotFoundError } from '@/lib/themes/drafts';
-import { validateChatFile } from '@/lib/chat-files-v2';
+import { validateChatFile } from '@/lib/chat-files';
 import { getErrorMessage } from '@/lib/error-utils';
 import { API } from '@/lib/api/contract';
 import { createCalliopeChatSchema, discardUploadSchema, listSchema } from '@/lib/api/contract/schemas/calliope';

@@ -6,6 +6,12 @@
 
 > **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
 
+#### The logger's level module; images-v2 and chat-files-v2 renamed (S10.P5)
+
+- Internal: new `lib/logging/level.ts` holds `LogLevel` and `LOG_LEVELS` and imports nothing. The transports import it instead of `lib/logger.ts`, which re-exports `LogLevel`, so no importer of the logger changed. The six-file logger import cycle is gone from `architecture/baseline.json`, and so is the lazy `logger.ts` → `parent-channel.ts` require's `lazyCycleDodges` line (it no longer closes a cycle).
+- Internal: `lib/images-v2.ts` is now `lib/images.ts` and `lib/chat-files-v2.ts` is now `lib/chat-files.ts`; their tests dropped `-v2` from their names. Importers, `jest.mock` paths, `architecture/layers.json`, the chokepoint-test path lists and the typecheck baseline follow. The chat-files module's log context is now `chat-files`.
+- Docs: `DDL.md`, `rules/concierge-and-images.md` and `lib/logging/README.md`; §9 of `docs/developer/features/refactor-4-17-layering.md`.
+
 #### Process-wide state through processSingleton (S10.P4)
 
 - Fixed: state that must be one per server process was one per bundle copy of its module, so callers reaching a module through different bundles did not share it. Now shared: the `unique-suffix` path reservations in `storeMountFile` (two uploads to one free path through different routes could both take it), the document-store sync's one-run-per-store guard, the embedding profile re-apply queue (two passes could overlap), the file watcher and its pending deletes, the compression cache, the cold-chunk re-embed debounce, the plugin API route table (`/api/plugin-routes/...` could find no route the loader had registered), and the loader's provider views (a plugin reload through another bundle could call `dispose()` on a provider that stayed loaded).

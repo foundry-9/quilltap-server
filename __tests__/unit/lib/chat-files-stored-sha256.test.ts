@@ -22,7 +22,7 @@
 import sharp from 'sharp';
 import { createHash } from 'crypto';
 
-import { uploadChatFile } from '@/lib/chat-files-v2';
+import { uploadChatFile } from '@/lib/chat-files';
 import { getRepositories } from '@/lib/repositories/factory';
 import { writeUserUploadToMountStore } from '@/lib/file-storage/user-uploads-bridge';
 import { autoDescribeChatImageAttachment } from '@/lib/photos/auto-describe-attachment';

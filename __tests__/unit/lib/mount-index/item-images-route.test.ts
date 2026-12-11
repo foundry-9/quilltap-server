@@ -19,7 +19,7 @@ jest.mock('@/lib/api/middleware', () => ({
   withActionDispatch: jest.requireActual('@/lib/api/middleware/actions').withActionDispatch,
 }))
 jest.mock('@/lib/background-jobs/activity-registry', () => ({ trackActivity: (_k: string, fn: () => unknown) => fn() }))
-jest.mock('@/lib/images-v2', () => ({ validateImageFile: jest.fn() }))
+jest.mock('@/lib/images', () => ({ validateImageFile: jest.fn() }))
 jest.mock('@/lib/files/webp-conversion', () => ({ convertToWebP: jest.fn() }))
 jest.mock('@/lib/photos/save-image-to-album', () => {
   const { z } = jest.requireActual('zod')
