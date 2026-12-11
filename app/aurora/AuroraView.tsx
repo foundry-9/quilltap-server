@@ -30,6 +30,7 @@ import { useInTabDrilldown } from '@/components/workspace/useInTabDrilldown'
 import { useDisguisesDialogOptional } from '@/components/providers/disguises-dialog-provider'
 import { workspaceInPlaceProps } from '@/components/workspace/WorkspaceLinkInterceptor'
 import { compareTitles } from '@/lib/utils/title-sort'
+import { PageTitle } from '@/components/layout/PageTitle'
 
 const AIImportWizard = dynamic(() => import('@/components/settings/ai-import/AIImportWizard'), {
   loading: () => <p className="qt-text-muted p-8 text-center">Loading wizard...</p>,
@@ -355,7 +356,7 @@ export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
   return (
     <div className="character-page qt-page-container qt-text" style={bgStyle}>
       <div className="flex flex-wrap items-center justify-between gap-4 border-b qt-border-default/60 pb-6">
-        <h1 className="qt-page-title">Characters</h1>
+        <PageTitle kind="aurora" className="qt-page-title" />
         <div className="flex flex-wrap gap-3">
           <button
             onClick={() => setShowArchived((v) => !v)}

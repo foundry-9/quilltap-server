@@ -28,10 +28,10 @@ Each tab is named after what it shows, so you can tell open chats apart at a gla
 - A chat tab shows the chat's title. A character's tab shows the character's name. A document tab shows the document's title, and a chat's terminal tab shows **Terminal:** and the chat's title.
 - When you rename a chat or a character, or Quilltap gives a new chat its automatic title, the tab's name changes to match. Renaming a document changes its tab too.
 - A tab opens with a general name, such as **Conversation** or **Character**, and switches to the real name as soon as the chat or character has loaded.
-- Other screens keep their own names, such as **Chats**, **Projects** or **The Scriptorium**.
+- Other screens are named like the menu row that opens them, with the feature's name after a dot where it has one: **Chats · The Salon**, **Projects · Prospero**, **Settings · The Foundry**, **Files**. See [The Rail and Its Menus](navigation.md).
 - Long names are cut short on the tab. Point at a tab to see its full name.
 
-Tab names are saved with your layout. After a reload, each tab shows the name it had. A tab you have not opened since the reload keeps that saved name until you click it, and then it is brought up to date.
+Tab names are saved with your layout. After a reload, a chat, character or document tab shows the name it had, and a tab you have not opened since the reload keeps that saved name until you click it, and then it is brought up to date. Other screens, such as Settings or the Inventory, always show their current name.
 
 The browser's own title (shown on the browser tab, in the window list and in your history) follows the tab in front: the tab's name followed by **— Quilltap**, for example "Tea at the Observatory — Quilltap". On the Home tab it is just **Quilltap**. When the workspace is split, the title follows the tab in front in the pane you used last. A chat that keeps running in a hidden tab does not change it.
 

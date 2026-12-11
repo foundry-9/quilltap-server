@@ -21,6 +21,7 @@ import { useSubsystemBackgroundStyle } from '@/components/providers/theme-provid
 import { useOnTabActivated } from '@/components/workspace/workspace-tab-context'
 import { useInTabDrilldown } from '@/components/workspace/useInTabDrilldown'
 import dynamic from 'next/dynamic'
+import { PageTitle } from '@/components/layout/PageTitle'
 
 // Lazy so the list bundle doesn't pull in the detail (and its file-manager deps)
 // until a store is actually opened in place.
@@ -155,7 +156,7 @@ export function ScriptoriumView({ initialStoreId }: ScriptoriumViewProps = {}) {
     <div className="qt-page-container qt-text" style={bgStyle}>
       <div className="flex flex-wrap items-center justify-between gap-4 border-b qt-border-default/60 pb-6">
         <div>
-          <h1 className="qt-page-title">The Scriptorium</h1>
+          <PageTitle kind="scriptorium" className="qt-page-title" />
           <p className="mt-1 qt-text-small">Mount external document directories as searchable knowledge sources</p>
         </div>
         <button

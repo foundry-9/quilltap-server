@@ -128,9 +128,9 @@ describe('SettingsView', () => {
     rafSpy.mockRestore()
   })
 
-  it('titles the page The Foundry and keeps the word Settings', async () => {
+  it('titles the page Settings · The Foundry and keeps the word Settings', async () => {
     await renderAt('')
-    expect(screen.getByRole('heading', { level: 1, name: 'The Foundry' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Settings · The Foundry' })).toBeInTheDocument()
     expect(screen.getByText(/Settings — configure/)).toBeInTheDocument()
   })
 

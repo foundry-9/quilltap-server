@@ -32,6 +32,7 @@ import { Icon } from '@/components/ui/icon';
 import { useSubsystemBackgroundStyle } from '@/components/providers/theme-provider';
 import { useOnTabActivated } from '@/components/workspace/workspace-tab-context';
 import { BaseModal, ModalTitle } from '@/components/ui/BaseModal';
+import { PageTitle } from '@/components/layout/PageTitle';
 
 interface PhotoLinker {
   linkId: string;
@@ -281,9 +282,13 @@ export function PhotosView() {
     >
       <header className="flex flex-wrap items-end justify-between gap-6 border-b qt-border-default/60 pb-6">
         <div className="max-w-2xl space-y-2">
-          <h1 className="qt-page-title">
-            {album ? (album.kind === 'character' ? `${album.name}\u2019s Photos` : album.name) : 'My Photos'}
-          </h1>
+          {album ? (
+            <h1 className="qt-page-title">
+              {album.kind === 'character' ? `${album.name}\u2019s Photos` : album.name}
+            </h1>
+          ) : (
+            <PageTitle kind="photos" className="qt-page-title" />
+          )}
           <p className="qt-text-small">
             {album?.kind === 'character'
               ? `The pictures ${album.name} keeps in their own vault \u2014 kept photographs and promoted portraits alike.`

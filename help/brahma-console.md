@@ -24,13 +24,13 @@ The floating Console sits above everything else, including dialogs and forms. If
 
 Hiding the window does not stop a reply that is still arriving. Open the window again and you are back in the same conversation.
 
-**A workspace tab.** Open **Conversations** and choose **Brahma Console**. The Console opens as a tab, which is more comfortable for a long session. The tab and the floating window each remember their own conversation, so they can hold two different conversations at once. See [The Tabbed Workspace](tabbed-workspace.md).
+**A workspace tab.** Open **Conversations** and choose **Console**. The Console opens as a tab titled "Console · Brahma", which is more comfortable for a long session. The tab and the floating window each remember their own conversation, so they can hold two different conversations at once. See [The Tabbed Workspace](tabbed-workspace.md).
 
 ## You need a connection profile first
 
 The Console talks to a model through a connection profile. A connection profile is a saved set of details for one model: the provider (the company or service that runs it), the model name and your API key (the secret that lets Quilltap use your account with that provider). The Console only runs on a profile with **Allow tool use** ticked. Its work is done with tools (database queries, searches and the web), so the model picker lists only those profiles. If your default profile has tool use off, a new conversation opens on the first profile that allows it.
 
-If you have no such profile, the Console shows a note saying it needs one. Add a profile in Settings, or tick **Allow tool use** on one you have (see [Connection Profiles](connection-profiles.md)), then come back. The **Brahma Console** row in the **Conversations** menu is greyed out until you have one (it shows "Needs a connection profile that allows tools"). The floating button is never greyed out.
+If you have no such profile, the Console shows a note saying it needs one. Add a profile in Settings, or tick **Allow tool use** on one you have (see [Connection Profiles](connection-profiles.md)), then come back. The **Console** row in the **Conversations** menu is greyed out until you have one (it shows "Needs a connection profile that allows tools"). The floating button is never greyed out.
 
 ## Starting, resuming and deleting conversations
 
@@ -208,7 +208,7 @@ Models that handle tools well find answers in a few steps. A small or "flash" mo
 
 ## In-Chat Navigation
 
-To direct the user to the home page (the floating Console button sits at the bottom left of every page, and **Conversations** then **Brahma Console** opens it as a workspace tab):
+To direct the user to the home page (the floating Console button sits at the bottom left of every page, and **Conversations** then **Console** opens it as a workspace tab):
 
 `help_navigate(url: "/")`
 

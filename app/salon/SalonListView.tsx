@@ -22,6 +22,7 @@ import {
 } from '@/lib/chat-utils'
 import { useSubsystemBackgroundStyle } from '@/components/providers/theme-provider'
 import { useChatSettingsQuery } from '@/hooks/useChatSettingsQuery'
+import { PageTitle } from '@/components/layout/PageTitle'
 
 type Chat = SalonChatShape
 
@@ -181,7 +182,7 @@ export function SalonListView() {
       `}</style>
 
       <div className="mb-8 flex flex-wrap items-center justify-between gap-4 border-b qt-border-default/60 pb-6">
-        <h1 className="qt-heading-1 leading-tight">Chats</h1>
+        <PageTitle kind="salon-list" className="qt-heading-1 leading-tight" />
         <div className="flex flex-wrap gap-3">
           <button
             onClick={() => setImportDialogOpen(true)}

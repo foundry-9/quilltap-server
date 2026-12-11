@@ -12,7 +12,7 @@ The Atlas has no tools for characters, and nothing in it speaks. It is only look
 
 ## Where to find it
 
-- **From the menu:** open **Objects** and choose **The Atlas**. In the workspace it opens as a tab. In a Salon chat it opens with the chat's project selected, or Quilltap General if the chat has no project. Anywhere else it opens on Quilltap General.
+- **From the menu:** open **Objects** and choose **Atlas**. In the workspace it opens as a tab titled "Atlas". In a Salon chat it opens with the chat's project selected, or Quilltap General if the chat has no project. Anywhere else it opens on Quilltap General.
 - **On a project's page in Prospero:** the card titled **The Atlas** shows how many entries the project has and browses them. See [Project Atlas](project-atlas.md).
 - **On a character's page in Aurora:** open the **Appearance** section. The card titled **The Atlas** there has an **Open atlas** button for that character's private entries.
 

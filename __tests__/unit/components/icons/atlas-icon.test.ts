@@ -32,6 +32,6 @@ describe('atlas icon', () => {
   })
 
   it('is the Atlas workspace tab icon', () => {
-    expect(DEFAULT_TAB_META.atlas).toEqual({ title: 'The Atlas', icon: 'atlas' })
+    expect(DEFAULT_TAB_META.atlas).toEqual({ label: 'Atlas', title: 'Atlas', icon: 'atlas', help: 'atlas' })
   })
 })

@@ -27,6 +27,7 @@ import type {
   MountAttachment,
 } from '@/lib/pascal/workbench'
 import { compareTitles } from '@/lib/utils/title-sort'
+import { PageTitle } from '@/components/layout/PageTitle'
 
 interface WorkbenchLibraryProps {
   onOpen: (mountPointId: string, path: string) => void
@@ -344,10 +345,11 @@ export function WorkbenchLibrary({ onOpen, onCreate, onDuplicate }: Readonly<Wor
       <div className="max-w-4xl mx-auto p-4 space-y-4">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div>
-            <h1 className="qt-card-title flex items-center gap-2">
-              <Icon name="wrench" className="w-5 h-5" />
-              Pascal&rsquo;s Workbench
-            </h1>
+            <PageTitle
+              kind="custom-tools"
+              className="qt-card-title flex items-center gap-2"
+              leading={<Icon name="wrench" className="w-5 h-5" />}
+            />
             <p className="text-xs qt-text-secondary mt-1">
               Every contrivance on the premises, face up — whichever store it calls home.
             </p>

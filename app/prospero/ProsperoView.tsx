@@ -14,6 +14,7 @@ import { useSubsystemBackgroundStyle } from '@/components/providers/theme-provid
 import { useOnTabActivated } from '@/components/workspace/workspace-tab-context'
 import { useInTabDrilldown } from '@/components/workspace/useInTabDrilldown'
 import dynamic from 'next/dynamic'
+import { PageTitle } from '@/components/layout/PageTitle'
 
 // Lazy so the list bundle doesn't pull in the detail (and its Lexical editors)
 // until a project is actually opened in place.
@@ -92,7 +93,7 @@ export function ProsperoView({ initialProjectId }: ProsperoViewProps = {}) {
   return (
     <ProsperoListShell>
       <div className="flex flex-wrap items-center justify-between gap-4 border-b qt-border-default/60 pb-6">
-        <h1 className="qt-heading-1 leading-tight">Projects</h1>
+        <PageTitle kind="prospero" className="qt-heading-1 leading-tight" />
         <button
           onClick={() => setCreateDialogOpen(true)}
           className="qt-button qt-button-primary"

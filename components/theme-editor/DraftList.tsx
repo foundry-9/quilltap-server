@@ -14,6 +14,7 @@ import { showInfoToast } from '@/lib/toast'
 import { DeleteDraftDialog, NewDraftDialog } from './DraftDialogs'
 import { FileChooser } from './assets/shared'
 import { useImportThemeDraft, useThemeDraftList, type DraftDetail, type DraftImportResult } from './use-theme-drafts'
+import { PageTitle } from '@/components/layout/PageTitle'
 
 /** What a refused theme file is told: the reason, and each error the archive had. */
 export interface ImportRefusal {
@@ -75,7 +76,7 @@ export function DraftList({ onOpen, onCreated }: DraftListProps) {
     <div className="max-w-4xl mx-auto p-4 space-y-4">
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
-          <h1 className="qt-heading-2">Calliope&rsquo;s Atelier</h1>
+          <PageTitle kind="theme-editor" className="qt-heading-2" />
           <p className="qt-text-small qt-text-secondary mt-1">
             Where themes are cut and fitted. Every change is worn by the whole of Quilltap at once while you work, and nothing is
             installed until you say so.

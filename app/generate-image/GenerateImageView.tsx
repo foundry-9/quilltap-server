@@ -18,6 +18,7 @@ import { useEntitySearch } from '@/components/chat/useEntitySearch'
 import { insertAtCursor, useGenerateImage, type GeneratedImageFile } from '@/components/images/generate-image'
 import ImageModal from '@/components/chat/ImageModal'
 import { Spinner } from '@/components/ui/Spinner'
+import { PageTitle } from '@/components/layout/PageTitle'
 
 type GeneratedImage = GeneratedImageFile
 
@@ -93,7 +94,7 @@ export function GenerateImageView() {
     <div className="qt-page-container max-w-4xl mx-auto">
       {/* Header */}
       <div className="flex items-center justify-between mb-6">
-        <h1 className="qt-heading-2 qt-text">Generate Image</h1>
+        <PageTitle kind="generate-image" className="qt-heading-2 qt-text" />
         <Link href="/" className="text-sm qt-text-secondary hover:qt-text">
           &larr; Back to Home
         </Link>

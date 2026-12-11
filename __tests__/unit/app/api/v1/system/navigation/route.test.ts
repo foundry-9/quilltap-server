@@ -28,7 +28,7 @@ describe('GET /api/v1/system/navigation', () => {
     const body = await (await GET(new NextRequest('http://localhost/api/v1/system/navigation'))).json()
     const all = [...body.top, ...body.groups.flatMap((g: { items: unknown[] }) => g.items), ...body.pinned]
     const atlas = all.find((i: { id: string }) => i.id === 'atlas')
-    expect(atlas).toEqual({ id: 'atlas', label: 'The Atlas', type: 'destination', href: '/workspace?open=atlas' })
+    expect(atlas).toEqual({ id: 'atlas', label: 'Atlas', type: 'destination', href: '/workspace?open=atlas' })
     const help = all.find((i: { id: string }) => i.id === 'help')
     expect(help).toEqual({ id: 'help', label: 'Help', type: 'action' })
   })

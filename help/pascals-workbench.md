@@ -12,7 +12,7 @@ Pascal is Quilltap's name for the dice-and-games side of the program. When a cus
 
 ## Where to find it
 
-- Open **Objects** in the main menu and choose **Pascal's Workbench**.
+- Open **Objects** in the main menu and choose **Custom Tools**. While it shows the list of tools, the tab and the page are titled "Custom Tools · Pascal's Workbench". With a tool open, the tab shows the tool's name.
 - In **Settings**, open the **Games & Tools** group, find the **Custom Tools** card, and click **Open Pascal's Workbench**.
 - In a chat, open the custom-tools dialog from the composer (the message box). Each tool in the list has an "Open on Pascal's Workbench" button, and **New contrivance…** at the bottom starts a new tool.
 - In the Scriptorium (Quilltap's document stores), a `Tools/*.tool.json` file has an **Open in Pascal's Workbench** row action.

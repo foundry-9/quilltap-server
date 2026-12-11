@@ -16,7 +16,7 @@ The button **Ask the Host to set the scene** appears in five places:
 
 - **The New Chat form**, beside the **Starting Scenario (Optional)** label. This is on the New Chat page and in the New Chat dialog in the workspace.
 - **An open chat**, in the chat sidebar's **Chat** drawer, under the **Scenario** list.
-- **The General Scenarios page** (open **Conversations** and choose **Scenarios**), beside **+ New scenario**.
+- **The Scenarios page** (open **Conversations** and choose **Scenarios**), beside **+ New scenario**.
 - **A project's page**, in its **Scenarios** card, beside **+ New scenario**.
 - **A group's page**, in its **Scenarios** card, beside **+ New scenario**.
 
@@ -49,7 +49,7 @@ Before it starts, the Host is handed the files in those stores that already ment
 
 **Real places** are researched on the web (web search, and reading pages with the `curl` plugin where it is allowed) and in the same stores, in case you have already written about the place.
 
-When you start from a shelf (the General Scenarios page, a project, or a group), there is no cast yet. The Host reads the stores that belong to that shelf. From the General page that is Quilltap General alone. From a project it is the project's stores plus Quilltap General. From a group it is the group's own store, its linked stores, and Quilltap General. From a project or group the dialog assumes an in-world place unless you change it. From the General page it assumes a real one.
+When you start from a shelf (the Scenarios page, a project, or a group), there is no cast yet. The Host reads the stores that belong to that shelf. From the General page that is Quilltap General alone. From a project it is the project's stores plus Quilltap General. From a group it is the group's own store, its linked stores, and Quilltap General. From a project or group the dialog assumes an in-world place unless you change it. From the General page it assumes a real one.
 
 ## If the web is out of reach
 
@@ -93,7 +93,7 @@ Press **Save**. A name that is already taken is refused, and you can choose anot
 
 ## Starting from a shelf
 
-When you open the Host from the General Scenarios page, or a project's or group's **Scenarios** card, the dialog has no **Use this scene**. **Save as scenario…** is the main button, and **Close** replaces **Cancel**. The save window offers every home a scenario can have: Quilltap General, every project, every group, and every character (archived characters are not offered). The shelf you started from is chosen for you. After each save the shelf refreshes and the dialog stays open, so you can revise the scene and file a variation elsewhere.
+When you open the Host from the Scenarios page, or a project's or group's **Scenarios** card, the dialog has no **Use this scene**. **Save as scenario…** is the main button, and **Close** replaces **Cancel**. The save window offers every home a scenario can have: Quilltap General, every project, every group, and every character (archived characters are not offered). The shelf you started from is chosen for you. After each save the shelf refreshes and the dialog stays open, so you can revise the scene and file a variation elsewhere.
 
 ## If something goes wrong
 

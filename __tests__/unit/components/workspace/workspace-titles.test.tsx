@@ -130,7 +130,7 @@ describe('workspace tab and browser titles', () => {
 
     // Both chats stay mounted behind a list tab; neither owns the title.
     fireEvent.click(screen.getByText('open-aurora'))
-    expect(document.title).toBe('Characters — Quilltap')
+    expect(document.title).toBe('Characters · Aurora — Quilltap')
 
     fireEvent.click(within(screen.getByRole('tablist')).getByRole('tab', { name: 'The Lighthouse Keeper' }))
     expect(document.title).toBe('The Lighthouse Keeper — Quilltap')
@@ -183,5 +183,23 @@ describe('workspace tab and browser titles', () => {
     expect(document.title).toBe('The Lighthouse Keeper — Quilltap')
     unmount()
     expect(document.title).toBe(layoutTitle)
+  })
+
+  it('a restored static tab takes its title from the label table, and so does the browser title', () => {
+    window.localStorage.setItem(
+      'quilltap.workspace.layout',
+      JSON.stringify({
+        tabs: {
+          s1: { id: 's1', kind: 'settings', title: 'The Foundry', icon: 'settings' },
+          i1: { id: 'i1', kind: 'inventory', title: 'The Inventory', icon: 'inventory' },
+        },
+        panes: { left: { order: ['s1', 'i1'], activeTabId: 's1' }, right: null },
+        focusedPane: 'left',
+        splitRatio: 0.5,
+      }),
+    )
+    renderHost()
+    expect(stripTitles()).toEqual(['Settings · The Foundry', 'Inventory'])
+    expect(document.title).toBe('Settings · The Foundry — Quilltap')
   })
 })

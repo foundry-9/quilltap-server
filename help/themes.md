@@ -164,7 +164,7 @@ The value `"none"` removes the background for that area completely. A subsystem 
 
 ## Make your own theme
 
-Use the Atelier: open **Studio** and choose **The Atelier**, or click **Design a theme** on the Appearance page. See [Making a Theme](making-a-theme.md) for a guided walk-through.
+Use the Atelier: open **Studio** and choose **Theme Editor**, or click **Design a theme** on the Appearance page. See [Making a Theme](making-a-theme.md) for a guided walk-through.
 
 If you prefer a text editor, this command writes a blank theme folder:
 

@@ -10,7 +10,7 @@ The Atelier is Quilltap's theme editor. You build a theme of your own in it, see
 
 To open it, choose one of these:
 
-- Open **Studio** on the left rail and choose **The Atelier**.
+- Open **Studio** on the left rail and choose **Theme Editor**. The tab and the page are titled "Theme Editor · Calliope's Atelier".
 - Open **Settings**, choose **Appearance**, and click **Design a theme** in the **Theme** section.
 - Ask a character that has help tools to take you there.
 

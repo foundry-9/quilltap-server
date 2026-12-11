@@ -114,9 +114,9 @@ describe('WorkspaceHost keep-alive', () => {
 
     // Switch back and forth a few times via the tab strip.
     const strip = screen.getByRole('tablist')
-    fireEvent.click(within(strip).getByText('Characters'))
-    fireEvent.click(within(strip).getByText('Projects'))
-    fireEvent.click(within(strip).getByText('Characters'))
+    fireEvent.click(within(strip).getByText('Characters · Aurora'))
+    fireEvent.click(within(strip).getByText('Projects · Prospero'))
+    fireEvent.click(within(strip).getByText('Characters · Aurora'))
 
     // Home + Aurora + Prospero each mounted exactly once.
     const counts = Object.values(mockMountCounts)
@@ -130,8 +130,8 @@ describe('WorkspaceHost keep-alive', () => {
     fireEvent.click(screen.getByText('open-prospero'))
 
     // Aurora is now inactive but must still be present in the DOM.
-    expect(screen.getByText('view:Characters')).toBeInTheDocument()
-    expect(screen.getByText('view:Projects')).toBeInTheDocument()
+    expect(screen.getByText('view:Characters · Aurora')).toBeInTheDocument()
+    expect(screen.getByText('view:Projects · Prospero')).toBeInTheDocument()
   })
 
   it('does not remount a view when its tab is split into the other pane', () => {
@@ -155,9 +155,9 @@ describe('WorkspaceHost keep-alive', () => {
       fireEvent.click(screen.getByText('open-aurora'))
       fireEvent.click(screen.getByText('open-prospero'))
       const strip = screen.getByRole('tablist')
-      fireEvent.click(within(strip).getByText('Characters'))
+      fireEvent.click(within(strip).getByText('Characters · Aurora'))
       expect(window.location.search).toBe('?open=aurora')
-      fireEvent.click(within(strip).getByText('Projects'))
+      fireEvent.click(within(strip).getByText('Projects · Prospero'))
       expect(window.location.search).toBe('?open=prospero')
 
       expect(replaceSpy).toHaveBeenCalledWith(null, '', '/workspace?open=aurora')
@@ -197,8 +197,8 @@ describe('WorkspaceHost keep-alive', () => {
       expect(chrome('right').style.display).toBe('')
       expect(paneOf('Conversation').style.display).toBe('')
       expect(view('Conversation')).toHaveAttribute('data-visible', 'true')
-      expect(paneOf('Characters').style.display).toBe('none')
-      expect(view('Characters')).toHaveAttribute('data-visible', 'false')
+      expect(paneOf('Characters · Aurora').style.display).toBe('none')
+      expect(view('Characters · Aurora')).toHaveAttribute('data-visible', 'false')
       expect(document.querySelector('.qt-workspace-divider-cell')).toHaveStyle({ display: 'none' })
 
       // The pane switch ends the shown strip and names the other pane's tabs.
@@ -209,7 +209,7 @@ describe('WorkspaceHost keep-alive', () => {
       expect(screen.getByTestId('layout')).toHaveTextContent('focused:left right:1')
       expect(chrome('left').style.display).toBe('')
       expect(chrome('right').style.display).toBe('none')
-      expect(view('Characters')).toHaveAttribute('data-visible', 'true')
+      expect(view('Characters · Aurora')).toHaveAttribute('data-visible', 'true')
       // The Salon in the hidden pane is still mounted, hidden, never remounted.
       expect(view('Conversation')).toBeInTheDocument()
       expect(view('Conversation')).toHaveAttribute('data-visible', 'false')
@@ -221,7 +221,7 @@ describe('WorkspaceHost keep-alive', () => {
       expect(grid.style.gridTemplateColumns).not.toBe('1fr')
       expect(chrome('left').style.display).toBe('')
       expect(chrome('right').style.display).toBe('')
-      expect(view('Characters')).toHaveAttribute('data-visible', 'true')
+      expect(view('Characters · Aurora')).toHaveAttribute('data-visible', 'true')
       expect(view('Conversation')).toHaveAttribute('data-visible', 'true')
       expect(document.querySelector('.qt-narrow-pane-switch')).toBeNull()
       expect(screen.getByTestId('layout')).toHaveTextContent('right:1')
@@ -233,7 +233,7 @@ describe('WorkspaceHost keep-alive', () => {
       renderHost()
       fireEvent.click(screen.getByText('open-aurora'))
       expect(document.querySelector('.qt-narrow-pane-switch')).toBeNull()
-      expect(view('Characters')).toHaveAttribute('data-visible', 'true')
+      expect(view('Characters · Aurora')).toHaveAttribute('data-visible', 'true')
     })
   })
 })

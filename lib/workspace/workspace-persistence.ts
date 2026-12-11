@@ -6,7 +6,9 @@
  * entities which no longer exist (e.g. a persisted `chatId` whose chat was
  * deleted, or a terminal/document child tab whose parent Salon tab is gone).
  * No DB. The one in-place upgrade is {@link upgradeLegacyTab}, which folds the
- * retired `character-view` / `character-edit` kinds into `character`. Pure (no
+ * retired `character-view` / `character-edit` kinds into `character`; a static
+ * tab's title and icon are re-derived from the label table on the way in
+ * (`withRestoredTabMeta`). Pure (no
  * `window` access) so it can be unit tested.
  *
  * @module lib/workspace/workspace-persistence
@@ -20,6 +22,7 @@ import {
   type WorkspaceTab,
 } from './types'
 import { clampSplitRatio, createInitialState, normalizePanes } from './workspace-reducer'
+import { withRestoredTabMeta } from './tab-meta'
 import { resolveCharacterPageSection } from '@/lib/characters/page-sections'
 
 /** localStorage key base. Scoped per instance by {@link workspaceStorageKey}. */
@@ -122,7 +125,10 @@ export function deserializeWorkspaceState(raw: string | null | undefined): Works
         if (!characterId || characterTabs.has(characterId)) continue
         characterTabs.add(characterId)
       }
-      tabs[id] = tab.data as WorkspaceTab
+      // A static tab's saved title and icon are a cache of the label table:
+      // take them from the table, so a relabelled screen reads its new name
+      // at once. A tab its view names keeps what was saved.
+      tabs[id] = withRestoredTabMeta(tab.data as WorkspaceTab)
     }
 
     return {

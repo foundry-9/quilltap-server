@@ -46,6 +46,7 @@ import {
   type SettingsPersona,
 } from '@/lib/settings/registry'
 import { DEFAULT_SUBSYSTEM_DEFINITIONS, type SubsystemId } from '@/lib/foundry/subsystem-defaults'
+import { PageTitle } from '@/components/layout/PageTitle'
 
 export interface SettingsViewProps {
   /** Group to open (`?group=`). */
@@ -248,7 +249,7 @@ function SettingsPage({ address }: { address: AddressParams }) {
   return (
     <div className="qt-page-container" style={containerStyle} ref={rootRef}>
       <div className="qt-settings-header mb-6">
-        <h1 className="qt-heading-1">The Foundry</h1>
+        <PageTitle kind="settings" className="qt-heading-1" />
         <p className="qt-text-muted mt-2">
           Settings — configure and manage every aspect of your <BrandName /> workspace
         </p>

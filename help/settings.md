@@ -6,7 +6,7 @@ url: /settings
 
 > **[Open this page in Quilltap](/settings)**
 
-The Settings page, whose heading reads **The Foundry**, is where you configure Quilltap: which AI services it uses, how chats look and behave, how memory works, how themes look, and how your data is protected and backed up. Settings are sorted into ten groups, and each group holds cards, one card per topic. Most changes save as soon as you make them.
+The Settings page, whose heading reads **Settings · The Foundry** (The Foundry is the name of Quilltap's settings), is where you configure Quilltap: which AI services it uses, how chats look and behave, how memory works, how themes look, and how your data is protected and backed up. Settings are sorted into ten groups, and each group holds cards, one card per topic. Most changes save as soon as you make them.
 
 ## Opening Settings
 
@@ -22,6 +22,8 @@ You can also link straight to a place in Settings:
 | `/settings?section=uncensored-desk` | A card. Its group opens, the card opens, and the page scrolls to it |
 | `/settings?persona=pascal` | One part of Quilltap's settings, wherever they live (see "Viewing One Part at a Time") |
 | `/settings?q=password` | The page, already searched |
+
+Settings opens as a tab titled "Settings · The Foundry". A link to a group or a card names its group in the tab instead, for example "Settings · Connections", and a link to one part of Quilltap names that part.
 
 ## Finding a Setting
 

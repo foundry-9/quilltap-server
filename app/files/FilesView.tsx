@@ -13,6 +13,7 @@ import { LibraryBrowser } from '@/components/library/LibraryBrowser'
 import { filesView } from '@/lib/library/views'
 import { useSubsystemBackgroundStyle } from '@/components/providers/theme-provider'
 import { StrayFilesNotice } from './StrayFilesNotice'
+import { PageTitle } from '@/components/layout/PageTitle'
 
 const FILES_VIEW = filesView()
 
@@ -23,7 +24,7 @@ export function FilesView() {
     <div className="qt-page-container qt-text" style={bgStyle}>
       <div className="flex flex-wrap items-center justify-between gap-4 border-b qt-border-default/60 pb-6">
         <div>
-          <h1 className="qt-heading-1 leading-tight">Files</h1>
+          <PageTitle kind="files" className="qt-heading-1 leading-tight" />
           <p className="qt-text-small qt-text-secondary mt-1">
             Your uploads: files that belong to no project
           </p>

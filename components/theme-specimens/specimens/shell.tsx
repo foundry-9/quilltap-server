@@ -516,7 +516,7 @@ function RailFlyout({ part, el }: { part?: FlyoutPart; el: Record<string, string
           <button type="button" className="qt-left-sidebar-menu-item" role="menuitem" data-nav="brahma" aria-disabled="true">
             <Icon name="brahma-console" className="qt-left-sidebar-menu-item-icon w-5 h-5" />
             <span className="qt-left-sidebar-menu-item-text">
-              <span className="qt-left-sidebar-menu-item-label">Brahma Console</span>
+              <span className="qt-left-sidebar-menu-item-label">Console</span>
               <span {...on('reason', 'qt-left-sidebar-menu-item-reason')}>Needs a connection profile that allows tools</span>
             </span>
           </button>
