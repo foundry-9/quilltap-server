@@ -7,21 +7,20 @@
  * @deprecated Use /api/v1/system/unlock instead
  */
 
-import { NextResponse } from 'next/server';
 import { createContextFreeHandler } from '@/lib/api/middleware';
+import { categoryErrorResponse } from '@/lib/api/responses';
+import { logger } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
 
-const GONE_BODY = {
-  error: 'Gone',
-  message: 'The pepper-vault endpoint has been replaced by /api/v1/system/unlock',
-  replacement: '/api/v1/system/unlock',
-};
+/** A category answer: `error` is 'Gone', `message` the sentence. */
+function gone() {
+  logger.debug('[Pepper Vault v1] Retired endpoint called; answering 410');
+  return categoryErrorResponse('Gone', 'The pepper-vault endpoint has been replaced by /api/v1/system/unlock', 410, {
+    extra: { replacement: '/api/v1/system/unlock' },
+  });
+}
 
-export const GET = createContextFreeHandler(async () => {
-  return NextResponse.json(GONE_BODY, { status: 410 });
-});
+export const GET = createContextFreeHandler(async () => gone());
 
-export const POST = createContextFreeHandler(async () => {
-  return NextResponse.json(GONE_BODY, { status: 410 });
-});
+export const POST = createContextFreeHandler(async () => gone());

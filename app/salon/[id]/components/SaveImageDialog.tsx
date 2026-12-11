@@ -37,6 +37,7 @@ import type { WardrobeContainer } from '@/lib/wardrobe/wardrobe-container'
 import type { MessageAttachment } from '../types'
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 type AlbumKind = 'character' | 'project' | 'document-store' | 'general'
 
@@ -216,7 +217,7 @@ export function SaveImageDialog({
               : 'That picture is already in this album.'
           )
         }
-        throw new Error(body.error || `Save failed (${res.status})`)
+        throw new Error(errorSentence(body) ?? `Save failed (${res.status})`)
       }
       const info = {
         mountPoint: body.data?.mountPoint ?? body.mountPoint ?? '',

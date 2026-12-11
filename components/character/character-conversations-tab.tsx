@@ -19,6 +19,7 @@ import {
   transformCharacterChatToCardData,
   type CharacterChatShape,
 } from '@/lib/chat-utils'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 type Chat = CharacterChatShape & {
   character?: {
@@ -193,7 +194,7 @@ export function CharacterConversationsTab({ characterId, characterName, refreshK
           expiresAt: Date.now() + SCRIPTORIUM_WATCH_TIMEOUT_MS,
         })
       } else {
-        showErrorToast(data.error || 'Failed to queue conversation rendering')
+        showErrorToast(errorSentence(data) ?? 'Failed to queue conversation rendering')
       }
     } catch (err) {
       showErrorToast(err instanceof Error ? err.message : 'Failed to render conversation')
@@ -217,7 +218,7 @@ export function CharacterConversationsTab({ characterId, characterName, refreshK
           expiresAt: Date.now() + SCRIPTORIUM_ARCHIVE_WATCH_MS,
         })
       } else {
-        showErrorToast(data.error || 'Failed to refresh conversation archive')
+        showErrorToast(errorSentence(data) ?? 'Failed to refresh conversation archive')
       }
     } catch (err) {
       showErrorToast(err instanceof Error ? err.message : 'Failed to refresh conversation archive')

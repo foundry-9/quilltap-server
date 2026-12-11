@@ -12,6 +12,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch, ApiFetchError } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { useRealtimeRefetchInterval } from '@/hooks/useRealtime'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 /** Wire shape of one subprompt, as served by `/api/v1/characters/[id]/subprompts`. */
 export interface SubpromptRecord {
@@ -38,8 +39,8 @@ function itemUrl(characterId: string, subpromptId: string): string {
 /** A readable message from a failed subprompt request. */
 export function subpromptErrorMessage(err: unknown, fallback: string): string {
   if (err instanceof ApiFetchError) {
-    const info = err.info as { error?: unknown } | undefined
-    if (info && typeof info.error === 'string') return info.error
+    const sentence = errorSentence(err.info)
+    if (sentence) return sentence
   }
   return err instanceof Error && err.message ? err.message : fallback
 }

@@ -166,12 +166,11 @@ export async function handleRetryImageUncensored(
     logger.warn('[DangerousContent] Uncensored picture retry did not produce an image', {
       chatId,
       toolMessageId,
+      code: result.code,
       error: result.error,
       message: result.message,
     });
-    return errorResponse(result.message || 'The uncensored desk could not produce the picture', 502, {
-      code: result.error,
-    });
+    return errorResponse(result.message || 'The uncensored desk could not produce the picture', 502, { code: result.code });
   }
 
   // The original's refusals, then whatever the understudy's own call sheet

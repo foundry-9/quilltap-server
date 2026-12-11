@@ -4,6 +4,7 @@ import { useId, useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { RecoveryKeyScreen } from '@/components/setup-wizard/RecoveryKeyScreen';
 import type { DbKeyState as ServerDbKeyState } from '@/lib/startup/dbkey';
+import { errorSentence } from '@/lib/api/contract/errors';
 
 type DbKeyState = ServerDbKeyState | 'loading';
 
@@ -130,7 +131,7 @@ export default function SetupPage() {
       const state = data?.state as ServerDbKeyState | undefined;
       if (!res.ok || !state) {
         setCheckError(
-          (typeof data?.error === 'string' && data.error) ||
+          errorSentence(data) ??
             'The strongroom would not say whether its encryption key is locked.'
         );
         return;
@@ -173,7 +174,7 @@ export default function SetupPage() {
       const data = await res.json();
 
       if (!res.ok) {
-        setError(data.error || 'Setup failed');
+        setError(errorSentence(data) ?? 'Setup failed');
         return;
       }
 
@@ -207,7 +208,7 @@ export default function SetupPage() {
       const data = await res.json();
 
       if (!res.ok) {
-        setError(data.error || 'Failed to store the encryption key');
+        setError(errorSentence(data) ?? 'Failed to store the encryption key');
         return;
       }
 

@@ -13,6 +13,7 @@ import { ImageGallery, type ImageData } from '@/components/images/image-gallery'
 import type { ConnectionProfile } from '@/lib/schemas/types'
 import type { DescriptionSourceType } from '../types'
 import { Spinner } from '@/components/ui/Spinner'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 interface DescriptionSourceStepProps {
   source: DescriptionSourceType
@@ -78,7 +79,7 @@ export function DescriptionSourceStep({
       const data = await response.json()
 
       if (!response.ok) {
-        throw new Error(data.error || 'Failed to upload image')
+        throw new Error(errorSentence(data) ?? 'Failed to upload image')
       }
 
       onImageUpload(data.data.id, data.data.url || `/api/v1/files/${data.data.id}`)
@@ -117,7 +118,7 @@ export function DescriptionSourceStep({
       const data = await response.json()
 
       if (!response.ok) {
-        throw new Error(data.error || 'Failed to upload document')
+        throw new Error(errorSentence(data) ?? 'Failed to upload document')
       }
 
       onDocumentUpload(data.data.id, file.name)

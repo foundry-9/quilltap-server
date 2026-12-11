@@ -302,6 +302,7 @@ async function loadAndValidateProfile(
         output: {
           success: false,
           error: 'Image profile not found or not authorized',
+          code: 'PROFILE_NOT_FOUND',
           message: `Image profile "${profileId}" does not exist or you do not have access to it`,
         },
       };
@@ -320,6 +321,7 @@ async function loadAndValidateProfile(
         output: {
           success: false,
           error: 'No API key configured',
+          code: 'NO_API_KEY',
           message: `Image profile "${imageProfile.name}" does not have a valid API key configured`,
         },
       };
@@ -726,6 +728,7 @@ async function validateAndLoadProfile(
     return {
       success: false,
       error: 'Invalid input: prompt is required and must be a non-empty string',
+      code: 'INVALID_INPUT',
       message: 'Image generation tool received invalid parameters',
     };
   }
@@ -747,6 +750,7 @@ async function validateAndLoadProfile(
     return {
       success: false,
       error: 'Unknown provider',
+      code: 'UNKNOWN_PROVIDER',
       message: `Image provider "${imageProfile.provider}" is not supported`,
       provider: imageProfile.provider,
       model: imageProfile.modelName,
@@ -1344,6 +1348,7 @@ async function runImageGenerationTool(
     const errorResponse: ImageGenerationToolOutput = {
       success: false,
       error: 'UNKNOWN_ERROR',
+      code: 'UNKNOWN_ERROR',
       message: `An unexpected error occurred`,
     };
 
@@ -1362,6 +1367,7 @@ async function runImageGenerationTool(
 
     if (error instanceof ImageGenerationError) {
       errorResponse.error = error.code;
+      errorResponse.code = error.code;
       errorResponse.message = error.message;
       return errorResponse;
     }

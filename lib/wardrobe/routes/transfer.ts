@@ -45,7 +45,7 @@ export function handleWardrobeTransfer(mode: 'move' | 'copy') {
       // A move that lost a race to another move of the same item (409).
       if (error instanceof ItemRefusal) {
         logger.info('[WardrobeTransfers v1] Transfer refused', { code: error.code })
-        return errorResponse(error.message, error.status, { code: error.code, ...error.details })
+        return errorResponse(error.message, error.status, { details: { code: error.code, ...error.details } })
       }
       if (error instanceof CharacterArchivedError) {
         return conflict('An archived character\'s wardrobe cannot be changed')

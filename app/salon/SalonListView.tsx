@@ -23,6 +23,7 @@ import {
 import { useSubsystemBackgroundStyle } from '@/components/providers/theme-provider'
 import { useChatSettingsQuery } from '@/hooks/useChatSettingsQuery'
 import { PageTitle } from '@/components/layout/PageTitle'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 type Chat = SalonChatShape
 
@@ -133,7 +134,7 @@ export function SalonListView() {
         notifyQueueChange()
         await mutateChats()
       } else {
-        showErrorToast(data.error || 'Failed to queue conversation rendering')
+        showErrorToast(errorSentence(data) ?? 'Failed to queue conversation rendering')
       }
     } catch (err) {
       showErrorToast(err instanceof Error ? err.message : 'Failed to render conversation')

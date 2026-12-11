@@ -15,6 +15,7 @@ import type { RouteAttempt } from '@/lib/schemas/chat.types'
 import type { FileSource } from '@/lib/schemas/file.types'
 import type { WardrobeContainer } from '@/lib/wardrobe/wardrobe-container'
 import { encodeWardrobeContainer } from '@/lib/wardrobe/wardrobe-container'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 /** One picture in an item's history. */
 export interface WardrobeItemImageSummary {
@@ -99,7 +100,7 @@ export class WardrobeImageRequestError extends Error {
 async function readJsonOrThrow<T>(res: Response): Promise<T> {
   const body = await res.json().catch(() => null)
   if (!res.ok) {
-    const message = (body && typeof body.error === 'string' && body.error) || `Request failed (${res.status})`
+    const message = errorSentence(body) ?? `Request failed (${res.status})`
     const details = body?.details
     const refusal = details && typeof details === 'object' && 'trail' in details
       ? (details as WardrobeItemImageRefusal)

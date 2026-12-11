@@ -168,7 +168,7 @@ const handlePreviewAvatar = async (req: NextRequest, { user, repos }: RequestCon
         : `Image generation failed: ${getErrorMessage(error)}`,
       // 422 is a content refusal; anything else is the provider failing.
       refused ? 422 : 502,
-      { trail, refused },
+      { details: { trail, refused } },
     );
   }
 

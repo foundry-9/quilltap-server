@@ -23,6 +23,7 @@ import { BaseModal } from '@/components/ui/BaseModal'
 import { jsonEqual } from '@/lib/hooks/use-draft'
 import MarkdownLexicalEditor from '@/components/markdown-editor/MarkdownLexicalEditor'
 import { Spinner } from '@/components/ui/Spinner'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 interface ConnectionProfile {
   id: string
@@ -159,7 +160,7 @@ export default function CreateNPCDialog({
 
         if (!uploadResponse.ok) {
           const errorData = await uploadResponse.json()
-          throw new Error(errorData.error || 'Failed to upload avatar')
+          throw new Error(errorSentence(errorData) ?? 'Failed to upload avatar')
         }
 
         // The upload route answers `{ data: { id, … } }` (#243).
@@ -200,7 +201,7 @@ export default function CreateNPCDialog({
 
       if (!createResponse.ok) {
         const errorData = await createResponse.json()
-        throw new Error(errorData.error || 'Failed to create NPC')
+        throw new Error(errorSentence(errorData) ?? 'Failed to create NPC')
       }
 
       // `{ character }`, like every character-returning route.

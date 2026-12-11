@@ -1,3 +1,8 @@
+// errors.ts is core, like this file (architecture/layers.json); the ESLint layer rule cannot re-include
+// a file inside the data layer's `lib/api/contract/**` directory rule (#554). The layering test holds it.
+// eslint-disable-next-line no-restricted-imports
+import { errorSentence } from '@/lib/api/contract/errors'
+
 /**
  * Safely parse a JSON response, handling cases where the server returns HTML error pages
  */
@@ -16,16 +21,6 @@ export async function safeJsonParse<T = unknown>(response: Response): Promise<T>
 }
 
 /**
- * The message to show for an error body. A validation failure's `error` is
- * only the category ("Validation error"); its `message` says what was wrong.
- */
-export function readErrorMessage(data: unknown): string | undefined {
-  const body = data as { error?: string; message?: string } | null | undefined
-  if (body?.error === 'Validation error' && body.message) return body.message
-  return body?.error
-}
-
-/**
  * Fetch JSON with safe error handling
  * Properly handles cases where the server returns HTML error pages
  */
@@ -41,7 +36,7 @@ export async function fetchJson<T = unknown>(
       return {
         ok: false,
         status: response.status,
-        error: readErrorMessage(data) || `Request failed with status ${response.status}`,
+        error: errorSentence(data) || `Request failed with status ${response.status}`,
       }
     }
 

@@ -31,7 +31,7 @@
 const { out, result, pageOf, listBounds } = require('./cli/output');
 const { CliError, CliUsageError } = require('./cli/errors');
 const { palette } = require('./cli/colour');
-const { LONG_TIMEOUT_MS } = require('./cli/server-client');
+const { LONG_TIMEOUT_MS, errorSentence } = require('./cli/server-client');
 const { cliCore } = require('./db-helpers');
 
 const c = palette(process.stdout);
@@ -490,8 +490,7 @@ async function installStep(client, p) {
     const installed = res.body && res.body.plugin && res.body.plugin.version ? String(res.body.plugin.version) : p.to;
     return { ...p, state: 'upgraded', installed, error: null };
   }
-  const body = res.body || {};
-  let error = body.error || body.message || `HTTP ${res.status}`;
+  let error = errorSentence(res.body) || `HTTP ${res.status}`;
   if (res.status === 400 && /unknown action|invalid action|unsupported action/i.test(String(error))) {
     error += " (is the server older than this CLI? 'install' needs a matching Quilltap server)";
   }

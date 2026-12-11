@@ -14,6 +14,7 @@ import Avatar from '@/components/ui/Avatar'
 import { BaseModal } from '@/components/ui/BaseModal'
 import { Icon } from '@/components/ui/icon'
 import { Spinner } from '@/components/ui/Spinner'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 interface ParticipantData {
   id: string
@@ -147,7 +148,7 @@ export default function BulkCharacterReplaceModal({
 
       if (!response.ok) {
         const errorData = await response.json()
-        throw new Error(errorData.error || 'Failed to re-attribute messages')
+        throw new Error(errorSentence(errorData) ?? 'Failed to re-attribute messages')
       }
 
       const result = await response.json()

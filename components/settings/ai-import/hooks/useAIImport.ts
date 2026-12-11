@@ -21,6 +21,7 @@ import type {
   AIImportGenerationState,
 } from '../types';
 import { pickProfileId } from '@/lib/profiles/pick';
+import { errorSentence } from '@/lib/api/contract/errors';
 
 const INITIAL_STEPS: Record<AIImportStepName, StepProgress> = {
   analyzing: { status: 'pending' },
@@ -154,7 +155,7 @@ export function useAIImport() {
 
         const data = await response.json();
         if (!response.ok) {
-          throw new Error(data.error || `Failed to upload ${file.name}`);
+          throw new Error(errorSentence(data) ?? `Failed to upload ${file.name}`);
         }
 
         newFiles.push({
@@ -212,7 +213,7 @@ export function useAIImport() {
 
         if (!response.ok) {
           const errorData = await response.json().catch(() => ({}));
-          throw new Error(errorData.error || 'Generation failed');
+          throw new Error(errorSentence(errorData) ?? 'Generation failed');
         }
 
         // Parse SSE stream
@@ -352,7 +353,7 @@ export function useAIImport() {
 
       const data = await response.json();
       if (!response.ok) {
-        throw new Error(data.error || 'Import failed');
+        throw new Error(errorSentence(data) ?? 'Import failed');
       }
 
       const result = {

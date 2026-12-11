@@ -17,6 +17,7 @@ import { triggerUrlDownload } from '@/lib/download-utils'
 import { useShare } from '@/hooks/useShare'
 import { FileInfo } from '../../types'
 import { buildMountBlobUrl, buildMountFileItemUrl } from '../../mountBlobUrl'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 interface FileAssociation {
   characters: { id: string; name: string; usage: string }[]
@@ -139,7 +140,7 @@ export function useFileActions({
           associations: data.details.associations,
         })
       } else {
-        throw new Error(data.error || 'Failed to delete file')
+        throw new Error(errorSentence(data) ?? 'Failed to delete file')
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Failed to delete file'
@@ -174,7 +175,7 @@ export function useFileActions({
         onClose?.()
       } else {
         const data = await response.json().catch(() => ({}))
-        throw new Error(data.error || 'Failed to delete file')
+        throw new Error(errorSentence(data) ?? 'Failed to delete file')
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Failed to delete file'

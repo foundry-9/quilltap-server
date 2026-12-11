@@ -8,6 +8,7 @@ import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { triggerDownload } from '@/lib/download-utils'
 import type { GenerationModeration } from '@/lib/schemas/file.types'
 import type { AvatarRoll, GalleryImage } from '../types'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 interface AvatarRollEntry {
   fileId: string
@@ -110,7 +111,7 @@ export function useAvatarRolls(characterId: string) {
         )
         const body = await res.json().catch(() => ({}))
         if (!res.ok) {
-          throw new Error(body?.error || `Request failed (${res.status})`)
+          throw new Error(errorSentence(body) ?? `Request failed (${res.status})`)
         }
         await invalidateAll()
         // `successResponse` answers with the payload bare, not wrapped in `data`.
@@ -162,7 +163,7 @@ export function useAvatarRolls(characterId: string) {
         )
         const body = await res.json().catch(() => ({}))
         if (!res.ok) {
-          throw new Error(body?.error || 'Failed to delete the avatar roll')
+          throw new Error(errorSentence(body) ?? 'Failed to delete the avatar roll')
         }
         await invalidateAll()
         const kept = body?.keptInAlbum

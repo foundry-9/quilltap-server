@@ -11,6 +11,7 @@ import { resolveDefaultConnectionProfileId } from '@/lib/llm/profile-usage'
 import { useCharactersList } from '@/lib/hooks/use-characters-list'
 import { SeatThumb, type AudienceCandidate } from '@/components/chat/SeatThumb'
 import { compareTitles } from '@/lib/utils/title-sort'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 type StaffId =
   | 'lantern'
@@ -255,7 +256,7 @@ export default function InsertAnnouncementDialog({
 
       if (!res.ok) {
         const err = await res.json().catch(() => ({}))
-        const message = err.message || err.error || `Failed (HTTP ${res.status})`
+        const message = errorSentence(err) ?? `Failed (HTTP ${res.status})`
         showErrorToast(message)
         return
       }
@@ -294,7 +295,7 @@ export default function InsertAnnouncementDialog({
 
       if (!res.ok) {
         const err = await res.json().catch(() => ({}))
-        const message = err.message || err.error || `Failed (HTTP ${res.status})`
+        const message = errorSentence(err) ?? `Failed (HTTP ${res.status})`
         showErrorToast(message)
         setStage('compose')
         return

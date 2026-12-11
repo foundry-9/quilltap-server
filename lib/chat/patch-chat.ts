@@ -17,8 +17,6 @@
 
 import { apiFetch } from '@/lib/query/fetcher'
 import type { z } from 'zod'
-// The contract is the data layer, below this one; the ESLint layer rule misses its `!lib/api/contract/**` exception (#554).
-// eslint-disable-next-line no-restricted-imports
 import type { chatUpdateRequestSchema, updateChatSchema } from '@/lib/api/contract/schemas/chats'
 
 /** Fields accepted under the `chat` key of the update request. */

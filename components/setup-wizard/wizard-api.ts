@@ -7,6 +7,7 @@ import type { ProviderInfo } from './useProviderWizardState'
 import { putChatSettings, type ChatSettingsPatch } from '@/hooks/useChatSettingsMutation'
 import { ApiFetchError, apiErrorMessage } from '@/lib/query/fetcher'
 import { requestProviderModels, requestProviderProbe } from '@/lib/hooks/use-provider-models'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 // ============================================================================
 // Provider Discovery
@@ -45,7 +46,7 @@ export async function createApiKey(
   })
   if (!res.ok) {
     const data = await res.json().catch(() => ({}))
-    throw new Error(data.error || 'Failed to create API key')
+    throw new Error(errorSentence(data) ?? 'Failed to create API key')
   }
   const data = await res.json()
   return { id: data.apiKey.id }
@@ -62,7 +63,7 @@ export async function updateApiKeyValue(id: string, apiKey: string): Promise<voi
   })
   if (!res.ok) {
     const data = await res.json().catch(() => ({}))
-    throw new Error(data.error || 'Failed to update API key')
+    throw new Error(errorSentence(data) ?? 'Failed to update API key')
   }
 }
 
@@ -96,7 +97,7 @@ export async function importApiKeyFile(
     body: JSON.stringify({ file, passphrase, duplicateHandling: 'skip' }),
   })
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(data.error || 'Failed to import API keys')
+  if (!res.ok) throw new Error(errorSentence(data) ?? 'Failed to import API keys')
   return { imported: data.imported ?? 0, skipped: data.skipped ?? 0, errors: data.errors ?? [] }
 }
 
@@ -203,7 +204,7 @@ export async function createConnectionProfile(params: {
   })
   if (!res.ok) {
     const data = await res.json().catch(() => ({}))
-    throw new Error(data.error || 'Failed to create connection profile')
+    throw new Error(errorSentence(data) ?? 'Failed to create connection profile')
   }
   const data = await res.json()
   return { id: data.profile.id }
@@ -236,7 +237,7 @@ export async function createEmbeddingProfile(params: {
   })
   if (!res.ok) {
     const data = await res.json().catch(() => ({}))
-    throw new Error(data.error || 'Failed to create embedding profile')
+    throw new Error(errorSentence(data) ?? 'Failed to create embedding profile')
   }
   const data = await res.json()
   return { id: data.id }
@@ -268,7 +269,7 @@ export async function createImageProfile(params: {
   })
   if (!res.ok) {
     const data = await res.json().catch(() => ({}))
-    throw new Error(data.error || 'Failed to create image profile')
+    throw new Error(errorSentence(data) ?? 'Failed to create image profile')
   }
   const data = await res.json()
   return { id: data.id }
@@ -293,7 +294,7 @@ async function putProfile(url: string, body: Record<string, unknown>, failure: s
   })
   if (!res.ok) {
     const data = await res.json().catch(() => ({}))
-    throw new Error(data.error || failure)
+    throw new Error(errorSentence(data) ?? failure)
   }
 }
 
@@ -359,7 +360,7 @@ export async function startBuiltinEmbeddingJobs(profileId: string): Promise<void
   })
   if (!res.ok) {
     const data = await res.json().catch(() => ({}))
-    throw new Error(data.error || 'Failed to start the embedding jobs')
+    throw new Error(errorSentence(data) ?? 'Failed to start the embedding jobs')
   }
 }
 

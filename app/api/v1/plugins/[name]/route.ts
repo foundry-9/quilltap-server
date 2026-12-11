@@ -14,7 +14,7 @@ import { persistPluginEnablement } from '@/lib/plugins/enablement';
 import { reloadPlugins } from '@/lib/plugins/loader';
 import { SetEnabledSchema, setConfigSchema } from '@/lib/api/contract/schemas/plugins';
 import { logger } from '@/lib/logger';
-import { notFound, badRequest, serverError, validationError, successResponse } from '@/lib/api/responses';
+import { notFound, badRequest, categoryErrorResponse, serverError, validationError, successResponse } from '@/lib/api/responses';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { API } from '@/lib/api/contract';
 
@@ -175,10 +175,9 @@ async function handleSetConfig(req: NextRequest, context: any, name: string) {
   }
 
   if (errors.length > 0) {
-    return NextResponse.json(
-      { error: 'Validation failed', details: errors },
-      { status: 400 }
-    );
+    // A category answer: the label in `error`, the field sentences in `message`.
+    logger.debug('[Plugins v1] Plugin configuration refused', { pluginName: name, errors });
+    return categoryErrorResponse('Validation failed', errors.join('; '), 400, { details: errors });
   }
 
   // Upsert the configuration

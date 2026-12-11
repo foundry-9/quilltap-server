@@ -1,4 +1,5 @@
 [
+  "lib/api/contract/errors.ts",
   "lib/auth/single-user-id.ts",
   "lib/background-jobs/maintenance/retention-windows.ts",
   "lib/characters/archive-format.ts",

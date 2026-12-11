@@ -10,6 +10,7 @@ import { apiErrorMessage } from '@/lib/query/fetcher'
 import { showErrorToast } from '@/lib/toast'
 import { showConfirmation } from '@/lib/alert'
 import type { QueueData, FullJobDetail } from '../types'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 /** Fallback poll cadence, used only while the realtime socket is down. */
 const FALLBACK_POLL_INTERVAL_MS = 5000
@@ -105,7 +106,7 @@ export function useTasksQueue() {
 
         if (!res.ok) {
           const data = await res.json().catch(() => ({}))
-          throw new Error(data.error || 'Failed to set concurrency')
+          throw new Error(errorSentence(data) ?? 'Failed to set concurrency')
         }
 
         await mutateQueue()
@@ -150,7 +151,7 @@ export function useTasksQueue() {
 
         if (!res.ok) {
           const data = await res.json().catch(() => ({}))
-          throw new Error(data.error || 'Failed to pause job')
+          throw new Error(errorSentence(data) ?? 'Failed to pause job')
         }
 
         await mutateQueue()
@@ -176,7 +177,7 @@ export function useTasksQueue() {
 
         if (!res.ok) {
           const data = await res.json().catch(() => ({}))
-          throw new Error(data.error || 'Failed to resume job')
+          throw new Error(errorSentence(data) ?? 'Failed to resume job')
         }
 
         await mutateQueue()
@@ -209,7 +210,7 @@ export function useTasksQueue() {
 
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
-        throw new Error(data.error || 'Failed to delete job')
+        throw new Error(errorSentence(data) ?? 'Failed to delete job')
       }
 
       // Close dialog if we deleted the selected job

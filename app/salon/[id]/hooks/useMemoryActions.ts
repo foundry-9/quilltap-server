@@ -4,6 +4,7 @@ import { useCallback } from 'react'
 import { showConfirmation } from '@/lib/alert'
 import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { confirmAndReextractChatMemories } from '@/lib/chat-utils'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 interface UseMemoryActionsParams {
   chatId: string
@@ -59,7 +60,7 @@ export function useMemoryActions({ chatId, chatMemoryCount, setChatMemoryCount }
           : `Deleted ${data.deletedCount} memories`)
       } else {
         const errorData = await res.json()
-        showErrorToast(`Failed to delete memories: ${errorData.error}`)
+        showErrorToast(`Failed to delete memories: ${errorSentence(errorData) ?? res.statusText}`)
       }
     } catch {
       showErrorToast('Failed to delete memories')

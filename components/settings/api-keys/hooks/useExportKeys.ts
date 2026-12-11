@@ -6,6 +6,7 @@ import { triggerDownload } from '@/lib/download-utils'
 import { useDialogState } from '@/hooks/useDialogState'
 import { useWizardState } from '@/hooks/useWizardState'
 import type { ExportState, ExportFile, ExportStep } from '../types'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 const MIN_PASSPHRASE_LENGTH = 8
 
@@ -99,7 +100,7 @@ export function useExportKeys({
 
       if (!response.ok) {
         const data = await response.json()
-        throw new Error(data.error || 'Failed to export API keys')
+        throw new Error(errorSentence(data) ?? 'Failed to export API keys')
       }
 
       const exportFile: ExportFile = await response.json()

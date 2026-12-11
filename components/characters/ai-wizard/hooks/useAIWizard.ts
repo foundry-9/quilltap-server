@@ -24,6 +24,7 @@ import type {
 import { normalizeGeneratedScenarios } from '../types'
 import { parseAgentSseLine, splitSseBuffer } from '@/components/agent-stream/parse-agent-stream'
 import { pickProfileId } from '@/lib/profiles/pick'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 /** One event of the `ai-wizard-stream` SSE response. */
 interface WizardStreamEvent {
@@ -309,7 +310,7 @@ export function useAIWizard({
 
       if (!response.ok) {
         const errorData = await response.json()
-        throw new Error(errorData.error || 'Generation failed')
+        throw new Error(errorSentence(errorData) ?? 'Generation failed')
       }
 
       // Parse SSE stream

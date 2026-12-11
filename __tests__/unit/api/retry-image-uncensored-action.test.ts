@@ -178,11 +178,13 @@ it('a soft refusal (a picture that "succeeded") is redrawn without an announceme
 
 it('reports a failed redraw without posting anything', async () => {
   mockGate.mockResolvedValue({ ok: true, understudy: UNDERSTUDY as never })
-  mockGenerate.mockResolvedValue({ success: false, error: 'PROVIDER_ERROR', message: 'nope' } as never)
+  mockGenerate.mockResolvedValue({ success: false, error: 'PROVIDER_ERROR', code: 'PROVIDER_ERROR', message: 'nope' } as never)
 
   const res = await handleRetryImageUncensored(request({ toolMessageId: 'tool-1' }), 'chat-1', CHAT, ctx())
 
   expect(res.status).toBe(502)
+  // The sentence in `error`, the machine code beside it at the top level (S9.P7).
+  expect(await res.json()).toEqual({ error: 'nope', code: 'PROVIDER_ERROR' })
   expect(mockSave).not.toHaveBeenCalled()
 })
 

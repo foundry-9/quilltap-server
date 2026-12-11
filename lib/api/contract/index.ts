@@ -20,6 +20,7 @@
  */
 import { createHash } from 'node:crypto';
 import { z, type ZodType } from 'zod';
+import type { ErrorResponse } from './errors';
 import { VERBS, type Effect, type OperationSpec, type ResourceSpec, type Returns, type RouteSpec, type Verb, type VerbSpec } from './define';
 import { apiKeys } from './resources/api-keys';
 import { atlas } from './resources/atlas';
@@ -297,22 +298,27 @@ export const EFFECT_DEFINITIONS: Readonly<Record<Effect, string>> = {
 };
 
 /**
- * The error body as routes send it today (`lib/api/responses.ts` and the
- * unknown-action 400 in `./check.ts`). `error` is always present; a route may
- * add its own keys (`unlockUrl`, `pepperState`, …).
+ * The error body, `ErrorResponse` (`./errors.ts`), which every route builds
+ * through `errorResponse` / `categoryErrorResponse` (`lib/api/responses.ts`).
+ * `error` is always present; a route may add its own keys (`unlockUrl`,
+ * `pepperState`, …). A reader shows `message` when present, else `error`
+ * (`errorSentence`).
  */
 const errorBodySchema = z
   .object({
-    error: z.string().min(1).describe('The sentence a person reads, or a category label when `message` is present'),
-    message: z.string().optional().describe('The readable sentence, present when `error` is a category label ("Validation error")'),
-    details: z.unknown().optional().describe('Machine data only: the Zod issues of a validation failure'),
+    error: z.string().min(1).describe('The sentence a person reads; a category label when `message` is present'),
+    message: z
+      .string()
+      .optional()
+      .describe('Present only when `error` is a category label ("Validation error", "Not Found"); then it is the sentence a person reads, and a reader shows it'),
+    details: z.unknown().optional().describe('Machine data only: the Zod issues of a validation failure, or a route\'s own data'),
     code: z.string().optional().describe('A stable machine code, where a route has one'),
     availableActions: z
       .array(z.string())
       .optional()
       .describe('On the unknown-action and action-required 400s: the actions the verb declares'),
   })
-  .catchall(z.unknown());
+  .catchall(z.unknown()) satisfies ZodType<ErrorResponse>;
 
 /** A Zod schema as draft-7 JSON Schema; a transform or refinement never throws (`unrepresentable: 'any'`). */
 export function toJsonSchema(schema: ZodType): JsonSchema {

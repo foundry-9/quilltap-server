@@ -19,6 +19,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import MarkdownLexicalEditor from '@/components/markdown-editor/MarkdownLexicalEditor'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 interface AestheticEditorFieldProps {
   label: string
@@ -104,7 +105,7 @@ export function AestheticEditorField({
       })
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
-        throw new Error(data?.error || `Failed to save (${res.status})`)
+        throw new Error(errorSentence(data) ?? `Failed to save (${res.status})`)
       }
       return true
     },

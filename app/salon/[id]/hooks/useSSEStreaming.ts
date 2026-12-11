@@ -3,6 +3,7 @@
 import { useState, useRef, useCallback, useEffect } from 'react'
 import { showErrorToast, showInfoToast, showWarningToast } from '@/lib/toast'
 import { getErrorMessage } from '@/lib/error-utils'
+import { errorSentence } from '@/lib/api/contract/errors'
 import { notifyQueueChange } from '@/components/layout/queue-status-badges'
 import type { ChatParticipantBase } from '@/lib/schemas/types'
 import { findActiveUserParticipant, isAllLLMChat } from '@/lib/chat/turn-manager'
@@ -51,8 +52,8 @@ const STILL_SPEAKING_KEEP_TEXT = 'One moment — the room is still speaking. You
 
 /** The refusal message of a non-2xx turn request, or `fallback`. */
 async function refusalMessage(res: Response, fallback: string): Promise<string> {
-  const data = await res.json().catch(() => ({})) as { error?: unknown }
-  return typeof data.error === 'string' && data.error ? data.error : fallback
+  const data: unknown = await res.json().catch(() => null)
+  return errorSentence(data) ?? fallback
 }
 
 interface RunTurnStreamOptions {
@@ -338,12 +339,9 @@ export function useSSEStreaming({
       return err.message || err.name || 'Unknown error'
     } else if (typeof err === 'string') {
       return err
-    } else if (err && typeof err === 'object') {
-      const errObj = err as Record<string, unknown>
-      if (typeof errObj.error === 'string') return errObj.error
-      if (typeof errObj.message === 'string') return errObj.message
     }
-    return 'Unknown error'
+    // An error body handed over whole: the one rule reads it.
+    return errorSentence(err) ?? 'Unknown error'
   }, [])
 
   /**
@@ -730,7 +728,7 @@ export function useSSEStreaming({
           let errorMessage = 'Failed to send message'
           try {
             const errorData = await res.json()
-            errorMessage = errorData.error || errorData.message || errorMessage
+            errorMessage = errorSentence(errorData) ?? errorMessage
           } catch {
             errorMessage = res.statusText || errorMessage
           }

@@ -24,6 +24,7 @@ import { showSuccessToast } from '@/lib/toast'
 import { SectionCard } from '../components/SectionCard'
 import { useCharacterPage } from '../CharacterPageContext'
 import type { CharacterScenario } from '../types'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 async function scenarioRequest(
   characterId: string,
@@ -39,7 +40,7 @@ async function scenarioRequest(
   })
   if (!res.ok) {
     const data = await res.json().catch(() => ({}))
-    throw new Error((data as { error?: string }).error || 'The scenario could not be saved.')
+    throw new Error(errorSentence(data) ?? 'The scenario could not be saved.')
   }
 }
 

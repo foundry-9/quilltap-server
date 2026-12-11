@@ -14,7 +14,7 @@ import { createContextHandler, type RequestContext } from '@/lib/api/middleware'
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
-import { created, serverError, badRequest, successResponse } from '@/lib/api/responses';
+import { created, serverError, badRequest, errorResponse, successResponse } from '@/lib/api/responses';
 import { storeAdminFailure } from '@/lib/api/store-admin-failure';
 import { createStore } from '@/lib/mount-index/store-admin';
 import { searchDocumentChunks } from '@/lib/mount-index/document-search';
@@ -184,10 +184,7 @@ async function handleSemanticSearch(req: NextRequest) {
   } catch (err) {
     if (err instanceof EmbeddingError) {
       logger.warn('[Mount Points v1] Embedding failed for semantic search', { message: err.message });
-      return NextResponse.json(
-        { error: err.message, code: 'EMBEDDING_FAILED' },
-        { status: 400 },
-      );
+      return errorResponse(err.message, 400, { code: 'EMBEDDING_FAILED' });
     }
     throw err;
   }
@@ -214,15 +211,10 @@ async function handleSemanticSearch(req: NextRequest) {
     });
   } catch (err) {
     if (err instanceof EmbeddingDimensionMismatchError) {
-      return NextResponse.json(
-        {
-          error: err.message,
-          code: 'EMBEDDING_DIMENSION_MISMATCH',
-          queryDimensions: err.queryLength,
-          storedDimensions: err.storedLength,
-        },
-        { status: 400 },
-      );
+      return errorResponse(err.message, 400, {
+        code: 'EMBEDDING_DIMENSION_MISMATCH',
+        extra: { queryDimensions: err.queryLength, storedDimensions: err.storedLength },
+      });
     }
     throw err;
   }

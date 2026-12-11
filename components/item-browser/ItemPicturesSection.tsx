@@ -22,6 +22,7 @@ import { showConfirmation } from '@/lib/alert'
 import type { ItemImageSummary } from '@/lib/mount-index/item-family-images'
 import type { WardrobeContainer } from '@/lib/wardrobe/wardrobe-container'
 import { ItemImageViewer } from './ItemImageViewer'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 /** What one kind's pictures section reads, writes and says. */
 export interface ItemPicturesSpec {
@@ -84,7 +85,7 @@ export function ItemPicturesSection({ spec, container, itemId, itemTitle }: Item
       const form = new FormData()
       form.set('file', file)
       const res = await fetch(spec.imagesUrl(container, itemId, 'upload'), { method: 'POST', body: form })
-      if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? 'Upload failed')
+      if (!res.ok) throw new Error(errorSentence(await res.json().catch(() => null)) ?? 'Upload failed')
     })
   const imageAction = (label: string, action: string, body: Record<string, unknown>) =>
     void run(label, () => spec.request(spec.imagesUrl(container, itemId, action), 'POST', body))

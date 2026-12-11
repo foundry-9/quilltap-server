@@ -4,6 +4,7 @@ import { useState, useCallback, useId } from 'react'
 import { Icon } from '@/components/ui/icon'
 import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { showAlert } from '@/lib/alert'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 interface ReplacementPair {
   id: string
@@ -133,7 +134,7 @@ export function RenameReplaceTab({ characterId, characterName, onRenameComplete 
 
       if (!res.ok) {
         const data = await res.json()
-        throw new Error(data.error || 'Failed to preview changes')
+        throw new Error(errorSentence(data) ?? 'Failed to preview changes')
       }
 
       const data: RenamePreviewResponse = await res.json()
@@ -171,7 +172,7 @@ export function RenameReplaceTab({ characterId, characterName, onRenameComplete 
 
       if (!res.ok) {
         const data = await res.json()
-        throw new Error(data.error || 'Failed to execute rename')
+        throw new Error(errorSentence(data) ?? 'Failed to execute rename')
       }
 
       const data: RenamePreviewResponse = await res.json()

@@ -21,6 +21,7 @@ import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import type { CharacterVaultHealth } from '@/lib/characters/vault/health'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 export interface VaultRepairCardProps {
   characterId: string
@@ -57,7 +58,7 @@ export function VaultRepairCard({ characterId, onBack }: VaultRepairCardProps) {
     try {
       const res = await fetch(`/api/v1/characters/${characterId}?action=repair-vault`, { method: 'POST' })
       const body = (await res.json().catch(() => ({}))) as { seeded?: string[]; error?: string }
-      if (!res.ok) throw new Error(body.error || 'The vault could not be repaired.')
+      if (!res.ok) throw new Error(errorSentence(body) ?? 'The vault could not be repaired.')
       showSuccessToast(
         body.seeded && body.seeded.length > 0
           ? `Restored ${body.seeded.join(' and ')} to their factory settings.`

@@ -9,6 +9,7 @@
 import { useState, useRef, useId, FormEvent } from 'react';
 import { BaseModal } from '@/components/ui/BaseModal';
 import { ImageGenerationDialog } from './image-generation-dialog';
+import { errorSentence } from '@/lib/api/contract/errors';
 
 interface ImageUploadDialogProps {
   isOpen: boolean;
@@ -59,7 +60,7 @@ export function ImageUploadDialog({ isOpen, onClose, onSuccess, contextType, con
         const data = await response.json();
 
         if (!response.ok) {
-          throw new Error(data.error || 'Failed to upload image');
+          throw new Error(errorSentence(data) ?? 'Failed to upload image');
         }
       } else {
         // URL import
@@ -80,7 +81,7 @@ export function ImageUploadDialog({ isOpen, onClose, onSuccess, contextType, con
         const data = await response.json();
 
         if (!response.ok) {
-          throw new Error(data.error || 'Failed to import image');
+          throw new Error(errorSentence(data) ?? 'Failed to import image');
         }
       }
 

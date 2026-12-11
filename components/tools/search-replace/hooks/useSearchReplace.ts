@@ -14,6 +14,7 @@ import type {
   UseSearchReplaceReturn,
 } from '../types';
 import { WIZARD_STEPS } from '../types';
+import { errorSentence } from '@/lib/api/contract/errors';
 
 interface UseSearchReplaceOptions {
   /** The modal's open flag: the wizard starts over whenever it closes */
@@ -99,7 +100,7 @@ export function useSearchReplace(options: UseSearchReplaceOptions): UseSearchRep
 
       if (!response.ok) {
         const data = await response.json();
-        throw new Error(data.error || 'Failed to fetch preview');
+        throw new Error(errorSentence(data) ?? 'Failed to fetch preview');
       }
 
       const data: SearchReplacePreview = await response.json();
@@ -180,7 +181,7 @@ export function useSearchReplace(options: UseSearchReplaceOptions): UseSearchRep
 
       if (!response.ok) {
         const data = await response.json();
-        throw new Error(data.error || 'Failed to execute search/replace');
+        throw new Error(errorSentence(data) ?? 'Failed to execute search/replace');
       }
 
       const data: SearchReplaceResult = await response.json();

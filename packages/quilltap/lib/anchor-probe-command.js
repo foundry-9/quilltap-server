@@ -1,6 +1,6 @@
 'use strict';
 
-const { LONG_TIMEOUT_MS: DIAGNOSTIC_TIMEOUT_MS } = require('./cli/server-client');
+const { LONG_TIMEOUT_MS: DIAGNOSTIC_TIMEOUT_MS, errorSentence } = require('./cli/server-client');
 const { palette, stripAnsi } = require('./cli/colour');
 const { out } = require('./cli/output');
 const { CliError, CliUsageError, codeForHttpStatus } = require('./cli/errors');
@@ -82,7 +82,7 @@ async function anchorProbe(input, ctx) {
   if (!res.ok || payload?.success === false) {
     throw new CliError(
       res.ok ? 'SERVER_ERROR' : codeForHttpStatus(res.status),
-      `Probe failed (status ${res.status}): ${payload?.error || payload?.message || 'unknown error'}`,
+      `Probe failed (status ${res.status}): ${errorSentence(payload) || 'unknown error'}`,
     );
   }
 

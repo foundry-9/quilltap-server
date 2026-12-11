@@ -3,6 +3,7 @@
 import { showConfirmation } from '@/lib/alert'
 import { showErrorToast } from '@/lib/toast'
 import { Icon } from '@/components/ui/icon'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 interface DeletedImagePlaceholderProps {
   imageId: string
@@ -47,7 +48,7 @@ export default function DeletedImagePlaceholder({
 
         if (!response.ok) {
           const data = await response.json()
-          throw new Error(data.error || 'Failed to remove image reference')
+          throw new Error(errorSentence(data) ?? 'Failed to remove image reference')
         }
       }
 

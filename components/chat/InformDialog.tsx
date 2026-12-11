@@ -63,6 +63,7 @@ import MarkdownLexicalEditor from '@/components/markdown-editor/MarkdownLexicalE
 import { FloatingDialog } from '@/components/ui/FloatingDialog'
 import { queryKeys } from '@/lib/query/keys'
 import { SeatThumb, type AudienceCandidate } from '@/components/chat/SeatThumb'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 /** Derived from the formatting toolbar's own CSS — see the header comment. */
 const TOOLBAR_MIN_WIDTH = 720
@@ -146,7 +147,7 @@ export default function InformDialog({
 
       if (!res.ok) {
         const err = await res.json().catch(() => ({}))
-        const message = err.message || err.error || `Failed (HTTP ${res.status})`
+        const message = errorSentence(err) ?? `Failed (HTTP ${res.status})`
         showErrorToast(message)
         return
       }

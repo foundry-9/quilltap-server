@@ -14,7 +14,7 @@
  * (`lib/themes/drafts/serve.ts`).
  */
 
-import { NextRequest, NextResponse } from 'next/server';
+import type { NextRequest, NextResponse } from 'next/server';
 import { themeRegistry } from '@/lib/themes/theme-registry';
 import { initializePlugins, isPluginSystemInitialized } from '@/lib/startup/plugin-initialization';
 import { logger } from '@/lib/logger';
@@ -22,6 +22,7 @@ import * as fs from 'fs/promises';
 import * as path from 'path';
 import { resolveInside, PathOutsideBaseError } from '@/lib/paths/resolve-inside';
 import { serveStoredBytes } from '@/lib/api/serve-stored-bytes';
+import { errorResponse } from '@/lib/api/responses';
 import { normaliseBundlePath } from '@/lib/themes/engine/css-text';
 import { registryAnswers, serveDraftThemeFile } from '@/lib/themes/drafts/serve';
 
@@ -42,7 +43,7 @@ const ASSET_MIME_TYPES: Record<string, string> = {
 };
 
 function notFound(): NextResponse {
-  return NextResponse.json({ error: 'Asset not found' }, { status: 404 });
+  return errorResponse('Asset not found', 404);
 }
 
 /**
@@ -61,10 +62,7 @@ export async function GET(
         context: 'GET /api/themes/assets',
         pathSegments,
       });
-      return NextResponse.json(
-        { error: 'Invalid asset path' },
-        { status: 400 }
-      );
+      return errorResponse('Invalid asset path', 400);
     }
 
     // First segment is "bundle:<themeId>" (URL encoding may split it), rest is the asset path
@@ -128,10 +126,7 @@ export async function GET(
         extension: ext,
         relativeAssetPath,
       });
-      return NextResponse.json(
-        { error: 'File type not allowed' },
-        { status: 403 }
-      );
+      return errorResponse('File type not allowed', 403);
     }
 
     // The asset must resolve inside the bundle (symlinks resolved).
@@ -146,10 +141,7 @@ export async function GET(
         relativeAssetPath,
         reason: err.reason,
       });
-      return NextResponse.json(
-        { error: 'Invalid path' },
-        { status: 400 }
-      );
+      return errorResponse('Invalid path', 400);
     }
 
     // Read the asset file
@@ -174,10 +166,7 @@ export async function GET(
         },
         readError instanceof Error ? readError : undefined
       );
-      return NextResponse.json(
-        { error: 'Asset file not found' },
-        { status: 404 }
-      );
+      return errorResponse('Asset file not found', 404);
     }
   } catch (error) {
     logger.error(
@@ -185,9 +174,6 @@ export async function GET(
       { context: 'GET /api/themes/assets' },
       error instanceof Error ? error : undefined
     );
-    return NextResponse.json(
-      { error: 'Failed to serve asset' },
-      { status: 500 }
-    );
+    return errorResponse('Failed to serve asset', 500);
   }
 }

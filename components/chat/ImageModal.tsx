@@ -8,6 +8,7 @@ import { downloadImageUrl } from '@/lib/download-utils'
 import { copyImageToClipboard } from '@/lib/clipboard-utils'
 import { useShare } from '@/hooks/useShare'
 import { Icon } from '@/components/ui/icon'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 interface ImageModalProps {
   isOpen: boolean
@@ -92,7 +93,7 @@ export default function ImageModal({
 
       if (!res.ok) {
         const data = await res.json()
-        throw new Error(data.error || 'Failed to save to photo album')
+        throw new Error(errorSentence(data) ?? 'Failed to save to photo album')
       }
 
       showSuccessToast(`Saved to ${albumOwner}'s photo album`)
@@ -128,7 +129,7 @@ export default function ImageModal({
 
       if (!res.ok) {
         const data = await res.json()
-        throw new Error(data.error || 'Failed to delete image')
+        throw new Error(errorSentence(data) ?? 'Failed to delete image')
       }
 
       showSuccessToast('Image deleted')

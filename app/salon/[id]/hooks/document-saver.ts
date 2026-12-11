@@ -18,6 +18,7 @@
  */
 
 import { documentEditorKind } from '../components/document-editor-kind'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 /** How long a pane waits after the last keystroke before writing. */
 export const AUTOSAVE_DEBOUNCE_MS = 30000
@@ -50,17 +51,13 @@ export async function documentWriteOutcome<Saved>(res: Response): Promise<Docume
 }
 
 /**
- * The server's sentence for a refused write: the `error` (or `message`) of a
- * JSON body, else `fallback`. Never the raw body, which may be HTML or empty.
+ * The server's sentence for a refused write: the JSON body's `errorSentence`
+ * (`message`, else `error`), else `fallback`. Never the raw body, which may be HTML or empty.
  */
 export function refusalMessage(body: string, fallback: string): string {
   try {
-    const parsed: unknown = JSON.parse(body)
-    if (parsed && typeof parsed === 'object') {
-      const record = parsed as Record<string, unknown>
-      if (typeof record.error === 'string' && record.error) return record.error
-      if (typeof record.message === 'string' && record.message) return record.message
-    }
+    const sentence = errorSentence(JSON.parse(body))
+    if (sentence) return sentence
   } catch {
     // not JSON; fall through
   }

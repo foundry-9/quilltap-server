@@ -4,6 +4,7 @@ import { useCallback } from 'react'
 import { showConfirmation } from '@/lib/alert'
 import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { notifyQueueChange } from '@/components/layout/queue-status-badges'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 interface UseSummaryActionsParams {
   chatId: string
@@ -38,7 +39,7 @@ export function useSummaryActions({ chatId }: UseSummaryActionsParams) {
         notifyQueueChange()
       } else {
         const errorData = await res.json().catch(() => ({}))
-        showErrorToast(`Failed to rebuild the summary: ${errorData.error ?? res.statusText}`)
+        showErrorToast(`Failed to rebuild the summary: ${errorSentence(errorData) ?? res.statusText}`)
       }
     } catch {
       showErrorToast('Failed to rebuild the summary')

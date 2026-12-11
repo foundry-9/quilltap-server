@@ -6,6 +6,7 @@
  */
 
 import type { Message } from './types'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 /** The endpoint that re-rolls an assistant line on the uncensored desk, narrated. */
 export function retryUncensoredTurnUrl(chatId: string, messageId: string): string {
@@ -29,12 +30,12 @@ export function describeRetryRefusal(error: unknown): string | null {
 
 /**
  * The toast for a retry request that never opened: the Concierge's reason on a
- * 409, else the server's `error`, else `fallback`.
+ * 409, else the body's sentence (`errorSentence`), else `fallback`.
  */
 export async function describeRetryFailure(res: Response, fallback: string): Promise<string> {
   const info = await res.json().catch(() => null) as { error?: unknown } | null
   const refusal = res.status === 409 ? describeRetryRefusal(info?.error) : null
-  return refusal || (info?.error as string | undefined) || fallback
+  return refusal || errorSentence(info) || fallback
 }
 
 /** Whether a row is the Lantern's report that its painter refused the backdrop. */

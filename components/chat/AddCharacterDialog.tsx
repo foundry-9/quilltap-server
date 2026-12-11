@@ -35,6 +35,7 @@ import { disguisesAsBefore, useDisguiseLedger } from '@/lib/hooks/use-disguise-l
 import { Icon } from '@/components/ui/icon'
 import { Spinner } from '@/components/ui/Spinner'
 import { compareTitles } from '@/lib/utils/title-sort'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 interface CharacterOption {
   id: string
@@ -232,7 +233,7 @@ export default function AddCharacterDialog({
 
       if (!response.ok) {
         const errorData = await response.json()
-        throw new Error(errorData.error || 'Failed to add character')
+        throw new Error(errorSentence(errorData) ?? 'Failed to add character')
       }
 
       showSuccessToast(`${selectedCharacter?.name || 'Character'} has joined the chat`)

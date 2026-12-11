@@ -6,6 +6,7 @@ import { UserProfile } from './types'
 import { AvatarSelector } from '@/components/images/avatar-selector'
 import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { Icon } from '@/components/ui/icon'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 export interface ProfileEditSectionProps {
   profile: UserProfile
@@ -45,7 +46,7 @@ export function ProfileEditSection({
 
       if (!res.ok) {
         const data = await res.json()
-        throw new Error(data.error || 'Failed to update profile')
+        throw new Error(errorSentence(data) ?? 'Failed to update profile')
       }
 
       const data = await res.json()
@@ -71,7 +72,7 @@ export function ProfileEditSection({
 
       if (!res.ok) {
         const data = await res.json()
-        throw new Error(data.error || 'Failed to update avatar')
+        throw new Error(errorSentence(data) ?? 'Failed to update avatar')
       }
 
       const avatarData = await res.json()

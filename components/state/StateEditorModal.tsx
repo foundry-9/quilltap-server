@@ -9,6 +9,7 @@ import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { useDraft } from '@/lib/hooks/use-draft'
 import { Spinner } from '@/components/ui/Spinner'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 export type StateEntityType = 'chat' | 'project' | 'group' | 'general'
 
@@ -148,7 +149,7 @@ export default function StateEditorModal({
 
       if (!res.ok) {
         const errorData = await res.json()
-        throw new Error(errorData.error || 'Failed to save state')
+        throw new Error(errorSentence(errorData) ?? 'Failed to save state')
       }
 
       await mutateState()
@@ -180,7 +181,7 @@ export default function StateEditorModal({
 
       if (!res.ok) {
         const errorData = await res.json()
-        throw new Error(errorData.error || 'Failed to reset state')
+        throw new Error(errorSentence(errorData) ?? 'Failed to reset state')
       }
 
       await mutateState()

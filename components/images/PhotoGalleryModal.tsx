@@ -37,6 +37,7 @@ import ImageDetailModal from './ImageDetailModal'
 import DeletedImagePlaceholder from './DeletedImagePlaceholder'
 import { UncensoredBadge } from './UncensoredBadge'
 import type { GenerationModeration } from '@/lib/schemas/file.types'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 interface GalleryImage {
   id: string
@@ -277,7 +278,7 @@ export default function PhotoGalleryModal(props: PhotoGalleryModalProps) {
         const response = await fetch(`/api/v1/chat-files/${entry.id}`, { method: 'DELETE' })
         if (!response.ok) {
           const data = await response.json().catch(() => ({}))
-          throw new Error(data.error || 'Failed to delete image')
+          throw new Error(errorSentence(data) ?? 'Failed to delete image')
         }
 
         showSuccessToast('Image deleted')

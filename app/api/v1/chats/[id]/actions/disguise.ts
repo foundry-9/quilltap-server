@@ -11,7 +11,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
-import { badRequest, notFound, serverError } from '@/lib/api/responses';
+import { badRequest, errorResponse, notFound, serverError } from '@/lib/api/responses';
 import type { RequestContext } from '@/lib/api/middleware';
 import { disguiseActionSchema } from '@/lib/api/contract/schemas/chats';
 import {
@@ -60,7 +60,7 @@ export async function handleDisguise(
   } catch (error) {
     if (error instanceof WearRefusal) {
       logger.info('[Chats v1] Disguise refused', { chatId, op: body.op, code: error.code, context: 'disguises' });
-      return NextResponse.json({ error: error.message, code: error.code, details: error.details }, { status: error.status });
+      return errorResponse(error.message, error.status, { code: error.code, details: error.details });
     }
     logger.error('[Chats v1] Disguise action failed', { chatId, op: body.op }, error instanceof Error ? error : undefined);
     return serverError('The change of face could not be made');

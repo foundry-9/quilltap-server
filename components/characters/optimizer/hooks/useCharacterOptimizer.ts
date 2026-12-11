@@ -19,6 +19,7 @@ import {
   type PhysicalTextField,
 } from '@/app/aurora/[id]/hooks/useCharacterAutosave';
 import type { CharacterPhysicalDescription } from '@/app/aurora/[id]/types';
+import { errorSentence } from '@/lib/api/contract/errors';
 
 const isPhysicalTextField = (key: string): key is PhysicalTextField =>
   (PHYSICAL_TEXT_FIELDS as readonly string[]).includes(key);
@@ -154,7 +155,7 @@ export function useCharacterOptimizer(): UseCharacterOptimizerReturn {
 
       if (!response.ok) {
         const errorData = await response.json();
-        throw new Error(errorData.error || 'The refinement endeavour encountered an unexpected impediment.');
+        throw new Error(errorSentence(errorData) ?? 'The refinement endeavour encountered an unexpected impediment.');
       }
 
       const reader = response.body!.getReader();

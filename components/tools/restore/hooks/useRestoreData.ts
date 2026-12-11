@@ -8,6 +8,7 @@ import type {
   RestoreMode,
   RestoreState,
 } from '../types'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 const initialState: RestoreState = {
   step: 'source',
@@ -78,7 +79,7 @@ export function useRestoreData(isOpen: boolean) {
               if (data.success && data.uploadId) {
                 resolve(data.uploadId)
               } else {
-                reject(new Error(data.error || 'Upload failed'))
+                reject(new Error(errorSentence(data) ?? 'Upload failed'))
               }
             } catch {
               reject(new Error('Invalid response from server'))
@@ -86,7 +87,7 @@ export function useRestoreData(isOpen: boolean) {
           } else {
             try {
               const data = JSON.parse(xhr.responseText)
-              reject(new Error(data.error || `Upload failed (${xhr.status})`))
+              reject(new Error(errorSentence(data) ?? `Upload failed (${xhr.status})`))
             } catch {
               reject(new Error(`Upload failed (${xhr.status})`))
             }
@@ -110,7 +111,7 @@ export function useRestoreData(isOpen: boolean) {
 
       if (!previewResponse.ok) {
         const data = await previewResponse.json()
-        throw new Error(data.error || 'Failed to preview backup')
+        throw new Error(errorSentence(data) ?? 'Failed to preview backup')
       }
 
       const previewData = await previewResponse.json()
@@ -195,7 +196,7 @@ export function useRestoreData(isOpen: boolean) {
 
         if (!response.ok) {
           const data = await response.json()
-          throw new Error(data.error || 'Failed to restore backup')
+          throw new Error(errorSentence(data) ?? 'Failed to restore backup')
         }
 
         const data = await response.json()

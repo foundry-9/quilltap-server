@@ -24,6 +24,7 @@ import { useProjectsQuery } from '@/lib/hooks/use-projects'
 import { useGroupsQuery } from '@/lib/hooks/use-groups'
 import { showSuccessToast } from '@/lib/toast'
 import { compareTitles } from '@/lib/utils/title-sort'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 export interface ScenarioBuilderCastMember {
   id: string
@@ -178,7 +179,7 @@ export function SaveScenarioDialog({
         scenario?: { id?: string }
       }
       if (!res.ok) {
-        setError(data.error || `The scenario could not be filed (HTTP ${res.status}).`)
+        setError(errorSentence(data) ?? `The scenario could not be filed (HTTP ${res.status}).`)
         return
       }
 

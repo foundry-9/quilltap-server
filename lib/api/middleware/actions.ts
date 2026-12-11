@@ -26,6 +26,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
 import type { ActionsOf } from '@/lib/api/contract/define';
 import { checkDeclaredAction, unknownActionBody } from '@/lib/api/contract/check';
+import { errorResponse } from '@/lib/api/responses';
 import type { RequestContext } from './context';
 
 const actionLogger = logger.child({ module: 'api-action-middleware' });
@@ -84,7 +85,8 @@ function unknownActionResponse(
     path: request.nextUrl.pathname,
   });
 
-  return NextResponse.json(unknownActionBody(action, availableActions), { status: 400 });
+  const body = unknownActionBody(action, availableActions);
+  return errorResponse(body.error, 400, { extra: { availableActions: body.availableActions } });
 }
 
 /**
@@ -124,10 +126,7 @@ function actionRequiredResponse(
     availableActions,
   });
 
-  return NextResponse.json(
-    { error: 'Action parameter required', availableActions },
-    { status: 400 }
-  );
+  return errorResponse('Action parameter required', 400, { extra: { availableActions: [...availableActions] } });
 }
 
 function dispatch<R extends Response>(

@@ -269,7 +269,7 @@ async function handleThrottledUnlock(passphrase: string): Promise<NextResponse> 
   if (retryAfter > 0) {
     unlockLogger.warn('Unlock attempt refused: too many failed attempts', { retryAfterSeconds: retryAfter });
     const response = errorResponse('Too many failed unlock attempts. Try again later.', 429, {
-      retryAfterSeconds: retryAfter,
+      details: { retryAfterSeconds: retryAfter },
     });
     response.headers.set('Retry-After', String(retryAfter));
     return response;

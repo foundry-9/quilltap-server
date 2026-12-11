@@ -16,6 +16,7 @@ import { BaseModal } from '@/components/ui/BaseModal'
 import { ToolSettingsContent } from './ToolSettingsContent'
 import { useToolSettingsDraft } from './useToolSettingsDraft'
 import type { AvailableTool } from './types'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 interface ProjectToolSettingsModalProps {
   isOpen: boolean
@@ -64,7 +65,7 @@ export function ProjectToolSettingsModal({
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}))
-        throw new Error(errorData.error || 'Failed to save tool settings')
+        throw new Error(errorSentence(errorData) ?? 'Failed to save tool settings')
       }
 
       showSuccessToast('Default tool settings saved')

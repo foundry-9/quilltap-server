@@ -8,6 +8,7 @@
 
 import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import type { GeneratedPhysicalDescription } from '@/components/characters/ai-wizard'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 export async function saveGeneratedPhysicalDescription(
   characterId: string,
@@ -41,7 +42,7 @@ export async function saveGeneratedPhysicalDescription(
     } else {
       const errorData = await res.json().catch(() => ({}))
       console.error('Failed to save physical description', errorData.error || 'Unknown error')
-      showErrorToast(errorData.error || opts.failureMessage)
+      showErrorToast(errorSentence(errorData) ?? opts.failureMessage)
     }
   } catch (err) {
     console.error('Failed to save physical description', {

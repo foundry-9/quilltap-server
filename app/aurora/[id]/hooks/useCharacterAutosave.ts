@@ -31,6 +31,7 @@ import { useWorkspaceTabVisible } from '@/components/workspace/workspace-tab-con
 import { showErrorToast } from '@/lib/toast'
 import type { Character, CharacterPhysicalDescription } from '../types'
 import type { CharacterResponse } from './useCharacter'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 /** Prefix of the physical description's draft keys. */
 export const PHYSICAL_KEY_PREFIX = 'physicalDescription.'
@@ -141,7 +142,7 @@ async function putCharacter(
   })
   if (!res.ok) {
     const data = await res.json().catch(() => ({}))
-    throw new Error((data as { error?: string }).error || 'The character could not be saved.')
+    throw new Error(errorSentence(data) ?? 'The character could not be saved.')
   }
 }
 

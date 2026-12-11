@@ -11,7 +11,8 @@
  * expansion falls back as before.
  *
  * #630: a refused picture answers the provider's own sentence, with the code
- * beside it, not the bare code.
+ * beside it, not the bare code. S9.P7: the code is the error body's top-level
+ * `code`, and always a machine code.
  *
  * Every name and id here is invented.
  */
@@ -165,6 +166,7 @@ describe('a refused picture says why (#630)', () => {
     jest.mocked(executeImageGenerationTool).mockResolvedValue({
       success: false,
       error: 'PROVIDER_ERROR',
+      code: 'PROVIDER_ERROR',
       message: 'Image generation failed: models/imagen-old is not found for API version v1beta',
       provider: 'GOOGLE',
       model: 'imagen-old',
@@ -175,7 +177,24 @@ describe('a refused picture says why (#630)', () => {
     expect(response.status).toBe(400)
     expect(await response.json()).toEqual({
       error: 'Image generation failed: models/imagen-old is not found for API version v1beta',
-      details: { code: 'PROVIDER_ERROR' },
+      code: 'PROVIDER_ERROR',
+    })
+  })
+
+  it('an early refusal answers its sentence, with a machine code rather than a second sentence', async () => {
+    jest.mocked(executeImageGenerationTool).mockResolvedValue({
+      success: false,
+      error: 'No API key configured',
+      code: 'NO_API_KEY',
+      message: 'Image profile "Night Painter" does not have a valid API key configured',
+    })
+
+    const response = await generate({ prompt: 'a lighthouse at dusk' })
+
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({
+      error: 'Image profile "Night Painter" does not have a valid API key configured',
+      code: 'NO_API_KEY',
     })
   })
 

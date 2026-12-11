@@ -28,7 +28,8 @@
  * One recorded case was changed on purpose later: "image item POST generate,
  * fails" (S5.P14, #630). Its stub now fails as the image tool does (a code and
  * the provider's sentence), and the action answers the sentence with the code
- * beside it, where it had answered the bare code.
+ * beside it, where it had answered the bare code. S9.P7 moved that code from
+ * `details.code` to the error body's top-level `code`.
  *
  * The plugins are fakes in the real provider registry; the provider door,
  * auto-configure, image generation and the HuggingFace lookup are stubs with
@@ -655,7 +656,7 @@ beforeAll(async () => {
     }) as never)
     jest.mocked(executeImageGenerationTool).mockImplementation((async (input: any) =>
       input.prompt === 'fail'
-        ? { success: false, error: 'PROVIDER_ERROR', message: 'Image generation failed: The muse is out' }
+        ? { success: false, error: 'PROVIDER_ERROR', code: 'PROVIDER_ERROR', message: 'Image generation failed: The muse is out' }
         : { success: true, images: [{ id: 'img-1', url: '/x' }], expandedPrompt: `${input.prompt}, expanded`, provider: 'OPENAI', model: 'img-a' }) as never)
     jest.mocked(lookupHuggingFaceLora).mockImplementation((async (source: string, token?: string) => ({ ok: true, source, usedToken: Boolean(token) })) as never)
     jest.mocked(resolveLoraSupport).mockImplementation(((provider: string) => (provider === 'OPENAI' ? { maxLoras: 2 } : null)) as never)

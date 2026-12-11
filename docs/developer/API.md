@@ -32,7 +32,7 @@ Since 4.17 no response carries a `userId` on a stored row: characters, chats, fi
 
 ## Errors and status codes
 
-Most errors are a single key: `error` holds the sentence a person reads (`lib/api/responses.ts`, `errorResponse`).
+Every error is one shape, `ErrorResponse` (`lib/api/contract/errors.ts`), built only by `errorResponse` and `categoryErrorResponse` in `lib/api/responses.ts`. Most are a single key: `error` holds the sentence a person reads.
 
 ```json
 {
@@ -40,7 +40,9 @@ Most errors are a single key: `error` holds the sentence a person reads (`lib/ap
 }
 ```
 
-`details` is added only when a route passes it (machine data, not a sentence). A body that fails its schema answers `400` with `error` as the category label `"Validation error"`, `message` as the readable summary of the issues (`name: Name is required; maxContext: …`) and `details` as the Zod issues:
+Beside it a route may add `code`, a stable machine code (`EMBEDDING_FAILED`, a file-operation code, an image generation code such as `NO_API_KEY`), `details`, machine data rather than a sentence, and keys of its own (`unlockUrl`, `pepperState`, `projectId`). The unknown-action and action-required `400`s carry `availableActions`.
+
+A few answers are a category: `error` is a label and `message` is the sentence. A body that fails its schema answers `400` with `error` `"Validation error"`, `message` the readable summary of the issues (`name: Name is required; maxContext: …`) and `details` the Zod issues; the plugin route dispatcher (`/api/plugin-routes/…`) answers `"Not Found"`, `"Method Not Allowed"`, `"Service Unavailable"` or `"Internal Server Error"` the same way, and so does the retired pepper-vault route (`"Gone"`).
 
 ```json
 {
@@ -50,7 +52,7 @@ Most errors are a single key: `error` holds the sentence a person reads (`lib/ap
 }
 ```
 
-The unknown-action and action-required `400`s carry `availableActions` beside `error`. Some routes add their own keys (a `code`, an `unlockUrl`); read `error` first. `GET /api/v1/system/api-schema` gives this shape as JSON Schema under `conventions.error`.
+To show a failure, read `message` when it is present, else `error`. That is `errorSentence` (`lib/api/contract/errors.ts`), which the web client (`apiErrorMessage`, `fetchJson`) and the CLI both use; `__tests__/unit/lib/api/error-body-cases.fixture.json` lists bodies and the sentence each shows. `GET /api/v1/system/api-schema` gives this shape as JSON Schema under `conventions.error`.
 
 Status codes in use:
 
@@ -177,11 +179,11 @@ What a route does that its row in the reference cannot say: side effects, orderi
 
 - Every body on `/api/v1/api-keys` and `/api/v1/api-keys/[id]` is a strict schema in `lib/api-keys/api-key-input.ts`. A malformed one is the middleware's `400` with a readable `message` (for example `Label is required`, `Passphrase must be at least 8 characters`, `Invalid file format`, `Unsupported file version: N`).
 - On create, `provider` and `label` are trimmed and must be non-blank; `apiKey` is stored exactly as sent. An unregistered provider is accepted with a logged warning, since its plugin may arrive later.
-- `import-preview` answers `200` with `{ valid: false, error }` for a well-formed file that will not open.
+- `import-preview` answers `200` with `{ valid: true, signatureValid, keyCount, keys, duplicateCount }` (a failed signature check is logged, not refused). A well-formed file that will not open (wrong passphrase, damaged payload) answers `400` with `{ valid: false, error: "Invalid passphrase or corrupted file" }`; any other failure answers `500` with `{ valid: false, error: "Failed to preview import file" }`.
 
 #### Testing a key
 
-`POST /api/v1/api-keys/[id]?action=test` detects whether the key's provider is an LLM or a search provider and calls that plugin's `validateApiKey`. An optional `baseUrl` in the body overrides the endpoint. An invalid key answers `400` with `{ valid: false, provider, error }`.
+`POST /api/v1/api-keys/[id]?action=test` detects whether the key's provider is an LLM or a search provider and calls that plugin's `validateApiKey`. An optional `baseUrl` in the body overrides the endpoint. A valid key answers `200` with `{ valid: true, provider, message }` and records the key's last use; an invalid key answers `400` with `{ valid: false, provider, error }`. A missing key is `404`, and a failure of the test itself `500`.
 
 ### Notes: atlas
 

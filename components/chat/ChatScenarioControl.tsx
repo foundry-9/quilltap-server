@@ -49,6 +49,7 @@ import type {
 } from '@/components/scenario-builder/ScenarioBuilderDialog'
 import { STAFF_AVATARS } from '@/lib/chat/staff-display-names'
 import { useImagesHidden } from '@/components/quick-hide/images-hidden-context'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 // Loaded on demand: the builder (and the Markdown renderer behind its thinking
 // block) stays out of this surface's bundle until the Host is asked.
@@ -359,7 +360,7 @@ export function ChatScenarioControl({
       })
       if (!res.ok) {
         const errorData = await res.json().catch(() => ({}))
-        throw new Error(errorData.error || `HTTP ${res.status}: ${res.statusText}`)
+        throw new Error(errorSentence(errorData) ?? `HTTP ${res.status}: ${res.statusText}`)
       }
       const data = await res.json()
       showSuccessToast(data?.message || 'Scenario updated')

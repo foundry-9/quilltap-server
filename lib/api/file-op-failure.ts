@@ -13,9 +13,9 @@
  * mapping in its own `catch`.
  */
 
-import { NextResponse } from 'next/server';
+import type { NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
-import { serverError } from '@/lib/api/responses';
+import { errorResponse, serverError } from '@/lib/api/responses';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { DatabaseStoreError } from '@/lib/mount-index/database-store';
 import { fileOpStatus } from '@/lib/mount-index/file-op-status';
@@ -33,11 +33,11 @@ export function fileOpFailure(
 ): NextResponse {
   if (err instanceof FileOpError || err instanceof DatabaseStoreError) {
     logger.debug(`[Mount Points v1] Refused to ${label}`, { ...ctx, code: err.code });
-    return NextResponse.json({ error: err.message, code: err.code }, { status: fileOpStatus(err) });
+    return errorResponse(err.message, fileOpStatus(err), { code: err.code });
   }
   if (err instanceof InventoryRefusal) {
     logger.debug(`[Mount Points v1] The Inventory refused to ${label}`, { ...ctx, code: err.code });
-    return NextResponse.json({ error: err.message, code: err.code }, { status: err.status });
+    return errorResponse(err.message, err.status, { code: err.code });
   }
   logger.error(`[Mount Points v1] Error trying to ${label}`, ctx, err instanceof Error ? err : undefined);
   return serverError(`Failed to ${label}`);

@@ -21,6 +21,7 @@ import { ProfileOption } from '@/components/ui/ProfileOption';
 import { findOptionField, useImageOptionsSchema } from '@/lib/hooks/use-image-options-schema';
 import { useImageProfilesQuery, type ImageProfileRow } from '@/lib/hooks/use-profiles';
 import { pickProfileId } from '@/lib/profiles/pick';
+import { errorSentence } from '@/lib/api/contract/errors';
 
 interface GenerationOption {
   n?: number;
@@ -189,7 +190,7 @@ export function ImageGenerationDialog({
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.error || 'Failed to generate images');
+        throw new Error(errorSentence(data) ?? 'Failed to generate images');
       }
 
       // Show preview of generated images

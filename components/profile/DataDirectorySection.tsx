@@ -6,6 +6,7 @@ import { apiFetch } from '@/lib/query/fetcher'
 import { useCopyToClipboard } from '@/hooks/useCopyToClipboard'
 import { queryKeys } from '@/lib/query/keys'
 import { Icon } from '@/components/ui/icon'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 /**
  * Data directory info from the API
@@ -58,7 +59,7 @@ export function DataDirectorySection() {
 
       if (!res.ok) {
         const data = await res.json()
-        throw new Error(data.error || 'Failed to open folder')
+        throw new Error(errorSentence(data) ?? 'Failed to open folder')
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to open folder'

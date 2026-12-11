@@ -6,6 +6,7 @@ import { triggerDownload } from '@/lib/download-utils'
 import { copyImageToClipboard } from '@/lib/clipboard-utils'
 import { useShare } from '@/hooks/useShare'
 import type { ImageData, Character, EntityType, CharacterGalleryLink } from '../types'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 interface UseImageActionsReturn {
   characterGalleryLinks: CharacterGalleryLink[]
@@ -57,7 +58,7 @@ export function useImageActions(
 
         if (!response.ok) {
           const data = await response.json().catch(() => ({}))
-          throw new Error(data.error || 'Failed to save to photo album')
+          throw new Error(errorSentence(data) ?? 'Failed to save to photo album')
         }
 
         const data = await response.json()
@@ -102,7 +103,7 @@ export function useImageActions(
 
         if (!response.ok) {
           const data = await response.json().catch(() => ({}))
-          throw new Error(data.error || 'Failed to remove from photo album')
+          throw new Error(errorSentence(data) ?? 'Failed to remove from photo album')
         }
 
         setCharacterGalleryLinks((prev) => prev.filter((l) => l.characterId !== characterId))
@@ -141,7 +142,7 @@ export function useImageActions(
 
         if (!response.ok) {
           const data = await response.json()
-          throw new Error(data.error || 'Failed to set avatar')
+          throw new Error(errorSentence(data) ?? 'Failed to set avatar')
         }
 
         showSuccessToast('Set as avatar for character')
@@ -185,7 +186,7 @@ export function useImageActions(
       })
       const data = await response.json().catch(() => ({}))
       if (!response.ok) {
-        throw new Error(data?.error || 'Failed to save to gallery')
+        throw new Error(errorSentence(data) ?? 'Failed to save to gallery')
       }
       showSuccessToast('Saved to your gallery')
     } catch (error) {

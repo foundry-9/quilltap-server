@@ -25,6 +25,7 @@ import {
   type AgentStreamToolCall,
   type AgentToolCallState,
 } from './parse-agent-stream'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 export type AgentStreamPhase = 'idle' | 'running' | 'done' | 'error'
 
@@ -88,7 +89,7 @@ export function useAgentStreamRun<TInput, T>({ url, readDone, messages }: AgentS
 
       if (!res.ok) {
         const data = (await res.json().catch(() => null)) as { error?: string } | null
-        return fail(data?.error || words.cannotBegin(res.status))
+        return fail(errorSentence(data) ?? words.cannotBegin(res.status))
       }
 
       if (!res.body) return fail(words.noBody)

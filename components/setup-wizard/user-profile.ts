@@ -9,6 +9,8 @@
  * @module components/setup-wizard/user-profile
  */
 
+import { errorSentence } from '@/lib/api/contract/errors'
+
 export interface Archetype {
   id: string
   label: string
@@ -67,7 +69,7 @@ export async function createUserProfile(name: string, archetype: Archetype): Pro
 
   if (!createRes.ok) {
     const data = await createRes.json().catch(() => ({}))
-    throw new Error(data.error || 'Failed to create your profile.')
+    throw new Error(errorSentence(data) ?? 'Failed to create your profile.')
   }
 
   const { character } = await createRes.json()

@@ -21,6 +21,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { checkServerReadiness } from '@/lib/api/middleware';
+import { categoryErrorResponse } from '@/lib/api/responses';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { logger } from '@/lib/logger';
 import { loadPluginRouteHandler } from '@/lib/plugins/loader';
@@ -126,13 +127,11 @@ async function invokeHandler(
       stack: errorDetails.stack,
     });
 
-    return NextResponse.json(
-      {
-        error: 'Internal Server Error',
-        message: `Plugin "${routeMatch.plugin.manifest.name}" handler failed while processing ${method} ${apiPath}`,
-        plugin: routeMatch.plugin.manifest.name,
-      },
-      { status: 500 }
+    return categoryErrorResponse(
+      'Internal Server Error',
+      `Plugin "${routeMatch.plugin.manifest.name}" handler failed while processing ${method} ${apiPath}`,
+      500,
+      { extra: { plugin: routeMatch.plugin.manifest.name } }
     );
   }
 }
@@ -168,29 +167,26 @@ async function handleRequest(
     const routeMatch = findPluginRoute(apiPath, method);
     if (!routeMatch) {
       logger.warn('No plugin route found', { apiPath, method });
-      return NextResponse.json(
-        { error: 'Not Found', message: `No plugin route found for ${method} ${apiPath}`, path: apiPath, method },
-        { status: 404 }
-      );
+      return categoryErrorResponse('Not Found', `No plugin route found for ${method} ${apiPath}`, 404, {
+        extra: { path: apiPath, method },
+      });
     }// Check if method is allowed for this route
     if (!routeMatch.route.methods.includes(method)) {
       logger.warn('HTTP method not allowed for plugin route', { apiPath, method, allowedMethods: routeMatch.route.methods });
-      return NextResponse.json(
-        { error: 'Method Not Allowed', message: `Method ${method} not allowed for route ${apiPath}`, allowedMethods: routeMatch.route.methods },
-        { status: 405, headers: { Allow: routeMatch.route.methods.join(', ') } }
-      );
+      return categoryErrorResponse('Method Not Allowed', `Method ${method} not allowed for route ${apiPath}`, 405, {
+        extra: { allowedMethods: routeMatch.route.methods },
+        headers: { Allow: routeMatch.route.methods.join(', ') },
+      });
     }
 
     // Load the handler module
     const handlerModule = loadHandlerModule(routeMatch);
     if (!handlerModule) {
-      return NextResponse.json(
-        {
-          error: 'Service Unavailable',
-          message: `Plugin "${routeMatch.plugin.manifest.name}" failed to provide the route handler for ${apiPath}`,
-          plugin: routeMatch.plugin.manifest.name,
-        },
-        { status: 503 }
+      return categoryErrorResponse(
+        'Service Unavailable',
+        `Plugin "${routeMatch.plugin.manifest.name}" failed to provide the route handler for ${apiPath}`,
+        503,
+        { extra: { plugin: routeMatch.plugin.manifest.name } }
       );
     }
 
@@ -206,13 +202,11 @@ async function handleRequest(
           (key) => typeof handlerModule[key as keyof PluginRouteHandler] === 'function'
         ),
       });
-      return NextResponse.json(
-        {
-          error: 'Service Unavailable',
-          message: `Plugin "${routeMatch.plugin.manifest.name}" declares ${method} for ${apiPath} but handler does not export it`,
-          plugin: routeMatch.plugin.manifest.name,
-        },
-        { status: 503 }
+      return categoryErrorResponse(
+        'Service Unavailable',
+        `Plugin "${routeMatch.plugin.manifest.name}" declares ${method} for ${apiPath} but handler does not export it`,
+        503,
+        { extra: { plugin: routeMatch.plugin.manifest.name } }
       );
     }
 
@@ -235,14 +229,9 @@ async function handleRequest(
 
     logger.error('Plugin route request failed', { method, error: errorDetails.message, duration });
 
-    return NextResponse.json(
-      {
-        error: 'Internal Server Error',
-        message: 'An unexpected error occurred while processing the plugin route',
-        details: errorDetails.message,
-      },
-      { status: 500 }
-    );
+    return categoryErrorResponse('Internal Server Error', 'An unexpected error occurred while processing the plugin route', 500, {
+      details: errorDetails.message,
+    });
   }
 }
 
@@ -316,13 +305,7 @@ export async function OPTIONS(request: NextRequest, params: RouteParams): Promis
 
     if (methods.length === 0) {
 
-      return NextResponse.json(
-        {
-          error: 'Not Found',
-          message: `No plugin route found for ${apiPath}`,
-        },
-        { status: 404 }
-      );
+      return categoryErrorResponse('Not Found', `No plugin route found for ${apiPath}`, 404);
     }
 
 
@@ -337,12 +320,6 @@ export async function OPTIONS(request: NextRequest, params: RouteParams): Promis
       error: error instanceof Error ? error.message : String(error),
     });
 
-    return NextResponse.json(
-      {
-        error: 'Internal Server Error',
-        message: 'Failed to process OPTIONS request',
-      },
-      { status: 500 }
-    );
+    return categoryErrorResponse('Internal Server Error', 'Failed to process OPTIONS request', 500);
   }
 }

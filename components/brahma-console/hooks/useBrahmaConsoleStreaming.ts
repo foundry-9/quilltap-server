@@ -18,6 +18,7 @@ import {
   type AgentStreamToolCall,
   type AgentToolCallState,
 } from '@/components/agent-stream/parse-agent-stream'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 /**
  * A tool call observed live on the stream this turn. Accumulates across the
@@ -115,7 +116,7 @@ export function useBrahmaConsoleStreaming({ chatId, onMessageComplete, apiBase =
 
       if (!res.ok) {
         const errorData = await res.json().catch(() => ({ error: 'Failed to send message' }))
-        throw new Error(errorData.error || `HTTP ${res.status}`)
+        throw new Error(errorSentence(errorData) ?? `HTTP ${res.status}`)
       }
 
       let currentContent = ''

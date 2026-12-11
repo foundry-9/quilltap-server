@@ -138,9 +138,11 @@ async function handleInstall(req: NextRequest, context: any) {
       newestVersion: result.version,
     });
     return errorResponse(result.error || 'Install refused: it would downgrade the plugin', 409, {
-      code: result.code,
-      installedVersion: result.installedVersion,
-      newestVersion: result.version,
+      details: {
+        code: result.code,
+        installedVersion: result.installedVersion,
+        newestVersion: result.version,
+      },
     });
   }
 

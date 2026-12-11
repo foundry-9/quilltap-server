@@ -7,9 +7,9 @@
  * operator-only calls on the operator's own instance).
  */
 
-import { NextResponse } from 'next/server';
+import type { NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
-import { serverError } from '@/lib/api/responses';
+import { errorResponse, serverError } from '@/lib/api/responses';
 import { StoreAdminError, type StoreAdminErrorCode } from '@/lib/mount-index/store-admin';
 
 const STATUS: Record<StoreAdminErrorCode, number> = {
@@ -34,7 +34,7 @@ export function storeAdminFailure(
 ): NextResponse {
   if (err instanceof StoreAdminError) {
     logger.debug(`[Mount Points v1] Refused to ${label}`, { ...ctx, code: err.code });
-    return NextResponse.json({ error: err.message, code: err.code }, { status: STATUS[err.code] });
+    return errorResponse(err.message, STATUS[err.code], { code: err.code });
   }
   logger.error(`[Mount Points v1] Error trying to ${label}`, ctx, err instanceof Error ? err : undefined);
   return serverError(`Failed to ${label}: ${err instanceof Error ? err.message : String(err)}`);

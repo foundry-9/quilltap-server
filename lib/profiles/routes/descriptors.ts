@@ -692,13 +692,10 @@ async function handleGenerate(req: NextRequest, { user, repos }: RequestContext,
   );
 
   if (!result.success) {
-    logger.warn(`${IMAGE_LOG} Image generation failed`, { profileId: id, error: result.error, message: result.message });
+    logger.warn(`${IMAGE_LOG} Image generation failed`, { profileId: id, code: result.code, error: result.error, message: result.message });
     // The sentence (the provider's own reason, for a refusal) is what a person
-    // reads; the code goes beside it, as the uncensored retry answers (#630).
-    return badRequest(
-      result.message || result.error || 'Image generation failed',
-      result.error ? { code: result.error } : undefined,
-    );
+    // reads; the machine code goes beside it, as the uncensored retry answers (#630).
+    return errorResponse(result.message || result.error || 'Image generation failed', 400, { code: result.code });
   }
 
   logger.info(`${IMAGE_LOG} Image generation complete`, { profileId: id, imageCount: result.images?.length || 0 });

@@ -1,0 +1,80 @@
+{
+  "about": [
+    "One table of API error bodies and the sentence a person reads from each, run against the one rule",
+    "and every reader of it:",
+    "  - the rule: errorSentence() in lib/api/contract/errors.ts (message, else error, else none; a",
+    "    string counts only when it holds more than whitespace), through apiErrorMessage() in",
+    "    lib/query/fetcher.ts (__tests__/unit/lib/query/api-error-message.test.ts)",
+    "  - the CLI: the same function, reached through the generated core bundle",
+    "    (packages/quilltap/lib/cli-core.generated.js), behind httpError() in",
+    "    packages/quilltap/lib/cli/server-client.js (__tests__/unit/packages/quilltap/error-body.test.js)",
+    "",
+    "Why message wins: every body that sends both keys uses `error` as a category label",
+    "(validationError's 'Validation error', the plugin route dispatcher's 'Not Found' and 'Method Not",
+    "Allowed') and puts the sentence in `message`. Every other body sends the sentence in `error` alone.",
+    "",
+    "Each row is a body as the client parsed it and the sentence it shows; a null sentence means the",
+    "body carried none, so the caller's own fallback is shown."
+  ],
+  "cases": [
+    { "name": "a plain error", "body": { "error": "That name is taken." }, "sentence": "That name is taken." },
+    {
+      "name": "a validation failure: the category in error, the sentence in message, the Zod issues in details",
+      "body": {
+        "error": "Validation error",
+        "message": "name: Name is required; maxContext: Too small: expected number to be >=1",
+        "details": [
+          { "code": "too_small", "path": ["name"], "message": "Name is required", "minimum": 1, "origin": "string", "inclusive": true },
+          { "code": "too_small", "path": ["maxContext"], "message": "Too small: expected number to be >=1", "minimum": 1, "origin": "number", "inclusive": true }
+        ]
+      },
+      "sentence": "name: Name is required; maxContext: Too small: expected number to be >=1"
+    },
+    {
+      "name": "the plugin route dispatcher's 404",
+      "body": { "error": "Not Found", "message": "No plugin route found for GET /api/example/thing", "path": "/api/example/thing", "method": "GET" },
+      "sentence": "No plugin route found for GET /api/example/thing"
+    },
+    {
+      "name": "the plugin route dispatcher's 405",
+      "body": { "error": "Method Not Allowed", "message": "Method PUT not allowed for route /api/example/thing", "allowedMethods": ["GET"] },
+      "sentence": "Method PUT not allowed for route /api/example/thing"
+    },
+    { "name": "message only (an older shape)", "body": { "message": "Older shape." }, "sentence": "Older shape." },
+    {
+      "name": "the unknown-action 400",
+      "body": { "error": "Unknown action: zzz", "availableActions": ["favorite", "avatar"] },
+      "sentence": "Unknown action: zzz"
+    },
+    {
+      "name": "a machine code beside the sentence",
+      "body": { "error": "The embedding provider did not answer.", "code": "EMBEDDING_FAILED" },
+      "sentence": "The embedding provider did not answer."
+    },
+    {
+      "name": "route data in details is never read",
+      "body": { "error": "File is linked to other items", "details": { "code": "FILE_HAS_ASSOCIATIONS", "message": "Not this one." } },
+      "sentence": "File is linked to other items"
+    },
+    {
+      "name": "the locked 423 with its extra keys",
+      "body": { "error": "Locked", "unlockUrl": "/unlock", "pepperState": "needs-passphrase" },
+      "sentence": "Locked"
+    },
+    { "name": "an empty error and no message", "body": { "error": "" }, "sentence": null },
+    { "name": "an empty message falls back to error", "body": { "error": "Plain sentence.", "message": "" }, "sentence": "Plain sentence." },
+    { "name": "a whitespace-only message falls back to error", "body": { "error": "Plain sentence.", "message": "   " }, "sentence": "Plain sentence." },
+    { "name": "both empty", "body": { "error": "", "message": "" }, "sentence": null },
+    { "name": "a whitespace-only error and no message", "body": { "error": " \n " }, "sentence": null },
+    { "name": "an empty object", "body": {}, "sentence": null },
+    { "name": "error is not a string", "body": { "error": { "code": "X", "status": 500 } }, "sentence": null },
+    { "name": "error is not a string, message is", "body": { "error": { "code": "X" }, "message": "The sentence." }, "sentence": "The sentence." },
+    { "name": "message is not a string", "body": { "error": "Plain sentence.", "message": 42 }, "sentence": "Plain sentence." },
+    { "name": "error is a number", "body": { "error": 500 }, "sentence": null },
+    { "name": "a string body (an HTML page)", "body": "<html><body>Bad Gateway</body></html>", "sentence": null },
+    { "name": "null", "body": null, "sentence": null },
+    { "name": "a number", "body": 404, "sentence": null },
+    { "name": "an array", "body": [{ "error": "Inside an array." }], "sentence": null },
+    { "name": "a boolean", "body": false, "sentence": null }
+  ]
+}

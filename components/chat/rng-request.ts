@@ -7,6 +7,7 @@
  */
 
 import { apiFetch, ApiFetchError } from '@/lib/query/fetcher'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 /** What to roll: a die with this many sides, a coin, or the bottle. */
 export type RngRollType = number | 'flip_coin' | 'spin_the_bottle'
@@ -48,7 +49,7 @@ async function postRng(chatId: string, args: RngRequestArgs, preview: boolean) {
   } catch (err) {
     // A refusal's reason: `message` before `error`, as the dice have always read it.
     const info = err instanceof ApiFetchError ? (err.info as { message?: string; error?: string } | undefined) : undefined
-    if (info) throw new Error(info.message || info.error || 'RNG failed')
+    if (info) throw new Error(errorSentence(info) ?? 'RNG failed')
     throw err
   }
 }

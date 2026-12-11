@@ -33,6 +33,7 @@ import { useSubsystemBackgroundStyle } from '@/components/providers/theme-provid
 import { useOnTabActivated } from '@/components/workspace/workspace-tab-context';
 import { BaseModal, ModalTitle } from '@/components/ui/BaseModal';
 import { PageTitle } from '@/components/layout/PageTitle';
+import { errorSentence } from '@/lib/api/contract/errors';
 
 interface PhotoLinker {
   linkId: string;
@@ -241,7 +242,7 @@ export function PhotosView() {
         const res = await fetch(photoDeleteUrl(album, linkId), { method: 'DELETE' });
         if (!res.ok) {
           const json = await res.json().catch(() => ({}));
-          throw new Error(json?.error || `Failed to delete (${res.status})`);
+          throw new Error(errorSentence(json) ?? `Failed to delete (${res.status})`);
         }
         queryClient.setQueryData<InfiniteData<ListResponse, number>>(listKey, (prev) =>
           prev && {

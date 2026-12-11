@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { BaseModal, ModalTitle } from '@/components/ui/BaseModal'
 import { useConnectionProfilesQuery } from '@/lib/hooks/use-profiles'
 import { pickProfileId } from '@/lib/profiles/pick'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 interface SystemPrompt {
   id: string
@@ -85,7 +86,7 @@ export function ExternalPromptDialog({
 
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}))
-        throw new Error(errData.error || errData.message || `Generation failed (${res.status})`)
+        throw new Error(errorSentence(errData) ?? `Generation failed (${res.status})`)
       }
 
       const data = await res.json()

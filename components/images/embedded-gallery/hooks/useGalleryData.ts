@@ -11,6 +11,7 @@ import {
   useCharacterPhotosQuery,
   type CharacterGalleryListResponse,
 } from './useCharacterPhotosQuery'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 export function useGalleryData(entityId: string, _entityType: EntityType) {
   const [missingImages, setMissingImages] = useState<Set<string>>(new Set())
@@ -68,7 +69,7 @@ export function useGalleryData(entityId: string, _entityType: EntityType) {
 
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
-        throw new Error(data.error || `Failed to set avatar (${res.status})`)
+        throw new Error(errorSentence(data) ?? `Failed to set avatar (${res.status})`)
       }
 
       onAvatarChange(image.id)
@@ -95,7 +96,7 @@ export function useGalleryData(entityId: string, _entityType: EntityType) {
 
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
-        throw new Error(data.error || `Failed to clear avatar (${res.status})`)
+        throw new Error(errorSentence(data) ?? `Failed to clear avatar (${res.status})`)
       }
 
       onAvatarChange(null)
@@ -139,7 +140,7 @@ export function useGalleryData(entityId: string, _entityType: EntityType) {
 
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
-        throw new Error(data.error || 'Failed to delete image')
+        throw new Error(errorSentence(data) ?? 'Failed to delete image')
       }
 
       // Server has already nulled defaultImageId / avatarOverrides when the
@@ -177,7 +178,7 @@ export function useGalleryData(entityId: string, _entityType: EntityType) {
 
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
-        throw new Error(data.error || `Upload failed (${res.status})`)
+        throw new Error(errorSentence(data) ?? `Upload failed (${res.status})`)
       }
 
       await refetch()

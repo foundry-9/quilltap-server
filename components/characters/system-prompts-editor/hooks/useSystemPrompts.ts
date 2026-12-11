@@ -12,6 +12,7 @@ import {
   PromptFormData,
   INITIAL_FORM_DATA,
 } from '../types'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 const EMPTY_TEMPLATES: PromptTemplate[] = []
 
@@ -164,7 +165,7 @@ export function useSystemPrompts(
 
         if (!res.ok) {
           const data = await res.json()
-          throw new Error(data.error || 'Failed to update prompt')
+          throw new Error(errorSentence(data) ?? 'Failed to update prompt')
         }
 
         setSuccess('Prompt updated successfully')
@@ -178,7 +179,7 @@ export function useSystemPrompts(
 
         if (!res.ok) {
           const data = await res.json()
-          throw new Error(data.error || 'Failed to create prompt')
+          throw new Error(errorSentence(data) ?? 'Failed to create prompt')
         }
 
         setSuccess('Prompt created successfully')
@@ -208,7 +209,7 @@ export function useSystemPrompts(
 
       if (!res.ok) {
         const data = await res.json()
-        throw new Error(data.error || 'Failed to delete prompt')
+        throw new Error(errorSentence(data) ?? 'Failed to delete prompt')
       }
 
       setSuccess('Prompt deleted successfully')
@@ -255,7 +256,7 @@ export function useSystemPrompts(
 
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
-        throw new Error(data.error || 'Failed to set default')
+        throw new Error(errorSentence(data) ?? 'Failed to set default')
       }
 
       setSuccess('Default prompt updated')

@@ -36,6 +36,7 @@ import { useTabCloseGuard } from '@/components/workspace/useTabCloseGuard'
 import { useTabTitle } from '@/components/workspace/useTabTitle'
 import { entityTabTitle } from '@/lib/workspace/tab-meta'
 import { showErrorToast } from '@/lib/toast'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' }
 
@@ -47,11 +48,12 @@ async function postDocumentsAction(action: string, body: unknown): Promise<Respo
   })
 }
 
-/** Pull the server's `error` field out of a failed response, if present. */
+/** The failed response's sentence (`errorSentence`), if it carries one. */
 async function responseError(res: Response, fallback: string): Promise<string> {
   try {
     const data = await res.json()
-    if (data && typeof data.error === 'string' && data.error.length > 0) return data.error
+    const sentence = errorSentence(data)
+    if (sentence) return sentence
   } catch {
     // Non-JSON body — use the fallback.
   }

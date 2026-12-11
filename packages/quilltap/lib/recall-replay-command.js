@@ -1,6 +1,6 @@
 'use strict';
 
-const { LONG_TIMEOUT_MS: DIAGNOSTIC_TIMEOUT_MS } = require('./cli/server-client');
+const { LONG_TIMEOUT_MS: DIAGNOSTIC_TIMEOUT_MS, errorSentence } = require('./cli/server-client');
 const { palette } = require('./cli/colour');
 const { out } = require('./cli/output');
 const { CliError, CliUsageError, codeForHttpStatus } = require('./cli/errors');
@@ -157,13 +157,15 @@ async function recallReplay(input, ctx) {
     throw new CliError(res.ok ? 'SERVER_ERROR' : codeForHttpStatus(res.status), `Server returned a non-JSON response (status ${res.status})`);
   }
   if (!res.ok || payload?.success === false) {
-    // A validation failure lists its issues, one per line under the message.
-    const issues = Array.isArray(payload?.details)
+    // A body whose sentence is its `error` lists its issues, one per line
+    // under it; a validation failure's `message` already sums them up.
+    const sentence = errorSentence(payload);
+    const issues = sentence !== payload?.message && Array.isArray(payload?.details)
       ? payload.details.map((issue) => `\n  ${(issue.path || []).join('.') || '(body)'}: ${issue.message}`).join('')
       : '';
     throw new CliError(
       res.ok ? 'SERVER_ERROR' : codeForHttpStatus(res.status),
-      `Replay failed (status ${res.status}): ${payload?.error || payload?.message || 'unknown error'}${issues}`,
+      `Replay failed (status ${res.status}): ${sentence || 'unknown error'}${issues}`,
       { details: payload?.details },
     );
   }

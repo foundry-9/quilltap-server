@@ -11,7 +11,7 @@ import { getServerSession, type ExtendedSession } from '@/lib/auth/session';
 import { getRepositoriesSafe, type RepositoryContainer } from '@/lib/repositories/factory';
 import { startupState, type StartupStop } from '@/lib/startup/startup-state';
 import { logger } from '@/lib/logger';
-import { validationError, serverError, badRequest } from '@/lib/api/responses';
+import { validationError, serverError, badRequest, errorResponse } from '@/lib/api/responses';
 import { guardRequestBodyParsers, RequestBodyParseError } from '@/lib/api/request-body';
 import type { User } from '@/lib/schemas/types';
 import { ProjectStoreUnavailableError } from '@/lib/projects/project-store/schema';
@@ -157,31 +157,23 @@ export async function checkServerReadiness(): Promise<NextResponse | null> {
       // Same family as the setup 503: an `error` string plus what the
       // start-up screen already shows for this state.
       const { reason, errorMessage, instanceLockConflict, versionGuardBlock } = error.stop;
-      return NextResponse.json(
-        {
-          error: 'Start-up stopped',
+      return errorResponse('Start-up stopped', 503, {
+        extra: {
           reason,
           errorMessage,
           statusUrl: '/api/v1/system/startup-status',
           ...(instanceLockConflict ? { instanceLockConflict } : {}),
           ...(versionGuardBlock ? { versionGuardBlock } : {}),
         },
-        { status: 503 }
-      );
+      });
     }
     if (error instanceof PepperNotReadyError) {
       // Locked (passphrase pending) answers 423, like /api/health; a key that
       // still needs first-run setup keeps its 503.
       if (error.pepperState === 'needs-passphrase') {
-        return NextResponse.json(
-          { error: 'Locked', unlockUrl: '/unlock', pepperState: error.pepperState },
-          { status: 423 }
-        );
+        return errorResponse('Locked', 423, { extra: { unlockUrl: '/unlock', pepperState: error.pepperState } });
       }
-      return NextResponse.json(
-        { error: 'Setup required', setupUrl: '/setup', pepperState: error.pepperState },
-        { status: 503 }
-      );
+      return errorResponse('Setup required', 503, { extra: { setupUrl: '/setup', pepperState: error.pepperState } });
     }
     throw error;
   }
@@ -201,7 +193,7 @@ async function buildRequestContext(): Promise<ContextBuildResult> {
 
   if (!session?.user?.id) {
     contextLogger.error('Failed to get user session');
-    return { response: NextResponse.json({ error: 'Internal server error' }, { status: 500 }) };
+    return { response: serverError('Internal server error') };
   }
 
   const repos = await getRepositoriesSafe();
@@ -209,7 +201,7 @@ async function buildRequestContext(): Promise<ContextBuildResult> {
 
   if (!user) {
     contextLogger.warn('User not found', { userId: session.user.id });
-    return { response: NextResponse.json({ error: 'User not found' }, { status: 500 }) };
+    return { response: errorResponse('User not found', 500) };
   }
 
   return { context: { user, repos, session } };
@@ -278,39 +270,27 @@ async function handleRouteError(
         projectId: error.projectId,
         officialMountPointId: error.officialMountPointId,
       });
-      return NextResponse.json(
-        { error: 'Project document store unavailable', projectId: error.projectId },
-        { status: 503 },
-      );
+      return errorResponse('Project document store unavailable', 503, { extra: { projectId: error.projectId } });
     }
     if (error instanceof GroupStoreUnavailableError) {
       contextLogger.error(`[${method} ${url}] Group document store unavailable`, {
         groupId: error.groupId,
         officialMountPointId: error.officialMountPointId,
       });
-      return NextResponse.json(
-        { error: 'Group document store unavailable', groupId: error.groupId },
-        { status: 503 },
-      );
+      return errorResponse('Group document store unavailable', 503, { extra: { groupId: error.groupId } });
     }
     if (error instanceof CharacterVaultUnavailableError) {
       contextLogger.error(`[${method} ${url}] Character vault unavailable`, {
         characterId: error.characterId,
         characterDocumentMountPointId: error.characterDocumentMountPointId,
       });
-      return NextResponse.json(
-        { error: 'Character vault unavailable', characterId: error.characterId },
-        { status: 503 },
-      );
+      return errorResponse('Character vault unavailable', 503, { extra: { characterId: error.characterId } });
     }
     // A write that reached an archived character (the tombstone guard) is the
     // caller's conflict, not a crash.
     if (error instanceof CharacterArchivedError) {
       contextLogger.warn(`[${method} ${url}] Write refused: character is archived`, { error: error.message });
-      return NextResponse.json(
-        { error: 'This character is archived; rehydrate it to make changes.' },
-        { status: 409 },
-      );
+      return errorResponse('This character is archived; rehydrate it to make changes.', 409);
     }
     contextLogger.error(`[${method} ${url}] Unhandled route error`, {}, error instanceof Error ? error : undefined);
     return serverError('Internal server error');

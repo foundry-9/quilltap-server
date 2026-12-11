@@ -39,6 +39,7 @@ import type { ConsoleContextRef } from '@/lib/schemas/chat.types'
 import type { ResolvedConsoleContext } from '@/lib/brahma-console/writing-context'
 import { DestructiveActions } from '@/components/ui/DestructiveActions'
 import { pickProfileId } from '@/lib/profiles/pick'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 interface PastChat {
   id: string
@@ -240,7 +241,7 @@ export function BrahmaConsolePanel({ session, active, children }: BrahmaConsoleP
         }
       } else {
         const data = await res.json().catch(() => ({}))
-        setContextError(typeof data.error === 'string' ? data.error : 'The Console could not open a conversation.')
+        setContextError(errorSentence(data) ?? 'The Console could not open a conversation.')
       }
     } catch (error) {
       console.error('Failed to create Brahma Console chat:', error)

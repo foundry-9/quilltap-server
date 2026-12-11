@@ -66,7 +66,7 @@ async function handleImport(request: NextRequest) {
   if (!Number.isFinite(length) || length <= 0) return errorResponse('The upload must say its length (Content-Length)', 411);
   if (length > MAX_BUNDLE_SIZE + MULTIPART_ALLOWANCE) {
     logger.info('Refusing a theme import past the bundle size limit', { context: 'theme-drafts-api', length });
-    return errorResponse(`The archive is larger than a theme may be (${MAX_BUNDLE_SIZE / 1024 / 1024} MB)`, 413, { reason: 'limit' });
+    return errorResponse(`The archive is larger than a theme may be (${MAX_BUNDLE_SIZE / 1024 / 1024} MB)`, 413, { details: { reason: 'limit' } });
   }
 
   const form = await request.formData();
@@ -77,7 +77,7 @@ async function handleImport(request: NextRequest) {
   }
   const upload = files[0];
   if (upload.size > MAX_BUNDLE_SIZE) {
-    return errorResponse(`The archive is larger than a theme may be (${MAX_BUNDLE_SIZE / 1024 / 1024} MB)`, 413, { reason: 'limit' });
+    return errorResponse(`The archive is larger than a theme may be (${MAX_BUNDLE_SIZE / 1024 / 1024} MB)`, 413, { details: { reason: 'limit' } });
   }
 
   await ensureThemesLoaded();

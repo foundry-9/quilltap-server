@@ -17,6 +17,7 @@ import DeletedImagePlaceholder from './DeletedImagePlaceholder';
 import { activateOnKey } from '@/components/ui/activate-on-key';
 import { UncensoredBadge } from './UncensoredBadge';
 import type { GenerationModeration } from '@/lib/schemas/file.types';
+import { errorSentence } from '@/lib/api/contract/errors';
 
 export interface ImageData {
   id: string;
@@ -84,7 +85,7 @@ export function ImageGallery({ tagType, tagId, onSelectImage, selectedImageId, c
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.error || 'Failed to delete image');
+        throw new Error(errorSentence(data) ?? 'Failed to delete image');
       }
 
       // Reload images

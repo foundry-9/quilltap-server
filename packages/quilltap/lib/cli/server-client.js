@@ -421,17 +421,31 @@ async function describeServer(globals, instance, { probeTimeoutMs = PROBE_TIMEOU
 // ---------- requests ----------
 
 /**
+ * The sentence a server's error body carries: its `message`, else its `error`
+ * (a string that is not blank), else null. The server's own `errorSentence`
+ * (lib/api/contract/errors.ts) through the generated core, so the CLI shows
+ * what the web app shows; __tests__/unit/lib/api/error-body-cases.fixture.json
+ * holds both to the same answers. Every command that words a refusal itself
+ * reads the body through this.
+ */
+function errorSentence(payload) {
+  return require('../cli-core.generated').errorSentence(payload) ?? null;
+}
+
+/**
  * A server's refusal as a CliError: the server's own DEST_EXISTS is a
  * conflict (7); otherwise the code for the HTTP status (400 → 2, 404 → 3,
- * 409 → 7, 423 → 5, 5xx → 1). The message is `prefix: <the server's error>`
- * (with a validation failure's details), plus the "older server" note on an
- * unknown `?action=`. `details` carries the status, the server's code and its
- * answer.
+ * 409 → 7, 423 → 5, 5xx → 1). The message is `prefix: <the body's sentence>`
+ * (`errorSentence`; a body whose sentence is its `error` adds the issues it
+ * lists in `details`, which a validation failure's `message` already sums
+ * up), plus the "older server" note on an unknown `?action=`. `details`
+ * carries the status, the server's code and its answer.
  */
 function httpError(status, payload, { prefix = null, action = null } = {}) {
   const serverCode = payload && typeof payload.code === 'string' ? payload.code : null;
-  let msg = (payload && (payload.error || payload.message)) || `HTTP ${status}`;
-  if (payload && Array.isArray(payload.details) && payload.details.length > 0) {
+  const sentence = errorSentence(payload);
+  let msg = sentence || `HTTP ${status}`;
+  if (sentence !== payload?.message && Array.isArray(payload?.details) && payload.details.length > 0) {
     msg += ': ' + payload.details
       .map((d) => `${Array.isArray(d.path) && d.path.length ? d.path.join('.') + ' ' : ''}${d.message || ''}`.trim())
       .join('; ');
@@ -561,6 +575,7 @@ module.exports = {
   describeServer,
   connect,
   createClient,
+  errorSentence,
   httpError,
   instanceLabel,
   startCommandFor,

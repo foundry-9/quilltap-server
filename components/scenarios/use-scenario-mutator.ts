@@ -22,6 +22,7 @@ import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { withArchivedParam } from '@/components/scenarios/archived-query'
 import type { Scenario, ScenarioMutator } from '@/components/scenarios/types'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 interface ListResponse {
   mountPointId?: string | null
@@ -118,7 +119,7 @@ export function useScenarioMutator(
         })
         const body = await res.json().catch(() => ({}))
         if (!res.ok) {
-          return { ok: false, error: body?.error || `Failed to create (${res.status})` }
+          return { ok: false, error: errorSentence(body) ?? `Failed to create (${res.status})` }
         }
         applyMutateResponse(body as MutateResponse)
         return { ok: true, path: body.path as string }
@@ -139,7 +140,7 @@ export function useScenarioMutator(
         })
         const body = await res.json().catch(() => ({}))
         if (!res.ok) {
-          return { ok: false, error: body?.error || `Failed to update (${res.status})` }
+          return { ok: false, error: errorSentence(body) ?? `Failed to update (${res.status})` }
         }
         applyMutateResponse(body as MutateResponse)
         return { ok: true }
@@ -160,7 +161,7 @@ export function useScenarioMutator(
         })
         const body = await res.json().catch(() => ({}))
         if (!res.ok) {
-          return { ok: false, error: body?.error || `Failed to rename (${res.status})` }
+          return { ok: false, error: errorSentence(body) ?? `Failed to rename (${res.status})` }
         }
         applyMutateResponse(body as MutateResponse)
         return { ok: true, path: body.path as string }
@@ -177,7 +178,7 @@ export function useScenarioMutator(
         const res = await fetch(itemUrl(scenarioPath), { method: 'DELETE' })
         const body = await res.json().catch(() => ({}))
         if (!res.ok) {
-          return { ok: false, error: body?.error || `Failed to delete (${res.status})` }
+          return { ok: false, error: errorSentence(body) ?? `Failed to delete (${res.status})` }
         }
         applyMutateResponse(body as MutateResponse)
         return { ok: true }

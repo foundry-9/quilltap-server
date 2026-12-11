@@ -25,6 +25,7 @@ import { parseCarinaQuery } from '@/lib/chat/carina-parser'
 import { showErrorToast } from '@/lib/toast'
 import type { ImpersonationVoiceMode } from '@/lib/schemas/settings.types'
 import type { AttachedFile, PendingToolResult } from '../types'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 /** The minimum a gate decision needs to know about the speaking seat. */
 export interface RehearsalSeat {
@@ -192,7 +193,7 @@ export function useImpersonationVoice({
 
         if (!res.ok) {
           const err = await res.json().catch(() => ({}))
-          showErrorToast(err.message || err.error || `Failed (HTTP ${res.status})`)
+          showErrorToast(errorSentence(err) ?? `Failed (HTTP ${res.status})`)
           // Stay in review with an empty proposal: a dead provider must never
           // trap the operator's draft behind a dialog with nothing to press.
           setStage('review')

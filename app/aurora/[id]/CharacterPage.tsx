@@ -70,6 +70,7 @@ import { AbilitiesSection } from './sections/AbilitiesSection'
 import { ChatDefaultsSection } from './sections/ChatDefaultsSection'
 import { HistorySection } from './sections/HistorySection'
 import type { Character } from './types'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 export const CHARACTER_PAGE_TABS: Tab[] = [
   { id: 'details', label: 'Details', icon: <Icon name="user" className="w-4 h-4" /> },
@@ -98,7 +99,7 @@ async function postAction(characterId: string, action: string, body?: unknown): 
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
-  if (!res.ok) throw new Error((data.error as string | undefined) || `The ${action} request failed.`)
+  if (!res.ok) throw new Error(errorSentence(data) ?? `The ${action} request failed.`)
   return data
 }
 

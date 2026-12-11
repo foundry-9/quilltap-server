@@ -251,7 +251,7 @@ export function createItemImagesRoute<H extends { item: { imageFileId?: string |
           // 422 is a content refusal; anything else (auth, rate limit, timeout,
           // an empty answer) is the provider failing, and says so.
           error.refused ? 422 : 502,
-          { trail: error.trail, refused: error.refused },
+          { details: { trail: error.trail, refused: error.refused } },
         );
       }
       return kind.errorResponse(error, meta);

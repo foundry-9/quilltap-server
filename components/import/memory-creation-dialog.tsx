@@ -3,6 +3,7 @@
 import { useState, useCallback, useMemo } from 'react'
 import { BaseModal } from '@/components/ui/BaseModal'
 import { showSuccessToast, showErrorToast, showInfoToast } from '@/lib/toast'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 /** The imported chat the dialog analyses: the fields it reads. */
 export interface MemoryCreationChat {
@@ -83,7 +84,7 @@ export function MemoryCreationDialog({ chat, onClose }: MemoryCreationDialogProp
 
       if (!response.ok) {
         const errorBody = await response.json().catch(() => null) as { error?: string } | null
-        throw new Error(errorBody?.error || 'Failed to queue memory analysis jobs')
+        throw new Error(errorSentence(errorBody) ?? 'Failed to queue memory analysis jobs')
       }
 
       const result = await response.json()

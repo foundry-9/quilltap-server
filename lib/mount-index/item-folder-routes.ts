@@ -220,7 +220,7 @@ export function itemRefusalErrors(config: ItemRefusalErrorsConfig): ItemErrorKin
     noun: config.noun,
     refusals: (error) => {
       if (error instanceof config.refusal) {
-        return errorResponse(error.message, error.status, { code: error.code, ...error.details });
+        return errorResponse(error.message, error.status, { details: { code: error.code, ...error.details } });
       }
       const extra = config.extra?.(error);
       if (extra) return extra;
@@ -247,7 +247,7 @@ export function itemErrorResponse(kind: ItemErrorKind, error: unknown): NextResp
   // `ItemMovedElsewhereError`): its own status and code.
   if (error instanceof ItemRefusal) {
     logger.debug(`[Item routes] ${kind.noun} refusal`, { code: error.code, status: error.status });
-    return errorResponse(error.message, error.status, { code: error.code, ...error.details });
+    return errorResponse(error.message, error.status, { details: { code: error.code, ...error.details } });
   }
   if (error instanceof ItemFolderPathError) return badRequest(error.message);
   if (error instanceof ItemNotInLocationError) return badRequest(error.message);

@@ -127,3 +127,7 @@ export { createSnippet } from '@/lib/database/repositories/fts-snippet';
 export { staffDisplayName } from '@/lib/chat/staff-display-names';
 export { foldName } from '@/lib/utils/fold-name';
 export { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
+
+// An API error body's sentence: `message`, else `error` (the server client's
+// httpError and the commands that read a refusal themselves).
+export { errorSentence } from '@/lib/api/contract/errors';

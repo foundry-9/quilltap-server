@@ -4,6 +4,7 @@ import { useState, useCallback } from 'react'
 import { safeJsonParse } from '@/lib/fetch-helpers'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import type { FileConflictInfo, ConflictResolution } from '@/components/chat/FileConflictDialog'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 export interface AttachedFile {
   id: string
@@ -96,7 +97,7 @@ export function useFileAttachments(chatId: string, projectId?: string | null) {
 
     // Check for error
     if ('error' in data) {
-      throw new Error(data.error)
+      throw new Error(errorSentence(data) ?? data.error)
     }
 
     // Check for success

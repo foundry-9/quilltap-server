@@ -56,6 +56,7 @@ import { showErrorToast } from '@/lib/toast'
 import { Icon } from '@/components/ui/icon'
 import { useWorkspaceNavigate } from '@/components/workspace/useWorkspaceNavigate'
 import { useCloseSelfTab } from '@/components/workspace/useCloseSelfTab'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 type Prose = Record<DossierField | 'systemPrompt' | 'scenario', string>
 
@@ -199,7 +200,7 @@ export function NewCharacterView() {
       })
       if (!res.ok) {
         const data = await res.json()
-        throw new Error(data.error || 'Failed to create character')
+        throw new Error(errorSentence(data) ?? 'Failed to create character')
       }
       const data = await res.json()
       const characterId = data.character.id as string

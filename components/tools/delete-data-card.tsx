@@ -8,6 +8,7 @@ import { WizardModal } from '@/components/ui/WizardModal'
 import { DestructiveActions } from '@/components/ui/DestructiveActions'
 import type { DeleteSummary } from '@/lib/backup/restore-service'
 import { Spinner } from '@/components/ui/Spinner'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 /** The counted rows of a delete summary, in display order (templates follow separately). */
 const SUMMARY_ROWS: ReadonlyArray<{ label: string; count: (summary: DeleteSummary) => number }> = [
@@ -123,7 +124,7 @@ export function DeleteDataCard() {
 
       if (!response.ok) {
         const data = await response.json()
-        throw new Error(data.error || 'Failed to delete data')
+        throw new Error(errorSentence(data) ?? 'Failed to delete data')
       }
 
       const data = await response.json()

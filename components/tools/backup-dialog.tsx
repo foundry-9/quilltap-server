@@ -6,6 +6,7 @@ import { getErrorMessage } from '@/lib/error-utils'
 import { triggerUrlDownload } from '@/lib/download-utils'
 import { WizardModal } from '@/components/ui/WizardModal'
 import { Spinner } from '@/components/ui/Spinner'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 interface BackupDialogProps {
   isOpen: boolean
@@ -41,7 +42,7 @@ export function BackupDialog({ isOpen, onClose }: BackupDialogProps) {
       const data = await response.json()
 
       if (!response.ok) {
-        throw new Error(data.error || 'Failed to create backup')
+        throw new Error(errorSentence(data) ?? 'Failed to create backup')
       }
 
       if (data.backupId) {

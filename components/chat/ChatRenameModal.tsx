@@ -5,6 +5,7 @@ import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { BaseModal } from '@/components/ui/BaseModal'
 import { usePatchChat } from '@/lib/chat/use-patch-chat'
 import { Spinner } from '@/components/ui/Spinner'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 interface ChatRenameModalProps {
   isOpen: boolean
@@ -64,7 +65,7 @@ export default function ChatRenameModal({
 
         if (!res.ok) {
           const errorData = await res.json()
-          throw new Error(errorData.error || 'Failed to regenerate title')
+          throw new Error(errorSentence(errorData) ?? 'Failed to regenerate title')
         }
 
         const data = await res.json()

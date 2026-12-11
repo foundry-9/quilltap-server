@@ -3,6 +3,7 @@
 import { useId, useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import type { DbKeyState as ServerDbKeyState } from '@/lib/startup/dbkey';
+import { errorSentence } from '@/lib/api/contract/errors';
 
 type DbKeyState = ServerDbKeyState | 'loading';
 
@@ -100,7 +101,7 @@ export default function UnlockPage() {
         if (newAttempts >= 3) {
           setError('Three attempts exhausted. You may set ENCRYPTION_MASTER_PEPPER as an environment variable and restart.');
         } else {
-          setError(data.error || 'That passphrase did not work. Do try again.');
+          setError(errorSentence(data) ?? 'That passphrase did not work. Do try again.');
         }
         return;
       }

@@ -20,6 +20,7 @@ import { HelpChatMessageList } from './HelpChatMessageList'
 import { HelpEntityPicker, hasParamSegments } from './HelpEntityPicker'
 import { useHelpChatStreaming } from './hooks/useHelpChatStreaming'
 import { HelpGuideTab } from './HelpGuideTab'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 type HelpTab = 'guide' | 'ask'
 
@@ -236,7 +237,7 @@ export function HelpChatDialog() {
         let serverMessage: string | null = null
         try {
           const info = await res.json()
-          if (info && typeof info.error === 'string' && info.error) serverMessage = info.error
+          serverMessage = errorSentence(info) ?? null
         } catch {
           // No parseable body; the fallback wording is used.
         }
