@@ -104,7 +104,7 @@ export function useChatControls({
   setChat,
   startBackgroundPolling,
 }: UseChatControlsParams) {
-  const openTasksQueue = useOpenTasksQueueAction()
+  const openTasksQueue = useOpenTasksQueueAction('STORY_BACKGROUND_GENERATION')
   // Local state
   const [documentEditingMode, setDocumentEditingMode] = useState(false)
   const [agentModeEnabled, setAgentModeEnabled] = useState<boolean | null>(null)

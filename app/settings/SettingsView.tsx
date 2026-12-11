@@ -61,6 +61,8 @@ export interface SettingsViewProps {
   q?: string
   /** Provider card to open inside Connections → Providers (`&provider=`). */
   provider?: string
+  /** Activity kind the Tasks Queue card's list opens filtered to (`&kind=`). */
+  kind?: string
 }
 
 interface AddressParams {
@@ -70,10 +72,11 @@ interface AddressParams {
   persona: string | null
   q: string | null
   provider: string | null
+  kind: string | null
 }
 
 function paramsKey(p: AddressParams): string {
-  return [p.group, p.tab, p.section, p.persona, p.q, p.provider].map((v) => v ?? '').join('|')
+  return [p.group, p.tab, p.section, p.persona, p.q, p.provider, p.kind].map((v) => v ?? '').join('|')
 }
 
 /** Cards that pass the active filters, flattened: a hosted card stands alone unless its host also passes. */
@@ -100,6 +103,7 @@ function SettingsPage({ address }: { address: AddressParams }) {
   const [chosenGroup, setChosenGroup] = useState<SettingsGroupId | null>(link?.group ?? null)
   const [focusCard, setFocusCard] = useState<string | null>(link?.card ?? null)
   const [focusProvider, setFocusProvider] = useState<string | null>(address.provider)
+  const [focusKind, setFocusKind] = useState<string | null>(address.kind)
   const [lens, setLens] = useState<SettingsPersona | null>(addressLens)
   const [query, setQuery] = useState(address.q ?? '')
   const [searchGroup, setSearchGroup] = useState<SettingsGroupId | null>(null)
@@ -112,6 +116,7 @@ function SettingsPage({ address }: { address: AddressParams }) {
     setChosenGroup(link?.group ?? null)
     setFocusCard(link?.card ?? null)
     setFocusProvider(address.provider)
+    setFocusKind(address.kind)
     setLens(addressLens)
     setQuery(address.q ?? '')
     setSearchGroup(null)
@@ -185,6 +190,7 @@ function SettingsPage({ address }: { address: AddressParams }) {
     setChosenGroup(chip.group)
     setFocusCard(chip.card)
     setFocusProvider(chip.provider ?? null)
+    setFocusKind(null)
     setOpenCards((prev) => withFocus(prev, chip.card))
   }, [])
 
@@ -241,6 +247,7 @@ function SettingsPage({ address }: { address: AddressParams }) {
         {Body ? <Body
             focusCard={hostsFocus ? focusCard : null}
             focusProvider={focusCard === card.id ? focusProvider : null}
+            focusKind={focusCard === card.id ? focusKind : null}
             highlight={terms}
           /> : null}
       </CollapsibleCard>
@@ -416,8 +423,9 @@ export function SettingsView(props: SettingsViewProps = {}) {
       persona: props.persona ?? null,
       q: props.q ?? null,
       provider: props.provider ?? null,
+      kind: props.kind ?? null,
     }),
-    [props.group, props.tab, props.section, props.persona, props.q, props.provider],
+    [props.group, props.tab, props.section, props.persona, props.q, props.provider, props.kind],
   )
   return (
     <ChatSettingsProvider>

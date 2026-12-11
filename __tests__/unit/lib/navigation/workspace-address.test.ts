@@ -69,6 +69,16 @@ describe('workspaceAddressFor / parseWorkspaceIntent', () => {
     )
   })
 
+  it('round-trips a settings tab that opens the Tasks Queue filtered to a kind', () => {
+    const tab = { kind: 'settings' as const, payload: { section: 'tasks-queue', kind: 'memory' } }
+    const address = workspaceAddressFor(tab)
+    expect(new URLSearchParams(address.split('?')[1]).get('kind')).toBe('memory')
+
+    const intent = parseAddress(address)
+    expect(intent?.kind).toBe('settings')
+    expect(JSON.parse(JSON.stringify(intent!.payload))).toEqual(tab.payload)
+  })
+
   it('never writes a one-shot extra', () => {
     for (const kind of TAB_KINDS) {
       const address = workspaceAddressFor({ kind, payload: SAMPLE_PAYLOADS[kind] })

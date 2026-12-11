@@ -116,6 +116,7 @@ export function parseWorkspaceIntent(params: URLSearchParams): WorkspaceIntent |
         persona: params.get('persona') || undefined,
         q: params.get('q') || undefined,
         provider: params.get('provider') || undefined,
+        kind: params.get('kind') || undefined,
       }
       break
     case 'custom-tools': {
@@ -221,6 +222,7 @@ export function workspaceAddressFor(tab: Pick<WorkspaceTab, 'kind' | 'payload'> 
         persona: field(payload, 'persona'),
         q: field(payload, 'q'),
         provider: field(payload, 'provider'),
+        kind: field(payload, 'kind'),
       })
     case 'custom-tools': {
       const create = !!payload && typeof payload === 'object' && (payload as { create?: unknown }).create === true

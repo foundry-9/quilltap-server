@@ -2,8 +2,9 @@
  * Activity kinds — the single source of truth behind the toolbar chips.
  *
  * The chips in the page toolbar ("Mem", "Emb", "Sum", "Dgr", "Img") report
- * how much work of each kind is in flight. Two very different things feed
- * them:
+ * how much work of each kind is in flight, and how many of its jobs have
+ * failed and wait to be retried. Two very different things feed the running
+ * count:
  *
  *   1. Rows in `background_jobs` with status PENDING/PROCESSING, mapped to a
  *      kind by {@link JOB_TYPE_ACTIVITY}.
@@ -75,44 +76,64 @@ export const JOB_TYPE_ACTIVITY: Record<BackgroundJobType, ActivityKind | null> =
   AUTONOMOUS_ROOM_SCHEDULE_TICK: null,
 };
 
-/** Display metadata for the toolbar chips, in render order. */
+/**
+ * Display metadata for the toolbar chips, in render order. `label` is the
+ * chip's short visible text; `name` is the plain name a person reads in the
+ * chip's accessible name, its tooltip and the Tasks Queue's kind filter.
+ */
 export const ACTIVITY_CHIPS: readonly {
   readonly kind: ActivityKind;
   readonly label: string;
+  readonly name: string;
   readonly title: string;
   readonly badgeClass: string;
 }[] = [
   {
     kind: 'memory',
     label: 'Mem',
+    name: 'Memory',
     title: 'Memory work (extraction, regeneration, consolidation, housekeeping)',
     badgeClass: 'qt-queue-badge-memory',
   },
   {
     kind: 'embedding',
     label: 'Emb',
+    name: 'Indexing',
     title: 'Embedding work (indexing, refits, live query embeddings)',
     badgeClass: 'qt-queue-badge-embedding',
   },
   {
     kind: 'summary',
     label: 'Sum',
+    name: 'Summaries',
     title: 'Summarization and post-turn processing (summaries, titles, scene state, rendering)',
     badgeClass: 'qt-queue-badge-summary',
   },
   {
     kind: 'danger',
     label: 'Dgr',
-    title: 'the Concierge classification (per-message and chat-level)',
+    name: 'Content checks',
+    title: 'Concierge classification (per-message and chat-level)',
     badgeClass: 'qt-queue-badge-danger',
   },
   {
     kind: 'image',
     label: 'Img',
+    name: 'Images',
     title: 'Image work, end to end (prompt crafting, generation, landing)',
     badgeClass: 'qt-queue-badge-story',
   },
 ] as const;
+
+/** Whether a string (a deep link's `kind`, a select's value) names an activity kind. */
+export function isActivityKind(value: unknown): value is ActivityKind {
+  return typeof value === 'string' && (ACTIVITY_KINDS as readonly string[]).includes(value);
+}
+
+/** The plain name of a kind ("Memory", "Indexing", …). */
+export function activityKindName(kind: ActivityKind): string {
+  return ACTIVITY_CHIPS.find((chip) => chip.kind === kind)?.name ?? kind;
+}
 
 /** Empty counter map, one zeroed entry per kind. */
 export function emptyActivityCounts(): Record<ActivityKind, number> {

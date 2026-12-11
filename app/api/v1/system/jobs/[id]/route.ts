@@ -11,6 +11,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { ensureProcessorRunning } from '@/lib/background-jobs';
+import { publishRealtime } from '@/lib/realtime/bus';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { notFound, forbidden, badRequest, serverError } from '@/lib/api/responses';
@@ -62,7 +63,11 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
         return serverError('Failed to delete job');
       }
 
-      logger.info('[System Jobs v1] Job deleted', { jobId: id });
+      // The toolbar chips count this job (running, or failed and waiting): tell
+      // them it is gone, as every other queue chokepoint does.
+      publishRealtime('jobs');
+
+      logger.info('[System Jobs v1] Job deleted', { jobId: id, type: job.type, status: job.status });
       return NextResponse.json({ success: true });
     } catch (error) {
       const errorMessage = getErrorMessage(error);
@@ -117,6 +122,10 @@ async function handleJobStatusChange(
       if (!updatedJob) {
         return serverError(`Failed to ${action} job`);
       }
+
+      // A paused job leaves the chips' running and failed counts; a resumed one
+      // rejoins them.
+      publishRealtime('jobs');
 
       logger.info('[System Jobs v1] Job action completed', {
         jobId: id,

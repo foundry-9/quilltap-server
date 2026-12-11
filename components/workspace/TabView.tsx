@@ -109,6 +109,7 @@ function renderView(tab: WorkspaceTab) {
           persona={payload.persona}
           q={payload.q}
           provider={payload.provider}
+          kind={payload.kind}
         />
       )
     }

@@ -4,7 +4,15 @@
  * Queue Status Badges
  *
  * The compact chip group in the page toolbar — "Mem", "Emb", "Sum", "Dgr",
- * "Img" — reporting how much work of each kind is in flight right now.
+ * "Img" — reporting how much work of each kind is in flight right now, and
+ * whether any of its jobs failed and waits to be retried.
+ *
+ * Each chip is a button. Its visible text is the short label and the count;
+ * its accessible name and its tooltip (which also opens on keyboard focus) use
+ * the plain name from `ACTIVITY_CHIPS` ("Memory: 2 running, 1 failed"). A
+ * chip with failures adds `qt-queue-badge-failed` and an alert icon. A click
+ * opens the Tasks Queue filtered to the chip's kind, through
+ * `useWorkspaceNavigate`, so a streaming Salon is never torn down.
  *
  * What a chip counts is defined once, server-side and client-side alike, in
  * `lib/background-jobs/activity-kinds`: active `background_jobs` rows mapped to
@@ -40,6 +48,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { useRealtimeConnected } from '@/hooks/useRealtime'
+import { useWorkspaceNavigate } from '@/components/workspace/useWorkspaceNavigate'
+import { Tooltip } from '@/components/ui/Tooltip'
+import { Icon } from '@/components/ui/icon'
+import { tasksQueueHref } from '@/lib/settings/hrefs'
 import {
   ACTIVITY_CHIPS,
   ACTIVITY_KINDS,
@@ -76,6 +88,7 @@ type Counts = Record<ActivityKind, number>
 interface ActivityResponse {
   activeByKind?: unknown
   startedByKind?: unknown
+  failedByKind?: unknown
 }
 
 function coerceCounts(raw: unknown): Counts {
@@ -99,7 +112,7 @@ function hasActivity(counts: Counts): boolean {
  * old adaptive cadence while it is down — and report both live counts and the
  * kinds that blipped between reads.
  */
-function useActivitySnapshot(): { counts: Counts; pulsing: Set<ActivityKind> } {
+function useActivitySnapshot(): { counts: Counts; failed: Counts; pulsing: Set<ActivityKind> } {
   const queryClient = useQueryClient()
   const [pulsing, setPulsing] = useState<Set<ActivityKind>>(() => new Set())
   const previousStartedRef = useRef<Counts | null>(null)
@@ -128,6 +141,7 @@ function useActivitySnapshot(): { counts: Counts; pulsing: Set<ActivityKind> } {
   })
 
   const counts = coerceCounts(data?.activeByKind)
+  const failed = coerceCounts(data?.failedByKind)
   const started = coerceCounts(data?.startedByKind)
 
   // A kind whose monotonic completed-span counter advanced did work since the
@@ -189,40 +203,70 @@ function useActivitySnapshot(): { counts: Counts; pulsing: Set<ActivityKind> } {
     return () => window.removeEventListener(QUEUE_CHANGE_EVENT, handleQueueChange)
   }, [queryClient])
 
-  return { counts, pulsing }
+  return { counts, failed, pulsing }
+}
+
+/**
+ * What a chip says to a screen reader and in its tooltip: the plain name, then
+ * the running and failed counts ("Memory: 2 running, 1 failed"). A chip with
+ * nothing to report still says so ("Memory: nothing running").
+ */
+export function chipSummary(name: string, running: number, failed: number): string {
+  const parts = [running > 0 ? `${running} running` : 'nothing running']
+  if (failed > 0) parts.push(`${failed} failed`)
+  return `${name}: ${parts.join(', ')}`
 }
 
 /**
  * Queue Status Badges component
  *
- * Renders the chip group. Chips dim when idle and pulse when work passed
- * through between two reads.
+ * Renders the chip group. Chips dim when idle, pulse when work passed through
+ * between two reads, and carry an alert icon while any of their jobs failed.
  */
 export function QueueStatusBadges() {
-  const { counts, pulsing } = useActivitySnapshot()
+  const { counts, failed, pulsing } = useActivitySnapshot()
+  const navigate = useWorkspaceNavigate()
 
   return (
-    <div className="qt-queue-badge-group" title="Background activity">
+    <div className="qt-queue-badge-group" role="group" aria-label="Background activity">
       {ACTIVITY_CHIPS.map((chip) => {
         const count = counts[chip.kind]
+        const failures = failed[chip.kind]
         const isIdle = count === 0
         const isPulsing = pulsing.has(chip.kind)
+        const summary = chipSummary(chip.name, count, failures)
 
         return (
-          <span
+          <Tooltip
             key={chip.kind}
-            className={[
-              chip.badgeClass,
-              isIdle ? 'qt-queue-badge-idle' : '',
-              isPulsing ? 'qt-queue-badge-pulse' : '',
-            ]
-              .filter(Boolean)
-              .join(' ')}
-            title={`${chip.title}: ${count} active`}
+            placement="bottom"
+            content={
+              <>
+                <p className="qt-tooltip-title">{summary}</p>
+                <p>{chip.title}</p>
+                <p className="qt-tooltip-hint">Opens the Tasks Queue, showing only this kind of work.</p>
+              </>
+            }
           >
-            <span>{chip.label}</span>
-            <span>{count}</span>
-          </span>
+            <button
+              type="button"
+              data-kind={chip.kind}
+              className={[
+                chip.badgeClass,
+                isIdle ? 'qt-queue-badge-idle' : '',
+                isPulsing ? 'qt-queue-badge-pulse' : '',
+                failures > 0 ? 'qt-queue-badge-failed' : '',
+              ]
+                .filter(Boolean)
+                .join(' ')}
+              aria-label={summary}
+              onClick={() => navigate(tasksQueueHref(chip.kind))}
+            >
+              <span aria-hidden="true">{chip.label}</span>
+              <span aria-hidden="true">{count}</span>
+              {failures > 0 && <Icon name="alert-triangle" className="qt-queue-badge-failed-icon" />}
+            </button>
+          </Tooltip>
         )
       })}
     </div>

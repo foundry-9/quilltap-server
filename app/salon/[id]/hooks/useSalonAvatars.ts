@@ -51,7 +51,7 @@ export function useSalonAvatars({
   // CHARACTER_AVATAR_GENERATION job's writes commit — normally the very first
   // check finds the new avatar. The interval is the fallback for a dropped
   // socket, and the expiry keeps a failed generation from watching forever.
-  const openTasksQueue = useOpenTasksQueueAction()
+  const openTasksQueue = useOpenTasksQueueAction('CHARACTER_AVATAR_GENERATION')
   const [avatarWatch, setAvatarWatch] = useState<
     { characterId: string; snapshotAvatarUrl: string | null; expiresAt: number } | null
   >(null)

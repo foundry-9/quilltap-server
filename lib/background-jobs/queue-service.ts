@@ -1327,18 +1327,23 @@ export async function getActiveCountsByType(): Promise<Record<string, number>> {
 
 /**
  * Get active (PENDING + PROCESSING) job counts grouped by activity kind,
- * merged with non-job work currently registered in the activity registry.
+ * merged with non-job work currently registered in the activity registry,
+ * and the failed jobs (FAILED, attempts left) of each kind.
  *
  * This is what the toolbar chips read: a chip stays lit for the whole span of
  * the work it names, whether that work is a queued job or something running
- * inline in a request.
+ * inline in a request, and shows a failure while any of its jobs waits to be
+ * retried. Inline work has no failure count: a failed inline call is reported
+ * where it was made.
  */
 export async function getActivitySnapshot(): Promise<{
   active: Record<ActivityKind, number>;
   started: Record<ActivityKind, number>;
+  failed: Record<ActivityKind, number>;
 }> {
   const repos = getRepositories();
   const jobCounts = await repos.backgroundJobs.getActiveCountsByKind();
+  const failed = await repos.backgroundJobs.getFailedCountsByKind();
   const inline = getActivityCounts();
 
   const active = emptyActivityCounts();
@@ -1346,7 +1351,7 @@ export async function getActivitySnapshot(): Promise<{
     active[kind] = jobCounts[kind] + inline[kind];
   }
 
-  return { active, started: getActivityStartTotals() };
+  return { active, started: getActivityStartTotals(), failed };
 }
 
 /**

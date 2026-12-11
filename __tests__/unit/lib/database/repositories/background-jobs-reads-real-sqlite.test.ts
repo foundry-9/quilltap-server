@@ -171,3 +171,42 @@ describe('the capped user read and the counts that replace it', () => {
     expect(body.stats.activeTotal).toBe(152);
   });
 });
+
+describe('the toolbar chips\' counts by kind', () => {
+  it('getFailedCountsByKind counts FAILED jobs with attempts left, by kind; DEAD, HELD and active jobs are not failures', async () => {
+    const repo = new BackgroundJobsRepository();
+    // Memory: two failures that will be retried, one out of attempts.
+    await newJob(repo, { type: 'MEMORY_EXTRACTION', payload: { chatId: 'c1' }, status: 'FAILED', attempts: 1 });
+    await newJob(repo, { type: 'MEMORY_MAINTENANCE', payload: {}, status: 'FAILED', attempts: 2 });
+    await newJob(repo, { type: 'MEMORY_EXTRACTION', payload: { chatId: 'c2' }, status: 'FAILED', attempts: 3 });
+    // Indexing: a DEAD job (out of attempts, unlisted) and one running.
+    await newJob(repo, { status: 'DEAD', attempts: 3 });
+    await newJob(repo, { status: 'PROCESSING', attempts: 1 });
+    // Images: a job held for its chat's next turn, and a failed one.
+    await newJob(repo, { type: 'CHARACTER_AVATAR_GENERATION', payload: { chatId: 'c1', characterId: 'x' }, status: 'HELD' });
+    await newJob(repo, { type: 'STORY_BACKGROUND_GENERATION', payload: { chatId: 'c1' }, status: 'FAILED', attempts: 1 });
+    // A failed job of a type no chip counts.
+    await newJob(repo, { type: 'LLM_LOG_CLEANUP', payload: {}, status: 'FAILED', attempts: 1 });
+
+    expect(await repo.getFailedCountsByKind()).toEqual({ memory: 2, embedding: 0, summary: 0, danger: 0, image: 1 });
+  });
+
+  it('getActiveCountsByKind counts PENDING and PROCESSING only: a FAILED, DEAD or HELD job is not running', async () => {
+    const repo = new BackgroundJobsRepository();
+    await newJob(repo);
+    await newJob(repo, { status: 'PROCESSING' });
+    await newJob(repo, { status: 'FAILED', attempts: 1 });
+    await newJob(repo, { status: 'DEAD', attempts: 3 });
+    await newJob(repo, { type: 'CHARACTER_AVATAR_GENERATION', payload: { chatId: 'c1', characterId: 'x' }, status: 'HELD' });
+
+    expect(await repo.getActiveCountsByKind()).toEqual({ memory: 0, embedding: 2, summary: 0, danger: 0, image: 0 });
+  });
+
+  it('a failed read is no failures, not an error the poll would surface', async () => {
+    const repo = new BackgroundJobsRepository();
+    await newJob(repo, { status: 'FAILED', attempts: 1 });
+    failReads = true;
+
+    expect(await repo.getFailedCountsByKind()).toEqual({ memory: 0, embedding: 0, summary: 0, danger: 0, image: 0 });
+  });
+});

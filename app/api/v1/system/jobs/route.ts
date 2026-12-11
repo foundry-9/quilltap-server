@@ -25,8 +25,11 @@ import { z } from 'zod';
  *
  * `activeByKind` is always present and is what the toolbar chips poll: it
  * merges active job rows with the non-job work registered in the activity
- * registry, grouped by activity kind. The per-type breakdown costs a full
- * read of every active row, so it is opt-in via `includeByType`.
+ * registry, grouped by activity kind. `failedByKind` beside it counts the
+ * jobs of each kind that failed and wait to be retried (FAILED, attempts
+ * left; not DEAD, not HELD), which a chip shows as its failure state. The
+ * per-type breakdown costs a full read of every active row, so it is opt-in
+ * via `includeByType`.
  */
 export const GET = createContextHandler(async (req: NextRequest, { repos }: RequestContext) => {
   try {
@@ -41,13 +44,21 @@ export const GET = createContextHandler(async (req: NextRequest, { repos }: Requ
 
     // Get stats
     const stats = await getQueueStats();
-    const { active: activeByKind, started: startedByKind } = await getActivitySnapshot();
+    const { active: activeByKind, started: startedByKind, failed: failedByKind } = await getActivitySnapshot();
     const processorStatus = getProcessorStatus();
+
+    logger.debug('[System Jobs v1] Read the activity snapshot', {
+      includeJobs,
+      includeByType,
+      activeByKind,
+      failedByKind,
+    });
 
     const response: Record<string, unknown> = {
       stats,
       activeByKind,
       startedByKind,
+      failedByKind,
       processor: processorStatus,
     };
 

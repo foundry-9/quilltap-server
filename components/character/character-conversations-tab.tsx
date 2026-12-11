@@ -50,7 +50,8 @@ const EMPTY_CHATS: Chat[] = []
 
 export function CharacterConversationsTab({ characterId, characterName, refreshKey }: CharacterConversationsTabProps) {
   const [refreshingArchive, setRefreshingArchive] = useState(false)
-  const openTasksQueue = useOpenTasksQueueAction()
+  // Both the single render and the archive refresh queue CONVERSATION_RENDER jobs.
+  const openTasksQueue = useOpenTasksQueueAction('CONVERSATION_RENDER')
   const { shouldHideChat } = useQuickHide()
   const [searchQuery, setSearchQuery] = useState('')
   // The page belongs to one search term; a new term starts at the first page.

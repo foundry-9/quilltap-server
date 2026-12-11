@@ -617,8 +617,44 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
    * JSON and all) out of SQLCipher the way {@link getActiveCountsByType} does,
    * which matters when a mount-point scan has fanned out thousands of
    * `EMBEDDING_GENERATE` jobs.
+   *
+   * A HELD job (waiting for its chat's next turn) is waiting, not working: the
+   * status list leaves it out.
    */
   async getActiveCountsByKind(): Promise<Record<ActivityKind, number>> {
+    return this.countByKind(
+      { status: { $in: ['PENDING', 'PROCESSING'] } } as TypedQueryFilter<BackgroundJob>,
+      'Error getting active counts by kind',
+    );
+  }
+
+  /**
+   * Get failed job counts grouped by activity kind: jobs whose last attempt
+   * failed and which still have attempts left (status FAILED), as the Tasks
+   * Queue lists them. A DEAD job (out of attempts) is not counted: it is kept
+   * unlisted for the retention window, and nothing more will happen to it. A
+   * HELD job is not counted either. Same shape and cost as
+   * {@link getActiveCountsByKind}: one `COUNT(*)` per kind on the status index.
+   */
+  async getFailedCountsByKind(): Promise<Record<ActivityKind, number>> {
+    const counts = await this.countByKind(
+      {
+        status: 'FAILED',
+        $expr: { $lt: ['$attempts', '$maxAttempts'] },
+      } as TypedQueryFilter<BackgroundJob>,
+      'Error getting failed counts by kind',
+    );
+    if (ACTIVITY_KINDS.some((kind) => counts[kind] > 0)) {
+      logger.debug('Counted failed jobs by kind', { counts });
+    }
+    return counts;
+  }
+
+  /** One `COUNT(*)` per activity kind over the rows `statusFilter` admits. */
+  private async countByKind(
+    statusFilter: TypedQueryFilter<BackgroundJob>,
+    errorMessage: string,
+  ): Promise<Record<ActivityKind, number>> {
     return this.safeQuery(
       async () => {
         const collection = await this.getCollection();
@@ -630,19 +666,13 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
           );
           if (types.length === 0) continue;
 
-          // A HELD job (waiting for its chat's next turn) is waiting, not
-          // working: the status list leaves it out.
-          const filter: TypedQueryFilter<BackgroundJob> = {
-            status: { $in: ['PENDING', 'PROCESSING'] },
-            type: { $in: types },
-          } as TypedQueryFilter<BackgroundJob>;
-
+          const filter = { ...statusFilter, type: { $in: types } } as TypedQueryFilter<BackgroundJob>;
           counts[kind] = await collection.countDocuments(filter);
         }
 
         return counts;
       },
-      'Error getting active counts by kind',
+      errorMessage,
       {},
       emptyActivityCounts()
     );

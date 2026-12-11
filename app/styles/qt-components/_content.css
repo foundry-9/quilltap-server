@@ -430,6 +430,34 @@
     }
   }
 
+  /**
+   * The chips are buttons that open the Tasks Queue filtered to their kind.
+   * The group clips its corners, so the focus ring is drawn inside the chip.
+   */
+  .qt-queue-badge-group button {
+    cursor: pointer;
+  }
+
+  .qt-queue-badge-group button:focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: -2px;
+  }
+
+  /**
+   * Queue badge failure state: a job of this kind failed and waits to be
+   * retried. A ring inside the chip (no change to its size) and an alert icon
+   * after the count. A failure state, not a delete: it is not the red button.
+   */
+  .qt-queue-badge-failed {
+    box-shadow: inset 0 0 0 1px var(--color-destructive);
+  }
+
+  .qt-queue-badge-failed-icon {
+    width: 1em;
+    height: 1em;
+    flex-shrink: 0;
+  }
+
   /* ==========================================================================
      AUTONOMOUS-ROOM BADGES
      Compact handles in the page toolbar for autonomous chats that are idle,

@@ -21,6 +21,8 @@ export interface SettingsCardBodyProps {
   focusCard?: string | null
   /** A provider whose card to open inside the Providers card. */
   focusProvider?: string | null
+  /** An activity kind the Tasks Queue card's list opens filtered to (`&kind=`). */
+  focusKind?: string | null
   /** Active search terms, for cards that render nested titles. */
   highlight?: string[]
 }

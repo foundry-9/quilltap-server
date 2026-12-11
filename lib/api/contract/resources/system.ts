@@ -65,7 +65,7 @@ export const system = defineResource({
       PUT: { default: write('Write the default Lantern or Aurora aesthetic file; empty content deletes it', { query: imageAestheticQuery }) },
     },
     '/api/v1/system/jobs': {
-      GET: { default: read('Get background job queue statistics, optionally with recent jobs and a chat\'s pending jobs', { query: jobStatsQuery }) },
+      GET: { default: read('Get background job queue statistics and the running (`activeByKind`) and failed (`failedByKind`) counts per activity kind, optionally with recent jobs and a chat\'s pending jobs', { query: jobStatsQuery }) },
       POST: { default: write('Start a background job of a listed type by hand (an operator tool), its payload checked by the type\'s schema; any other type is a 400 that names the list') },
     },
     '/api/v1/system/jobs/[id]': {

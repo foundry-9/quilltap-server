@@ -16,6 +16,8 @@ You do not need to watch the queue for Quilltap to work. Open it when something 
 2. Open the **Data & Maintenance** group.
 3. Open the **Tasks Queue** card.
 
+You can also click one of the activity chips in the page toolbar (see "The activity chips in the toolbar" below). That opens this card with its list filtered to the chip's kind of work. The **Open Tasks Queue** button on a "queued" notice does the same for the kind of task it queued.
+
 If any background task has failed, a chip on the Settings page says so and takes you to this card.
 
 ## What the card shows
@@ -34,6 +36,17 @@ The list shows only tasks that are running, pending, paused, or failed with atte
 When a full re-embedding starts (for example, after you choose a different embedding profile, including in the setup wizard), embedding tasks left over from the earlier run are removed rather than marked dead. The new run queues the same items again, so nothing is lost.
 
 The list scrolls inside the card. The card keeps itself current without a refresh; see "How the card stays current" below.
+
+## Filter the list by kind of work
+
+The **Kind of work** menu beside the **Queue Items** heading narrows the list to one kind of task. The choices are **All** and the five kinds the toolbar chips count: **Memory**, **Indexing**, **Summaries**, **Content checks** and **Images**. The menu always shows which kind is chosen.
+
+- The card opens with **All** chosen when you open it from Settings. It opens with a kind chosen when you get there from a toolbar chip or a notice's **Open Tasks Queue** button.
+- Choose **All** to see every task again.
+- Log cleanup and autonomous room turns belong to none of the five kinds, so they appear only under **All**.
+- The filter changes only the list. The totals and the line of counts above it are always for the whole queue.
+
+If nothing of the chosen kind is waiting, the card says so and tells you how many other tasks are listed under **All**.
 
 ## Task statuses
 
@@ -119,21 +132,33 @@ Relative times such as "4m ago" update together once a minute, on the minute. Th
 
 ## The activity chips in the toolbar
 
-A small group of chips in the page toolbar, visible on every screen, shows how much background work is in progress without opening Settings. Each chip carries a count. Hover over a chip for a description.
+A small group of chips in the page toolbar, visible on every screen, shows how much background work is in progress without opening Settings. Each chip shows a short label and a count of the work running now. Hover over a chip, or move to it with the Tab key, to see its full name, its counts and a description.
 
-| Chip | What it counts |
-|---|---|
-| **Mem** | Memory work: extracting, regenerating, consolidating and tidying memories. |
-| **Emb** | Embedding work: indexing and refitting, and the lookups made to answer a search. An embedding is a list of numbers that lets Quilltap search by meaning. |
-| **Sum** | Summaries, titles, scene tracking and rendering conversations: the quiet work after a turn. |
-| **Dgr** | The Concierge checking content (see [The Concierge](the-concierge.md)). |
-| **Img** | Images from start to finish: reading an image with a vision model, deciding what a picture should show, writing the prompt, waiting for the provider, and saving the result. |
+| Chip | Full name | What it counts |
+|---|---|---|
+| **Mem** | Memory | Memory work: extracting, regenerating, consolidating and tidying memories. |
+| **Emb** | Indexing | Embedding work: indexing and refitting, and the lookups made to answer a search. An embedding is a list of numbers that lets Quilltap search by meaning. |
+| **Sum** | Summaries | Summaries, titles, scene tracking and rendering conversations: the quiet work after a turn. |
+| **Dgr** | Content checks | The Concierge checking content (see [The Concierge](the-concierge.md)). |
+| **Img** | Images | Images from start to finish: reading an image with a vision model, deciding what a picture should show, writing the prompt, waiting for the provider, and saving the result. |
 
 A chip counts the whole job, not only its queued part. An image a character requests lights **Img** from the moment its prompt is being worked out until the picture is saved or has failed. If the Concierge is consulted on the way, **Dgr** also ticks up and back down. Two items of one kind at once show as 2.
 
 A chip at rest is dimmed. If work starts and finishes between two updates, the chip gives a brief double-blink so you know something went through.
 
 Some work is not counted here: routine housekeeping Quilltap does on its own, and autonomous rooms, which have their own badges. See [Autonomous Rooms](autonomous-rooms.md).
+
+### Click a chip to see its tasks
+
+Each chip is a button. Click it, or press Enter or Space when it has keyboard focus, to open this card with the list filtered to that chip's kind. Your open chats stay as they are: the Settings tab opens beside them.
+
+A screen reader reads each chip by its full name and counts, for example "Memory: 2 running, 1 failed", or "Memory: nothing running" when the chip is at rest.
+
+### When a chip shows a failure
+
+A chip with a thin red outline and a warning icon after its count has at least one failed task of its kind. A failed task hit an error and will be tried again after a delay (status **Failed**). The tooltip says how many have failed. Click the chip to see them in the list, then open **View Details** on a failed task to read its last error.
+
+The warning goes away when the failed tasks succeed on a later try, when you delete them, or when they run out of attempts. A task that has run out of attempts is dead: it is no longer listed, and it does not show on a chip. The **dead** count above the list still includes it. A task held until a chat's next turn is neither running nor failed, so it does not show on a chip either.
 
 ## Common questions
 
@@ -142,6 +167,9 @@ Check the station badge. Tasks in The Cellar wait until the stations above them 
 
 **A title, summary or story background never appeared.**
 Look for a failed task of that kind. Open **View Details** and read the last error. A timeout or a rejected key usually points at your cheap LLM or image provider. Fix the connection profile; the task retries on its own while it has attempts left.
+
+**A toolbar chip shows a warning icon.**
+At least one task of that kind failed and is waiting to be tried again. Click the chip to see the failed tasks, and open **View Details** to read the error. The icon goes away once those tasks succeed, are deleted, or run out of attempts.
 
 **A task is marked Failed but nothing seems to be happening.**
 Failed tasks retry after a delay that grows with each attempt. The **scheduled** time on the row shows when the next try is due. A task that has used all its attempts becomes dead and leaves the list.

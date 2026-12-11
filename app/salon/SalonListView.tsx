@@ -32,7 +32,7 @@ interface AutonomousRoomsListResponse {
 
 export function SalonListView() {
   const queryClient = useQueryClient()
-  const openTasksQueue = useOpenTasksQueueAction()
+  const openTasksQueue = useOpenTasksQueueAction('CONVERSATION_RENDER')
   const [importDialogOpen, setImportDialogOpen] = useState(false)
   const [highlightedChatId, setHighlightedChatId] = useState<string | null>(null)
   const importedChatRef = useRef<HTMLDivElement>(null)

@@ -65,8 +65,13 @@ jest.mock('@/components/settings/cards', () => {
   for (const card of SETTINGS_CARDS as { id: string }[]) {
     map[card.id] =
       real[card.id] ??
-      (({ focusCard, focusProvider }: { focusCard?: string | null; focusProvider?: string | null }) => (
-        <div data-testid={`body-${card.id}`} data-focus={focusCard ?? ''} data-provider={focusProvider ?? ''} />
+      (({ focusCard, focusProvider, focusKind }: { focusCard?: string | null; focusProvider?: string | null; focusKind?: string | null }) => (
+        <div
+          data-testid={`body-${card.id}`}
+          data-focus={focusCard ?? ''}
+          data-provider={focusProvider ?? ''}
+          data-kind={focusKind ?? ''}
+        />
       ))
   }
   return { SETTINGS_CARD_COMPONENTS: map }
@@ -237,6 +242,13 @@ describe('SettingsView', () => {
     await renderAt('section=providers&provider=OPENAI')
     expect(header('providers')).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByTestId('body-providers')).toHaveAttribute('data-provider', 'OPENAI')
+  })
+
+  it('hands a kind to the Tasks Queue card for ?section=tasks-queue&kind=', async () => {
+    await renderAt('section=tasks-queue&kind=memory')
+    expect(currentGroup()).toBe('Data & Maintenance')
+    expect(header('tasks-queue')).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByTestId('body-tasks-queue')).toHaveAttribute('data-kind', 'memory')
   })
 
   describe('the Moderation group', () => {

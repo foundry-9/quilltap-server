@@ -1218,7 +1218,7 @@ Warnings come from server start-up (for example API keys that could not be decry
 
 #### Background jobs
 
-- `GET /api/v1/system/jobs` always includes `activeByKind`, which the toolbar chips poll. It groups work by activity kind (`memory`, `embedding`, `summary`, `danger`, `image`; `lib/background-jobs/activity-kinds.ts`) and merges active `background_jobs` rows with non-job work registered in the in-process activity registry (`lib/background-jobs/activity-registry.ts`), such as the `generate_image` tool or a live Concierge classification. `startedByKind` is a monotonic per-kind count of completed spans, so a client can tell that work passed through between polls. `activeByType` reads every active row, so it is opt-in (`includeByType=true`, implied by `includeJobs=true`, which adds the 50 most recent jobs).
+- `GET /api/v1/system/jobs` always includes `activeByKind`, which the toolbar chips poll. It groups work by activity kind (`memory`, `embedding`, `summary`, `danger`, `image`; `lib/background-jobs/activity-kinds.ts`) and merges active `background_jobs` rows with non-job work registered in the in-process activity registry (`lib/background-jobs/activity-registry.ts`), such as the `generate_image` tool or a live Concierge classification. `startedByKind` is a monotonic per-kind count of completed spans, so a client can tell that work passed through between polls. `failedByKind` counts, per kind, the jobs whose last attempt failed and which will be retried (status `FAILED` with attempts left); a `DEAD` job (out of attempts) and a `HELD` job are in neither count. A chip with failures shows a failure state. `activeByType` reads every active row, so it is opt-in (`includeByType=true`, implied by `includeJobs=true`, which adds the 50 most recent jobs).
 - `POST /api/v1/system/jobs` (strict body) starts a job by hand: `type`, `payload` (an object), optional `lane` (`foreground`, `indexing`, `conversation`, `backfill`; default is the type's lane from `lib/background-jobs/job-lanes.ts`) and `maxAttempts` (1–20). Only the types in `OPERATOR_JOB_PAYLOAD_SCHEMAS` (`lib/schemas/job.types.ts`) start here: `LLM_LOG_CLEANUP` (`{}`: prunes by the saved retention settings), `EMBEDDING_REFIT` (`{ profileId, triggerReindex? }`), `EMBEDDING_REINDEX_ALL` (`{ profileId, scope?: 'all' | 'mismatched-dim' }`), `EMBEDDING_REAPPLY_PROFILE` (`{ profileId }`), `CONVERSATION_RENDER` (`{ chatId, fullReembed? }`) and `REGENERATE_CONVERSATION_SUMMARIES` (`{}`). Any other type is a `400` whose `error` names the listed types and whose `details.startableTypes` lists them; a payload that fails its type's schema (strict: an unknown field is refused) is a `400` validation error. Each type is queued through its own enqueue function (`enqueueOperatorJob`), so its dedupe rule and attempt limit apply; a request a queued job absorbs answers with that job's id. Answers `201 { jobId, message }`.
 
 #### System tools
@@ -1483,7 +1483,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `758beb2789824af7d35fce6b3600fb856b51e27833a5bcd527c8029752c2d3db`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `e6dc5915568cd64c573d33343c25b43b49c9d1fa028ffa313dc08e05acfe0631`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -3603,7 +3603,7 @@ The server itself: start-up, unlock, backup and restore, background jobs, plugin
 
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
-| GET | — | read | Get background job queue statistics, optionally with recent jobs and a chat's pending jobs |  | json |
+| GET | — | read | Get background job queue statistics and the running (`activeByKind`) and failed (`failedByKind`) counts per activity kind, optionally with recent jobs and a chat's pending jobs |  | json |
 | POST | — | write | Start a background job of a listed type by hand (an operator tool), its payload checked by the type's schema; any other type is a 400 that names the list |  | json |
 
 - `GET` query: `includeJobs` string; `includeByType` string; `chatId` string
