@@ -14,7 +14,7 @@ There are two ways to post one: as a line in your own voice, or as a fact from n
 
 ## Post a fact in your own voice
 
-The line goes out under your own character, with your name and avatar, worded exactly as you typed it. It is marked as an established fact. Use any of these three ways:
+The line goes out under the character you play (some apps call this a persona), with your name and avatar, worded exactly as you typed it. It is marked as an established fact. Use any of these three ways:
 
 ### Use the portrait button
 

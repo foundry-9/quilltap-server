@@ -31,7 +31,7 @@ A scenario from one of this chat's own shelves appears in the list under its usu
 
 Either way, Quilltap reads the scenario text when the chat starts (or when you change the scene). Notes you add below the scenario are layered after it, as for any ready-made scenario.
 
-The browser covers four kinds of owner: characters' vaults, each project's own store, each group's own store, and Quilltap General. Scenarios in other document stores are not included.
+The browser covers four kinds of owner: characters' vaults (the document store Quilltap keeps for each character), each project's own store, each group's own store, and Quilltap General. Scenarios in other document stores are not included.
 
 ## Where a scene came from
 

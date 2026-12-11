@@ -2,11 +2,11 @@
 url: /scriptorium
 ---
 
-# The Scriptorium: Conversations and Search
+# Conversation Records and Search
 
 > **[Open this page in Quilltap](/scriptorium)**
 
-The Scriptorium is Quilltap's library system. This page covers three things it does: it keeps a searchable record of every conversation, it gives characters a unified `search` tool across memories, conversations and documents, and it provides the document desk beside a chat (Document Mode). The shelves of files that the Scriptorium searches are described in [The Scriptorium: Document Stores](mount-points.md).
+Quilltap keeps a searchable record of every conversation, so you and your characters can find what was said long after a chat has scrolled away. This page covers that record, the `search` tool characters use across memories, conversations and documents, and the document desk beside a chat (Document Mode). Document stores (collections of files that characters can read and search) and the Scriptorium (the screen that lists them) are described in [The Scriptorium: Document Stores](mount-points.md).
 
 You do not need to set anything up. Quilltap records and indexes conversations automatically. The indexing needs an embedding profile, which tells Quilltap which model turns text into searchable numbers (see [Embedding Profiles](embedding-profiles.md)).
 
@@ -28,9 +28,9 @@ Messages are grouped into interchanges. An interchange is one turn of conversati
 
 Each interchange is stored as a searchable chunk with an embedding. This lets a character find a past discussion by meaning, not just by keyword. Every conversation is indexed, however old, so a chat you have not opened in a year is as easy to find as one from this morning.
 
-## The Scriptorium badge
+## The search index badge
 
-Each conversation card in the Salon's chat list, and on a character's **Conversations** tab, has a small document badge. Hover over it for details:
+Each conversation card in the Salon's chat list, and on a character's **Conversations** tab, has a small document badge. Hover over it for a tooltip that starts with "Search index:" and gives details:
 
 - **Green**: the conversation is transcribed and indexed, and every word is findable.
 - **Amber**: the conversation is transcribed, but indexing is still in progress. It also shows when Quilltap is waiting for an embedding provider that is not responding.
@@ -65,7 +65,7 @@ Each result says where it came from: the memory summary, the conversation title 
 
 The `scope` parameter decides which stores the `documents` and `knowledge` sources search. It does not affect memories or conversations.
 
-- **`all`** (the default): the character's own vault, the stores of the groups the character belongs to, every store linked to the chat's project, and Quilltap General.
+- **`all`** (the default): the character's own vault (the document store Quilltap keeps for that character), the stores of the groups the character belongs to, every store linked to the chat's project, and Quilltap General.
 - **`project`**: only the stores linked to the chat's project. It returns nothing if the chat has no project.
 - **`character`**: only the character's own vault.
 - **`group`**: only the stores of the groups the character belongs to. It returns nothing if the character is in no group.
@@ -167,7 +167,7 @@ Characters with help tools enabled can navigate directly to this page:
 
 ## Related Pages
 
-- [The Scriptorium: Document Stores](mount-points.md) — add and manage the shelves of files
+- [The Scriptorium: Document Stores](mount-points.md) — add and manage document stores
 - [Shared Character Vaults](shared-character-vaults.md) — let characters read each other's vaults
 - [Document Editing Tools](document-editing-tools.md) — the `doc_*` tools
 - [Chat Settings](chat-settings.md)

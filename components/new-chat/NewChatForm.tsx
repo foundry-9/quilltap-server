@@ -580,7 +580,7 @@ export function NewChatForm({ showSingleCharacterControls = false }: NewChatForm
                 <p className="mt-1 qt-body-sm">
                   No character is set to Play As, so you will enter as yourself, a guest with no
                   name, no face and no history the cast can remember. For a proper roleplay, add
-                  your own character to the cast and choose it here. If you meant for the cast to
+                  a character you play to the cast and choose it here. If you meant for the cast to
                   carry on without you, tick &ldquo;Make this an autonomous room&rdquo; above.
                 </p>
               </div>

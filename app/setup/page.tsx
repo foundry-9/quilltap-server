@@ -132,7 +132,7 @@ export default function SetupPage() {
       if (!res.ok || !state) {
         setCheckError(
           (typeof data?.error === 'string' && data.error) ||
-            'The pepper vault would not say whether it is locked.'
+            'The strongroom would not say whether its encryption key is locked.'
         );
         return;
       }
@@ -145,7 +145,7 @@ export default function SetupPage() {
         router.push('/unlock');
       }
     } catch {
-      setCheckError('Failed to check pepper vault status');
+      setCheckError('Failed to check the encryption key status');
     }
   }, [navigateAfterSetup, router]);
 
@@ -208,13 +208,13 @@ export default function SetupPage() {
       const data = await res.json();
 
       if (!res.ok) {
-        setError(data.error || 'Failed to store pepper');
+        setError(data.error || 'Failed to store the encryption key');
         return;
       }
 
       await navigateAfterSetup();
     } catch {
-      setError('Failed to store pepper');
+      setError('Failed to store the encryption key');
     } finally {
       setLoading(false);
     }
@@ -258,7 +258,7 @@ export default function SetupPage() {
         <div className="qt-card max-w-lg w-full p-6 space-y-4">
           <h1 className="qt-heading-2">Setup Complete</h1>
           <div className="qt-alert qt-alert-warning">
-            <p className="qt-text-small font-semibold">Save this encryption pepper now. It will not be shown again.</p>
+            <p className="qt-text-small font-semibold">Save this recovery key now. It will not be shown again.</p>
             <p className="qt-text-xs qt-text-muted mt-1">
               If you ever need to recover your data without a passphrase, you will need this value
               set as the <code className="qt-code-inline">ENCRYPTION_MASTER_PEPPER</code> environment variable.

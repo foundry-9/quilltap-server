@@ -47,7 +47,7 @@ The first screen is the setup form.
 
 Filters apply first, then the count limit. If 142 memories match and the slider is at 30, the 30 most significant are used.
 
-**Save as suggestions in the vault (for later discussion).** This box appears only for characters that have a vault. See "Save Proposals Instead of Applying" below.
+**Save as suggestions in the vault (for later discussion).** This box appears only for characters that have a vault (the document store Quilltap keeps for a character). See "Save Proposals Instead of Applying" below.
 
 When the form is ready, click **Commence Refinement**. **Cancel** closes the dialog.
 
@@ -142,7 +142,7 @@ It also keeps each field's form of address. Fields only the character reads (Man
 Long-running chats can push a character into habits that make them worse company. The optimizer treats these as problems to correct, not as traits to record.
 
 - **Repeated tics.** A gesture, prop or phrase that appears in nearly every reply is treated as something to ration, not to write in more firmly.
-- **Governing your persona.** If the memories show a character demanding sign-offs, second keys or approvals, contradicting what you narrated, or treating your silence as agreement, the optimizer proposes text that steers the character back. It never writes a rule into any field that limits what your own persona may do or requires your actions to be approved. See [Prompts](prompts.md) for the safeguards that system prompts carry.
+- **Governing the character you play.** If the memories show a character demanding sign-offs, second keys or approvals, contradicting what you narrated, or treating your silence as agreement, the optimizer proposes text that steers the character back. It never writes a rule into any field that limits what a character you play (some apps call this a persona) may do or requires your actions to be approved. See [Prompts](prompts.md) for the safeguards that system prompts carry.
 - **Keeping a tally.** A character that tracks your slips, attaches conditions to agreeing, or corrects your stories is moved back toward plain trust. The optimizer never records agreeableness or warmth as a weakness.
 - **Flattening (roleplay characters).** A character who stays perfectly calm in a real crisis, such as an armed intruder, has drifted. The usual cause is an absolute like "never tense" or "always calm" in the prompt. The optimizer replaces it with how this character's composure bends when the stakes are real. Assistant characters are not checked for this, because an even keel suits them.
 - **Sanitizing (roleplay characters).** If a character is defined as fearful, distrustful, self-serving or hostile, but the memories show a model of courage and good fellowship, the optimizer proposes text that restores what the flaw makes them do. A character who was never written that way is not changed.

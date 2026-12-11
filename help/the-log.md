@@ -59,7 +59,7 @@ By default the Log keeps every line for good. You can choose to have old lines r
 3. Open **The Log** card.
 4. Set **Keep Log lines for** to a number of days.
 
-The value can be from 0 to 3650 days. The default is 0, which keeps every line. With any other number, the nightly clean-up removes lines older than that many days. Removed lines cannot be brought back, so if you set a limit, anything you want to keep for good should also go into a memory, a character's vault or a document.
+The value can be from 0 to 3650 days. The default is 0, which keeps every line. With any other number, the nightly clean-up removes lines older than that many days. Removed lines cannot be brought back, so if you set a limit, anything you want to keep for good should also go into a memory, a character's vault (the document store Quilltap keeps for that character) or a document.
 
 This setting is separate from the LLM logs (the technical record of model requests). The LLM logs have their own **Keep LLM logs for** setting on the **LLM Logging** card, and the Log's lines are kept or removed by this setting alone, whether LLM logging is on or off. See [LLM Logs](system-llm-logs.md).
 

@@ -67,7 +67,7 @@ In the chat you are looking at.
 | Open or close the LLM Inspector | `Cmd+Shift+L` | `Ctrl+Shift+L` | Yes |
 | Take a maximized document or terminal back to the split layout | `Escape` | `Escape` | No |
 
-More about these: [Ariel: Terminals in a Chat](ariel.md), [The Scriptorium: Conversations and Search](scriptorium.md), [LLM Logs](system-llm-logs.md).
+More about these: [Ariel: Terminals in a Chat](ariel.md), [Conversation Records and Search](scriptorium.md), [LLM Logs](system-llm-logs.md).
 
 ## Shortcuts in the message box
 
@@ -121,7 +121,7 @@ Characters with help tools enabled can navigate directly to this page:
 - [Search Bar](search.md) — searching chats, characters, documents and memories
 - [The Tabbed Workspace](tabbed-workspace.md) — tabs, panes and moving between them
 - [Ariel: Terminals in a Chat](ariel.md) — Terminal Mode and terminals in a chat
-- [The Scriptorium: Conversations and Search](scriptorium.md) — documents and Document Mode in a chat
+- [Conversation Records and Search](scriptorium.md) — documents and Document Mode in a chat
 - [LLM Logs](system-llm-logs.md) — the LLM Inspector and what it records
 - [Composer Settings: Typing, Shortcuts and Display](chat-settings-composer.md) — how Enter behaves in the message box, and other typing settings
 - [Settings (The Foundry)](settings.md) — the Settings page and its search

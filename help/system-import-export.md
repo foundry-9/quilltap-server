@@ -207,5 +207,5 @@ Characters with help tools enabled can navigate directly to this page:
 - [Deleting Your Data](system-delete-data.md) — export what you want to keep first
 - [Importing and Exporting Characters](character-import-export.md) — character-specific formats, including SillyTavern
 - [Managing Tasks](system-tasks-queue.md) — watch re-indexing after an import
-- [The Scriptorium](scriptorium.md) — enable imported document stores
+- [The Scriptorium](mount-points.md) — enable imported document stores
 - [System Tools](system-tools.md) — overview of the maintenance tools

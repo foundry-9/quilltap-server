@@ -147,7 +147,7 @@ To move many messages at once, use **Bulk Replace** (see below).
 
 When a message has an image attached, the **bookmark** icon opens a window for keeping it.
 
-1. Pick the album. Your own persona's album is at the top and already chosen. Below it are the other characters in the chat, the project's album if it has one, each linked document store, and **Quilltap General** at the bottom.
+1. Pick the album. The album of the character you play (some apps call this a persona) is at the top and already chosen. Below it are the other characters in the chat, the project's album if it has one, each linked document store, and **Quilltap General** at the bottom.
 2. Add a caption if you like. If you leave it blank, the original generation notes are used.
 3. Click **Save**.
 

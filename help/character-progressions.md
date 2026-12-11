@@ -137,7 +137,7 @@ A pregnancy at six months is obvious to everyone, so public suits it. A curse th
 
 ## Progressions and Custom Tools
 
-Progressions are stored in the character's `metadata.json` file in their vault. [Custom tools](custom-tools.md) (tools you build in Pascal's Workbench) can read and change them. A tool can:
+Progressions are stored in the character's `metadata.json` file in their vault (the document store Quilltap keeps for that character). [Custom tools](custom-tools.md) (tools you build in Pascal's Workbench) can read and change them. A tool can:
 
 - **Read one.** For example `progress.cannon.complete` or `progress.cannon.percent`. The other readable fields include `percent`, `elapsedMs`, `remainingMs`, `state`, `started` and `quantity`.
 - **Be hidden until a progression finishes.** A `fire_cannon` tool gated on `progress.cannon.complete` is not offered to the model while the cannon is charging. The model is never told the tool exists, so it cannot ask for it early.

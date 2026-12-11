@@ -6,7 +6,7 @@ url: /settings?section=core-whisper
 
 > **[Open this page in Quilltap](/settings?section=core-whisper)**
 
-In a long chat, a character can slowly drift toward the voices around them and lose what makes them distinct. The Core whisper guards against this. Every so often, before the character speaks, Quilltap hands them back a small set of their own notes, the files in the `Core/` folder of their vault. Aurora (Quilltap's character system) is the sender of the whisper. The character is invited to check whether their next reply still comes from them.
+In a long chat, a character can slowly drift toward the voices around them and lose what makes them distinct. The Core whisper guards against this. Every so often, before the character speaks, Quilltap hands them back a small set of their own notes, the files in the `Core/` folder of their vault (the document store Quilltap keeps for that character). Aurora (Quilltap's character system) is the sender of the whisper. The character is invited to check whether their next reply still comes from them.
 
 It is an offering, not an order. The character has not forgotten anything, and the whisper does not tell them to behave as before. They stay free to change, grieve, doubt or contradict their older self if the scene calls for it.
 
@@ -91,6 +91,6 @@ Characters with help tools enabled can navigate directly to this page:
 ## Related Pages
 
 - [Characters](characters.md) — How characters and their vaults work
-- [Scriptorium](scriptorium.md) — Where the vault files live
+- [Scriptorium](mount-points.md) — Where the vault files live
 - [Groups](groups.md) — Shared grounding for a circle of characters
 - [Chat Sidebar](chat-participants.md) — The Visibility drawer

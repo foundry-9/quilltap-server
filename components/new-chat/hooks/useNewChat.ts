@@ -590,7 +590,7 @@ export function useNewChat(options: UseNewChatOptions = {}): UseNewChatReturn {
         return null
       }
       if (selectedCharacters.some((sc) => sc.controlledBy === 'user')) {
-        showErrorToast('Autonomous rooms have no user — remove user-controlled characters')
+        showErrorToast('Autonomous rooms have no user — remove any character you play')
         return null
       }
     }

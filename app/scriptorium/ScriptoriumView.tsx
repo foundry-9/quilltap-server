@@ -157,7 +157,7 @@ export function ScriptoriumView({ initialStoreId }: ScriptoriumViewProps = {}) {
       <div className="flex flex-wrap items-center justify-between gap-4 border-b qt-border-default/60 pb-6">
         <div>
           <PageTitle kind="scriptorium" className="qt-page-title" />
-          <p className="mt-1 qt-text-small">Mount external document directories as searchable knowledge sources</p>
+          <p className="mt-1 qt-text-small">Your document stores, every one of them searchable: some read a folder on your own machine, the rest are kept inside Quilltap itself</p>
         </div>
         <button
           onClick={() => setCreateDialogOpen(true)}

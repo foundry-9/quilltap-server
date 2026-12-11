@@ -140,4 +140,4 @@ Characters with help tools enabled can navigate directly to this page:
 - [Backup & Restore](system-backup-restore.md) — make a backup before a large replace
 - [Managing Tasks](system-tasks-queue.md) — watch the re-embedding jobs
 - [Embedding Profiles](embedding-profiles.md) — the model that makes embeddings
-- [The Scriptorium](scriptorium.md) — your document stores
+- [The Scriptorium](mount-points.md) — your document stores

@@ -55,7 +55,7 @@ The **Tools…** dialog sorts built-in tools into groups. These are the tools an
 | Ask Carina | Asks a designated answerer character a quick question outside the conversation. See [Carina](carina.md). |
 | Send Mail, List Mail, Read Mail | The Post Office: letters between characters. See [The Post Office](post-office.md). |
 | Whisper | Sends a private message to one character in a multi-character chat. |
-| Self-Inventory | Reports on the character itself. The character can ask for any of these parts: vault files (its own and its groups'), who can read or write those vaults, memory totals and the memories loaded into this turn, how many conversations it has had, the system prompt, the last turn's provider, model and token use, Quilltap's version and release notes, where it is right now (chat, project, groups, other characters present, attached files), and what it holds (wardrobe, Inventory, custom tools). Transparent characters only. |
+| Self-Inventory | Reports on the character itself. The character can ask for any of these parts: the files in its own vault (the document store Quilltap keeps for it) and its groups' stores, who can read or write them, memory totals and the memories loaded into this turn, how many conversations it has had, the system prompt, the last turn's provider, model and token use, Quilltap's version and release notes, where it is right now (chat, project, groups, other characters present, attached files), and what it holds (wardrobe, Inventory, custom tools). Transparent characters only. |
 | Read Conversation, Annotate Conversation | Reads this or another conversation's transcript and adds or revises the character's own margin notes. |
 | List Terminals, Read Terminal | Read-only view of the chat's terminals. |
 

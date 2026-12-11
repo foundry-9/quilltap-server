@@ -155,7 +155,7 @@ export const BUILT_IN_TOOL_PICKER: Readonly<Record<string, ToolPickerEntry>> = {
   search: {
     listed: true,
     name: 'Search',
-    description: 'Search through the Scriptorium (character memories, past conversations, and story backgrounds)',
+    description: 'Search character memories, past conversations, and story backgrounds',
     category: 'search',
     definition: searchScriptoriumToolDefinition,
   },

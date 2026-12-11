@@ -15,7 +15,7 @@ To open it, open **Library** and choose **My Photos**.
 You can save any image in a chat: one a character generated, an avatar, a file you uploaded, or a story background.
 
 1. In the Salon (Quilltap's chat screen), find the image in a message and click the bookmark button on the message's toolbar. The tooltip reads "Save image to a photo album". When you have the enlarged view open, its bookmark button does the same job.
-2. The **Save image to album** dialog opens. Use the album list to choose where the picture goes. Albums are grouped as **Character**, **Project**, **Document Store** and **Quilltap General**. Your own character appears with "(you)" after the name.
+2. The **Save image to album** dialog opens. Use the album list to choose where the picture goes. Albums are grouped as **Character**, **Project**, **Document Store** and **Quilltap General**. The character you play (some apps call this a persona) appears with "(you)" after the name.
 3. Optionally type a note in the caption box ("A short note to remember this image by"). It can be up to 200 characters, and it becomes searchable.
 4. Click **Save image**.
 
@@ -34,7 +34,7 @@ My Photos gathers every picture filed in:
 - your project albums, and
 - your other document stores.
 
-It does not include characters' albums. A character's album holds the photographs they kept and any portraits you promoted from their Avatar Rolls, and stays in the character's vault. See [A Character's Photo Album](character-gallery.md).
+It does not include characters' albums. A character's album holds the photographs they kept and any portraits you promoted from their Avatar Rolls, and stays in the character's vault (the document store Quilltap keeps for that character). See [A Character's Photo Album](character-gallery.md).
 
 ## Choosing an album
 
@@ -54,7 +54,7 @@ Click a thumbnail to open the detail card. It shows:
 - **Original prompt**: the text used to generate it, when known,
 - the caption you gave it, if any,
 - **Tags**,
-- **Linked in** a number of places, listing every album or vault that holds the same picture, by store name and path, and
+- **Linked in** a number of places, listing every album or document store that holds the same picture, by store name and path, and
 - **Identity**: technical identifiers, useful if you are tracing a file.
 
 The buttons along the bottom are:
@@ -105,4 +105,4 @@ Characters with help tools enabled can navigate directly to this page:
 - [The Chat Gallery](chat-gallery.md) — every picture in one conversation
 - [The Photo Album tools](keep-image-tools.md) — how characters keep and re-attach images
 - [Embedding Profiles](embedding-profiles.md) — what makes search by meaning work
-- [The Scriptorium](scriptorium.md) — the document stores that hold albums
+- [The Scriptorium](mount-points.md) — the document stores that hold albums

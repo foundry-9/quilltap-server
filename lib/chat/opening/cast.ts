@@ -104,7 +104,7 @@ function validateAutonomousRoomRequest(
   input: CreateChatInput,
 ): { ok: true; nextRunAt: string | null } | { ok: false; message: string } {
   if (input.participants.some((p) => p.controlledBy === 'user')) {
-    return { ok: false, message: 'Autonomous rooms cannot include user-controlled participants' }
+    return { ok: false, message: 'Autonomous rooms cannot include a character you play' }
   }
   const llm = input.participants.filter((p) => !p.controlledBy || p.controlledBy === 'llm')
   if (llm.length < 2) {

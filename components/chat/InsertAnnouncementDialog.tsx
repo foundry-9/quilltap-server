@@ -504,7 +504,7 @@ export default function InsertAnnouncementDialog({
                       </select>
                       {selectedCharacter.controlledBy === 'user' && profileId === AS_IS && (
                         <div className="qt-text-xs mt-1">
-                          {selectedCharacter.name} is user-controlled — by default the announcement is posted verbatim.
+                          You play {selectedCharacter.name} — by default the announcement is posted verbatim.
                         </div>
                       )}
                     </div>

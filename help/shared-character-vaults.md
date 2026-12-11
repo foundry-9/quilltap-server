@@ -33,7 +33,7 @@ Each character reads only its own vault plus the stores linked to the chat's pro
 
 ## Two tools are always private
 
-The tools `search` and `read_conversation` keep their results private in every chat, whether Shared Vaults is on or not. Memories and conversation histories belong to a single character, so a result could expose another character's private recollection. A character can still quote what it found in its own reply. See [The Scriptorium: Conversations and Search](scriptorium.md).
+The tools `search` and `read_conversation` keep their results private in every chat, whether Shared Vaults is on or not. Memories and conversation histories belong to a single character, so a result could expose another character's private recollection. A character can still quote what it found in its own reply. See [Conversation Records and Search](scriptorium.md).
 
 ## A character must have System Transparency on
 

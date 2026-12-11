@@ -129,7 +129,7 @@ To delete a character:
 
 1. Click the trash icon on their card on the Characters page, or open their page and click **⋯** then **Delete…**.
 2. Wait for the dialog to list what the character has. It shows:
-   - **Exclusive chats**: chats in which this is the only AI-controlled character. Chats with other characters, or with a character you play, are not exclusive.
+   - **Exclusive chats**: chats in which this is the only AI-controlled character. Chats with other characters, or with a character you play (some apps call this a persona), are not exclusive.
    - **Exclusive images**: images used nowhere else.
    - The number of memories.
 3. Tick **Delete exclusive chats** or **Delete exclusive images** if you want those to go too. Both boxes start unticked, so by default only the character and their memories are deleted, and the chats and images are kept.
@@ -145,7 +145,7 @@ To delete a character:
 
 - Other characters' memories of the deleted character stay.
 - Text in other characters that mentions the deleted one is not changed. Edit it yourself if it matters.
-- The character's vault stays in the Scriptorium. Quilltap renames it to the form "Name Version … Store" (with a timestamp in place of the dots) so that a new character with the same name can have the plain name. Delete it in the Scriptorium if you want it gone. See [Scriptorium](scriptorium.md).
+- The character's vault stays in the Scriptorium. Quilltap renames it to the form "Name Version … Store" (with a timestamp in place of the dots) so that a new character with the same name can have the plain name. Delete it in the Scriptorium if you want it gone. See [Scriptorium](mount-points.md).
 
 ## Choose Who Sits Opposite a Character
 
@@ -153,7 +153,7 @@ Quilltap has no fixed "partnership" between characters. It has two features that
 
 ### The Default Conversation Partner
 
-An AI-controlled character can name the character you usually play opposite them. A conversation partner must be one of your own characters, one that you play yourself.
+An AI-controlled character can name the character you usually play opposite them. A conversation partner must be a character you play.
 
 1. Open the character's page and click **Chat Defaults**.
 2. In the **Conversation partner** card, choose a character, or **No default partner**.

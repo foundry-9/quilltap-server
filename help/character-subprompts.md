@@ -28,7 +28,7 @@ If a subprompt grows to several paragraphs, consider making it a system prompt o
 
 Write the instruction to the character, in the second person: "You never reveal the ending," not "Ariadne never reveals the ending." Subprompts go to the character the same way the system prompt does, and nobody else reads them. Markdown works, and `{{char}}` and `{{user}}` are replaced with the character's name and the user's name, as they are everywhere else.
 
-Each card on the list shows the title, the file path in the vault, and the start of the instruction. Use the pencil button to edit and the bin button to delete. Deleting asks first, in a small box with a **Delete subprompt** button.
+Each card on the list shows the title, the file path in the vault (the document store Quilltap keeps for that character), and the start of the instruction. Use the pencil button to edit and the bin button to delete. Deleting asks first, in a small box with a **Delete subprompt** button.
 
 ## Where subprompts are stored
 
@@ -44,7 +44,7 @@ You keep every reply under three sentences unless asked for more.
 
 The `id` is how chats remember which subprompts they use. When you create a subprompt, Quilltap makes the id from the title and uses it as the file name too. Changing the title later changes neither the id nor the file name, so chats that use the subprompt keep it.
 
-You can also open these files in [The Scriptorium](scriptorium.md) and edit them there, or add a new `.md` file to the folder yourself. A file with no `title` in its frontmatter shows its file name as the title. Leave the `id` line as it is: if you change it, chats that used the subprompt lose it.
+You can also open these files in [The Scriptorium](mount-points.md) and edit them there, or add a new `.md` file to the folder yourself. A file with no `title` in its frontmatter shows its file name as the title. Leave the `id` line as it is: if you change it, chats that used the subprompt lose it.
 
 The character's **Vault** card on the **Details** section counts how many subprompts the vault holds.
 
@@ -65,7 +65,7 @@ If two files carry the same `id` (for example, after you copy a file in the Scri
 
 ## Choose subprompts for a chat
 
-Each character in a chat has its own list of active subprompts. The same character can be terse in one chat and talkative in another. Subprompts are offered for characters the AI plays. A character you play yourself does not get the picker.
+Each character in a chat has its own list of active subprompts. The same character can be terse in one chat and talkative in another. Subprompts are offered for characters the AI plays. A character you play yourself (some apps call this a persona) does not get the picker.
 
 ### When you start a chat
 
@@ -123,4 +123,4 @@ Characters with help tools enabled can navigate directly to this page:
 - [Chat Sidebar](chat-participants.md) — changing a character's subprompts during a conversation
 - [Chats](chats.md) — starting a chat and choosing what each character carries into it
 - [Wardrobe](wardrobe.md) — how a self-dressing character chooses an opening outfit
-- [The Scriptorium](scriptorium.md) — browsing and editing the vault files directly
+- [The Scriptorium](mount-points.md) — browsing and editing the vault files directly

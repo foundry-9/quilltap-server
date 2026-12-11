@@ -107,7 +107,7 @@ export function ChatDefaultsSection() {
         description={
           isUserControlled
             ? 'Not applicable: you play this character, so there is no partner to stand in for you.'
-            : 'The user-controlled character who represents you in a new chat with them.'
+            : 'The character you play who stands in for you in a new chat with them.'
         }
       >
         <label htmlFor={`${fieldId}-partner`} className="sr-only">
@@ -130,7 +130,7 @@ export function ChatDefaultsSection() {
         </select>
         {!isUserControlled && partners.length === 0 && (
           <p className="text-sm qt-text-warning">
-            No user-controlled characters yet.{' '}
+            You play no characters yet.{' '}
             <Link href="/aurora/new" className="underline hover:no-underline">
               Create one
             </Link>{' '}

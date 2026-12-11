@@ -184,7 +184,7 @@ export default function BulkCharacterReplaceModal({
 
   const getControlLabel = (participant: ParticipantData): string => {
     if (participant.controlledBy === 'user') {
-      return 'User-controlled'
+      return 'Played by you'
     }
     return 'Character'
   }

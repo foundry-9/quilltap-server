@@ -223,7 +223,7 @@ export default function DocumentPickerModal({
     } else if (library) {
       browseLibrary(library)
     } else {
-      showErrorToast("That store is not on this chat's shelves. Tick Look everywhere to reach it.")
+      showErrorToast("That store lies beyond this chat's reach. Tick Look everywhere to reach it.")
     }
   }, [accessibleStores, projectLibrary, generalLibrary, handleSelectStore, browseLibrary])
 
@@ -317,7 +317,7 @@ export default function DocumentPickerModal({
               </div>
               <div>
                 <div className="font-medium qt-text-primary">General library</div>
-                <div className="text-sm qt-text-secondary">Quilltap General, the shelf every chat shares</div>
+                <div className="text-sm qt-text-secondary">Quilltap General, the store every chat shares</div>
               </div>
             </button>
             )}

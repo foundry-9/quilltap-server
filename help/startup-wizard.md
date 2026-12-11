@@ -49,12 +49,12 @@ To watch your spending, open **Settings**, go to the **Composer & Display** grou
 
 ## Step 1: The Encryption Key
 
-The first screen is titled **Welcome to Quilltap**. Quilltap generates an encryption key to protect the data it stores, including your API keys. You do not have to do anything except choose whether to add a passphrase. (Quilltap's screens call this key the "encryption pepper". It is the same thing.)
+The first screen is titled **Welcome to Quilltap**. Quilltap generates an encryption key to protect the data it stores, including your API keys. You do not have to do anything except choose whether to add a passphrase. (Quilltap calls this key your recovery key, because it is what you need to recover your data.)
 
 - **Passphrase (optional).** If you type one, you must also type it again in **Confirm passphrase**, and it must be at least 8 characters. Quilltap then asks for the passphrase on its unlock screen every time it starts. If you leave the field empty, Quilltap starts without asking.
 - Click **Set Up with Passphrase** or **Set Up without Passphrase**.
 
-Quilltap then shows the key on a **Setup Complete** screen, with a **Copy** button. **Save the key somewhere safe**, such as a password manager. It is shown only once. If you ever need to recover your data without a passphrase, you will need to supply it as the `ENCRYPTION_MASTER_PEPPER` environment variable. Click **Continue to Quilltap** when you have saved it.
+Quilltap then shows the recovery key on a **Setup Complete** screen, with a **Copy** button. **Save the recovery key somewhere safe**, such as a password manager. It is shown only once. If you ever need to recover your data without a passphrase, you will need to supply it as the `ENCRYPTION_MASTER_PEPPER` environment variable. Click **Continue to Quilltap** when you have saved it.
 
 If you start Quilltap with that environment variable already set, the first screen is **Secure Your Encryption Key** instead. It offers **Store Key File**, which saves the key in an encrypted file so Quilltap can start without the variable in future (with an optional passphrase), and **Skip for Now**.
 

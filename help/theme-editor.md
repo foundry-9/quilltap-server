@@ -317,4 +317,4 @@ Characters with help tools enabled can navigate directly to this page:
 - [Making a Theme](making-a-theme.md) — a guided walk-through from blank draft to a theme you can share
 - [Themes](themes.md) — choosing, installing, previewing and exporting themes
 - [Appearance Settings](appearance-settings.md) — the other appearance controls
-- [The Scriptorium](scriptorium.md) — where Quilltap General and its `Themes/` folder live
+- [The Scriptorium](mount-points.md) — where Quilltap General and its `Themes/` folder live

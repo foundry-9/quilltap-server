@@ -56,7 +56,7 @@ Whenever a character is about to take a turn, the Post Office checks their mailb
 
 ### Letters to the character you are playing
 
-If a letter is addressed to a character you play, Suparṇā shows it to you when you open the chat, and again within a turn or two if one arrives while you are in the conversation. This announcement is a private message to you alone, and it is shown already expanded so you can read it right away. Other characters do not see it.
+If a letter is addressed to a character you play (some apps call this a persona), Suparṇā shows it to you when you open the chat, and again within a turn or two if one arrives while you are in the conversation. This announcement is a private message to you alone, and it is shown already expanded so you can read it right away. Other characters do not see it.
 
 ## Reading and answering
 

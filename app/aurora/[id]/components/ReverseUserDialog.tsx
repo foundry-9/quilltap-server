@@ -50,12 +50,12 @@ export function ReverseUserDialog({ characters, onClose, onConfirm }: ReverseUse
     >
       <div className="space-y-4">
         <p className="qt-text-small">
-          Choose which user-controlled character&apos;s name should replace every{' '}
+          Choose which character you play should lend their name to every{' '}
           <code className="rounded qt-bg-muted px-1 text-xs">{'{{user}}'}</code> token in this
           character&apos;s prompts.
         </p>
         <select
-          aria-label="User-controlled character"
+          aria-label="Character you play"
           value={selectedId}
           onChange={(e) => setSelectedId(e.target.value)}
           className="w-full rounded-lg border qt-border-default qt-bg-card px-3 py-2 qt-text qt-shadow-sm focus:outline-none focus:ring-2 qt-focus-ring"

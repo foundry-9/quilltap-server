@@ -6,7 +6,7 @@ url: /scriptorium
 
 > **[Open this page in Quilltap](/scriptorium)**
 
-`quilltap stores` lets you list, read, search, write, copy and export your document stores from a terminal. A document store (also called a mount point) is a library of files that Quilltap indexes so that characters can read and search them. In the app you manage them in the Scriptorium. The command-line tool is useful for scripts, backups, bulk changes, and for checking that a file is where you think it is.
+`quilltap stores` lets you list, read, search, write, copy and export your document stores from a terminal. A document store is a library of files that Quilltap indexes so that characters can read and search them. In the app you manage them in the Scriptorium. The command-line tool is useful for scripts, backups, bulk changes, and for checking that a file is where you think it is.
 
 The command is `quilltap stores <verb>`. `quilltap docs` is another name for the same command, so `quilltap docs list` and `quilltap stores list` do the same thing; scripts written with `docs` keep working. Run `quilltap stores --help` (or `quilltap help stores`) for a short list of verbs, and `quilltap stores <verb> --help` for one verb's arguments, options and examples. Everything below applies to the same stores you see in the Scriptorium.
 
@@ -36,7 +36,7 @@ quilltap stores tree <mount> [path]               # an ASCII tree
 quilltap stores status                            # extraction and indexing summary
 ```
 
-Add `--json` to any verb for machine-readable output (see [Using the Command Line in Scripts](cli-scripting.md)). For `read`, the JSON holds the file's text in `data.content`; for a binary file, `content` reports only the size unless you also add `--blobs base64`. For `export`, the JSON lists the files written and skipped. In JSON output of `find`, `grep`, `ls`, `files` and `tree`, every row has a `uri` field with its `qtap://` address. Add `--uri` to `find`, `grep` and `files` to print that address instead of separate store and path columns. An address normally uses the store's name. It uses the store's UUID instead when two stores share the name, or when the store is named `Self`, `Project` or `General` (in any capitalization), because in a chat those words mean a character's own vault, the project's files and the general files. The UUID address still points at the store.
+Add `--json` to any verb for machine-readable output (see [Using the Command Line in Scripts](cli-scripting.md)). For `read`, the JSON holds the file's text in `data.content`; for a binary file, `content` reports only the size unless you also add `--blobs base64`. For `export`, the JSON lists the files written and skipped. In JSON output of `find`, `grep`, `ls`, `files` and `tree`, every row has a `uri` field with its `qtap://` address. Add `--uri` to `find`, `grep` and `files` to print that address instead of separate store and path columns. An address normally uses the store's name. It uses the store's UUID instead when two stores share the name, or when the store is named `Self`, `Project` or `General` (in any capitalization), because in a chat those words mean a character's own vault (the document store Quilltap keeps for that character), the project's files and Quilltap General. The UUID address still points at the store.
 
 ### ls
 

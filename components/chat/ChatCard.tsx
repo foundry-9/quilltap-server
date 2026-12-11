@@ -100,9 +100,9 @@ export interface ChatCardData {
 
 /** The Scriptorium badge's tooltip for each status. */
 const SCRIPTORIUM_TOOLTIPS: Record<ScriptoriumStatus, string> = {
-  embedded: 'Scriptorium: transcribed and indexed, every word findable — click to re-render',
-  rendered: 'Scriptorium: transcribed, the indexing still under way — click to re-render',
-  none: 'Scriptorium: not yet transcribed — click to render and index',
+  embedded: 'Search index: transcribed and indexed, every word findable — click to re-render',
+  rendered: 'Search index: transcribed, the indexing still under way — click to re-render',
+  none: 'Search index: not yet transcribed — click to render and index',
 }
 
 export interface ChatCardProps {

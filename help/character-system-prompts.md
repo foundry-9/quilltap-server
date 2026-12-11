@@ -15,7 +15,7 @@ A character can have several named system prompts, for example "Companion", "Pro
 1. Open **Aurora** (Quilltap's character screen) and select a character.
 2. Open the **Prompts** section of the character's page.
 
-The section holds three cards: **System Prompts**, **Subprompts** and **Scenarios**. Each prompt is also stored as a markdown file in the character's vault, in a `Prompts/` folder, so you can edit it in the Scriptorium (Quilltap's document store screen) if you prefer.
+The section holds three cards: **System Prompts**, **Subprompts** and **Scenarios**. Each prompt is also stored as a markdown file in the character's vault (the document store Quilltap keeps for that character), in a `Prompts/` folder, so you can edit it in the Scriptorium (Quilltap's document store screen) if you prefer.
 
 ## Add a Prompt
 
@@ -79,11 +79,11 @@ You can use these placeholders. Quilltap replaces them when the chat starts:
 | Placeholder | Replaced with |
 |---|---|
 | `{{char}}` | The character's name |
-| `{{user}}` | Your persona's name, or "User" if you have none |
+| `{{user}}` | The name of the character you play (some apps call this a persona), or "User" if you have none |
 | `{{description}}` | The character's description |
 | `{{personality}}` | The character's personality |
 | `{{scenario}}` | The scenario text for the chat |
-| `{{persona}}` | Your persona's description |
+| `{{persona}}` | The description of the character you play |
 
 An unknown placeholder is replaced with nothing.
 

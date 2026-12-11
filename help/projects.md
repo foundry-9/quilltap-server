@@ -120,5 +120,5 @@ Characters with help tools enabled can navigate directly to this page:
 - [Project Disguises](project-disguises.md) — Disguises any character in the project's chats can wear
 - [Project Settings](project-settings.md) — Instructions, defaults and image settings
 - [Chats Overview](chats.md) — General chat functionality
-- [Files Management](files.md) — The general file shelves
+- [Files Management](files.md) — Quilltap Uploads, your files that belong to no project
 - [Characters](characters.md) — Character creation and management

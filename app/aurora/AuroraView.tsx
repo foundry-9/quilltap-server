@@ -519,7 +519,7 @@ export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
                     <button
                       onClick={(e) => toggleControlledBy(e, character.id)}
                       className={`transition hover:scale-110 ${character.controlledBy === 'user' ? 'qt-text-favorite' : 'qt-text-secondary'}`}
-                      title={character.controlledBy === 'user' ? 'Switch to LLM control' : 'Switch to user control'}
+                      title={character.controlledBy === 'user' ? 'Switch to LLM control' : 'Play this character yourself'}
                       aria-label={`You play ${character.name}`}
                       aria-pressed={character.controlledBy === 'user'}
                     >

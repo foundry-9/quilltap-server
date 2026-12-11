@@ -38,7 +38,7 @@ A maintenance round runs the steps below in this order. A step that is switched 
 2. **Consolidate.** A model combines clusters of related notes into digests (see the section on consolidation).
 3. **Demote over the cap.** If the character has more automatic notes in active use than the cap allows, the least protected ones go to the archive until the count is back inside the cap.
 4. **Retire old archive notes.** Archived notes that a digest replaced, and that have been archived longer than your retention window, are deleted. This only happens if you set a window.
-5. **Refresh the Commonplace files.** The character's vault copies of its digests are rewritten for any digest the round changed.
+5. **Refresh the Commonplace files.** The copies of its digests in the character's vault (the document store Quilltap keeps for that character) are rewritten for any digest the round changed.
 
 Because consolidation comes before the cap, the cap only counts what is left after related notes are combined. Hand-written notes, digests and keystones are never folded, demoted or deleted by any of this. Archived notes are never folded.
 

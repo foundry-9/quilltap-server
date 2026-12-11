@@ -145,15 +145,15 @@ quilltap instances restore-key <name> --dry-run
 quilltap instances restore-key <name> --no-passphrase --write
 ```
 
-Every instance has a key file, `quilltap.dbkey`, in its `data/` folder. The file does not hold the secret itself. It wraps the instance's encryption key, which Quilltap calls the pepper, behind a passphrase if you set one. The pepper is shown once, on the **Setup Complete** screen the first time you run Quilltap. If you kept it, you can always get back in: this command builds a new key file from the pepper. It is the only way back in from outside the app when the key file is lost or the passphrase is forgotten.
+Every instance has a key file, `quilltap.dbkey`, in its `data/` folder. The file does not hold the secret itself. It wraps the instance's encryption key, which the setup screen calls your recovery key and the command-line tool calls the pepper, behind a passphrase if you set one. The recovery key is shown once, on the **Setup Complete** screen the first time you run Quilltap. If you kept it, you can always get back in: this command builds a new key file from the pepper. It is the only way back in from outside the app when the key file is lost or the passphrase is forgotten.
 
 How it works:
 
-- The tool reads the pepper from the `ENCRYPTION_MASTER_PEPPER` environment variable, or asks you for it at a hidden prompt. It never accepts the pepper as a flag, because command lines are saved in shell history and visible to other programs.
-- Before it writes anything, the tool tries the pepper on the instance's encrypted databases and prints which of them open. If they do not open, it stops. A key file that holds the wrong pepper is worse than none: Quilltap would use it and report a healthy database as corrupt.
+- The tool reads the recovery key from the `ENCRYPTION_MASTER_PEPPER` environment variable, or asks you for it at a hidden prompt. It never accepts the key as a flag, because command lines are saved in shell history and visible to other programs.
+- Before it writes anything, the tool tries the recovery key on the instance's encrypted databases and prints which of them open. If they do not open, it stops. A key file that holds the wrong key is worse than none: Quilltap would use it and report a healthy database as corrupt.
 - It prints what it would write. Rewriting the key file cannot be undone from the command line, so it needs your confirmation. In a terminal it asks `Apply? [y/N]`; type `y` to go ahead. In a script (when standard input is not a terminal, or with `--json` or `--no-input`) it does not ask: without `--write` it changes nothing and exits with status 2 (`WRITE_REQUIRED`). `--dry-run` prints the same preview and exits with status 0.
 - The new file's passphrase comes from the file named by `--passphrase-file <path>`, or `--no-passphrase` for none. With neither, in a terminal it asks for one, twice (leave it blank for none). In a script, `--write` without either of them stops with exit status 2 (`INPUT_REQUIRED`) before anything is touched, so a script never writes a key file with no passphrase by accident.
-- An existing key file is first copied to `quilltap.dbkey.bak-<timestamp>`. If the existing file holds a different pepper from the one you gave, a warning says so on the screen before anything is written.
+- An existing key file is first copied to `quilltap.dbkey.bak-<timestamp>`. If the existing file holds a different key from the one you gave, a warning says so on the screen before anything is written.
 - If the instance is registered, its stored passphrase is updated to match the new one.
 
 Run it with Quilltap stopped. The command refuses while the instance's lock is held. The lock counts as held until its last sign of life is five minutes old, even if the program has exited, so after stopping the server you may need to wait a few minutes.
@@ -166,11 +166,11 @@ Run it with Quilltap stopped. The command refuses while the instance's lock is h
 | `-y, --write`, `--yes` | Write the key file without asking `Apply?`. In a script, also give `--passphrase-file` or `--no-passphrase`. |
 | `--dry-run` | Print what would be written and change nothing. |
 
-When there is no encrypted database to check the pepper against (for example a new instance), the preview says so, and your answer to `Apply?` (or `--write`) decides. The old `--force` flag is still accepted and changes nothing.
+When there is no encrypted database to check the recovery key against (for example a new instance), the preview says so, and your answer to `Apply?` (or `--write`) decides. The old `--force` flag is still accepted and changes nothing.
 
 `rebuild-key` works as a second name for `restore-key`.
 
-Saved character archives are not covered. Archive bundles are encrypted with the passphrase, not the pepper, and only the **Encryption Passphrase** card (**Settings**, **Security** group) re-encrypts them. A bundle made under a passphrase you have since replaced still needs the old one.
+Saved character archives are not covered. Archive bundles are encrypted with the passphrase, not the recovery key, and only the **Encryption Passphrase** card (**Settings**, **Security** group) re-encrypts them. A bundle made under a passphrase you have since replaced still needs the old one.
 
 ## Where the command-line tool keeps the server
 
@@ -200,7 +200,7 @@ Each version gets its own folder inside. The tool keeps the version it just star
 
 **"The registered default instance ... could not be used".** The default's folder was moved or deleted, so the command used the standard location instead. Point the default at an instance that exists with `quilltap instances default <name>`, or clear it with `quilltap instances default --clear`. If you moved the folder, register the new path with `quilltap instances add <name> <path>`.
 
-**"Passphrase does not unlock this instance's .dbkey".** You typed the wrong passphrase, or the instance was changed since you last saved it. Try again, or use `restore-key` if you have the pepper.
+**"Passphrase does not unlock this instance's .dbkey".** You typed the wrong passphrase, or the instance was changed since you last saved it. Try again, or use `restore-key` if you have the recovery key.
 
 **"Does not require a passphrase".** The instance has no passphrase, so there is nothing to store. Skip the passphrase.
 
@@ -215,7 +215,7 @@ Characters with help tools enabled can navigate directly to this page:
 ## Related Pages
 
 - [Using the Command Line in Scripts](cli-scripting.md) — JSON output, exit statuses and long lists
-- [Database Protection](database-protection.md) — the passphrase, the key file and the pepper
+- [Database Protection](database-protection.md) — the passphrase, the key file and the recovery key
 - [Data Directory](data-directory.md) — what an instance folder holds
 - [Reading Logs from the Command Line](cli-logs.md) — read an instance's logs by name
 - [Shell Completion](cli-completion.md) — tab-complete instance names

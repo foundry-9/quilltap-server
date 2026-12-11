@@ -155,7 +155,7 @@ export function TemplateTools() {
           type="button"
           disabled={disabled}
           className={userClass}
-          title={`Replace ${literals.userCount} occurrences of {{user}} with a user-controlled character's name`}
+          title={`Replace ${literals.userCount} occurrences of {{user}} with the name of a character you play`}
           onClick={() => setShowReverseUser(true)}
         >
           <Icon name="refresh" className="w-4 h-4" />

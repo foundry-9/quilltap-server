@@ -69,7 +69,7 @@ The Console has no memory of its own and does not take part in a character's mem
 
 For the questions people ask most, the Console has ready-made lookups. You do not call them yourself. The Console picks the right one.
 
-- **lookup_character** gives a character's name, aliases, pronouns, core description, vault outline, groups, projects, wardrobe size, memory count and the chats they have been in.
+- **lookup_character** gives a character's name, aliases, pronouns, core description, vault outline (a vault is the document store Quilltap keeps for a character), groups, projects, wardrobe size, memory count and the chats they have been in.
 - **lookup_memories** searches characters' memories by meaning. You can limit it to one character, to memories about one person, or to a range of dates. Each result shows who holds the memory, when it happened and which conversation it came from.
 - **lookup_messages** searches the text of all conversations. It can be limited to one chat, to chats a character attended, or to a character's own lines. It can also count hits per conversation, which is the quickest way to answer "where did they talk about the airship?"
 - **read_messages** fetches the lines around a hit so the Console can confirm what was said.
@@ -87,7 +87,7 @@ Quilltap keeps its data in databases. The Console can read them directly, so you
 
 - **It can only read.** Any attempt to change, add or delete data is refused before it runs. Of the SQLite PRAGMA commands (the ones that describe a database's structure), only the inspection ones are allowed. Asking it to explore is safe.
 - **Some tables are off limits.** It cannot read the tables that hold your API keys, the account record or plugin settings. It can still see what columns those tables have.
-- **There are three databases**: the main database (characters, chats, messages, memories, profiles, projects), the LLM log (every model call with its tokens, cost and duration) and the document index (the document stores, plus the full text of every character, project and group vault). A single query reaches one database. For a question that spans databases, the Console carries a result from one query into the next.
+- **There are three databases**: the main database (characters, chats, messages, memories, profiles, projects), the LLM log (every model call with its tokens, cost and duration) and the document index (the document stores, plus the full text of every character's vault and every project and group store). A single query reaches one database. For a question that spans databases, the Console carries a result from one query into the next.
 - **Mistakes help it correct itself.** If it names a table or column that does not exist, the database replies with the real names and, if the table lives in another database, says which one.
 - **Document text.** In the document index, a view named `qt_documents` gives one row per file with its store, path and text.
 
@@ -129,7 +129,7 @@ With the Writing Assistant on, a bar of sources sits under the title bar. Click 
 
 - **Conversations.** Search by title. Each result shows its cast and when it was last active. Naming a conversation also adds the character vaults of everyone in it, shown as smaller chips under it. An archived character is listed but brings no vault.
 - **Projects.** Every document store linked to the project.
-- **Document stores.** Any store in the Scriptorium (see [The Scriptorium](scriptorium.md)).
+- **Document stores.** Any store in the Scriptorium (see [The Scriptorium](mount-points.md)).
 - **Quilltap General.** One checkbox.
 
 Each source is a chip with a cross to remove it. You can change the list at any time, even mid-conversation, and the change applies from the next answer. A source that has since been deleted appears struck through and can be removed. An empty list is allowed: the model then writes from its own knowledge.
@@ -161,7 +161,7 @@ While Brahma works on a question asked this way, a progress panel appears just a
 
 Consulted this way, Brahma keeps its database and document powers but has no continuity. Each question stands alone, with no memory of the scene or of any earlier question, and nothing is remembered afterward. It is told which conversation it was called from (the title only, not what was said), so "here" and "right now" make sense. A question like "What does Riya have equipped?" is answered from that conversation's current state.
 
-These powers are not given to everyone. `@Brahma` works for you, for your own user-controlled persona, and for characters you have given **system transparency** (see [Character System Transparency](character-system-transparency.md)). For anyone else, Brahma does not answer at all.
+These powers are not given to everyone. `@Brahma` works for you, for a character you play (some apps call this a persona), and for characters you have given **system transparency** (see [Character System Transparency](character-system-transparency.md)). For anyone else, Brahma does not answer at all.
 
 ## Settings for the Console
 
@@ -221,7 +221,7 @@ To take the user straight to the Console's settings (the turn cap and the engine
 - [Help Chat](help-chat.md) — The help character, by contrast
 - [The Rail and Its Menus](navigation.md) — Where the Console menu entry lives
 - [Connection Profiles](connection-profiles.md) — Set up the models the Console can use
-- [The Scriptorium](scriptorium.md) — The document stores the Console can read and write
+- [The Scriptorium](mount-points.md) — The document stores the Console can read and write
 - [Carina](carina.md) — Reaching the Console by name (`@Brahma`) from a Salon chat
 - [Project Settings](project-settings.md) — A project's own engine for `@Brahma`
 - [The Tabbed Workspace](tabbed-workspace.md) — Using the Console as a tab

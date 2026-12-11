@@ -86,7 +86,7 @@ In Storyteller mode, an **Invite by talkativeness** checkbox appears under the c
 Quilltap also pauses a chat for you in these cases:
 
 - A turn fails outright.
-- A chat with no human-controlled character reaches a turn limit (see [Multi-Character Chats](chat-multi-character.md)).
+- A chat with no character you play (some apps call this a persona) reaches a turn limit (see [Multi-Character Chats](chat-multi-character.md)).
 - The Courier is waiting for you to paste in a reply by hand (see [The Courier](the-courier.md)).
 
 In every case, the control shows **Manual**. Choose another position, or press **Resume** on the collapsed strip, to continue.
@@ -203,7 +203,7 @@ The Host, Prospero, the Lantern, Aurora, the Librarian, the Concierge, the Commo
 - **Amber dot**: things like a new backdrop, an updated portrait or outfit, a terminal opened or closed, or a character's model being changed.
 - **Hollow grey dot**: routine background notes.
 
-Characters whose **System Transparency** is off do not see these notices, though you always do. See [System Transparency](character-system-transparency.md). When a chat has no human-controlled character, the Host posts a one-time note suggesting you attach or create a user persona, because without one the memory system cannot record what characters learn about you.
+Characters whose **System Transparency** is off do not see these notices, though you always do. See [System Transparency](character-system-transparency.md). When a chat has no character you play, the Host posts a one-time note suggesting you add or create one, because without one the memory system cannot record what characters learn about you.
 
 ## The Other Drawers
 

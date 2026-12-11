@@ -64,7 +64,7 @@ By default you take part as yourself, with no character. The models then know no
 1. In the New Chat dialog, add that character to the cast, as you would any other.
 2. Open **Play As (Optional)** and choose the character.
 
-If you pick a character you play (one with **You play this character** turned on) while no one is set to **Play As**, it takes the **Play As** seat for you. With a **Play As** character already chosen, or in an autonomous room, it joins the cast as an AI-played character.
+If you pick a character you play (some apps call this a persona), one with **You play this character** turned on, while no one is set to **Play As**, it takes the **Play As** seat for you. With a **Play As** character already chosen, or in an autonomous room, it joins the cast as an AI-played character.
 
 If the AI character you chose has a default conversation partner, that partner is set to **Play As** for you. This happens whether you open the dialog from Home or with **Start Chat** on a character's page. See [Character Management](character-management.md).
 
@@ -186,7 +186,7 @@ To change a chat's scene after it has started, see "Changing the scene" below.
 Open **Conversations** and choose **Chats** to see your chats as cards. Chats hidden by Quick-hide (a hidden character tag, or **Dangerous Chats**) are not shown. A card shows the title, who is in it, the date, the project and tags, a message count and a memory count. Click a card to open the chat. Other badges on a card:
 
 - The memory badge deletes the chat's extracted memories and extracts them again when clicked.
-- The document badge shows whether the chat's searchable transcript is rendered and indexed. Click it to render it again. See [The Scriptorium](scriptorium.md).
+- The document badge shows whether the chat's searchable transcript is rendered and indexed. Click it to render it again. See [Conversation Records and Search](scriptorium.md).
 - A Concierge mark appears if the chat is not Moderated.
 - **Autonomous** marks an autonomous room.
 - A link button copies a direct link to the chat.
@@ -272,7 +272,7 @@ Quilltap then:
 
 The old chat is not deleted. The new chat becomes the main thread.
 
-You can also turn the chat into an autonomous room here. Remove your own character, turn on the autonomous controls, and press **Continue**. An autonomous room needs at least two LLM-controlled characters and no human-controlled one, and the dialog checks this.
+You can also turn the chat into an autonomous room here. Remove the character you play, turn on the autonomous controls, and press **Continue**. An autonomous room needs at least two LLM-controlled characters and no character you play, and the dialog checks this.
 
 ## Merging another conversation in
 

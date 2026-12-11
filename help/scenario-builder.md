@@ -40,7 +40,7 @@ In an open chat, the Host is also given the chat's current scene and its running
 
 **In-world places** are researched only in your document stores, and only the ones this cast could see:
 
-- the vaults of the characters in the chat, including your own persona,
+- the vaults of the characters in the chat (the document store Quilltap keeps for each character), including a character you play (some apps call this a persona),
 - the stores of the groups those characters belong to,
 - the chosen project's stores,
 - Quilltap General.

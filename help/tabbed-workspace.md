@@ -84,7 +84,7 @@ When a character uses `doc_focus` to point out a passage, it knows which of your
 
 You can edit a document with no chat attached.
 
-1. Open **Library** and choose **Open Document…**. The same **Open Document** dialog as in the chat toolbar appears. With no chat to limit it, it searches everywhere: every character vault, every document store, Quilltap General, and your recent documents from all chats.
+1. Open **Library** and choose **Open Document…**. The same **Open Document** dialog as in the chat toolbar appears. With no chat to limit it, it searches everywhere: every character vault (the document store Quilltap keeps for each character), every document store, Quilltap General, and your recent documents from all chats.
 2. Choose a document, or start a new blank one.
 3. It opens as a standalone document tab.
 

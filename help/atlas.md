@@ -24,7 +24,7 @@ Every entry is filed on one of four shelves. You choose the shelf from the dropd
 
 | Shelf | Who is told about it |
 |---|---|
-| A character's vault | That character only |
+| A character's vault (the document store Quilltap keeps for that character) | That character only |
 | A group | Every member of the group |
 | A project | Every character in a chat of that project |
 | Quilltap General | Every character in every chat |
@@ -111,7 +111,7 @@ Entries are listed alphabetically, ignoring capitals and a leading "The", so "Th
 
 ## Files and backups
 
-- Entries are ordinary Markdown files in an `Atlas/` folder of the shelf's [document store](scriptorium.md). The fields are in the frontmatter and the knowledge is the body. You can edit one in Document Mode, and the browser, the next turn and the chips all see the change at once. A file in `Atlas/` with no `id` in its frontmatter is treated as your own note and left alone.
+- Entries are ordinary Markdown files in an `Atlas/` folder of the shelf's [document store](mount-points.md). The fields are in the frontmatter and the knowledge is the body. You can edit one in Document Mode, and the browser, the next turn and the chips all see the change at once. A file in `Atlas/` with no `id` in its frontmatter is treated as your own note and left alone.
 - `Atlas/` in a character's vault is a private folder. It is hidden from the character's own document tools, as `Wardrobe/` and `Inventory/` are.
 - A character's own Atlas entries are not kept when the character is archived.
 - Entries are included in backups and `.qtap` exports as ordinary store documents.
@@ -144,4 +144,4 @@ Characters with help tools enabled can navigate directly to this page:
 - [Story Backgrounds](story-backgrounds.md) — how the Lantern paints, and what it consults
 - [The Inventory](inventory.md) — what a character carries, as opposed to what the world contains
 - [The Wardrobe](wardrobe.md) — where a character's clothing is kept, including designing an outfit from a written brief
-- [The Scriptorium](scriptorium.md) — where the `Atlas/` folders live as files
+- [The Scriptorium](mount-points.md) — where the `Atlas/` folders live as files

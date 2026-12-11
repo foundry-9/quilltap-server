@@ -6,7 +6,7 @@ url: /scriptorium
 
 > **[Open this page in Quilltap](/scriptorium)**
 
-A document store is a shelf of files that Quilltap indexes so your characters can find and read them. You can point Quilltap at a folder on your computer (for example, a folder of notes or an Obsidian vault), or you can keep the files inside Quilltap itself. Quilltap splits each text document into pieces, creates an embedding for each piece, and makes the pieces searchable next to your characters' memories and past conversations. An embedding is a list of numbers that captures what a passage means, so a search can match ideas and not only exact words.
+A document store is a collection of files that Quilltap indexes so your characters can find and read them. You can point Quilltap at a folder on your computer (for example, a folder of notes or an Obsidian vault), or you can keep the files inside Quilltap itself. Quilltap splits each text document into pieces, creates an embedding for each piece, and makes the pieces searchable next to your characters' memories and past conversations. An embedding is a list of numbers that captures what a passage means, so a search can match ideas and not only exact words.
 
 The Scriptorium is the screen that manages all of your stores. To open it, open **Library** and choose **The Scriptorium**. Quilltap also creates some stores for itself: one for each character (the character's vault), one for each project's files, and a general store called Quilltap General.
 
@@ -237,7 +237,7 @@ Every project also has its own file store named `Project Files: <project name>`.
 
 ## How characters search your stores
 
-Characters search stores with the `search` tool, which looks at stores they can reach and returns results next to memories and past conversations. Each result names the file, the store and, if the document uses headings, the heading it sits under. A character can limit a search to documents only. See [The Scriptorium: Conversations and Search](scriptorium.md) for the options.
+Characters search stores with the `search` tool, which looks at stores they can reach and returns results next to memories and past conversations. Each result names the file, the store and, if the document uses headings, the heading it sits under. A character can limit a search to documents only. See [Conversation Records and Search](scriptorium.md) for the options.
 
 ## Per-document rules for characters
 
@@ -320,7 +320,7 @@ Characters with help tools enabled can navigate directly to this page:
 
 ## Related Pages
 
-- [The Scriptorium: Conversations and Search](scriptorium.md) — conversation records, the search tool and Document Mode
+- [Conversation Records and Search](scriptorium.md) — conversation records, the search tool and Document Mode
 - [Shared Character Vaults](shared-character-vaults.md) — letting characters read each other's vaults
 - [Document Editing Tools](document-editing-tools.md) — the `doc_*` tools characters use on stores
 - [Embedding Profiles](embedding-profiles.md) — how text is turned into searchable embeddings

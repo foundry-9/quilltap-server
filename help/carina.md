@@ -112,7 +112,7 @@ A Carina line opens when either side is an answerer.
 - If the one being asked is an answerer, anyone can ask them.
 - If the one asking is an answerer (a character with the setting turned on), they can ask any character, even one that is not an answerer.
 - If neither is an answerer, the line stays closed and your `@Name` line is treated as ordinary text, or the tool returns an error.
-- **You** are an exception. When you type `@Name` yourself, the line always opens, to any character, whether or not your persona or the character has the setting on.
+- **You** are an exception. When you type `@Name` yourself, the line always opens, to any character, whether or not a character you play (some apps call this a persona) or the character you address has the setting on.
 
 If two characters share a name, an answerer is preferred. Otherwise the oldest matching character is used.
 
@@ -129,7 +129,7 @@ If two characters share a name, an answerer is preferred. Otherwise the oldest m
 - **It is not on any roster.** It is not in Aurora and not in a participant list.
 - **It has the Console's full powers**, including read-only database queries and access to your document stores.
 - **Its model is your choice.** In Settings, under **Games & Tools**, open the **Brahma Console** card and set **Engine for @Brahma in the Salon**. A project can override this with the **Inline Brahma Engine** setting on its **Model Behavior** card.
-- **Not everyone can ask it.** The line opens for you, for your own user-controlled persona, and for characters with **system transparency**. For anyone else, it behaves as if no such answerer exists.
+- **Not everyone can ask it.** The line opens for you, for a character you play, and for characters with **system transparency**. For anyone else, it behaves as if no such answerer exists.
 - **Limited turns.** In a turn restricted to looking things up (a Storyteller turn, or a capped turn in an autonomous room), asking Brahma is refused. Other answerers work under the same limit as the turn that asked.
 - **Your character wins.** If you have a character named "Brahma", `@Brahma` goes to your character.
 

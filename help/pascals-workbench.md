@@ -27,7 +27,7 @@ Use **Search by name, title, or description…** to filter, and tick **Group by 
 
 Each card shows the tool's title, its name, its description and a row of badges:
 
-- The store it lives in, plus what that store is attached to (a project, a group, a character's vault, the General store, or nothing).
+- The store it lives in, plus what that store is attached to (a project, a group, a character's vault (the document store Quilltap keeps for that character), Quilltap General, or nothing).
 - **disabled**, **gated**, **whisper**, **oracle**, and **✦ N phrases** (it listens for trigger phrases). A small hand icon next to the title means the tool holds each roll for you.
 - The roll type (**range**, **dice** or **object dice**), the number of parameters and outcomes.
 - **read** or **write**, the tool's effect. A tool that only rolls and announces is a read. A tool with any side effect (a value written, an outfit changed, an object picked up, a log line) is a write. In [Storyteller Mode](storyteller-mode.md) a character must bid Lookup to run a read tool and Act to run a write tool.
@@ -211,5 +211,5 @@ Characters with help tools enabled can navigate directly to the Workbench:
 - [The Inventory](inventory.md) — the objects that characters carry
 - [Wardrobe](wardrobe.md) — the garments that outfit effects change
 - [The Log](the-log.md) — where a log-line effect writes
-- [The Scriptorium](scriptorium.md) — the document stores that hold the `Tools/` folders
+- [The Scriptorium](mount-points.md) — the document stores that hold the `Tools/` folders
 - [Storyteller Mode](storyteller-mode.md) — how read and write effects limit what characters may run

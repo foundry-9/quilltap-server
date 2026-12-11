@@ -46,7 +46,7 @@ If every other active character has already passed since the last real remark, t
 
 ## The Skip button
 
-When the composer will send your words as a character (your own character, or one you have taken over by impersonating), a banner appears above it with a **Skip** button. It shows whenever you could speak, not only when it is your turn. The banner reads one of these:
+When the composer will send your words as a character you play (some apps call this a persona), or as one you have taken over by impersonating, a banner appears above it with a **Skip** button. It shows whenever you could speak, not only when it is your turn. The banner reads one of these:
 
 - "*Name*'s turn — type as them, or skip to let someone else respond." (It is that character's turn.)
 - "Speaking as *Name* — type, or skip to let someone else take the floor." (Between turns.)

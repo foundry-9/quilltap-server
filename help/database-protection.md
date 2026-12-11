@@ -24,7 +24,7 @@ What this means for you:
 
 ## The key file and the key
 
-The encryption key (called the "pepper" on the setup screen) is a 44-character string. Quilltap generates it the first time you run it and shows it to you exactly once, on the **Setup Complete** screen, with a **Copy** button. Write it down and keep it somewhere that is not this computer.
+The encryption key, which the setup screen calls your recovery key, is a 44-character string. Quilltap generates it the first time you run it and shows it to you exactly once, on the **Setup Complete** screen, with a **Copy** button. Write it down and keep it somewhere that is not this computer.
 
 The key is also stored on disk in a file named `quilltap.dbkey`, in the `data/` folder of your data directory. For example, on macOS it is `~/Library/Application Support/Quilltap/data/quilltap.dbkey`. Things to know:
 
@@ -54,7 +54,7 @@ If you have archived characters (characters packed into encrypted bundles), thei
 
 ## If you lose the key file or forget the passphrase
 
-If you kept the key from setup, you lose nothing. The `.dbkey` file only holds the key inside a passphrase-protected wrapper, so a new one can be built from the key itself.
+If you kept the recovery key from setup, you lose nothing. The `.dbkey` file only holds the key inside a passphrase-protected wrapper, so a new one can be built from the key itself.
 
 1. Stop Quilltap. The command refuses to run while the server is running.
 2. In a terminal, run the command below (replace `Friday` with your instance name):
@@ -63,7 +63,7 @@ If you kept the key from setup, you lose nothing. The `.dbkey` file only holds t
    npx quilltap instances restore-key Friday
    ```
 
-3. Paste the key at the hidden prompt. You can also set the `ENCRYPTION_MASTER_PEPPER` environment variable first.
+3. Paste the recovery key at the hidden prompt. You can also set the `ENCRYPTION_MASTER_PEPPER` environment variable first.
 4. Enter a new passphrase to protect the rebuilt file, or leave it blank for none.
 
 Before it writes anything, the command tries your key on every encrypted database it finds and lists which ones open. If a database does not open, the command stops. This is deliberate: a key file holding the wrong key is worse than none, because Quilltap would report your healthy database as corrupt. An existing key file is set aside as `quilltap.dbkey.bak-<timestamp>`.

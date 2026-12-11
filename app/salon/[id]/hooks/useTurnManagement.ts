@@ -138,7 +138,7 @@ export function useTurnManagement(
 
     // Safety check: Only LLM-controlled characters can be nudged for AI response
     if (participantBase?.controlledBy === 'user') {
-      showErrorToast('User-controlled characters cannot be nudged for AI response. Use Queue instead.')
+      showErrorToast('A character you play cannot be nudged for an AI response. Use Queue instead.')
       return
     }
 

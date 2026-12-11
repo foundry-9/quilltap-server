@@ -57,7 +57,7 @@ The same advice applies to the Default Character Aesthetic, with its lines descr
 
 To remove an instruction, clear the field and save. Changes apply to pictures made afterward, not to pictures that already exist.
 
-Each field is stored as a file in your **Quilltap General** document store: `lantern-aesthetics.md` for the scene and `aurora-aesthetics.md` for people, both in the top-level folder. You can create or edit those files in [the Scriptorium](scriptorium.md) instead, and they work the same way. Quilltap General is the document store that exists in every Quilltap instance and is shared by all chats.
+Each field is stored as a file in your **Quilltap General** document store: `lantern-aesthetics.md` for the scene and `aurora-aesthetics.md` for people, both in the top-level folder. You can create or edit those files in [the Scriptorium](mount-points.md) instead, and they work the same way. Quilltap General is the document store that exists in every Quilltap instance and is shared by all chats.
 
 ## Per-project overrides
 
@@ -119,6 +119,6 @@ Characters with help tools enabled can navigate directly to this page:
 
 - [Story Backgrounds](story-backgrounds.md) — the backgrounds these styles shape
 - [Image Generation Profiles](image-generation-profiles.md) — choosing the image model
-- [The Scriptorium](scriptorium.md) — editing the style files directly
+- [The Scriptorium](mount-points.md) — editing the style files directly
 - [Wardrobe Images](wardrobe-images.md) — pictures of garments and outfits
 - [Character Editing](character-editing.md) — the character page, including the Appearance section

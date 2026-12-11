@@ -23,7 +23,7 @@ If there is any chance you will want something back, save it first.
 Delete All Data removes:
 
 - All chats and messages, and chat settings.
-- All characters, including their vaults, images and memories.
+- All characters, including their vaults (the document store Quilltap keeps for each character), images and memories.
 - All memories.
 - All uploaded files, images and folders.
 - Projects, tags, groups, and your own prompt templates and roleplay templates.

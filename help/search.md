@@ -38,7 +38,7 @@ The other keyboard shortcuts in Quilltap are listed in [Keyboard Shortcuts](keyb
 | **Messages** | The words of messages you and your characters wrote, in any chat. |
 | **Memories** | The summaries of memories in every character's Commonplace Book (long-term memory). |
 
-Search is not case-sensitive: "alice" finds "Alice". It matches words and phrases you type, not meanings. It finds "manifesto" but not "declaration of principles". Searching by meaning is something your characters do with their own tools; see [The Scriptorium](scriptorium.md).
+Search is not case-sensitive: "alice" finds "Alice". It matches words and phrases you type, not meanings. It finds "manifesto" but not "declaration of principles". Searching by meaning is something your characters do with their own tools; see [Conversation Records and Search](scriptorium.md).
 
 ## Read the results
 
@@ -100,7 +100,7 @@ Clicking a **Document** result opens it in Document Mode. Where it opens depends
 
 - Only documents in enabled document stores are searched, and only ones that can be opened and edited: Markdown, plain text, JSON and JSONL. PDFs, Word files, photographs and other binary files are not searched.
 - A new file's text may not be searchable for a moment while it is being read.
-- Character vaults are searched, but archived characters' vaults are not.
+- Character vaults (the document store Quilltap keeps for each character) are searched, but archived characters' vaults are not.
 - Documents marked as hidden from characters (`character_read: false` in the file's frontmatter) are still found by you.
 - Up to 100 document matches are returned.
 
@@ -153,7 +153,8 @@ Characters with help tools enabled can navigate directly to this page:
 
 ## Related Pages
 
-- [The Scriptorium](scriptorium.md) — document stores and searching by meaning
+- [Conversation Records and Search](scriptorium.md) — conversation records and searching by meaning
+- [The Scriptorium: Document Stores](mount-points.md) — document stores
 - [Tags](tags.md) — organizing and hiding characters with tags
 - [Quick-Hide](quick-hide.md) — hiding tagged content
 - [File Search Preview](file-search-preview.md) — searching files in the Files screen

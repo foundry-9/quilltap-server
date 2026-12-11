@@ -108,7 +108,7 @@ export default function ImageModal({
     saveToAlbum(characterId, characterName || 'character', 'character gallery')
 
   const handleSaveToUserCharacterGallery = () =>
-    saveToAlbum(userCharacterId, userCharacterName || 'user character', 'user character gallery')
+    saveToAlbum(userCharacterId, userCharacterName || 'your character', 'user character gallery')
 
   const handleDelete = async () => {
     if (!fileId) return
@@ -180,7 +180,7 @@ export default function ImageModal({
             }}
             disabled={isTagging}
             className="p-2 qt-bg-overlay-btn hover:qt-bg-overlay-btn rounded-full qt-text-overlay transition-colors disabled:opacity-50"
-            title={`Save to ${userCharacterName || 'user character'}'s photo album`}
+            title={`Save to ${userCharacterName || 'your character'}'s photo album`}
           >
             <Icon name="user" className="w-6 h-6" />
           </button>

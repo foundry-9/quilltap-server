@@ -39,7 +39,7 @@ const KIND_DISPLAY_OVERRIDES: Record<string, string> = {
   'blob-written-by-character': 'asset added by character',
   'silent-mode-enter': 'silent mode (entering)',
   'silent-mode-exit': 'silent mode (leaving)',
-  'user-character': 'user character',
+  'user-character': 'character you play',
   'character-image': 'character image',
   'join-scenario': 'join scenario',
   'status-change': 'status change',

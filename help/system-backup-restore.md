@@ -14,11 +14,11 @@ To find it, go to **Settings**, open the **Data & Maintenance** group, and use t
 
 A full backup includes:
 
-- Characters and everything attached to them, including character vaults, wardrobe items, per-character plugin data and character groups with their members.
+- Characters and everything attached to them, including character vaults (the document store Quilltap keeps for each character), wardrobe items, per-character plugin data and character groups with their members.
 - All chats and messages, annotations, Informs and Document Mode panes.
 - Memories (a character's long-term memory) with their search data.
 - Every uploaded file and folder.
-- Projects, and your document stores in the Scriptorium (the mount points, folders, files, document text, and attached images and PDFs).
+- Projects, and your document stores in the Scriptorium (the stores themselves, their folders, files, document text, and attached images and PDFs).
 - Connection, image and embedding profiles, with the API keys left out (see below).
 - Chat and display settings, text replacement rules, plugin settings and your instance-wide settings.
 - Your own prompt templates, roleplay templates and tags.

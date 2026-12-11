@@ -231,7 +231,7 @@ export default function StandaloneGenerateImageDialog({
             ref={promptRef}
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
-            placeholder="Describe the image you want to generate. Use {{placeholders}} for characters and personas.&#10;&#10;Examples:&#10;- {{me}} in a forest clearing at sunset&#10;- {{Alice}} and {{me}} having coffee together&#10;- A serene mountain landscape"
+            placeholder="Describe the image you want to generate. Use {{placeholders}} for characters, the ones you play included.&#10;&#10;Examples:&#10;- {{me}} in a forest clearing at sunset&#10;- {{Alice}} and {{me}} having coffee together&#10;- A serene mountain landscape"
             className="qt-textarea h-64"
             disabled={isGenerating}
           />

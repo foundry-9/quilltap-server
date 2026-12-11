@@ -39,7 +39,7 @@ At any age, Quilltap keeps your messages, attachments, memories, conversation su
 
 Semantic search (finding a conversation by meaning rather than exact words) relies on embeddings, which are lists of numbers describing each part of a conversation. They are small, so Quilltap keeps them for every chat, however old. Searching your whole history works the same for last year's chat as for this morning's, with nothing to re-index.
 
-If a conversation seems to be missing from search results, for example after an interrupted render or an embedding provider outage, you can rebuild its index. In the Salon's chat list, each chat card has a Scriptorium badge. Click it to re-render and re-index that chat. Its tooltip tells you whether the chat is transcribed and indexed.
+If a conversation seems to be missing from search results, for example after an interrupted render or an embedding provider outage, you can rebuild its index. In the Salon's chat list, each chat card has a search index badge. Click it to re-render and re-index that chat. Its tooltip tells you whether the chat is transcribed and indexed.
 
 ## Other things Quilltap tidies automatically
 
@@ -69,7 +69,7 @@ Independently of this setting, Quilltap stores three kinds of bulky data more co
 
 - **Images added to a document store** are re-encoded to a sensible size when they are filed. The dimensions are unchanged. Images in a `.qtap` import are restored exactly as packed.
 - **The record of prompts and replies** shown in the LLM log viewer is compressed. It reads back identically.
-- **The rendered conversation transcripts** the Scriptorium keeps for searching are compressed too.
+- **The rendered conversation transcripts** Quilltap keeps for searching are compressed too.
 
 These savings are freed inside the database files, so run the compaction above to see the space come back.
 
@@ -97,6 +97,6 @@ Characters with help tools enabled can navigate directly to this setting:
 
 - [Chat Settings](chat-settings.md) — the rest of the chat-wide defaults
 - [Memory Maintenance](memory-maintenance.md) — the Commonplace Book's own tidying
-- [The Scriptorium](scriptorium.md) — semantic search over documents and conversations
+- [Conversation Records and Search](scriptorium.md) — semantic search over documents and conversations
 - [Data Directory](data-directory.md) — where the database files live
 - [The Log](the-log.md) — the characters' shared book and how long it keeps its lines

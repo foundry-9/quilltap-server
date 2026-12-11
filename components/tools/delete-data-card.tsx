@@ -150,7 +150,7 @@ export function DeleteDataCard() {
               Delete All Data
             </h2>
             <p className="qt-text-small">
-              Permanently delete all your data including characters, personas, chats, files, API keys, and saved backup files. This action cannot be undone. The database safety copies in the instance&apos;s data/backups folder are left where they are; remove that folder by hand if nothing at all should remain.
+              Permanently delete all your data including characters (the ones you play among them), chats, files, API keys, and saved backup files. This action cannot be undone. The database safety copies in the instance&apos;s data/backups folder are left where they are; remove that folder by hand if nothing at all should remain.
             </p>
           </div>
           <div className="flex-shrink-0 qt-text-destructive">
