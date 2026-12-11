@@ -6,6 +6,14 @@
 
 > **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
 
+#### Typed API responses: memories (S9.P8, part 2)
+
+- Changed: `GET /api/v1/system/api-schema` and the API.md reference name a response type for three more operations: `GET /api/v1/memories` (`MemoryListResponse`, one of three answers by `characterId`, `chatId` or `messageId`), `POST /api/v1/memories?action=search` (`MemorySearchResponse`) and `PUT /api/v1/memories/[id]` (`MemoryUpdatedResponse`). Nothing any route sends changed.
+- Internal: new `lib/api/contract/responses/memories.ts`. The three handlers build their bodies as those types; the Salon's chat memory count (two sites) and the Commonplace Book list read them as those types.
+- Left untyped by the owner's ruling, because their bodies carry report types `lib/memory/` owns: `POST ?action=maintain`, `GET ?action=maintenance-status`, `POST ?action=repair` and `POST ?action=anchor-gate-probe`. All four are called by the CLI.
+- Fixed: `quilltap memories search` and `quilltap stores sync` read a server refusal through `errorSentence`, like the rest of the CLI since S9.P7, so a validation failure shows what was wrong instead of "Validation error".
+- Docs: §9 of `docs/developer/features/refactor-4-17-api-contract.md`; the API.md region.
+
 #### The runtime-role module (S10.P3)
 
 - Internal: new `lib/process/runtime.ts` (core layer, no imports) answers which process code is running in: `isJobChild()`, `hasParentChannel()`, `isJobChildWithParent()`, `runtimeRole()`, and `jobChildEnvironment()` for the fork. Each reads at the call. The 68 lines in 51 files that read `QUILLTAP_JOB_CHILD`, set it as a key or tested `typeof process.send` now call it, and the 11 private `isJobChild()` copies are gone. The two that also required `process.send` (the agent-run and activity mirrors) use `isJobChildWithParent()`; the realtime bus still fixes its answer at module load. `processor-host.ts` forks the child with `{ ...process.env, ...jobChildEnvironment() }`. No behavior change.

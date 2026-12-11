@@ -4,6 +4,7 @@ import { useCallback, useRef, useState } from 'react'
 import { useRealtimeTopic } from '@/hooks/useRealtime'
 import { isProvisionalMessage, reconcileTranscript } from './transcript-reconcile'
 import type { Chat, Message } from '../types'
+import type { ChatMemoryCountResponse } from '@/lib/api/contract/responses/memories'
 
 export interface SwipeState {
   current: number
@@ -335,7 +336,7 @@ export function useChatData(chatId: string) {
       // back the stale count on the very refetch meant to correct it.
       const res = await fetch(`/api/v1/memories?chatId=${chatId}`, { cache: 'no-store' })
       if (res.ok) {
-        const data = await res.json()
+        const data = (await res.json()) as ChatMemoryCountResponse
         setChatMemoryCount(data.memoryCount || 0)
       }
     } catch (err) {

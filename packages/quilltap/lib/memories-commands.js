@@ -17,7 +17,7 @@ const {
   memoryColumns,
 } = require('./graph-integrity');
 const { cmdMaintain } = require('./memories-maintain-command');
-const { LONG_TIMEOUT_MS } = require('./cli/server-client');
+const { LONG_TIMEOUT_MS, errorSentence } = require('./cli/server-client');
 const { palette, colourEnabled } = require('./cli/colour');
 const { parseTimeArg } = require('./cli/time');
 const { out, result, makePage, listBounds } = require('./cli/output');
@@ -626,20 +626,21 @@ async function cmdSemanticGrep(flags, query) {
     const details = { status: res.status, response: payload };
     // An embedding failure (a dimension mismatch, no provider) comes back as
     // a 400 but is no mistake in the command line: exit 1, as `docs` does.
+    const sentence = errorSentence(payload);
     const code = payload && typeof payload.code === 'string' ? payload.code : '';
-    if (payload && payload.error && /dimension/i.test(payload.error)) {
-      throw new CliError('ERROR', payload.error, {
+    if (sentence && /dimension/i.test(sentence)) {
+      throw new CliError('ERROR', sentence, {
         hint: 'Re-apply the embedding profile, or switch the active profile back to one that matches the corpus.',
         details,
       });
     }
     if (code.startsWith('EMBEDDING_')) {
-      throw new CliError('ERROR', payload.error || code, {
+      throw new CliError('ERROR', sentence || code, {
         hint: 'Configure an embedding provider in /settings (Embeddings tab) and try again.',
         details,
       });
     }
-    const msg = (payload && payload.error) || `HTTP ${res.status}`;
+    const msg = sentence || `HTTP ${res.status}`;
     throw new CliError(codeForHttpStatus(res.status), msg, { details });
   }
 

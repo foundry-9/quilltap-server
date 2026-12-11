@@ -500,7 +500,7 @@ The first thirteen landed. `responses/characters.ts` holds `CharacterListRespons
 
 Departures and why:
 
-- **Three operations wait.** `GET /chats/[id]`, `GET /chats/[id]/custom-tools` and `recall-replay` meet the rule, but their bodies are built from types the data layer cannot import: the transcript projection's message shape (inferred in `lib/chat/transcript-projection.ts`, with `PhotoLinkSummary` from `lib/photos`), `InheritedChatSettings` and its value table (`lib/settings/chat-ladder.ts`), the custom-tool definition, vocabulary and roster types (`lib/pascal/`), and `MemorySearchExtraction` and `RecallTrace` (`lib/memory/recall/`). Typing them means moving those types down, into the contract or `lib/schemas/`, with the domain modules importing them back; that is a ruling about who owns memory, Pascal and settings types, not a move of response types, so it is left for one. The chat detail would also retype the Salon's `Chat` state (`app/salon/[id]/types.ts`).
+- **Three operations wait.** `GET /chats/[id]`, `GET /chats/[id]/custom-tools` and `recall-replay` meet the rule, but their bodies are built from types the data layer cannot import: the transcript projection's message shape (inferred in `lib/chat/transcript-projection.ts`, with `PhotoLinkSummary` from `lib/photos`), `InheritedChatSettings` and its value table (`lib/settings/chat-ladder.ts`), the custom-tool definition, vocabulary and roster types (`lib/pascal/`), and `MemorySearchExtraction` and `RecallTrace` (`lib/memory/recall/`). Typing them means moving those types down, into the contract or `lib/schemas/`, with the domain modules importing them back; that is a ruling about who owns memory, Pascal and settings types, not a move of response types, so it is left for one. The chat detail would also retype the Salon's `Chat` state (`app/salon/[id]/types.ts`). The three are left untyped by the owner's ruling (2026-12-11, §8), with the reason above.
 - **A client's own type stays where it is an input, not a copy.** `SalonChatShape` (the Salon card transform's parameter, which a test builds), the Aurora page's `Character` model and the New Chat `Character` (both built by tests) are kept; each is now satisfied by the server's type at the fetch site, and its fields were corrected where the server sends something else. `useCharactersList<C>` keeps its row parameter but refuses one that requires a field the list does not send (`C extends ListedAs<C>`). Of its 19 callers, AuroraView now reads `CharacterListRow`, New Chat and Add Character had their rows corrected (below), and the other 16 pass unchanged.
 - **The detail cache's optimistic patch is cast.** The Aurora autosave lays a page-shaped patch (a physical description without the id the server mints) over the cached server body until the refetch; the cast is at that one line.
 - **Pure response copies are gone:** `CharacterResponse` in `useCharacter.ts` and in `MetadataCard.tsx`, `CharacterPronounsResponse`, AuroraView's `Character`, the Brahma Console's `ChatRow`, Merge Conversation's `MergeChatRow` and `MergeChatParticipant`, and the inline casts at the create, prompt, archive and rehydrate sites.
@@ -515,3 +515,32 @@ Client and server differences found (the types now say what the server sends; no
 - Found, not fixed: the character optimizer reads `characterData.character ?? characterData.data ?? characterData` from `GET /characters/[id]`; the server never sends `data` or a bare character, so the fallbacks are dead. The site is left untyped rather than change it. AuroraView's list updater writes `{ characters }` back to the cache, dropping `count` (nothing reads it). The Scenario Builder's save reads one inline union over four endpoints and is left as it is.
 
 Tests: new `__tests__/unit/lib/api/contract/responses.test.ts` (every named response is a type exported under that name from the folder; `ResponseTypes` keys each type under its own name; no file in `app/`, `components/`, `hooks/`, `lib/`, `packages/`, `plugins/`, `scripts/` or `types/` outside the folder declares a type of a response name; a planted second declaration is caught). `__tests__/unit/api/system-api-schema.test.ts` checks each operation's `response` against its registry entry instead of `null` (the one expected edit). No other test changed; `typecheck:tests` stays at its baseline.
+
+### Phase 8 (S9.P8), part 2, 2026-12-11
+
+The memories batch. Counts rerun on 2026-12-11 for `/api/v1/memories…`, by part 1's method (a URL held in a constant counts once for each verb it is sent with; the settings cards' shared hook reads and writes each config action at one site). The CLI calls six operations: `POST ?action=search`, `maintain`, `repair` and `anchor-gate-probe`, `GET ?action=maintenance-status`, and `PUT /memories/[id]`. Seven qualify:
+
+| Operation | CLI | Client sites |
+|---|---|---|
+| `GET /memories` | | 3 (the Commonplace Book list by `characterId`; the Salon's chat count by `chatId` in `useChatData` and `useMemoryActions`) |
+| `POST /memories?action=search` | yes | 0 |
+| `POST /memories?action=maintain` | yes | 1 (the maintenance dialog) |
+| `GET /memories?action=maintenance-status` | yes | 1 (the maintenance ledger) |
+| `POST /memories?action=repair` | yes | 0 |
+| `POST /memories?action=anchor-gate-probe` | yes | 0 |
+| `PUT /memories/[id]` | yes | 1 (the memory editor) |
+
+Every other operation has two sites or fewer: two for `GET ?action=backfill-embeddings` and `GET ?action=character-memory-counts`; one each for the rest (`POST /memories`, `GET` and `DELETE /memories/[id]`, `DELETE /memories`, each config action's read and write, `regenerate-all`, the backfill start). None serves bytes or a stream.
+
+Typed (three): `GET /memories` names `MemoryListResponse`, the union of `MemoryCharacterListResponse` (`memories` as `MemoryWithTagDetails`, `count`, `totalCount`), `ChatMemoryCountResponse` and `MessageMemoriesResponse`, one per query parameter, each built by its own branch as its member; `POST ?action=search` names `MemorySearchResponse` (rows `MemorySearchRow`: the memory, `score`, `usedEmbedding`, `tagDetails`); `PUT /memories/[id]` names `MemoryUpdatedResponse` (`{ memory }`). All are `Memory` and `Tag` from `lib/schemas/` plus what the handler adds. The five bodies moved from `NextResponse.json` to `successResponse<T>`, which sends the same bytes. Client sites: the Commonplace Book list reads `apiFetch<MemoryCharacterListResponse>`; `useChatData` and `useMemoryActions` cast the parsed count to `ChatMemoryCountResponse`. The registry now names 31 operations and 27 types.
+
+Left untyped by the owner's ruling (§8), with the reason: `maintain` (its dry run answers `MaintenanceReport`, `lib/memory/maintenance/types.ts`), `maintenance-status` (`LedgerStatus`, `lib/memory/maintenance/ledger.ts`), `repair` (`MemoryGraphRepairReport`, `lib/memory/repair.ts`) and `anchor-gate-probe` (`AnchorGateProbeResult`, `lib/memory/anchor-gate-probe.ts`). Each is a report type `lib/memory/` owns, not a `lib/schemas/` entity; describing it in the contract would be a second declaration of it. Their client sites keep their own types.
+
+Departures and why:
+
+- **One name for a three-way answer.** `GET /memories` answers a different body for each of its three query parameters; `response` names the union, and each client reads the member for the parameter it sends.
+- **Component types kept.** The Commonplace Book list's `Memory` is also the card's, the editor's and the digest view's input; it is kept, and the server's row satisfies it at the fetch. The memory editor sends one request to `POST /memories` (untyped, one site) or `PUT /memories/[id]` and reads one inline type over both answers, so it is left as it is.
+
+Client and server differences found: none. Every client reads only fields the server sends. Found, not fixed: the CLI's `memories search` reads a refusal's `error` directly rather than through `errorSentence` (S9.P7's reader); for a body that fails the route's validation it would show the label "Validation error" instead of the field sentence.
+
+Tests: no new test; `responses.test.ts` covers the three new names. No test was edited.

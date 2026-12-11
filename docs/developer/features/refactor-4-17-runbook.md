@@ -311,7 +311,7 @@ Neutral work that the ratchet from S10.P2 has kept from growing. S10.P11 follows
 | Row | Phase | Needs | Flags | Closes | Done |
 |---|---|---|---|---|---|
 | S9.P7 | One shape for error bodies | S9.P3 | B | | 2026-12-11 |
-| S9.P8 | Typed responses, a resource at a time *(parts)* | S9.P5 | n | | 2026-12-11 (part 1: infrastructure, profiles, characters, chat list) |
+| S9.P8 | Typed responses, a resource at a time *(parts)* | S9.P5 | n | | 2026-12-11 (part 1: infrastructure, profiles, characters, chat list; part 2: memories) |
 | S10.P3 | The runtime-role module | S10.P1, S10.P2 | n | | 2026-12-11 |
 | S10.P4 | Process-wide state through `processSingleton` | S10.P2, S11.P3, S11.P4 | n | | |
 | S10.P5 | The logger's level module and two renames | S10.P3 | n | | |
@@ -479,6 +479,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-11 — S9.P8 part 2 landed (memories): of the seven operations the rule picks, three are typed (`GET /memories` as a union of its three answers, `?action=search`, `PUT /memories/[id]`); `maintain`, `maintenance-status`, `repair` and `anchor-gate-probe` stay untyped by the owner's ruling, since their bodies are report types `lib/memory/` owns. Coordinator's addition: two CLI error readers S9.P7 missed (`memories search`, `stores sync`) now go through `errorSentence`.
 - 2026-12-11 — S10.P3 landed: `lib/process/runtime.ts` (core, no imports) is the one reader of `QUILLTAP_JOB_CHILD` and `typeof process.send`; 68 lines in 51 files moved onto it and the 11 private `isJobChild` copies are gone. Every site tested exactly `'1'`, so each maps onto one function; the two copies that also required `process.send` use `isJobChildWithParent()`. `lib/realtime/bus.ts` still decides once at load, as it always did. No existing test edited. `runtime-chokepoint.test.ts` holds the door. The coordinator added the missing "Layers" bullet to the rules index.
 - 2026-12-11 — Owner, on S9.P8's question: "Leave them untyped." An operation whose response is built from types owned above the data layer stays untyped, with the reason recorded in spec 9 §9; nothing moves into `lib/schemas/` for it. Spec 9 §5.9 and §8 say so. Part 1's three held operations are closed by this; the remaining batches (memories, the Scriptorium, system, settings, the rest) resume after S10.P3.
 - 2026-12-11 — S9.P8 part 1 landed: `OperationSpec.response` names a type from `lib/api/contract/responses/` (typed by `ResponseTypes`), `buildApiSchema` reports it, and a test holds each name to one declaration. 28 operations name one of 24 types: the 15 profile operations, the 12 qualifying character operations and `GET /chats`. Held for the owner: `GET /chats/[id]`, `GET /chats/[id]/custom-tools` and `POST /chats/[id]?action=recall-replay` qualify by §5.9's rule, but their bodies are built from types owned above the data layer (the transcript projection, the settings ladder, Pascal, the recall trace). Asked: leave such operations untyped with the reason recorded (the coordinator's recommendation), or move those types into `lib/schemas/`. "Waiting on the owner" holds it; the remaining S9.P8 batches wait for the answer.

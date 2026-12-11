@@ -75,6 +75,12 @@ import { notFound, badRequest, serverError, validationError, successResponse, er
 import type { ChatEvent, MessageEvent, ChatMetadata } from '@/lib/schemas/types';
 import { readConciergeSettings } from '@/lib/services/dangerous-content/resolver.service';
 import { API } from '@/lib/api/contract';
+import type {
+  ChatMemoryCountResponse,
+  MemoryCharacterListResponse,
+  MemorySearchResponse,
+  MessageMemoriesResponse,
+} from '@/lib/api/contract/responses/memories';
 import {
   anchorGateProbeSchema,
   backfillStartSchema,
@@ -311,7 +317,7 @@ async function listMemoriesByCharacter(
     tagDetails: memory.tags.map((tagId: string) => tagMap.get(tagId)).filter(Boolean),
   }));
 
-  return NextResponse.json({
+  return successResponse<MemoryCharacterListResponse>({
     memories: memoriesWithTags,
     count: memoriesWithTags.length,
     totalCount,
@@ -331,7 +337,7 @@ async function countMemoriesByChat(
 
   const count = await repos.memories.countByChatId(chatId);
 
-  return NextResponse.json({
+  return successResponse<ChatMemoryCountResponse>({
     chatId,
     memoryCount: count,
   });
@@ -397,7 +403,7 @@ async function getMemoriesByMessage(
     }));
   }
 
-  return NextResponse.json({
+  return successResponse<MessageMemoriesResponse>({
     memoryCount,
     isSwipeGroup: !!foundMessage.swipeGroupId,
     swipeCount: messageIds.length,
@@ -611,7 +617,7 @@ async function handleSearch(
     tagDetails: result.memory.tags.map((tagId: string) => tagMap.get(tagId)).filter(Boolean),
   }));
 
-  return NextResponse.json({
+  return successResponse<MemorySearchResponse>({
     memories: memoriesWithTags,
     count: memoriesWithTags.length,
     query,

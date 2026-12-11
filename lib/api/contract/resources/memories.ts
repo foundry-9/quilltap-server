@@ -28,7 +28,10 @@ export const memories = defineResource({
   routes: {
     '/api/v1/memories': {
       GET: {
-        default: read("List a character's memories (filtered, sorted, paged), count a chat's, or list a message's swipe group's", { query: listMemoriesQuery }),
+        default: read("List a character's memories (filtered, sorted, paged), count a chat's, or list a message's swipe group's", {
+          query: listMemoriesQuery,
+          response: 'MemoryListResponse',
+        }),
         actions: {
           'maintenance-status': read('Read the maintenance ledger: last run and outcome per phase, for one character or all', { query: memoryCharacterQuery }),
           embeddings: read("Report how many of a character's memories have embeddings", { query: memoryCharacterQuery }),
@@ -45,7 +48,10 @@ export const memories = defineResource({
       POST: {
         default: write('Create a manual memory through the admission gate; answers 200 when it folds into an existing row; calls the embedding provider'),
         actions: {
-          search: read("Search a character's memories, cold rows included, without stamping access; calls the embedding provider", { input: searchMemorySchema }),
+          search: read("Search a character's memories, cold rows included, without stamping access; calls the embedding provider", {
+            input: searchMemorySchema,
+            response: 'MemorySearchResponse',
+          }),
           maintain: write('Run memory maintenance: a dry run reports in-process (may call the LLM provider); otherwise enqueues a job per character'),
           repair: write('Find links to missing memories and memories without embeddings; a live run scrubs the links and queues embedding jobs', { input: repairSchema }),
           embeddings: write("Generate missing embeddings for a character's memories now; calls the embedding provider", { input: generateEmbeddingsSchema }),
@@ -70,7 +76,12 @@ export const memories = defineResource({
     },
     '/api/v1/memories/[id]': {
       GET: { default: read('Get one memory with its tag details; does not stamp access') },
-      PUT: { default: write('Edit a memory through the edit chokepoint; changed text is re-embedded by the embedding provider', { input: updateMemorySchema }) },
+      PUT: {
+        default: write('Edit a memory through the edit chokepoint; changed text is re-embedded by the embedding provider', {
+          input: updateMemorySchema,
+          response: 'MemoryUpdatedResponse',
+        }),
+      },
       DELETE: { default: destructive('Delete a memory, scrubbing every link to it and evicting its vector') },
     },
   },

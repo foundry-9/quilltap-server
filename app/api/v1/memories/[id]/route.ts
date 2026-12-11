@@ -9,7 +9,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
-import { badRequest, errorResponse, notFound, serverError } from '@/lib/api/responses';
+import { badRequest, errorResponse, notFound, serverError, successResponse } from '@/lib/api/responses';
+import type { MemoryUpdatedResponse } from '@/lib/api/contract/responses/memories';
 import { scheduleRefit, handleEntityDeletion } from '@/lib/embedding/embedding-job-scheduler';
 import { retireMemories } from '@/lib/memory/retire';
 import { updateMemory } from '@/lib/memory/admission';
@@ -127,7 +128,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(
       })
     );
 
-    return NextResponse.json({ memory });
+    return successResponse<MemoryUpdatedResponse>({ memory });
   }
 );
 

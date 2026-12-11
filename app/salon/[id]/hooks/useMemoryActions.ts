@@ -5,6 +5,7 @@ import { showConfirmation } from '@/lib/alert'
 import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { confirmAndReextractChatMemories } from '@/lib/chat-utils'
 import { errorSentence } from '@/lib/api/contract/errors'
+import type { ChatMemoryCountResponse } from '@/lib/api/contract/responses/memories'
 
 interface UseMemoryActionsParams {
   chatId: string
@@ -23,7 +24,7 @@ export function useMemoryActions({ chatId, chatMemoryCount, setChatMemoryCount }
     try {
       const countRes = await fetch(`/api/v1/memories?chatId=${chatId}`, { cache: 'no-store' })
       if (countRes.ok) {
-        const countData = await countRes.json()
+        const countData = (await countRes.json()) as ChatMemoryCountResponse
         count = countData.memoryCount || 0
         setChatMemoryCount(count)
       }

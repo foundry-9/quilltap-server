@@ -37,7 +37,7 @@ const {
   cliCore,
 } = require('./db-helpers');
 const { formatActionLines, formatSummary, errorCodeFor } = require('./sync-report');
-const { LONG_TIMEOUT_MS } = require('./cli/server-client');
+const { LONG_TIMEOUT_MS, errorSentence } = require('./cli/server-client');
 const { out } = require('./cli/output');
 const { CliError, CliUsageError, codeForHttpStatus } = require('./cli/errors');
 
@@ -181,7 +181,7 @@ async function sync(input, ctx) {
   });
   const payload = res.body;
   if (!res.ok) {
-    const message = payload && payload.error ? payload.error : `HTTP ${res.status}`;
+    const message = errorSentence(payload) || `HTTP ${res.status}`;
     throw new CliError(codeForHttpStatus(res.status), message, { details: payload === null ? undefined : payload });
   }
 

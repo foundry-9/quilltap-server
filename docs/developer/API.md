@@ -1501,7 +1501,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `5946e64df92fa396498f497cdb2cc57dfeae7327d45e9bc9b911d2c1cef5c611`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `e985f929a1c77f547d6f24ee5eb2bd59883630212791596f216837ece384cd3e`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -2891,6 +2891,7 @@ Logs of the requests sent to LLM providers and their responses.
 | DELETE | — | destructive | Delete a chat's extracted memories; manual and cold memories and digests with surviving members are kept |  | json |
 
 - `GET` query: `characterId` string; `chatId` string; `messageId` string; `search` string; `minImportance` string; `source` string; `tier` string; `keystone` string; `sortBy` string; `sortOrder` string; `limit` string; `offset` string
+- `GET` response: `MemoryListResponse`
 - `GET ?action=embeddings` query: `characterId` string
 - `GET ?action=maintenance-status` query: `characterId` string
 - `POST ?action=anchor-gate-probe` body: `characterId` string (uuid), required; `limit` integer
@@ -2903,6 +2904,7 @@ Logs of the requests sent to LLM providers and their responses.
 - `POST ?action=recall-config` body: `scopePolicy` 'down-weight' | 'exclude'; `expandRelated` boolean; `perTurnConversationSummaries` boolean
 - `POST ?action=repair` body: `characterId` string (uuid); `dryRun` boolean
 - `POST ?action=search` body: `characterId` string (uuid), required; `query` string, required; `limit` number; `minImportance` number; `minScore` number; `source` 'AUTO' | 'MANUAL' | 'CONSOLIDATED'
+- `POST ?action=search` response: `MemorySearchResponse`
 - `PUT ?action=embeddings` body: `characterId` string (uuid), required; `confirm` true, required
 - `DELETE` query: `chatId` string
 
@@ -2915,6 +2917,7 @@ Logs of the requests sent to LLM providers and their responses.
 | DELETE | — | destructive | Delete a memory, scrubbing every link to it and evicting its vector |  | json |
 
 - `PUT` body: `content` string; `summary` string; `keywords` string[]; `tags` (string (uuid))[]; `importance` number; `aboutCharacterId` string (uuid) | null; `chatId` string (uuid) | null; `relatedMemoryIds` (string (uuid))[]; `keystone` boolean
+- `PUT` response: `MemoryUpdatedResponse`
 
 ### `messages`
 
