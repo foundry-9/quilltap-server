@@ -3,7 +3,8 @@ import { describe, expect, it } from '@jest/globals'
 import {
   normalizeProfileName,
   makeUniqueProfileName,
-} from '@/lib/llm/connection-profile-names'
+  profileNameTakenMessage,
+} from '@/lib/profiles/names'
 
 describe('normalizeProfileName', () => {
   it('trims and lower-cases', () => {
@@ -36,5 +37,19 @@ describe('makeUniqueProfileName', () => {
       normalizeProfileName('Anthropic/claude (2)'),
     ])
     expect(makeUniqueProfileName('Anthropic/claude', taken)).toBe('Anthropic/claude (3)')
+  })
+})
+
+describe('normalizeProfileName beyond ASCII', () => {
+  it('folds non-ASCII case too, where SQLite lower() does not', () => {
+    expect(normalizeProfileName('ÉCLAIR')).toBe(normalizeProfileName('éclair'))
+  })
+})
+
+describe('profileNameTakenMessage', () => {
+  it('is one sentence for every kind, with the article the noun needs', () => {
+    expect(profileNameTakenMessage('connection profile', 'Fast')).toBe('A connection profile named "Fast" already exists')
+    expect(profileNameTakenMessage('image profile', 'flux')).toBe('An image profile named "flux" already exists')
+    expect(profileNameTakenMessage('embedding profile', 'Index')).toBe('An embedding profile named "Index" already exists')
   })
 })

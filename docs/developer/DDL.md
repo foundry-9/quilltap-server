@@ -1408,8 +1408,9 @@ CREATE TABLE "connection_profiles" (
   "modelName" TEXT NOT NULL,
   "parameters" TEXT DEFAULT '{}',
   -- At most one row per userId has isDefault = 1, in each of the three
-  -- profile tables (connection, image, embedding). No index enforces it: the
-  -- make-default paths clear the others first, imports and Import as New Data
+  -- profile tables (connection, image, embedding). No index enforces it: a
+  -- default is made only by the repository's makeDefault, one UPDATE that sets
+  -- the chosen row and clears the others, imports and Import as New Data
   -- restores always write 0 (an overwrite import leaves the flag alone), and
   -- repair-duplicate-default-profiles-v1 cleared older doubles (#512).
   "isDefault" INTEGER DEFAULT 0,
@@ -1488,7 +1489,7 @@ CREATE INDEX "idx_connection_profiles_provider" ON "connection_profiles" ("provi
 CREATE INDEX "idx_connection_profiles_userId" ON "connection_profiles" ("userId");
 
 -- Profile names are unique per user, case-insensitive and whitespace-trimmed.
--- The expression mirrors normalizeProfileName() in lib/llm/connection-profile-names.ts.
+-- The expression mirrors normalizeProfileName() in lib/profiles/names.ts.
 -- Added by add-connection-profile-unique-name-index-v1 (which de-dups first).
 CREATE UNIQUE INDEX "idx_connection_profiles_userId_name" ON "connection_profiles" ("userId", lower(trim("name")));
 ```
@@ -1910,6 +1911,12 @@ CREATE TABLE "embedding_profiles" (
 
 CREATE INDEX "idx_embedding_profiles_createdAt" ON "embedding_profiles" ("createdAt" DESC);
 CREATE INDEX "idx_embedding_profiles_userId" ON "embedding_profiles" ("userId");
+
+-- Profile names are unique per user, case-insensitive and whitespace-trimmed,
+-- as for connection_profiles (normalizeProfileName() in lib/profiles/names.ts).
+-- Added by add-profile-unique-name-indexes-v1 (4.17), which renames later
+-- duplicates first ("name (2)", "name (3)" …, the oldest keeps its name).
+CREATE UNIQUE INDEX "idx_embedding_profiles_userId_name" ON "embedding_profiles" ("userId", lower(trim("name")));
 ```
 
 ### embedding_status
@@ -1957,6 +1964,12 @@ CREATE TABLE "image_profiles" (
 
 CREATE INDEX "idx_image_profiles_createdAt" ON "image_profiles" ("createdAt" DESC);
 CREATE INDEX "idx_image_profiles_userId" ON "image_profiles" ("userId");
+
+-- Profile names are unique per user, case-insensitive and whitespace-trimmed,
+-- as for connection_profiles (normalizeProfileName() in lib/profiles/names.ts).
+-- Added by add-profile-unique-name-indexes-v1 (4.17), which renames later
+-- duplicates first ("name (2)", "name (3)" …, the oldest keeps its name).
+CREATE UNIQUE INDEX "idx_image_profiles_userId_name" ON "image_profiles" ("userId", lower(trim("name")));
 ```
 
 > **`parameters` JSON shape:** an open bag, deliberately. Host-owned keys
@@ -2596,7 +2609,7 @@ Cascade off `doc_mount_files` reaps the blob row (and its bytes) when the last l
 - Columns added by migrations appear after the original `CREATE TABLE` columns (SQLite `ALTER TABLE ADD COLUMN` appends to the end). `chat_messages.reasoningContent` / `reasoningSegments` were added by `add-chat-message-reasoning-columns-v1`.
 - `chat_messages.reasoningContent` (full chain-of-thought) and `reasoningSegments` (JSON array of `{ anchorOffset, content, seq }` positioning blocks) hold reasoning models' "thinking". They are **DISPLAY ONLY** — surfaced in the Salon but never re-fed to any model as history, summary, or memory. The only in-request reuse of reasoning is the in-turn tool round-trip, which uses an in-memory value, not these columns.
 - The `request` and `response` columns in `llm_logs` contain full JSON payloads of the LLM API calls; these can be large.
-- **Owner columns (`userId`).** Quilltap has one user per instance, `ffffffff-ffff-ffff-ffff-ffffffffffff`. Sixteen tables keep a `userId` column: `api_keys`, `background_jobs`, `characters`, `chat_settings`, `chats`, `connection_profiles`, `embedding_profiles`, `embedding_status`, `files`, `image_profiles`, `plugin_configs`, `prompt_templates`, `roleplay_templates`, `tags`, `tfidf_vocabularies` (main) and `llm_logs` (LLM logs); `folders` had one until `drop-legacy-folders-table-v1` dropped the table. All are `NOT NULL` but the two template tables'. The unique keys that include it are `connection_profiles (userId, lower(trim(name)))`, `tags (userId, nameLower)`, `plugin_configs (userId, pluginName)` and `chat_settings (userId)`. **Since 4.17 the columns are legacy: no schema declares `userId`, nothing reads or filters by it, and exports and backups no longer carry it.** They stay physically (dropping a column a unique key names means rebuilding the table). The insert fills them: `SQLiteCollection.insertOne` / `insertMany` set `userId` to the single user's id on every table in `LEGACY_OWNER_COLUMN_TABLES` (`lib/database/legacy-owner-columns.ts`: the fourteen `NOT NULL` tables above) that physically has the column, checked once per table, whatever the row carries. Every repository write reaches those two builders, the dedicated databases' and the parent's apply of the job child's buffered writes included. The template tables are not registered: a built-in and every user template created from 4.17 have a `NULL` owner, and built-ins are told apart by `isBuiltIn` alone. Restore and import take a legacy `userId` off the rows of an older file (`withoutLegacyOwner`). Until 4.17, lists, exports, backups and a replace-mode restore's delete pass read rows by the single user's id, so `rehome-retired-user-rows-v1` (4.17) gives every row saved under another id to the single user: every table above but `chat_settings` and `users` (and `folders`, before its drop); in the template tables only rows with `isBuiltIn = 0` (a user-made row with a `NULL` owner too). On a collision a connection profile or tag is renamed with a ` (2)`, ` (3)` … suffix (`makeUniqueProfileName`), a plugin config the single user already has for that plugin is deleted (it was never read), and a moved default profile loses its `isDefault` flag when the single user already has a default of that kind. `UsersRepository.migrateUserId` (folding a legacy user into the single user) moves the same tables through the same code, `lib/database/rehome-owner-rows.ts`.
+- **Owner columns (`userId`).** Quilltap has one user per instance, `ffffffff-ffff-ffff-ffff-ffffffffffff`. Sixteen tables keep a `userId` column: `api_keys`, `background_jobs`, `characters`, `chat_settings`, `chats`, `connection_profiles`, `embedding_profiles`, `embedding_status`, `files`, `image_profiles`, `plugin_configs`, `prompt_templates`, `roleplay_templates`, `tags`, `tfidf_vocabularies` (main) and `llm_logs` (LLM logs); `folders` had one until `drop-legacy-folders-table-v1` dropped the table. All are `NOT NULL` but the two template tables'. The unique keys that include it are `connection_profiles`, `image_profiles` and `embedding_profiles (userId, lower(trim(name)))`, `tags (userId, nameLower)`, `plugin_configs (userId, pluginName)` and `chat_settings (userId)`. **Since 4.17 the columns are legacy: no schema declares `userId`, nothing reads or filters by it, and exports and backups no longer carry it.** They stay physically (dropping a column a unique key names means rebuilding the table). The insert fills them: `SQLiteCollection.insertOne` / `insertMany` set `userId` to the single user's id on every table in `LEGACY_OWNER_COLUMN_TABLES` (`lib/database/legacy-owner-columns.ts`: the fourteen `NOT NULL` tables above) that physically has the column, checked once per table, whatever the row carries. Every repository write reaches those two builders, the dedicated databases' and the parent's apply of the job child's buffered writes included. The template tables are not registered: a built-in and every user template created from 4.17 have a `NULL` owner, and built-ins are told apart by `isBuiltIn` alone. Restore and import take a legacy `userId` off the rows of an older file (`withoutLegacyOwner`). Until 4.17, lists, exports, backups and a replace-mode restore's delete pass read rows by the single user's id, so `rehome-retired-user-rows-v1` (4.17) gives every row saved under another id to the single user: every table above but `chat_settings` and `users` (and `folders`, before its drop); in the template tables only rows with `isBuiltIn = 0` (a user-made row with a `NULL` owner too). On a collision a profile of any kind or a tag is renamed with a ` (2)`, ` (3)` … suffix (`makeUniqueProfileName`), a plugin config the single user already has for that plugin is deleted (it was never read), and a moved default profile loses its `isDefault` flag when the single user already has a default of that kind. `UsersRepository.migrateUserId` (folding a legacy user into the single user) moves the same tables through the same code, `lib/database/rehome-owner-rows.ts`.
 
 ## Key source files
 

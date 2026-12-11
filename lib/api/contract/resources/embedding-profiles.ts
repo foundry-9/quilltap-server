@@ -19,7 +19,7 @@ export const embeddingProfiles = defineResource({
         },
       },
       POST: {
-        default: write('Create an embedding profile'),
+        default: write('Create an embedding profile; 409 when the name is taken'),
         actions: {
           test: read('Embed one short text with an unsaved profile\'s settings (the provider door\'s embedding probe); calls the embedding provider', { agentOnly: true }),
         },
@@ -34,7 +34,7 @@ export const embeddingProfiles = defineResource({
           reapply: destructive('Queue slicing and renormalising stored vectors to the profile\'s truncated dimension; backs up each database first'),
         },
       },
-      PUT: { default: write('Update an embedding profile; queues re-embedding when the default\'s output changes') },
+      PUT: { default: write('Update an embedding profile; 409 when the new name is taken; queues re-embedding when the default\'s output changes') },
       DELETE: { default: destructive('Delete an embedding profile') },
     },
   },

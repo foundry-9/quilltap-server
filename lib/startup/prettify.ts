@@ -244,6 +244,7 @@ const PRETTY_LABELS: Record<string, string> = {
   'drop-chat-show-system-events-override-v1': 'Taking down a switch by every conversation that was never wired to anything',
   'drop-users-auth-columns-v1': 'Clearing the old lock and key from the front hall',
   'rehome-retired-user-rows-v1': 'Bringing stray belongings home to the household',
+  'add-profile-unique-name-indexes-v1': 'Seeing that no two image or embedding profiles answer to the same name, and numbering the latecomers politely…',
   'drop-legacy-folders-table-v1': 'Clearing out the old card index nobody has consulted since the move…',
   'retarget-file-references-to-links-v1': 'Re-addressing every portrait and parcel to the shelf where it actually sits…',
   'convert-held-avatar-jobs-to-held-status-v1': 'Seating the portraits that await the next act in their own waiting room, rather than booking them for the year 9999…',

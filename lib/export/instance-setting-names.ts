@@ -17,7 +17,7 @@
 
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
-import { normalizeProfileName } from '@/lib/llm/connection-profile-names';
+import { normalizeProfileName } from '@/lib/profiles/names';
 import { parseJsonOr } from '@/lib/utils/safe-json';
 import { instanceSettingIdOccurrences } from '@/lib/instance-settings/portable';
 import type { InstanceSettingIdKind } from '@/lib/instance-settings/keys';

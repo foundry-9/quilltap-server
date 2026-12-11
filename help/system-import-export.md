@@ -74,6 +74,8 @@ The conflict strategy decides what happens when an item in the file matches one 
 
 An import never changes which connection, image or embedding profile is your default. A profile that was the default where it was exported arrives here as an ordinary profile. If you overwrite one of your profiles with an imported copy, it keeps whether it was your default. To make an imported profile the default, edit it in **Settings** and tick the default box (for a connection profile, **Set as default profile**).
 
+Profile names are unique within each kind (connection, image and embedding), ignoring capital letters and extra spaces. If an imported profile has a name already used by a profile of the same kind here, Quilltap adds a number, for example "Flux (2)". With **Duplicate**, the copy is named with "(imported)" at the end, and gets a number too if that name is taken.
+
 If an earlier version of Quilltap left you with two default profiles of the same kind after an import, the upgrade fixes it. It keeps the profile Quilltap was already using as the default and turns the default off on the others.
 
 ## Document stores and settings on import

@@ -20,7 +20,7 @@ export const imageProfiles = defineResource({
         },
       },
       POST: {
-        default: write('Create an image profile'),
+        default: write('Create an image profile; 409 when the name is taken'),
         actions: {
           'validate-key': read('Check a stored key by listing the provider\'s models (the provider door\'s image probe); calls the image provider', { agentOnly: true }),
           'lora-metadata': read('Ask HuggingFace what it knows about a LoRA source; renders no verdict'),
@@ -34,7 +34,7 @@ export const imageProfiles = defineResource({
           generate: write('Generate images with this profile and store them; calls the image provider, and the LLM provider to expand placeholders'),
         },
       },
-      PUT: { default: write('Update an image profile') },
+      PUT: { default: write('Update an image profile; 409 when the new name is taken') },
       DELETE: { default: destructive('Delete an image profile') },
     },
   },

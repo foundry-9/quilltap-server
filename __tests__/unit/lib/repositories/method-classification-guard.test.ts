@@ -53,8 +53,16 @@ const PARENT_ONLY_METHODS: Record<string, string> = {
   'projects.provisionOfficialStore': "restore and the repository's own create, both in the parent",
   'groups.provisionOfficialStore': "restore and the repository's own create, both in the parent",
   'chats.replaceInMessages': 'the search-and-replace services only (through replaceInChatMessages); returns the counts they report',
-  'embeddingProfiles.unsetAllDefaults': 'the embedding-profile routes only',
-  'imageProfiles.unsetAllDefaults': 'the image-profile routes only',
+  // The one door for a kind's default (refactor 4.17 profile kernel, §5.2): the
+  // profile routes only, writing through the raw main connection, which is
+  // read-only in the child.
+  'connections.makeDefault': 'the connection-profile routes only; one raw statement on the main connection',
+  'imageProfiles.makeDefault': 'the image-profile routes only; one raw statement on the main connection',
+  'embeddingProfiles.makeDefault': 'the embedding-profile routes only; one raw statement on the main connection',
+  // No caller since makeDefault; deleted with the route factory (profile kernel Phase 9).
+  'connections.unsetAllDefaults': 'no caller; deleted with the profile route factory',
+  'embeddingProfiles.unsetAllDefaults': 'no caller; deleted with the profile route factory',
+  'imageProfiles.unsetAllDefaults': 'no caller; deleted with the profile route factory',
   'promptTemplates.seedSamplePrompts': 'start-up seeding',
   'roleplayTemplates.seedBuiltInTemplates': 'start-up seeding',
   'users.migrateUserId': 'the start-up move of a legacy user id to the single user',

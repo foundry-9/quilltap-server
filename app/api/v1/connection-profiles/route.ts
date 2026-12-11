@@ -19,7 +19,7 @@ import { probeProvider } from '@/lib/plugins/provider-door';
 import { providerAttachmentMimeTypes } from '@/lib/plugins/provider-catalogue';
 import { logger } from '@/lib/logger';
 import { badRequest, serverError, notFound, successResponse, created, conflict } from '@/lib/api/responses';
-import { normalizeProfileName } from '@/lib/llm/connection-profile-names';
+import { profileNameTakenMessage } from '@/lib/profiles/names';
 import { DEFAULT_MULTI_CHARACTER_PREFILL } from '@/lib/llm/multi-character-prefill';
 import { autoConfigureProfile } from '@/lib/services/auto-configure.service';
 import {
@@ -114,16 +114,15 @@ async function handleCreate(req: NextRequest, context: RequestContext) {
     return badRequest(`Base URL is required for ${input.provider}`);
   }
 
-  // Connection-profile names must be unique per user (case-insensitive,
-  // trimmed) — the name is the load-bearing identifier in the participant
-  // picker. The DB also enforces this via a unique index; this check yields
-  // a friendly 409 before we hit the constraint.
-  const existingProfiles = await repos.connections.findAll();
-  const normalizedName = normalizeProfileName(input.name);
-  if (existingProfiles.some((p) => normalizeProfileName(p.name) === normalizedName)) {
+  // Connection-profile names are unique (case-insensitive, trimmed) — the
+  // name is the load-bearing identifier in the participant picker. The DB
+  // also enforces this via a unique index; this check yields a friendly 409
+  // before we hit the constraint.
+  if (await repos.connections.isNameTaken(input.name)) {
     logger.debug('Rejected duplicate connection-profile name on create', { userId: user.id, name: input.name });
-    return conflict(`A connection profile named "${input.name}" already exists`);
+    return conflict(profileNameTakenMessage('connection profile', input.name));
   }
+  const existingProfiles = await repos.connections.findAll();
 
   // Clients that don't send the field (the setup wizard among them) get the
   // default: off. The `[Name]` prefill is opt-in per profile.
@@ -145,15 +144,6 @@ async function handleCreate(req: NextRequest, context: RequestContext) {
     typeof input.supportsImageUpload === 'boolean'
       ? input.supportsImageUpload
       : providerAttachmentMimeTypes(input.provider).includes('image/jpeg');
-
-  // If setting as default, unset other defaults
-  if (input.isDefault) {
-    for (const existingProfile of existingProfiles) {
-      if (existingProfile.isDefault) {
-        await repos.connections.update(existingProfile.id, { isDefault: false });
-      }
-    }
-  }
 
   // Auto-assign sortIndex to max existing + 1; a sent one is not honoured.
   const maxSortIndex = existingProfiles.reduce((max, p) => Math.max(max, p.sortIndex ?? 0), -1);
@@ -181,6 +171,11 @@ async function handleCreate(req: NextRequest, context: RequestContext) {
     sortIndex: maxSortIndex + 1,
     ...zeroProfileUsageCounters(),
   });
+
+  // A new default stands alone: the others lose the flag in one statement.
+  if (profile.isDefault) {
+    await repos.connections.makeDefault(profile.id);
+  }
 
   const apiKey = await enrichWithApiKey(profile.apiKeyId, repos);
 

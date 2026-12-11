@@ -11,7 +11,7 @@
  *   - in the template tables only user-made rows move (a NULL owner too);
  *     built-ins keep their NULL owner;
  *   - `chat_settings`, `folders` and `users` are left alone;
- *   - a colliding connection profile or tag is renamed, a colliding plugin
+ *   - a colliding profile (any of the three kinds) or tag is renamed, a colliding plugin
  *     config is deleted, a second default profile loses its flag;
  *   - the result message and the one `info` log carry table names and counts
  *     only; progress is reported per table;
@@ -295,6 +295,24 @@ describe('rehome-retired-user-rows-v1', () => {
     expect(name(free)).toBe('Semaphore');
     expect(result.message).toContain('connection_profiles 3 (2 renamed)');
   });
+
+  it.each(['image_profiles', 'embedding_profiles'])(
+    'renames a colliding %s row, as image and embedding names are unique too (profile kernel Phase 8)',
+    async (table) => {
+      const mine = insert(main, table, { userId: U, name: 'Lantern', createdAt: at(50) });
+      const moved = insert(main, table, { userId: RETIRED, name: ' lantern', createdAt: at(1) });
+      const free = insert(main, table, { userId: RETIRED, name: 'Magic', createdAt: at(2) });
+
+      const result = await migration.run();
+
+      expect(result.success).toBe(true);
+      const name = (id: string) => (rowOf(main, table, id) as { name: string }).name;
+      expect(name(mine)).toBe('Lantern');
+      expect(name(moved)).toBe('lantern (2)');
+      expect(name(free)).toBe('Magic');
+      expect(result.message).toContain(`${table} 2 (1 renamed)`);
+    },
+  );
 
   it('renames a colliding tag, writing name and nameLower', async () => {
     insert(main, 'tags', { userId: U, name: 'Gaslight', nameLower: 'gaslight' });

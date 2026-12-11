@@ -62,7 +62,7 @@ The form is titled **Create Image Profile** (or **Edit Image Profile**).
 
 ## The profile form
 
-- **Profile Name.** Any name you like, for example "DALL-E HD".
+- **Profile Name.** Any name you like, for example "DALL-E HD", as long as no other image profile has it. See "Profile names must be unique" below.
 - **Provider.** The image service.
 - **API Key.** One of your stored keys for that provider. The **Validate** button next to it checks the key. If the provider's plugin says it needs no key, this field is either hidden or offers **None — the provider needs no key**, and you can save the profile without a key.
 - **Model.** Which image model to use. The list starts with the plugin's built-in models. Choose a key and click **Fetch Models** to ask the provider which image models your key can reach. For a provider whose plugin needs no key, Quilltap asks the provider for its models without one. A green count means the list came from the provider. If the provider cannot be reached, a note says you are seeing the built-in list. Only models that make images are listed.
@@ -172,6 +172,14 @@ Each model has a limit, and the panel shows your count, such as "2 of 3". **Add 
 
 For NanoGPT, the `flux-2-dev-lora` models take four adapters, the Flux 2 Klein, Z-Image and Krea families take three, and the `flux-lora` and Pruna families take one. If NanoGPT lists a LoRA-capable model whose format Quilltap does not know, the panel offers a single adapter, but Quilltap does not guess at the request format and writes a note in the logs.
 
+## Profile names must be unique
+
+Two image profiles cannot have the same name. The check ignores capital letters and extra spaces at the ends, so "Flux" and "  flux " count as the same name. If you try to save a name another image profile already has, the form shows a message like "An image profile named "flux" already exists" and nothing is saved. Choose a different name and save again. A connection profile or an embedding profile may share a name with an image profile; the rule applies within each kind.
+
+If an import or restore brings in an image profile whose name is already used here, Quilltap adds a number, for example "Flux (2)".
+
+When you upgrade to Quilltap 4.17, any image profiles that already share a name are renamed the same way. The oldest one keeps its name, and each later one gets a number, for example "Flux" and "flux (2)". Nothing else about the profiles changes, and chats and characters that use them keep using them.
+
 ## Editing and deleting a profile
 
 To edit a profile:
@@ -272,6 +280,10 @@ The chat has no image profile. Open the chat sidebar, find **Image Provider** an
 ### The chat does not offer my image profile
 
 The profile may not exist yet, its API key may be missing (the profile list shows a missing-key warning for a provider that needs a key), or the chat may point at a profile you have since deleted. Create or repair the profile, then choose it under **Image Provider** in the chat sidebar.
+
+### Saving says the name already exists
+
+Another image profile already has that name, ignoring capital letters and extra spaces. Choose a different name. If you are not sure which profile has it, look at the **Image Profiles** list in **By kind**.
 
 ### The Provider field shows an error and a Retry button
 

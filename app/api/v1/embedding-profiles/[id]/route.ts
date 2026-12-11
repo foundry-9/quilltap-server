@@ -24,6 +24,7 @@ import {
   enqueueEmbeddingReapplyProfile,
 } from '@/lib/background-jobs/queue-service';
 import { API } from '@/lib/api/contract';
+import { profileNameTakenMessage } from '@/lib/profiles/names';
 
 /**
  * GET /api/v1/embedding-profiles/[id]
@@ -78,20 +79,15 @@ export const PUT = createContextParamsHandler<{ id: string }>(
         }
       }
 
-      if (patch.name !== undefined) {
-        const duplicateProfile = await repos.embeddingProfiles.findByName(patch.name);
-        if (duplicateProfile && duplicateProfile.id !== id) {
-          return conflict('An embedding profile with this name already exists');
-        }
+      // Names are unique within the kind, ignoring case and surrounding
+      // spaces; a profile may keep its own name.
+      if (patch.name !== undefined && (await repos.embeddingProfiles.isNameTaken(patch.name, id))) {
+        logger.debug('[Embedding Profiles v1] Rejected a taken name on update', { profileId: id, name: patch.name });
+        return conflict(profileNameTakenMessage('embedding profile', patch.name));
       }
 
       if (!(await apiKeyExists(patch.apiKeyId, repos))) {
         return notFound('API key');
-      }
-
-      // If setting as default, unset other defaults
-      if (isDefault) {
-        await repos.embeddingProfiles.unsetAllDefaults();
       }
 
       // Update the profile
@@ -99,6 +95,11 @@ export const PUT = createContextParamsHandler<{ id: string }>(
 
       if (!updatedProfile) {
         return serverError('Failed to update profile');
+      }
+
+      // A new default stands alone: the others lose the flag in one statement.
+      if (isDefault) {
+        await repos.embeddingProfiles.makeDefault(id);
       }
 
       // Enrich with API key and tag details

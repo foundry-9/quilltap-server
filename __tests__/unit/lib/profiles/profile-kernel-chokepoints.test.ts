@@ -1,0 +1,78 @@
+/**
+ * The profile kernel's doors (refactor-4-17-profile-kernel.md §5.2, §5.3, §7),
+ * the parts Phase 8 builds:
+ *
+ *  - **One name rule.** `normalizeProfileName` and `makeUniqueProfileName` are
+ *    defined in `lib/profiles/names.ts` and imported from there alone; the
+ *    old home, `lib/llm/connection-profile-names.ts`, is gone and nothing
+ *    re-exports the two.
+ *  - **One "make default".** The profile routes (`app/api/v1/*-profiles/`)
+ *    neither call `unsetAllDefaults` nor write an `isDefault` literal of their
+ *    own: a new default is made with the repository's `makeDefault`.
+ *
+ * The rest of §7's list for this file (each profile route file calls the
+ * factory; no `findApiKeyById` in those routes) arrives with the route
+ * factory, Phase 9.
+ */
+
+import fs from 'node:fs'
+import path from 'node:path'
+import { readSourceFiles, stripComments, REPO_ROOT } from '../../../helpers/source-tree'
+
+const NAMES_MODULE = 'lib/profiles/names.ts'
+const NAME_HELPERS = ['normalizeProfileName', 'makeUniqueProfileName'] as const
+
+const productionFiles = () =>
+  readSourceFiles({ roots: ['lib', 'app', 'components', 'hooks', 'migrations', 'scripts'], extensions: ['.ts', '.tsx', '.mjs', '.js'] })
+
+describe('profile kernel chokepoints: the name rule', () => {
+  it('the old module is gone', () => {
+    expect(fs.existsSync(path.join(REPO_ROOT, 'lib/llm/connection-profile-names.ts'))).toBe(false)
+  })
+
+  it('defines the name helpers only in lib/profiles/names.ts', () => {
+    const offenders: string[] = []
+    for (const { rel, text } of productionFiles()) {
+      if (rel === NAMES_MODULE) continue
+      const code = stripComments(text)
+      for (const helper of NAME_HELPERS) {
+        const definition = new RegExp(`(function\\s+${helper}\\b|(const|let|var)\\s+${helper}\\s*=)`)
+        if (definition.test(code)) offenders.push(`${rel}: defines ${helper}`)
+      }
+    }
+    expect(offenders).toEqual([])
+  })
+
+  it('imports the name helpers from lib/profiles/names.ts alone, and nothing re-exports them', () => {
+    const offenders: string[] = []
+    for (const { rel, text } of productionFiles()) {
+      if (rel === NAMES_MODULE) continue
+      const code = stripComments(text)
+      const statements = code.match(/(import|export)\s*(type\s+)?\{[^}]*\}\s*from\s*['"][^'"]+['"]/g) ?? []
+      for (const statement of statements) {
+        const names = NAME_HELPERS.filter((helper) => new RegExp(`\\b${helper}\\b`).test(statement))
+        if (names.length === 0) continue
+        const from = /from\s*['"]([^'"]+)['"]/.exec(statement)?.[1]
+        if (statement.startsWith('export')) offenders.push(`${rel}: re-exports ${names.join(', ')}`)
+        else if (from !== '@/lib/profiles/names') offenders.push(`${rel}: imports ${names.join(', ')} from ${from}`)
+      }
+    }
+    expect(offenders).toEqual([])
+  })
+})
+
+describe('profile kernel chokepoints: one "make default"', () => {
+  it('the profile routes make a default only through makeDefault', () => {
+    const routes = readSourceFiles({
+      roots: ['app/api/v1/connection-profiles', 'app/api/v1/image-profiles', 'app/api/v1/embedding-profiles'],
+    })
+    expect(routes.length).toBeGreaterThanOrEqual(6)
+    const offenders: string[] = []
+    for (const { rel, text } of routes) {
+      const code = stripComments(text)
+      if (/\bunsetAllDefaults\s*\(/.test(code)) offenders.push(`${rel}: calls unsetAllDefaults`)
+      if (/\bisDefault\s*:\s*(true|false)\b/.test(code)) offenders.push(`${rel}: writes an isDefault literal`)
+    }
+    expect(offenders).toEqual([])
+  })
+})

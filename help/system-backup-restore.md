@@ -82,12 +82,14 @@ Archives that contain symbolic links, or an unreasonable number of entries or am
 - It cannot be undone. You must tick **I understand this action cannot be undone** before **Start Restore** becomes available.
 - Anything you created after the backup was made is lost.
 - Default profiles are restored as they were in the backup.
+- A backup made before Quilltap 4.17 can hold two profiles of the same kind whose names differ only in capital letters or spaces. The later one arrives with a number added, for example "Flux (2)", because names are now unique within each kind.
 
 **Import as New Data** keeps what you have and adds the backup's contents alongside it, with new internal IDs.
 
 - Use it to merge data from another instance, or to try a backup out safely.
 - Existing data is left untouched. Items from the backup become additional copies.
 - Your chat and display settings stay as they are. On a new installation where some of them have never been saved, those take the backup's values. A backup setting that points at a profile, template, tag or character points at that item's new copy.
+- A profile from the backup whose name is already used by a profile of the same kind here arrives with a number added, for example "Flux (2)". Names are compared ignoring capital letters and extra spaces.
 - Your default connection, image and embedding profiles stay the defaults. Profiles from the backup arrive as ordinary profiles, even if they were the defaults where the backup was made. To use one as a default, edit it in **Settings** and tick the default box (for a connection profile, **Set as default profile**).
 
 ## Archived characters and Replace mode

@@ -11,7 +11,7 @@
  */
 
 import { useCallback, useMemo, useState, type ReactElement } from 'react'
-import { normalizeProfileName } from '@/lib/llm/connection-profile-names'
+import { normalizeProfileName } from '@/lib/profiles/names'
 import { ProfileModal } from './ProfileModal'
 import { useProfileForm } from './hooks/useProfileForm'
 import type { ApiKey, ConnectionProfile, ProviderConfig } from './types'

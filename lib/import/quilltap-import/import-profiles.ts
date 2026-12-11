@@ -3,6 +3,11 @@
  * `insertUnderPolicy`, and none ever restores an API key: a created profile
  * has `apiKeyId: null`, and an overwritten one keeps the key it already had.
  *
+ * Names are unique within each kind, ignoring case and surrounding spaces
+ * (`lib/profiles/names.ts`, backed by a unique index per table), so every
+ * write claims a free name: an incoming name already used here gets " (2)",
+ * " (3)" … rather than failing on the index.
+ *
  * @module import/quilltap-import/import-profiles
  */
 
@@ -13,7 +18,7 @@ import type {
   ImageProfile,
   EmbeddingProfile,
 } from '@/lib/schemas/types';
-import { normalizeProfileName, makeUniqueProfileName } from '@/lib/llm/connection-profile-names';
+import { normalizeProfileName, makeUniqueProfileName } from '@/lib/profiles/names';
 import { seedLegacyConnectionProfileFields } from '@/lib/llm/connection-profile-legacy-fields';
 import { insertUnderPolicy, OutcomeTally } from '@/lib/backup/insert-policy';
 import { type ImportOptions, type IdMappingState, type ImportCounts, countsFrom, noteWritten } from './types';
@@ -37,6 +42,28 @@ function profileFields<P extends { id: string; userId?: string; createdAt?: stri
   return fields;
 }
 
+/**
+ * The names already taken in one kind, and a claim that hands back a free one
+ * (the wanted name, or it with " (2)", " (3)" …) and marks it taken. `release`
+ * frees an overwritten row's old name, which the overwrite replaces.
+ */
+function createNameClaims(kind: string, existingNames: string[]) {
+  const taken = new Set(existingNames.map(normalizeProfileName));
+  return {
+    claim(wanted: string): string {
+      const unique = makeUniqueProfileName(wanted, taken);
+      if (unique !== wanted) {
+        moduleLogger.debug('Renamed profile on import to avoid a name collision', { kind, from: wanted, to: unique });
+      }
+      taken.add(normalizeProfileName(unique));
+      return unique;
+    },
+    release(name: string): void {
+      taken.delete(normalizeProfileName(name));
+    },
+  };
+}
+
 export async function importConnectionProfiles(
   profiles: ConnectionProfile[],
   options: ImportOptions,
@@ -46,19 +73,9 @@ export async function importConnectionProfiles(
 ): Promise<ImportCounts> {
   const tally = new OutcomeTally();
 
-  // Connection-profile names are unique per user (enforced by a DB index), so
-  // an insert must never reuse a name already present. Seed the taken-name set
-  // from existing profiles and add each freshly-inserted name as we go.
-  const existingProfiles = await repos.connections.findAll();
-  const takenNames = new Set(existingProfiles.map((p) => normalizeProfileName(p.name)));
-  const claimName = (wanted: string): string => {
-    const unique = makeUniqueProfileName(wanted, takenNames);
-    if (unique !== wanted) {
-      moduleLogger.debug('Renamed connection profile on import to avoid name collision', { from: wanted, to: unique });
-    }
-    takenNames.add(normalizeProfileName(unique));
-    return unique;
-  };
+  // Seed the taken-name set from existing profiles and add each
+  // freshly-inserted name as we go.
+  const names = createNameClaims('connection profile', (await repos.connections.findAll()).map((p) => p.name));
 
   for (const rawProfile of profiles) {
     let profile: ConnectionProfile;
@@ -96,15 +113,15 @@ export async function importConnectionProfiles(
           ...fields,
           apiKeyId: null, // Don't restore API keys
           isDefault: false, // Never arrives as the default (#512)
-          name: claimName(duplicate ? `${fields.name} (imported)` : fields.name),
+          name: names.claim(duplicate ? `${fields.name} (imported)` : fields.name),
         },
         id ? { id } : undefined
       ),
       update: async (existing) => {
         // The overwritten row's name is no longer taken by it.
-        takenNames.delete(normalizeProfileName(existing.name));
+        names.release(existing.name);
         // apiKeyId is left out of the patch: the existing key stays.
-        await repos.connections.update(existing.id, { ...fields, name: claimName(fields.name) });
+        await repos.connections.update(existing.id, { ...fields, name: names.claim(fields.name) });
       },
       idMap: idMaps.connectionProfiles,
       warnings,
@@ -122,6 +139,7 @@ export async function importImageProfiles(
   warnings: string[]
 ): Promise<ImportCounts> {
   const tally = new OutcomeTally();
+  const names = createNameClaims('image profile', (await repos.imageProfiles.findAll()).map((p) => p.name));
   for (const profile of profiles) {
     const fields = profileFields(profile);
     noteWritten(idMaps, tally.add(await insertUnderPolicy<ImageProfile>({
@@ -136,11 +154,15 @@ export async function importImageProfiles(
           ...fields,
           apiKeyId: null, // Don't restore API keys
           isDefault: false, // Never arrives as the default (#512)
-          ...(duplicate ? { name: `${fields.name} (imported)` } : {}),
+          name: names.claim(duplicate ? `${fields.name} (imported)` : fields.name),
         },
         id ? { id } : undefined
       ),
-      update: (existing) => repos.imageProfiles.update(existing.id, fields),
+      update: async (existing) => {
+        // The overwritten row's name is no longer taken by it.
+        names.release(existing.name);
+        await repos.imageProfiles.update(existing.id, { ...fields, name: names.claim(fields.name) });
+      },
       idMap: idMaps.imageProfiles,
       warnings,
     })));
@@ -156,6 +178,7 @@ export async function importEmbeddingProfiles(
   warnings: string[]
 ): Promise<ImportCounts> {
   const tally = new OutcomeTally();
+  const names = createNameClaims('embedding profile', (await repos.embeddingProfiles.findAll()).map((p) => p.name));
   for (const profile of profiles) {
     const fields = profileFields(profile);
     noteWritten(idMaps, tally.add(await insertUnderPolicy<EmbeddingProfile>({
@@ -170,11 +193,15 @@ export async function importEmbeddingProfiles(
           ...fields,
           apiKeyId: null, // Don't restore API keys
           isDefault: false, // Never arrives as the default (#512)
-          ...(duplicate ? { name: `${fields.name} (imported)` } : {}),
+          name: names.claim(duplicate ? `${fields.name} (imported)` : fields.name),
         },
         id ? { id } : undefined
       ),
-      update: (existing) => repos.embeddingProfiles.update(existing.id, fields),
+      update: async (existing) => {
+        // The overwritten row's name is no longer taken by it.
+        names.release(existing.name);
+        await repos.embeddingProfiles.update(existing.id, { ...fields, name: names.claim(fields.name) });
+      },
       idMap: idMaps.embeddingProfiles,
       warnings,
     })));

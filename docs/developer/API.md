@@ -666,6 +666,8 @@ Any provider an installed plugin offers embeddings for (the provider catalogue's
 
 The body is `EmbeddingProfileCreateSchema` (`lib/embedding/embedding-profile-input.ts`), strict. `''` or `null` clears `apiKeyId` and `baseUrl`; `normalizeL2` defaults to `true`. `PUT` takes any subset; `null` clears.
 
+Names are unique among embedding profiles, ignoring case and surrounding spaces (`isNameTaken`, backed by `idx_embedding_profiles_userId_name`): a create or rename onto a taken name is a `409` `An embedding profile named "<name>" already exists`. A profile may keep its own name in another case. Saving with `isDefault: true` makes it the only default (`makeDefault`).
+
 #### Re-embedding side effects
 
 - `PUT /api/v1/embedding-profiles/[id]` invalidates all embeddings and enqueues `EMBEDDING_REINDEX_ALL` when the change alters what the default profile produces (the profile becomes the default, or a default profile's provider, model or dimensions change). A `BUILTIN` profile goes through refit. Changing only `truncateToDimensions` enqueues the local Matryoshka re-apply when narrowing and a full reindex when widening. `reembeddingTriggered` in the response reports whether anything was queued.
@@ -752,7 +754,7 @@ A character is eligible for help chats when it has help tools enabled (`defaultH
 
 #### Validation
 
-The body is `ImageProfileCreateSchema` (`lib/image-gen/image-profile-input.ts`), strict. `''` clears `apiKeyId` / `baseUrl` (on `PUT`, `null` does too). An unavailable provider is a `400`; an `apiKeyId` that names no key is a `404`.
+The body is `ImageProfileCreateSchema` (`lib/image-gen/image-profile-input.ts`), strict. `''` clears `apiKeyId` / `baseUrl` (on `PUT`, `null` does too). An unavailable provider is a `400`; an `apiKeyId` that names no key is a `404`. Names are unique among image profiles, ignoring case and surrounding spaces (`isNameTaken`, backed by `idx_image_profiles_userId_name`): a create or rename onto a taken name is a `409` `An image profile named "<name>" already exists`. A profile may keep its own name in another case. Saving with `isDefault: true` makes it the only default (`makeDefault`).
 
 #### Parameters and LoRAs
 
@@ -1493,7 +1495,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `d86942b139c1d9519e25a5266f62b9626944aa93bb812e27517993a7f4203184`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `637a41f36e987e378ed6799c9b9039e1537cf45169c9dafcfb1da8f8bd081af8`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -2380,7 +2382,7 @@ Embedding profiles: the provider and model that turn memories, documents and hel
 | GET | `fetch-models` | read | Fetch the models a provider has installed, Ollama and the like (the provider door's live embedding list); calls the embedding provider | yes | json |
 | GET | `list-models` | write | List the plugins' declared embedding models, for one provider or all, and cache them (the provider door's built-in embedding list) | yes | json |
 | GET | `list-providers` | read | List the names of the providers that support embeddings (the provider catalogue, filtered) | yes | json |
-| POST | — | write | Create an embedding profile |  | json |
+| POST | — | write | Create an embedding profile; 409 when the name is taken |  | json |
 | POST | `test` | read | Embed one short text with an unsaved profile's settings (the provider door's embedding probe); calls the embedding provider | yes | json |
 
 - `GET ?action=fetch-models` query: `provider` string; `baseUrl` string; `apiKeyId` string
@@ -2394,7 +2396,7 @@ Embedding profiles: the provider and model that turn memories, documents and hel
 | POST | `reapply` | destructive | Queue slicing and renormalising stored vectors to the profile's truncated dimension; backs up each database first |  | json |
 | POST | `refit` | write | Queue a vocabulary refit and re-embedding for a built-in (TF-IDF) profile |  | json |
 | POST | `reindex` | write | Queue re-embedding of everything, or only rows whose stored dimension differs; the jobs call the embedding provider |  | json |
-| PUT | — | write | Update an embedding profile; queues re-embedding when the default's output changes |  | json |
+| PUT | — | write | Update an embedding profile; 409 when the new name is taken; queues re-embedding when the default's output changes |  | json |
 | DELETE | — | destructive | Delete an embedding profile |  | json |
 
 ### `files`
@@ -2692,7 +2694,7 @@ The bundled help documents the Guide shows and searches.
 | GET | `list-models` | write | List a provider's image models, live with a key (or none, for a provider that needs none) or its built-in list, and cache a live list (the provider door's image list); calls the image provider | yes | json |
 | GET | `list-providers` | read | List the image providers with their declared models and legacy names (the provider catalogue, filtered) | yes | json |
 | GET | `options-schema` | read | Get the option fields and LoRA support the profile editor shows for a provider and model |  | json |
-| POST | — | write | Create an image profile |  | json |
+| POST | — | write | Create an image profile; 409 when the name is taken |  | json |
 | POST | `lora-metadata` | read | Ask HuggingFace what it knows about a LoRA source; renders no verdict |  | json |
 | POST | `validate-key` | read | Check a stored key by listing the provider's models (the provider door's image probe); calls the image provider | yes | json |
 
@@ -2706,7 +2708,7 @@ The bundled help documents the Guide shows and searches.
 |---|---|---|---|---|---|
 | GET | — | read | Get one image profile with its key information |  | json |
 | POST | `generate` | write | Generate images with this profile and store them; calls the image provider, and the LLM provider to expand placeholders |  | json |
-| PUT | — | write | Update an image profile |  | json |
+| PUT | — | write | Update an image profile; 409 when the new name is taken |  | json |
 | DELETE | — | destructive | Delete an image profile |  | json |
 
 ### `images`

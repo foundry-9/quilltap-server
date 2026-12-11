@@ -88,6 +88,9 @@ export interface MockConnectionsRepository {
   createApiKey: jest.Mock<(data: Omit<ApiKey, 'id' | 'createdAt' | 'updatedAt' | 'userId'>) => Promise<ApiKey>>;
   updateApiKey: jest.Mock<(id: string, data: Partial<ApiKey>) => Promise<ApiKey | null>>;
   deleteApiKey: jest.Mock<(id: string) => Promise<boolean>>;
+  findByName: jest.Mock<(name: string) => Promise<ConnectionProfile | null>>;
+  isNameTaken: jest.Mock<(name: string, exceptId?: string) => Promise<boolean>>;
+  makeDefault: jest.Mock<(id: string) => Promise<number>>;
 }
 
 export interface MockImageProfilesRepository {
@@ -96,6 +99,9 @@ export interface MockImageProfilesRepository {
   create: jest.Mock<(data: Partial<ImageProfile>) => Promise<ImageProfile>>;
   update: jest.Mock<(id: string, data: Partial<ImageProfile>) => Promise<ImageProfile | null>>;
   delete: jest.Mock<(id: string) => Promise<boolean>>;
+  findByName: jest.Mock<(name: string) => Promise<ImageProfile | null>>;
+  isNameTaken: jest.Mock<(name: string, exceptId?: string) => Promise<boolean>>;
+  makeDefault: jest.Mock<(id: string) => Promise<number>>;
 }
 
 export interface MockEmbeddingProfilesRepository {
@@ -104,6 +110,9 @@ export interface MockEmbeddingProfilesRepository {
   create: jest.Mock<(data: Partial<EmbeddingProfile>) => Promise<EmbeddingProfile>>;
   update: jest.Mock<(id: string, data: Partial<EmbeddingProfile>) => Promise<EmbeddingProfile | null>>;
   delete: jest.Mock<(id: string) => Promise<boolean>>;
+  findByName: jest.Mock<(name: string) => Promise<EmbeddingProfile | null>>;
+  isNameTaken: jest.Mock<(name: string, exceptId?: string) => Promise<boolean>>;
+  makeDefault: jest.Mock<(id: string) => Promise<number>>;
 }
 
 export interface MockRoleplayTemplatesRepository {
@@ -317,6 +326,9 @@ export function createMockConnectionsRepository(): MockConnectionsRepository {
     createApiKey: jest.fn<(data: Omit<ApiKey, 'id' | 'createdAt' | 'updatedAt' | 'userId'>) => Promise<ApiKey>>(),
     updateApiKey: jest.fn<(id: string, data: Partial<ApiKey>) => Promise<ApiKey | null>>().mockResolvedValue(null),
     deleteApiKey: jest.fn<(id: string) => Promise<boolean>>().mockResolvedValue(true),
+    findByName: jest.fn<(name: string) => Promise<ConnectionProfile | null>>().mockResolvedValue(null),
+    isNameTaken: jest.fn<(name: string, exceptId?: string) => Promise<boolean>>().mockResolvedValue(false),
+    makeDefault: jest.fn<(id: string) => Promise<number>>().mockResolvedValue(0),
   };
 }
 
@@ -330,6 +342,9 @@ export function createMockImageProfilesRepository(): MockImageProfilesRepository
     create: jest.fn<(data: Partial<ImageProfile>) => Promise<ImageProfile>>(),
     update: jest.fn<(id: string, data: Partial<ImageProfile>) => Promise<ImageProfile | null>>().mockResolvedValue(null),
     delete: jest.fn<(id: string) => Promise<boolean>>().mockResolvedValue(true),
+    findByName: jest.fn<(name: string) => Promise<ImageProfile | null>>().mockResolvedValue(null),
+    isNameTaken: jest.fn<(name: string, exceptId?: string) => Promise<boolean>>().mockResolvedValue(false),
+    makeDefault: jest.fn<(id: string) => Promise<number>>().mockResolvedValue(0),
   };
 }
 
@@ -343,6 +358,9 @@ export function createMockEmbeddingProfilesRepository(): MockEmbeddingProfilesRe
     create: jest.fn<(data: Partial<EmbeddingProfile>) => Promise<EmbeddingProfile>>(),
     update: jest.fn<(id: string, data: Partial<EmbeddingProfile>) => Promise<EmbeddingProfile | null>>().mockResolvedValue(null),
     delete: jest.fn<(id: string) => Promise<boolean>>().mockResolvedValue(true),
+    findByName: jest.fn<(name: string) => Promise<EmbeddingProfile | null>>().mockResolvedValue(null),
+    isNameTaken: jest.fn<(name: string, exceptId?: string) => Promise<boolean>>().mockResolvedValue(false),
+    makeDefault: jest.fn<(id: string) => Promise<number>>().mockResolvedValue(0),
   };
 }
 

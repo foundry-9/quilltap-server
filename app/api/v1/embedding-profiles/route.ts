@@ -19,6 +19,7 @@ import { getEmbeddingProviders, embeddingProviderRefusal } from '@/lib/plugins/p
 import { listProviderNames } from '@/lib/plugins/provider-catalogue';
 import { listProviderModels, probeProvider } from '@/lib/plugins/provider-door';
 import { API } from '@/lib/api/contract';
+import { profileNameTakenMessage } from '@/lib/profiles/names';
 
 /**
  * GET /api/v1/embedding-profiles
@@ -206,13 +207,11 @@ async function handleCreateEmbeddingProfile(req: NextRequest, { repos }: Request
     return notFound('API key');
   }
 
-  if (await repos.embeddingProfiles.findByName(input.name)) {
-    return conflict('An embedding profile with this name already exists');
-  }
-
-  // If setting as default, unset other defaults
-  if (input.isDefault) {
-    await repos.embeddingProfiles.unsetAllDefaults();
+  // Names are unique within the kind, ignoring case and surrounding spaces;
+  // the unique index is the backstop.
+  if (await repos.embeddingProfiles.isNameTaken(input.name)) {
+    logger.debug('[Embedding Profiles v1] Rejected a taken name on create', { name: input.name });
+    return conflict(profileNameTakenMessage('embedding profile', input.name));
   }
 
   const profile = await repos.embeddingProfiles.create({
@@ -223,6 +222,11 @@ async function handleCreateEmbeddingProfile(req: NextRequest, { repos }: Request
     truncateToDimensions: input.truncateToDimensions ?? null,
     tags: [],
   });
+
+  // A new default stands alone: the others lose the flag in one statement.
+  if (profile.isDefault) {
+    await repos.embeddingProfiles.makeDefault(profile.id);
+  }
 
   const apiKey = await enrichWithApiKey(profile.apiKeyId, repos);
 

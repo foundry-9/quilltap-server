@@ -84,7 +84,7 @@ function generatedLayerBlocks() {
     const r = rank.get(layer)
     const higher = (l) => rank.get(l) > r
     // A single-file path rule at or below this layer that sits inside a higher
-    // lib/ directory (lib/llm/connection-profile-names.ts): the bare directory
+    // lib/ directory (lib/profiles/names.ts): the bare directory
     // pattern would exclude the file's parent, and a gitignore-style pattern
     // cannot re-include a child of an excluded directory. That directory's own
     // index import is restricted by exact name instead, so the negation below

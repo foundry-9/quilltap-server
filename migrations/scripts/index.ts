@@ -433,6 +433,7 @@ import { dropUsersAuthColumnsMigration } from './drop-users-auth-columns-v1';
 import { foldChatSettingsIntoInstanceSettingsMigration } from './fold-chat-settings-into-instance-settings-v1';
 // Owner rows: give rows saved under a retired user id to the single user (4.17 data-model leftovers, Phase 7)
 import { rehomeRetiredUserRowsMigration } from './rehome-retired-user-rows-v1';
+import { addProfileUniqueNameIndexesMigration } from './add-profile-unique-name-indexes-v1';
 // Files: drop the legacy folders table nothing reads (4.17 file identity, Phase 2)
 import { dropLegacyFoldersTableMigration } from './drop-legacy-folders-table-v1';
 // Files: stored references re-addressed to link ids, with aliases for the retired ids (4.17 file identity, Phase 4)
@@ -1093,6 +1094,8 @@ export const migrations: Migration[] = [
   foldChatSettingsIntoInstanceSettingsMigration,
   // Owner rows: rows saved under a retired user id go to the single user
   rehomeRetiredUserRowsMigration,
+  // Image and embedding profiles: later duplicate names renamed, then a unique name index on each
+  addProfileUniqueNameIndexesMigration,
   // Files: the legacy folders table goes
   dropLegacyFoldersTableMigration,
   // Files: stored references re-addressed to link ids, with aliases for the retired ids
@@ -1601,6 +1604,7 @@ export {
   dropUsersAuthColumnsMigration,
   foldChatSettingsIntoInstanceSettingsMigration,
   rehomeRetiredUserRowsMigration,
+  addProfileUniqueNameIndexesMigration,
   dropLegacyFoldersTableMigration,
   retargetFileReferencesToLinksMigration,
   convertHeldAvatarJobsToHeldStatusMigration,

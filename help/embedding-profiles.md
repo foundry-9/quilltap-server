@@ -52,7 +52,7 @@ A "dimension" here is just the length of the list of numbers. Bigger is not alwa
 1. If the provider needs a key, add one first. On the provider's card choose **+ Add**, then **API key**. See [API Keys](api-keys-settings.md).
 2. On the provider's card, choose **+ Add**, then **Embedding profile**. The form opens with the provider already chosen, and with its key if the provider holds exactly one. The entry is greyed out for a provider that offers no embeddings. In the **By kind** view, use the button on the Embedding Profiles list (**Create First Profile** when the list is empty) and pick the provider yourself.
 3. Fill in the form:
-   - **Profile Name** (required): any name that is not already used by another embedding profile.
+   - **Profile Name** (required): any name that is not already used by another embedding profile. See "Profile names must be unique" below.
    - **Provider** (required). Changing it clears the key and model fields.
    - **API Key**: for providers that need one. If none are listed, add a key for that provider first. For llama.cpp the field is **API Key (optional)**: leave it on "None — the server needs no key" unless you started the server with `--api-key`.
    - **Base URL**: for Ollama and llama.cpp. Leave it empty to use the default, `http://localhost:11434` for Ollama and `http://localhost:9931` for llama.cpp.
@@ -62,6 +62,14 @@ A "dimension" here is just the length of the list of numbers. Bigger is not alwa
 4. Click **Create Profile**.
 
 If you ticked the default box, Quilltap starts embedding your content with the new profile straight away. See "One embedding standard per instance" below.
+
+## Profile names must be unique
+
+Two embedding profiles cannot have the same name. The check ignores capital letters and extra spaces at the ends, so "Local Index" and "local index " count as the same name. If you try to save a name another embedding profile already has, the form shows a message like "An embedding profile named "local index" already exists" and nothing is saved. Choose a different name and save again. The rule applies within each kind, so an embedding profile may share a name with a connection or image profile.
+
+If an import or restore brings in an embedding profile whose name is already used here, Quilltap adds a number, for example "Local Index (2)".
+
+When you upgrade to Quilltap 4.17, any embedding profiles that already share a name are renamed the same way. The oldest one keeps its name, and each later one gets a number. Nothing else about the profiles changes, and the default profile stays the default.
 
 ## Set up Ollama for embeddings
 
@@ -169,6 +177,8 @@ Deleting is only done from the **By kind** list. Make another profile the defaul
 **An OpenAI key does not work.** Use **Test** on the key row. An invalid result usually means a typo, a revoked key, or an account with no credit. Embeddings are billed separately from chat, so confirm that your OpenAI account has credit.
 
 **The Provider field shows an error and a Retry button.** Quilltap could not load the list of installed providers, so the form has nothing to offer in the **Provider** list. This can happen while Quilltap is still starting up or if the server stopped answering for a moment. Click **Retry**. If the error comes back, reload the page, and check that Quilltap is still running.
+
+**Saving says a profile with that name already exists.** Another embedding profile already has that name, ignoring capital letters and extra spaces. Choose a different name.
 
 **Saving says "Provider NAME is not available".** No installed plugin offers embeddings under that provider name. This happens when the plugin that supplied the provider was removed or failed to load. Reinstall or turn on the plugin (see [Plugins](plugins.md)), or choose another provider in the profile.
 

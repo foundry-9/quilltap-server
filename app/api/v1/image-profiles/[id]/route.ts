@@ -19,6 +19,7 @@ import { apiKeyExists } from '@/lib/schemas/profile-input';
 import { z } from 'zod';
 import { imageQualitySchema } from '@/lib/image-gen/quality';
 import { API } from '@/lib/api/contract';
+import { profileNameTakenMessage } from '@/lib/profiles/names';
 
 const generateImageSchema = z.object({
   prompt: z.string().min(1).max(4000),
@@ -71,11 +72,11 @@ export const PUT = createContextParamsHandler<{ id: string }>(
     // A malformed body (the LoRA list included) is the middleware's 400.
     const patch = ImageProfileUpdateSchema.parse(await req.json());
 
-    if (patch.name !== undefined) {
-      const duplicateProfile = await repos.imageProfiles.findByName(patch.name);
-      if (duplicateProfile && duplicateProfile.id !== id) {
-        return conflict('An image profile with this name already exists');
-      }
+    // Names are unique within the kind, ignoring case and surrounding spaces;
+    // a profile may keep its own name.
+    if (patch.name !== undefined && (await repos.imageProfiles.isNameTaken(patch.name, id))) {
+      logger.debug('[Image Profiles v1] Rejected a taken name on update', { profileId: id, name: patch.name });
+      return conflict(profileNameTakenMessage('image profile', patch.name));
     }
 
     if (patch.provider !== undefined) {
@@ -90,14 +91,14 @@ export const PUT = createContextParamsHandler<{ id: string }>(
       return notFound('API key');
     }
 
-    // If setting as default, unset other defaults
-    if (patch.isDefault) {
-      await repos.imageProfiles.unsetAllDefaults();
-    }
-
     const updatedProfile = await repos.imageProfiles.update(id, patch);
     if (!updatedProfile) {
       return serverError('Failed to update profile');
+    }
+
+    // A new default stands alone: the others lose the flag in one statement.
+    if (patch.isDefault) {
+      await repos.imageProfiles.makeDefault(id);
     }
 
     const enriched = await enrichProfile(updatedProfile, repos);

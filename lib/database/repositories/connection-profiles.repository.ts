@@ -13,7 +13,8 @@ import {
   ApiKey,
   ApiKeySchema,
 } from '@/lib/schemas/types';
-import { TaggableBaseRepository, CreateOptions } from './base.repository';
+import { CreateOptions } from './base.repository';
+import { DefaultableProfileRepository } from './defaultable-profile.repository';
 import { TypedQueryFilter, UpdateSpec } from '../interfaces';
 import { getCollection, ensureCollection } from '../manager';
 import { acceptsSamplingParameters } from '@/lib/plugins/provider-validation';
@@ -51,37 +52,20 @@ function sanitizeParametersForProvider(
 
 /**
  * Connection Profiles Repository
- * Manages both ConnectionProfile and ApiKey entities
+ * Manages both ConnectionProfile and ApiKey entities. The name rule,
+ * `findDefault` and `makeDefault` are the profile base's
+ * ({@link DefaultableProfileRepository}); a failed finder read answers null,
+ * as this repository's own `findDefault` did. The API-key methods stay here
+ * (refactor 4.17 profile kernel, decision 18).
  */
-export class ConnectionProfilesRepository extends TaggableBaseRepository<ConnectionProfile> {
+export class ConnectionProfilesRepository extends DefaultableProfileRepository<ConnectionProfile> {
   constructor() {
-    super('connection_profiles', ConnectionProfileSchema);
+    super('connection_profiles', ConnectionProfileSchema, { noun: 'connection profile', onFinderFailure: 'null' });
   }
 
   // ============================================================================
   // CONNECTION PROFILE OPERATIONS
   // ============================================================================
-
-  /**
-   * Find the default connection profile
-   */
-  async findDefault(): Promise<ConnectionProfile | null> {
-    return this.safeQuery(
-      async () => {
-        const profile = await this.findOneByFilter({
-          isDefault: true,
-        });
-
-        if (!profile) {
-          return null;
-        }
-        return profile;
-      },
-      'Error finding default connection profile',
-      {},
-      null
-    );
-  }
 
   /**
    * Create a new connection profile

@@ -89,7 +89,7 @@ jest.mock('@/lib/database/manager', () => ({
   rawQuery: jest.fn(),
 }));
 
-jest.mock('@/lib/llm/connection-profile-names', () => ({
+jest.mock('@/lib/profiles/names', () => ({
   normalizeProfileName: jest.fn((n: string) => n),
   makeUniqueProfileName: jest.fn((n: string) => n),
 }));

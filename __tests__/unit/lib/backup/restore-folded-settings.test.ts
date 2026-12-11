@@ -56,7 +56,7 @@ jest.mock('@/lib/database/backends/sqlite/mount-index-client', () => ({
 jest.mock('@/lib/database/backends/sqlite/client', () => ({
   getRawDatabase: jest.fn(() => (global as Record<string, unknown>).__foldedSettingsDb),
 }))
-jest.mock('@/lib/llm/connection-profile-names', () => ({
+jest.mock('@/lib/profiles/names', () => ({
   normalizeProfileName: jest.fn((n: string) => n),
   makeUniqueProfileName: jest.fn((n: string) => n),
 }))

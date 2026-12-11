@@ -25,6 +25,7 @@ import { listProviderModels, probeProvider } from '@/lib/plugins/provider-door';
 import { lookupHuggingFaceLora } from '@/lib/image-gen/huggingface-lookup';
 import type { ImageLoraSupport, ProviderOptionsSchema } from '@quilltap/plugin-sdk';
 import { API } from '@/lib/api/contract';
+import { profileNameTakenMessage } from '@/lib/profiles/names';
 
 /**
  * GET /api/v1/image-profiles
@@ -348,13 +349,11 @@ async function handleCreateProfile(req: NextRequest, { repos }: RequestContext):
     return notFound('API key');
   }
 
-  if (await repos.imageProfiles.findByName(input.name)) {
-    return conflict('An image profile with this name already exists');
-  }
-
-  // If setting as default, unset other defaults
-  if (input.isDefault) {
-    await repos.imageProfiles.unsetAllDefaults();
+  // Names are unique within the kind, ignoring case and surrounding spaces;
+  // the unique index is the backstop.
+  if (await repos.imageProfiles.isNameTaken(input.name)) {
+    logger.debug('[Image Profiles v1] Rejected a taken name on create', { name: input.name });
+    return conflict(profileNameTakenMessage('image profile', input.name));
   }
 
   const profile = await repos.imageProfiles.create({
@@ -363,6 +362,11 @@ async function handleCreateProfile(req: NextRequest, { repos }: RequestContext):
     baseUrl: input.baseUrl ?? null,
     tags: [],
   });
+
+  // A new default stands alone: the others lose the flag in one statement.
+  if (profile.isDefault) {
+    await repos.imageProfiles.makeDefault(profile.id);
+  }
 
   const apiKey = await enrichWithApiKey(profile.apiKeyId, repos);
 

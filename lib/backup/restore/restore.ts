@@ -27,7 +27,7 @@ import {
   isMountIndexDegraded,
 } from '@/lib/database/backends/sqlite/mount-index-client';
 import { TextReplacementRuleConflictError } from '@/lib/database/repositories';
-import { normalizeProfileName, makeUniqueProfileName } from '@/lib/llm/connection-profile-names';
+import { normalizeProfileName, makeUniqueProfileName } from '@/lib/profiles/names';
 import { seedLegacyConnectionProfileFields } from '@/lib/llm/connection-profile-legacy-fields';
 import { memoryIndex } from '@/lib/memory/index-store';
 import { reconcileEmbeddingDimensions } from '@/lib/startup/reconcile-embedding-dimensions';
@@ -226,12 +226,30 @@ export async function restore(
       return { isDefault: false };
     };
 
+    // Profile names are unique within each kind (one unique index per
+    // table). Pre-migration backups can carry duplicate names, and merge
+    // restores can collide with existing profiles — every profile restore
+    // claims a free name (" (2)", " (3)" …) rather than letting the
+    // constraint drop the profile. The taken set starts from what the
+    // destination already holds (nothing, in replace mode) and grows as rows
+    // land.
+    const claimProfileName = (taken: Set<string>, kind: string, profileId: string, wanted: string): string => {
+      const uniqueName = makeUniqueProfileName(wanted, taken);
+      if (uniqueName !== wanted) {
+        moduleLogger.debug('Renamed profile on restore to avoid a name collision', {
+          kind,
+          profileId,
+          from: wanted,
+          to: uniqueName,
+        });
+      }
+      taken.add(normalizeProfileName(uniqueName));
+      return uniqueName;
+    };
+    const takenNamesOf = (rows: Array<{ name: string }>) => new Set(rows.map((p) => normalizeProfileName(p.name)));
+
     // 2. Connection profiles (no entity dependencies, but have tag refs).
-    // Names are unique per user (DB index). Pre-migration backups can carry
-    // duplicate names, and merge restores can collide with existing profiles —
-    // rename on collision rather than letting the constraint drop the profile.
-    const existingConnectionProfiles = await repos.connections.findAll();
-    const takenConnectionNames = new Set(existingConnectionProfiles.map((p) => normalizeProfileName(p.name)));
+    const takenConnectionNames = takenNamesOf(await repos.connections.findAll());
     const connectionProfileTally = new OutcomeTally();
     for (const profile of data.connectionProfiles) {
       await restoreRow(connectionProfileTally, 'connection profile', profile.name, profile.id, async () => {
@@ -251,33 +269,31 @@ export async function restore(
             seededSupportsImageUpload: rawProfileData.supportsImageUpload === undefined,
           });
         }
-        const uniqueName = makeUniqueProfileName(profileData.name, takenConnectionNames);
-        if (uniqueName !== profileData.name) {
-          moduleLogger.debug('Renamed connection profile on restore to avoid name collision', {
-            profileId: profile.id,
-            from: profileData.name,
-            to: uniqueName,
-          });
-        }
-        takenConnectionNames.add(normalizeProfileName(uniqueName));
+        const uniqueName = claimProfileName(takenConnectionNames, 'connection profile', profile.id, profileData.name);
         await repos.connections.create({ ...profileData, ...restoredDefaultFlag(profile), name: uniqueName, apiKeyId: null }, { id: profile.id, ...archivedTimestamps(profile) });
       });
     }
 
     // 3. Image profiles
+    const takenImageNames = takenNamesOf(await repos.imageProfiles.findAll());
     const imageProfilesTally = new OutcomeTally();
     for (const profile of data.imageProfiles) {
       const { createdAt, updatedAt, apiKeyId, ...profileData } = withoutLegacyOwner(profile);
-      await restoreRow(imageProfilesTally, 'image profile', profile.name, profile.id, () =>
-        repos.imageProfiles.create({ ...profileData, ...restoredDefaultFlag(profile), apiKeyId: null }, { id: profile.id, ...archivedTimestamps(profile) }));
+      await restoreRow(imageProfilesTally, 'image profile', profile.name, profile.id, () => {
+        const name = claimProfileName(takenImageNames, 'image profile', profile.id, profileData.name);
+        return repos.imageProfiles.create({ ...profileData, ...restoredDefaultFlag(profile), name, apiKeyId: null }, { id: profile.id, ...archivedTimestamps(profile) });
+      });
     }
 
     // 4. Embedding profiles
+    const takenEmbeddingNames = takenNamesOf(await repos.embeddingProfiles.findAll());
     const embeddingProfilesTally = new OutcomeTally();
     for (const profile of data.embeddingProfiles) {
       const { createdAt, updatedAt, apiKeyId, ...profileData } = withoutLegacyOwner(profile);
-      await restoreRow(embeddingProfilesTally, 'embedding profile', profile.name, profile.id, () =>
-        repos.embeddingProfiles.create({ ...profileData, ...restoredDefaultFlag(profile), apiKeyId: null }, { id: profile.id, ...archivedTimestamps(profile) }));
+      await restoreRow(embeddingProfilesTally, 'embedding profile', profile.name, profile.id, () => {
+        const name = claimProfileName(takenEmbeddingNames, 'embedding profile', profile.id, profileData.name);
+        return repos.embeddingProfiles.create({ ...profileData, ...restoredDefaultFlag(profile), name, apiKeyId: null }, { id: profile.id, ...archivedTimestamps(profile) });
+      });
     }
 
     // 5. Files — DEFERRED to step 22a-bis (after doc-store mounts exist).

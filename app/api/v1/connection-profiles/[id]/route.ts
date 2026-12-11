@@ -15,7 +15,7 @@ import { createContextParamsHandler, RequestContext, resolveEditorTags } from '@
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { logger } from '@/lib/logger';
 import { notFound, forbidden, badRequest, serverError, conflict, successResponse, created } from '@/lib/api/responses';
-import { normalizeProfileName } from '@/lib/llm/connection-profile-names';
+import { profileNameTakenMessage } from '@/lib/profiles/names';
 import { autoConfigureProfile, profileUpdateFromAutoConfigure } from '@/lib/services/auto-configure.service';
 import {
   ConnectionProfileUpdateSchema,
@@ -129,34 +129,27 @@ export const PUT = createContextParamsHandler<{ id: string }>(
     }
 
     if (patch.name !== undefined) {
-      // Names are unique per user (case-insensitive, trimmed). Reject a rename
+      // Names are unique (case-insensitive, trimmed). Reject a rename
       // that collides with a *different* profile before the DB's unique index
       // would. Renaming a profile to its own name is fine.
-      const normalizedName = normalizeProfileName(patch.name);
-      const userProfiles = await repos.connections.findAll();
-      if (userProfiles.some((p) => p.id !== id && normalizeProfileName(p.name) === normalizedName)) {
+      if (await repos.connections.isNameTaken(patch.name, id)) {
         logger.debug('Rejected duplicate connection-profile name on update', {
           userId: user.id,
           profileId: id,
           name: patch.name,
         });
-        return conflict(`A connection profile named "${patch.name}" already exists`);
-      }
-    }
-
-    // If setting as default, unset other defaults
-    if (patch.isDefault) {
-      const allProfiles = await repos.connections.findAll();
-      for (const profile of allProfiles) {
-        if (profile.isDefault && profile.id !== id) {
-          await repos.connections.update(profile.id, { isDefault: false });
-        }
+        return conflict(profileNameTakenMessage('connection profile', patch.name));
       }
     }
 
     const updatedProfile = await repos.connections.update(id, applyCourierForcing(patch, isCourier));
     if (!updatedProfile) {
       return serverError('Failed to update connection profile');
+    }
+
+    // A new default stands alone: the others lose the flag in one statement.
+    if (patch.isDefault) {
+      await repos.connections.makeDefault(id);
     }
 
     const enrichedProfile = await enrichProfile(updatedProfile, repos);

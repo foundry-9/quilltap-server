@@ -98,7 +98,7 @@ jest.mock('@/lib/instance-settings/restore-rows', () => ({
   restoreInstanceSettingRows: (...args: [Array<{ key: string; value: string }>]) => mockRestoreInstanceSettingRows(...args),
 }))
 
-jest.mock('@/lib/llm/connection-profile-names', () => ({
+jest.mock('@/lib/profiles/names', () => ({
   normalizeProfileName: jest.fn((n: string) => n),
   makeUniqueProfileName: jest.fn((n: string) => n),
 }))
@@ -1689,5 +1689,58 @@ describe('restore of default profiles (#512)', () => {
       expect(create).toHaveBeenCalledTimes(1)
       expect(create.mock.calls[0][0]).toHaveProperty('isDefault', true)
     }
+  })
+})
+
+describe('restore of profile names (refactor 4.17 profile kernel, Phase 8)', () => {
+  // The name helpers are mocked to identity for the rest of this file; this
+  // block runs the real rule.
+  beforeEach(() => {
+    jest.clearAllMocks()
+    const actual = jest.requireActual('@/lib/profiles/names')
+    const names = jest.requireMock('@/lib/profiles/names') as Record<string, jest.Mock>
+    names.normalizeProfileName.mockImplementation(actual.normalizeProfileName)
+    names.makeUniqueProfileName.mockImplementation(actual.makeUniqueProfileName)
+  })
+
+  afterEach(() => {
+    const names = jest.requireMock('@/lib/profiles/names') as Record<string, jest.Mock>
+    names.normalizeProfileName.mockImplementation((n: string) => n)
+    names.makeUniqueProfileName.mockImplementation((n: string) => n)
+  })
+
+  /** A backup made before the name rule: two image and two embedding profiles differ only in case. */
+  function duplicateNamesArchive() {
+    const profile = (id: string, name: string, extra: Record<string, unknown> = {}) => ({
+      id,
+      name,
+      provider: 'OPENAI',
+      modelName: 'some-model',
+      isDefault: false,
+      ...ARCHIVED_AT,
+      ...extra,
+    })
+    primeArchive(
+      makeBackupData({
+        imageProfiles: [
+          profile('22222222-2222-4222-8222-222222222221', 'Flux', { parameters: {} }),
+          profile('22222222-2222-4222-8222-222222222222', 'flux', { parameters: {} }),
+        ],
+        embeddingProfiles: [
+          profile('33333333-3333-4333-8333-333333333331', 'Index'),
+          profile('33333333-3333-4333-8333-333333333332', ' INDEX '),
+        ],
+      })
+    )
+  }
+
+  it.each(['replace', 'new-account'] as const)('claims a free name for each image and embedding profile (%s)', async (mode) => {
+    const { imageProfilesCreate, embeddingProfilesCreate } = buildRepoMocks()
+    duplicateNamesArchive()
+
+    await restore('/tmp/backup.zip', { mode })
+
+    expect(imageProfilesCreate.mock.calls.map((call) => call[0].name)).toEqual(['Flux', 'flux (2)'])
+    expect(embeddingProfilesCreate.mock.calls.map((call) => call[0].name)).toEqual(['Index', 'INDEX (2)'])
   })
 })

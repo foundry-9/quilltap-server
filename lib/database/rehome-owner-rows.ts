@@ -25,9 +25,11 @@
  *
  * Where a unique key, or the one-default rule, would refuse the move:
  *
- *  - `connection_profiles` (`(userId, lower(trim(name)))`): the moved row is
- *    renamed with `makeUniqueProfileName`, as
- *    `add-connection-profile-unique-name-index-v1` did.
+ *  - The three profile tables (`(userId, lower(trim(name)))` each): the moved
+ *    row is renamed with `makeUniqueProfileName`, as
+ *    `add-connection-profile-unique-name-index-v1` and
+ *    `add-profile-unique-name-indexes-v1` did. Image and embedding profiles
+ *    gained their index in 4.17 (refactor 4.17 profile kernel, Phase 8).
  *  - `tags` (`(userId, nameLower)`): the same, writing `name` and `nameLower`.
  *  - `plugin_configs` (`(userId, pluginName)`): when the new owner already has
  *    a config for that plugin, the moved row is deleted. Every reader looked a
@@ -47,7 +49,7 @@
  */
 
 import type { Database as DatabaseType } from 'better-sqlite3';
-import { makeUniqueProfileName, normalizeProfileName } from '@/lib/llm/connection-profile-names';
+import { makeUniqueProfileName, normalizeProfileName } from '@/lib/profiles/names';
 
 /** Owner tables in the main database that are re-homed, in the order they are processed. */
 export const REHOMED_MAIN_OWNER_TABLES = [
@@ -96,7 +98,7 @@ export interface RehomeTableResult {
   table: string;
   /** Rows whose owner was set to the new owner. */
   rehomed: number;
-  /** Of those, rows renamed to clear a name collision (profiles, tags). */
+  /** Of those, rows renamed to clear a name collision (the three profile kinds, tags). */
   renamed: number;
   /** Of those, rows whose `isDefault` was cleared because the new owner had a default. */
   defaultsCleared: number;
@@ -181,7 +183,7 @@ function rehomeTable(db: DatabaseType, table: string, source: RehomeSource, toUs
   }
 
   const columns = ['"id"'];
-  if (table === 'connection_profiles' || table === 'tags') columns.push('"name"');
+  if (DEFAULTABLE_TABLES.has(table) || table === 'tags') columns.push('"name"');
   if (table === 'tags') columns.push('"nameLower"');
   if (table === 'plugin_configs') columns.push('"pluginName"');
   const defaultable = DEFAULTABLE_TABLES.has(table) && hasColumn(db, table, 'isDefault');
@@ -246,16 +248,16 @@ function rehomeTable(db: DatabaseType, table: string, source: RehomeSource, toUs
     return result;
   }
 
-  // The profile tables: connection profiles also clear name collisions.
-  const renames = table === 'connection_profiles';
+  // The profile tables: each clears name collisions under the name rule.
+  const renames = DEFAULTABLE_TABLES.has(table);
   const heldNames = new Set<string>(
     renames
-      ? (db.prepare(`SELECT "name" FROM "connection_profiles" WHERE "userId" = ?`).all(toUserId) as Array<{ name: string }>)
+      ? (db.prepare(`SELECT "name" FROM "${table}" WHERE "userId" = ?`).all(toUserId) as Array<{ name: string }>)
           .map((row) => normalizeProfileName(row.name))
       : [],
   );
   const rename = renames
-    ? db.prepare(`UPDATE "connection_profiles" SET "name" = ?, "updatedAt" = ? WHERE "id" = ?`)
+    ? db.prepare(`UPDATE "${table}" SET "name" = ?, "updatedAt" = ? WHERE "id" = ?`)
     : null;
   for (const row of moving) {
     if (rename) {
