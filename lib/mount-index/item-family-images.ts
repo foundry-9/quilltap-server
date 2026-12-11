@@ -35,6 +35,7 @@ import { createGeneratedFileRow } from '@/lib/files/generated-file-row';
 import { resolveAesthetic, getProjectOfficialMountPointId } from '@/lib/image-gen/aesthetic';
 import { withArtDirection } from '@/lib/image-gen/avatar-prompt';
 import { resolveWardrobeImageProfile } from '@/lib/image-gen/profile-resolution';
+import { resolveProfileApiKey } from '@/lib/profiles/resolve-api-key';
 import { decodeProviderImage, makeLoggedImageAttempt } from '@/lib/image-gen/image-attempt';
 import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service';
 import { generateImageWithConciergeFailover, getConciergeTrail } from '@/lib/services/dangerous-content/image-failover';
@@ -289,9 +290,10 @@ export function createItemImages<
     await home.location.writableMountPointId();
 
     const profile = (await resolveWardrobeImageProfile(repos, args.imageProfileId)) as ImageProfile | null;
-    if (!profile || !profile.apiKeyId) throw new NoProfileError();
-    const apiKey = await repos.connections.findApiKeyById(profile.apiKeyId);
-    if (!apiKey?.key_value) throw new NoProfileError();
+    if (!profile) throw new NoProfileError();
+    // The key the profile sends: its stored key, or '' when its provider needs none.
+    const key = await resolveProfileApiKey(repos, profile);
+    if (!key.ok) throw new NoProfileError();
 
     const projectMount = home.location.scope === 'project' ? await getProjectOfficialMountPointId(home.location.id) : null;
     const prompt = withArtDirection(
@@ -323,7 +325,7 @@ export function createItemImages<
     let failover;
     try {
       failover = await generateImageWithConciergeFailover(
-        { profile, apiKey: apiKey.key_value },
+        { profile, apiKey: key.apiKey },
         attempt,
         { userId, chatId: null, chat: null, purpose: 'dialog', conciergePolicy, primaryVia: 'primary' },
       );

@@ -29,6 +29,7 @@ import {
   type loadExistingConfig,
 } from './wizard-api'
 import { planProfileWrite, type DesiredProfile, type ExistingProfileRef } from './profile-plan'
+import { pickProfile } from '@/lib/profiles/pick'
 
 export interface StackSaveInput {
   /** A provider's display name, for the profile names. */
@@ -55,16 +56,16 @@ export function existingProfilesFrom(config: ExistingConfig): {
   takenProfileNames: WizardState['takenProfileNames']
 } {
   const ref = (
-    p: { id: string; name: string; provider: string; modelName: string } | undefined
+    p: { id: string; name: string; provider: string; modelName: string } | null
   ): ExistingProfileRef | undefined =>
     p ? { id: p.id, name: p.name, provider: p.provider, model: p.modelName } : undefined
 
   return {
     existingProfiles: {
-      chat: ref(config.connectionProfiles.find((p) => p.isDefault)),
-      cheap: ref(config.connectionProfiles.find((p) => p.isCheap)),
-      embedding: ref(config.embeddingProfiles.find((p) => p.isDefault) || config.embeddingProfiles[0]),
-      image: ref(config.imageProfiles.find((p) => p.isDefault) || config.imageProfiles[0]),
+      chat: ref(pickProfile(config.connectionProfiles, { lastResort: 'none' })),
+      cheap: ref(config.connectionProfiles.find((p) => p.isCheap) ?? null),
+      embedding: ref(pickProfile(config.embeddingProfiles, { lastResort: 'first' })),
+      image: ref(pickProfile(config.imageProfiles, { lastResort: 'first' })),
     },
     takenProfileNames: {
       connection: config.connectionProfiles.map((p) => p.name),

@@ -7,6 +7,7 @@
 
 import { BackgroundJob } from '@/lib/schemas/types';
 import { getRepositories } from '@/lib/repositories/factory';
+import { resolveProfileApiKey } from '@/lib/profiles/resolve-api-key';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import {
   getLanternBackgroundsStore,
@@ -158,8 +159,10 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
     throw new Error(`Image profile not found: ${payload.imageProfileId}`);
   }
 
-  // 3. Validate profile has an API key
-  if (!imageProfile.apiKeyId) {
+  // 3. Validate profile has an API key (or needs none)
+  // The key the profile sends: its stored key, or '' when its provider needs none.
+  const imageKey = await resolveProfileApiKey(repos, imageProfile);
+  if (!imageKey.ok && imageKey.reason === 'no-key') {
     logger.warn('[StoryBackground] Image profile has no API key, skipping generation', {
       context: 'background-jobs.story-background',
       jobId: job.id,
@@ -167,15 +170,14 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
     });
     return;
   }
-
-  const apiKey = await repos.connections.findApiKeyById(imageProfile.apiKeyId);
-  if (!apiKey?.key_value) {
+  if (!imageKey.ok) {
     logger.warn('[StoryBackground] API key not found or invalid, skipping generation', {
       context: 'background-jobs.story-background',
       jobId: job.id,
     });
     return;
   }
+  const imageApiKey = imageKey.apiKey;
 
   // 4. Load character data for descriptions
   const characters = await Promise.all(
@@ -589,7 +591,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
   // painter first when an uncensored one is to hand. A chat whose own image
   // profile is already uncensored stays on it.
   let primaryImageProfile: ImageProfile = imageProfile;
-  let primaryImageKey: string = apiKey.key_value;
+  let primaryImageKey: string = imageApiKey;
   if (forcedUnderstudy) {
     primaryImageProfile = forcedUnderstudy.profile;
     primaryImageKey = forcedUnderstudy.apiKey;
@@ -602,7 +604,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
   } else if (routesDirectToDesk) {
     const route = await resolveImageProviderForDangerousContent(
       imageProfile,
-      apiKey.key_value,
+      imageApiKey,
       conciergePolicy,
       SINGLE_USER_ID,
     );

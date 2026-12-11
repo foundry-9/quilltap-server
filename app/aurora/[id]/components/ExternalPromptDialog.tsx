@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { BaseModal, ModalTitle } from '@/components/ui/BaseModal'
 import { useConnectionProfilesQuery } from '@/lib/hooks/use-profiles'
+import { pickProfileId } from '@/lib/profiles/pick'
 
 interface SystemPrompt {
   id: string
@@ -54,7 +55,7 @@ export function ExternalPromptDialog({
   // dropdown empty — non-critical.
   const { data: profiles = [], isLoading: loading } = useConnectionProfilesQuery<ConnectionProfile>()
   const [pickedProfileId, setPickedProfileId] = useState('')
-  const defaultProfileId = (profiles.find((p) => p.isDefault) ?? profiles[0])?.id ?? ''
+  const defaultProfileId = pickProfileId(profiles, { lastResort: 'first' }) ?? ''
   const connectionProfileId = pickedProfileId || defaultProfileId
 
   // The default system prompt (the server keeps exactly one flagged) is

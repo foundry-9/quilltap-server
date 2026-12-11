@@ -41,6 +41,7 @@ import type { Character } from '@/lib/schemas/character.types';
 import { API } from '@/lib/api/contract';
 import { linkIdsForFileRows, storedFileUrl } from '@/lib/files/stored-file-ref';
 import { getInstanceSettings } from '@/lib/instance-settings';
+import { pickProfile } from '@/lib/profiles/pick';
 
 const importFromUrlSchema = z.object({
   url: z.url(),
@@ -329,7 +330,7 @@ async function handleGenerateImage(request: NextRequest, user: { id: string }, r
           fallbackToLocal: chatSettings.cheapLLMSettings.fallbackToLocal,
         } : DEFAULT_CHEAP_LLM_CONFIG;
 
-        const defaultProfile = allProfiles.find((p: any) => p.isDefault) || allProfiles[0];
+        const defaultProfile = pickProfile<ConnectionProfile>(allProfiles, { lastResort: 'first' });
         if (defaultProfile) {
           const cheapLLMSelection = getCheapLLMProvider(
             defaultProfile,

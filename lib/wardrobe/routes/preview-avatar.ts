@@ -34,6 +34,7 @@ import { buildCharacterAvatarPrompt } from '@/lib/image-gen/avatar-prompt';
 import { outwardOf, OPERATOR_VIEWER } from '@/lib/characters/outward';
 import { resolveAesthetic } from '@/lib/image-gen/aesthetic';
 import { resolveAvatarImageProfile } from '@/lib/image-gen/profile-resolution';
+import { resolveProfileApiKey } from '@/lib/profiles/resolve-api-key';
 import { decodeProviderImage, makeLoggedImageAttempt } from '@/lib/image-gen/image-attempt';
 import { createGeneratedFileRow } from '@/lib/files/generated-file-row';
 import { storedFileUrl } from '@/lib/files/stored-file-ref';
@@ -60,6 +61,9 @@ const previewAvatarSchema = z.object({
   imageProfileId: z.string().min(1).optional(),
 });
 
+const NO_IMAGE_PROFILE_MESSAGE =
+  'No image profile is configured. Set one in Settings → Images before generating avatars.';
+
 const handlePreviewAvatar = async (req: NextRequest, { user, repos }: RequestContext) => {
   let parsed: z.infer<typeof previewAvatarSchema>;
   try {
@@ -78,16 +82,21 @@ const handlePreviewAvatar = async (req: NextRequest, { user, repos }: RequestCon
     return badRequest('Character not found');
   }
 
-  // The one-shot pick, else the user's default — each checked for an API key.
+  // The one-shot pick, else the user's default — each checked for usability
+  // (an API key, or a provider that needs none).
   const imageProfile = (await resolveAvatarImageProfile(repos, {
     override: imageProfileId ?? null,
   })) as ImageProfile | null;
-  if (!imageProfile?.apiKeyId) {
-    return badRequest('No image profile is configured. Set one in Settings → Images before generating avatars.');
+  if (!imageProfile) {
+    return badRequest(NO_IMAGE_PROFILE_MESSAGE);
   }
 
-  const apiKey = await repos.connections.findApiKeyById(imageProfile.apiKeyId);
-  if (!apiKey?.key_value) {
+  // The key the profile sends: its stored key, or '' when its provider needs none.
+  const key = await resolveProfileApiKey(repos, imageProfile);
+  if (!key.ok && key.reason === 'no-key') {
+    return badRequest(NO_IMAGE_PROFILE_MESSAGE);
+  }
+  if (!key.ok) {
     return badRequest('API key for image profile is missing or invalid');
   }
 
@@ -139,7 +148,7 @@ const handlePreviewAvatar = async (req: NextRequest, { user, repos }: RequestCon
   let failover;
   try {
     failover = await generateImageWithConciergeFailover(
-      { profile: imageProfile, apiKey: apiKey.key_value },
+      { profile: imageProfile, apiKey: key.apiKey },
       attempt,
       { userId: user.id, chatId: null, purpose: 'avatar', conciergePolicy },
     );

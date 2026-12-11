@@ -20,6 +20,7 @@ import type {
   UploadedSourceFile,
   AIImportGenerationState,
 } from '../types';
+import { pickProfileId } from '@/lib/profiles/pick';
 
 const INITIAL_STEPS: Record<AIImportStepName, StepProgress> = {
   analyzing: { status: 'pending' },
@@ -67,7 +68,7 @@ export function useAIImport() {
   } = useConnectionProfilesQuery<ConnectionProfile>();
   const [pickedProfileId, setProfileId] = useState('');
   // Until the user picks one, the default profile (else the first) is in force.
-  const profileId = pickedProfileId || (profiles.find((p) => p.isDefault) ?? profiles[0])?.id || '';
+  const profileId = pickedProfileId || pickProfileId(profiles, { lastResort: 'first' }) || '';
   const [includeMemories, setIncludeMemories] = useState(true);
   const [includeChats, setIncludeChats] = useState(false);
 

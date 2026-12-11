@@ -8,6 +8,7 @@ import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { providersLoadErrorMessage, useProvidersQuery, type ApiKeyRow, type ImageProfileRow } from '@/lib/hooks/use-profiles'
 import { ErrorAlert } from '@/components/ui/ErrorAlert'
+import { providerAcceptsApiKey, providerRequiresApiKey, type ApiKeyConfigRequirements } from '@/lib/llm/api-key-support'
 import { ImageProfileParameters } from './ImageProfileParameters'
 import { LoraListEditor } from './LoraListEditor'
 import { ProviderOptionsPanel } from '@/components/settings/connection-profiles/ProviderOptionsPanel'
@@ -21,6 +22,10 @@ interface ImageProviderInfo {
   defaultModels: string[]
   apiKeyProvider: string
   legacyNames?: string[]
+  /** Must a key be chosen before the profile saves (`configRequirements.requiresApiKey`)? */
+  requiresApiKey: boolean
+  /** May a key be chosen at all (`acceptsApiKey`, defaulting to `requiresApiKey`)? */
+  acceptsApiKey: boolean
 }
 
 interface ImageProfileFormProps {
@@ -48,6 +53,7 @@ interface ProviderCatalogueRow {
   kinds?: string[]
   legacyNames?: string[]
   imageModels?: Array<{ id: string }>
+  configRequirements?: ApiKeyConfigRequirements
 }
 
 /** The catalogue's image providers, in the shape this form works with. */
@@ -61,6 +67,8 @@ function selectImageProviders(rows: ProviderCatalogueRow[]): ImageProviderInfo[]
       // API keys are registered under provider names
       apiKeyProvider: row.name,
       legacyNames: row.legacyNames ?? [],
+      requiresApiKey: providerRequiresApiKey(row.configRequirements),
+      acceptsApiKey: providerAcceptsApiKey(row.configRequirements),
     }))
 }
 
@@ -231,6 +239,13 @@ export function ImageProfileForm({
   // provider switch drops straight to the legacy panel rather than render the
   // old provider's schema and LoRA cap against the new one.
   const providerKey = normalizeProviderName(formData.provider, imageProviders)
+  // The key field follows the provider's `configRequirements`, as the
+  // connection editor's does: shown when the provider takes a key, required
+  // when it demands one. A provider the list does not know (not loaded, or a
+  // plugin gone) demands one.
+  const currentProviderInfo = imageProviders.find(p => p.value === providerKey || p.value === formData.provider)
+  const requiresApiKey = currentProviderInfo?.requiresApiKey ?? true
+  const acceptsApiKey = currentProviderInfo?.acceptsApiKey ?? true
   const modelKey = formData.modelName
   const optionsSchemaQuery = useQuery({
     queryKey: queryKeys.imageProfiles.optionsSchema(providerKey, modelKey),
@@ -268,7 +283,7 @@ export function ImageProfileForm({
       errors.modelName = 'Model name is required'
     }
 
-    if (!formData.apiKeyId) {
+    if (requiresApiKey && !formData.apiKeyId) {
       errors.apiKeyId = 'API key is required'
     }
 
@@ -468,43 +483,45 @@ export function ImageProfileForm({
         )}
       </div>
 
-      {/* API Key Selection */}
-      <div>
-        <label htmlFor={`${id}-apikey`} className="qt-label mb-1">
-          API Key
-        </label>
-        <div className="flex gap-2">
-          <select
-            id={`${id}-apikey`}
-            value={formData.apiKeyId}
-            onChange={handleApiKeyChange}
-            className="flex-1 qt-select"
-          >
-            <option value="">Select an API key</option>
-            {getAvailableApiKeys().map(key => (
-              <option key={key.id} value={key.id}>
-                {key.label} ({key.provider})
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            onClick={handleValidateKey}
-            disabled={!formData.apiKeyId || isValidatingKey}
-            className="qt-button px-3 py-2 qt-button-primary"
-          >
-            {isValidatingKey ? 'Validating...' : 'Validate'}
-          </button>
+      {/* API Key Selection — shown when the provider takes a key */}
+      {acceptsApiKey && (
+        <div>
+          <label htmlFor={`${id}-apikey`} className="qt-label mb-1">
+            API Key
+          </label>
+          <div className="flex gap-2">
+            <select
+              id={`${id}-apikey`}
+              value={formData.apiKeyId}
+              onChange={handleApiKeyChange}
+              className="flex-1 qt-select"
+            >
+              <option value="">{requiresApiKey ? 'Select an API key' : 'None — the provider needs no key'}</option>
+              {getAvailableApiKeys().map(key => (
+                <option key={key.id} value={key.id}>
+                  {key.label} ({key.provider})
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={handleValidateKey}
+              disabled={!formData.apiKeyId || isValidatingKey}
+              className="qt-button px-3 py-2 qt-button-primary"
+            >
+              {isValidatingKey ? 'Validating...' : 'Validate'}
+            </button>
+          </div>
+          {validationErrors.apiKeyId && (
+            <p className="qt-text-destructive text-sm mt-1">{validationErrors.apiKeyId}</p>
+          )}
+          {keyValidationStatus && (
+            <p className={`text-sm mt-1 ${keyValidationStatus.startsWith('✓') ? 'qt-text-success' : 'qt-text-destructive'}`}>
+              {keyValidationStatus}
+            </p>
+          )}
         </div>
-        {validationErrors.apiKeyId && (
-          <p className="qt-text-destructive text-sm mt-1">{validationErrors.apiKeyId}</p>
-        )}
-        {keyValidationStatus && (
-          <p className={`text-sm mt-1 ${keyValidationStatus.startsWith('✓') ? 'qt-text-success' : 'qt-text-destructive'}`}>
-            {keyValidationStatus}
-          </p>
-        )}
-      </div>
+      )}
 
       {/* Model Selection */}
       <div>
@@ -537,8 +554,8 @@ export function ImageProfileForm({
           <button
             type="button"
             onClick={fetchModels}
-            disabled={!formData.apiKeyId || isFetchingModels}
-            title={formData.apiKeyId ? 'Query the provider for its image models' : 'Select an API key first'}
+            disabled={(requiresApiKey && !formData.apiKeyId) || isFetchingModels}
+            title={formData.apiKeyId || !requiresApiKey ? 'Query the provider for its image models' : 'Select an API key first'}
             className="qt-button px-3 py-2 qt-button-primary"
           >
             {isFetchingModels ? 'Fetching...' : 'Fetch Models'}
@@ -553,7 +570,7 @@ export function ImageProfileForm({
           <p className="qt-text-xs mt-1">
             {modelsFetchError
               ? `Couldn't fetch from the provider (${modelsFetchError}) — showing the plugin's built-in list.`
-              : formData.apiKeyId
+              : formData.apiKeyId || !requiresApiKey
                 ? "Showing the plugin's built-in model list."
                 : "Showing the plugin's built-in model list — select an API key and Fetch Models to query the provider."}
           </p>

@@ -23,6 +23,7 @@ import type {
 } from '../types'
 import { normalizeGeneratedScenarios } from '../types'
 import { parseAgentSseLine, splitSseBuffer } from '@/components/agent-stream/parse-agent-stream'
+import { pickProfileId } from '@/lib/profiles/pick'
 
 /** One event of the `ai-wizard-stream` SSE response. */
 interface WizardStreamEvent {
@@ -72,7 +73,7 @@ export function useAIWizard({
   } = useConnectionProfilesQuery<ConnectionProfile>()
   const [pickedProfileId, setPickedProfileId] = useState('')
   // Until the user picks one, the default profile (else the first) is in force.
-  const primaryProfileId = pickedProfileId || (profiles.find((p) => p.isDefault) ?? profiles[0])?.id || ''
+  const primaryProfileId = pickedProfileId || pickProfileId(profiles, { lastResort: 'first' }) || ''
   const setPrimaryProfileId = setPickedProfileId
   const [descriptionSource, setDescriptionSource] = useState<DescriptionSourceType>('existing')
   const [uploadedImageId, setUploadedImageId] = useState<string | null>(null)

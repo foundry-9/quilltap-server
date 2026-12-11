@@ -33,6 +33,7 @@ import { DEFAULT_MAX_IMAGES_PER_REQUEST, DEFAULT_TOOL_RESULT_VERBATIM_TURNS } fr
 import { compareTitles } from '@/lib/utils/title-sort';
 import { API } from '@/lib/api/contract';
 import { autoConfigureSchema, testConnectionSchema, testMessageSchema } from '@/lib/api/contract/schemas/connection-profiles';
+import { pickProfile } from '@/lib/profiles/pick';
 
 // Disable caching
 export const dynamic = 'force-dynamic';
@@ -420,7 +421,7 @@ async function handleResetSort(req: NextRequest, context: RequestContext) {
     const updates: Array<{ id: string; sortIndex: number }> = [];
 
     // Default profile first
-    const defaultProfile = profiles.find((p) => p.isDefault);
+    const defaultProfile = pickProfile(profiles, { lastResort: 'none' });
     if (defaultProfile) {
       updates.push({ id: defaultProfile.id, sortIndex: sortIndex++ });
     }

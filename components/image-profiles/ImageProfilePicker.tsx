@@ -4,9 +4,20 @@ import { useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
-import type { ImageProfileRow } from '@/lib/hooks/use-profiles'
+import { useProvidersQuery, type ImageProfileRow } from '@/lib/hooks/use-profiles'
+import { isProfileUsable, type ProviderKeyFacts } from '@/lib/profiles/usability'
+import { pickProfileId } from '@/lib/profiles/pick'
 import { ProviderIcon } from '@/components/providers/ProviderIcon'
+import { findProvider } from '@/components/providers/find-provider'
 import { ProfileOption } from '@/components/ui/ProfileOption'
+
+/** A provider as `GET /api/v1/providers` lists it, as far as the key question reads one. */
+interface ProviderKeyRow extends ProviderKeyFacts {
+  name: string
+  legacyNames?: string[]
+}
+
+const NO_PROVIDERS: ProviderKeyRow[] = []
 
 
 interface ImageProfilePickerProps {
@@ -54,14 +65,23 @@ export function ImageProfilePicker({
   })
   const error = queryError ? queryError.message || 'Failed to fetch profiles' : null
 
+  // Provider facts for "does this profile need a key"; until they load, every
+  // provider is taken to need one.
+  const { data: providers = NO_PROVIDERS } = useProvidersQuery<ProviderKeyRow>({ staleTime: Infinity })
+
   const preselected = useRef(false)
   useEffect(() => {
     if (!preselectDefault || preselected.current || loading || value) return
-    const fallback = profiles.find(p => p.isDefault && p.apiKey)
-    if (!fallback) return
+    // Usable: the key the list resolved (`apiKey`, present only while its row
+    // exists), or a provider that needs none.
+    const fallbackId = pickProfileId(profiles, {
+      usable: (p) => isProfileUsable({ apiKeyId: p.apiKey?.id ?? null }, findProvider(providers, p.provider)),
+      lastResort: 'none',
+    })
+    if (!fallbackId) return
     preselected.current = true
-    onChange?.(fallback.id)
-  }, [preselectDefault, loading, value, profiles, onChange])
+    onChange?.(fallbackId)
+  }, [preselectDefault, loading, value, profiles, providers, onChange])
 
   if (loading) {
     return (

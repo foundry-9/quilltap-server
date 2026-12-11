@@ -27,6 +27,7 @@ import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { getProjectOfficialMountPointId } from '@/lib/image-gen/aesthetic';
 import { resolveWardrobeImageProfile } from '@/lib/image-gen/profile-resolution';
+import { resolveProfileApiKey } from '@/lib/profiles/resolve-api-key';
 import { decodeProviderImage, makeLoggedImageAttempt } from '@/lib/image-gen/image-attempt';
 import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service';
 import { resolveImageProviderForDangerousContent } from '@/lib/services/dangerous-content/provider-routing.service';
@@ -220,10 +221,12 @@ export async function generateWardrobeItemImage(
   await home.resolveMount();
 
   const profile = (await resolveWardrobeImageProfile(repos, args.imageProfileId)) as ImageProfile | null;
-  if (!profile || !profile.apiKeyId) throw new NoWardrobeImageProfileError();
+  if (!profile) throw new NoWardrobeImageProfileError();
 
-  const apiKey = await repos.connections.findApiKeyById(profile.apiKeyId);
-  if (!apiKey?.key_value) throw new NoWardrobeImageProfileError();
+  // The key the profile sends: its stored key, or '' when its provider needs none.
+  const key = await resolveProfileApiKey(repos, profile);
+  if (!key.ok) throw new NoWardrobeImageProfileError();
+  const imageApiKey = key.apiKey;
 
   const [owner, components, projectOfficialMountPointId] = await Promise.all([
     resolveOwner(repos, home),
@@ -266,11 +269,11 @@ export async function generateWardrobeItemImage(
   // An Unmoderated chat goes straight to the uncensored desk, as the avatar
   // job does: the verdict is already in.
   let primaryProfile: ImageProfile = profile;
-  let primaryKey: string = apiKey.key_value;
+  let primaryKey: string = imageApiKey;
   if (conciergePolicy.routeDirect) {
     const routeResult = await resolveImageProviderForDangerousContent(
       profile,
-      apiKey.key_value,
+      imageApiKey,
       conciergePolicy,
       userId,
     );

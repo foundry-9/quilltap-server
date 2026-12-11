@@ -15,7 +15,9 @@ Image generation works like this. Quilltap sends a written description (a "promp
 - An account with one of the supported image providers, and an API key from it (an API key is a password-like string that lets Quilltap use your account).
 - An image profile that uses that key.
 
-The supported providers are OpenAI, Google, Grok (xAI), OpenRouter, Z.AI and NanoGPT. Midjourney, Stable Diffusion and local engines such as ComfyUI are not supported.
+The supported providers are OpenAI, Google, Grok (xAI), OpenRouter, Z.AI and NanoGPT. Midjourney, Stable Diffusion and local engines such as ComfyUI are not supported by the plugins that come with Quilltap.
+
+Every image provider that comes with Quilltap needs an API key. A plugin you install yourself can say that its image provider needs no key, for example one that sends requests to an image program on your own computer. A profile for such a provider works without a key. Quilltap does not include a plugin like this.
 
 ## Finding your image profiles
 
@@ -62,7 +64,7 @@ The form is titled **Create Image Profile** (or **Edit Image Profile**).
 
 - **Profile Name.** Any name you like, for example "DALL-E HD".
 - **Provider.** The image service.
-- **API Key.** One of your stored keys for that provider. The **Validate** button next to it checks the key.
+- **API Key.** One of your stored keys for that provider. The **Validate** button next to it checks the key. If the provider's plugin says it needs no key, this field is either hidden or offers **None — the provider needs no key**, and you can save the profile without a key.
 - **Model.** Which image model to use. The list starts with the plugin's built-in models. Choose a key and click **Fetch Models** to ask the provider which image models your key can reach. A green count means the list came from the provider. If the provider cannot be reached, a note says you are seeing the built-in list. Only models that make images are listed.
 - **Options for the model.** The fields below the model change with the model you choose. See the next section.
 - **LoRA Adapters (Optional).** Appears only for models that accept them. See the LoRA section.
@@ -269,7 +271,7 @@ The chat has no image profile. Open the chat sidebar, find **Image Provider** an
 
 ### The chat does not offer my image profile
 
-The profile may not exist yet, its API key may be missing (the profile list shows a missing-key warning), or the chat may point at a profile you have since deleted. Create or repair the profile, then choose it under **Image Provider** in the chat sidebar.
+The profile may not exist yet, its API key may be missing (the profile list shows a missing-key warning for a provider that needs a key), or the chat may point at a profile you have since deleted. Create or repair the profile, then choose it under **Image Provider** in the chat sidebar.
 
 ### The Provider field shows an error and a Retry button
 

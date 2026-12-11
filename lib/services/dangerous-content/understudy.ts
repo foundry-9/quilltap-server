@@ -10,6 +10,9 @@
  *      (text: attachment-capable first), first with a usable key;
  *   3. otherwise nobody.
  *
+ * An image profile whose provider needs no key has a usable key of `''`
+ * (`resolveProfileApiKey`); a text profile still needs a stored key.
+ *
  * Before this module the pre-flight reroute scanned and the post-hoc reroute
  * did not, so a user who ticked "Uncensored-compatible" on a profile but left
  * the Concierge picker on "Auto-detect" got pre-flight reroutes and never a
@@ -26,6 +29,7 @@
 
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { getRepositories } from '@/lib/repositories/factory'
+import { resolveProfileApiKey } from '@/lib/profiles/resolve-api-key'
 import { getErrorMessage } from '@/lib/error-utils'
 import { profileCanReceiveAttachment } from '@/lib/llm/image-transport'
 import type { ConnectionProfile, ImageProfile } from '@/lib/schemas/types'
@@ -67,6 +71,7 @@ export interface ImageUnderstudy {
   apiKey: string
 }
 
+/** A connection profile's decrypted key, or null without one (the text understudy needs a key). */
 async function decryptKey(
   profile: { id: string; apiKeyId?: string | null },
 ): Promise<string | null> {
@@ -74,6 +79,23 @@ async function decryptKey(
     if (!profile.apiKeyId) return null
     const apiKey = await getRepositories().connections.findApiKeyById(profile.apiKeyId)
     return apiKey?.key_value ? apiKey.key_value : null
+  } catch (error) {
+    logger.warn('Could not decrypt an understudy candidate\'s API key', {
+      profileId: profile.id,
+      error: getErrorMessage(error),
+    })
+    return null
+  }
+}
+
+/**
+ * The key an image profile sends — its stored key, or '' when its provider
+ * needs none (`resolveProfileApiKey`) — or null when it has none to send.
+ */
+async function imageProfileKey(profile: ImageProfile): Promise<string | null> {
+  try {
+    const key = await resolveProfileApiKey(getRepositories(), profile)
+    return key.ok ? key.apiKey : null
   } catch (error) {
     logger.warn('Could not decrypt an understudy candidate\'s API key', {
       profileId: profile.id,
@@ -206,7 +228,7 @@ export async function resolveUncensoredImageUnderstudy(
     if (explicitId && !excluded.has(explicitId)) {
       const explicit = await repos.imageProfiles.findById(explicitId)
       if (explicit) {
-        const apiKey = await decryptKey(explicit)
+        const apiKey = await imageProfileKey(explicit)
         if (apiKey !== null) {
           logger.debug('Image understudy: the configured uncensored profile', {
             profileId: explicit.id,
@@ -235,7 +257,7 @@ export async function resolveUncensoredImageUnderstudy(
     )
 
     for (const profile of compatible) {
-      const apiKey = await decryptKey(profile)
+      const apiKey = await imageProfileKey(profile)
       if (apiKey !== null) {
         logger.debug('Image understudy: a discovered uncensored-compatible profile', {
           profileId: profile.id,

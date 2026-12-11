@@ -19,6 +19,7 @@ import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
 import { getBrahmaConsoleSettings, getInstanceSettings, getWebSearchSettings } from '@/lib/instance-settings'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
+import { isStoredProfileUsable } from '@/lib/profiles/resolve-api-key'
 import type { Character, Project } from '@/lib/schemas/types'
 import type { InstanceSettings } from '@/lib/schemas/settings.types'
 import type { ChatLike, ChatSettingContext, InstanceLike } from './chat-ladder'
@@ -42,13 +43,16 @@ export interface LoadChatLadderContextInput {
   settingKeys?: boolean
 }
 
-/** The instance's default image profile id, when it has a key; null otherwise or on a failed read. */
+/**
+ * The instance's default image profile id, when it is usable (a key, or a
+ * provider that needs none); null otherwise or on a failed read.
+ */
 export async function loadInstanceDefaultImageProfileId(
   repos: Pick<RepositoryContainer, 'imageProfiles'>,
 ): Promise<string | null> {
   try {
     const profile = await repos.imageProfiles.findDefault()
-    return profile?.apiKeyId ? profile.id : null
+    return profile && isStoredProfileUsable(profile) ? profile.id : null
   } catch (error) {
     logger.warn('[ChatLadder] Could not read the default image profile', {
       context: LOG_CONTEXT,

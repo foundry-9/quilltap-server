@@ -38,6 +38,7 @@ import type { ConsoleAttachmentView } from './ConsoleMessageAttachments'
 import type { ConsoleContextRef } from '@/lib/schemas/chat.types'
 import type { ResolvedConsoleContext } from '@/lib/brahma-console/writing-context'
 import { DestructiveActions } from '@/components/ui/DestructiveActions'
+import { pickProfileId } from '@/lib/profiles/pick'
 
 interface PastChat {
   id: string
@@ -384,7 +385,7 @@ export function BrahmaConsolePanel({ session, active, children }: BrahmaConsoleP
   // first tool-enabled one when the default allows no tools (the server's
   // own choice: the persona's fallback, `findToolEnabledProfileOrDefault`).
   const pickerActiveId = activeConnectionProfileId
-    ?? (currentChatId ? null : (profiles.find(p => p.isDefault) ?? profiles[0])?.id ?? null)
+    ?? (currentChatId ? null : pickProfileId(profiles, { lastResort: 'first' }))
 
   const writingControl = !inConversation ? (
     <button

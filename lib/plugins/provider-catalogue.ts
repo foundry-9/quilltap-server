@@ -161,6 +161,18 @@ export function providerEmbeddingModels(name: string): EmbeddingModelInfo[] | nu
 }
 
 /**
+ * The provider plugin's key and base-URL requirements (its `config`), by its
+ * current or a legacy name, or null when no installed provider plugin
+ * answers to it. The narrow reader behind "does this profile need a key"
+ * (`lib/profiles/resolve-api-key.ts`), cheaper than the full facts.
+ */
+export function providerConfigRequirements(name: string): ProviderConfigRequirements | null {
+  const config = findProviderPlugin(name)?.config ?? null;
+  logger.debug('[ProviderCatalogue] providerConfigRequirements', { provider: name, known: !!config });
+  return config;
+}
+
+/**
  * Whether the provider runs models on the user's own hardware (the answer
  * `isLocalProvider` gives). Name-based until the manifest is read, so it also
  * answers before plugins have loaded.

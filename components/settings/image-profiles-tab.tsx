@@ -5,7 +5,9 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useAsyncOperation } from '@/hooks/useAsyncOperation'
 import { apiErrorMessage } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
-import { useApiKeysQuery, useImageProfilesQuery, type ApiKeyRow, type ImageProfileRow } from '@/lib/hooks/use-profiles'
+import { useApiKeysQuery, useImageProfilesQuery, useProvidersQuery, type ApiKeyRow, type ImageProfileRow } from '@/lib/hooks/use-profiles'
+import { isProfileUsable, type ProviderKeyFacts } from '@/lib/profiles/usability'
+import { findProvider } from '@/components/providers/find-provider'
 import { useAutoAssociate } from '@/hooks/useAutoAssociate'
 import { useModalState } from '@/hooks/useModalState'
 import { fetchJson } from '@/lib/fetch-helpers'
@@ -22,14 +24,24 @@ import { compareTitles } from '@/lib/utils/title-sort'
 type ApiKey = ApiKeyRow
 type ImageProfile = ImageProfileRow
 
+/** A provider as `GET /api/v1/providers` lists it, as far as the key question reads one. */
+interface ProviderKeyRow extends ProviderKeyFacts {
+  name: string
+  legacyNames?: string[]
+}
+
 const EMPTY_PROFILES: ImageProfile[] = []
 const EMPTY_KEYS: ApiKey[] = []
+const EMPTY_PROVIDERS: ProviderKeyRow[] = []
 
 export default function ImageProfilesTab() {
   const queryClient = useQueryClient()
   // Shared lists: a profile created or deleted here shows in every picker.
   const profilesQuery = useImageProfilesQuery<ImageProfile>({ refetchOnMount: 'always' })
   const { data: apiKeys = EMPTY_KEYS } = useApiKeysQuery<ApiKey>()
+  // Provider facts for the missing-key warning: a profile whose provider
+  // needs no key is not missing one. Until they load, every provider needs one.
+  const { data: providers = EMPTY_PROVIDERS } = useProvidersQuery<ProviderKeyRow>()
   const profiles = profilesQuery.data ?? EMPTY_PROFILES
   const loadingProfiles = profilesQuery.isPending
   const profilesError = profilesQuery.error ? apiErrorMessage(profilesQuery.error, 'Failed to load profiles') : null
@@ -153,7 +165,9 @@ export default function ImageProfilesTab() {
                 {/* Provider badge and missing API key warning */}
                 <div className="flex items-center gap-2 mt-1 mb-2">
                   <ProviderBadge provider={profile.provider} />
-                  {!profile.apiKey && <MissingApiKeyBadge />}
+                  {!isProfileUsable({ apiKeyId: profile.apiKey?.id ?? null }, findProvider(providers, profile.provider)) && (
+                    <MissingApiKeyBadge />
+                  )}
                 </div>
 
                 {/* Parameters Display */}

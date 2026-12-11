@@ -10,6 +10,7 @@ import {
 } from '@/lib/file-storage/lantern-store-bridge';
 
 import { createImageProvider } from '@/lib/llm/plugin-factory';
+import { resolveProfileApiKey } from '@/lib/profiles/resolve-api-key';
 import { trackActivity } from '@/lib/background-jobs/activity-registry';
 import { getImageProviderConstraints } from '@/lib/plugins/provider-registry';
 import { resolveProfileLoras } from '@/lib/image-gen/params-builder';
@@ -299,13 +300,14 @@ async function loadAndValidateProfile(
       };
     }
 
-    // Get the API key if profile has one (verify ownership)
-    let apiKey = null;
-    if (imageProfile.apiKeyId) {
-      apiKey = await repos.connections.findApiKeyById(imageProfile.apiKeyId);
-    }
-
-    if (!apiKey?.key_value) {
+    // The key the profile sends: its stored key, or '' when its provider
+    // needs none. A missing key and a gone or empty key row both fail here.
+    const key = await resolveProfileApiKey(repos, imageProfile);
+    if (!key.ok) {
+      logger.debug('[Image Generation] Image profile has no usable API key', {
+        profileId: imageProfile.id,
+        reason: key.reason,
+      });
       return {
         success: false,
         output: {
@@ -316,7 +318,8 @@ async function loadAndValidateProfile(
       };
     }
 
-    return { success: true, profile: { ...imageProfile, apiKey } };
+    // Downstream reads only `apiKey.key_value`.
+    return { success: true, profile: { ...imageProfile, apiKey: { key_value: key.apiKey } } };
   } catch (error) {
     throw new ImageGenerationError(
       'DATABASE_ERROR',
@@ -1358,55 +1361,6 @@ async function runImageGenerationTool(
     const errorMessage = getErrorMessage(error);
     errorResponse.message = `An unexpected error occurred: ${errorMessage}`;
     return errorResponse;
-  }
-}
-
-/**
- * Validate that a profile can be used for image generation
- */
-export async function validateImageProfile(
-  profileId: string
-): Promise<{ valid: boolean; error?: string }> {
-  try {
-    const repos = getRepositories();
-    const profile = await repos.imageProfiles.findById(profileId);
-
-    if (!profile) {
-      return {
-        valid: false,
-        error: 'Profile not found or not authorized',
-      };
-    }
-
-    // Get the API key if profile has one (verify ownership)
-    let apiKey = null;
-    if (profile.apiKeyId) {
-      apiKey = await repos.connections.findApiKeyById(profile.apiKeyId);
-    }
-
-    if (!apiKey?.key_value) {
-      return {
-        valid: false,
-        error: 'Profile does not have a valid API key',
-      };
-    }
-
-    // Verify provider exists
-    try {
-      createImageProvider(profile.provider);
-    } catch {
-      return {
-        valid: false,
-        error: `Provider "${profile.provider}" is not supported`,
-      };
-    }
-
-    return { valid: true };
-  } catch (error) {
-    return {
-      valid: false,
-      error: getErrorMessage(error, 'Database error'),
-    };
   }
 }
 

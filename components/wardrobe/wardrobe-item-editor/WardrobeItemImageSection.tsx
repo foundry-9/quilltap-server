@@ -51,6 +51,7 @@ import {
   type WardrobeItemImageSummary,
   type WardrobeItemImagesResponse,
 } from '@/lib/wardrobe/item-images-client'
+import { pickProfileId } from '@/lib/profiles/pick'
 
 /** Types accepted by Upload — the same set as Import from image. */
 export const WARDROBE_IMAGE_ACCEPT = 'image/jpeg,image/png,image/webp,image/gif'
@@ -148,12 +149,10 @@ function ActiveImageSection({
   const { data: designatedProfileId = null } = useChatSettingsQuery(selectDesignatedProfileId)
 
   // Preselect the designated profile (or the user's default) in the picker.
-  const preselectedProfileId = useMemo(() => {
-    if (designatedProfileId && profiles.some((p) => p.id === designatedProfileId)) {
-      return designatedProfileId
-    }
-    return (profiles.find((p) => p.isDefault) ?? profiles[0])?.id ?? null
-  }, [designatedProfileId, profiles])
+  const preselectedProfileId = useMemo(
+    () => pickProfileId(profiles, { preferredId: designatedProfileId, lastResort: 'first' }),
+    [designatedProfileId, profiles],
+  )
   // Until the operator picks, the picker shows the preselection.
   const effectivePickedProfileId = pickedProfileId ?? preselectedProfileId
 

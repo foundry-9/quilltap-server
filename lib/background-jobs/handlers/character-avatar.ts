@@ -11,6 +11,7 @@
 
 import { BackgroundJob } from '@/lib/schemas/types';
 import { getRepositories } from '@/lib/repositories/factory';
+import { resolveProfileApiKey } from '@/lib/profiles/resolve-api-key';
 import {
   getCharacterVaultStore,
   writeCharacterAvatarToVault,
@@ -162,7 +163,9 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
     throw new Error(`Image profile not found: ${payload.imageProfileId}`);
   }
 
-  if (!imageProfile.apiKeyId) {
+  // The key the profile sends: its stored key, or '' when its provider needs none.
+  const imageKey = await resolveProfileApiKey(repos, imageProfile);
+  if (!imageKey.ok && imageKey.reason === 'no-key') {
     logger.warn('[CharacterAvatar] Image profile has no API key, skipping', {
       context: 'background-jobs.character-avatar',
       jobId: job.id,
@@ -170,15 +173,14 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
     });
     return;
   }
-
-  const apiKey = await repos.connections.findApiKeyById(imageProfile.apiKeyId);
-  if (!apiKey?.key_value) {
+  if (!imageKey.ok) {
     logger.warn('[CharacterAvatar] API key not found or invalid, skipping', {
       context: 'background-jobs.character-avatar',
       jobId: job.id,
     });
     return;
   }
+  const imageApiKey = imageKey.apiKey;
 
   // 4. Build portrait prompt — 3/4 head-and-shoulders crop, no scenario context.
   // Scenario text is deliberately excluded: it often mentions other characters
@@ -317,14 +319,14 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
   // The policy itself was resolved before the cache lookup.
 
   let effectiveImageProfile = imageProfile;
-  let effectiveApiKey: string = apiKey.key_value;
+  let effectiveApiKey: string = imageApiKey;
 
   if (conciergePolicy.routeDirect) {
     // An Unmoderated chat goes straight to the uncensored desk: the verdict is
     // already in, so there is no pre-screen to wait on.
     const routeResult = await resolveImageProviderForDangerousContent(
       imageProfile,
-      apiKey.key_value,
+      imageApiKey,
       conciergePolicy,
       SINGLE_USER_ID
     );
@@ -373,7 +375,7 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
           if (conciergePolicy.failoverAllowed) {
             const routeResult = await resolveImageProviderForDangerousContent(
               imageProfile,
-              apiKey.key_value,
+              imageApiKey,
               conciergePolicy,
               SINGLE_USER_ID
             );

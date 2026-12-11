@@ -20,6 +20,7 @@ import { fetchJson } from '@/lib/fetch-helpers'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { triggerDownload } from '@/lib/download-utils'
 import type { EquippedSlots } from '@/lib/schemas/wardrobe.types'
+import { pickProfileId } from '@/lib/profiles/pick'
 
 interface ImageProfileSummary {
   id: string
@@ -51,7 +52,7 @@ export function AvatarGenerationPane({
   // Null = "the system default" until the operator picks one.
   const [pickedProfileId, setPickedProfileId] = useState<string | null>(null)
   const selectedProfileId =
-    pickedProfileId ?? (imageProfiles.find((p) => p.isDefault) ?? imageProfiles[0])?.id ?? null
+    pickedProfileId ?? pickProfileId(imageProfiles, { lastResort: 'first' })
 
   const queryClient = useQueryClient()
   const [generating, setGenerating] = useState(false)
