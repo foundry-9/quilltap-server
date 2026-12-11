@@ -169,7 +169,7 @@ export function getDbKeyPath(): string {
  * Provision the database key on startup.
  *
  * Determines the pepper state and auto-resolves when possible. This is the
- * main entry point called during application startup (from instrumentation.ts)
+ * main entry point called during application startup (the `provision-db-key` start-up phase)
  * before logger/env imports.
  *
  * Resolution logic:

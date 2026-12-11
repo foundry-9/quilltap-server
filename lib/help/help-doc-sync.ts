@@ -312,7 +312,7 @@ export interface HelpDocReconcileResult {
  * Bring the help index in line with the help files on disk, and queue the
  * embedding work that leaves it complete.
  *
- * Runs at every startup (instrumentation Phase 3.66) and is the only help
+ * Runs at every startup (the `reconcile-help-docs` start-up phase) and is the only help
  * reconcile: {@link ensureHelpDocsSynced} shares the same once-per-process
  * run. The steps are cheap when nothing changed — every file is read and
  * hashed, and the index is checked with one row read of `help_docs` and one

@@ -759,7 +759,6 @@ const ERROR_MESSAGE: Block = {
     'hooks/useCopyToClipboard.ts': 1,
     'hooks/useShare.ts': 1,
     'hooks/useStoryBackground.ts': 1,
-    'instrumentation.ts': 43,
     'lib/api/agent-run-stream.ts': 2,
     'lib/api/file-op-failure.ts': 1,
     'lib/api/instance-setting-handlers.ts': 2,

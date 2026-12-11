@@ -10,8 +10,9 @@
  * at the default location without a word.
  *
  * Pinned here: the refusal and its message, the accepted-with-a-warning case
- * (a variable naming exactly the default file), that start-up checks before
- * anything opens a database, and that nothing else reads the variables.
+ * (a variable naming exactly the default file), and that nothing else reads
+ * the variables. That start-up checks before anything opens a database is
+ * pinned against the phase table, in `__tests__/unit/lib/startup/phase-table.test.ts`.
  */
 
 import fs from 'fs';
@@ -160,7 +161,6 @@ describe('assertNoRetiredDatabasePathOverrides', () => {
 });
 
 describe('the retirement holds everywhere', () => {
-  const ROOT = path.resolve(__dirname, '../../../..');
   const DOOR = 'lib/database/config.ts';
 
   it('no code but lib/database/config.ts reads the retired variables', () => {
@@ -179,21 +179,5 @@ describe('the retirement holds everywhere', () => {
       });
     }
     expect(offenders).toEqual([]);
-  });
-
-  it('start-up checks before it claims the lock, converts, guards, optimizes or migrates', () => {
-    const source = fs.readFileSync(path.join(ROOT, 'instrumentation.ts'), 'utf8');
-    const at = (needle: string) => {
-      const index = source.indexOf(needle);
-      expect(index).toBeGreaterThan(-1);
-      return index;
-    };
-
-    const check = at('assertNoRetiredDatabasePathOverrides();');
-    expect(check).toBeLessThan(at('claimInstanceLockForStartup()'));
-    expect(check).toBeLessThan(at('convertDatabaseToEncrypted(mainDbPath'));
-    expect(check).toBeLessThan(at('checkVersionGuard()'));
-    expect(check).toBeLessThan(at('runDailyDbOptimize()'));
-    expect(check).toBeLessThan(at('migrationRunner.runMigrations()'));
   });
 });

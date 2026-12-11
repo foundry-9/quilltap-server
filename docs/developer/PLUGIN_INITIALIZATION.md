@@ -131,7 +131,7 @@ Startup checks for newer versions and notifies, and never installs by itself. `l
 
 ## Startup order
 
-1. `instrumentation.ts` runs migrations first. In Phase 1.5 it starts the background update check for npm-installed plugins (it waits for the plugin load and does not hold startup). Phase 2 calls `initializePlugins()` from `lib/startup/plugin-initialization.ts`, a thin door onto `loader.ts` that also registers the job-child listener. Phase 3 starts file storage and the rest.
+1. Start-up (the phase table in `lib/startup/phases/server.ts`, run from `instrumentation.ts`) runs migrations first. The `plugin-updates` phase starts the background update check for npm-installed plugins (it waits for the plugin load and does not hold startup). `initialize-plugins` calls `initializePlugins()` from `lib/startup/plugin-initialization.ts`, a thin door onto `loader.ts` that also registers the job-child listener. `file-storage` and the rest follow.
 2. The root layout mounts `PluginInitializer` (`components/startup/plugin-initializer.tsx`), which calls `POST /api/v1/system/plugins?action=initialize` once per session. It is idempotent and exists so the first page load never races an unfinished start-up (until the instance is unlocked and migrated, it gets the theme-only load, like the theme requests).
 3. `GET /api/v1/system/plugins?action=state` reports the state without triggering a load. `POST /api/v1/plugins?action=reload` rescans and reloads everything; `quilltap plugins link` calls it.
 4. `lib/llm/plugin-factory.ts` and a few services call `initializePlugins()` lazily before using a provider.

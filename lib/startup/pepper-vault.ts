@@ -165,7 +165,7 @@ export function getPepperState(): PepperState {
  * Provision the pepper on startup
  *
  * Determines the pepper state and auto-resolves when possible.
- * Called from instrumentation.ts before logger/env imports.
+ * Called from the `provision-db-key` start-up phase before logger/env imports.
  */
 export async function provisionPepper(): Promise<PepperState> {
   log.info('Provisioning pepper vault');

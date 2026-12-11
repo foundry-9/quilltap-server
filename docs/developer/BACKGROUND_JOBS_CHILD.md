@@ -36,6 +36,10 @@ Code asks through `lib/process/runtime.ts`, never by reading the variable itself
 
 Every answer is read at the call, so a test can set or clear the variable per case; a module that wants the answer fixed at load (the realtime bus) stores the result of a call. `runtime.ts` imports nothing, so the logger, the browser bundle and the core layer can load it. `__tests__/unit/lib/process/runtime-chokepoint.test.ts` fails on `process.env.QUILLTAP_JOB_CHILD` (dotted or bracketed), a `QUILLTAP_JOB_CHILD:` key or `typeof process.send` anywhere in `lib/`, `app/`, `components/`, `hooks/` or the root entry files outside `runtime.ts`; comments may name the variable.
 
+### Start-up
+
+The child runs two start-up phases (`lib/startup/phases/child.ts`, role `job-child`) through the same runner as the server's table ([platform.md, "Start-up phases"](rules/platform.md#start-up-phases)): `connect-databases`, then `load-plugins`. `initializeChildRuntime(steps)` (`child/child-startup.ts`) builds them over its two injected steps and runs them with its own logger; `child-entry.ts` passes it to `startPluginInitialization`, so every job waits for both (`whenPluginsReady`). Connecting the backend comes first because it is what opens the mount-index and LLM-logs databases. Each phase has its own error-level catch ("Failed to connect the database backend in child; jobs needing it will fail", "Failed to initialize plugin registry in child; LLM/embedding handlers will fail until restart"), so a failed connect still lets the plugin load run and `initializeChildRuntime` never rejects. The runner logs `Startup phase started` / `Startup phase finished` for each at debug, through the child's logger. The child imports only the runner (`lib/startup/phases/runner.ts`), never `lib/startup/run-phases.ts`: the child is bundled whole, and the server's table would bring every start-up module into its bundle.
+
 ## IPC protocol
 
 Parent → child:

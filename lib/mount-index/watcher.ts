@@ -23,7 +23,7 @@
  * is announced with {@link publishMountChange}, debounced per store, so an
  * open browser re-reads a store edited outside Quilltap.
  *
- * The initial startup scan (PHASE 3.3 in instrumentation.ts) remains the
+ * The initial startup scan (the `mount-point-scan` start-up phase) remains the
  * source of truth for baseline indexing; the watcher only reacts to events
  * that occur after it is running.
  *
@@ -470,7 +470,8 @@ export async function startMountWatchers(): Promise<void> {
 
 /**
  * Stop every running watcher. Synchronous, so the shutdown hook registered
- * beside the start call in `instrumentation.ts` finishes before the database
+ * beside the start call (the `schedulers-and-watchers` start-up phase,
+ * `lib/startup/phases/server.ts`) finishes before the database
  * handlers close the connections a pending timer would reach for.
  */
 export function stopMountWatchers(): void {

@@ -11,9 +11,10 @@
  * initialized" and marked the chunk FAILED, about 200 ms before the plugin
  * load happened to open the backend on its own.
  *
- * `initializeChildRuntime` runs both steps in order, each in its own guard,
- * so a database failure still lets the plugin load proceed (and is logged
- * here; handlers then fail as they would have). It is the init passed to
+ * `initializeChildRuntime` runs both steps in order through the start-up
+ * phase runner, each with its own error-level catch, so a database failure
+ * still lets the plugin load proceed (and is logged here; handlers then fail
+ * as they would have). It is the init passed to
  * `startPluginInitialization`, so every job waits for the whole sequence via
  * `whenPluginsReady`.
  *
@@ -21,40 +22,23 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getErrorMessage } from '@/lib/error-utils';
-import { startupTrace } from '@/lib/startup/startup-trace';
+import { createChildStartupPhases, type ChildRuntimeSteps } from '@/lib/startup/phases/child';
+import { createStartupContext, runStartupPhases } from '@/lib/startup/phases/runner';
+
+export type { ChildRuntimeSteps } from '@/lib/startup/phases/child';
 
 const log = logger.child({ module: 'jobs:child:startup' });
 
-/** The two start-up steps, injected so the order can be tested. */
-export interface ChildRuntimeSteps {
-  /** Connect the database backend (main, mount index, LLM logs). */
-  initDatabase: () => Promise<unknown>;
-  /** Load the plugin/provider registry. */
-  initPlugins: () => Promise<unknown>;
-}
-
 /**
- * Open the databases, then load the plugins. Never rejects: each step's
- * failure is logged and the next step still runs.
+ * Open the databases, then load the plugins: the child's two start-up phases
+ * (`connect-databases`, `load-plugins`, `lib/startup/phases/child.ts`)
+ * through the phase runner. Never rejects: each step's failure is logged at
+ * error and the next step still runs.
  */
 export async function initializeChildRuntime(steps: ChildRuntimeSteps): Promise<void> {
-  startupTrace('connect-databases', log);
-  try {
-    await steps.initDatabase();
-    log.info('Database backend connected in child');
-  } catch (err) {
-    log.error('Failed to connect the database backend in child; jobs needing it will fail', {
-      error: getErrorMessage(err),
-    });
-  }
-
-  startupTrace('load-plugins', log);
-  try {
-    await steps.initPlugins();
-  } catch (err) {
-    log.error('Failed to initialize plugin registry in child; LLM/embedding handlers will fail until restart', {
-      error: getErrorMessage(err),
-    });
-  }
+  await runStartupPhases(
+    createChildStartupPhases(steps),
+    'job-child',
+    createStartupContext({ logger: log }),
+  );
 }

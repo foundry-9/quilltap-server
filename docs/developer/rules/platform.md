@@ -52,6 +52,73 @@ Two runtime checks stay literal on purpose: `process.env.NEXT_RUNTIME === 'nodej
 - **The gate: `__tests__/unit/architecture/module-state.test.ts`** fails on an item that is neither held through `processSingleton` nor listed, and on an entry whose item is gone or converted. Don't list an item to get past it unless one of the reasons is true and the note says why.
 - **A converted lock gets a two-copy test**: load the module twice with `jest.isolateModules` and show the copies share the state (`__tests__/unit/lib/mount-index/watcher-process-wide.test.ts` is the pattern). A test module that needs fresh state per case resets it through the module's own test hook, not by loading a fresh copy.
 
+## Start-up phases
+
+**The server's start-up is one table, `SERVER_STARTUP_PHASES` in `lib/startup/phases/server.ts`; the array order is the run order.** `register()` in `instrumentation.ts` is only `if (process.env.NEXT_RUNTIME === 'nodejs') { const { runServerStartup } = await import('./lib/startup/run-phases'); await runServerStartup() }`; Next calls it at boot and the unlock route calls it again after the passphrase. Never put start-up work back in `instrumentation.ts`: Next also builds it for the Edge runtime, which keeps every value import and every `import()` outside that guard (`instrumentation-edge-safety.test.ts`).
+
+| # | id | needs | onError | progress / state |
+|---|---|---|---|---|
+| 1 | `materialize-cloud-files` | — | propagate (own catch, console) | — |
+| 2 | `provision-db-key` | 1 | propagate | — |
+| 3 | `boot-progress` | 2 | propagate | in `run`: `markStartupMigrationsPending`, then `subsystem:booting` |
+| 4 | `locked-mode-gate` | 3 | propagate; halts when locked | in `run`: `locked` / `subsystem:locked` |
+| 5 | `enforce-single-user` | 4 | propagate | — |
+| 6 | `refuse-retired-db-paths` | 5 | fail-startup | — |
+| 7 | `ensure-data-directories` | 6 | fail-startup | — |
+| 8 | `claim-instance-lock` | 7 | fail-startup; halts on a conflict | — |
+| 9 | `copy-legacy-data` | 8 | fail-startup (two inner catches, error) | — |
+| 10 | `encrypt-databases` | 8, 9 | fail-startup; a failed main conversion exits | — |
+| 11 | `version-guard` | 10 | fail-startup; halts when blocked | — |
+| 12 | `daily-db-optimize` | 11 | error | — |
+| 13 | `run-migrations` | 11, 12 | fail-startup; failed migrations exit | `migrations` / `subsystem:migrations:start` |
+| 14 | `repair-text-embeddings` | 13 | warn | — |
+| 15 | `mark-migrations-settled` | 13 | fail-startup | — |
+| 16 | `plugin-updates` | 13, 15 | fail-startup (the check is fire-and-forget, own catch) | `plugin-updates` / `subsystem:plugin-updates:start` |
+| 17 | `initialize-plugins` | 16, 15 | fail-startup | in `run`, after the import: `plugins` / `subsystem:plugins:start` |
+| 18 | `file-storage` | 13 | fail-startup | in `run`, after the import: `file-storage` / `subsystem:file-storage:start` |
+| 19 | `verify-structural-tables` | 13 | warn | — |
+| 20 | `settle-interrupted-store-work` | 19 | warn | — |
+| 21 | `seed-initial-data` | 18, 19, 20 | warn | `seeding` / `subsystem:seeding` |
+| 22 | `reconcile-filesystem` | 18 | warn | — |
+| 23 | `character-vault-backfill` | 20 | warn; fire-and-forget chain | — |
+| 24 | `mount-point-scan` | 22 | warn; fire-and-forget, two passes | — |
+| 25 | `reap-orphaned-store-children` | 13 | warn | — |
+| 26 | `project-store-backfill` | 20 | warn | — |
+| 27 | `rekey-project-roleplay-templates` | 26 | warn | — |
+| 28 | `project-scenarios` | 26 | warn | — |
+| 29 | `group-store-backfill` | 20 | warn | — |
+| 30 | `group-scenarios` | 29 | warn | — |
+| 31 | `general-scenarios-folder` | 20 | warn | — |
+| 32 | `general-state-file` | 20 | warn | — |
+| 33 | `settle-legacy-file-references` | 23, 24 | fail-startup; fire-and-forget, own catch | — |
+| 34 | `schedulers-and-watchers` | 17, 18 | warn | — |
+| 35 | `reconcile-conversation-rendering` | 34 | warn; fire-and-forget | — |
+| 36 | `reconcile-chat-message-fts` | 13 | warn | — |
+| 37 | `reconcile-help-docs` | 13 | warn | — |
+| 38 | `reconcile-embedding-dimensions` | 37 | warn; fire-and-forget | — |
+| 39 | `builtin-refit-check` | 38 | warn; fire-and-forget | — |
+| 40 | `mark-ready` | 38 | fail-startup | in `run`: `complete`, `markReady()`, `subsystem:ready` |
+| 41 | `track-background-settling` | 23, 24, 33 | fail-startup; fire-and-forget, 5-minute cap | — |
+
+The job child has two, `connect-databases` then `load-plugins` (`lib/startup/phases/child.ts`, each with an error-level catch), run by `initializeChildRuntime` ([BACKGROUND_JOBS_CHILD.md](../BACKGROUND_JOBS_CHILD.md#start-up)).
+
+**A phase** (`StartupPhase`, `lib/startup/phases/types.ts`) is `{ id, roles, needs?, onError, progress?, run(ctx) }`:
+
+- `id`: kebab-case, unique. Code comments and docs name a start-up step by its id.
+- `roles`: required, `['server']` or `['job-child']`. The runner skips a phase whose roles leave out its own role and logs that at debug.
+- `needs`: ids that must come earlier. The test checks them; the runner never sorts by them. Say in the comment above the phase why it needs each.
+- `onError`: `'propagate'` rethrows, so `register()` rejects (only the five phases up to `enforce-single-user`, which ran before the old main `try`). `'fail-startup'` is the old bottom catch: log "Fatal error initializing services", `startupState.setError`, phase `failed`, publish `subsystem:errored`, stop with the server up. `{ level: 'warn' | 'error', message }` logs the message with `{ context: 'instrumentation.register', error }` and goes on.
+- `progress`: `{ rawLabel, prettyLabel?, statePhase? }`, which the runner sets before `run`, state phase first, then label. A throw there fails the start-up whatever the phase's `onError`, because a block set them before its own `try`. Declare it only when the step opens with exactly those two calls; a step that loads a module first, does something between them, or sets them conditionally keeps the calls in `run`.
+- `run(ctx)`: returns `'halt'` to stop the start-up and leave the server up (the locked gate, the lock conflict, the version guard). A fire-and-forget phase starts its work and returns without awaiting it; a promise something later waits for goes on the context (`vaultBackfillSettled`, `mountScanSettled`, `fileReferencesSettled`, which `track-background-settling` races against its cap).
+
+`StartupContext` carries `logger`, `startupState` and `startupProgress` (set by `boot-progress`), `dataDirectories` (set by `ensure-data-directories` for `copy-legacy-data`), the three settle promises, and `errorLogContext` (`'instrumentation.register'` on the server, none in the child).
+
+**The runner**, `runStartupPhases(phases, role, ctx)` (`lib/startup/phases/runner.ts`, re-exported by `lib/startup/run-phases.ts`), logs `Startup phase started` (`id`) and `Startup phase finished` (`id`, `durationMs`) at debug: through `ctx.logger` with `{ context: 'startup.trace', id }` once there is one, and before that to the console as `[startup] Startup phase started: <id>` under the logger's level rule (`LOG_LEVEL`, else info). With `LOG_LEVEL=debug` the started lines are the ordered list of what ran. The job child imports the runner, never `run-phases.ts`: its bundle takes in every module the server's table can load.
+
+**Nothing may load the logger or `env` before `provision-db-key` has run.** So the table imports types and `lib/error-utils.ts` (which imports nothing), the runner adds only `lib/logging/level.ts`, and each `run` loads what it needs with `await import()`. `phase-table.test.ts` holds that.
+
+**Adding a phase.** Put it at its place in `SERVER_STARTUP_PHASES` with a comment saying what it does and why it sits there; give it `roles`, the `needs` that say why, and an `onError` (a step that must not stop start-up gets `{ level: 'warn', message }`, not a `try` of its own around the whole body). One step is one phase: never fold two steps into one `run`, and never split a step whose later half a throw must skip. Add the id to the frozen list in `__tests__/unit/lib/startup/phase-table.test.ts` and the table above. A step that orders against another (the seeding after the structural tables, the migrations gate) gets its check there, against the table.
+
 ## Shared helpers (`lib/utils/`)
 
 Each helper the tree used to write again in every file has one home here and one signature ([refactor-4-17-shared-utilities.md](../features/refactor-4-17-shared-utilities.md) §5). Use it; never hand-roll a copy beside it. Every concurrency and cache helper takes a required name, unique per family, and keeps its state in a `processSingleton` under `<helper>.<name>`, so a caller never has to know whether its module is compiled into more than one bundle.

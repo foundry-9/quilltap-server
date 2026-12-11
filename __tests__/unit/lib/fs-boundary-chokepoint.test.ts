@@ -95,6 +95,7 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
   // ── Startup, versioning, logging, bundled content ────────────────────────
   'lib/startup/materialize-cloud-files.ts',
   'lib/startup/version-guard.ts',
+  'lib/startup/phases/server.ts', // the provision-db-key, copy-legacy-data and encrypt-databases phases (moved from instrumentation.ts in S10.P11)
   'lib/logging/transports/file.ts',
   'lib/help/help-doc-sync.ts',
   'lib/embedding/reapply-profile.ts',

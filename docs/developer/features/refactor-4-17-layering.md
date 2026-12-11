@@ -1,6 +1,6 @@
 # Refactor 4.17 — Server layering and process state
 
-**Status:** In progress (Phases 1–2 landed 2026-12-07, Phases 3 to 10 and 12 on 2026-12-11; Phase 6's last move landed with Phase 7). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Names six layers for the tree and holds them with a ratchet that can only shrink; breaks the 37-file repository / document-store import cycle and detaches the UI from the server code; puts process-wide state, the "am I the job child" question and the start-up sequence each behind one door. Fixes #474 and #475.
+**Status:** Complete (Phases 1–2 landed 2026-12-07, Phases 3 to 12 on 2026-12-11; Phase 6's last move landed with Phase 7). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Names six layers for the tree and holds them with a ratchet that can only shrink; breaks the 37-file repository / document-store import cycle and detaches the UI from the server code; puts process-wide state, the "am I the job child" question and the start-up sequence each behind one door. Fixes #474 and #475.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -205,55 +205,57 @@ export interface StartupPhase {
 ```
 
 - `lib/startup/phases/server.ts` exports `SERVER_STARTUP_PHASES`; the array order is the run order. `lib/startup/phases/child.ts` exports the child's two steps (`connect-databases`, `load-plugins`, `roles: ['job-child']`, `onError` error-level with today's messages); `initializeChildRuntime` keeps its signature and runs them.
-- `lib/startup/run-phases.ts`: `runStartupPhases(phases, role)` runs, in order, each phase whose `roles` include `role` (a skipped phase logs at debug); sets the declared progress label and `startupState` phase first; logs `Startup phase started` / `finished` (id, duration) at debug once the logger is loaded, before that to the console; on `'halt'` stops and leaves the server up; on a throw applies `onError`. `fail-startup` is today's bottom `catch`: log "Fatal error initializing services", `setError`, phase `failed`, publish `subsystem:errored`, stop.
-- `StartupContext` carries `logger`, `startupState`, `startupProgress` (set by `boot-progress`) and the two settle promises.
+- `lib/startup/run-phases.ts` holds `runServerStartup()` and re-exports `runStartupPhases(phases, role, ctx?)`, which lives in `lib/startup/phases/runner.ts` so the job child (bundled whole) imports the runner without the server's table. It runs, in order, each phase whose `roles` include `role` (a skipped phase logs at debug); sets the declared progress label and `startupState` phase first; logs `Startup phase started` / `finished` (id, duration) at debug once the logger is loaded, before that to the console; on `'halt'` stops and leaves the server up; on a throw applies `onError`. `fail-startup` is today's bottom `catch`: log "Fatal error initializing services", `setError`, phase `failed`, publish `subsystem:errored`, stop.
+- `StartupContext` carries `logger`, `startupState`, `startupProgress` (set by `boot-progress`), the three settle promises (`vaultBackfillSettled`, `mountScanSettled`, `fileReferencesSettled`), `dataDirectories` (`platform` and `baseDir`, from `ensure-data-directories` for `copy-legacy-data`) and `errorLogContext` (the `context` of the runner's error lines: `'instrumentation.register'` on the server, none in the child).
 - `instrumentation.ts` shrinks to `register()` → `if (process.env.NEXT_RUNTIME === 'nodejs') { const { runServerStartup } = await import('./lib/startup/run-phases'); await runServerStartup() }`. `exitAfterFailedStartup` moves to `lib/startup/`. The unlock route keeps calling `register()`.
-- The table module imports types only, and each `run` keeps its `await import()`: `provision-db-key` must finish before the logger and `env` are loaded.
+- The table module imports types only (and `lib/error-utils.ts`, which imports nothing), and each `run` keeps its `await import()`: `provision-db-key` must finish before the logger and `env` are loaded.
 - Neutrality: one of today's `try` blocks is one phase (never split, never merged), so a throw stops or continues the same work as before. Blocks inside the main `try` with no `catch` of their own split freely, because the runner's `fail-startup` stops the sequence as that `try` did. Fire-and-forget phases start their work and return without awaiting it, as today. `schedulers-and-watchers` stays one phase, because a throw in it skips the rest of that block today.
 
 | # | id (today's label) | Does | needs (reason in today's comments) | onError | progress / state |
 |---|---|---|---|---|---|
-| 1 | `materialize-cloud-files` (-1) | rehydrate `data/` files | — | own catch, console | — |
+| 1 | `materialize-cloud-files` (-1) | rehydrate `data/` files | — | propagate (own catch, console) | — |
 | 2 | `provision-db-key` (-0.5a) | `.dbkey`, legacy pepper | 1 | propagate | — |
-| 3 | `boot-progress` | load logger and state; move the pepper state | 2 | propagate | `subsystem:booting` |
-| 4 | `locked-mode-gate` | halt when locked; else log "Server starting" | 3 | propagate | `subsystem:locked` / `locked` |
-| 5 | `enforce-single-user` (-1) | | 4 | propagate | — |
-| 6 | `refuse-retired-db-paths` (-0.9) | | 5 | fail-startup | — |
-| 7 | `ensure-data-directories` (0) | | 6 | fail-startup | — |
+| 3 | `boot-progress` | load logger and state; set the migrations-pending flag; move the pepper state | 2 | propagate | in `run`: `subsystem:booting` |
+| 4 | `locked-mode-gate` | halt when locked; else log "Server starting" | 3 | propagate | in `run`: `subsystem:locked` / `locked` |
+| 5 | `enforce-single-user` (-1) |  | 4 | propagate | — |
+| 6 | `refuse-retired-db-paths` (-0.9) |  | 5 | fail-startup | — |
+| 7 | `ensure-data-directories` (0) |  | 6 | fail-startup | — |
 | 8 | `claim-instance-lock` (0) | claim, halt on conflict, `registerStartupTeardown` | 7 | fail-startup | — |
-| 9 | `copy-legacy-data` (0) | | 8 | fail-startup | — |
-| 10 | `encrypt-databases` (-0.5b) | | 8, 9 | fail-startup | — |
+| 9 | `copy-legacy-data` (0) |  | 8 | fail-startup | — |
+| 10 | `encrypt-databases` (-0.5b) |  | 8, 9 | fail-startup | — |
 | 11 | `version-guard` (0.5) | halt when blocked | 10 | fail-startup | — |
-| 12 | `daily-db-optimize` (0.75) | | 11 | warn | — |
+| 12 | `daily-db-optimize` (0.75) |  | 11 | error | — |
 | 13 | `run-migrations` (1) | migrate; exit on failure; store version | 11, 12 | fail-startup | `subsystem:migrations:start` / `migrations` |
-| 14 | `repair-text-embeddings` (1.1) | | 13 | warn | — |
-| 15 | `plugin-updates` (1.5) | spec 1 changes the body | 13 | warn | `subsystem:plugin-updates:start`, "Polishing the plugin brass" / `plugin-updates` |
-| 16 | `initialize-plugins` (2) | | 15 | fail-startup | `subsystem:plugins:start` / `plugins` |
-| 17 | `file-storage` (3) | | 13 | fail-startup | `subsystem:file-storage:start` / `file-storage` |
-| 18 | `verify-structural-tables` (3.1) | | 13 | warn | — |
-| 19 | `settle-interrupted-store-work` (3.12) | | 18 | warn | — |
-| 20 | `seed-initial-data` (3.15) | | 17, 18, 19 | warn | `subsystem:seeding` / `seeding` |
-| 21 | `reconcile-filesystem` (3.25) | | 17 | warn | — |
-| 22 | `character-vault-backfill` (3.2) | fire-and-forget chain | 19 | warn | — |
-| 23 | `mount-point-scan` (3.3) | fire-and-forget, two passes | 21 | warn | — |
-| 24 | `reap-orphaned-store-children` (3.3b) | | 13 | warn | — |
-| 25 | `project-store-backfill` (3.4a) | | 19 | warn | — |
-| 26 | `rekey-project-roleplay-templates` | | 25 | warn | — |
-| 27 | `project-scenarios` (3.4) | | 25 | warn | — |
-| 28 | `group-store-backfill` (3.4b) | | 19 | warn | — |
-| 29 | `group-scenarios` (3.4b) | | 28 | warn | — |
-| 30 | `general-scenarios-folder` | | 19 | warn | — |
-| 31 | `general-state-file` | | 19 | warn | — |
-| 32 | `schedulers-and-watchers` (3.5) | schedulers, processor, both watchers, drain | 16, 17 | warn | — |
-| 33 | `reconcile-conversation-rendering` (3.6) | fire-and-forget | 32 | warn | — |
-| 34 | `reconcile-chat-message-fts` (3.65) | | 13 | warn | — |
-| 35 | `reconcile-help-docs` (3.66) | | 13 | warn | — |
-| 36 | `reconcile-embedding-dimensions` (3.7) | fire-and-forget | 35 | warn | — |
-| 37 | `builtin-refit-check` (3.8) | fire-and-forget | 36 | warn | — |
-| 38 | `mark-ready` (4) | | 36 | fail-startup | `subsystem:ready` / `complete` |
-| 39 | `track-background-settling` (4.5) | UI gate, 5-minute cap | 22, 23 | fail-startup | — |
+| 14 | `repair-text-embeddings` (1.1) |  | 13 | warn | — |
+| 15 | `mark-migrations-settled` | clear the migrations-pending flag | 13 | fail-startup | — |
+| 16 | `plugin-updates` (1.5) | spec 1 changes the body | 13, 15 | fail-startup | `subsystem:plugin-updates:start`, "Polishing the plugin brass" / `plugin-updates` |
+| 17 | `initialize-plugins` (2) |  | 16, 15 | fail-startup | in `run`: `subsystem:plugins:start` / `plugins` |
+| 18 | `file-storage` (3) |  | 13 | fail-startup | in `run`: `subsystem:file-storage:start` / `file-storage` |
+| 19 | `verify-structural-tables` (3.1) |  | 13 | warn | — |
+| 20 | `settle-interrupted-store-work` (3.12) |  | 19 | warn | — |
+| 21 | `seed-initial-data` (3.15) |  | 18, 19, 20 | warn | `subsystem:seeding` / `seeding` |
+| 22 | `reconcile-filesystem` (3.25) |  | 18 | warn | — |
+| 23 | `character-vault-backfill` (3.2) | fire-and-forget chain | 20 | warn | — |
+| 24 | `mount-point-scan` (3.3) | fire-and-forget, two passes | 22 | warn | — |
+| 25 | `reap-orphaned-store-children` (3.3b) |  | 13 | warn | — |
+| 26 | `project-store-backfill` (3.4a) |  | 20 | warn | — |
+| 27 | `rekey-project-roleplay-templates` |  | 26 | warn | — |
+| 28 | `project-scenarios` (3.4) |  | 26 | warn | — |
+| 29 | `group-store-backfill` (3.4b) |  | 20 | warn | — |
+| 30 | `group-scenarios` (3.4b) |  | 29 | warn | — |
+| 31 | `general-scenarios-folder` |  | 20 | warn | — |
+| 32 | `general-state-file` |  | 20 | warn | — |
+| 33 | `settle-legacy-file-references` (3.4c) | fire-and-forget after 23 and 24 settle | 23, 24 | fail-startup | — |
+| 34 | `schedulers-and-watchers` (3.5) | schedulers, processor, both watchers, drain | 17, 18 | warn | — |
+| 35 | `reconcile-conversation-rendering` (3.6) | fire-and-forget | 34 | warn | — |
+| 36 | `reconcile-chat-message-fts` (3.65) |  | 13 | warn | — |
+| 37 | `reconcile-help-docs` (3.66) |  | 13 | warn | — |
+| 38 | `reconcile-embedding-dimensions` (3.7) | fire-and-forget | 37 | warn | — |
+| 39 | `builtin-refit-check` (3.8) | fire-and-forget | 38 | warn | — |
+| 40 | `mark-ready` (4) |  | 38 | fail-startup | in `run`: `subsystem:ready` / `complete` |
+| 41 | `track-background-settling` (4.5) | UI gate, 5-minute cap | 23, 24, 33 | fail-startup | — |
 
-`warn` means `{ level: 'warn', message: <today's message> }`, logged with `context: 'instrumentation.register'` as today. Every `PHASE` comment number is dropped; `docs/developer/` and code comments that cite "Phase 3.3" and the like (for example `lib/mount-index/watcher.ts`) name the id instead.
+`warn` means `{ level: 'warn', message: <today's message> }` and `error` `{ level: 'error', … }`, logged with `context: 'instrumentation.register'` as today. "in `run`" marks a label the phase sets itself, because the block loads a module first, does something between the state phase and the label, sets them conditionally, or loads the progress publisher; the runner sets a declared `progress` (state phase, then label) only for `run-migrations`, `plugin-updates` and `seed-initial-data` (S10.P11). Rows 15 and 33 were added after 2026-12-07 (S1.P16, S7.P4). Every `PHASE` comment number is dropped; `docs/developer/` and code comments that cite "Phase 3.3" and the like (for example `lib/mount-index/watcher.ts`) name the id instead.
 
 ### 5.8 `TabView` takes its views
 
@@ -562,6 +564,22 @@ Findings, for Phase 11:
 2. **Locked start, then unlock (a throwaway instance, set up with a passphrase on its first run and started again).** Trace: `materialize-cloud-files`, `provision-db-key`, `boot-progress`, `locked-mode-gate`, and the start halts (events `booting`/pending, `locked`/locked; "Server entering locked mode — passphrase required to proceed"). After the unlock `register()` runs again from `materialize-cloud-files`, and the trace and the `instrumentation.register` lines are recording 1's exactly (events add `unlocking`/locked and `booting`/locked before the migrations; on this instance the update check logs "No npm-installed plugins; skipping the update check" instead). S10.P11 repeats it on a fresh throwaway instance made the same way.
 3. **A failing optional phase (V4test).** A temporary, uncommitted `throw new Error('deliberate optional failure')` at the top of `reconcile-chat-message-fts`'s `try`. Trace and events: recording 1's exactly. `instrumentation.register` lines: recording 1's plus one warn, "Chat message FTS reconciliation failed" (`error: 'deliberate optional failure'`), after "Background schedulers and filesystem watchers started"; start-up carried on to ready. The throw was removed and `instrumentation.ts` restored byte for byte before the commit. S10.P11 puts the same throw at the top of that phase's `run`.
 
+### Phase 11 (S10.P11), 2026-12-11
+
+Landed as §5.7 describes, with the departures below. `instrumentation.ts` is the guard and the two lines. `lib/startup/phases/server.ts` holds the 41 phases of §5.7's table (updated to them) in S10.P10's trace order, each block's statements moved into its `run` with comments kept and `PHASE` numbers dropped; log messages are unchanged, the "Phase 0: …" and "Phase -0.5b: …" texts included. Five phases propagate (the blocks before the old main `try`); the 14 with no catch of their own are `fail-startup`; the 22 with their own catch carry its message (`daily-db-optimize` at error, the rest at warn), and inner catches (`copy-legacy-data`'s two, `encrypt-databases`' three, `schedulers-and-watchers`' two, the fire-and-forget chains) stay in their `run`. `encrypt-databases` and `run-migrations` load `exitAfterFailedStartup` (now `lib/startup/exit-after-failed-startup.ts`) on failure. Halts: `locked-mode-gate`, `claim-instance-lock`, `version-guard`. The runner (`lib/startup/phases/runner.ts`) replaces S10.P10's trace one for one: `Startup phase started` in the trace's shapes (`[startup] Startup phase started: <id>` by `console.debug` under `LOG_LEVEL` before the logger; `logger.debug('Startup phase started', { context: 'startup.trace', id })` after), plus a `Startup phase finished` line with `durationMs`; `lib/startup/startup-trace.ts` and its test are deleted. `initializeChildRuntime` keeps its signature and runs `createChildStartupPhases(steps)` (`lib/startup/phases/child.ts`) with its logger; the child test passes unchanged.
+
+Tests: `__tests__/unit/lib/startup/phase-table.test.ts` (33 cases): §7's checks; the owner's three order checks (§8, 2026-12-11) against the table, each a phase's place and the call in its `run`; the table modules' value imports (`server.ts` only `lib/error-utils.ts`, `child.ts` and `types.ts` none, the runner those two and `lib/logging/level.ts`, which import nothing); the runner with mocked bodies (halt, each `onError`, the bottom catch's four steps in order, a `fail-startup` before `boot-progress` rethrowing, declared progress state-then-label and a throw there failing the start-up, fire-and-forget not blocking, a skipped role at debug, the console-then-logger lines, nothing on the console at info); the child's two error lines. Deleted as decided: `seed-after-structural-tables.test.ts`, `startup-migrations-gate-order.test.ts`, the start-up case of `retired-path-overrides.test.ts`. `utility-chokepoints.test.ts` loses `'instrumentation.ts': 43` (the moved code uses `getErrorMessage`). `repository-locator.test.ts`'s three `COVERED_WITHOUT_FACTORY` reasons now name the table (the loading unit is `run-phases.ts`, through `phases/server.ts`); the entries stay, and the test passes. `instrumentation-edge-safety.test.ts` passes unchanged.
+
+Departures:
+
+- **The runner has its own module**, `lib/startup/phases/runner.ts`, re-exported by `run-phases.ts`. The job child is bundled whole by esbuild, and importing `run-phases.ts` would have taken the server's table and every module its `run`s load into the child's bundle; measured with the release flags, the child's bundle now holds `phases/child.ts` and `phases/runner.ts` and neither `phases/server.ts` nor `run-phases.ts`.
+- **Declared `progress` only for `run-migrations`, `plugin-updates` and `seed-initial-data`**, the three blocks that opened with exactly the state phase and the label. `initialize-plugins` and `file-storage` load their module first, `mark-ready` calls `markReady()` between the two, `locked-mode-gate` sets them only when locked, and `boot-progress` loads the publisher (and sets the migrations-pending flag before `subsystem:booting`); they keep the calls in `run`, so a throw skips what it skipped. A throw while the runner sets declared progress is `fail-startup` whatever the phase's `onError`, as `seed-initial-data`'s label was set before its `try`.
+- **`StartupContext` carries more than §5.7 listed**: `dataDirectories` (so `getBaseDataDirWithSource()` still runs once), the third settle promise (`fileReferencesSettled`), and `errorLogContext` (the child's error lines had no `context`, and still have none).
+- **The table imports `lib/error-utils.ts`** besides types: it imports nothing, so it is as safe before `provision-db-key` as a type; the test pins the list.
+- **The runner logs `Startup phase finished`** after a phase whose own catch logged, and after a halt; not after `fail-startup` or a propagated throw. A skipped phase logs `Startup phase skipped` with the role.
+- Each phase is now awaited by the runner, which adds microtask turns between blocks that ran in one function before; what runs, in what order, and what a throw skips are unchanged.
+- Comments and developer docs that cited start-up phase numbers name the id: `lib/mount-index/watcher.ts`, `lib/file-storage/watcher.ts`, `lib/startup/{materialize-cloud-files,move-shared-wardrobe-to-general,ensure-project-scenarios,ensure-group-scenarios,sync-conversation-summary-titles,watcher-shutdown,pepper-vault,dbkey}.ts`, `lib/help/help-doc-sync.ts`, `app/api/v1/system/unlock/route.ts`, `DATABASE_ENCRYPTION.md`, `PLUGIN_INITIALIZATION.md`, `FILE_SYSTEM_IMPLEMENTATION.md`, `DATABASE_ABSTRACTION.md`.
+
 ### Phase 12 (S10.P12), 2026-12-11
 
 Landed as §5.3 describes, with the departures below. `lib/repositories/locator.ts` holds `getRepositories()`, `getRepositoriesSafe()`, the cached container, the dry-scope wrap, the job child's proxy `require` and the migration wait as the factory had them (the log contexts are unchanged), plus `provideRepositoryBuilder(fn)` and `RepositoriesNotComposedError`. It imports `@/lib/database/repositories` for its type only. The child check comes before the builder check, so the job child gets its proxy whether or not the factory was loaded. `lib/repositories/factory.ts` is now the composition root: it imports `getRepositories` from `@/lib/database/repositories`, calls `provideRepositoryBuilder(() => getDatabaseRepos())` when evaluated, and re-exports `getRepositories`, `getRepositoriesSafe` and `RepositoryContainer` from `./locator` (by relative path, which the Jest mapper does not catch). The builder is per copy (`per-copy-by-design` in `module-state-allowlist.json`, beside `cachedRepositories` and `migrationWaitComplete`, which moved there from the factory's entries).
@@ -586,3 +604,6 @@ Fixes before landing (owner, after review):
 - **The guard test.** `__tests__/unit/architecture/repository-locator.test.ts` holds both rules, which the Jest mapper hides from every other test. It builds the import graph over `lib`, `app`, `components`, `hooks`, `instrumentation.ts`, `server.ts`, `proxy.ts`, `migrations` and `scripts` with `buildImportGraph(roots, { emitted: true })`, a new option of `__tests__/helpers/import-graph.ts` that parses each file as `ts.transpileModule` emits it, so an import used only for types loads nothing (about 8 s, most of it transpiling). (a) The locator's importers must be the 23 listed (the factory, the 19 store, vault and overlay modules, the three repositories); a stale entry fails. The Jest shim is outside the walked roots and is not listed. (b) Entry units: app pages, layouts, routes, templates and the other app special files, `'use server'` files, `instrumentation.ts`, `server.ts`, `proxy.ts`, `child-entry.ts`, `lib/terminal/ws.ts`, `lib/realtime/ws.ts`, every file under `scripts/` and `migrations/`. An entry whose static closure reaches a locator importer must have the factory in it; a module reached only through lazy imports counts when every unit that can load it does (least fixpoint; a module lazily loading itself is not its own loader). `COVERED_WITHOUT_FACTORY` lists four with reasons: `move-shared-wardrobe-to-general.ts`, `file-storage/watcher.ts`, `file-storage/reconciliation.ts` (loaded only by `instrumentation.ts` after `./migrations` has loaded the factory) and `child-repositories-proxy.ts` (the job child needs no builder); an entry that is not needed fails. Planted violations, removed afterwards: a route importing only the locator failed both rules; a route importing only `folder-paths.ts` failed (b) and a new `lib/mount-index` file importing the locator failed (a).
 - `doc-mount-folders.repository.ts`'s folder backfill gets the container before `PRAGMA user_version = 1`, so a failure to get it leaves the backfill for a later start instead of marking it done.
 - `chats.repository.ts`'s three lazy-import comments also say a static import would close a cycle (`lazyCycleDodges`).
+
+- Coordinator's departure: `__tests__/unit/lib/fs-boundary-chokepoint.test.ts` lists `lib/startup/phases/server.ts` among the start-up modules allowed to import `fs`. The `provision-db-key`, `copy-legacy-data` and `encrypt-databases` bodies always imported it; in `instrumentation.ts` they sat outside the test's roots. A path list following moved code, like the two the owner allowed for this phase.
+- Coordinator's replay of the three Phase 10 recordings on this build (same instances, same procedure; recording 2 on a fresh throwaway instance made the same way): each `Startup phase started` line stands where its `Startup trace` line stood, the first three on the console and the rest through the logger, so the trace order is identical in all three; the progress events are identical (recording 1's fire-and-forget completions fell in the same order this time too); the `instrumentation.register` lines are identical, the deliberate failure's warn included, and start-up carried on to ready. No error-level line in any replay. The temporary throw was removed and `lib/startup/phases/server.ts` restored byte for byte before the commit. Gate: lint, `tsc`, `typecheck:tests` at 1331, 33,544 unit and 561 integration tests.

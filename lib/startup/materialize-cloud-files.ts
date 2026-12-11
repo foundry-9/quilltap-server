@@ -1,5 +1,6 @@
 /**
- * Cloud-file pre-materialization (startup Phase -1, before the .dbkey is read).
+ * Cloud-file pre-materialization (the `materialize-cloud-files` start-up phase,
+ * before the .dbkey is read).
  *
  * An instance can live in a cloud-synced folder — iCloud Drive on macOS today,
  * OneDrive / Google Drive File Stream on Windows tomorrow. Those providers

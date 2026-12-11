@@ -154,9 +154,9 @@ async function handleSetup(passphrase: string): Promise<NextResponse> {
   unlockLogger.info('Database key setup complete');
 
   // Encrypt any existing plaintext databases now — on fresh installs the
-  // database is created during migrations (Phase 1) before the user runs
+  // database is created during migrations (`run-migrations`) before the user runs
   // setup, so it starts life as plaintext.  Without this, the DB would
-  // only get encrypted on the next restart (Phase -0.5b).
+  // only get encrypted on the next restart (`encrypt-databases`).
   const pepper = process.env.ENCRYPTION_MASTER_PEPPER;
   let suspended = false;
 
@@ -182,7 +182,7 @@ async function handleSetup(passphrase: string): Promise<NextResponse> {
 
       // A handle that failed to close may still be open on its file, and the
       // conversion replaces the file: a write through that handle would land
-      // in the old one and be lost. Leave every file as it is; Phase -0.5b
+      // in the old one and be lost. Leave every file as it is; `encrypt-databases`
       // converts them at the next start, before anything opens them.
       const dbPaths = suspension.closeFailures.length > 0
         ? []
@@ -193,7 +193,7 @@ async function handleSetup(passphrase: string): Promise<NextResponse> {
         });
       }
 
-      // All three databases, mirroring Phase -0.5b's list. Leaving the mount
+      // All three databases, mirroring `encrypt-databases`'s list. Leaving the mount
       // index out meant document-store bytes sat in plaintext on disk until
       // the next restart.
       for (const dbPath of dbPaths) {
@@ -210,7 +210,7 @@ async function handleSetup(passphrase: string): Promise<NextResponse> {
       }
     }
   } catch (encErr) {
-    // Non-fatal — Phase -0.5b will retry on next restart
+    // Non-fatal — `encrypt-databases` will retry on next restart
     unlockLogger.warn('Post-setup database encryption failed (will retry on next restart)', {
       error: encErr instanceof Error ? encErr.message : String(encErr),
     });
@@ -229,7 +229,7 @@ async function handleSetup(passphrase: string): Promise<NextResponse> {
     } catch (resumeErr) {
       // Never fail the response over this: the pepper below is the user's one
       // and only chance to write the key down, and a restart repairs the
-      // connection anyway (Phase -0.5a reopens with the key from .dbkey).
+      // connection anyway (`provision-db-key` reopens with the key from .dbkey).
       requiresRestart = true;
       unlockLogger.error('Failed to reopen database after setup — a restart is required', {
         error: resumeErr instanceof Error ? resumeErr.message : String(resumeErr),

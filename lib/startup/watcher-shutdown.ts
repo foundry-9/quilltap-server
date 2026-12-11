@@ -1,7 +1,8 @@
 /**
  * Stop both filesystem watchers when the process stops.
  *
- * Registered beside the watchers' start calls in `instrumentation.ts`, as a
+ * Registered beside the watchers' start calls in the `schedulers-and-watchers`
+ * start-up phase (`lib/startup/phases/server.ts`), as a
  * shutdown drain of the process lifecycle (`lib/process-lifecycle.ts`). Every
  * drain starts synchronously at the stop signal, so the mount watchers close
  * and their timers clear at once, and the teardown that closes the databases

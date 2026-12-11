@@ -136,9 +136,9 @@ Defined in `lib/startup/dbkey.ts`:
 
 ### Startup Phase Sequence
 
-The startup sequence is orchestrated in `instrumentation.ts`:
+The startup sequence is the start-up phase table, `lib/startup/phases/server.ts`, run from `register()` in `instrumentation.ts` ([platform.md, "Start-up phases"](rules/platform.md#start-up-phases)):
 
-#### Phase -0.5a: Database Key Provisioning
+#### `provision-db-key`: Database Key Provisioning
 
 `provisionDbKey()` runs before any logger/env imports to avoid circular dependencies. Resolution logic:
 
@@ -149,11 +149,11 @@ The startup sequence is orchestrated in `instrumentation.ts`:
 
 If the state is `needs-passphrase`, the server enters **locked mode** (`startup-state.ts` sets `isLockedMode = true`). All API routes return `423 Locked` until the unlock endpoint is called.
 
-#### Phase -0.5b: Database Encryption Conversion
+#### `encrypt-databases`: Database Encryption Conversion
 
 If the pepper is resolved and a database file exists but is plaintext (detected by `isDatabaseEncrypted()` in `db-encryption-state.ts`, which checks whether the first 16 bytes match the SQLite magic header `"SQLite format 3\0"`), the `convertDatabaseToEncrypted()` function runs.
 
-#### Phase 1 onward
+#### `run-migrations` onward
 
 Migrations, seeding, plugins, and other startup tasks proceed normally.
 
@@ -179,7 +179,7 @@ Implemented in `lib/startup/db-encryption-converter.ts`.
 7. **Verify**: Reopen with key and run `SELECT count(*) FROM sqlite_master`
 8. **Replace**: Remove original WAL/SHM files, rename working copy over original
 
-The `.pre-sqlcipher.bak` copy outlives the start that made it. At each later start, Phase -0.5b first calls `sweepPreEncryptionBackup` for each of the three databases, which deletes the copy only when the database file is encrypted and opens with the key (a database converted by the running process keeps its copy until the next start).
+The `.pre-sqlcipher.bak` copy outlives the start that made it. At each later start, `encrypt-databases` first calls `sweepPreEncryptionBackup` for each of the three databases, which deletes the copy only when the database file is encrypted and opens with the key (a database converted by the running process keeps its copy until the next start).
 
 ### Error Recovery
 
@@ -225,7 +225,7 @@ After `?action=setup` generates a pepper and writes the `.dbkey` file:
 
 1. The pepper is returned **once** in the response for the user to save
 2. Any existing plaintext databases are encrypted immediately (closes migration and app DB connections first)
-3. If post-setup encryption fails, it's non-fatal — Phase -0.5b will retry on next restart
+3. If post-setup encryption fails, it's non-fatal — `encrypt-databases` will retry on next restart
 
 ### Unlock Flow Details
 
@@ -233,7 +233,7 @@ After `?action=unlock` successfully decrypts the pepper:
 
 1. `startupState.setPepperState('resolved')` exits locked mode
 2. `resumeDatabase()` reopens the databases if a lock had suspended them, and the job processor is started again
-3. If the server phase was `locked` and there was no suspended database to reopen (the start stopped at the passphrase prompt), `register()` from `instrumentation.ts` is re-invoked via `setImmediate()` to run deferred startup phases (migrations, seeding, plugins)
+3. If the server phase was `locked` and there was no suspended database to reopen (the start stopped at the passphrase prompt), `register()` from `instrumentation.ts` is re-invoked via `setImmediate()` to run the start-up phases again from the top (migrations, seeding, plugins)
 4. If the phase was `locked` and a suspended database was reopened (an auto-lock), start-up has already run: the phase goes back to `complete` and `register()` is not called again
 
 A locked instance keeps its instance lock (`data/quilltap.lock`) and the lock's heartbeat. The process is still running, so no other Quilltap may claim the data directory while it waits for the passphrase.

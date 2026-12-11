@@ -13,8 +13,9 @@
  *
  * Errors are caught per-group so one bad group doesn't block startup.
  *
- * Runs as Phase 3.4 in instrumentation.ts, between document mount point
- * scan (3.3) and background schedulers (3.5). Synchronous (awaited) so
+ * Runs as the `group-scenarios` start-up phase, between the document
+ * mount point scan (`mount-point-scan`) and the background schedulers
+ * (`schedulers-and-watchers`). Synchronous (awaited) so
  * the API is consistent before the first request lands — the cost is
  * one query per group plus, at most, one mount-point create per
  * never-touched legacy group.

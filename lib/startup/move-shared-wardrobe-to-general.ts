@@ -8,9 +8,9 @@
  * `Wardrobe/` folder (the same `Wardrobe/*.md` frontmatter format) and then
  * deletes the moved DB rows.
  *
- * Why a startup task and not a migration: migrations run in Phase 1, before the
+ * Why a startup task and not a migration: migrations run in `run-migrations`, before the
  * mount-index database is initialised, so `writeDatabaseDocument` throws "Mount
- * index database not initialized" there. This runs in Phase 3.2 (chained after
+ * index database not initialized" there. This runs in `character-vault-backfill` (chained after
  * `refreshVaultWardrobe`), where vault writes work — the same place character
  * wardrobe is projected.
  *

@@ -28,7 +28,8 @@
  * in the archive bundle). A no-op on an instance whose files already match.
  *
  * Runs in the parent (the sole DB writer), chained after the vault backfill in
- * `instrumentation.ts` so every vault exists before it is walked.
+ * the `character-vault-backfill` start-up phase so every vault exists before
+ * it is walked.
  *
  * @module startup/sync-conversation-summary-titles
  */

@@ -522,7 +522,7 @@ export function startWatcher(): void {
  * Stop the filesystem watcher.
  *
  * The watch closes and every timer clears before anything awaits, so the
- * shutdown hook in `instrumentation.ts` has stopped all disk reactions before
+ * shutdown hook (`lib/startup/watcher-shutdown.ts`) has stopped all disk reactions before
  * the database handlers close their connections. Pending deferred deletes are
  * flushed unless `flushPendingDeletes` is false — at process shutdown the
  * database is closing under us, and the next startup reconciliation removes a
