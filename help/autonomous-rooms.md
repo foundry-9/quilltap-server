@@ -23,7 +23,7 @@ Long runs stay affordable. As a run goes on, Quilltap folds older exchanges into
 ## Create a room
 
 1. Open the Salon list and click **New Autonomous Room**, next to **New Chat**. Or, on the home page, click **Start Autonomous Room** in the quick-actions row.
-2. The ordinary new-chat form opens with **Make this an autonomous room** already ticked.
+2. The ordinary new-chat form opens with **Make this an autonomous room** already ticked. The box sits under **More options**, which stays open while it is ticked. You can also tick it there in an ordinary New Chat dialog.
 3. Choose the characters. You need at least two characters controlled by an LLM (a large language model, the AI that writes a character's replies), and each one needs a connection profile (the saved link between a character and an AI provider).
 4. Fill in the **Autonomous Room** card on the right (described in the next sections).
 5. Submit the form.

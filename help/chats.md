@@ -35,27 +35,36 @@ In the dialog:
 
 1. Choose the characters. The picker is hidden when you start from a character. Press **+ Add another character** to show it and add more.
 2. Choose a **Connection Profile** for each LLM-controlled character. It is required.
-3. Adjust any other options you want (see the next section).
-4. Press **Start Chat**.
+3. Optionally choose a character to **Play As**, and a project to file the chat under.
+4. Press **More options** if you want to change anything else (see the next section).
+5. Press **Start Chat**.
 
 The dialog closes at once and the chat opens. Starting a chat is free, but the opening line and every reply after it are paid calls to your provider (see [Connection Profiles](connection-profiles.md)). If the character has a **First Message**, an opening line the character sends when a chat begins, Quilltap says it word for word, with `{{user}}` and `{{char}}` replaced by names. Otherwise the character writes an opening line.
 
 ## The New Chat dialog options
 
-Most options can be changed later in the Chat Sidebar. The ones you can set before the first message are:
+The dialog always shows four things: the character picker, the **Connection Profile**, **Play As (Optional)** and **File this chat under a project**. Everything else is folded under **More options**. Press it to open or close the fold. Quilltap remembers whether you left it open, in this browser, for the next time you start a chat.
 
+The always-shown options are:
+
+- **Connection Profile.** The AI provider and model the character uses. When the picker is showing, each character's profile is chosen beside the character instead.
+- **Play As (Optional).** Choose a character that you will write yourself. See "Playing as a character" below.
+- **File this chat under a project.** Choose a project or **None (General)**. When you start from a project, the dialog shows the project instead of a list.
+
+**More options** holds, in this order:
+
+- **Make this an autonomous room.** Turns the chat into an autonomous room. This is unavailable while any character is set to **Play As**. While it is ticked, **More options** stays open, because the room's own settings are in it. Untick it and the fold goes back to how you left it.
 - **System Prompt.** For a single character with more than one system prompt, choose which one to use. **Use Default** keeps the character's default. A system prompt is the standing instructions a model is given about who it is and how to behave.
 - **Subprompts.** Smaller instruction fragments for the character. See [Character Subprompts](character-subprompts.md).
-- **Play As (Optional).** Choose a character that you will write yourself. See "Playing as a character" below.
 - **Roleplay Template.** The formatting style for prose, dialogue and asides. It starts at the project's template, or your default from Settings, or **No Template**. The option that would have been chosen is marked **(default)**. This control appears only if you have roleplay templates. See [Roleplay Templates](roleplay-templates.md).
 - **Image Generation Profile (Optional).** Which image provider this chat uses. If you leave it, the chat takes the project's image profile, then the leading character's, then the profile marked as the default in Settings. Choose none to start without image generation.
 - **The Concierge.** How refused replies are handled. See "Moderation posture" below.
 - **Starting Scenario (Optional).** The scene the chat begins in. See "Scenes" below.
+- **Starting Outfit** and **Arrives as.** How each character is dressed when the chat begins, and, for each character who can reach a disguise, whether they start the chat as themself or wearing a disguise. See [Wardrobe](wardrobe.md) and [Disguises](disguises.md).
 - **Auto-generate character avatars.** Makes new portraits when outfits change. This uses your image provider, which may cost money.
-- **Reality Injection Mode.** The timestamp settings. These control whether, how and in what time zone the current date and time is shown to the characters, and whether the chat runs on a fictional clock.
-- **File this chat under a project.** Choose a project or **None (General)**.
-- **Arrives as.** Under the Starting Outfit, for each character who can reach a disguise: whether they start the chat as themself or wearing a disguise. See [Disguises](disguises.md).
-- **Make this an autonomous room.** Turns the chat into an autonomous room. This is unavailable while any character is set to **Play As**.
+- **Date and time.** The timestamp settings. These control whether, how and in what time zone the current date and time is shown to the characters, and whether the chat runs on a fictional clock. See [Chat Settings](chat-settings.md). For an autonomous room this card is replaced by the **Autonomous Room** card.
+
+Options in the fold count whether you open it or not: the chat starts with whatever they hold. Some may already be filled in for you, for example a project's scenario or roleplay template, or a character's chat defaults. While **More options** is closed, a line under it names every folded option that holds something, for example "Set inside: Roleplay Template, Starting Scenario". Most options can be changed later in the Chat Sidebar.
 
 ## Playing as a character
 

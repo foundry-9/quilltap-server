@@ -51,7 +51,7 @@ Exactly one prompt carries the **Default** badge. New chats use it unless you ch
 
 The default does not limit you. A chat can use any of the character's prompts:
 
-- In the **New Chat** dialog, use the **System Prompt** dropdown beside the character. It appears when the character has more than one prompt.
+- In the **New Chat** dialog, use the **System Prompt** dropdown beside the character, or, when you started from the character and the picker is hidden, the one under **More options**. It appears when the character has more than one prompt.
 - In an existing chat, open the Participants drawer and use the dropdown on the character's card. **Use default prompt** returns to the default. The default is marked **(Default)** in the list.
 
 If a chat does not seem to use the latest text of a prompt you just edited, click the refresh button on that character's card in the Participants drawer (**Rebuild system prompt from latest character data**). Quilltap keeps a compiled copy of each character's prompt for the chat, and this button refreshes it.

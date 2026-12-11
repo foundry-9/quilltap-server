@@ -69,7 +69,7 @@ Each character in a chat has its own list of active subprompts. The same charact
 
 ### When you start a chat
 
-In the New Chat dialog, each AI-controlled character has a **Subprompts** dropdown under their system prompt selector. The closed dropdown shows how many are active, for example "2 of 5 in play". Open it and tick the subprompts this chat should use.
+In the New Chat dialog, each AI-controlled character has a **Subprompts** dropdown under their system prompt selector. When you start from the character and the picker is hidden, it is under **More options**. The closed dropdown shows how many are active, for example "2 of 5 in play". Open it and tick the subprompts this chat should use.
 
 At the bottom of the list, **New subprompt…** opens the editor without leaving the dialog. The new subprompt is ticked automatically.
 

@@ -79,7 +79,7 @@ This is what makes a character who says "I roll a d20 to attack" actually roll. 
 
 ## Timestamps and Time Zone
 
-Quilltap can tell the model the current date and time, so a character knows when "now" is. This is configured for each chat, in the **Reality Injection Mode** card of the New Chat form (open **Conversations** and choose **New Chat…**). A character can also have its own default under **Timestamps** in its Chat Defaults, which is used for new chats where that character is the only one.
+Quilltap can tell the model the current date and time, so a character knows when "now" is. This is configured for each chat, in the **Date and time** card of the New Chat form (open **Conversations**, choose **New Chat…**, and press **More options**). A character can also have its own default under **Timestamps** in its Chat Defaults, which is used for new chats where that character is the only one.
 
 **Timestamp Injection Mode**
 
