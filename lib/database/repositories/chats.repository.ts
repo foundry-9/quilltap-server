@@ -45,6 +45,7 @@ import type { UsageTally } from '@/lib/llm/profile-usage';
 import { ChatMessagesOps, ChatMessageRowSchema } from './chats-messages.ops';
 import { ChatSearchReplaceOps, type GlobalMessageSearchFilters, type GlobalMessageSearchHit, type MessageReplaceOptions, type FindChatIdsWithMessageTextOptions } from './chats-search.ops';
 import type { MessageReplaceCounts } from '@/lib/search-replace/message-plan';
+import { getRepositories } from '@/lib/repositories/locator';
 
 /**
  * The chat's Concierge state columns — patch-only on this table (see
@@ -312,10 +313,10 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
               // Quilltap General. Read before the messages go. Bulk callers
               // (restore, import) pass `syncVaults: false` and manage stores
               // wholesale.
+              // Lazy: keeps the console engine out of everything that loads repositories, and a static import would close a cycle (lazyCycleDodges).
               const { consoleAttachmentFolderFor, deleteConsoleAttachmentsForChat } = await import('@/lib/console-engine/attachments');
               const attachmentFolder = consoleAttachmentFolderFor(chat.chatType);
               if (attachmentFolder) {
-                const { getRepositories } = await import('@/lib/repositories/factory');
                 await deleteConsoleAttachmentsForChat(attachmentFolder, getRepositories(), id);
               }
             }
@@ -338,6 +339,7 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
         // `terminal_sessions` rows, so a shell left running would keep writing
         // a transcript nothing names. In the job child the PTY map is empty.
         try {
+          // Lazy: keeps node-pty out of everything that loads repositories, and a static import would close a cycle (lazyCycleDodges).
           const { ptyManager } = await import('@/lib/terminal/pty-manager');
           ptyManager.disposeChatSessions(id);
         } catch (error) {
@@ -363,7 +365,6 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
         // — and a later restore of a migrated instance collides on the
         // UNIQUE(chatId, messageIndex, characterName) constraint (Bug 10).
         try {
-          const { getRepositories } = await import('@/lib/repositories/factory');
           await getRepositories().conversationAnnotations.deleteAllForChat(id);
         } catch (error) {
           logger.warn('Failed to delete conversation annotations for chat', {
@@ -375,6 +376,7 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
         // Sweep the conversation's summary file out of each participant vault.
         if (syncVaults && participantCharacterIds.length > 0) {
           try {
+            // Lazy: keeps the host-side vault bridge out of everything that loads repositories, and a static import would close a cycle (lazyCycleDodges).
             const { removeConversationSummariesFromVaults } = await import(
               '@/lib/file-storage/conversation-summary-vault-bridge'
             );

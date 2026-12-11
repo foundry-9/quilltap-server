@@ -17,6 +17,8 @@ import { TypedQueryFilter } from '../interfaces';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
 import { ensureFolderNocaseUniqueIndex } from './mount-index-case-repair';
 import { foldStorePath } from '@/lib/mount-index/store-path-fold';
+import { getRepositories } from '@/lib/repositories/locator';
+import { backfillFolderRowsForMountPoint } from '@/lib/mount-index/database-store';
 
 /**
  * Document Mount Folders Repository
@@ -65,19 +67,22 @@ export class DocMountFoldersRepository extends AbstractDedicatedDbRepository<Doc
       const currentVersion = versionResult?.user_version ?? 0;
 
       if (currentVersion < 1) {
+        // Get the container before the bump: if it cannot be had (no
+        // builder registered), the throw leaves user_version at 0 and the
+        // backfill runs on a later start instead of being marked done.
+        const repos = getRepositories();
+
         // Optimistically bump user_version FIRST so that even if this
         // process is killed mid-backfill, the next start doesn't repeat
         // the same partial work. A missed-folder backfill row is a
         // tolerable downside; an infinite-loop OOM is not.
         db.exec('PRAGMA user_version = 1');
 
-        const repos = await import('@/lib/repositories/factory').then(m => m.getRepositories());
         const mounts = await repos.docMountPoints.findAll();
         const dbBackedMounts = mounts.filter(m => m.mountType === 'database');
 
         for (const mount of dbBackedMounts) {
           try {
-            const { backfillFolderRowsForMountPoint } = await import('@/lib/mount-index/database-store');
             await backfillFolderRowsForMountPoint(mount.id);
           } catch (err) {
             logger.warn('Failed to backfill folder rows for mount point', {

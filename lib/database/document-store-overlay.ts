@@ -32,7 +32,7 @@
 
 import { logger } from '@/lib/logger';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
-import { getRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/locator';
 import {
   writeDatabaseDocument,
   readDatabaseDocumentIfExists,

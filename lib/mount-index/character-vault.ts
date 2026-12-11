@@ -15,7 +15,7 @@
  */
 
 import { createServiceLogger } from '@/lib/logging/create-logger';
-import { getRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/locator';
 import { scaffoldCharacterMount } from '@/lib/characters/vault/scaffold';
 import { CHARACTER_VAULT_KEYSTONES } from '@/lib/characters/vault/layout';
 import {

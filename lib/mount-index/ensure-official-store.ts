@@ -16,7 +16,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/locator';
 import { nextUniqueMountPointName } from './unique-mount-point-name';
 
 /** Minimal shape of the raw entity row this flow needs. */

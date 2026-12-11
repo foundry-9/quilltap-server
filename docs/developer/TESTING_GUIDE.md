@@ -231,6 +231,10 @@ describe('getChatWithCharacters', () => {
 })
 ```
 
+`jest.setup.ts` already mocks `@/lib/repositories/factory` for every test; a test's own `jest.mock` replaces it, and `jest.unmock` gives the real factory.
+
+**The repository locator follows the factory.** The document-store, vault and overlay modules (`lib/mount-index/database-store.ts`, `lib/characters/vault/*`, the store overlays, …) import `getRepositories` from `@/lib/repositories/locator`, not from the factory ([data-and-jobs.md](rules/data-and-jobs.md#repositories)). Both Jest configs map that module to `__mocks__/repositories-locator.ts`, which re-exports `getRepositories` and `getRepositoriesSafe` from `@/lib/repositories/factory`, so whatever a test does to the factory (an automock, a mock factory, the real one) is what those modules see. Mock the factory, never the locator. The mapper's pattern also matches the relative path next/jest's SWC transform rewrites an `@/` import to (`../repositories/locator`); it does not match `./locator` (the factory's own import) or `../../../../lib/repositories/locator`, which is how `__tests__/unit/lib/repositories/locator.test.ts` loads the real module.
+
 ## Mock Patterns
 
 ### Module Mocking

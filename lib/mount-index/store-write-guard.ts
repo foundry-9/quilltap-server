@@ -32,7 +32,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/locator';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { assertStoreWritable, type StoreWritableOptions, type StoreWriteVerb } from './capabilities';
 

@@ -18,7 +18,7 @@
  */
 
 import { createServiceLogger } from '@/lib/logging/create-logger';
-import { getRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/locator';
 import { writeDatabaseDocument } from '@/lib/mount-index/database-store';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
 import {

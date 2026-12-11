@@ -51,6 +51,16 @@ const config: Config = {
   // Add more setup options before each test is run
   setupFilesAfterEnv: ['<rootDir>/jest.setup.ts'],
   moduleNameMapper: {
+    // The repository locator → a shim that re-exports it from the factory, so
+    // a test's factory mock drives the document-store and vault modules too
+    // (docs/developer/TESTING_GUIDE.md). Before the catch-all `@/` rule: Jest
+    // takes the first pattern that matches. next/jest's SWC transform rewrites
+    // an `import … from '@/lib/repositories/locator'` to a relative path
+    // (`../repositories/locator`, `../../repositories/locator`) before Jest
+    // resolves it, so those forms are matched too. Not matched, and so the
+    // real module: the factory's own `./locator` and the locator test's
+    // `../../../../lib/repositories/locator`.
+    '^(?:@/lib/|\\./|(?:\\.\\./)+)repositories/locator$': '<rootDir>/__mocks__/repositories-locator.ts',
     '^@/(.*)$': '<rootDir>/$1',
     // The plugin SDK is exercised at its source, not through the published
     // copy in node_modules: `packages/` is where a change lands first, and the

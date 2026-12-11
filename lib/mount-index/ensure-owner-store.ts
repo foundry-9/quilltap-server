@@ -17,7 +17,7 @@
  * @module mount-index/ensure-owner-store
  */
 
-import { getRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/locator';
 import { PROJECT_OWN_STORE_NAME_PREFIX, isProjectOwnStoreName } from './project-store-naming';
 import { GROUP_OWN_STORE_NAME_PREFIX, isGroupOwnStoreName } from './group-store-naming';
 import { ensureOfficialStore, findAdoptableLinkedStore } from './ensure-official-store';

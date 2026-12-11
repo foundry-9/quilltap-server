@@ -28,6 +28,7 @@ import { DocMountBlobMetadata, DocMountBlobMetadataSchema } from '@/lib/schemas/
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
 import { pathEquals } from './doc-mount-link-projection';
 import { LIKE_ESCAPE_CHAR, escapeLikeLiteral } from './like-escape';
+import { getRepositories } from '@/lib/repositories/locator';
 
 /**
  * Joined view: a blob row with the link metadata callers need to know where
@@ -260,8 +261,6 @@ export class DocMountBlobsRepository {
    */
   async create(input: CreateBlobInput): Promise<DocMountBlobWithLink> {
     const path = await import('path');
-    // Late-bind the link repo via the repository factory to avoid a circular import.
-    const { getRepositories } = await import('@/lib/repositories/factory');
     const repos = getRepositories();
     const { link } = await repos.docMountFileLinks.linkBlobContent({
       mountPointId: input.mountPointId,

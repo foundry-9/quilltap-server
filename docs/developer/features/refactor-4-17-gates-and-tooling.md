@@ -340,6 +340,7 @@ The plugin-bundle, CLI-core, API-reference, layer and plugin-validate gates are 
 - (At the stage 2 checkpoint, 2026-12-07.) `scripts/tag-release.sh` stays: it is how the owner chooses which commits are tagged for the release workflow. `build-quilltap-package.ts` and `build:package` are still deleted, since no CI job uses them. Amends settled point 6.
 - Pull requests into `main` or `bugfix` run the unit and integration tests without coverage; the coverage run stays on pushes to `main` and `bugfix`; `/commit` and the release checklist also run the integration suites. This brings back the cheaper run that commit `2aca093c0` took off pull requests, not the coverage run.
 - No npm workspaces.
+- 2026-12-11: Phase 7, the burn-down, is not part of 4.17.0; it goes on in 4.18, a directory at a time as §5.2 says.
 
 **Settled in this spec:**
 

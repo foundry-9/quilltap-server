@@ -10,7 +10,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/locator';
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
 import {
   deleteDatabaseDocument,

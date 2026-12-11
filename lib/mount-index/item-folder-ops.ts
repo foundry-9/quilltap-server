@@ -18,7 +18,7 @@
 
 import { logger } from '@/lib/logger';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
-import { getRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/locator';
 import { getGeneralMountPointId } from '@/lib/instance-settings';
 import { CharacterArchivedError } from '@/lib/characters/archive-guard';
 import {

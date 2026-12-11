@@ -11,7 +11,7 @@
  * @module mount-index/folder-paths
  */
 
-import { getRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/locator';
 import { logger } from '@/lib/logger';
 import { getJobFolderEnsureCache } from '@/lib/background-jobs/child/job-folder-cache';
 

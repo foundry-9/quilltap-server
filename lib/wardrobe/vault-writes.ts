@@ -24,7 +24,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/locator';
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
 import { isComposite } from '@/lib/schemas/wardrobe.types';
 import { detectComponentCycles } from '@/lib/wardrobe/expand-composites';
@@ -54,6 +54,7 @@ import {
   type VaultFolderMount,
   type VaultFolderMountScope,
 } from '@/lib/mount-index/item-folder-ops';
+import { readGeneralWardrobe } from '@/lib/mount-index/general-wardrobe';
 import type { ItemWriteGuard } from '@/lib/mount-index/item-store';
 
 /** The four wardrobe tiers. */
@@ -143,7 +144,6 @@ async function buildCyclePeers(
         if (!map.has(item.id)) map.set(item.id, item);
       }
     } else if (mount.scope !== 'general') {
-      const { readGeneralWardrobe } = await import('@/lib/mount-index/general-wardrobe');
       for (const item of await readGeneralWardrobe(true)) {
         if (!map.has(item.id)) map.set(item.id, item);
       }

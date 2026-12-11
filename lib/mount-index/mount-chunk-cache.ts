@@ -22,7 +22,7 @@
  * module has to reach the cache the routes read (bug 235).
  */
 
-import { getRepositories } from '@/lib/repositories/factory'
+import { getRepositories } from '@/lib/repositories/locator'
 import { logger } from '@/lib/logger'
 import { processSingleton } from '@/lib/utils/process-singleton'
 

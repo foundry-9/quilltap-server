@@ -17,6 +17,7 @@ import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
 import type { WardrobeItemWithOrigin, WardrobeOrigin } from '@/lib/wardrobe/wardrobe-container';
 import type { RepositoryDbTarget } from './base.repository';
 import { getOverlaidWardrobeItems } from '@/lib/wardrobe/vault-sync';
+import { readSharedWardrobe } from '@/lib/mount-index/shared-wardrobe';
 import {
   createInMount,
   deleteInMount,
@@ -75,7 +76,6 @@ export class WardrobeRepository {
     opts: { strict?: boolean } = {},
   ): Promise<WardrobeItemWithOrigin[]> {
     if (mountPointIds.length === 0) return [];
-    const { readSharedWardrobe } = await import('@/lib/mount-index/shared-wardrobe');
     const byId = new Map<string, WardrobeItemWithOrigin>();
     for (const mountPointId of mountPointIds) {
       try {

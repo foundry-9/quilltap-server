@@ -140,17 +140,43 @@ export function parseImports(rel: string, text: string): { spec: string; kind: I
   return found
 }
 
+export interface ImportGraphOptions {
+  /**
+   * Parse each file as the compiler emits it (`ts.transpileModule`), so an
+   * import whose bindings are used only as types is gone, as it is at run
+   * time. For questions about which modules load; slower (every file is
+   * transpiled), and line numbers are the emitted file's.
+   */
+  emitted?: boolean
+}
+
+/** A file's text with its type-only imports elided, as the compiler emits it. */
+function emittedText(rel: string, text: string): string {
+  return ts.transpileModule(text, {
+    fileName: rel,
+    reportDiagnostics: false,
+    compilerOptions: {
+      module: ts.ModuleKind.ESNext,
+      target: ts.ScriptTarget.ES2022,
+      isolatedModules: true,
+      jsx: ts.JsxEmit.Preserve,
+    },
+  }).outputText
+}
+
 /**
  * Parses every `.ts` / `.tsx` file under `roots` (tests excluded) and returns
  * the edges between files of that set.
  */
-export function buildImportGraph(roots: readonly string[]): ImportGraph {
+export function buildImportGraph(roots: readonly string[], options: ImportGraphOptions = {}): ImportGraph {
   const sources = readSourceFiles({ roots })
   const allFiles = listSourceFiles({ roots, extensions: RESOLVE_EXTENSIONS })
   const known = new Set(allFiles)
   const edges: ImportEdge[] = []
   for (const file of sources) {
-    for (const site of parseImports(file.rel, file.text)) {
+    // A declaration file emits nothing, so it imports nothing at run time.
+    const text = !options.emitted ? file.text : file.rel.endsWith('.d.ts') ? '' : emittedText(file.rel, file.text)
+    for (const site of parseImports(file.rel, text)) {
       const to = resolveSpecifier(site.spec, file.rel, known)
       if (to !== null && to !== file.rel) edges.push({ from: file.rel, to, kind: site.kind, line: site.line })
     }
