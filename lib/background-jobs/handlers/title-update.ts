@@ -178,19 +178,22 @@ export async function handleTitleUpdate(job: BackgroundJob): Promise<void> {
     return;
   }
 
-  // Record the title-consideration LLM spend as a system event (matches the
-  // legacy inline path so users still see the token / cost trace).
-  if (result.usage && (result.usage.promptTokens > 0 || result.usage.completionTokens > 0)) {
+  // Keep the token/cost event, but don't buffer it before applyAutoTitle's
+  // committed-metadata read. The event and that read both use the chats repo.
+  const recordTitleCost = async () => {
+    const usage = result.usage;
+    if (!usage || !(usage.promptTokens > 0 || usage.completionTokens > 0)) return;
+
     try {
       const costResult = await estimateMessageCost(
         cheapLLMSelection.provider,
         cheapLLMSelection.modelName,
-        result.usage.promptTokens,
-        result.usage.completionTokens,
+        usage.promptTokens,
+        usage.completionTokens,
       );
       await createTitleGenerationEvent(
         payload.chatId,
-        result.usage,
+        usage,
         cheapLLMSelection.provider,
         cheapLLMSelection.modelName,
         costResult.cost,
@@ -198,9 +201,10 @@ export async function handleTitleUpdate(job: BackgroundJob): Promise<void> {
     } catch (e) {
       logger.error('[Title Update] Failed to create system event:', {}, e instanceof Error ? e : new Error(String(e)));
     }
-  }
+  };
 
   if (!result.result || !result.result.needsNewTitle || !result.result.suggestedTitle) {
+    await recordTitleCost();
     // Distinguish a genuine "no" from a verdict we could not read. The cheap
     // LLM asking for a rename and handing us nothing usable is a defect, not a
     // decision (bug 96), and burning the checkpoint on it silently is how the
@@ -230,12 +234,16 @@ export async function handleTitleUpdate(job: BackgroundJob): Promise<void> {
 
   // The chokepoint re-reads the chat (a hand rename during the LLM call
   // still wins) and queues the story background when the title changed.
-  await applyAutoTitle({
-    userId: SINGLE_USER_ID,
-    chatId: payload.chatId,
-    title: result.result.suggestedTitle,
-    chatSettings,
-    extraPatch: { lastRenameCheckInterchange: payload.currentInterchange },
-    source: 'title-check',
-  });
+  try {
+    await applyAutoTitle({
+      userId: SINGLE_USER_ID,
+      chatId: payload.chatId,
+      title: result.result.suggestedTitle,
+      chatSettings,
+      extraPatch: { lastRenameCheckInterchange: payload.currentInterchange },
+      source: 'title-check',
+    });
+  } finally {
+    await recordTitleCost();
+  }
 }
