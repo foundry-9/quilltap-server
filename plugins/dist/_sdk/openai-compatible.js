@@ -77,7 +77,7 @@ function withContractCode(error) {
   }
   return error;
 }
-var DEFAULT_ATTACHMENT_ERROR = "OpenAI-compatible provider file attachment support varies by implementation (not yet implemented)";
+var DEFAULT_ATTACHMENT_ERROR = "This OpenAI-compatible provider does not accept file attachments";
 var OpenAICompatibleProvider = class {
   /**
    * Creates a new OpenAI-compatible provider instance.

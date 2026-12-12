@@ -200,7 +200,7 @@ export interface OpenAICompatibleProviderConfig {
 
   /**
    * Custom error message shown when file attachments are attempted.
-   * @default 'OpenAI-compatible provider file attachment support varies by implementation (not yet implemented)'
+   * @default 'This OpenAI-compatible provider does not accept file attachments'
    */
   attachmentErrorMessage?: string;
 }
@@ -218,7 +218,7 @@ export type ChatContentPart = { type: 'text'; text: string } | { type: 'image_ur
 export type ChatCompletionUsage = OpenAI.Completions.CompletionUsage & Record<string, unknown>;
 
 const DEFAULT_ATTACHMENT_ERROR =
-  'OpenAI-compatible provider file attachment support varies by implementation (not yet implemented)';
+  'This OpenAI-compatible provider does not accept file attachments';
 
 type WireToolCall = { id: string; type: 'function'; function: { name: string; arguments: string } };
 

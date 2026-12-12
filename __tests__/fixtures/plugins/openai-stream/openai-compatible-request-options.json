@@ -92,19 +92,19 @@
           "failed": [
             {
               "id": "att-1",
-              "error": "OpenAI-compatible provider file attachment support varies by implementation (not yet implemented)"
+              "error": "This OpenAI-compatible provider does not accept file attachments"
             },
             {
               "id": "att-2",
-              "error": "OpenAI-compatible provider file attachment support varies by implementation (not yet implemented)"
+              "error": "This OpenAI-compatible provider does not accept file attachments"
             },
             {
               "id": "att-3",
-              "error": "OpenAI-compatible provider file attachment support varies by implementation (not yet implemented)"
+              "error": "This OpenAI-compatible provider does not accept file attachments"
             },
             {
               "id": "att-4",
-              "error": "OpenAI-compatible provider file attachment support varies by implementation (not yet implemented)"
+              "error": "This OpenAI-compatible provider does not accept file attachments"
             }
           ]
         }
@@ -206,19 +206,19 @@
         "failed": [
           {
             "id": "att-1",
-            "error": "OpenAI-compatible provider file attachment support varies by implementation (not yet implemented)"
+            "error": "This OpenAI-compatible provider does not accept file attachments"
           },
           {
             "id": "att-2",
-            "error": "OpenAI-compatible provider file attachment support varies by implementation (not yet implemented)"
+            "error": "This OpenAI-compatible provider does not accept file attachments"
           },
           {
             "id": "att-3",
-            "error": "OpenAI-compatible provider file attachment support varies by implementation (not yet implemented)"
+            "error": "This OpenAI-compatible provider does not accept file attachments"
           },
           {
             "id": "att-4",
-            "error": "OpenAI-compatible provider file attachment support varies by implementation (not yet implemented)"
+            "error": "This OpenAI-compatible provider does not accept file attachments"
           }
         ]
       }

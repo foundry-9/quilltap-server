@@ -143,7 +143,7 @@ To see available models in your deployment:
 
 ## File Attachment Support
 
-This plugin does not support file attachments by default. Attachment support varies by implementation and is not yet implemented for generic compatibility.
+This plugin does not send file attachments: the providers behind the OpenAI-compatible API differ too much in what they accept. Quilltap reports each attachment as not sent.
 
 ### Limitations
 

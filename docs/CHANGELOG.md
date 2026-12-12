@@ -12,6 +12,8 @@
 - Help: the Appearance page says a refused theme's **Uninstall** asks first (#613); the Atlas page says the lore wizard's model falls back to the first tool-enabled profile in Settings order when the default profile has tool use off (#623).
 - `docs/developer/rules/tools-and-consoles.md` names `inSettingsOrder` (`lib/profiles/settings-order.ts`) as the order of the tool-enabled fallback.
 - README: the plugin manifest schema's row names system prompt plugins in place of "template".
+- The README and the About page no longer credit Lucide Icons; nothing in Quilltap uses them.
+- Plugin SDK 1.1.0: the OpenAI-compatible base provider's default attachment message says plainly that the provider does not accept file attachments, where it said support was "not yet implemented". The bundled OpenAI-compatible plugin's README says the same.
 
 #### CLI fixes from the 4.17 release checklist
 
