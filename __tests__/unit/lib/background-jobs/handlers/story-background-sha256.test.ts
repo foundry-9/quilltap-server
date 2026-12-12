@@ -260,3 +260,71 @@ describe('story-background handler — orientation + measured dimensions', () =>
     expect(genArg.prompt).toMatch(/landscape/i)
   })
 })
+
+describe('story-background handler — link meta beside the link (refactor 4.17 Phase 7)', () => {
+  const expectedMeta = (width: number, height: number) => expect.objectContaining({
+    category: 'IMAGE',
+    source: 'GENERATED',
+    width,
+    height,
+    generationPrompt: expect.any(String),
+    generationModel: 'image-model',
+  })
+
+  beforeEach(() => {
+    mockConvertToWebP.mockResolvedValue({
+      buffer: CONVERTED_WEBP_BYTES,
+      mimeType: 'image/webp',
+      filename: 'story_background.webp',
+      wasConverted: true,
+      width: 1280,
+      height: 720,
+    } as any)
+  })
+
+  it('passes the Lantern writer the picture\'s meta and the chat and its characters as subjects', async () => {
+    const job = makeJob()
+    job.payload.characterIds = ['char-a', 'char-b']
+
+    await handleStoryBackgroundGeneration(job)
+
+    expect(mockWriteLantern).toHaveBeenCalledTimes(1)
+    const arg = mockWriteLantern.mock.calls[0][0] as { meta?: Record<string, unknown>; subjects?: string[] }
+    const row = filesCreate.mock.calls[0][0] as Record<string, unknown>
+    expect(arg.meta).toEqual(expectedMeta(1280, 720))
+    expect(arg.meta).toHaveProperty('generationModeration')
+    expect(arg.meta!.generationModeration).toEqual(row.generationModeration ?? null)
+    expect(arg.meta!.generationPrompt).toBe(row.generationPrompt)
+    expect(arg.subjects).toEqual([CHAT_ID, 'char-a', 'char-b'])
+    expect(row.linkedTo).toEqual(arg.subjects)
+  })
+
+  it('passes the project store upload the same meta and subjects when the chat is in a project', async () => {
+    const { fileStorageManager } = jest.requireMock('@/lib/file-storage/manager') as {
+      fileStorageManager: { uploadFile: jest.Mock }
+    }
+    fileStorageManager.uploadFile.mockResolvedValueOnce({
+      storageKey: 'mount-blob:project-store:blob-2',
+      mountPointId: 'project-store',
+      blobId: 'blob-2',
+      linkId: 'link-2',
+      relativePath: 'story-backgrounds/story.webp',
+      storedMimeType: 'image/webp',
+      sizeBytes: CONVERTED_WEBP_BYTES.length,
+      sha256: STORED_SHA,
+    })
+    const repos = mockGetRepositories() as any
+    repos.projects = { findById: jest.fn().mockResolvedValue(null), update: jest.fn() }
+    const job = makeJob()
+    job.payload.projectId = 'project-1'
+
+    await handleStoryBackgroundGeneration(job)
+
+    expect(mockWriteLantern).not.toHaveBeenCalled()
+    expect(fileStorageManager.uploadFile).toHaveBeenCalledWith(expect.objectContaining({
+      projectId: 'project-1',
+      meta: expectedMeta(1280, 720),
+      subjects: [CHAT_ID],
+    }))
+  })
+})

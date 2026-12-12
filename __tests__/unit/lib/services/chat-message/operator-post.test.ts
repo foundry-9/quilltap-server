@@ -54,6 +54,10 @@ function setup(over: Partial<OperatorPostParams> = {}) {
         order.push(`link:${fileId}`)
       }),
     },
+    // The message as a subject of each attachment's link (refactor 4.17 Phase 7).
+    docMountLinkMeta: {
+      addSubject: jest.fn(async () => true),
+    },
   }
   jest.mocked(runUserMessageTriggers).mockImplementation(async () => {
     order.push('pascal')
@@ -125,6 +129,14 @@ describe('recordOperatorPost', () => {
     expect(userRow.attachments).toEqual(['img-1', 'gone'])
     expect(userRow.participantId).toBe('seat-1')
     expect(repos.files.addLink).toHaveBeenCalledTimes(1)
+  })
+
+  it('files the USER row as a subject of each linked attachment\'s link (refactor 4.17 Phase 7)', async () => {
+    const { params, repos } = setup()
+    const { userMessageId } = await recordOperatorPost(params)
+    expect(repos.docMountLinkMeta.addSubject).toHaveBeenCalledTimes(1)
+    expect(repos.docMountLinkMeta.addSubject).toHaveBeenCalledWith('img-1', userMessageId)
+    expect(repos.files.addLink).toHaveBeenCalledWith('img-1', userMessageId)
   })
 
   it('flips the ledger as each write lands', async () => {

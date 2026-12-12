@@ -150,6 +150,8 @@ export async function postLanternImageNotification(params: PostParams): Promise<
 
     try {
       await repos.files.addLink(linkId, messageId);
+      // The message as a subject of the picture's link (refactor 4.17 Phase 7).
+      await repos.docMountLinkMeta.addSubject(linkId, messageId);
     } catch (linkError) {
       logger.warn('[LanternNotification] Could not link file to message', {
         context: 'lantern-notifications',

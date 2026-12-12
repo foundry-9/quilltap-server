@@ -25,6 +25,8 @@ import { getLanternBackgroundsMountPointId } from '@/lib/instance-settings';
 import { sanitizeLeafName } from './bridge-path-helpers';
 import { resolveInstanceStore, writeStoreBlob, type StoredBlob } from './store-blob';
 import { isJobChild } from '@/lib/process/runtime';
+import type { LinkMetaWrite } from '@/lib/schemas/mount-index.types';
+import { linkMetaWriteOf } from './link-meta-write';
 
 interface LanternStoreTarget {
   mountPointId: string;
@@ -38,7 +40,7 @@ export function getLanternBackgroundsStore(): Promise<LanternStoreTarget | null>
   return resolveInstanceStore(getLanternBackgroundsMountPointId, 'Lantern Backgrounds');
 }
 
-interface WriteLanternBackgroundInput {
+interface WriteLanternBackgroundInput extends LinkMetaWrite {
   filename: string;
   content: Buffer;
   contentType: string;
@@ -83,6 +85,7 @@ export async function writeLanternBackgroundToMountStore(
     contentType: input.contentType,
     originalFileName: safeName,
     description: input.description,
+    ...linkMetaWriteOf(input),
     collision: 'unique-suffix',
     // A generated background is Quilltap's own write: it lands whatever the
     // store's `enabled` flag says, and is refused only mid-conversion (#424).

@@ -469,6 +469,43 @@ describe('restore binds entities to their archived stores (bug 185)', () => {
   })
 })
 
+describe('restore replays a file row\'s meta beside its new link (refactor 4.17 Phase 7)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+  })
+
+  it('passes the library writer the row\'s category, source, tags and linkedTo as subjects', async () => {
+    buildRepoMocks()
+    primeArchive(
+      makeBackupData({
+        characters: [character(CHAR_A, 'Tess', null)],
+        files: [
+          {
+            id: 'file-loose',
+            projectId: null,
+            originalFilename: 'notes.txt',
+            mimeType: 'text/plain',
+            storageKey: 'legacy/notes.txt',
+            category: 'DOCUMENT',
+            source: 'UPLOADED',
+            linkedTo: [CHAR_A],
+            tags: [CHAR_B],
+          },
+        ],
+      })
+    )
+
+    await restore('/tmp/backup.zip', { mode: 'replace' })
+
+    expect(mockedWriteLibraryFileBytes).toHaveBeenCalledTimes(1)
+    expect(mockedWriteLibraryFileBytes).toHaveBeenCalledWith(expect.objectContaining({
+      filename: 'notes.txt',
+      meta: expect.objectContaining({ category: 'DOCUMENT', source: 'UPLOADED', tags: [CHAR_B] }),
+      subjects: [CHAR_A],
+    }))
+  })
+})
+
 describe('plugins in a backup', () => {
   it('are never installed; their names are reported instead', async () => {
     const realFs = jest.requireActual('fs') as typeof import('fs')

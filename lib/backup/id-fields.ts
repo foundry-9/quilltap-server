@@ -84,7 +84,9 @@ export type IdEntity =
   | 'projectDocMountLink'
   | 'groupDocMountLink'
   | 'groupCharacterMember'
-  | 'docMountLinkAlias';
+  | 'docMountLinkAlias'
+  | 'docMountLinkMeta'
+  | 'docMountLinkSubject';
 
 /** The kind of row an id names. `any` is a polymorphic reference. */
 export type IdTarget =
@@ -350,6 +352,14 @@ export const ID_FIELDS: readonly IdField[] = [
   { entity: 'groupCharacterMember', path: 'characterId', target: 'character', onMissing: 'drop-row' },
   // A retired files.id's link (refactor 4.17 Phase 4): an alias to no link names nothing.
   { entity: 'docMountLinkAlias', path: 'linkId', target: 'docMountFileLink', onMissing: 'drop-row' },
+  // What a files row knew, beside its link (refactor 4.17 Phase 7): meta and
+  // subjects leave with their link, so one whose link the backup does not
+  // carry names nothing. Tags and subjects are polymorphic, as `files.tags`
+  // and `files.linkedTo` are, and follow the same remap.
+  { entity: 'docMountLinkMeta', path: 'linkId', target: 'docMountFileLink', onMissing: 'drop-row' },
+  { entity: 'docMountLinkMeta', path: 'tags[]', target: 'any', onMissing: 'keep', bespoke: { restore: LINKED_TO } },
+  { entity: 'docMountLinkSubject', path: 'linkId', target: 'docMountFileLink', onMissing: 'drop-row' },
+  { entity: 'docMountLinkSubject', path: 'subjectId', target: 'any', onMissing: 'keep', bespoke: { restore: LINKED_TO } },
 ];
 
 /**

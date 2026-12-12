@@ -20,10 +20,12 @@
 
 import { LocalFileStorageBackend } from './backends/local';
 import type { FileEntry } from '@/lib/schemas/file.types';
+import type { LinkMetaWrite } from '@/lib/schemas/mount-index.types';
 import { createLogger } from '@/lib/logging/create-logger';
 import { FileContentMissingError } from './errors';
 import { getFilesDir } from '@/lib/paths';
 import { writeProjectFileToMountStore } from './project-store-bridge';
+import { linkMetaWriteOf } from './link-meta-write';
 import { isMountBlobStorageKey } from './mount-blob-key';
 import { getErrorMessage } from '@/lib/error-utils';
 import { readMountBlob, mountBlobExists, deleteMountBlob } from './store-blob';
@@ -52,7 +54,7 @@ interface UploadRawParams {
 /**
  * Parameters for the uploadFile method
  */
-interface UploadFileParams {
+interface UploadFileParams extends LinkMetaWrite {
   /** Original filename */
   filename: string;
 
@@ -225,6 +227,9 @@ class FileStorageManager {
         content,
         contentType,
         folderPath,
+        // The link's meta crosses with the bytes (over host-RPC in the job
+        // child) and is written in the parent with the link.
+        ...linkMetaWriteOf(params),
       });
       logger.info('File uploaded to project document store', {
         filename,

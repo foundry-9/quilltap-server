@@ -315,11 +315,14 @@ export async function generateAndSaveAlmanack(
     // Always non-project; routed into the Quilltap Uploads mount under
     // diagnostics/ rather than the catch-all _general/.
     const buffer = Buffer.from(markdown, 'utf-8');
+    // The report's link meta (a system document) is written beside it with
+    // the bytes, as the `files` row records it (refactor 4.17 Phase 7).
     const uploadResult = await writeUserUploadToMountStore({
       filename,
       content: buffer,
       contentType: 'text/markdown',
       subfolder: 'diagnostics',
+      meta: { category: 'DOCUMENT', source: 'SYSTEM', tags: [] },
     });
 
     const reportId = await options.persist({

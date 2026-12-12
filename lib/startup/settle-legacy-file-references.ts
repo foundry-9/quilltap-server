@@ -58,6 +58,7 @@ import { requireMainDb } from '@/lib/database/repositories/main-db';
 import { buildMountBlobStorageKey, isMountBlobStorageKey } from '@/lib/file-storage/mount-blob-key';
 import { FileContentMissingError } from '@/lib/file-storage/errors';
 import { likelyLinkOf } from '@/lib/file-storage/legacy-row-link';
+import { addLinkMetaForFileRow } from '@/lib/files/row-link-meta';
 import { isPhotosRelativePath } from '@/lib/photos/photos-paths';
 import {
   buildReferenceRetargeter,
@@ -474,6 +475,10 @@ async function fileDiskKeyedRow(
   // the alias next time and repoints from it.
   await repos.docMountLinkAliases.addAliases([{ legacyFileId: row.id, linkId, matchedBy: 'recorded' }]);
   claimed.add(linkId);
+  // The row's meta and subjects beside its link (refactor 4.17 Phase 7): the
+  // backfill migration ran before this step, when the row had no link. Meta a
+  // link found by hash already has stands.
+  await addLinkMetaForFileRow(row, linkId, repos);
   if (at) await repointRow(repos, row, at, target.projectId);
   else logger.warn('A disk-keyed row was aliased to a link that holds no blob; the row is left as it is', { fileId: row.id, linkId });
   logger.debug('Filed a disk-keyed file row into a store', { fileId: row.id, linkId, mountPointId: target.mountPointId, written: !existing });
@@ -555,6 +560,9 @@ async function fileDiskKeyedRows(
         const link = await repos.docMountFileLinks.findByIdWithContent(aliasedTo);
         const at = link ? await storedAtLink(repos, link) : null;
         if (link && at) {
+          // A pass cut off after the alias may not have given the link the
+          // row's meta yet (refactor 4.17 Phase 7); meta already there stands.
+          await addLinkMetaForFileRow(row, link.id, repos);
           await repointRow(repos, row, at, await projectOfFiledLink(row, projectIds, link.mountPointId));
           result.repointed++;
         } else {

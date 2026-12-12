@@ -117,6 +117,10 @@ function makeRepos() {
     docMountBlobs: {
       findByFileId: jest.fn(async (fileId: string) => ({ id: `blob-of-${fileId}`, fileId, storedMimeType: 'image/webp', sizeBytes: 7, sha256: 'b'.repeat(64) })),
     },
+    // A filed row's meta beside its link (refactor 4.17 Phase 7).
+    docMountLinkMeta: {
+      addLinkMeta: jest.fn(async () => ({ meta: 1, subjects: 0 })),
+    },
     docMountLinkAliases: {
       findAllWithLiveLink: jest.fn(async () =>
         [...aliasStore].filter(([, linkId]) => liveLinks.has(linkId)).map(([legacyFileId, linkId]) => ({ legacyFileId, linkId, matchedBy: 'inferred' }))),
@@ -245,6 +249,19 @@ describe('settleLegacyFileReferences', () => {
     expect(repos.files.update).toHaveBeenCalledTimes(1);
     expect(fileStorageManager.downloadFile).not.toHaveBeenCalledWith(expect.objectContaining({ id: 'file-stray' }));
     expect(aliasStore.has('file-stray')).toBe(false);
+  });
+
+  it('gives the filed link the row\'s meta and subjects, keeping meta the link has (refactor 4.17 Phase 7)', async () => {
+    const [tag, chat] = ['00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002'];
+    Object.assign(fileRows[0], { source: 'UPLOADED', width: 640, height: 480, tags: [tag], linkedTo: [chat] });
+
+    await settleLegacyFileReferences();
+
+    expect(repos.docMountLinkMeta.addLinkMeta).toHaveBeenCalledTimes(1);
+    expect(repos.docMountLinkMeta.addLinkMeta).toHaveBeenCalledWith('link-recovered', {
+      meta: expect.objectContaining({ category: 'IMAGE', source: 'UPLOADED', width: 640, height: 480, tags: [tag] }),
+      subjects: [chat],
+    });
   });
 
   it('a pass cut off between the alias and the repoint repoints from the alias next boot, without filing a second copy', async () => {

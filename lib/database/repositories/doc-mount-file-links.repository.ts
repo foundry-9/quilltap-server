@@ -11,7 +11,8 @@
  * find* methods here return DocMountFileLinkWithContent for that reason.
  *
  * Cleanup: `removeLinkTx` / `removeLinksTx` are the one way a link and
- * everything hanging from it leave the index — chunks, aliases, a hard-link group of
+ * everything hanging from it leave the index — chunks, aliases, link meta and
+ * subjects, a hard-link group of
  * one, and the content row with its document/blob payload once no link is
  * left. All explicit: no foreign-key cascade is assumed. `deleteWithGC` runs
  * one in a transaction; the store cascade empties a store through
@@ -47,6 +48,7 @@ import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 import { LIKE_ESCAPE_CHAR, escapeLikeLiteral, likeContainsPattern } from './like-escape';
 import { tableExists } from '../backends/sqlite/introspection';
 import { sqlInList } from '../backends/sqlite/in-list';
+import { DOC_MOUNT_LINK_META_COPY_SQL } from '../backends/sqlite/doc-mount-link-meta-ddl';
 import { contentKindTypes, isExtractableBlobPath, locationFileType } from '@/lib/mount-index/path-utils';
 import {
   LINK_FILE_COLUMNS,
@@ -127,6 +129,31 @@ function dropAliasesForLinks(db: SyncDb, linkIds: string[]): number {
     if (!/no such table/i.test(getErrorMessage(err))) throw err;
     return 0;
   }
+}
+
+/**
+ * Delete the meta (`doc_mount_link_meta`) and subjects
+ * (`doc_mount_link_subjects`) of every link in `linkIds`; returns how many
+ * rows of each went. What a `files` row knew about a file lives beside its
+ * link (refactor 4.17 Phase 7) and leaves with it, so none outlives its link
+ * or is left for a stranger's link to inherit.
+ *
+ * Tolerates a mount index that has no meta tables yet (they are made on first
+ * use, and a missing table holds nothing). Anything else rolls the enclosing
+ * write back.
+ */
+function dropMetaForLinks(db: SyncDb, linkIds: string[]): { meta: number; subjects: number } {
+  const out = { meta: 0, subjects: 0 };
+  if (linkIds.length === 0) return out;
+  const list = sqlInList(linkIds);
+  for (const [key, table] of [['meta', 'doc_mount_link_meta'], ['subjects', 'doc_mount_link_subjects']] as const) {
+    try {
+      out[key] = db.prepare(`DELETE FROM ${table} WHERE linkId IN ${list.sql}`).run(...list.params).changes;
+    } catch (err) {
+      if (!/no such table/i.test(getErrorMessage(err))) throw err;
+    }
+  }
+  return out;
 }
 
 /**
@@ -223,6 +250,7 @@ function removeLinksWithCounts(
   // foreign keys, so nothing cascades (#189).
   counts.chunks = dropChunksForLinks(db, rows.map(r => r.id));
   const aliases = dropAliasesForLinks(db, rows.map(r => r.id));
+  const meta = dropMetaForLinks(db, rows.map(r => r.id));
   const deleteLink = db.prepare('DELETE FROM doc_mount_file_links WHERE id = ?');
   for (const row of rows) counts.links += deleteLink.run(row.id).changes;
 
@@ -251,14 +279,15 @@ function removeLinksWithCounts(
     mountPointId: r.mountPointId,
     fileCollected: collected.has(r.fileId) && !rows.slice(i + 1).some(later => later.fileId === r.fileId),
   }));
-  logger.debug('Removed doc-mount links', { ...counts, aliases, mountPointIds: Array.from(new Set(rows.map(r => r.mountPointId))) });
+  logger.debug('Removed doc-mount links', { ...counts, aliases, linkMeta: meta.meta, linkSubjects: meta.subjects, mountPointIds: Array.from(new Set(rows.map(r => r.mountPointId))) });
   return { removed, counts };
 }
 
 /**
  * Remove one link and everything that hangs from it: the one way a file
  * leaves a store. Deletes the link's chunks, its aliases
- * (`doc_mount_link_aliases`), the link, dissolves a hard-link
+ * (`doc_mount_link_aliases`), its meta and subjects (`doc_mount_link_meta`,
+ * `doc_mount_link_subjects`), the link, dissolves a hard-link
  * group left with one member, and collects the content row with its
  * document/blob payload when no link is left (`gcOrphanedFileRow`).
  *
@@ -1412,8 +1441,9 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
    * the store half of a copy or a hard link between database-backed stores.
    *
    * The new link carries everything the source link knows about the file:
-   * its caption, its extracted text and conversion state, and above all its
-   * three policy flags. A copy of a document its author hid from characters
+   * its caption, its extracted text and conversion state, its descriptive
+   * meta (`doc_mount_link_meta`, less `generationKey`; never its subjects),
+   * and above all its three policy flags. A copy of a document its author hid from characters
    * (`character_read: false`) is hidden too; minted with the column defaults
    * it was readable, writable and embeddable until something re-read its
    * frontmatter, and for a file with no frontmatter that was never.
@@ -1437,7 +1467,8 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
     const now = new Date().toISOString();
 
     const inserted = await this.safeQuery(
-      async () => db.prepare(
+      async () => db.transaction(() => {
+        const changes = db.prepare(
         `INSERT INTO doc_mount_file_links (
            id, fileId, mountPointId, relativePath, fileName, folderId,
            originalFileName, originalMimeType, description, descriptionUpdatedAt,
@@ -1454,12 +1485,21 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
                 lastModified, ?, ?
            FROM doc_mount_file_links
           WHERE id = ?`
-      ).run(linkId, dest.mountPointId, dest.relativePath, dest.fileName, dest.folderId, now, now, sourceLinkId).changes,
+        ).run(linkId, dest.mountPointId, dest.relativePath, dest.fileName, dest.folderId, now, now, sourceLinkId).changes;
+        // The descriptive meta travels with the copy, in the same transaction
+        // (refactor 4.17 Phase 7): not `generationKey` (a roll is one link) and
+        // not the subjects (a copy filed in an album is not the chat's
+        // attachment). A mount index with no meta table yet has none to copy.
+        const metaCopied = changes > 0 && tableExists(db, 'doc_mount_link_meta')
+          ? db.prepare(DOC_MOUNT_LINK_META_COPY_SQL).run(linkId, now, now, sourceLinkId).changes
+          : 0;
+        return { changes, metaCopied };
+      })(),
       'Error adding a link to existing content',
       { sourceLinkId, toMountPointId: dest.mountPointId, toRelativePath: dest.relativePath },
     );
 
-    if (!inserted) {
+    if (!inserted.changes) {
       logger.debug('addLinkAt: no such source link', { sourceLinkId });
       return null;
     }
@@ -1475,6 +1515,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
     logger.debug('Added a link to existing content', {
       sourceLinkId,
       linkId,
+      metaCopied: inserted.metaCopied > 0,
       toMountPointId: dest.mountPointId,
       toRelativePath: dest.relativePath,
     });

@@ -89,6 +89,8 @@ beforeEach(() => {
       create: jest.fn(async (data: Record<string, unknown>, opts: { id: string }) => ({ ...data, id: opts.id })),
     },
     wardrobe: { update: jest.fn(async () => null) },
+    // The vault link's meta (refactor 4.17 Phase 7).
+    docMountLinkMeta: { upsertLinkMeta: jest.fn(async () => undefined) },
   }
   mockGetRepositories.mockReturnValue(repos)
 })
@@ -123,6 +125,17 @@ describe('importWardrobeItemImages', () => {
     // names the link that holds the copy, and the bundle's id maps to it.
     expect(repos.wardrobe.update).toHaveBeenCalledWith(ITEM_ID, { imageFileId: 'vault-link-1' }, NEW_CHAR)
     expect(idMaps.storedFiles.get('file-1')).toBe('vault-link-1')
+    // The vault link gets the picture's meta and the item as its subject
+    // (refactor 4.17 Phase 7).
+    expect(repos.docMountLinkMeta.upsertLinkMeta).toHaveBeenCalledWith('vault-link-1', {
+      meta: expect.objectContaining({
+        category: 'IMAGE',
+        source: 'GENERATED',
+        generationPrompt: 'emerald velvet opera coat',
+        tags: [ITEM_ID],
+      }),
+      subjects: [ITEM_ID],
+    })
   })
 
   it('mints a fresh row id when the exported one is taken; the item still names the link', async () => {

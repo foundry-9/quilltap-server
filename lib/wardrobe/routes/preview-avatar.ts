@@ -36,7 +36,7 @@ import { resolveAesthetic } from '@/lib/image-gen/aesthetic';
 import { resolveAvatarImageProfile } from '@/lib/image-gen/profile-resolution';
 import { resolveProfileApiKey } from '@/lib/profiles/resolve-api-key';
 import { decodeProviderImage, makeLoggedImageAttempt } from '@/lib/image-gen/image-attempt';
-import { createGeneratedFileRow } from '@/lib/files/generated-file-row';
+import { createGeneratedFileRow, linkMetaForGenerated, type GeneratedPicture } from '@/lib/files/generated-file-row';
 import { storedFileUrl } from '@/lib/files/stored-file-ref';
 import { saveFileToCharacterGallery } from '@/lib/photos/character-gallery-service';
 import { trackActivity } from '@/lib/background-jobs/activity-registry';
@@ -191,22 +191,11 @@ const handlePreviewAvatar = async (req: NextRequest, { user, repos }: RequestCon
         `Character ${characterId} has no linked database-backed vault; cannot persist avatar preview.`,
       );
     }
-    const written = await writeCharacterAvatarToVault({
-      characterId,
-      kind: 'history',
-      filename: decoded.filename,
-      content: decoded.buffer,
-      contentType: decoded.mimeType,
-    });
-
     // Linked to the character so it surfaces in the character's gallery, but
     // NOT to a chat — the caller may have no chat context, and even when they
     // do, this preview is intentionally not bound to it. No `description`
     // label (bug 132): the prompt is the account of record.
-    const file = await createGeneratedFileRow(repos, {
-      userId: user.id,
-      originalFilename: decoded.filename,
-      stored: written,
+    const picture: GeneratedPicture = {
       width: decoded.width,
       height: decoded.height,
       linkedTo: [characterId],
@@ -217,6 +206,23 @@ const handlePreviewAvatar = async (req: NextRequest, { user, repos }: RequestCon
         revisedPrompt: decoded.revisedPrompt,
       },
       generationModeration: failover.moderation,
+    };
+    // The link's meta and subjects are written beside it with the bytes
+    // (refactor 4.17 Phase 7).
+    const written = await writeCharacterAvatarToVault({
+      characterId,
+      kind: 'history',
+      filename: decoded.filename,
+      content: decoded.buffer,
+      contentType: decoded.mimeType,
+      ...linkMetaForGenerated(picture),
+    });
+
+    const file = await createGeneratedFileRow(repos, {
+      userId: user.id,
+      originalFilename: decoded.filename,
+      stored: written,
+      ...picture,
     });
 
     // #465: the builder promises the preview lands in the character's photos,

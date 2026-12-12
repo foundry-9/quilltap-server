@@ -32,6 +32,7 @@
 import { randomUUID } from 'crypto';
 import { logger } from '@/lib/logger';
 import type { FileEntry, FileSource, GenerationModeration } from '@/lib/schemas/file.types';
+import type { LinkMetaInput } from '@/lib/schemas/mount-index.types';
 
 const LOG_CONTEXT = 'files.generated-file-row';
 
@@ -53,12 +54,11 @@ export interface StoredImageBytes {
   linkId?: string;
 }
 
-export interface GeneratedFileRowInput {
-  userId: string;
-  /** Pre-chosen row id; a fresh UUID when omitted. */
-  id?: string;
-  originalFilename: string;
-  stored: StoredImageBytes;
+/**
+ * What a writer knows about a generated picture before it is stored: the
+ * part of the row its link's meta also records (refactor 4.17 Phase 7).
+ */
+export interface GeneratedPicture {
   width?: number | null;
   height?: number | null;
   linkedTo: string[];
@@ -79,10 +79,44 @@ export interface GeneratedFileRowInput {
    * picture leaves it null.
    */
   generationModeration?: GenerationModeration | null;
+}
+
+export interface GeneratedFileRowInput extends GeneratedPicture {
+  userId: string;
+  /** Pre-chosen row id; a fresh UUID when omitted. */
+  id?: string;
+  originalFilename: string;
+  stored: StoredImageBytes;
   /** A real description only — never a label (bug 132). Default null. */
   description?: string | null;
   projectId?: string | null;
   folderPath?: string | null;
+}
+
+/**
+ * The link meta and subjects of a generated picture, for the storage bridge
+ * that writes it (refactor 4.17 file identity spec §5.6, Phase 7): the same
+ * category, source, dimensions, generation record, cache key, moderation and
+ * tags {@link createGeneratedFileRow} records, and `linkedTo` as subjects. The
+ * bridge writes them beside the link in the parent, over host-RPC when the
+ * writer is a job handler, so they are never a buffered write.
+ */
+export function linkMetaForGenerated(picture: GeneratedPicture): { meta: LinkMetaInput; subjects: string[] } {
+  return {
+    meta: {
+      category: 'IMAGE',
+      source: picture.source ?? 'GENERATED',
+      width: picture.width ?? null,
+      height: picture.height ?? null,
+      generationPrompt: picture.generation?.prompt ?? null,
+      generationModel: picture.generation?.model ?? null,
+      generationRevisedPrompt: picture.generation?.revisedPrompt ?? null,
+      generationKey: picture.generationKey ?? null,
+      generationModeration: picture.generationModeration ?? null,
+      tags: picture.tags ?? [],
+    },
+    subjects: [...picture.linkedTo],
+  };
 }
 
 /** The slice of the files repository this needs. */

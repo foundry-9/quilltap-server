@@ -252,6 +252,23 @@ describe('repository method classification guard', () => {
     }
   });
 
+  it('walks the link meta repository (refactor 4.17 Phase 7), whose writes a job reaches', () => {
+    const own = publicMethods.filter((m) => m.repoKey === 'docMountLinkMeta').map((m) => m.name).sort();
+    expect(own).toEqual(expect.arrayContaining([
+      'addLinkMeta', 'addRows', 'addSubject', 'addSubjects', 'addTag',
+      'findByGenerationKey', 'findByLinkIds', 'findLinksBySubject', 'findLinksBySubjects',
+      'removeTag', 'upsertLinkMeta', 'verifyStructure',
+    ]));
+    // The finalizer, tool execution and the Lantern writer add subjects and
+    // tags from the job child: buffered writes there, never reads.
+    for (const name of ['addSubject', 'addSubjects', 'addTag', 'removeTag', 'addLinkMeta', 'addRows', 'upsertLinkMeta']) {
+      expect(classifyRepositoryMethod('docMountLinkMeta', name)).toBe('write');
+    }
+    for (const name of ['findByLinkIds', 'findByGenerationKey', 'findLinksBySubject', 'findLinksBySubjects']) {
+      expect(classifyRepositoryMethod('docMountLinkMeta', name)).toBe('read');
+    }
+  });
+
   it('keeps METHOD_OVERRIDES to methods that exist', () => {
     const missing = Object.keys(METHOD_OVERRIDES).filter((fqn) => !byFqn.has(fqn));
     expect(missing).toEqual([]);

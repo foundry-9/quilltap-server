@@ -7,6 +7,8 @@ import { extname } from 'node:path';
 import { getRepositories } from './repositories/factory';
 import { fileStorageManager } from './file-storage/manager';
 import { writeUserUploadToMountStore } from './file-storage/user-uploads-bridge';
+import { linkMetaFromFileRow } from './files/link-meta-from-row';
+import { addSubjectsForFileRow } from './files/row-link-meta';
 import type { FileEntry, FileSource, FileCategory } from './schemas/types';
 import { logger } from './logger';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
@@ -147,6 +149,8 @@ async function createFile(params: CreateFileParams): Promise<FileEntry> {
       // File already exists, just update the linkedTo array if needed
       const updatedLinkedTo = Array.from(new Set([...existing.linkedTo, ...linkedTo]));
       if (updatedLinkedTo.length > existing.linkedTo.length) {
+        // The same ids as subjects of the row's link (refactor 4.17 Phase 7).
+        await addSubjectsForFileRow(existing, linkedTo, repos);
         const updated = await repos.files.update(existing.id, { linkedTo: updatedLinkedTo });
         if (updated) {
           return updated;
@@ -166,24 +170,13 @@ async function createFile(params: CreateFileParams): Promise<FileEntry> {
   // This module covers paste/drag-drop image uploads and URL imports — neither
   // ever carries a projectId, so route directly into the Quilltap Uploads
   // mount under images/ rather than the catch-all _general/.
-  const written = await writeUserUploadToMountStore({
-    filename: originalFilename,
-    content: buffer,
-    contentType: mimeType,
-    subfolder: 'images',
-  });
   // Inherit tags from linked entities and merge with any explicitly provided tags
   const inheritedTags = await getInheritedTags(linkedTo);
   const finalTags = mergeTags(tags, inheritedTags);
-  // Create metadata in repository. The bridge may transcode bitmap uploads
-  // to WebP; record the stored mime/size, not the input — vision providers
-  // reject "media_type X but bytes are Y" mismatches.
-  // IMPORTANT: Pass the fileId to ensure metadata matches storage path
-  const fileEntry = await repos.files.create({
-    sha256,
-    originalFilename,
-    mimeType: written.storedMimeType,
-    size: written.sizeBytes,
+  // What the row records beside its storage fields is also the link's meta,
+  // and its `linkedTo` the link's subjects: written beside the link in the
+  // parent (refactor 4.17 Phase 7).
+  const rowFields = {
     width: width || null,
     height: height || null,
     linkedTo,
@@ -194,6 +187,24 @@ async function createFile(params: CreateFileParams): Promise<FileEntry> {
     generationRevisedPrompt: generationRevisedPrompt || null,
     description: description || null,
     tags: finalTags,
+  };
+  const written = await writeUserUploadToMountStore({
+    filename: originalFilename,
+    content: buffer,
+    contentType: mimeType,
+    subfolder: 'images',
+    ...linkMetaFromFileRow(rowFields),
+  });
+  // Create metadata in repository. The bridge may transcode bitmap uploads
+  // to WebP; record the stored mime/size, not the input — vision providers
+  // reject "media_type X but bytes are Y" mismatches.
+  // IMPORTANT: Pass the fileId to ensure metadata matches storage path
+  const fileEntry = await repos.files.create({
+    sha256,
+    originalFilename,
+    mimeType: written.storedMimeType,
+    size: written.sizeBytes,
+    ...rowFields,
     storageKey: written.storageKey,
     mountLinkId: written.linkId,
   }, { id: fileId });

@@ -16,6 +16,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { persistPluginEnablement } from '@/lib/plugins/enablement';
 import { reloadPlugins } from '@/lib/plugins/loader';
 import { writeLibraryFileBytes } from '@/lib/file-storage/library-file-writer';
+import { linkMetaFromFileRow } from '@/lib/files/link-meta-from-row';
 import { settleRestoredFileReferences, type RestoredFileRowId } from './stored-file-map';
 import { stripScenarioSeededSummary } from '@/lib/chat/scenario-seeded-summary';
 import { withConciergeModeFromLegacy } from '@/lib/concierge/chat-override';
@@ -57,7 +58,11 @@ import { updateMountWardrobeItem } from '@/lib/wardrobe/vault-writes';
 import { updateInventoryManyInMount } from '@/lib/inventory/vault-writes';
 import { updateAtlasManyInMount } from '@/lib/atlas/vault-writes';
 import { coerceDocMountPointRow, coerceDocMountFileLinkRow } from './mount-index-coercion';
-import { DocMountLinkAliasSchema } from '@/lib/schemas/mount-index.types';
+import {
+  DocMountLinkAliasSchema,
+  DocMountLinkMetaSchema,
+  DocMountLinkSubjectSchema,
+} from '@/lib/schemas/mount-index.types';
 import { getErrorMessage, toError } from '@/lib/error-utils';
 import { withoutLegacyOwner } from '@/lib/database/legacy-owner-columns';
 import { insertUnderPolicy, OutcomeTally, type InsertOutcome } from '../insert-policy';
@@ -715,6 +720,8 @@ export async function restore(
         projectId: file.projectId,
         folderPath: file.folderPath,
         subfolder: 'restored',
+        // The row's meta and links land beside the new link (refactor 4.17 Phase 7).
+        ...linkMetaFromFileRow(file),
       });
       const fileData = stripLegacyFileRowFields(file);
       await repos.files.create(
@@ -833,6 +840,45 @@ export async function restore(
       } catch (error) {
         warnings.push(`Failed to restore link aliases: ${getErrorMessage(error)}`);
         moduleLogger.warn('Failed to restore link aliases', { error });
+      }
+    }
+
+    // 22d-ter. Link meta and subjects: what a files row knew, beside its link
+    // (refactor 4.17 file identity §5.5, Phase 7). Put back as they were
+    // (`INSERT OR IGNORE`), for links this restore brought back; a row whose
+    // link did not land names nothing and is skipped. In new-account mode
+    // the link, the tags and the subject ids have followed their remaps. A
+    // backup made before 4.18 carries none; 22p writes meta for its rows.
+    let docMountLinkMetaRestored = 0;
+    let docMountLinkSubjectsRestored = 0;
+    const carriedLinkMeta = data.docMountLinkMeta || [];
+    const carriedLinkSubjects = data.docMountLinkSubjects || [];
+    if (carriedLinkMeta.length > 0 || carriedLinkSubjects.length > 0) {
+      try {
+        const validMeta = carriedLinkMeta.flatMap(row => {
+          const parsed = DocMountLinkMetaSchema.safeParse(row);
+          return parsed.success ? [parsed.data] : [];
+        });
+        const validSubjects = carriedLinkSubjects.flatMap(row => {
+          const parsed = DocMountLinkSubjectSchema.safeParse(row);
+          return parsed.success ? [parsed.data] : [];
+        });
+        const malformed = (carriedLinkMeta.length - validMeta.length) + (carriedLinkSubjects.length - validSubjects.length);
+        if (malformed > 0) {
+          warnings.push(`${malformed} link meta or subject row(s) in the backup were malformed and were skipped`);
+        }
+        const added = await globalRepos.docMountLinkMeta.addRows(validMeta, validSubjects);
+        docMountLinkMetaRestored = added.meta;
+        docMountLinkSubjectsRestored = added.subjects;
+        moduleLogger.debug('Restored link meta and subjects', {
+          carriedMeta: carriedLinkMeta.length,
+          carriedSubjects: carriedLinkSubjects.length,
+          restoredMeta: added.meta,
+          restoredSubjects: added.subjects,
+        });
+      } catch (error) {
+        warnings.push(`Failed to restore link meta: ${getErrorMessage(error)}`);
+        moduleLogger.warn('Failed to restore link meta', { error });
       }
     }
 
@@ -1292,6 +1338,7 @@ export async function restore(
         unmapped: settled.unmapped,
         aliasesWritten: settled.aliasesWritten,
         rowsRewritten: settled.rowsRewritten,
+        linkMetaWritten: settled.linkMetaWritten,
         projectsUpdated: settled.projectsUpdated,
         itemsUpdated: settled.itemsUpdated,
       });
@@ -1511,6 +1558,8 @@ export async function restore(
       groupDocMountLinks: groupDocMountLinksTally.written,
       groupCharacterMembers: groupCharacterMembersTally.written,
       docMountLinkAliases: docMountLinkAliasesRestored,
+      docMountLinkMeta: docMountLinkMetaRestored,
+      docMountLinkSubjects: docMountLinkSubjectsRestored,
       textReplacementRules: textReplacementRulesRestored,
       wardrobeWear: wardrobeWearRestored,
       wardrobeHistory: wardrobeHistoryRestored,

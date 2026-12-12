@@ -156,3 +156,33 @@ describe('chat-files: a row written before 4.17, named by its alias link (#599)'
     expect(mockCtx.repos.files.addTag).toHaveBeenCalledWith(FILE_ID, CHARACTER_ID)
   })
 })
+
+describe('chat-files: the tag action tags the file\'s link meta too (refactor 4.17 Phase 7)', () => {
+  const LINK_ID = '77777777-7777-4777-8777-777777777777'
+  const BLOB_ID = '88888888-8888-4888-8888-888888888888'
+
+  beforeEach(() => {
+    mockDeleteFile.mockClear()
+    setup([CHAT_ID])
+    // A row in a store, recording the link that holds its bytes.
+    const storeRow = { id: FILE_ID, linkedTo: [CHAT_ID], tags: [], storageKey: `mount-blob:uploads:${BLOB_ID}`, mountLinkId: LINK_ID }
+    mockCtx.repos.files.findByIdOrMountLinkId = jest.fn(async (id: string) => (id === FILE_ID || id === LINK_ID ? storeRow : null))
+    mockCtx.repos.docMountBlobs = { findById: jest.fn(async (id: string) => (id === BLOB_ID ? { id, fileId: 'content-1' } : null)) }
+    mockCtx.repos.docMountFileLinks = { findByFileId: jest.fn(async () => [{ id: LINK_ID }]) }
+    mockCtx.repos.docMountLinkAliases.findLinkIdByLegacyFileId = jest.fn(async () => null)
+    mockCtx.repos.docMountLinkMeta = { addTag: jest.fn(async () => true), removeTag: jest.fn(async () => true) }
+  })
+
+  it('adds the character tag to the meta of the link that holds the file', async () => {
+    const res: any = await POST(
+      request('POST', 'tag', { tagType: 'CHARACTER', tagId: CHARACTER_ID }),
+      routeCtx as any,
+    )
+
+    expect(res.status).toBe(200)
+    expect(mockCtx.repos.files.addTag).toHaveBeenCalledWith(FILE_ID, CHARACTER_ID)
+    expect(mockCtx.repos.docMountLinkMeta.addTag).toHaveBeenCalledTimes(1)
+    expect(mockCtx.repos.docMountLinkMeta.addTag).toHaveBeenCalledWith(LINK_ID, CHARACTER_ID)
+    expect(mockCtx.repos.docMountLinkMeta.removeTag).not.toHaveBeenCalled()
+  })
+})

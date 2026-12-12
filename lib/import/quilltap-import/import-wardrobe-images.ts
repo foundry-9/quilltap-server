@@ -26,6 +26,7 @@ import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { getRepositories } from '@/lib/repositories/factory';
 import { buildMountBlobStorageKey } from '@/lib/file-storage/mount-blob-key';
+import { linkMetaFromFileRow } from '@/lib/files/link-meta-from-row';
 import { wardrobeItemImagePath } from '@/lib/file-storage/wardrobe-image-bridge';
 import type { ExportedCharacter } from '@/lib/export/types';
 import type { IdMappingState } from './types';
@@ -74,28 +75,35 @@ export async function importWardrobeItemImages(
           }
 
           const fileId = (await repos.files.findById(image.id)) ? randomUUID() : image.id;
+          const rowFields = {
+            width: image.width ?? null,
+            height: image.height ?? null,
+            linkedTo: [item.id],
+            source: image.source,
+            category: 'IMAGE' as const,
+            generationPrompt: image.generationPrompt ?? null,
+            generationModel: image.generationModel ?? null,
+            generationRevisedPrompt: image.generationRevisedPrompt ?? null,
+            tags: [item.id],
+          };
           await repos.files.create(
             {
               sha256: link.sha256,
               originalFilename: image.originalFilename,
               mimeType: blob.storedMimeType,
               size: link.fileSizeBytes,
-              width: image.width ?? null,
-              height: image.height ?? null,
-              linkedTo: [item.id],
-              source: image.source,
-              category: 'IMAGE',
-              generationPrompt: image.generationPrompt ?? null,
-              generationModel: image.generationModel ?? null,
-              generationRevisedPrompt: image.generationRevisedPrompt ?? null,
+              ...rowFields,
               description: image.description ?? null,
-              tags: [item.id],
               storageKey: buildMountBlobStorageKey(mountPointId, blob.id),
               projectId: null,
               folderPath: null,
             },
             { id: fileId, createdAt: image.createdAt },
           );
+          // The vault link the store import brought holds the picture; the
+          // row's meta and subjects go beside it (refactor 4.17 Phase 7).
+          const linkMeta = linkMetaFromFileRow(rowFields);
+          if (linkMeta) await repos.docMountLinkMeta.upsertLinkMeta(link.id, linkMeta);
           // The item, and any reference the bundle carries, names the picture
           // by the link that holds it (refactor 4.17 Phase 5).
           fileIdMap.set(image.id, link.id);

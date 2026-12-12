@@ -52,6 +52,7 @@ export { DocMountChunksRepository } from './doc-mount-chunks.repository';
 export { DocMountDocumentsRepository } from './doc-mount-documents.repository';
 export { DocMountBlobsRepository } from './doc-mount-blobs.repository';
 export { DocMountLinkAliasesRepository } from './doc-mount-link-aliases.repository';
+export { DocMountLinkMetaRepository } from './doc-mount-link-meta.repository';
 export { ProjectDocMountLinksRepository } from './project-doc-mount-links.repository';
 export { GroupDocMountLinksRepository } from './group-doc-mount-links.repository';
 export { GroupCharacterMembersRepository } from './group-character-members.repository';
@@ -102,6 +103,7 @@ import { DocMountChunksRepository } from './doc-mount-chunks.repository';
 import { DocMountDocumentsRepository } from './doc-mount-documents.repository';
 import { DocMountBlobsRepository } from './doc-mount-blobs.repository';
 import { DocMountLinkAliasesRepository } from './doc-mount-link-aliases.repository';
+import { DocMountLinkMetaRepository } from './doc-mount-link-meta.repository';
 import { ProjectDocMountLinksRepository } from './project-doc-mount-links.repository';
 import { GroupDocMountLinksRepository } from './group-doc-mount-links.repository';
 import { GroupCharacterMembersRepository } from './group-character-members.repository';
@@ -157,6 +159,7 @@ export interface RepositoryContainer {
   docMountDocuments: DocMountDocumentsRepository;
   docMountBlobs: DocMountBlobsRepository;
   docMountLinkAliases: DocMountLinkAliasesRepository;
+  docMountLinkMeta: DocMountLinkMetaRepository;
   projectDocMountLinks: ProjectDocMountLinksRepository;
   groupDocMountLinks: GroupDocMountLinksRepository;
   groupCharacterMembers: GroupCharacterMembersRepository;
@@ -224,6 +227,8 @@ export function createRepositories(): RepositoryContainer {
       docMountBlobs: new DocMountBlobsRepository(),
       // Retired files.id → link (refactor 4.17 Phase 4); read by resolveStoredFile for ids from text.
       docMountLinkAliases: new DocMountLinkAliasesRepository(),
+      // What a files row knew, beside the link: meta and subjects (refactor 4.17 Phase 7).
+      docMountLinkMeta: new DocMountLinkMetaRepository(),
       projectDocMountLinks: new ProjectDocMountLinksRepository(),
       groupDocMountLinks: new GroupDocMountLinksRepository(),
       groupCharacterMembers: new GroupCharacterMembersRepository(),

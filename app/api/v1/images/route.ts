@@ -19,6 +19,7 @@ import {
   writeLanternBackgroundToMountStore,
 } from '@/lib/file-storage/lantern-store-bridge';
 import { getInheritedTags } from '@/lib/files/tag-inheritance';
+import { linkMetaFromFileRow } from '@/lib/files/link-meta-from-row';
 import { z } from 'zod';
 import { imageQualitySchema } from '@/lib/image-gen/quality';
 import { successResponse, badRequest, errorResponse, serverError } from '@/lib/api/responses';
@@ -527,17 +528,31 @@ async function handleGenerateImage(request: NextRequest, user: { id: string }, r
           'Lantern Backgrounds mount is not provisioned; cannot persist generated image.',
         );
       }
+      // Inherit tags from linked entities
+      const inheritedTags = await getInheritedTags(linkedTo);
+      // What the row records beside its storage fields is also the link's
+      // meta (the moderation verdict among it), and its `linkedTo` the link's
+      // subjects: written beside the link in the parent (refactor 4.17 Phase 7).
+      const rowFields = {
+        source,
+        category,
+        linkedTo,
+        generationPrompt: prompt,
+        generationModel: profile.modelName,
+        generationRevisedPrompt: generatedImage.revisedPrompt || null,
+        // Moderated, uncensored by choice, sent to the desk, or the understudy's.
+        generationModeration: failover.moderation,
+        tags: inheritedTags,
+      };
+
       const written = await writeLanternBackgroundToMountStore({
         filename,
         content: imageBuffer,
         contentType: imageMimeType,
         subfolder: 'tool',
+        ...linkMetaFromFileRow(rowFields),
       });
       const storageKey = written.storageKey;
-
-
-      // Inherit tags from linked entities
-      const inheritedTags = await getInheritedTags(linkedTo);
 
       // Create database record. The Lantern bridge transcodes bitmaps to
       // WebP; record the stored mime/size so vision providers don't reject
@@ -548,15 +563,7 @@ async function handleGenerateImage(request: NextRequest, user: { id: string }, r
         originalFilename: filename,
         mimeType: written.storedMimeType,
         size: written.sizeBytes,
-        source,
-        category,
-        linkedTo,
-        generationPrompt: prompt,
-        generationModel: profile.modelName,
-        generationRevisedPrompt: generatedImage.revisedPrompt || null,
-        // Moderated, uncensored by choice, sent to the desk, or the understudy's.
-        generationModeration: failover.moderation,
-        tags: inheritedTags,
+        ...rowFields,
         storageKey,
         mountLinkId: written.linkId,
       }, { id: fileId });
@@ -614,10 +621,12 @@ async function handleUploadOrImport(request: NextRequest, user: { id: string }, 
     // Import image from URL (creates file entry automatically)
     const imageData = await importImageFromUrl(url, user.id, linkedTo);
 
-    // Add tags to the file using repository
+    // Add tags to the file using repository, and to its link's meta
+    // (refactor 4.17 Phase 7; `imageData.id` is the link id)
     if (tags) {
       for (const tag of tags) {
         await repos.files.addTag(imageData.id, tag.tagId);
+        await repos.docMountLinkMeta.addTag(imageData.id, tag.tagId);
       }
     }
 
@@ -670,10 +679,12 @@ async function handleUploadOrImport(request: NextRequest, user: { id: string }, 
     // Upload image (creates file entry automatically)
     const imageData = await uploadImage(file, user.id, linkedTo);
 
-    // Add tags to the file using repository
+    // Add tags to the file using repository, and to its link's meta
+    // (refactor 4.17 Phase 7; `imageData.id` is the link id)
     if (tags) {
       for (const tag of tags) {
         await repos.files.addTag(imageData.id, tag.tagId);
+        await repos.docMountLinkMeta.addTag(imageData.id, tag.tagId);
       }
     }
 

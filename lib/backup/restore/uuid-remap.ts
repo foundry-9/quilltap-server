@@ -72,6 +72,8 @@ import type {
   GroupDocMountLink,
   GroupCharacterMember,
   DocMountLinkAlias,
+  DocMountLinkMeta,
+  DocMountLinkSubject,
 } from '@/lib/schemas/mount-index.types';
 import { getErrorMessage } from '@/lib/error-utils';
 
@@ -473,6 +475,25 @@ export function remapBackupData(
   const remapLinkId = (id: string): string =>
     verbatimIds.has(id) ? id : wardrobeItemIdRemap.get(id) ?? remapper.lookup(id) ?? id;
 
+  // Link meta and subjects (refactor 4.17 Phase 7): the link follows its remap
+  // (a row whose link the backup does not carry is dropped), and the tags and
+  // subject ids follow the same polymorphic remap as `files.tags` / `linkedTo`.
+  const remapKeyedRows = <T extends object>(entity: IdEntity, rows: readonly T[] | undefined): T[] => {
+    const out: T[] = [];
+    for (const row of rows ?? []) {
+      const remapped = remapEntity(entity, row, resolve, side).row;
+      if (remapped) out.push(remapped);
+    }
+    if (out.length < (rows ?? []).length) {
+      moduleLogger.debug('Dropped link rows whose link the backup does not carry', { entity, dropped: (rows ?? []).length - out.length });
+    }
+    return out;
+  };
+  const remappedLinkMeta = remapKeyedRows<DocMountLinkMeta>('docMountLinkMeta', data.docMountLinkMeta)
+    .map((meta) => ({ ...meta, tags: Array.isArray(meta.tags) ? meta.tags.map(remapLinkId) : [] }));
+  const remappedLinkSubjects = remapKeyedRows<DocMountLinkSubject>('docMountLinkSubject', data.docMountLinkSubjects)
+    .map((subject) => ({ ...subject, subjectId: remapLinkId(subject.subjectId) }));
+
   const remappedFiles = remapRowsInPlace('file', data.files).map((file) => ({
     ...file,
     ...(Array.isArray(file.linkedTo) ? { linkedTo: file.linkedTo.map(remapLinkId) } : {}),
@@ -706,6 +727,8 @@ export function remapBackupData(
     // does not carry is dropped); the retired files.id stays verbatim, because
     // the text that quotes it is not rewritten. Keyed by that id, not an `id`.
     docMountLinkAliases: remapLinkAliases(data.docMountLinkAliases, resolve),
+    docMountLinkMeta: remappedLinkMeta,
+    docMountLinkSubjects: remappedLinkSubjects,
     // Text replacement rules: global config, no userId, no FKs to remapped
     // entities, and nothing references rule IDs — pass through unchanged.
     textReplacementRules: data.textReplacementRules || [],

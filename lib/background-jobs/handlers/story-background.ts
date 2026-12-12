@@ -46,7 +46,12 @@ import {
 import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override';
 import { resolveImageProviderForDangerousContent } from '@/lib/services/dangerous-content/provider-routing.service';
 import { decodeProviderImage, makeLoggedImageAttempt, type ImageAttempt } from '@/lib/image-gen/image-attempt';
-import { createGeneratedFileRow, type StoredImageBytes } from '@/lib/files/generated-file-row';
+import {
+  createGeneratedFileRow,
+  linkMetaForGenerated,
+  type GeneratedPicture,
+  type StoredImageBytes,
+} from '@/lib/files/generated-file-row';
 import {
   postLanternImageNotification,
   postLanternRefusalNotification,
@@ -1061,6 +1066,20 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
     // The bridges transcode bitmap uploads to WebP; the FileEntry must
     // record the post-transcode mime, size and hash, not the input's.
     let stored: StoredImageBytes;
+    const picture: GeneratedPicture = {
+      width: decoded.width,
+      height: decoded.height,
+      linkedTo,
+      generation: {
+        prompt: sentPrompt,
+        model: activeImageProfile.modelName,
+        revisedPrompt: decoded.revisedPrompt,
+      },
+      generationModeration: failover.moderation,
+    };
+    // The link's meta and subjects cross with the bytes in the host-RPC write
+    // and land beside the link in the parent (refactor 4.17 Phase 7).
+    const linkMeta = linkMetaForGenerated(picture);
 
     if (folderProjectId) {
       const uploadResult = await fileStorageManager.uploadFile({
@@ -1069,6 +1088,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
         contentType: mimeType,
         projectId: folderProjectId,
         folderPath: '/story-backgrounds/',
+        ...linkMeta,
       });
       stored = uploadResult;
       fileFolderPath = '/story-backgrounds/';
@@ -1084,6 +1104,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
         content: buffer,
         contentType: mimeType,
         subfolder: 'generated',
+        ...linkMeta,
       });
       stored = written;
       fileFolderPath = null;
@@ -1096,17 +1117,9 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
       userId: SINGLE_USER_ID,
       originalFilename,
       stored,
-      width: decoded.width,
-      height: decoded.height,
-      linkedTo,
-      generation: {
-        prompt: sentPrompt,
-        model: activeImageProfile.modelName,
-        revisedPrompt: decoded.revisedPrompt,
-      },
+      ...picture,
       projectId: folderProjectId,
       folderPath: fileFolderPath,
-      generationModeration: failover.moderation,
     });
 
     if (!stored.linkId) {

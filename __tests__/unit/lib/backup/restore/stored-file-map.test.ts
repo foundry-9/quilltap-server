@@ -361,3 +361,88 @@ describe('settleRestoredFileReferences — other backups', () => {
     expect(value('SELECT defaultImageId FROM characters').defaultImageId).toBe('file-portrait');
   });
 });
+
+describe('settleRestoredFileReferences — link meta for a backup made before 4.18 (refactor 4.17 Phase 7)', () => {
+  const CHAT = '11111111-1111-4111-8111-111111111111';
+  const MESSAGE = '22222222-2222-4222-8222-222222222222';
+  const CHARACTER = '33333333-3333-4333-8333-333333333333';
+  // Link ids are UUIDs, as every real link's is: the meta schema holds them to it.
+  const LINK_PORTRAIT = '44444444-4444-4444-8444-444444444444';
+  const LINK_MAP = '55555555-5555-4555-8555-555555555555';
+  const LINK_MAP_KEPT = '66666666-6666-4666-8666-666666666666';
+  const ROWS = [
+    { id: 'file-portrait', archivedId: 'file-portrait' },
+    { id: 'file-map', archivedId: 'file-map' },
+    { id: 'file-gone', archivedId: 'file-gone' },
+  ];
+
+  /** Three restored rows with the meta columns a real `files` table has. */
+  function seedBackup() {
+    for (const column of ['source TEXT', 'width REAL', 'height REAL', 'generationPrompt TEXT', 'generationModel TEXT',
+      'generationRevisedPrompt TEXT', 'generationKey TEXT', 'generationModeration TEXT', "tags TEXT DEFAULT '[]'",
+      "linkedTo TEXT DEFAULT '[]'", 'updatedAt TEXT']) {
+      mainDb.exec(`ALTER TABLE files ADD COLUMN ${column}`);
+    }
+    seedContent('content-portrait', [{ id: LINK_PORTRAIT, path: 'images/ada.webp', createdAt: at(1) }]);
+    seedContent('content-map', [
+      { id: LINK_MAP, path: 'chat/harbour-map.webp', createdAt: at(2) },
+      { id: LINK_MAP_KEPT, path: 'photos/harbour-map.webp', createdAt: at(3) },
+    ]);
+    seedRow('file-portrait', { content: 'content-portrait', name: 'ada.webp', createdAt: at(1), mountLinkId: LINK_PORTRAIT });
+    seedRow('file-map', { content: 'content-map', name: 'harbour-map.webp', createdAt: at(2) });
+    seedRow('file-gone', { content: 'content-gone', name: 'lost.webp', createdAt: at(5) });
+    mainDb.prepare(`UPDATE files SET source = 'GENERATED', width = 512, height = 768, generationPrompt = 'a portrait',
+      generationKey = 'roll-key', tags = ?, linkedTo = ?, updatedAt = createdAt WHERE id = 'file-portrait'`)
+      .run(JSON.stringify([CHARACTER]), JSON.stringify([CHAT, CHARACTER]));
+    mainDb.prepare(`UPDATE files SET category = 'ATTACHMENT', source = 'UPLOADED', linkedTo = ?, updatedAt = createdAt WHERE id = 'file-map'`)
+      .run(JSON.stringify([CHAT, MESSAGE]));
+    mainDb.prepare(`UPDATE files SET source = 'UPLOADED', updatedAt = createdAt WHERE id = 'file-gone'`).run();
+  }
+
+  /** The real link meta repository over the test's mount index. */
+  function installMetaRepo() {
+    const { DocMountLinkMetaRepository } = jest.requireActual('@/lib/database/repositories/doc-mount-link-meta.repository');
+    (global as Record<string, unknown>).__quilltapMountIndexDatabase = mountDb;
+    (global as Record<string, unknown>).__quilltapMountIndexDegraded = false;
+    const metaRepo = new DocMountLinkMetaRepository();
+    const addAliases = jest.fn(async (aliases: Array<{ legacyFileId: string; linkId: string; matchedBy: string }>) => {
+      const insert = mountDb.prepare(DOC_MOUNT_LINK_ALIASES_INSERT_SQL);
+      return aliases.reduce((sum, a) => sum + insert.run(a.legacyFileId, a.linkId, a.matchedBy, at(59)).changes, 0);
+    });
+    (getRepositories as jest.Mock).mockReturnValue({ docMountLinkAliases: { addAliases }, docMountLinkMeta: metaRepo });
+    return metaRepo;
+  }
+
+  afterEach(() => {
+    (global as Record<string, unknown>).__quilltapMountIndexDatabase = undefined;
+  });
+
+  it('writes each mapped row\'s meta and subjects onto the link it maps the row to, and none for a row with no link', async () => {
+    seedBackup();
+    const metaRepo = installMetaRepo();
+
+    const result = await settleRestoredFileReferences(ROWS);
+
+    expect(result).toMatchObject({ mapped: 2, linkMetaWritten: 2, warnings: [] });
+    const meta = await metaRepo.findByLinkIds([LINK_PORTRAIT, LINK_MAP, LINK_MAP_KEPT]);
+    expect(meta.get(LINK_PORTRAIT)).toMatchObject({
+      category: 'IMAGE', source: 'GENERATED', width: 512, height: 768, generationPrompt: 'a portrait',
+      generationKey: 'roll-key', tags: [CHARACTER],
+    });
+    expect(meta.get(LINK_MAP)).toMatchObject({ category: 'ATTACHMENT', source: 'UPLOADED' });
+    expect(meta.has(LINK_MAP_KEPT)).toBe(false);
+    expect((await metaRepo.findLinksBySubject(CHAT)).sort()).toEqual([LINK_PORTRAIT, LINK_MAP].sort());
+    expect(await metaRepo.findLinksBySubject(MESSAGE)).toEqual([LINK_MAP]);
+  });
+
+  it('keeps meta the backup carried (restored before this step)', async () => {
+    seedBackup();
+    const metaRepo = installMetaRepo();
+    await metaRepo.upsertLinkMeta(LINK_PORTRAIT, { meta: { category: 'AVATAR', source: 'UPLOADED' } });
+
+    const result = await settleRestoredFileReferences(ROWS);
+
+    expect(result.linkMetaWritten).toBe(1);
+    expect((await metaRepo.findByLinkIds([LINK_PORTRAIT])).get(LINK_PORTRAIT)).toMatchObject({ category: 'AVATAR', source: 'UPLOADED' });
+  });
+});

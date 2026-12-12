@@ -25,6 +25,7 @@ function makeRepos(opts: {
   file?: Record<string, unknown> | null
   addMessage?: jest.Mock
   addLink?: jest.Mock
+  addSubject?: jest.Mock
 }) {
   return {
     chats: {
@@ -37,6 +38,10 @@ function makeRepos(opts: {
     files: {
       findById: jest.fn().mockResolvedValue(opts.file ?? null),
       addLink: opts.addLink ?? jest.fn().mockResolvedValue(undefined),
+    },
+    // The message as a subject of the picture's link (refactor 4.17 Phase 7).
+    docMountLinkMeta: {
+      addSubject: opts.addSubject ?? jest.fn().mockResolvedValue(true),
     },
   } as unknown as ReturnType<typeof getRepositories>
 }
@@ -102,6 +107,30 @@ describe('postLanternImageNotification', () => {
     // to call keep_image / show_image on it.
     expect(message.content as string).toContain('f1')
     expect(addLink).toHaveBeenCalledWith('f1', message.id)
+  })
+
+  it('files the announcing message as a subject of the picture\'s link (refactor 4.17 Phase 7)', async () => {
+    const addMessage = jest.fn()
+    const addLink = jest.fn()
+    const addSubject = jest.fn()
+    mockGetRepositories.mockReturnValue(makeRepos({
+      chat: { id: 'c1', projectId: null, alertCharactersOfLanternImages: true },
+      project: null,
+      addMessage,
+      addLink,
+      addSubject,
+    }))
+
+    await postLanternImageNotification({
+      chatId: 'c1',
+      linkId: 'f1',
+      kind: { kind: 'background' },
+    })
+
+    const [, message] = addMessage.mock.calls[0] as [string, Record<string, unknown>]
+    expect(addLink).toHaveBeenCalledWith('f1', message.id)
+    expect(addSubject).toHaveBeenCalledTimes(1)
+    expect(addSubject).toHaveBeenCalledWith('f1', message.id)
   })
 
   it('inherits from project default when chat setting is null', async () => {

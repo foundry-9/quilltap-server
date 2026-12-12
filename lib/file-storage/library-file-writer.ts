@@ -19,10 +19,12 @@
 import { logger as baseLogger } from '@/lib/logger';
 import { fileStorageManager } from './manager';
 import { writeUserUploadToMountStore, type UserUploadsSubfolder } from './user-uploads-bridge';
+import type { LinkMetaWrite } from '@/lib/schemas/mount-index.types';
+import { linkMetaWriteOf } from './link-meta-write';
 
 const logger = baseLogger.child({ module: 'file-storage:library-file-writer' });
 
-export interface WriteLibraryFileBytesInput {
+export interface WriteLibraryFileBytesInput extends LinkMetaWrite {
   filename: string;
   content: Buffer;
   /** The caller's best guess at the MIME type; the bridge may transcode. */
@@ -63,6 +65,9 @@ export async function writeLibraryFileBytes(
     sizeBytes: content.length,
   });
 
+  // The link's meta and subjects ride with the bytes; the bridge writes them
+  // beside the link in the parent (refactor 4.17 Phase 7).
+  const metaWrite = linkMetaWriteOf(input);
   const written = projectId
     ? await fileStorageManager.uploadFile({
         filename,
@@ -70,8 +75,9 @@ export async function writeLibraryFileBytes(
         contentType,
         projectId,
         folderPath: input.folderPath || '/',
+        ...metaWrite,
       })
-    : await writeUserUploadToMountStore({ filename, content, contentType, subfolder });
+    : await writeUserUploadToMountStore({ filename, content, contentType, subfolder, ...metaWrite });
 
   return {
     storageKey: written.storageKey,

@@ -20,6 +20,7 @@ jest.mock('@/lib/file-storage/wardrobe-image-bridge', () => ({
 }))
 const mockCreateRow = jest.fn()
 jest.mock('@/lib/files/generated-file-row', () => ({
+  ...jest.requireActual('@/lib/files/generated-file-row'),
   createGeneratedFileRow: (...args: unknown[]) => mockCreateRow(...args),
 }))
 jest.mock('@/lib/wardrobe/item-images', () => ({
@@ -109,6 +110,12 @@ it('a new picture is current by the link the bridge wrote, never the row id (ref
   const result = await images.add(repos, home, { userId: 'user-1', kind: 'uploaded', content: Buffer.from('x'), contentType: 'image/webp' })
 
   expect(result.linkId).toBe('link-9')
+  // The bridge carries the picture's link meta and the item as its subject
+  // (refactor 4.17 Phase 7).
+  expect(mockWriteImage).toHaveBeenCalledWith(expect.objectContaining({
+    meta: expect.objectContaining({ category: 'IMAGE', source: 'UPLOADED', tags: ['t1'] }),
+    subjects: ['t1'],
+  }))
   expect(mockCreateRow).toHaveBeenCalledWith(repos, expect.objectContaining({ stored: expect.objectContaining({ linkId: 'link-9' }) }))
   expect(loc.update).toHaveBeenCalledWith('t1', { imageFileId: 'link-9' })
   expect(loc.update).not.toHaveBeenCalledWith('t1', { imageFileId: 'file-row-9' })

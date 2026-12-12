@@ -12,6 +12,7 @@
 import { z } from 'zod';
 import { blobToFloat32 } from '@/lib/embedding/float32-conversion';
 import { UUIDSchema, TimestampSchema } from './common.types';
+import { FileCategoryEnum, FileSourceEnum, GenerationModerationEnum } from './file.types';
 
 // ============================================================================
 // DOCUMENT MOUNT POINT
@@ -365,3 +366,79 @@ export const DocMountLinkAliasSchema = z.object({
 });
 
 export type DocMountLinkAlias = z.infer<typeof DocMountLinkAliasSchema>;
+
+// ============================================================================
+// DOCUMENT MOUNT LINK META AND SUBJECTS (what a `files` row knew, beside the link)
+// ============================================================================
+
+/**
+ * What kind of file a link's meta records: the `files` categories less
+ * `BACKUP` and `ARCHIVE`, which are never a file in a store (a backup archive,
+ * a character's archive bundle). Refactor 4.17 file identity spec §5.5.
+ */
+export const LinkMetaCategorySchema = FileCategoryEnum.exclude(['BACKUP', 'ARCHIVE']);
+export type LinkMetaCategory = z.infer<typeof LinkMetaCategorySchema>;
+
+/** True when a `files` row's category has a home in link meta. */
+export function isLinkMetaCategory(category: string): category is LinkMetaCategory {
+  return LinkMetaCategorySchema.safeParse(category).success;
+}
+
+// One row per link that carries the descriptive metadata a `files` row held
+// (refactor 4.17 file identity spec §5.5, Phase 7): category, source, the
+// measured dimensions, the generation record, the avatar cache key, the
+// moderation verdict and the tags. Keyed by `linkId` (doc_mount_file_links.id),
+// not an `id` of its own. Leaves with its link in `removeLinkTx`; `moveLink`
+// keeps it; `addLinkAt` copies it, less `generationKey`. Written in the parent
+// with the link, by the bridge that writes it (`writeLinkMeta`,
+// `lib/file-storage/link-meta-write.ts`). DDL:
+// `lib/database/backends/sqlite/doc-mount-link-meta-ddl.ts`.
+export const DocMountLinkMetaSchema = z.object({
+  linkId: UUIDSchema,                         // doc_mount_file_links.id
+  category: LinkMetaCategorySchema,
+  source: FileSourceEnum,
+  width: z.number().nullable().optional(),          // pixels, measured from the stored bytes
+  height: z.number().nullable().optional(),
+  generationPrompt: z.string().nullable().optional(),
+  generationModel: z.string().nullable().optional(),
+  generationRevisedPrompt: z.string().nullable().optional(),
+  // The avatar configuration cache key; derived only by lib/image-gen/avatar-cache.ts.
+  generationKey: z.string().nullable().optional(),
+  generationModeration: GenerationModerationEnum.nullable().optional(),
+  tags: z.array(UUIDSchema).default([]),
+  createdAt: TimestampSchema,
+  updatedAt: TimestampSchema,
+});
+
+export type DocMountLinkMeta = z.infer<typeof DocMountLinkMetaSchema>;
+
+/**
+ * The meta a writer hands a bridge with its bytes (everything but the key and
+ * the timestamps, which the repository stamps).
+ */
+export const LinkMetaInputSchema = DocMountLinkMetaSchema.omit({ linkId: true, createdAt: true, updatedAt: true });
+export type LinkMetaInput = z.input<typeof LinkMetaInputSchema>;
+
+// One row per (link, subject): an id the file is "for" — a chat, a message, a
+// character, an item. Was `files.linkedTo`; untyped ids, as that was (§8 item
+// 2). Leaves with its link in `removeLinkTx`; `moveLink` keeps it; `addLinkAt`
+// does not copy it (a copy filed in an album is not the chat's attachment).
+export const DocMountLinkSubjectSchema = z.object({
+  linkId: UUIDSchema,
+  subjectId: UUIDSchema,
+  createdAt: TimestampSchema,
+});
+
+export type DocMountLinkSubject = z.infer<typeof DocMountLinkSubjectSchema>;
+
+/**
+ * What a storage bridge takes beside the bytes so the link it writes carries
+ * its metadata from the start: written in the parent with the link,
+ * immediately after `storeMountFile` returns, never as a buffered write
+ * (refactor 4.17 file identity spec §5.5, §8 item 4). Both optional: a write
+ * that makes no `files` row (a document a character saves) carries neither.
+ */
+export interface LinkMetaWrite {
+  meta?: LinkMetaInput;
+  subjects?: string[];
+}

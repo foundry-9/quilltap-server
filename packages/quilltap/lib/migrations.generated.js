@@ -1123,5 +1123,9 @@ module.exports = [
   {
     "id": "drop-chat-settings-table-v1",
     "description": "Instance settings: drop the chat_settings table the 4.17 fold froze (4.17 settings spec, Phase 7)"
+  },
+  {
+    "id": "copy-file-metadata-beside-links-v1",
+    "description": "copy-file-metadata-beside-links-v1"
   }
 ];

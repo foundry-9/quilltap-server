@@ -15,7 +15,7 @@ import { trackActivity } from '@/lib/background-jobs/activity-registry';
 import { getImageProviderConstraints } from '@/lib/plugins/provider-registry';
 import { resolveProfileLoras } from '@/lib/image-gen/params-builder';
 import { decodeProviderImage, makeLoggedImageAttempt, type DecodedProviderImage } from '@/lib/image-gen/image-attempt';
-import { createGeneratedFileRow } from '@/lib/files/generated-file-row';
+import { createGeneratedFileRow, linkMetaForGenerated, type GeneratedPicture } from '@/lib/files/generated-file-row';
 import { storedFileUrl } from '@/lib/files/stored-file-ref';
 import type { GenerationModeration } from '@/lib/schemas/file.types';
 import type { ImageGenParams, ImageOrientation } from '@quilltap/plugin-sdk';
@@ -175,24 +175,9 @@ async function saveGeneratedImage(
         'Lantern Backgrounds mount is not provisioned; cannot persist generate_image output.',
       );
     }
-    const written = await writeLanternBackgroundToMountStore({
-      filename: originalFilename,
-      content: buffer,
-      contentType: finalMimeType,
-      subfolder: 'tool',
-    });
     // Inherit tags from linked entities (e.g., the chat)
     const inheritedTags = await getInheritedTags(linkedTo);
-
-    // Create metadata in repository. The bridge may have transcoded the
-    // bytes (bitmaps → WebP), so the FileEntry's mime/size must reflect
-    // what's on disk, not the input contentType/buffer length.
-    // IMPORTANT: Pass the fileId to ensure metadata matches storage path
-    const fileEntry = await createGeneratedFileRow(repos, {
-      id: fileId,
-      userId,
-      originalFilename,
-      stored: written,
+    const picture: GeneratedPicture = {
       width: decoded.width,
       height: decoded.height,
       linkedTo,
@@ -203,6 +188,28 @@ async function saveGeneratedImage(
         revisedPrompt: metadata.revisedPrompt,
       },
       generationModeration: metadata.moderation ?? null,
+    };
+    // The link's meta and subjects ride with the bytes (over host-RPC in an
+    // autonomous turn's job child) and land beside the link in the parent
+    // (refactor 4.17 Phase 7).
+    const written = await writeLanternBackgroundToMountStore({
+      filename: originalFilename,
+      content: buffer,
+      contentType: finalMimeType,
+      subfolder: 'tool',
+      ...linkMetaForGenerated(picture),
+    });
+
+    // Create metadata in repository. The bridge may have transcoded the
+    // bytes (bitmaps → WebP), so the FileEntry's mime/size must reflect
+    // what's on disk, not the input contentType/buffer length.
+    // IMPORTANT: Pass the fileId to ensure metadata matches storage path
+    const fileEntry = await createGeneratedFileRow(repos, {
+      id: fileId,
+      userId,
+      originalFilename,
+      stored: written,
+      ...picture,
     });
 
     // The picture is addressed by the link the bridge wrote (refactor 4.17,

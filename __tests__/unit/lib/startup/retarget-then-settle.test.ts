@@ -74,6 +74,7 @@ jest.mock('@/lib/mount-index/normalize-blob-image', () => ({
 import { retargetFileReferencesToLinksMigration as migration } from '../../../../migrations/scripts/retarget-file-references-to-links-v1';
 import { settleLegacyFileReferences } from '@/lib/startup/settle-legacy-file-references';
 import { DocMountLinkAliasesRepository } from '@/lib/database/repositories/doc-mount-link-aliases.repository';
+import { DocMountLinkMetaRepository } from '@/lib/database/repositories/doc-mount-link-meta.repository';
 import { getRepositories } from '@/lib/repositories/factory';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import { writeLibraryFileBytes } from '@/lib/file-storage/library-file-writer';
@@ -149,6 +150,7 @@ beforeEach(() => {
   const rows = () => mainDb.prepare('SELECT * FROM files').all();
   jest.mocked(getRepositories).mockReturnValue({
     docMountLinkAliases: new DocMountLinkAliasesRepository(),
+    docMountLinkMeta: new DocMountLinkMetaRepository(),
     files: {
       findAllOrThrow: jest.fn(async () => rows()),
       update: jest.fn(async (id: string, patch: Record<string, unknown>) => {

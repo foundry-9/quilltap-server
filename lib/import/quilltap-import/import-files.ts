@@ -28,6 +28,7 @@
 import { logger } from '@/lib/logger';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { writeLibraryFileBytes } from '@/lib/file-storage/library-file-writer';
+import { linkMetaFromFileRow } from '@/lib/files/link-meta-from-row';
 import type { ExportedFileWithBytes } from '@/lib/export/types';
 import type { ImportOptions, IdMappingState } from './types';
 import { insertUnderPolicy, OutcomeTally } from '@/lib/backup/insert-policy';
@@ -173,9 +174,19 @@ export async function importFiles(
             ? idMaps.projects.get(file.projectId) ?? file.projectId
             : null;
 
+          const { kept, dropped } = await remapLinkedTo(
+            file.linkedTo ?? [],
+            idMaps,
+            repos,
+            messageIdCache
+          );
+          const tags = (file.tags ?? []).map((tagId) => idMaps.tags.get(tagId) ?? tagId);
+
           // Same two bridges the backup restore uses: project-bound files land in
           // their project's own store, everything else in the Quilltap Uploads
-          // mount under `imported/`.
+          // mount under `imported/`. The row's meta and its (remapped) links
+          // ride with the bytes and land beside the new link (refactor 4.17
+          // Phase 7).
           const {
             storageKey,
             storedMimeType,
@@ -189,17 +200,9 @@ export async function importFiles(
             projectId,
             folderPath: file.folderPath,
             subfolder: 'imported',
+            ...linkMetaFromFileRow({ ...file, linkedTo: kept, tags }),
           });
-
-          const { kept, dropped } = await remapLinkedTo(
-            file.linkedTo ?? [],
-            idMaps,
-            repos,
-            messageIdCache
-          );
           droppedLinks += dropped.length;
-
-          const tags = (file.tags ?? []).map((tagId) => idMaps.tags.get(tagId) ?? tagId);
 
           const {
             id: _id,

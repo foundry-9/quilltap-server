@@ -10,9 +10,15 @@
 import { getRepositories } from '@/lib/repositories/factory';
 
 // jest.setup.ts mocks the bridge for every suite; this one tests it.
-const { getCharacterVaultStore } = jest.requireActual(
+const { getCharacterVaultStore, writeCharacterAvatarToVault } = jest.requireActual(
   '@/lib/file-storage/character-vault-bridge',
 ) as typeof import('@/lib/file-storage/character-vault-bridge');
+
+jest.mock('@/lib/mount-index/blob-transcode', () => ({
+  transcodeToWebP: jest.fn(async () => ({ data: Buffer.from('webp'), storedMimeType: 'image/webp', sha256: 'c'.repeat(64) })),
+}));
+jest.mock('@/lib/mount-index/folder-paths', () => ({ ensureFolderPath: jest.fn(async () => 'folder-images') }));
+jest.mock('@/lib/mount-index/db-store-events', () => ({ emitDocumentWritten: jest.fn() }));
 
 jest.mock('@/lib/logger', () => {
   const logger: Record<string, unknown> = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() };
@@ -63,5 +69,47 @@ describe('getCharacterVaultStore', () => {
   it('answers null for a character that is not there', async () => {
     setUp({ character: null });
     await expect(getCharacterVaultStore('char-1')).resolves.toBeNull();
+  });
+});
+
+describe('writeCharacterAvatarToVault, the main avatar (refactor 4.17 Phase 7)', () => {
+  it('writes the link meta and subjects beside the new main-avatar link, after the link', async () => {
+    const repos = setUp() as Record<string, any>;
+    const order: string[] = [];
+    repos.characters.findByIdRaw.mockResolvedValue({ id: 'char-1', characterDocumentMountPointId: VAULT.id, archivedAt: null });
+    repos.docMountFileLinks = {
+      findByMountPointAndPath: jest.fn(async () => null),
+      deleteWithGC: jest.fn(),
+      linkBlobContent: jest.fn(async () => { order.push('link'); return { link: { id: 'link-main' }, blobId: 'blob-main' }; }),
+    };
+    repos.docMountPoints.refreshStats = jest.fn(async () => undefined);
+    repos.docMountLinkMeta = { upsertLinkMeta: jest.fn(async () => { order.push('meta'); }) };
+    const meta = { category: 'AVATAR' as const, source: 'UPLOADED' as const, tags: [] };
+
+    const result = await writeCharacterAvatarToVault({
+      characterId: 'char-1', kind: 'main', filename: 'ada.png', content: Buffer.from('png'), contentType: 'image/png',
+      meta, subjects: ['00000000-0000-4000-8000-000000000001'],
+    });
+
+    expect(result.linkId).toBe('link-main');
+    expect(repos.docMountLinkMeta.upsertLinkMeta).toHaveBeenCalledWith('link-main', {
+      meta, subjects: ['00000000-0000-4000-8000-000000000001'],
+    });
+    expect(order).toEqual(['link', 'meta']);
+  });
+
+  it('writes no meta for a main avatar that carries none (start-up seeding, character create)', async () => {
+    const repos = setUp() as Record<string, any>;
+    repos.docMountFileLinks = {
+      findByMountPointAndPath: jest.fn(async () => null),
+      deleteWithGC: jest.fn(),
+      linkBlobContent: jest.fn(async () => ({ link: { id: 'link-main' }, blobId: 'blob-main' })),
+    };
+    repos.docMountPoints.refreshStats = jest.fn(async () => undefined);
+    repos.docMountLinkMeta = { upsertLinkMeta: jest.fn() };
+
+    await writeCharacterAvatarToVault({ characterId: 'char-1', kind: 'main', filename: 'ada.png', content: Buffer.from('png'), contentType: 'image/png' });
+
+    expect(repos.docMountLinkMeta.upsertLinkMeta).not.toHaveBeenCalled();
   });
 });

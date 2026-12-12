@@ -23,12 +23,13 @@ import { logger } from '@/lib/logger';
 import { normaliseRelativePath } from '@/lib/mount-index/path-utils';
 import { pickPrimaryProjectStore } from '@/lib/mount-index/project-store-naming';
 import { projectStoreRefusal, resolveProjectStore } from '@/lib/mount-index/reach';
-import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
+import type { DocMountPoint, LinkMetaWrite } from '@/lib/schemas/mount-index.types';
 import {
   UNSAFE_LEAF_CHARS,
   sanitizeLeafName,
 } from './bridge-path-helpers';
 import { writeStoreBlob, type StoredBlob } from './store-blob';
+import { linkMetaWriteOf } from './link-meta-write';
 import { getErrorMessage } from '@/lib/error-utils';
 
 interface ProjectStoreTarget {
@@ -125,7 +126,7 @@ export async function getProjectDocumentStore(
   }
 }
 
-interface WriteProjectFileInput {
+interface WriteProjectFileInput extends LinkMetaWrite {
   projectId: string;
   filename: string;
   content: Buffer;
@@ -175,6 +176,7 @@ export async function writeProjectFileToMountStore(
     contentType: input.contentType,
     originalFileName: safeName,
     description: input.description,
+    ...linkMetaWriteOf(input),
     collision: 'unique-suffix',
     indexText: true,
   });

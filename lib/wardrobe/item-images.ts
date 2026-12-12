@@ -39,7 +39,8 @@ import {
 } from '@/lib/file-storage/wardrobe-image-bridge';
 import { buildMountBlobStorageKey, parseMountBlobStorageKey } from '@/lib/file-storage/mount-blob-key';
 import { readMountBlob } from '@/lib/file-storage/store-blob';
-import { createGeneratedFileRow } from '@/lib/files/generated-file-row';
+import { createGeneratedFileRow, linkMetaForGenerated, type GeneratedPicture } from '@/lib/files/generated-file-row';
+import { linkMetaFromFileRow } from '@/lib/files/link-meta-from-row';
 import { findFileRowForId, linkIdsForFileRows } from '@/lib/files/stored-file-ref';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { FileEntry, FileSource } from '@/lib/schemas/file.types';
@@ -292,21 +293,7 @@ export async function addWardrobeItemImage(
   const mountPointId = await home.resolveMount();
   const description = `Wardrobe image for “${home.item.title}”`;
 
-  const written = await writeWardrobeItemImage({
-    mountPointId,
-    itemId: home.item.id,
-    kind: input.kind,
-    content: input.content,
-    contentType: input.contentType,
-    description,
-  });
-
-  // The mount link carries the caption; the `files` row carries no label
-  // (bug 132) — `describe_image` reads `description` as what the picture shows.
-  const file = await createGeneratedFileRow(repos, {
-    userId: input.userId,
-    originalFilename: written.leafName,
-    stored: written,
+  const picture: GeneratedPicture = {
     width: input.width ?? null,
     height: input.height ?? null,
     linkedTo: [home.item.id],
@@ -317,6 +304,27 @@ export async function addWardrobeItemImage(
       model: input.generationModel ?? null,
       revisedPrompt: input.generationRevisedPrompt ?? null,
     },
+  };
+  // The link's meta and subjects ride with the bytes (over host-RPC from the
+  // wardrobe-item-image job) and land beside the link in the parent
+  // (refactor 4.17 Phase 7).
+  const written = await writeWardrobeItemImage({
+    mountPointId,
+    itemId: home.item.id,
+    kind: input.kind,
+    content: input.content,
+    contentType: input.contentType,
+    description,
+    ...linkMetaForGenerated(picture),
+  });
+
+  // The mount link carries the caption; the `files` row carries no label
+  // (bug 132) — `describe_image` reads `description` as what the picture shows.
+  const file = await createGeneratedFileRow(repos, {
+    userId: input.userId,
+    originalFilename: written.leafName,
+    stored: written,
+    ...picture,
   });
 
   // The item binds the link the bridge wrote (refactor 4.17, Phase 3); the
@@ -578,6 +586,14 @@ export async function carryItemImages(
       continue;
     }
 
+    // The destination link takes the picture's meta with its bytes (refactor
+    // 4.17 Phase 7): a move's row keeps its own subjects and tags and is
+    // repointed at this link; a copy's row is filed for the destination item.
+    const carriedMeta = linkMetaFromFileRow(
+      args.mode === 'move'
+        ? file
+        : { ...file, linkedTo: [args.destinationItemId], tags: [args.destinationItemId] },
+    );
     const written = await writeWardrobeItemImage({
       mountPointId: args.destinationMountPointId,
       itemId: args.destinationItemId,
@@ -587,6 +603,7 @@ export async function carryItemImages(
       description: file.description ?? undefined,
       leafName: file.originalFilename,
       ...(args.imagesFolder && { imagesFolder: args.imagesFolder }),
+      ...(carriedMeta ?? {}),
     });
     const storageKey = buildMountBlobStorageKey(args.destinationMountPointId, written.blobId);
 

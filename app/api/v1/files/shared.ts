@@ -6,6 +6,7 @@ import { fileStorageManager } from '@/lib/file-storage/manager';
 import { writeUserUploadToMountStore } from '@/lib/file-storage/user-uploads-bridge';
 import { resolveEffectiveFolderPath, normalizeFolderPath, validateFolderPath } from '@/lib/files/folder-utils';
 import { findAndPrepareOverwrite } from '@/lib/files/overwrite-utils';
+import { linkMetaFromFileRow } from '@/lib/files/link-meta-from-row';
 import { logger } from '@/lib/logger';
 import type { FileCategory } from '@/lib/schemas/file.types';
 import type { StoredFileEntry } from '@/lib/api/contract/responses/files';
@@ -117,6 +118,15 @@ export async function saveFileEntry(options: SaveFileEntryOptions): Promise<{
   let storedSize: number;
   // The link the write created: the row's own path in the store (#401).
   let mountLinkId: string;
+  // The new link's meta and subjects, written beside it in the parent
+  // (refactor 4.17 Phase 7): an overwritten row keeps its own fields and is
+  // repointed at the new link, so its meta is the row's; a new row's is what
+  // it is created with below.
+  const linkMeta = linkMetaFromFileRow(
+    overwrite
+      ? overwrite.existingFile
+      : { source: 'UPLOADED', category: options.category, linkedTo: options.linkedTo, tags: options.tags },
+  );
   if (options.projectId) {
     const uploaded = await fileStorageManager.uploadFile({
       filename: sanitizedFilename,
@@ -124,6 +134,7 @@ export async function saveFileEntry(options: SaveFileEntryOptions): Promise<{
       contentType: options.mimeType,
       projectId: options.projectId,
       folderPath: options.folderPath,
+      ...linkMeta,
     });
     storageKey = uploaded.storageKey;
     storedMimeType = uploaded.storedMimeType;
@@ -136,6 +147,7 @@ export async function saveFileEntry(options: SaveFileEntryOptions): Promise<{
       content: options.contentBuffer,
       contentType: options.mimeType,
       subfolder,
+      ...linkMeta,
     });
     storageKey = written.storageKey;
     storedMimeType = written.storedMimeType;

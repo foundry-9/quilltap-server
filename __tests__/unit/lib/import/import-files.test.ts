@@ -206,6 +206,63 @@ describe('importFiles', () => {
     expect(warnings.some((w) => w.includes('were dropped'))).toBe(true)
   })
 
+  it('passes the bridge the row\'s meta, with its remapped tags and kept links as subjects (refactor 4.17 Phase 7)', async () => {
+    const idMaps = emptyIdMaps()
+    idMaps.characters.set('char-old', 'char-new')
+    idMaps.tags.set('tag-old', 'tag-new')
+
+    await importFiles(
+      [makeFile({
+        linkedTo: ['char-old', 'ghost-entity'],
+        tags: ['tag-old', 'tag-kept'],
+        source: 'GENERATED',
+        width: 640,
+        height: 480,
+        generationPrompt: 'a plate of oysters',
+        generationModel: 'paint-1',
+      })] as never,
+      OPTIONS,
+      repos as never,
+      idMaps,
+      warnings
+    )
+
+    expect(writeUserUploadToMountStore).toHaveBeenCalledWith(expect.objectContaining({
+      meta: expect.objectContaining({
+        category: 'IMAGE',
+        source: 'GENERATED',
+        width: 640,
+        height: 480,
+        generationPrompt: 'a plate of oysters',
+        generationModel: 'paint-1',
+        tags: ['tag-new', 'tag-kept'],
+      }),
+      // The dropped ghost is no subject either.
+      subjects: ['char-new'],
+    }))
+    const created = filesCreate.mock.calls[0][0] as Record<string, unknown>
+    expect(created.linkedTo).toEqual(['char-new'])
+    expect(created.tags).toEqual(['tag-new', 'tag-kept'])
+  })
+
+  it('passes the project store upload the same meta for a project-bound file (refactor 4.17 Phase 7)', async () => {
+    const idMaps = emptyIdMaps()
+    idMaps.projects.set('proj-old', 'proj-new')
+
+    await importFiles(
+      [makeFile({ projectId: 'proj-old', category: 'DOCUMENT', source: 'UPLOADED' })] as never,
+      OPTIONS,
+      repos as never,
+      idMaps,
+      warnings
+    )
+
+    expect(fileStorageManager.uploadFile).toHaveBeenCalledWith(expect.objectContaining({
+      projectId: 'proj-new',
+      meta: expect.objectContaining({ category: 'DOCUMENT', source: 'UPLOADED', tags: [] }),
+    }))
+  })
+
   it('keeps a message id whose parent chat resolved', async () => {
     // chat-files-v2 writes [chatId, messageId]; dropping the finer link while
     // keeping the chat would quietly detach the attachment from its message.

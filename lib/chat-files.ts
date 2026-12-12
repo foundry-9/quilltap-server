@@ -9,6 +9,8 @@ import { FileAttachment } from './llm/base';
 import { getRepositories } from './repositories/factory';
 import { fileStorageManager } from './file-storage/manager';
 import { writeLibraryFileBytes } from './file-storage/library-file-writer';
+import { linkMetaFromFileRow } from './files/link-meta-from-row';
+import { addSubjectsForFileRow } from './files/row-link-meta';
 import { detectTextContent, getBestMimeType } from './files/text-detection';
 import type { FileEntry, FileCategory, Provider } from './schemas/types';
 import { logger } from '@/lib/logger';
@@ -299,6 +301,8 @@ export async function uploadChatFile(
               linked = updated;
             }
           }
+          // The same ids as subjects of the row's link (refactor 4.17 Phase 7).
+          await addSubjectsForFileRow(existingFile, linkedTo, repos);
           return uploadResultOf(linked);
         }
       }
@@ -358,6 +362,8 @@ export async function uploadChatFile(
       const row = updatedLinkedTo.length > existing.linkedTo.length
         ? (await repos.files.update(existing.id, { linkedTo: updatedLinkedTo })) ?? existing
         : existing;
+      // The same ids as subjects of the reused link (refactor 4.17 Phase 7).
+      await addSubjectsForFileRow(existing, linkedTo, repos);
       return uploadResultOf(row);
     }
   }
@@ -416,6 +422,24 @@ async function uploadFileToProject(
   // one omission is bug 117: `files.sha256` named bytes that were never
   // stored, so every join to `doc_mount_files.sha256` was between two
   // different languages and returned an empty result nobody logged.
+  // Inherit tags from the chat (and any other linked entities)
+  const inheritedTags = await getInheritedTags(linkedTo);
+  // What the row records beside its storage fields is the link's meta, and
+  // its `linkedTo` (the chat, and the message when there is one) the link's
+  // subjects: written beside the link in the parent (refactor 4.17 Phase 7).
+  const rowFields = {
+    width: null,
+    height: null,
+    isPlainText,
+    linkedTo,
+    source: 'UPLOADED' as const,
+    category,
+    generationPrompt: null,
+    generationModel: null,
+    generationRevisedPrompt: null,
+    description: null,
+    tags: inheritedTags,
+  };
   const {
     storageKey,
     storedMimeType,
@@ -429,6 +453,7 @@ async function uploadFileToProject(
     projectId,
     folderPath: '/',
     subfolder: 'chat',
+    ...linkMetaFromFileRow(rowFields),
   });
   const fileFolderPath: string | null = projectId ? '/' : null;
   const fileProjectId: string | null = projectId || null;
@@ -446,8 +471,6 @@ async function uploadFileToProject(
       storedMimeType,
     });
   }
-  // Inherit tags from the chat (and any other linked entities)
-  const inheritedTags = await getInheritedTags(linkedTo);
   // Create metadata in repository
   // IMPORTANT: Pass the fileId to ensure metadata matches storage path
   const fileEntry = await repos.files.create({
@@ -455,17 +478,7 @@ async function uploadFileToProject(
     originalFilename: filename,
     mimeType: storedMimeType,
     size: storedSize,
-    width: null,
-    height: null,
-    isPlainText,
-    linkedTo,
-    source: 'UPLOADED',
-    category,
-    generationPrompt: null,
-    generationModel: null,
-    generationRevisedPrompt: null,
-    description: null,
-    tags: inheritedTags,
+    ...rowFields,
     projectId: fileProjectId,
     folderPath: fileFolderPath,
     storageKey,

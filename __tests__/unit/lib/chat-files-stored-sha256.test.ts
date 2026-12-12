@@ -26,6 +26,7 @@ import { uploadChatFile } from '@/lib/chat-files';
 import { getRepositories } from '@/lib/repositories/factory';
 import { writeUserUploadToMountStore } from '@/lib/file-storage/user-uploads-bridge';
 import { autoDescribeChatImageAttachment } from '@/lib/photos/auto-describe-attachment';
+import { getInheritedTags } from '@/lib/files/tag-inheritance';
 
 jest.mock('@/lib/photos/auto-describe-attachment', () => ({
   autoDescribeChatImageAttachment: jest.fn().mockResolvedValue({
@@ -92,6 +93,10 @@ function stubRepos() {
     docMountBlobs: {
       findById: jest.fn(async (blobId: string) =>
         blobId === 'existing-blob' ? { id: blobId, fileId: 'existing-content' } : null),
+    },
+    // A reused upload's link gains the chat as a subject (refactor 4.17 Phase 7).
+    docMountLinkMeta: {
+      addSubjects: jest.fn(async () => 0),
     },
   };
   return { repos, created };
@@ -222,6 +227,8 @@ describe('Bug 117 — files.sha256 names the stored bytes', () => {
     expect('id' in second && second.id).toBe('existing-link');
     // No second row was written.
     expect(created).toHaveLength(1);
+    // The reused link is filed for this chat too (refactor 4.17 Phase 7).
+    expect(repos.docMountLinkMeta.addSubjects).toHaveBeenCalledWith('existing-link', [CHAT_ID]);
   });
 });
 
@@ -264,5 +271,60 @@ describe('Chat uploads are referenced by their link (refactor 4.17, S7.P3)', () 
 
     expect(created).toHaveLength(1);
     expect('id' in result && result.id).toBe('mock-link-id');
+  });
+});
+
+describe('A new chat upload writes its meta beside its link (refactor 4.17 Phase 7)', () => {
+  const INHERITED_TAG = '33333333-3333-4333-8333-333333333333';
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    bridgeHashesWhatItStores();
+    jest.mocked(autoDescribeChatImageAttachment).mockResolvedValue({
+      describedFileEntry: false,
+      linksUpdated: 0,
+      description: null,
+    });
+  });
+
+  it('passes the bridge the row\'s category, UPLOADED source and inherited tags, and the chat as subject', async () => {
+    jest.mocked(getInheritedTags).mockResolvedValueOnce([INHERITED_TAG]);
+    const png = await makePng();
+    const { repos, created } = stubRepos();
+    jest.mocked(getRepositories).mockReturnValue(repos as never);
+
+    await uploadChatFile(fileFrom(png, 'kettle.png', 'image/png'), CHAT_ID, USER_ID);
+
+    expect(writeUserUploadToMountStore).toHaveBeenCalledTimes(1);
+    const input = jest.mocked(writeUserUploadToMountStore).mock.calls[0][0] as {
+      meta?: Record<string, unknown>;
+      subjects?: string[];
+    };
+    expect(input.meta).toEqual(expect.objectContaining({
+      category: 'IMAGE',
+      source: 'UPLOADED',
+      generationPrompt: null,
+      generationModel: null,
+      tags: [INHERITED_TAG],
+    }));
+    expect(input.subjects).toEqual([CHAT_ID]);
+    // The row and its link agree.
+    expect(created[0].category).toBe(input.meta!.category);
+    expect(created[0].tags).toEqual([INHERITED_TAG]);
+    expect(created[0].linkedTo).toEqual(input.subjects);
+    // A new upload's subjects go with the write, not as a later edit.
+    expect(repos.docMountLinkMeta.addSubjects).not.toHaveBeenCalled();
+  });
+
+  it('records a non-image upload\'s own category', async () => {
+    const pdf = Buffer.from('%PDF-1.4\nnot really a pdf\n', 'utf-8');
+    const { repos, created } = stubRepos();
+    jest.mocked(getRepositories).mockReturnValue(repos as never);
+
+    await uploadChatFile(fileFrom(pdf, 'ledger.pdf', 'application/pdf'), CHAT_ID, USER_ID);
+
+    const input = jest.mocked(writeUserUploadToMountStore).mock.calls[0][0] as { meta?: Record<string, unknown> };
+    expect(input.meta).toEqual(expect.objectContaining({ category: created[0].category, source: 'UPLOADED' }));
+    expect(input.meta!.category).not.toBe('IMAGE');
   });
 });

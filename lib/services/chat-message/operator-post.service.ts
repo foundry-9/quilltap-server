@@ -224,6 +224,8 @@ async function linkAttachments(params: OperatorPostParams, userMessageId: string
   for (const file of params.attachedFiles) {
     try {
       await params.repos.files.addLink(file.id, userMessageId)
+      // The message as a subject of the attachment's link (refactor 4.17 Phase 7)
+      await params.repos.docMountLinkMeta.addSubject(file.id, userMessageId)
     } catch (error) {
       logger.warn('[OperatorPost] Failed to link attachment to user message', {
         chatId: params.chatId,

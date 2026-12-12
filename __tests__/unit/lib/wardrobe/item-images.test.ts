@@ -546,3 +546,89 @@ describe('resolveWardrobeItemHome', () => {
     expect(loc.writableMountPointId).toHaveBeenCalled()
   })
 })
+
+describe('link meta beside the link (refactor 4.17 Phase 7)', () => {
+  it('addWardrobeItemImage passes the picture\'s meta, the item as subject and tag, to the bridge', async () => {
+    await addWardrobeItemImage(repos, makeHome(null) as any, {
+      userId: 'user-1',
+      kind: 'generated',
+      content: Buffer.from('webp'),
+      contentType: 'image/webp',
+      width: 640,
+      height: 960,
+      generationPrompt: 'the prompt',
+      generationModel: 'gpt-image-1',
+    })
+
+    expect(mockWriteImage).toHaveBeenCalledWith(expect.objectContaining({
+      meta: expect.objectContaining({
+        category: 'IMAGE',
+        source: 'GENERATED',
+        width: 640,
+        height: 960,
+        generationPrompt: 'the prompt',
+        generationModel: 'gpt-image-1',
+        tags: [ITEM_ID],
+      }),
+      subjects: [ITEM_ID],
+    }))
+  })
+
+  it('addWardrobeItemImage records an uploaded picture\'s source as UPLOADED', async () => {
+    await addWardrobeItemImage(repos, makeHome(null) as any, {
+      userId: 'user-1',
+      kind: 'uploaded',
+      content: Buffer.from('webp'),
+      contentType: 'image/webp',
+    })
+
+    const arg = mockWriteImage.mock.calls[0][0] as { meta: Record<string, unknown>; subjects: string[] }
+    const row = repos.files.create.mock.calls[0][0] as Record<string, unknown>
+    expect(arg.meta.source).toBe(row.source)
+    expect(arg.meta.source).toBe('UPLOADED')
+    expect(arg.subjects).toEqual([ITEM_ID])
+  })
+
+  it('carryItemImages copy: the destination link takes the source picture\'s meta, filed for the new item', async () => {
+    await carryItemImages(repos, {
+      mode: 'copy',
+      sourceItemId: ITEM_ID,
+      destinationItemId: 'item-copy',
+      destinationMountPointId: 'vault-dest',
+      userId: 'user-1',
+    })
+
+    expect(mockWriteImage).toHaveBeenCalledWith(expect.objectContaining({
+      leafName: 'file-a.webp',
+      meta: expect.objectContaining({
+        category: 'IMAGE',
+        source: 'GENERATED',
+        generationPrompt: 'prompt for file-a',
+        tags: ['item-copy'],
+      }),
+      subjects: ['item-copy'],
+    }))
+  })
+
+  it('carryItemImages move: the destination link takes the row\'s own meta, subjects and tags', async () => {
+    await carryItemImages(repos, {
+      mode: 'move',
+      sourceItemId: ITEM_ID,
+      destinationItemId: 'item-moved',
+      destinationMountPointId: 'vault-dest',
+      userId: 'user-1',
+    })
+
+    expect(mockWriteImage).toHaveBeenCalledWith(expect.objectContaining({
+      leafName: 'file-b.webp',
+      meta: expect.objectContaining({
+        category: 'IMAGE',
+        source: 'GENERATED',
+        generationPrompt: 'prompt for file-b',
+        // The row's own tags: a move repoints the row, it does not refile it.
+        tags: [ITEM_ID],
+      }),
+      subjects: [ITEM_ID],
+    }))
+  })
+})

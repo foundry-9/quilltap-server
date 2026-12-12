@@ -18,6 +18,7 @@ import { getPhotoLinkSummaryBySha256 } from '@/lib/photos/photo-link-summary';
 import { API } from '@/lib/api/contract';
 import { addTagSchema, removeTagSchema } from '@/lib/api/contract/schemas/images';
 import { findFileRowForId, resolveStoredFile, storedFileUrl, type ResolvedStoredFile } from '@/lib/files/stored-file-ref';
+import { editTagForFileRow } from '@/lib/files/row-link-meta';
 import type { FileEntry } from '@/lib/schemas/types';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { getErrorMessage, toError } from '@/lib/error-utils';
@@ -358,8 +359,9 @@ async function handleAddTag(req: NextRequest, repos: any, imageId: string, image
     });
   }
 
-  // Add tag to file using repository
+  // Add tag to file using repository, and to its link's meta (refactor 4.17 Phase 7)
   await repos.files.addTag(imageId, tagId);
+  await editTagForFileRow(image, tagId, 'add', repos);
 
   logger.info('[Images v1] Tag added to image', {
     imageId,
@@ -387,8 +389,9 @@ async function handleRemoveTag(req: NextRequest, repos: any, imageId: string, im
   const body = await req.json();
   const { tagId } = removeTagSchema.parse(body);
 
-  // Remove the tag using repository
+  // Remove the tag using repository, and from its link's meta (refactor 4.17 Phase 7)
   await repos.files.removeTag(imageId, tagId);
+  await editTagForFileRow(image, tagId, 'remove', repos);
 
   logger.info('[Images v1] Tag removed from image', {
     imageId,

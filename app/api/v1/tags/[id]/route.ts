@@ -11,6 +11,7 @@ import { createContextParamsHandler, exists } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { notFound, successResponse, badRequest } from '@/lib/api/responses';
 import { updateTagSchema } from '@/lib/api/contract/schemas/tags';
+import { linkIdsForFileRows } from '@/lib/files/stored-file-ref';
 
 // ============================================================================
 // GET Handler
@@ -141,10 +142,16 @@ export const DELETE = createContextParamsHandler<{ id: string }>(async (req, { r
   }
 
   const allFiles = await repos.files.findAll();
-  for (const file of allFiles) {
-    if (file.tags.includes(id)) {
-      const updatedTags = file.tags.filter((t: string) => t !== id);
-      await repos.files.update(file.id, { tags: updatedTags });
+  const taggedFiles = allFiles.filter((file: { tags: string[] }) => file.tags.includes(id));
+  for (const file of taggedFiles) {
+    const updatedTags = file.tags.filter((t: string) => t !== id);
+    await repos.files.update(file.id, { tags: updatedTags });
+  }
+  // The same tag off each file's link meta (refactor 4.17 Phase 7).
+  if (taggedFiles.length > 0) {
+    const linkIds = await linkIdsForFileRows(taggedFiles, repos);
+    for (const linkId of new Set(linkIds.values())) {
+      await repos.docMountLinkMeta.removeTag(linkId, id);
     }
   }
 

@@ -34,6 +34,12 @@
  *      content's oldest link, as the migration does.
  *   4. The store-held references (project backgrounds, item pictures) through
  *      the boot step's doors (`rewriteStoreHeldReferences`).
+ *   5. Link meta and subjects (refactor 4.17 Phase 7) for each mapped row, on
+ *      the link the map found, by the backfill migration's rule
+ *      (`planLinkMetaForFileRows`, `lib/files/link-meta-backfill.ts`), each
+ *      `INSERT OR IGNORE`: meta the backup carried (restored at 22d-ter), or
+ *      a replayed row's bridge wrote, is kept. A backup made before 4.18
+ *      carries none, so this is where its rows' meta comes from.
  *
  * A reference the map does not cover (bytes already gone, a stranger) is left
  * as it is. A backup made after Phase 4 holds link ids already, and nothing
@@ -54,6 +60,7 @@ import {
   readMountBlobFileRows,
 } from '@/lib/files/legacy-row-aliases';
 import { buildReferenceRetargeter, rewriteMainDbReferences } from '@/lib/files/retarget-references';
+import { planLinkMetaForFileRows, readFileRowsForLinkMeta } from '@/lib/files/link-meta-backfill';
 import type { DocMountLinkAlias } from '@/lib/schemas/mount-index.types';
 import type { NewDocMountLinkAlias } from '@/lib/database/repositories/doc-mount-link-aliases.repository';
 
@@ -79,6 +86,8 @@ export interface RestoredFileReferenceResult {
   aliasesWritten: number;
   /** Main-database rows whose references were rewritten. */
   rowsRewritten: number;
+  /** Link meta rows written for mapped rows (new ones; meta already there is kept). */
+  linkMetaWritten: number;
   projectsUpdated: number;
   itemsUpdated: number;
   warnings: string[];
@@ -94,7 +103,7 @@ export async function settleRestoredFileReferences(
   carriedAliases: ReadonlyArray<Pick<DocMountLinkAlias, 'legacyFileId' | 'linkId' | 'matchedBy'>> = [],
 ): Promise<RestoredFileReferenceResult> {
   const result: RestoredFileReferenceResult = {
-    mapped: 0, viaCarriedAlias: 0, unmapped: 0, aliasesWritten: 0, rowsRewritten: 0, projectsUpdated: 0, itemsUpdated: 0, warnings: [],
+    mapped: 0, viaCarriedAlias: 0, unmapped: 0, aliasesWritten: 0, rowsRewritten: 0, linkMetaWritten: 0, projectsUpdated: 0, itemsUpdated: 0, warnings: [],
   };
   if (isMountIndexDegraded()) {
     // With no restored rows there is nothing a backup's `files.id` could name.
@@ -175,6 +184,29 @@ export async function settleRestoredFileReferences(
     }
   }
 
+  // 5. Link meta and subjects for the mapped rows, on their links.
+  if (storedFiles.size > 0) {
+    try {
+      const metaPlan = planLinkMetaForFileRows(
+        readFileRowsForLinkMeta(db, new Set(storedFiles.keys())),
+        (row) => {
+          const linkId = storedFiles.get(row.id);
+          return linkId ? { linkId, recorded: row.mountLinkId === linkId } : null;
+        },
+      );
+      if (metaPlan.meta.length > 0 || metaPlan.subjects.length > 0) {
+        const written = await getRepositories().docMountLinkMeta.addRows(metaPlan.meta, metaPlan.subjects);
+        result.linkMetaWritten = written.meta;
+        logger.debug('Wrote link meta for restored files rows', { context: LOG_CONTEXT, ...metaPlan.result, written });
+      } else {
+        logger.debug('No link meta to write for restored files rows', { context: LOG_CONTEXT, ...metaPlan.result });
+      }
+    } catch (error) {
+      result.warnings.push(`Failed to record link meta for restored files: ${getErrorMessage(error)}`);
+      logger.warn('Failed to record link meta for restored files', { context: LOG_CONTEXT, error: getErrorMessage(error) });
+    }
+  }
+
   logger.info('Restored stored-file references re-addressed to link ids', {
     context: LOG_CONTEXT,
     rows: rows.length,
@@ -183,6 +215,7 @@ export async function settleRestoredFileReferences(
     viaCarriedAlias: result.viaCarriedAlias,
     aliasesWritten: result.aliasesWritten,
     rowsRewritten: result.rowsRewritten,
+    linkMetaWritten: result.linkMetaWritten,
     projectsUpdated: result.projectsUpdated,
     itemsUpdated: result.itemsUpdated,
   });

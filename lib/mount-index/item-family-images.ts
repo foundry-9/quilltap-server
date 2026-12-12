@@ -31,7 +31,7 @@
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { writeWardrobeItemImage, type WardrobeImageKind } from '@/lib/file-storage/wardrobe-image-bridge';
-import { createGeneratedFileRow } from '@/lib/files/generated-file-row';
+import { createGeneratedFileRow, linkMetaForGenerated, type GeneratedPicture } from '@/lib/files/generated-file-row';
 import { resolveAesthetic, getProjectOfficialMountPointId } from '@/lib/image-gen/aesthetic';
 import { withArtDirection } from '@/lib/image-gen/avatar-prompt';
 import { resolveWardrobeImageProfile } from '@/lib/image-gen/profile-resolution';
@@ -195,19 +195,7 @@ export function createItemImages<
   /** Store a new picture for the item and make it current. */
   async function add(repos: RepositoryContainer, home: Home, input: AddItemImageInput): Promise<{ file: FileEntry; linkId: string; record: R | null }> {
     const mountPointId = await home.location.writableMountPointId();
-    const written = await writeWardrobeItemImage({
-      mountPointId,
-      itemId: home.record.id,
-      kind: input.kind,
-      content: input.content,
-      contentType: input.contentType,
-      description: config.describe(home.item),
-      imagesFolder,
-    });
-    const file = await createGeneratedFileRow(repos, {
-      userId: input.userId,
-      originalFilename: written.leafName,
-      stored: written,
+    const picture: GeneratedPicture = {
       width: input.width ?? null,
       height: input.height ?? null,
       linkedTo: [home.record.id],
@@ -218,6 +206,24 @@ export function createItemImages<
         model: input.generationModel ?? null,
         revisedPrompt: input.generationRevisedPrompt ?? null,
       },
+    };
+    // The link's meta and subjects ride with the bytes and land beside the
+    // link in the parent (refactor 4.17 Phase 7).
+    const written = await writeWardrobeItemImage({
+      mountPointId,
+      itemId: home.record.id,
+      kind: input.kind,
+      content: input.content,
+      contentType: input.contentType,
+      description: config.describe(home.item),
+      imagesFolder,
+      ...linkMetaForGenerated(picture),
+    });
+    const file = await createGeneratedFileRow(repos, {
+      userId: input.userId,
+      originalFilename: written.leafName,
+      stored: written,
+      ...picture,
     });
     // The item binds the link the bridge wrote (refactor 4.17, Phase 3); the
     // row records the same link as `mountLinkId`.

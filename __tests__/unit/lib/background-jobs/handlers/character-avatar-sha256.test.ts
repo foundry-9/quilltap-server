@@ -473,3 +473,38 @@ describe('character-avatar handler — the cache and the Concierge', () => {
     expect(mockLookupCachedAvatar).toHaveBeenCalledWith(expect.anything(), 'cache-key-1', CHARACTER_ID, { allowUncensored: true })
   })
 })
+
+describe('character-avatar handler — link meta beside the link (refactor 4.17 Phase 7)', () => {
+  it('passes the vault writer the picture\'s meta and subjects, the same record the row keeps', async () => {
+    mockConvertToWebP.mockResolvedValue({
+      buffer: CONVERTED_WEBP_BYTES,
+      mimeType: 'image/webp',
+      filename: 'avatar_Tess.webp',
+      wasConverted: true,
+      width: 768,
+      height: 1024,
+    } as any)
+
+    await handleCharacterAvatarGeneration(makeJob())
+
+    expect(mockWriteVault).toHaveBeenCalledTimes(1)
+    const vaultArg = mockWriteVault.mock.calls[0][0] as { meta?: Record<string, unknown>; subjects?: string[] }
+    const row = filesCreate.mock.calls[0][0] as Record<string, unknown>
+
+    expect(vaultArg.meta).toEqual(expect.objectContaining({
+      category: 'IMAGE',
+      source: 'GENERATED',
+      width: 768,
+      height: 1024,
+      generationPrompt: 'a 3/4 portrait of Tess',
+      generationModel: 'image-model',
+      generationKey: 'cache-key-1',
+      tags: [CHARACTER_ID],
+    }))
+    expect(vaultArg.meta).toHaveProperty('generationModeration')
+    // The link and the row agree on the moderation record.
+    expect(vaultArg.meta!.generationModeration).toEqual(row.generationModeration ?? null)
+    expect(vaultArg.subjects).toEqual([CHAT_ID, CHARACTER_ID])
+    expect(row.linkedTo).toEqual(vaultArg.subjects)
+  })
+})

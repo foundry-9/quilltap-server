@@ -110,6 +110,10 @@ const createMockRepos = () => ({
   files: {
     addLink: jest.fn().mockResolvedValue(undefined),
   },
+  // The message as a subject of each picture's link (refactor 4.17 Phase 7).
+  docMountLinkMeta: {
+    addSubject: jest.fn().mockResolvedValue(true),
+  },
   characters: {
     findById: jest.fn().mockResolvedValue({ id: 'char-2', name: 'Bob', pronouns: null }),
   },
@@ -152,6 +156,33 @@ describe('message-finalizer.service', () => {
     )
     expect(toolExecution.saveToolMessages).toHaveBeenCalled()
     expect(repos.files.addLink).toHaveBeenCalledWith('img-1', 'assistant-1')
+  })
+
+  it('saveAssistantMessage files the message as a subject of each attached picture\'s link (refactor 4.17 Phase 7)', async () => {
+    const repos = createMockRepos()
+
+    await saveAssistantMessage(
+      repos as any,
+      'chat-1',
+      { id: 'char-1', name: 'Alice' },
+      { id: 'participant-1', status: 'active' },
+      'Final response',
+      { promptTokens: 10, completionTokens: 5, totalTokens: 15 },
+      { raw: true },
+      'thought-1',
+      [
+        { id: 'img-1', filename: 'img.png', filepath: '/tmp/img.png', mimeType: 'image/png', size: 100 },
+        { id: 'img-2', filename: 'img2.png', filepath: '/tmp/img2.png', mimeType: 'image/png', size: 100 },
+      ],
+      [],
+      'assistant-1',
+      'OPENAI',
+      'gpt-4.1'
+    )
+
+    expect(repos.docMountLinkMeta.addSubject).toHaveBeenCalledTimes(2)
+    expect(repos.docMountLinkMeta.addSubject).toHaveBeenCalledWith('img-1', 'assistant-1')
+    expect(repos.docMountLinkMeta.addSubject).toHaveBeenCalledWith('img-2', 'assistant-1')
   })
 
   it('finalizeMessageResponse saves the cleaned response, emits the done event, and triggers background work', async () => {

@@ -19,7 +19,10 @@
  *     one and invalidates the mount, and refuses a document path;
  *   - a link's aliases (`doc_mount_link_aliases`, refactor 4.17 Phase 4) go
  *     with it, and nobody else's do; a mount index with no alias table yet
- *     is no failure (every other test here runs without one).
+ *     is no failure (every other test here runs without one);
+ *   - a link's meta and subjects (refactor 4.17 Phase 7) go with it too,
+ *     stay with a `moveLink`, and `addLinkAt` copies the meta less
+ *     `generationKey` and never the subjects.
  */
 
 import path from 'path';
@@ -75,6 +78,7 @@ import { DocMountDocumentsRepository } from '@/lib/database/repositories/doc-mou
 import { DocMountChunksRepository } from '@/lib/database/repositories/doc-mount-chunks.repository';
 import { DocMountBlobsRepository } from '@/lib/database/repositories/doc-mount-blobs.repository';
 import { DocMountLinkAliasesRepository } from '@/lib/database/repositories/doc-mount-link-aliases.repository';
+import { DocMountLinkMetaRepository } from '@/lib/database/repositories/doc-mount-link-meta.repository';
 import { deleteStoreCascade, emptyStore } from '@/lib/mount-index/delete-store-cascade';
 import { handleDeleteBlob } from '@/lib/tools/handlers/doc-edit/blob-handlers';
 
@@ -355,6 +359,132 @@ describe('a link\'s aliases go with it (refactor 4.17 Phase 4)', () => {
     expect(await aliases.findLinkIdsByLegacyFileIds([])).toEqual(new Map());
     expect(await aliases.findLegacyFileIdsByLinkId(live.id)).toEqual([first, second]);
     expect(await aliases.findLegacyFileIdsByLinkId(randomUUID())).toEqual([]);
+  });
+});
+
+describe('a link\'s meta and subjects go with it, stay with a move, and are copied less the key (refactor 4.17 Phase 7)', () => {
+  let meta: DocMountLinkMetaRepository;
+  const metaRow = (linkId: string) => db.prepare('SELECT * FROM doc_mount_link_meta WHERE linkId = ?').get(linkId);
+  const subjectsOf = (linkId: string): string[] =>
+    (db.prepare('SELECT subjectId FROM doc_mount_link_subjects WHERE linkId = ? ORDER BY subjectId').all(linkId) as Array<{ subjectId: string }>)
+      .map(r => r.subjectId);
+  const ROLL = {
+    category: 'IMAGE' as const,
+    source: 'GENERATED' as const,
+    width: 832,
+    height: 1216,
+    generationPrompt: 'a portrait in oils',
+    generationModel: 'painter-2',
+    generationRevisedPrompt: 'a portrait in oils, revised',
+    generationKey: 'roll-key',
+    generationModeration: 'uncensored-routed' as const,
+  };
+
+  beforeEach(() => {
+    meta = new DocMountLinkMetaRepository();
+  });
+
+  it('removeLinkTx deletes the link\'s meta and subjects in its transaction and keeps the others\'', async () => {
+    const gone = await writeBlob(MP_A, 'chat/gone.png');
+    const kept = await writeBlob(MP_A, 'chat/kept.png', Buffer.from('other bytes'));
+    const [chat, message] = [randomUUID(), randomUUID()];
+    await meta.upsertLinkMeta(gone.id, { meta: ROLL, subjects: [chat, message] });
+    await meta.upsertLinkMeta(kept.id, { meta: { category: 'IMAGE', source: 'UPLOADED' }, subjects: [chat] });
+
+    db.transaction(() => removeLinkTx(db, gone.id))();
+
+    expect(metaRow(gone.id)).toBeUndefined();
+    expect(subjectsOf(gone.id)).toEqual([]);
+    expect(metaRow(kept.id)).toMatchObject({ source: 'UPLOADED' });
+    expect(subjectsOf(kept.id)).toEqual([chat]);
+    expect(await meta.findLinksBySubject(chat)).toEqual([kept.id]);
+  });
+
+  it('a failure later in the transaction puts the meta and subjects back with the link', async () => {
+    const link = await writeBlob(MP_A, 'chat/stays.png');
+    const subject = randomUUID();
+    await meta.upsertLinkMeta(link.id, { meta: ROLL, subjects: [subject] });
+
+    expect(() => db.transaction(() => {
+      removeLinkTx(db, link.id);
+      throw new Error('later step failed');
+    })()).toThrow('later step failed');
+
+    expect(metaRow(link.id)).toMatchObject({ generationKey: 'roll-key' });
+    expect(subjectsOf(link.id)).toEqual([subject]);
+  });
+
+  it('removeLinksTx and emptying a store take every removed link\'s meta and subjects, not another store\'s', async () => {
+    const a1 = await writeBlob(MP_A, 'chat/a1.png');
+    const a2 = await writeBlob(MP_A, 'chat/a2.png', Buffer.from('a2 bytes'));
+    const b = await writeBlob(MP_B, 'chat/b.png', Buffer.from('b bytes'));
+    for (const link of [a1, a2, b]) await meta.upsertLinkMeta(link.id, { meta: ROLL, subjects: [randomUUID()] });
+
+    db.transaction(() => removeLinksTx(db, [a1.id]))();
+    expect(metaRow(a1.id)).toBeUndefined();
+    await emptyStore(MP_A);
+
+    expect(metaRow(a2.id)).toBeUndefined();
+    expect(subjectsOf(a2.id)).toEqual([]);
+    expect(metaRow(b.id)).toBeDefined();
+    expect(subjectsOf(b.id)).toHaveLength(1);
+  });
+
+  it('a mount index with no meta tables yet is no failure for a delete', async () => {
+    const link = await writeBlob(MP_A, 'chat/no-meta-tables.png');
+    expect(db.prepare(`SELECT name FROM sqlite_master WHERE name = 'doc_mount_link_meta'`).get()).toBeUndefined();
+    expect(db.transaction(() => removeLinkTx(db, link.id))()).toMatchObject({ fileCollected: true });
+  });
+
+  it('moveLink keeps the link\'s meta and subjects (it keeps its id)', async () => {
+    const link = await writeBlob(MP_A, 'chat/moving.png');
+    const subject = randomUUID();
+    await meta.upsertLinkMeta(link.id, { meta: ROLL, subjects: [subject] });
+
+    const moved = await links.moveLink(link.id, { mountPointId: MP_B, relativePath: 'photos/moving.png', fileName: 'moving.png', folderId: null });
+
+    expect(moved?.id).toBe(link.id);
+    expect(metaRow(link.id)).toMatchObject({ generationKey: 'roll-key', source: 'GENERATED' });
+    expect(subjectsOf(link.id)).toEqual([subject]);
+  });
+
+  it('addLinkAt copies the descriptive meta to the new link, never generationKey or subjects', async () => {
+    const source = await writeBlob(MP_A, 'images/history/roll.png');
+    const [chat, tag] = [randomUUID(), randomUUID()];
+    await meta.upsertLinkMeta(source.id, { meta: { ...ROLL, tags: [tag] }, subjects: [chat] });
+
+    const copyId = await links.addLinkAt(source.id, { mountPointId: MP_A, relativePath: 'photos/roll.png', fileName: 'roll.png', folderId: null });
+
+    expect(copyId).toBeTruthy();
+    const copied = (await meta.findByLinkIds([copyId!])).get(copyId!);
+    expect(copied).toMatchObject({
+      linkId: copyId,
+      category: 'IMAGE',
+      source: 'GENERATED',
+      width: 832,
+      height: 1216,
+      generationPrompt: 'a portrait in oils',
+      generationModel: 'painter-2',
+      generationRevisedPrompt: 'a portrait in oils, revised',
+      generationModeration: 'uncensored-routed',
+      tags: [tag],
+      generationKey: null,
+    });
+    expect(subjectsOf(copyId!)).toEqual([]);
+    // The source keeps its own: the roll is still the one link with the key.
+    expect((await meta.findByGenerationKey('roll-key')).map(m => m.linkId)).toEqual([source.id]);
+    expect(subjectsOf(source.id)).toEqual([chat]);
+  });
+
+  it('addLinkAt of a link with no meta, or before the meta tables exist, copies nothing and still adds the link', async () => {
+    const source = await writeBlob(MP_A, 'chat/plain.png');
+    const first = await links.addLinkAt(source.id, { mountPointId: MP_B, relativePath: 'chat/plain.png', fileName: 'plain.png', folderId: null });
+    expect(first).toBeTruthy();
+
+    await meta.verifyStructure();
+    const second = await links.addLinkAt(source.id, { mountPointId: MP_B, relativePath: 'chat/plain-2.png', fileName: 'plain-2.png', folderId: null });
+    expect(second).toBeTruthy();
+    expect(metaRow(second!)).toBeUndefined();
   });
 });
 

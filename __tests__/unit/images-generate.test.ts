@@ -401,6 +401,38 @@ describe('POST /api/v1/images?action=generate', () => {
     expect(linkedToOfCreatedFile()).toEqual(['char-1'])
   })
 
+  it('writes the picture\'s meta, moderation record included, and its linkedTo as subjects beside the link (refactor 4.17 Phase 7)', async () => {
+    armImageProfile({}, 'A revised lighthouse')
+    mockGetInheritedTags.mockResolvedValueOnce([VALID_UUID])
+
+    const response = await POST(createMockRequest({
+      prompt: 'a lighthouse at dusk',
+      profileId: VALID_UUID,
+      chatId: CHAT_UUID,
+    }))
+
+    expect(response.status).toBe(201)
+    expect(mockWriteLanternBackground).toHaveBeenCalledTimes(1)
+    const input = mockWriteLanternBackground.mock.calls[0][0] as {
+      meta?: Record<string, unknown>
+      subjects?: string[]
+    }
+    const row = (mockRepos.files.create as jest.Mock).mock.calls[0][0] as Record<string, unknown>
+    expect(input.meta).toEqual(expect.objectContaining({
+      category: 'IMAGE',
+      source: 'GENERATED',
+      generationPrompt: 'a lighthouse at dusk',
+      generationModel: 'dall-e-3',
+      generationRevisedPrompt: 'A revised lighthouse',
+      tags: [VALID_UUID],
+    }))
+    // An ordinary profile answering is the 'moderated' record; the link and
+    // the row keep the same one.
+    expect(input.meta!.generationModeration).toBe('moderated')
+    expect(row.generationModeration).toBe('moderated')
+    expect(input.subjects).toEqual([CHAT_UUID])
+  })
+
   it('answers the provider\'s own sentence when the provider fails (#630)', async () => {
     mockImageProfilesRepo.findById.mockResolvedValue(imageProfileRow())
     mockCreateImageProvider.mockReturnValue({

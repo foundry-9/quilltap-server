@@ -44,6 +44,7 @@ import { ingestImageBuffer } from '@/lib/images';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { getRepositories } from '@/lib/repositories/factory';
 import { fileStorageManager } from '@/lib/file-storage/manager';
+import { writeUserUploadToMountStore } from '@/lib/file-storage/user-uploads-bridge';
 
 const USER = '22222222-2222-4222-8222-222222222222';
 
@@ -215,5 +216,71 @@ describe('images-v2 dedup flow (ingestImageBuffer → createFile)', () => {
     const firstSha = findBySha256.mock.calls[0][0];
     const secondSha = findBySha256.mock.calls[1][0];
     expect(firstSha).not.toBe(secondSha);
+  });
+});
+
+describe('link meta beside the link (refactor 4.17 Phase 7)', () => {
+  const CHAR_A = '33333333-3333-4333-8333-333333333333';
+  const CHAR_B = '44444444-4444-4444-8444-444444444444';
+
+  it('a fresh file passes the bridge the row\'s meta, and its linkedTo as subjects', async () => {
+    findBySha256.mockResolvedValue([]);
+    create.mockResolvedValue(makeCreated());
+
+    await ingestImageBuffer({
+      buffer: Buffer.from('a fresh portrait'),
+      originalFilename: 'fresh.png',
+      mimeType: 'image/png',
+      userId: USER,
+      linkedTo: [CHAR_A],
+    });
+
+    expect(writeUserUploadToMountStore).toHaveBeenCalledTimes(1);
+    const input = jest.mocked(writeUserUploadToMountStore).mock.calls[0][0] as {
+      meta?: Record<string, unknown>;
+      subjects?: string[];
+    };
+    const row = create.mock.calls[0][0] as Record<string, unknown>;
+    expect(input.meta).toEqual(expect.objectContaining({
+      category: row.category,
+      source: row.source,
+      width: 64,
+      height: 64,
+      tags: row.tags,
+    }));
+    expect(input.meta!.category).toBe('IMAGE');
+    expect(input.subjects).toEqual([CHAR_A]);
+  });
+
+  it('a reused entry gains the new link as a subject of its own link', async () => {
+    const buffer = Buffer.from('shared portrait, stored in a store');
+    const sha = sha256OfBuffer(buffer);
+    const existing = makeExisting({
+      sha256: sha,
+      linkedTo: [CHAR_A],
+      storageKey: 'mount-blob:uploads-mount:blob-existing',
+      mountLinkId: 'link-existing',
+    });
+    const addSubjects = jest.fn(async (_linkId: string, _ids: string[]) => 1);
+    (getRepositories as jest.Mock).mockReturnValue({
+      files: { findBySha256, update, delete: del, create },
+      docMountBlobs: { findById: jest.fn(async () => ({ id: 'blob-existing', fileId: 'content-existing' })) },
+      docMountFileLinks: { findByFileId: jest.fn(async () => [{ id: 'link-existing' }]) },
+      docMountLinkAliases: { findLinkIdByLegacyFileId: jest.fn(async () => null) },
+      docMountLinkMeta: { addSubjects },
+    } as any);
+    findBySha256.mockResolvedValue([existing]);
+    update.mockResolvedValue(makeExisting({ sha256: sha, linkedTo: [CHAR_A, CHAR_B] }));
+
+    await ingestImageBuffer({
+      buffer,
+      originalFilename: 'shared.png',
+      mimeType: 'image/png',
+      userId: USER,
+      linkedTo: [CHAR_B],
+    });
+
+    expect(addSubjects).toHaveBeenCalledWith('link-existing', [CHAR_B]);
+    expect(writeUserUploadToMountStore).not.toHaveBeenCalled();
   });
 });

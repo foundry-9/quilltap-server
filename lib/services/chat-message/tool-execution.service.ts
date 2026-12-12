@@ -379,10 +379,14 @@ export async function saveToolMessages(
       // Link to the tool message
       if (firstToolMessageId) {
         await repos.files.addLink(imageId, firstToolMessageId)
+        // The message as a subject of the picture's link (refactor 4.17 Phase 7)
+        await repos.docMountLinkMeta.addSubject(imageId, firstToolMessageId)
       }
-      // Add character tag so it shows up in character's gallery
+      // Add character tag so it shows up in character's gallery (and on the
+      // link's meta, refactor 4.17 Phase 7)
       if (characterId) {
         await repos.files.addTag(imageId, characterId)
+        await repos.docMountLinkMeta.addTag(imageId, characterId)
       }
     } catch (error) {
       logger.warn('Failed to link/tag generated image', {

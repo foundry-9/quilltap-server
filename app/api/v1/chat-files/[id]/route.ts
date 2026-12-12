@@ -19,6 +19,7 @@ import { API } from '@/lib/api/contract';
 import { tagSchema } from '@/lib/api/contract/schemas/chat-files';
 import { getErrorMessage, toError } from '@/lib/error-utils';
 import { findFileRowForId } from '@/lib/files/stored-file-ref';
+import { editTagForFileRow } from '@/lib/files/row-link-meta';
 
 /**
  * The chat a file belongs to: the first `linkedTo` entry that resolves to a
@@ -97,8 +98,10 @@ async function handleTag(
     });
   }
 
-  // Add the tag to the file using repository
+  // Add the tag to the file using repository, and to its link's meta
+  // (refactor 4.17 Phase 7)
   await repos.files.addTag(fileEntry.id, tagId);
+  await editTagForFileRow(fileEntry, tagId, 'add', repos);
 
   return NextResponse.json({
     data: {

@@ -630,3 +630,35 @@ describe('tool-execution.service', () => {
     })
   })
 })
+
+describe('saveToolMessages — generated pictures on their link meta (refactor 4.17 Phase 7)', () => {
+  it('files the first tool message as a subject of each picture\'s link and tags it for the character', async () => {
+    const addLink = jest.fn().mockResolvedValue(undefined)
+    const addTag = jest.fn().mockResolvedValue(undefined)
+    const addSubject = jest.fn().mockResolvedValue(true)
+    const linkMetaAddTag = jest.fn().mockResolvedValue(true)
+    const repos = {
+      chats: { addMessage: jest.fn().mockResolvedValue(undefined) },
+      files: { addLink, addTag },
+      docMountLinkMeta: { addSubject, addTag: linkMetaAddTag },
+    } as unknown as Parameters<typeof saveToolMessages>[0]
+    const images = [
+      { id: 'link-img-1', filename: 'a.webp', filepath: '/api/v1/files/link-img-1', mimeType: 'image/webp', size: 1 },
+    ] as unknown as GeneratedImage[]
+
+    const { firstToolMessageId } = await saveToolMessages(
+      repos,
+      'chat-uuid',
+      [{ toolName: 'generate_image', success: true, content: 'drawn', arguments: {}, callId: 'call-1' } as ToolMessage],
+      images,
+      'character-uuid',
+      'participant-uuid',
+    )
+
+    expect(firstToolMessageId).toEqual(expect.any(String))
+    expect(addLink).toHaveBeenCalledWith('link-img-1', firstToolMessageId)
+    expect(addSubject).toHaveBeenCalledWith('link-img-1', firstToolMessageId)
+    expect(addTag).toHaveBeenCalledWith('link-img-1', 'character-uuid')
+    expect(linkMetaAddTag).toHaveBeenCalledWith('link-img-1', 'character-uuid')
+  })
+})

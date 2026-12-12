@@ -32,6 +32,8 @@
 import { getUserUploadsMountPointId } from '@/lib/instance-settings';
 import { sanitizeLeafName } from './bridge-path-helpers';
 import { resolveInstanceStore, writeStoreBlob, type StoredBlob } from './store-blob';
+import type { LinkMetaWrite } from '@/lib/schemas/mount-index.types';
+import { linkMetaWriteOf } from './link-meta-write';
 
 interface UserUploadsTarget {
   mountPointId: string;
@@ -55,7 +57,7 @@ export function getUserUploadsStore(): Promise<UserUploadsTarget | null> {
   return resolveInstanceStore(getUserUploadsMountPointId, 'Quilltap Uploads');
 }
 
-interface WriteUserUploadInput {
+interface WriteUserUploadInput extends LinkMetaWrite {
   filename: string;
   content: Buffer;
   contentType: string;
@@ -86,6 +88,7 @@ export async function writeUserUploadToMountStore(
     contentType: input.contentType,
     originalFileName: safeName,
     description: input.description,
+    ...linkMetaWriteOf(input),
     collision: 'unique-suffix',
     indexText: true,
     // Restore, import and stray-file recovery put files back through here, so
