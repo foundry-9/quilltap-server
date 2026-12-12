@@ -14,9 +14,17 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import { enqueueEmbeddingGenerate } from '../queue-service';
 import { laneOfJob } from '../job-lanes';
 import type { ConversationRenderPayload } from '../queue-service';
+import type { InterchangeInfo } from '@/lib/schemas/scriptorium.types';
 import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('ConversationRenderHandler');
+
+/** A chunk to upsert, with its embedding decision made from the committed row. */
+interface PlannedChunk {
+  interchange: InterchangeInfo;
+  existingId: string | undefined;
+  needsEmbedding: boolean;
+}
 
 export async function handleConversationRender(job: BackgroundJob): Promise<void> {
   const payload = job.payload as unknown as ConversationRenderPayload;
@@ -49,7 +57,7 @@ export async function handleConversationRender(job: BackgroundJob): Promise<void
   //    buffering any writes (bug 248). The renderer gives each chunk a unique
   //    index, so no lookup depends on an earlier upsert in this job. Reading
   //    all of them first also avoids the child's table-wide stale-read warning.
-  const plannedChunks = [];
+  const plannedChunks: PlannedChunk[] = [];
   for (const interchange of result.interchanges) {
     const existing = await repos.conversationChunks.findByInterchangeIndex(
       payload.chatId,
