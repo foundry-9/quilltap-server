@@ -135,3 +135,31 @@ it('lists a HELD job as waiting for the next turn, after the claimable work', as
   expect(body.stats.pending).toBe(1);
   expect(body.stats.activeTotal).toBe(2);
 });
+
+// #648: an embedding job held for its profile's API key is listed as waiting
+// for a key, not for a turn, with the other held jobs at the end.
+it('lists an embedding job held for an API key as waiting for a key', async () => {
+  const heldEmbed = job('held-embed', {
+    type: 'EMBEDDING_GENERATE',
+    status: 'HELD',
+    priority: 100,
+    payload: { entityType: 'HELP_DOC', entityId: 'doc-1', profileId: 'p-1' },
+  });
+  const pending = job('title', { type: 'TITLE_UPDATE', priority: 400 });
+  const byStatus: Record<string, BackgroundJob[]> = { PENDING: [pending], HELD: [heldEmbed] };
+  const repos = {
+    backgroundJobs: {
+      getStats: jest.fn().mockResolvedValue({ pending: 1, processing: 0, completed: 0, failed: 0, dead: 0, paused: 0, held: 1 }),
+      findWindow: jest.fn(async (status: string) => byStatus[status] ?? []),
+      countRetryableFailed: jest.fn().mockResolvedValue(0),
+    },
+    characters: { findById: jest.fn() },
+  };
+  const context = { user: { id: 'u1' }, repos } as unknown as RequestContext;
+
+  const body = await (await handleTasksQueue({} as NextRequest, context)).json();
+
+  expect(body.jobs.map((j: { id: string }) => j.id)).toEqual(['title', 'held-embed']);
+  expect(body.jobs[1]).toEqual(expect.objectContaining({ status: 'HELD', awaitingKey: true, awaitingTurn: false }));
+  expect(body.jobs[0].awaitingKey).toBe(false);
+});

@@ -46,6 +46,7 @@ type QueueData = {
     chatId?: string
     characterName?: string
     awaitingTurn?: boolean
+    awaitingKey?: boolean
   }>
   totalEstimatedTokens: number
   processorStatus: { running: boolean; processing: boolean }
@@ -351,5 +352,25 @@ describe('TasksQueueCard', () => {
         expect.objectContaining({ method: 'DELETE' }),
       )
     })
+  })
+
+  it('shows an embedding job held for an API key as waiting for one, with no Pause (#648)', async () => {
+    await renderQueueCard([{
+      ...defaultQueue,
+      stats: { ...defaultQueue.stats, pending: 0, held: 1, activeTotal: 1 },
+      jobs: [{
+        ...defaultQueue.jobs[0],
+        id: 'job-held-key',
+        type: 'EMBEDDING_GENERATE',
+        typeName: 'Embedding Generation',
+        status: 'HELD',
+        priority: 100,
+        awaitingKey: true,
+      }],
+    }])
+
+    expect(await screen.findByText('Waiting for an API key')).toBeInTheDocument()
+    expect(screen.queryByText('Waiting for the next turn')).not.toBeInTheDocument()
+    expect(screen.queryByTitle('Pause')).not.toBeInTheDocument()
   })
 })

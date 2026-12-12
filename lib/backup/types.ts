@@ -722,6 +722,14 @@ export interface RestoreSummary {
   };
 
   /**
+   * Names of the embedding profiles that need an API key and have none once
+   * the restore is done (#648). A backup leaves keys out, so a restore into
+   * another instance brings its profiles back without them; their embedding
+   * jobs wait, held, until a key is saved. Absent in a preview.
+   */
+  embeddingProfilesNeedingKey?: string[];
+
+  /**
    * Array of warning messages for issues that occurred during restore
    * (e.g., skipped duplicate tags, missing referenced profiles)
    * Warnings do not prevent successful restoration

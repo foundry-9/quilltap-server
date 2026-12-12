@@ -52,6 +52,8 @@ interface QuickSetupProps {
 interface CheckedKey {
   apiKeyId: string
   key: string
+  /** The key was already stored (same provider and value) and this page reused it (#646). */
+  reused: boolean
 }
 
 const errorText = (err: unknown, fallback: string) =>
@@ -218,8 +220,8 @@ export function QuickSetup({ onComplete, firstRunStep }: QuickSetupProps) {
         requiresKey: true,
         key: keyInputs[provider.id] ?? '',
         apiKeyId: earlier?.apiKeyId ?? null,
-        // Only a key this page stored may be replaced; an imported one never is
-        storedByWizard: !!earlier,
+        // Only a key this page stored may be replaced; an imported or reused one never is
+        storedByWizard: !!earlier && !earlier.reused,
       })
       if (plan.kind !== 'new') continue
       try {
@@ -230,12 +232,16 @@ export function QuickSetup({ onComplete, firstRunStep }: QuickSetupProps) {
           continue
         }
         let apiKeyId = plan.replaceId
+        let reused = false
         if (apiKeyId) {
           await updateApiKeyValue(apiKeyId, plan.key)
         } else {
-          apiKeyId = (await createApiKey(provider.id, `${provider.displayName} (Quick Setup)`, plan.key)).id
+          // A key already stored with this value is reused, not stored twice (#646).
+          const created = await createApiKey(provider.id, `${provider.displayName} (Quick Setup)`, plan.key)
+          apiKeyId = created.id
+          reused = created.reused
         }
-        const stored = { apiKeyId, key: plan.key }
+        const stored: CheckedKey = { apiKeyId, key: plan.key, reused }
         setCheckedKeys((prev) => ({ ...prev, [provider.id]: stored }))
         setStoredKeys((prev) => ({ ...prev, [provider.id]: stored.apiKeyId }))
       } catch (err) {

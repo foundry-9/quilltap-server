@@ -33,6 +33,7 @@ import { ensureProcessorRunning } from '../processor';
 import { syncHelpDocs } from '@/lib/help/help-doc-sync';
 import { memoryIndex } from '@/lib/memory/index-store';
 import { getErrorMessage } from '@/lib/error-utils';
+import { embeddingProfileLacksKey } from '@/lib/embedding/profile-key';
 
 /** Max jobs per batch insert (SQLite variable limit is 999; stay well under). */
 const BATCH_SIZE = 200;
@@ -55,12 +56,14 @@ function embeddingMatchesDim(
 
 /**
  * Build a job row ready for batch insert. The whole fan-out is a rebuild, so
- * every row goes to the backfill lane whatever its entity type.
+ * every row goes to the backfill lane whatever its entity type. `held` writes
+ * it HELD until the profile has an API key (#648).
  */
 function buildJobRecord(
   payload: Record<string, unknown>,
+  held: boolean,
 ): Omit<BackgroundJob, 'id' | 'createdAt' | 'updatedAt'> {
-  return newJobRow('EMBEDDING_GENERATE', payload, { lane: 'backfill' });
+  return newJobRow('EMBEDDING_GENERATE', payload, { lane: 'backfill', ...(held ? { held: true } : {}) });
 }
 
 /**
@@ -83,6 +86,11 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
   if (!profile) {
     throw new Error(`Embedding profile not found: ${payload.profileId}`);
   }
+
+  // A profile that needs an API key and has none (a restore into another
+  // instance leaves keys out) gets its embedding jobs written HELD, not run
+  // and retried to DEAD; saving a key releases them (#648).
+  const awaitingKey = await embeddingProfileLacksKey(repos, profile);
 
   // For partial scope, we need a target dim to compare against. Prefer the
   // Matryoshka truncation; fall back to the profile's raw dim. BUILTIN
@@ -113,9 +121,11 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
     // for jobs that gave up — a fresh instance's first provider switch showed a
     // list of them although nothing failed (#394). A still-running one's late
     // markCompleted/markFailed becomes a no-op, as for the memory sweeps.
+    // Jobs held for an API key are superseded too: the sweep below queues
+    // their entities again, held or not by the profile's key.
     const removedCount = await repos.backgroundJobs.deleteByTypesAndStatuses(
       ['EMBEDDING_GENERATE'],
-      ['PENDING', 'FAILED', 'PROCESSING'],
+      ['PENDING', 'FAILED', 'PROCESSING', 'HELD'],
     );
     logger.debug('[EmbeddingReindexAll] Removed superseded embedding jobs', {
       context: 'handleEmbeddingReindexAll',
@@ -175,7 +185,7 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
         entityId: row.id,
         ...extra(row),
         profileId: payload.profileId,
-      }));
+      }, awaitingKey));
       enqueued++;
     }
     return { enqueued, skippedDim };
@@ -309,8 +319,12 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
   // Start the processor now that all jobs are enqueued
   ensureProcessorRunning();
 
-  logger.info('[EmbeddingReindexAll] Reindex jobs enqueued', {
+  // One line for the fan-out; when the jobs are held it says so and why.
+  logger.info(awaitingKey
+    ? '[EmbeddingReindexAll] Reindex jobs enqueued, held until the embedding profile has an API key'
+    : '[EmbeddingReindexAll] Reindex jobs enqueued', {
     context: 'handleEmbeddingReindexAll',
+    heldForApiKey: awaitingKey,
     jobId: job.id,
     profileId: payload.profileId,
     scope,

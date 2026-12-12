@@ -41,6 +41,21 @@ function PluginsNotRestoredNotice({ names }: { names?: string[] }) {
   )
 }
 
+function EmbeddingProfilesNeedingKeyNotice({ names }: { names?: string[] }) {
+  if (!names || names.length === 0) return null
+  return (
+    <div className="qt-bg-muted p-4 rounded-lg">
+      <p className="qt-label qt-text">Embedding profiles awaiting their keys</p>
+      <p className="qt-text-xs mt-1">
+        A backup travels without its API keys, so these embedding profiles arrived
+        keyless. Their indexing waits politely in the queue, and resumes the moment
+        you enter a key for the provider under API Keys in the Foundry:
+      </p>
+      <p className="qt-text-small mt-2 break-words">{names.join(', ')}</p>
+    </div>
+  )
+}
+
 function LoadingSpinner() {
   return (
     <Spinner className="w-12 h-12 qt-text-brand" />
@@ -104,6 +119,8 @@ export function RestoreProgress({
           />
           <PreviewCard label="Files" value={restoreSummary.files} />
         </div>
+
+        <EmbeddingProfilesNeedingKeyNotice names={restoreSummary.embeddingProfilesNeedingKey} />
 
         {/* Warnings */}
         {restoreSummary.warnings && restoreSummary.warnings.length > 0 && (

@@ -40,6 +40,7 @@ import {
   retentionCutoff,
 } from './maintenance/retention-constants';
 import { getErrorMessage } from '@/lib/error-utils';
+import { embeddingProfilesAwaitingKey } from './embedding-key-hold';
 
 /**
  * Options for creating a job
@@ -52,9 +53,11 @@ export interface EnqueueJobOptions {
   /** When the job should become eligible to run (default: now) */
   scheduledAt?: Date;
   /**
-   * Write the job HELD for its chat's next turn instead of PENDING: the
-   * claimer never takes it until it is released. Only automatic avatar
-   * refreshes are held (`enqueueCharacterAvatarGeneration`).
+   * Write the job HELD instead of PENDING: the claimer never takes it until
+   * it is released. Two kinds of job are held: an automatic avatar refresh,
+   * until its chat's next turn (`enqueueCharacterAvatarGeneration`), and an
+   * embedding job whose profile needs an API key it does not have, until a
+   * key is saved (`enqueueEmbeddingGenerate`, `embedding-key-hold.ts`).
    */
   held?: boolean;
   /**
@@ -606,7 +609,7 @@ export function newJobRow(
     });
   }
   if (options?.held) {
-    logger.debug('Background job written held for its chat\'s next turn', {
+    logger.debug('Background job written held', {
       context: 'background-jobs.queue',
       type,
     });
@@ -1100,25 +1103,41 @@ const EMBEDDING_GENERATE_ABSORBS: Record<EmbeddingGeneratePayload['entityType'],
  * stands for it ({@link EMBEDDING_GENERATE_ABSORBS}): a queued one always, a
  * running one for a document-store chunk only. The lane follows the entity
  * type (job-lanes.ts).
+ *
+ * When the profile needs an API key and has none (#648), the job is written
+ * HELD until a key is saved (`releaseEmbeddingJobsAwaitingKey`), with one
+ * info line, and only a job already held for the same entity absorbs it.
  */
 export async function enqueueEmbeddingGenerate(
   payload: EmbeddingGeneratePayload,
   options?: EnqueueJobOptions
 ): Promise<EmbeddingGenerateEnqueueResult> {
-  return enqueueDeduped('EMBEDDING_GENERATE', payload, {
+  const held = options?.held ?? (await embeddingProfilesAwaitingKey([payload.profileId])).has(payload.profileId);
+  const result = await enqueueDeduped('EMBEDDING_GENERATE', payload, {
     key: p => p.entityId,
-    absorbs: EMBEDDING_GENERATE_ABSORBS[payload.entityType],
+    absorbs: held ? 'held' : EMBEDDING_GENERATE_ABSORBS[payload.entityType],
     scope: 'entityId',
     label: 'EmbeddingGenerate',
-  }, options);
+  }, held ? { ...options, held: true } : options);
+  if (held && result.isNew) {
+    logger.info('[EmbeddingGenerate] Held until the embedding profile has an API key', {
+      context: 'background-jobs.queue',
+      jobId: result.jobId,
+      profileId: payload.profileId,
+      entityType: payload.entityType,
+      entityId: payload.entityId,
+    });
+  }
+  return result;
 }
 
 /**
  * Enqueue `EMBEDDING_GENERATE` jobs for many entities at once: one read of the
  * embedding jobs in the queue, one batch insert. An entity whose job already
  * stands for the request is skipped, by the rule `enqueueEmbeddingGenerate`
- * applies one at a time ({@link EMBEDDING_GENERATE_ABSORBS}). Returns the ids
- * of the jobs created (skipped entities add none), so its length is the
+ * applies one at a time ({@link EMBEDDING_GENERATE_ABSORBS}); an entity whose
+ * profile needs an API key and has none is written HELD (#648). Returns the
+ * ids of the jobs created (skipped entities add none), so its length is the
  * number actually queued.
  */
 export async function enqueueEmbeddingGenerateMany(
@@ -1127,11 +1146,23 @@ export async function enqueueEmbeddingGenerateMany(
 ): Promise<string[]> {
   if (payloads.length === 0) return [];
   const repos = getRepositories();
+  // An entity whose profile needs an API key and has none is written HELD
+  // (#648), and only a held job stands for it, as in enqueueEmbeddingGenerate.
+  const awaitingKey = options?.held
+    ? new Set(payloads.map((p) => p.profileId))
+    : await embeddingProfilesAwaitingKey(payloads.map((p) => p.profileId));
+  const isHeldPayload = (p: EmbeddingGeneratePayload): boolean => awaitingKey.has(p.profileId);
   // Running jobs are read only when some entity in the batch lets one absorb
-  // its request. A failed read enqueues the whole batch, as enqueueDeduped
-  // does: a duplicate job is wasteful, a lost one is not recoverable.
-  const runningCounts = payloads.some((p) => EMBEDDING_GENERATE_ABSORBS[p.entityType] === 'active');
-  const statuses: BackgroundJobStatus[] = runningCounts ? ['PENDING', 'PROCESSING'] : ['PENDING'];
+  // its request, held jobs only when some entity is held. A failed read
+  // enqueues the whole batch, as enqueueDeduped does: a duplicate job is
+  // wasteful, a lost one is not recoverable.
+  const runningCounts = payloads.some((p) => !isHeldPayload(p) && EMBEDDING_GENERATE_ABSORBS[p.entityType] === 'active');
+  const anyHeld = payloads.some(isHeldPayload);
+  const statuses: BackgroundJobStatus[] = [
+    'PENDING',
+    ...(runningCounts ? ['PROCESSING' as const] : []),
+    ...(anyHeld ? ['HELD' as const] : []),
+  ];
   let inQueue: BackgroundJob[] = [];
   try {
     inQueue = await repos.backgroundJobs.findAbsorbers('EMBEDDING_GENERATE', statuses);
@@ -1143,15 +1174,21 @@ export async function enqueueEmbeddingGenerateMany(
   }
   const queued = new Set<string>();
   const running = new Set<string>();
+  const heldInQueue = new Set<string>();
   for (const job of inQueue) {
     const entityId = (job.payload as { entityId?: unknown } | null)?.entityId;
     if (typeof entityId !== 'string') continue;
-    (job.status === 'PROCESSING' ? running : queued).add(entityId);
+    (job.status === 'PROCESSING' ? running : job.status === 'HELD' ? heldInQueue : queued).add(entityId);
   }
   const seen = new Set<string>();
   const fresh = payloads.filter((p) => {
-    if (queued.has(p.entityId) || seen.has(p.entityId)) return false;
-    if (EMBEDDING_GENERATE_ABSORBS[p.entityType] === 'active' && running.has(p.entityId)) return false;
+    if (seen.has(p.entityId)) return false;
+    if (isHeldPayload(p)) {
+      if (heldInQueue.has(p.entityId)) return false;
+    } else {
+      if (queued.has(p.entityId)) return false;
+      if (EMBEDDING_GENERATE_ABSORBS[p.entityType] === 'active' && running.has(p.entityId)) return false;
+    }
     seen.add(p.entityId);
     return true;
   });
@@ -1159,15 +1196,27 @@ export async function enqueueEmbeddingGenerateMany(
     logger.debug('Embedding batch: every entity already has a job', { requested: payloads.length });
     return [];
   }
+  const heldCount = fresh.filter(isHeldPayload).length;
   const jobIds = await repos.backgroundJobs.createBatch(
-    fresh.map((payload) => newJobRow('EMBEDDING_GENERATE', payload as unknown as Record<string, unknown>, options))
+    fresh.map((payload) => newJobRow(
+      'EMBEDDING_GENERATE',
+      payload as unknown as Record<string, unknown>,
+      isHeldPayload(payload) ? { ...options, held: true } : options,
+    ))
   );
-  logger.info('Embedding generate batch enqueued', {
-    lane: options?.lane ?? 'by entity type',
-    requested: payloads.length,
-    queued: jobIds.length,
-    alreadyQueued: payloads.length - fresh.length,
-  });
+  // One line for the batch; when it holds jobs it says so and why.
+  logger.info(
+    heldCount > 0
+      ? '[EmbeddingGenerate] Embedding generate batch enqueued, held until its embedding profile has an API key'
+      : 'Embedding generate batch enqueued',
+    {
+      lane: options?.lane ?? 'by entity type',
+      requested: payloads.length,
+      queued: jobIds.length,
+      alreadyQueued: payloads.length - fresh.length,
+      ...(heldCount > 0 ? { held: heldCount, profilesAwaitingKey: [...awaitingKey] } : {}),
+    },
+  );
   if (jobIds.length > 0) {
     publishRealtime('jobs');
     ensureProcessorRunning();

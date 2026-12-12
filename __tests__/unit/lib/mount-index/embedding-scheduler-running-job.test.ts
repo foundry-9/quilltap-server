@@ -72,7 +72,8 @@ jest.mock('@/lib/themes/drafts/location', () => ({
 }))
 
 const MOUNT = 'mount-1'
-const PROFILE = { id: 'profile-1', name: 'Paid provider', isDefault: true, provider: 'OPENAI' }
+// A paid provider's profile with its key: one without would be held for a key (#648).
+const PROFILE = { id: 'profile-1', name: 'Paid provider', isDefault: true, provider: 'OPENAI', apiKeyId: 'key-1' }
 
 interface FakeChunk {
   id: string
@@ -154,6 +155,7 @@ beforeEach(() => {
       markAsEmbedded: jest.fn(async () => undefined),
       markAsFailed: jest.fn(async () => undefined),
     },
+    connections: { findApiKeyById: jest.fn(async () => ({ id: 'key-1', key_value: 'sk-test' })) },
     users: { findAll: jest.fn(async () => [{ id: 'user-1' }]) },
     backgroundJobs: {
       // Filtered by type, status and payload field, as the repository does.

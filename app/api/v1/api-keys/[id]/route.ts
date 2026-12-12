@@ -20,6 +20,7 @@ import { ApiKeyTestSchema, ApiKeyUpdateSchema } from '@/lib/api-keys/api-key-inp
 import { notFound, badRequest, serverError } from '@/lib/api/responses';
 import { API } from '@/lib/api/contract';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { releaseEmbeddingJobsAwaitingKey } from '@/lib/background-jobs/embedding-key-hold';
 
 /**
  * Test API key validity using the provider plugin's validateApiKey method.
@@ -116,6 +117,12 @@ export const PUT = createContextParamsHandler<{ id: string }>(
       }
 
       logger.info('[API Keys v1] Key updated', { keyId: id });
+
+      // A key that now has a value may be the one a held embedding job
+      // waits for (#648).
+      if (apiKey !== undefined) {
+        await releaseEmbeddingJobsAwaitingKey();
+      }
 
       return NextResponse.json({
         apiKey: {

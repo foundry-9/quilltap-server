@@ -340,7 +340,7 @@ Added by the owner on 2026-12-12, at the stage 14 checkpoint: thirteen of the op
 | Row | Phase | Needs | Flags | Closes | Done |
 |---|---|---|---|---|---|
 | S8.P12 | The job child's read-after-write warning keeps its meaning | | | #647 | 2026-12-12 |
-| S5.P17 | Keys: embedding jobs wait for a missing key; the setup wizard reuses a key it stored | | B | #646, #648 | |
+| S5.P17 | Keys: embedding jobs wait for a missing key; the setup wizard reuses a key it stored | | B | #646, #648 | 2026-12-12 |
 | S13.P12 | Small interface fixes: a retried action clears its error toast; counters under their fields; setup and unlock wait before fetching | | B | #649, #650, #651 | |
 | S1.P17 | Plugin kit and SDK leftovers; a search key test uses the search's base URL; SDK 1.2.0 | | B P | #604, #607 | |
 | S2.P14 | Plugins: the OpenAI-compatible finish reason, compressed image downloads, OpenRouter's image-only models | S1.P17 | B P | #540, #555, #639 | |
@@ -496,6 +496,8 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-12 — S5.P17 landed (#646, #648). Departures accepted by the coordinator: a running job that finds its key gone queues a held copy of itself and completes; only `EMBEDDING_GENERATE` is held (reindex fan-outs are written held); Quick Setup reuses keys too; only active keys are reused. Live on a throwaway instance: 221 jobs held, released by the first key save.
+- 2026-12-12 — After S8.P12: 023aa580e (#653, merged on GitHub) has the title handler record its cost event after `applyAutoTitle`'s re-read, so that read follows no write of its own; the `TITLE_UPDATE` exemption and the `READ_AFTER_WRITE_EXEMPTIONS` list are gone. The `findAbsorbers` overlay stays.
 - 2026-12-12 — S8.P12 landed (#647). `findAbsorbers` answers from the job's buffered creates; `chats.findById` in `TITLE_UPDATE` after the title event is an exemption keyed by job type, read and write; the render read was already fixed in 4.17.0. V4test: three turns, no warning.
 - 2026-12-12 — Stage 13a checkpoint answered: as written. S1.P18 threads thinking blocks on the assistant message within one turn's tool loop; S13.P11 keeps the start-up gates, first run, the Brahma Console and the full-screen image viewers window-wide; S5.P17 holds an embedding job with no key and releases it when one is saved. Standing instruction: commit each stage 13a row on `main` when its checks pass, push, and watch CI (S1.P18 and S13.P11 still stop for the owner's look at the diff).
 - 2026-12-12 — Stage 13a added: the owner chose thirteen open bugs for 4.18 (both Mediums, #645 and #548; the six Lows from the 4.17.0 fresh-instance test, #646 to #651; five plugin and provider Lows, #540, #555, #604, #607, #639). Seven rows, written as follow-up phases: S8.P12, S5.P17, S13.P11, S13.P12, S1.P17, S1.P18, S2.P14. Plugin SDK 1.2.0 at S1.P17. Its checkpoint is next.

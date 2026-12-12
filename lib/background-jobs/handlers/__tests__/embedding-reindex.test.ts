@@ -88,11 +88,17 @@ function makeRepos(overrides: RepoOverrides = {}) {
         id: PROFILE_ID,
         userId: USER_ID,
         provider: 'OPENAI',
+        // A paid provider's profile with its key: one without would have its
+        // fan-out held for a key (#648).
+        apiKeyId: 'key-1',
         modelName: 'text-embedding-3-large',
         dimensions: TARGET_DIM,
         truncateToDimensions: null,
         isDefault: true,
       })),
+    },
+    connections: {
+      findApiKeyById: jest.fn(async () => ({ id: 'key-1', key_value: 'sk-invented' })),
     },
     backgroundJobs: {
       deleteByTypesAndStatuses: jest.fn(async () => 0),

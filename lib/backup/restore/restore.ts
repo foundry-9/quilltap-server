@@ -37,6 +37,7 @@ import { memoryIndex } from '@/lib/memory/index-store';
 import { reconcileEmbeddingDimensions } from '@/lib/startup/reconcile-embedding-dimensions';
 import { enqueueEmbeddingReindexAll } from '@/lib/background-jobs/queue-service';
 import { getDefaultEmbeddingProfile } from '@/lib/embedding/embedding-service';
+import { findEmbeddingProfilesLackingKey } from '@/lib/embedding/profile-key';
 import type { RestoreOptions, RestoreSummary } from '../types';
 import { UuidRemapper } from '../uuid-remapper';
 import { parseBackupZip, getFileFromExtractedBackup, cleanupDir } from './archive';
@@ -1450,6 +1451,21 @@ export async function restore(
       );
     }
 
+    // 26. Embedding profiles left without the key they need (#648): a backup
+    // leaves keys out, so in another instance a restored profile has none.
+    // Its embedding jobs wait, held, until one is saved; the summary names it.
+    let embeddingProfilesNeedingKey: string[] = [];
+    try {
+      embeddingProfilesNeedingKey = (await findEmbeddingProfilesLackingKey(repos)).map((profile) => profile.name);
+      moduleLogger.debug('Embedding profiles needing an API key after restore', {
+        count: embeddingProfilesNeedingKey.length,
+      });
+    } catch (error) {
+      moduleLogger.warn('Could not list the embedding profiles that need an API key after restore', {
+        error: getErrorMessage(error),
+      });
+    }
+
     const summary: RestoreSummary = {
       characters: characterTally.written,
       chats: chatTally.written,
@@ -1507,6 +1523,7 @@ export async function restore(
         skippedReason: reconcileResult.skippedReason,
         reindexEnqueued: reconcileResult.reindexEnqueued,
       },
+      embeddingProfilesNeedingKey,
       warnings,
     };
 

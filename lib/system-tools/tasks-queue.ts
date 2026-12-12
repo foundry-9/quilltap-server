@@ -14,7 +14,7 @@ import type { RequestContext } from '@/lib/api/middleware';
 import { serverError, successResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import type { BackgroundJob } from '@/lib/schemas/types';
-import { isHeldForNextTurn } from '@/lib/schemas/job.types';
+import { isHeld, isHeldForApiKey, isHeldForNextTurn } from '@/lib/schemas/job.types';
 import { laneForPriority } from '@/lib/background-jobs/job-lanes';
 import { startProcessor, stopProcessor, getProcessorStatus, wakeProcessor } from '@/lib/background-jobs/processor';
 import { getMaxConcurrentJobs, setMaxConcurrentJobs } from '@/lib/instance-settings';
@@ -98,12 +98,13 @@ function getJobTypeName(type: string): string {
  * Sort jobs into the order they will run: PROCESSING first; then the jobs the
  * claimer can take now, as it takes them (lane, then oldest); then the jobs
  * not yet claimable (a retry in backoff, a paused job) by when they are
- * scheduled; last, the jobs HELD for their chat's next turn, oldest first.
+ * scheduled; last, the jobs HELD (for their chat's next turn or for an API
+ * key), oldest first.
  */
 export function sortInClaimOrder(jobs: BackgroundJob[], now: string): void {
   const group = (job: BackgroundJob): number => {
     if (job.status === 'PROCESSING') return 0;
-    if (isHeldForNextTurn(job)) return 3;
+    if (isHeld(job)) return 3;
     if ((job.status === 'PENDING' || job.status === 'FAILED') && job.scheduledAt <= now) return 1;
     return 2;
   };
@@ -214,6 +215,8 @@ export async function handleTasksQueue(_req: NextRequest, context: RequestContex
         characterName,
         // An avatar refresh held until the chat's next turn (status HELD).
         awaitingTurn: isHeldForNextTurn(job),
+        // An embedding job held until its profile has an API key (#648).
+        awaitingKey: isHeldForApiKey(job),
       };
     });
 

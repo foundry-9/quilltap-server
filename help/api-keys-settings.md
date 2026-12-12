@@ -56,6 +56,8 @@ The form's fields:
 
 After the key is saved, Quilltap looks for profiles of that provider that have no working key and links them to the new one. It shows a message for each profile it connects. Connection profiles that use the Courier are left alone, because they never send a key.
 
+If an embedding profile was waiting for a key, for example after you restored a backup on another computer, its search-data tasks were held in the Tasks Queue as **Waiting for an API key**. Saving the key starts them. See [Backup & Restore](system-backup-restore.md).
+
 ## Test a key
 
 1. Click **Test** on the key's row.

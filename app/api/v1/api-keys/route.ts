@@ -2,7 +2,8 @@
  * API Keys API v1 - Collection Endpoint
  *
  * GET /api/v1/api-keys - List all API keys for current user
- * POST /api/v1/api-keys - Create a new API key
+ * POST /api/v1/api-keys - Create a new API key (or, with `reuseMatching`,
+ *   answer a stored key of the same provider and value)
  * POST /api/v1/api-keys?action=auto-associate - Trigger auto-association
  * POST /api/v1/api-keys?action=export - Export keys encrypted with passphrase
  * POST /api/v1/api-keys?action=import - Import keys from export file
@@ -18,6 +19,8 @@ import { Provider } from '@/lib/schemas/types';
 import { getAllAvailableProviders } from '@/lib/llm';
 import { logger } from '@/lib/logger';
 import { autoAssociateApiKeys, autoAssociateAllKeys, type ProfileAssociation } from '@/lib/api-keys/auto-associate';
+import { storeApiKey } from '@/lib/api-keys/store-key';
+import { releaseEmbeddingJobsAwaitingKey } from '@/lib/background-jobs/embedding-key-hold';
 import { badRequest, serverError, successResponse, created } from '@/lib/api/responses';
 import type { ApiKeyListResponse } from '@/lib/api/contract/responses/api-keys';
 import { z } from 'zod';
@@ -114,34 +117,33 @@ export const GET = createContextHandler(async (req) => {
 });
 
 /**
- * POST /api/v1/api-keys - Create a new API key (default action)
+ * POST /api/v1/api-keys - Create a new API key (default action). With
+ * `reuseMatching` (the setup wizard, #646), an active stored key of the same
+ * provider and value is answered instead, `200` with `reused: true`.
  */
 async function handleCreate(req: NextRequest) {
-  const { provider, label, apiKey } = ApiKeyCreateSchema.parse(await req.json());
+  const { provider, label, apiKey, reuseMatching } = ApiKeyCreateSchema.parse(await req.json());
 
   // Check if provider is registered (warn but allow for future plugins)
   if (!getAllAvailableProviders().includes(provider)) {
     logger.warn('[API Keys v1] Key created for unregistered provider', { provider });
   }
 
-  const repos = getRepositories();
-  const newKey = await repos.connections.createApiKey({
-    provider: provider as Provider,
-    label,
-    key_value: apiKey,
-    isActive: true,
-  });
+  const { key: newKey, reused } = await storeApiKey({ provider, label, apiKey }, { reuseMatching });
 
-  // Auto-associate the new key with profiles that need it
+  // Auto-associate the key with profiles that need it
   const associationResult = await autoAssociateApiKeys([newKey.id]);
+  // Embedding jobs held for want of a key run now (#648).
+  await releaseEmbeddingJobsAwaitingKey();
 
-  logger.info('[API Keys v1] Key created', {
+  logger.info(reused ? '[API Keys v1] Matching key reused' : '[API Keys v1] Key created', {
     keyId: newKey.id,
     provider: newKey.provider,
+    reused,
     associations: associationResult.associations.length,
   });
 
-  return created({
+  const body = {
     apiKey: {
       id: newKey.id,
       provider: newKey.provider,
@@ -150,8 +152,10 @@ async function handleCreate(req: NextRequest) {
       createdAt: newKey.createdAt,
       updatedAt: newKey.updatedAt,
       associations: associationResult.associations,
+      reused,
     },
-  });
+  };
+  return reused ? successResponse(body) : created(body);
 }
 
 /**
@@ -162,6 +166,8 @@ async function handleAutoAssociate(req: NextRequest) {
   try {
 
     const result = await autoAssociateAllKeys();
+    // Embedding jobs held for want of a key run now (#648).
+    await releaseEmbeddingJobsAwaitingKey();
 
     logger.info('[API Keys v1] Auto-association completed', {
       associations: result.associations.length,
@@ -337,12 +343,15 @@ async function handleImport(req: NextRequest) {
     }
 
     // Auto-associate new keys with profiles that need them
-    if (newKeyIds.length > 0) {const associationResult = await autoAssociateApiKeys(newKeyIds);
+    if (newKeyIds.length > 0) {
+      const associationResult = await autoAssociateApiKeys(newKeyIds);
       result.associations = associationResult.associations;
 
       if (associationResult.errors.length > 0) {
         result.errors.push(...associationResult.errors);
       }
+      // Embedding jobs held for want of a key run now (#648).
+      await releaseEmbeddingJobsAwaitingKey();
     }
 
     logger.info('[API Keys v1] Import completed', {

@@ -16,7 +16,9 @@ import { isEmbeddingProfileReady } from '@/lib/embedding/profile-readiness';
 import { logger } from '@/lib/logger';
 import { memoryIndex, embeddingTextFor, lexicalEmbeddingTextFor } from '@/lib/memory/index-store';
 import { refreshMemoryTimeZone } from '@/lib/memory/time/calendar-refresh';
-import type { EmbeddingGeneratePayload } from '../queue-service';
+import { enqueueEmbeddingGenerate, type EmbeddingGeneratePayload } from '../queue-service';
+import { laneOfJob } from '../job-lanes';
+import { embeddingProfileLacksKey } from '@/lib/embedding/profile-key';
 import { getErrorMessage } from '@/lib/error-utils';
 
 type EmbeddingEntityType = 'MEMORY' | 'CONVERSATION_CHUNK' | 'HELP_DOC' | 'MOUNT_CHUNK';
@@ -105,6 +107,26 @@ export async function handleEmbeddingGenerate(job: BackgroundJob): Promise<void>
     logger.debug('[EmbeddingGenerate] Deferred: Built-in profile not fitted yet', {
       context: 'handleEmbeddingGenerate',
       jobId: job.id,
+      entityType: payload.entityType,
+      entityId: payload.entityId,
+      profileId: payload.profileId,
+    });
+    return;
+  }
+
+  // A profile that needs an API key and has none can only fail, and a
+  // failure here would be retried to DEAD (#648): after a restore into another
+  // instance every embedding job did exactly that. The job puts itself back in
+  // the queue held instead (one info line), and saving a key releases it
+  // (`releaseEmbeddingJobsAwaitingKey`). The new job is a buffered create, so
+  // a later enqueue in this job sees it (the child's queued-job overlay).
+  if (profile && (await embeddingProfileLacksKey(repos, profile))) {
+    const requeued = await enqueueEmbeddingGenerate(payload, { held: true, lane: laneOfJob(job) });
+    logger.debug('[EmbeddingGenerate] Profile has no API key; the job waits held for one', {
+      context: 'handleEmbeddingGenerate',
+      jobId: job.id,
+      heldJobId: requeued.jobId,
+      newlyHeld: requeued.isNew,
       entityType: payload.entityType,
       entityId: payload.entityId,
       profileId: payload.profileId,
