@@ -178,8 +178,11 @@ export async function handleTitleUpdate(job: BackgroundJob): Promise<void> {
     return;
   }
 
-  // Keep the token/cost event, but don't buffer it before applyAutoTitle's
-  // committed-metadata read. The event and that read both use the chats repo.
+  // Record the title-consideration LLM spend as a system event (matches the
+  // legacy inline path so users still see the token / cost trace). It is a
+  // chats write, so on the rename path it waits until applyAutoTitle has
+  // re-read the chat: in the job child, a read after the job's own write on
+  // the same table raises the read-your-writes warning (#647).
   const recordTitleCost = async () => {
     const usage = result.usage;
     if (!usage || !(usage.promptTokens > 0 || usage.completionTokens > 0)) return;
@@ -234,16 +237,15 @@ export async function handleTitleUpdate(job: BackgroundJob): Promise<void> {
 
   // The chokepoint re-reads the chat (a hand rename during the LLM call
   // still wins) and queues the story background when the title changed.
-  try {
-    await applyAutoTitle({
-      userId: SINGLE_USER_ID,
-      chatId: payload.chatId,
-      title: result.result.suggestedTitle,
-      chatSettings,
-      extraPatch: { lastRenameCheckInterchange: payload.currentInterchange },
-      source: 'title-check',
-    });
-  } finally {
-    await recordTitleCost();
-  }
+  // The cost event comes after that re-read. If the rename throws, the job
+  // fails and the child discards every buffered write, the event included.
+  await applyAutoTitle({
+    userId: SINGLE_USER_ID,
+    chatId: payload.chatId,
+    title: result.result.suggestedTitle,
+    chatSettings,
+    extraPatch: { lastRenameCheckInterchange: payload.currentInterchange },
+    source: 'title-check',
+  });
+  await recordTitleCost();
 }

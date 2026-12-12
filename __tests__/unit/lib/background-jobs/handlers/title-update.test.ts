@@ -239,7 +239,7 @@ describe('TITLE_UPDATE in the child write buffer', () => {
     const writes = await runWithJobScope('job-1', async () => {
       await handleTitleUpdate(baseJob() as never)
       return flushPendingWrites()
-    })
+    }, 'TITLE_UPDATE')
 
     expect(repos.chats.findById).toHaveBeenCalledTimes(2)
     expect(writes.map(({ method }) => method).sort()).toEqual(['chats.addMessage', 'chats.update'])

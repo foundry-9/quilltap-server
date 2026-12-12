@@ -47,8 +47,8 @@ interface JobScope {
   jobId: string;
   /**
    * The running job's type, when the caller named it. Read only by the
-   * read-your-writes warning, whose exemptions are per job type
-   * ({@link READ_AFTER_WRITE_EXEMPTIONS}).
+   * read-your-writes warning, which names it so a warning says which handler
+   * read after its own write.
    */
   jobType?: BackgroundJobType;
   writes: ChildWritePayload[];
@@ -1303,60 +1303,13 @@ const OVERLAY_ANSWERED_WRITES: Readonly<Record<string, ReadonlySet<string>>> = {
   'backgroundJobs.findAbsorbers': new Set(['backgroundJobs.create']),
 };
 
-/** One read the read-your-writes warning skips in one job type (#647). */
-interface ReadAfterWriteExemption {
-  /** The job whose read this is; the same read in any other job still warns. */
-  jobType: BackgroundJobType;
-  /** `<repoKey>.<methodName>` of the read. */
-  read: string;
-  /** The buffered writes the read does not depend on. Any other write on its table still warns. */
-  unaffectedBy: readonly string[];
-  /** Why the read does not need the job's own write. Logged at debug when the exemption applies. */
-  reason: string;
-}
-
-/**
- * Reads that do not depend on the job's own buffered write, listed so the
- * read-your-writes warning keeps meaning "possible bug" (#647). An entry names
- * the job type, the read, and the buffered writes it is safe after, with the
- * reason. A read that *does* need the job's own write gets an overlay instead
- * (see {@link OVERLAY_ANSWERED_WRITES}), and a handler that can read before it
- * writes should (`CONVERSATION_RENDER` reads every chunk before upserting any).
- */
-const READ_AFTER_WRITE_EXEMPTIONS: readonly ReadAfterWriteExemption[] = [
-  {
-    jobType: 'TITLE_UPDATE',
-    read: 'chats.findById',
-    unaffectedBy: ['chats.addMessage'],
-    reason:
-      'applyAutoTitle re-reads the chat so a rename made during the cheap-LLM call wins: it wants the stored row. ' +
-      'The only chat write before it is the title-generation system event (chats.addMessage), which changes ' +
-      'transcript bookkeeping on the chat (message count, last-message time, the speaking cycle) and none of the ' +
-      'fields applyAutoTitle reads (title, isManuallyRenamed, chatType, participants, projectId).',
-  },
-];
-
 /**
  * Whether the read-your-writes warning should leave `writtenKey` out when
  * matching the read `readKey` against the job's buffered writes.
  */
-function readIgnoresBufferedWrite(scope: JobScope, readKey: string, writtenKey: string): boolean {
+function readIgnoresBufferedWrite(readKey: string, writtenKey: string): boolean {
   if (SIDE_EFFECT_COUNTER_WRITES.has(writtenKey)) return true;
-  if (OVERLAY_ANSWERED_WRITES[readKey]?.has(writtenKey)) return true;
-  const exemption = READ_AFTER_WRITE_EXEMPTIONS.find(
-    (entry) => entry.read === readKey && entry.jobType === scope.jobType && entry.unaffectedBy.includes(writtenKey),
-  );
-  if (exemption) {
-    log.debug('Read after buffered write is exempt from the read-your-writes warning', {
-      jobId: scope.jobId,
-      jobType: scope.jobType,
-      readMethod: readKey,
-      bufferedWrite: writtenKey,
-      reason: exemption.reason,
-    });
-    return true;
-  }
-  return false;
+  return OVERLAY_ANSWERED_WRITES[readKey]?.has(writtenKey) ?? false;
 }
 
 /**
@@ -1407,8 +1360,10 @@ function wrapRepo<T extends object>(repoKey: string, instance: T): T {
         // checks the table a method name implies, not row identity — but
         // enough to flag suspicious patterns during testing without spamming
         // the log. See TABLE_GROUP_RESOLVERS for why the grouping key is the
-        // table rather than the repository object, and READ_AFTER_WRITE_EXEMPTIONS
-        // for the reads it skips (#647).
+        // table rather than the repository object, and readIgnoresBufferedWrite
+        // for the writes it leaves out (#647). A handler that can read before
+        // it writes does so instead of being exempted (CONVERSATION_RENDER,
+        // TITLE_UPDATE).
         return (...args: unknown[]) => {
           const scope = jobScopeStore.getStore();
           if (repoKey === 'chats' && key === 'getEquippedOutfitForCharacter') {
@@ -1437,11 +1392,11 @@ function wrapRepo<T extends object>(repoKey: string, instance: T): T {
             const readKey = `${repoKey}.${key}`;
             if (!scope.warnedReads.has(readKey)) {
               const readGroup = tableGroup(repoKey, key);
-              // Counter bumps, writes an overlay answers for this read, and
-              // the listed exemptions are left out (readIgnoresBufferedWrite).
+              // Counter bumps and writes an overlay answers for this read are
+              // left out (readIgnoresBufferedWrite).
               for (const writtenKey of scope.recentlyWrittenKeys) {
                 if (tableGroupForWriteKey(writtenKey) !== readGroup) continue;
-                if (readIgnoresBufferedWrite(scope, readKey, writtenKey)) continue;
+                if (readIgnoresBufferedWrite(readKey, writtenKey)) continue;
                 scope.warnedReads.add(readKey);
                 log.warn('Read after buffered write on same table — possible read-your-writes issue', {
                   jobId: scope.jobId,
