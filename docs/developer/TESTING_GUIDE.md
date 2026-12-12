@@ -512,6 +512,8 @@ The `.githooks/pre-commit` hook runs no lint, tests or type-check. It has four s
 3. Stops watchman watching this repository
 4. Refreshes `package-lock.json` (`npm install --package-lock-only`), regenerates the plugin manifest schema, rebuilds the plugins, and stages the lockfile, `package.json`, `README.md`, `packages/quilltap/package.json`, the schema and `plugins/`
 
+A docs-only commit (`/commit docs-only`, or any `/commit` whose staged files `scripts/docs-only.sh --staged` passes) skips the hook with `--no-verify` and runs only the spelling sweep, so the hook can't stage another session's `plugins/` or `package.json` changes into it.
+
 The checks run in [`/commit`](../../.claude/commands/commit.md) step 7 and in CI. Which gate runs where is in the Gates table in [workflow.md](rules/workflow.md#gates).
 
 ### Debugging Tests

@@ -58,7 +58,9 @@ To modify or add hooks:
 
 ## Disabling Hooks
 
-If you need to skip the pre-commit hook for a specific commit, use:
+Step 4 stages `plugins/`, `package.json`, `package-lock.json`, `README.md` and `packages/quilltap/package.json` whether or not you staged them, so a commit can pick up uncommitted work that isn't yours. For a commit of documentation only, `/commit docs-only` checks the index with `scripts/docs-only.sh --staged` and commits with `--no-verify`, which keeps all of that out.
+
+To skip the hook by hand for one commit:
 
 ```bash
 git commit --no-verify -m "Your message"

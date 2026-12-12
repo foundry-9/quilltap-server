@@ -69,7 +69,9 @@ The build is `scripts/lib/plugin-build.ts`, run by `scripts/build-plugins.ts` (`
 
 ## The commit command and the pre-commit hook
 
-Linting, testing, type-checking, and version bumps are handled by the [/commit](../../../.claude/commands/commit.md) command. The `.githooks/pre-commit` hook kills the dev server, cleans `.next`, stops watchman, and stages dependency artifacts.
+Linting, testing, type-checking, and version bumps are handled by the [/commit](../../../.claude/commands/commit.md) command. The `.githooks/pre-commit` hook kills the dev server, cleans `.next`, stops watchman, and stages dependency artifacts — including whatever uncommitted `plugins/`, `package.json` or `README.md` changes are in the checkout, whoever made them.
+
+**Docs-only commits** skip the hook. `/commit docs-only` (or a plain `/commit` whose staged files are all documentation) runs only the spelling sweep and commits with `git commit --no-verify`, after `scripts/docs-only.sh --staged` confirms the index holds nothing else. [`scripts/docs-only.sh`](../../../scripts/docs-only.sh) is the one rule for what counts as documentation — anything under `docs/`, and `.md` files outside `help/` and `plugins/` — and CI's Test job asks it too. Don't write a second copy of the rule; call the script. Outside docs-only mode, never commit with `--no-verify`.
 
 ## Gates
 
@@ -93,7 +95,7 @@ Every check that has to pass before work lands has one row here, saying what run
 | The public plugin contract: a `quilltap plugins create tool` scaffold installs `@quilltap/plugin-sdk` (the published package, or the tree's packed while its version is not on npm yet), builds, passes its own tests and type-check, and passes `plugins validate` | the steps of the Sample plugin job | CI Sample plugin (`ci.yml`) | about 30 s locally |
 | Tag matches all three version fields: root `package.json`, `packages/quilltap/package.json`, the README badge | "Validate tag" step | `release.yml` `build-app`, on every pushed tag | seconds |
 
-CI (`.github/workflows/ci.yml`) runs on pushes to and pull requests into `main` and `bugfix`, and its CI Summary needs Lint, Build, Test and Sample plugin all to succeed. A pull request whose changed files are all under `docs/` or are `.md` files outside `help/` and `plugins/` skips the unit and integration suites inside the Test job, which still reports success; pushes never skip. The integration suites are every `__tests__/integration/**/*.test.*` and every `*.integration.test.*` (`jest.integration.config.ts`); the unit config ignores the latter, so each suite runs under one config.
+CI (`.github/workflows/ci.yml`) runs on pushes to and pull requests into `main` and `bugfix`, and its CI Summary needs Lint, Build, Test and Sample plugin all to succeed. A pull request whose changed files are all documentation by `scripts/docs-only.sh --range` (under `docs/`, or `.md` files outside `help/` and `plugins/`) skips the unit and integration suites inside the Test job, which still reports success; pushes never skip. The integration suites are every `__tests__/integration/**/*.test.*` and every `*.integration.test.*` (`jest.integration.config.ts`); the unit config ignores the latter, so each suite runs under one config.
 
 ## Planning large changes
 
