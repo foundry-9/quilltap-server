@@ -31,6 +31,23 @@
 - Fixed: every Gemini turn that sent tools failed with a 400, because `wardrobe_history`'s `limit` reaches the schema as `exclusiveMinimum`, which Gemini refuses. The Google plugin now also strips `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf`, `uniqueItems`, `readOnly`, `writeOnly` and `deprecated` from function declarations. Found while checking #641 live.
 - Tests: the stream-parity fixtures for these cases are re-recorded (`anthropic-stream`, `openrouter-stream`, `responses-stream`), the Google case `thinking-legacy-assistant-disables-tools` is now `thinking-unsigned-text-turn-keeps-tools`, and a new case, `thinking-unsigned-call-turn-disables-tools`, covers the rule that remains. Each parity test gains a block that checks each fix directly.
 
+#### Server fixes from the 4.17 release checklist
+
+- Fixed: a folder path with two dots inside a name (`Notes/Hmm..`, `a/b..c`) lost the dots on upload, because `normalizeFolderPath` deleted every `..` substring. It now drops only a whole `..` segment, and the upload route validates the path as sent, so a `..` segment is refused instead of silently removed (#537).
+- Fixed: a failed keyed OpenRouter price fetch left OpenRouter without prices for 24 hours. The failure now joins the 5-minute catalog retry (#539).
+- Fixed: `GET` and `DELETE /api/v1/images/[id]` logged an error with an undefined image id. They now log the id from the route params (#558).
+- Docs: stale header comments in the characters, groups, chat-files and projects routes now match the registry or point to it (#569).
+- Fixed: after a hot reload dropped the lock-owner snapshot, `GET /api/v1/system/status` answered `lock: null` until the next heartbeat. A lock record with this process's PID now restores the snapshot when it is read (#570).
+- Fixed: `memoryConsolidation.connectionProfileId` was not declared as an id field, so a new-account restore kept the old profile id and an Instance Settings export did not carry the profile by name. It now remaps like the Calliope setting (#590).
+- Fixed: `DELETE /api/v1/images/[id]` with the link id of an album picture that has no file row answered 200 and deleted nothing. It now answers 409 (`ALBUM_PICTURE`) and names `DELETE /api/v1/characters/[id]/photos/[linkId]` (#597).
+- Fixed: deleting a file through `/api/v1/files/[id]` or `/api/v1/chat-files/[id]`, tagging a chat file, resolving a chat upload conflict with skip or replace, and finding a chat's exclusive images on a cascade delete all missed a file row written before 4.17 when given its link id. They now find the row through the link's alias (`findFileRowForId`, and the new batch form `findFileRowsForIds`) (#599).
+- Fixed: a tool plugin's manifest `configSchema` defaults reached the settings form but never a tool call. A call and `get-config` now both get the manifest defaults, then `getDefaultConfig()`, then the saved settings (`effectivePluginConfig`) (#602).
+- Fixed: a plugin uninstall could run during an install. Uninstalls now go through the same one-at-a-time lock as installs (#608).
+- Fixed: a backup restore wrote each plugin's on/off choice directly and did not reload the plugins, so the choices took effect only after a restart. Restore now writes them through `persistPluginEnablement` and reloads the plugins once (#609).
+- Fixed: `POST /api/v1/system/jobs` let the caller pick the job's lane, so a backfill could run ahead of a chat turn. The body no longer takes `lane`; each type runs in its own. `LLMLogCleanupPayload` drops its unused `userId` (#612).
+- Fixed: in an image prompt, `{{user}}` resolved to nobody when the calling seat was impersonated and the user owned no seat. The side a seat is on is now decided by `isUserDrivenSeat`, which counts the impersonation overlay (#633).
+- Fixed: `scripts/concierge-three-state-test.sh` CT-4 expected HTTP 200 from image generation, which answers 201 (#636).
+
 #### Docs: the 4.17 runbook records the pre-release steps
 
 - `refactor-4-17-runbook.md`'s log notes the release-notes catch-up and the dependency update, and that 4.17.0 waits only on the owner's release checklist.

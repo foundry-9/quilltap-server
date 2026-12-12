@@ -9,7 +9,6 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
 import { getQueueStats, getActiveCountsByType, getActivitySnapshot, enqueueOperatorJob, ensureProcessorRunning, getProcessorStatus } from '@/lib/background-jobs';
 import { OPERATOR_JOB_PAYLOAD_SCHEMAS, OPERATOR_JOB_TYPES, isOperatorJobType } from '@/lib/schemas/job.types';
-import { JOB_LANES } from '@/lib/background-jobs/job-lanes';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { badRequest, created, serverError } from '@/lib/api/responses';
@@ -97,7 +96,6 @@ const CreateJobSchema = z
   .object({
     type: z.string({ error: 'type is required' }),
     payload: z.record(z.string(), z.unknown(), { error: 'Payload is required and must be an object' }),
-    lane: z.enum(JOB_LANES).optional(),
     maxAttempts: z.number().int().min(1).max(20).optional(),
   })
   .strict();
@@ -111,13 +109,16 @@ const CreateJobSchema = z
  * Body: {
  *   type: one of OPERATOR_JOB_TYPES,
  *   payload: object, parsed by the type's schema,
- *   lane?: 'foreground' | 'indexing' | 'conversation' | 'backfill',  (default: by job type)
  *   maxAttempts?: integer 1–20
  * }
+ *
+ * Each type runs in its own lane (`lib/background-jobs/job-lanes.ts`); the
+ * body cannot name one, so a job started here never jumps ahead of a chat
+ * turn's work (#612). The strict body makes a `lane` key a 400.
  */
 export const POST = createContextHandler(async (req: NextRequest) => {
   // A malformed body is the middleware's 400.
-  const { type, payload, lane, maxAttempts } = CreateJobSchema.parse(await req.json());
+  const { type, payload, maxAttempts } = CreateJobSchema.parse(await req.json());
 
   if (!isOperatorJobType(type)) {
     logger.debug('[System Jobs v1] Refused a job type that is not started by hand', {
@@ -133,11 +134,11 @@ export const POST = createContextHandler(async (req: NextRequest) => {
   // A payload that fails its type's schema throws a ZodError: the middleware's 400.
   const parsed = OPERATOR_JOB_PAYLOAD_SCHEMAS[type].parse(payload);
 
-  logger.info('[System Jobs v1] Creating job', { type, lane: lane ?? 'by job type' });
+  logger.info('[System Jobs v1] Creating job', { type, lane: 'by job type' });
 
   ensureProcessorRunning();
 
-  const jobId = await enqueueOperatorJob(type, parsed, { lane, maxAttempts });
+  const jobId = await enqueueOperatorJob(type, parsed, { maxAttempts });
 
   logger.debug('[System Jobs v1] Job created', { type, jobId });
 

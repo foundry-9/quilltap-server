@@ -19,7 +19,9 @@
  * - Ensures path starts with "/"
  * - Ensures path ends with "/"
  * - Removes duplicate slashes
- * - Removes any ".." segments (security)
+ * - Drops any whole ".." segment (split on `/` or `\`) as a safety net; dots
+ *   inside a name (`Hmm..`, `v1..v2`) are kept. A caller that must refuse a
+ *   traversal runs `validateFolderPath` on the raw path first (#537).
  * - Returns "/" for empty or invalid paths
  *
  * @param path - The folder path to normalize
@@ -30,8 +32,11 @@ export function normalizeFolderPath(path: string | undefined | null): string {
     return '/';
   }
 
-  // Remove any ".." segments for security
-  let normalized = path.replace(/\.\./g, '');
+  // Drop whole ".." segments only, never ".." inside a name (#537)
+  let normalized = path
+    .split('/')
+    .filter((segment) => !segment.split('\\').includes('..'))
+    .join('/');
 
   // Ensure starts with /
   if (!normalized.startsWith('/')) {

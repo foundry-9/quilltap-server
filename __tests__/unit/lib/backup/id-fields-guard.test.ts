@@ -160,6 +160,7 @@ describe('id-field table guard', () => {
       'conciergeSettings.uncensoredVisionProfileId',
       'defaultRoleplayTemplateId',
       'imageDescriptionProfileId',
+      'memoryConsolidation.connectionProfileId',
       'memoryMaintenance.perCharacterCapOverrides',
       'storyBackgroundsSettings.defaultImageProfileId',
       'tagStyles',

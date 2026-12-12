@@ -19,6 +19,7 @@ import { autoDescribeChatImageAttachment } from './photos/auto-describe-attachme
 import { nativeTextAttachmentMime } from './mount-index/path-utils';
 import { getUserUploadsStore } from './file-storage/user-uploads-bridge';
 import {
+  findFileRowForId,
   findLinkByContentId,
   linkIdForFileRow,
   resolveStoredFile,
@@ -279,10 +280,11 @@ export async function uploadChatFile(
     if (resolution) {
       if (resolution === 'skip') {
         // User chose to skip - return the existing file info
-        // The conflicting id is whichever the client was handed: a link id,
+        // The conflicting id is whichever the client was handed: a link id
+        // (of a row written before 4.17 too, found through its alias; #599),
         // or a row id from before 4.17.
         const existingFile = conflictingFileId
-          ? await repos.files.findByIdOrMountLinkId(conflictingFileId)
+          ? await findFileRowForId(conflictingFileId, repos)
           : (filenameDuplicate || contentDuplicate);
 
         if (existingFile) {
@@ -302,8 +304,14 @@ export async function uploadChatFile(
       }
 
       if (resolution === 'replace' && conflictingFileId) {
-        // Delete the existing file first
-        const existingFile = await repos.files.findByIdOrMountLinkId(conflictingFileId);
+        // Delete the existing file first: the row behind the id the client
+        // was handed, through its link's alias when it records none (#599).
+        const existingFile = await findFileRowForId(conflictingFileId, repos);
+        logger.debug('Replacing a conflicting chat file', {
+          context: 'chat-files',
+          conflictingFileId,
+          fileId: existingFile?.id ?? null,
+        });
         if (existingFile) {
           try {
             await fileStorageManager.deleteFile(existingFile);

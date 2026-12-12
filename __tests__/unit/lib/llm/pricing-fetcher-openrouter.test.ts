@@ -149,6 +149,33 @@ describe("an OpenRouter profile's prices", () => {
   })
 })
 
+describe('a failed OpenRouter price fetch (#539)', () => {
+  it('is retried after five minutes, not a day', async () => {
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({}) })
+
+    await expect(getModelPricing('OPENROUTER', 'vendor/dear')).resolves.toBeNull()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => CATALOG })
+
+    // Within the retry window the empty entry is served from the cache.
+    now += 60 * 1000
+    await expect(getModelPricing('OPENROUTER', 'vendor/dear')).resolves.toBeNull()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    // Past it, OpenRouter alone is fetched again and its prices are stored.
+    now += 5 * 60 * 1000
+    const dear = await getModelPricing('OPENROUTER', 'vendor/dear')
+    expect(dear?.promptCostPer1M).toBe(10)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+
+    // A success clears the retry: the next read is a cache hit.
+    now += 10 * 60 * 1000
+    await getModelPricing('OPENROUTER', 'vendor/dear')
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+})
+
 describe('the public catalog', () => {
   it('is the same request without a key', async () => {
     fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => CATALOG })

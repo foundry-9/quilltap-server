@@ -160,7 +160,10 @@ const installState = processSingleton('plugins.installer.state', () => ({
 const installLock = createKeyedLock('plugins.installer.install');
 const INSTALL_KEY = 'install';
 
-/** Run installs one at a time in this process. */
+/**
+ * Run changes to the installed set (installs and uninstalls) one at a time in
+ * this process: an uninstall started during an install waits for it (#608).
+ */
 function serializeInstall<T>(task: () => Promise<T>): Promise<T> {
   return installLock(INSTALL_KEY, task);
 }
@@ -720,6 +723,15 @@ async function rollBack(pluginDir: string, previousDir: string, hadPrevious: boo
 export async function uninstallPlugin(
   packageName: string
 ): Promise<UninstallResult> {
+  logger.debug('Uninstall queued behind any install or uninstall in progress', {
+    context: 'PluginInstaller.uninstallPlugin',
+    packageName,
+  });
+  return serializeInstall(() => uninstallPluginNow(packageName));
+}
+
+/** {@link uninstallPlugin}'s work, run inside the install lock. */
+async function uninstallPluginNow(packageName: string): Promise<UninstallResult> {
   logger.info('Uninstalling plugin', {
     context: 'PluginInstaller.uninstallPlugin',
     packageName,

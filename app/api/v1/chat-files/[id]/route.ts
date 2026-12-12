@@ -4,7 +4,8 @@
  * POST /api/v1/chat-files/:id?action=tag - Tag a chat file with CHARACTER
  * DELETE /api/v1/chat-files/:id - Delete a chat file
  *
- * Uses the repository pattern for metadata and S3 for file storage.
+ * Metadata goes through the repositories; the bytes live in the document
+ * stores, through the file-storage manager.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -17,6 +18,7 @@ import { fileStorageManager } from '@/lib/file-storage/manager';
 import { API } from '@/lib/api/contract';
 import { tagSchema } from '@/lib/api/contract/schemas/chat-files';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { findFileRowForId } from '@/lib/files/stored-file-ref';
 
 /**
  * The chat a file belongs to: the first `linkedTo` entry that resolves to a
@@ -60,9 +62,11 @@ async function handleTag(
 
   const { tagType, tagId } = parseResult.data;
 
-  // The row describing the file: by its own id, or by the link id a chat
-  // attachment holds from 4.17.
-  const fileEntry = await repos.files.findByIdOrMountLinkId(id);
+  // The row describing the file: by its own id, by the link id a chat
+  // attachment holds from 4.17, or through that link's alias (a row written
+  // before then; #599).
+  const fileEntry = await findFileRowForId(id, repos);
+  logger.debug('POST /api/v1/chat-files/[id]?action=tag - resolved the file row', { id, fileId: fileEntry?.id ?? null });
 
   if (!fileEntry) {
     return notFound('File');
@@ -131,9 +135,10 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
     const { repos } = ctx;
 
     try {
-      // The row describing the file: by its own id, or by the link id a chat
-      // attachment holds from 4.17.
-      const fileEntry = await repos.files.findByIdOrMountLinkId(id);
+      // The row describing the file: by its own id, by the link id a chat
+      // attachment holds from 4.17, or through that link's alias (a row
+      // written before then; #599).
+      const fileEntry = await findFileRowForId(id, repos);
 
       if (!fileEntry) {
         return notFound('File');

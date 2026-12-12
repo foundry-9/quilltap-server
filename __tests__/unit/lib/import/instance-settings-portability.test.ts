@@ -236,6 +236,21 @@ describe('ids inside settings travel by name', () => {
     expect(stored(b, 'timezone')).toBe('Pacific/Auckland')
   })
 
+  it('carries the memory consolidation profile by name (#590)', async () => {
+    const a = track(makeInstance({ connections: [{ id: A_NIGHT_DESK, name: 'Night Desk' }] }))
+    store(a, 'memoryConsolidation', { enabled: true, connectionProfileId: A_NIGHT_DESK })
+    const b = track(makeInstance({ connections: [{ id: B_NIGHT_DESK, name: 'Night Desk' }] }))
+
+    const { settings } = await exportFrom(a)
+    expect(settings.find((row) => row.key === 'memoryConsolidation')?.refs).toEqual([
+      { path: 'connectionProfileId', kind: 'connectionProfile', name: 'Night Desk' },
+    ])
+
+    const { warnings } = await importInto(b, settings)
+    expect(warnings).toEqual([])
+    expect(stored(b, 'memoryConsolidation')).toMatchObject({ enabled: true, connectionProfileId: B_NIGHT_DESK })
+  })
+
   it('leaves a field whose profile is missing at its default, with a warning to import profiles first', async () => {
     const a = track(makeInstance({
       connections: [{ id: A_NIGHT_DESK, name: 'Night Desk' }],

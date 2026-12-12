@@ -316,6 +316,17 @@ function primeArchive(data: Record<string, unknown>) {
 /** The timestamps the fixtures below were archived with. */
 const ARCHIVED_AT = { createdAt: '2026-07-01T00:00:00.000Z', updatedAt: '2026-07-01T00:00:00.000Z' }
 
+// Plugin on/off choices go through their one writer and are applied by one
+// reload (#609).
+const mockPersistPluginEnablement = jest.fn(async (_name: string, _enabled: boolean) => undefined)
+jest.mock('@/lib/plugins/enablement', () => ({
+  persistPluginEnablement: (name: string, enabled: boolean) => mockPersistPluginEnablement(name, enabled),
+}))
+const mockReloadPlugins = jest.fn(async () => ({ success: true }))
+jest.mock('@/lib/plugins/loader', () => ({
+  reloadPlugins: () => mockReloadPlugins(),
+}))
+
 describe('restore field fidelity — 4.9 data-model additions', () => {
   beforeEach(() => {
     jest.clearAllMocks()
@@ -1742,5 +1753,52 @@ describe('restore of profile names (refactor 4.17 profile kernel, Phase 8)', () 
 
     expect(imageProfilesCreate.mock.calls.map((call) => call[0].name)).toEqual(['Flux', 'flux (2)'])
     expect(embeddingProfilesCreate.mock.calls.map((call) => call[0].name)).toEqual(['Index', 'INDEX (2)'])
+  })
+})
+
+describe('restore applies the plugin on/off choices at once (#609)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+  })
+
+  function pluginConfig(pluginName: string, enabled: boolean | undefined, config: Record<string, unknown> = {}) {
+    return {
+      id: `cfg-${pluginName}`,
+      pluginName,
+      config,
+      ...(enabled === undefined ? {} : { enabled }),
+      createdAt: '2026-07-01T00:00:00.000Z',
+      updatedAt: '2026-07-01T00:00:00.000Z',
+    }
+  }
+
+  it('writes each choice, on and off, through persistPluginEnablement and reloads the plugins once', async () => {
+    buildRepoMocks()
+    primeArchive(makeBackupData({
+      pluginConfigs: [
+        pluginConfig('qtap-plugin-loaded', false, { depth: 2 }),
+        pluginConfig('qtap-plugin-unloaded', true),
+        pluginConfig('qtap-plugin-undecided', undefined, { units: 'metric' }),
+      ],
+    }))
+
+    const summary = await restore('/tmp/backup.zip', { mode: 'replace' })
+
+    expect(mockPersistPluginEnablement.mock.calls).toEqual([
+      ['qtap-plugin-loaded', false],
+      ['qtap-plugin-unloaded', true],
+    ])
+    expect(mockReloadPlugins).toHaveBeenCalledTimes(1)
+    expect(summary.pluginConfigs).toBe(3)
+  })
+
+  it('does not reload when the backup carries no on/off choice', async () => {
+    buildRepoMocks()
+    primeArchive(makeBackupData({ pluginConfigs: [pluginConfig('qtap-plugin-undecided', undefined)] }))
+
+    await restore('/tmp/backup.zip', { mode: 'replace' })
+
+    expect(mockPersistPluginEnablement).not.toHaveBeenCalled()
+    expect(mockReloadPlugins).not.toHaveBeenCalled()
   })
 })

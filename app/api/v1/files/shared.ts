@@ -43,8 +43,9 @@ export function serializeFileEntry(file: any, linkId?: string | null): StoredFil
 export function normalizeAndValidateFolderPath(rawFolderPath?: string | null):
   | { success: true; folderPath: string }
   | { success: false; error: string } {
-  const folderPath = normalizeFolderPath(rawFolderPath || '/');
-  const validation = validateFolderPath(folderPath);
+  // Validate what the caller sent before normalizing, so a `..` segment is
+  // refused rather than silently dropped (#537).
+  const validation = validateFolderPath(rawFolderPath || '/');
 
   if (!validation.isValid) {
     return {
@@ -55,7 +56,7 @@ export function normalizeAndValidateFolderPath(rawFolderPath?: string | null):
 
   return {
     success: true,
-    folderPath,
+    folderPath: normalizeFolderPath(rawFolderPath || '/'),
   };
 }
 

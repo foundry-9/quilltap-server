@@ -233,7 +233,16 @@ function getLockOwner(): LockOwnership | null {
  * out on purpose: it is a label, not identity (see the module header).
  */
 export function getInstanceLockOwnership(): { pid: number; startedAt: string } | null {
-  const owner = getLockOwner();
+  let owner = getLockOwner();
+  const lockPath = getActiveLockPath();
+  if (!owner && lockPath) {
+    // Holding a lock with no snapshot (adopted across an HMR boundary): read
+    // the record, and adopt it if it carries our PID (#570).
+    const read = readLockFile(lockPath);
+    if (read.status === 'ok' && isStillOurLock(read.content)) {
+      owner = getLockOwner();
+    }
+  }
   return owner ? { pid: owner.pid, startedAt: owner.startedAt } : null;
 }
 
@@ -261,7 +270,15 @@ function forgetLockOwner(): void {
 function isStillOurLock(content: LockFileContent): boolean {
   if (!getLockOwner()) {
     // No snapshot (lock adopted across an HMR boundary) — PID is all we have.
-    return content.pid === process.pid;
+    // On a match, take the record's identity as ours again, so the status
+    // endpoint and the next tick see the owner (#570).
+    if (content.pid !== process.pid) return false;
+    rememberLockOwner(content);
+    moduleLogger.debug('Instance lock owner snapshot restored from the lock record', {
+      pid: content.pid,
+      startedAt: content.startedAt,
+    });
+    return true;
   }
   return isRecordWeWrote(content);
 }

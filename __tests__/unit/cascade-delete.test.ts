@@ -433,6 +433,45 @@ describe('Cascade Delete Utilities', () => {
 
       expect(result).toEqual([])
     })
+
+    describe('an attachment written before 4.17, named by its alias link (#599)', () => {
+      const LEGACY = { ...createMockFile('row-old', ['chat-1']), mountLinkId: null } as FileEntry
+      const OTHER = createMockFile('row-other', ['chat-1', 'chat-elsewhere'])
+
+      function install(characterRefs: { defaultImageIds?: string[] } = {}) {
+        const findByIdsOrMountLinkIds = jest.fn(async (ids: readonly string[]) =>
+          [LEGACY, OTHER].filter((row) => ids.includes(row.id)))
+        const findByDefaultImageId = jest.fn(async (id: string) =>
+          (characterRefs.defaultImageIds ?? []).includes(id) ? [createMockCharacter()] : [])
+        mockGetRepositories.mockReturnValue({
+          chats: {
+            getMessages: jest.fn().mockResolvedValue([createMockMessage('msg-1', ['link-old', 'row-other'])]),
+          },
+          files: { findByIdsOrMountLinkIds },
+          docMountLinkAliases: {
+            findLegacyFileIdsByLinkId: jest.fn(async (linkId: string) => (linkId === 'link-old' ? ['row-old'] : [])),
+          },
+          characters: {
+            findByDefaultImageId,
+            findByAvatarOverrideImageId: jest.fn().mockResolvedValue([]),
+          },
+        } as any)
+        return { findByDefaultImageId }
+      }
+
+      it('finds the row through the alias and lists it, and only it', async () => {
+        install()
+        const result = await findExclusiveImagesForChats(['chat-1'])
+        expect(result.map((f) => f.id)).toEqual(['row-old'])
+      })
+
+      it('keeps the row when a character holds it by the alias link', async () => {
+        const { findByDefaultImageId } = install({ defaultImageIds: ['link-old'] })
+        const result = await findExclusiveImagesForChats(['chat-1'])
+        expect(result).toEqual([])
+        expect(findByDefaultImageId).toHaveBeenCalledWith('link-old')
+      })
+    })
   })
 
   describe('getCascadeDeletePreview', () => {

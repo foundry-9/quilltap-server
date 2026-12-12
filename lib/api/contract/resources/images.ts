@@ -27,7 +27,7 @@ export const images = defineResource({
           'remove-tag': write('Remove a tag from an image', { input: removeTagSchema }),
         },
       },
-      DELETE: { default: destructive('Delete an image (named by its link id or `files.id`) and its bytes; refuses one in use unless its file is already gone') },
+      DELETE: { default: destructive('Delete an image (named by its link id or `files.id`) and its bytes; refuses one in use unless its file is already gone, and an album picture with no file row (409)') },
     },
   },
 });

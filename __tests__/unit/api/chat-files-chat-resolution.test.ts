@@ -60,6 +60,9 @@ function setup(linkedTo: string[]) {
         delete: jest.fn(async () => true),
         addTag: jest.fn(async () => fileEntry),
       },
+      docMountLinkAliases: {
+        findLegacyFileIdsByLinkId: jest.fn(async () => [] as string[]),
+      },
       chats: {
         findById: jest.fn(async (id: string) => (id === CHAT_ID ? { id: CHAT_ID } : null)),
       },
@@ -117,5 +120,39 @@ describe('chat-files: which linkedTo entry is the chat (#524)', () => {
 
     expect(res.status).toBe(404)
     expect(mockCtx.repos.files.addTag).not.toHaveBeenCalled()
+  })
+})
+
+describe('chat-files: a row written before 4.17, named by its alias link (#599)', () => {
+  const LINK_ID = '66666666-6666-4666-8666-666666666666'
+  const linkCtx = { params: Promise.resolve({ id: LINK_ID }) }
+
+  beforeEach(() => {
+    mockDeleteFile.mockClear()
+    setup([CHAT_ID])
+    // The row records no link and is not found by the link id; only its alias names it.
+    mockCtx.repos.files.findByIdOrMountLinkId = jest.fn(async (id: string) =>
+      id === FILE_ID ? mockCtx.repos.files.findById(id) : null)
+    mockCtx.repos.docMountLinkAliases.findLegacyFileIdsByLinkId = jest.fn(async (id: string) =>
+      id === LINK_ID ? [FILE_ID] : [])
+  })
+
+  it('DELETE finds the row through the alias and removes that row and its bytes only', async () => {
+    const res: any = await DELETE(request('DELETE'), linkCtx as any)
+
+    expect(res.status).toBe(200)
+    expect(mockCtx.repos.files.delete).toHaveBeenCalledTimes(1)
+    expect(mockCtx.repos.files.delete).toHaveBeenCalledWith(FILE_ID)
+    expect(mockDeleteFile).toHaveBeenCalledTimes(1)
+  })
+
+  it('the tag action tags the row behind the alias', async () => {
+    const res: any = await POST(
+      request('POST', 'tag', { tagType: 'CHARACTER', tagId: CHARACTER_ID }),
+      linkCtx as any,
+    )
+
+    expect(res.status).toBe(200)
+    expect(mockCtx.repos.files.addTag).toHaveBeenCalledWith(FILE_ID, CHARACTER_ID)
   })
 })

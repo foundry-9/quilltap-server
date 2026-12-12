@@ -67,7 +67,7 @@ A plugin can also be refused because it was built for a *newer* Quilltap than yo
 1. Click the switch on the plugin's card.
 2. A message confirms "Plugin enabled successfully" or "Plugin disabled successfully".
 
-The change normally takes effect right away, with no restart. If Quilltap saved your choice but could not reload the plugins at that moment, the message says so instead: "Your choice is saved, but the plugins could not be reloaded just now." The plugin is then switched on or off the next time the plugins load successfully. Until then the card shows the plugin as it was. To try again, wait a moment and click the switch again, or restart Quilltap. Turning off a tool plugin such as curl removes its tool from new requests at once; turning off a provider removes it from the provider lists; turning on a plugin that was off when Quilltap started loads it. Background work (such as memory and embedding jobs) picks up the change too. A page that is already open may need a refresh to show the new lists. Turning a plugin off does not delete it. Your choice is saved and survives a restart, including on an instance protected by a passphrase. It is also included in backups and exports. Importing a `.qtap` file never switches a plugin on, and it switches a tool plugin off when it changes that plugin's settings (see [Import & Export](system-import-export.md)).
+The change normally takes effect right away, with no restart. If Quilltap saved your choice but could not reload the plugins at that moment, the message says so instead: "Your choice is saved, but the plugins could not be reloaded just now." The plugin is then switched on or off the next time the plugins load successfully. Until then the card shows the plugin as it was. To try again, wait a moment and click the switch again, or restart Quilltap. Turning off a tool plugin such as curl removes its tool from new requests at once; turning off a provider removes it from the provider lists; turning on a plugin that was off when Quilltap started loads it. Background work (such as memory and embedding jobs) picks up the change too. A page that is already open may need a refresh to show the new lists. Turning a plugin off does not delete it. Your choice is saved and survives a restart, including on an instance protected by a passphrase. It is also included in backups and exports, and restoring a backup applies the backup's on and off choices right away, the same way the switch does. Importing a `.qtap` file never switches a plugin on, and it switches a tool plugin off when it changes that plugin's settings (see [Import & Export](system-import-export.md)).
 
 Quilltap loads plugins only after the instance is unlocked and its database is up to date, because your on/off choices are stored in the database. On an instance protected by a passphrase, that means after you enter the passphrase and Quilltap finishes updating the database. Until then only themes are loaded, so the unlock and start-up screens look right. A plugin you turned off is never loaded at all. If Quilltap cannot read your on/off choices when it starts, it loads no plugins and the log says why. It tries again the next time the plugins are asked for, at most once every few seconds; restarting Quilltap also tries again. If it cannot read them later, when it reloads the plugins after a change, the plugins already loaded stay in use until a load succeeds.
 
@@ -79,7 +79,7 @@ To keep a plugin off from startup, an administrator can set the `SITE_PLUGINS_DI
 2. Change the fields in the window titled "<plugin name> Settings".
 3. Click **Save**. A message confirms "Configuration saved successfully".
 
-For a tool plugin, the new settings apply from the next chat reply or tool call, to every tool it offers, whatever those tools are called.
+For a tool plugin, the new settings apply from the next chat reply or tool call, to every tool it offers, whatever those tools are called. Before you save anything, the plugin's tools run with the default values the settings window shows.
 
 Fields that hold secrets, such as the MCP connector's server list (which can contain tokens), are left out of exports and backups. Enter them again on a new instance.
 
@@ -90,7 +90,7 @@ The MCP connector (a plugin that connects to outside tool servers using the Mode
 ### Uninstall a plugin
 
 1. Click **Uninstall** on the plugin's card.
-2. The button reads "Removing..." while it works, and a message confirms when it is done.
+2. The button reads "Removing..." while it works, and a message confirms when it is done. If a plugin install or upgrade is still running, the uninstall waits for it to finish first.
 
 The button appears only for plugins installed from npm (the **NPM** and **Installed** badges). Bundled plugins cannot be uninstalled, and plugins labelled **Development** have no **Uninstall** button either, because Quilltap did not put their files there. You can turn any of them off.
 

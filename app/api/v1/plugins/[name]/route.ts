@@ -12,6 +12,8 @@ import { createContextParamsHandler } from '@/lib/api/middleware';
 import { pluginRegistry } from '@/lib/plugins/registry';
 import { persistPluginEnablement } from '@/lib/plugins/enablement';
 import { reloadPlugins } from '@/lib/plugins/loader';
+import { toolRegistry } from '@/lib/plugins/tool-registry';
+import { effectivePluginConfig } from '@/lib/plugins/effective-config';
 import { SetEnabledSchema, setConfigSchema } from '@/lib/api/contract/schemas/plugins';
 import { logger } from '@/lib/logger';
 import { notFound, badRequest, categoryErrorResponse, serverError, validationError, successResponse } from '@/lib/api/responses';
@@ -48,19 +50,26 @@ async function handleGetConfig(req: NextRequest, context: any, name: string) {
     // Get user's current configuration
     const userConfig = await repos.pluginConfigs.findByPlugin(name);
 
-    // Build default config from schema
-    const defaultConfig: Record<string, unknown> = {};
-    for (const field of configSchema) {
-      if (field.default !== undefined) {
-        defaultConfig[field.key] = field.default;
+    // The manifest's defaults, the tool plugin's own defaults, then the
+    // saved settings: the configuration a tool call gets (#602).
+    let pluginDefaults: Record<string, unknown> = {};
+    for (const key of toolRegistry.getToolKeysOwnedBy(name)) {
+      try {
+        pluginDefaults = { ...pluginDefaults, ...toolRegistry.getDefaultConfig(key) };
+      } catch (error) {
+        logger.warn('[Plugins v1] Tool plugin defaults unavailable for config request', {
+          pluginName: name,
+          toolKey: key,
+          error: toError(error).message,
+        });
       }
     }
+    const effectiveConfig = effectivePluginConfig(name, {
+      pluginDefaults,
+      saved: userConfig?.config as Record<string, unknown> | undefined,
+    });
 
-    // Merge default config with user config
-    const effectiveConfig = {
-      ...defaultConfig,
-      ...(userConfig?.config || {}),
-    };return NextResponse.json({
+    return NextResponse.json({
       pluginName: name,
       pluginTitle: plugin.manifest.title,
       configSchema,

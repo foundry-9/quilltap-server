@@ -631,6 +631,32 @@ describe('Instance Lock Manager', () => {
   // Acquisition over an existing record: whose it is, and who is alive
   // ==========================================================================
 
+  describe('an owner snapshot lost across an HMR boundary (#570)', () => {
+    it('getInstanceLockOwnership adopts the record carrying our PID', () => {
+      const content = createMockLockContent({ pid: process.pid, startedAt: '2026-12-01T10:00:00.000Z' });
+      (mockFs.readFileSync as jest.Mock).mockReturnValue(JSON.stringify(content));
+      globalThis.__quilltapInstanceLockPath = LOCK_PATH;
+      globalThis.__quilltapInstanceLockOwner = undefined;
+
+      expect(instanceLock.getInstanceLockOwnership()).toEqual({ pid: process.pid, startedAt: '2026-12-01T10:00:00.000Z' });
+      expect(globalThis.__quilltapInstanceLockOwner).toMatchObject({ pid: process.pid, startedAt: '2026-12-01T10:00:00.000Z' });
+    });
+
+    it('stays null for a record carrying another PID', () => {
+      const content = createMockLockContent({ pid: process.pid + 1, startedAt: '2026-12-01T10:00:00.000Z' });
+      (mockFs.readFileSync as jest.Mock).mockReturnValue(JSON.stringify(content));
+      globalThis.__quilltapInstanceLockPath = LOCK_PATH;
+
+      expect(instanceLock.getInstanceLockOwnership()).toBeNull();
+      expect(globalThis.__quilltapInstanceLockOwner).toBeUndefined();
+    });
+
+    it('stays null, reading nothing, when no lock is held', () => {
+      expect(instanceLock.getInstanceLockOwnership()).toBeNull();
+      expect(mockFs.readFileSync).not.toHaveBeenCalled();
+    });
+  });
+
   describe('acquisition over an existing record', () => {
     /** The child logger instance-lock.ts logs through, in this test's module registry. */
     const moduleLogger = () =>

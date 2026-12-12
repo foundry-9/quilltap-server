@@ -370,7 +370,8 @@ run_ct4() {
     return
   fi
   n="$(qv "SELECT COUNT(*) AS v FROM chat_messages WHERE chatId='$CHAT' AND systemSender='concierge' AND systemKind='refusal' AND qt_text(content) LIKE '%across the street%' AND createdAt > '$m'")"
-  if [ "$code" = "200" ] && [ "$n" -ge 1 ] 2>/dev/null; then
+  # The generate action answers 201 Created (#636); accept 200 from an older server.
+  if { [ "$code" = "201" ] || [ "$code" = "200" ]; } && [ "$n" -ge 1 ] 2>/dev/null; then
     ok "CT-4: rerouted — the picture was drawn by the uncensored understudy"
   else
     bad "CT-4: refused but not rerouted (HTTP $code) — check Auto-Route and an \"Uncensored-compatible\" image profile"

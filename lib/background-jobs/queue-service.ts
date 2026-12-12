@@ -205,7 +205,6 @@ export interface TitleUpdatePayload {
  * neither (nor the legacy field) asks the job to read both from settings.
  */
 export interface LLMLogCleanupPayload {
-  userId: string;
   /** Days to keep LLM logs; absent or 0 = keep them. */
   llmRetentionDays?: number;
   /** Days to keep Log lines; absent or 0 = keep them. */
@@ -1572,7 +1571,7 @@ const OPERATOR_JOB_ENQUEUERS: {
   [T in OperatorJobType]: (payload: OperatorJobPayload<T>, options?: EnqueueJobOptions) => Promise<string>;
 } = {
   // No payload: the handler reads both retentions from the saved settings.
-  LLM_LOG_CLEANUP: (_payload, options) => enqueueLLMLogCleanup({ userId: SINGLE_USER_ID }, options),
+  LLM_LOG_CLEANUP: (_payload, options) => enqueueLLMLogCleanup({}, options),
   EMBEDDING_REFIT: (payload, options) => enqueueEmbeddingRefit(payload, options),
   EMBEDDING_REINDEX_ALL: (payload, options) => enqueueEmbeddingReindexAll(payload, options),
   EMBEDDING_REAPPLY_PROFILE: (payload, options) => enqueueEmbeddingReapplyProfile(payload, options),

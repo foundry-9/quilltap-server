@@ -88,7 +88,7 @@ export async function runScheduledCleanup(): Promise<{ usersProcessed: number; j
 
     if (llmRetentionDays !== undefined || logRetentionDays !== undefined) {
       const userId = SINGLE_USER_ID;
-      const payload: LLMLogCleanupPayload = { userId };
+      const payload: LLMLogCleanupPayload = {};
       if (llmRetentionDays !== undefined) payload.llmRetentionDays = llmRetentionDays;
       if (logRetentionDays !== undefined) payload.logRetentionDays = logRetentionDays;
       try {
@@ -128,7 +128,7 @@ export async function runScheduledCleanup(): Promise<{ usersProcessed: number; j
 export async function triggerUserCleanup(userId: string, retentionDayOverride?: number): Promise<string> {
   moduleLogger.info('Triggering manual cleanup for user', { userId, retentionDayOverride });
 
-  const payload: LLMLogCleanupPayload = { userId };
+  const payload: LLMLogCleanupPayload = {};
   if (retentionDayOverride !== undefined) {
     payload.llmRetentionDays = retentionDayOverride;
     payload.logRetentionDays = retentionDayOverride;

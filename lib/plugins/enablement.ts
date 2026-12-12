@@ -8,10 +8,10 @@
  *
  * The only reader of that choice is `applyStoredPluginEnablement`, at plugin
  * load, through a read that throws on failure. It is written through
- * `persistPluginEnablement`, from the toggle route and from a `.qtap` import
- * that switches a plugin off, and also, directly, by backup restore
- * (`lib/backup/restore/restore.ts`, which restores the backup's value; issue
- * #609). Before these existed the switch only changed the in-memory registry
+ * `persistPluginEnablement`, from the toggle route, from a `.qtap` import
+ * that switches a plugin off, and from backup restore
+ * (`lib/backup/restore/restore.ts`, which restores the backup's value, on or
+ * off, then reloads the plugins once; #609). Before these existed the switch only changed the in-memory registry
  * and reset on every restart (issue #369).
  *
  * The choices are read only from an unlocked, migrated database:

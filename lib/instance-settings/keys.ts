@@ -296,7 +296,9 @@ export const INSTANCE_SETTING_KEYS: Readonly<Record<InstanceSettingKey, Instance
   // --- setting ---
   memoryExtractionLimits: setting(MemoryExtractionLimitsSchema, MemoryExtractionLimitsSchema.parse({})),
   memoryRecall: setting(MemoryRecallSettingsSchema, MemoryRecallSettingsSchema.parse({})),
-  memoryConsolidation: setting(MemoryConsolidationSettingsSchema, MemoryConsolidationSettingsSchema.parse({})),
+  memoryConsolidation: setting(MemoryConsolidationSettingsSchema, MemoryConsolidationSettingsSchema.parse({}), [
+    { path: 'connectionProfileId', kind: 'connectionProfile' },
+  ]),
   memoryExtractionMode: setting(MemoryExtractionModeSettingsSchema, MemoryExtractionModeSettingsSchema.parse({})),
   memoryMaintenance: setting(MemoryMaintenanceSettingsSchema, MemoryMaintenanceSettingsSchema.parse({}), [
     { path: 'perCharacterCapOverrides', kind: 'character', mapKeys: true },

@@ -900,6 +900,28 @@ export const ChatParticipantBaseSchema = z.object({
 
 export type ChatParticipantBase = z.infer<typeof ChatParticipantBaseSchema>;
 
+/**
+ * True when the human is driving this seat right now — either because they own
+ * it (`controlledBy === 'user'`) or because they are impersonating it this
+ * session (its id is in `impersonatingParticipantIds`).
+ *
+ * Impersonation is an OVERLAY on top of ownership (Bug 44): the seat's durable
+ * `controlledBy` column is left untouched, so any reader that means "who is
+ * typing right now / who does NOT get an LLM turn / whose voice a typed message
+ * carries" must consult this helper rather than the bare column. Readers that
+ * mean "who OWNS this seat" (the stable user seat, `isAllLLM`, the identity
+ * stacks) deliberately keep reading `controlledBy` — that stability is what
+ * keeps the seat from moving mid-conversation.
+ */
+export function isUserDrivenSeat(
+  participant: Pick<ChatParticipantBase, 'id' | 'controlledBy'>,
+  impersonatingParticipantIds?: readonly string[] | null
+): boolean {
+  if (participant.controlledBy === 'user') return true;
+  return Array.isArray(impersonatingParticipantIds)
+    && impersonatingParticipantIds.includes(participant.id);
+}
+
 /** The same schema as `ChatParticipantBaseSchema`; both names are imported widely. */
 export const ChatParticipantSchema = ChatParticipantBaseSchema;
 

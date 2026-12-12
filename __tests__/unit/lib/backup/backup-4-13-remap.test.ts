@@ -209,6 +209,20 @@ describe('Calliope in a new-account restore', () => {
     expect(setting('brahmaConsole').inlineConnectionProfileId).toBe(mapping[OUTFIT_PROFILE_ID])
   })
 
+  it("the memory consolidation profile follows the profile's new id too (#590)", () => {
+    const data = withCalliope()
+    data.instanceSettings = [
+      ...(data.instanceSettings ?? []),
+      { key: 'memoryConsolidation', value: JSON.stringify({ enabled: true, connectionProfileId: PROFILE_ID }) },
+    ] as unknown as BackupData['instanceSettings']
+    const remapper = new UuidRemapper()
+    const result = remapBackupData(data, remapper)
+    const row = result.instanceSettings!.find((r) => r.key === 'memoryConsolidation')!
+    const value = JSON.parse(instanceSettingValueRemapper(remapper)(row.key, row.value))
+    expect(value).toEqual({ enabled: true, connectionProfileId: remapper.getMapping()[PROFILE_ID] })
+    expect(value.connectionProfileId).not.toBe(PROFILE_ID)
+  })
+
   it('a conversation keeps its type and its draft, which is a folder name, not a row id', () => {
     const result = remapBackupData(withCalliope(), new UuidRemapper())
     expect(result.chats[0]).toMatchObject({ chatType: 'calliope', themeDraftId: 'rains' })

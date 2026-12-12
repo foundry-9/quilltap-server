@@ -12,7 +12,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { getInstalledPlugins, installPlugin, recoverInterruptedPluginInstalls } from '@/lib/plugins/installer';
+import { getInstalledPlugins, installPlugin, recoverInterruptedPluginInstalls, uninstallPlugin } from '@/lib/plugins/installer';
 
 jest.mock('@/lib/logger', () => {
   const makeLogger = (): Record<string, unknown> => ({
@@ -509,6 +509,42 @@ describe('staged plugin install (#477)', () => {
 
       expect(result).toMatchObject({ success: true, unchanged: true, version: '1.2.0-beta.1' });
       expect(installPackageFromRegistry).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('an uninstall during an install (#608)', () => {
+    it('waits for the install to settle before it touches the plugin folder', async () => {
+      packumentLists('1.1.0', { '1.1.0': GOOD_STAMP });
+      let releaseDownload!: () => void;
+      const downloadHeld = new Promise<void>((resolve) => { releaseDownload = resolve; });
+      let downloadStarted!: () => void;
+      const started = new Promise<void>((resolve) => { downloadStarted = resolve; });
+      jest.mocked(installPackageFromRegistry).mockImplementation(async (_name: string, targetDir: string) => {
+        downloadStarted();
+        await downloadHeld;
+        writePackage(targetDir, '1.1.0');
+        return { success: true, version: '1.1.0' };
+      });
+
+      const order: string[] = [];
+      const install = installPlugin(PKG).then((r) => { order.push('install settled'); return r; });
+      await started;
+      const uninstall = uninstallPlugin(PKG).then((r) => { order.push('uninstall settled'); return r; });
+
+      // Let the uninstall run as far as it can: it must not have removed anything.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(order).toEqual([]);
+      expect(installedVersion(npmDir)).toBe('1.0.0');
+
+      releaseDownload();
+      const [installed, uninstalled] = await Promise.all([install, uninstall]);
+
+      expect(installed.success).toBe(true);
+      expect(uninstalled).toEqual({ success: true });
+      expect(order).toEqual(['install settled', 'uninstall settled']);
+      // The uninstall ran after the install's swap, so nothing is left behind.
+      expect(fs.existsSync(path.join(npmDir, PKG))).toBe(false);
+      expect(fs.existsSync(path.join(npmDir, '.previous', PKG))).toBe(false);
     });
   });
 

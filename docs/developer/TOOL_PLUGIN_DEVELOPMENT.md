@@ -132,7 +132,7 @@ It bundles `src/index.ts` to `index.js` (CommonJS, Node 20) with `HOST_PROVIDED_
 | `formatResults(result)` | yes | Turn a `ToolExecutionResult` into the text the model reads |
 | `getToolEffects(config)` | declare it | Each tool's effect (see below) |
 | `isConfigured(config)` | no | Gate: the tool is not offered until it returns true |
-| `getDefaultConfig()` | no | Defaults, used when the user has saved no configuration |
+| `getDefaultConfig()` | no | Defaults, laid over the manifest's `configSchema` defaults and under the saved configuration |
 | `onConfigurationChange(config)` | no | Called when the user saves new configuration |
 | `getToolHierarchy(config)` | no | Groups tools by source in the UI (MCP uses it per server) |
 | `icon` | no | `PluginIconData`, SVG data |
@@ -208,8 +208,10 @@ A field has `key` (starts lower-case, letters and digits), `label`, `type` (`tex
 Three code hooks go with it:
 
 - `isConfigured(config)` returns false until the plugin can work. A plugin with `isConfigured` is not offered to the model while it returns false. Curl returns false until at least one URL pattern is saved.
-- `getDefaultConfig()` supplies values when the user has saved nothing.
+- `getDefaultConfig()` supplies defaults in code.
 - `onConfigurationChange(config)` lets a plugin that holds state (connections) rebuild it.
+
+A tool is called with three layers, later over earlier: each `configSchema` field's `default`, then `getDefaultConfig()`, then what the user saved. The settings form shows the same merged values (`effectivePluginConfig`, `lib/plugins/effective-config.ts`).
 
 The configuration is saved under the plugin's package name (the manifest's `name`, scope included) and found under that name when a tool runs, whatever `metadata.toolName` and the tool names are: `qtap-plugin-word-count` with the kit's `word_count` gets its saved values.
 

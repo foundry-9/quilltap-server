@@ -296,12 +296,15 @@ function getUniqueProviders(profiles: ConnectionProfile[]): Provider[] {
 
 /**
  * Fetch pricing for an OpenRouter profile with its own key: the same request
- * as the public catalog, carrying the key. Empty on any failure.
+ * as the public catalog, carrying the key. Empty on any failure, and then
+ * `onFailure` is called so the caller can retry sooner than the usual cache
+ * lifetime (#539).
  */
-async function fetchOpenRouterPricing(apiKey: string): Promise<ModelPricing[]> {
+async function fetchOpenRouterPricing(apiKey: string, onFailure?: () => void): Promise<ModelPricing[]> {
   try {
     return sortByCost(await requestOpenRouterModels(apiKey))
   } catch (error) {
+    onFailure?.()
     logger.error('Failed to fetch OpenRouter pricing', { context: 'fetchOpenRouterPricing' }, toError(error))
     return []
   }
@@ -376,8 +379,8 @@ async function fetchProviderCatalogPricing(
 
 /**
  * Fetch pricing data for a specific provider. `onCatalogFailure` is called
- * when the provider's live catalog could not be read, so the caller can retry
- * sooner than the usual cache lifetime.
+ * when the provider's live catalog (or OpenRouter's keyed model list) could
+ * not be read, so the caller can retry sooner than the usual cache lifetime.
  */
 async function fetchProviderPricing(
   provider: Provider,
@@ -388,7 +391,7 @@ async function fetchProviderPricing(
   if (provider === 'OPENROUTER') {
     const creds = await getApiKeyForProvider(provider, profiles)
     if (creds?.apiKey) {
-      return fetchOpenRouterPricing(creds.apiKey)
+      return fetchOpenRouterPricing(creds.apiKey, onCatalogFailure)
     }
     return []
   }

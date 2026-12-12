@@ -21,6 +21,7 @@ import { getErrorMessage } from '@/lib/error-utils';
 import { toolEffectSpecFromDeclaration, type ToolEffectSpec } from '@/lib/tools/effect-types';
 import { isReservedToolName } from '@/lib/constants/reserved-tool-names';
 import { AbstractMapRegistry } from './abstract-map-registry';
+import { effectivePluginConfig } from './effective-config';
 import type { BaseRegistryState } from './base-registry';
 
 // ============================================================================
@@ -154,28 +155,44 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
   }
 
   /**
-   * The configuration a tool plugin is called with: its own saved settings
-   * from `configs`, or its own defaults (`getDefaultConfig`) when none are
-   * saved. Never another plugin's: saved settings can hold tokens and
-   * addresses. Every registry path that calls into a plugin with a
-   * configuration resolves it here.
+   * The configuration a tool plugin is called with: the defaults its
+   * manifest's `configSchema` declares, overlaid by its own defaults
+   * (`getDefaultConfig`), overlaid by its own saved settings from `configs`
+   * (`effectivePluginConfig`, the same answer the settings form's
+   * `get-config` shows; #602). Never another plugin's: saved settings can
+   * hold tokens and addresses. Every registry path that calls into a plugin
+   * with a configuration resolves it here.
    *
    * @param name The registry key (`metadata.toolName`)
    * @param configs Registry key → saved settings, as `loadSavedToolConfigs`
    *   (`lib/plugins/tool-configs.ts`) returns it
    */
   configFor(name: string, configs: ReadonlyMap<string, Record<string, unknown>>): Record<string, unknown> {
-    const saved = configs.get(name);
-    if (saved) return saved;
+    let pluginDefaults: Record<string, unknown> = {};
     try {
-      return this.getDefaultConfig(name);
+      pluginDefaults = this.getDefaultConfig(name);
     } catch (error) {
-      this.registryLogger.warn('Tool plugin defaults unavailable; it is called with an empty configuration', {
+      this.registryLogger.warn('Tool plugin defaults unavailable; it is called without them', {
         plugin: name,
         error: getErrorMessage(error),
       });
-      return {};
     }
+    return effectivePluginConfig(this.getOwningPluginName(name), {
+      pluginDefaults,
+      saved: configs.get(name),
+    });
+  }
+
+  /**
+   * The registry keys of the tool plugins a plugin (by manifest name) owns;
+   * the inverse of {@link getOwningPluginName}.
+   */
+  getToolKeysOwnedBy(pluginName: string): string[] {
+    const keys: string[] = [];
+    for (const [key, owner] of this.state.owners ?? new Map<string, string>()) {
+      if (owner === pluginName) keys.push(key);
+    }
+    return keys;
   }
 
   /**

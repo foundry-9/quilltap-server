@@ -27,7 +27,7 @@ const logger = createServiceLogger('ToolConfigs');
  * key (`metadata.toolName`). A plugin with nothing saved (no row, or only its
  * on/off switch's empty row), or whose owner the registry does not know, is
  * absent. Hand the map to the registry, which gives each plugin only its own
- * entry, or its own defaults (`toolRegistry.configFor`). Throws when the configurations cannot be
+ * entry over its defaults (`toolRegistry.configFor`). Throws when the configurations cannot be
  * read; each caller decides what a failed read means.
  */
 export async function loadSavedToolConfigs(): Promise<Map<string, Record<string, unknown>>> {
@@ -44,7 +44,7 @@ export async function loadSavedToolConfigs(): Promise<Map<string, Record<string,
     }
     const config = byPlugin.get(owner);
     // A row with no settings is only the plugin's on/off switch: nothing is
-    // saved, so the plugin gets its own defaults (`toolRegistry.configFor`).
+    // saved, so the plugin gets its defaults alone (`toolRegistry.configFor`).
     if (config && Object.keys(config).length > 0) configs.set(key, config);
   }
 

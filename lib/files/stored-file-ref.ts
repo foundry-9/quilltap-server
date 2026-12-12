@@ -206,6 +206,47 @@ export async function findFileRowForId(
 }
 
 /**
+ * {@link findFileRowForId} for many ids at once (a cascade delete's
+ * attachments): one read for the rows by id or recorded link, then the alias
+ * of each id still unmatched. The map is keyed by the id asked for; ids that
+ * name no row are absent. Two ids may map to one row.
+ */
+export async function findFileRowsForIds(
+  ids: readonly string[],
+  repos: Pick<RepositoryContainer, 'files' | 'docMountLinkAliases'>,
+): Promise<Map<string, FileEntry>> {
+  const out = new Map<string, FileEntry>();
+  const unique = Array.from(new Set(ids.filter(Boolean)));
+  if (unique.length === 0) return out;
+
+  for (const row of await repos.files.findByIdsOrMountLinkIds(unique)) {
+    if (unique.includes(row.id)) out.set(row.id, row);
+    if (row.mountLinkId && unique.includes(row.mountLinkId)) out.set(row.mountLinkId, row);
+  }
+
+  const viaAlias = new Map<string, string>();
+  for (const id of unique) {
+    if (out.has(id)) continue;
+    for (const legacyFileId of await repos.docMountLinkAliases.findLegacyFileIdsByLinkId(id)) {
+      viaAlias.set(legacyFileId, id);
+    }
+  }
+  if (viaAlias.size > 0) {
+    for (const row of await repos.files.findByIdsOrMountLinkIds(Array.from(viaAlias.keys()))) {
+      const askedFor = viaAlias.get(row.id) ?? (row.mountLinkId ? viaAlias.get(row.mountLinkId) : undefined);
+      if (askedFor && !out.has(askedFor)) out.set(askedFor, row);
+    }
+  }
+  logger.debug('File rows found for ids in a batch', {
+    context: LOG_CONTEXT,
+    requested: unique.length,
+    found: out.size,
+    throughAlias: viaAlias.size,
+  });
+  return out;
+}
+
+/**
  * {@link resolveStoredFile} for many ids at once (a chat list's avatars and
  * backdrops): one read for the links. Ids that name nothing are absent from
  * the map.

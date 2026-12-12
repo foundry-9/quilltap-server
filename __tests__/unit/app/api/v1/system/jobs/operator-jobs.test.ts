@@ -40,6 +40,7 @@ jest.mock('@/lib/background-jobs', () => {
 jest.mock('@/lib/realtime/bus', () => ({ publishRealtime: jest.fn() }));
 
 import { OPERATOR_JOB_TYPES } from '@/lib/schemas/job.types';
+import { laneForJob, priorityForLane } from '@/lib/background-jobs/job-lanes';
 
 const { POST } = require('@/app/api/v1/system/jobs/route');
 const factory = require('@/lib/repositories/factory');
@@ -47,7 +48,7 @@ const factory = require('@/lib/repositories/factory');
 const PROFILE_ID = '3f1c2a4e-8b7d-4c6e-9a1f-2b3c4d5e6f70';
 const CHAT_ID = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
 
-let created: Array<{ type: string; payload: Record<string, unknown> }>;
+let created: Array<{ type: string; payload: Record<string, unknown>; priority?: number }>;
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -55,8 +56,8 @@ beforeEach(() => {
   const repos = {
     users: { findById: jest.fn(async (id: string) => ({ id })) },
     backgroundJobs: {
-      create: jest.fn(async (row: { type: string; payload: Record<string, unknown> }) => {
-        created.push({ type: row.type, payload: row.payload });
+      create: jest.fn(async (row: { type: string; payload: Record<string, unknown>; priority?: number }) => {
+        created.push({ type: row.type, payload: row.payload, priority: row.priority });
         return { id: `job-${created.length}`, ...row };
       }),
       findAbsorbers: jest.fn(async () => []),
@@ -99,7 +100,7 @@ describe('POST /api/v1/system/jobs', () => {
     const res = await post({ type: 'EMBEDDING_REINDEX_ALL', payload: { profileId: PROFILE_ID, scope: 'mismatched-dim' } });
 
     expect(res.status).toBe(201);
-    expect(created).toEqual([
+    expect(created.map(({ type, payload }) => ({ type, payload }))).toEqual([
       { type: 'EMBEDDING_REINDEX_ALL', payload: { profileId: PROFILE_ID, scope: 'mismatched-dim' } },
     ]);
   });
@@ -117,6 +118,21 @@ describe('POST /api/v1/system/jobs', () => {
     expect(created[0].payload).not.toHaveProperty('llmRetentionDays');
     expect(created[0].payload).not.toHaveProperty('logRetentionDays');
     expect(created[0].payload).not.toHaveProperty('retentionDays');
+    // #612: the payload carries no owner; the handler never read one.
+    expect(created[0].payload).not.toHaveProperty('userId');
+  });
+
+  it('refuses a lane in the body, so a job cannot be put ahead of a chat turn (#612)', async () => {
+    const res = await post({ type: 'EMBEDDING_REINDEX_ALL', payload: { profileId: PROFILE_ID }, lane: 'foreground' });
+    expect(res.status).toBe(400);
+    expect(created).toEqual([]);
+  });
+
+  it("runs a listed type in its own lane (#612)", async () => {
+    const res = await post({ type: 'EMBEDDING_REINDEX_ALL', payload: { profileId: PROFILE_ID } });
+    expect(res.status).toBe(201);
+    expect(created[0].priority).toBe(priorityForLane(laneForJob('EMBEDDING_REINDEX_ALL', { profileId: PROFILE_ID })));
+    expect(priorityForLane('foreground')).not.toBe(created[0].priority);
   });
 
   it.each([

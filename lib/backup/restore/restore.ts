@@ -13,6 +13,8 @@ import fs from 'fs';
 import path from 'path';
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
+import { persistPluginEnablement } from '@/lib/plugins/enablement';
+import { reloadPlugins } from '@/lib/plugins/loader';
 import { writeLibraryFileBytes } from '@/lib/file-storage/library-file-writer';
 import { settleRestoredFileReferences, type RestoredFileRowId } from './stored-file-map';
 import { stripScenarioSeededSummary } from '@/lib/chat/scenario-seeded-summary';
@@ -478,13 +480,19 @@ export async function restore(
 
     // 15. Plugin Configs
     let pluginConfigsRestored = 0;
+    let pluginChoicesRestored = 0;
     for (const config of data.pluginConfigs || []) {
       try {
         const { id, createdAt, updatedAt, _redactedKeys, ...configData } = config;
+        // The on/off choice goes through its one writer, on as well as off:
+        // without it a plugin the user had switched off silently came back
+        // on after a restore (#609). The plugins are reloaded once below.
+        if (typeof configData.enabled === 'boolean') {
+          await persistPluginEnablement(configData.pluginName, configData.enabled);
+          pluginChoicesRestored++;
+        }
         // Use upsert to merge with existing configs or create new ones.
-        // `enabled` rides along: without it a plugin the user had switched
-        // off silently came back on after a restore.
-        await globalRepos.pluginConfigs.upsertForPlugin(configData.pluginName, configData.config as Record<string, unknown>, configData.enabled);
+        await globalRepos.pluginConfigs.upsertForPlugin(configData.pluginName, configData.config as Record<string, unknown>);
         pluginConfigsRestored++;
         const redacted = _redactedKeys ?? [];
         if (redacted.length > 0) {
@@ -498,6 +506,21 @@ export async function restore(
       } catch (error) {
         warnings.push(`Failed to restore plugin config for "${config.pluginName}": ${getErrorMessage(error)}`);
         moduleLogger.warn('Failed to restore plugin config', { pluginName: config.pluginName, error });
+      }
+    }
+
+    // 15a. Reload the plugins once, so the restored on/off choices take
+    // effect without a restart, as the switch in Settings does (#609).
+    if (pluginChoicesRestored > 0) {
+      moduleLogger.debug('Reloading plugins after restoring their on/off choices', { pluginChoicesRestored });
+      try {
+        await reloadPlugins();
+      } catch (error) {
+        // The choices are saved; they take effect at the next reload or restart.
+        moduleLogger.warn('Could not reload the plugins after restoring their on/off choices', {
+          error: getErrorMessage(error),
+        });
+        warnings.push('Plugin on/off choices were restored but could not be applied at once; they take effect after a restart.');
       }
     }
 

@@ -8,6 +8,7 @@ import { canGenerateThumbnail, cleanupThumbnails } from '@/lib/files/thumbnail-u
 import { badRequest, notFound, serverError, successResponse } from '@/lib/api/responses';
 import type { FileDeletedResponse } from '@/lib/api/contract/responses/files';
 import { dissociateFileFromAll } from '../shared';
+import { findFileRowForId } from '@/lib/files/stored-file-ref';
 import { getErrorMessage, toError } from '@/lib/error-utils';
 
 export async function handleDeleteFile(
@@ -16,9 +17,11 @@ export async function handleDeleteFile(
   fileId: string
 ): Promise<NextResponse> {
   try {
-    // The row describing the file: by its own id, or by the link id a
-    // reference holds from 4.17. From here on the row's id is what is used.
-    const fileEntry = await ctx.repos.files.findByIdOrMountLinkId(fileId);
+    // The row describing the file: by its own id, by the link id a
+    // reference holds from 4.17, or (a row written before then, which records
+    // no link) through that link's alias (#599). From here on the row's id is
+    // what is used.
+    const fileEntry = await findFileRowForId(fileId, ctx.repos);
     if (!fileEntry) {
       return notFound('File');
     }
@@ -55,7 +58,7 @@ export async function handleDeleteFile(
 
     if (!force && !dissociate && fileEntry.linkedTo.length > 0) {
       const associations = await getFileAssociations(
-        fileEntry.mountLinkId ? [fileId, fileEntry.mountLinkId] : fileId,
+        Array.from(new Set([fileId, requestedId, ...(fileEntry.mountLinkId ? [fileEntry.mountLinkId] : [])])),
         fileEntry.linkedTo,
         ctx.repos,
       );

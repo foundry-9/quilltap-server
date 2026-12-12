@@ -175,7 +175,6 @@ describe('LLM log cleanup scheduler', () => {
 
     expect(enqueueLLMLogCleanup).toHaveBeenCalledTimes(1);
     expect(enqueueLLMLogCleanup).toHaveBeenCalledWith({
-      userId: SINGLE_USER_ID,
       llmRetentionDays: 90,
     });
     expect(result).toEqual({ usersProcessed: 1, jobsEnqueued: 1 });
@@ -194,7 +193,6 @@ describe('LLM log cleanup scheduler', () => {
 
     expect(enqueueLLMLogCleanup).toHaveBeenCalledTimes(1);
     expect(enqueueLLMLogCleanup).toHaveBeenCalledWith({
-      userId: SINGLE_USER_ID,
       llmRetentionDays: 90,
     });
   });
@@ -215,7 +213,6 @@ describe('LLM log cleanup scheduler', () => {
     // The default retention (30 days), not the legacy row's 5, for the instance user.
     expect(enqueueLLMLogCleanup).toHaveBeenCalledTimes(1);
     expect(enqueueLLMLogCleanup).toHaveBeenCalledWith({
-      userId: SINGLE_USER_ID,
       llmRetentionDays: 30,
     });
     expect(result).toEqual({ usersProcessed: 1, jobsEnqueued: 1 });

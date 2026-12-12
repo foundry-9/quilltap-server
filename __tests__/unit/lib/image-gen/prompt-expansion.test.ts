@@ -161,6 +161,38 @@ describe('image prompt expansion utilities', () => {
     expect(resolved[0].descriptions?.[0].shortPrompt).toBe('short desc')
   })
 
+  describe('{{user}} for an impersonated caller (#633)', () => {
+    // Both seats belong to the model by the column; the human is speaking as
+    // participant-1 through the impersonation overlay.
+    const allLlmChat = {
+      ...mockChat,
+      participants: mockChat.participants.map(p => ({ ...p, controlledBy: 'llm' })),
+      impersonatingParticipantIds: ['participant-1'],
+    }
+
+    it('resolves to a seat the model is still playing', async () => {
+      mockRepos.chats.findById.mockResolvedValue(allLlmChat)
+
+      const resolved = await resolvePlaceholders([{ placeholder: '{{user}}', name: 'user' }], mockChat.id, 'participant-1')
+
+      expect(resolved[0].entityId).toBe(mockCharacter.id)
+    })
+
+    it('resolves to the impersonated seat when the model-played seat asks', async () => {
+      mockRepos.chats.findById.mockResolvedValue(allLlmChat)
+
+      const resolved = await resolvePlaceholders([{ placeholder: '{{user}}', name: 'user' }], mockChat.id, 'participant-2')
+
+      expect(resolved[0].entityId).toBe(mockUserCharacter.id)
+    })
+
+    it('still resolves to the model seat for a caller who owns their seat', async () => {
+      const resolved = await resolvePlaceholders([{ placeholder: '{{user}}', name: 'user' }], mockChat.id, 'participant-1')
+
+      expect(resolved[0].entityId).toBe(mockCharacter.id)
+    })
+  })
+
   describe('{{me}} with no caller (#591)', () => {
     // An LLM seat first and the user's seat second, so the fallback and the
     // user's own character are different people.

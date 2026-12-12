@@ -134,7 +134,6 @@ describe('the Log keeps its own retention', () => {
 
     expect(enqueueLLMLogCleanup).toHaveBeenCalledTimes(1)
     expect(enqueueLLMLogCleanup).toHaveBeenCalledWith({
-      userId: SINGLE_USER_ID,
       logRetentionDays: 7,
     })
     expect(result).toEqual({ usersProcessed: 1, jobsEnqueued: 1 })

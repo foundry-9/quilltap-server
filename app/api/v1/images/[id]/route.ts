@@ -13,7 +13,7 @@ import { dispatchAction } from '@/lib/api/middleware/actions';
 import { getFilePath } from '@/lib/api/middleware/file-path';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import { logger } from '@/lib/logger';
-import { successResponse, notFound, badRequest, serverError, forbidden } from '@/lib/api/responses';
+import { successResponse, notFound, badRequest, serverError, forbidden, errorResponse } from '@/lib/api/responses';
 import { getPhotoLinkSummaryBySha256 } from '@/lib/photos/photo-link-summary';
 import { API } from '@/lib/api/contract';
 import { addTagSchema, removeTagSchema } from '@/lib/api/contract/schemas/images';
@@ -88,7 +88,7 @@ function referenceIdsOf(image: FileEntry, resolved: ResolvedStoredFile | null): 
 // GET Handler
 // ============================================================================
 
-export const GET = createContextParamsHandler<{ id: string }>(async (req, { user, repos }, { id }) => {
+export const GET = createContextParamsHandler<{ id: string }>(async (_req, { user, repos }, { id }) => {
   try {
     const { resolved, image } = await lookUpImage(id, repos);
 
@@ -175,7 +175,7 @@ export const GET = createContextParamsHandler<{ id: string }>(async (req, { user
       },
     });
   } catch (error) {
-    logger.error('[Images v1] Error fetching image', { imageId: (req as any).params?.id }, toError(error));
+    logger.error('[Images v1] Error fetching image', { imageId: id }, toError(error));
     return serverError('Failed to fetch image');
   }
 });
@@ -185,29 +185,26 @@ export const GET = createContextParamsHandler<{ id: string }>(async (req, { user
 // ============================================================================
 
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
-export const DELETE = createContextParamsHandler<{ id: string }>(async (req, { user, repos }, { id }) => {
+export const DELETE = createContextParamsHandler<{ id: string }>(async (_req, { repos }, { id }) => {
   try {
     // Check if image exists
     const { resolved, image } = await lookUpImage(id, repos);
 
     if (!image) {
-      // An album picture is a doc_mount_file_links row with no FileEntry; the
-      // image viewer is handed its link id (#260). Answer with its albums.
+      // An album picture is a doc_mount_file_links row with no FileEntry.
+      // This route deletes `files` rows only, so it refuses and names the
+      // album routes that remove the picture, rather than answering 200 and
+      // deleting nothing (#597).
       const link = resolved?.link ?? null;
       if (link && (link.originalMimeType ?? '').startsWith('image/')) {
         const allCharacters = await repos.characters.findAll();
         const characterGalleryLinks = await characterGalleryLinksFor(link.sha256, allCharacters, repos);
-        logger.debug('[Images v1] Resolved an album link id', { linkId: link.id, albums: characterGalleryLinks.length });
-        return successResponse({
-          data: {
-            id: link.id,
-            linkId: link.id,
-            userId: user.id,
-            filename: link.originalFileName ?? link.fileName,
-            mimeType: link.originalMimeType,
-            characterGalleryLinks,
-          },
-        });
+        logger.debug('[Images v1] Refused to delete an album link id', { linkId: link.id, albums: characterGalleryLinks.length });
+        return errorResponse(
+          'This picture lives in a character\'s photo album. Remove it with DELETE /api/v1/characters/[id]/photos/[linkId].',
+          409,
+          { code: 'ALBUM_PICTURE', details: { linkId: link.id, characterGalleryLinks } },
+        );
       }
       return notFound('Image');
     }
@@ -305,7 +302,7 @@ export const DELETE = createContextParamsHandler<{ id: string }>(async (req, { u
 
     return successResponse({ success: true });
   } catch (error) {
-    logger.error('[Images v1] Error deleting image', { imageId: (req as any).params?.id }, toError(error));
+    logger.error('[Images v1] Error deleting image', { imageId: id }, toError(error));
     return serverError('Failed to delete image');
   }
 });

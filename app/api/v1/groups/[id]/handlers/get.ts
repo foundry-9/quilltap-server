@@ -3,6 +3,9 @@
  *
  * GET /api/v1/groups/[id] - Get group details
  * GET /api/v1/groups/[id]?action=members - List member characters
+ * GET /api/v1/groups/[id]?action=get-state - Get the group's state
+ *
+ * The registry entry, `lib/api/contract/resources/groups.ts`, declares them.
  */
 
 import { NextRequest, NextResponse } from 'next/server';

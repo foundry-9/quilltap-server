@@ -11,7 +11,7 @@ import { cancelHeldAvatarRefreshes } from '@/lib/background-jobs/queue-service'
 import { fileStorageManager } from '@/lib/file-storage/manager'
 import { retireMemories } from '@/lib/memory/retire'
 import { memoryIndex } from '@/lib/memory/index-store'
-import { findFileRowForId, resolveStoredFile } from '@/lib/files/stored-file-ref'
+import { findFileRowForId, findFileRowsForIds, resolveStoredFile } from '@/lib/files/stored-file-ref'
 import { removeFromCharacterGallery } from '@/lib/photos/character-gallery-service'
 import type { ChatMetadata, FileEntry } from '@/lib/schemas/types'
 import { toError } from '@/lib/error-utils'
@@ -226,8 +226,20 @@ export async function findExclusiveImagesForChats(
   }
 
   // Fetch all images in batch. An attachment holds a link id (or, written
-  // before 4.17, the row's own id); either finds the row.
-  const images = await repos.files.findByIdsOrMountLinkIds(Array.from(imageIdsInChats))
+  // before 4.17, the row's own id); either finds the row, and so does the
+  // link of a row that records none, through its alias (#599).
+  const rowsByAttachmentId = await findFileRowsForIds(Array.from(imageIdsInChats), repos)
+  const images: FileEntry[] = []
+  const attachmentIdsByRow = new Map<string, string[]>()
+  for (const [attachmentId, row] of rowsByAttachmentId) {
+    const seen = attachmentIdsByRow.get(row.id)
+    if (seen) {
+      seen.push(attachmentId)
+    } else {
+      attachmentIdsByRow.set(row.id, [attachmentId])
+      images.push(row)
+    }
+  }
 
   for (const image of images) {
     // Check if image is linked to other entities (not being deleted)
@@ -238,7 +250,11 @@ export async function findExclusiveImagesForChats(
 
     // Use targeted queries to check if used as character default or override,
     // under either id a reference to it may hold.
-    const refIds = image.mountLinkId ? [image.id, image.mountLinkId] : [image.id]
+    const refIds = Array.from(new Set([
+      image.id,
+      ...(image.mountLinkId ? [image.mountLinkId] : []),
+      ...(attachmentIdsByRow.get(image.id) ?? []),
+    ]))
     const users = await Promise.all(refIds.flatMap(refId => [
       repos.characters.findByDefaultImageId(refId),
       repos.characters.findByAvatarOverrideImageId(refId),

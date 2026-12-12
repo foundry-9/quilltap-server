@@ -13,6 +13,7 @@ import type { ResolvedCharacterAppearance } from '@/lib/image-gen/appearance-res
 import { loadOutwardCast, outwardOf, ROOM_VIEWER, type OutwardCast, type OutwardCharacter } from '@/lib/characters/outward';
 import type { DepictedFigure } from '@/lib/image-gen/depicted-figure';
 import { logger } from '@/lib/logger';
+import { isUserDrivenSeat } from '@/lib/schemas/chat.types';
 import { imagePromptTargetLength } from '@/lib/image-gen/prompt-length';
 
 /**
@@ -156,30 +157,34 @@ export async function resolvePlaceholders(
       let figure: DepictedFigure | null = null;
 
       if (chat) {
-        // Find the "other" participant - the one with different controlledBy or the user-controlled one
-        // After migration, all participants are CHARACTER type with controlledBy: 'llm' or 'user'
+        // The "other" side from the caller's. Which side a seat is on is who
+        // drives it now: the column, or the impersonation overlay
+        // (`isUserDrivenSeat`), so an impersonated caller is on the user's
+        // side and `{{user}}` is a seat the model plays (#633).
+        const impersonating = chat.impersonatingParticipantIds;
+        const userDriven = (p: (typeof chat.participants)[number]) => isUserDrivenSeat(p, impersonating);
         let otherParticipant = null;
 
         if (callingParticipantId) {
           const callerParticipant = chat.participants.find(p => p.id === callingParticipantId);
           if (callerParticipant) {
-            // If caller is LLM-controlled, find user-controlled participant
-            // If caller is user-controlled, find LLM-controlled participant
-            const callerIsUserControlled = callerParticipant.controlledBy === 'user';
+            const callerIsUserDriven = userDriven(callerParticipant);
             otherParticipant = chat.participants.find(p =>
-              p.id !== callingParticipantId &&
-              (callerIsUserControlled
-                ? (p.controlledBy === 'llm' || p.controlledBy === undefined)
-                : p.controlledBy === 'user')
+              p.id !== callingParticipantId && userDriven(p) !== callerIsUserDriven
             );
+            logger.debug('[PromptExpansion] {{user}} resolved against the caller\'s side', {
+              context: 'image-gen.prompt-expansion',
+              chatId,
+              callingParticipantId,
+              callerIsUserDriven,
+              participantId: otherParticipant?.id ?? null,
+            });
           }
         }
 
-        // If no caller specified, find the first user-controlled participant
+        // If no caller specified, find the first user-driven participant
         if (!otherParticipant) {
-          otherParticipant = chat.participants.find(p =>
-            p.controlledBy === 'user'
-          );
+          otherParticipant = chat.participants.find(userDriven);
         }
 
         figure = seatFigure(otherParticipant?.id);

@@ -12,7 +12,10 @@
  * POST /api/v1/characters/[id]?action=refresh-archive - Re-render and re-embed all conversations
  * POST /api/v1/characters/[id]?action=rename - Bulk rename/replace across character data, memories, and chats
  * POST /api/v1/characters/[id]?action=archive - Pack the character into an encrypted bundle and prune the vault
- * POST /api/v1/characters/[id]?action=rehydrate - Bring an archived character back (refuses until WP B4)
+ * POST /api/v1/characters/[id]?action=rehydrate - Bring an archived character back from its bundle
+ *
+ * The full, current list of actions is the registry entry,
+ * `lib/api/contract/resources/characters.ts`.
  */
 
 import { readdressRehydratedVault } from '@/lib/startup/settle-legacy-file-references';

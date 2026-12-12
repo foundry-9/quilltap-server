@@ -800,7 +800,7 @@ Every image this resource answers is named by its link id: `GET /api/v1/images` 
 
 #### Album link ids
 
-`GET /api/v1/images/[id]` also accepts an album picture's link id (`doc_mount_file_links.id`, which has no file row). It then answers a slim record (`id`, `linkId`, `filename`, `mimeType` and `characterGalleryLinks` as `{ characterId, characterName, linkId }`) so the image viewer can open it. A link that is not an image is a `404`.
+`GET /api/v1/images/[id]` also accepts an album picture's link id (`doc_mount_file_links.id`, which has no file row). It then answers a slim record (`id`, `linkId`, `filename`, `mimeType` and `characterGalleryLinks` as `{ characterId, characterName, linkId }`) so the image viewer can open it. A link that is not an image is a `404`. `DELETE /api/v1/images/[id]` with such a link id deletes nothing: it answers `409` with code `ALBUM_PICTURE`, an error that names `DELETE /api/v1/characters/[id]/photos/[linkId]`, and `details` of `{ linkId, characterGalleryLinks }` (#597).
 
 ### Notes: inventory
 
@@ -1237,7 +1237,7 @@ Warnings come from server start-up (for example API keys that could not be decry
 #### Background jobs
 
 - `GET /api/v1/system/jobs` always includes `activeByKind`, which the toolbar chips poll. It groups work by activity kind (`memory`, `embedding`, `summary`, `danger`, `image`; `lib/background-jobs/activity-kinds.ts`) and merges active `background_jobs` rows with non-job work registered in the in-process activity registry (`lib/background-jobs/activity-registry.ts`), such as the `generate_image` tool or a live Concierge classification. `startedByKind` is a monotonic per-kind count of completed spans, so a client can tell that work passed through between polls. `failedByKind` counts, per kind, the jobs whose last attempt failed and which will be retried (status `FAILED` with attempts left); a `DEAD` job (out of attempts) and a `HELD` job are in neither count. A chip with failures shows a failure state. `activeByType` reads every active row, so it is opt-in (`includeByType=true`, implied by `includeJobs=true`, which adds the 50 most recent jobs).
-- `POST /api/v1/system/jobs` (strict body) starts a job by hand: `type`, `payload` (an object), optional `lane` (`foreground`, `indexing`, `conversation`, `backfill`; default is the type's lane from `lib/background-jobs/job-lanes.ts`) and `maxAttempts` (1–20). Only the types in `OPERATOR_JOB_PAYLOAD_SCHEMAS` (`lib/schemas/job.types.ts`) start here: `LLM_LOG_CLEANUP` (`{}`: prunes by the saved retention settings), `EMBEDDING_REFIT` (`{ profileId, triggerReindex? }`), `EMBEDDING_REINDEX_ALL` (`{ profileId, scope?: 'all' | 'mismatched-dim' }`), `EMBEDDING_REAPPLY_PROFILE` (`{ profileId }`), `CONVERSATION_RENDER` (`{ chatId, fullReembed? }`) and `REGENERATE_CONVERSATION_SUMMARIES` (`{}`). Any other type is a `400` whose `error` names the listed types and whose `details.startableTypes` lists them; a payload that fails its type's schema (strict: an unknown field is refused) is a `400` validation error. Each type is queued through its own enqueue function (`enqueueOperatorJob`), so its dedupe rule and attempt limit apply; a request a queued job absorbs answers with that job's id. Answers `201 { jobId, message }`.
+- `POST /api/v1/system/jobs` (strict body) starts a job by hand: `type`, `payload` (an object) and optional `maxAttempts` (1–20). Each type runs in its own lane (`lib/background-jobs/job-lanes.ts`); the body cannot choose one, and a `lane` key is a `400` (the body is strict; #612). Only the types in `OPERATOR_JOB_PAYLOAD_SCHEMAS` (`lib/schemas/job.types.ts`) start here: `LLM_LOG_CLEANUP` (`{}`: prunes by the saved retention settings), `EMBEDDING_REFIT` (`{ profileId, triggerReindex? }`), `EMBEDDING_REINDEX_ALL` (`{ profileId, scope?: 'all' | 'mismatched-dim' }`), `EMBEDDING_REAPPLY_PROFILE` (`{ profileId }`), `CONVERSATION_RENDER` (`{ chatId, fullReembed? }`) and `REGENERATE_CONVERSATION_SUMMARIES` (`{}`). Any other type is a `400` whose `error` names the listed types and whose `details.startableTypes` lists them; a payload that fails its type's schema (strict: an unknown field is refused) is a `400` validation error. Each type is queued through its own enqueue function (`enqueueOperatorJob`), so its dedupe rule and attempt limit apply; a request a queued job absorbs answers with that job's id. Answers `201 { jobId, message }`.
 
 #### System tools
 
@@ -1501,7 +1501,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `7da07aefed29bd6970442c2f518fec42daec13c163121fb369e3b2f2ee7357e4`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `07c936307e0ff2c1e10a36ca3a3e8c91a17b6e1c9dc7cf9065946e77e34b59bf`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -2774,7 +2774,7 @@ The bundled help documents the Guide shows and searches.
 | GET | — | read | Get one image by its link id or `files.id`, with its usages and the character albums that hold a copy; also answers for an album link id |  | json |
 | POST | `add-tag` | write | Tag an image with a chat or theme |  | json |
 | POST | `remove-tag` | write | Remove a tag from an image |  | json |
-| DELETE | — | destructive | Delete an image (named by its link id or `files.id`) and its bytes; refuses one in use unless its file is already gone |  | json |
+| DELETE | — | destructive | Delete an image (named by its link id or `files.id`) and its bytes; refuses one in use unless its file is already gone, and an album picture with no file row (409) |  | json |
 
 - `POST ?action=add-tag` body: `tagType` 'CHAT' | 'THEME', required; `tagId` string, required
 - `POST ?action=remove-tag` body: `tagId` string, required

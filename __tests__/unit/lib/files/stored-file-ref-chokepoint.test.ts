@@ -51,8 +51,12 @@ const ROW_READ_RETIREMENT_LIST: Record<string, string> = {
   'app/api/v1/files/[id]/actions/delete.ts': 're-reads the row it is deleting after dissociation (deleteStoredFile, Phase 9)',
 }
 
-/** A `files` row read by "its id or the link it records", which misses a row known only by alias. */
-const ROW_OR_RECORDED_LINK_READ = /\bfiles\.findByIdOrMountLinkId\(/
+/**
+ * A `files` row read by "its id or the link it records", which misses a row
+ * known only by alias: the single read, or its batch form
+ * (`findByIdsOrMountLinkIds`, whose door is `findFileRowsForIds`; #599).
+ */
+const ROW_OR_RECORDED_LINK_READ = /\bfiles\.(?:findByIdOrMountLinkId|findByIdsOrMountLinkIds)\(/
 
 /**
  * Refactor 4.17 Phase 5: a door handed an id that may be a link id finds the
@@ -62,10 +66,7 @@ const ROW_OR_RECORDED_LINK_READ = /\bfiles\.findByIdOrMountLinkId\(/
  * call it, each for a reason. A file leaves the list when it stops.
  */
 const ROW_OR_RECORDED_LINK_LIST: Record<string, string> = {
-  'lib/files/stored-file-ref.ts': 'the door itself (findFileRowForId)',
-  'lib/chat-files.ts': "an upload conflict's keep/replace, a delete path (switch with a per-path test)",
-  'app/api/v1/files/[id]/actions/delete.ts': 'a delete path (switch with a per-path test; deleteStoredFile, Phase 9)',
-  'app/api/v1/chat-files/[id]/route.ts': 'tag and delete of a chat file, a delete path (switch with a per-path test)',
+  'lib/files/stored-file-ref.ts': 'the door itself (findFileRowForId, findFileRowsForIds)',
   'app/api/v1/files/[id]/actions/thumbnail.ts': 'byte route fallback for bytes outside every store, by row id (Phase 11)',
   'app/api/v1/files/[id]/actions/download.ts': 'byte route fallback for bytes outside every store, by row id (Phase 11)',
   'lib/mount-index/item-images-route.ts': "a row id the item still holds, and a just-written picture's recorded link",
