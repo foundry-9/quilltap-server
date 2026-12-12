@@ -48,6 +48,7 @@
 
 #### Server fixes from the 4.17 release checklist
 
+- Fixed: rendering a multi-interchange conversation no longer logs a read-after-write warning when it looks up the next chunk. The worker reads existing chunks before buffering their updates (part of #647).
 - Fixed: a folder path with two dots inside a name (`Notes/Hmm..`, `a/b..c`) lost the dots on upload, because `normalizeFolderPath` deleted every `..` substring. It now drops only a whole `..` segment, and the upload route validates the path as sent, so a `..` segment is refused instead of silently removed (#537).
 - Fixed: a failed keyed OpenRouter price fetch left OpenRouter without prices for 24 hours. The failure now joins the 5-minute catalog retry (#539).
 - Fixed: `GET` and `DELETE /api/v1/images/[id]` logged an error with an undefined image id. They now log the id from the route params (#558).
