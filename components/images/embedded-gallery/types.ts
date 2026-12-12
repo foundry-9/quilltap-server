@@ -54,22 +54,17 @@ export interface EmbeddedPhotoGalleryProps {
 }
 
 /**
- * One plate from the avatar configuration cache — a `files` row the wardrobe
- * avatar job stored for a particular outfit / provider / model configuration.
+ * One plate from the avatar configuration cache — a picture the wardrobe
+ * avatar job stored for a particular outfit configuration.
  *
- * Unlike an album photo, a roll's `id` is a `files.id` rather than a
- * `doc_mount_file_links.id`: the cache is keyed in the files table, and that
- * is also the id a chat's `characterAvatars` entry binds. `albumLinkId` is
- * the link the roll has in the character's `photos/` folder once it has been
- * kept, which is what makes the keep button idempotent.
+ * A roll's `id` is its own link id (`doc_mount_file_links.id`), the id a
+ * chat's `characterAvatars` entry binds and the one the roll's own actions
+ * take in their path. `albumLinkId` is the link the roll has in the
+ * character's `photos/` folder once it has been kept, which is what makes
+ * the keep button idempotent.
  */
 export interface AvatarRoll extends GalleryImage {
-  /**
-   * The stored file a set-as-avatar or save-to-gallery names: the roll's own
-   * link, else its album copy's link, else null (no link holds its bytes).
-   * `id` stays what the roll's own actions take in their path (the row id
-   * when the roll has no link of its own), and a body never sends a row id.
-   */
+  /** The stored file a set-as-avatar or save-to-gallery names: the roll's own link (its `id`). */
   linkId: string | null
   /** Link id in the character's album, when this roll has been kept there. */
   albumLinkId: string | null

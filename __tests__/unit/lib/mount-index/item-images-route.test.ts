@@ -40,6 +40,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createItemImagesRoute, type ItemImagesKind } from '@/lib/mount-index/item-images-route'
 import { saveImageToAlbum } from '@/lib/photos/save-image-to-album'
 import { itemImagesRoute, type ItemImagesRoute } from '@/lib/api/contract/families/item-images'
+import { pictureIdOf, toWardrobeImageSummary } from '@/lib/wardrobe/item-images'
 
 type Home = { item: { id: string; title: string; imageFileId: string | null } }
 type Handler = (req: NextRequest, ctx: unknown, params: unknown) => Promise<Response>
@@ -82,7 +83,7 @@ function kindFor(name: 'wardrobe' | 'inventory'): ItemImagesKind<Home, 'link-ima
     resolveHome: mocks.resolveHome,
     listImages: mocks.listImages,
     captionOf: (home) => home.item.title,
-    summarize: (file) => ({ fileId: file.id }),
+    summarize: (picture) => ({ fileId: pictureIdOf(picture) }),
     generate: mocks.generate,
     noProfileError: NoProfile,
     generationError: GenFailed,
@@ -99,11 +100,26 @@ function kindFor(name: 'wardrobe' | 'inventory'): ItemImagesKind<Home, 'link-ima
 
 /** Link ids this instance holds: a picture choice must name one (refactor 4.17 Phase 5). */
 const LINK_IDS = new Set(['f-own', 'f-old', 'f-new'])
+/** Each link's meta: what a listed or just-generated picture is read from (refactor 4.17 Phase 8). */
+const metaOf = (linkId: string) => ({
+  linkId,
+  category: 'IMAGE',
+  source: 'GENERATED',
+  generationPrompt: `prompt for ${linkId}`,
+  tags: [],
+  createdAt: '2026-12-12T00:00:00.000Z',
+  updatedAt: '2026-12-12T00:00:00.000Z',
+})
 const ctx = {
   user: { id: 'user-1', name: 'Ada' },
   repos: {
-    files: { findByIdOrMountLinkId: jest.fn(async (id: string) => ({ id })) },
-    docMountFileLinks: { findByIdWithContent: jest.fn(async (id: string) => (LINK_IDS.has(id) ? { id } : null)) },
+    docMountFileLinks: {
+      findByIdWithContent: jest.fn(async (id: string) => (LINK_IDS.has(id) ? { id } : null)),
+      findByIdsWithContent: jest.fn(async (ids: string[]) => ids.filter((id) => LINK_IDS.has(id)).map((id) => ({ id }))),
+    },
+    docMountLinkMeta: {
+      findByLinkIds: jest.fn(async (ids: string[]) => new Map(ids.filter((id) => LINK_IDS.has(id)).map((id) => [id, metaOf(id)]))),
+    },
     docMountLinkAliases: { findLinkIdsByLegacyFileIds: jest.fn(async () => new Map()), findLegacyFileIdsByLinkId: jest.fn(async () => []) },
   },
 }
@@ -130,6 +146,30 @@ describe.each(['wardrobe', 'inventory'] as const)('createItemImagesRoute (%s)', 
     expect(body.images.length).toBeGreaterThan(0)
   })
 
+  it("generate answers the new picture's summary from its link meta", async () => {
+    const kind = kindFor(name)
+    const route = createItemImagesRoute({ ...kind, summarize: toWardrobeImageSummary }) as unknown as Record<'GET' | 'POST', Handler>
+    const ok = await route.POST(post('action=generate&scope=general'), ctx, params)
+    expect(ok.status).toBe(201)
+    expect((await ok.json()).image).toEqual({
+      fileId: 'f-new',
+      url: '/api/v1/files/f-new',
+      thumbnailUrl: '/api/v1/files/f-new?action=thumbnail',
+      source: 'GENERATED',
+      createdAt: '2026-12-12T00:00:00.000Z',
+      prompt: 'prompt for f-new',
+    })
+  })
+
+  it("reports a current picture the item names by a retired row id as that row's alias link", async () => {
+    const kind = kindFor(name)
+    kind.mocks.resolveHome.mockResolvedValueOnce({ item: { id: 'item-1', title: 'Opera coat', imageFileId: 'retired-row' } })
+    ctx.repos.docMountLinkAliases.findLinkIdsByLegacyFileIds.mockResolvedValueOnce(new Map([['retired-row', 'f-old']]))
+    const route = createItemImagesRoute(kind) as unknown as Record<'GET' | 'POST', Handler>
+    const body = await (await route.GET(get('scope=general'), ctx, params)).json()
+    expect(body.current).toBe(name === 'wardrobe' ? 'f-old' : null)
+  })
+
   it('400s a non-general scope without an id, and 404s an item not in the container in the kind’s words', async () => {
     const { GET } = build()
     expect((await GET(get('scope=project'), ctx, params)).status).toBe(400)
@@ -143,6 +183,8 @@ describe.each(['wardrobe', 'inventory'] as const)('createItemImagesRoute (%s)', 
     const ok = await POST(post('action=generate&scope=general'), ctx, params)
     expect(ok.status).toBe(201)
     expect(await ok.json()).toMatchObject({ image: { fileId: 'f-new' }, current: 'f-new', prompt: 'p' })
+    // The new picture is read from its link and meta, never a `files` row.
+    expect(ctx.repos.docMountLinkMeta.findByLinkIds).toHaveBeenCalledWith(['f-new'])
     expect(kind.mocks.generate).toHaveBeenCalledWith(ctx.repos, expect.objectContaining({ imageProfileId: null, containerId: null }))
 
     kind.mocks.generate.mockRejectedValueOnce(new GenFailed('declined', ['t'], true))

@@ -9,9 +9,10 @@
  *   Throw the plate away, scrubbing every pointer at it first. An album copy
  *   of the same bytes is never a casualty.
  *
- * `[fileId]` is the roll's `linkId` returned by `GET .../avatar-rolls` — the
- * id a chat binds when the wardrobe avatar job reuses a cached configuration —
- * or, from a client that still holds one, its `files.id`.
+ * `[fileId]` (the segment keeps its old name) is the roll's `linkId` returned
+ * by `GET .../avatar-rolls` — its own link id, the id a chat binds when the
+ * wardrobe avatar job reuses a cached configuration. Rolls are read from link
+ * meta (refactor 4.17, Phase 8), so a `files.id` names no roll here.
  *
  * Backed by `lib/photos/avatar-rolls-service.ts`.
  */
@@ -34,8 +35,8 @@ type Params = { id: string; fileId: string };
 
 /**
  * Map a service error onto the right status. "Not found" covers both an
- * unknown id and an id that is a `files` row but not one of this character's
- * rolls — the caller has no business telling those apart.
+ * unknown id and a link that is not one of this character's rolls — the
+ * caller has no business telling those apart.
  */
 function respondToError(
   error: unknown,
@@ -60,7 +61,7 @@ function respondToError(
   }
   logger.error(
     '[Characters/AvatarRolls v1] Avatar roll action failed',
-    { userId: ctx.user.id, characterId: params.id, fileId: params.fileId },
+    { userId: ctx.user.id, characterId: params.id, linkId: params.fileId },
     toError(error)
   );
   return serverError(message);
@@ -70,7 +71,7 @@ const handleSaveToAlbum: ActionHandler<Params> = async (_req, ctx, params) => {
   try {
     const result = await saveAvatarRollToAlbum({
       characterId: params.id,
-      fileId: params.fileId,
+      linkId: params.fileId,
       repos: ctx.repos,
     });
     return successResponse(result);
@@ -83,7 +84,7 @@ const handleSetAvatar: ActionHandler<Params> = async (_req, ctx, params) => {
   try {
     const result = await setAvatarRollAsPortrait({
       characterId: params.id,
-      fileId: params.fileId,
+      linkId: params.fileId,
       repos: ctx.repos,
     });
     return successResponse(result);
@@ -108,7 +109,7 @@ export const DELETE = createContextParamsHandler<Params>(
 
       const result = await deleteAvatarRoll({
         characterId: id,
-        fileId,
+        linkId: fileId,
         repos: ctx.repos,
       });
       if (!result.deleted) return notFound('Avatar roll');

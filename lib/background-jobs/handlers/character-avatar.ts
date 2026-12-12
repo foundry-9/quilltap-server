@@ -40,7 +40,6 @@ import { resolveAesthetic, getProjectOfficialMountPointId } from '@/lib/image-ge
 import { buildImageGenParams } from '@/lib/image-gen/params-builder';
 import { decodeProviderImage, makeLoggedImageAttempt } from '@/lib/image-gen/image-attempt';
 import { createGeneratedFileRow, linkMetaForGenerated, type GeneratedPicture } from '@/lib/files/generated-file-row';
-import { linkIdForFileRow } from '@/lib/files/stored-file-ref';
 import { postLanternImageNotification } from '@/lib/services/lantern-notifications/writer';
 import { deriveAvatarCacheKey, lookupCachedAvatar } from '@/lib/image-gen/avatar-cache';
 import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
@@ -267,24 +266,15 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
     const cached = await lookupCachedAvatar(repos, cacheKey, payload.characterId, {
       allowUncensored: allowUncensoredCached,
     });
-    // A hit binds the roll's own link: the one its row records, or for an
-    // older roll the link holding its bytes. A roll no link holds (its bytes
-    // went with its last link, or never entered a store) is a miss and is
-    // drawn again: a reference binds a link id and nothing else.
-    const cachedLinkId = cached ? await linkIdForFileRow(cached, repos) : null;
-    if (cached && !cachedLinkId) {
-      logger.info('[CharacterAvatar] Cached avatar has no link holding its bytes; regenerating', {
-        context: 'background-jobs.character-avatar',
-        jobId: job.id,
-        fileId: cached.id,
-      });
-    }
-    if (cached && cachedLinkId) {
+    // A hit is the roll's own live link, which the cache read from the
+    // link meta; a roll no link holds is never a hit, and is drawn again: a
+    // reference binds a link id and nothing else.
+    if (cached) {
       await bindAvatarToChat(repos, {
         chat,
         character,
         chatId: payload.chatId,
-        linkId: cachedLinkId,
+        linkId: cached.linkId,
         source: 'cache',
       });
 
@@ -295,8 +285,7 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
         jobId: job.id,
         chatId: payload.chatId,
         characterId: payload.characterId,
-        fileId: cached.id,
-        linkId: cachedLinkId,
+        linkId: cached.linkId,
         leafCounts,
       });
       return;

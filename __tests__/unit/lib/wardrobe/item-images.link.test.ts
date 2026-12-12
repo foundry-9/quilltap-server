@@ -14,9 +14,9 @@ jest.mock('@/lib/file-storage/wardrobe-image-bridge', () => ({
   deleteWardrobeItemImageLink: jest.fn(),
 }))
 
-const mockReadMountBlob = jest.fn()
-jest.mock('@/lib/file-storage/store-blob', () => ({
-  readMountBlob: (...args: unknown[]) => mockReadMountBlob(...args),
+const mockReadBytes = jest.fn()
+jest.mock('@/lib/mount-index/read-file', () => ({
+  readMountFileBytes: (...args: unknown[]) => mockReadBytes(...args),
 }))
 
 import {
@@ -25,6 +25,7 @@ import {
   linkWardrobeItemImage,
   type WardrobeItemHome,
 } from '@/lib/wardrobe/item-images'
+import { makeItemPictureRepos, type FakePicture } from '../../../helpers/item-picture-repos'
 
 const SHA = 'b'.repeat(64)
 
@@ -39,15 +40,9 @@ function makeHome(itemId: string): WardrobeItemHome {
   } as unknown as WardrobeItemHome
 }
 
-function makeRepos(source: object | null = null) {
-  return {
-    files: {
-      // The source is found by its row id or by the link id it records.
-      findByIdOrMountLinkId: jest.fn(async () => source),
-      create: jest.fn(async (data: object, options?: { id?: string }) => ({ ...data, id: options?.id })),
-    },
-    docMountLinkAliases: { findLinkIdsByLegacyFileIds: jest.fn(async () => new Map()), findLegacyFileIdsByLinkId: jest.fn(async () => []) },
-  }
+/** The repositories over the source picture's link and meta (none when null). */
+function makeRepos(source: FakePicture | null = null) {
+  return makeItemPictureRepos(source ? [source] : []).repos
 }
 
 beforeEach(() => {
@@ -103,22 +98,25 @@ describe('addWardrobeItemImage', () => {
 
 describe('linkWardrobeItemImage', () => {
   it('re-links the source picture\'s bytes server-side and makes the new picture current', async () => {
-    const source = {
-      id: 'file-src',
-      category: 'IMAGE',
-      source: 'IMPORTED',
-      mimeType: 'image/webp',
-      storageKey: 'mount-blob:vault-1:blob-1',
-      width: 640,
-      height: 480,
+    // The source picture is a link with its meta; it is read by its link id.
+    const source: FakePicture = {
+      linkId: 'link-src',
+      subjects: ['item-1'],
+      createdAt: '2026-10-01T00:00:00.000Z',
+      mountPointId: 'vault-1',
+      fileName: 'photo.webp',
+      meta: { source: 'IMPORTED', width: 640, height: 480 },
+      row: { id: 'file-src', via: 'recorded' },
     }
     const repos = makeRepos(source)
-    mockReadMountBlob.mockResolvedValue(Buffer.from('photo-bytes'))
+    mockReadBytes.mockResolvedValue({ bytes: Buffer.from('photo-bytes'), mimeType: 'image/webp', sha256: SHA, sizeBytes: 11, fileType: 'blob' })
     const home = makeHome('item-2')
 
-    const { file } = await linkWardrobeItemImage(repos as never, home, { userId: 'user-1', sourceFileId: 'file-src' })
+    const { file } = await linkWardrobeItemImage(repos as never, home, { userId: 'user-1', sourceFileId: 'link-src' })
 
-    expect(mockReadMountBlob).toHaveBeenCalledWith('mount-blob:vault-1:blob-1')
+    expect(mockReadBytes).toHaveBeenCalledWith('vault-1', 'Wardrobe/images/item-1/photo.webp')
+    // Its provenance comes from the link meta, not a `files` row.
+    expect(repos.files.findByIdOrMountLinkId).not.toHaveBeenCalled()
     expect(mockWriteImage).toHaveBeenCalledWith(expect.objectContaining({
       mountPointId: 'vault-1',
       itemId: 'item-2',
@@ -141,9 +139,15 @@ describe('linkWardrobeItemImage', () => {
       linkWardrobeItemImage(makeRepos(null) as never, home, { userId: 'user-1', sourceFileId: 'gone' }),
     ).rejects.toBeInstanceOf(UnlinkableWardrobeImageError)
 
-    const notAPicture = { id: 'f', category: 'DOCUMENT', storageKey: 'mount-blob:v:b', mimeType: 'text/plain' }
+    const notAPicture: FakePicture = { linkId: 'link-doc', subjects: ['item-1'], createdAt: '2026-10-01T00:00:00.000Z', meta: { category: 'DOCUMENT' } }
     await expect(
-      linkWardrobeItemImage(makeRepos(notAPicture) as never, home, { userId: 'user-1', sourceFileId: 'f' }),
+      linkWardrobeItemImage(makeRepos(notAPicture) as never, home, { userId: 'user-1', sourceFileId: 'link-doc' }),
+    ).rejects.toBeInstanceOf(UnlinkableWardrobeImageError)
+
+    // A link Quilltap recorded nothing about (no meta) is not a stored picture either.
+    const noMeta: FakePicture = { linkId: 'link-bare', subjects: ['item-1'], createdAt: '2026-10-01T00:00:00.000Z', meta: null }
+    await expect(
+      linkWardrobeItemImage(makeRepos(noMeta) as never, home, { userId: 'user-1', sourceFileId: 'link-bare' }),
     ).rejects.toBeInstanceOf(UnlinkableWardrobeImageError)
     expect(mockWriteImage).not.toHaveBeenCalled()
   })

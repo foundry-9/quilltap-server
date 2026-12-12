@@ -17,6 +17,8 @@ import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { profileAllowsTools } from '@/lib/llm/profile-tools';
 import { API } from '@/lib/api/contract';
 import { createHelpChatSchema } from '@/lib/api/contract/schemas/help-chats';
+import { findStoredFilesBySubject } from '@/lib/files/stored-file-records';
+import { storedFileUrl } from '@/lib/files/stored-file-ref';
 
 const logger = createServiceLogger('HelpChatsRoute');
 
@@ -87,9 +89,17 @@ async function handleEligibility(_req: NextRequest, context: RequestContext) {
     // Get avatar
     let avatarUrl: string | null = charAny.avatarUrl || null;
     if (!avatarUrl) {
-      const images = await repos.files.findByLinkedTo(char.id);
-      const avatarImg = images.find((img: any) => img.tags?.includes('avatar')) || images[0];
-      if (avatarImg) avatarUrl = `/api/v1/files/${avatarImg.id}`;
+      // The first file filed for the character (its link subjects). Tags are
+      // tag ids, so the old preference for one tagged 'avatar' never matched
+      // (on `files` rows either) and is gone.
+      const images = await findStoredFilesBySubject(char.id, repos);
+      const avatarImg = images[0];
+      if (avatarImg) avatarUrl = storedFileUrl(avatarImg.linkId);
+      logger.debug('Help character avatar from its filed pictures', {
+        characterId: char.id,
+        filed: images.length,
+        linkId: avatarImg?.linkId ?? null,
+      });
     }
 
     eligibleCharacters.push({

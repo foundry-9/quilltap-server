@@ -33,11 +33,13 @@ const ROW = {
   originalFilename: 'portrait.webp',
   mimeType: 'image/webp',
   category: 'IMAGE',
-  linkedTo: ['char-1'],
+  // What the picture is filed for lives on its link (subjects, refactor 4.17
+  // Phase 8), not here.
+  linkedTo: [] as string[],
   tags: [],
 }
 
-function makeRepos(row: typeof ROW, otherUsers: unknown[] = []) {
+function makeRepos(row: typeof ROW, otherUsers: unknown[] = [], subjects: string[] = ['char-1']) {
   return {
     characters: {
       findByIdRaw: jest.fn(async () => ({ id: 'char-1', name: 'Ottoline Vane', defaultImageId: 'link-portrait', avatarOverrides: [] })),
@@ -60,6 +62,10 @@ function makeRepos(row: typeof ROW, otherUsers: unknown[] = []) {
     docMountLinkAliases: {
       findLegacyFileIdsByLinkId: jest.fn(async (linkId: string) => (linkId === 'link-portrait' ? [row.id] : [])),
     },
+    docMountLinkMeta: {
+      findSubjectsByLinkIds: jest.fn(async (ids: readonly string[]) =>
+        new Map(ids.includes('link-portrait') ? [['link-portrait', subjects]] : [])),
+    },
     characterPluginData: { deleteByCharacterId: jest.fn(async () => 0) },
     wardrobeWear: { foldWearerIntoUnattributed: jest.fn(async () => undefined) },
     wardrobeHistory: { deleteByCharacter: jest.fn(async () => undefined) },
@@ -72,7 +78,7 @@ beforeEach(() => {
 
 describe('an alias-only portrait', () => {
   it('shared with a chat: kept, and nothing is deleted', async () => {
-    const repos = makeRepos({ ...ROW, linkedTo: ['char-1', 'chat-9'] })
+    const repos = makeRepos(ROW, [], ['char-1', 'chat-9'])
     jest.mocked(getRepositories).mockReturnValue(repos as never)
 
     expect(await findExclusiveImagesForCharacter('char-1')).toEqual([])

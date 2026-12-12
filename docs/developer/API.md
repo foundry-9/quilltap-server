@@ -329,9 +329,9 @@ Routes: [`characters`](#characters).
 
 #### Avatar rolls
 
-- A roll is a cached portrait for one combination of outfit, provider, image profile and model (`lib/photos/avatar-rolls-service.ts`). Membership is `files.generationKey` set plus the character's id in `files.tags`, never a path. Listed newest first; each entry's `linkId` is the roll's own link (the id a chat or character should hold: the link its row records, else its row's alias link, else a link in the row's store holding its bytes), `fileId` its row, and `albumLinkId` is non-null when the bytes are already in `photos/`.
+- A roll is a cached portrait for one combination of outfit, provider, image profile and model (`lib/photos/avatar-rolls-service.ts`). Membership is a live link whose meta (`doc_mount_link_meta`) carries a `generationKey` and the character's id in its `tags`, never a path (from 4.18; an album copy made by a copy or hard link carries no `generationKey`, so it is not a roll). Listed newest first; each entry's `linkId` (also its `id`) is the roll's link, the id a chat or character should hold and the one the `[fileId]` path segment takes; there is no `fileId` field any more. `albumLinkId` is non-null when the bytes are already in `photos/`.
 - `save-to-album` is idempotent: a roll already in the album answers its existing `linkId` with `alreadyInAlbum: true`. `set-avatar` saves to the album if needed and points `defaultImageId` at the album link, not the `files` row (every avatar pointer is a link id).
-- `DELETE /api/v1/characters/[id]/avatar-rolls/[fileId]` takes the roll's link id or row id. It first scrubs `chats.characterAvatars`, `avatarOverrides` and a legacy `defaultImageId` naming the file, then drops only the roll's own link and the cache row. An album copy of the same bytes is never removed. Answers `{ deleted, blobRemoved, chatsScrubbed, keptInAlbum }`.
+- `DELETE /api/v1/characters/[id]/avatar-rolls/[fileId]` takes the roll's link id (a `files.id` finds no roll: 404). `save-to-album` and `set-avatar` take the same segment. It first scrubs `chats.characterAvatars`, `avatarOverrides` and a legacy `defaultImageId` naming the file, then drops only the roll's own link and the cache row. An album copy of the same bytes is never removed. Answers `{ deleted, blobRemoved, chatsScrubbed, keptInAlbum }`.
 
 #### Wardrobe pictures
 
@@ -350,7 +350,7 @@ The character tier shares the rules under [`inventory`](#notes-inventory), [`atl
 
 Routes: [`chat-files`](#chat-files).
 
-The file's chat is the first `linkedTo` entry that resolves to a chat (`linkedTo` also holds message ids). Both `?action=tag` and DELETE are a 404 when the file is missing or no entry resolves to a chat (nothing is deleted then); `tag` is also a 404 for a missing character. `DELETE /api/v1/chat-files/[id]` accepts only a `files.id` (gallery `idKind: 'file'`), not a link id.
+The file's chat is the first of its link's subjects (`doc_mount_link_subjects`, which also hold message ids; a row no link holds uses its own `linkedTo`) that resolves to a chat. Both `?action=tag` and DELETE are a 404 when the file is missing or no subject resolves to a chat (nothing is deleted then); `tag` is also a 404 for a missing character. Both take the link id a chat attachment or gallery entry holds (or a row's own id), and find the row behind it through `findFileRowForId`.
 
 ### Notes: chats
 
@@ -578,8 +578,8 @@ Only the chat actions for wardrobe-adjacent families are noted here.
 
 - `GET ?action=photo-albums` offers each participant with a character vault, the project's own store, every store linked to the project, and Quilltap General. `kind` is `character`, `project`, `document-store` or `general`. Exactly one is `isDefault`: the active impersonated user character, else the first user-controlled participant with a vault, else Quilltap General.
 - `GET ?action=gallery` lists every image in the chat, from a single enumerator (`lib/photos/chat-gallery.ts`): uploads and library links, `generate_image` output, Generate Image output, `show_image` re-shows, Librarian attaches, story backgrounds and avatar repaints (superseded ones included), the cast's standing portraits, and images referenced only by Markdown in prose. Entries are deduped by content hash, else by `(idKind, id)`, and sorted newest first; portraits carry the character's `createdAt`, so they land at the end. An enumerator failure is a 500, never an empty list.
-- `idKind` is `file` (a `files.id`) or `link` (a `doc_mount_file_links.id`); both appear in attachments, `chats.characterAvatars` and `characters.defaultImageId`, so clients must branch on it. `source` is `story-background`, `avatar`, `portrait`, `generated`, `attachment`, `kept` or `inline`. `isCurrent` marks the background or avatar on display. `deletable` is true only for chat-minted records (`attachment`, `generated`, `story-background`, `avatar`) with `idKind: 'file'`, never the one on display.
-- `POST ?action=save-image` is the chat-scoped twin of `POST /api/v1/chats/[id]/messages/[messageId]?action=save-image`: same body, album service (`lib/photos/save-image-to-album.ts`) and attribution rule (`lib/photos/save-attribution.ts`). The guard differs: it checks that `fileId` (a file or link id) is in this chat's gallery, not attached to a message. 400 for a malformed body, an image not in the gallery, or any album error other than a duplicate; 409 `code: 'ALREADY_SAVED'` with `relativePath` and `keptAt` when the album already holds the bytes. The message-scoped route answers the same 409.
+- `idKind` is `link` (a `doc_mount_file_links.id`): from 4.18 the uploads and generated pictures filed for the chat are enumerated from their links' subjects, not `files` rows, so no entry carries a `files.id`; a retired `files.id` quoted in prose is listed under its alias's link. `source` is `story-background`, `avatar`, `portrait`, `generated`, `attachment`, `kept` or `inline`. `isCurrent` marks the background or avatar on display. `deletable` is true only for chat-minted records (`attachment`, `generated`, `story-background`, `avatar`) filed for the chat, never the one on display.
+- `POST ?action=save-image` is the chat-scoped twin of `POST /api/v1/chats/[id]/messages/[messageId]?action=save-image`: same body, album service (`lib/photos/save-image-to-album.ts`) and attribution rule (`lib/photos/save-attribution.ts`). The guard differs: it checks that `fileId` is in this chat's gallery (a link id; a `files.id` from an older client is matched through its row's link), not attached to a message. The message-scoped route accepts an id the message's `attachments` name or a link filed for the message. 400 for a malformed body, an image not in the gallery, or any album error other than a duplicate; 409 `code: 'ALREADY_SAVED'` with `relativePath` and `keptAt` when the album already holds the bytes. The message-scoped route answers the same 409.
 
 #### Files
 
@@ -991,7 +991,7 @@ Create, `PATCH`, `scan`, `convert` and `deconvert` go through `lib/mount-index/s
 
 #### Files, folders and blobs
 
-- `GET /api/v1/mount-points/[id]/files` lists files without `extractedText`, plus folders (on-disk directories for folder stores, so empty ones show; `doc_mount_folders` for database stores). Each file carries `linkGroupId` (non-null for a deliberate hard link) and `linkCount`; `linkCount > 1` with a null `linkGroupId` is dedup sharing, which forks on the next write.
+- `GET /api/v1/mount-points/[id]/files` lists files without `extractedText`, plus folders (on-disk directories for folder stores, so empty ones show; `doc_mount_folders` for database stores). Each file carries `linkGroupId` (non-null for a deliberate hard link) and `linkCount`; `linkCount > 1` with a null `linkGroupId` is dedup sharing, which forks on the next write. From 4.18 each file also carries `meta` (`LinkMetaSummary`: `category`, `source`, `width`, `height`, `generationModeration`, `tags`, `isAvatarRoll`), joined from the link's `doc_mount_link_meta` row in the same query, or `null` for a file Quilltap wrote no meta for (a document, a file indexed from a folder).
 - `GET /api/v1/mount-points/[id]/files/[...path]` is the canonical per-file read. Any file can be read as `base64`; `offset`/`limit` apply to UTF-8 reads only. `raw=1` (or `Accept: application/octet-stream`) streams bytes with `X-File-Sha256`. `?action=links` lists the file itself first; `grouped` marks hard-link group members. `?action=render-html` replaces link targets other than `http(s):`, `mailto:` and `#anchor` with `#`; clients must still sanitize. Any non-.docx file is a `400`.
 - `PUT /api/v1/mount-points/[id]/files/[...path]` goes through `storeMountFile`. An existing file is refused `409 DEST_EXISTS` unless `force` is true; the check is against the stored path, so on a database store a bitmap sent as `pic.png` (stored as `pic.webp`) collides with an existing `pic.webp`. `expected_mtime` without `force` still refuses an existing file; send both to replace a file you opened with a conflict check (a mismatch is `409 CONFLICT`). Large binaries can go as `multipart/form-data` with a `file` field plus optional `expected_mtime` and `force`. The answer's `relativePath` and `sha256` describe what was stored. `PUT`, `PATCH` and `DELETE` here take no actions: any `?action=` is a `400`.
 - `PATCH` on a file: `description` applies to binary blobs only (at most 10,000 characters).
@@ -1060,7 +1060,8 @@ With a `version`, exactly that version is installed, an older one included. With
 #### Files and delete
 
 - `?action=list-files` lists the linked primary document store's files (each with `mountPointId` and `relativePath`) when there is one; otherwise it filters the legacy files table by `projectId`, answering each row by its link id (recorded, else its alias's link), the id `add-file` / `remove-file` take. A row no link holds (its bytes are gone) still answers its row id, which `add-file` refuses with a 400.
-- `?action=remove-file` and `DELETE /api/v1/projects/[id]` detach chats and files; nothing is deleted with them.
+- `?action=add-file` (agent-only) moves the file named by `linkId` into the project's own store (the store `list-files` lists) at the same relative path, through the store browser's Move door, so its link id is kept. A file already there succeeds with nothing moved. Only a file in Quilltap Uploads or another project's own store is taken; one in a character vault, a group store, Quilltap General, Lantern Backgrounds or any other store is a `400` that says why. A project with no store of its own, or a folder-backed store at either end of the move, is a `400`; a file already at that path in the project's store is `409 { code: 'DEST_EXISTS', path }`.
+- `?action=remove-file` moves a file in the project's store out to Quilltap Uploads at the same relative path (`409 { code: 'DEST_EXISTS', path }` when Uploads already holds that path); a file not in the project's store succeeds with nothing moved. The file's `files` row keeps its `projectId` in step while rows are still written. `DELETE /api/v1/projects/[id]` detaches chats and files; nothing is deleted with them.
 
 #### Linked stores
 
@@ -1503,7 +1504,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `cb3ef82a6e00a19879171e356545e4913b1d53c4a24f7bdf01de49b664c6cf1b`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `ff427bf942e098fe2f1b2daffa7c2472ba3fe39ddaf97fe146f42856cb1685bf`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -3186,7 +3187,7 @@ Stored files as gallery entries: the /photos view, the user's saved pictures and
 | GET | `list-files` | read | List the project's files from its document store, else from the files table |  | json |
 | POST | `add-character` | write | Add a character to the roster; archived characters are refused |  | json |
 | POST | `add-chat` | write | Move a chat into the project | yes | json |
-| POST | `add-file` | write | Associate a file with the project | yes | json |
+| POST | `add-file` | write | Move a file from Quilltap Uploads or another project's store into the project's store | yes | json |
 | POST | `update-tool-settings` | write | Set the project's default disabled tools and tool groups |  | json |
 | PUT | — | write | Update a project's fields and defaults |  | json |
 | PUT | `aesthetic` | write | Write the project's Lantern or Aurora aesthetic file; an empty body deletes it |  | json |
@@ -3194,7 +3195,7 @@ Stored files as gallery entries: the /photos view, the user's saved pictures and
 | DELETE | — | destructive | Delete a project, detaching its chats and files |  | json |
 | DELETE | `remove-character` | write | Remove a character from the roster |  | json |
 | DELETE | `remove-chat` | write | Take a chat out of the project |  | json |
-| DELETE | `remove-file` | write | Detach a file from the project |  | json |
+| DELETE | `remove-file` | write | Move a file out of the project's store into Quilltap Uploads |  | json |
 | DELETE | `reset-state` | destructive | Clear the project's state, returning the previous state |  | json |
 
 - `GET ?action=aesthetic` query: `kind` string

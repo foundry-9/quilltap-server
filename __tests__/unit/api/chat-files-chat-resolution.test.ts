@@ -5,8 +5,10 @@
  * was a message, or a chat since deleted, answered 401 — the wrong status in an
  * app with no login — and the file could not be removed.
  *
- * The route now tries each `linkedTo` entry as a chat and uses the first that
- * resolves; when none does, it answers 404 for the chat.
+ * The route now tries each entry as a chat and uses the first that resolves;
+ * when none does, it answers 404 for the chat. From refactor 4.17 Phase 8 the
+ * entries are the subjects of the file's link (`doc_mount_link_subjects`, was
+ * `files.linkedTo`); a row no link holds falls back to its own `linkedTo`.
  */
 
 import { describe, it, expect, beforeEach } from '@jest/globals'
@@ -33,6 +35,13 @@ jest.mock('@/lib/file-storage/manager', () => ({
   fileStorageManager: { deleteFile: (...args: unknown[]) => mockDeleteFile(...(args as [])) },
 }))
 
+const actualStoredFileRef = jest.requireActual('@/lib/files/stored-file-ref')
+const mockLinkIdForFileRow = jest.fn((...args: unknown[]) => actualStoredFileRef.linkIdForFileRow(...args))
+jest.mock('@/lib/files/stored-file-ref', () => ({
+  ...jest.requireActual('@/lib/files/stored-file-ref'),
+  linkIdForFileRow: (...args: unknown[]) => mockLinkIdForFileRow(...args),
+}))
+
 import { DELETE, POST } from '@/app/api/v1/chat-files/[id]/route'
 
 const FILE_ID = '11111111-1111-4111-8111-111111111111'
@@ -48,8 +57,13 @@ function request(method: 'DELETE' | 'POST', action?: string, body?: unknown): an
 
 const routeCtx = { params: Promise.resolve({ id: FILE_ID }) }
 
-function setup(linkedTo: string[]) {
-  const fileEntry = { id: FILE_ID, linkedTo, tags: [], storageKey: 'files/a.png' }
+const SUBJECT_LINK_ID = '99999999-9999-4999-8999-999999999999'
+
+/** A row whose link is filed for `subjects`; the row's own `linkedTo` is empty, so only the subjects count. */
+function setup(subjects: string[]) {
+  const fileEntry = { id: FILE_ID, linkedTo: [] as string[], tags: [], storageKey: 'files/a.png' }
+  mockLinkIdForFileRow.mockReset()
+  mockLinkIdForFileRow.mockImplementation(async () => SUBJECT_LINK_ID)
   mockCtx = {
     user: { id: 'user-1' },
     repos: {
@@ -63,6 +77,12 @@ function setup(linkedTo: string[]) {
       docMountLinkAliases: {
         findLegacyFileIdsByLinkId: jest.fn(async () => [] as string[]),
       },
+      docMountLinkMeta: {
+        findSubjectsByLinkIds: jest.fn(async (ids: readonly string[]) =>
+          new Map(ids.includes(SUBJECT_LINK_ID) ? [[SUBJECT_LINK_ID, subjects]] : [])),
+        addTag: jest.fn(async () => true),
+        removeTag: jest.fn(async () => true),
+      },
       chats: {
         findById: jest.fn(async (id: string) => (id === CHAT_ID ? { id: CHAT_ID } : null)),
       },
@@ -73,7 +93,7 @@ function setup(linkedTo: string[]) {
   }
 }
 
-describe('chat-files: which linkedTo entry is the chat (#524)', () => {
+describe('chat-files: which subject is the chat (#524)', () => {
   beforeEach(() => {
     mockDeleteFile.mockClear()
   })
@@ -88,7 +108,7 @@ describe('chat-files: which linkedTo entry is the chat (#524)', () => {
     expect(mockDeleteFile).toHaveBeenCalledTimes(1)
   })
 
-  it('DELETE answers 404 when no linkedTo entry is a chat, and deletes nothing', async () => {
+  it('DELETE answers 404 when no subject is a chat, and deletes nothing', async () => {
     setup([MESSAGE_ID, GONE_CHAT_ID])
 
     const res: any = await DELETE(request('DELETE'), routeCtx as any)
@@ -110,7 +130,7 @@ describe('chat-files: which linkedTo entry is the chat (#524)', () => {
     expect(mockCtx.repos.files.addTag).toHaveBeenCalledWith(FILE_ID, CHARACTER_ID)
   })
 
-  it('the tag action answers 404 when no linkedTo entry is a chat', async () => {
+  it('the tag action answers 404 when no subject is a chat', async () => {
     setup([MESSAGE_ID])
 
     const res: any = await POST(
@@ -120,6 +140,22 @@ describe('chat-files: which linkedTo entry is the chat (#524)', () => {
 
     expect(res.status).toBe(404)
     expect(mockCtx.repos.files.addTag).not.toHaveBeenCalled()
+  })
+})
+
+describe('chat-files: a row no link holds keeps its own linkedTo', () => {
+  beforeEach(() => {
+    mockDeleteFile.mockClear()
+    setup([])
+    mockLinkIdForFileRow.mockImplementation(async () => null)
+  })
+
+  it('DELETE finds the chat in the row\'s linkedTo and reads no subjects', async () => {
+    const row = await mockCtx.repos.files.findById(FILE_ID)
+    row.linkedTo = [MESSAGE_ID, CHAT_ID]
+    const res: any = await DELETE(request('DELETE'), routeCtx as any)
+    expect(res.status).toBe(200)
+    expect(mockCtx.repos.docMountLinkMeta.findSubjectsByLinkIds).not.toHaveBeenCalled()
   })
 })
 
@@ -170,7 +206,13 @@ describe('chat-files: the tag action tags the file\'s link meta too (refactor 4.
     mockCtx.repos.docMountBlobs = { findById: jest.fn(async (id: string) => (id === BLOB_ID ? { id, fileId: 'content-1' } : null)) }
     mockCtx.repos.docMountFileLinks = { findByFileId: jest.fn(async () => [{ id: LINK_ID }]) }
     mockCtx.repos.docMountLinkAliases.findLinkIdByLegacyFileId = jest.fn(async () => null)
-    mockCtx.repos.docMountLinkMeta = { addTag: jest.fn(async () => true), removeTag: jest.fn(async () => true) }
+    mockCtx.repos.docMountLinkMeta = {
+      addTag: jest.fn(async () => true),
+      removeTag: jest.fn(async () => true),
+      findSubjectsByLinkIds: jest.fn(async (ids: readonly string[]) => new Map(ids.includes(LINK_ID) ? [[LINK_ID, [CHAT_ID]]] : [])),
+    }
+    // The real row-to-link answer: the recorded link, found through the blob.
+    mockLinkIdForFileRow.mockImplementation((...args: unknown[]) => actualStoredFileRef.linkIdForFileRow(...args))
   })
 
   it('adds the character tag to the meta of the link that holds the file', async () => {

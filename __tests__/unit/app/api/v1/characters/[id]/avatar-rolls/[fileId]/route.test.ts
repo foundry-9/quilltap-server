@@ -45,7 +45,7 @@ describe('POST ?action=save-to-album', () => {
     const res = await post('?action=save-to-album')
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ saved: true })
-    expect(save).toHaveBeenCalledWith({ characterId: 'c1', fileId: 'f1', repos: { tag: 'repos' } })
+    expect(save).toHaveBeenCalledWith({ characterId: 'c1', linkId: 'f1', repos: { tag: 'repos' } })
     expect(setAv).not.toHaveBeenCalled()
   })
 
@@ -84,7 +84,7 @@ describe('POST ?action=set-avatar', () => {
     const res = await post('?action=set-avatar')
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ avatarSet: true })
-    expect(setAv).toHaveBeenCalledWith({ characterId: 'c1', fileId: 'f1', repos: { tag: 'repos' } })
+    expect(setAv).toHaveBeenCalledWith({ characterId: 'c1', linkId: 'f1', repos: { tag: 'repos' } })
   })
 
   it('404 for an unknown roll', async () => {
@@ -133,7 +133,7 @@ describe('DELETE', () => {
     const res = await remove()
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ deleted: true })
-    expect(del).toHaveBeenCalledWith({ characterId: 'c1', fileId: 'f1', repos: { tag: 'repos' } })
+    expect(del).toHaveBeenCalledWith({ characterId: 'c1', linkId: 'f1', repos: { tag: 'repos' } })
   })
 
   it('404 when nothing was deleted', async () => {

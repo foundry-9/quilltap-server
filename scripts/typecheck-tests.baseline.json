@@ -583,7 +583,7 @@
     "TS2741": 9
   },
   "__tests__/unit/lib/photos/chat-gallery.test.ts": {
-    "TS2783": 3,
+    "TS2783": 2,
     "TS2820": 1
   },
   "__tests__/unit/lib/projects/project-store-read-overlay.test.ts": {
@@ -613,7 +613,6 @@
   },
   "__tests__/unit/lib/services/chat-message-context.service.test.ts": {
     "TS2322": 1,
-    "TS2339": 2,
     "TS2345": 6
   },
   "__tests__/unit/lib/services/chat-message/courier-transport.service.test.ts": {

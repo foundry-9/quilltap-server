@@ -204,3 +204,82 @@ describe('DocMountLinkMetaRepository', () => {
     expect(logger.warn).toHaveBeenCalledWith('Skipped a malformed link meta row', expect.objectContaining({ linkId: bad }));
   });
 });
+
+describe('DocMountLinkMetaRepository: the Phase 8 readers', () => {
+  /** Links with a store and content, for the reads that join them. */
+  function richLink(mountPointId: string, sha256: string): string {
+    const id = randomUUID();
+    const fileId = randomUUID();
+    db.prepare('INSERT INTO doc_mount_files (id, sha256) VALUES (?, ?)').run(fileId, sha256);
+    db.prepare('INSERT INTO doc_mount_file_links (id, mountPointId, fileId) VALUES (?, ?, ?)').run(id, mountPointId, fileId);
+    return id;
+  }
+
+  beforeEach(() => {
+    db.exec('ALTER TABLE doc_mount_file_links ADD COLUMN mountPointId TEXT');
+    db.exec('ALTER TABLE doc_mount_file_links ADD COLUMN fileId TEXT');
+    db.exec('CREATE TABLE doc_mount_files (id TEXT PRIMARY KEY, sha256 TEXT)');
+  });
+
+  it('answers each link\'s subjects, oldest first, and nothing for a link with none', async () => {
+    const [a, b] = [link(), link()];
+    const [s1, s2] = [randomUUID(), randomUUID()];
+    await repo.addSubject(a, s1);
+    await repo.addSubject(a, s2);
+    const found = await repo.findSubjectsByLinkIds([a, b]);
+    expect([...(found.get(a) ?? [])].sort()).toEqual([s1, s2].sort());
+    expect(found.has(b)).toBe(false);
+    expect((await repo.findSubjectsByLinkIds([])).size).toBe(0);
+  });
+
+  it('finds live links by tag, newest first, and leaves a gone link out', async () => {
+    const tag = randomUUID();
+    const [older, newer, other] = [link(), link(), link()];
+    await repo.upsertLinkMeta(older, { meta: { category: 'IMAGE', source: 'GENERATED', tags: [tag] } });
+    await new Promise(r => setTimeout(r, 5));
+    await repo.upsertLinkMeta(newer, { meta: { category: 'IMAGE', source: 'GENERATED', tags: [tag, randomUUID()] } });
+    await repo.upsertLinkMeta(other, { meta: { category: 'IMAGE', source: 'GENERATED', tags: [randomUUID()] } });
+    expect((await repo.findByTag(tag)).map(m => m.linkId)).toEqual([newer, older]);
+    db.prepare('DELETE FROM doc_mount_file_links WHERE id = ?').run(newer);
+    expect((await repo.findByTag(tag)).map(m => m.linkId)).toEqual([older]);
+  });
+
+  it('lists live generated pictures only', async () => {
+    const [generated, uploaded, document] = [link(), link(), link()];
+    await repo.upsertLinkMeta(generated, { meta: { category: 'IMAGE', source: 'GENERATED' } });
+    await repo.upsertLinkMeta(uploaded, { meta: { category: 'IMAGE', source: 'UPLOADED' } });
+    await repo.upsertLinkMeta(document, { meta: { category: 'DOCUMENT', source: 'GENERATED' } });
+    expect((await repo.findGeneratedImages()).map(m => m.linkId)).toEqual([generated]);
+  });
+
+  it('finds the meta of the links in the given stores, each with its store', async () => {
+    const [storeA, storeB, storeC] = [randomUUID(), randomUUID(), randomUUID()];
+    const inA = richLink(storeA, 'a'.repeat(64));
+    const inB = richLink(storeB, 'b'.repeat(64));
+    const inC = richLink(storeC, 'c'.repeat(64));
+    richLink(storeA, 'd'.repeat(64)); // a link with no meta is not counted
+    for (const id of [inA, inB, inC]) await repo.upsertLinkMeta(id, { meta: { category: 'DOCUMENT', source: 'UPLOADED' } });
+    const found = await repo.findInMountPoints([storeA, storeB]);
+    expect(found.map(f => [f.mountPointId, f.meta.linkId]).sort()).toEqual([[storeA, inA], [storeB, inB]].sort());
+    expect(await repo.findInMountPoints([])).toEqual([]);
+  });
+
+  it('answers moderation verdicts by content hash, one query over meta, links and content', async () => {
+    const shared = 'e'.repeat(64);
+    const original = richLink(randomUUID(), shared);
+    const moderated = richLink(randomUUID(), 'f'.repeat(64));
+    const plain = richLink(randomUUID(), '0'.repeat(64));
+    await repo.upsertLinkMeta(original, { meta: { category: 'IMAGE', source: 'GENERATED', generationModeration: 'uncensored-routed' } });
+    await repo.upsertLinkMeta(moderated, { meta: { category: 'IMAGE', source: 'GENERATED', generationModeration: 'moderated' } });
+    await repo.upsertLinkMeta(plain, { meta: { category: 'IMAGE', source: 'UPLOADED' } });
+    const rows = await repo.findModerationBySha256s([shared, 'f'.repeat(64), '0'.repeat(64)], ['uncensored-routed', 'uncensored-profile']);
+    expect(rows).toEqual([{ sha256: shared, linkId: original, generationModeration: 'uncensored-routed' }]);
+    expect(await repo.findModerationBySha256s([], ['uncensored-routed'])).toEqual([]);
+  });
+
+  it('answers none, logged, when a join cannot be read', async () => {
+    db.exec('DROP TABLE doc_mount_files');
+    expect(await repo.findModerationBySha256s(['e'.repeat(64)], ['uncensored-routed'])).toEqual([]);
+    expect(logger.warn).toHaveBeenCalled();
+  });
+});

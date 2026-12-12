@@ -36,7 +36,10 @@ import {
   DocMountFileLinkSchema,
   DocMountFileLinkWithContent,
   EDITABLE_TEXT_FILE_TYPES,
+  type LinkMetaSummary,
 } from '@/lib/schemas/mount-index.types';
+import { GenerationModerationEnum } from '@/lib/schemas/file.types';
+import { parseJsonOr } from '@/lib/utils/safe-json';
 import { CreateOptions } from './base.repository';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
@@ -129,6 +132,30 @@ function dropAliasesForLinks(db: SyncDb, linkIds: string[]): number {
     if (!/no such table/i.test(getErrorMessage(err))) throw err;
     return 0;
   }
+}
+
+/**
+ * The meta summary a browser row carries, from the `meta*` columns
+ * {@link DocMountFileLinksRepository.listForBrowser} joins in; null when the
+ * link has none. Values the schema would refuse are dropped to null rather
+ * than failing the listing.
+ */
+function browserMetaOf(row: Record<string, unknown>): LinkMetaSummary | null {
+  if (row.metaLinkId == null) return null;
+  const tags = typeof row.metaTags === 'string'
+    ? parseJsonOr<unknown[]>(row.metaTags, [], Array.isArray).filter((t): t is string => typeof t === 'string')
+    : [];
+  const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const moderation = GenerationModerationEnum.safeParse(row.metaGenerationModeration);
+  return {
+    category: String(row.metaCategory) as LinkMetaSummary['category'],
+    source: String(row.metaSource) as LinkMetaSummary['source'],
+    width: num(row.metaWidth),
+    height: num(row.metaHeight),
+    generationModeration: moderation.success ? moderation.data : null,
+    tags,
+    isAvatarRoll: typeof row.metaGenerationKey === 'string' && row.metaGenerationKey.length > 0,
+  };
 }
 
 /**
@@ -930,6 +957,42 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
     );
   }
 
+  /**
+   * Take subjects (`doc_mount_link_subjects`, what was `files.linkedTo`) off a
+   * link that stays: every subject, or only those in `subjectIds`. Refactor
+   * 4.17 Phase 8: dissociating a file before a delete, and a delete that finds
+   * only stale subjects, clear them here, since raw deletes from the mount
+   * index stay in this repository. A link that is itself removed loses its
+   * subjects in `removeLinkTx`. Tolerates a mount index with no subjects
+   * table yet (nothing to remove). Returns how many went.
+   */
+  async removeSubjects(linkId: string, subjectIds?: readonly string[]): Promise<number> {
+    if (!linkId) return 0;
+    if (subjectIds && subjectIds.length === 0) return 0;
+    const removed = await this.withRawDb(
+      0,
+      async (db) => {
+        try {
+          if (!subjectIds) {
+            return db.prepare('DELETE FROM doc_mount_link_subjects WHERE linkId = ?').run(linkId).changes;
+          }
+          const list = sqlInList(Array.from(new Set(subjectIds)));
+          return db
+            .prepare(`DELETE FROM doc_mount_link_subjects WHERE linkId = ? AND subjectId IN ${list.sql}`)
+            .run(linkId, ...list.params).changes;
+        } catch (err) {
+          if (!/no such table/i.test(getErrorMessage(err))) throw err;
+          return 0;
+        }
+      },
+      'Error removing link subjects',
+      { linkId, subjects: subjectIds?.length ?? 'all' },
+      'rethrow'
+    );
+    logger.debug('Removed link subjects', { linkId, asked: subjectIds?.length ?? 'all', removed });
+    return removed;
+  }
+
   // ============================================================================
   // Joined-view query helpers — these are what most consumers call
   // ============================================================================
@@ -1262,16 +1325,38 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
     return this.withRawDb(
       [],
       (db) => {
+        // The link's meta rides in the same query (refactor 4.17 Phase 8); a
+        // mount index whose meta table is not made yet lists every row with
+        // none.
+        const withMeta = tableExists(db, 'doc_mount_link_meta');
+        const metaColumns = withMeta
+          ? `, m.linkId AS metaLinkId, m.category AS metaCategory, m.source AS metaSource,
+              m.width AS metaWidth, m.height AS metaHeight, m.generationModeration AS metaGenerationModeration,
+              m.tags AS metaTags, m.generationKey AS metaGenerationKey`
+          : '';
+        const metaJoin = withMeta ? 'LEFT JOIN doc_mount_link_meta m ON m.linkId = l.id' : '';
         const rows = db.prepare(`
           SELECT ${LINK_FILE_COLUMNS_WITHOUT_TEXT},
             (SELECT COUNT(*) FROM doc_mount_file_links s WHERE s.fileId = l.fileId) AS linkCount
+            ${metaColumns}
           ${LINK_FILE_FROM}
+          ${metaJoin}
           WHERE l.mountPointId = ?
         `).all(mountPointId) as Array<Record<string, unknown>>;
-        logger.debug('Listed file links for browser', { mountPointId, count: rows.length });
+        logger.debug('Listed file links for browser', {
+          mountPointId,
+          count: rows.length,
+          withMeta: rows.filter(row => row.metaLinkId != null).length,
+          metaTable: withMeta,
+        });
         return resolveLinkSources(db, rows.map((row): DocMountBrowserEntry => {
           const { extractedText: _extractedText, ...entry } = mapLinkFileRow(row);
-          return { ...entry, linkGroupId: entry.linkGroupId ?? null, linkCount: Number(row.linkCount) || 1 };
+          return {
+            ...entry,
+            linkGroupId: entry.linkGroupId ?? null,
+            linkCount: Number(row.linkCount) || 1,
+            meta: browserMetaOf(row),
+          };
         }));
       },
       'Error listing file links for browser',

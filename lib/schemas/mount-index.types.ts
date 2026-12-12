@@ -205,6 +205,12 @@ export interface DocMountBrowserEntry extends Omit<DocMountFileLinkWithContent, 
   linkGroupId: string | null;
   /** Every link (any store) that shares this link's content row, itself included. */
   linkCount: number;
+  /**
+   * The link's meta, joined in the same query (refactor 4.17 Phase 8); null
+   * for a link Quilltap wrote no meta for (a document, a file indexed from a
+   * folder). Absent only from a fixture.
+   */
+  meta?: LinkMetaSummary | null;
 }
 
 /** One place a file appears, for the "where else is this?" answer. */
@@ -411,6 +417,19 @@ export const DocMountLinkMetaSchema = z.object({
 });
 
 export type DocMountLinkMeta = z.infer<typeof DocMountLinkMetaSchema>;
+
+/**
+ * The part of a link's meta a store listing carries
+ * (`GET /api/v1/mount-points/[id]/files`, `listForBrowser`): what a picture
+ * view needs to sort, badge and filter a row, without the generation record.
+ */
+export type LinkMetaSummary = Pick<
+  DocMountLinkMeta,
+  'category' | 'source' | 'width' | 'height' | 'generationModeration' | 'tags'
+> & {
+  /** The meta carries an avatar cache key: the link is an avatar roll. */
+  isAvatarRoll: boolean;
+};
 
 /**
  * The meta a writer hands a bridge with its bytes (everything but the key and

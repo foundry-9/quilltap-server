@@ -18,13 +18,19 @@ jest.mock('@/lib/services/chat-enrichment.service', () => ({
   cleanEnrichedChats: jest.fn(),
 }))
 
+jest.mock('@/lib/projects/project-file-stats', () => ({
+  findProjectFileStats: jest.fn(),
+}))
+
 import { getHomeData } from '@/lib/services/home-data.service'
 import { enrichWithDefaultImage } from '@/lib/api/middleware'
 import { enrichChatsForList, cleanEnrichedChats } from '@/lib/services/chat-enrichment.service'
+import { findProjectFileStats } from '@/lib/projects/project-file-stats'
 
 const mockEnrichImage = enrichWithDefaultImage as jest.Mock
 const mockEnrichChats = enrichChatsForList as jest.Mock
 const mockCleanChats = cleanEnrichedChats as jest.Mock
+const mockFileStats = findProjectFileStats as jest.Mock
 
 type AnyRecord = Record<string, unknown>
 
@@ -72,21 +78,36 @@ function project(over: AnyRecord = {}): AnyRecord {
   }
 }
 
-/** Build a repos double; `enrichChatsForList` passes the chats straight through. */
+/**
+ * Build a repos double; `enrichChatsForList` passes the chats straight through.
+ * `files` are what is filed under a project (its rows and the link meta in its
+ * own store, `findProjectFileStats`, tested on its own), with `updatedAt`.
+ */
 function makeRepos(data: {
   user?: AnyRecord | null
   chats?: AnyRecord[]
   projects?: AnyRecord[]
   characters?: AnyRecord[]
-  files?: AnyRecord[]
+  files?: Array<{ id: string; projectId: string; updatedAt: string }>
 }) {
   return {
     users: { findById: jest.fn(async () => data.user ?? null) },
     chats: { findAll: jest.fn(async () => data.chats ?? []) },
     projects: { findAll: jest.fn(async () => data.projects ?? []) },
     characters: { findAll: jest.fn(async () => data.characters ?? []) },
-    files: { findAll: jest.fn(async () => data.files ?? []) },
+    __files: data.files ?? [],
   } as never
+}
+
+/** `findProjectFileStats` over a repos double's `files`. */
+async function fileStatsOf(projectIds: readonly string[], repos: { __files: Array<{ projectId: string; updatedAt: string }> }) {
+  const out = new Map<string, { count: number; lastFileActivity: Date | null }>()
+  for (const projectId of projectIds) {
+    const mine = repos.__files.filter((f) => f.projectId === projectId)
+    const last = mine.map((f) => new Date(f.updatedAt)).sort((a, b) => b.getTime() - a.getTime())[0] ?? null
+    out.set(projectId, { count: mine.length, lastFileActivity: last })
+  }
+  return out
 }
 
 beforeEach(() => {
@@ -94,6 +115,7 @@ beforeEach(() => {
   mockEnrichChats.mockImplementation(async (chats: AnyRecord[]) => chats)
   mockCleanChats.mockImplementation((chats: AnyRecord[]) => chats)
   mockEnrichImage.mockResolvedValue(null)
+  mockFileStats.mockImplementation(fileStatsOf)
 })
 
 describe('getHomeData — greeting', () => {
@@ -136,7 +158,7 @@ describe('getHomeData — greeting', () => {
     expect(spies.chats.findAll).not.toHaveBeenCalled()
     expect(spies.projects.findAll).not.toHaveBeenCalled()
     expect(spies.characters.findAll).not.toHaveBeenCalled()
-    expect(spies.files.findAll).not.toHaveBeenCalled()
+    expect(mockFileStats).not.toHaveBeenCalled()
   })
 })
 
@@ -337,6 +359,19 @@ describe('getHomeData — projects', () => {
     const [p] = (await getHomeData(repos, { userId: 'u1' })).projects
 
     expect(p.lastActivity).toBe('2026-07-25T00:00:00.000Z')
+  })
+
+  it("asks for every project's filed files in one call", async () => {
+    const repos = makeRepos({
+      projects: [project({ id: 'p1' }), project({ id: 'p2' }), project({ id: 'empty' })],
+      files: [{ id: 'f', projectId: 'p2', updatedAt: '2026-06-10T00:00:00.000Z' }],
+    })
+
+    const data = await getHomeData(repos, { userId: 'u1' })
+
+    expect(mockFileStats).toHaveBeenCalledTimes(1)
+    expect(mockFileStats).toHaveBeenCalledWith(['p1', 'p2', 'empty'], repos)
+    expect(data.projects[0]).toMatchObject({ id: 'p2', lastActivity: '2026-06-10T00:00:00.000Z' })
   })
 
   it('tolerates a chat with no lastMessageAt', async () => {

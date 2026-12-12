@@ -117,7 +117,7 @@ export async function drawCollage(
   const plan = planCollage({
     mode: req.scope === 'character' ? 'columns' : 'rows',
     canvas,
-    sources: pool.map((s) => ({ key: s.fileId, aspect: s.width / s.height })),
+    sources: pool.map((s) => ({ key: s.linkId, aspect: s.width / s.height })),
     random,
   });
   log.debug('Collage planned', { scope: req.scope, id: req.id, pool: pool.length, tiles: plan.length });

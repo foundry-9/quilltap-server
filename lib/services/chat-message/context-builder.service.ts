@@ -6,6 +6,7 @@
  */
 
 import { findFileRowForId } from '@/lib/files/stored-file-ref'
+import { findStoredFilesBySubject, storedFileNameOf, storedMimeTypeOf } from '@/lib/files/stored-file-records'
 import { truncateText } from '@/lib/utils/truncate-text'
 import { isOffSceneMentionIntroduction } from '@/lib/services/host-notifications/off-scene-kinds'
 import { createServiceLogger } from '@/lib/logging/create-logger'
@@ -197,9 +198,11 @@ export interface FileProcessingResult {
 }
 
 /**
- * The operator's uploads named by a send, as the chat's own file records: only
- * ids that are actually linked to this chat count, so a stale or foreign id is
- * dropped rather than linked to the new message.
+ * The operator's uploads named by a send, as the chat's own stored files: only
+ * ids that name a link filed for this chat (a subject of the link, what
+ * `files.linkedTo` held; refactor 4.17 Phase 8) count, so a stale or foreign id
+ * is dropped rather than linked to the new message. A send names its uploads by
+ * link id (`linkIds`, asserted by the send routes).
  */
 export async function findAttachedFiles(
   repos: ReturnType<typeof getRepositories>,
@@ -207,23 +210,24 @@ export async function findAttachedFiles(
   fileIds?: string[]
 ): Promise<AttachedFile[]> {
   if (!fileIds || fileIds.length === 0) return []
-  const chatFiles = await repos.files.findByLinkedTo(chatId)
-  // A requested id is the upload's link id (what an upload answers with from
-  // 4.17) or, from an older client, the row's own id; the attached file keeps
-  // the id that was sent.
-  const attached = chatFiles.flatMap(file => {
-    const id = fileIds.find(requested => requested === file.id || (!!file.mountLinkId && requested === file.mountLinkId))
-    return id
-      ? [{
-          id,
-          filepath: `api/files/${id}`,
-          filename: file.originalFilename,
-          mimeType: file.mimeType,
-          size: file.size,
-        }]
-      : []
+  const chatFiles = await findStoredFilesBySubject(chatId, repos)
+  const requested = new Set(fileIds)
+  // In the order the chat's files were filed, as the row read listed them.
+  const attached = chatFiles
+    .filter(record => requested.has(record.linkId))
+    .map(record => ({
+      id: record.linkId,
+      filepath: `api/files/${record.linkId}`,
+      filename: storedFileNameOf(record.link),
+      mimeType: storedMimeTypeOf(record.link),
+      size: record.link.fileSizeBytes,
+    }))
+  logger.debug('Attached files found for the turn', {
+    chatId,
+    requested: fileIds.length,
+    filedForChat: chatFiles.length,
+    found: attached.length,
   })
-  logger.debug('Attached files found for the turn', { chatId, requested: fileIds.length, found: attached.length })
   return attached
 }
 

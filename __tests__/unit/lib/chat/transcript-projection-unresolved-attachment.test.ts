@@ -51,12 +51,17 @@ function repos() {
       ]),
     },
     files: {
-      findByLinkedTo: jest.fn(async () => []),
       findById: jest.fn(async () => ({ id: 'retired-file-1', storageKey: 'mount-blob:mp-uploads:blob-x' })),
+    },
+    // Nothing is filed for the message (no subject links).
+    docMountLinkMeta: {
+      findLinksBySubjects: jest.fn(async () => new Map()),
+      findByLinkIds: jest.fn(async () => new Map()),
     },
     docMountLinkAliases: { findLinkIdByLegacyFileId: jest.fn(async () => 'link-lighthouse') },
     docMountFileLinks: {
       findByIdWithContent: jest.fn(async (id: string) => (id === LINK.id ? LINK : null)),
+      findByIdsWithContent: jest.fn(async () => []),
       findByFileId: jest.fn(async () => []),
     },
     docMountBlobs: {

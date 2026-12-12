@@ -48,11 +48,11 @@ const PROJECT = '11111111-1111-4111-8111-111111111111'
 
 function pool(count: number) {
   return Array.from({ length: count }, (_, i) => ({
-    fileId: `f${i}`,
+    linkId: `f${i}`,
     sha256: String(i).padStart(64, '0'),
     width: 1600,
     height: 900,
-    file: { id: `f${i}` } as never,
+    link: { id: `f${i}` } as never,
   }))
 }
 

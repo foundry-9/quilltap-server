@@ -13,34 +13,45 @@ import {
   lookupCachedAvatar,
 } from '../avatar-cache';
 
-jest.mock('@/lib/file-storage/store-blob', () => ({
-  mountBlobExists: jest.fn(),
-}));
-
 jest.mock('@/lib/logger', () => ({
   logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
 }));
 
-import { mountBlobExists } from '@/lib/file-storage/store-blob';
-
-const mockMountBlobExists = mountBlobExists as jest.MockedFunction<typeof mountBlobExists>;
-
 const PROMPT = 'Solo portrait of a single woman: Friday. Character portrait, detailed.';
 
-function fileRow(overrides: Record<string, unknown> = {}) {
+/** A roll's link meta, as `docMountLinkMeta.findByGenerationKey` answers it. */
+function metaRow(overrides: Record<string, unknown> = {}) {
   return {
-    id: 'file-1',
+    linkId: 'link-1',
+    category: 'IMAGE',
+    source: 'GENERATED',
+    generationKey: 'K1',
     tags: ['char-1'],
-    storageKey: 'mount-blob:mount-1:blob-1',
     createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
     ...overrides,
-  } as never;
+  };
 }
 
-function reposWith(byKey: Record<string, unknown[]>) {
+/**
+ * Repositories holding these metas per key. Every holder's link is live
+ * (its bytes held) unless its id is in `goneLinks`.
+ */
+function reposWith(byKey: Record<string, Array<ReturnType<typeof metaRow>>>, goneLinks: string[] = []) {
+  const all = Object.values(byKey).flat();
   return {
-    files: {
+    docMountLinkMeta: {
       findByGenerationKey: jest.fn(async (key: string) => byKey[key] ?? []),
+      findByLinkIds: jest.fn(async (ids: string[]) =>
+        new Map(all.filter(m => ids.includes(m.linkId)).map(m => [m.linkId, m])),
+      ),
+    },
+    docMountFileLinks: {
+      findByIdsWithContent: jest.fn(async (ids: string[]) =>
+        ids
+          .filter(id => !goneLinks.includes(id))
+          .map(id => ({ id, mountPointId: 'mount-1', relativePath: `images/${id}.webp`, fileName: `${id}.webp`, sha256: 'a'.repeat(64) })),
+      ),
     },
   } as never;
 }
@@ -83,64 +94,78 @@ describe('lookupCachedAvatar', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    mockMountBlobExists.mockResolvedValue(true);
   });
 
-  it('returns the row holding the key', async () => {
-    const repos = reposWith({ K1: [fileRow()] });
+  it('returns the link holding the key, with its link and meta', async () => {
+    const repos = reposWith({ K1: [metaRow()] });
     const hit = await lookupCachedAvatar(repos, keys, 'char-1', ALLOW);
-    expect(hit?.id).toBe('file-1');
+    expect(hit?.linkId).toBe('link-1');
+    expect(hit?.link.id).toBe('link-1');
+    expect(hit?.meta.generationKey).toBe('K1');
   });
 
   it('prefers the newest holder of a key — a reroll, or another painter\'s take, rebinds it', async () => {
     const repos = reposWith({
       K1: [
-        fileRow({ id: 'older', createdAt: '2026-01-01T00:00:00.000Z' }),
-        fileRow({ id: 'newer', createdAt: '2026-06-01T00:00:00.000Z' }),
+        metaRow({ linkId: 'older', createdAt: '2026-01-01T00:00:00.000Z' }),
+        metaRow({ linkId: 'newer', createdAt: '2026-06-01T00:00:00.000Z' }),
       ],
     });
     const hit = await lookupCachedAvatar(repos, keys, 'char-1', ALLOW);
-    expect(hit?.id).toBe('newer');
+    expect(hit?.linkId).toBe('newer');
   });
 
-  it('treats a row whose blob is gone as a miss', async () => {
-    // deleteMountBlob drops every link to a blob's file, and many chats can
-    // share one cached file — this check is what keeps one deletion from
-    // wedging all of them.
-    mockMountBlobExists.mockResolvedValue(false);
-    const repos = reposWith({ K1: [fileRow()] });
+  it('treats a holder whose link is gone as a miss', async () => {
+    // Deleting a roll takes its link, and many chats can share one cached
+    // link id — this check is what keeps one deletion from wedging all of them.
+    const repos = reposWith({ K1: [metaRow()] }, ['link-1']);
     expect(await lookupCachedAvatar(repos, keys, 'char-1', ALLOW)).toBeNull();
   });
 
-  it('skips a row whose blob is gone and returns the next usable one', async () => {
-    mockMountBlobExists.mockImplementation(async (storageKey: string) =>
-      storageKey === 'mount-blob:mount-1:good',
+  it('skips a holder whose link is gone and returns the next usable one', async () => {
+    const repos = reposWith(
+      {
+        K1: [
+          metaRow({ linkId: 'dead', createdAt: '2026-06-01T00:00:00.000Z' }),
+          metaRow({ linkId: 'alive', createdAt: '2026-01-01T00:00:00.000Z' }),
+        ],
+      },
+      ['dead'],
     );
-    const repos = reposWith({
-      K1: [
-        fileRow({ id: 'dead', createdAt: '2026-06-01T00:00:00.000Z', storageKey: 'mount-blob:mount-1:gone' }),
-        fileRow({ id: 'alive', createdAt: '2026-01-01T00:00:00.000Z', storageKey: 'mount-blob:mount-1:good' }),
-      ],
-    });
     const hit = await lookupCachedAvatar(repos, keys, 'char-1', ALLOW);
-    expect(hit?.id).toBe('alive');
+    expect(hit?.linkId).toBe('alive');
   });
 
   it('never hands one character another character\'s face', async () => {
-    const repos = reposWith({ K1: [fileRow({ tags: ['someone-else'] })] });
+    const repos = reposWith({ K1: [metaRow({ tags: ['someone-else'] })] });
     expect(await lookupCachedAvatar(repos, keys, 'char-1', ALLOW)).toBeNull();
   });
 
-  it('skips a row with no storageKey', async () => {
-    const repos = reposWith({ K1: [fileRow({ storageKey: null })] });
+  it('skips a holder with no tags at all', async () => {
+    const repos = reposWith({ K1: [metaRow({ tags: [] })] });
     expect(await lookupCachedAvatar(repos, keys, 'char-1', ALLOW)).toBeNull();
   });
 
   it('returns null rather than throwing when the read fails', async () => {
     // A cache lookup must never be the reason an avatar fails to generate.
     const repos = {
-      files: {
+      docMountLinkMeta: {
         findByGenerationKey: jest.fn(async () => {
+          throw new Error('database is locked');
+        }),
+      },
+    } as never;
+    expect(await lookupCachedAvatar(repos, keys, 'char-1', ALLOW)).toBeNull();
+  });
+
+  it('returns null rather than throwing when the link read fails', async () => {
+    const repos = {
+      docMountLinkMeta: {
+        findByGenerationKey: jest.fn(async () => [metaRow()]),
+        findByLinkIds: jest.fn(async () => new Map()),
+      },
+      docMountFileLinks: {
+        findByIdsWithContent: jest.fn(async () => {
           throw new Error('database is locked');
         }),
       },
@@ -158,25 +183,25 @@ describe('lookupCachedAvatar', () => {
     // for an Unmoderated chat would otherwise turn up in a Locked one.
     const repos = reposWith({
       K1: [
-        fileRow({ id: 'routed', createdAt: '2026-06-01T00:00:00.000Z', generationModeration: 'uncensored-routed' }),
-        fileRow({ id: 'failover', createdAt: '2026-05-01T00:00:00.000Z', generationModeration: 'uncensored-failover' }),
-        fileRow({ id: 'profile', createdAt: '2026-04-01T00:00:00.000Z', generationModeration: 'uncensored-profile' }),
-        fileRow({ id: 'clean', createdAt: '2026-01-01T00:00:00.000Z', generationModeration: 'moderated' }),
+        metaRow({ linkId: 'routed', createdAt: '2026-06-01T00:00:00.000Z', generationModeration: 'uncensored-routed' }),
+        metaRow({ linkId: 'failover', createdAt: '2026-05-01T00:00:00.000Z', generationModeration: 'uncensored-failover' }),
+        metaRow({ linkId: 'profile', createdAt: '2026-04-01T00:00:00.000Z', generationModeration: 'uncensored-profile' }),
+        metaRow({ linkId: 'clean', createdAt: '2026-01-01T00:00:00.000Z', generationModeration: 'moderated' }),
       ],
     });
     const hit = await lookupCachedAvatar(repos, keys, 'char-1', { allowUncensored: false });
-    expect(hit?.id).toBe('clean');
+    expect(hit?.linkId).toBe('clean');
   });
 
   it('misses outright when every holder was drawn uncensored and the chat may not use one', async () => {
-    const repos = reposWith({ K1: [fileRow({ generationModeration: 'uncensored-routed' })] });
+    const repos = reposWith({ K1: [metaRow({ generationModeration: 'uncensored-routed' })] });
     expect(await lookupCachedAvatar(repos, keys, 'char-1', { allowUncensored: false })).toBeNull();
   });
 
   it('keeps an uncensored portrait for a chat that may use one, and an unrecorded one for any chat', async () => {
-    const repos = reposWith({ K1: [fileRow({ generationModeration: 'uncensored-routed' })] });
-    expect((await lookupCachedAvatar(repos, keys, 'char-1', ALLOW))?.id).toBe('file-1');
-    const legacy = reposWith({ K1: [fileRow({ generationModeration: null })] });
-    expect((await lookupCachedAvatar(legacy, keys, 'char-1', { allowUncensored: false }))?.id).toBe('file-1');
+    const repos = reposWith({ K1: [metaRow({ generationModeration: 'uncensored-routed' })] });
+    expect((await lookupCachedAvatar(repos, keys, 'char-1', ALLOW))?.linkId).toBe('link-1');
+    const legacy = reposWith({ K1: [metaRow({ generationModeration: null })] });
+    expect((await lookupCachedAvatar(legacy, keys, 'char-1', { allowUncensored: false }))?.linkId).toBe('link-1');
   });
 });

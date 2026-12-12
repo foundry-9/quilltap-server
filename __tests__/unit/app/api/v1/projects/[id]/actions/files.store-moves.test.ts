@@ -1,0 +1,247 @@
+/**
+ * @jest-environment node
+ *
+ * Project `add-file` / `remove-file` are store moves (refactor 4.17 Phase 8):
+ * `add-file` moves a link from Quilltap Uploads or another project's own store
+ * into the project's own store (the one `list-files` lists) through the store
+ * browser's Move door (`moveFile`), keeping its relative path; `remove-file`
+ * moves a link in the project's store out to Quilltap Uploads. A link in any
+ * other store is refused; a collision at the destination is a 409 naming the
+ * path. The `files` row's `projectId` follows.
+ */
+
+jest.mock('@/lib/logger', () => {
+  const logger: Record<string, unknown> = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }
+  logger.child = jest.fn(() => logger)
+  return { logger }
+})
+jest.mock('@/lib/file-storage/project-store-bridge', () => ({ getProjectDocumentStore: jest.fn() }))
+jest.mock('@/lib/mount-index/reach', () => ({
+  resolveProjectStore: jest.fn(),
+  projectStoreRefusal: jest.fn(),
+  classifyMount: jest.fn(),
+}))
+jest.mock('@/lib/mount-index/file-ops', () => ({
+  moveFile: jest.fn(),
+  FileOpError: jest.requireActual('@/lib/mount-index/file-op-error').FileOpError,
+}))
+jest.mock('@/lib/mount-index/database-store', () => ({
+  DatabaseStoreError: class DatabaseStoreError extends Error {
+    constructor(message: string, public code: string) {
+      super(message)
+    }
+  },
+}))
+
+import { NextRequest } from 'next/server'
+import { handleAddFile, handleRemoveFile } from '@/app/api/v1/projects/[id]/actions/files'
+import { getProjectDocumentStore } from '@/lib/file-storage/project-store-bridge'
+import { getUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge'
+import { classifyMount, projectStoreRefusal, resolveProjectStore } from '@/lib/mount-index/reach'
+import { moveFile } from '@/lib/mount-index/file-ops'
+import { FileOpError } from '@/lib/mount-index/file-op-error'
+import { DatabaseStoreError } from '@/lib/mount-index/database-store'
+
+const PROJECT_ID = 'project-1'
+const PROJECT_STORE = 'mp-project'
+const OTHER_PROJECT_STORE = 'mp-other-project'
+const UPLOADS = 'mock-uploads-mount'
+const PATH = 'images/map.webp'
+const ROW = { id: 'row-1', projectId: null as string | null }
+
+const STORES: Record<string, { id: string; name: string; mountType: string }> = {
+  [PROJECT_STORE]: { id: PROJECT_STORE, name: 'The Estate Files', mountType: 'database' },
+  [OTHER_PROJECT_STORE]: { id: OTHER_PROJECT_STORE, name: 'The Folly Files', mountType: 'database' },
+  [UPLOADS]: { id: UPLOADS, name: 'Quilltap Uploads', mountType: 'database' },
+  'mp-vault': { id: 'mp-vault', name: 'Wilhelmina Vault', mountType: 'database' },
+  'mp-lantern': { id: 'mp-lantern', name: 'Lantern Backgrounds', mountType: 'database' },
+  'mp-folder': { id: 'mp-folder', name: 'Notes Folder', mountType: 'filesystem' },
+}
+
+function makeCtx(linkStore: string, row: { id: string; projectId: string | null } | null = { ...ROW }) {
+  return {
+    user: { id: 'user-1' },
+    repos: {
+      projects: { findById: jest.fn(async () => ({ id: PROJECT_ID })) },
+      files: {
+        findByIdOrMountLinkId: jest.fn(async (id: string) => (row && id === 'link-1' ? row : null)),
+        update: jest.fn(async () => row),
+      },
+      docMountFileLinks: {
+        findByIdWithContent: jest.fn(async (id: string) =>
+          (id === 'link-1' ? { id, mountPointId: linkStore, relativePath: PATH } : null)),
+      },
+      docMountLinkAliases: { findLegacyFileIdsByLinkId: jest.fn(async () => []) },
+      docMountPoints: { findById: jest.fn(async (id: string) => STORES[id] ?? null) },
+    },
+  }
+}
+
+const jsonReq = (method: string) =>
+  new NextRequest(`http://localhost/api/v1/projects/${PROJECT_ID}`, {
+    method,
+    body: JSON.stringify({ linkId: 'link-1' }),
+    headers: { 'content-type': 'application/json' },
+  })
+
+beforeEach(() => {
+  jest.clearAllMocks()
+  jest.mocked(resolveProjectStore).mockResolvedValue({
+    store: STORES[PROJECT_STORE] as never,
+    status: 'ok',
+    mountPointId: PROJECT_STORE,
+    storeName: 'The Estate Files',
+    projectName: 'The Estate',
+  })
+  jest.mocked(projectStoreRefusal).mockReturnValue(null)
+  jest.mocked(getProjectDocumentStore).mockResolvedValue(null)
+  jest.mocked(getUserUploadsStore).mockResolvedValue({ mountPointId: UPLOADS })
+  jest.mocked(classifyMount).mockImplementation(async (id: string) => {
+    if (id === OTHER_PROJECT_STORE) return { scope: 'project', ownerId: 'project-2', ownerName: 'The Folly', archived: false }
+    if (id === 'mp-vault') return { scope: 'character', ownerId: 'char-1', ownerName: 'Wilhelmina', archived: false }
+    return null
+  })
+  jest.mocked(moveFile).mockResolvedValue({
+    strategy: 'db-link',
+    sourceMountPointId: '',
+    destMountPointId: '',
+    sourcePath: PATH,
+    destPath: PATH,
+    sourceSha256: 'sha',
+    destSha256: 'sha',
+    sizeBytes: 3,
+  })
+})
+
+describe('add-file', () => {
+  it('moves a file from Quilltap Uploads into the project store at the same path', async () => {
+    const ctx = makeCtx(UPLOADS)
+    const res = await handleAddFile(jsonReq('POST'), PROJECT_ID, ctx as never)
+    expect(res.status).toBe(200)
+    expect(moveFile).toHaveBeenCalledWith({
+      sourceMountPointId: UPLOADS,
+      sourcePath: PATH,
+      destMountPointId: PROJECT_STORE,
+      destPath: PATH,
+    })
+    expect(ctx.repos.files.update).toHaveBeenCalledWith('row-1', { projectId: PROJECT_ID })
+  })
+
+  it("moves a file out of another project's own store", async () => {
+    const ctx = makeCtx(OTHER_PROJECT_STORE)
+    expect((await handleAddFile(jsonReq('POST'), PROJECT_ID, ctx as never)).status).toBe(200)
+    expect(moveFile).toHaveBeenCalledWith(expect.objectContaining({ sourceMountPointId: OTHER_PROJECT_STORE, destMountPointId: PROJECT_STORE }))
+  })
+
+  it('moves into the store an upload would go to when the project names none', async () => {
+    jest.mocked(resolveProjectStore).mockResolvedValue({ store: null, status: 'unset', mountPointId: null, storeName: null, projectName: 'The Estate' })
+    jest.mocked(getProjectDocumentStore).mockResolvedValue({ mountPointId: PROJECT_STORE, mountPointName: 'The Estate Files' })
+    const ctx = makeCtx(UPLOADS)
+    expect((await handleAddFile(jsonReq('POST'), PROJECT_ID, ctx as never)).status).toBe(200)
+    expect(moveFile).toHaveBeenCalledWith(expect.objectContaining({ destMountPointId: PROJECT_STORE }))
+  })
+
+  it('succeeds with nothing moved for a file already in the project store', async () => {
+    const ctx = makeCtx(PROJECT_STORE)
+    expect((await handleAddFile(jsonReq('POST'), PROJECT_ID, ctx as never)).status).toBe(200)
+    expect(moveFile).not.toHaveBeenCalled()
+    expect(ctx.repos.files.update).toHaveBeenCalledWith('row-1', { projectId: PROJECT_ID })
+  })
+
+  it.each([
+    ['a character vault', 'mp-vault', "Wilhelmina's character vault"],
+    ['Lantern Backgrounds', 'mp-lantern', 'Lantern Backgrounds'],
+  ])('refuses a file in %s with a 400 that says why', async (_label, store, named) => {
+    const ctx = makeCtx(store)
+    const res = await handleAddFile(jsonReq('POST'), PROJECT_ID, ctx as never)
+    expect(res.status).toBe(400)
+    const { error } = await res.json()
+    expect(error).toContain(named)
+    expect(error).toContain('pull it out from under its owner')
+    expect(moveFile).not.toHaveBeenCalled()
+    expect(ctx.repos.files.update).not.toHaveBeenCalled()
+  })
+
+  it('refuses Quilltap General and a group store', async () => {
+    jest.mocked(classifyMount).mockResolvedValueOnce({ scope: 'general', ownerId: null, ownerName: 'Quilltap General', archived: false })
+    let res = await handleAddFile(jsonReq('POST'), PROJECT_ID, makeCtx('mp-general') as never)
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toContain('Quilltap General')
+    jest.mocked(classifyMount).mockResolvedValueOnce({ scope: 'group', ownerId: 'g-1', ownerName: 'The Drones', archived: false })
+    res = await handleAddFile(jsonReq('POST'), PROJECT_ID, makeCtx('mp-group') as never)
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toContain('The Drones')
+    expect(moveFile).not.toHaveBeenCalled()
+  })
+
+  it('refuses a move through a folder-backed store, which would mint a new id', async () => {
+    jest.mocked(resolveProjectStore).mockResolvedValue({
+      store: STORES['mp-folder'] as never, status: 'ok', mountPointId: 'mp-folder', storeName: 'Notes Folder', projectName: 'The Estate',
+    })
+    const res = await handleAddFile(jsonReq('POST'), PROJECT_ID, makeCtx(UPLOADS) as never)
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toContain('Notes Folder')
+    expect(moveFile).not.toHaveBeenCalled()
+  })
+
+  it('answers 400 when the project has no store of its own', async () => {
+    jest.mocked(resolveProjectStore).mockResolvedValue({ store: null, status: 'missing', mountPointId: 'mp-gone', storeName: null, projectName: 'The Estate' })
+    jest.mocked(projectStoreRefusal).mockReturnValue('The project\'s document store (id mp-gone) could not be found')
+    const res = await handleAddFile(jsonReq('POST'), PROJECT_ID, makeCtx(UPLOADS) as never)
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toContain('mp-gone')
+  })
+
+  it.each([
+    ['the move door', () => new FileOpError(`Destination already exists: ${PATH}. Move will not overwrite.`, 'DEST_EXISTS')],
+    ['the database store', () => new (DatabaseStoreError as unknown as new (m: string, c: string) => Error)(`Target already exists: ${PATH}`, 'CONFLICT')],
+  ])('answers 409 with the path when %s finds the path taken', async (_label, makeError) => {
+    jest.mocked(moveFile).mockRejectedValue(makeError())
+    const ctx = makeCtx(UPLOADS)
+    const res = await handleAddFile(jsonReq('POST'), PROJECT_ID, ctx as never)
+    expect(res.status).toBe(409)
+    const body = await res.json()
+    expect(body).toMatchObject({ code: 'DEST_EXISTS', path: PATH })
+    expect(body.error).toContain(PATH)
+    expect(ctx.repos.files.update).not.toHaveBeenCalled()
+  })
+
+  it('moves a link no files row stands behind', async () => {
+    const ctx = makeCtx(UPLOADS, null)
+    expect((await handleAddFile(jsonReq('POST'), PROJECT_ID, ctx as never)).status).toBe(200)
+    expect(moveFile).toHaveBeenCalled()
+    expect(ctx.repos.files.update).not.toHaveBeenCalled()
+  })
+})
+
+describe('remove-file', () => {
+  it('moves a file in the project store out to Quilltap Uploads at the same path', async () => {
+    const ctx = makeCtx(PROJECT_STORE, { id: 'row-1', projectId: PROJECT_ID })
+    const res = await handleRemoveFile(jsonReq('DELETE'), PROJECT_ID, ctx as never)
+    expect(res.status).toBe(200)
+    expect(moveFile).toHaveBeenCalledWith({
+      sourceMountPointId: PROJECT_STORE,
+      sourcePath: PATH,
+      destMountPointId: UPLOADS,
+      destPath: PATH,
+    })
+    expect(ctx.repos.files.update).toHaveBeenCalledWith('row-1', { projectId: null })
+  })
+
+  it('succeeds with nothing moved for a file not in the project store', async () => {
+    const ctx = makeCtx(OTHER_PROJECT_STORE, { id: 'row-1', projectId: 'project-2' })
+    expect((await handleRemoveFile(jsonReq('DELETE'), PROJECT_ID, ctx as never)).status).toBe(200)
+    expect(moveFile).not.toHaveBeenCalled()
+    // Another project's row is left as it is.
+    expect(ctx.repos.files.update).not.toHaveBeenCalled()
+  })
+
+  it('answers 409 with the path when Uploads already holds that path', async () => {
+    jest.mocked(moveFile).mockRejectedValue(new FileOpError(`Destination already exists: ${PATH}. Move will not overwrite.`, 'DEST_EXISTS'))
+    const ctx = makeCtx(PROJECT_STORE, { id: 'row-1', projectId: PROJECT_ID })
+    const res = await handleRemoveFile(jsonReq('DELETE'), PROJECT_ID, ctx as never)
+    expect(res.status).toBe(409)
+    expect(await res.json()).toMatchObject({ code: 'DEST_EXISTS', path: PATH })
+    expect(ctx.repos.files.update).not.toHaveBeenCalled()
+  })
+})

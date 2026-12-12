@@ -2,20 +2,24 @@
  * Projects API v1 - File Association Actions
  *
  * GET /api/v1/projects/[id]?action=list-files - List project files
- * POST /api/v1/projects/[id]?action=add-file - Associate file with project
- * DELETE /api/v1/projects/[id]?action=remove-file - Remove file from project
+ * POST /api/v1/projects/[id]?action=add-file - Move a file into the project's store
+ * DELETE /api/v1/projects/[id]?action=remove-file - Move a file out to Quilltap Uploads
  */
 
 import { findFileRowForId, linkIdsForFileRows } from '@/lib/files/stored-file-ref';
 import { NextRequest, NextResponse } from 'next/server';
 import { exists } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
-import { notFound, serverError, successResponse } from '@/lib/api/responses';
+import { badRequest, errorResponse, notFound, serverError, successResponse } from '@/lib/api/responses';
 import { resolveEffectiveFolderPath } from '@/lib/files/folder-utils';
 import { getProjectDocumentStore } from '@/lib/file-storage/project-store-bridge';
-import { resolveProjectStore } from '@/lib/mount-index/reach';
+import { classifyMount, projectStoreRefusal, resolveProjectStore } from '@/lib/mount-index/reach';
+import { getUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge';
+import { moveFile, FileOpError } from '@/lib/mount-index/file-ops';
+import { DatabaseStoreError } from '@/lib/mount-index/database-store';
+import { fileOpFailure } from '@/lib/api/file-op-failure';
 import { detectMimeType } from '@/lib/file-storage/scanner';
-import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
+import type { DocMountFileLinkWithContent, DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { addFileSchema, removeFileSchema } from '@/lib/api/contract/schemas/projects';
 import { requireLinkIdField } from '@/lib/api/stored-file-field';
 import type { RequestContext } from '@/lib/api/middleware';
@@ -128,8 +132,138 @@ export async function handleListFiles(
   }
 }
 
+/** The project's own store, as `list-files` resolves it, or why there is none. */
+type ProjectOwnStore =
+  | { ok: true; mountPointId: string; mountPointName: string }
+  | { ok: false; reason: string };
+
 /**
- * Associate file with project
+ * The store `list-files` lists: the store the project names, whatever backs
+ * it, else the store an upload would go to. `add-file` moves a file into it
+ * and `remove-file` out of it, so what they move is what the Files card shows.
+ */
+async function findProjectOwnStore(projectId: string, context: string): Promise<ProjectOwnStore> {
+  const official = await resolveProjectStore(projectId, { requireEnabled: false, context });
+  if (official.store) {
+    return { ok: true, mountPointId: official.store.id, mountPointName: official.store.name };
+  }
+  const fallback = await getProjectDocumentStore(projectId);
+  if (fallback) return { ok: true, ...fallback };
+  logger.debug('[Projects v1] Project has no store of its own', { projectId, status: official.status, context });
+  return {
+    ok: false,
+    reason: projectStoreRefusal(official) ?? 'The project has no document store of its own to hold its files',
+  };
+}
+
+/** A store's row, for the checks a move into or out of a project needs. */
+async function loadStore(repos: RequestContext['repos'], mountPointId: string): Promise<DocMountPoint | null> {
+  return repos.docMountPoints.findById(mountPointId);
+}
+
+/**
+ * Why a store's file may not be moved into a project, or null when it may:
+ * only Quilltap Uploads and another project's own store give files up to a
+ * project. Anything else (a character's vault, a group's store, Quilltap
+ * General, Lantern Backgrounds, a store linked to no owner) belongs to
+ * something that still uses the file.
+ */
+async function refusalToTakeFrom(
+  repos: RequestContext['repos'],
+  sourceMountPointId: string,
+  uploadsMountPointId: string | null,
+): Promise<string | null> {
+  if (sourceMountPointId === uploadsMountPointId) return null;
+  const owner = await classifyMount(sourceMountPointId, repos);
+  if (owner?.scope === 'project') return null;
+  const moveAway = 'moving it into the project would pull it out from under its owner';
+  switch (owner?.scope) {
+    case 'character':
+      return `The file is in ${owner.ownerName}'s character vault; ${moveAway}. Copy it into the project instead.`;
+    case 'group':
+      return `The file is in the store of the group ${owner.ownerName}; ${moveAway}. Copy it into the project instead.`;
+    case 'general':
+      return `The file is in Quilltap General; ${moveAway}. Copy it into the project instead.`;
+    default: {
+      const store = await loadStore(repos, sourceMountPointId);
+      const name = store?.name ?? sourceMountPointId;
+      return `The file is in the store "${name}", which is neither Quilltap Uploads nor a project's own store; ${moveAway}. Copy it into the project instead.`;
+    }
+  }
+}
+
+/**
+ * Move a link between two stores at the same relative path, through the
+ * store browser's Move door (`moveFile`), which keeps the link id between two
+ * database-backed stores. A folder-backed end is refused first: a file moved
+ * into or out of a folder is indexed afresh under a new id, so the id the
+ * caller holds would name nothing. Answers the HTTP refusal, or null when the
+ * move was made.
+ */
+async function moveLinkBetweenStores(
+  repos: RequestContext['repos'],
+  link: { id: string; mountPointId: string; relativePath: string },
+  destMountPointId: string,
+  label: string,
+): Promise<NextResponse | null> {
+  const [source, dest] = await Promise.all([
+    loadStore(repos, link.mountPointId),
+    loadStore(repos, destMountPointId),
+  ]);
+  for (const store of [source, dest]) {
+    if (store && store.mountType !== 'database') {
+      logger.info('[Projects v1] Refused a move through a folder-backed store', {
+        linkId: link.id,
+        mountPointId: store.id,
+        mountType: store.mountType,
+        label,
+      });
+      return badRequest(
+        `The store "${store.name}" is a folder on disk; a file moved into or out of it would be indexed afresh under a new id. Move it in the Scriptorium instead.`,
+      );
+    }
+  }
+  try {
+    const result = await moveFile({
+      sourceMountPointId: link.mountPointId,
+      sourcePath: link.relativePath,
+      destMountPointId,
+      destPath: link.relativePath,
+    });
+    logger.debug('[Projects v1] Moved a file between stores', {
+      linkId: link.id,
+      from: result.sourceMountPointId,
+      to: result.destMountPointId,
+      destPath: result.destPath,
+      strategy: result.strategy,
+      label,
+    });
+    return null;
+  } catch (error) {
+    const collision =
+      (error instanceof FileOpError && error.code === 'DEST_EXISTS') ||
+      (error instanceof DatabaseStoreError && error.code === 'CONFLICT');
+    if (collision) {
+      logger.info('[Projects v1] Move refused: the path is taken at the destination', {
+        linkId: link.id,
+        destMountPointId,
+        path: link.relativePath,
+        label,
+      });
+      return errorResponse(
+        `A file already stands at ${link.relativePath} in the destination store; rename one of them first.`,
+        409,
+        { code: 'DEST_EXISTS', extra: { path: link.relativePath } },
+      );
+    }
+    return fileOpFailure(error, label, { linkId: link.id, destMountPointId });
+  }
+}
+
+/**
+ * Add a file to the project: move its link into the project's own store at
+ * the same relative path (refactor 4.17 Phase 8). A file already there is
+ * left where it is.
  */
 export async function handleAddFile(
   req: NextRequest,
@@ -144,25 +278,51 @@ export async function handleAddFile(
   const body = await req.json();
   const { linkId } = addFileSchema.parse(body);
 
-  // The file is named by its link id (refactor 4.17 Phase 5); its row is the
-  // one that records that link, or whose alias names it.
+  // The file is named by its link id (refactor 4.17 Phase 5).
   const check = await requireLinkIdField(linkId, 'linkId', repos);
   if (!check.ok) return check.response;
-  const file = await findFileRowForId(linkId, repos);
-  if (!file) {
-    return notFound('File');
+  const link = check.link;
+
+  const store = await findProjectOwnStore(projectId, 'project-add-file');
+  if (!store.ok) return badRequest(store.reason);
+
+  let moved = false;
+  if (link.mountPointId === store.mountPointId) {
+    logger.debug('[Projects v1] File is already in the project store', { projectId, linkId, mountPointId: store.mountPointId });
+  } else {
+    const uploads = await getUserUploadsStore();
+    const refusal = await refusalToTakeFrom(repos, link.mountPointId, uploads?.mountPointId ?? null);
+    if (refusal) {
+      logger.info('[Projects v1] Refused to move a file into the project', { projectId, linkId, sourceMountPointId: link.mountPointId });
+      return badRequest(refusal);
+    }
+    const failure = await moveLinkBetweenStores(repos, link, store.mountPointId, 'add file to project');
+    if (failure) return failure;
+    moved = true;
   }
 
-  // Associate file with project
-  await repos.files.update(file.id, { projectId });
+  // The `files` row (still read by other doors until it retires) follows.
+  const file = await findFileRowForId(linkId, repos);
+  if (file) {
+    await repos.files.update(file.id, { projectId });
+  }
 
-  logger.info('[Projects v1] File added to project', { projectId, linkId, fileRowId: file.id });
+  logger.info('[Projects v1] File added to project', {
+    projectId,
+    linkId,
+    moved,
+    fromMountPointId: link.mountPointId,
+    toMountPointId: store.mountPointId,
+    fileRowId: file?.id ?? null,
+  });
 
   return successResponse({ success: true });
 }
 
 /**
- * Remove file from project
+ * Remove a file from the project: move its link out of the project's own
+ * store into Quilltap Uploads at the same relative path (refactor 4.17
+ * Phase 8). A file not in the project's store is left where it is.
  */
 export async function handleRemoveFile(
   req: NextRequest,
@@ -177,16 +337,40 @@ export async function handleRemoveFile(
   const body = await req.json();
   const { linkId } = removeFileSchema.parse(body);
 
-  // Remove projectId from the row that records the link (or whose alias names it) (refactor 4.17 Phase 5:
-  // the file is named by its link id).
+  // The file is named by its link id (refactor 4.17 Phase 5).
   const check = await requireLinkIdField(linkId, 'linkId', repos);
   if (!check.ok) return check.response;
+  const link = check.link;
+
+  const store = await findProjectOwnStore(projectId, 'project-remove-file');
+  const inProjectStore = store.ok && link.mountPointId === store.mountPointId;
+
+  let moved = false;
+  if (inProjectStore) {
+    const uploads = await getUserUploadsStore();
+    if (!uploads) {
+      logger.error('[Projects v1] Quilltap Uploads is not provisioned; cannot take a file out of the project', { projectId, linkId });
+      return serverError('Quilltap Uploads is not available to take the file');
+    }
+    const failure = await moveLinkBetweenStores(repos, link, uploads.mountPointId, 'remove file from project');
+    if (failure) return failure;
+    moved = true;
+  } else {
+    logger.debug('[Projects v1] File is not in the project store; nothing to move', {
+      projectId,
+      linkId,
+      mountPointId: link.mountPointId,
+      projectMountPointId: store.ok ? store.mountPointId : null,
+    });
+  }
+
+  // The `files` row (still read by other doors until it retires) follows.
   const file = await findFileRowForId(linkId, repos);
-  if (file) {
+  if (file && file.projectId === projectId) {
     await repos.files.update(file.id, { projectId: null });
   }
 
-  logger.info('[Projects v1] File removed from project', { projectId, linkId, fileRowId: file?.id ?? null });
+  logger.info('[Projects v1] File removed from project', { projectId, linkId, moved, fileRowId: file?.id ?? null });
 
   return successResponse({ success: true });
 }

@@ -5,10 +5,12 @@
  *
  * Most pictures made before 4.17 have a row with no `mountLinkId`; their link
  * is known only through `doc_mount_link_aliases`, and Phase 4 rewrote each
- * item's `imageFileId` to that alias's link. A picture is therefore listed,
- * chosen, compared and promoted by that link, resolved once where the item's
- * pictures are listed. A row with neither a recorded link nor an alias (its
- * bytes are gone) is still listed, under its row id, and can never be chosen.
+ * item's `imageFileId` to that alias's link. From Phase 8 a picture is its
+ * link, listed from the links filed for the item and their meta, so it is
+ * listed, chosen, compared and promoted by that link; the row is found
+ * through its alias only to delete it. A row with neither a recorded link nor
+ * an alias (its bytes are gone) has no link and so no meta: it is not listed
+ * and can never be chosen.
  *
  * Run for the Wardrobe module (`lib/wardrobe/item-images.ts`) and for the
  * generic family module (`createItemImages`, Inventory / Atlas / Disguises),
@@ -28,7 +30,6 @@ jest.mock('@/lib/file-storage/wardrobe-image-bridge', () => ({
   writeWardrobeItemImage: jest.fn(),
   deleteWardrobeItemImageLink: jest.fn(async () => true),
 }))
-jest.mock('@/lib/file-storage/store-blob', () => ({ readMountBlob: jest.fn() }))
 jest.mock('@/lib/wardrobe/location', () => ({ resolveWardrobeLocation: jest.fn() }))
 jest.mock('@/lib/wardrobe/vault-writes', () => ({ resolveWardrobeMount: jest.fn(), updateMountWardrobeItem: jest.fn() }))
 jest.mock('@/lib/instance-settings', () => ({
@@ -42,71 +43,43 @@ jest.mock('@/lib/photos/photo-album-options', () => ({ listAllPhotoAlbumOptions:
 jest.mock('@/lib/mount-index/character-vault', () => ({ getArchivedCharacterVaultMountPointIds: jest.fn(async () => []) }))
 
 import { NextRequest, NextResponse } from 'next/server'
-import type { FileEntry } from '@/lib/schemas/file.types'
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types'
+import { deleteWardrobeItemImageLink } from '@/lib/file-storage/wardrobe-image-bridge'
 import {
   assertItemImageChoice,
   deleteWardrobeItemImage,
   ForeignWardrobeImageError,
   listWardrobeItemImages,
+  pictureIdOf,
   setCurrentWardrobeItemImage,
   toWardrobeImageSummary,
 } from '@/lib/wardrobe/item-images'
+import { makeItemPictureRepos, type FakePicture } from '../../../helpers/item-picture-repos'
 import { createItemImages, type ItemImageLocation } from '@/lib/mount-index/item-family-images'
 import { createItemImagesRoute, type ItemImagesKind } from '@/lib/mount-index/item-images-route'
 import { itemImagesRoute, type ItemImagesRoute } from '@/lib/api/contract/families/item-images'
 
 const ITEM_ID = 'item-1'
 
-function row(id: string, createdAt: string): FileEntry {
-  return {
-    id,
-    sha256: `sha-${id}`,
-    originalFilename: `${id}.webp`,
-    mimeType: 'image/webp',
-    size: 10,
-    linkedTo: [ITEM_ID],
-    source: 'GENERATED',
-    category: 'IMAGE',
-    tags: [ITEM_ID],
-    storageKey: `mount-blob:vault-1:blob-${id}`,
-    projectId: null,
-    folderPath: null,
-    mountLinkId: null,
-    createdAt,
-    updatedAt: createdAt,
-  } as FileEntry
+/** A picture known only through its row's alias: link `link-<x>`, row `row-<x>`. */
+function aliased(name: string, createdAt: string): FakePicture {
+  return { linkId: `link-${name}`, subjects: [ITEM_ID], createdAt, mountPointId: 'vault-1', row: { id: `row-${name}`, via: 'alias' } }
 }
 
-// Newest first: two older pictures known only by alias, and one whose bytes
-// are gone (no recorded link, no alias).
-const ROWS = [
-  row('row-new', '2026-03-01T00:00:00.000Z'),
-  row('row-mid', '2026-02-01T00:00:00.000Z'),
-  row('row-gone', '2026-01-01T00:00:00.000Z'),
+// Two older pictures known only by alias. A third row, `row-gone`, had its
+// bytes go (no recorded link, no alias): there is no link for it, so it is
+// nowhere in what the item's pictures are read from.
+const PICTURES = [
+  aliased('new', '2026-03-01T00:00:00.000Z'),
+  aliased('mid', '2026-02-01T00:00:00.000Z'),
 ]
-const ALIASES = new Map([['row-new', 'link-new'], ['row-mid', 'link-mid']])
-const LINKS = new Set(['link-new', 'link-mid'])
 
-function makeRepos() {
-  let rows = [...ROWS]
-  return {
-    files: {
-      findByLinkedTo: jest.fn(async () => rows),
-      findByIdOrMountLinkId: jest.fn(async (id: string) => rows.find((r) => r.id === id || r.mountLinkId === id) ?? null),
-      delete: jest.fn(async (id: string) => {
-        rows = rows.filter((r) => r.id !== id)
-        return true
-      }),
-    },
-    docMountLinkAliases: {
-      findLinkIdsByLegacyFileIds: jest.fn(async (ids: string[]) =>
-        new Map(ids.filter((id) => ALIASES.has(id)).map((id) => [id, ALIASES.get(id)!] as [string, string]))),
-    },
-    docMountFileLinks: {
-      findByIdWithContent: jest.fn(async (id: string) => (LINKS.has(id) ? { id } : null)),
-    },
-  }
+/** The fake over the pictures, stored under the module's images folder. */
+function makeRepos(imagesFolder: string) {
+  const fake = makeItemPictureRepos(PICTURES.map((p) => ({ ...p, imagesFolder })))
+  ;(deleteWardrobeItemImageLink as jest.Mock).mockImplementation(async (mp: string, itemId: string, leaf: string, folder?: string) =>
+    fake.dropLinkAt(mp, itemId, leaf, folder))
+  return fake.repos
 }
 type Repos = ReturnType<typeof makeRepos>
 
@@ -186,7 +159,7 @@ function routeOver(pictures: Module, current: string | null) {
     resolveHome: async () => ({ item: { imageFileId: current } }),
     listImages: (repos) => pictures.list(repos as unknown as Repos),
     captionOf: () => 'caption',
-    summarize: (file) => ({ fileId: file.id }),
+    summarize: (picture) => ({ fileId: pictureIdOf(picture) }),
     generate: jest.fn(),
     noProfileError: class extends Error {},
     generationError: class extends Error { trail = null; refused = false },
@@ -205,13 +178,13 @@ const url = (query: string) => `http://localhost/api/v1/x/${ITEM_ID}/images?${qu
 const params = { itemId: ITEM_ID }
 
 describe.each([
-  ['the Wardrobe module', wardrobeModule],
-  ['the generic family module', familyModule],
-] as const)('pictures whose rows record no link, through %s', (_name, make) => {
+  ['the Wardrobe module', wardrobeModule, 'Wardrobe/images'],
+  ['the generic family module', familyModule, 'Inventory/images'],
+] as const)('pictures whose rows record no link, through %s', (_name, make, imagesFolder) => {
   let repos: Repos
   beforeEach(() => {
     jest.clearAllMocks()
-    repos = makeRepos()
+    repos = makeRepos(imagesFolder)
   })
 
   it("lists each picture under its link id and marks the item's current one", async () => {
@@ -220,10 +193,22 @@ describe.each([
     const res = await GET(new NextRequest(url('scope=character&id=char-1')), { repos, user: { id: 'u-1' } }, params)
     expect(res.status).toBe(200)
     const body = await res.json()
-    expect(body.images.map((i: { fileId: string }) => i.fileId)).toEqual(['link-new', 'link-mid', 'row-gone'])
+    // Refactor 4.17 Phase 8: `row-gone` (no link, so no meta) is no longer listed.
+    expect(body.images.map((i: { fileId: string }) => i.fileId)).toEqual(['link-new', 'link-mid'])
     expect(body.current).toBe('link-mid')
-    // One batched alias read for the rows that record no link.
-    expect(repos.docMountLinkAliases.findLinkIdsByLegacyFileIds).toHaveBeenCalledTimes(1)
+    // Listed from the links and their meta: no alias is read, no row.
+    expect(repos.docMountLinkAliases.findLinkIdsByLegacyFileIds).not.toHaveBeenCalled()
+    expect(repos.files.findByIdOrMountLinkId).not.toHaveBeenCalled()
+  })
+
+  it("reports an item that still holds a retired row id as current by that row's alias link", async () => {
+    const pictures = make('row-mid')
+    const { GET } = routeOver(pictures, 'row-mid')
+    const body = await (await GET(new NextRequest(url('scope=character&id=char-1')), { repos, user: { id: 'u-1' } }, params)).json()
+    expect(body.current).toBe('link-mid')
+    // Deleting that picture promotes the next by its link.
+    expect(await pictures.remove(repos, 'link-mid')).toBe('link-new')
+    expect(pictures.writes()).toEqual(['link-new'])
   })
 
   it("set-current of another older picture is accepted and stores that picture's link id", async () => {
@@ -277,12 +262,14 @@ describe.each([
     expect(pictures.writes()).toEqual([null])
   })
 
-  it('lists a picture with neither a recorded link nor an alias, and refuses to make it current', async () => {
+  it('leaves out a picture with neither a recorded link nor an alias, and refuses to make it current', async () => {
     const pictures = make('link-mid')
     const { GET, POST } = routeOver(pictures, 'link-mid')
     const listed = await GET(new NextRequest(url('scope=character&id=char-1')), { repos, user: { id: 'u-1' } }, params)
     expect(listed.status).toBe(200)
-    expect((await listed.json()).images.map((i: { fileId: string }) => i.fileId)).toContain('row-gone')
+    // Refactor 4.17 Phase 8: a reference that names nothing is left out of
+    // what is shown (it was listed under its row id before).
+    expect((await listed.json()).images.map((i: { fileId: string }) => i.fileId)).not.toContain('row-gone')
 
     const res = await POST(
       new NextRequest(url('action=set-current&scope=character&id=char-1'), {

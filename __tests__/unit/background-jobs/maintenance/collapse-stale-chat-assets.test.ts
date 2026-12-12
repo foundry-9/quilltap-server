@@ -1,8 +1,10 @@
 import { collapseStaleChatAssets } from '@/lib/background-jobs/maintenance/collapse-stale-chat-assets';
 import { getRepositories } from '@/lib/repositories/factory';
-import { resolveStoredFileImage } from '@/lib/files/stored-file-ref';
+import { findFileRowForId, resolveStoredFileImage } from '@/lib/files/stored-file-ref';
+import { findStoredFilesBySubject } from '@/lib/files/stored-file-records';
 import { getPhotoLinkSummaryBySha256 } from '@/lib/photos/photo-link-summary';
 import { deleteFileCompletely } from '@/lib/cascade-delete';
+import { deleteFile } from '@/lib/mount-index/file-ops';
 
 jest.mock('@/lib/logger', () => ({
   logger: {
@@ -15,25 +17,59 @@ jest.mock('@/lib/logger', () => ({
 }));
 
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }));
-jest.mock('@/lib/files/stored-file-ref', () => ({ resolveStoredFileImage: jest.fn() }));
+jest.mock('@/lib/files/stored-file-ref', () => ({ resolveStoredFileImage: jest.fn(), findFileRowForId: jest.fn() }));
+jest.mock('@/lib/files/stored-file-records', () => ({ findStoredFilesBySubject: jest.fn() }));
 jest.mock('@/lib/photos/photo-link-summary', () => ({ getPhotoLinkSummaryBySha256: jest.fn() }));
 jest.mock('@/lib/cascade-delete', () => ({ deleteFileCompletely: jest.fn() }));
+jest.mock('@/lib/mount-index/file-ops', () => ({ deleteFile: jest.fn() }));
 
 const mockGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>;
 const mockResolveAvatar = resolveStoredFileImage as jest.MockedFunction<typeof resolveStoredFileImage>;
 const mockLinkSummary = getPhotoLinkSummaryBySha256 as jest.MockedFunction<typeof getPhotoLinkSummaryBySha256>;
 const mockDeleteFile = deleteFileCompletely as jest.MockedFunction<typeof deleteFileCompletely>;
+const mockFindRow = findFileRowForId as jest.MockedFunction<typeof findFileRowForId>;
+const mockFiled = findStoredFilesBySubject as jest.MockedFunction<typeof findStoredFilesBySubject>;
+const mockStoreDelete = deleteFile as jest.MockedFunction<typeof deleteFile>;
 
 const NOW = new Date('2024-06-01T00:00:00.000Z').getTime();
 const DAY = 24 * 60 * 60 * 1000;
 const isoDaysAgo = (d: number) => new Date(NOW - d * DAY).toISOString();
 
-// A generated IMAGE files row. Only the fields the sweep reads.
-function genFile(id: string, sha256: string) {
-  return { id, source: 'GENERATED', category: 'IMAGE', sha256, size: 100, linkedTo: ['chat-stale'] };
+/**
+ * A picture filed for the stale chat: its link (id `id`, content `sha256`)
+ * and its link meta (source/category), plus the `files` row behind it, which
+ * here shares the link's id. Only the fields the sweep reads.
+ */
+interface Picture {
+  id: string;
+  sha256: string;
+  source?: string;
+  category?: string;
+  relativePath?: string;
+  /** The row behind the link; `null` for a link no row describes. */
+  row?: { id: string; sha256: string; storageKey?: string; mountLinkId?: string | null } | null;
 }
 
-let files: { findByLinkedTo: jest.Mock };
+function genFile(id: string, sha256: string): Picture {
+  return { id, sha256, source: 'GENERATED', category: 'IMAGE' };
+}
+
+function record(p: Picture) {
+  return {
+    linkId: p.id,
+    link: {
+      id: p.id,
+      mountPointId: 'mp-lantern',
+      relativePath: p.relativePath ?? `generated/${p.id}.webp`,
+      sha256: p.sha256,
+      fileSizeBytes: 100,
+    },
+    meta: { linkId: p.id, source: p.source ?? 'GENERATED', category: p.category ?? 'IMAGE', tags: [] },
+  };
+}
+
+/** What each chat has filed for it. */
+let filed: Record<string, Picture[]>;
 let characters: { findByDefaultImageId: jest.Mock; findByAvatarOverrideImageId: jest.Mock };
 let chats: { findAll: jest.Mock; getLastPlayedMessageAt: jest.Mock };
 let docMountBlobs: { findById: jest.Mock };
@@ -68,23 +104,28 @@ beforeEach(() => {
     'chat-active': isoDaysAgo(1),
   };
 
-  files = {
-    findByLinkedTo: jest.fn(async (id: string) => {
-      if (id !== 'chat-stale') return [];
-      return [
-        genFile('bg-current', 'sha-current'),
-        genFile('bg-old1', 'sha-old1'),
-        genFile('bg-old2', 'sha-old2'),
-        genFile('av-current', 'sha-avc'),
-        genFile('av-old', 'sha-avold'),
-        genFile('album-saved', 'sha-album'), // kept to a vault album — must survive
-        genFile('char-default', 'sha-cd'), // promoted to a character default — must survive
-        genFile('bg-dup', 'sha-current'), // dedup copy of the current bg — must survive
-        // not GENERATED → never a candidate
-        { id: 'plain-upload', source: 'UPLOAD', category: 'IMAGE', sha256: 'sha-up', size: 100, linkedTo: ['chat-stale'] },
-      ];
-    }),
+  filed = {
+    'chat-stale': [
+      genFile('bg-current', 'sha-current'),
+      genFile('bg-old1', 'sha-old1'),
+      genFile('bg-old2', 'sha-old2'),
+      genFile('av-current', 'sha-avc'),
+      genFile('av-old', 'sha-avold'),
+      genFile('album-saved', 'sha-album'), // kept to a vault album — must survive
+      genFile('char-default', 'sha-cd'), // promoted to a character default — must survive
+      genFile('bg-dup', 'sha-current'), // dedup copy of the current bg — must survive
+      // not GENERATED → never a candidate
+      { id: 'plain-upload', sha256: 'sha-up', source: 'UPLOADED', category: 'IMAGE' },
+    ],
   };
+  mockFiled.mockImplementation(async (chatId: string) => (filed[chatId] ?? []).map(record) as any);
+  // The row behind each link (by its id, or its alias); `row: null` has none.
+  mockFindRow.mockImplementation(async (id: string) => {
+    const picture = Object.values(filed).flat().find((p) => p.id === id);
+    if (!picture || picture.row === null) return null;
+    return (picture.row ?? { id: picture.id, sha256: picture.sha256 }) as any;
+  });
+  mockStoreDelete.mockImplementation(async (input) => ({ deleted: true, mountPointId: input.mountPointId, path: input.relativePath }));
 
   characters = {
     findByDefaultImageId: jest.fn(async (id: string) => (id === 'char-default' ? [{ id: 'char-x' }] : [])),
@@ -102,7 +143,7 @@ beforeEach(() => {
   docMountBlobs = { findById: jest.fn(async () => null) };
   docMountFileLinks = { findByFileId: jest.fn(async () => []) };
 
-  mockGetRepositories.mockReturnValue({ files, characters, chats, docMountBlobs, docMountFileLinks } as any);
+  mockGetRepositories.mockReturnValue({ characters, chats, docMountBlobs, docMountFileLinks } as any);
 
   // Keep-set ids resolve to their content hashes (legacy files.id shape here).
   const shaById: Record<string, string> = { 'bg-current': 'sha-current', 'av-current': 'sha-avc' };
@@ -162,8 +203,8 @@ describe('collapseStaleChatAssets', () => {
 
   it('never touches an active (non-stale) chat', async () => {
     await collapseStaleChatAssets(NOW);
-    expect(files.findByLinkedTo).toHaveBeenCalledWith('chat-stale');
-    expect(files.findByLinkedTo).not.toHaveBeenCalledWith('chat-active');
+    expect(mockFiled).toHaveBeenCalledWith('chat-stale', expect.anything());
+    expect(mockFiled).not.toHaveBeenCalledWith('chat-active', expect.anything());
   });
 
   it('aborts a chat collapse (deletes nothing) when a keep-id fails to resolve', async () => {
@@ -217,15 +258,14 @@ describe('collapseStaleChatAssets', () => {
     // A generated avatar whose bytes live in a character vault. Its files.sha256
     // disagrees with the vault's hash, so the sha-based album check sees nothing
     // — the shape that let Friday's Laura lose her default avatar.
-    const vaultAvatar = {
-      ...genFile('vault-av', 'sha-stale-row'),
-      storageKey: 'mount-blob:vault-mp:blob-1',
+    const vaultAvatar: Picture = {
+      ...genFile('vault-av', 'sha-vault'),
+      relativePath: 'images/history/avatar_Laura_0.webp',
+      row: { id: 'vault-av', sha256: 'sha-stale-row', storageKey: 'mount-blob:vault-mp:blob-1' },
     };
 
     function withVaultLinks(links: Array<{ id: string; relativePath: string }>) {
-      files.findByLinkedTo.mockImplementation(async (id: string) =>
-        id === 'chat-stale' ? [vaultAvatar] : [],
-      );
+      filed = { 'chat-stale': [vaultAvatar] };
       docMountBlobs.findById.mockImplementation(async (id: string) =>
         id === 'blob-1' ? { id: 'blob-1', fileId: 'mount-file-1' } : null,
       );
@@ -278,13 +318,73 @@ describe('collapseStaleChatAssets', () => {
   });
 
   it('is idempotent — a chat with only its current assets is a no-op', async () => {
-    files.findByLinkedTo.mockImplementation(async (id: string) =>
-      id === 'chat-stale'
-        ? [genFile('bg-current', 'sha-current'), genFile('av-current', 'sha-avc')]
-        : [],
-    );
+    filed = { 'chat-stale': [genFile('bg-current', 'sha-current'), genFile('av-current', 'sha-avc')] };
     const summary = await collapseStaleChatAssets(NOW);
     expect(mockDeleteFile).not.toHaveBeenCalled();
     expect(summary.chatsCollapsed).toBe(0);
+  });
+
+  describe('pictures read from the chat\'s filed links (refactor 4.17 Phase 8)', () => {
+    it('deletes an alias-only row as the row behind its link', async () => {
+      filed = {
+        'chat-stale': [{ ...genFile('link-old', 'sha-old'), row: { id: 'row-old', sha256: 'sha-old', mountLinkId: null } }],
+      };
+
+      await collapseStaleChatAssets(NOW);
+
+      expect(mockFindRow).toHaveBeenCalledWith('link-old', expect.anything());
+      expect(mockDeleteFile).toHaveBeenCalledTimes(1);
+      expect(mockDeleteFile).toHaveBeenCalledWith('row-old');
+      expect(mockStoreDelete).not.toHaveBeenCalled();
+    });
+
+    it('keeps an alias-only row a character still names by its row id', async () => {
+      filed = {
+        'chat-stale': [{ ...genFile('link-old', 'sha-old'), row: { id: 'row-old', sha256: 'sha-old', mountLinkId: null } }],
+      };
+      characters.findByAvatarOverrideImageId.mockImplementation(async (id: string) =>
+        id === 'row-old' ? [{ id: 'char-y' }] : [],
+      );
+
+      await collapseStaleChatAssets(NOW);
+
+      expect(mockDeleteFile).not.toHaveBeenCalled();
+    });
+
+    it('deletes a link with no row through its store\'s delete door', async () => {
+      filed = {
+        'chat-stale': [{ ...genFile('link-bare', 'sha-bare'), relativePath: 'generated/bare.webp', row: null }],
+      };
+
+      const summary = await collapseStaleChatAssets(NOW);
+
+      expect(mockDeleteFile).not.toHaveBeenCalled();
+      expect(mockStoreDelete).toHaveBeenCalledWith({ mountPointId: 'mp-lantern', relativePath: 'generated/bare.webp' });
+      expect(summary.filesDeleted).toBe(1);
+      expect(summary.bytesReleasedEstimate).toBe(100);
+    });
+
+    it('keeps a link with no row when its store refuses the delete', async () => {
+      filed = { 'chat-stale': [{ ...genFile('link-bare', 'sha-bare'), row: null }] };
+      mockStoreDelete.mockRejectedValue(new Error('store is read-only'));
+
+      const summary = await collapseStaleChatAssets(NOW);
+
+      expect(summary.filesDeleted).toBe(0);
+      expect(summary.chatsCollapsed).toBe(0);
+    });
+
+    it('keeps a picture whose link meta is not GENERATED/IMAGE, and one with no meta', async () => {
+      filed = { 'chat-stale': [{ ...genFile('link-doc', 'sha-doc'), category: 'DOCUMENT' }] };
+      mockFiled.mockImplementation(async (chatId: string) => [
+        ...(filed[chatId] ?? []).map(record),
+        { ...record(genFile('link-nometa', 'sha-nometa')), meta: null },
+      ] as any);
+
+      await collapseStaleChatAssets(NOW);
+
+      expect(mockDeleteFile).not.toHaveBeenCalled();
+      expect(mockStoreDelete).not.toHaveBeenCalled();
+    });
   });
 });

@@ -476,6 +476,29 @@ describe('a link\'s meta and subjects go with it, stay with a move, and are copi
     expect(subjectsOf(source.id)).toEqual([chat]);
   });
 
+  it('removeSubjects takes a staying link\'s subjects (all, or the named ones), leaving its meta and other links\' (refactor 4.17 Phase 8)', async () => {
+    const link = await writeBlob(MP_A, 'chat/dissociated.png');
+    const other = await writeBlob(MP_A, 'chat/other.png', Buffer.from('other bytes'));
+    const [chat, message, character] = [randomUUID(), randomUUID(), randomUUID()];
+    await meta.upsertLinkMeta(link.id, { meta: ROLL, subjects: [chat, message, character] });
+    await meta.upsertLinkMeta(other.id, { meta: ROLL, subjects: [chat] });
+
+    expect(await links.removeSubjects(link.id, [message])).toBe(1);
+    expect(subjectsOf(link.id)).toEqual([chat, character].sort());
+    expect(await links.removeSubjects(link.id, [])).toBe(0);
+
+    expect(await links.removeSubjects(link.id)).toBe(2);
+    expect(subjectsOf(link.id)).toEqual([]);
+    expect(metaRow(link.id)).toMatchObject({ generationKey: 'roll-key' });
+    expect(subjectsOf(other.id)).toEqual([chat]);
+  });
+
+  it('removeSubjects before the meta tables exist removes nothing and does not fail', async () => {
+    const link = await writeBlob(MP_A, 'chat/early.png');
+    expect(db.prepare(`SELECT name FROM sqlite_master WHERE name = 'doc_mount_link_subjects'`).get()).toBeUndefined();
+    expect(await links.removeSubjects(link.id)).toBe(0);
+  });
+
   it('addLinkAt of a link with no meta, or before the meta tables exist, copies nothing and still adds the link', async () => {
     const source = await writeBlob(MP_A, 'chat/plain.png');
     const first = await links.addLinkAt(source.id, { mountPointId: MP_B, relativePath: 'chat/plain.png', fileName: 'plain.png', folderId: null });

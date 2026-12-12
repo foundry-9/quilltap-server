@@ -31,8 +31,10 @@
  * replace-mode restore and "delete all data" empty the tables with the other
  * mount-index tables.
  *
- * Refactor 4.17 Phase 7 writes these beside the `files` rows (a dual write);
- * readers still read the rows until Phase 8.
+ * Refactor 4.17 Phase 7 writes these beside the `files` rows (a dual write).
+ * From Phase 8 the readers of what a stored file is read these (through
+ * `lib/files/stored-file-records.ts` and the reads below), never the rows;
+ * `link-meta-readers-fence.test.ts` names them.
  *
  * Not a generated-DDL repository: the meta key is `linkId` and the subjects
  * key is composite, and `AbstractDedicatedDbRepository` assumes an `id` key.
@@ -238,6 +240,173 @@ export class DocMountLinkMetaRepository {
       });
     }
     return out;
+  }
+
+  /**
+   * The subjects of each link in `linkIds` that has some: a map from link id
+   * to its subject ids (oldest first), links with none absent. The reverse of
+   * {@link findLinksBySubjects}: what a file is "for" (`getFileAssociations`).
+   * An unreadable table answers an empty map (the reason is logged).
+   */
+  async findSubjectsByLinkIds(linkIds: readonly string[]): Promise<Map<string, string[]>> {
+    const out = new Map<string, string[]>();
+    const unique = Array.from(new Set(linkIds.filter(Boolean)));
+    if (unique.length === 0) return out;
+    try {
+      const list = sqlInList(unique);
+      const rows = this.db()
+        .prepare(
+          `SELECT "linkId", "subjectId" FROM "${SUBJECTS}" WHERE "linkId" IN ${list.sql}
+            ORDER BY "createdAt", "subjectId"`,
+        )
+        .all(...list.params) as Array<{ linkId: string; subjectId: string }>;
+      for (const row of rows) {
+        const subjects = out.get(row.linkId);
+        if (subjects) subjects.push(row.subjectId);
+        else out.set(row.linkId, [row.subjectId]);
+      }
+      logger.debug('Read subjects by link', { context: LOG_CONTEXT, requested: unique.length, found: out.size });
+    } catch (error) {
+      logger.warn('Subject lookup by link failed; answering none', {
+        context: LOG_CONTEXT,
+        requested: unique.length,
+        error: getErrorMessage(error),
+      });
+    }
+    return out;
+  }
+
+  /**
+   * The meta of every live link tagged `tagId`, newest first. A character's
+   * avatar rolls are the generated pictures tagged with its id
+   * (`findRollsForCharacter`). Empty when none, or when the tables cannot be
+   * read (the reason is logged).
+   */
+  async findByTag(tagId: string): Promise<DocMountLinkMeta[]> {
+    if (!tagId) return [];
+    try {
+      const rows = this.db()
+        .prepare(
+          `SELECT m.* FROM "${META}" m JOIN "doc_mount_file_links" l ON l."id" = m."linkId"
+            WHERE EXISTS (SELECT 1 FROM json_each(m."tags") t WHERE t.value = ?)
+            ORDER BY m."createdAt" DESC, m."linkId"`,
+        )
+        .all(tagId) as RawMetaRow[];
+      const found = rows.map(parseMetaRow).filter((m): m is DocMountLinkMeta => m !== null);
+      logger.debug('Read link meta by tag', { context: LOG_CONTEXT, tagId, found: found.length });
+      return found;
+    } catch (error) {
+      logger.warn('Link meta lookup by tag failed; answering none', {
+        context: LOG_CONTEXT,
+        tagId,
+        error: getErrorMessage(error),
+      });
+      return [];
+    }
+  }
+
+  /**
+   * The meta of every live generated picture (`source` GENERATED, `category`
+   * IMAGE), newest first: avatar rolls, story backgrounds, image-tool and
+   * item pictures. The home collage's pool narrows it (`lib/dynamic-backgrounds/pools.ts`).
+   * Empty when none, or when the tables cannot be read (the reason is logged).
+   */
+  async findGeneratedImages(): Promise<DocMountLinkMeta[]> {
+    try {
+      const rows = this.db()
+        .prepare(
+          `SELECT m.* FROM "${META}" m JOIN "doc_mount_file_links" l ON l."id" = m."linkId"
+            WHERE m."source" = 'GENERATED' AND m."category" = 'IMAGE'
+            ORDER BY m."createdAt" DESC, m."linkId"`,
+        )
+        .all() as RawMetaRow[];
+      const found = rows.map(parseMetaRow).filter((m): m is DocMountLinkMeta => m !== null);
+      logger.debug('Read generated picture meta', { context: LOG_CONTEXT, found: found.length });
+      return found;
+    } catch (error) {
+      logger.warn('Generated picture meta lookup failed; answering none', {
+        context: LOG_CONTEXT,
+        error: getErrorMessage(error),
+      });
+      return [];
+    }
+  }
+
+  /**
+   * The meta of every link in the given stores, each with its store id. What
+   * Quilltap wrote into a project's store (uploads, generated pictures), as
+   * against documents a character or the operator wrote there, which carry
+   * no meta. Empty when none, or when the tables cannot be read (logged).
+   */
+  async findInMountPoints(
+    mountPointIds: readonly string[],
+  ): Promise<Array<{ mountPointId: string; meta: DocMountLinkMeta }>> {
+    const unique = Array.from(new Set(mountPointIds.filter(Boolean)));
+    if (unique.length === 0) return [];
+    try {
+      const list = sqlInList(unique);
+      const rows = this.db()
+        .prepare(
+          `SELECT m.*, l."mountPointId" AS "__mountPointId" FROM "${META}" m
+             JOIN "doc_mount_file_links" l ON l."id" = m."linkId"
+            WHERE l."mountPointId" IN ${list.sql}
+            ORDER BY m."createdAt" DESC, m."linkId"`,
+        )
+        .all(...list.params) as Array<RawMetaRow & { __mountPointId: string }>;
+      const out: Array<{ mountPointId: string; meta: DocMountLinkMeta }> = [];
+      for (const { __mountPointId, ...raw } of rows) {
+        const meta = parseMetaRow(raw);
+        if (meta) out.push({ mountPointId: __mountPointId, meta });
+      }
+      logger.debug('Read link meta by store', { context: LOG_CONTEXT, stores: unique.length, found: out.length });
+      return out;
+    } catch (error) {
+      logger.warn('Link meta lookup by store failed; answering none', {
+        context: LOG_CONTEXT,
+        stores: unique.length,
+        error: getErrorMessage(error),
+      });
+      return [];
+    }
+  }
+
+  /**
+   * Every live link whose content has one of `sha256s` and whose meta records
+   * a moderation verdict in `moderations`, as `{ sha256, linkId, generationModeration }`:
+   * one mount-index query joining meta, links and content. The uncensored
+   * badge asks it by content hash (`lib/photos/uncensored-images.ts`), so a
+   * kept copy wears the verdict of the picture it was kept from. Empty when
+   * none, or when the tables cannot be read (logged).
+   */
+  async findModerationBySha256s(
+    sha256s: readonly string[],
+    moderations: readonly string[],
+  ): Promise<Array<{ sha256: string; linkId: string; generationModeration: string }>> {
+    const unique = Array.from(new Set(sha256s.filter(Boolean)));
+    if (unique.length === 0 || moderations.length === 0) return [];
+    try {
+      const shas = sqlInList(unique);
+      const mods = sqlInList(Array.from(new Set(moderations)));
+      const rows = this.db()
+        .prepare(
+          `SELECT f."sha256" AS "sha256", m."linkId" AS "linkId", m."generationModeration" AS "generationModeration"
+             FROM "${META}" m
+             JOIN "doc_mount_file_links" l ON l."id" = m."linkId"
+             JOIN "doc_mount_files" f ON f."id" = l."fileId"
+            WHERE f."sha256" IN ${shas.sql} AND m."generationModeration" IN ${mods.sql}
+            ORDER BY m."createdAt", m."linkId"`,
+        )
+        .all(...shas.params, ...mods.params) as Array<{ sha256: string; linkId: string; generationModeration: string }>;
+      logger.debug('Read moderation verdicts by content hash', { context: LOG_CONTEXT, asked: unique.length, found: rows.length });
+      return rows;
+    } catch (error) {
+      logger.warn('Moderation lookup by content hash failed; answering none', {
+        context: LOG_CONTEXT,
+        asked: unique.length,
+        error: getErrorMessage(error),
+      });
+      return [];
+    }
   }
 
   // ==========================================================================

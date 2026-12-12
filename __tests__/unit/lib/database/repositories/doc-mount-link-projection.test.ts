@@ -28,6 +28,7 @@ import { DocMountFilesRepository } from '@/lib/database/repositories/doc-mount-f
 import { DocMountFoldersRepository } from '@/lib/database/repositories/doc-mount-folders.repository';
 import { DocMountDocumentsRepository } from '@/lib/database/repositories/doc-mount-documents.repository';
 import { DocMountBlobsRepository } from '@/lib/database/repositories/doc-mount-blobs.repository';
+import { DocMountLinkMetaRepository } from '@/lib/database/repositories/doc-mount-link-meta.repository';
 import { LINK_NOCASE_INDEX } from '@/lib/database/repositories/mount-index-case-repair';
 import {
   LINK_FILE_COLUMNS,
@@ -122,7 +123,63 @@ describe('one joined row', () => {
     });
     const [browser] = await links.listForBrowser('mp-1');
     const { extractedText: _text, ...withoutText } = viaLinks!;
-    expect(browser).toEqual({ ...withoutText, linkCount: 1 });
+    expect(browser).toEqual({ ...withoutText, linkCount: 1, meta: null });
+  });
+});
+
+describe('the browser listing carries each link\'s meta (refactor 4.17 Phase 8)', () => {
+  async function doc(relativePath: string, content: string) {
+    const fileName = relativePath.split('/').pop()!;
+    const { link } = await links.linkDocumentContent({
+      mountPointId: 'mp-1',
+      relativePath,
+      fileName,
+      folderId: null,
+      fileType: 'markdown',
+      content,
+      contentSha256: sha(content),
+      plainTextLength: content.length,
+      fileSizeBytes: Buffer.byteLength(content),
+    });
+    return link;
+  }
+
+  it('joins the meta summary in the listing, and null for a link with none', async () => {
+    const tagged = await doc('Pictures/a.md', 'a');
+    const plain = await doc('Notes/b.md', 'b');
+    const tag = '11111111-1111-4111-8111-111111111111';
+    await new DocMountLinkMetaRepository().upsertLinkMeta(tagged.id, {
+      meta: {
+        category: 'IMAGE',
+        source: 'GENERATED',
+        width: 512,
+        height: 768,
+        generationPrompt: 'not carried by the listing',
+        generationKey: 'cache-key',
+        generationModeration: 'uncensored-profile',
+        tags: [tag],
+      },
+    });
+
+    const listed = new Map((await links.listForBrowser('mp-1')).map(entry => [entry.id, entry]));
+    expect(listed.get(tagged.id)?.meta).toEqual({
+      category: 'IMAGE',
+      source: 'GENERATED',
+      width: 512,
+      height: 768,
+      generationModeration: 'uncensored-profile',
+      tags: [tag],
+      isAvatarRoll: true,
+    });
+    expect(listed.get(plain.id)?.meta).toBeNull();
+  });
+
+  it('lists every row with no meta when the meta table is not made yet', async () => {
+    const only = await doc('Notes/c.md', 'c');
+    expect(db.prepare(`SELECT name FROM sqlite_master WHERE name = 'doc_mount_link_meta'`).get()).toBeUndefined();
+    const [entry] = await links.listForBrowser('mp-1');
+    expect(entry.id).toBe(only.id);
+    expect(entry.meta).toBeNull();
   });
 });
 

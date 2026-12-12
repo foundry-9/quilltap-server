@@ -355,9 +355,9 @@ Each of these waits for a release to be out ([§7](#7-releases)).
 |---|---|---|---|---|---|
 | S6.P7 | The `chat_settings` table is dropped | S6.P3 shipped | M R | | 2026-12-12 |
 | S7.P7 | Link metadata beside the link | S7.P5 shipped | n M R | | 2026-12-12 |
-| S7.P8 | Readers on the metadata; writers stop writing `files` rows | S7.P7 | n | | |
-| S7.P9 | Library views for pictures | S7.P6, S7.P8 | B | | |
-| S7.P10 | Export, import, backup and restore on the new shape | S7.P8 | B ! | | |
+| S7.P8 | Readers on the metadata; writers stop writing `files` rows *(parts)*: part 1 readers; part 2 writers stop, after S7.P9 and S7.P10 | S7.P7 (part 2: S7.P9, S7.P10) | n | | 2026-12-12 (part 1: readers) |
+| S7.P9 | Library views for pictures | S7.P6, S7.P8 (part 1) | B | | |
+| S7.P10 | Export, import, backup and restore on the new shape | S7.P8 (part 1) | B ! | | |
 | S7.P11 | The `files` table is retired | S7.P8 shipped, S7.P10 shipped | M R ! | | |
 
 One commitment is not a row: the CLI's hidden aliases from S4.P4 stay through 4.18.x and are removed in 4.19.0 (spec 4, §8).
@@ -496,6 +496,8 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-12 — S7.P8 part 1 landed: every reader of §6 item 8 reads links, meta and subjects; project `add-file`/`remove-file` are store moves; dissociation removes subjects; the store listing carries `meta`; a fence keeps the moved readers off `files`. The two regressions fixed (`findProjectFileStats`, `filedFolderPaths`), and the dead help-chat "avatar" tag preference dropped. V4test: a chat's file list shows 21 of its 23 rows, the two left out being Markdown attachments whose bytes are gone (the accepted change). Test type-error baseline 1,329 → 1,326.
+- 2026-12-12 — S7.P8 stopped half-way, as its brief required: the readers moved, but switching the writers off would break doors outside the phase's list (the picture list behind the avatar pickers, three delete routes, tag counts, project counts, upload dedupe, the Almanack, auto-describe, keep_image provenance). Owner: S7.P8 lands in parts. Part 1 (readers) now; part 2 (writers stop, and those doors move) after S7.P9 and S7.P10, still in 4.18. A picture whose link is gone is no longer listed instead of showing broken (accepted). Two regressions fixed before part 1 lands: project file counts for a disabled or folder-backed store, and pre-4.17 backdrops in Uploads `recovered/`.
 - 2026-12-12 — S7.P7 landed. `doc_mount_link_meta` and `doc_mount_link_subjects` (mount-index), `DocMountLinkMetaRepository`, dual write from every writer (and two the spec missed: the boot step `settleLegacyFileReferences` and the stray-file filer), backups carry the tables, `copy-file-metadata-beside-links-v1` backfills. Departures accepted: the DDL has one source rather than Zod-minted (the alias-table precedent); the wardrobe transfer passes meta through `writeWardrobeItemImage` (it never used `addLinkAt`); a failed meta write fails the bridge call. Existing tests changed only in mock shape and the backup manifest snapshot (two new counts). V4test (both databases backed up first): 40 meta rows of 43 eligible `files` rows (13 recorded, 27 by alias; the 40 the coordinator computed), 1 with a `generationKey`, 59 subjects, no orphans.
 - 2026-12-12 — S6.P7 landed, and with it spec 6. `drop-chat-settings-table-v1` (4.18.0) drops the table and its indexes; when the fold is not on the ledger it runs the fold's writes first in the same transaction (shared `migrations/lib/fold-chat-settings-row.ts`). V4test (main database backed up first): the table and 4 indexes gone, "Dropped the chat_settings table (1 row(s))", the 40 `instance_settings` keys identical. Known edge, not handled: an instance whose user still has a pre-2.8 id and skips 4.17 loses its preferences (its row is not under `SINGLE_USER_ID`); every instance that ran 4.17 is unaffected. The owner's instance runs the migration at its next dev-server start.
 - 2026-12-12 — Owner, asked whether to post stage 13a's closing comments: "Yes, post them." Posted on the twelve closed issues (#540, #548, #555, #604, #607, #645, #646, #647, #648, #649, #650, #651), each with its Fix site filled in. #639 stays open with no comment.

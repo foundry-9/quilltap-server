@@ -2,11 +2,16 @@
  * Wardrobe item pictures (lib/wardrobe/item-images.ts): history, the
  * current-picture pointer, deletion with promotion, and the lifecycle hooks
  * the delete and transfer routes call.
+ *
+ * The history is read from the links filed for the item and their meta
+ * (refactor 4.17 Phase 8), over the in-memory fake in
+ * `__tests__/helpers/item-picture-repos.ts`; the `files` rows behind the
+ * pictures are still deleted, repointed and copied beside the links.
  */
 
 import { beforeEach, describe, expect, it, jest } from '@jest/globals'
-import type { FileEntry } from '@/lib/schemas/file.types'
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types'
+import { makeItemPictureRepos, type FakePicture } from '../../../helpers/item-picture-repos'
 
 jest.mock('@/lib/logger', () => ({
   logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
@@ -28,9 +33,10 @@ jest.mock('@/lib/file-storage/wardrobe-image-bridge', () => ({
   deleteWardrobeItemImageLink: (...args: unknown[]) => mockDeleteLink(...args),
 }))
 
-const mockReadMountBlob = jest.fn<(...args: any[]) => Promise<Buffer | null>>()
-jest.mock('@/lib/file-storage/store-blob', () => ({
-  readMountBlob: (...args: unknown[]) => mockReadMountBlob(...args),
+// A link's bytes are `bytes:<mount>:<path>`.
+const mockReadBytes = jest.fn<(...args: any[]) => Promise<any>>()
+jest.mock('@/lib/mount-index/read-file', () => ({
+  readMountFileBytes: (...args: unknown[]) => mockReadBytes(...args),
 }))
 
 jest.mock('@/lib/wardrobe/location', () => ({
@@ -53,34 +59,37 @@ const {
 
 const ITEM_ID = 'item-1'
 
-function file(id: string, createdAt: string, overrides: Partial<FileEntry> = {}): FileEntry {
+/**
+ * One of the item's pictures: link `link-<x>` for row `file-<x>`, stored as
+ * `file-<x>.webp`. The row is known only by its alias (the normal case for a
+ * picture made before 4.17), so a retired row id still names it.
+ */
+function pic(rowId: string, createdAt: string, extra: Partial<FakePicture> = {}): FakePicture {
   return {
-    id,
-    userId: 'user-1',
-    sha256: `sha-${id}`,
-    originalFilename: `${id}.webp`,
-    mimeType: 'image/webp',
-    size: 10,
-    linkedTo: [ITEM_ID],
-    source: 'GENERATED',
-    category: 'IMAGE',
-    generationPrompt: `prompt for ${id}`,
-    description: 'Wardrobe image',
-    tags: [ITEM_ID],
-    storageKey: `mount-blob:vault-src:blob-${id}`,
-    projectId: null,
-    folderPath: null,
+    linkId: `link-${rowId.replace('file-', '')}`,
+    subjects: [ITEM_ID],
     createdAt,
-    updatedAt: createdAt,
-    ...overrides,
-  } as FileEntry
+    fileName: `${rowId}.webp`,
+    meta: { generationPrompt: `prompt for ${rowId}` },
+    row: { id: rowId, via: 'alias' },
+    ...extra,
+  }
 }
 
-const oldest = file('file-a', '2026-01-01T00:00:00.000Z')
-const middle = file('file-b', '2026-02-01T00:00:00.000Z')
-const newest = file('file-c', '2026-03-01T00:00:00.000Z')
+const oldest = pic('file-a', '2026-01-01T00:00:00.000Z')
+const middle = pic('file-b', '2026-02-01T00:00:00.000Z')
+const newest = pic('file-c', '2026-03-01T00:00:00.000Z')
 
 let repos: any
+let fake: ReturnType<typeof makeItemPictureRepos>
+
+/** The fake over these pictures, with the bridge's link delete dropping from it. */
+function useFake(pictures: FakePicture[]) {
+  fake = makeItemPictureRepos(pictures)
+  repos = fake.repos
+  mockDeleteLink.mockImplementation(async (mountPointId: string, itemId: string, leafName: string, folder?: string) =>
+    fake.dropLinkAt(mountPointId, itemId, leafName, folder))
+}
 
 function makeHome(imageFileId: string | null) {
   return {
@@ -95,39 +104,23 @@ function makeHome(imageFileId: string | null) {
 
 beforeEach(() => {
   jest.clearAllMocks()
-  let created = 0
-  repos = {
-    files: {
-      // A non-image file linked to the item must never count as one of its pictures.
-      findByLinkedTo: jest.fn(async () => [
-        middle,
-        oldest,
-        file('file-doc', '2026-04-01T00:00:00.000Z', { category: 'DOCUMENT' } as Partial<FileEntry>),
-        newest,
-        // A chat avatar drawn while a disguise was worn is linked to the
-        // disguise's id; it is an avatar roll, never the item's picture (#439).
-        file('file-avatar', '2026-04-02T00:00:00.000Z', { generationKey: 'avatar-cache-key' } as Partial<FileEntry>),
-      ]),
-      create: jest.fn(async (data: Record<string, unknown>, opts: { id: string }) => ({
-        ...data,
-        id: `copy-${++created}`,
-        _requestedId: opts.id,
-        createdAt: 'now',
-        updatedAt: 'now',
-      })),
-      update: jest.fn(async () => null),
-      delete: jest.fn(async () => true),
-    },
-    // No row here has an alias (see item-pictures-alias-links.test.ts for those).
-    docMountLinkAliases: { findLinkIdsByLegacyFileIds: jest.fn(async () => new Map()), findLegacyFileIdsByLinkId: jest.fn(async () => []) },
-    // Links this instance holds: every `link-*` id.
-    docMountFileLinks: {
-      findByIdWithContent: jest.fn(async (id: string) => (id.startsWith('link-') ? { id } : null)),
-      findByIdsWithContent: jest.fn(async (ids: string[]) => ids.filter((id) => id.startsWith('link-')).map((id) => ({ id }))),
-    },
-  }
-  mockDeleteLink.mockResolvedValue(true)
-  mockReadMountBlob.mockImplementation(async (key: string) => Buffer.from(`bytes:${key}`))
+  useFake([
+    middle,
+    oldest,
+    // A non-image file filed for the item must never count as one of its pictures.
+    pic('file-doc', '2026-04-01T00:00:00.000Z', { meta: { category: 'DOCUMENT' } }),
+    newest,
+    // A chat avatar drawn while a disguise was worn is filed for the
+    // disguise's id; it is an avatar roll, never the item's picture (#439).
+    pic('file-avatar', '2026-04-02T00:00:00.000Z', { meta: { generationKey: 'avatar-cache-key' } }),
+  ])
+  mockReadBytes.mockImplementation(async (mountPointId: string, relativePath: string) => ({
+    bytes: Buffer.from(`bytes:${mountPointId}:${relativePath}`),
+    mimeType: 'image/webp',
+    sha256: 'sha',
+    sizeBytes: 10,
+    fileType: 'blob',
+  }))
   mockWriteImage.mockImplementation(async (input: any) => ({
     storageKey: `mount-blob:${input.mountPointId}:blob-dest-${input.leafName ?? 'new'}`,
     // Each write mints its own link.
@@ -142,22 +135,50 @@ beforeEach(() => {
 })
 
 describe('history', () => {
-  it('lists IMAGE files only, newest first', async () => {
+  it('lists IMAGE files only, newest first, by link id, from the link meta', async () => {
     const images = await listWardrobeItemImages(repos, ITEM_ID)
-    expect(images.map((f) => f.id)).toEqual(['file-c', 'file-b', 'file-a'])
+    expect(images.map((f) => f.linkId)).toEqual(['link-c', 'link-b', 'link-a'])
+    expect(images[0].meta.generationPrompt).toBe('prompt for file-c')
+    // No `files` row is read to list them.
+    expect(repos.files.findByIdOrMountLinkId).not.toHaveBeenCalled()
   })
 
-  it('assertItemImageChoice accepts null, refuses a foreign file and a row id that is not a link (Phase 5)', async () => {
-    // `file-b` is one of the item's pictures, but its row records no link:
-    // the choice would store a `files.id`, which a stored reference never is.
+  it('assertItemImageChoice accepts null and an own link id, refuses a foreign file and a row id that is not a link (Phase 5)', async () => {
+    await expect(assertItemImageChoice(repos, ITEM_ID, 'link-b')).resolves.toBeUndefined()
+    // `file-b` is one of the item's pictures' row id: the choice would store
+    // a `files.id`, which a stored reference never is.
     await expect(assertItemImageChoice(repos, ITEM_ID, 'file-b')).rejects.toBeInstanceOf(ForeignWardrobeImageError)
     await expect(assertItemImageChoice(repos, ITEM_ID, null)).resolves.toBeUndefined()
     await expect(assertItemImageChoice(repos, ITEM_ID, undefined)).resolves.toBeUndefined()
     await expect(assertItemImageChoice(repos, ITEM_ID, 'file-elsewhere')).rejects.toBeInstanceOf(ForeignWardrobeImageError)
-    // A non-image file linked to the item is not a picture either.
-    await expect(assertItemImageChoice(repos, ITEM_ID, 'file-doc')).rejects.toBeInstanceOf(ForeignWardrobeImageError)
-    // Nor is a chat avatar linked to it.
-    await expect(assertItemImageChoice(repos, ITEM_ID, 'file-avatar')).rejects.toBeInstanceOf(ForeignWardrobeImageError)
+    // A non-image file filed for the item is not a picture either.
+    await expect(assertItemImageChoice(repos, ITEM_ID, 'link-doc')).rejects.toBeInstanceOf(ForeignWardrobeImageError)
+    // Nor is a chat avatar filed for it.
+    await expect(assertItemImageChoice(repos, ITEM_ID, 'link-avatar')).rejects.toBeInstanceOf(ForeignWardrobeImageError)
+  })
+})
+
+describe('history from link meta (refactor 4.17 Phase 8)', () => {
+  it('leaves out a link filed for the item that has no meta', async () => {
+    useFake([oldest, pic('file-x', '2026-05-01T00:00:00.000Z', { meta: null })])
+    expect((await listWardrobeItemImages(repos, ITEM_ID)).map((p) => p.linkId)).toEqual(['link-a'])
+  })
+
+  it('lists a picture whose files row is gone (its link and meta stand), and removes its link without one', async () => {
+    useFake([{ ...oldest, row: null }])
+    const images = await listWardrobeItemImages(repos, ITEM_ID)
+    expect(images.map((p) => p.linkId)).toEqual(['link-a'])
+    const home = makeHome('link-a')
+    expect(await deleteWardrobeItemImage(repos, home as any, 'link-a')).toBeNull()
+    expect(mockDeleteLink).toHaveBeenCalledWith('vault-src', ITEM_ID, 'file-a.webp')
+    expect(repos.files.delete).not.toHaveBeenCalled()
+  })
+
+  it("finds a picture's alias-only row before its link goes", async () => {
+    useFake([oldest])
+    await deleteWardrobeItemImage(repos, makeHome(null) as any, 'link-a')
+    expect(repos.docMountLinkAliases.findLegacyFileIdsByLinkId).toHaveBeenCalledWith('link-a')
+    expect(repos.files.delete).toHaveBeenCalledWith('file-a')
   })
 })
 
@@ -197,13 +218,10 @@ describe('addWardrobeItemImage', () => {
 })
 
 describe('pictures named by either id (refactor 4.17, Phase 3)', () => {
-  // Rows that record their link: the item names them by it from 4.17, and an
-  // item written before then still names them by the row id.
-  const linkedOld = file('file-a', '2026-01-01T00:00:00.000Z', { mountLinkId: 'link-a' } as Partial<FileEntry>)
-  const linkedNew = file('file-b', '2026-02-01T00:00:00.000Z', { mountLinkId: 'link-b' } as Partial<FileEntry>)
-
+  // The item names a picture by its link from 4.17; an item written before
+  // then still names it by its row id, which reaches it through the alias.
   beforeEach(() => {
-    repos.files.findByLinkedTo.mockResolvedValue([linkedOld, linkedNew])
+    useFake([oldest, middle])
   })
 
   it('accepts a hand-set choice by link id only (Phase 5); a row id is refused', async () => {
@@ -246,13 +264,17 @@ describe('setCurrentWardrobeItemImage', () => {
   })
 
   it('points the item at one of its own pictures, by its link', async () => {
-    repos.files.findByLinkedTo.mockResolvedValue([{ ...middle, mountLinkId: 'link-b' }, oldest])
+    useFake([middle, oldest])
     const home = makeHome('file-a')
     expect(await setCurrentWardrobeItemImage(repos, home as any, 'file-b')).toBe('link-b')
     expect(home.update).toHaveBeenCalledWith({ imageFileId: 'link-b' })
   })
 
   it('refuses a picture no link holds (refactor 4.17 Phase 5)', async () => {
+    // The row's bytes are gone: no link, so no meta, so it is not one of the
+    // item's pictures, and its row id names nothing.
+    useFake([oldest])
+    fake.state.pictures = []
     const home = makeHome(null)
     await expect(setCurrentWardrobeItemImage(repos, home as any, 'file-a')).rejects.toBeInstanceOf(ForeignWardrobeImageError)
     expect(home.update).not.toHaveBeenCalled()
@@ -261,11 +283,8 @@ describe('setCurrentWardrobeItemImage', () => {
 
 describe('deleteWardrobeItemImage', () => {
   it('deleting the current picture promotes the next-newest, by its link', async () => {
-    repos.files.findByLinkedTo.mockResolvedValue([
-      { ...newest, mountLinkId: 'link-c' },
-      { ...middle, mountLinkId: 'link-b' },
-      { ...oldest, mountLinkId: 'link-a' },
-    ])
+    // Rows that record their link (written from 4.17).
+    useFake([newest, middle, oldest].map((p) => ({ ...p, row: { id: p.row!.id, via: 'recorded' as const } })))
     const home = makeHome('link-c')
     const current = await deleteWardrobeItemImage(repos, home as any, 'link-c')
 
@@ -283,7 +302,7 @@ describe('deleteWardrobeItemImage', () => {
   })
 
   it('deleting the last picture clears the pointer', async () => {
-    repos.files.findByLinkedTo.mockResolvedValue([oldest])
+    useFake([oldest])
     const home = makeHome('file-a')
     expect(await deleteWardrobeItemImage(repos, home as any, 'file-a')).toBeNull()
     expect(home.update).toHaveBeenCalledWith({ imageFileId: null })
@@ -312,12 +331,13 @@ describe('cleanupItemImages', () => {
 
     expect(mockDeleteLink).toHaveBeenCalledTimes(3)
     for (const f of [oldest, middle, newest]) {
-      expect(mockDeleteLink).toHaveBeenCalledWith('vault-src', ITEM_ID, f.originalFilename)
-      expect(repos.files.delete).toHaveBeenCalledWith(f.id)
+      expect(mockDeleteLink).toHaveBeenCalledWith('vault-src', ITEM_ID, f.fileName)
+      expect(repos.files.delete).toHaveBeenCalledWith(f.row!.id)
     }
     expect(repos.files.delete).not.toHaveBeenCalledWith('file-doc')
-    // A chat avatar linked to the item keeps its row: old bubbles keep their face.
+    // A chat avatar filed for the item keeps its row: old bubbles keep their face.
     expect(repos.files.delete).not.toHaveBeenCalledWith('file-avatar')
+    expect(fake.state.pictures.map((p) => p.linkId)).toEqual(['link-doc', 'link-avatar'])
   })
 
   it('carries on past a picture that fails to go, and does not throw', async () => {
@@ -329,7 +349,7 @@ describe('cleanupItemImages', () => {
   })
 
   it('logs rather than throws when the clean-up fails', async () => {
-    repos.files.findByLinkedTo.mockRejectedValue(new Error('db gone'))
+    repos.docMountLinkMeta.findLinksBySubjects.mockRejectedValue(new Error('db gone'))
     await expect(cleanupItemImages(repos, ITEM_ID, '[Test]', {})).resolves.toBeUndefined()
   })
 })
@@ -349,7 +369,7 @@ describe('carryItemImages', () => {
       mountPointId: 'vault-dest',
       itemId: ITEM_ID,
       leafName: 'file-a.webp',
-      content: Buffer.from('bytes:mount-blob:vault-src:blob-file-a'),
+      content: Buffer.from('bytes:vault-src:Wardrobe/images/item-1/file-a.webp'),
     }))
     // Nothing at the source changes yet: a transfer failing later leaves it whole.
     expect(repos.files.update).not.toHaveBeenCalled()
@@ -406,17 +426,21 @@ describe('carryItemImages', () => {
       expect(data.category).toBe('IMAGE')
       expect(data.id).toBeUndefined()
     }
-    expect(fileIdMap.size).toBe(3)
-    // The copy's item names each picture by the copy's own link (4.17).
-    for (const [from, to] of fileIdMap) {
-      expect(['file-a', 'file-b', 'file-c']).toContain(from)
-      expect(to).toBe(`link-${from}.webp`)
+    // The copy's item names each picture by the copy's own link (4.17),
+    // whether it named the source by its link or by its retired row id.
+    expect(fileIdMap.size).toBe(6)
+    for (const row of ['file-a', 'file-b', 'file-c']) {
+      expect(fileIdMap.get(row)).toBe(`link-${row}.webp`)
+      expect(fileIdMap.get(row.replace('file-', 'link-'))).toBe(`link-${row}.webp`)
     }
     expect(pendingMove.repoints).toEqual([])
   })
 
-  it('skips a picture whose blob cannot be read', async () => {
-    mockReadMountBlob.mockImplementation(async (key: string) => (key.endsWith('file-b') ? null : Buffer.from('x')))
+  it('skips a picture whose bytes cannot be read', async () => {
+    mockReadBytes.mockImplementation(async (_mp: string, path: string) => {
+      if (path.endsWith('file-b.webp')) throw new Error('gone')
+      return { bytes: Buffer.from('x'), mimeType: 'image/webp', sha256: 'sha', sizeBytes: 1, fileType: 'blob' }
+    })
     const { fileIdMap } = await carryItemImages(repos, {
       mode: 'copy',
       sourceItemId: ITEM_ID,
@@ -425,7 +449,8 @@ describe('carryItemImages', () => {
       userId: 'user-1',
     })
     expect(fileIdMap.has('file-b')).toBe(false)
-    expect(fileIdMap.size).toBe(2)
+    expect(fileIdMap.has('link-b')).toBe(false)
+    expect(fileIdMap.size).toBe(4)
   })
 })
 
@@ -447,6 +472,16 @@ describe('commitMovedImages', () => {
     // file-b failed to repoint, so its source link — still its only home — stays.
     expect(mockDeleteLink).not.toHaveBeenCalledWith('vault-src', ITEM_ID, 'b.webp')
     expect(mockDeleteLink).toHaveBeenCalledTimes(1)
+  })
+
+  it('drops the source link of a moved picture with no files row behind it', async () => {
+    await commitMovedImages(repos, ITEM_ID, {
+      repoints: [
+        { fileId: null, storageKey: 'mount-blob:vault-dest:a', linkId: 'link-a', destinationLink: { mountPointId: 'vault-dest', leafName: 'a.webp' }, sourceLink: { mountPointId: 'vault-src', leafName: 'a.webp' } },
+      ],
+    })
+    expect(repos.files.update).not.toHaveBeenCalled()
+    expect(mockDeleteLink).toHaveBeenCalledWith('vault-src', ITEM_ID, 'a.webp')
   })
 })
 

@@ -435,8 +435,14 @@ describe('Cascade Delete Utilities', () => {
     })
 
     describe('an attachment written before 4.17, named by its alias link (#599)', () => {
-      const LEGACY = { ...createMockFile('row-old', ['chat-1']), mountLinkId: null } as FileEntry
-      const OTHER = createMockFile('row-other', ['chat-1', 'chat-elsewhere'])
+      // What each picture is filed for is its link's subjects (refactor 4.17
+      // Phase 8); the rows' own `linkedTo` is left empty so only subjects count.
+      const LEGACY = { ...createMockFile('row-old', []), mountLinkId: null } as FileEntry
+      const OTHER = { ...createMockFile('row-other', []), mountLinkId: 'link-other' } as FileEntry
+      const SUBJECTS: Record<string, string[]> = {
+        'link-old': ['chat-1'],
+        'link-other': ['chat-1', 'chat-elsewhere'],
+      }
 
       function install(characterRefs: { defaultImageIds?: string[] } = {}) {
         const findByIdsOrMountLinkIds = jest.fn(async (ids: readonly string[]) =>
@@ -450,6 +456,15 @@ describe('Cascade Delete Utilities', () => {
           files: { findByIdsOrMountLinkIds },
           docMountLinkAliases: {
             findLegacyFileIdsByLinkId: jest.fn(async (linkId: string) => (linkId === 'link-old' ? ['row-old'] : [])),
+            findLinkIdsByLegacyFileIds: jest.fn(async (ids: readonly string[]) =>
+              new Map(ids.includes('row-old') ? [['row-old', 'link-old']] : [])),
+          },
+          docMountFileLinks: {
+            findByIdsWithContent: jest.fn(async (ids: string[]) => ids.filter((id) => id === 'link-other').map((id) => ({ id }))),
+          },
+          docMountLinkMeta: {
+            findSubjectsByLinkIds: jest.fn(async (ids: readonly string[]) =>
+              new Map(ids.filter((id) => SUBJECTS[id]).map((id) => [id, SUBJECTS[id]]))),
           },
           characters: {
             findByDefaultImageId,

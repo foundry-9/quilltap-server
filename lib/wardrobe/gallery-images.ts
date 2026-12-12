@@ -9,8 +9,10 @@
  * still exist) and flagged, and a shadowed copy is reported from the tier
  * that wins, as everywhere else.
  *
- * A picture is a `files` row linked to its item (see `item-images.ts`); this
- * module reads them all in one bulk lookup and keeps the GENERATED ones.
+ * A picture is a link filed for its item, with its meta (see
+ * `item-images.ts`); this module reads every item's links and their meta in
+ * one bulk lookup (`findStoredFilesBySubjects`) and keeps the GENERATED
+ * images.
  * Read-only: managing an item's pictures stays with the item editor.
  *
  * Server-only.
@@ -22,8 +24,16 @@ import { logger } from '@/lib/logger';
 import type { GenerationModeration } from '@/lib/schemas/file.types';
 import { findUncensoredImages } from '@/lib/photos/uncensored-images';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
+import { findStoredFilesBySubjects, storedMimeTypeOf } from '@/lib/files/stored-file-records';
 import { loadWearablePool } from '@/lib/wardrobe/pool';
-import { isPictureRef, pictureIdOf, resolveItemPictures, wardrobeImageThumbnailUrl, wardrobeImageUrl } from '@/lib/wardrobe/item-images';
+import {
+  itemPictureOf,
+  pictureIdOf,
+  resolvePictureRefs,
+  wardrobeImageThumbnailUrl,
+  wardrobeImageUrl,
+  type ItemPicture,
+} from '@/lib/wardrobe/item-images';
 import {
   wardrobeOriginLabel,
   type WardrobeContainerScope,
@@ -68,7 +78,7 @@ export interface ListWardrobeGalleryImagesOutput {
 export const OWN_WARDROBE_LABEL = 'Own wardrobe';
 
 export async function listWardrobeGalleryImages(
-  repos: Pick<RepositoryContainer, 'characters' | 'wardrobe' | 'projects' | 'chats' | 'files' | 'docMountLinkAliases' | 'docMountFileLinks'>,
+  repos: Pick<RepositoryContainer, 'characters' | 'wardrobe' | 'projects' | 'chats' | 'docMountLinkAliases' | 'docMountFileLinks' | 'docMountLinkMeta'>,
   characterId: string,
 ): Promise<ListWardrobeGalleryImagesOutput> {
   const character = await repos.characters.findById(characterId);
@@ -91,41 +101,56 @@ export async function listWardrobeGalleryImages(
   if (items.length === 0) return { entries: [], total: 0 };
 
   const itemsById = new Map(items.map((item) => [item.id, item]));
-  // Each picture by its link (recorded, or through its row's alias).
-  const files = await resolveItemPictures(
+  // Each item's links with their meta; a picture filed for two reachable
+  // items is shown once, under the first.
+  const bySubject = await findStoredFilesBySubjects(items.map((item) => item.id), repos);
+  const pictures = new Map<string, { picture: ItemPicture; item: (typeof items)[number] }>();
+  let filed = 0;
+  for (const [subjectId, records] of bySubject) {
+    const item = itemsById.get(subjectId);
+    if (!item) continue;
+    for (const record of records) {
+      filed++;
+      const picture = itemPictureOf(record);
+      if (!picture || picture.meta.category !== 'IMAGE' || picture.meta.source !== 'GENERATED') continue;
+      if (!pictures.has(picture.linkId)) pictures.set(picture.linkId, { picture, item });
+    }
+  }
+
+  const listed = Array.from(pictures.values());
+  const uncensored = await findUncensoredImages(repos, listed.map(({ picture }) => picture.link.sha256));
+  // An item's current pick, as the picture link it names (a retired row id
+  // through its alias).
+  const currentRefs = await resolvePictureRefs(
     repos,
-    (await repos.files.findByLinkedToAny(items.map((item) => item.id)))
-      .filter((file) => file.category === 'IMAGE' && file.source === 'GENERATED'),
+    items.map((item) => item.imageFileId),
+    new Set(pictures.keys()),
   );
 
-  const uncensored = await findUncensoredImages(repos, files.map((f) => f.sha256));
-
   const entries: WardrobeGalleryImageEntry[] = [];
-  for (const file of files) {
-    if (file.category !== 'IMAGE' || file.source !== 'GENERATED') continue;
-    const item = file.linkedTo.map((id) => itemsById.get(id)).find(Boolean);
-    if (!item) continue;
+  for (const { picture, item } of listed) {
+    const { link, meta } = picture;
     // A picture is named by its link id (`pictureIdOf`).
-    const pictureId = pictureIdOf(file);
+    const pictureId = pictureIdOf(picture);
     entries.push({
       fileId: pictureId,
-      fileName: file.originalFilename,
+      fileName: link.fileName,
       url: wardrobeImageUrl(pictureId),
       thumbnailUrl: wardrobeImageThumbnailUrl(pictureId),
-      mimeType: file.mimeType ?? null,
-      fileSizeBytes: file.size,
-      width: file.width ?? null,
-      height: file.height ?? null,
-      createdAt: String(file.createdAt),
-      generationPrompt: file.generationPrompt ?? null,
-      generationModel: file.generationModel ?? null,
+      mimeType: storedMimeTypeOf(link),
+      fileSizeBytes: link.fileSizeBytes,
+      width: meta.width ?? null,
+      height: meta.height ?? null,
+      createdAt: String(meta.createdAt),
+      generationPrompt: meta.generationPrompt ?? null,
+      generationModel: meta.generationModel ?? null,
       itemId: item.id,
       itemTitle: item.title,
       scope: item.origin.scope,
       locationLabel: wardrobeOriginLabel(item.origin) ?? OWN_WARDROBE_LABEL,
       itemArchived: !!item.archivedAt,
-      isCurrentItemImage: isPictureRef(file, item.imageFileId),
-      generationModeration: uncensored.get(file.sha256) ?? null,
+      isCurrentItemImage: !!item.imageFileId && currentRefs.get(item.imageFileId) === pictureId,
+      generationModeration: uncensored.get(link.sha256) ?? null,
     });
   }
 
@@ -135,7 +160,7 @@ export async function listWardrobeGalleryImages(
     context: LOG_CONTEXT,
     characterId,
     itemCount: items.length,
-    linkedFileCount: files.length,
+    filedLinkCount: filed,
     returned: entries.length,
   });
 

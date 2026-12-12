@@ -4,8 +4,10 @@
  * `Inventory/images/`.
  *
  * Each picture's bytes are a blob link under `Inventory/images/<itemId>/` in
- * the object's own tier mount, plus a `files` row (`linkedTo: [itemId]`); the
- * object file carries only the current pick, `imageFileId`. An instance with
+ * the object's own tier mount, filed for the object (its subject) with its
+ * meta, plus a `files` row (`linkedTo: [itemId]`) still written beside it;
+ * the history is read from the links. The object file carries only the
+ * current pick, `imageFileId`. An instance with
  * no pictures of its own shows its archetype's, read-only
  * ({@link listInventoryImagesWithFallthrough}).
  *
@@ -20,7 +22,7 @@
  */
 
 import { INVENTORY_IMAGES_FOLDER } from '@/lib/file-storage/wardrobe-image-bridge';
-import type { RepositoryContainer } from '@/lib/repositories/factory';
+import type { ItemPictureRepos } from '@/lib/wardrobe/item-images';
 import type { InventoryRecord, ResolvedInventoryItem } from '@/lib/schemas/inventory.types';
 import { resolveInventoryLocation, type InventoryLocation } from '@/lib/inventory/location';
 import { loadPoolForLocation } from '@/lib/inventory/pool';
@@ -81,7 +83,7 @@ export const InventoryImageGenerationError = inventoryItemImages.GenerationError
  * none — its archetype's, marked `inherited` (read-only).
  */
 export function listInventoryImagesWithFallthrough(
-  repos: Pick<RepositoryContainer, 'files' | 'docMountLinkAliases' | 'docMountFileLinks'>,
+  repos: ItemPictureRepos,
   item: Pick<ResolvedInventoryItem, 'id' | 'parentId'>,
 ): Promise<InventoryImageSummary[]> {
   return inventoryItemImages.listShown(repos, item as ResolvedInventoryItem);

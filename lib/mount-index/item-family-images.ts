@@ -5,13 +5,15 @@
  * named exports.
  *
  * Each picture's bytes are a blob link under `<Family>/images/<id>/` in the
- * item's own tier mount, plus a `files` row (`linkedTo: [id]`, category
- * IMAGE) that records the link as `mountLinkId`. The history is
- * `files.findByLinkedTo(id)`; the item's file carries only the current pick,
- * `imageFileId`, which names the picture by its link id from 4.17 (an item
- * written before then holds the row's `files.id`, which still matches). The generic steps (listing, the choice
- * check, removal, transfer carry) are the wardrobe's, called with the
- * family's images folder. An item with a parent (an Inventory instance) and
+ * item's own tier mount, carrying its meta and the item as its subject
+ * (refactor 4.17 Phase 7), plus a `files` row (`linkedTo: [id]`, category
+ * IMAGE) still written beside it. The history is the links filed for the
+ * item (`listWardrobeItemImages`, read from link meta); the item's file
+ * carries only the current pick, `imageFileId`, which names the picture by
+ * its link id from 4.17 (an item written before then holds the row's
+ * `files.id`, which still names it through the row's alias). The generic
+ * steps (listing, the choice check, removal, transfer carry) are the
+ * wardrobe's, called with the family's images folder. An item with a parent (an Inventory instance) and
  * no pictures of its own shows its parent's, marked `inherited` (read-only).
  *
  * Generation is synchronous, in the calling API route, through the
@@ -48,13 +50,14 @@ import {
   carryItemImages,
   cleanupItemImages,
   commitMovedImages,
+  currentAfterRemoval,
   discardMovedImages,
+  findPictureByRef,
   ForeignWardrobeImageError,
-  isPictureRef,
   listWardrobeItemImages,
-  nextCurrentPicture,
   pictureIdOf,
   type ItemPicture,
+  type ItemPictureRepos,
   removeImageFile,
   toWardrobeImageSummary,
   type PendingImageMove,
@@ -170,11 +173,11 @@ export function createItemImages<
   }
 
   /** The item's own pictures, newest first. */
-  const list = (repos: Pick<RepositoryContainer, 'files' | 'docMountLinkAliases' | 'docMountFileLinks'>, itemId: string): Promise<ItemPicture[]> =>
+  const list = (repos: ItemPictureRepos, itemId: string): Promise<ItemPicture[]> =>
     listWardrobeItemImages(repos, itemId);
 
   /** The pictures to show: the item's own, or — with none and a parent — the parent's, `inherited`. */
-  async function listShown(repos: Pick<RepositoryContainer, 'files' | 'docMountLinkAliases' | 'docMountFileLinks'>, item: I): Promise<ItemImageSummary[]> {
+  async function listShown(repos: ItemPictureRepos, item: I): Promise<ItemImageSummary[]> {
     const own = await list(repos, item.id);
     const parentId = config.parentOf?.(item);
     if (own.length > 0 || !parentId) return own.map(toWardrobeImageSummary);
@@ -189,7 +192,7 @@ export function createItemImages<
   }
 
   /** Refuse an `imageFileId` that is not one of the item's own pictures. */
-  const assertChoice = (repos: Pick<RepositoryContainer, 'files' | 'docMountFileLinks' | 'docMountLinkAliases'>, itemId: string, fileId: string | null | undefined, stored?: string | null) =>
+  const assertChoice = (repos: ItemPictureRepos, itemId: string, fileId: string | null | undefined, stored?: string | null) =>
     assertItemImageChoice(repos, itemId, fileId, stored);
 
   /** Store a new picture for the item and make it current. */
@@ -242,10 +245,9 @@ export function createItemImages<
 
   /** Make one of the item's own pictures current. */
   async function setCurrent(repos: RepositoryContainer, home: Home, fileId: string): Promise<string> {
-    const chosen = (await list(repos, home.record.id)).find((f) => isPictureRef(f, fileId));
-    // A picture no link holds (its bytes are gone) is listed but never chosen.
-    if (!chosen || !chosen.linkId) {
-      logger.debug(`${tags.images} Refused to make a ${noun} picture current`, { context: LOG_CONTEXT, [idKey]: home.record.id, fileId, own: !!chosen });
+    const chosen = await findPictureByRef(repos, await list(repos, home.record.id), fileId);
+    if (!chosen) {
+      logger.debug(`${tags.images} Refused to make a ${noun} picture current`, { context: LOG_CONTEXT, [idKey]: home.record.id, fileId });
       throw new ForeignWardrobeImageError(home.record.id, fileId);
     }
     await home.location.writableMountPointId();
@@ -259,16 +261,13 @@ export function createItemImages<
   /** Delete one of the item's pictures; the next-newest becomes current. */
   async function remove(repos: RepositoryContainer, home: Home, fileId: string): Promise<string | null> {
     const images = await list(repos, home.record.id);
-    const target = images.find((f) => isPictureRef(f, fileId));
+    const target = await findPictureByRef(repos, images, fileId);
     if (!target) throw new ForeignWardrobeImageError(home.record.id, fileId);
     await home.location.writableMountPointId();
     await removeImageFile(repos, home.record.id, target, imagesFolder);
-    let current = home.record.imageFileId ?? null;
-    if (isPictureRef(target, current) || (current && !images.some((f) => isPictureRef(f, current)))) {
-      current = nextCurrentPicture(images, target);
-      await home.location.update(home.record.id, { imageFileId: current });
-    }
-    logger.info(`${tags.images} Deleted ${noun} picture`, { context: LOG_CONTEXT, [idKey]: home.record.id, fileId, current });
+    const { current, changed } = await currentAfterRemoval(repos, images, target, home.record.imageFileId ?? null);
+    if (changed) await home.location.update(home.record.id, { imageFileId: current });
+    logger.info(`${tags.images} Deleted ${noun} picture`, { context: LOG_CONTEXT, [idKey]: home.record.id, fileId, linkId: target.linkId, current });
     return current;
   }
 

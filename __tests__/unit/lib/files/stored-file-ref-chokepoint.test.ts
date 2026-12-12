@@ -39,9 +39,9 @@ const FILES_ROW_READ = /\bfiles\.findById\(/
  */
 const ROW_READ_RETIREMENT_LIST: Record<string, string> = {
   'lib/cascade-delete.ts': 'deleteFileCompletely deletes a row by its row id (deleteStoredFile, Phase 9; Phase 11)',
-  'lib/images.ts': 'reads a row and its bytes by row id (readers on link meta, Phase 8)',
-  'lib/photos/auto-describe-attachment.ts': "describes an upload's row by row id (setDescription on the link, Phase 8)",
-  'lib/tools/handlers/doc-edit/photo-handlers.ts': 'describe_image re-reads the row it just described (Phase 8)',
+  'lib/images.ts': 'reads a row and its bytes by row id (goes when writers stop writing rows, the rest of Phase 8)',
+  'lib/photos/auto-describe-attachment.ts': "describes an upload's row by row id (goes when writers stop writing rows, the rest of Phase 8)",
+  'lib/tools/handlers/doc-edit/photo-handlers.ts': 'describe_image re-reads the row it just described (goes when writers stop writing rows, the rest of Phase 8)',
   'lib/export/quilltap-export-service.ts': 'the files export reads rows by row id (Phase 10)',
   'lib/import/quilltap-import/execute.ts': 'preserveIds collision check on a bundle row id (Phase 10)',
   'lib/import/quilltap-import/preview.ts': 'import preview collision check on a bundle row id (Phase 10)',
@@ -69,7 +69,6 @@ const ROW_OR_RECORDED_LINK_LIST: Record<string, string> = {
   'lib/files/stored-file-ref.ts': 'the door itself (findFileRowForId, findFileRowsForIds)',
   'app/api/v1/files/[id]/actions/thumbnail.ts': 'byte route fallback for bytes outside every store, by row id (Phase 11)',
   'app/api/v1/files/[id]/actions/download.ts': 'byte route fallback for bytes outside every store, by row id (Phase 11)',
-  'lib/mount-index/item-images-route.ts': "a row id the item still holds, and a just-written picture's recorded link",
   'lib/photos/character-gallery-service.ts': 'saveFileToCharacterGallery: its callers pass a row id',
   'lib/import/quilltap-import/import-files.ts': "a bundle row's own id, already here (Phase 10)",
 }

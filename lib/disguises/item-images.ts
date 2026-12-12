@@ -4,9 +4,10 @@
  * `Disguises/images/`.
  *
  * Each portrait's bytes are a blob link under `Disguises/images/<disguiseId>/`
- * in the disguise's own shelf mount, plus a `files` row
- * (`linkedTo: [disguiseId]`); the disguise file carries only the current pick,
- * `imageFileId`. Every file under `Disguises/` is closed to characters by the
+ * in the disguise's own shelf mount, filed for the disguise (its subject)
+ * with its meta, plus a `files` row (`linkedTo: [disguiseId]`) still written
+ * beside it; the portraits are read from the links. The disguise file
+ * carries only the current pick, `imageFileId`. Every file under `Disguises/` is closed to characters by the
  * link policy (`policyFor`), the portraits included.
  *
  * A generated portrait draws the disguise from its own physical description
@@ -21,7 +22,7 @@
 
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { DisguiseRecord } from '@/lib/schemas/disguise.types';
-import type { PendingImageMove } from '@/lib/wardrobe/item-images';
+import type { ItemPictureRepos, PendingImageMove } from '@/lib/wardrobe/item-images';
 import { figureGenderPrefix } from '@/lib/characters/pronoun-gender';
 import { resolveDisguiseLocation, type DisguiseLocation } from '@/lib/disguises/location';
 import { DISGUISES_IMAGES_FOLDER } from '@/lib/disguises/folders';
@@ -86,7 +87,7 @@ export const NoDisguiseImageProfileError = disguiseImages.NoProfileError;
 export const DisguiseImageGenerationError = disguiseImages.GenerationError;
 
 /** The disguise's portraits, as the gallery shows them. */
-export function listDisguiseImageSummaries(repos: Pick<RepositoryContainer, 'files' | 'docMountLinkAliases' | 'docMountFileLinks'>, disguiseId: string): Promise<DisguiseImageSummary[]> {
+export function listDisguiseImageSummaries(repos: ItemPictureRepos, disguiseId: string): Promise<DisguiseImageSummary[]> {
   return disguiseImages.listShown(repos, { id: disguiseId } as DisguiseRecord);
 }
 

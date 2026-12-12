@@ -45,13 +45,44 @@ jest.mock('@/lib/chat/file-attachment-fallback', () => ({
   formatFallbackAsMessagePrefix: jest.fn(() => ''),
 }))
 
-function createMockRepositories(): RepositoryContainer {
-  return {
+/** A stored file filed for a chat: its link (with content) and its meta. */
+interface ChatFileFixture {
+  id: string
+  originalFilename: string
+  mimeType: string
+  size: number
+}
+
+function createMockRepositories() {
+  const filed = new Map<string, ChatFileFixture[]>()
+  const repos = {
     files: {
       findById: jest.fn(),
-      findByLinkedTo: jest.fn(),
     },
-  } as any
+    docMountLinkMeta: {
+      findLinksBySubjects: jest.fn(async (ids: string[]) =>
+        new Map(ids.filter(id => filed.has(id)).map(id => [id, filed.get(id)!.map(f => f.id)]))),
+      findByLinkIds: jest.fn(async (ids: string[]) =>
+        new Map(ids.map(id => [id, { linkId: id, category: 'DOCUMENT', source: 'UPLOADED', tags: [] }]))),
+    },
+    docMountFileLinks: {
+      findByIdsWithContent: jest.fn(async (ids: string[]) =>
+        Array.from(filed.values()).flat().filter(f => ids.includes(f.id)).map(f => ({
+          id: f.id,
+          fileName: f.originalFilename,
+          originalFileName: f.originalFilename,
+          relativePath: `uploads/${f.originalFilename}`,
+          originalMimeType: f.mimeType,
+          fileSizeBytes: f.size,
+          sha256: `sha-${f.id}`,
+        }))),
+    },
+    /** File these fixtures for a chat (subjects of their links). */
+    fileFor(chatId: string, files: ChatFileFixture[]) {
+      filed.set(chatId, files)
+    },
+  }
+  return repos as typeof repos & RepositoryContainer
 }
 
 describe('chat-message-context.service', () => {
@@ -79,7 +110,7 @@ describe('chat-message-context.service', () => {
         },
       ]
 
-      mockRepos.files.findByLinkedTo.mockResolvedValue(chatFiles)
+      mockRepos.fileFor('chat-1', chatFiles)
 
       const result = await loadAndProcessFiles(
         mockRepos,
@@ -95,7 +126,13 @@ describe('chat-message-context.service', () => {
         filename: 'document.pdf',
         mimeType: 'application/pdf',
       })
-      expect(mockRepos.files.findByLinkedTo).toHaveBeenCalledWith('chat-1')
+      expect(result.attachedFiles[1]).toMatchObject({
+        id: 'file-2',
+        filename: 'image.png',
+        mimeType: 'image/png',
+        size: 2048,
+      })
+      expect(mockRepos.docMountLinkMeta.findLinksBySubjects).toHaveBeenCalledWith(['chat-1'])
     })
 
     it('should return empty result when no file IDs provided', async () => {
@@ -114,7 +151,7 @@ describe('chat-message-context.service', () => {
         messageContentPrefix: '',
         attachmentsToSend: [],
       })
-      expect(mockRepos.files.findByLinkedTo).not.toHaveBeenCalled()
+      expect(mockRepos.docMountLinkMeta.findLinksBySubjects).not.toHaveBeenCalled()
     })
 
     it('should handle undefined file IDs', async () => {
@@ -145,14 +182,14 @@ describe('chat-message-context.service', () => {
         },
       ]
 
-      mockRepos.files.findByLinkedTo.mockResolvedValue(chatFiles)
+      mockRepos.fileFor('chat-1', chatFiles)
 
       const result = await loadAndProcessFiles(
         mockRepos,
         'chat-1',
         'user-1',
         { provider: 'openai' } as any,
-        ['file-1']
+        ['file-1', 'foreign-file']
       )
 
       expect(result.attachedFiles).toHaveLength(1)

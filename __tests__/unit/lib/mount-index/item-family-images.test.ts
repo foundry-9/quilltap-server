@@ -11,8 +11,9 @@ jest.mock('@/lib/logger', () => {
   mock.child.mockReturnValue(mock)
   return { logger: mock }
 })
-// Listed rows carry their resolved link (`linkId`), as `listWardrobeItemImages` answers them.
-const files: Record<string, Array<{ id: string; mountLinkId?: string | null; linkId?: string | null }>> = {}
+// Listed pictures are links (`linkId`), as `listWardrobeItemImages` answers them from link meta.
+const files: Record<string, Array<{ linkId: string; link: object; meta: object }>> = {}
+const pic = (linkId: string) => ({ linkId, link: {}, meta: {} })
 const mockWriteImage = jest.fn()
 jest.mock('@/lib/file-storage/wardrobe-image-bridge', () => ({
   writeWardrobeItemImage: (...args: unknown[]) => mockWriteImage(...args),
@@ -26,7 +27,7 @@ jest.mock('@/lib/files/generated-file-row', () => ({
 jest.mock('@/lib/wardrobe/item-images', () => ({
   ...jest.requireActual('@/lib/wardrobe/item-images'),
   listWardrobeItemImages: jest.fn(async (_repos: unknown, itemId: string) => files[itemId] ?? []),
-  toWardrobeImageSummary: jest.fn((file: { id: string }) => ({ fileId: file.id })),
+  toWardrobeImageSummary: jest.fn((picture: { linkId: string }) => ({ fileId: picture.linkId })),
   removeImageFile: jest.fn(async () => undefined),
 }))
 
@@ -61,16 +62,23 @@ const images = createItemImages<Rec, Rec, ItemImageLocation<Rec>>({
   resolveItem: async (_repos, _location, record) => record,
 })
 
-const repos = {} as never
+// A retired row id reaches its picture through the row's alias.
+const ALIASES = new Map([['file-a', 'link-a']])
+const repos = {
+  docMountLinkAliases: {
+    findLinkIdsByLegacyFileIds: jest.fn(async (ids: string[]) =>
+      new Map(ids.filter((id) => ALIASES.has(id)).map((id) => [id, ALIASES.get(id)!] as [string, string]))),
+  },
+} as never
 
 beforeEach(() => {
   for (const key of Object.keys(files)) delete files[key]
 })
 
 it("shows an item's own pictures, or its parent's marked inherited when it has none", async () => {
-  files['parent'] = [{ id: 'p1' }]
+  files['parent'] = [pic('p1')]
   expect(await images.listShown(repos, { id: 'child', parentId: 'parent' })).toEqual([{ fileId: 'p1', inherited: true }])
-  files['child'] = [{ id: 'c1' }]
+  files['child'] = [pic('c1')]
   expect(await images.listShown(repos, { id: 'child', parentId: 'parent' })).toEqual([{ fileId: 'c1' }])
   expect(await images.listShown(repos, { id: 'orphan' })).toEqual([])
 })
@@ -84,7 +92,7 @@ it("names its error classes for the family", () => {
 })
 
 it('deleting the current picture makes the next-newest current; a foreign one is refused', async () => {
-  files['t1'] = [{ id: 'new', linkId: 'new' }, { id: 'old', linkId: 'old' }]
+  files['t1'] = [pic('new'), pic('old')]
   const loc = location()
   const home = { location: loc, record: { id: 't1', imageFileId: 'new' }, item: { id: 't1' } }
   expect(await images.remove(repos, home, 'new')).toBe('old')
@@ -122,14 +130,16 @@ it('a new picture is current by the link the bridge wrote, never the row id (ref
 })
 
 it('set-current records the link id whichever id it was chosen by', async () => {
-  files['t1'] = [{ id: 'file-a', mountLinkId: 'link-a', linkId: 'link-a' }, { id: 'file-b', linkId: null }]
+  files['t1'] = [pic('link-a')]
   const loc = location()
   const home = { location: loc, record: { id: 't1', imageFileId: null }, item: { id: 't1' } }
+  // By its link, or by the retired row id its alias names.
+  expect(await images.setCurrent(repos, home, 'link-a')).toBe('link-a')
   expect(await images.setCurrent(repos, home, 'file-a')).toBe('link-a')
   expect(loc.update).toHaveBeenCalledWith('t1', { imageFileId: 'link-a' })
-  // A picture no link holds (refactor 4.17 Phase 5) is never chosen.
+  // A row no link holds (refactor 4.17 Phase 5) names no picture and is never chosen.
   await expect(images.setCurrent(repos, home, 'file-b')).rejects.toBeInstanceOf(ForeignItemImageError)
-  expect(loc.update).toHaveBeenCalledTimes(1)
+  expect(loc.update).toHaveBeenCalledTimes(2)
 })
 
 it('resolves a home in the named tier', async () => {

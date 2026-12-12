@@ -3,14 +3,16 @@
  *
  *   - home      — every story background on the instance;
  *   - project   — story backgrounds painted for the project's chats: filed
- *                 under the project, or linked to a chat now in it (a chat
- *                 can be moved into a project after its backdrops were
- *                 painted);
+ *                 under the project (in its own store), or filed for a chat
+ *                 now in it (a chat can be moved into a project after its
+ *                 backdrops were painted);
  *   - character — that character's avatar rolls.
  *
- * Every pool keeps image types only, one picture per sha256, then passes
- * through `filterForCollage`; the result is sorted by `fileId`, so a seeded
- * shuffle over it is deterministic.
+ * Read from the links and their meta (refactor 4.17 file identity spec,
+ * Phase 8): a picture is a live link, its provenance is its meta, and the
+ * chats it is for are its subjects. Every pool keeps image types only, one
+ * picture per sha256, then passes through `filterForCollage`; the result is
+ * sorted by link id, so a seeded shuffle over it is deterministic.
  *
  * @module dynamic-backgrounds/pools
  */
@@ -18,11 +20,18 @@
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { getLanternBackgroundsStore } from '@/lib/file-storage/lantern-store-bridge';
-import { parseMountBlobStorageKey } from '@/lib/file-storage/mount-blob-key';
+import { getProjectDocumentStore } from '@/lib/file-storage/project-store-bridge';
 import { isStoryBackgroundFile } from '@/lib/photos/generated-image-kind';
+import { filedFolderPaths, folderPathOfLink } from '@/lib/files/refiled-folder';
 import { findRollsForCharacter } from '@/lib/photos/avatar-rolls-service';
+import {
+  findStoredFilesByLinkIds,
+  findStoredFilesBySubjectsAny,
+  storedMimeTypeOf,
+  type StoredFileRecord,
+} from '@/lib/files/stored-file-records';
 import type { DynamicBackgroundsSettings } from '@/lib/schemas/settings.types';
-import type { FileEntry } from '@/lib/schemas/types';
+import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
 import { filterForCollage } from './eligibility';
 
 const log = logger.child({ module: 'dynamic-backgrounds.pools' });
@@ -33,13 +42,14 @@ export const COLLAGE_SCOPES: readonly CollageScope[] = ['home', 'project', 'char
 
 /** One picture a collage may use. */
 export interface CollageSource {
-  fileId: string;
+  /** The picture's link id: its identity, and the key the plan names it by. */
+  linkId: string;
   sha256: string;
   /** Pixel size; assumed 16:9 (backdrops) or 2:3 (avatars) when not recorded. */
   width: number;
   height: number;
-  /** For `fileStorageManager.downloadFile`. */
-  file: FileEntry;
+  /** The link, for `readStoredFileBytes`. */
+  link: DocMountFileLinkWithContent;
 }
 
 /** The project named does not exist. */
@@ -52,7 +62,7 @@ export class CollageScopeNotFoundError extends Error {
 
 type Repos = ReturnType<typeof getRepositories>;
 
-/** Assumed sizes when a row has no dimensions; tiles are cover-cropped, so a wrong guess only crops. */
+/** Assumed sizes when a picture has no recorded dimensions; tiles are cover-cropped, so a wrong guess only crops. */
 const ASSUMED_BACKDROP = { width: 1600, height: 900 };
 const ASSUMED_AVATAR = { width: 800, height: 1200 };
 
@@ -61,60 +71,71 @@ function isImageMime(mimeType: string | null | undefined): boolean {
 }
 
 /**
- * Lantern-mount link paths by sha256, read once per pool. Project-less
- * backdrops live in the Lantern Backgrounds mount under `generated/`; image
- * tool pictures share that mount under `tool/`, so the mount alone does not
- * tell them apart — the link path does.
+ * Keep the generated, non-roll images that are story backgrounds, judged by
+ * the shared rule (`isStoryBackgroundFile`) over the link itself: in the
+ * `story-backgrounds/` folder the job files a project's backdrops under, or
+ * under `generated/` in the Lantern Backgrounds store (image-tool pictures
+ * share that store under `tool/`, so the store alone does not tell them apart).
  */
-async function lanternPathsBySha(repos: Repos): Promise<{ mountPointId: string | null; paths: Map<string, string[]> }> {
-  const paths = new Map<string, string[]>();
-  const lantern = await getLanternBackgroundsStore();
-  if (!lantern) return { mountPointId: null, paths };
-  const links = await repos.docMountFileLinks.findByMountPointId(lantern.mountPointId);
-  for (const link of links) {
-    if (!link.sha256) continue;
-    const list = paths.get(link.sha256) ?? [];
-    list.push(link.relativePath);
-    paths.set(link.sha256, list);
-  }
-  return { mountPointId: lantern.mountPointId, paths };
-}
-
-/** Keep the generated, non-roll images that are story backgrounds. */
-async function keepStoryBackgrounds(candidates: readonly FileEntry[], repos: Repos): Promise<FileEntry[]> {
+async function keepStoryBackgrounds(candidates: readonly StoredFileRecord[], repos: Repos): Promise<StoredFileRecord[]> {
   const generated = candidates.filter(
-    (f) => f.source === 'GENERATED' && f.category === 'IMAGE' && !f.generationKey,
+    ({ meta }) => !!meta && meta.source === 'GENERATED' && meta.category === 'IMAGE' && !meta.generationKey,
   );
-  const needsLantern = generated.some((f) => f.folderPath !== '/story-backgrounds/');
-  const lantern = needsLantern ? await lanternPathsBySha(repos) : { mountPointId: null, paths: new Map<string, string[]>() };
-  return generated.filter((file) => {
-    const inLantern =
-      !!lantern.mountPointId &&
-      parseMountBlobStorageKey(file.storageKey ?? '')?.mountPointId === lantern.mountPointId;
-    const paths = inLantern ? lantern.paths.get(file.sha256) ?? [] : [];
-    return isStoryBackgroundFile(file, paths);
+  // The folder each was filed under: its link's, or the one its row recorded
+  // when it was re-filed into Uploads (a pre-4.17 project-less backdrop's
+  // `/story-backgrounds/`, filed under `recovered/` at start-up).
+  const folders = generated.length > 0 ? await filedFolderPaths(generated.map(({ link }) => link), repos) : new Map<string, string>();
+  const folderOf = (link: StoredFileRecord['link']) => folders.get(link.id) ?? folderPathOfLink(link.relativePath);
+  const needsLantern = generated.some(({ link }) => folderOf(link) !== '/story-backgrounds/');
+  const lanternMountPointId = needsLantern ? (await getLanternBackgroundsStore())?.mountPointId ?? null : null;
+  const kept = generated.filter(({ link }) =>
+    isStoryBackgroundFile(
+      { folderPath: folderOf(link) },
+      !!lanternMountPointId && link.mountPointId === lanternMountPointId ? [link.relativePath] : [],
+    ),
+  );
+  log.debug('Story backgrounds kept', {
+    candidates: candidates.length,
+    generated: generated.length,
+    kept: kept.length,
+    lanternRead: needsLantern,
   });
+  return kept;
 }
 
-async function loadHomeCandidates(repos: Repos): Promise<FileEntry[]> {
-  return keepStoryBackgrounds(await repos.files.findGeneratedImages(), repos);
+async function loadHomeCandidates(repos: Repos): Promise<StoredFileRecord[]> {
+  const generated = (await repos.docMountLinkMeta.findGeneratedImages()).filter((meta) => !meta.generationKey);
+  const records = await findStoredFilesByLinkIds(generated.map((meta) => meta.linkId), repos);
+  log.debug('Home collage candidates', { generated: generated.length, links: records.length });
+  return keepStoryBackgrounds(records, repos);
 }
 
-async function loadProjectCandidates(projectId: string, repos: Repos): Promise<FileEntry[]> {
+async function loadProjectCandidates(projectId: string, repos: Repos): Promise<StoredFileRecord[]> {
   const project = await repos.projects.findById(projectId);
   if (!project) throw new CollageScopeNotFoundError('project', projectId);
   const chatIds = (await repos.chats.findByProjectId(projectId)).map((c) => c.id);
-  const [linked, filed] = await Promise.all([
-    repos.files.findByLinkedToAny(chatIds),
-    repos.files.findByProjectId(projectId),
+  // Filed under the project: the pictures in its own store, the store a
+  // project's upload (and its story backgrounds) is written into.
+  const store = await getProjectDocumentStore(projectId);
+  const [linked, filedMeta] = await Promise.all([
+    findStoredFilesBySubjectsAny(chatIds, repos),
+    store ? repos.docMountLinkMeta.findInMountPoints([store.mountPointId]) : Promise.resolve([]),
   ]);
-  const byId = new Map<string, FileEntry>();
-  for (const f of [...filed, ...linked]) byId.set(f.id, f);
-  log.debug('Project collage candidates', { projectId, chats: chatIds.length, files: byId.size });
+  const filed = await findStoredFilesByLinkIds(filedMeta.map(({ meta }) => meta.linkId), repos);
+  const byId = new Map<string, StoredFileRecord>();
+  for (const record of [...filed, ...linked]) byId.set(record.linkId, record);
+  log.debug('Project collage candidates', {
+    projectId,
+    chats: chatIds.length,
+    storeMountPointId: store?.mountPointId ?? null,
+    filed: filed.length,
+    linked: linked.length,
+    files: byId.size,
+  });
   return keepStoryBackgrounds(Array.from(byId.values()), repos);
 }
 
-async function loadCharacterCandidates(characterId: string, repos: Repos): Promise<FileEntry[]> {
+async function loadCharacterCandidates(characterId: string, repos: Repos): Promise<StoredFileRecord[]> {
   const character = await repos.characters.findByIdRaw(characterId);
   if (!character || character.archivedAt) {
     log.debug('No character pool (missing or archived)', { characterId, archived: !!character?.archivedAt });
@@ -124,7 +145,7 @@ async function loadCharacterCandidates(characterId: string, repos: Repos): Promi
 }
 
 /**
- * The fit, deduplicated pool for a scope, sorted by `fileId`. Throws
+ * The fit, deduplicated pool for a scope, sorted by link id. Throws
  * `CollageScopeNotFoundError` for an unknown project.
  */
 export async function loadCollagePool(
@@ -133,7 +154,7 @@ export async function loadCollagePool(
   repos: Repos = getRepositories(),
 ): Promise<CollageSource[]> {
   const { scope, id } = target;
-  let candidates: FileEntry[];
+  let candidates: StoredFileRecord[];
   switch (scope) {
     case 'home':
       candidates = await loadHomeCandidates(repos);
@@ -148,28 +169,31 @@ export async function loadCollagePool(
 
   const seen = new Set<string>();
   const deduped = candidates
-    .filter((f) => isImageMime(f.mimeType) && !!f.sha256)
-    .sort((a, b) => a.id.localeCompare(b.id))
-    .filter((f) => {
-      if (seen.has(f.sha256)) return false;
-      seen.add(f.sha256);
+    .filter(({ link }) => isImageMime(storedMimeTypeOf(link)) && !!link.sha256)
+    .sort((a, b) => a.linkId.localeCompare(b.linkId))
+    .filter(({ link }) => {
+      if (seen.has(link.sha256)) return false;
+      seen.add(link.sha256);
       return true;
-    });
+    })
+    .map((record) => ({ ...record, sha256: record.link.sha256 }));
 
   const fit = await filterForCollage(deduped, settings, repos);
   const assumed = scope === 'character' ? ASSUMED_AVATAR : ASSUMED_BACKDROP;
   const pool = fit
-    .map<CollageSource>((file) => {
-      const known = !!file.width && !!file.height && file.width > 0 && file.height > 0;
+    .map<CollageSource>(({ linkId, link, meta, sha256 }) => {
+      const width = meta?.width;
+      const height = meta?.height;
+      const known = !!width && !!height && width > 0 && height > 0;
       return {
-        fileId: file.id,
-        sha256: file.sha256,
-        width: known ? (file.width as number) : assumed.width,
-        height: known ? (file.height as number) : assumed.height,
-        file,
+        linkId,
+        sha256,
+        width: known ? (width as number) : assumed.width,
+        height: known ? (height as number) : assumed.height,
+        link,
       };
     })
-    .sort((a, b) => a.fileId.localeCompare(b.fileId));
+    .sort((a, b) => a.linkId.localeCompare(b.linkId));
 
   log.debug('Collage pool resolved', {
     scope,
@@ -188,8 +212,8 @@ export async function loadCollagePool(
 export function poolFingerprint(pool: readonly CollageSource[]): string {
   let h = 2166136261;
   for (const s of pool) {
-    for (let i = 0; i < s.fileId.length; i++) {
-      h ^= s.fileId.charCodeAt(i);
+    for (let i = 0; i < s.linkId.length; i++) {
+      h ^= s.linkId.charCodeAt(i);
       h = Math.imul(h, 16777619);
     }
   }

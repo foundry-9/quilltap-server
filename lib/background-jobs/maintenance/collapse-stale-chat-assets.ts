@@ -19,18 +19,20 @@
  * child (readonly connection + buffered writes), so this is invoked inline by
  * the parent-side maintenance scheduler, not as a background job.
  *
- * ## What it stores vs. what the spec assumed
+ * ## What it reads and what it deletes
  * `chat.storyBackgroundImageId` and `chat.characterAvatars[].imageId` hold
- * the picture's `doc_mount_file_links.id` from 4.17 (the story-background and
- * character-avatar handlers bind the link their bridge wrote, which the
- * `files` row records as `mountLinkId`), and **`files.id`** values written
- * before then. The `files` rows are still what is enumerated and deleted, so
- * we enumerate via `repos.files.findByLinkedTo(chatId)` and delete through
- * the end-to-end `deleteFileCompletely` chokepoint, which internally walks
- * `files.storageKey` → mount blob → `deleteWithGC`. Imports (or a future
- * migration) can still land link ids in those fields, so the keep-set is
- * resolved through `resolveStoredFileImage` (a link id, or a `files.id` through its link)
- * and matched on both id AND content sha256.
+ * the picture's `doc_mount_file_links.id` (the story-background and
+ * character-avatar handlers bind the link their bridge wrote). The candidates
+ * are the stored files filed for the chat (subjects of their links, what
+ * `files.linkedTo` held) whose link meta says GENERATED / IMAGE (refactor 4.17
+ * Phase 8, `findStoredFilesBySubject`). A candidate with a `files` row behind
+ * it (`findFileRowForId`, which finds an alias-only row too) is deleted as that
+ * row, through the end-to-end `deleteFileCompletely` chokepoint, which walks
+ * `files.storageKey` → `deleteMountBlob` → `deleteWithGC` and takes the row's
+ * own link. A candidate with no row is deleted through its store's own delete
+ * door (`deleteFile`, `lib/mount-index/file-ops.ts`), never a raw link delete.
+ * The keep-set is resolved through `resolveStoredFileImage` and matched on
+ * both id AND content sha256.
  *
  * ## Safety
  * A generated image the user saved to an album/gallery or promoted to a
@@ -39,12 +41,13 @@
  *  - its id is in the keep-set, or its sha256 matches a kept asset's sha256;
  *  - its bytes also surface as a `photos/` album link or a 'character'-vault
  *    link (via the sha256 reverse index); or
- *  - the file is referenced as a character `defaultImageId` or an
- *    `avatarOverrides[].imageId`; or
- *  - any vault link the delete would take (for a `mount-blob:` key, every
- *    link to the blob's file) is a `photos/` link, a link id in the keep-set,
- *    or a link id held as a character default / override. Judged from the
- *    storageKey, not `files.sha256`, which can disagree with the vault's hash.
+ *  - the file (its link, or the row behind it) is referenced as a character
+ *    `defaultImageId` or an `avatarOverrides[].imageId`; or
+ *  - any vault link the delete would take (the candidate's own link, and for a
+ *    row's `mount-blob:` key every link to the blob's file) is a `photos/`
+ *    link, a link id in the keep-set, or a link id held as a character
+ *    default / override. Judged from the links, not a row's `files.sha256`,
+ *    which can disagree with the vault's hash.
  *
  * And if a chat's keep-set can't be fully resolved (a keep-id resolution
  * throws), the whole chat's collapse is skipped for that run rather than risk
@@ -53,7 +56,8 @@
 
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
-import { resolveStoredFileImage } from '@/lib/files/stored-file-ref';
+import { findFileRowForId, resolveStoredFileImage } from '@/lib/files/stored-file-ref';
+import { findStoredFilesBySubject, type StoredFileRecord } from '@/lib/files/stored-file-records';
 import { getPhotoLinkSummaryBySha256 } from '@/lib/photos/photo-link-summary';
 import { deleteFileCompletely } from '@/lib/cascade-delete';
 import { isPhotosRelativePath } from '@/lib/photos/photos-paths';
@@ -71,7 +75,7 @@ export interface StaleChatCollapseSummary {
   staleChats: number;
   /** Stale chats from which at least one asset was deleted. */
   chatsCollapsed: number;
-  /** Superseded generated `files` rows deleted. */
+  /** Superseded generated pictures deleted (each a stored file, with its `files` row when it has one). */
   filesDeleted: number;
   /**
    * Best-effort upper bound on bytes reclaimed (sum of deleted files' recorded
@@ -149,8 +153,8 @@ export async function forEachStaleChat(
 
 /**
  * Build the keep-set for a chat: the ids it currently references plus their
- * resolved content hashes, so a current asset is protected regardless of
- * whether the field holds a `files.id` or a `doc_mount_file_links.id`.
+ * resolved content hashes, so a current asset is protected whether a
+ * candidate is the very link the chat binds or another link to its bytes.
  */
 async function buildKeepSet(
   chat: ChatMetadata,
@@ -177,13 +181,13 @@ async function buildKeepSet(
   for (const id of candidateIds) {
     keepIds.add(id);
     // Let resolution errors propagate. An incomplete keep-set is dangerous:
-    // in the link-id case the current background/avatar is guarded ONLY by its
-    // sha256 (the raw stored link-id won't match a candidate's files.id), so a
-    // transient resolve failure that drops the sha could make the *current*
-    // asset look deletable. The caller wraps each chat in try/catch, so a throw
-    // here aborts this chat's collapse before any deletion ("when unsure,
-    // skip") and it retries on the next sweep. A clean `null` (the id resolves
-    // to nothing in either table) is safe: there is no live asset to protect.
+    // a copy of the current background/avatar filed under another link is
+    // guarded ONLY by its sha256 (the bound link id won't match the copy's),
+    // so a transient resolve failure that drops the sha could make the
+    // *current* asset look deletable. The caller wraps each chat in try/catch,
+    // so a throw here aborts this chat's collapse before any deletion ("when
+    // unsure, skip") and it retries on the next sweep. A clean `null` (the id
+    // names no link) is safe: there is no live asset to protect.
     const resolved = await resolveStoredFileImage(id, repos);
     if (resolved?.sha256) keepShas.add(resolved.sha256);
   }
@@ -192,24 +196,37 @@ async function buildKeepSet(
 }
 
 /**
+ * One stored file a collapse may delete: the link filed for the chat, and the
+ * `files` row behind it when there is one (deleted as that row).
+ */
+interface Candidate {
+  record: StoredFileRecord;
+  row: FileEntry | null;
+}
+
+/**
  * Decide whether a candidate generated image is safe to delete. Returns a
  * reason string when it must be SKIPPED, or null when it is safe to reap.
  */
 async function skipReason(
-  file: FileEntry,
+  { record, row }: Candidate,
   keepIds: Set<string>,
   keepShas: Set<string>,
   repos: ReturnType<typeof getRepositories>,
 ): Promise<string | null> {
-  if (keepIds.has(file.id)) return 'current';
-  if (file.mountLinkId && keepIds.has(file.mountLinkId)) return 'current';
-  if (file.sha256 && keepShas.has(file.sha256)) return 'current-sha';
+  // Every id the picture answers to: its link, and the row behind it.
+  const ids = [record.linkId, ...(row ? [row.id, row.mountLinkId].filter((id): id is string => !!id) : [])];
+  // Its content hash, and the row's own (which can disagree) — either protects.
+  const shas = [record.link.sha256, row?.sha256].filter((sha): sha is string => !!sha);
+
+  if (ids.some((id) => keepIds.has(id))) return 'current';
+  if (shas.some((sha) => keepShas.has(sha))) return 'current-sha';
 
   // Saved to a character album / user gallery, or hard-linked into a vault:
   // intentional content the user kept. The bytes are deduped by sha256, so any
   // such save surfaces here regardless of which feature created it.
-  if (file.sha256) {
-    const summary = await getPhotoLinkSummaryBySha256(file.sha256, repos);
+  for (const sha of new Set(shas)) {
+    const summary = await getPhotoLinkSummaryBySha256(sha, repos);
     if (summary.linkers.some((l) => l.isPhotoAlbum || l.mountStoreType === 'character')) {
       return 'album-or-vault-link';
     }
@@ -217,17 +234,18 @@ async function skipReason(
 
   // Promoted to a character default or used as an avatar override (possibly in
   // another, still-active chat): character-level content, out of scope.
-  if (await isCharacterReferenced(file.id, repos)) return 'character-reference';
-  if (file.mountLinkId && await isCharacterReferenced(file.mountLinkId, repos)) return 'character-reference';
+  for (const id of new Set(ids)) {
+    if (await isCharacterReferenced(id, repos)) return 'character-reference';
+  }
 
-  // The links this delete could take. A `mount-blob:` key's delete takes the
-  // row's own link (`deleteMountBlob`, #401); every link to the blob's file is
-  // judged here, a superset that errs toward keeping. Judge the links directly
-  // rather than through `files.sha256` — which disagrees with
-  // the vault's own hash for a fifth of generated images, and so once let a
+  // The links this delete could take. A row's `mount-blob:` key's delete takes
+  // the row's own link (`deleteMountBlob`, #401); every link to the blob's file
+  // is judged here, a superset that errs toward keeping. Judge the links
+  // directly rather than through `files.sha256` — which disagrees with the
+  // vault's own hash for a fifth of generated images, and so once let a
   // character's default avatar (stored as a vault LINK id, in `photos/`) be
   // reaped with its chat's leftovers.
-  for (const link of await linksTakenByDelete(file, repos)) {
+  for (const link of await linksTakenByDelete(record, row, repos)) {
     if (isPhotosRelativePath(link.relativePath)) return 'doomed-album-link';
     if (keepIds.has(link.id)) return 'doomed-current-link';
     if (await isCharacterReferenced(link.id, repos)) return 'doomed-character-link';
@@ -249,21 +267,55 @@ async function isCharacterReferenced(
 }
 
 /**
- * Every mount-index link that `deleteFileCompletely(file.id)` would remove:
- * for a `mount-blob:` storageKey, all links to the blob's underlying file.
- * Empty for a filesystem key or an already-missing blob. A lookup failure
- * propagates, so the rest of the chat is left for the next sweep ("when
- * unsure, skip").
+ * Every mount-index link the candidate's delete could remove: its own link,
+ * and for a row with a `mount-blob:` storageKey all links to the blob's
+ * underlying file (`deleteFileCompletely(row.id)` takes one of them). A
+ * lookup failure propagates, so the rest of the chat is left for the next
+ * sweep ("when unsure, skip").
  */
 async function linksTakenByDelete(
-  file: FileEntry,
+  record: StoredFileRecord,
+  row: FileEntry | null,
   repos: ReturnType<typeof getRepositories>,
 ): Promise<Array<{ id: string; relativePath: string }>> {
-  const parsed = file.storageKey ? parseMountBlobStorageKey(file.storageKey) : null;
-  if (!parsed) return [];
+  const own = { id: record.linkId, relativePath: record.link.relativePath };
+  const parsed = row?.storageKey ? parseMountBlobStorageKey(row.storageKey) : null;
+  if (!parsed) return [own];
   const blob = await repos.docMountBlobs.findById(parsed.blobId);
-  if (!blob) return [];
-  return repos.docMountFileLinks.findByFileId(blob.fileId);
+  if (!blob) return [own];
+  return [own, ...(await repos.docMountFileLinks.findByFileId(blob.fileId))];
+}
+
+/**
+ * Delete one candidate: as its `files` row when it has one (the row and the
+ * link it owns), else through its store's own delete door. True when it went.
+ */
+async function deleteCandidate(
+  chatId: string,
+  { record, row }: Candidate,
+): Promise<boolean> {
+  if (row) {
+    moduleLogger.debug('Deleting stale-chat asset through its file row', { chatId, linkId: record.linkId, fileId: row.id });
+    return deleteFileCompletely(row.id);
+  }
+  moduleLogger.debug('Deleting stale-chat asset with no file row through its store', {
+    chatId,
+    linkId: record.linkId,
+    mountPointId: record.link.mountPointId,
+  });
+  try {
+    // Loaded on use: the store's file operations pull in the write pipeline.
+    const { deleteFile } = await import('@/lib/mount-index/file-ops');
+    const result = await deleteFile({ mountPointId: record.link.mountPointId, relativePath: record.link.relativePath });
+    return result.deleted;
+  } catch (error) {
+    moduleLogger.warn('Could not delete a stale-chat asset from its store; keeping it', {
+      chatId,
+      linkId: record.linkId,
+      error: getErrorMessage(error),
+    });
+    return false;
+  }
 }
 
 /** Collapse a single stale chat. Idempotent — a no-op once already collapsed. */
@@ -273,27 +325,35 @@ async function collapseOneChat(
 ): Promise<{ deleted: number; bytes: number }> {
   const { keepIds, keepShas } = await buildKeepSet(chat, repos);
 
-  // Generated story-backgrounds AND wardrobe avatars both land as files rows
-  // with the chatId in linkedTo and source/category = GENERATED/IMAGE. By
-  // construction the only chat in a generated asset's linkedTo is this one
-  // (the rest are characterIds), so this never reaches another chat's assets.
-  const linked = await repos.files.findByLinkedTo(chat.id);
-  const candidates = linked.filter((f) => f.source === 'GENERATED' && f.category === 'IMAGE');
+  // Generated story-backgrounds AND wardrobe avatars are both filed for the
+  // chat, with link meta source/category = GENERATED/IMAGE. By construction
+  // the only chat a generated asset is filed for is this one (the rest of its
+  // subjects are characterIds), so this never reaches another chat's assets.
+  const filed = await findStoredFilesBySubject(chat.id, repos);
+  const generated = filed.filter((record) => record.meta?.source === 'GENERATED' && record.meta.category === 'IMAGE');
+  moduleLogger.debug('Stale-chat collapse candidates', { chatId: chat.id, filed: filed.length, generated: generated.length });
 
   let deleted = 0;
   let bytes = 0;
+  const rowsDeleted = new Set<string>();
 
-  for (const file of candidates) {
-    const skip = await skipReason(file, keepIds, keepShas, repos);
+  for (const record of generated) {
+    const row = await findFileRowForId(record.linkId, repos);
+    // Two links never share a row, but a row deleted once is not deleted again.
+    if (row && rowsDeleted.has(row.id)) continue;
+    const candidate: Candidate = { record, row };
+
+    const skip = await skipReason(candidate, keepIds, keepShas, repos);
     if (skip) {
-      moduleLogger.debug('Kept stale-chat asset', { chatId: chat.id, fileId: file.id, reason: skip });
+      moduleLogger.debug('Kept stale-chat asset', { chatId: chat.id, linkId: record.linkId, fileId: row?.id ?? null, reason: skip });
       continue;
     }
 
-    const removed = await deleteFileCompletely(file.id);
+    const removed = await deleteCandidate(chat.id, candidate);
     if (removed) {
+      if (row) rowsDeleted.add(row.id);
       deleted++;
-      bytes += file.size ?? 0;
+      bytes += record.link.fileSizeBytes ?? 0;
     }
   }
 

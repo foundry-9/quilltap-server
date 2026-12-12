@@ -55,7 +55,8 @@ global.fetch = jest.fn()
 
 function entry(overrides: Partial<ChatGalleryEntry> & { id: string }): ChatGalleryEntry {
   return {
-    idKind: 'file',
+    // Every gallery entry is addressed by its stored file's link id.
+    idKind: 'link',
     url: `/api/v1/files/${overrides.id}`,
     filename: `${overrides.id}.webp`,
     mimeType: 'image/webp',
@@ -75,7 +76,6 @@ const GALLERY_ENTRIES: ChatGalleryEntry[] = [
     id: 'portrait-1',
     filename: 'amelia.webp',
     source: 'portrait',
-    idKind: 'link',
     isCurrent: true,
     deletable: false,
     characterName: 'Amelia',

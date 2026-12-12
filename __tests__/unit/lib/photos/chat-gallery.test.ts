@@ -17,7 +17,6 @@ import {
 import type { RepositoryContainer } from '@/lib/database/repositories';
 import type { ChatEvent, ChatMetadata } from '@/lib/schemas/chat.types';
 import type { Character } from '@/lib/schemas/character.types';
-import type { FileEntry } from '@/lib/schemas/types';
 
 const CHAT_ID = 'chat-1';
 const CHAR_A = 'char-a';
@@ -29,10 +28,37 @@ const MOUNT_STORE = 'mount-store';
 // Fixture builders
 // ---------------------------------------------------------------------------
 
-function file(overrides: Partial<FileEntry> & { id: string }): FileEntry {
+/**
+ * A stored file the chat (or anything else) is filed for, as refactor 4.17
+ * Phase 8 reads it: a link (`id` is its link id) in a store, its content's
+ * hash and size, and its link meta (source, category, dimensions, tags). The
+ * subjects (`linkedTo`) are what `files.linkedTo` held.
+ */
+interface StoredFixture {
+  id: string;
+  sha256: string;
+  originalFilename: string;
+  /** The stored type; the link's name carries its extension. */
+  mimeType: string;
+  size: number;
+  width?: number | null;
+  height?: number | null;
+  /** The subjects it is filed for. */
+  linkedTo: string[];
+  source: 'UPLOADED' | 'GENERATED';
+  category: string;
+  tags: string[];
+  createdAt: string;
+  /** The folder it was filed under in its store (a row's `folderPath`). */
+  folderPath?: string;
+  /** Its store; `mount-store` unless given. */
+  mountPointId?: string;
+  /** False for a link Quilltap wrote no meta for. */
+  hasMeta?: boolean;
+}
+
+function file(overrides: Partial<StoredFixture> & { id: string }): StoredFixture {
   return {
-    id: overrides.id,
-    userId: 'user-1',
     sha256: `sha-${overrides.id}`,
     originalFilename: `${overrides.id}.webp`,
     mimeType: 'image/webp',
@@ -40,13 +66,12 @@ function file(overrides: Partial<FileEntry> & { id: string }): FileEntry {
     width: null,
     height: null,
     linkedTo: [CHAT_ID],
-    source: 'UPLOAD',
+    source: 'UPLOADED',
     category: 'IMAGE',
     tags: [],
     createdAt: '2026-09-01T00:00:00.000Z',
-    updatedAt: '2026-09-01T00:00:00.000Z',
     ...overrides,
-  } as FileEntry;
+  };
 }
 
 function character(overrides: Partial<Character> & { id: string }): Character {
@@ -89,10 +114,11 @@ function chat(overrides: Partial<ChatMetadata> = {}): ChatMetadata {
 
 interface FakeWorld {
   chat?: ChatMetadata | null;
-  files?: FileEntry[];
+  /** Stored files with link meta and subjects. */
+  files?: StoredFixture[];
   events?: ChatEvent[];
   characters?: Character[];
-  /** doc_mount_file_links rows, keyed by their own id. */
+  /** Other doc_mount_file_links rows (no meta, no subjects), keyed by their own id. */
   links?: Array<{
     id: string;
     fileId: string;
@@ -107,38 +133,45 @@ interface FakeWorld {
   }>;
   /** doc_mount_blobs rows, keyed by their doc_mount_files fileId. */
   blobs?: Array<{ fileId: string; storedMimeType: string; sizeBytes: number; sha256: string }>;
+  /** Retired `files.id` → the link its alias names (text only). */
+  aliases?: Record<string, string>;
 }
 
-/**
- * Every `files` row's bytes are a blob in the uploads store, held by a link of
- * their own (`held-<rowId>`). A row that records its link (`mountLinkId`) is
- * held by that one. From refactor 4.17 Phase 5 a stored reference names that
- * link; a `files.id` resolves only from text, through its alias (every
- * mount-blob row has one here, as the Phase 4 migration left them).
- */
-function heldLinkOf(row: FileEntry) {
+/** A stored fixture's link, in its store under its folder. */
+function linkOf(stored: StoredFixture) {
+  const folder = (stored.folderPath ?? '/uploads/').replace(/^\/+|\/+$/g, '');
   return {
-    id: row.mountLinkId ?? `held-${row.id}`,
-    fileId: `content-${row.id}`,
-    mountPointId: MOUNT_STORE,
-    relativePath: `uploads/${row.originalFilename}`,
-    fileName: row.originalFilename,
-    originalFileName: row.originalFilename,
-    originalMimeType: row.mimeType,
-    fileSizeBytes: row.size,
-    sha256: row.sha256,
-    createdAt: row.createdAt,
+    id: stored.id,
+    fileId: `content-${stored.id}`,
+    mountPointId: stored.mountPointId ?? MOUNT_STORE,
+    relativePath: folder ? `${folder}/${stored.originalFilename}` : stored.originalFilename,
+    fileName: stored.originalFilename,
+    originalFileName: stored.originalFilename,
+    originalMimeType: stored.mimeType,
+    fileSizeBytes: stored.size,
+    sha256: stored.sha256,
+    createdAt: stored.createdAt,
+  };
+}
+
+function metaOf(stored: StoredFixture) {
+  return {
+    linkId: stored.id,
+    category: stored.category,
+    source: stored.source,
+    width: stored.width ?? null,
+    height: stored.height ?? null,
+    tags: stored.tags,
+    createdAt: stored.createdAt,
+    updatedAt: stored.createdAt,
   };
 }
 
 function makeRepos(world: FakeWorld): RepositoryContainer {
-  const files = (world.files ?? []).map((f) => ({
-    ...f,
-    storageKey: f.storageKey ?? `mount-blob:${MOUNT_STORE}:blob-${f.id}`,
-  }));
-  const storedRows = files.filter((f) => f.storageKey.startsWith('mount-blob:'));
-  const links = [...(world.links ?? []), ...storedRows.map(heldLinkOf)];
-  const aliases = new Map(storedRows.map((f) => [f.id, heldLinkOf(f).id]));
+  const stored = world.files ?? [];
+  const links = [...(world.links ?? []), ...stored.map(linkOf)];
+  const metas = new Map(stored.filter((f) => f.hasMeta !== false).map((f) => [f.id, metaOf(f)]));
+  const aliases = new Map(Object.entries(world.aliases ?? {}));
   const blobs = world.blobs ?? [];
   const characters = world.characters ?? [];
 
@@ -149,14 +182,11 @@ function makeRepos(world: FakeWorld): RepositoryContainer {
       ),
       getMessages: jest.fn(async () => world.events ?? []),
     },
+    // The gallery reads no `files` row; every call here is a regression.
     files: {
-      findByLinkedTo: jest.fn(async (entityId: string) =>
-        files.filter((f) => (f.linkedTo ?? []).includes(entityId)),
-      ),
-      findById: jest.fn(async (id: string) => files.find((f) => f.id === id) ?? null),
-      findByIdOrMountLinkId: jest.fn(
-        async (id: string) => files.find((f) => f.id === id || f.mountLinkId === id) ?? null,
-      ),
+      findByLinkedTo: jest.fn(async () => { throw new Error('files.findByLinkedTo read'); }),
+      findById: jest.fn(async () => { throw new Error('files.findById read'); }),
+      findByIdOrMountLinkId: jest.fn(async () => { throw new Error('files.findByIdOrMountLinkId read'); }),
     },
     characters: {
       findByIds: jest.fn(async (ids: string[]) => characters.filter((c) => ids.includes(c.id))),
@@ -164,6 +194,7 @@ function makeRepos(world: FakeWorld): RepositoryContainer {
     },
     docMountFileLinks: {
       findByIdWithContent: jest.fn(async (id: string) => links.find((l) => l.id === id) ?? null),
+      findByIdsWithContent: jest.fn(async (ids: string[]) => links.filter((l) => ids.includes(l.id))),
       findByFileId: jest.fn(async (fileId: string) => links.filter((l) => l.fileId === fileId)),
       findByMountPointAndPath: jest.fn(
         async (mountPointId: string, relativePath: string) =>
@@ -171,13 +202,24 @@ function makeRepos(world: FakeWorld): RepositoryContainer {
           null,
       ),
     },
+    docMountLinkMeta: {
+      findByLinkIds: jest.fn(async (ids: string[]) =>
+        new Map(ids.filter((id) => metas.has(id)).map((id) => [id, metas.get(id)]))),
+      findLinksBySubjects: jest.fn(async (subjectIds: string[]) => {
+        const out = new Map<string, string[]>();
+        for (const subjectId of subjectIds) {
+          const ids = stored.filter((f) => f.linkedTo.includes(subjectId)).map((f) => f.id);
+          if (ids.length > 0) out.set(subjectId, ids);
+        }
+        return out;
+      }),
+      findSubjectsByLinkIds: jest.fn(async (ids: string[]) =>
+        new Map(stored.filter((f) => ids.includes(f.id)).map((f) => [f.id, f.linkedTo]))),
+      // Backs the Uncensored badge; nothing here was drawn uncensored.
+      findModerationBySha256s: jest.fn(async () => []),
+    },
     docMountBlobs: {
       findByFileId: jest.fn(async (fileId: string) => blobs.find((b) => b.fileId === fileId) ?? null),
-      // A row's `mount-blob:` key names this blob; its content is the row's.
-      findById: jest.fn(async (blobId: string) => {
-        const row = files.find((f) => `blob-${f.id}` === blobId);
-        return row ? { id: blobId, fileId: `content-${row.id}` } : null;
-      }),
     },
     docMountDocuments: {
       findByFileId: jest.fn(async () => null),
@@ -212,7 +254,7 @@ describe('listChatGallery — the nine ways an image reaches a chat', () => {
     expect(entries).toHaveLength(1);
     expect(entries[0]).toMatchObject({
       id: 'upload-1',
-      idKind: 'file',
+      idKind: 'link',
       source: 'attachment',
       url: '/api/v1/files/upload-1',
       isCurrent: false,
@@ -237,15 +279,16 @@ describe('listChatGallery — the nine ways an image reaches a chat', () => {
 
   it('#2 (4.17) a generate_image output attached by its link id is one entry, hung beneath its message', async () => {
     const repos = makeRepos({
-      files: [file({ id: 'gen-2', source: 'GENERATED', mountLinkId: 'link-gen-2' } as Partial<FileEntry> & { id: string })],
+      files: [file({ id: 'link-gen-2', source: 'GENERATED' })],
       events: [message({ id: 'msg-2', role: 'TOOL', attachments: ['link-gen-2'] })],
     });
     const entries = await listChatGallery(CHAT_ID, repos);
 
     expect(entries).toHaveLength(1);
     expect(entries[0]).toMatchObject({
-      id: 'gen-2',
-      idKind: 'file',
+      id: 'link-gen-2',
+      idKind: 'link',
+      url: '/api/v1/files/link-gen-2',
       source: 'generated',
       messageId: 'msg-2',
       deletable: true,
@@ -397,7 +440,7 @@ describe('listChatGallery — the nine ways an image reaches a chat', () => {
     });
   });
 
-  it('#6 a superseded backdrop that never reached a mount is known by its folder', async () => {
+  it('#6 a superseded backdrop is known by the folder it was filed under', async () => {
     const repos = makeRepos({
       chat: chat({ storyBackgroundImageId: 'bg-current' }),
       files: [
@@ -433,10 +476,9 @@ describe('listChatGallery — the nine ways an image reaches a chat', () => {
         character({ id: CHAR_B }),
       ],
       files: [
-        // Painted for another chat; the cache hit never linked it here.
+        // Painted for another chat; the cache hit never filed it here.
         file({
-          id: 'av-reused',
-          mountLinkId: 'link-av-reused',
+          id: 'link-av-reused',
           source: 'GENERATED',
           linkedTo: ['other-chat', CHAR_A],
           createdAt: '2026-09-01T00:00:00.000Z',
@@ -474,7 +516,7 @@ describe('listChatGallery — the nine ways an image reaches a chat', () => {
         character({ id: CHAR_A, name: 'Amelia', defaultImageId: 'link-upload' }),
         character({ id: CHAR_B, name: 'Bertie', defaultImageId: 'vault-link' }),
       ],
-      files: [file({ id: 'upload-file', mountLinkId: 'link-upload', linkedTo: [] })],
+      files: [file({ id: 'link-upload', linkedTo: [] })],
       links: [
         {
           id: 'vault-link',
@@ -520,8 +562,8 @@ describe('listChatGallery — the nine ways an image reaches a chat', () => {
   });
 
   it('#9 (Phase 5) a prose reference to a row no store holds and no alias names is not shown', async () => {
+    // `disk-file` was a `files.id` whose bytes never reached a store: no link, no alias.
     const repos = makeRepos({
-      files: [file({ id: 'disk-file', linkedTo: [], storageKey: 'disk-file/map.webp' })],
       events: [message({ id: 'msg-5', content: 'The chart, again. ![map](/api/v1/files/disk-file)' })],
     });
 
@@ -529,9 +571,9 @@ describe('listChatGallery — the nine ways an image reaches a chat', () => {
   });
 
   it('#8 (Phase 5) a cast portrait that is a files.id names nothing and is not shown', async () => {
+    // `disk-portrait` is a `files.id`: no link answers to it.
     const repos = makeRepos({
       characters: [character({ id: CHAR_A, name: 'Amelia', defaultImageId: 'disk-portrait' })],
-      files: [file({ id: 'disk-portrait', linkedTo: [], storageKey: 'disk-portrait/amelia.webp' })],
     });
 
     expect(bySource(await listChatGallery(CHAT_ID, repos), 'portrait')).toEqual([]);
@@ -587,6 +629,122 @@ describe('listChatGallery — the nine ways an image reaches a chat', () => {
   });
 });
 
+describe('listChatGallery — read from links, meta and subjects (refactor 4.17 Phase 8)', () => {
+  it('lists a filed picture by its link, with its name, size and dimensions from the link and meta', async () => {
+    const repos = makeRepos({
+      files: [file({ id: 'link-lighthouse', originalFilename: 'lighthouse.webp', size: 4096, width: 1024, height: 768 })],
+    });
+
+    const entries = await listChatGallery(CHAT_ID, repos);
+
+    expect(entries).toEqual([
+      expect.objectContaining({
+        id: 'link-lighthouse',
+        idKind: 'link',
+        url: '/api/v1/files/link-lighthouse',
+        filename: 'lighthouse.webp',
+        mimeType: 'image/webp',
+        size: 4096,
+        width: 1024,
+        height: 768,
+        sha256: 'sha-link-lighthouse',
+        createdAt: '2026-09-01T00:00:00.000Z',
+        source: 'attachment',
+        deletable: true,
+      }),
+    ]);
+    expect(repos.files.findByLinkedTo).not.toHaveBeenCalled();
+    expect(repos.files.findByIdOrMountLinkId).not.toHaveBeenCalled();
+  });
+
+  it('attributes a superseded repaint to the character it is also filed for', async () => {
+    const repos = makeRepos({
+      files: [
+        file({
+          id: 'link-av-old',
+          source: 'GENERATED',
+          linkedTo: [CHAT_ID, CHAR_B],
+          folderPath: '/character-avatars/',
+        }),
+      ],
+    });
+
+    const [entry] = await listChatGallery(CHAT_ID, repos);
+
+    expect(entry).toMatchObject({ id: 'link-av-old', source: 'avatar', characterId: CHAR_B, isCurrent: false, deletable: true });
+  });
+
+  it('knows a pre-4.17 project-less backdrop re-filed under recovered/ by the folder its row recorded', async () => {
+    // The start-up step filed the disk-keyed row into Uploads `recovered/`
+    // (its link's folder); the row still records `/story-backgrounds/`.
+    const repos = makeRepos({
+      files: [file({ id: 'link-old-bg', source: 'GENERATED', folderPath: '/recovered/' })],
+    });
+    const findByIdsOrMountLinkIds = jest.fn(async (ids: readonly string[]) =>
+      ids.includes('link-old-bg') ? [{ id: 'row-old-bg', mountLinkId: 'link-old-bg', folderPath: '/story-backgrounds/' }] : []);
+    (repos.files as unknown as Record<string, unknown>).findByIdsOrMountLinkIds = findByIdsOrMountLinkIds;
+
+    const [entry] = await listChatGallery(CHAT_ID, repos);
+
+    expect(entry).toMatchObject({ id: 'link-old-bg', source: 'story-background', isCurrent: false });
+    expect(findByIdsOrMountLinkIds).toHaveBeenCalledWith(['link-old-bg']);
+  });
+
+  it('reads no row for a picture outside the re-filing folders', async () => {
+    const repos = makeRepos({ files: [file({ id: 'link-gen', source: 'GENERATED', folderPath: '/generated/' })] });
+    const findByIdsOrMountLinkIds = jest.fn(async () => []);
+    (repos.files as unknown as Record<string, unknown>).findByIdsOrMountLinkIds = findByIdsOrMountLinkIds;
+
+    await listChatGallery(CHAT_ID, repos);
+
+    expect(findByIdsOrMountLinkIds).not.toHaveBeenCalled();
+  });
+
+  it('takes a picture with no meta for an attachment', async () => {
+    const repos = makeRepos({ files: [file({ id: 'link-bare', source: 'GENERATED', hasMeta: false })] });
+
+    const [entry] = await listChatGallery(CHAT_ID, repos);
+
+    expect(entry).toMatchObject({ id: 'link-bare', source: 'attachment' });
+  });
+
+  it('hangs a picture old prose names by its retired files.id beneath that message, once', async () => {
+    const repos = makeRepos({
+      files: [file({ id: 'link-map', source: 'GENERATED' })],
+      aliases: { 'retired-map': 'link-map' },
+      events: [message({ id: 'msg-old', content: 'The map again. ![map](/api/v1/files/retired-map)' })],
+    });
+
+    const entries = await listChatGallery(CHAT_ID, repos);
+
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ id: 'link-map', idKind: 'link', source: 'generated', messageId: 'msg-old' });
+  });
+
+  it('addresses a prose-only picture named by its retired files.id by the link its alias names', async () => {
+    const repos = makeRepos({
+      files: [file({ id: 'link-chart', linkedTo: [], width: 640, height: 480 })],
+      aliases: { 'retired-chart': 'link-chart' },
+      events: [message({ id: 'msg-chart', content: 'Behold. ![chart](/api/v1/files/retired-chart)' })],
+    });
+
+    const entries = await listChatGallery(CHAT_ID, repos);
+
+    expect(entries).toEqual([
+      expect.objectContaining({
+        id: 'link-chart',
+        idKind: 'link',
+        url: '/api/v1/files/link-chart',
+        source: 'inline',
+        width: 640,
+        height: 480,
+        messageId: 'msg-chart',
+        deletable: false,
+      }),
+    ]);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // The rules that cut across the sources
 // ---------------------------------------------------------------------------
@@ -635,7 +793,7 @@ describe('listChatGallery — dedup, ordering and ownership', () => {
     const repos = makeRepos({
       characters: [character({ id: CHAR_A, defaultImageId: 'link-p-file', createdAt: '2026-01-01T00:00:00.000Z' })],
       files: [
-        file({ id: 'p-file', mountLinkId: 'link-p-file', linkedTo: [] }),
+        file({ id: 'link-p-file', linkedTo: [] }),
         file({ id: 'newer', createdAt: '2026-09-05T00:00:00.000Z' }),
         file({ id: 'older', createdAt: '2026-09-04T00:00:00.000Z' }),
       ],
@@ -662,7 +820,7 @@ describe('listChatGallery — dedup, ordering and ownership', () => {
   it('drops non-image files from the roll', async () => {
     const repos = makeRepos({
       files: [
-        file({ id: 'notes', mimeType: 'text/markdown', category: 'DOCUMENT' as FileEntry['category'] }),
+        file({ id: 'notes', originalFilename: 'notes.md', mimeType: 'text/markdown', category: 'DOCUMENT' }),
         file({ id: 'picture' }),
       ],
     });
@@ -682,7 +840,7 @@ describe('getChatGallery', () => {
     const repos = makeRepos({
       characters: [character({ id: CHAR_A, defaultImageId: 'link-p-file' })],
       files: [
-        file({ id: 'p-file', mountLinkId: 'link-p-file', linkedTo: [] }),
+        file({ id: 'link-p-file', linkedTo: [] }),
         file({ id: 'upload-3' }),
         file({ id: 'gen-3', source: 'GENERATED' }),
       ],

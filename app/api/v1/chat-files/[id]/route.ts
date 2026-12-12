@@ -18,13 +18,30 @@ import { fileStorageManager } from '@/lib/file-storage/manager';
 import { API } from '@/lib/api/contract';
 import { tagSchema } from '@/lib/api/contract/schemas/chat-files';
 import { getErrorMessage, toError } from '@/lib/error-utils';
-import { findFileRowForId } from '@/lib/files/stored-file-ref';
+import { findFileRowForId, linkIdForFileRow } from '@/lib/files/stored-file-ref';
+import type { FileEntry } from '@/lib/schemas/file.types';
 import { editTagForFileRow } from '@/lib/files/row-link-meta';
 
 /**
- * The chat a file belongs to: the first `linkedTo` entry that resolves to a
- * chat. `linkedTo` holds message ids as well as chat ids, in no promised
- * order, so no entry can be taken for the chat by its shape (#524).
+ * What the file is filed for: its link's subjects (refactor 4.17 Phase 8; was
+ * `files.linkedTo`). A row no link holds keeps its own `linkedTo`, the only
+ * record left of it.
+ */
+async function subjectsOfFile(repos: RequestContext['repos'], fileEntry: FileEntry): Promise<string[]> {
+  const linkId = await linkIdForFileRow(fileEntry, repos);
+  if (!linkId) {
+    logger.debug('[chat-files v1] No link holds the file; reading its row\'s linkedTo', { fileId: fileEntry.id });
+    return fileEntry.linkedTo;
+  }
+  const subjects = (await repos.docMountLinkMeta.findSubjectsByLinkIds([linkId])).get(linkId) ?? [];
+  logger.debug('[chat-files v1] Read the file\'s subjects', { fileId: fileEntry.id, linkId, subjects: subjects.length });
+  return subjects;
+}
+
+/**
+ * The chat a file belongs to: the first of its subjects that resolves to a
+ * chat. Subjects (was `linkedTo`) hold message ids as well as chat ids, in no
+ * promised order, so no entry can be taken for the chat by its shape (#524).
  */
 async function findLinkedChat(
   repos: RequestContext['repos'],
@@ -38,7 +55,7 @@ async function findLinkedChat(
       return chat;
     }
   }
-  logger.debug('[chat-files v1] No linkedTo entry is a chat', { fileId, links: linkedTo.length });
+  logger.debug('[chat-files v1] No subject of the file is a chat', { fileId, links: linkedTo.length });
   return null;
 }
 
@@ -74,7 +91,7 @@ async function handleTag(
   }
 
   // The file must belong to a chat that still exists
-  const chat = await findLinkedChat(repos, fileEntry.linkedTo, id);
+  const chat = await findLinkedChat(repos, await subjectsOfFile(repos, fileEntry), id);
   if (!chat) {
     return notFound('Chat');
   }
@@ -149,7 +166,7 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
       logger.debug('DELETE /api/v1/chat-files/[id] - resolved the file row', { id, fileId: fileEntry.id });
 
       // The file must belong to a chat that still exists
-      const chat = await findLinkedChat(repos, fileEntry.linkedTo, id);
+      const chat = await findLinkedChat(repos, await subjectsOfFile(repos, fileEntry), id);
       if (!chat) {
         return notFound('Chat');
       }

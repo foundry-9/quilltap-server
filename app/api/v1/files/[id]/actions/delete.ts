@@ -8,7 +8,7 @@ import { canGenerateThumbnail, cleanupThumbnails } from '@/lib/files/thumbnail-u
 import { badRequest, notFound, serverError, successResponse } from '@/lib/api/responses';
 import type { FileDeletedResponse } from '@/lib/api/contract/responses/files';
 import { dissociateFileFromAll } from '../shared';
-import { findFileRowForId } from '@/lib/files/stored-file-ref';
+import { findFileRowForId, linkIdForFileRow } from '@/lib/files/stored-file-ref';
 import { getErrorMessage, toError } from '@/lib/error-utils';
 
 export async function handleDeleteFile(
@@ -47,8 +47,22 @@ export async function handleDeleteFile(
       }
     }
 
-    if (dissociate && fileEntry.linkedTo.length > 0) {
-      await dissociateFileFromAll(fileId, fileEntry, ctx.repos);
+    // What the file is filed for: its link's subjects (refactor 4.17 spec
+    // §5.8). A row no link holds (an archive bundle, a row whose bytes are
+    // gone) has only its own `linkedTo`.
+    const linkId = await linkIdForFileRow(fileEntry, ctx.repos);
+    const subjects: string[] = linkId
+      ? (await ctx.repos.docMountLinkMeta.findSubjectsByLinkIds([linkId])).get(linkId) ?? []
+      : fileEntry.linkedTo;
+    logger.debug('[Files v1] Delete read the file subjects', {
+      fileId,
+      linkId,
+      subjectCount: subjects.length,
+      subjectsFrom: linkId ? 'link' : 'row',
+    });
+
+    if (dissociate && subjects.length > 0) {
+      await dissociateFileFromAll(fileId, fileEntry, ctx.repos, linkId);
 
       const updatedFile = await ctx.repos.files.findById(fileId);
       if (updatedFile) {
@@ -56,11 +70,17 @@ export async function handleDeleteFile(
       }
     }
 
-    if (!force && !dissociate && fileEntry.linkedTo.length > 0) {
+    if (!force && !dissociate && subjects.length > 0) {
+      const refIds = Array.from(new Set([
+        fileId,
+        requestedId,
+        ...(fileEntry.mountLinkId ? [fileEntry.mountLinkId] : []),
+        ...(linkId ? [linkId] : []),
+      ]));
       const associations = await getFileAssociations(
-        Array.from(new Set([fileId, requestedId, ...(fileEntry.mountLinkId ? [fileEntry.mountLinkId] : [])])),
-        fileEntry.linkedTo,
+        refIds,
         ctx.repos,
+        linkId ? {} : { subjects: fileEntry.linkedTo },
       );
       const hasRealAssociations =
         associations.characters.length > 0 || associations.messages.length > 0;
@@ -72,10 +92,14 @@ export async function handleDeleteFile(
         });
       }
 
-      logger.info('[Files v1] File has stale linkedTo entries, cleaning up before deletion', {
+      logger.info('[Files v1] File has stale subjects, cleaning up before deletion', {
         fileId,
-        staleLinkedToCount: fileEntry.linkedTo.length,
+        linkId,
+        staleSubjectCount: subjects.length,
       });
+      if (linkId) {
+        await ctx.repos.docMountFileLinks.removeSubjects(linkId);
+      }
       await ctx.repos.files.update(fileId, { linkedTo: [] });
     }
 

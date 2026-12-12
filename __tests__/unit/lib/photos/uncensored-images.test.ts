@@ -1,6 +1,7 @@
 /**
  * findUncensoredImages / withGenerationModeration (lib/photos/uncensored-images.ts):
- * every gallery's "was this drawn uncensored?" question, asked by content hash.
+ * every gallery's "was this drawn uncensored?" question, asked by content hash
+ * of the link meta (refactor 4.17 Phase 8).
  */
 
 import {
@@ -12,12 +13,14 @@ const A = 'a'.repeat(64)
 const B = 'b'.repeat(64)
 const C = 'c'.repeat(64)
 
-function repos(rows: Array<{ sha256: string; generationModeration: string | null }>) {
-  const findUncensoredBySha256s = jest.fn(async (shas: readonly string[]) =>
-    rows.filter((r) => shas.includes(r.sha256)),
+function repos(rows: Array<{ sha256: string; generationModeration: string }>) {
+  const findModerationBySha256s = jest.fn(async (shas: readonly string[], moderations: readonly string[]) =>
+    rows
+      .filter((r) => shas.includes(r.sha256) && moderations.includes(r.generationModeration))
+      .map((r, i) => ({ ...r, linkId: `link-${i}` })),
   )
-  return { files: { findUncensoredBySha256s } } as never as {
-    files: { findUncensoredBySha256s: typeof findUncensoredBySha256s }
+  return { docMountLinkMeta: { findModerationBySha256s } } as never as {
+    docMountLinkMeta: { findModerationBySha256s: typeof findModerationBySha256s }
   }
 }
 
@@ -28,7 +31,10 @@ describe('findUncensoredImages', () => {
       { sha256: A, generationModeration: 'uncensored-routed' },
     ])
     const found = await findUncensoredImages(r as never, [A, A, null, undefined, '', B])
-    expect(r.files.findUncensoredBySha256s).toHaveBeenCalledWith([A, B])
+    expect(r.docMountLinkMeta.findModerationBySha256s).toHaveBeenCalledWith(
+      [A, B],
+      expect.arrayContaining(['uncensored-failover', 'uncensored-routed', 'uncensored-profile']),
+    )
     expect(found.get(A)).toBe('uncensored-failover')
     expect(found.has(B)).toBe(false)
   })
@@ -36,11 +42,18 @@ describe('findUncensoredImages', () => {
   it('asks nothing for an empty list', async () => {
     const r = repos([])
     expect((await findUncensoredImages(r as never, [])).size).toBe(0)
-    expect(r.files.findUncensoredBySha256s).not.toHaveBeenCalled()
+    expect(r.docMountLinkMeta.findModerationBySha256s).not.toHaveBeenCalled()
   })
 
   it('never throws: a failed read badges nothing', async () => {
-    const r = { files: { findUncensoredBySha256s: jest.fn(async () => { throw new Error('db gone') }) } }
+    const r = { docMountLinkMeta: { findModerationBySha256s: jest.fn(async () => { throw new Error('db gone') }) } }
+    expect((await findUncensoredImages(r as never, [A])).size).toBe(0)
+  })
+})
+
+describe('findUncensoredImages: a moderated verdict', () => {
+  it('asks only for the uncensored verdicts, so a moderated picture is not badged', async () => {
+    const r = repos([{ sha256: A, generationModeration: 'moderated' }])
     expect((await findUncensoredImages(r as never, [A])).size).toBe(0)
   })
 })

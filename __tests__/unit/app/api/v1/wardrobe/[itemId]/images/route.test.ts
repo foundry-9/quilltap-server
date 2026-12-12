@@ -51,7 +51,10 @@ jest.mock('@/lib/wardrobe/item-images', () => ({
   listWardrobeItemImages: jest.fn(),
   resolveWardrobeItemHome: jest.fn(),
   setCurrentWardrobeItemImage: jest.fn(),
-  toWardrobeImageSummary: (f: { id: string }) => ({ fileId: f.id, url: `/api/v1/files/${f.id}` }),
+  // A listed picture (link and meta) by its link id; a row an upload just wrote by its id.
+  toWardrobeImageSummary: (f: { id?: string; linkId?: string }) => ({ fileId: f.linkId ?? f.id, url: `/api/v1/files/${f.linkId ?? f.id}` }),
+  itemPictureOf: (record: { meta: unknown }) => (record.meta ? record : null),
+  resolvePictureRefs: jest.fn(async () => new Map()),
 }))
 
 jest.mock('@/lib/wardrobe/item-image-generation', () => ({
@@ -167,13 +170,21 @@ beforeEach(() => {
   mockCtx = {
     user: { id: 'user-1', name: 'Ada' },
     repos: {
-      files: { findByIdOrMountLinkId: jest.fn(async (id: string) => ({ id })) },
       // Every `file-*` id here is a stored file's link id; anything else names no link.
-      docMountFileLinks: { findByIdWithContent: jest.fn(async (id: string) => (id.startsWith('file-') ? { id } : null)) },
+      docMountFileLinks: {
+        findByIdWithContent: jest.fn(async (id: string) => (id.startsWith('file-') ? { id } : null)),
+        findByIdsWithContent: jest.fn(async (ids: string[]) => ids.filter((id) => id.startsWith('file-')).map((id) => ({ id }))),
+      },
+      // A generated picture is read from its link's meta (refactor 4.17 Phase 8).
+      docMountLinkMeta: {
+        findByLinkIds: jest.fn(async (ids: string[]) =>
+          new Map(ids.filter((id) => id.startsWith('file-')).map((id) => [id, { linkId: id, category: 'IMAGE' }]))),
+      },
     },
   }
   mockResolveHome.mockResolvedValue(home)
-  mockList.mockResolvedValue([{ id: 'file-b' }, { id: 'file-a' }])
+  // Listed pictures are links, by link id (refactor 4.17 Phase 8).
+  mockList.mockResolvedValue([{ linkId: 'file-b' }, { linkId: 'file-a' }])
 })
 
 describe('GET', () => {
@@ -319,6 +330,7 @@ describe('POST', () => {
       expect(res.status).toBe(201)
       const body = await res.json()
       expect(body).toMatchObject({ current: 'file-gen', rerouted: true, profile: { id: 'p2' }, prompt: 'the prompt' })
+      expect(body.image).toEqual({ fileId: 'file-gen', url: '/api/v1/files/file-gen' })
       expect(mockGenerate).toHaveBeenCalledWith(mockCtx.repos, {
         userId: 'user-1',
         home,

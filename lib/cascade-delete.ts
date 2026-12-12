@@ -11,7 +11,7 @@ import { cancelHeldAvatarRefreshes } from '@/lib/background-jobs/queue-service'
 import { fileStorageManager } from '@/lib/file-storage/manager'
 import { retireMemories } from '@/lib/memory/retire'
 import { memoryIndex } from '@/lib/memory/index-store'
-import { findFileRowForId, findFileRowsForIds, resolveStoredFile } from '@/lib/files/stored-file-ref'
+import { findFileRowForId, findFileRowsForIds, linkIdsForFileRows, resolveStoredFile } from '@/lib/files/stored-file-ref'
 import { removeFromCharacterGallery } from '@/lib/photos/character-gallery-service'
 import type { ChatMetadata, FileEntry } from '@/lib/schemas/types'
 import { toError } from '@/lib/error-utils'
@@ -168,9 +168,14 @@ export async function findExclusiveImagesForCharacter(
     }
 
     // A picture with a `files` row: the historic exclusivity check, against
-    // both ids a reference to it may hold.
-    const isExclusive = file.linkedTo.length === 0 ||
-      (file.linkedTo.length === 1 && file.linkedTo[0] === characterId)
+    // both ids a reference to it may hold. What it is filed for is its link's
+    // subjects (refactor 4.17 Phase 8; was `files.linkedTo`).
+    const subjects = (await repos.docMountLinkMeta.findSubjectsByLinkIds([resolved.linkId])).get(resolved.linkId) ?? []
+    const isExclusive = subjects.length === 0 ||
+      (subjects.length === 1 && subjects[0] === characterId)
+    logger.debug('[CascadeDelete] Character image exclusivity from its subjects', {
+      context: { characterId, linkId: resolved.linkId, subjects: subjects.length, isExclusive },
+    })
     if (!isExclusive) continue
 
     const refIds = Array.from(new Set([file.id, resolved.linkId]))
@@ -241,9 +246,20 @@ export async function findExclusiveImagesForChats(
     }
   }
 
+  // What each picture is filed for is its link's subjects (refactor 4.17
+  // Phase 8; was `files.linkedTo`). A row no link holds any more keeps its
+  // own `linkedTo`: its bytes are gone, and only the row is left to judge.
+  const linkIdByRow = await linkIdsForFileRows(images, repos)
+  const subjectsByLink = await repos.docMountLinkMeta.findSubjectsByLinkIds(Array.from(linkIdByRow.values()))
+  logger.debug('[CascadeDelete] Chat image subjects read', {
+    context: { chats: chatIds.length, images: images.length, linked: linkIdByRow.size, withSubjects: subjectsByLink.size },
+  })
+
   for (const image of images) {
     // Check if image is linked to other entities (not being deleted)
-    const linkedToOthers = image.linkedTo.some(entityId => !chatIdSet.has(entityId))
+    const linkId = linkIdByRow.get(image.id)
+    const subjects = linkId ? (subjectsByLink.get(linkId) ?? []) : image.linkedTo
+    const linkedToOthers = subjects.some(entityId => !chatIdSet.has(entityId))
     if (linkedToOthers) {
       continue
     }
@@ -253,6 +269,7 @@ export async function findExclusiveImagesForChats(
     const refIds = Array.from(new Set([
       image.id,
       ...(image.mountLinkId ? [image.mountLinkId] : []),
+      ...(linkId ? [linkId] : []),
       ...(attachmentIdsByRow.get(image.id) ?? []),
     ]))
     const users = await Promise.all(refIds.flatMap(refId => [

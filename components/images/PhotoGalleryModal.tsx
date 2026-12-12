@@ -264,10 +264,10 @@ export default function PhotoGalleryModal(props: PhotoGalleryModalProps) {
 
   const handleDeleteEntry = useCallback(
     async (entry: ChatGalleryEntry) => {
-      // The bin is only offered where the chat owns the record, and
-      // `/chat-files/[id]` only understands a `files.id`. Both guards, because
-      // an entry arriving here without them would be a bug, not a user action.
-      if (!entry.deletable || entry.idKind !== 'file') return
+      // The bin is only offered where the chat owns the record; an entry
+      // arriving here without it would be a bug, not a user action. The entry's
+      // id is its stored file's link id, which `/chat-files/[id]` takes.
+      if (!entry.deletable) return
       const confirmed = await showConfirmation({
         body: 'Permanently delete this photo? This cannot be undone.',
         confirmLabel: 'Delete photo',
