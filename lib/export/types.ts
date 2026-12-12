@@ -121,7 +121,16 @@ export interface QuilltapExportCounts {
   wardrobeWear?: number;
   /** Held-mail rows (`held_mail`) for the disguises the export carries. */
   heldMail?: number;
+  /**
+   * Stored files in a `files` export: `library_file` records from 4.18, `file`
+   * records before then.
+   */
   files?: number;
+  /**
+   * Link meta records (`doc_mount_link_meta`) beside the document-store links
+   * a `document-stores` or `characters` export carries (4.18 on).
+   */
+  documentStoreLinkMeta?: number;
   promptTemplates?: number;
   providerModels?: number;
   pluginConfigs?: number;
@@ -156,10 +165,12 @@ export interface QuilltapExportManifest {
 // ============================================================================
 
 /**
- * One wardrobe picture's `files` row, as it rides on its item's record. The
- * bytes are NOT here: they travel with the character's vault as a blob at
- * `Wardrobe/images/<itemId>/<originalFilename>`, and the importer re-mints the
- * row against the imported vault's blob.
+ * One wardrobe picture's `files` row, as an item's record carried it before
+ * 4.18. Import-only: a 4.18 export no longer writes `_imageFiles`, because the
+ * vault's links carry their own meta (`doc_mount_link_meta` records). The
+ * bytes were never here: they travel with the character's vault as a blob at
+ * `Wardrobe/images/<itemId>/<originalFilename>`, and the importer gives the
+ * imported vault link this row's meta.
  */
 export interface ExportedWardrobeImageFile {
   id: string;
@@ -176,7 +187,10 @@ export interface ExportedWardrobeImageFile {
   createdAt: string;
 }
 
-/** A wardrobe item as exported: the item plus its pictures' file metadata. */
+/**
+ * A wardrobe item as exported. `_imageFiles` is pre-4.18 and import-only (see
+ * {@link ExportedWardrobeImageFile}).
+ */
 export type ExportedWardrobeItem = WardrobeItem & {
   _imageFiles?: ExportedWardrobeImageFile[];
 };
@@ -466,6 +480,41 @@ export interface ExportedProjectDocMountLink {
   mountPointId: string;
 }
 
+/**
+ * What a stored file's link knows beside its bytes (`doc_mount_link_meta`,
+ * refactor 4.17 file identity §5.5): what a `files` row held before 4.18.
+ * Tags are tag ids, as on the link; the timestamps are the meta row's own.
+ */
+export interface ExportedLinkMeta {
+  category: import('@/lib/schemas/mount-index.types').LinkMetaCategory;
+  source: import('@/lib/schemas/file.types').FileSource;
+  width?: number | null;
+  height?: number | null;
+  generationPrompt?: string | null;
+  generationModel?: string | null;
+  generationRevisedPrompt?: string | null;
+  /** The avatar cache key (`lib/image-gen/avatar-cache.ts`). */
+  generationKey?: string | null;
+  generationModeration?: import('@/lib/schemas/file.types').GenerationModeration | null;
+  tags: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+/**
+ * The meta of one link a store carries (4.18 on), emitted right after that
+ * link's `doc_mount_document` record, or after its `doc_mount_blob` record
+ * and chunks. `linkId` is the link id the document or blob record carries;
+ * `subjects` are the ids the file is for (`doc_mount_link_subjects`, what
+ * `files.linkedTo` held). A link with no meta has no record.
+ */
+export interface ExportedDocumentStoreLinkMeta {
+  mountPointId: string;
+  linkId: string;
+  meta: ExportedLinkMeta;
+  subjects: string[];
+}
+
 export interface DocumentStoresExportData {
   mountPoints: ExportedDocumentStore[];
   folders?: ExportedDocumentStoreFolder[];
@@ -487,6 +536,12 @@ export interface DocumentStoresExportData {
    * stores' `Disguises/` folders. Optional — older bundles carry none.
    */
   heldMail?: import('@/lib/schemas/held-mail.types').HeldMailRow[];
+  /**
+   * The link meta of the documents and blobs above (4.18 on). Optional —
+   * older bundles carry none (a characters bundle's wardrobe pictures carried
+   * theirs as the items' `_imageFiles`).
+   */
+  linkMeta?: ExportedDocumentStoreLinkMeta[];
 }
 
 // ============================================================================
@@ -507,7 +562,9 @@ export interface ExportedFolder {
 }
 
 /**
- * A general-library file's metadata.
+ * A `files` export's file before 4.18: a `files` row's metadata.
+ * Import-only: 4.18 writes {@link ExportedLibraryFile} instead, and the
+ * importer reads both through one path.
  *
  * `userId` is dropped (the receiving instance owns the row) and so is
  * `storageKey`: it is instance-specific — commonly
@@ -532,8 +589,72 @@ export interface ExportedFileWithBytes extends ExportedFile {
   dataBase64?: string;
 }
 
+/**
+ * Which kind of store a library file sat in on the exporting instance.
+ * Provenance: the importer files a project's file into the mapped project's
+ * store and everything else into Quilltap Uploads `imported/`.
+ */
+export type LibraryFileStoreKind =
+  | 'uploads'
+  | 'lantern-backgrounds'
+  | 'general'
+  | 'project'
+  | 'character-vault'
+  | 'store';
+
+/**
+ * A stored file in a `files` export (4.18 on): a document-store link with
+ * meta, the identity a stored file has since refactor 4.17 (file identity
+ * spec §5.9). Its bytes follow as `file_blob` / `file_blob_chunk` records
+ * whose `fileId` is this record's `id`, the link id.
+ */
+export interface ExportedLibraryFile {
+  /** The link id: what the bundle's references (attachments, avatars) name. */
+  id: string;
+  /** The file's name in its store (after any transcode rename). */
+  fileName: string;
+  /** The name it was uploaded or generated under, when recorded. */
+  originalFileName: string | null;
+  /** The MIME type of the stored bytes. */
+  mimeType: string;
+  /** The MIME type it arrived as, when recorded. */
+  originalMimeType: string | null;
+  /** The stored content's file type (`pdf`, `markdown`, `blob`, …). */
+  fileType: string;
+  sha256: string;
+  size: number;
+  /**
+   * The caption: the link's description, or (while `files` rows are still
+   * written) the description of the row behind the link when the link has
+   * none.
+   */
+  description: string;
+  /** The folder inside its store, `''` at the root, no leading or trailing `/`. */
+  folder: string;
+  storeKind: LibraryFileStoreKind;
+  /** The project whose own store held the file; null otherwise. */
+  projectId: string | null;
+  meta: ExportedLinkMeta;
+  /** The ids the file is for: chats, messages, characters, items, projects. */
+  subjects: string[];
+  /** The link's own timestamps. */
+  createdAt: string;
+  updatedAt: string;
+  /** Set when the bytes could not be read at export time; the record still travels. */
+  _bytesMissing?: boolean;
+}
+
+/** A library file plus its bytes, as reassembled from the chunked stream. */
+export interface ExportedLibraryFileWithBytes extends ExportedLibraryFile {
+  /** Raw bytes, base64-encoded. Absent when `_bytesMissing` is set. */
+  dataBase64?: string;
+}
+
 export interface FilesExportData {
-  files: ExportedFileWithBytes[];
+  /** Stored files, 4.18 on. */
+  libraryFiles?: ExportedLibraryFileWithBytes[];
+  /** `files` rows, as a `files` export carried them before 4.18. Import-only. */
+  files?: ExportedFileWithBytes[];
   /** Carried by `files` exports before 4.17; ignored on import. */
   folders?: ExportedFolder[];
 }
@@ -945,6 +1066,12 @@ export interface QtapProjectDocMountLinkRecord {
   data: ExportedProjectDocMountLink;
 }
 
+/** One link's meta, after that link's record (see {@link ExportedDocumentStoreLinkMeta}). */
+export interface QtapDocMountLinkMetaRecord {
+  kind: 'doc_mount_link_meta';
+  data: ExportedDocumentStoreLinkMeta;
+}
+
 /**
  * A legacy-folders-table row. Written before 4.17 ahead of the `file`
  * records; import-only now, and the importer ignores it.
@@ -954,17 +1081,31 @@ export interface QtapFolderRecord {
   data: ExportedFolder;
 }
 
-/** General-library file metadata. Its bytes follow as `file_blob*` records. */
+/**
+ * A `files` row, as a `files` export carried it before 4.18. Import-only. Its
+ * bytes follow as `file_blob*` records keyed by the row's id.
+ */
 export interface QtapFileRecord {
   kind: 'file';
   data: ExportedFile;
 }
 
 /**
+ * A stored file (4.18 on). Its bytes follow as `file_blob*` records keyed by
+ * its link id.
+ */
+export interface QtapLibraryFileRecord {
+  kind: 'library_file';
+  data: ExportedLibraryFile;
+}
+
+/**
  * File byte header, emitted once per file *before* its chunks — the exact
  * shape of the `doc_mount_blob` / `doc_mount_blob_chunk` pair, keyed by
- * `fileId` instead of (mountPointId, sha256). Omitted entirely when the bytes
- * couldn't be read (the `file` record then carries `_bytesMissing`).
+ * `fileId` instead of (mountPointId, sha256). `fileId` is the `library_file`
+ * record's id (a link id) from 4.18, the `file` record's id (a `files.id`)
+ * before. Omitted entirely when the bytes couldn't be read (the file record
+ * then carries `_bytesMissing`).
  */
 export interface QtapFileBlobRecord {
   kind: 'file_blob';
@@ -1044,8 +1185,10 @@ export type QtapRecord =
   | QtapDocMountBlobRecord
   | QtapDocMountBlobChunkRecord
   | QtapProjectDocMountLinkRecord
+  | QtapDocMountLinkMetaRecord
   | QtapFolderRecord
   | QtapFileRecord
+  | QtapLibraryFileRecord
   | QtapFileBlobRecord
   | QtapFileBlobChunkRecord
   | QtapPromptTemplateRecord

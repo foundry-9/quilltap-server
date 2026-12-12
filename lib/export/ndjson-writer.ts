@@ -25,15 +25,22 @@ import type {
   SanitizedConnectionProfile,
   SanitizedImageProfile,
   SanitizedEmbeddingProfile,
-  ExportedWardrobeImageFile,
   ExportedWardrobeItem,
 } from './types';
 import type { MessageEvent, Memory } from '@/lib/schemas/types';
 import type { WardrobeWearStatsRow } from '@/lib/schemas/wardrobe-wear.types';
 import type { HeldMailRow } from '@/lib/schemas/held-mail.types';
-import { isTextDocumentFileType } from '@/lib/schemas/mount-index.types';
-import { fileStorageManager } from '@/lib/file-storage/manager';
-import { docStoreExportExclusion, isFileExcludedFromExport } from './excluded-files';
+import { isTextDocumentFileType, type DocMountLinkMeta } from '@/lib/schemas/mount-index.types';
+import { readStoredFileBytes } from '@/lib/files/stored-file-ref';
+import { findProjectFileStats } from '@/lib/projects/project-file-stats';
+import { docStoreExportExclusion } from './excluded-files';
+import {
+  exportedLinkMeta,
+  listExportableLibraryFiles,
+  libraryFileRecord,
+  loadLibraryFileContext,
+  rowCaptionsForUncaptionedLinks,
+} from './library-files';
 import { redactPluginConfigSecrets } from '@/lib/plugins/config-secrets';
 import { listPortableInstanceSettings } from '@/lib/instance-settings';
 import { createInstanceSettingNameIndex, instanceSettingRefs } from './instance-setting-names';
@@ -178,42 +185,6 @@ function bump(counts: QuilltapExportCounts, key: keyof QuilltapExportCounts, del
 // PER-ENTITY ASYNC GENERATORS
 // ============================================================================
 
-/**
- * The `files` rows of one wardrobe item's pictures, reduced to the metadata an
- * importer needs to re-mint them against the imported vault's blobs. The
- * export-exclusion predicate is asked like everywhere else; IMAGE files pass.
- */
-async function exportedWardrobeImageFiles(
-  repos: ReturnType<typeof getRepositories>,
-  itemId: string,
-): Promise<ExportedWardrobeImageFile[]> {
-  try {
-    const files = (await repos.files.findByLinkedTo(itemId)).filter(
-      (f) => f.category === 'IMAGE' && !isFileExcludedFromExport(f),
-    );
-    return files.map((f) => ({
-      id: f.id,
-      originalFilename: f.originalFilename,
-      mimeType: f.mimeType,
-      size: f.size,
-      width: f.width ?? null,
-      height: f.height ?? null,
-      source: f.source,
-      generationPrompt: f.generationPrompt ?? null,
-      generationModel: f.generationModel ?? null,
-      generationRevisedPrompt: f.generationRevisedPrompt ?? null,
-      description: f.description ?? null,
-      createdAt: f.createdAt,
-    }));
-  } catch (error) {
-    logger.warn('Failed to load wardrobe item pictures for export', {
-      itemId,
-      error: getErrorMessage(error),
-    });
-    return [];
-  }
-}
-
 async function* streamCharacters(
   ids: string[],
   includeMemories: boolean,
@@ -254,10 +225,10 @@ async function* streamCharacters(
         // `origin` is a read-time annotation the list endpoints attach; the
         // repository never sets it, and it must never ride into a bundle.
         const { origin: _origin, ...rest } = item as typeof item & { origin?: unknown };
-        // A character-owned item carries its pictures' file metadata; the
-        // bytes ride in the vault's blobs below (Wardrobe/images/<itemId>/).
-        const imageFiles = rest.characterId ? await exportedWardrobeImageFiles(globalRepos, rest.id) : [];
-        const data: ExportedWardrobeItem = imageFiles.length > 0 ? { ...rest, _imageFiles: imageFiles } : rest;
+        // The item's pictures ride in the vault below (Wardrobe/images/<itemId>/),
+        // each blob followed by its link's meta: `_imageFiles` is no longer
+        // written (refactor 4.17 Phase 10), and `imageFileId` names a vault link.
+        const data: ExportedWardrobeItem = rest;
         yield { kind: 'wardrobe_item', characterId: id, data };
         // Character-owned items only: a shared item the overlay might surface
         // here is not this bundle's to carry, nor is its wear ledger.
@@ -307,6 +278,9 @@ async function* streamCharacters(
           disguiseIds,
         });
       } catch (error) {
+        // Without its meta the vault's pictures would arrive as plain files:
+        // the export fails instead of finishing short.
+        if (error instanceof StoreLinkMetaReadError) throw error;
         logger.warn('Failed to export character vault', {
           characterId: id,
           mountPointId: character.characterDocumentMountPointId,
@@ -617,8 +591,14 @@ async function* streamProjects(
     const chatCount = await getRepositories().chats.count({ projectId: id });
     logger.debug('Counted project chats for export', { projectId: id, chatCount });
 
-    const allFiles = await repos.files.findAll();
-    const fileCount = allFiles.filter((f) => f.linkedTo?.includes(id)).length;
+    // The files filed for the project, as its info card counts them
+    // (informational; never a reason to fail the export).
+    let fileCount = 0;
+    try {
+      fileCount = (await findProjectFileStats([id], repos)).get(id)?.count ?? 0;
+    } catch (error) {
+      logger.warn('Could not count a project\'s files for export', { projectId: id, error: getErrorMessage(error) });
+    }
 
     const data: ExportedProject = {
       ...project,
@@ -681,9 +661,65 @@ async function* streamGroups(
 }
 
 /**
+ * A store's link meta could not be read. Thrown through every catch that
+ * would otherwise let the export finish without it (a character's vault).
+ */
+export class StoreLinkMetaReadError extends Error {
+  constructor(mountPointId: string, cause: unknown) {
+    super(`The file details of document store ${mountPointId} could not be read: ${getErrorMessage(cause)}`);
+    this.name = 'StoreLinkMetaReadError';
+    this.cause = cause;
+  }
+}
+
+/**
+ * The meta and subjects of a store's links, read once per store, so each link
+ * record can be followed by its `doc_mount_link_meta` record, and the row
+ * caption of each blob link with meta whose own caption is empty
+ * (`rowCaptionsForUncaptionedLinks`, as a `files` export reads it). Strict: a
+ * read that fails throws, so the export fails rather than finishing without
+ * the store's meta.
+ */
+async function loadStoreLinkMeta(
+  repos: ReturnType<typeof getRepositories>,
+  mountPointId: string,
+  linkIds: readonly string[],
+  blobLinks: ReadonlyArray<{ id: string; description?: string | null }>,
+): Promise<{ meta: Map<string, DocMountLinkMeta>; subjects: Map<string, string[]>; rowCaptions: Map<string, string> }> {
+  if (linkIds.length === 0) return { meta: new Map(), subjects: new Map(), rowCaptions: new Map() };
+  let meta: Map<string, DocMountLinkMeta>;
+  let subjects: Map<string, string[]>;
+  let rowCaptions: Map<string, string>;
+  try {
+    [meta, subjects] = await Promise.all([
+      repos.docMountLinkMeta.findByLinkIdsOrThrow(linkIds),
+      repos.docMountLinkMeta.findSubjectsByLinkIdsOrThrow(linkIds),
+    ]);
+    // Only a stored file (a link with meta) ever had a row behind it.
+    rowCaptions = await rowCaptionsForUncaptionedLinks(blobLinks.filter((link) => meta.has(link.id)), repos);
+  } catch (error) {
+    logger.error('Could not read the link meta of a store for export; failing the export', {
+      mountPointId,
+      error: getErrorMessage(error),
+    });
+    throw new StoreLinkMetaReadError(mountPointId, error);
+  }
+  logger.debug('Read the link meta of a store for export', {
+    mountPointId,
+    links: linkIds.length,
+    withMeta: meta.size,
+    rowCaptions: rowCaptions.size,
+  });
+  return { meta, subjects, rowCaptions };
+}
+
+/**
  * Emit one document store in full: the mount-point row, then — for
  * database-backed mounts — parent-first folders and text documents, then every
  * blob header with its ordered chunks, and finally the store's project links.
+ * A link with meta (refactor 4.17 file identity §5.5) is followed by its
+ * `doc_mount_link_meta` record: right after its `doc_mount_document`, or
+ * after its `doc_mount_blob` and that blob's chunks.
  *
  * Extracted from `streamDocumentStores` so a character vault can be emitted
  * inline by `streamCharacters` (WP A2). The body closes over nothing but its
@@ -736,6 +772,26 @@ async function* streamOneStore(
     const isExcluded = await docStoreExportExclusion(mp.id);
     let excluded = 0;
 
+    const docs = mp.mountType === 'database' ? await repos.docMountDocuments.findByMountPointId(mp.id) : [];
+    const blobMetas = await repos.docMountBlobs.listByMountPoint(mp.id);
+    const linkMeta = await loadStoreLinkMeta(
+      repos,
+      mp.id,
+      [...docs.map((d) => d.linkId), ...blobMetas.map((b) => b.linkId)]
+        .filter((linkId): linkId is string => typeof linkId === 'string' && linkId.length > 0),
+      blobMetas.flatMap((b) => (b.linkId ? [{ id: b.linkId, description: b.description }] : [])),
+    );
+    /** The `doc_mount_link_meta` record for a link, when it has meta. */
+    const metaRecordFor = (linkId: string | null | undefined): QtapRecord | null => {
+      const meta = linkId ? linkMeta.meta.get(linkId) : undefined;
+      if (!linkId || !meta) return null;
+      bump(counts, 'documentStoreLinkMeta');
+      return {
+        kind: 'doc_mount_link_meta',
+        data: { mountPointId: mp.id, linkId, meta: exportedLinkMeta(meta), subjects: linkMeta.subjects.get(linkId) ?? [] },
+      };
+    };
+
     if (mp.mountType === 'database') {
       // Emit folder rows before documents so import can resolve folderId FKs
       const folders = await repos.docMountFolders.findByMountPointId(mp.id);
@@ -759,7 +815,6 @@ async function* streamOneStore(
         bump(counts, 'documentStoreFolders');
       }
 
-      const docs = await repos.docMountDocuments.findByMountPointId(mp.id);
       for (const d of docs) {
         // doc_mount_documents row only ever holds text content — skip
         // links that point at blob-type content (they're exported as blobs).
@@ -788,6 +843,8 @@ async function* streamOneStore(
           },
         };
         bump(counts, 'documentStoreDocuments');
+        const docMeta = metaRecordFor(d.linkId);
+        if (docMeta) yield docMeta;
         if (opts?.wardrobeItemIds && isWardrobeItemDocumentPath(d.relativePath)) {
           opts.wardrobeItemIds.add(wardrobeItemIdForDocument(d));
         }
@@ -798,7 +855,6 @@ async function* streamOneStore(
       }
     }
 
-    const blobMetas = await repos.docMountBlobs.listByMountPoint(mp.id);
     for (const meta of blobMetas) {
       if (isExcluded(meta.relativePath)) {
         excluded++;
@@ -819,7 +875,8 @@ async function* streamOneStore(
           storedMimeType: meta.storedMimeType,
           sizeBytes: meta.sizeBytes,
           sha256: meta.sha256,
-          description: meta.description,
+          // A caption held only on the stored file's row travels too.
+          description: (meta.linkId && linkMeta.rowCaptions.get(meta.linkId)) || meta.description,
           descriptionUpdatedAt: meta.descriptionUpdatedAt ?? null,
           fileId: meta.fileId,
           linkId: meta.linkId,
@@ -841,6 +898,8 @@ async function* streamOneStore(
           ...chunk,
         };
       }
+      const blobMeta = metaRecordFor(meta.linkId);
+      if (blobMeta) yield blobMeta;
     }
 
     if (excluded > 0) {
@@ -944,73 +1003,49 @@ async function* streamHeldMail(
 }
 
 /**
- * General file library: each file's metadata followed by its bytes as a
- * `file_blob` header plus ordered `file_blob_chunk` records — the same shape
- * as the document-store blob pair. A file's folder travels as its own
- * `folderPath`; `folder` records are no longer written (the legacy folders
- * table was dropped in 4.17), and the importer ignores them in older bundles.
+ * The stored files (refactor 4.17 file identity §5.9): each a `library_file`
+ * record (its link, meta and subjects, keyed by link id) followed by its bytes
+ * as a `file_blob` header plus ordered `file_blob_chunk` records keyed by the
+ * same link id — the same shape as the document-store blob pair. Nothing here
+ * reads a `files` row but the caption fallback in `loadLibraryFileContext`,
+ * so the export stays whole once rows are no longer written. `file` and
+ * `folder` records are no longer written; the importer still reads both.
  */
 async function* streamFiles(
   ids: string[],
   counts: QuilltapExportCounts
 ): AsyncGenerator<QtapRecord> {
   const repos = getRepositories();
+  const entries = await listExportableLibraryFiles(repos, ids);
+  const context = await loadLibraryFileContext(entries, repos);
+  let bytesMissing = 0;
 
-  const idSet = new Set(ids);
-  const allFiles = await repos.files.findAll();
-
-  for (const file of allFiles) {
-    if (!idSet.has(file.id)) continue;
-
-    // Backups and character-archive bundles are both `.qtap` files in their
-    // own right; neither rides inside another export.
-    if (isFileExcludedFromExport(file)) {
-      logger.debug('Skipping excluded file in export', {
-        fileId: file.id,
-        category: file.category,
-      });
-      continue;
-    }
-
-    let bytes: Buffer | null = null;
-    try {
-      bytes = await fileStorageManager.downloadFile(file);
-    } catch (error) {
-      logger.warn('Failed to read file bytes for export — exporting metadata only', {
-        fileId: file.id,
-        error: getErrorMessage(error),
+  for (const entry of entries) {
+    const read = await readStoredFileBytes(entry.link);
+    if (!read) {
+      bytesMissing++;
+      logger.warn('Failed to read stored file bytes for export — exporting its record only', {
+        linkId: entry.link.id,
       });
     }
-
-    // storageKey never travels verbatim: it points into this instance's
-    // storage (commonly `mount-blob:<mountPointId>:<blobId>`). It rides as
-    // provenance only and the importer discards it. mountLinkId names a link
-    // in this instance's store and does not travel at all: the importer's
-    // own write makes the row's link.
-    const { storageKey, mountLinkId: _mountLinkId, ...fileRest } = file;
-    yield {
-      kind: 'file',
-      data: {
-        ...fileRest,
-        _sourceStorageKey: storageKey ?? null,
-        ...(bytes === null && { _bytesMissing: true }),
-      },
-    };
+    const record = libraryFileRecord(entry, context, read?.mimeType ?? null);
+    yield { kind: 'library_file', data: record };
     bump(counts, 'files');
 
-    if (!bytes) continue;
-
+    if (!read) continue;
+    const bytes = read.bytes;
     yield {
       kind: 'file_blob',
-      fileId: file.id,
-      sha256: file.sha256,
+      fileId: record.id,
+      sha256: read.sha256,
       sizeBytes: bytes.length,
       chunkCount: chunkCountFor(bytes),
     };
     for (const chunk of chunkBase64(bytes)) {
-      yield { kind: 'file_blob_chunk', fileId: file.id, ...chunk };
+      yield { kind: 'file_blob_chunk', fileId: record.id, ...chunk };
     }
   }
+  logger.debug('Streamed the stored files', { requested: ids.length, files: entries.length, bytesMissing });
 }
 
 async function* streamPromptTemplates(
@@ -1133,9 +1168,8 @@ async function resolveExportIds(
     case 'document-stores':
       return (await globalRepos.docMountPoints.findAll()).map((s) => s.id);
     case 'files':
-      return (await repos.files.findAll())
-        .filter((f) => !isFileExcludedFromExport(f))
-        .map((f) => f.id);
+      // Stored files by link id (refactor 4.17 Phase 10), not `files` rows.
+      return (await listExportableLibraryFiles(repos)).map((entry) => entry.link.id);
     case 'prompt-templates':
       return (await globalRepos.promptTemplates.findAll())
         .filter((t) => !t.isBuiltIn)

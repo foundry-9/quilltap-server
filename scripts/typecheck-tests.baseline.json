@@ -592,9 +592,6 @@
   "__tests__/unit/lib/services/ai-import-character-basics.test.ts": {
     "TS2339": 3
   },
-  "__tests__/unit/lib/services/ai-import.service.test.ts": {
-    "TS2352": 2
-  },
   "__tests__/unit/lib/services/auto-configure.test.ts": {
     "TS2322": 1,
     "TS2345": 11

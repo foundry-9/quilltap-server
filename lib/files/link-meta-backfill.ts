@@ -7,14 +7,15 @@
  * two callers share:
  *
  * - the migration `copy-file-metadata-beside-links-v1`, over every row;
- * - restore (`settleRestoredFileReferences`), over the rows a backup made
- *   before 4.18 brought back, which carries no meta of its own.
+ * - restore's file fold (`foldLegacyFileRows`,
+ *   `lib/backup/restore/legacy-migrations.ts`), over the rows of a backup
+ *   made before 4.18, which carries no meta of its own.
  *
  * The rule, per row:
  *
  * - its link is its recorded `mountLinkId` while that link exists, else the
  *   link its alias names (`doc_mount_link_aliases`) while that link exists;
- *   the restore passes the link its own map found. A row with neither gets
+ *   the restore's fold passes the link it found. A row with neither gets
  *   nothing (`noLink`);
  * - `ARCHIVE` and `BACKUP` rows get nothing (`skippedCategory`): a character's
  *   archive bundle and a backup archive are never a file in a store;

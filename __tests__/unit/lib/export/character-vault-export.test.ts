@@ -204,6 +204,16 @@ function installRepos(options: {
       ]),
       readData: jest.fn(async () => blobData),
     },
+    // The avatar is a stored file: its link has meta (refactor 4.17 §5.5).
+    docMountLinkMeta: {
+      findByLinkIdsOrThrow: jest.fn(async () => new Map([[AVATAR_LINK_ID, {
+        linkId: AVATAR_LINK_ID, category: 'AVATAR', source: 'GENERATED', width: 512, height: 512,
+        generationPrompt: 'a studious portrait', generationModel: null, generationRevisedPrompt: null,
+        generationKey: 'roll-1', generationModeration: null, tags: [CHARACTER_ID],
+        createdAt: '2026-12-12T10:00:00.000Z', updatedAt: '2026-12-12T10:00:00.000Z',
+      }]])),
+      findSubjectsByLinkIdsOrThrow: jest.fn(async () => new Map([[AVATAR_LINK_ID, [CHARACTER_ID]]])),
+    },
     projectDocMountLinks: {
       findByMountPointId: jest.fn(async () => [
         { projectId: 'project-1', mountPointId: MOUNT_ID },
@@ -304,6 +314,34 @@ describe('characters export — the vault travels with the character', () => {
     expect(data.blobs?.[0].linkId).toBe(AVATAR_LINK_ID);
     // The bytes come back whole.
     expect(Buffer.from(data.blobs![0].dataBase64, 'base64').equals(blobData)).toBe(true);
+  });
+
+  it("carries the avatar's meta right after its chunks, and it reassembles as data.linkMeta", async () => {
+    installRepos({ blobBytes: 64 });
+
+    const records = await exportCharacter();
+    const kinds = records.map((r) => r.kind);
+
+    expect(kinds.indexOf('doc_mount_link_meta')).toBe(kinds.lastIndexOf('doc_mount_blob_chunk') + 1);
+    // The documents have no meta, so no other meta record.
+    expect(kinds.filter((k) => k === 'doc_mount_link_meta')).toHaveLength(1);
+    expect(records.find((r) => r.kind === '__footer__')?.counts.documentStoreLinkMeta).toBe(1);
+
+    const result = await assembleExportFromStream(toAsyncRecords(records));
+    const data = result.data as { linkMeta?: Array<{ mountPointId: string; linkId: string; meta: Record<string, unknown>; subjects: string[] }> };
+    expect(data.linkMeta).toEqual([{
+      mountPointId: MOUNT_ID,
+      linkId: AVATAR_LINK_ID,
+      meta: expect.objectContaining({ category: 'AVATAR', source: 'GENERATED', generationKey: 'roll-1', tags: [CHARACTER_ID] }),
+      subjects: [CHARACTER_ID],
+    }]);
+  });
+
+  it('fails rather than finishing without the vault\'s meta when the meta cannot be read', async () => {
+    const { globalRepos } = installRepos({ blobBytes: 64 });
+    (globalRepos.docMountLinkMeta.findByLinkIdsOrThrow as jest.Mock).mockRejectedValue(new Error('mount index unavailable'));
+
+    await expect(exportCharacter()).rejects.toThrow('mount index unavailable');
   });
 
   it('reports the vault in the manifest counts', async () => {

@@ -1101,6 +1101,26 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
   }
 
   /**
+   * {@link findByIdsWithContent}, or a throw when the links cannot be read:
+   * for a caller that must not mistake "could not be read" for "none" (an
+   * export).
+   *
+   * @throws whatever the read threw
+   */
+  async findByIdsWithContentOrThrow(ids: string[]): Promise<DocMountFileLinkWithContent[]> {
+    if (ids.length === 0) return [];
+    const unique = Array.from(new Set(ids));
+    return this.safeQuery(
+      async () => {
+        const list = sqlInList(unique);
+        return this.queryJoined(`WHERE l.id IN ${list.sql}`, list.params);
+      },
+      'Error finding file links by ids (strict)',
+      { count: unique.length },
+    );
+  }
+
+  /**
    * Substring-search link rows by file name or relative path across a set of
    * mount points. Powers the global search bar's Documents chip
    * ({@link ../../mount-index/document-text-search}); the companion

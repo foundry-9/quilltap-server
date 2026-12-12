@@ -11,7 +11,7 @@
  *  - the `files` repository's reads that only these readers used
  *    (`findByLinkedTo`, `findByLinkedToAny`, `findByGenerationKey`,
  *    `findUncensoredBySha256s`, `findGeneratedImages`, `findByTag`) are called
- *    nowhere but the Phase 10 export, which still writes the old shape.
+ *    nowhere (the export, their last caller, writes link meta since Phase 10).
  *
  * Phase 11 replaces this with the whole-tree fence (no `repos.files` or
  * `FROM files` anywhere); until then a reader moved onto meta is added here.
@@ -49,9 +49,7 @@ const LINKED_TO_READ = /\.linkedTo\b/
 
 /** The row reads only the moved readers used, and who may still call them. */
 const RETIRED_ROW_READS = /\bfiles\.(?:findByLinkedTo|findByLinkedToAny|findByGenerationKey|findUncensoredBySha256s|findGeneratedImages|findByTag)\(/
-const RETIRED_ROW_READ_ALLOWED: Record<string, string> = {
-  'lib/export/ndjson-writer.ts': "the wardrobe export's `_imageFiles` (the new shape is Phase 10)",
-}
+const RETIRED_ROW_READ_ALLOWED: Record<string, string> = {}
 
 describe('readers on link meta (refactor 4.17 Phase 8)', () => {
   const files = readSourceFiles({ roots: ['lib', 'app', 'components', 'hooks'], exclude: ['migrations/scripts', /(^|\/)dist\//] })

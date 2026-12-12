@@ -56,8 +56,8 @@ jest.mock('@/lib/backup/restore/archive', () => ({
 jest.mock('@/lib/backup/restore/delete-service', () => ({ deleteUserData: jest.fn() }));
 jest.mock('@/lib/file-storage/library-file-writer', () => ({ writeLibraryFileBytes: jest.fn() }));
 jest.mock('@/lib/backup/restore/stored-file-map', () => ({
-  settleRestoredFileReferences: jest.fn(async () => ({
-    mapped: 0, viaCarriedAlias: 0, unmapped: 0, aliasesWritten: 0, rowsRewritten: 0, projectsUpdated: 0, itemsUpdated: 0, warnings: [],
+  applyRestoredFileFold: jest.fn(async () => ({
+    mapped: 0, replayed: 0, aliasesWritten: 0, rowsRewritten: 0, projectsUpdated: 0, itemsUpdated: 0, warnings: [],
   })),
 }));
 jest.mock('@/lib/database/manager', () => ({ rawQuery: jest.fn() }));

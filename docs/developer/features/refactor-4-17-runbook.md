@@ -357,7 +357,7 @@ Each of these waits for a release to be out ([§7](#7-releases)).
 | S7.P7 | Link metadata beside the link | S7.P5 shipped | n M R | | 2026-12-12 |
 | S7.P8 | Readers on the metadata; writers stop writing `files` rows *(parts)*: part 1 readers; part 2 writers stop, after S7.P9 and S7.P10 | S7.P7 (part 2: S7.P9, S7.P10) | n | | 2026-12-12 (part 1: readers) |
 | S7.P9 | Library views for pictures | S7.P6, S7.P8 (part 1) | B | | 2026-12-12 |
-| S7.P10 | Export, import, backup and restore on the new shape | S7.P8 (part 1) | B ! | | |
+| S7.P10 | Export, import, backup and restore on the new shape | S7.P8 (part 1) | B ! | | 2026-12-12 |
 | S7.P11 | The `files` table is retired | S7.P8 shipped, S7.P10 shipped | M R ! | | |
 
 One commitment is not a row: the CLI's hidden aliases from S4.P4 stay through 4.18.x and are removed in 4.19.0 (spec 4, §8).
@@ -496,6 +496,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-12 — S7.P10 landed, after a second review (one bug: the folder exclusion dropped user `archives/`/`backups/` files; three risks: restore mapping to links that never landed, exports failing silently, row-only captions), one rework round, live round trips (V4test exports into a fresh instance; replace and new-account restores of a V4test backup) and the owner's look ("commit the changes"). The owner asked for an issue on checking content before storing: filed #659 (imports and uploads store duplicate content).
 - 2026-12-12 — S7.P9 landed. My Photos, the character album, Avatar Rolls, the avatar pickers (album, rolls, All photos), the attachment picker and the project Files card's own list are Library views; `deleteStoredFile` sits behind every delete door, which now works with no `files` row and lists uses before confirming; My Photos' detail card was restored at the owner's word. Left for S7.P8 part 2: `deleteFileCompletely` (cascade and stale-chat collapse), the unlinked-row delete branches, the chat-file tag action, `GET /api/v1/images` (now agent-only) and its provenance. V4test: the detail card shows prompt, caption, linkers and identity; deleting a chat attachment without dissociate was refused with its message listed. Test type-error baseline 1,326 → 1,325.
 - 2026-12-12 — S7.P9, on the departures its subagent reported: owner asked for My Photos' detail card back (original prompt, caption, tags, "Linked in", identity), built on the link's meta; accepted filing an imported avatar into the character's album (or My Photos), search as you type in My Photos, deletes that list uses before confirming, refusing a delete in a switched-off store, and the AI Wizard's gallery on the picker.
 - 2026-12-12 — S7.P8 part 1 landed: every reader of §6 item 8 reads links, meta and subjects; project `add-file`/`remove-file` are store moves; dissociation removes subjects; the store listing carries `meta`; a fence keeps the moved readers off `files`. The two regressions fixed (`findProjectFileStats`, `filedFolderPaths`), and the dead help-chat "avatar" tag preference dropped. V4test: a chat's file list shows 21 of its 23 rows, the two left out being Markdown attachments whose bytes are gone (the accepted change). Test type-error baseline 1,329 → 1,326.

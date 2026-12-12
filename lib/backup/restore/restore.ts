@@ -17,7 +17,8 @@ import { persistPluginEnablement } from '@/lib/plugins/enablement';
 import { reloadPlugins } from '@/lib/plugins/loader';
 import { writeLibraryFileBytes } from '@/lib/file-storage/library-file-writer';
 import { linkMetaFromFileRow } from '@/lib/files/link-meta-from-row';
-import { settleRestoredFileReferences, type RestoredFileRowId } from './stored-file-map';
+import { applyRestoredFileFold, type ReplayedFileRow } from './stored-file-map';
+import { foldLegacyFileRows } from './legacy-migrations';
 import { stripScenarioSeededSummary } from '@/lib/chat/scenario-seeded-summary';
 import { withConciergeModeFromLegacy } from '@/lib/concierge/chat-override';
 import { makeCarriedStoreRowsResolver } from './carried-store-rows';
@@ -688,8 +689,50 @@ export async function restore(
       (data.docMountBlobs || []).map(b => [b.id, b.sha256] as const)
     );
 
-    // The `files` rows this restore wrote, for the reference re-address at 22p.
-    const restoredFileRows: RestoredFileRowId[] = [];
+    // Each row's carried key (null: its bytes are in no store the backup
+    // carries, so the replay re-ingests them), by index.
+    const carriedStorageKeys = data.files.map((_file, i) => carriedStorageKeyFor(parsedData.files[i]?.storageKey));
+
+    // The archived files.json folded into link identity (refactor 4.17 file
+    // identity §5.9, Phase 10), before anything is written: each carried row
+    // matched to the archived link that holds its bytes, by the 4.17
+    // migration's rule, with the aliases and link meta that gives. Pure over
+    // the backup's own rows, links, blobs, aliases and meta, as about to be
+    // written (remapped in new-account mode). Its meta lands at 22d-ter, its
+    // map and aliases at 22p.
+    const foldInput = {
+      rows: data.files.map((file, i) => ({
+        row: file,
+        archivedId: parsedData.files[i]?.id ?? file.id,
+        carriedStorageKey: carriedStorageKeys[i],
+      })),
+      links: (data.docMountFileLinks || []).map(link => ({
+        id: link.id,
+        fileId: link.fileId,
+        mountPointId: link.mountPointId,
+        relativePath: link.relativePath,
+        fileName: link.fileName,
+        originalFileName: link.originalFileName ?? null,
+        createdAt: link.createdAt,
+      })),
+      blobs: (data.docMountBlobs || []).map(blob => ({ id: blob.id, fileId: blob.fileId })),
+      aliases: (data.docMountLinkAliases || []).filter(alias => DocMountLinkAliasSchema.safeParse(alias).success),
+      linkIdsWithMeta: (data.docMountLinkMeta || []).map(meta => meta.linkId),
+    };
+    let fileFold: ReturnType<typeof foldLegacyFileRows>;
+    try {
+      fileFold = foldLegacyFileRows(foldInput);
+      moduleLogger.debug('Folded the backup\'s file rows into link identity', fileFold.result);
+    } catch (error) {
+      // A backup whose rows the fold cannot read still restores; only the
+      // replayed rows are re-addressed then.
+      warnings.push(`Failed to match the backup's files to their stored copies: ${getErrorMessage(error)}`);
+      moduleLogger.warn('Failed to fold the backup\'s file rows; carried rows keep their ids', { error });
+      fileFold = foldLegacyFileRows({ rows: [], links: [], blobs: [], aliases: [], linkIdsWithMeta: [] });
+    }
+
+    // The rows the replay re-ingested, with the links their writes made, for 22p.
+    const replayedFileRows: ReplayedFileRow[] = [];
 
     // Re-ingest one user file's bytes through the bridges and record its row.
     // The bridges may transcode bytes (bitmaps → WebP), so the row takes the
@@ -720,7 +763,9 @@ export async function restore(
         projectId: file.projectId,
         folderPath: file.folderPath,
         subfolder: 'restored',
-        // The row's meta and links land beside the new link (refactor 4.17 Phase 7).
+        // The row's meta, links and caption land beside the new link
+        // (refactor 4.17 Phases 7 and 10).
+        ...(file.description ? { description: file.description } : {}),
         ...linkMetaFromFileRow(file),
       });
       const fileData = stripLegacyFileRowFields(file);
@@ -737,7 +782,7 @@ export async function restore(
         { id: file.id, ...archivedTimestamps(file) }
       );
       filesRestored++;
-      restoredFileRows.push({ id: file.id, archivedId: originalFile.id });
+      replayedFileRows.push({ id: file.id, archivedId: originalFile.id, linkId: restoredLinkId });
     };
 
     // A project bound to its archived store (13) has no link to it until 22h,
@@ -756,7 +801,7 @@ export async function restore(
         // bound to its archived store (bug 185), a replay would write into
         // the very store whose archived link for the file lands at 22d and
         // would collide with it.
-        const carriedStorageKey = carriedStorageKeyFor(originalFile.storageKey);
+        const carriedStorageKey = carriedStorageKeys[i];
         if (carriedStorageKey) {
           const fileData = stripLegacyFileRowFields(file);
           const carriedBlobId = parseMountBlobStorageKey(carriedStorageKey)?.blobId;
@@ -770,7 +815,6 @@ export async function restore(
             { id: file.id, ...archivedTimestamps(file) }
           );
           filesRestored++;
-          restoredFileRows.push({ id: file.id, archivedId: originalFile.id });
           continue;
         }
 
@@ -848,7 +892,8 @@ export async function restore(
     // (`INSERT OR IGNORE`), for links this restore brought back; a row whose
     // link did not land names nothing and is skipped. In new-account mode
     // the link, the tags and the subject ids have followed their remaps. A
-    // backup made before 4.18 carries none; 22p writes meta for its rows.
+    // backup made before 4.18 carries none: the file fold's meta, planned
+    // from its rows for the links it matched, lands right after.
     let docMountLinkMetaRestored = 0;
     let docMountLinkSubjectsRestored = 0;
     const carriedLinkMeta = data.docMountLinkMeta || [];
@@ -879,6 +924,21 @@ export async function restore(
       } catch (error) {
         warnings.push(`Failed to restore link meta: ${getErrorMessage(error)}`);
         moduleLogger.warn('Failed to restore link meta', { error });
+      }
+    }
+    let foldedLinkMetaWritten = 0;
+    if (fileFold.meta.length > 0 || fileFold.subjects.length > 0) {
+      try {
+        const added = await globalRepos.docMountLinkMeta.addRows(fileFold.meta, fileFold.subjects);
+        foldedLinkMetaWritten = added.meta;
+        moduleLogger.debug('Wrote link meta for the backup\'s file rows', {
+          plannedMeta: fileFold.meta.length,
+          plannedSubjects: fileFold.subjects.length,
+          written: added,
+        });
+      } catch (error) {
+        warnings.push(`Failed to record link meta for restored files: ${getErrorMessage(error)}`);
+        moduleLogger.warn('Failed to record link meta for restored files', { error });
       }
     }
 
@@ -1318,27 +1378,26 @@ export async function restore(
       moduleLogger.warn('Failed to restore the instance settings', { rows: instanceSettingRows.length, error });
     }
 
-    // 22p. Stored-file references (refactor 4.17 Phase 5). A backup made
-    // before the 4.17 reference rewrite holds `files.id`s where references
-    // now hold link ids, and no migration will re-address them here: map each
-    // restored row to its link by the migration's rule, record its alias, and
-    // rewrite every holder (main database, project backgrounds, item
-    // pictures). A newer backup holds link ids already and is unchanged.
+    // 22p. Stored-file references (refactor 4.17 Phases 5 and 10). A backup
+    // made before the 4.17 reference rewrite holds `files.id`s where
+    // references now hold link ids, and no migration will re-address them
+    // here: the file fold's map (each carried row's archived link) and the
+    // replayed rows' new links are recorded as aliases, and every holder
+    // (main database, project backgrounds, item pictures) is rewritten
+    // through them. A newer backup holds link ids already and is unchanged.
     try {
-      const settled = await settleRestoredFileReferences(
-        restoredFileRows,
-        // The backup's own aliases (as restored), never the instance's table.
-        (data.docMountLinkAliases || []).filter(alias => DocMountLinkAliasSchema.safeParse(alias).success),
-      );
+      const settled = await applyRestoredFileFold(fileFold, replayedFileRows);
       warnings.push(...settled.warnings);
       moduleLogger.debug('Re-addressed restored stored-file references', {
-        restoredFiles: restoredFileRows.length,
+        files: data.files.length,
+        ...fileFold.result,
         mapped: settled.mapped,
-        viaCarriedAlias: settled.viaCarriedAlias,
-        unmapped: settled.unmapped,
+        replayed: settled.replayed,
+        notLanded: settled.notLanded,
+        rematched: settled.rematched,
         aliasesWritten: settled.aliasesWritten,
         rowsRewritten: settled.rowsRewritten,
-        linkMetaWritten: settled.linkMetaWritten,
+        linkMetaWritten: foldedLinkMetaWritten + settled.linkMetaWritten,
         projectsUpdated: settled.projectsUpdated,
         itemsUpdated: settled.itemsUpdated,
       });

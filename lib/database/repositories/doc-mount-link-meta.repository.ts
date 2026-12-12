@@ -153,6 +153,20 @@ export class DocMountLinkMetaRepository {
    * reason is logged).
    */
   async findByLinkIds(linkIds: readonly string[]): Promise<Map<string, DocMountLinkMeta>> {
+    return this.readByLinkIds(linkIds, false);
+  }
+
+  /**
+   * {@link findByLinkIds}, or a throw when the table cannot be read: for a
+   * caller that must not mistake "could not be read" for "none" (an export).
+   *
+   * @throws whatever the read threw
+   */
+  async findByLinkIdsOrThrow(linkIds: readonly string[]): Promise<Map<string, DocMountLinkMeta>> {
+    return this.readByLinkIds(linkIds, true);
+  }
+
+  private async readByLinkIds(linkIds: readonly string[], strict: boolean): Promise<Map<string, DocMountLinkMeta>> {
     const out = new Map<string, DocMountLinkMeta>();
     const unique = Array.from(new Set(linkIds.filter(Boolean)));
     if (unique.length === 0) return out;
@@ -168,6 +182,7 @@ export class DocMountLinkMetaRepository {
       }
       logger.debug('Read link meta by link ids', { context: LOG_CONTEXT, requested: unique.length, found: out.size });
     } catch (error) {
+      if (strict) throw error;
       logger.warn('Link meta lookup failed; answering none', {
         context: LOG_CONTEXT,
         requested: unique.length,
@@ -249,6 +264,20 @@ export class DocMountLinkMetaRepository {
    * An unreadable table answers an empty map (the reason is logged).
    */
   async findSubjectsByLinkIds(linkIds: readonly string[]): Promise<Map<string, string[]>> {
+    return this.readSubjectsByLinkIds(linkIds, false);
+  }
+
+  /**
+   * {@link findSubjectsByLinkIds}, or a throw when the table cannot be read
+   * (an export).
+   *
+   * @throws whatever the read threw
+   */
+  async findSubjectsByLinkIdsOrThrow(linkIds: readonly string[]): Promise<Map<string, string[]>> {
+    return this.readSubjectsByLinkIds(linkIds, true);
+  }
+
+  private async readSubjectsByLinkIds(linkIds: readonly string[], strict: boolean): Promise<Map<string, string[]>> {
     const out = new Map<string, string[]>();
     const unique = Array.from(new Set(linkIds.filter(Boolean)));
     if (unique.length === 0) return out;
@@ -267,6 +296,7 @@ export class DocMountLinkMetaRepository {
       }
       logger.debug('Read subjects by link', { context: LOG_CONTEXT, requested: unique.length, found: out.size });
     } catch (error) {
+      if (strict) throw error;
       logger.warn('Subject lookup by link failed; answering none', {
         context: LOG_CONTEXT,
         requested: unique.length,
@@ -341,6 +371,25 @@ export class DocMountLinkMetaRepository {
   async findInMountPoints(
     mountPointIds: readonly string[],
   ): Promise<Array<{ mountPointId: string; meta: DocMountLinkMeta }>> {
+    return this.readInMountPoints(mountPointIds, false);
+  }
+
+  /**
+   * {@link findInMountPoints}, or a throw when the tables cannot be read (an
+   * export, which must not finish with files missing).
+   *
+   * @throws whatever the read threw
+   */
+  async findInMountPointsOrThrow(
+    mountPointIds: readonly string[],
+  ): Promise<Array<{ mountPointId: string; meta: DocMountLinkMeta }>> {
+    return this.readInMountPoints(mountPointIds, true);
+  }
+
+  private async readInMountPoints(
+    mountPointIds: readonly string[],
+    strict: boolean,
+  ): Promise<Array<{ mountPointId: string; meta: DocMountLinkMeta }>> {
     const unique = Array.from(new Set(mountPointIds.filter(Boolean)));
     if (unique.length === 0) return [];
     try {
@@ -361,6 +410,7 @@ export class DocMountLinkMetaRepository {
       logger.debug('Read link meta by store', { context: LOG_CONTEXT, stores: unique.length, found: out.length });
       return out;
     } catch (error) {
+      if (strict) throw error;
       logger.warn('Link meta lookup by store failed; answering none', {
         context: LOG_CONTEXT,
         stores: unique.length,

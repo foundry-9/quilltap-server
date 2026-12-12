@@ -1,10 +1,12 @@
 /**
  * Which library files never travel in a `.qtap` export.
  *
- * One predicate, three call sites — the writer's `files` streamer, the
- * "everything of this type" id resolver, and the export wizard's entity picker.
- * The rule used to be spelled out at each of them, which is how `ARCHIVE` came
- * to be excluded nowhere after it was added.
+ * One predicate, asked by one list (`listExportableLibraryFiles`,
+ * `lib/export/library-files.ts`, with a stored file's meta category and no
+ * folder) that the writer's `files` streamer, the "everything of this
+ * type" id resolver, and the export wizard's entity picker all read. The rule
+ * used to be spelled out at each of them, which is how `ARCHIVE` came to be
+ * excluded nowhere after it was added.
  *
  * Two categories are excluded, for the same reason: both are themselves
  * archives of the instance, and nesting them inside a fresh export bloats it
@@ -32,7 +34,11 @@ import { foldStorePath } from '@/lib/mount-index/store-path-fold';
 /** Categories whose files are never written into an export. */
 export const EXPORT_EXCLUDED_FILE_CATEGORIES = ['BACKUP', 'ARCHIVE'] as const;
 
-/** Folder paths whose files are never written into an export. */
+/**
+ * Folder paths whose `files` rows were never written into an export: the
+ * system's own `/backups` and `/archives` row folders. Never asked with a
+ * link's folder, which is the user's own (a project's `archives/` travels).
+ */
 export const EXPORT_EXCLUDED_FOLDER_PATHS = ['/backups', '/archives'] as const;
 
 export function isFileExcludedFromExport(

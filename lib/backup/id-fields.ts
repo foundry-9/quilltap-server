@@ -24,7 +24,9 @@
  * link id and nothing else. Import translates it through `idMaps.storedFiles`
  * (the bundle's link ids and, for an older bundle, its `files.id`s); restore
  * carries it with its link and re-addresses a pre-4.17 backup's `files.id`s
- * afterwards (`lib/backup/restore/stored-file-map.ts`).
+ * afterwards, through the map its pure fold builds from the backup's own rows
+ * (`foldLegacyFileRows`, `lib/backup/restore/legacy-migrations.ts`, applied
+ * by `lib/backup/restore/stored-file-map.ts`).
  *
  * A field some subsystem rewrites by its own rules (a vault pointer, a
  * polymorphic link list, a character-keyed JSON column) is still listed, with

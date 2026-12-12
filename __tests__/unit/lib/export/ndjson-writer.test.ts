@@ -84,6 +84,7 @@ interface WriterGlobalRepos {
   docMountFolders: { findByMountPointId: jest.Mock };
   docMountDocuments: { findByMountPointId: jest.Mock };
   docMountBlobs: { listByMountPoint: jest.Mock; readData: jest.Mock };
+  docMountLinkMeta: { findByLinkIdsOrThrow: jest.Mock; findSubjectsByLinkIdsOrThrow: jest.Mock };
   projectDocMountLinks: { findByMountPointId: jest.Mock };
   wardrobeWear: { findRowsForItems: jest.Mock };
 }
@@ -178,6 +179,11 @@ function makeGlobalRepos(): WriterGlobalRepos {
       readData: jest
         .fn<() => Promise<Buffer | null>>()
         .mockResolvedValue(null),
+    },
+    // No link in these stores has meta.
+    docMountLinkMeta: {
+      findByLinkIdsOrThrow: jest.fn<() => Promise<Map<string, unknown>>>().mockResolvedValue(new Map()),
+      findSubjectsByLinkIdsOrThrow: jest.fn<() => Promise<Map<string, string[]>>>().mockResolvedValue(new Map()),
     },
     projectDocMountLinks: {
       findByMountPointId: jest
@@ -403,33 +409,17 @@ describe('ndjson-writer', () => {
       expect(data).not.toHaveProperty('origin');
     });
 
-    it("carries a character-owned item's imageFileId and its pictures' file metadata", async () => {
+    it("carries a character-owned item's imageFileId and no _imageFiles (refactor 4.17 Phase 10)", async () => {
       const character = createMockCharacter();
       userRepos.characters.findById.mockImplementation(async (id: string) =>
         id === character.id ? character : null
       );
       globalRepos.wardrobe.findByCharacterId.mockResolvedValue([
-        { id: 'coat', characterId: character.id, title: 'Travelling coat', types: ['top'], imageFileId: 'file-1' },
+        { id: 'coat', characterId: character.id, title: 'Travelling coat', types: ['top'], imageFileId: 'link-1' },
       ]);
-      const findByLinkedTo = jest.fn<(id: string) => Promise<unknown[]>>().mockResolvedValue([
-        {
-          id: 'file-1',
-          originalFilename: '20260101-120000-generated.webp',
-          mimeType: 'image/webp',
-          size: 1234,
-          width: 768,
-          height: 1024,
-          source: 'GENERATED',
-          category: 'IMAGE',
-          folderPath: null,
-          generationPrompt: 'a travelling coat',
-          generationModel: 'gpt-image-1',
-          createdAt: '2026-01-01T12:00:00.000Z',
-          storageKey: 'mount-blob:vault:blob',
-        },
-        // Not a picture: never carried.
-        { id: 'file-2', category: 'DOCUMENT', folderPath: null, originalFilename: 'notes.md' },
-      ]);
+      // The item's pictures ride in the vault, each blob with its link's meta;
+      // the export reads no `files` rows for them any more.
+      const findByLinkedTo = jest.fn<(id: string) => Promise<unknown[]>>().mockResolvedValue([]);
       (globalRepos as unknown as { files: unknown }).files = { findByLinkedTo };
 
       const records = (await drain(
@@ -442,20 +432,11 @@ describe('ndjson-writer', () => {
       )) as Array<Record<string, unknown>>;
 
       const data = records.find((r) => r.kind === 'wardrobe_item')!.data as Record<string, unknown>;
-      expect(findByLinkedTo).toHaveBeenCalledWith('coat');
+      expect(findByLinkedTo).not.toHaveBeenCalled();
       // Archived garments are read too: their pictures ride in the vault.
       expect(globalRepos.wardrobe.findByCharacterId).toHaveBeenCalledWith(character.id, true);
-      expect(data.imageFileId).toBe('file-1');
-      const imageFiles = data._imageFiles as Array<Record<string, unknown>>;
-      expect(imageFiles).toHaveLength(1);
-      expect(imageFiles[0]).toMatchObject({
-        id: 'file-1',
-        originalFilename: '20260101-120000-generated.webp',
-        source: 'GENERATED',
-        generationPrompt: 'a travelling coat',
-      });
-      // Metadata only: the bytes ride in the vault's blobs, not on the record.
-      expect(imageFiles[0]).not.toHaveProperty('storageKey');
+      expect(data.imageFileId).toBe('link-1');
+      expect(data).not.toHaveProperty('_imageFiles');
     });
   });
 

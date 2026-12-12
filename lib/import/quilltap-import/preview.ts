@@ -221,7 +221,19 @@ async function previewImportStrict(
     }
   }
 
+  // Stored files: a 4.18 bundle's `library_file` records (named by link id;
+  // one exists when that link is here), then an older bundle's `file` records.
   const files: ImportPreviewEntity[] = [];
+  for (const file of data.libraryFiles ?? []) {
+    const exists = !!(await globalRepos.docMountFileLinks.findById(file.id));
+    if (exists) conflictCounts.files = (conflictCounts.files ?? 0) + 1;
+    files.push({
+      id: file.id,
+      name: file.originalFileName || file.fileName,
+      exists,
+      ...(file._bytesMissing && { detail: 'contents missing — will be skipped' }),
+    });
+  }
   for (const file of data.files ?? []) {
     const exists = !!(await repos.files.findById(file.id));
     if (exists) conflictCounts.files = (conflictCounts.files ?? 0) + 1;

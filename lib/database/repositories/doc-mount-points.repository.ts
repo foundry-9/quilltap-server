@@ -80,6 +80,18 @@ export class DocMountPointsRepository extends AbstractDedicatedDbRepository<DocM
   }
 
   /**
+   * Every store, or a throw when they cannot be read: for a caller that must
+   * not mistake "could not be read" for "none" (an export).
+   *
+   * @throws whatever the read threw
+   */
+  async findAllOrThrow(): Promise<DocMountPoint[]> {
+    const stores = await this._findAllOrThrow();
+    logger.debug('Read every document store (strict)', { found: stores.length });
+    return stores;
+  }
+
+  /**
    * Inline column migrations and the name-collision repair, run once after
    * the generated DDL on first access.
    */

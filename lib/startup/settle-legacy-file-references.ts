@@ -246,9 +246,11 @@ async function itemFamilies(): Promise<ItemFamilyPictures[]> {
 async function itemFolderMounts(
   repos: RepositoryContainer,
   result: SettleLegacyFileReferencesResult,
+  only?: ReadonlySet<string>,
 ): Promise<VaultFolderMount[]> {
-  const stores = await repos.docMountPoints.findAll();
-  if (stores.length === 0) {
+  const all = await repos.docMountPoints.findAll();
+  const stores = only ? all.filter(store => only.has(store.id)) : all;
+  if (all.length === 0) {
     const { getGeneralMountPointId } = await import('@/lib/instance-settings');
     if (await getGeneralMountPointId()) throw new Error('the document stores could not be listed');
   }
@@ -670,14 +672,24 @@ export interface StoreHeldRewriteResult {
   errors: number;
 }
 
-/** Narrow {@link rewriteStoreHeldReferences} to one character's vault. */
-export interface StoreHeldRewriteScope {
-  /**
-   * Only this character's vault's item pictures; project backgrounds are not
-   * touched. For a rehydrate: the boot step left the tombstone's vault alone.
-   */
-  characterVault: { characterId: string; mountPointId: string };
-}
+/** Narrow {@link rewriteStoreHeldReferences} to one character's vault, or to some stores. */
+export type StoreHeldRewriteScope =
+  | {
+    /**
+     * Only this character's vault's item pictures; project backgrounds are
+     * not touched. For a rehydrate: the boot step left the tombstone's vault
+     * alone.
+     */
+    characterVault: { characterId: string; mountPointId: string };
+  }
+  | {
+    /**
+     * Only the item pictures in these stores (each classified as the boot
+     * step classifies it); project backgrounds are not touched. For an
+     * import: the stores it wrote, whose items name the bundle's ids.
+     */
+    stores: readonly string[];
+  };
 
 /**
  * Step 3 on its own: rewrite the store-held references (project backgrounds,
@@ -693,7 +705,17 @@ export async function rewriteStoreHeldReferences(
   scope?: StoreHeldRewriteScope,
 ): Promise<StoreHeldRewriteResult> {
   const result = emptyResult();
-  if (scope) {
+  if (scope && 'stores' in scope) {
+    logger.debug('Re-addressing the item pictures of some stores', { stores: scope.stores.length });
+    if (scope.stores.length > 0) {
+      const itemMounts = await itemFolderMounts(repos, result, new Set(scope.stores)).catch((error: unknown) => {
+        result.errors++;
+        logger.warn('Could not list the item folder stores; item pictures were not re-addressed', { error: getErrorMessage(error) });
+        return [] as VaultFolderMount[];
+      });
+      await stage('item pictures', result, () => rewriteItemPictures(itemMounts, retargeter, result));
+    }
+  } else if (scope) {
     const { characterId, mountPointId } = scope.characterVault;
     logger.debug('Re-addressing one character vault\'s item pictures', { characterId, mountPointId });
     await stage('item pictures', result, () =>

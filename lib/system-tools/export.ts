@@ -16,7 +16,7 @@ import { serverError, successResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import { listPortableInstanceSettings } from '@/lib/instance-settings';
 import { previewExport } from '@/lib/export/quilltap-export-service';
-import { isFileExcludedFromExport } from '@/lib/export/excluded-files';
+import { libraryFileName, listExportableLibraryFiles } from '@/lib/export/library-files';
 import { createNdjsonStream, QTAP_NDJSON_CONTENT_TYPE } from '@/lib/export/ndjson-writer';
 import { getRepositories } from '@/lib/repositories/factory';
 import type { ExportEntityType } from '@/lib/export/types';
@@ -232,10 +232,11 @@ export async function handleExportEntities(req: NextRequest, context: RequestCon
       }
 
       case 'files': {
-        // Backups and character-archive bundles are never offered — they are
-        // `.qtap` files themselves and don't nest inside another export.
-        const files = (await repos.files.findAll()).filter((f) => !isFileExcludedFromExport(f));
-        entities = files.map((f) => ({ id: f.id, name: f.originalFilename }));
+        // Stored files, by link id, as the writer streams them (refactor 4.17
+        // Phase 10). Backups and character-archive bundles are never offered —
+        // they are `.qtap` files themselves and don't nest inside another export.
+        const files = await listExportableLibraryFiles(repos);
+        entities = files.map(({ link }) => ({ id: link.id, name: libraryFileName(link) }));
         break;
       }
 

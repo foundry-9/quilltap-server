@@ -6,9 +6,12 @@
  *
  * - the migration `retarget-file-references-to-links-v1`, over every row, to
  *   write the alias table and rewrite the references;
- * - restore (`lib/backup/restore/stored-file-map.ts`), over the rows a backup brought
- *   back, to build its `files.id → link id` map (`storedFiles`) when a backup
- *   made before that migration lands after it.
+ * - restore's pure fold (`foldLegacyFileRows`,
+ *   `lib/backup/restore/legacy-migrations.ts`), over the rows a backup
+ *   carries and the links it carries ({@link buildLinkIndex}), to build its
+ *   `files.id → link id` map (`storedFiles`) when a backup made before that
+ *   migration lands after it;
+ * - the rehydrate re-address (`readdressRehydratedVault`), over a vault's rows.
  *
  * The rule, per row:
  *
@@ -101,16 +104,14 @@ function columnExists(db: DatabaseType, table: string, column: string): boolean 
   return (db.prepare(`PRAGMA table_info("${table}")`).all() as Array<{ name: string }>).some(c => c.name === column);
 }
 
-/** Read every link once. An absent mount index (null) has none. */
-export function readLinkIndex(mountDb: DatabaseType | null): LinkIndex {
+/**
+ * Index links by id and by content, and each content's oldest link. Pure:
+ * the migration and the boot step index the mount index's links
+ * ({@link readLinkIndex}); restore's fold indexes the links a backup carries
+ * (`foldLegacyFileRows`, `lib/backup/restore/legacy-migrations.ts`).
+ */
+export function buildLinkIndex(links: readonly LegacyAliasLinkRow[]): LinkIndex {
   const index: LinkIndex = { linkIds: new Set(), byContent: new Map(), oldestByContent: new Map() };
-  if (!mountDb || !tableExists(mountDb, 'doc_mount_file_links')) return index;
-  const links = mountDb
-    .prepare(
-      `SELECT id, fileId, mountPointId, relativePath, fileName, originalFileName, createdAt
-         FROM doc_mount_file_links`,
-    )
-    .all() as LegacyAliasLinkRow[];
   for (const link of links) {
     index.linkIds.add(link.id);
     const group = index.byContent.get(link.fileId);
@@ -123,6 +124,19 @@ export function readLinkIndex(mountDb: DatabaseType | null): LinkIndex {
     )[0];
     index.oldestByContent.set(contentId, oldest.id);
   }
+  return index;
+}
+
+/** Read every link once. An absent mount index (null) has none. */
+export function readLinkIndex(mountDb: DatabaseType | null): LinkIndex {
+  if (!mountDb || !tableExists(mountDb, 'doc_mount_file_links')) return buildLinkIndex([]);
+  const links = mountDb
+    .prepare(
+      `SELECT id, fileId, mountPointId, relativePath, fileName, originalFileName, createdAt
+         FROM doc_mount_file_links`,
+    )
+    .all() as LegacyAliasLinkRow[];
+  const index = buildLinkIndex(links);
   logger.debug('Read the mount index\'s links', { context: LOG_CONTEXT, links: links.length, contents: index.byContent.size });
   return index;
 }

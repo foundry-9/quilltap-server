@@ -38,6 +38,7 @@ import { importAvatarTimeline } from './import-avatar-timeline';
 import { importDisguiseTimeline } from './import-disguise-timeline';
 import { importHeldMail } from './import-held-mail';
 import { importWardrobeItemImages, mapWardrobePictureLinks } from './import-wardrobe-images';
+import { repointImportedItemPictures } from './import-item-pictures';
 import { importFiles } from './import-files';
 import {
   importPromptTemplates,
@@ -800,13 +801,15 @@ async function executeImportStrict(
         options,
         repos,
         idMaps,
-        warnings
+        warnings,
+        data.linkMeta ?? []
       );
       imported.documentStores = counts.mountPoints;
       imported.documentStoreFolders = counts.folders;
       imported.documentStoreDocuments = counts.documents;
       imported.documentStoreBlobs = counts.blobs;
       imported.documentStoreProjectLinks = counts.projectLinks;
+      imported.documentStoreLinkMeta = counts.linkMeta;
     }
 
     // 7c-ii. Chat documents (Document Mode pane state). After the document
@@ -967,18 +970,21 @@ async function executeImportStrict(
     //    `idMaps.storedFiles` entries this step adds (refactor 4.17 Phase 5). A `files` bundle
     //    written before 4.17 also carries `folders`, rows of the legacy
     //    folders table (since dropped): ignored.
-    if (data.files && data.files.length > 0) {
+    if ((data.files && data.files.length > 0) || (data.libraryFiles && data.libraryFiles.length > 0)) {
       if (!data.mountPoints && data.folders && data.folders.length > 0) {
         moduleLogger.debug('Ignoring legacy file-library folders in this bundle', {
           count: data.folders.length,
         });
       }
+      // A 4.18 bundle's `library_file` records and an older bundle's `file`
+      // records, through one path (refactor 4.17 Phase 10).
       const counts = await importFiles(
-        data.files,
+        data.files ?? [],
         options,
         repos,
         idMaps,
-        warnings
+        warnings,
+        data.libraryFiles ?? []
       );
       imported.files = counts.files;
       skipped.files = counts.skipped;
@@ -1097,6 +1103,11 @@ async function executeImportStrict(
     if (data.characters && data.characters.length > 0) {
       await importWardrobeItemImages(data.characters, idMaps, warnings);
     }
+
+    // Item pictures (Inventory, Atlas, Disguises, Wardrobe) filed in the
+    // stores this import wrote: each `imageFileId` follows its picture to the
+    // link it landed at (`idMaps.storedFiles`).
+    await repointImportedItemPictures(idMaps, warnings);
 
     // Store names: an imported vault arrives as "… (2)" when its name was
     // taken; name each live vault after its character and retire any vault

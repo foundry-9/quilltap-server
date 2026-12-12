@@ -20,7 +20,7 @@ Each export contains exactly one kind of thing. The list in the dialog is:
 - **Connection Profiles**, **Image Profiles** and **Embedding Profiles**: API keys are never included.
 - **Tags**, **Projects** and **Groups**.
 - **Document Stores**: your Scriptorium stores, with their contents.
-- **Files & Folders**: the general file library, with the files themselves.
+- **Files**: the files Quilltap keeps for you, with the files themselves and their details: uploads and chat attachments, generated pictures, project files and story backgrounds. Each file keeps its caption, its tags, how it was made (for a generated picture, the prompt and model) and which chats and characters it belongs to.
 - **Provider Models**: the catalogue of models. This is useful only for an instance that cannot reach the provider to fetch it, since Quilltap rebuilds it whenever you refresh models.
 - **Plugin Settings**: any setting a plugin marks as a password is left out.
 - **Instance Settings**: your instance-wide settings, for moving your setup to another instance. See "Which settings an Instance Settings export carries" below.
@@ -34,6 +34,8 @@ Each export contains exactly one kind of thing. The list in the dialog is:
 5. For characters and chats, an options step appears. The box **Include associated memories** is unticked by default, so tick it if you want the memories. It shows how many memories will be included. For characters it also shows how many vaults, documents and photographs will be packed and an estimated size.
 6. Click **Export**. The dialog shows **Exporting...** and may take several minutes for large exports.
 7. Your browser downloads a file named like `quilltap-characters-2026-11-29.qtap` and the dialog closes.
+
+If Quilltap cannot read your files or their details while it exports (for example, the document-store database is unavailable), the export stops with an error instead of giving you a file with pieces missing. Try again once the problem is fixed.
 
 ## What does not travel in an export
 
@@ -84,7 +86,9 @@ If an earlier version of Quilltap left you with two default profiles of the same
 - **Plugin settings never switch a plugin on.** Imported plugin settings are merged into what the plugin already has here. If the file has a plugin switched off, the import switches it off here too, but it never switches a plugin on.
 - **A tool plugin whose settings change is switched off.** A tool plugin gives models a tool they can call, such as the curl tool or the MCP connector. When an import changes the settings of a tool plugin, or of a plugin that is not installed here, Quilltap switches that plugin off. The **Warnings** on the **Import Complete** screen name it: its settings were imported and it is switched off. Open **Settings**, then the **Plugins** card, check the plugin's **Settings**, and switch it on when you are happy with them. If the import leaves a tool plugin's settings exactly as they were, the plugin is not switched off. See [Plugins](plugins.md).
 - **Instance settings overwrite on purpose.** That is the point of "move my setup". The settings in the file replace the same settings here, whatever conflict strategy you choose. See the next two sections for which settings are in the file and how their profile choices are matched.
-- **Files are re-filed.** File contents come across in full but receive new storage locations here. Attachments that refer to characters or chats not present on this instance are unhooked, and the warnings say how many.
+- **Files are re-filed.** File contents come across in full but receive new storage locations here. A file from a project goes into that project's document store, in the same folder, when the project is imported too or is already here. If the project is not here, the file goes into the Quilltap Uploads store, in its `imported` folder, and the warnings say so. Every other file goes into the Quilltap Uploads store, in its `imported` folder. A file keeps the name it had, including a name you changed. Each file keeps its caption, tags and how it was made. Links from a file to characters or chats not present on this instance are removed, and the warnings say how many. When a file in an export made by Quilltap 4.18 or later is already here (you are importing your own export back), **Overwrite existing entities** keeps the file's contents and takes its details and caption from the import.
+- **Item pictures follow their files.** A wardrobe, inventory, Atlas or disguise item in an imported character or document store shows the same picture it had in the export, even when the picture's file was given a new identity here.
+- **Exports made before Quilltap 4.18 still import.** Older **Files** exports, and older character exports with wardrobe pictures, are read the same way, and their files come in with all their details.
 - **Pictures in older exports are re-pointed.** An export made before Quilltap 4.17 refers to pictures and attachments by an older kind of file id. When a file the export carries is imported, every portrait, chat attachment, story background and wardrobe picture in the same import that used it is updated to the imported copy. A character portrait that names a file the export does not carry, and that does not exist on this instance, is cleared, and the warnings name it.
 
 ## Which settings an Instance Settings export carries

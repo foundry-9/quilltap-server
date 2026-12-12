@@ -35,6 +35,8 @@ export interface WriteLibraryFileBytesInput extends LinkMetaWrite {
   folderPath?: string | null;
   /** Quilltap Uploads subfolder for a project-less file. */
   subfolder: UserUploadsSubfolder;
+  /** The link's caption (an imported or restored file's description). */
+  description?: string;
 }
 
 /** What the bridge actually persisted — the values a `files` row must carry. */
@@ -75,9 +77,17 @@ export async function writeLibraryFileBytes(
         contentType,
         projectId,
         folderPath: input.folderPath || '/',
+        ...(input.description ? { description: input.description } : {}),
         ...metaWrite,
       })
-    : await writeUserUploadToMountStore({ filename, content, contentType, subfolder, ...metaWrite });
+    : await writeUserUploadToMountStore({
+        filename,
+        content,
+        contentType,
+        subfolder,
+        ...(input.description ? { description: input.description } : {}),
+        ...metaWrite,
+      });
 
   return {
     storageKey: written.storageKey,

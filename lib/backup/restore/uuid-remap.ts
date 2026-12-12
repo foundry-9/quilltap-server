@@ -184,7 +184,7 @@ function buildWardrobeItemIdRemap(
  * a link id (from 4.17 on) or, in a backup from before then, a `files.id`.
  * Either is issued a new id in new-account mode, and the pointer follows it;
  * a `files.id` is then re-addressed to its link at the end of the restore
- * (`settleRestoredFileReferences`).
+ * (`foldLegacyFileRows` and `applyRestoredFileFold`).
  */
 function storedFilePointerIds(original: BackupData): Set<string> {
   return new Set([

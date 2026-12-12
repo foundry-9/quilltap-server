@@ -69,6 +69,9 @@ interface UploadFileParams extends LinkMetaWrite {
 
   /** Optional folder path within the project's store */
   folderPath?: string;
+
+  /** The link's caption, when the caller has one */
+  description?: string;
 }
 
 /**
@@ -227,6 +230,7 @@ class FileStorageManager {
         content,
         contentType,
         folderPath,
+        ...(params.description ? { description: params.description } : {}),
         // The link's meta crosses with the bytes (over host-RPC in the job
         // child) and is written in the parent with the link.
         ...linkMetaWriteOf(params),

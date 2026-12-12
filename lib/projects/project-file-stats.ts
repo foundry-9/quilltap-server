@@ -49,9 +49,13 @@ type Repos = Pick<
 /**
  * The project's own store, enabled or not and whatever backs it: its official
  * store, else the store an upload to it would go to. Null when it has none or
- * the lookup fails (logged; the rows still count).
+ * the lookup fails (logged; the rows still count). The `files` export asks it
+ * too, to say which project a stored file was filed for.
  */
-async function projectOwnStoreId(projectId: string, repos: Repos): Promise<string | null> {
+export async function projectOwnStoreId(
+  projectId: string,
+  repos: Pick<RepositoryContainer, 'characters' | 'projects' | 'groups' | 'docMountPoints'>,
+): Promise<string | null> {
   try {
     const official = await resolveProjectStore(projectId, { requireEnabled: false, context: 'project-file-stats' }, repos)
     if (official.store) return official.store.id

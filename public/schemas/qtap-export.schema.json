@@ -26,11 +26,12 @@
               "folders": { "type": "array", "items": { "$ref": "#/$defs/ExportedDocumentStoreFolder" } },
               "documents": { "type": "array", "items": { "$ref": "#/$defs/ExportedDocumentStoreDocument" } },
               "blobs": { "type": "array", "items": { "$ref": "#/$defs/ExportedDocumentStoreBlob" } },
+              "linkMeta": { "type": "array", "items": { "$ref": "#/$defs/ExportedDocumentStoreLinkMeta" } },
               "wardrobeWear": { "type": "array", "items": { "$ref": "#/$defs/WardrobeWear" } },
               "heldMail": { "type": "array", "items": { "$ref": "#/$defs/HeldMail" } }
             },
             "additionalProperties": false,
-            "description": "From 4.8 a characters export carries each character's vault as well: its mount point, folders, documents and blobs appear here exactly as they would in a document-stores export. That is what makes avatars, photographs and correspondence survive a cross-instance import. Project links never appear — a character vault has none."
+            "description": "From 4.8 a characters export carries each character's vault as well: its mount point, folders, documents and blobs appear here exactly as they would in a document-stores export. That is what makes avatars, photographs and correspondence survive a cross-instance import. Project links never appear — a character vault has none. From 4.18 the vault's links carry their meta (linkMeta), and wardrobe items no longer carry _imageFiles."
           }
         }
       }
@@ -184,6 +185,7 @@
               "documents": { "type": "array", "items": { "$ref": "#/$defs/ExportedDocumentStoreDocument" } },
               "blobs": { "type": "array", "items": { "$ref": "#/$defs/ExportedDocumentStoreBlob" } },
               "projectLinks": { "type": "array", "items": { "$ref": "#/$defs/ExportedProjectDocMountLink" } },
+              "linkMeta": { "type": "array", "items": { "$ref": "#/$defs/ExportedDocumentStoreLinkMeta" } },
               "wardrobeWear": { "type": "array", "items": { "$ref": "#/$defs/WardrobeWear" } },
               "heldMail": { "type": "array", "items": { "$ref": "#/$defs/HeldMail" } }
             },
@@ -215,9 +217,10 @@
       "then": {
         "properties": {
           "data": {
-            "required": ["files"],
+            "anyOf": [{ "required": ["libraryFiles"] }, { "required": ["files"] }],
             "properties": {
-              "files": { "type": "array", "items": { "$ref": "#/$defs/ExportedFile" } },
+              "libraryFiles": { "type": "array", "items": { "$ref": "#/$defs/ExportedLibraryFile" }, "description": "The stored files, 4.18 on: one per document-store link with meta, keyed by link id." },
+              "files": { "type": "array", "items": { "$ref": "#/$defs/ExportedFile" }, "description": "Pre-4.18, import-only: files rows, as files exports carried them before 4.18. The importer reads them through the same path as libraryFiles." },
               "folders": { "type": "array", "items": { "$ref": "#/$defs/ExportedFolder" }, "description": "Written by files exports before 4.17 only (rows of the legacy folders table, since dropped). Import-only: the importer ignores it." }
             },
             "additionalProperties": false
@@ -388,7 +391,8 @@
         "disguiseTimeline": { "type": "integer", "minimum": 0 },
         "wardrobeWear": { "type": "integer", "minimum": 0 },
         "heldMail": { "type": "integer", "minimum": 0 },
-        "files": { "type": "integer", "minimum": 0 },
+        "files": { "type": "integer", "minimum": 0, "description": "Stored files in a files export: libraryFiles from 4.18, files rows before." },
+        "documentStoreLinkMeta": { "type": "integer", "minimum": 0, "description": "Link meta records beside the documents and blobs of a document-stores or characters export (4.18 on)." },
         "folders": { "type": "integer", "minimum": 0, "description": "Written before 4.17 only: the count of legacy file-library folder rows. No longer written." },
         "promptTemplates": { "type": "integer", "minimum": 0 },
         "providerModels": { "type": "integer", "minimum": 0 },
@@ -1725,11 +1729,11 @@
             { "$ref": "#/$defs/UUID" },
             { "type": "null" }
           ],
-          "description": "The item's current picture: the id of one of its own image files (see _imageFiles). Null or absent means no picture. The importer re-mints the file rows and points this at the item's own copy, or nulls it when the picture did not come along."
+          "description": "The item's current picture: from 4.17 the document-store link id of one of its pictures in the vault (Wardrobe/images/<itemId>/), before 4.17 the id of one of its own image files (see _imageFiles). Null or absent means no picture. The importer points this at the link it wrote for that picture, or nulls it when the picture did not come along."
         },
         "_imageFiles": {
           "type": "array",
-          "description": "Character-owned items only: metadata of the item's pictures (the item's image file history). The bytes are not here — they ride in the character's vault as blobs at Wardrobe/images/<itemId>/<originalFilename>.",
+          "description": "Pre-4.18, import-only. Character-owned items only: the files rows of the item's pictures (the item's image file history). The bytes are not here — they ride in the character's vault as blobs at Wardrobe/images/<itemId>/<originalFilename>. From 4.18 the vault's links carry their meta instead (ExportedDocumentStoreLinkMeta), and this is not written; the importer gives each picture's imported link the meta a row here describes.",
           "items": {
             "type": "object",
             "required": ["id", "originalFilename", "mimeType", "size", "source", "createdAt"],
@@ -1995,6 +1999,84 @@
       }
     },
 
+    "ExportedLinkMeta": {
+      "type": "object",
+      "description": "What a stored file's document-store link knows beside its bytes (doc_mount_link_meta, 4.18 on): what a files row held before. Tags are tag ids; the timestamps are the meta row's own.",
+      "required": ["category", "source", "tags", "createdAt", "updatedAt"],
+      "additionalProperties": false,
+      "properties": {
+        "category": { "enum": ["IMAGE", "DOCUMENT", "AVATAR", "ATTACHMENT", "EXPORT"] },
+        "source": { "enum": ["UPLOADED", "GENERATED", "IMPORTED", "SYSTEM"] },
+        "width": { "type": ["number", "null"], "description": "Pixels, measured from the stored bytes." },
+        "height": { "type": ["number", "null"] },
+        "generationPrompt": { "type": ["string", "null"] },
+        "generationModel": { "type": ["string", "null"] },
+        "generationRevisedPrompt": { "type": ["string", "null"] },
+        "generationKey": {
+          "type": ["string", "null"],
+          "description": "Avatar configuration cache key. Travels as-is and is inert on another instance until the same image-profile id derives it again (see ExportedFile.generationKey)."
+        },
+        "generationModeration": {
+          "type": ["string", "null"],
+          "enum": ["moderated", "uncensored-profile", "uncensored-routed", "uncensored-failover", null]
+        },
+        "tags": { "type": "array", "items": { "$ref": "#/$defs/UUID" } },
+        "createdAt": { "$ref": "#/$defs/Timestamp" },
+        "updatedAt": { "$ref": "#/$defs/Timestamp" }
+      }
+    },
+
+    "ExportedDocumentStoreLinkMeta": {
+      "type": "object",
+      "description": "The meta of one document or blob a document-stores or characters export carries (4.18 on). In the streaming format it follows that link's doc_mount_document record, or its doc_mount_blob record and chunks. A link with no meta has none. The importer writes it on the link it wrote for that document or blob; tags follow the import's tag map and subjects its id maps, an unknown subject being kept (a wardrobe, Inventory, Atlas or disguise item keeps its id across an import).",
+      "required": ["mountPointId", "linkId", "meta", "subjects"],
+      "additionalProperties": false,
+      "properties": {
+        "mountPointId": { "$ref": "#/$defs/UUID" },
+        "linkId": { "allOf": [{ "$ref": "#/$defs/UUID" }], "description": "The linkId the document or blob record carries." },
+        "meta": { "$ref": "#/$defs/ExportedLinkMeta" },
+        "subjects": { "type": "array", "items": { "$ref": "#/$defs/UUID" }, "description": "The ids the file is for: chats, messages, characters, items (what files.linkedTo held)." }
+      }
+    },
+
+    "ExportedLibraryFile": {
+      "type": "object",
+      "description": "A stored file in a files export (4.18 on): a document-store link with meta, wherever it sat (Quilltap Uploads, a project's store, Lantern Backgrounds, a vault). `id` is the link id, which the bundle's references (attachments, avatars) name. The importer files it in the mapped project's store when projectId names a project, else in Quilltap Uploads under imported/, writes its meta, subjects and caption beside the new link, and maps `id` to that link. Backups and character-archive bundles are never exported.",
+      "required": ["id", "fileName", "mimeType", "fileType", "sha256", "size", "description", "folder", "storeKind", "projectId", "meta", "subjects", "createdAt", "updatedAt"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "allOf": [{ "$ref": "#/$defs/UUID" }], "description": "The link id on the exporting instance." },
+        "fileName": { "type": "string", "minLength": 1, "description": "The file's name in its store, after any transcode rename." },
+        "originalFileName": { "type": ["string", "null"], "description": "The name it was uploaded or generated under; the importer writes it under this name when present." },
+        "mimeType": { "type": "string", "description": "MIME type of the stored bytes." },
+        "originalMimeType": { "type": ["string", "null"] },
+        "fileType": { "enum": ["pdf", "docx", "markdown", "txt", "json", "jsonl", "blob"] },
+        "sha256": { "type": "string", "minLength": 64, "maxLength": 64, "description": "SHA-256 of the stored bytes." },
+        "size": { "type": "integer", "minimum": 0 },
+        "description": { "type": "string", "description": "The caption: the link's description, or (while files rows are still written) that of the row behind the link when the link has none." },
+        "folder": { "type": "string", "description": "The folder inside its store, '' at the root, no leading or trailing slash." },
+        "storeKind": { "enum": ["uploads", "lantern-backgrounds", "general", "project", "character-vault", "store"], "description": "Provenance: which kind of store held it." },
+        "projectId": { "anyOf": [{ "$ref": "#/$defs/UUID" }, { "type": "null" }], "description": "The project whose own store held it." },
+        "meta": { "$ref": "#/$defs/ExportedLinkMeta" },
+        "subjects": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/UUID" },
+          "description": "The ids the file is for (what files.linkedTo held). On import each is remapped where the import knows it, kept where it already names something on the receiving instance, and dropped otherwise."
+        },
+        "dataBase64": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "description": "Raw bytes. Absent when `_bytesMissing` is true. In the streaming NDJSON format these arrive as file_blob / file_blob_chunk records whose fileId is this record's id."
+        },
+        "_bytesMissing": {
+          "type": "boolean",
+          "description": "The bytes could not be read at export time; the importer skips the file."
+        },
+        "createdAt": { "$ref": "#/$defs/Timestamp" },
+        "updatedAt": { "$ref": "#/$defs/Timestamp" }
+      }
+    },
+
     "ExportedFolder": {
       "type": "object",
       "description": "Pre-4.17, import-only: a row of the legacy file-library folders table, which files exports carried before the table was dropped in 4.17. Nothing writes it now, and the importer ignores it; a file's folder travels as its own folderPath.",
@@ -2017,7 +2099,7 @@
 
     "ExportedFile": {
       "type": "object",
-      "description": "A general-library file: metadata plus base64 bytes. `userId` and `storageKey` never travel — a storage key names a location inside the exporting instance's own storage (commonly 'mount-blob:<mountPointId>:<blobId>'). It rides as `_sourceStorageKey` provenance and the importer discards it, recording whatever key its own upload bridge returns. `mountLinkId` (the document-store link a row owns on the exporting instance) is not exported either; the importer records the link its own write created. Backup files (category 'BACKUP' or folderPath '/backups') and character-archive bundles (category 'ARCHIVE' or folderPath '/archives') are never exported — both are `.qtap` archives in their own right and do not nest inside another export.",
+      "description": "Pre-4.18, import-only: a general-library file as a files export carried it before 4.18 (a files row's metadata plus base64 bytes); 4.18 writes ExportedLibraryFile instead, and the importer reads both through one path, mapping this record's id (a files.id) to the link it writes so a pre-4.18 bundle's attachments and avatars arrive as link ids. `userId` and `storageKey` never travel — a storage key names a location inside the exporting instance's own storage (commonly 'mount-blob:<mountPointId>:<blobId>'). It rides as `_sourceStorageKey` provenance and the importer discards it, recording whatever key its own upload bridge returns. `mountLinkId` (the document-store link a row owns on the exporting instance) is not exported either; the importer records the link its own write created. Backup files (category 'BACKUP' or folderPath '/backups') and character-archive bundles (category 'ARCHIVE' or folderPath '/archives') are never exported — both are `.qtap` archives in their own right and do not nest inside another export.",
       "required": ["id", "sha256", "originalFilename", "mimeType", "size", "source", "category"],
       "additionalProperties": true,
       "properties": {

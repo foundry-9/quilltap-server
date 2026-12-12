@@ -1,20 +1,24 @@
 /**
  * @jest-environment node
  *
- * Restore's `storedFiles` map (`settleRestoredFileReferences`, refactor 4.17
- * file identity spec §5.9, Phase 5) against real SQLite: a main database and a
- * mount index, as a restore leaves them.
+ * Restore's `storedFiles` map (refactor 4.17 file identity spec §5.9, Phases
+ * 5 and 10) against real SQLite: a main database and a mount index, as a
+ * restore leaves them. The map is folded from the backup's own rows, links,
+ * blobs and aliases before anything is written (`foldLegacyFileRows`), and
+ * applied once every row is in (`applyRestoredFileFold`); here the "backup"
+ * is what each test seeds, read back as the fold's input.
  *
  * A backup made before the Phase 4 reference rewrite holds `files.id`s where
  * references now hold link ids, and carries no aliases. Restored after the
  * migration has run here, nothing else would re-address them, and from
- * Phase 5 a stored reference that is a `files.id` names nothing. The step maps
- * each restored row to its link by the migration's rule, records the alias
- * under the id the backup's text quotes, and rewrites every holder, so the
- * attachments and avatars end as link ids that resolve.
+ * Phase 5 a stored reference that is a `files.id` names nothing. The fold maps
+ * each carried row to its link by the migration's rule, the apply step records
+ * the alias under the id the backup's text quotes and rewrites every holder,
+ * so the attachments and avatars end as link ids that resolve.
  *
  * Guards:
- *   - lib/backup/restore/stored-file-map.ts
+ *   - lib/backup/restore/legacy-migrations.ts (`foldLegacyFileRows`)
+ *   - lib/backup/restore/stored-file-map.ts (`applyRestoredFileFold`)
  *   - lib/files/legacy-row-aliases.ts (shared with the migration)
  */
 
@@ -47,7 +51,8 @@ jest.mock('@/lib/startup/settle-legacy-file-references', () => ({
 // real binding by absolute path (TESTING_GUIDE.md).
 jest.mock('better-sqlite3', () => require(require('path').join(process.cwd(), 'node_modules', 'better-sqlite3')));
 
-import { settleRestoredFileReferences } from '@/lib/backup/restore/stored-file-map';
+import { applyRestoredFileFold, type ReplayedFileRow } from '@/lib/backup/restore/stored-file-map';
+import { foldLegacyFileRows } from '@/lib/backup/restore/legacy-migrations';
 import { getRepositories } from '@/lib/repositories/factory';
 import { rewriteStoreHeldReferences } from '@/lib/startup/settle-legacy-file-references';
 import { linkIdsForFileRows, resolveStoredFile } from '@/lib/files/stored-file-ref';
@@ -156,6 +161,54 @@ const tableAliases = () =>
 
 const value = (sql: string, ...params: unknown[]) => (mainDb.prepare(sql).get(...params) as Record<string, unknown>);
 
+const parseIds = (v: unknown): string[] => (typeof v === 'string' ? JSON.parse(v) : Array.isArray(v) ? v : []);
+
+/**
+ * The fold over what a test seeded, read as the backup carried it: each
+ * listed row (its id here and in the backup), carried when the backup carries
+ * its blob, against every seeded link and blob.
+ */
+function foldSeeded(
+  rows: ReadonlyArray<{ id: string; archivedId: string }>,
+  carriedAliases: ReadonlyArray<{ legacyFileId: string; linkId: string; matchedBy: 'recorded' | 'inferred' }> = [],
+  linkIdsWithMeta: string[] = [],
+) {
+  const fileRows = mainDb.prepare('SELECT * FROM files').all() as Array<Record<string, unknown>>;
+  const blobs = mountDb.prepare('SELECT id, fileId FROM doc_mount_blobs').all() as Array<{ id: string; fileId: string }>;
+  const blobIds = new Set(blobs.map((b) => b.id));
+  return foldLegacyFileRows({
+    rows: rows.map(({ id, archivedId }) => {
+      const raw = fileRows.find((f) => f.id === id) as Record<string, unknown>;
+      const storageKey = String(raw.storageKey ?? '');
+      return {
+        row: {
+          ...raw,
+          source: (raw.source as string) ?? 'UPLOADED',
+          tags: parseIds(raw.tags),
+          linkedTo: parseIds(raw.linkedTo),
+          updatedAt: (raw.updatedAt as string) ?? (raw.createdAt as string),
+        } as never,
+        archivedId,
+        carriedStorageKey: blobIds.has(storageKey.split(':')[2] ?? '') ? storageKey : null,
+      };
+    }),
+    links: mountDb.prepare('SELECT * FROM doc_mount_file_links').all() as never,
+    blobs,
+    aliases: carriedAliases,
+    linkIdsWithMeta,
+  });
+}
+
+/** Fold what was seeded, then apply it, as a restore does at 22p. */
+async function settle(
+  rows: ReadonlyArray<{ id: string; archivedId: string }>,
+  carriedAliases: ReadonlyArray<{ legacyFileId: string; linkId: string; matchedBy: 'recorded' | 'inferred' }> = [],
+  replayed: ReplayedFileRow[] = [],
+) {
+  const fold = foldSeeded(rows, carriedAliases);
+  return { fold, result: await applyRestoredFileFold(fold, replayed) };
+}
+
 beforeEach(() => {
   jest.clearAllMocks();
   mainDb = makeMainDb();
@@ -212,14 +265,17 @@ const RESTORED_ROWS = [
   { id: 'file-gone', archivedId: 'file-gone' },
 ];
 
-describe('settleRestoredFileReferences — a replace restore of a backup made before Phase 4', () => {
+describe('the file fold, applied — a replace restore of a backup made before Phase 4', () => {
   it('leaves link ids that resolve in every holder, and an alias for each mapped row', async () => {
     seedPreCutoverBackup();
     const addAliases = installRepos();
 
-    const result = await settleRestoredFileReferences(RESTORED_ROWS);
+    const { fold, result } = await settle(RESTORED_ROWS);
 
-    expect(result).toMatchObject({ mapped: 2, viaCarriedAlias: 0, unmapped: 1, aliasesWritten: 2, warnings: [] });
+    // The row whose blob the backup does not carry is left to the replay.
+    expect(fold.result).toMatchObject({ rows: 3, mapped: 2, viaCarriedAlias: 0, replay: 1, unmatched: 0 });
+    expect(fold.replay).toEqual(new Set(['file-gone']));
+    expect(result).toMatchObject({ mapped: 2, replayed: 0, aliasesWritten: 2, warnings: [] });
 
     // Avatars.
     expect(value('SELECT defaultImageId FROM characters').defaultImageId).toBe('link-portrait');
@@ -261,24 +317,25 @@ describe('settleRestoredFileReferences — a replace restore of a backup made be
   it('changes nothing on a second run', async () => {
     seedPreCutoverBackup();
     installRepos();
-    await settleRestoredFileReferences(RESTORED_ROWS);
+    await settle(RESTORED_ROWS);
     const before = mainDb.prepare('SELECT attachments, pendingExternalAttachments FROM chat_messages').get();
 
-    const again = await settleRestoredFileReferences(RESTORED_ROWS, tableAliases());
+    const again = await settle(RESTORED_ROWS, tableAliases());
 
-    expect(again).toMatchObject({ aliasesWritten: 0, rowsRewritten: 0, viaCarriedAlias: 2 });
+    expect(again.fold.result.viaCarriedAlias).toBe(2);
+    expect(again.result).toMatchObject({ aliasesWritten: 0, rowsRewritten: 0 });
     expect(mainDb.prepare('SELECT attachments, pendingExternalAttachments FROM chat_messages').get()).toEqual(before);
   });
 });
 
-describe('settleRestoredFileReferences — other backups', () => {
+describe('the file fold, applied — other backups', () => {
   it('a new-account restore of a backup made before Phase 4: aliases under the archived and the new row ids, and the rows answer their links', async () => {
     seedContent('content-portrait', [{ id: 'link-new-portrait', path: 'images/ada.webp', createdAt: at(1) }]);
     seedRow('new-file-portrait', { content: 'content-portrait', name: 'ada.webp', createdAt: at(1) });
     mainDb.prepare('INSERT INTO characters VALUES (?, ?, ?)').run('new-char', 'new-file-portrait', '[]');
     const addAliases = installRepos();
 
-    await settleRestoredFileReferences([{ id: 'new-file-portrait', archivedId: 'old-file-portrait' }]);
+    await settle([{ id: 'new-file-portrait', archivedId: 'old-file-portrait' }]);
 
     expect(value('SELECT defaultImageId FROM characters').defaultImageId).toBe('link-new-portrait');
     expect(addAliases).toHaveBeenCalledWith([
@@ -301,9 +358,10 @@ describe('settleRestoredFileReferences — other backups', () => {
     mountDb.prepare(DOC_MOUNT_LINK_ALIASES_INSERT_SQL).run('old-file-portrait', 'link-copy', 'inferred', at(0));
     const addAliases = installRepos();
 
-    const result = await settleRestoredFileReferences([{ id: 'new-file-portrait', archivedId: 'old-file-portrait' }], carried);
+    const { fold, result } = await settle([{ id: 'new-file-portrait', archivedId: 'old-file-portrait' }], carried);
 
-    expect(result).toMatchObject({ viaCarriedAlias: 1, aliasesWritten: 1 });
+    expect(fold.result.viaCarriedAlias).toBe(1);
+    expect(result).toMatchObject({ aliasesWritten: 1 });
     expect(addAliases).toHaveBeenCalledWith([{ legacyFileId: 'new-file-portrait', linkId: 'link-copy', matchedBy: 'inferred' }]);
     expect(value('SELECT defaultImageId FROM characters').defaultImageId).toBe('link-copy');
     const links = await linkIdsForFileRows([{ id: 'new-file-portrait', mountLinkId: null }], rowInHandRepos() as never);
@@ -325,9 +383,21 @@ describe('settleRestoredFileReferences — other backups', () => {
     const carried = [{ legacyFileId: 'file-portrait', linkId: 'link-copy', matchedBy: 'inferred' as const }];
     installRepos();
 
-    const result = await settleRestoredFileReferences([{ id: 'copy-file-portrait', archivedId: 'file-portrait' }], carried);
+    // The backup carries only the copy's link: the fold never sees the instance's.
+    const fold = foldLegacyFileRows({
+      rows: [{
+        row: { id: 'copy-file-portrait', originalFilename: 'ada-copy.webp', category: 'IMAGE', source: 'UPLOADED', tags: [], linkedTo: [], mountLinkId: null, createdAt: at(2), updatedAt: at(2) } as never,
+        archivedId: 'file-portrait',
+        carriedStorageKey: `mount-blob:${UPLOADS}:blob-content-portrait`,
+      }],
+      links: [{ id: 'link-copy', fileId: 'content-portrait', mountPointId: UPLOADS, relativePath: 'images/ada-copy.webp', fileName: 'ada-copy.webp', originalFileName: 'ada-copy.webp', createdAt: at(2) }],
+      blobs: [{ id: 'blob-content-portrait', fileId: 'content-portrait' }],
+      aliases: carried,
+      linkIdsWithMeta: [],
+    });
+    await applyRestoredFileFold(fold, []);
 
-    expect(result.viaCarriedAlias).toBe(1);
+    expect(fold.result.viaCarriedAlias).toBe(1);
     expect(value('SELECT defaultImageId FROM characters WHERE id = ?', 'copy-char').defaultImageId).toBe('link-copy');
     const links = await linkIdsForFileRows([{ id: 'copy-file-portrait', mountLinkId: null }], rowInHandRepos() as never);
     expect(links.get('copy-file-portrait')).toBe('link-copy');
@@ -343,26 +413,103 @@ describe('settleRestoredFileReferences — other backups', () => {
     mainDb.prepare('INSERT INTO chat_messages VALUES (?, ?, ?, ?)').run('msg-1', 'hello', JSON.stringify(['link-portrait']), null);
     const addAliases = installRepos();
 
-    const result = await settleRestoredFileReferences([{ id: 'file-portrait', archivedId: 'file-portrait' }], tableAliases());
+    const { fold, result } = await settle([{ id: 'file-portrait', archivedId: 'file-portrait' }], tableAliases());
 
-    expect(result).toMatchObject({ viaCarriedAlias: 1, aliasesWritten: 0, rowsRewritten: 0 });
+    expect(fold.result.viaCarriedAlias).toBe(1);
+    expect(result).toMatchObject({ aliasesWritten: 0, rowsRewritten: 0 });
     expect(addAliases).toHaveBeenCalledWith([]);
     expect(value('SELECT defaultImageId FROM characters').defaultImageId).toBe('link-portrait');
+  });
+
+  it('maps a replayed row to the link its replay wrote, aliased under the archived id and its id here', async () => {
+    // A disk-keyed row the replay re-ingested into a fresh link (`link-replayed`).
+    seedContent('content-replayed', [{ id: 'link-replayed', path: 'restored/ada.webp', createdAt: at(7) }]);
+    mainDb
+      .prepare('INSERT INTO files (id, originalFilename, storageKey, mountLinkId, createdAt) VALUES (?, ?, ?, ?, ?)')
+      .run('new-file-ada', 'ada.webp', `mount-blob:${UPLOADS}:blob-content-replayed`, 'link-replayed', at(7));
+    // The new-account remap pointed the reference at the row's new id.
+    mainDb.prepare('INSERT INTO characters VALUES (?, ?, ?)').run('new-char', 'new-file-ada', '[]');
+    const addAliases = installRepos();
+    const fold = foldLegacyFileRows({ rows: [], links: [], blobs: [], aliases: [], linkIdsWithMeta: [] });
+
+    const result = await applyRestoredFileFold(fold, [{ id: 'new-file-ada', archivedId: 'old-file-ada', linkId: 'link-replayed' }]);
+
+    expect(result).toMatchObject({ mapped: 1, replayed: 1, aliasesWritten: 2 });
+    expect(addAliases).toHaveBeenCalledWith([
+      { legacyFileId: 'old-file-ada', linkId: 'link-replayed', matchedBy: 'recorded' },
+      { legacyFileId: 'new-file-ada', linkId: 'link-replayed', matchedBy: 'recorded' },
+    ]);
+    // The reference is re-addressed to the replay's link.
+    expect(value('SELECT defaultImageId FROM characters').defaultImageId).toBe('link-replayed');
+  });
+
+  it("a carried link that did not land: its rows are matched again to the links that did, with a warning", async () => {
+    // The backup carried `link-lost` for the portrait, but 22d could not write
+    // it (its path was taken). This instance holds the same content in the
+    // same store at `link-here`.
+    seedContent('content-portrait', [{ id: 'link-here', path: 'images/ada.webp', createdAt: at(1) }]);
+    seedRow('file-portrait', { content: 'content-portrait', name: 'ada.webp', createdAt: at(1), mountLinkId: 'link-lost' });
+    // A row whose content no landed link holds: it keeps its old id.
+    seedRow('file-chart', { content: 'content-chart', name: 'chart.webp', createdAt: at(2), mountLinkId: 'link-chart-lost' });
+    mountDb.prepare('INSERT INTO doc_mount_blobs (id, fileId) VALUES (?, ?)').run('blob-content-chart', 'content-chart');
+    mainDb.prepare('INSERT INTO characters VALUES (?, ?, ?)').run('char-ada', 'file-portrait', '[]');
+    mainDb.prepare('INSERT INTO chats VALUES (?, ?, ?)').run('chat-1', null, 'file-chart');
+    const addAliases = installRepos();
+
+    // The fold saw the backup's links, which name `link-lost` and `link-chart-lost`.
+    const fold = foldLegacyFileRows({
+      rows: [
+        {
+          row: { id: 'file-portrait', originalFilename: 'ada.webp', category: 'IMAGE', source: 'UPLOADED', tags: [], linkedTo: [], mountLinkId: 'link-lost', createdAt: at(1), updatedAt: at(1) } as never,
+          archivedId: 'file-portrait',
+          carriedStorageKey: `mount-blob:${UPLOADS}:blob-content-portrait`,
+        },
+        {
+          row: { id: 'file-chart', originalFilename: 'chart.webp', category: 'IMAGE', source: 'UPLOADED', tags: [], linkedTo: [], mountLinkId: 'link-chart-lost', createdAt: at(2), updatedAt: at(2) } as never,
+          archivedId: 'file-chart',
+          carriedStorageKey: `mount-blob:${UPLOADS}:blob-content-chart`,
+        },
+      ],
+      links: [
+        { id: 'link-lost', fileId: 'content-portrait', mountPointId: UPLOADS, relativePath: 'images/ada.webp', fileName: 'ada.webp', originalFileName: 'ada.webp', createdAt: at(1) },
+        { id: 'link-chart-lost', fileId: 'content-chart', mountPointId: UPLOADS, relativePath: 'charts/chart.webp', fileName: 'chart.webp', originalFileName: 'chart.webp', createdAt: at(2) },
+      ],
+      blobs: [
+        { id: 'blob-content-portrait', fileId: 'content-portrait' },
+        { id: 'blob-content-chart', fileId: 'content-chart' },
+      ],
+      aliases: [],
+      linkIdsWithMeta: [],
+    });
+    expect(fold.storedFiles).toEqual(new Map([['file-portrait', 'link-lost'], ['file-chart', 'link-chart-lost']]));
+
+    const result = await applyRestoredFileFold(fold, []);
+
+    expect(result).toMatchObject({ notLanded: 2, rematched: 1, mapped: 1 });
+    expect(result.warnings).toEqual([
+      '2 restored file(s) matched a stored copy that did not come back; 1 found another copy of the same content, and 1 keep their old id',
+    ]);
+    // The reference names the link that is here, never the one that is not.
+    expect(value('SELECT defaultImageId FROM characters').defaultImageId).toBe('link-here');
+    expect(value('SELECT storyBackgroundImageId FROM chats').storyBackgroundImageId).toBe('file-chart');
+    // No alias names a link that is not here.
+    expect(addAliases).toHaveBeenCalledWith([{ legacyFileId: 'file-portrait', linkId: 'link-here', matchedBy: 'inferred' }]);
   });
 
   it('warns and changes nothing when the mount index is unavailable', async () => {
     seedPreCutoverBackup();
     installRepos();
+    const fold = foldSeeded(RESTORED_ROWS);
     (global as Record<string, unknown>).__testMountDb = undefined;
 
-    const result = await settleRestoredFileReferences(RESTORED_ROWS);
+    const result = await applyRestoredFileFold(fold, []);
 
     expect(result.warnings).toHaveLength(1);
     expect(value('SELECT defaultImageId FROM characters').defaultImageId).toBe('file-portrait');
   });
 });
 
-describe('settleRestoredFileReferences — link meta for a backup made before 4.18 (refactor 4.17 Phase 7)', () => {
+describe('the file fold — link meta for a backup made before 4.18 (refactor 4.17 Phases 7 and 10)', () => {
   const CHAT = '11111111-1111-4111-8111-111111111111';
   const MESSAGE = '22222222-2222-4222-8222-222222222222';
   const CHARACTER = '33333333-3333-4333-8333-333333333333';
@@ -417,13 +564,17 @@ describe('settleRestoredFileReferences — link meta for a backup made before 4.
     (global as Record<string, unknown>).__quilltapMountIndexDatabase = undefined;
   });
 
-  it('writes each mapped row\'s meta and subjects onto the link it maps the row to, and none for a row with no link', async () => {
+  it('plans each mapped row\'s meta and subjects onto the link it maps the row to, and none for a row with no link', async () => {
     seedBackup();
     const metaRepo = installMetaRepo();
 
-    const result = await settleRestoredFileReferences(ROWS);
+    // As restore does at 22d-ter, then 22p.
+    const fold = foldSeeded(ROWS);
+    const written = await metaRepo.addRows(fold.meta, fold.subjects);
+    const result = await applyRestoredFileFold(fold, []);
 
-    expect(result).toMatchObject({ mapped: 2, linkMetaWritten: 2, warnings: [] });
+    expect(result).toMatchObject({ mapped: 2, warnings: [] });
+    expect(written.meta).toBe(2);
     const meta = await metaRepo.findByLinkIds([LINK_PORTRAIT, LINK_MAP, LINK_MAP_KEPT]);
     expect(meta.get(LINK_PORTRAIT)).toMatchObject({
       category: 'IMAGE', source: 'GENERATED', width: 512, height: 768, generationPrompt: 'a portrait',
@@ -435,14 +586,17 @@ describe('settleRestoredFileReferences — link meta for a backup made before 4.
     expect(await metaRepo.findLinksBySubject(MESSAGE)).toEqual([LINK_MAP]);
   });
 
-  it('keeps meta the backup carried (restored before this step)', async () => {
+  it('keeps meta the backup carried (restored before the fold\'s)', async () => {
     seedBackup();
     const metaRepo = installMetaRepo();
     await metaRepo.upsertLinkMeta(LINK_PORTRAIT, { meta: { category: 'AVATAR', source: 'UPLOADED' } });
 
-    const result = await settleRestoredFileReferences(ROWS);
+    const fold = foldSeeded(ROWS, [], [LINK_PORTRAIT]);
+    const written = await metaRepo.addRows(fold.meta, fold.subjects);
 
-    expect(result.linkMetaWritten).toBe(1);
+    expect(fold.result.metaCarried).toBe(1);
+    expect(fold.meta.map((m) => m.linkId)).toEqual([LINK_MAP]);
+    expect(written.meta).toBe(1);
     expect((await metaRepo.findByLinkIds([LINK_PORTRAIT])).get(LINK_PORTRAIT)).toMatchObject({ category: 'AVATAR', source: 'UPLOADED' });
   });
 });

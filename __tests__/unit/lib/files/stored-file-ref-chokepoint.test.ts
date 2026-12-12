@@ -42,11 +42,10 @@ const ROW_READ_RETIREMENT_LIST: Record<string, string> = {
   'lib/images.ts': 'reads a row and its bytes by row id (goes when writers stop writing rows, the rest of Phase 8)',
   'lib/photos/auto-describe-attachment.ts': "describes an upload's row by row id (goes when writers stop writing rows, the rest of Phase 8)",
   'lib/tools/handlers/doc-edit/photo-handlers.ts': 'describe_image re-reads the row it just described (goes when writers stop writing rows, the rest of Phase 8)',
-  'lib/export/quilltap-export-service.ts': 'the files export reads rows by row id (Phase 10)',
-  'lib/import/quilltap-import/execute.ts': 'preserveIds collision check on a bundle row id (Phase 10)',
-  'lib/import/quilltap-import/preview.ts': 'import preview collision check on a bundle row id (Phase 10)',
-  'lib/import/quilltap-import/import-files.ts': 'insert-policy collision check on a bundle row id (Phase 10)',
-  'lib/import/quilltap-import/import-wardrobe-images.ts': 'collision check before keeping a bundle row id (Phase 10)',
+  'lib/import/quilltap-import/execute.ts': "preserveIds collision check on an older bundle's row id (goes when import stops writing rows, the rest of Phase 8)",
+  'lib/import/quilltap-import/preview.ts': "import preview collision check on an older bundle's row id (goes when import stops writing rows, the rest of Phase 8)",
+  'lib/import/quilltap-import/import-files.ts': "insert-policy collision check on an older bundle's file record id (goes when import stops writing rows, the rest of Phase 8)",
+  'lib/import/quilltap-import/import-wardrobe-images.ts': "collision check before keeping an older bundle's _imageFiles row id (goes when import stops writing rows, the rest of Phase 8)",
   'lib/characters/archive-service.ts': 'an archive bundle row (sidecar, Phase 11)',
   'lib/files/delete-stored-file.ts': "deletes the rows an alias ties to the link it deletes, by their own ids, while writers still write rows (the rest of Phase 8; Phase 11)",
 }
@@ -70,7 +69,6 @@ const ROW_OR_RECORDED_LINK_LIST: Record<string, string> = {
   'app/api/v1/files/[id]/actions/thumbnail.ts': 'byte route fallback for bytes outside every store, by row id (Phase 11)',
   'app/api/v1/files/[id]/actions/download.ts': 'byte route fallback for bytes outside every store, by row id (Phase 11)',
   'lib/photos/character-gallery-service.ts': 'saveFileToCharacterGallery: its callers pass a row id',
-  'lib/import/quilltap-import/import-files.ts': "a bundle row's own id, already here (Phase 10)",
 }
 
 /**
