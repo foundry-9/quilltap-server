@@ -219,7 +219,6 @@ export function HelpChatProvider({ children }: { children: ReactNode }) {
 
   const openHelpTopic = useCallback((slug: string) => {
     topicNonceRef.current += 1
-    console.debug('[HelpChat] Opening help topic', { slug, alreadyOpen: isOpen })
     // A closed dialog opens to the Ask launcher as openHelpChat does; an open
     // one keeps its conversation, so nothing typed in it is lost.
     if (!isOpen) setCurrentChatId(null)

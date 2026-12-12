@@ -154,13 +154,6 @@ export const PREFERENCE_VALUE_SCHEMAS = {
   imageDescriptionProfileId: FIELDS.imageDescriptionProfileId,
 } satisfies Record<PreferenceValueKey, z.ZodType>;
 
-/** The value schema of each group preference key. */
-export const PREFERENCE_GROUP_SCHEMAS = {
-  display: DisplaySettingsSchema,
-  composer: ComposerSettingsSchema,
-  pascal: PascalSettingsSchema,
-} satisfies Record<PreferenceGroupKey, z.ZodObject>;
-
 export { InstanceSettingsSchema };
 export type { InstanceSettings };
 export type InstanceSettingsField = keyof InstanceSettings;

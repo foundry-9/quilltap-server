@@ -418,7 +418,7 @@ export function HelpChatDialog() {
                         {char.avatarUrl ? (
                           <img src={char.avatarUrl} alt="" className="w-full h-full object-cover" />
                         ) : (
-                          <span className="flex items-center justify-center w-full h-full text-[10px]">
+                          <span className="flex items-center justify-center w-full h-full qt-text-xs">
                             {char.name[0]}
                           </span>
                         )}

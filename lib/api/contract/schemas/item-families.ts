@@ -66,9 +66,6 @@ export const characterPoolListQuery = z.object({
 /** Describes the project context the Inventory reads for a pool: `?projectId=`, else `?chatId=`'s project. */
 export const projectContextQuery = z.object({ projectId: optionalString(), chatId: optionalString() });
 
-/** Describes the Inventory list at a tier with no pool view: archived items, plus nothing else. */
-export const inventoryListQuery = includeArchivedQuery;
-
 /** Describes what an Inventory item's `DELETE` reads: `?force=true` bakes an archetype's instances first. */
 export const inventoryDeleteQuery = z.object({ force: optionalString() });
 

@@ -148,12 +148,12 @@ export function WorkspaceAddress() {
 
     const traversed = traversedRef.current
     traversedRef.current = null
-    if (traversed && traversed.address === address && Date.now() - traversed.at <= TRAVERSAL_MARK_MAX_AGE_MS) {
-      console.debug('[WorkspaceAddress] Back/Forward: canonicalising, no tab change', { address })
-    } else {
+    // A Back/Forward step only canonicalises the address; it changes no tab.
+    const isTraversal =
+      traversed !== null && traversed.address === address && Date.now() - traversed.at <= TRAVERSAL_MARK_MAX_AGE_MS
+    if (!isTraversal) {
       const intent = parseWorkspaceIntent(new URLSearchParams(window.location.search))
       if (intent) {
-        console.debug('[WorkspaceAddress] Applying intent', { kind: intent.kind })
         applyIntent(intent, stateRef.current.tabs, openTab, openNewChat)
       }
     }
@@ -183,7 +183,6 @@ export function WorkspaceAddress() {
     lastWrittenRef.current = address
     seenRef.current = null
     if (address === current) return
-    console.debug('[WorkspaceAddress] Writing address', { address })
     window.history.replaceState(null, '', address)
   }, [hydrated, state, canonTick])
 

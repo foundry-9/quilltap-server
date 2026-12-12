@@ -29,7 +29,6 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFil
 import { builtinModules } from 'node:module';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import * as esbuild from 'esbuild';
-import ts from 'typescript';
 import { HOST_PROVIDED_MODULES, isHostProvidedModule } from '../../packages/plugin-sdk/src/contract/host-provided';
 import { stampManifest } from '../../packages/plugin-sdk/src/contract/version';
 
@@ -182,11 +181,6 @@ export function stampManifestText(manifestText: string, version: string): string
   const parsed = JSON.parse(manifestText) as Record<string, unknown>;
   parsed.version = version;
   return `${JSON.stringify(stampManifest(parsed), null, 2)}\n`;
-}
-
-/** Every module specifier a TypeScript source names (imports, exports, `require`, `import()`), type-only ones included. */
-export function importedSpecifiers(sourceText: string): string[] {
-  return ts.preProcessFile(sourceText, true, true).importedFiles.map((file) => file.fileName);
 }
 
 /** Type-checks every bundled plugin at once. Throws with tsc's output on any error. */

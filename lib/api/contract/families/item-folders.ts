@@ -35,8 +35,6 @@ export const TIER_TRANSFER_OPS = {
   'copy-to-tier': write('Copy an item to another tier\'s store'),
 } as const satisfies ActionSet<'move-to-tier' | 'copy-to-tier'>;
 
-export type TierTransferAction = keyof typeof TIER_TRANSFER_OPS;
-
 /**
  * The extra action names one tier's collection route adds to its family's
  * table (each family describes the extras it knows), and whether the route is

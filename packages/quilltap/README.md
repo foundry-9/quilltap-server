@@ -168,7 +168,7 @@ A server 5xx is `SERVER_ERROR` (1). One exception: `quilltap start` exits with t
 
 What a few commands return when they fail: `db integrity`, `memories validate` and `themes validate` exit 8 with their report in `error.details`, and so do `themes install`/`export` when the bundle fails validation; `stores sync` (1 or 7), `db backup` (1) and `file-verify` (1) also carry their report in `error.details`. `themes update` and `themes registry refresh` exit 1 when any theme or registry failed. `dev memory-diff` exits 1 when the server's extraction stops with a fatal error. `migrations run` without `--dry-run` exits 2 (`UNKNOWN_COMMAND`, pointing at `migrations pending`). Semantic search's embedding errors, a binary `stores read` to a terminal and a corrupt lock file exit 1. A guarded command without `--write` exits 2 (`WRITE_REQUIRED`), and any write under `--read-only` exits 2 (`READ_ONLY`); see [Effect classes and the `--write` guard](#effect-classes-and-the---write-guard).
 
-**Lists.** `db find`, `db chats`, `db logs`, `db memories`, `characters status`, `stores find`, `memories ls`, `memories find` and `memories grep` are lists. They take `--limit <n>` (default 50), `--offset <n>` and `--all`, and their envelope carries `page`: `{ limit, offset, returned, total, more, next }`. `next` is `{ "offset": N }` when `more` is true, else null; `total` is null where counting would cost a second full query (`memories grep`). `--limit 0` returns no rows and still counts them; its page has `more: false` and `next: null`, so a script that follows `next` stops. In text mode a list with more rows adds one line on stderr saying how to get the next page. Other commands keep their own bounds (`stores grep --max`, `stores tree --max-nodes`, `logs --tail`, `memories grep --semantic --top`).
+**Lists.** `db find`, `db chats`, `db logs`, `db memories`, `characters status`, `stores find`, `memories ls`, `memories find`, `memories grep` and `plugins ls` are lists. They take `--limit <n>` (default 50), `--offset <n>` and `--all`, and their envelope carries `page`: `{ limit, offset, returned, total, more, next }`. `next` is `{ "offset": N }` when `more` is true, else null; `total` is null where counting would cost a second full query (`memories grep`). `--limit 0` returns no rows and still counts them; its page has `more: false` and `next: null`, so a script that follows `next` stops. In text mode a list with more rows adds one line on stderr saying how to get the next page. Other commands keep their own bounds (`stores grep --max`, `stores tree --max-nodes`, `logs --tail`, `memories grep --semantic --top`).
 
 **Long text and BLOBs.** In a list's JSON, a string over 2,000 characters is cut to 2,000 with `… [+N chars]` appended, and one `TRUNCATED_TEXT` warning counts the cut fields. Table cells are cut at 120 characters. `--full` lifts both. A single record (`db message`, `db log`, `memories show`, `stores read`) is never cut. A BLOB (an embedding, an image) prints as `{ "blob": { "bytes": 5287 } }` in JSON and `<blob 5287 bytes>` in a table; `--blobs base64` or `--blobs hex` adds the bytes, uncut. Compressed text columns are decoded first, as before.
 
@@ -332,12 +332,13 @@ quilltap db find chat "Sunday Coffee"
 quilltap db find project "Lighthouse"
 
 quilltap db messages --chat <id|title> --last 50 --full
+quilltap db messages --chat <id|title> --from <participantId> --type <type>  # One participant, one message type
 quilltap db logs --chat <id|title>          # LLM logs for a chat
 quilltap db logs --message <id>             # LLM logs for a single message
 quilltap db logs --character Lorian         # LLM logs by character
 quilltap db logs --tail 20                  # Recent LLM logs
 
-quilltap db message <id>                    # Full content of one message
+quilltap db message <id> [--rendered]       # Full content of one message (--rendered adds the rendered HTML)
 quilltap db log <id> [--field request|response|both]
 quilltap db memories --character Lorian [--about Riya] [--source AUTO] [--tier hot|cold]
 quilltap characters status               # Per-character vault readiness (--id, --diverged, --blocked)
@@ -803,7 +804,7 @@ quilltap themes registry keygen [--output <dir>]     # Generate an Ed25519 keypa
 quilltap themes registry sign <dir> --key <private>  # Sign a registry directory
 ```
 
-Every themes command takes `--json`. `validate` exits 8 when the bundle has problems (the report is then `error.details`), and so do `install` and `export` when the bundle fails validation; an unknown theme exits 3; `create` over an existing directory exits 7, as does `registry add` with a name already taken. `update` and `registry refresh` exit 1 when any theme or registry failed.
+The themes verbs that change files (`install`, `uninstall`, `export`, `create`, `update`, `registry add` / `remove` / `keygen` / `sign`) need no `--write`; they accept it for scripts, and `--read-only` refuses them. Every themes command takes `--json`. `validate` exits 8 when the bundle has problems (the report is then `error.details`), and so do `install` and `export` when the bundle fails validation; an unknown theme exits 3; `create` over an existing directory exits 7, as does `registry add` with a name already taken. `update` and `registry refresh` exit 1 when any theme or registry failed.
 
 Bundles are checked by the same theme engine the app uses, so `validate` reports exactly what an install would: schema errors in `theme.json` and `tokens.json`, and warnings from the hook lint with the file and line. Only version 2 bundles are accepted — `validate`, `install`, `update` and `export` all refuse one made for an earlier Quilltap. Archives containing symbolic links or paths that leave the bundle are refused.
 

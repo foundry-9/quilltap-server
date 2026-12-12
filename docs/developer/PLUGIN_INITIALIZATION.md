@@ -139,7 +139,7 @@ Startup checks for newer versions and notifies, and never installs by itself. `l
 
 ## Using the registries
 
-Callers go through the registries, never a plugin module: `createLLMProvider`, `createImageProvider`, `getProviderMetadata`, `getConfigRequirements`, `getProvidersByCapability` and the rest from `lib/plugins/provider-registry.ts` (re-exported by `lib/plugins/index.ts`); `toolRegistry`, `searchProviderRegistry`, `moderationProviderRegistry` and `systemPromptRegistry` for the others. A provider with `requiresApiKey: false` is called with `''` as its key.
+Callers go through the registries, never a plugin module: `createLLMProvider`, `createImageProvider`, `getProviderMetadata`, `getConfigRequirements`, `getProvidersByCapability` and the rest from `lib/plugins/provider-registry.ts`; `toolRegistry`, `searchProviderRegistry`, `moderationProviderRegistry` and `systemPromptRegistry` for the others. A provider with `requiresApiKey: false` is called with `''` as its key.
 
 ## Errors, in the order a plugin meets them
 

@@ -130,11 +130,6 @@ export function isActivityKind(value: unknown): value is ActivityKind {
   return typeof value === 'string' && (ACTIVITY_KINDS as readonly string[]).includes(value);
 }
 
-/** The plain name of a kind ("Memory", "Indexing", …). */
-export function activityKindName(kind: ActivityKind): string {
-  return ACTIVITY_CHIPS.find((chip) => chip.kind === kind)?.name ?? kind;
-}
-
 /** Empty counter map, one zeroed entry per kind. */
 export function emptyActivityCounts(): Record<ActivityKind, number> {
   return { memory: 0, embedding: 0, summary: 0, danger: 0, image: 0 };

@@ -5,7 +5,10 @@
     "scripts/*.ts",
     "migrations/*.ts",
     "jest.integration.config.ts",
+    "jest.integration.setup.ts",
     "lib/database/index.ts",
+    "lib/cli-core/index.ts",
+    "lib/cli-core/plugins/index.ts",
     "lib/themes/cli/index.ts",
     "lib/themes/cli/logger.ts",
     "scripts/theme-probe/run.ts"
@@ -23,10 +26,7 @@
   ],
   "ignoreDependencies": [
     "@types/*",
-    "esbuild",
-    "better-sqlite3-multiple-ciphers",
-    "@anthropic-ai/sdk",
-    "playwright-core"
+    "better-sqlite3-multiple-ciphers"
   ],
   "ignoreBinaries": [
     "tasklist"

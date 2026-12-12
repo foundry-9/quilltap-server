@@ -465,7 +465,6 @@ export function NewChatForm({ showSingleCharacterControls = false }: NewChatForm
   )
   const moreOptionsOpen = moreOptionsChosen || isAutonomous
   const toggleMoreOptions = () => {
-    console.debug('[NewChatForm] More options toggled', { open: !moreOptionsChosen })
     setMoreOptionsChosen((open) => !open)
   }
 

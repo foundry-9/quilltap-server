@@ -79,6 +79,19 @@
 - Fixed: when the default profile has tool use off, the Console, inline `@Brahma`, the Atlas lore wizard and Calliope fell back on the first tool-enabled profile in database order, while the Console's model picker shows Settings order, so the two could disagree after profiles were reordered. The server now takes the first tool-enabled profile in Settings order, one shared rule (`lib/profiles/settings-order.ts`) used by the profile list too (#623).
 - Fixed: a CLI command piped into a reader that closed early (`quilltap commands --json | head -1`) could crash with a stack trace on macOS. The write there can fail with `ENOTCONN` instead of `EPIPE`; both now end the output quietly (#644).
 
+#### Audit fixes from the 4.17 release checklist
+
+- Removed: five browser `console.debug` traces that fired on every navigation or click (Workspace address sync, the New Chat form's More options toggle, opening a help topic).
+- The Help window's avatar initial uses `qt-text-xs` instead of a fixed `text-[10px]`, so themes size it.
+- CLI README: `db messages --from` / `--type`, `db message --rendered`, `plugins ls` among the paged lists, and which themes verbs change files.
+
+#### Dead code from the 4.17 release checklist
+
+- Removed: the `lib/plugins/index.ts` barrel, which nothing imported.
+- Removed: the `@msgpack/msgpack` dependency and the `dotenv` dev dependency, which nothing used; the lockfile is refreshed.
+- Removed: unused exports `PREFERENCE_GROUP_SCHEMAS` (`lib/instance-settings/keys.ts`), `TierTransferAction` (`lib/api/contract/families/item-folders.ts`), `activityKindName` (`lib/background-jobs/activity-kinds.ts`), `importedSpecifiers` (`scripts/lib/plugin-build.ts`) and `inventoryListQuery` (`lib/api/contract/schemas/item-families.ts`).
+- `knip.json`: `lib/cli-core/index.ts`, `lib/cli-core/plugins/index.ts` and `jest.integration.setup.ts` are entries; `esbuild`, `@anthropic-ai/sdk` and `playwright-core` leave `ignoreDependencies`, which knip reported as unneeded. `DEAD_CODE_REPORT.md` records the sweep.
+
 #### Docs: the 4.17 runbook records the pre-release steps
 
 - `refactor-4-17-runbook.md`'s log notes the release-notes catch-up and the dependency update, and that 4.17.0 waits only on the owner's release checklist.
