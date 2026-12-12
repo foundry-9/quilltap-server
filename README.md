@@ -8,7 +8,7 @@ No subscriptions. No data harvested. No forgetting between sessions. No landlord
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Latest Stable](https://img.shields.io/github/v/release/foundry-9/quilltap-server?logo=github&label=stable&sort=semver&filter=!*dev*)](https://github.com/foundry-9/quilltap-server/releases/latest)
-[![This Version](https://img.shields.io/badge/version-4.17.0--dev.180-yellow.svg?logo=github)](package.json)
+[![This Version](https://img.shields.io/badge/version-4.17.0--dev.184-yellow.svg?logo=github)](package.json)
 [![Docker Hub](https://img.shields.io/docker/v/foundry9/quilltap?logo=docker&label=docker&sort=semver)](https://hub.docker.com/r/foundry9/quilltap)
 [![npm](https://img.shields.io/npm/v/quilltap?logo=npm)](https://www.npmjs.com/package/quilltap)
 [![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/fnTPEZDE4)
@@ -262,7 +262,7 @@ Quilltap's file formats are described by JSON Schemas you can validate against b
 | [`qtap-disguise.schema.json`](public/schemas/qtap-disguise.schema.json) | One disguise: a Markdown file under a store's `Disguises/` folder (frontmatter plus fixed body headings) | Writing or checking a disguise file by hand |
 | [`qtap-theme.schema.json`](public/schemas/qtap-theme.schema.json) | `theme.json` in a `.qtap-theme` bundle | Building a theme bundle |
 | [`qtap-theme-tokens.schema.json`](public/schemas/qtap-theme-tokens.schema.json) | `tokens.json` in a `.qtap-theme` bundle | Building a theme bundle |
-| [`plugin-manifest.schema.json`](public/schemas/plugin-manifest.schema.json) | A plugin's `manifest.json` | Writing a provider, tool, template or search plugin |
+| [`plugin-manifest.schema.json`](public/schemas/plugin-manifest.schema.json) | A plugin's `manifest.json` | Writing a provider, tool, search or system prompt plugin |
 
 Contributions are welcome. Please open an issue to discuss major changes before submitting a PR — it is far better to align on direction before building the bridge, as anyone who has ever built a bridge in the wrong direction can attest.
 
@@ -294,7 +294,7 @@ Quilltap stands on the shoulders of these excellent open source projects, and is
 
 **Core:** React, Next.js, TypeScript, better-sqlite3-multiple-ciphers, Zod
 
-**AI & LLM:** OpenAI SDK, Anthropic SDK, Google Generative AI SDK, xAI/Grok SDK, Model Context Protocol SDK
+**AI & LLM:** OpenAI SDK, Anthropic SDK, Model Context Protocol SDK
 
 **UI:** Tailwind CSS, TanStack Query, Lexical, React Markdown, React Syntax Highlighter, KaTeX, PDF.js, sharp, Lucide Icons
 

@@ -50,7 +50,7 @@ Writing an entry by hand works when the details are in your head. When they are 
 1. In **Name the thing**, type the thing's name or a short description, for example "the Convertible" or "the brass contraption in the cellar".
 2. **Search the document stores and records** is ticked at first. Brahma then reads your document stores and searches your characters, memories and conversations. It can only read; it changes nothing. Untick it and Brahma uses only what you write here and its general knowledge.
 3. **Further details (optional)** is for facts Brahma should take as given, where to look, what to leave out, or how long the entry should be.
-4. **Model** picks the model. It defaults to the project's Brahma model for a project's Atlas, otherwise the model set in the Console's settings (see [The Brahma Console](brahma-console.md)), otherwise your default profile. Brahma does not work without tools, so profiles with **Allow tool use** unticked are not listed, whether or not searching is on.
+4. **Model** picks the model. It defaults to the project's Brahma model for a project's Atlas, otherwise the model set in the Console's settings (see [The Brahma Console](brahma-console.md)), otherwise your default profile, or, if your default profile has tool use off, the first profile that allows it in your Settings list order. Brahma does not work without tools, so profiles with **Allow tool use** unticked are not listed, whether or not searching is on.
 5. Click **Draft the entry**. Brahma's searches appear as it makes them.
 
 Before it starts, Brahma is given what a first search already found: documents that mention your subject, and conversations that discuss it. It then opens the few that matter and stops once it has enough.

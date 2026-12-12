@@ -6,6 +6,13 @@
 
 > **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
 
+#### Docs from the 4.17 release checklist
+
+- The About page and the README's acknowledgments no longer credit the Google GenAI SDK (removed in S2.P11), the xAI/Grok SDK (Grok uses the OpenAI SDK) or MessagePack (the dependency is gone).
+- Help: the Appearance page says a refused theme's **Uninstall** asks first (#613); the Atlas page says the lore wizard's model falls back to the first tool-enabled profile in Settings order when the default profile has tool use off (#623).
+- `docs/developer/rules/tools-and-consoles.md` names `inSettingsOrder` (`lib/profiles/settings-order.ts`) as the order of the tool-enabled fallback.
+- README: the plugin manifest schema's row names system prompt plugins in place of "template".
+
 #### CLI fixes from the 4.17 release checklist
 
 - Fixed: `quilltap logs` never printed the hint that it fell back to the default instance while other instances are registered; it called the hint without the resolved instance (#533).
