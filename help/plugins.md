@@ -90,7 +90,8 @@ The MCP connector (a plugin that connects to outside tool servers using the Mode
 ### Uninstall a plugin
 
 1. Click **Uninstall** on the plugin's card.
-2. The button reads "Removing..." while it works, and a message confirms when it is done. If a plugin install or upgrade is still running, the uninstall waits for it to finish first.
+2. A confirmation asks first. Click the red **Uninstall plugin** button to go ahead, or **Cancel** to keep the plugin. The plugin's saved settings stay behind, but to use it again you have to install it again, and a version that is no longer published on npm cannot be installed again.
+3. The button reads "Removing..." while it works, and a message confirms when it is done. If a plugin install or upgrade is still running, the uninstall waits for it to finish first.
 
 The button appears only for plugins installed from npm (the **NPM** and **Installed** badges). Bundled plugins cannot be uninstalled, and plugins labelled **Development** have no **Uninstall** button either, because Quilltap did not put their files there. You can turn any of them off.
 
@@ -115,6 +116,8 @@ Quilltap offers only versions it can run, and installs the exact version the lis
 If Quilltap could not ask npm about a plugin (for example, you are offline, or npm does not list that plugin), a warning titled **Some Plugins Could Not Be Checked** appears at the top of the view. It names each plugin and the reason. Such a plugin is not reported as up to date, because Quilltap does not know whether a newer version exists. If the whole check fails, the view shows **The Update Check Went Astray** instead of a list. In both cases, click **Check for Updates** to try again.
 
 You can also check and upgrade from a terminal with `quilltap plugins check` and `quilltap plugins upgrade` (see [Plugins from the Command Line](cli-plugins.md)).
+
+A **Breaking Changes Available** notice at the top of the view means at least one breaking upgrade can be installed. A breaking upgrade that needs a newer Quilltap, or that Quilltap cannot install for another reason, does not bring up the notice.
 
 When every plugin was checked and none has a newer version, the view reads "All Plugins Up to Date". Bundled plugins are upgraded together with Quilltap itself, so they do not appear here. Read the changelog before a breaking upgrade, and take a backup first if the plugin matters to you. See [Backup & Restore](system-backup-restore.md).
 

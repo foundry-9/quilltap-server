@@ -167,37 +167,19 @@ describe('ConnectionProfilesTab max tokens limit', () => {
       )
     })
 
-    // Select a model by finding the input with placeholder matching "model" or "gpt"
-    const modelInput = screen.queryAllByPlaceholderText(/gpt|model|search/i)[0] as HTMLInputElement
+    // Pick the fetched model: a new profile starts with none (#625)
+    await user.selectOptions(await screen.findByLabelText('Model *'), 'gpt-3.5-turbo')
 
-    if (modelInput) {
-      // Type in the model input to select it
-      await user.type(modelInput, 'gpt-3.5-turbo')
+    // The max tokens limit follows the model's metadata
+    await waitFor(() => {
+      maxTokensInput = screen.getByLabelText('Max Tokens') as HTMLInputElement
+      expect(maxTokensInput).toHaveAttribute('max', '8192')
+    })
 
-      // Wait for the model to be selected and the max tokens limit to update
-      await waitFor(() => {
-        maxTokensInput = screen.getByLabelText('Max Tokens') as HTMLInputElement
-        expect(maxTokensInput).toHaveAttribute('max', '8192')
-      })
-
-      // Verify the model limit text is displayed with correct formatting
-      const modelLimitElements = screen.queryAllByText((content, element) => {
-        return element?.textContent?.includes('Reported model limit') && element?.textContent?.includes('8,192')
-      })
-      expect(modelLimitElements.length).toBeGreaterThan(0)
-    } else {
-      // If model input not found, just verify the max tokens limit was updated
-      // (it might be fetched automatically)
-      await waitFor(() => {
-        maxTokensInput = screen.getByLabelText('Max Tokens') as HTMLInputElement
-        expect(maxTokensInput).toHaveAttribute('max', '8192')
-      })
-
-      // Verify the model limit text is displayed
-      const modelLimitElements = screen.queryAllByText((content, element) => {
-        return element?.textContent?.includes('Reported model limit') && element?.textContent?.includes('8,192')
-      })
-      expect(modelLimitElements.length).toBeGreaterThan(0)
-    }
+    // Verify the model limit text is displayed with correct formatting
+    const modelLimitElements = screen.queryAllByText((content, element) => {
+      return element?.textContent?.includes('Reported model limit') && element?.textContent?.includes('8,192')
+    })
+    expect(modelLimitElements.length).toBeGreaterThan(0)
   })
 })

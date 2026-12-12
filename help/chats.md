@@ -66,6 +66,8 @@ The always-shown options are:
 
 Options in the fold count whether you open it or not: the chat starts with whatever they hold. Some may already be filled in for you, for example a project's scenario or roleplay template, or a character's chat defaults. While **More options** is closed, a line under it names every folded option that holds something, for example "Set inside: Roleplay Template, Starting Scenario". Most options can be changed later in the Chat Sidebar.
 
+If you have typed starting-scenario notes, or typed in a date-and-time field such as a custom format, a fictional start or a time zone, pressing **Escape** asks "Discard changes?" before the dialog closes. Click **Keep editing** to go back to the form. **Cancel** at the bottom of the dialog closes it without asking. A click outside the dialog never closes it.
+
 ## Playing as a character
 
 By default you take part as yourself, with no character. The models then know nothing about who you are. While no character is set to **Play As**, the New Chat dialog shows a warning under that control. The warning does not appear for an autonomous room, which has no human. To write as one of your characters instead:

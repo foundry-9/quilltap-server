@@ -48,6 +48,20 @@
 - Fixed: in an image prompt, `{{user}}` resolved to nobody when the calling seat was impersonated and the user owned no seat. The side a seat is on is now decided by `isUserDrivenSeat`, which counts the impersonation overlay (#633).
 - Fixed: `scripts/concierge-three-state-test.sh` CT-4 expected HTTP 200 from image generation, which answers 201 (#636).
 
+#### UI fixes from the 4.17 release checklist
+
+- Fixed: the Subprompt picker compared ids with case, so a selected subprompt whose id differed from its file's only in case showed struck through as missing while the server still sent it. The picker now compares ids without case, as the server does (#589).
+- Fixed: the theme update check compared only `major.minor.patch`, so a theme at `1.2.0-beta.1` was never offered `1.2.0` or `1.2.0-beta.2`. `isNewerVersion` now uses `compareVersions` (semver precedence) (#601).
+- Fixed: the Plugins Upgrades view showed "Breaking Changes Available" when the only major upgrade could not be installed. The banner now counts only installable upgrades (#605).
+- Fixed: Uninstall on a plugin, on a plugin that failed to load, and on a refused theme removed it at once. Each now asks first ("Uninstall plugin" / "Uninstall theme"), and the button that opens the question is no longer red (#613).
+- Fixed: deleting an Inventory archetype that other objects derive from asked through a plain alert. It now asks through the destructive confirmation, with a red "Detach all and delete" and Cancel focused (#614).
+- Fixed: closing a chat's terminal or document tab while it was in front brought forward the tab next to it. The parent chat now comes forward when it is in the same pane; otherwise the neighbor rule still applies (#615).
+- Fixed: closing the Help window threw away a question typed in Ask. The unsent text is now kept for the session and is there when Help opens again (#616).
+- Fixed: Escape in the New Chat dialog threw away typed starting-scenario notes or a typed date-and-time field. The dialog now asks "Discard changes?" first when either holds typed text (#619).
+- Fixed: the connection editor's "Non-image attachments" line listed image formats. It now lists only the provider's other types, or "None" (#621).
+- Fixed: a new connection profile started with the model `gpt-3.5-turbo` for every provider. The Model field now starts empty, and Create Profile waits for a model (#625).
+- Fixed: the Generate Image dialog offered removed characters, and its `{{me}}` button could name a removed seat while the server used another. The dialog now lists only present seats and names the seat the server uses; the rule is `userSeatOf`, shared with the image-profile route (#632).
+
 #### Docs: the 4.17 runbook records the pre-release steps
 
 - `refactor-4-17-runbook.md`'s log notes the release-notes catch-up and the dependency update, and that 4.17.0 waits only on the owner's release checklist.

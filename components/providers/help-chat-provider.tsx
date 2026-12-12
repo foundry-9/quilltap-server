@@ -92,6 +92,13 @@ interface HelpChatContextValue {
   reportWorkspacePageUrl: (href: string | null) => void
   /** Refresh eligibility data */
   refreshEligibility: () => Promise<void>
+  /**
+   * The unsent text in the Ask composer, kept here so closing the Help window
+   * does not throw it away (#616): the composer starts from it when it mounts
+   * and reports every change. Held in a ref, so typing re-renders no consumer.
+   */
+  getAskDraft: () => string
+  setAskDraft: (text: string) => void
 }
 
 // ============================================================================
@@ -147,6 +154,11 @@ export function HelpChatProvider({ children }: { children: ReactNode }) {
   const [workspacePageUrl, setWorkspacePageUrl] = useState<string | null>(null)
   const [helpTopicRequest, setHelpTopicRequest] = useState<HelpTopicRequest | null>(null)
   const topicNonceRef = useRef(0)
+  const askDraftRef = useRef('')
+  const getAskDraft = useCallback(() => askDraftRef.current, [])
+  const setAskDraft = useCallback((text: string) => {
+    askDraftRef.current = text
+  }, [])
   const currentPageUrl = isWorkspacePath(pathname) && workspacePageUrl ? workspacePageUrl : pathname
   const previousPageUrl = useRef(currentPageUrl)
 
@@ -258,6 +270,8 @@ export function HelpChatProvider({ children }: { children: ReactNode }) {
     currentPageUrl,
     reportWorkspacePageUrl,
     refreshEligibility: async () => { await mutateEligibility() },
+    getAskDraft,
+    setAskDraft,
   }
 
   return (

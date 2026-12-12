@@ -12,7 +12,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import { TagEditor } from '@/components/tags/tag-editor'
 import { useProviderModels } from '@/lib/hooks/use-provider-models'
-import { attachmentMimeTypes, describeMimeTypes } from '@/lib/llm/attachment-support'
+import { attachmentMimeTypes, describeNonImageAttachments } from '@/lib/llm/attachment-support'
 import { providerAcceptsApiKey } from '@/lib/llm/api-key-support'
 import { refusesAssistantPrefill } from '@/lib/llm/multi-character-prefill'
 import { evaluateThinkingTurn } from '@/lib/llm/thinking-turn'
@@ -333,7 +333,7 @@ export function ConnectionProfileEditor({
       lead={<ConnectionTransportField transport={formData.transport} onChange={(t) => setField('transport', t)} />}
       providerNote={
         <p className="qt-text-xs mt-1">
-          Non-image attachments: {describeMimeTypes(attachmentMimeTypes(activeProviderConfig?.attachmentSupport))}
+          Non-image attachments: {describeNonImageAttachments(attachmentMimeTypes(activeProviderConfig?.attachmentSupport))}
         </p>
       }
       testing={

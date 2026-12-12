@@ -67,6 +67,8 @@ export function HelpChatDialog() {
     toggleCharacter,
     currentPageUrl,
     helpTopicRequest,
+    getAskDraft,
+    setAskDraft,
   } = useHelpChat()
 
   // Keep-alive-safe: a help link to a tab-equivalent route (Settings, a
@@ -475,6 +477,8 @@ export function HelpChatDialog() {
               disabled={eligibleCharacters.filter(c => c.hasToolCapableProfile).length === 0}
               placeholder="What would you like help with?"
               seed={askSeed}
+              initialText={getAskDraft()}
+              onTextChange={setAskDraft}
             />
             {createError && (
               <div className="qt-help-error" role="alert">
@@ -508,6 +512,8 @@ export function HelpChatDialog() {
               onSend={handleSend}
               disabled={isStreaming || loadingMessages}
               inputRef={composerInputRef}
+              initialText={getAskDraft()}
+              onTextChange={setAskDraft}
             />
           </div>
         )}

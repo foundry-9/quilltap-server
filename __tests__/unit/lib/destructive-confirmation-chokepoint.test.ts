@@ -38,14 +38,6 @@ const RED_DOORS = new Set(['components/ui/DestructiveActions.tsx', 'components/u
  * whose count falls or that disappears fails as stale, so take it out.
  */
 const RED_BASELINE: Record<string, { count: number; reason: string }> = {
-  'components/settings/plugins-tab.tsx': {
-    count: 2,
-    reason: 'Uninstall removes the plugin on this click, with no confirmation; a reinstall brings it back.',
-  },
-  'components/settings/appearance/components/RefusedThemes.tsx': {
-    count: 1,
-    reason: 'Uninstall removes the refused theme on this click, with no confirmation.',
-  },
   'components/custom-tools/WorkbenchEditor.tsx': {
     count: 1,
     reason: 'The save-conflict choice: "Overwrite with mine" destroys the other copy on this click; its other button is "Reload theirs", not a Cancel.',

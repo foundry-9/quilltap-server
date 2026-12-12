@@ -203,7 +203,7 @@ export const initialFormState: ProfileFormData = {
   provider: 'OPENAI',
   apiKeyId: '',
   baseUrl: '',
-  modelName: 'gpt-3.5-turbo',
+  modelName: '',
   temperature: 1,
   maxTokens: 4096,
   topP: 1,

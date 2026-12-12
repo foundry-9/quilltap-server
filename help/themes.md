@@ -108,7 +108,7 @@ This works for any theme installed from a bundle, and gives you the bundle as in
 
 Quilltap accepts only the current theme format (`"formatVersion": 2` in `theme.json`). A bundle in the old version 1 format is no longer accepted. Plugins cannot supply themes.
 
-Version 1 bundles are not deleted. They are listed under **Garments Left at the Door** on the Appearance page, with the theme's name, its version, a short explanation and an **Uninstall** button.
+Version 1 bundles are not deleted. They are listed under **Garments Left at the Door** on the Appearance page, with the theme's name, its version, a short explanation and an **Uninstall** button. **Uninstall** asks first; click the red **Uninstall theme** button to delete the theme's files, or **Cancel** to keep them.
 
 If the theme you were wearing was one of these, Quilltap switches to Default and shows a notice once. Your color mode is not affected. To use such a theme again, it has to be remade in the current format, ideally by its author. You can also start a fresh draft in the Atelier, copying any theme you have.
 

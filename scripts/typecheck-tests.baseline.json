@@ -151,7 +151,7 @@
   },
   "__tests__/unit/components/inventory/inventory-ui.test.tsx": {
     "TS2322": 1,
-    "TS2493": 2
+    "TS2493": 1
   },
   "__tests__/unit/components/item-browser/item-control-shared.test.tsx": {
     "TS2739": 1
@@ -172,7 +172,7 @@
     "TS2741": 5
   },
   "__tests__/unit/components/settings/connection-profiles-tab.test.tsx": {
-    "TS2769": 2
+    "TS2769": 1
   },
   "__tests__/unit/components/theme-editor/asset-sections.test.tsx": {
     "TS2322": 1

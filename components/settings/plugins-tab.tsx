@@ -6,6 +6,7 @@ import { ApiFetchError, apiErrorMessage, apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { pluginLoadErrors, pluginProblemCount, usePluginsQuery } from '@/lib/hooks/use-plugins'
 import { showErrorToast, showInfoToast, showSuccessToast } from '@/lib/toast'
+import { showConfirmation } from '@/lib/alert'
 import { BrandName } from '@/components/ui/brand-name'
 import { PluginConfigModal } from './plugins/PluginConfigModal'
 import { UpgradeConfirmModal, type PluginUpgrade } from './plugins/UpgradeConfirmModal'
@@ -372,11 +373,20 @@ export default function PluginsTab() {
     }
   }
 
-  const uninstallPlugin = async (packageName: string, source: string) => {
+  const uninstallPlugin = async (packageName: string, source: string, title: string) => {
     if (source === 'bundled' || source === 'included') {
       showErrorToast('Cannot uninstall bundled plugins')
       return
     }
+
+    // Destructive: ask first (#613). A reinstall fetches the plugin anew, but
+    // a development link or a version no longer published does not come back.
+    const confirmed = await showConfirmation({
+      body: `Send ${title} packing? Its saved settings stay behind, but the plugin itself must be installed afresh should you want it again — and a version no longer published cannot be fetched back.`,
+      confirmLabel: 'Uninstall plugin',
+      tone: 'danger',
+    })
+    if (!confirmed) return
 
     setActionInProgress(packageName)
     try {
@@ -605,9 +615,9 @@ export default function PluginsTab() {
                       )}
                       {canUninstall(plugin.source) && (
                         <button
-                          onClick={() => uninstallPlugin(plugin.packageName || plugin.name, plugin.source)}
+                          onClick={() => uninstallPlugin(plugin.packageName || plugin.name, plugin.source, plugin.title)}
                           disabled={isUninstalling}
-                          className="qt-button-destructive qt-button-sm"
+                          className="qt-button-secondary qt-button-sm hover:qt-text-destructive"
                         >
                           {isUninstalling ? 'Removing...' : 'Uninstall'}
                         </button>
@@ -660,9 +670,9 @@ export default function PluginsTab() {
                     {failure.source && canUninstall(failure.source) && (
                       <div className="flex items-center gap-2 mt-2">
                         <button
-                          onClick={() => uninstallPlugin(packageName, failure.source as string)}
+                          onClick={() => uninstallPlugin(packageName, failure.source as string, packageName)}
                           disabled={isUninstalling}
-                          className="qt-button-destructive qt-button-sm"
+                          className="qt-button-secondary qt-button-sm hover:qt-text-destructive"
                         >
                           {isUninstalling ? 'Removing...' : 'Uninstall'}
                         </button>
@@ -716,7 +726,7 @@ export default function PluginsTab() {
           )}
 
           {/* Breaking changes warning banner */}
-          {availableUpgrades.some(u => !u.isNonBreaking) && (
+          {availableUpgrades.some(u => isInstallableUpgrade(u) && !u.isNonBreaking) && (
             <div className="qt-alert-warning flex items-start gap-3">
               <Icon name="alert-triangle" className="w-5 h-5 flex-shrink-0 mt-0.5" />
               <div>

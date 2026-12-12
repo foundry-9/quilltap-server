@@ -90,7 +90,7 @@ function NewChatModalFrame({
   characterName: string
   initialPickerExpanded: boolean
 }) {
-  const { loading, creating, selectedCharacters, state, handleCreateChat, continuationFromChatId } =
+  const { loading, creating, selectedCharacters, state, handleCreateChat, continuationFromChatId, hasTypedWork } =
     useNewChatForm()
   const canSubmit = useNewChatCanSubmit()
   const isContinuation = Boolean(continuationFromChatId)
@@ -110,7 +110,7 @@ function NewChatModalFrame({
   // WHOLE workspace rather than being trapped in one split pane's stacking
   // context. The portal preserves React context (form, navigation, theming).
   // The card draws its own header; the form does not close on a stray
-  // backdrop click.
+  // backdrop click, and Escape asks before it throws typed notes away (#619).
   return (
     <BaseModal
       isOpen
@@ -118,6 +118,7 @@ function NewChatModalFrame({
       headerless
       maxWidth="md"
       busy={creating}
+      dirty={hasTypedWork}
       closeOnClickOutside={false}
       overlayClassName="new-chat-modal"
       className={`${widthClass} rounded-2xl border qt-border-default qt-bg-card p-6 qt-shadow-lg`}

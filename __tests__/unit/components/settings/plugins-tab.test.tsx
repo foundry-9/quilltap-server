@@ -12,6 +12,12 @@ import { screen, fireEvent, waitFor } from '@testing-library/react'
 import { renderWithQuery } from '../../../helpers/renderWithQuery'
 import PluginsTab from '@/components/settings/plugins-tab'
 import { showErrorToast, showInfoToast, showSuccessToast } from '@/lib/toast'
+import { showConfirmation } from '@/lib/alert'
+
+jest.mock('@/lib/alert', () => ({
+  ...jest.requireActual('@/lib/alert'),
+  showConfirmation: jest.fn(),
+}))
 
 jest.mock('@/lib/toast', () => ({
   showSuccessToast: jest.fn(),
@@ -83,6 +89,9 @@ function stubPluginRoutes(upgrades: unknown[] = [], loadErrors: unknown[] = [], 
           return Promise.resolve({ ok: status < 300, status, statusText: '', json: async () => body } as Response)
         }
         return json({ message: 'Plugin installed successfully' })
+      }
+      if (url === '/api/v1/plugins?action=uninstall' && init?.method === 'POST') {
+        return json({ message: 'Plugin uninstalled successfully' })
       }
       if (url === '/api/v1/plugins?action=search' && init?.method === 'POST') {
         return json({ results: options.searchResults ?? [], count: (options.searchResults ?? []).length })
@@ -199,6 +208,54 @@ describe('PluginsTab', () => {
     expect(screen.getByText('Not loaded')).toBeInTheDocument()
     // One for the loaded npm plugin, one for the refused one.
     expect(screen.getAllByRole('button', { name: 'Uninstall' })).toHaveLength(2)
+  })
+
+  describe('Uninstall asks first (#613)', () => {
+    it('sends nothing when the confirmation is cancelled', async () => {
+      jest.mocked(showConfirmation).mockResolvedValue(false)
+      const spy = stubPluginRoutes()
+      renderWithQuery(<PluginsTab />)
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Uninstall' }))
+
+      await waitFor(() => expect(showConfirmation).toHaveBeenCalledWith(
+        expect.objectContaining({ confirmLabel: 'Uninstall plugin', tone: 'danger' }),
+      ))
+      expect(callsTo(spy, '/api/v1/plugins?action=uninstall')).toBe(0)
+    })
+
+    it('uninstalls once the red button is pressed', async () => {
+      jest.mocked(showConfirmation).mockResolvedValue(true)
+      const spy = stubPluginRoutes()
+      renderWithQuery(<PluginsTab />)
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Uninstall' }))
+
+      await waitFor(() => expect(callsTo(spy, '/api/v1/plugins?action=uninstall')).toBe(1), { timeout: 4000 })
+      const call = spy.mock.calls.find((c) => urlOf(c[0]) === '/api/v1/plugins?action=uninstall')
+      expect(JSON.parse(String((call?.[1] as RequestInit).body))).toEqual({ packageName: 'qtap-plugin-demo' })
+    })
+  })
+
+  describe('the breaking-changes banner (#605)', () => {
+    const MAJOR = { ...UPGRADE, latestVersion: '2.0.0', isNonBreaking: false }
+
+    it('is absent when the only major upgrade cannot be installed', async () => {
+      stubPluginRoutes([{ ...MAJOR, needsQuilltapVersion: '>=99.0.0' }])
+      renderWithQuery(<PluginsTab />)
+
+      fireEvent.click(await screen.findByRole('button', { name: /^Upgrades/ }))
+      expect(await screen.findByText(/Needs a newer Quilltap/)).toBeInTheDocument()
+      expect(screen.queryByText('Breaking Changes Available')).toBeNull()
+    })
+
+    it('is shown for an installable major upgrade', async () => {
+      stubPluginRoutes([MAJOR])
+      renderWithQuery(<PluginsTab />)
+
+      fireEvent.click(await screen.findByRole('button', { name: /Upgrades \(1\)/ }))
+      expect(await screen.findByText('Breaking Changes Available')).toBeInTheDocument()
+    })
   })
 
   describe('the note about plugin changes (#573)', () => {

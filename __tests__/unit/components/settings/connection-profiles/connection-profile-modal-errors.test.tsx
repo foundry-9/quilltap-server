@@ -55,6 +55,7 @@ describe('connection profile modal failures', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New profile' }))
 
     fireEvent.change(await screen.findByLabelText(/^Name/), { target: { value: 'Mine' } })
+    fireEvent.change(screen.getByLabelText('Model *'), { target: { value: 'gpt-5' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create Profile' }))
     expect(await screen.findByText('The name is spoken for')).toBeInTheDocument()
 

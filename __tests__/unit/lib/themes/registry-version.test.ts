@@ -135,5 +135,18 @@ describe('isNewerVersion', () => {
     it('handles "1.2.3" vs "1.2.3-beta"', () => {
       expect(isNewerVersion('1.2.3', '1.2.3-beta')).toBe(false)
     })
+
+    // #601 — prereleases order by semver precedence, not by the triple alone.
+    it('offers the release over its own prerelease "1.2.0-beta.1" vs "1.2.0"', () => {
+      expect(isNewerVersion('1.2.0-beta.1', '1.2.0')).toBe(true)
+    })
+
+    it('offers the next prerelease "1.2.0-beta.1" vs "1.2.0-beta.2"', () => {
+      expect(isNewerVersion('1.2.0-beta.1', '1.2.0-beta.2')).toBe(true)
+    })
+
+    it('does not offer an older prerelease "1.2.0-beta.2" vs "1.2.0-beta.1"', () => {
+      expect(isNewerVersion('1.2.0-beta.2', '1.2.0-beta.1')).toBe(false)
+    })
   })
 })

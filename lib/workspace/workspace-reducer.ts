@@ -236,15 +236,31 @@ function pickNeighbor(order: string[], removedId: string): string | null {
   return remaining[Math.min(Math.max(idx, 0), remaining.length - 1)]
 }
 
-/** Choose the surviving active tab after a removal set is applied to a pane. */
+/**
+ * Choose the surviving active tab after a removal set is applied to a pane.
+ * When the active tab was removed and it is a child tab (a chat's terminal or
+ * document), its parent comes forward if it survives in this pane (#615) —
+ * the nearest surviving ancestor, should the parent go too. Otherwise the
+ * positional rule picks a neighbour.
+ */
 function pickActiveAfterRemoval(
   oldPane: PaneState,
-  removeIds: Set<string>
+  removeIds: Set<string>,
+  tabs: Record<string, WorkspaceTab>
 ): string | null {
   const survivors = oldPane.order.filter((id) => !removeIds.has(id))
   if (survivors.length === 0) return null
   const current = oldPane.activeTabId
   if (current && !removeIds.has(current)) return current
+  if (current) {
+    const seen = new Set<string>([current])
+    let parentId = tabs[current]?.parentTabId
+    while (parentId && !seen.has(parentId)) {
+      if (!removeIds.has(parentId) && oldPane.order.includes(parentId)) return parentId
+      seen.add(parentId)
+      parentId = tabs[parentId]?.parentTabId
+    }
+  }
   // The active tab was removed — walk forward from its old position to the
   // first survivor, then backward.
   const oldIndex = current ? oldPane.order.indexOf(current) : 0
@@ -283,12 +299,12 @@ function removeTabs(
 
   const left: PaneState = {
     order: state.panes.left.order.filter((id) => !removeIds.has(id)),
-    activeTabId: pickActiveAfterRemoval(state.panes.left, removeIds),
+    activeTabId: pickActiveAfterRemoval(state.panes.left, removeIds, state.tabs),
   }
   const right: PaneState | null = state.panes.right
     ? {
         order: state.panes.right.order.filter((id) => !removeIds.has(id)),
-        activeTabId: pickActiveAfterRemoval(state.panes.right, removeIds),
+        activeTabId: pickActiveAfterRemoval(state.panes.right, removeIds, state.tabs),
       }
     : null
 

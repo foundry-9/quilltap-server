@@ -16,7 +16,7 @@ import { writeFileAtomic } from '@/lib/files/atomic-write';
 import { safeFetch, SafeFetchError } from '@/lib/net/safe-fetch';
 import { getThemesDir } from '@/lib/paths';
 import { getErrorMessage } from '@/lib/error-utils';
-import { parseVersion } from '@/lib/utils/semver';
+import { compareVersions, parseVersion } from '@/lib/utils/semver';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { installThemeBundle, readIndex, writeIndex } from '@/lib/themes/bundle-loader';
 import { CURRENT_THEME_FORMAT_VERSION, type RefusedTheme } from '@/lib/themes/refused';
@@ -70,15 +70,14 @@ function getCachePath(sourceName: string): string {
 export { parseVersion };
 
 /**
- * Returns true if versionB is newer than versionA.
+ * Returns true if versionB is newer than versionA, by semver 2.0.0 precedence
+ * (`compareVersions`), so a prerelease is older than its release and
+ * `-beta.1` is older than `-beta.2`. When either version does not parse, any
+ * difference counts as newer.
  */
 export function isNewerVersion(versionA: string, versionB: string): boolean {
-  const a = parseVersion(versionA);
-  const b = parseVersion(versionB);
-  if (!a || !b) return versionA !== versionB;
-  if (b.major !== a.major) return b.major > a.major;
-  if (b.minor !== a.minor) return b.minor > a.minor;
-  return b.patch > a.patch;
+  if (!parseVersion(versionA) || !parseVersion(versionB)) return versionA !== versionB;
+  return compareVersions(versionA, versionB) < 0;
 }
 
 // ============================================================================

@@ -218,6 +218,7 @@ function makeContext(
     setOverrides: jest.fn(),
     setAutonomousEnabled: jest.fn(),
     handleCastChanged: jest.fn(),
+    hasTypedWork: false,
     handleCreateChat: jest.fn(),
     ...fields,
   }

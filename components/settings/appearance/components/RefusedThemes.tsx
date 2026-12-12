@@ -14,6 +14,7 @@
 import type { RefusedTheme } from '@/lib/themes/refused'
 import { useHelpChatOptional } from '@/components/providers/help-chat-provider'
 import { Icon } from '@/components/ui/icon'
+import { showConfirmation } from '@/lib/alert'
 
 interface RefusedThemesProps {
   refused: RefusedTheme[]
@@ -24,6 +25,16 @@ interface RefusedThemesProps {
 export function RefusedThemes({ refused, onUninstall, disabled = false }: RefusedThemesProps) {
   const help = useHelpChatOptional()
   if (refused.length === 0) return null
+
+  // Destructive: ask first (#613).
+  const confirmUninstall = async (theme: RefusedTheme) => {
+    const confirmed = await showConfirmation({
+      body: `Remove ${theme.name} from the wardrobe for good? Its files are deleted; to wear it again you must install a version this Quilltap accepts.`,
+      confirmLabel: 'Uninstall theme',
+      tone: 'danger',
+    })
+    if (confirmed) onUninstall(theme.id)
+  }
 
   return (
     <section className="mt-6" aria-labelledby="refused-themes-heading">
@@ -53,9 +64,9 @@ export function RefusedThemes({ refused, onUninstall, disabled = false }: Refuse
                   )}
                   <button
                     type="button"
-                    onClick={() => onUninstall(theme.id)}
+                    onClick={() => void confirmUninstall(theme)}
                     disabled={disabled}
-                    className="qt-button-destructive qt-button-sm"
+                    className="qt-button-secondary qt-button-sm hover:qt-text-destructive"
                   >
                     Uninstall
                   </button>

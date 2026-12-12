@@ -135,11 +135,12 @@ export function useInventoryItemActions({ container, requestConfirmation, reques
         const holders = ((error.details.holders as Array<{ ownerName?: string | null }> | undefined) ?? [])
           .map((h) => h.ownerName ?? 'somewhere')
           .join(', ')
-        const choice = await requestAlert(
-          `${plural(count, 'object')} ${count === 1 ? 'derives' : 'derive'} from "${label}" (held by ${holders}). Detach them all — each keeps its current values and stands on its own — and delete the archetype?`,
-          ['Detach all and delete', 'Cancel'],
-        )
-        if (choice !== 'Detach all and delete') return
+        const confirmed = await requestConfirmation({
+          body: `${plural(count, 'object')} ${count === 1 ? 'derives' : 'derive'} from "${label}" (held by ${holders}). Detach them all — each keeps its current values and stands on its own — and delete the archetype?`,
+          confirmLabel: 'Detach all and delete',
+          tone: 'danger',
+        })
+        if (!confirmed) return
         try {
           await mutations.remove(at, item.id, true)
           showSuccessToast(`"${label}" is gone; ${plural(count, 'object')} now stand on their own`)

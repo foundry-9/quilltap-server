@@ -308,6 +308,56 @@ describe('CLOSE_TAB', () => {
     const s = createInitialState('home')
     expect(workspaceReducer(s, { type: 'CLOSE_TAB', id: 'nope', homeFallbackId: 'h2' })).toBe(s)
   })
+
+  describe('closing an active child tab brings its parent forward (#615)', () => {
+    type OpenTab = Extract<WorkspaceAction, { type: 'OPEN_TAB' }>
+    const openTab = (id: string, kind: OpenTab['kind'], extra: Partial<OpenTab> = {}): OpenTab => ({ type: 'OPEN_TAB', id, kind, ...extra })
+
+    function chatWithChild(childKind: 'terminal' | 'document'): WorkspaceState {
+      return reduce(
+        createInitialState('home'),
+        openTab('s', 'salon', { payload: { chatId: 'c1' } }),
+        openTab('a', 'aurora'),
+        openTab('b', 'prospero'),
+        openTab('t', childKind, { payload: { chatId: 'c1' }, parentTabId: 's' })
+      )
+    }
+
+    it('activates the parent chat when its terminal closes', () => {
+      let s = chatWithChild('terminal')
+      expect(s.panes.left.activeTabId).toBe('t')
+      s = workspaceReducer(s, { type: 'CLOSE_TAB', id: 't', homeFallbackId: 'h2' })
+      expect(s.panes.left.activeTabId).toBe('s')
+      expect(s.panes.left.order).toEqual(['home', 's', 'a', 'b'])
+    })
+
+    it('activates the parent chat when its document closes', () => {
+      let s = chatWithChild('document')
+      s = workspaceReducer(s, { type: 'CLOSE_TAB', id: 't', homeFallbackId: 'h2' })
+      expect(s.panes.left.activeTabId).toBe('s')
+    })
+
+    it('keeps the positional rule when the parent is in the other pane', () => {
+      let s = reduce(
+        createInitialState('home'),
+        openTab('s', 'salon', { payload: { chatId: 'c1' }, pane: 'right' }),
+        openTab('a', 'aurora', { pane: 'left' }),
+        openTab('b', 'prospero', { pane: 'left' }),
+        openTab('t', 'terminal', { payload: { chatId: 'c1' }, parentTabId: 's', pane: 'left' })
+      )
+      expect(s.panes.left.order).toEqual(['home', 'a', 'b', 't'])
+      s = workspaceReducer(s, { type: 'CLOSE_TAB', id: 't', homeFallbackId: 'h2' })
+      expect(s.panes.left.activeTabId).toBe('b')
+      expect(s.panes.right!.activeTabId).toBe('s')
+    })
+
+    it('leaves the active tab alone when an inactive child closes', () => {
+      let s = chatWithChild('terminal')
+      s = workspaceReducer(s, { type: 'SET_ACTIVE', pane: 'left', id: 'a' })
+      s = workspaceReducer(s, { type: 'CLOSE_TAB', id: 't', homeFallbackId: 'h2' })
+      expect(s.panes.left.activeTabId).toBe('a')
+    })
+  })
 })
 
 describe('selectors', () => {

@@ -263,6 +263,7 @@ export function ChatModals({
         onClose={closeStandaloneGenerateImage}
         chatId={chatId}
         participants={chat?.participants || []}
+        impersonatingParticipantIds={chat?.impersonatingParticipantIds}
         onImagesGenerated={handleImagesGenerated}
       />
 

@@ -76,7 +76,7 @@ A chat can have companion tabs that are linked to it:
 - **The terminal** (see [Ariel](ariel.md)). A live command line for the chat.
 - **Documents** (Document Mode). A full editor for a working document. You can have several documents open at once, each in its own tab. The **Open Document** button in the chat's message toolbar is always available, so you can open another whenever you need to. Each document keeps its own place and unsaved changes, and saves independently. Closing a document's tab closes only that document.
 
-Drag a companion tab to the other pane to put it beside its chat. Closing the chat's tab also closes its companions. When you reopen a chat, every document you had open returns to its own tab, except any whose file has since been deleted.
+Drag a companion tab to the other pane to put it beside its chat. Closing the chat's tab also closes its companions. When you close a companion tab that is in front, its chat comes to the front if it is in the same pane; otherwise the tab next to it does. When you reopen a chat, every document you had open returns to its own tab, except any whose file has since been deleted.
 
 When a character uses `doc_focus` to point out a passage, it knows which of your open documents to use. If it names a line number, that is the line in the file as written, counted from 1 and including any frontmatter (the block of settings at the top of a Markdown file). The pane goes to the same place whether the document is open as formatted Markdown, or as JSON or CSS in the code editor. If the character names both a passage and a line number, the passage wins and the line number is only a fallback.
 

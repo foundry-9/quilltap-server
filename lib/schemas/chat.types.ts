@@ -922,6 +922,28 @@ export function isUserDrivenSeat(
     && impersonatingParticipantIds.includes(participant.id);
 }
 
+/**
+ * The seat a chat's user speaks from, for `{{me}}` and the like: the first
+ * present seat the user owns, else the first present seat they impersonate.
+ * `undefined` when there is none. Removed and absent seats never count. A
+ * seat without a status (a client row that omits it) counts as active, the
+ * schema's default. The one statement of the rule, for the image-generation
+ * route (`userSeatOfChat`) and the dialog that names the seat (#632).
+ */
+export function userSeatOf<P extends {
+  id: string;
+  controlledBy?: ChatParticipantBase['controlledBy'] | null;
+  status?: ParticipantStatus | null;
+}>(
+  participants: readonly P[],
+  impersonatingParticipantIds?: readonly string[] | null
+): P | undefined {
+  const present = participants.filter((p) => isParticipantPresent(p.status ?? 'active'));
+  return present.find((p) => p.controlledBy === 'user')
+    ?? present.find((p) =>
+      isUserDrivenSeat({ id: p.id, controlledBy: p.controlledBy ?? 'llm' }, impersonatingParticipantIds));
+}
+
 /** The same schema as `ChatParticipantBaseSchema`; both names are imported widely. */
 export const ChatParticipantSchema = ChatParticipantBaseSchema;
 

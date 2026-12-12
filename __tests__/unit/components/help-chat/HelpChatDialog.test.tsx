@@ -11,6 +11,8 @@ const stopStreaming = jest.fn()
 const setCurrentChatId = jest.fn()
 let currentChatId: string | null = null
 let mockHelpTopicRequest: { slug: string; nonce: number } | null = null
+// The provider's kept Ask draft (#616), which outlives the dialog.
+let mockAskDraft = ''
 
 jest.mock('@/components/providers/help-chat-provider', () => ({
   useHelpChat: () => ({
@@ -23,6 +25,8 @@ jest.mock('@/components/providers/help-chat-provider', () => ({
     toggleCharacter: jest.fn(),
     currentPageUrl: '/',
     helpTopicRequest: mockHelpTopicRequest,
+    getAskDraft: () => mockAskDraft,
+    setAskDraft: (text: string) => { mockAskDraft = text },
   }),
 }))
 jest.mock('@/components/workspace/useWorkspaceNavigate', () => ({ useWorkspaceNavigate: () => jest.fn() }))
@@ -56,6 +60,7 @@ describe('HelpChatDialog', () => {
     stopStreaming.mockClear()
     currentChatId = null
     mockHelpTopicRequest = null
+    mockAskDraft = ''
     sessionStorage.setItem('quilltap:help-tab', 'ask')
     global.fetch = jest.fn().mockImplementation((url: string, init?: RequestInit) => {
       if (init?.method === 'POST') {
@@ -115,5 +120,29 @@ describe('HelpChatDialog', () => {
     mockHelpTopicRequest = { slug: 'settings', nonce: 2 }
     rerender(<HelpChatDialog />)
     expect(within(tabs).getByRole('tab', { name: 'Guide' })).toHaveAttribute('aria-selected', 'true')
+  })
+
+  describe('the unsent question survives closing the window (#616)', () => {
+    it('restores the text typed in Ask when the dialog is opened again', async () => {
+      const first = renderWithQuery(<HelpChatDialog />)
+      const box = await screen.findByPlaceholderText('What would you like help with?')
+      fireEvent.change(box, { target: { value: 'How do I add a theme?' } })
+      first.unmount()
+
+      renderWithQuery(<HelpChatDialog />)
+      expect(await screen.findByPlaceholderText('What would you like help with?')).toHaveValue('How do I add a theme?')
+    })
+
+    it('keeps the question handed back after a failed send', async () => {
+      const first = renderWithQuery(<HelpChatDialog />)
+      const box = await screen.findByPlaceholderText('What would you like help with?')
+      fireEvent.change(box, { target: { value: 'How do I export?' } })
+      fireEvent.keyDown(box, { key: 'Enter' })
+      expect(await screen.findByText('Boom from server')).toBeInTheDocument()
+      first.unmount()
+
+      renderWithQuery(<HelpChatDialog />)
+      expect(await screen.findByPlaceholderText('What would you like help with?')).toHaveValue('How do I export?')
+    })
   })
 })

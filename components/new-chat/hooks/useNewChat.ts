@@ -146,8 +146,30 @@ export interface UseNewChatReturn {
   setAutonomousEnabled: (enabled: boolean) => void
   /** Call when the cast changes by hand: a character's own scenario leaves with them. */
   handleCastChanged: () => void
+  /**
+   * Whether the form holds typed work that closing would throw away — the
+   * dialog's `dirty` (#619). See {@link hasTypedNewChatWork}.
+   */
+  hasTypedWork: boolean
   // Actions
   handleCreateChat: () => Promise<{ chatId: string } | null>
+}
+
+/** The date-and-time fields the operator types (the rest are choices). */
+const TYPED_TIMESTAMP_FIELDS = ['customFormat', 'fictionalBaseTimestamp', 'timezone'] as const
+
+/**
+ * Whether the New Chat form holds typed work (#619): starting-scenario notes
+ * (the dialog always opens without any), or a typed date-and-time field —
+ * custom format, fictional start, time zone — that differs from what the
+ * dialog opened with (`openingTimestamp`: the carried-over or default
+ * configuration). Picks from lists are choices, not typed work.
+ */
+export function hasTypedNewChatWork(state: NewChatFormState, openingTimestamp: TimestampConfig | null): boolean {
+  if (state.scenario.trim().length > 0) return true
+  const now = state.timestampConfig
+  if (!now) return false
+  return TYPED_TIMESTAMP_FIELDS.some((field) => (now[field] || null) !== (openingTimestamp?.[field] || null))
 }
 
 const AUTONOMOUS_DEFAULTS: Omit<NewChatAutonomousState, 'enabled'> = {
@@ -557,6 +579,8 @@ export function useNewChat(options: UseNewChatOptions = {}): UseNewChatReturn {
     }
   }, [overrides, defaults, conciergeDefaultState, defaultRoleplayTemplateId, autonomousEnabled])
 
+  const hasTypedWork = hasTypedNewChatWork(state, options.initialTimestampConfig ?? defaults?.timestampConfig ?? null)
+
   const handleCastChanged = useCallback(() => {
     // A character's own scenario leaves with the cast that offered it.
     setOverrides((prev) => {
@@ -697,6 +721,7 @@ export function useNewChat(options: UseNewChatOptions = {}): UseNewChatReturn {
     setOverrides,
     setAutonomousEnabled,
     handleCastChanged,
+    hasTypedWork,
     handleCreateChat,
   }
 }

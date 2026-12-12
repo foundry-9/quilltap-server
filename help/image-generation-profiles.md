@@ -233,9 +233,9 @@ Two other ways to make pictures:
 
 ### Placeholders in the chat's image dialog
 
-The **Generate image** button in a chat opens a dialog with a **Quick Insert** list beside the prompt. The first button carries the name of the character you play in this chat and inserts `{{me}}`. The other buttons insert the chat's other characters by name, such as `{{Ariadne}}`. Each placeholder is replaced with that character's appearance before the picture is drawn.
+The **Generate image** button in a chat opens a dialog with a **Quick Insert** list beside the prompt. The first button carries the name of the character you play in this chat and inserts `{{me}}`. The other buttons insert the chat's other characters by name, such as `{{Ariadne}}`. Characters removed from the chat, or away from it, are not listed. Each placeholder is replaced with that character's appearance before the picture is drawn.
 
-- `{{me}}`, `{{I}}` and `{{char}}` all mean the character you play in this chat. If you play more than one, it is the first one, the one the `{{me}}` button names. If you play none and are impersonating a character (speaking for one of the chat's characters yourself), it is that character.
+- `{{me}}`, `{{I}}` and `{{char}}` all mean the character you play in this chat. If you play more than one, it is the first one, the one the `{{me}}` button names. If you play none and are impersonating a character (speaking for one of the chat's characters yourself), it is that character, and the `{{me}}` button names it. A character you played that has been removed from the chat no longer counts.
 - When you play a character, `{{user}}` means the first character the model plays in the chat.
 - If you play no character in the chat and are impersonating none, `{{me}}` falls back to the first character in the chat.
 

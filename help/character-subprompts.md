@@ -109,7 +109,7 @@ If no subprompts are active, nothing is added, not even the heading.
 
 **A subprompt I made by hand in the vault doesn't appear.** The file must be a `.md` file directly in the `Subprompts/` folder. Reload the character page after adding it.
 
-**A struck-through entry appears in a picker.** A chat still refers to a subprompt that Quilltap can no longer find in the vault, so the picker shows its old id with a line through it. This happens when the file was deleted, when its `id` line was changed by hand, or when a file without an `id` line was renamed (see "Renaming a subprompt file" above). Quilltap skips it when building the prompt, so nothing breaks. Untick it to clear the entry, then tick the subprompt under its current name.
+**A struck-through entry appears in a picker.** A chat still refers to a subprompt that Quilltap can no longer find in the vault, so the picker shows its old id with a line through it. This happens when the file was deleted, when its `id` line was changed by hand, or when a file without an `id` line was renamed (see "Renaming a subprompt file" above). Quilltap skips it when building the prompt, so nothing breaks. Untick it to clear the entry, then tick the subprompt under its current name. Ids are matched without regard to capital letters, so a change of case alone (`terse` to `Terse`) does not cause this.
 
 ## In-Chat Navigation
 

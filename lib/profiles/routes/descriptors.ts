@@ -56,8 +56,7 @@ import { resolveLoraSupport } from '@/lib/image-gen/lora-support';
 import { lookupHuggingFaceLora } from '@/lib/image-gen/huggingface-lookup';
 import { imageQualitySchema } from '@/lib/image-gen/quality';
 import { executeImageGenerationTool } from '@/lib/tools/handlers/image-generation-handler';
-import { findUserControlledParticipants, isUserDrivenSeat } from '@/lib/chat/turn-manager/utils';
-import { isParticipantPresent } from '@/lib/schemas/types';
+import { userSeatOf } from '@/lib/schemas/chat.types';
 import {
   EmbeddingProfileCreateSchema,
   EmbeddingProfileTestSchema,
@@ -650,9 +649,7 @@ async function userSeatOfChat(repos: RequestContext['repos'], chatId: string): P
     logger.debug(`${IMAGE_LOG} Generate: chat not found; no caller for placeholders`, { chatId });
     return undefined;
   }
-  const seat = findUserControlledParticipants(chat.participants)[0]
-    ?? chat.participants.find(p =>
-      isParticipantPresent(p.status) && isUserDrivenSeat(p, chat.impersonatingParticipantIds));
+  const seat = userSeatOf(chat.participants, chat.impersonatingParticipantIds);
   logger.debug(`${IMAGE_LOG} Generate: the user's seat for placeholders`, {
     chatId,
     participantId: seat?.id ?? null,

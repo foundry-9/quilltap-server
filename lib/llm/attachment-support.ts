@@ -108,6 +108,16 @@ export function profileMimeTypes(
 }
 
 /**
+ * The connection editor's "Non-image attachments" line (#621): the provider's
+ * declared types less its images — whether a profile sends images is its own
+ * checkbox — or "None" when nothing else is declared.
+ */
+export function describeNonImageAttachments(providerMimeTypes: readonly string[]): string {
+  const nonImageTypes = profileMimeTypes(false, providerMimeTypes)
+  return nonImageTypes.length > 0 ? describeMimeTypes(nonImageTypes) : 'None'
+}
+
+/**
  * Whether a connection profile can be sent an attachment of this MIME type:
  * an image when its own `supportsImageUpload` flag is set, anything else when
  * its provider's declaration lists it (`providerMimeTypes`).

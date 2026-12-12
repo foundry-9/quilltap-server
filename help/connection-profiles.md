@@ -80,9 +80,9 @@ The form is titled **Create Connection Profile** (or **Edit Connection Profile**
 - **Provider** is the service to use. The list shows the providers installed in your copy of Quilltap that can chat.
 - **API Key** lists the keys stored for the chosen provider. It is marked required for providers that need one. If you have exactly one key stored for such a provider, the form chooses it for you when it opens, and when you pick a provider before any key has been chosen. If you change **Provider** after a key has been chosen, the field goes blank and you choose the new provider's key yourself; the form remembers your earlier choice and shows it again if you switch back. If you have no key for the provider, a note under the field says so. For a provider where a key is optional (OpenAI Compatible), the first choice reads "None — the endpoint needs no key", and no key is chosen for you. The field does not appear for providers that take no key at all, such as Ollama.
 - **Base URL** appears only for providers that need an address: Ollama, llama.cpp and OpenAI Compatible. Choosing one of them fills in a typical local address. If you switch between them, the filled-in address changes to the new provider's; an address you typed yourself is kept.
-- **Model** is required. After you click **Fetch Models** it becomes a searchable list. Before that, type the model name yourself.
+- **Model** is required, and a new profile starts with it empty: **Create Profile** stays greyed out until you give one. After you click **Fetch Models** it becomes a searchable list. Before that, type the model name yourself.
 
-Under **Provider** the form also shows a "Non-image attachments" line that says how that provider handles documents and text files.
+Under **Provider** the form also shows a "Non-image attachments" line that lists the other kinds of file the provider can be sent, such as PDF documents and text files, or "None". Whether the profile sends images is the separate image checkbox.
 
 While you type a name another connection profile has, a note under **Name** says so and **Create Profile** stays greyed out. If you close the form with the **×** button or the Escape key after changing something, Quilltap asks whether to discard your changes first. A click outside the form does not close it while it holds changes. **Cancel** always closes it without saving.
 

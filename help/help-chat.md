@@ -20,7 +20,7 @@ The Help dialog is where you read Quilltap's built-in documentation and ask ques
 
 The **Help** button is a question mark near the bottom of the rail, the vertical strip of buttons on the left. It sits next to **Quick-hide** and **Settings**. Click it to open the **Help** dialog.
 
-The dialog floats above the page, so you can read the help and see the screen it is about at the same time. You can drag it by its title, resize it, and it remembers its size and position in your browser. The tab you chose last is remembered until you close the browser tab or window.
+The dialog floats above the page, so you can read the help and see the screen it is about at the same time. You can drag it by its title, resize it, and it remembers its size and position in your browser. The tab you chose last is remembered until you close the browser tab or window. A question you typed in **Ask** but did not send is kept too: close the dialog and open it again, and the text is still in the box. It is kept until you reload the page.
 
 ### Help buttons on pages and cards
 
