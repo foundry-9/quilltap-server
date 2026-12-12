@@ -6,7 +6,7 @@ Guidance for Claude Code in this repository. This file is loaded on every turn, 
 
 Quilltap is a self-hosted AI workspace for writers, worldbuilders and roleplayers: characters with real personalities and memory, projects with persistent files, any LLM provider. One user per instance; there is no login.
 
-- **What exists:** [README](README.md), [docs/FEATURES.md](docs/FEATURES.md). **Roadmap and specs:** `docs/developer/features/` (finished work in `complete/`).
+- **What exists:** [README](README.md), [docs/FEATURES.md](docs/FEATURES.md). **Roadmap and specs:** `enhancement` issues and `docs/developer/features/` (finished work in `complete/`).
 - **Stack:** Next.js 16 (App Router) + React + TypeScript, npm, Jest, TanStack Query; encrypted SQLite through `better-sqlite3`; local-filesystem storage; background jobs in a forked child process. Details: [platform.md](docs/developer/rules/platform.md).
 
 ## Rules for every task
@@ -54,6 +54,8 @@ Check where you are first: `git branch --show-current` (empty means a detached H
 ### Filing bugs
 
 New defects are **GitHub issues** (`#N`), filed with the Bug issue form. Filing one is outward-facing — confirm with the human first. "Bug N" (1–269) is the retired in-repo catalogue; never mint a new "bug N" number. Fixing one: `Fixes #N` in the commit message. [Details](docs/developer/rules/workflow.md#filing-bugs).
+
+Planned work is an `enhancement` issue filed with the Enhancement form, which follows the shape of a spec; a design too long for an issue stays a spec file under `docs/developer/features/`, and the issue links to it. [Details](docs/developer/rules/workflow.md#filing-enhancements).
 
 "Since the last release" is answered by `scripts/last-release-tag.sh` — never a dev tag, and never a range from the bare `X.Y.Z` tag. [Details](docs/developer/rules/workflow.md#the-last-release).
 

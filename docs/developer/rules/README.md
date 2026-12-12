@@ -168,10 +168,11 @@ Read before writing or changing a file in `help/`.
 
 ## [Workflow: releases, bugs, packages, plugins, help files](workflow.md)
 
-Read before working out what changed since a release, filing or fixing a bug, changing anything under `packages/` or `plugins/`, writing a help file, or planning a large change.
+Read before working out what changed since a release, filing or fixing a bug, filing an enhancement, changing anything under `packages/` or `plugins/`, writing a help file, or planning a large change.
 
 - The last release
 - Filing bugs
+- Filing enhancements
 - `packages/` changes
 - Plugin changes
 - Help files

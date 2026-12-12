@@ -1,0 +1,179 @@
+name: Enhancement
+description: Planned work — a new feature or a change to how one works, written as a short spec.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        An enhancement is written the way the specs in
+        [docs/developer/features/](https://github.com/foundry-9/quilltap-server/tree/main/docs/developer/features)
+        are: the problem, what is wanted and what is not, how the code stands today, the design, the
+        phases, the tests, and the decisions of record. Fill in what is known; an idea can be filed with
+        only the required fields and grown as it is designed. A design too long for an issue stays a
+        spec file and this issue links it.
+
+        Title the issue with what will be possible once it is built, not with the solution's internals.
+        Examples use invented names, never anything from someone's own chats. Something that does the
+        wrong thing is a **Bug**, not an enhancement.
+  - type: dropdown
+    id: status
+    attributes:
+      label: Status
+      description: Edit this as the design moves. Open and closed say whether it is built.
+      options:
+        - Idea — the problem is clear, the design is not
+        - Designed — the open questions are answered; ready to build
+        - Waiting — designed, but must wait for the work named under "Waits on"
+    validations:
+      required: true
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Priority
+      options:
+        - High
+        - Medium
+        - Low
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: The house names it belongs to (see docs/developer/GLOSSARY.md).
+      multiple: true
+      options:
+        - The Salon (chat)
+        - The Host (participation, Scenario Builder)
+        - The Librarian (Document Mode)
+        - Aurora (characters)
+        - Wardrobe
+        - Disguises
+        - Prospero (projects, tools)
+        - The Scriptorium (document stores)
+        - The Foundry (settings, plugins, providers)
+        - Calliope (themes)
+        - The Commonplace Book (memory)
+        - The Lantern (images, story backgrounds)
+        - The Concierge (moderation, refusals)
+        - Pascal the Croupier (dice, custom tools, Inventory)
+        - Saquel Ytzama (encryption, secrets, API keys)
+        - Carina (inline queries)
+        - Ariel (terminals)
+        - Suparṇā (the Post Office)
+        - Brahma (the Console)
+        - The Atlas
+        - The Almanack (system report)
+        - Background jobs
+        - CLI (packages/quilltap)
+        - Plugin SDK (packages/plugin-sdk)
+        - Desktop shell
+        - Setup and onboarding
+        - Cross-cutting or other
+    validations:
+      required: true
+  - type: input
+    id: who-its-for
+    attributes:
+      label: Who it's for
+      description: Which users, surfaces or callers gain from it — the operator in the Salon, a character, a plugin author, the CLI, an agent.
+    validations:
+      required: true
+  - type: input
+    id: came-up
+    attributes:
+      label: How it came up
+      description: "e.g. using Quilltap, a spec review, split out of #N, an idea from elsewhere."
+  - type: input
+    id: waits-on
+    attributes:
+      label: Waits on
+      description: Issues, specs or a release that must land first. Leave empty if none.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: |
+        What cannot be done today, or what is awkward, as a user or caller meets it. Measure it where
+        you can (how many sites, how many rows, how slow). Not a defect: those are bugs.
+    validations:
+      required: true
+  - type: textarea
+    id: wanted
+    attributes:
+      label: What is wanted
+      description: |
+        The feature in one paragraph, as the user will see it, then the goals as a short list. Name
+        any new word it introduces and say what it means.
+    validations:
+      required: true
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: Out of scope
+      description: |
+        What this deliberately does not do, and neighbouring work it leaves to another issue or spec
+        (link them). Ideas raised and set aside belong here too, so they are not raised again.
+  - type: textarea
+    id: known-state
+    attributes:
+      label: Known state
+      description: |
+        How the code stands today, with the date you looked. Name functions and files (line numbers
+        drift). Say what you verified in the code or by running it, and what you only traced.
+  - type: textarea
+    id: design
+    attributes:
+      label: Design
+      description: |
+        The shape of the change: the rules it must keep, the existing door it goes through (one door
+        per decision; never a second copy beside one), and what it does to data, the API, the prompt
+        and the UI. Name the rules file under docs/developer/rules/ that you read for each area.
+  - type: checkboxes
+    id: touches
+    attributes:
+      label: What it touches
+      description: Tick each that applies; each brings its own checks before a commit.
+      options:
+        - label: Schema or migrations (DDL.md kept current)
+        - label: Export, import, backup or restore
+        - label: API routes under /api/v1/ (the contract registry and API.md)
+        - label: What a model is sent (system prompt, tools, context)
+        - label: A bundled plugin (rebuilt with npm run build:plugins)
+        - label: What a package in packages/ publishes (version bump)
+        - label: UI
+        - label: Help pages (help/*.md)
+        - label: Developer docs or rules (docs/developer/)
+  - type: textarea
+    id: phases
+    attributes:
+      label: Phases
+      description: |
+        If it is more than one change, the order to build it in. Each phase stands on its own with its
+        tests, help pages and CHANGELOG entry. Say which phases change behaviour and which are neutral.
+  - type: textarea
+    id: tests
+    attributes:
+      label: Tests and verification
+      description: |
+        Tests that show it works, written first where they can fail on today's code; a grep-test for
+        any new door; and what to check by hand in a running scratch instance (V4test).
+  - type: textarea
+    id: open-questions
+    attributes:
+      label: Open questions
+      description: |
+        What the owner must decide, and what must be checked in the code before the phase that relies
+        on it. Move each answer to Decisions of record.
+  - type: textarea
+    id: decisions
+    attributes:
+      label: Decisions of record
+      description: |
+        Questions the owner has answered, with the date. Choices made in writing this that the owner
+        may overrule, each with its reason and the phase it must be overruled before.
+  - type: input
+    id: spec-file
+    attributes:
+      label: Spec file
+      description: When the design is too long for an issue, its path under docs/developer/features/.

@@ -2,6 +2,8 @@
 
 This document tracks planned features and improvements for Quilltap.
 
+New planned work is filed as a GitHub issue with the Enhancement form, which follows the shape of the specs in this folder. A design too long for an issue is still written here, and its issue links to it. See [Filing enhancements](../rules/workflow.md#filing-enhancements).
+
 ## Planned Features
 
 ### Game and State (Pascal the Croupier)

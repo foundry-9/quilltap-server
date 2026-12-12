@@ -1,6 +1,6 @@
 # Workflow: releases, bugs, packages, plugins, help files
 
-Read before working out what changed since a release, filing or fixing a bug, changing anything under `packages/` or `plugins/`, writing a help file, or planning a large change. Part of the [rules index](README.md); the rules that apply to every task are in [CLAUDE.md](../../../CLAUDE.md).
+Read before working out what changed since a release, filing or fixing a bug, filing an enhancement, changing anything under `packages/` or `plugins/`, writing a help file, or planning a large change. Part of the [rules index](README.md); the rules that apply to every task are in [CLAUDE.md](../../../CLAUDE.md).
 
 ## The last release
 
@@ -22,6 +22,15 @@ New defects are **GitHub issues** filed with the Bug issue form
 - **Fixing one:** `Fixes #N` in the commit message, the Fix site filled in on the
   issue, and a closing comment saying what was done. Code comments and
   CHANGELOG entries cite it as `#N`.
+
+## Filing enhancements
+
+Planned work (a new feature, or a change to how one works) is a **GitHub issue** filed with the Enhancement issue form (`.github/ISSUE_TEMPLATE/enhancement.yml`), labelled `enhancement` and referred to as `#N`.
+
+- **The form is a short spec.** Its sections follow the specs in `docs/developer/features/`: Status, Priority, Area, Who it's for, How it came up, Waits on, The problem, What is wanted, Out of scope, Known state, Design, What it touches, Phases, Tests and verification, Open questions, Decisions of record, Spec file. Six are required (Status, Priority, Area, Who it's for, The problem, What is wanted), so an idea can be filed early and filled in on the issue as it is designed. Keep Status current, as a spec keeps its Status line, and move each answered open question to Decisions of record with its date.
+- **A design too long for an issue is a spec file.** An issue body holds at most 65,536 characters. A design that needs more, or that spans several issues (as the 4.17 refactor set does), is written under `docs/developer/features/`. The issue names the file under Spec file and keeps its own sections short. The file is the design of record, and the issue tracks it.
+- **File from the CLI** with `gh issue create --label enhancement`, writing each filled-in section as a `### ` heading in the form's order, which is the body the form itself produces. Leave out sections with nothing in them. As with a bug, filing is outward-facing, so confirm with the human first. Examples use invented names, never anything from the human's own instances.
+- **Building one:** `Fixes #N` in the commit that finishes it, `Refs #N` in a commit that lands one phase of several, a CHANGELOG entry citing `#N`, and a closing comment that says what was built and where it departed from the design. That comment does the job of a spec's *As built* or *Outcome* section. A spec file the issue links moves to `complete/` when its last phase lands.
 
 ## `packages/` changes
 

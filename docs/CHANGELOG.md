@@ -31,3 +31,8 @@
 #### Docs: the 4.17 changelog moves to its own file
 
 - The `### 4.17.0` section is now `docs/changes/CHANGELOG_V4.17.md`, unchanged. `docs/CHANGELOG.md` holds 4.18-dev only.
+
+#### Docs: an Enhancement issue form for planned work
+
+- New `.github/ISSUE_TEMPLATE/enhancement.yml` issue form, which applies the `enhancement` label. Its sections follow the specs in `docs/developer/features/`: status, priority, area, who it's for, how it came up, what it waits on, the problem, what is wanted, out of scope, known state, design, what it touches (schema, export, API, prompts, plugins, `packages/`, UI, help, developer docs), phases, tests and verification, open questions, decisions of record, and a link to a spec file when the design is too long for an issue.
+- `docs/developer/rules/workflow.md` gains "Filing enhancements". CLAUDE.md, the rules index and `ROADMAP.md` point to it.
