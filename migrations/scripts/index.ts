@@ -421,6 +421,25 @@ import { addAutonomousRunSpendMigration } from './add-autonomous-run-spend-v1';
 import { addChatSettingsTimezoneMigration } from './add-chat-settings-timezone-v1';
 import { addChatWebSearchProviderMigration } from './add-chat-web-search-provider-v1';
 import { resetDefaultMultiCharacterPrefillMigration } from './reset-default-multi-character-prefill-v1';
+// Profiles: one default per kind, the one already in use (#512)
+import { repairDuplicateDefaultProfilesMigration } from './repair-duplicate-default-profiles-v1';
+// Chat messages: delete the unread context-summary rows (4.17 data-model leftovers, Phase 4)
+import { deleteContextSummaryRowsMigration } from './delete-context-summary-rows-v1';
+// Characters, chats, users: drop the dead columns (4.17 data-model leftovers, Phase 5)
+import { dropCharacterDefaultRoleplayTemplateMigration } from './drop-character-default-roleplay-template-v1';
+import { dropChatShowSystemEventsOverrideMigration } from './drop-chat-show-system-events-override-v1';
+import { dropUsersAuthColumnsMigration } from './drop-users-auth-columns-v1';
+// Instance settings: fold the chat_settings row into instance_settings keys (4.17 settings spec, Phase 3)
+import { foldChatSettingsIntoInstanceSettingsMigration } from './fold-chat-settings-into-instance-settings-v1';
+// Owner rows: give rows saved under a retired user id to the single user (4.17 data-model leftovers, Phase 7)
+import { rehomeRetiredUserRowsMigration } from './rehome-retired-user-rows-v1';
+import { addProfileUniqueNameIndexesMigration } from './add-profile-unique-name-indexes-v1';
+// Files: drop the legacy folders table nothing reads (4.17 file identity, Phase 2)
+import { dropLegacyFoldersTableMigration } from './drop-legacy-folders-table-v1';
+// Files: stored references re-addressed to link ids, with aliases for the retired ids (4.17 file identity, Phase 4)
+import { retargetFileReferencesToLinksMigration } from './retarget-file-references-to-links-v1';
+// Background jobs: avatar refreshes held for the next turn get the HELD status (#598)
+import { convertHeldAvatarJobsToHeldStatusMigration } from './convert-held-avatar-jobs-to-held-status-v1';
 // Message route trail: routeTrail column on chat_messages (every model tried, in order)
 import { addRouteTrailMessageColumnMigration } from './add-route-trail-message-column-v1';
 // Fixed rotation: cycleOrderParticipantIds column on chats (the cycle's drawn speaking order)
@@ -1063,6 +1082,26 @@ export const migrations: Migration[] = [
   addChatWebSearchProviderMigration,
   // Connection profiles: clear the [Name] prefill the old on-by-default rule stored (#455)
   resetDefaultMultiCharacterPrefillMigration,
+  // Profiles: one default per kind, the one already in use (#512)
+  repairDuplicateDefaultProfilesMigration,
+  // Chat messages: delete the unread context-summary rows
+  deleteContextSummaryRowsMigration,
+  // Characters, chats, users: drop the dead columns
+  dropCharacterDefaultRoleplayTemplateMigration,
+  dropChatShowSystemEventsOverrideMigration,
+  dropUsersAuthColumnsMigration,
+  // Instance settings: the chat_settings row becomes instance_settings keys
+  foldChatSettingsIntoInstanceSettingsMigration,
+  // Owner rows: rows saved under a retired user id go to the single user
+  rehomeRetiredUserRowsMigration,
+  // Image and embedding profiles: later duplicate names renamed, then a unique name index on each
+  addProfileUniqueNameIndexesMigration,
+  // Files: the legacy folders table goes
+  dropLegacyFoldersTableMigration,
+  // Files: stored references re-addressed to link ids, with aliases for the retired ids
+  retargetFileReferencesToLinksMigration,
+  // Background jobs: avatar refreshes held for the next turn get the HELD status (#598)
+  convertHeldAvatarJobsToHeldStatusMigration,
 ];
 
 export {
@@ -1558,5 +1597,16 @@ export {
   rekeyAvatarRollsPromptOnlyMigration,
   addChatWebSearchProviderMigration,
   resetDefaultMultiCharacterPrefillMigration,
+  repairDuplicateDefaultProfilesMigration,
+  deleteContextSummaryRowsMigration,
+  dropCharacterDefaultRoleplayTemplateMigration,
+  dropChatShowSystemEventsOverrideMigration,
+  dropUsersAuthColumnsMigration,
+  foldChatSettingsIntoInstanceSettingsMigration,
+  rehomeRetiredUserRowsMigration,
+  addProfileUniqueNameIndexesMigration,
+  dropLegacyFoldersTableMigration,
+  retargetFileReferencesToLinksMigration,
+  convertHeldAvatarJobsToHeldStatusMigration,
 };
 

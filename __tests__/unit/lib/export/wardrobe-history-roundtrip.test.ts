@@ -13,7 +13,6 @@
 import { createMockChat, createMockMessage } from '../fixtures/test-factories';
 
 jest.mock('@/lib/repositories/factory', () => ({
-  getUserRepositories: jest.fn(),
   getRepositories: jest.fn(),
 }));
 
@@ -42,7 +41,8 @@ jest.mock('@/lib/instance-settings', () => ({
 
 import { createNdjsonStream } from '@/lib/export/ndjson-writer';
 import { assembleExportFromStream } from '@/lib/import/quilltap-import-stream';
-import { getUserRepositories, getRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/factory';
+import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks';
 import { remapWardrobeHistoryRows } from '@/lib/import/quilltap-import/import-wardrobe-history';
 import { hashEquippedSlots } from '@/lib/wardrobe/outfit-hash';
 
@@ -106,11 +106,11 @@ const HISTORY = [0, 1, 2, 3, 4].map((entryIndex) => {
 describe('NDJSON export — wardrobe_history records', () => {
   function primeRepos(history: unknown[]) {
     const chat = {
-      ...createMockChat({ id: CHAT_ID, title: 'The Green Dress', userId: 'user-1' }),
+      ...createMockChat({ id: CHAT_ID, title: 'The Green Dress' }),
       participants: [],
       tags: [],
     };
-    (getUserRepositories as jest.Mock).mockReturnValue({
+    const userRepos = {
       chats: {
         findById: jest.fn(async (id: string) => (id === CHAT_ID ? chat : null)),
         findAll: jest.fn(async () => [chat]),
@@ -119,18 +119,19 @@ describe('NDJSON export — wardrobe_history records', () => {
       characters: { findById: jest.fn(async () => null), findAll: jest.fn(async () => []) },
       tags: { findById: jest.fn(async () => null), findAll: jest.fn(async () => []) },
       memories: { findByCharacterId: jest.fn(async () => []) },
-    });
-    (getRepositories as jest.Mock).mockReturnValue({
+    };
+    const globalRepos = {
       conversationAnnotations: { findByChatId: jest.fn(async () => []) },
       chatDocuments: { findByChatId: jest.fn(async () => []) },
       chatInforms: { findByChatId: jest.fn(async () => []) },
       wardrobeHistory: { findByChatId: jest.fn(async (id: string) => (id === CHAT_ID ? history : [])) },
-    });
+    };
+    (getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks(globalRepos, userRepos));
   }
 
   async function exportText() {
     return readAllText(
-      createNdjsonStream('user-1', { type: 'chats', scope: 'selected', selectedIds: [CHAT_ID], includeMemories: false })
+      createNdjsonStream({ type: 'chats', scope: 'selected', selectedIds: [CHAT_ID], includeMemories: false })
     );
   }
 

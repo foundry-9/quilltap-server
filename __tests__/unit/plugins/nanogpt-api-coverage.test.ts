@@ -78,7 +78,7 @@ afterAll(() => {
 
 describe('NanoGPT web search', () => {
   it('declares the capability on the plugin and the provider', () => {
-    expect(plugin.capabilities.webSearch).toBe(true);
+    expect(plugin.text?.capabilities.webSearch).toBe(true);
     expect(new NanoGPTProvider().supportsWebSearch).toBe(true);
   });
 
@@ -121,10 +121,11 @@ describe('NanoGPT web search', () => {
   });
 
   it('offers exactly the engines the request builder accepts', () => {
-    const field = plugin
-      .getProviderOptionsSchema?.()
+    const field = plugin.text
+      ?.getProviderOptionsSchema?.()
       ?.groups.flatMap((g) => g.fields)
       .find((f) => f.key === 'webSearchProvider');
+    expect(field?.enumValues?.length).toBeGreaterThan(1);
     for (const { value } of field?.enumValues ?? []) {
       if (value === '') continue;
       expect(buildWebSearchOption({ webSearchProvider: value }).provider).toBe(value);
@@ -142,7 +143,7 @@ describe('NanoGPT sampling controls', () => {
   });
 
   it('offers a field for every sampling key it forwards', () => {
-    const keys = plugin.getProviderOptionsSchema?.()?.groups.flatMap((g) => g.fields).map((f) => f.key) ?? [];
+    const keys = plugin.text?.getProviderOptionsSchema?.()?.groups.flatMap((g) => g.fields).map((f) => f.key) ?? [];
     for (const key of ['repetition_penalty', 'frequency_penalty', 'presence_penalty', 'top_k', 'min_p', 'seed']) {
       expect(keys).toContain(key);
     }

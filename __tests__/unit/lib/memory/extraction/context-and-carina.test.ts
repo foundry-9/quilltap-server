@@ -57,7 +57,7 @@ jest.mock('@/lib/memory/cheap-llm-tasks/canon', () => ({
   renderOtherCanonBlock: jest.fn(() => 'OTHER CANON'),
 }))
 
-jest.mock('@/lib/services/dangerous-content/resolver.service', () => ({
+jest.mock('@/lib/concierge/resolver', () => ({
   resolveConciergeSettings: jest.fn(() => ({
     onDuty: true,
     routeDirect: false,
@@ -69,11 +69,12 @@ jest.mock('@/lib/services/dangerous-content/resolver.service', () => ({
 
 jest.mock('@/lib/instance-settings', () => ({
   ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
   getChatParallelCallsSettings: jest.fn(async () => ({ maxParallelCalls: 4 })),
 }))
 
 import { getRepositories } from '@/lib/repositories/factory'
-import { getChatParallelCallsSettings } from '@/lib/instance-settings'
+import { getChatParallelCallsSettings, getInstanceSettings } from '@/lib/instance-settings'
 import { createCallGate } from '@/lib/utils/call-gate'
 import { executeCheapLLMTask } from '@/lib/memory/cheap-llm-tasks/core-execution'
 import { admitCandidate } from '@/lib/memory/admission'
@@ -88,7 +89,7 @@ import {
 import type { MemoryCandidate } from '@/lib/memory/candidate'
 import type { MessageEvent } from '@/lib/schemas/types'
 
-const PROFILE = { id: 'prof-1', userId: 'u1', provider: 'OPENAI', modelName: 'gpt-test', maxTokens: 8000 }
+const PROFILE = { id: 'prof-1', provider: 'OPENAI', modelName: 'gpt-test', maxTokens: 8000 }
 
 const CHARACTERS: Record<string, Record<string, unknown>> = {
   'char-amy': { id: 'char-amy', name: 'Amy', pronouns: null },
@@ -140,9 +141,8 @@ function makeRepos(chat: Record<string, unknown>, messages: unknown[], project: 
     },
     connections: {
       findById: jest.fn(async () => PROFILE),
-      findByUserId: jest.fn(async () => [PROFILE]),
+      findAll: jest.fn(async () => [PROFILE]),
     },
-    chatSettings: { findByUserId: jest.fn(async () => ({ cheapLLMSettings: { strategy: 'PROVIDER_CHEAPEST' } })) },
     characters: { findById: jest.fn(async (id: string) => CHARACTERS[id] ?? null) },
     projects: { findById: jest.fn(async () => project) },
     memories: { findByCharacterAndSourceMessageIds: jest.fn(async () => []) },
@@ -159,6 +159,7 @@ let repos: Repos
 function prime(chat: Record<string, unknown>, messages: unknown[], project: Record<string, unknown> | null = null): Repos {
   repos = makeRepos(chat, messages, project)
   jest.mocked(getRepositories).mockReturnValue(repos as never)
+  jest.mocked(getInstanceSettings).mockResolvedValue({ cheapLLMSettings: { strategy: 'PROVIDER_CHEAPEST' } } as never)
   return repos
 }
 

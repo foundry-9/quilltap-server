@@ -34,6 +34,7 @@ import { admitRevealMemories } from '@/lib/disguises/reveal-memories'
 import type { ChatDisguiseTimelineRow } from '@/lib/schemas/chat-disguise-timeline.types'
 import type { DisguiseRecord } from '@/lib/schemas/disguise.types'
 import { setChatAvatar } from '@/lib/chat/chat-avatar'
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 
 jest.mock('@/lib/logger', () => {
   const mock = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), child: jest.fn() }
@@ -71,9 +72,9 @@ const STRANGER = 'd0000000-0000-4000-8000-000000000002'
 const GENERAL = 'mp-general'
 
 const characters = {
-  'c-ai': { id: 'c-ai', name: 'Agatha', aliases: [], userId: 'user-1' },
-  'c-b': { id: 'c-b', name: 'Bertie', aliases: [], userId: 'user-1' },
-  'c-op': { id: 'c-op', name: 'Olive', aliases: [], userId: 'user-1' },
+  'c-ai': { id: 'c-ai', name: 'Agatha', aliases: [] },
+  'c-b': { id: 'c-b', name: 'Bertie', aliases: [] },
+  'c-op': { id: 'c-op', name: 'Olive', aliases: [] },
 } as Record<string, Record<string, unknown>>
 
 const seat = (id: string, characterId: string, controlledBy: 'llm' | 'user') => ({
@@ -87,7 +88,6 @@ const seat = (id: string, characterId: string, controlledBy: 'llm' | 'user') => 
 
 const chat = {
   id: CHAT,
-  userId: 'user-1',
   projectId: null,
   chatType: 'salon',
   participants: [seat('p-ai', 'c-ai', 'llm'), seat('p-b', 'c-b', 'llm'), seat('p-op', 'c-op', 'user')],
@@ -145,7 +145,7 @@ beforeEach(() => {
       findById: jest.fn(async (id: string) => characters[id] ?? null),
       findByIdRaw: jest.fn(async (id: string) => characters[id] ?? null),
       findByIds: jest.fn(async (ids: string[]) => ids.map((id) => characters[id]).filter(Boolean)),
-      findByUserId: jest.fn(async () => Object.values(characters)),
+      findAll: jest.fn(async () => Object.values(characters)),
     },
     disguiseTimeline: { record: recordRow },
     wardrobeHistory: { findEntries: jest.fn(async () => []) },
@@ -173,7 +173,7 @@ describe('refreshDisguise', () => {
 
     await refreshDisguise({ ...base, participantId: 'p-ai' })
 
-    expect(lookupDisguiseRef).toHaveBeenCalledWith({ mountPointId: GENERAL, path: 'Disguises/Baron Orlov.md' }, expect.anything(), 'user-1')
+    expect(lookupDisguiseRef).toHaveBeenCalledWith({ mountPointId: GENERAL, path: 'Disguises/Baron Orlov.md' }, expect.anything(), SINGLE_USER_ID)
     expect(recordRow).toHaveBeenCalledTimes(1)
     expect(recordRow.mock.calls[0][0]).toMatchObject({
       kind: 'on',
@@ -224,7 +224,7 @@ describe('refreshDisguise', () => {
     file('Disguises/Count Orlov.md', record(ORLOV, 'Count Orlov', { archivedAt: '2026-12-02T00:00:00.000Z' }))
 
     await expect(refreshDisguise({ ...base, participantId: 'p-ai' })).rejects.toMatchObject({ code: 'DISGUISE_ARCHIVED' })
-    expect(lookupDisguiseRef).toHaveBeenCalledWith({ mountPointId: GENERAL, path: 'Disguises/Count Orlov.md' }, expect.anything(), 'user-1')
+    expect(lookupDisguiseRef).toHaveBeenCalledWith({ mountPointId: GENERAL, path: 'Disguises/Count Orlov.md' }, expect.anything(), SINGLE_USER_ID)
     expect(recordRow).not.toHaveBeenCalled()
   })
 

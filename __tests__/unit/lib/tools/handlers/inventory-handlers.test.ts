@@ -52,7 +52,7 @@ const body = (fields: Partial<InventoryCreateBody>): InventoryCreateBody =>
 const posted = () => (postPascalInventoryChange as jest.Mock).mock.calls.map(([arg]) => arg.content)
 
 async function loc(scope: 'project' | 'character', id: string): Promise<InventoryLocation> {
-  return (await resolveInventoryLocation(scope, id, repos(), 'user-1')) as InventoryLocation
+  return (await resolveInventoryLocation(scope, id, repos())) as InventoryLocation
 }
 function addChat(id: string, characterIds: string[]) {
   state.chats.set(id, { id, projectId: 'project-1', participants: characterIds.map((characterId) => ({ id: `p-${characterId}`, characterId, type: 'CHARACTER', status: 'active' })) })

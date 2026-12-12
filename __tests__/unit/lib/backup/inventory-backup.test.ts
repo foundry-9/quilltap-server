@@ -123,7 +123,7 @@ function restoredRecords(result: BackupData): InventoryRecord[] {
 
 describe('Inventory in a new-account restore', () => {
   it('keeps the archetype, instance and kit pointing at each other', () => {
-    const result = remapBackupData(backup(), 'target-user', new UuidRemapper())
+    const result = remapBackupData(backup(), new UuidRemapper())
     const records = restoredRecords(result)
     const byId = new Map(records.map((r) => [r.id, r]))
 
@@ -139,7 +139,7 @@ describe('Inventory in a new-account restore', () => {
 
   it("re-keys the chat's carried set to the character's new id, keeping the object ids", () => {
     const remapper = new UuidRemapper()
-    const result = remapBackupData(backup(), 'target-user', remapper)
+    const result = remapBackupData(backup(), remapper)
     const newCharacterId = remapper.getMapping()[CHARACTER_ID]
 
     expect(newCharacterId).toBeDefined()
@@ -150,7 +150,7 @@ describe('Inventory in a new-account restore', () => {
 
   it("keeps a picture's link to its object while remapping its other links", () => {
     const remapper = new UuidRemapper()
-    const result = remapBackupData(backup(), 'target-user', remapper)
+    const result = remapBackupData(backup(), remapper)
     const mapping = remapper.getMapping()
     const picture = result.files[0]
 
@@ -163,7 +163,7 @@ describe('Inventory in a new-account restore', () => {
     const remapper = new UuidRemapper()
     const original = backup()
     const fixes = planInventoryImagePointerFixes(original, remapper)
-    const result = remapBackupData(original, 'target-user', remapper)
+    const result = remapBackupData(original, remapper)
 
     expect(fixes).toEqual([
       {
@@ -184,7 +184,7 @@ describe('Inventory in a new-account restore', () => {
   it('leaves a chat with nothing carried as it was', () => {
     const data = backup()
     ;(data.chats[0] as unknown as { equippedInventory: unknown }).equippedInventory = null
-    const result = remapBackupData(data, 'target-user', new UuidRemapper())
+    const result = remapBackupData(data, new UuidRemapper())
     expect(result.chats[0].equippedInventory).toBeNull()
   })
 })

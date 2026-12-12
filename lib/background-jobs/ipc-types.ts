@@ -47,6 +47,15 @@ export interface ParentMemoryIndexPatchMessage {
   entries: Array<{ id: string; embedding: Float32Array; tier: 'hot' | 'cold' }>;
 }
 
+/**
+ * The plugins, or their on/off switches, changed in the parent (the switch in
+ * Settings > Plugins, an install, an uninstall). The child reloads its own
+ * plugin registries; jobs that arrive meanwhile wait for the reload.
+ */
+export interface ParentPluginsChangedMessage {
+  type: 'plugins-changed';
+}
+
 /** Begin graceful drain. Child stops accepting new jobs and exits when idle. */
 export interface ParentShutdownMessage {
   type: 'shutdown';
@@ -71,6 +80,7 @@ export type ParentToChildMessage =
   | ParentJobMessage
   | ParentInvalidateMessage
   | ParentMemoryIndexPatchMessage
+  | ParentPluginsChangedMessage
   | ParentShutdownMessage
   | ParentHostRpcResponseMessage;
 
@@ -270,5 +280,12 @@ export function isChildToParentMessage(value: unknown): value is ChildToParentMe
 export function isParentToChildMessage(value: unknown): value is ParentToChildMessage {
   if (!value || typeof value !== 'object') return false;
   const t = (value as { type?: unknown }).type;
-  return t === 'job' || t === 'invalidate' || t === 'memory-index-patch' || t === 'shutdown' || t === 'host-rpc-response';
+  return (
+    t === 'job' ||
+    t === 'invalidate' ||
+    t === 'memory-index-patch' ||
+    t === 'plugins-changed' ||
+    t === 'shutdown' ||
+    t === 'host-rpc-response'
+  );
 }

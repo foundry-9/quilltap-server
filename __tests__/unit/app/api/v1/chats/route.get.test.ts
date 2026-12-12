@@ -51,7 +51,7 @@ describe('GET /api/v1/chats', () => {
     } as any)
     ;(getRepositoriesSafe as unknown as jest.Mock).mockResolvedValue(mockRepos)
     ;(getRepositories as unknown as jest.Mock).mockReturnValue(mockRepos)
-    ;(mockRepos.chats as any).findByUserId = jest.fn().mockResolvedValue([
+    ;(mockRepos.chats as any).findAll = jest.fn().mockResolvedValue([
       { id: 'chat-1', chatType: 'salon', title: 'A salon chat' },
     ])
   })
@@ -61,7 +61,7 @@ describe('GET /api/v1/chats', () => {
     expect(res.status).toBe(200)
     const body = await res.json()
     expect(body.chats).toHaveLength(1)
-    expect(mockRepos.chats.findByUserId).toHaveBeenCalledWith(USER_ID)
+    expect(mockRepos.chats.findAll).toHaveBeenCalled()
   })
 
   it.each([
@@ -71,6 +71,6 @@ describe('GET /api/v1/chats', () => {
   ])('rejects %s with a 400 and does not list', async (_label, query) => {
     const res = await GET(createMockRequest(query), { params: Promise.resolve({}) } as any)
     expect(res.status).toBe(400)
-    expect(mockRepos.chats.findByUserId).not.toHaveBeenCalled()
+    expect(mockRepos.chats.findAll).not.toHaveBeenCalled()
   })
 })

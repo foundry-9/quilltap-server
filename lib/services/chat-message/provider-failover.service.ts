@@ -33,7 +33,7 @@ import { recordModerationRefusal } from '@/lib/services/dangerous-content/refusa
 import {
   conciergeStateMayFailOver,
   type ConciergeState,
-} from '@/lib/services/dangerous-content/chat-override'
+} from '@/lib/concierge/chat-override'
 import { readCurrentConciergeOnDuty, readCurrentConciergeState } from '@/lib/services/dangerous-content/current-state'
 import { postConciergeRefusalAnnouncement } from '@/lib/services/concierge-notifications/writer'
 import { resolveConnectionProfileApiKey } from '@/lib/services/api-key.service'
@@ -54,7 +54,7 @@ import {
 import type { ConnectionProfile, Character } from '@/lib/schemas/types'
 import { reanchorMultiCharacterTurn } from '@/lib/chat/multi-character-anchor'
 import { profileUsesNamePrefill } from '@/lib/llm/multi-character-prefill'
-import type { ResolvedConciergePolicy } from '@/lib/services/dangerous-content/resolver.service'
+import type { ResolvedConciergePolicy } from '@/lib/concierge/resolver'
 
 /**
  * Reads only. `findApiKeyById` is needed on top of the engine's own surface
@@ -81,6 +81,7 @@ import type {
   TurnToolMode,
 } from './types'
 import { recordRouteFailure, setRouteVia, classifyEmptyBody, viaOf } from './route-trail'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('ProviderFailover')
 
@@ -304,11 +305,6 @@ export async function callSubstitute(
   return { answered: true, outcome: 'answered' }
 }
 
-/** The thrown error's message, for the trail and the log. */
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
-
 /** The primary's call shape, as the turn's callers hand it over. */
 interface TurnCallOptions {
   formattedMessages: TurnCallMessage[]
@@ -511,7 +507,7 @@ export async function attemptEmptyResponseRecovery(
       await recordOpeningRefusal()
       return flags()
     } else if (retry.outcome === 'error') {
-      const retryMessage = messageOf(retry.error)
+      const retryMessage = getErrorMessage(retry.error)
       recordRouteFailure(state, state.effectiveProfile, 'retry', 'failed',
         classifyFallbackTrigger(retry.error) ?? 'provider-error', retryMessage)
       logger.error('[EmptyResponse] Same-provider retry failed', {
@@ -765,9 +761,9 @@ export async function attemptUncensoredRetry(
       uncensoredModel: reroute.modelName,
     })
   } else if (result.outcome === 'skipped') {
-    recordRouteFailure(state, reroute, 'concierge', 'failed', 'provider-error', messageOf(result.error))
+    recordRouteFailure(state, reroute, 'concierge', 'failed', 'provider-error', getErrorMessage(result.error))
   } else {
-    const retryMessage = messageOf(result.error)
+    const retryMessage = getErrorMessage(result.error)
     const refusal = classifyRefusal({ error: result.error })
     if (refusal.refused) {
       recordRouteFailure(state, reroute, 'concierge', 'refused', 'moderation-refusal',
@@ -1086,7 +1082,7 @@ async function walkFallbackChain(
     const understudyTrigger = result.outcome === 'skipped'
       ? 'provider-error'
       : classifyFallbackTrigger(result.error) ?? 'provider-error'
-    const understudyMessage = messageOf(result.error)
+    const understudyMessage = getErrorMessage(result.error)
     attempts.push(recordAttempt(understudy, understudyTrigger, result.error))
     recordRouteFailure(state, understudy, via, 'failed', understudyTrigger, understudyMessage)
     logger.warn(result.outcome === 'skipped'
@@ -1208,7 +1204,7 @@ export async function attemptHardErrorFailover(
   const walk = (walkContext: FallbackContext, opening: FallbackAttempt) =>
     walkFallbackChain({ turn, repos, context: walkContext }, opening)
 
-  const failureMessage = messageOf(error)
+  const failureMessage = getErrorMessage(error)
 
   logger.warn('[Failover] Primary call failed; walking the fallback chain', {
     chatId,
@@ -1338,7 +1334,7 @@ export async function attemptHardErrorFailover(
     if (retry.outcome === 'client-gone') {
       return { recovered: false, attempts: [openingAttempt], tierPickWasOffered: false, clientGone: true }
     }
-    const retryMessage = retry.outcome === 'empty' ? 'empty response' : messageOf(retry.error)
+    const retryMessage = retry.outcome === 'empty' ? 'empty response' : getErrorMessage(retry.error)
     recordRouteFailure(state, state.effectiveProfile, 'retry', 'failed',
       retry.outcome === 'empty' ? 'empty-response' : classifyFallbackTrigger(retry.error) ?? 'provider-error',
       retryMessage)

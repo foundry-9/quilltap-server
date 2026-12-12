@@ -1,68 +1,13 @@
 'use strict';
 
 const {
-  resolveDataDirAndPassphrase,
   printDefaultInstanceHint,
   openMainDb,
   loadDbKey,
 } = require('./db-helpers');
 const { extractMigrationId, loadMigrationList } = require('./migrations-source');
-
-// ---------- argument parsing ----------
-
-function parseFlags(args) {
-  const flags = {
-    dataDir: '',
-    instance: '',
-    passphrase: '',
-    json: false,
-    help: false,
-    dryRun: false,
-  };
-  const positional = [];
-  let i = 0;
-  while (i < args.length) {
-    const a = args[i];
-    switch (a) {
-      case '-d': case '--data-dir': flags.dataDir = args[++i]; break;
-      case '-i': case '--instance': flags.instance = args[++i]; break;
-      case '--passphrase': flags.passphrase = args[++i]; break;
-      case '--json': flags.json = true; break;
-      case '-h': case '--help': flags.help = true; break;
-      case '--dry-run': flags.dryRun = true; break;
-      default:
-        if (!a.startsWith('-')) positional.push(a);
-        else console.error(`unknown flag: ${a}`);
-        break;
-    }
-    i++;
-  }
-  return { flags, positional };
-}
-
-// ---------- help text ----------
-
-function printHelp() {
-  console.log(`Usage: quilltap migrations <command> [options]
-
-Commands:
-  status                    Show applied and pending migrations
-  pending                   List pending migrations
-  run --dry-run             Simulate what would run on next startup
-
-Options:
-  -d, --data-dir <path>     Use a specific data directory
-  -i, --instance <name>     Use a named instance
-  --passphrase <pass>       Provide passphrase (prompts if needed)
-  --json                    Output as JSON
-  -h, --help                Show this help message
-
-Examples:
-  quilltap migrations status
-  quilltap migrations pending --instance Friday
-  quilltap migrations run --dry-run --json
-`);
-}
+const { out } = require('./cli/output');
+const { CliError, CliUsageError } = require('./cli/errors');
 
 // ---------- database access ----------
 
@@ -80,180 +25,141 @@ function getAppliedMigrations(db) {
   }
 }
 
-// ---------- command handlers ----------
-
-async function openResolvedMainDb(flags) {
-  const resolved = resolveDataDirAndPassphrase(flags);
-  printDefaultInstanceHint(resolved);
-  const pepper = await loadDbKey(resolved.dataDir, resolved.passphrase);
-  return openMainDb(resolved.dataDir, pepper, { readonly: true });
-}
-
-async function handleStatus(flags) {
-  let db;
-  try {
-    db = await openResolvedMainDb(flags);
-  } catch (err) {
-    console.error(`Error opening database: ${err.message}`);
-    process.exit(1);
-  }
-
+/**
+ * The migrations this CLI's list holds that the instance has not recorded as
+ * applied, and the applied ones the list no longer holds. `status`, `pending`
+ * and `doctor` all count them this way.
+ */
+function migrationState(db) {
   const applied = getAppliedMigrations(db);
   const source = loadMigrationList();
-
   const appliedIds = new Set(applied.map(m => m.id));
   const sourceIds = new Set(source.map(m => m.id));
-  const pending = source.filter(m => !appliedIds.has(m.id));
-  const retired = applied.filter(m => !sourceIds.has(m.id));
+  return {
+    applied,
+    source,
+    pending: source.filter(m => !appliedIds.has(m.id)),
+    retired: applied.filter(m => !sourceIds.has(m.id)),
+  };
+}
 
-  if (flags.json) {
-    console.log(JSON.stringify({
-      sourceTotal: source.length,
-      recordedApplied: applied.length,
-      pending: pending.length,
-      retired: retired.length,
-      pendingList: pending,
-      retiredList: retired.map(m => ({ id: m.id, completedAt: m.completedAt })),
-      mostRecent: applied.length > 0 ? applied[applied.length - 1] : null,
-    }, null, 2));
-  } else {
-    console.log(`Migrations in source:     ${source.length}`);
-    console.log(`Recorded as applied:      ${applied.length}` +
+/**
+ * The server records a migration only when it runs one. A migration whose own
+ * check found nothing to do on this instance is never recorded, so it stays on
+ * the not-yet-recorded list after every start; the CLI cannot run that check,
+ * so it says so rather than call the list "what will run".
+ */
+const PENDING_NOTE =
+  'Not recorded as applied. Some of these may have been checked at a server start and had nothing to do; ' +
+  'they stay on this list. Any with work to do runs at the next start.';
+
+// ---------- command handlers ----------
+
+/**
+ * The instance's main database, read-only. A CliError from the instance or
+ * database doors passes through (NOT_FOUND, INPUT_REQUIRED, DB_OPEN_FAILED…);
+ * anything else is DB_OPEN_FAILED.
+ */
+async function openResolvedMainDb(flags) {
+  try {
+    const resolved = flags.ctx.instance();
+    printDefaultInstanceHint(resolved);
+    const pepper = await loadDbKey(resolved.dataDir, resolved.passphrase);
+    return openMainDb(resolved.dataDir, pepper, { readonly: true });
+  } catch (err) {
+    if (err instanceof CliError) throw err;
+    throw new CliError('DB_OPEN_FAILED', `Cannot open the database: ${err.message}`);
+  }
+}
+
+/** `data`: `{ sourceTotal, recordedApplied, pending, retired, pendingList, retiredList, mostRecent }`. */
+async function handleStatus(flags) {
+  const db = await openResolvedMainDb(flags);
+
+  const { applied, source, pending, retired } = migrationState(db);
+
+  const data = {
+    sourceTotal: source.length,
+    recordedApplied: applied.length,
+    pending: pending.length,
+    retired: retired.length,
+    pendingList: pending,
+    retiredList: retired.map(m => ({ id: m.id, completedAt: m.completedAt })),
+    mostRecent: applied.length > 0 ? applied[applied.length - 1] : null,
+  };
+  const o = out();
+  if (!o.json) {
+    o.line(`Migrations in source:     ${source.length}`);
+    o.line(`Recorded as applied:      ${applied.length}` +
       (retired.length > 0 ? ` (${retired.length} retired from active list)` : ''));
-    console.log(`Not yet recorded:         ${pending.length}` +
-      (pending.length > 0 ? '  (may include migrations whose shouldRun() returns false on this instance)' : ''));
+    o.line(`Not yet recorded:         ${pending.length}` +
+      (pending.length > 0 ? '  (some may have been checked at a start and had nothing to do)' : ''));
     if (applied.length > 0) {
       const latest = applied[applied.length - 1];
-      console.log(`Most recent applied:      ${latest.id} at ${latest.completedAt}`);
+      o.line(`Most recent applied:      ${latest.id} at ${latest.completedAt}`);
     }
     if (pending.length > 0) {
-      console.log('');
-      console.log('Not yet recorded as applied:');
+      o.line('');
+      o.line('Not yet recorded as applied:');
       pending.forEach(m => {
-        console.log(`  ${m.id.padEnd(50)} ${m.description}`);
+        o.line(`  ${m.id.padEnd(50)} ${m.description}`);
       });
     }
   }
 
   db.close();
+  return data;
 }
 
+/** `data`: the pending migrations, `[{ id, description, … }]`. */
 async function handlePending(flags) {
-  let db;
-  try {
-    db = await openResolvedMainDb(flags);
-  } catch (err) {
-    console.error(`Error opening database: ${err.message}`);
-    process.exit(1);
-  }
+  const db = await openResolvedMainDb(flags);
 
-  const applied = getAppliedMigrations(db);
-  const source = loadMigrationList();
+  const { pending } = migrationState(db);
 
-  const appliedIds = new Set(applied.map(m => m.id));
-  const pending = source.filter(m => !appliedIds.has(m.id));
-
-  if (flags.json) {
-    console.log(JSON.stringify(pending, null, 2));
-  } else {
+  const o = out();
+  if (!o.json) {
     if (pending.length === 0) {
-      console.log('No pending migrations.');
+      o.line('No pending migrations.');
     } else {
+      o.line(PENDING_NOTE);
+      o.line('');
       pending.forEach(m => {
-        console.log(`${m.id.padEnd(50)} ${m.description}`);
+        o.line(`${m.id.padEnd(50)} ${m.description}`);
       });
     }
   }
 
   db.close();
+  return pending;
 }
 
-async function handleRun(flags) {
-  if (!flags.dryRun) {
-    console.error('Error: migrations run requires --dry-run flag.');
-    console.error('Actual migration execution happens at server startup, where the loading screen');
-    console.error('and progress reporting are available. To see what would run on the next startup,');
-    console.error('use: quilltap migrations run --dry-run');
-    process.exit(1);
-  }
-
-  let db;
-  try {
-    db = await openResolvedMainDb(flags);
-  } catch (err) {
-    console.error(`Error opening database: ${err.message}`);
-    process.exit(1);
-  }
-
-  const applied = getAppliedMigrations(db);
-  const source = loadMigrationList();
-
-  const appliedIds = new Set(applied.map(m => m.id));
-  const pending = source.filter(m => !appliedIds.has(m.id));
-
-  if (flags.json) {
-    console.log(JSON.stringify({
-      pending: pending.length,
-      migrations: pending.map(m => ({
-        id: m.id,
-        description: m.description,
-        note: 'shouldRun() predicate is evaluated at startup; inspect migration source for details',
-      })),
-    }, null, 2));
-  } else {
-    console.log(`Dry run: ${pending.length} migrations would run on next startup`);
-    if (pending.length > 0) {
-      console.log('');
-      pending.forEach(m => {
-        console.log(`  ${m.id.padEnd(50)} ${m.description}`);
-      });
-      console.log('');
-      console.log('Note: shouldRun() predicate is evaluated at startup.');
-      console.log('Inspect the migration source in migrations/scripts/ for conditional logic.');
-    } else {
-      console.log('');
-      console.log('All migrations have been applied.');
-    }
-  }
-
-  db.close();
+/**
+ * `migrations run`: the CLI never runs migrations (they run at server start,
+ * where the loading screen reports them). With --dry-run it is the old
+ * spelling of `migrations pending` (lib/cli/aliases.js); without, it refuses.
+ */
+async function handleRun() {
+  throw new CliUsageError('UNKNOWN_COMMAND', 'The CLI does not run migrations; they run when the server starts.', {
+    hint: 'To see what would run at the next start: quilltap migrations pending',
+  });
 }
 
-// ---------- main entry point ----------
+// ---------- handlers ----------
 
-async function migrationsCommand(args) {
-  const { flags, positional } = parseFlags(args);
-
-  if (flags.help || positional.length === 0) {
-    printHelp();
-    return;
-  }
-
-  const verb = positional[0];
-
-  try {
-    switch (verb) {
-      case 'status':
-        await handleStatus(flags);
-        break;
-      case 'pending':
-        await handlePending(flags);
-        break;
-      case 'run':
-        await handleRun(flags);
-        break;
-      default:
-        console.error(`unknown migrations command: ${verb}`);
-        console.error('Use "quilltap migrations --help" for usage.');
-        process.exit(1);
-    }
-  } catch (err) {
-    console.error(`Error: ${err.message}`);
-    process.exit(1);
-  }
+/** The options a migrations verb reads, with the dispatcher's context. */
+function options(input, ctx) {
+  return { ctx };
 }
+
+const handlers = {
+  status: (input, ctx) => handleStatus(options(input, ctx)),
+  pending: (input, ctx) => handlePending(options(input, ctx)),
+  run: () => handleRun(),
+};
 
 module.exports = {
-  migrationsCommand,
+  handlers,
   extractMigrationId,
+  migrationState,
 };

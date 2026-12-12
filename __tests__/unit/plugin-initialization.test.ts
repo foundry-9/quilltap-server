@@ -10,6 +10,7 @@ import {
   getPluginSystemState,
 } from '@/lib/startup/plugin-initialization';
 import { pluginRegistry } from '@/lib/plugins/registry';
+import { getRepositories } from '@/lib/repositories/factory';
 
 // Mock the scanPlugins function
 jest.mock('@/lib/plugins/manifest-loader', () => ({
@@ -34,17 +35,22 @@ jest.mock('@/lib/plugins/manifest-loader', () => ({
         manifestPath: '/test/path/manifest.json',
         enabled: true,
         capabilities: ['UI_COMPONENTS'],
-        source: 'manual',
+        source: 'linked',
       },
     ],
     errors: [],
   })),
   isPluginCompatible: jest.fn(() => true),
-  validatePluginSecurity: jest.fn(() => []),
 }));
 
 describe('Plugin Initialization', () => {
   beforeEach(() => {
+    // No saved plugin on/off choices. The load reads them through a strict
+    // read, and loads no plugin module when that read fails.
+    jest.mocked(getRepositories).mockReturnValue({
+      pluginConfigs: { findEnablementChoicesOrThrow: async () => [] },
+      promptTemplates: { seedSamplePrompts: async () => undefined },
+    } as never);
     // Reset plugin system before each test
     resetPluginSystem();
   });

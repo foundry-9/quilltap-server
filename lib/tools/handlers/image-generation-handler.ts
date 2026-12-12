@@ -10,13 +10,15 @@ import {
 } from '@/lib/file-storage/lantern-store-bridge';
 
 import { createImageProvider } from '@/lib/llm/plugin-factory';
+import { resolveProfileApiKey } from '@/lib/profiles/resolve-api-key';
 import { trackActivity } from '@/lib/background-jobs/activity-registry';
 import { getImageProviderConstraints } from '@/lib/plugins/provider-registry';
 import { resolveProfileLoras } from '@/lib/image-gen/params-builder';
 import { decodeProviderImage, makeLoggedImageAttempt, type DecodedProviderImage } from '@/lib/image-gen/image-attempt';
 import { createGeneratedFileRow } from '@/lib/files/generated-file-row';
+import { storedFileUrl } from '@/lib/files/stored-file-ref';
 import type { GenerationModeration } from '@/lib/schemas/file.types';
-import type { ImageGenParams, ImageOrientation } from '@quilltap/plugin-types';
+import type { ImageGenParams, ImageOrientation } from '@quilltap/plugin-sdk';
 import {
   ImageGenerationToolInput,
   ImageGenerationToolOutput,
@@ -28,7 +30,7 @@ import { craftImagePrompt, extractRoomConversation, type ChatMessage } from '@/l
 import { buildCheapLLMConfig, resolveUncensoredCheapLLMSelection, type CheapLLMSelection, selectionFromProfile } from '@/lib/llm/cheap-llm';
 import { resolveCheapLLMSelectionForUser, selectCheapLLMFromProfiles } from '@/lib/llm/cheap-llm-user-selection';
 import type { CheapLLMSettings } from '@/lib/schemas/settings.types';
-import type { ChatSettings, ImageProfile } from '@/lib/schemas/types';
+import type { ImageProfile } from '@/lib/schemas/types';
 import {
   equippedWardrobeItemsForAppearance,
   resolveCharacterAppearances,
@@ -42,8 +44,8 @@ import { getErrorMessage } from '@/lib/error-utils';
 import {
   resolveConciergeSettings,
   type ResolvedConciergePolicy,
-} from '@/lib/services/dangerous-content/resolver.service';
-import { shouldUseUncensoredRoute, type ConciergeState } from '@/lib/services/dangerous-content/chat-override';
+} from '@/lib/concierge/resolver';
+import { shouldUseUncensoredRoute, type ConciergeState } from '@/lib/concierge/chat-override';
 import {
   classifyContent as classifyDangerousContent,
 } from '@/lib/services/dangerous-content/gatekeeper.service';
@@ -64,6 +66,7 @@ import {
   getProjectOfficialMountPointId,
 } from '@/lib/image-gen/aesthetic';
 import { appendKnownThings, loadImageAtlasView, personTerms, resolveAtlasImageReferences, resolveAtlasPlaceholders, type KnownThing } from '@/lib/atlas/image-reference';
+import { getInstanceSettings, type InstanceSettings } from '@/lib/instance-settings';
 
 /** The part of a chat the Concierge reads: its state. */
 type ConciergeChat = { conciergeMode?: ConciergeState | null; chatType?: string | null };
@@ -77,6 +80,13 @@ export interface ImageToolExecutionContext {
   chatId?: string;
   /** ID of the participant calling the tool (for resolving {{me}}) */
   callingParticipantId?: string;
+  /**
+   * True when the user asked directly (the Generate Image dialog) and not a
+   * character's tool call. `callingParticipantId` is then the seat the user
+   * speaks from, so `{{me}}` is the user's own character, and the Lantern's
+   * notice still credits the storyteller, as for any request the user makes.
+   */
+  userRequested?: boolean;
   /**
    * How `profileId` came to be asked. `'concierge'` when the operator's "Try
    * uncensored" already put the Concierge's uncensored understudy in the chair
@@ -172,7 +182,7 @@ async function saveGeneratedImage(
       subfolder: 'tool',
     });
     // Inherit tags from linked entities (e.g., the chat)
-    const inheritedTags = await getInheritedTags(linkedTo, userId);
+    const inheritedTags = await getInheritedTags(linkedTo);
 
     // Create metadata in repository. The bridge may have transcoded the
     // bytes (bitmaps → WebP), so the FileEntry's mime/size must reflect
@@ -195,22 +205,27 @@ async function saveGeneratedImage(
       generationModeration: metadata.moderation ?? null,
     });
 
-    // Always use API route for S3-backed files
-    const filepath = `/api/v1/files/${fileEntry.id}`;
+    // The picture is addressed by the link the bridge wrote (refactor 4.17,
+    // Phase 3): the tool result, its URLs and the Lantern's notice all carry
+    // it, and the row records it as `mountLinkId`. In an autonomous turn's
+    // job child the bridge ran over host-RPC, so the link id is real.
+    const linkId = written.linkId;
+    const filepath = storedFileUrl(linkId);
+    logger.debug('[ImageGeneration] Generated image stored', { fileId: fileEntry.id, linkId, chatId: chatId ?? null });
 
     if (chatId) {
       const requesterName = await resolveRequesterName(chatId, callingParticipantId);
       await postLanternImageNotification({
         chatId,
-        fileId: fileEntry.id,
+        linkId,
         kind: { kind: 'character-image', requesterName },
         routeTrail: metadata.routeTrail,
       });
     }
 
     return {
-      id: fileEntry.id,
-      url: `/api/v1/images/${fileEntry.id}`,
+      id: linkId,
+      url: `/api/v1/images/${linkId}`,
       filename: fileEntry.originalFilename,
       revisedPrompt: metadata.revisedPrompt,
       filepath,
@@ -275,42 +290,45 @@ function toolInputOverrides(
  * Validate and load image profile with error handling
  */
 async function loadAndValidateProfile(
-  profileId: string,
-  userId: string
+  profileId: string
 ): Promise<{ success: boolean; profile?: any; output?: ImageGenerationToolOutput }> {
   try {
     const repos = getRepositories();
     const imageProfile = await repos.imageProfiles.findById(profileId);
 
-    if (!imageProfile || imageProfile.userId !== userId) {
+    if (!imageProfile) {
       return {
         success: false,
         output: {
           success: false,
           error: 'Image profile not found or not authorized',
+          code: 'PROFILE_NOT_FOUND',
           message: `Image profile "${profileId}" does not exist or you do not have access to it`,
         },
       };
     }
 
-    // Get the API key if profile has one (verify ownership)
-    let apiKey = null;
-    if (imageProfile.apiKeyId) {
-      apiKey = await repos.connections.findApiKeyByIdAndUserId(imageProfile.apiKeyId, userId);
-    }
-
-    if (!apiKey?.key_value) {
+    // The key the profile sends: its stored key, or '' when its provider
+    // needs none. A missing key and a gone or empty key row both fail here.
+    const key = await resolveProfileApiKey(repos, imageProfile);
+    if (!key.ok) {
+      logger.debug('[Image Generation] Image profile has no usable API key', {
+        profileId: imageProfile.id,
+        reason: key.reason,
+      });
       return {
         success: false,
         output: {
           success: false,
           error: 'No API key configured',
+          code: 'NO_API_KEY',
           message: `Image profile "${imageProfile.name}" does not have a valid API key configured`,
         },
       };
     }
 
-    return { success: true, profile: { ...imageProfile, apiKey } };
+    // Downstream reads only `apiKey.key_value`.
+    return { success: true, profile: { ...imageProfile, apiKey: { key_value: key.apiKey } } };
   } catch (error) {
     throw new ImageGenerationError(
       'DATABASE_ERROR',
@@ -464,7 +482,6 @@ const PERSON_PLACEHOLDERS = new Set(['me', 'i', 'char', 'user']);
  */
 async function resolvePromptAtlas(
   prompt: string,
-  userId: string,
   chatId?: string,
 ): Promise<{ prompt: string; knownThings: KnownThing[] }> {
   try {
@@ -472,7 +489,7 @@ async function resolvePromptAtlas(
     const chat = chatId ? await repos.chats.findById(chatId) : null;
     const view = await loadImageAtlasView(repos, { chat, projectId: chat?.projectId ?? null, path: 'generate-image' });
     if (view.entries.length === 0) return { prompt, knownThings: [] };
-    const workspace = await repos.characters.findByUserId(userId);
+    const workspace = await repos.characters.findAll();
     const people = workspace.map(c => ({ name: c.name, aliases: c.aliases ?? [] }));
     // A picture is the room's: every seat's outward names are people's too.
     const roomCast = chat ? await loadOutwardCast(chat, ROOM_VIEWER, { characters: workspace, charactersOnly: true }) : null;
@@ -526,13 +543,10 @@ async function expandPromptWithDescriptions(
   imagePromptProfileId?: string | null
 ): Promise<{ expandedPrompt: string; wasExpanded: boolean }> {
   try {
-    // Map ImageProvider string to the enum type
-    const imageProvider = provider as 'OPENAI' | 'GROK' | 'GOOGLE_IMAGEN';
-
     // The Atlas: things the prompt names, with what each looks like. A
     // `{{Name}}` that names no character but an Atlas term becomes the
     // entry's canonical name. With no reference the call is exactly as it was.
-    const atlas = await resolvePromptAtlas(originalPrompt, userId, chatId);
+    const atlas = await resolvePromptAtlas(originalPrompt, chatId);
     const workingPrompt = atlas.prompt;
     const knownThings = atlas.knownThings;
 
@@ -548,7 +562,6 @@ async function expandPromptWithDescriptions(
     const resolvedPlaceholders = rawPlaceholders.length > 0
       ? await resolvePlaceholders(
           rawPlaceholders,
-          userId,
           chatId,
           callingParticipantId
         )
@@ -558,13 +571,13 @@ async function expandPromptWithDescriptions(
     const expansionContext = buildExpansionContext(
       workingPrompt,
       resolvedPlaceholders,
-      imageProvider,
+      provider,
       resolvedAppearances
     );
 
     // Get cheap LLM selection
     const repos = getRepositories();
-    const allProfiles = await repos.connections.findByUserId(userId);
+    const allProfiles = await repos.connections.findAll();
 
     // Use the Concierge desk's image prompt crafter only when the prompt was
     // flagged as dangerous (or the chat routes direct)
@@ -715,6 +728,7 @@ async function validateAndLoadProfile(
     return {
       success: false,
       error: 'Invalid input: prompt is required and must be a non-empty string',
+      code: 'INVALID_INPUT',
       message: 'Image generation tool received invalid parameters',
     };
   }
@@ -722,7 +736,7 @@ async function validateAndLoadProfile(
   const toolInput = parsed;
 
   // 2. Load and validate profile
-  const profileResult = await loadAndValidateProfile(context.profileId, context.userId);
+  const profileResult = await loadAndValidateProfile(context.profileId);
   if (!profileResult.success) {
     return profileResult.output as ImageGenerationToolOutput;
   }
@@ -736,6 +750,7 @@ async function validateAndLoadProfile(
     return {
       success: false,
       error: 'Unknown provider',
+      code: 'UNKNOWN_PROVIDER',
       message: `Image provider "${imageProfile.provider}" is not supported`,
       provider: imageProfile.provider,
       model: imageProfile.modelName,
@@ -751,7 +766,7 @@ async function validateAndLoadProfile(
 async function classifyAndRouteForDangerousContent(
   toolInput: ImageGenerationToolInput,
   imageProfile: any,
-  chatSettings: ChatSettings | undefined,
+  chatSettings: InstanceSettings | undefined,
   conciergePolicy: ResolvedConciergePolicy,
   cheapLLMSelection: CheapLLMSelection | null,
   context: ImageToolExecutionContext
@@ -797,7 +812,7 @@ async function classifyAndRouteForDangerousContent(
       );
       if (routeResult.rerouted) {
         effectiveImageProfile = { ...routeResult.imageProfile, apiKey: imageProfile.apiKey };
-        const reroutedProfileResult = await loadAndValidateProfile(routeResult.imageProfile.id, context.userId);
+        const reroutedProfileResult = await loadAndValidateProfile(routeResult.imageProfile.id);
         if (reroutedProfileResult.success && reroutedProfileResult.profile) {
           effectiveImageProfile = reroutedProfileResult.profile;
         }
@@ -854,7 +869,7 @@ async function classifyAndRouteForDangerousContent(
           if (routeResult.rerouted) {
             effectiveImageProfile = { ...routeResult.imageProfile, apiKey: imageProfile.apiKey };
             // Reload the full profile with API key for the rerouted provider
-            const reroutedProfileResult = await loadAndValidateProfile(routeResult.imageProfile.id, context.userId);
+            const reroutedProfileResult = await loadAndValidateProfile(routeResult.imageProfile.id);
             if (reroutedProfileResult.success && reroutedProfileResult.profile) {
               effectiveImageProfile = reroutedProfileResult.profile;
             }
@@ -876,7 +891,7 @@ async function classifyAndRouteForDangerousContent(
       // Fail safe - never block on classification errors
       logger.error('[Image Generation] Image prompt classification failed, continuing normally', {
         chatId: context.chatId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -911,7 +926,7 @@ async function classifyAndRouteForDangerousContent(
  */
 async function resolveAppearances(
   toolInput: ImageGenerationToolInput,
-  chatSettings: ChatSettings | undefined,
+  chatSettings: InstanceSettings | undefined,
   conciergePolicy: ResolvedConciergePolicy,
   cheapLLMSelection: CheapLLMSelection | null,
   effectiveImageProfile: ImageProfile,
@@ -958,13 +973,13 @@ async function resolveAppearances(
       // Build a cheap LLM selection for appearance resolution
       let appearanceLLMSelection = cheapLLMSelection;
       if (!appearanceLLMSelection) {
-        const resolved = await resolveCheapLLMSelectionForUser(repos, context.userId, chatSettings);
+        const resolved = await resolveCheapLLMSelectionForUser(repos, chatSettings);
         appearanceLLMSelection = resolved?.selection ?? null;
       }
 
       // For dangerous chats, use uncensored provider for appearance resolution
       if (isDangerousChat && appearanceLLMSelection) {
-        const profilesForUncensored = await repos.connections.findByUserId(context.userId);
+        const profilesForUncensored = await repos.connections.findAll();
         appearanceLLMSelection = resolveUncensoredCheapLLMSelection(
           appearanceLLMSelection,
           true,
@@ -978,7 +993,6 @@ async function resolveAppearances(
         const rawPlaceholders = parsePlaceholders(toolInput.prompt);
         const resolvedPlaceholders = await resolvePlaceholders(
           rawPlaceholders,
-          context.userId,
           context.chatId,
           context.callingParticipantId
         );
@@ -1064,7 +1078,7 @@ async function expandPromptWithContext(
   toolInput: ImageGenerationToolInput,
   imageProfile: any,
   effectiveImageProfile: any,
-  chatSettings: ChatSettings | undefined,
+  chatSettings: InstanceSettings | undefined,
   conciergePolicy: ResolvedConciergePolicy,
   cheapLLMSelection: CheapLLMSelection | null,
   imagePromptDangerous: boolean,
@@ -1126,7 +1140,7 @@ async function expandPromptWithContext(
           );
 
           if (routeResult.rerouted) {
-            const reroutedProfileResult = await loadAndValidateProfile(routeResult.imageProfile.id, context.userId);
+            const reroutedProfileResult = await loadAndValidateProfile(routeResult.imageProfile.id);
             if (reroutedProfileResult.success && reroutedProfileResult.profile) {
               effectiveImageProfile = reroutedProfileResult.profile;
             }
@@ -1142,7 +1156,7 @@ async function expandPromptWithContext(
       // Fail safe
       logger.error('[Image Generation] Expanded prompt classification failed, continuing normally', {
         chatId: context.chatId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -1154,8 +1168,7 @@ async function expandPromptWithContext(
  * Load chat settings and build the cheap LLM selection for dangerous content classification
  */
 async function loadSettingsAndBuildCheapLLM(
-  userId: string,
-  chatSettings: ChatSettings | undefined,
+  chatSettings: InstanceSettings | undefined,
   chat?: ConciergeChat | null
 ): Promise<{
   conciergePolicy: ResolvedConciergePolicy;
@@ -1178,7 +1191,7 @@ async function loadSettingsAndBuildCheapLLM(
     (conciergePolicy.preScreen.scanImagePrompts || conciergePolicy.preScreen.scanImageGeneration)
   ) {
     try {
-      const resolved = await resolveCheapLLMSelectionForUser(getRepositories(), userId, chatSettings);
+      const resolved = await resolveCheapLLMSelectionForUser(getRepositories(), chatSettings);
       cheapLLMSelection = resolved?.selection ?? null;
     } catch (error) {
       logger.warn('[Image Generation] Failed to build cheap LLM selection for danger classification', {
@@ -1222,9 +1235,9 @@ async function runImageGenerationTool(
 
     // 4. Fetch user's chat settings for cheap LLM configuration
     const repos = getRepositories();
-    let chatSettings: ChatSettings | undefined;
+    let chatSettings: InstanceSettings | undefined;
     try {
-      chatSettings = await repos.chatSettings.findByUserId(context.userId) ?? undefined;
+      chatSettings = await getInstanceSettings();
     } catch (error) {
       logger.warn('[Image Generation] Failed to load chat settings, using defaults', {
         errorMessage: getErrorMessage(error),
@@ -1247,7 +1260,6 @@ async function runImageGenerationTool(
 
     // 4b-4c. Resolve the Concierge policy and build cheap LLM selection
     const { conciergePolicy, cheapLLMSelection } = await loadSettingsAndBuildCheapLLM(
-      context.userId,
       chatSettings,
       chatForOverride
     );
@@ -1310,7 +1322,9 @@ async function runImageGenerationTool(
       context.userId,
       conciergePolicy,
       context.chatId,
-      context.callingParticipantId,
+      // Whom the Lantern's notice credits: the calling character's seat, or
+      // nobody (the storyteller) when the user asked directly (#591).
+      context.userRequested ? undefined : context.callingParticipantId,
       context.primaryVia ?? (finalProfile.id !== imageProfile.id ? 'concierge' : 'primary'),
       chatForOverride
     );
@@ -1334,6 +1348,7 @@ async function runImageGenerationTool(
     const errorResponse: ImageGenerationToolOutput = {
       success: false,
       error: 'UNKNOWN_ERROR',
+      code: 'UNKNOWN_ERROR',
       message: `An unexpected error occurred`,
     };
 
@@ -1352,6 +1367,7 @@ async function runImageGenerationTool(
 
     if (error instanceof ImageGenerationError) {
       errorResponse.error = error.code;
+      errorResponse.code = error.code;
       errorResponse.message = error.message;
       return errorResponse;
     }
@@ -1364,62 +1380,12 @@ async function runImageGenerationTool(
 }
 
 /**
- * Validate that a profile can be used for image generation
- */
-export async function validateImageProfile(
-  profileId: string,
-  userId: string
-): Promise<{ valid: boolean; error?: string }> {
-  try {
-    const repos = getRepositories();
-    const profile = await repos.imageProfiles.findById(profileId);
-
-    if (!profile || profile.userId !== userId) {
-      return {
-        valid: false,
-        error: 'Profile not found or not authorized',
-      };
-    }
-
-    // Get the API key if profile has one (verify ownership)
-    let apiKey = null;
-    if (profile.apiKeyId) {
-      apiKey = await repos.connections.findApiKeyByIdAndUserId(profile.apiKeyId, userId);
-    }
-
-    if (!apiKey?.key_value) {
-      return {
-        valid: false,
-        error: 'Profile does not have a valid API key',
-      };
-    }
-
-    // Verify provider exists
-    try {
-      createImageProvider(profile.provider);
-    } catch {
-      return {
-        valid: false,
-        error: `Provider "${profile.provider}" is not supported`,
-      };
-    }
-
-    return { valid: true };
-  } catch (error) {
-    return {
-      valid: false,
-      error: getErrorMessage(error, 'Database error'),
-    };
-  }
-}
-
-/**
  * Get default image profile for user
  */
-export async function getDefaultImageProfile(userId: string) {
+export async function getDefaultImageProfile() {
   try {
     const repos = getRepositories();
-    const profile = await repos.imageProfiles.findDefault(userId);
+    const profile = await repos.imageProfiles.findDefault();
 
     if (!profile) {
       return null;
@@ -1428,7 +1394,7 @@ export async function getDefaultImageProfile(userId: string) {
     // Enrich with API key info (verify ownership)
     let apiKey = null;
     if (profile.apiKeyId) {
-      const key = await repos.connections.findApiKeyByIdAndUserId(profile.apiKeyId, userId);
+      const key = await repos.connections.findApiKeyById(profile.apiKeyId);
       if (key) {
         apiKey = {
           id: key.id,

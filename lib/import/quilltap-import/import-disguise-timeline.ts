@@ -21,7 +21,7 @@
  * - `sourceMountPointId` follows `idMaps.mountPoints`, is kept when the store
  *   is already on this instance, and is cleared otherwise.
  * - `snapshot.portraitImageId` follows the imported vault link
- *   (`idMaps.docMountFileLinks`), as an avatar-timeline `imageId` does; an id
+ *   (`idMaps.storedFiles`), as an avatar-timeline `imageId` does; an id
  *   with no entry is kept. `snapshot.source.mountPointId` follows
  *   `idMaps.mountPoints` and is kept when unmapped.
  * - `entryIndex`, `effectiveAt`, `kind`, the disguise id and name, the rest
@@ -42,7 +42,7 @@
 
 import { randomUUID } from 'crypto';
 import { logger } from '@/lib/logger';
-import { getRepositories, getUserRepositories } from '@/lib/repositories/factory';
+import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import {
   ChatDisguiseTimelineRowSchema,
   type ChatDisguiseTimelineRow,
@@ -50,6 +50,7 @@ import {
 import { remapDisguiseKnownTo } from '@/lib/backup/disguise-known-to';
 import { remapImportedMessageId } from './message-id-remap';
 import type { IdMappingState } from './types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const moduleLogger = logger.child({ module: 'import:disguise-timeline' });
 
@@ -163,7 +164,7 @@ export function remapDisguiseTimelineRows(
 
 /** Read the seats and message ids of each destination chat the rows name. */
 async function loadLandedChats(
-  repos: ReturnType<typeof getUserRepositories>,
+  repos: RepositoryContainer,
   chatIds: Iterable<string>,
 ): Promise<Map<string, LandedChat>> {
   const landed = new Map<string, LandedChat>();
@@ -183,7 +184,7 @@ async function loadLandedChats(
     } catch (error) {
       moduleLogger.warn('Failed to read chat while importing the disguise ledger', {
         chatId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -194,7 +195,7 @@ async function loadLandedChats(
 export async function importDisguiseTimeline(
   incoming: readonly unknown[],
   idMaps: IdMappingState,
-  repos: ReturnType<typeof getUserRepositories>,
+  repos: RepositoryContainer,
   warnings: string[],
 ): Promise<number> {
   if (incoming.length === 0) return 0;
@@ -213,14 +214,14 @@ export async function importDisguiseTimeline(
     localMountPointIds = new Set((await globalRepos.docMountPoints.findAll()).map((mp) => mp.id));
   } catch (error) {
     moduleLogger.warn('Could not read local stores for the disguise ledger; unmapped source stores are cleared', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 
   const result = remapDisguiseTimelineRows(incoming, {
     chatIds: idMaps.chats,
     characterIds: idMaps.characters,
-    imageIds: idMaps.docMountFileLinks,
+    imageIds: idMaps.storedFiles,
     mountPointIds: idMaps.mountPoints,
     localMountPointIds,
     landed,

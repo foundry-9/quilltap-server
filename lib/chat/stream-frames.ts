@@ -42,6 +42,7 @@ import type { MessageEvent } from '@/lib/schemas/types'
 import type { RouteAttempt } from '@/lib/schemas/chat.types'
 import type { StorytellerBid, StorytellerRound } from '@/lib/schemas/storyteller.types'
 import type { OutfitPreviewSlots } from '@/lib/chat/opening/narrator'
+import { getErrorMessage } from '@/lib/error-utils'
 
 // ---------------------------------------------------------------------------
 // Pieces
@@ -469,7 +470,7 @@ export function encodeFrame(encoder: TextEncoder, frame: StreamFrame): Uint8Arra
     } catch (error) {
       logger.warn('[StreamFrames] A frame observer threw; the frame is still sent', {
         kind: tagged.kind,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }

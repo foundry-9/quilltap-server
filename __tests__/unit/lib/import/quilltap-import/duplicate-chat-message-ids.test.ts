@@ -16,7 +16,6 @@
 import { createMockExportManifest, generateId } from '../../fixtures/test-factories'
 
 jest.mock('@/lib/repositories/factory', () => ({
-  getUserRepositories: jest.fn(),
   getRepositories: jest.fn(),
 }))
 
@@ -33,7 +32,8 @@ jest.mock('@/lib/logger', () => ({
 import { executeImport } from '@/lib/import/quilltap-import-service'
 import { remintChatMessageIds } from '@/lib/import/quilltap-import/message-id-remap'
 import { importMemories } from '@/lib/import/quilltap-import/import-entities'
-import { getUserRepositories, getRepositories } from '@/lib/repositories/factory'
+import { getRepositories } from '@/lib/repositories/factory'
+import { plainRepositoryMocks } from '../../../../helpers/plain-repository-mocks'
 
 function repoStub(overrides: Record<string, unknown> = {}) {
   const cache = new Map<string, unknown>()
@@ -152,8 +152,7 @@ describe('executeImport — message ids of a chat imported under a fresh id (bug
         return repoStub()
       },
     })
-    ;(getUserRepositories as jest.Mock).mockReturnValue(userRepos)
-    ;(getRepositories as jest.Mock).mockReturnValue(globalRepos)
+    ;(getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks(globalRepos, userRepos))
   })
 
   /** Seed the original chat and its messages, as on the exporting instance. */
@@ -293,11 +292,10 @@ describe('executeImport — message ids of a chat imported under a fresh id (bug
     }
 
     await importMemories(
-      generateId(),
       [memory] as never,
       { conflictStrategy: 'duplicate', includeMemories: true, includeRelatedEntities: true },
       idMaps as never,
-      (getUserRepositories as jest.Mock)(),
+      (getRepositories as jest.Mock)(),
       []
     )
 
@@ -361,7 +359,7 @@ describe('executeImport — message ids of a chat imported under a fresh id (bug
 
   it('does not point a sidecar at a message whose insert failed', async () => {
     seedOriginal()
-    const repos = (getUserRepositories as jest.Mock)()
+    const repos = (getRepositories as jest.Mock)()
     const chatsRepo = repos.chats as { addMessage: jest.Mock }
     const realAdd = chatsRepo.addMessage.getMockImplementation()!
     chatsRepo.addMessage.mockImplementation(async (chatId: string, msg: Record<string, unknown>) => {

@@ -16,7 +16,7 @@
 
 import { useId, useMemo, useState, type CSSProperties } from 'react'
 import { BaseModal } from '@/components/ui/BaseModal'
-import { ICON_REGISTRY, type IconName } from '@/components/ui/icons/icon-registry'
+import { ICON_REGISTRY, type IconName } from '@/lib/icons/registry'
 import { themeDraftAction, themeDraftUpload, type DraftDetail } from '../use-theme-drafts'
 import { useDraftOperations } from './use-draft-operations'
 import { ICON_EXTENSIONS, iconOverrides, imageUrl, isTintedIcon } from './model'
@@ -175,6 +175,7 @@ export function IconsSection({ detail }: { detail: DraftDetail }) {
       <ConfirmRemoveDialog
         subject={removing}
         title="Remove this override?"
+        confirmLabel="Remove override"
         body={removing && <p>The {removing} icon goes back to Quilltap&rsquo;s own, and its file leaves the draft unless something else uses it.</p>}
         onConfirm={async () => {
           if (!removing) return false

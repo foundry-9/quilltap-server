@@ -37,6 +37,21 @@ jest.mock('@/lib/api/middleware/file-path', () => ({
   getFilePath: jest.fn((file) => `/files/${file.id}`),
 }))
 
+function fakeLink(linkId: string) {
+  if (!linkId.startsWith('link-')) return null
+  const id = linkId.replace(/^link-/, '')
+  return {
+    id: linkId,
+    mountPointId: 'mp-1',
+    relativePath: `images/${id}.png`,
+    fileName: `${id}.png`,
+    fileId: `content-${id}`,
+    originalMimeType: 'image/png',
+    sha256: `sha-${id}`,
+    createdAt: '2026-01-01T00:00:00.000Z',
+  }
+}
+
 function createMockRepositories(): RepositoryContainer {
   return {
     characters: {
@@ -50,9 +65,12 @@ function createMockRepositories(): RepositoryContainer {
       findById: jest.fn(),
       findByLinkedTo: jest.fn(),
     },
+    // Every `link-<id>` is a stored file's link at `images/<id>.png` in
+    // store mp-1; any other id names no link (refactor 4.17 Phase 5: a
+    // `files.id` no longer resolves).
     docMountFileLinks: {
-      findByIdWithContent: jest.fn().mockResolvedValue(null),
-      findByIdsWithContent: jest.fn().mockResolvedValue([]),
+      findByIdWithContent: jest.fn(async (id: string) => fakeLink(id)),
+      findByIdsWithContent: jest.fn(async (ids: string[]) => ids.map(fakeLink).filter(Boolean)),
     },
     tags: {
       findByIds: jest.fn(),
@@ -95,21 +113,26 @@ describe('chat-enrichment.service', () => {
   })
 
   describe('getCharacterSummary', () => {
+    it('shows no portrait for an id that names no link, without throwing (refactor 4.17 Phase 5)', async () => {
+      const character = createMockCharacter({ id: 'char-1', name: 'Alice', defaultImageId: 'old-row-img' })
+      jest.mocked(mockRepos.characters.findById).mockResolvedValue(character as never)
+
+      const result = await getCharacterSummary('char-1', mockRepos)
+
+      expect(result?.avatarUrl).toBeNull()
+      expect(result?.defaultImage).toBeNull()
+      expect(mockRepos.files.findById).not.toHaveBeenCalled()
+    })
+
     it('should enrich character with tags and default image', async () => {
       const character = createMockCharacter({
         id: 'char-1',
         name: 'Alice',
         tags: ['tag-1', 'tag-2'],
-        defaultImageId: 'img-1',
+        defaultImageId: 'link-img-1',
       })
 
-      const mockFile = {
-        id: 'img-1',
-        originalFilename: 'alice.png',
-      }
-
       mockRepos.characters.findById.mockResolvedValue(character)
-      mockRepos.files.findById.mockResolvedValue(mockFile)
 
       const result = await getCharacterSummary('char-1', mockRepos)
 
@@ -117,11 +140,11 @@ describe('chat-enrichment.service', () => {
         id: 'char-1',
         name: 'Alice',
         title: null,
-        avatarUrl: '/api/v1/files/img-1',
-        defaultImageId: 'img-1',
+        avatarUrl: '/api/v1/mount-points/mp-1/blobs/images/img-1.png',
+        defaultImageId: 'link-img-1',
         defaultImage: {
-          id: 'img-1',
-          filepath: '/api/v1/files/img-1',
+          id: 'link-img-1',
+          filepath: '/api/v1/mount-points/mp-1/blobs/images/img-1.png',
           url: null,
         },
         talkativeness: 0.5,
@@ -201,15 +224,14 @@ describe('chat-enrichment.service', () => {
         id: 'char-1',
         name: 'Alice',
         archivedAt: '2026-08-11T12:00:00.000Z',
-        avatarOverrides: [{ chatId: 'chat-1', imageId: 'img-9' }],
+        avatarOverrides: [{ chatId: 'chat-1', imageId: 'link-img-9' }],
       })
 
       mockRepos.characters.findById.mockResolvedValue(character)
-      mockRepos.files.findById.mockResolvedValue({ id: 'img-9', originalFilename: 'alice-alt.png' })
 
       const result = await getCharacterDetail('char-1', mockRepos, 'chat-1')
 
-      expect(result?.defaultImageId).toBe('img-9')
+      expect(result?.defaultImageId).toBe('link-img-9')
       expect(result?.archivedAt).toBe('2026-08-11T12:00:00.000Z')
     })
   })
@@ -555,22 +577,41 @@ describe('chat-enrichment.service', () => {
       expect(result[2].id).toBe('chat-1') // Oldest
     })
 
-    it('resolves an avatar picked from Avatar Rolls (a files row) on the chat cards (#468)', async () => {
+    it('shows the avatar and backdrop a link id names on the chat cards', async () => {
       const chat = createMockChat({
         id: 'chat-1',
         participants: [createMockChatParticipant({ type: 'CHARACTER', characterId: 'char-1' })],
         tags: [],
+        storyBackgroundImageId: 'link-bg',
       })
-      const character = createMockCharacter({ id: 'char-1', defaultImageId: 'roll-file-1' })
+      const character = createMockCharacter({ id: 'char-1', defaultImageId: 'link-avatar' })
       ;(mockRepos.characters as any).findByIds = jest.fn().mockResolvedValue([character])
-      ;(mockRepos.files as any).findByIds = jest.fn().mockResolvedValue([{ id: 'roll-file-1' }])
       ;(mockRepos.projects as any).findByIds = jest.fn().mockResolvedValue([])
-      mockRepos.tags.findByIds.mockResolvedValue([])
+      jest.mocked(mockRepos.tags.findByIds).mockResolvedValue([])
 
       const result = await enrichChatsForList([chat], mockRepos)
 
-      expect((mockRepos.files as any).findByIds).toHaveBeenCalledWith(['roll-file-1'])
-      expect(result[0].participants[0].character?.avatarUrl).toBe('/api/v1/files/roll-file-1')
+      expect(result[0].participants[0].character?.avatarUrl).toBe('/api/v1/mount-points/mp-1/blobs/images/avatar.png')
+      expect(result[0].storyBackground).toEqual({ id: 'link-bg', filepath: '/api/v1/files/link-bg' })
+    })
+
+    it('shows no avatar or backdrop for ids that name no link, and still lists the chat (refactor 4.17 Phase 5)', async () => {
+      const chat = createMockChat({
+        id: 'chat-1',
+        participants: [createMockChatParticipant({ type: 'CHARACTER', characterId: 'char-1' })],
+        tags: [],
+        storyBackgroundImageId: 'old-row-bg',
+      })
+      const character = createMockCharacter({ id: 'char-1', defaultImageId: 'old-row-avatar' })
+      ;(mockRepos.characters as any).findByIds = jest.fn().mockResolvedValue([character])
+      ;(mockRepos.projects as any).findByIds = jest.fn().mockResolvedValue([])
+      jest.mocked(mockRepos.tags.findByIds).mockResolvedValue([])
+
+      const result = await enrichChatsForList([chat], mockRepos)
+
+      expect(result).toHaveLength(1)
+      expect(result[0].participants[0].character?.avatarUrl).toBeNull()
+      expect(result[0].storyBackground).toBeNull()
     })
 
     it('should ignore updatedAt — a background image or summary must not reorder the list', async () => {

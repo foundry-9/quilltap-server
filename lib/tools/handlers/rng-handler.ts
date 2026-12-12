@@ -17,6 +17,7 @@ import {
 import { secureRandomInt, rollDice, flipCoin } from '@/lib/pascal/dice';
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 /**
  * Context required for RNG tool execution
@@ -45,11 +46,11 @@ export class RngError extends Error {
  * Get all active participants from a chat for spin the bottle
  * Includes both AI-controlled and user-controlled characters
  */
-async function getChatParticipants(chatId: string, userId: string): Promise<string[]> {
+async function getChatParticipants(chatId: string): Promise<string[]> {
   const repos = getRepositories();
   const chat = await repos.chats.findById(chatId);
 
-  if (!chat || chat.userId !== userId) {
+  if (!chat) {
     return [];
   }
 
@@ -75,10 +76,9 @@ async function getChatParticipants(chatId: string, userId: string): Promise<stri
  */
 async function spinTheBottle(
   count: number,
-  chatId: string,
-  userId: string
+  chatId: string
 ): Promise<{ results: string[]; error?: string }> {
-  const participants = await getChatParticipants(chatId, userId);
+  const participants = await getChatParticipants(chatId);
 
   if (participants.length === 0) {
     return { results: [], error: 'No active participants found in chat' };
@@ -175,7 +175,7 @@ export async function executeRngTool(
 
     // Handle spin the bottle
     if (type === 'spin_the_bottle') {
-      const { results, error } = await spinTheBottle(rolls, context.chatId, context.userId);
+      const { results, error } = await spinTheBottle(rolls, context.chatId);
 
       if (error) {
         logger.warn('RNG spin the bottle failed', {
@@ -217,7 +217,7 @@ export async function executeRngTool(
       error: 'Unknown RNG type',
     };
   } catch (error) {
-    logger.error('RNG tool execution failed', { userId: context.userId, chatId: context.chatId }, error instanceof Error ? error : undefined);
+    logger.error('RNG tool execution failed', { userId: context.userId, chatId: context.chatId }, toError(error));
     return {
       success: false,
       type: typeof input === 'object' && input !== null && 'type' in input
@@ -225,7 +225,7 @@ export async function executeRngTool(
         : 6,
       rollCount: 0,
       results: [],
-      error: error instanceof Error ? error.message : 'Unknown error during RNG execution',
+      error: getErrorMessage(error, 'Unknown error during RNG execution'),
     };
   }
 }

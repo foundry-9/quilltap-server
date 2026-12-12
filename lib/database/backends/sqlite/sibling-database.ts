@@ -21,8 +21,7 @@
 
 import type { Database as DatabaseType } from 'better-sqlite3';
 import type { DatabaseProtectionSpec } from './database-protection';
-import type { ConnectionSpec } from './prepare-connection';
-import { registerRegexpFunction } from './regexp-function';
+import { LLM_LOGS_CONNECTION, MOUNT_INDEX_CONNECTION, type ConnectionSpec } from './prepare-connection';
 
 // ============================================================================
 // HMR-Safe Global State
@@ -77,7 +76,7 @@ export const MOUNT_INDEX_DATABASE: SiblingDatabaseSpec = {
     degraded: '__quilltapMountIndexDegraded',
     checkpointInterval: '__quilltapMountIndexCheckpointInterval',
   },
-  sqlFunctions: [],
+  ...MOUNT_INDEX_CONNECTION,
 };
 
 /** The LLM logs: `llm_logs` and the characters' `log_entries`. */
@@ -92,7 +91,7 @@ export const LLM_LOGS_DATABASE: SiblingDatabaseSpec = {
     checkpointInterval: '__quilltapLLMLogsCheckpointInterval',
   },
   // `log_grep` and `run_sql` search `log_entries` with REGEXP.
-  sqlFunctions: [registerRegexpFunction],
+  ...LLM_LOGS_CONNECTION,
 };
 
 const SIBLING_DATABASES: readonly SiblingDatabaseSpec[] = [MOUNT_INDEX_DATABASE, LLM_LOGS_DATABASE];

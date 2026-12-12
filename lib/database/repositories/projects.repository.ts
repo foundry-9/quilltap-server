@@ -14,7 +14,12 @@
  * `userId` is gone — projects are global to the instance (single-user-per-instance).
  */
 
-import { Project, ProjectSchema, PROJECT_STORE_MANAGED_FIELDS } from '@/lib/schemas/types';
+import {
+  Project,
+  ProjectSchema,
+  PROJECT_STORE_MANAGED_FIELDS,
+  DEFAULT_ALLOW_ANY_CHARACTER,
+} from '@/lib/schemas/types';
 import {
   AbstractStoreBackedRepository,
   StoreOverlayBinding,
@@ -56,7 +61,7 @@ export class ProjectsRepository extends AbstractStoreBackedRepository<Project> {
   ): Omit<Project, 'id' | 'createdAt' | 'updatedAt'> {
     return {
       ...data,
-      allowAnyCharacter: data.allowAnyCharacter ?? true,
+      allowAnyCharacter: data.allowAnyCharacter ?? DEFAULT_ALLOW_ANY_CHARACTER,
       characterRoster: data.characterRoster ?? [],
     };
   }

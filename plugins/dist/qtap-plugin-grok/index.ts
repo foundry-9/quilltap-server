@@ -10,18 +10,10 @@
  * - Web search integration (Live Search API)
  */
 
-import type { TextProviderPlugin, ImageProviderConstraints, ProviderOptionsSchema } from './types';
+import type { ImageProviderConstraints, ProviderOptionsSchema } from '@quilltap/plugin-sdk';
+import { defineProvider } from '@quilltap/plugin-sdk/runtime';
 import { GrokProvider } from './provider';
 import { GrokImageProvider } from './image-provider';
-import {
-  createPluginLogger,
-  parseOpenAIToolCalls,
-  type OpenAIToolDefinition,
-  type ToolCallRequest,
-} from '@quilltap/plugin-utils';
-import { hasAnyXMLToolMarkers, parseAllXMLAsToolCalls, stripAllXMLToolMarkers } from '@quilltap/plugin-utils/tools';
-
-const logger = createPluginLogger('qtap-plugin-grok');
 
 /**
  * Grok image generation constraints
@@ -49,11 +41,6 @@ const metadata = {
   providerName: 'GROK',
   displayName: 'Grok (xAI)',
   description: 'Grok models by xAI with chat, vision, and image generation capabilities',
-  colors: {
-    bg: 'bg-purple-100',
-    text: 'text-purple-800',
-    icon: 'text-purple-600',
-  },
   abbreviation: 'XAI',
 } as const;
 
@@ -67,12 +54,10 @@ const config = {
 } as const;
 
 /**
- * Supported capabilities
+ * What the chat provider supports beyond plain chat. The parts the plugin
+ * exports (text and image) say what it offers.
  */
 const capabilities = {
-  chat: true,
-  imageGeneration: true,
-  embeddings: false,
   webSearch: true,
   toolUse: true,
 } as const;
@@ -129,11 +114,31 @@ const optionsSchema: ProviderOptionsSchema = {
 };
 
 /**
- * The Grok Provider Plugin
- * Implements the LLMProviderPlugin interface for Quilltap
+ * Image-profile options. Grok's image API takes the prompt and an aspect
+ * ratio (which the host chooses from the requested orientation), so there is
+ * no field to offer; the group only says so. Built from what the host's
+ * hand-written image panel showed for Grok, so that panel can be retired.
  */
-export const plugin: TextProviderPlugin = {
+const imageOptionsSchema: ProviderOptionsSchema = {
+  groups: [
+    {
+      title: 'Grok Image Options',
+      helpText:
+        'Grok supports basic text-to-image generation with minimal parameters. Configuration is handled through the main prompt.',
+      fields: [],
+    },
+  ],
+};
+
+/**
+ * The Grok provider plugin: chat (Responses API at api.x.ai) and Grok
+ * Imagine image generation. `defineProvider` fills in the key check, the
+ * model list and the tool hooks.
+ */
+export const plugin = defineProvider({
+  pluginName: 'qtap-plugin-grok',
   metadata,
+  config,
 
   icon: {
     viewBox: '0 0 24 24',
@@ -142,244 +147,116 @@ export const plugin: TextProviderPlugin = {
     ],
   },
 
-  config,
+  provider: () => new GrokProvider(),
 
-  capabilities,
+  text: {
+    capabilities,
+    attachmentSupport,
+    messageFormat,
+    charsPerToken: 3.5,
+    cheapModels,
+    defaultContextWindow: 131072,
 
-  attachmentSupport,
+    /**
+     * Connection-profile options schema rendered by the host's profile editor.
+     */
+    getProviderOptionsSchema: () => optionsSchema,
 
-  // Runtime configuration
-  messageFormat,
-  charsPerToken: 3.5,
-  toolFormat: 'openai', // Grok uses OpenAI-compatible format
-  cheapModels,
-  defaultContextWindow: 131072,
+    /**
+     * Static model information, without API calls.
+     */
+    getModelInfo: () => {
+      return [
+        {
+          id: 'grok-4',
+          name: 'Grok 4',
+          contextWindow: 131072,
+          maxOutputTokens: 16384,
+          supportsImages: true,
+          supportsTools: true,
+        },
+        {
+          id: 'grok-4-1-fast',
+          name: 'Grok 4.1 Fast',
+          contextWindow: 2097152,
+          maxOutputTokens: 16384,
+          supportsImages: true,
+          supportsTools: true,
+        },
+        {
+          id: 'grok-3',
+          name: 'Grok 3',
+          contextWindow: 131072,
+          maxOutputTokens: 16384,
+          supportsImages: true,
+          supportsTools: true,
+        },
+        {
+          id: 'grok-3-mini',
+          name: 'Grok 3 Mini',
+          contextWindow: 131072,
+          maxOutputTokens: 16384,
+          supportsImages: true,
+          supportsTools: true,
+        },
+        {
+          id: 'grok-2-1212',
+          name: 'Grok 2 (1212)',
+          contextWindow: 131072,
+          maxOutputTokens: 4096,
+          supportsImages: true,
+          supportsTools: true,
+        },
+        {
+          id: 'grok-code-fast-1',
+          name: 'Grok Code Fast',
+          contextWindow: 262144,
+          maxOutputTokens: 16384,
+          supportsImages: false,
+          supportsTools: true,
+        },
+        {
+          id: 'grok-imagine-image',
+          name: 'Grok Imagine',
+          contextWindow: 8000,
+          maxOutputTokens: 1024,
+          supportsImages: false,
+          supportsTools: false,
+        },
+        {
+          id: 'grok-imagine-image-pro',
+          name: 'Grok Imagine Pro',
+          contextWindow: 8000,
+          maxOutputTokens: 1024,
+          supportsImages: false,
+          supportsTools: false,
+        },
+        {
+          id: 'grok-2-image',
+          name: 'Grok 2 Image (Legacy)',
+          contextWindow: 2048,
+          maxOutputTokens: 1024,
+          supportsImages: false,
+          supportsTools: false,
+        },
+      ];
+    },
 
-  /**
-   * Connection-profile options schema rendered by the host's profile editor.
-   */
-  getProviderOptionsSchema: () => optionsSchema,
 
-  /**
-   * Factory method to create a Grok LLM provider instance
-   */
-  createProvider: (baseUrl?: string) => {
-    return new GrokProvider();
+    /** Grok uses the OpenAI-compatible tool format. */
+    tools: { format: 'openai' },
   },
 
-  /**
-   * Factory method to create a Grok image generation provider instance
-   */
-  createImageProvider: (baseUrl?: string) => {
-    return new GrokImageProvider();
+  image: {
+    createProvider: () => new GrokImageProvider(),
+
+    /**
+     * Grok has specific limitations for image generation prompts.
+     */
+    getConstraints: (): ImageProviderConstraints => GROK_IMAGE_CONSTRAINTS,
+
+    getOptionsSchema: (): ProviderOptionsSchema => imageOptionsSchema,
   },
-
-  /**
-   * Get list of available models from Grok API
-   * Requires a valid API key
-   */
-  getAvailableModels: async (apiKey: string, baseUrl?: string) => {
-    try {
-      const provider = new GrokProvider();
-      const models = await provider.getAvailableModels(apiKey);
-      return models;
-    } catch (error) {
-      logger.error('Failed to fetch Grok models', { context: 'plugin.getAvailableModels' }, error instanceof Error ? error : undefined);
-      return [];
-    }
-  },
-
-  /**
-   * Validate a Grok API key
-   */
-  validateApiKey: async (apiKey: string, baseUrl?: string) => {
-    try {
-      const provider = new GrokProvider();
-      const isValid = await provider.validateApiKey(apiKey);
-      return isValid;
-    } catch (error) {
-      logger.error('Error validating Grok API key', { context: 'plugin.validateApiKey' }, error instanceof Error ? error : undefined);
-      return false;
-    }
-  },
-
-  /**
-   * Get static model information
-   * Returns cached information about Grok models without needing API calls
-   */
-  getModelInfo: () => {
-    return [
-      {
-        id: 'grok-4',
-        name: 'Grok 4',
-        contextWindow: 131072,
-        maxOutputTokens: 16384,
-        supportsImages: true,
-        supportsTools: true,
-      },
-      {
-        id: 'grok-4-1-fast',
-        name: 'Grok 4.1 Fast',
-        contextWindow: 2097152,
-        maxOutputTokens: 16384,
-        supportsImages: true,
-        supportsTools: true,
-      },
-      {
-        id: 'grok-3',
-        name: 'Grok 3',
-        contextWindow: 131072,
-        maxOutputTokens: 16384,
-        supportsImages: true,
-        supportsTools: true,
-      },
-      {
-        id: 'grok-3-mini',
-        name: 'Grok 3 Mini',
-        contextWindow: 131072,
-        maxOutputTokens: 16384,
-        supportsImages: true,
-        supportsTools: true,
-      },
-      {
-        id: 'grok-2-1212',
-        name: 'Grok 2 (1212)',
-        contextWindow: 131072,
-        maxOutputTokens: 4096,
-        supportsImages: true,
-        supportsTools: true,
-      },
-      {
-        id: 'grok-code-fast-1',
-        name: 'Grok Code Fast',
-        contextWindow: 262144,
-        maxOutputTokens: 16384,
-        supportsImages: false,
-        supportsTools: true,
-      },
-      {
-        id: 'grok-imagine-image',
-        name: 'Grok Imagine',
-        contextWindow: 8000,
-        maxOutputTokens: 1024,
-        supportsImages: false,
-        supportsTools: false,
-      },
-      {
-        id: 'grok-imagine-image-pro',
-        name: 'Grok Imagine Pro',
-        contextWindow: 8000,
-        maxOutputTokens: 1024,
-        supportsImages: false,
-        supportsTools: false,
-      },
-      {
-        id: 'grok-2-image',
-        name: 'Grok 2 Image (Legacy)',
-        contextWindow: 2048,
-        maxOutputTokens: 1024,
-        supportsImages: false,
-        supportsTools: false,
-      },
-    ];
-  },
-
-  /**
-   * Render the Grok icon
-   */
-
-  /**
-   * Format tools from OpenAI format to OpenAI format
-   * Grok uses OpenAI format, tools pass through as-is
-   *
-   * @param tools Array of tools in OpenAI format
-   * @returns Array of tools in OpenAI format
-   */
-  formatTools: (
-    tools: (OpenAIToolDefinition | Record<string, unknown>)[],
-  ): OpenAIToolDefinition[] => {
-    try {
-      const formattedTools: OpenAIToolDefinition[] = [];
-
-      for (const tool of tools) {
-        // Validate tool has function property (OpenAI format)
-        if (!('function' in tool)) {
-          logger.warn('Skipping tool with invalid format', {
-            context: 'plugin.formatTools',
-          });
-          continue;
-        }
-
-        // Tools already in OpenAI format, pass through
-        formattedTools.push(tool as OpenAIToolDefinition);
-      }
-      return formattedTools;
-    } catch (error) {
-      logger.error(
-        'Error formatting tools for Grok',
-        { context: 'plugin.formatTools' },
-        error instanceof Error ? error : undefined
-      );
-      return [];
-    }
-  },
-
-  /**
-   * Parse tool calls from Grok response format
-   * Extracts tool calls from Grok API responses (OpenAI format)
-   *
-   * @param response Grok API response object
-   * @returns Array of tool call requests
-   */
-  parseToolCalls: (response: any): ToolCallRequest[] => {
-    try {
-      const toolCalls = parseOpenAIToolCalls(response);
-      return toolCalls;
-    } catch (error) {
-      logger.error(
-        'Error parsing tool calls from Grok response',
-        { context: 'plugin.parseToolCalls' },
-        error instanceof Error ? error : undefined
-      );
-      return [];
-    }
-  },
-
-  /**
-   * Get image provider constraints for Grok
-   * Grok has specific limitations for image generation prompts
-   *
-   * @returns Image provider constraints including prompt byte limit
-   */
-  getImageProviderConstraints: (): ImageProviderConstraints => {
-    return GROK_IMAGE_CONSTRAINTS;
-  },
-
-  /**
-   * Detect spontaneous XML tool markers in response text
-   * Some models may emit XML tool markup instead of using native function calling
-   */
-  hasTextToolMarkers(text: string): boolean {
-    return hasAnyXMLToolMarkers(text);
-  },
-
-  parseTextToolCalls(text: string): ToolCallRequest[] {
-    try {
-      const results = parseAllXMLAsToolCalls(text);
-      return results;
-    } catch (error) {
-      logger.error(
-        'Error parsing text tool calls',
-        { context: 'grok.parseTextToolCalls' },
-        error instanceof Error ? error : undefined
-      );
-      return [];
-    }
-  },
-
-  stripTextToolMarkers(text: string): string {
-    return stripAllXMLToolMarkers(text);
-  },
-};
+});
 
 export default plugin;

@@ -4,6 +4,7 @@ import { useState, useCallback, useId } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 type Status = 'idle' | 'submitting' | 'success' | 'error'
 
@@ -78,7 +79,7 @@ export function ChangePassphraseCard() {
 
       if (!data.success) {
         setStatus('error')
-        setErrorMessage(data.error || data.message || 'Failed to change passphrase')
+        setErrorMessage(errorSentence(data) ?? 'Failed to change passphrase')
         return
       }
 

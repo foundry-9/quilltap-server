@@ -19,7 +19,7 @@ import {
   OPENAI_TOOLS,
   formatToolsForFixture,
 } from '@/__tests__/helpers/failover-tools'
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
+import { resolveConciergeSettings } from '@/lib/concierge/resolver'
 
 const streamCalls: Array<Record<string, unknown>> = []
 let streamScripts: Array<() => AsyncGenerator<Record<string, unknown>>> = []
@@ -85,7 +85,8 @@ const { attemptHardErrorFailover, attemptEmptyResponseRecovery } =
 const { buildRouteTrail } =
   require('@/lib/services/chat-message/route-trail') as typeof import('@/lib/services/chat-message/route-trail')
 
-import { APIKeyError } from '@/lib/llm/errors'
+import { PLUGIN_ERROR_CODES } from '@quilltap/plugin-sdk'
+import { pluginError } from '@quilltap/plugin-sdk/runtime'
 import type { ConnectionProfile } from '@/lib/schemas/types'
 import type { StreamingState } from '@/lib/services/chat-message/types'
 
@@ -118,7 +119,7 @@ function makeRepos(profiles: ConnectionProfile[]) {
   return {
     connections: {
       findById: async (id: string) => profiles.find((p) => p.id === id) ?? null,
-      findByUserId: async (userId: string) => profiles.filter((p) => p.userId === userId),
+      findAll: async () => profiles,
       findApiKeyById: async (id: string) => ({ key_value: `key-for-${id}` }),
     },
   }
@@ -143,7 +144,7 @@ const closedController = () => ({
 function hardErrorOpts(state: StreamingState, profiles: ConnectionProfile[], overrides: Record<string, unknown> = {}) {
   return {
     state,
-    error: new APIKeyError('ANTHROPIC'),
+    error: pluginError(PLUGIN_ERROR_CODES.AUTH, 'Invalid or missing API key'),
     repos: makeRepos(profiles),
     context: {
       userId: 'u1', purpose: 'chat' as const, dangerous: false,

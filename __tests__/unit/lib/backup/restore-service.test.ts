@@ -1,11 +1,7 @@
 import { previewDeleteAllUserData } from '@/lib/backup/restore-service'
-import { getUserRepositories } from '@/lib/repositories/user-scoped'
 import { getRepositories } from '@/lib/repositories/factory'
+import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks'
 import { fileStorageManager } from '@/lib/file-storage/manager'
-
-jest.mock('@/lib/repositories/user-scoped', () => ({
-  getUserRepositories: jest.fn(),
-}))
 
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(),
@@ -17,7 +13,6 @@ jest.mock('@/lib/file-storage/manager', () => ({
   },
 }))
 
-const mockedGetUserRepositories = getUserRepositories as jest.MockedFunction<typeof getUserRepositories>
 const mockedGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>
 
 /** The raw readers owned-row enumeration uses; every row here hydrates. */
@@ -45,7 +40,7 @@ describe('backup restore service - delete preview', () => {
       ]) },
       connections: {
         findAll: jest.fn().mockResolvedValue([{ id: 'conn-1' }]),
-        getAllApiKeys: jest.fn().mockResolvedValue([{ id: 'api-1' }, { id: 'api-2' }]),
+        getApiKeys: jest.fn().mockResolvedValue([{ id: 'api-1' }, { id: 'api-2' }]),
       },
       imageProfiles: { findAll: jest.fn().mockResolvedValue([{ id: 'image-1' }]) },
       embeddingProfiles: { findAll: jest.fn().mockResolvedValue([{ id: 'embed-1' }]) },
@@ -59,22 +54,21 @@ describe('backup restore service - delete preview', () => {
       },
       projects: { findAll: jest.fn().mockResolvedValue([{ id: 'project-1' }]) },
     }
-    mockedGetUserRepositories.mockReturnValue(userRepos as any)
 
     const globalRepos = {
       promptTemplates: {
-        findByUserId: jest.fn().mockResolvedValue([{ id: 'prompt-1', userId: 'user-1', createdAt: now, updatedAt: now }]),
+        findUserCreated: jest.fn().mockResolvedValue([{ id: 'prompt-1', createdAt: now, updatedAt: now }]),
       },
       roleplayTemplates: {
-        findByUserId: jest.fn().mockResolvedValue([
-          { id: 'rp-1', userId: 'user-1', createdAt: now, updatedAt: now },
-          { id: 'rp-2', userId: 'user-1', createdAt: now, updatedAt: now },
+        findUserCreated: jest.fn().mockResolvedValue([
+          { id: 'rp-1', createdAt: now, updatedAt: now },
+          { id: 'rp-2', createdAt: now, updatedAt: now },
         ]),
       },
     }
-    mockedGetRepositories.mockReturnValue(withRawReaders(globalRepos) as any)
+    mockedGetRepositories.mockReturnValue(plainRepositoryMocks(withRawReaders(globalRepos), userRepos) as any)
 
-    const summary = await previewDeleteAllUserData('user-1')
+    const summary = await previewDeleteAllUserData()
 
     expect(summary.characters).toBe(2)
     expect(summary.chats).toBe(1)
@@ -95,22 +89,21 @@ describe('backup restore service - delete preview', () => {
       files: { findAll: jest.fn().mockResolvedValue([]) },
       connections: {
         findAll: jest.fn().mockResolvedValue([]),
-        getAllApiKeys: jest.fn().mockResolvedValue([]),
+        getApiKeys: jest.fn().mockResolvedValue([]),
       },
       imageProfiles: { findAll: jest.fn().mockResolvedValue([]) },
       embeddingProfiles: { findAll: jest.fn().mockResolvedValue([]) },
       memories: { findByCharacterId: jest.fn() },
       projects: { findAll: jest.fn().mockResolvedValue([]) },
     }
-    mockedGetUserRepositories.mockReturnValue(userRepos as any)
 
     const globalRepos = {
-      promptTemplates: { findByUserId: jest.fn().mockResolvedValue([]) },
-      roleplayTemplates: { findByUserId: jest.fn().mockResolvedValue([]) },
+      promptTemplates: { findUserCreated: jest.fn().mockResolvedValue([]) },
+      roleplayTemplates: { findUserCreated: jest.fn().mockResolvedValue([]) },
     }
-    mockedGetRepositories.mockReturnValue(withRawReaders(globalRepos) as any)
+    mockedGetRepositories.mockReturnValue(plainRepositoryMocks(withRawReaders(globalRepos), userRepos) as any)
 
-    const summary = await previewDeleteAllUserData('user-empty')
+    const summary = await previewDeleteAllUserData()
     expect(summary.characters).toBe(0)
     expect(summary.chats).toBe(0)
     expect(summary.memories).toBe(0)
@@ -128,7 +121,7 @@ describe('backup restore service - delete preview', () => {
       chats: { findAll: jest.fn().mockResolvedValue([]) },
       tags: { findAll: jest.fn().mockResolvedValue([]) },
       files: { findAll: jest.fn().mockResolvedValue([]) },
-      connections: { findAll: jest.fn().mockResolvedValue([]), getAllApiKeys: jest.fn().mockResolvedValue([]) },
+      connections: { findAll: jest.fn().mockResolvedValue([]), getApiKeys: jest.fn().mockResolvedValue([]) },
       imageProfiles: { findAll: jest.fn().mockResolvedValue([]) },
       embeddingProfiles: { findAll: jest.fn().mockResolvedValue([]) },
       memories: {
@@ -139,14 +132,13 @@ describe('backup restore service - delete preview', () => {
       },
       projects: { findAll: jest.fn().mockResolvedValue([]) },
     }
-    mockedGetUserRepositories.mockReturnValue(userRepos as any)
     const globalRepos = {
-      promptTemplates: { findByUserId: jest.fn().mockResolvedValue([]) },
-      roleplayTemplates: { findByUserId: jest.fn().mockResolvedValue([]) },
+      promptTemplates: { findUserCreated: jest.fn().mockResolvedValue([]) },
+      roleplayTemplates: { findUserCreated: jest.fn().mockResolvedValue([]) },
     }
-    mockedGetRepositories.mockReturnValue(withRawReaders(globalRepos) as any)
+    mockedGetRepositories.mockReturnValue(plainRepositoryMocks(withRawReaders(globalRepos), userRepos) as any)
 
-    const summary = await previewDeleteAllUserData('user-1')
+    const summary = await previewDeleteAllUserData()
     expect(summary.memories).toBe(5) // 2 + 0 + 3
   })
 
@@ -161,20 +153,19 @@ describe('backup restore service - delete preview', () => {
         { id: 'f3', folderPath: '/backups', originalFilename: 'b2.zip' },
         { id: 'f4', folderPath: '/images' },
       ]) },
-      connections: { findAll: jest.fn().mockResolvedValue([]), getAllApiKeys: jest.fn().mockResolvedValue([]) },
+      connections: { findAll: jest.fn().mockResolvedValue([]), getApiKeys: jest.fn().mockResolvedValue([]) },
       imageProfiles: { findAll: jest.fn().mockResolvedValue([]) },
       embeddingProfiles: { findAll: jest.fn().mockResolvedValue([]) },
       memories: { findByCharacterId: jest.fn() },
       projects: { findAll: jest.fn().mockResolvedValue([]) },
     }
-    mockedGetUserRepositories.mockReturnValue(userRepos as any)
     const globalRepos = {
-      promptTemplates: { findByUserId: jest.fn().mockResolvedValue([]) },
-      roleplayTemplates: { findByUserId: jest.fn().mockResolvedValue([]) },
+      promptTemplates: { findUserCreated: jest.fn().mockResolvedValue([]) },
+      roleplayTemplates: { findUserCreated: jest.fn().mockResolvedValue([]) },
     }
-    mockedGetRepositories.mockReturnValue(withRawReaders(globalRepos) as any)
+    mockedGetRepositories.mockReturnValue(plainRepositoryMocks(withRawReaders(globalRepos), userRepos) as any)
 
-    const summary = await previewDeleteAllUserData('user-1')
+    const summary = await previewDeleteAllUserData()
     expect(summary.files).toBe(4) // total files
     expect(summary.backups).toBe(2) // only backup files
   })
@@ -187,7 +178,7 @@ describe('backup restore service - delete preview', () => {
       files: { findAll: jest.fn().mockResolvedValue([]) },
       connections: {
         findAll: jest.fn().mockResolvedValue([{ id: 'conn-1' }, { id: 'conn-2' }]),
-        getAllApiKeys: jest.fn().mockResolvedValue([
+        getApiKeys: jest.fn().mockResolvedValue([
           { id: 'api-1' },
           { id: 'api-2' },
           { id: 'api-3' },
@@ -199,14 +190,13 @@ describe('backup restore service - delete preview', () => {
       memories: { findByCharacterId: jest.fn() },
       projects: { findAll: jest.fn().mockResolvedValue([]) },
     }
-    mockedGetUserRepositories.mockReturnValue(userRepos as any)
     const globalRepos = {
-      promptTemplates: { findByUserId: jest.fn().mockResolvedValue([]) },
-      roleplayTemplates: { findByUserId: jest.fn().mockResolvedValue([]) },
+      promptTemplates: { findUserCreated: jest.fn().mockResolvedValue([]) },
+      roleplayTemplates: { findUserCreated: jest.fn().mockResolvedValue([]) },
     }
-    mockedGetRepositories.mockReturnValue(withRawReaders(globalRepos) as any)
+    mockedGetRepositories.mockReturnValue(plainRepositoryMocks(withRawReaders(globalRepos), userRepos) as any)
 
-    const summary = await previewDeleteAllUserData('user-1')
+    const summary = await previewDeleteAllUserData()
     expect(summary.apiKeys).toBe(4)
     expect(summary.profiles.connection).toBe(2)
   })
@@ -219,7 +209,7 @@ describe('backup restore service - delete preview', () => {
       files: { findAll: jest.fn().mockResolvedValue([]) },
       connections: {
         findAll: jest.fn().mockResolvedValue([]),
-        getAllApiKeys: jest.fn().mockResolvedValue([]),
+        getApiKeys: jest.fn().mockResolvedValue([]),
       },
       imageProfiles: { findAll: jest.fn().mockResolvedValue([
         { id: 'img-1' },
@@ -233,14 +223,13 @@ describe('backup restore service - delete preview', () => {
       memories: { findByCharacterId: jest.fn() },
       projects: { findAll: jest.fn().mockResolvedValue([]) },
     }
-    mockedGetUserRepositories.mockReturnValue(userRepos as any)
     const globalRepos = {
-      promptTemplates: { findByUserId: jest.fn().mockResolvedValue([]) },
-      roleplayTemplates: { findByUserId: jest.fn().mockResolvedValue([]) },
+      promptTemplates: { findUserCreated: jest.fn().mockResolvedValue([]) },
+      roleplayTemplates: { findUserCreated: jest.fn().mockResolvedValue([]) },
     }
-    mockedGetRepositories.mockReturnValue(withRawReaders(globalRepos) as any)
+    mockedGetRepositories.mockReturnValue(plainRepositoryMocks(withRawReaders(globalRepos), userRepos) as any)
 
-    const summary = await previewDeleteAllUserData('user-1')
+    const summary = await previewDeleteAllUserData()
     expect(summary.profiles).toEqual({ connection: 0, image: 3, embedding: 2 })
   })
 
@@ -256,21 +245,20 @@ describe('backup restore service - delete preview', () => {
       files: { findAll: jest.fn().mockResolvedValue([]) },
       connections: {
         findAll: jest.fn().mockResolvedValue([]),
-        getAllApiKeys: jest.fn().mockResolvedValue([]),
+        getApiKeys: jest.fn().mockResolvedValue([]),
       },
       imageProfiles: { findAll: jest.fn().mockResolvedValue([]) },
       embeddingProfiles: { findAll: jest.fn().mockResolvedValue([]) },
       memories: { findByCharacterId: jest.fn() },
       projects: { findAll: jest.fn().mockResolvedValue([]) },
     }
-    mockedGetUserRepositories.mockReturnValue(userRepos as any)
     const globalRepos = {
-      promptTemplates: { findByUserId: jest.fn().mockResolvedValue([]) },
-      roleplayTemplates: { findByUserId: jest.fn().mockResolvedValue([]) },
+      promptTemplates: { findUserCreated: jest.fn().mockResolvedValue([]) },
+      roleplayTemplates: { findUserCreated: jest.fn().mockResolvedValue([]) },
     }
-    mockedGetRepositories.mockReturnValue(withRawReaders(globalRepos) as any)
+    mockedGetRepositories.mockReturnValue(plainRepositoryMocks(withRawReaders(globalRepos), userRepos) as any)
 
-    const summary = await previewDeleteAllUserData('user-1')
+    const summary = await previewDeleteAllUserData()
     expect(summary.tags).toBe(3)
   })
 
@@ -283,32 +271,31 @@ describe('backup restore service - delete preview', () => {
       files: { findAll: jest.fn().mockResolvedValue([]) },
       connections: {
         findAll: jest.fn().mockResolvedValue([]),
-        getAllApiKeys: jest.fn().mockResolvedValue([]),
+        getApiKeys: jest.fn().mockResolvedValue([]),
       },
       imageProfiles: { findAll: jest.fn().mockResolvedValue([]) },
       embeddingProfiles: { findAll: jest.fn().mockResolvedValue([]) },
       memories: { findByCharacterId: jest.fn() },
       projects: { findAll: jest.fn().mockResolvedValue([]) },
     }
-    mockedGetUserRepositories.mockReturnValue(userRepos as any)
     const globalRepos = {
       promptTemplates: {
-        findByUserId: jest.fn().mockResolvedValue([
-          { id: 'pt-1', userId: 'user-1', createdAt: now, updatedAt: now },
-          { id: 'pt-2', userId: 'user-1', createdAt: now, updatedAt: now },
-          { id: 'pt-3', userId: 'user-1', createdAt: now, updatedAt: now },
+        findUserCreated: jest.fn().mockResolvedValue([
+          { id: 'pt-1', createdAt: now, updatedAt: now },
+          { id: 'pt-2', createdAt: now, updatedAt: now },
+          { id: 'pt-3', createdAt: now, updatedAt: now },
         ]),
       },
       roleplayTemplates: {
-        findByUserId: jest.fn().mockResolvedValue([
-          { id: 'rp-1', userId: 'user-1', createdAt: now, updatedAt: now },
-          { id: 'rp-2', userId: 'user-1', createdAt: now, updatedAt: now },
+        findUserCreated: jest.fn().mockResolvedValue([
+          { id: 'rp-1', createdAt: now, updatedAt: now },
+          { id: 'rp-2', createdAt: now, updatedAt: now },
         ]),
       },
     }
-    mockedGetRepositories.mockReturnValue(withRawReaders(globalRepos) as any)
+    mockedGetRepositories.mockReturnValue(plainRepositoryMocks(withRawReaders(globalRepos), userRepos) as any)
 
-    const summary = await previewDeleteAllUserData('user-1')
+    const summary = await previewDeleteAllUserData()
     expect(summary.templates).toEqual({ prompt: 3, roleplay: 2 })
   })
 
@@ -320,7 +307,7 @@ describe('backup restore service - delete preview', () => {
       files: { findAll: jest.fn().mockResolvedValue([]) },
       connections: {
         findAll: jest.fn().mockResolvedValue([]),
-        getAllApiKeys: jest.fn().mockResolvedValue([]),
+        getApiKeys: jest.fn().mockResolvedValue([]),
       },
       imageProfiles: { findAll: jest.fn().mockResolvedValue([]) },
       embeddingProfiles: { findAll: jest.fn().mockResolvedValue([]) },
@@ -331,14 +318,13 @@ describe('backup restore service - delete preview', () => {
         { id: 'proj-3' },
       ]) },
     }
-    mockedGetUserRepositories.mockReturnValue(userRepos as any)
     const globalRepos = {
-      promptTemplates: { findByUserId: jest.fn().mockResolvedValue([]) },
-      roleplayTemplates: { findByUserId: jest.fn().mockResolvedValue([]) },
+      promptTemplates: { findUserCreated: jest.fn().mockResolvedValue([]) },
+      roleplayTemplates: { findUserCreated: jest.fn().mockResolvedValue([]) },
     }
-    mockedGetRepositories.mockReturnValue(withRawReaders(globalRepos) as any)
+    mockedGetRepositories.mockReturnValue(plainRepositoryMocks(withRawReaders(globalRepos), userRepos) as any)
 
-    const summary = await previewDeleteAllUserData('user-1')
+    const summary = await previewDeleteAllUserData()
     expect(summary.projects).toBe(3)
   })
 
@@ -358,7 +344,7 @@ describe('backup restore service - delete preview', () => {
       files: { findAll: jest.fn().mockResolvedValue(files) },
       connections: {
         findAll: jest.fn().mockResolvedValue(Array.from({ length: 15 }, (_, i) => ({ id: `conn-${i}` }))),
-        getAllApiKeys: jest.fn().mockResolvedValue(Array.from({ length: 40 }, (_, i) => ({ id: `api-${i}` }))),
+        getApiKeys: jest.fn().mockResolvedValue(Array.from({ length: 40 }, (_, i) => ({ id: `api-${i}` }))),
       },
       imageProfiles: { findAll: jest.fn().mockResolvedValue(Array.from({ length: 20 }, (_, i) => ({ id: `img-${i}` }))) },
       embeddingProfiles: { findAll: jest.fn().mockResolvedValue(Array.from({ length: 5 }, (_, i) => ({ id: `emb-${i}` }))) },
@@ -367,14 +353,13 @@ describe('backup restore service - delete preview', () => {
       },
       projects: { findAll: jest.fn().mockResolvedValue(Array.from({ length: 25 }, (_, i) => ({ id: `proj-${i}` }))) },
     }
-    mockedGetUserRepositories.mockReturnValue(userRepos as any)
     const globalRepos = {
-      promptTemplates: { findByUserId: jest.fn().mockResolvedValue(Array.from({ length: 15 }, (_, i) => ({ id: `pt-${i}` }))) },
-      roleplayTemplates: { findByUserId: jest.fn().mockResolvedValue(Array.from({ length: 8 }, (_, i) => ({ id: `rp-${i}` }))) },
+      promptTemplates: { findUserCreated: jest.fn().mockResolvedValue(Array.from({ length: 15 }, (_, i) => ({ id: `pt-${i}` }))) },
+      roleplayTemplates: { findUserCreated: jest.fn().mockResolvedValue(Array.from({ length: 8 }, (_, i) => ({ id: `rp-${i}` }))) },
     }
-    mockedGetRepositories.mockReturnValue(withRawReaders(globalRepos) as any)
+    mockedGetRepositories.mockReturnValue(plainRepositoryMocks(withRawReaders(globalRepos), userRepos) as any)
 
-    const summary = await previewDeleteAllUserData('user-1')
+    const summary = await previewDeleteAllUserData()
     expect(summary.characters).toBe(50)
     expect(summary.chats).toBe(200)
     expect(summary.files).toBe(100)
@@ -399,21 +384,20 @@ describe('backup restore service - delete preview', () => {
       ]) },
       connections: {
         findAll: jest.fn().mockResolvedValue([]),
-        getAllApiKeys: jest.fn().mockResolvedValue([]),
+        getApiKeys: jest.fn().mockResolvedValue([]),
       },
       imageProfiles: { findAll: jest.fn().mockResolvedValue([]) },
       embeddingProfiles: { findAll: jest.fn().mockResolvedValue([]) },
       memories: { findByCharacterId: jest.fn() },
       projects: { findAll: jest.fn().mockResolvedValue([]) },
     }
-    mockedGetUserRepositories.mockReturnValue(userRepos as any)
     const globalRepos = {
-      promptTemplates: { findByUserId: jest.fn().mockResolvedValue([]) },
-      roleplayTemplates: { findByUserId: jest.fn().mockResolvedValue([]) },
+      promptTemplates: { findUserCreated: jest.fn().mockResolvedValue([]) },
+      roleplayTemplates: { findUserCreated: jest.fn().mockResolvedValue([]) },
     }
-    mockedGetRepositories.mockReturnValue(withRawReaders(globalRepos) as any)
+    mockedGetRepositories.mockReturnValue(plainRepositoryMocks(withRawReaders(globalRepos), userRepos) as any)
 
-    const summary = await previewDeleteAllUserData('user-1')
+    const summary = await previewDeleteAllUserData()
     expect(summary.files).toBe(6)
     expect(summary.backups).toBe(3)
   })
@@ -426,21 +410,20 @@ describe('backup restore service - delete preview', () => {
       files: { findAll: jest.fn().mockResolvedValue([]) },
       connections: {
         findAll: jest.fn().mockResolvedValue([]),
-        getAllApiKeys: jest.fn().mockResolvedValue([]),
+        getApiKeys: jest.fn().mockResolvedValue([]),
       },
       imageProfiles: { findAll: jest.fn().mockResolvedValue([]) },
       embeddingProfiles: { findAll: jest.fn().mockResolvedValue([]) },
       memories: { findByCharacterId: jest.fn() },
       projects: { findAll: jest.fn().mockResolvedValue([]) },
     }
-    mockedGetUserRepositories.mockReturnValue(userRepos as any)
     const globalRepos = {
-      promptTemplates: { findByUserId: jest.fn().mockResolvedValue([]) },
-      roleplayTemplates: { findByUserId: jest.fn().mockResolvedValue([]) },
+      promptTemplates: { findUserCreated: jest.fn().mockResolvedValue([]) },
+      roleplayTemplates: { findUserCreated: jest.fn().mockResolvedValue([]) },
     }
-    mockedGetRepositories.mockReturnValue(withRawReaders(globalRepos) as any)
+    mockedGetRepositories.mockReturnValue(plainRepositoryMocks(withRawReaders(globalRepos), userRepos) as any)
 
-    const summary = await previewDeleteAllUserData('user-1')
+    const summary = await previewDeleteAllUserData()
     expect(summary.templates).toEqual({ prompt: 0, roleplay: 0 })
   })
 
@@ -452,21 +435,20 @@ describe('backup restore service - delete preview', () => {
       files: { findAll: jest.fn().mockResolvedValue([]) },
       connections: {
         findAll: jest.fn().mockResolvedValue([]),
-        getAllApiKeys: jest.fn().mockResolvedValue([]),
+        getApiKeys: jest.fn().mockResolvedValue([]),
       },
       imageProfiles: { findAll: jest.fn().mockResolvedValue([]) },
       embeddingProfiles: { findAll: jest.fn().mockResolvedValue([]) },
       memories: { findByCharacterId: jest.fn() },
       projects: { findAll: jest.fn().mockResolvedValue([]) },
     }
-    mockedGetUserRepositories.mockReturnValue(userRepos as any)
     const globalRepos = {
-      promptTemplates: { findByUserId: jest.fn().mockResolvedValue([]) },
-      roleplayTemplates: { findByUserId: jest.fn().mockResolvedValue([]) },
+      promptTemplates: { findUserCreated: jest.fn().mockResolvedValue([]) },
+      roleplayTemplates: { findUserCreated: jest.fn().mockResolvedValue([]) },
     }
-    mockedGetRepositories.mockReturnValue(withRawReaders(globalRepos) as any)
+    mockedGetRepositories.mockReturnValue(plainRepositoryMocks(withRawReaders(globalRepos), userRepos) as any)
 
-    const summary = await previewDeleteAllUserData('user-1')
+    const summary = await previewDeleteAllUserData()
     expect(summary.profiles).toEqual({ connection: 0, image: 0, embedding: 0 })
   })
 })

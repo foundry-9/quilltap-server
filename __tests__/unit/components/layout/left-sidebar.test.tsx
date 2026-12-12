@@ -181,7 +181,7 @@ describe('LeftSidebar', () => {
     expect(screen.queryByRole('menu')).toBeNull()
 
     fireEvent.click(railButton('conversations'))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Brahma Console' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Console' }))
     expect(ws.openTab).toHaveBeenCalledWith('brahma', undefined)
   })
 
@@ -198,7 +198,7 @@ describe('LeftSidebar', () => {
     mockBrahma.mockReturnValue({ isEligible: false, openConsole: jest.fn() })
     renderWithQuery(<LeftSidebar />)
     fireEvent.click(railButton('conversations'))
-    const row = screen.getByRole('menuitem', { name: /Brahma Console/ })
+    const row = screen.getByRole('menuitem', { name: /^Console/ })
     expect(row).toHaveAttribute('aria-disabled', 'true')
     expect(row).toHaveAccessibleDescription('Needs a connection profile that allows tools')
     fireEvent.click(row)

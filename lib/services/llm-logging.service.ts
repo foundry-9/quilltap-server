@@ -23,6 +23,8 @@ import type {
 import type { LLMLoggingSettings } from '@/lib/schemas/settings.types';
 
 import { accountLLMCall } from './usage-accounting.service';
+import { getInstanceSettings } from '@/lib/instance-settings';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('llm-logging');
 
@@ -83,10 +85,9 @@ export interface LogLLMCallParams {
 /**
  * Check if LLM logging is enabled for a user
  */
-export async function isLoggingEnabled(userId: string): Promise<LLMLoggingSettings | null> {
+export async function isLoggingEnabled(): Promise<LLMLoggingSettings | null> {
   try {
-    const repos = getRepositories();
-    const settings = await repos.chatSettings.findByUserId(userId);
+    const settings = await getInstanceSettings();
 
     // Return the settings if logging is enabled, null otherwise
     if (settings?.llmLoggingSettings?.enabled) {
@@ -100,8 +101,7 @@ export async function isLoggingEnabled(userId: string): Promise<LLMLoggingSettin
     return null;
   } catch (error) {
     logger.warn('Failed to check LLM logging settings', {
-      userId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     // Default to enabled on error
     return DEFAULT_LOGGING_SETTINGS;
@@ -180,7 +180,7 @@ export async function logLLMCall(params: LogLLMCallParams): Promise<LLMLog | nul
 async function writeLogRow(params: LogLLMCallParams): Promise<LLMLog | null> {
   try {
     // Check if logging is enabled for this user
-    const loggingSettings = await isLoggingEnabled(params.userId);
+    const loggingSettings = await isLoggingEnabled();
     if (!loggingSettings) {
       return null;
     }
@@ -231,7 +231,6 @@ async function writeLogRow(params: LogLLMCallParams): Promise<LLMLog | null> {
     // Create the log entry
     const repos = getRepositories();
     const logEntry = await repos.llmLogs.create({
-      userId: params.userId,
       type: params.type,
       messageId: params.messageId ?? null,
       chatId: params.chatId ?? null,
@@ -261,7 +260,7 @@ async function writeLogRow(params: LogLLMCallParams): Promise<LLMLog | null> {
       type: params.type,
       provider: params.provider,
       model: params.modelName,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     // Don't throw - logging failures shouldn't break the main flow
     return null;
@@ -272,16 +271,14 @@ async function writeLogRow(params: LogLLMCallParams): Promise<LLMLog | null> {
  * Get total token usage for a user
  */
 export async function getTotalTokenUsage(
-  userId: string
 ): Promise<{ promptTokens: number; completionTokens: number; totalTokens: number }> {
   try {
     const repos = getRepositories();
-    const usage = await repos.llmLogs.getTotalTokenUsage(userId);
+    const usage = await repos.llmLogs.getTotalTokenUsage();
     return usage;
   } catch (error) {
     logger.error('Failed to get total token usage for user', {
-      userId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
   }
@@ -290,18 +287,17 @@ export async function getTotalTokenUsage(
 /**
  * Cleanup old logs for a user based on retention settings
  */
-export async function cleanupOldLogs(userId: string, retentionDays: number): Promise<number> {
+export async function cleanupOldLogs(retentionDays: number): Promise<number> {
   try {
     const repos = getRepositories();
-    const deletedCount = await repos.llmLogs.cleanupOldLogs(userId, retentionDays);
+    const deletedCount = await repos.llmLogs.cleanupOldLogs(retentionDays);
 
-    logger.info('Cleaned up old logs for user', { userId, retentionDays, deletedCount });
+    logger.info('Cleaned up old logs for user', { retentionDays, deletedCount });
     return deletedCount;
   } catch (error) {
     logger.error('Failed to cleanup old logs for user', {
-      userId,
       retentionDays,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return 0;
   }

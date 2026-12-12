@@ -14,12 +14,13 @@
 
 import { useMemo, useState, useCallback, useEffect, useRef, useId } from 'react'
 import { apiFetch, apiErrorMessage } from '@/lib/query/fetcher'
-import { usePatchChat } from '@/lib/chat/use-patch-chat'
+import { usePatchChat } from '@/lib/hooks/use-patch-chat'
 import { useApiKeysQuery, useImageProfilesQuery, useRoleplayTemplatesQuery } from '@/lib/hooks/use-profiles'
 import { useChatSettingsQuery } from '@/hooks/useChatSettingsQuery'
 import { ConciergeOffDutyHint } from './ConciergeOffDutyHint'
 import { Icon } from '@/components/ui/icon'
-import { ParticipantCard, type ParticipantData } from './ParticipantCard'
+import { ParticipantCard } from './ParticipantCard'
+import type { ParticipantData } from '@/lib/chat/turn-manager/types'
 import { useChatActions } from '@/components/providers/chat-context'
 import { useDisguiseOverlay } from '@/components/disguises/disguise-overlay-context'
 import { DisguisePortrait } from '@/components/disguises/disguise-preview'
@@ -28,12 +29,15 @@ import { ChatScenarioControl } from './ChatScenarioControl'
 import { ChatConceptsNamed } from './ChatConceptsNamed'
 import { useChatMentionList } from '@/hooks/useChatMentions'
 import { shouldDismissSidebarOverlay } from './sidebar-overlay-dismiss'
+import { NARROW_MAX_WIDTH } from '@/lib/layout/breakpoints'
 import { Avatar } from '@/components/ui/Avatar'
 import { CollapsibleCard } from '@/components/ui/CollapsibleCard'
 import { WebSearchProviderSelect } from '@/components/web-search/WebSearchProviderSelect'
+import { inheritOptionLabel, inheritedNote, onOffText } from './inherited-setting-label'
+import type { InheritedChatSettings } from '@/lib/settings/chat-ladder'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { triggerUrlDownload } from '@/lib/download-utils'
-import { CONCIERGE_STATES, getConciergeState, shouldShowDangerStyling, type ConciergeState } from '@/lib/services/dangerous-content/chat-override'
+import { CONCIERGE_STATES, getConciergeState, shouldShowDangerStyling, type ConciergeState } from '@/lib/concierge/chat-override'
 import {
   CONCIERGE_STATE_PRESENTATION,
   conciergeToneTextClass,
@@ -57,13 +61,14 @@ const MIN_CHAT_WIDTH = 360
 /** Keyboard nudge step (px). */
 const WIDTH_KEY_STEP = 16
 /**
- * Below this container width (px), an inline expanded sidebar would starve the
- * chat (sidebar ~MIN_WIDTH + chat MIN_CHAT_WIDTH). In a narrow pane the sidebar
- * therefore defaults to the mini strip and expands as a click-away overlay
- * instead of squeezing the chat. In a wide/full pane it behaves exactly as
- * before. See `docs/developer/features/complete/tabbed-workspace.md`.
+ * At or below this container width (px, the narrow layout's one breakpoint),
+ * an inline expanded sidebar would starve the chat (sidebar ~MIN_WIDTH + chat
+ * MIN_CHAT_WIDTH). In a narrow pane the sidebar therefore defaults to the mini
+ * strip and expands as a click-away overlay instead of squeezing the chat. In
+ * a wide/full pane it behaves exactly as before. See
+ * `docs/developer/features/complete/tabbed-workspace.md`.
  */
-const NARROW_PANE_WIDTH = 640
+const NARROW_PANE_WIDTH = NARROW_MAX_WIDTH
 
 type SectionId = 'participants' | 'concepts' | 'chat' | 'visibility' | 'organize' | 'edit' | null
 
@@ -177,8 +182,16 @@ export interface ChatSidebarProps {
   chatId: string
 
   // --- Chat section ---
+  /** Agent mode as it stands for this chat (its own choice, else what Inherit gives). */
   agentModeEnabled?: boolean | null
+  /** The chat's own agent-mode choice; null when it inherits. */
+  agentModeChatValue?: boolean | null
   onAgentModeToggle?: () => void
+  /**
+   * What each Inherit choice gives and where it comes from — the chat GET's
+   * `inheritedSettings`. Labels the Inherit options; absent reads as plain "Inherit".
+   */
+  inheritedSettings?: InheritedChatSettings | null
   roleplayTemplateId?: string | null
   /** Fired after any chat-record field is mutated from the sidebar (typically fetchChat). */
   onChatUpdated?: () => void
@@ -247,6 +260,16 @@ export interface ChatSidebarProps {
   onDeleteChatMemoriesClick?: () => void
   chatMemoryCount?: number
 
+  /**
+   * Set while the viewport is narrow (`useNarrowLayout()`, below 640 pixels):
+   * the strip is not drawn, and the sidebar opens only as an overlay over the
+   * whole pane, from the Participants button the Salon puts in its tab
+   * toolbar. `open` and `onOpenChange` are that button's state. Absent, the
+   * sidebar measures its own pane as before (a narrow split pane on a wide
+   * window keeps the strip).
+   */
+  narrowViewport?: { open: boolean; onOpenChange: (open: boolean) => void }
+
   className?: string
 }
 
@@ -260,6 +283,7 @@ export function ChatSidebar(props: ChatSidebarProps) {
     respondingParticipantId,
     isPaused = false,
     onTogglePause,
+    narrowViewport,
     className = '',
   } = props
 
@@ -305,8 +329,17 @@ export function ChatSidebar(props: ChatSidebarProps) {
   // starve the chat, so it defaults to the mini strip and expands as a
   // click-away overlay instead. Wide/full panes are unaffected.
   const { rootRef: measureRootRef, width: containerWidth } = useContainerWidth()
-  const [narrowOpen, setNarrowOpen] = useState(false)
-  const isNarrow = containerWidth != null && containerWidth < NARROW_PANE_WIDTH
+  const [paneOverlayOpen, setPaneOverlayOpen] = useState(false)
+  // A narrow viewport always takes the overlay, and its open state is the
+  // Salon's (the Participants button); a narrow pane on a wide window keeps
+  // its own.
+  const isNarrow = narrowViewport != null || (containerWidth != null && containerWidth < NARROW_PANE_WIDTH + 1)
+  const narrowOpen = narrowViewport ? narrowViewport.open : paneOverlayOpen
+  const onViewportOpenChange = narrowViewport?.onOpenChange
+  const setNarrowOpen = useCallback(
+    (open: boolean) => (onViewportOpenChange ? onViewportOpenChange(open) : setPaneOverlayOpen(open)),
+    [onViewportOpenChange],
+  )
 
   // Merge the measurement ref onto the expanded root (which already owns sidebarRef).
   const setExpandedRoot = useCallback(
@@ -425,8 +458,8 @@ export function ChatSidebar(props: ChatSidebarProps) {
 
   // Leaving narrow mode drops any transient overlay state. Adjusting state during
   // render (React's sanctioned pattern) instead of in an effect avoids a wasted
-  // commit and the cascading-render lint.
-  if (!isNarrow && narrowOpen) setNarrowOpen(false)
+  // commit and the cascading-render lint. (A narrow viewport is always narrow.)
+  if (!isNarrow && paneOverlayOpen) setPaneOverlayOpen(false)
 
   const effectiveCollapsed = isNarrow ? !narrowOpen : isCollapsed
   const isOverlay = isNarrow && narrowOpen
@@ -447,7 +480,7 @@ export function ChatSidebar(props: ChatSidebarProps) {
       document.removeEventListener('pointerdown', onPointerDown, true)
       document.removeEventListener('keydown', onKeyDown)
     }
-  }, [isOverlay])
+  }, [isOverlay, setNarrowOpen])
 
   // In a narrow pane, expand/collapse drive the transient overlay instead of the
   // persisted wide-pane preference.
@@ -458,6 +491,8 @@ export function ChatSidebar(props: ChatSidebarProps) {
   if (className) baseClasses.push(className)
 
   if (effectiveCollapsed) {
+    // A narrow viewport draws no strip: the Participants button stands for it.
+    if (narrowViewport) return null
     return (
       <CollapsedStrip
         rootRef={measureRootRef}
@@ -484,7 +519,8 @@ export function ChatSidebar(props: ChatSidebarProps) {
     <div
       ref={setExpandedRoot}
       className={['qt-chat-sidebar', ...(isOverlay ? ['qt-chat-sidebar-overlay'] : []), ...baseClasses].join(' ')}
-      style={{ width }}
+      // A narrow viewport's overlay is the pane's full width (`_narrow.css`).
+      style={narrowViewport ? undefined : { width }}
     >
       <div
         className={`qt-chat-sidebar-resizer ${isResizing ? 'qt-chat-sidebar-resizer-active' : ''}`}
@@ -556,7 +592,9 @@ export function ChatSidebar(props: ChatSidebarProps) {
           <ChatSection
             chatId={props.chatId}
             agentModeEnabled={props.agentModeEnabled}
+            agentModeChatValue={props.agentModeChatValue}
             onAgentModeToggle={props.onAgentModeToggle}
+            inheritedSettings={props.inheritedSettings}
             roleplayTemplateId={props.roleplayTemplateId}
             onChatUpdated={props.onChatUpdated}
             projectName={props.projectName}
@@ -603,6 +641,7 @@ export function ChatSidebar(props: ChatSidebarProps) {
               onSetAnswerConfirmationOverride={props.onSetAnswerConfirmationOverride}
               webSearchProviderName={props.webSearchProviderName}
               onSetWebSearchProviderName={props.onSetWebSearchProviderName}
+              inheritedSettings={props.inheritedSettings}
             />
           </CollapsibleCard>
         )}
@@ -1025,7 +1064,9 @@ function ParticipantsSection(p: ParticipantsSectionProps) {
 interface ChatSectionProps {
   chatId: string
   agentModeEnabled?: boolean | null
+  agentModeChatValue?: boolean | null
   onAgentModeToggle?: () => void
+  inheritedSettings?: InheritedChatSettings | null
   roleplayTemplateId?: string | null
   onChatUpdated?: () => void
   projectName?: string | null
@@ -1054,7 +1095,9 @@ interface ChatSectionProps {
 function ChatSection({
   chatId,
   agentModeEnabled,
+  agentModeChatValue,
   onAgentModeToggle,
+  inheritedSettings,
   roleplayTemplateId,
   onChatUpdated,
   projectName,
@@ -1198,6 +1241,14 @@ function ChatSection({
   const alertSelectValue = alertCharactersOfLanternImages === null || alertCharactersOfLanternImages === undefined
     ? 'inherit'
     : alertCharactersOfLanternImages ? 'enabled' : 'disabled'
+  const lanternInherited = inheritedSettings?.lanternImageAlerts
+  const alertInheritLabel = inheritOptionLabel(lanternInherited, onOffText(lanternInherited?.value))
+
+  const agentModeNoteId = useId()
+  const agentModeInherited = inheritedSettings?.agentMode
+  const agentModeInheritedNote = agentModeInherited && (agentModeChatValue === null || agentModeChatValue === undefined)
+    ? inheritedNote(agentModeInherited, onOffText(agentModeInherited.value))
+    : null
 
   const conciergeState = getConciergeState({ conciergeState: conciergeStateProp })
   // Three states in a flat list. Who set Unmoderated — you or the Concierge —
@@ -1237,17 +1288,24 @@ function ChatSection({
         )}
       </label>
 
-      {/* Agent Mode */}
+      {/* Agent Mode — the badge has no Inherit option; while the chat has no
+          choice of its own, a note says where the value comes from. */}
       {onAgentModeToggle && (
-        <button
-          type="button"
-          onClick={onAgentModeToggle}
-          className={`qt-tool-palette-badge ${agentModeEnabled ? 'qt-tool-palette-badge-on' : 'qt-tool-palette-badge-off'}`}
-          title={agentModeEnabled ? 'Disable agent mode' : 'Enable agent mode'}
-        >
-          <Icon name="monitor" className="w-3.5 h-3.5" />
-          <span>{agentModeEnabled ? 'Agent On' : 'Agent Off'}</span>
-        </button>
+        <div className="flex flex-col gap-1">
+          <button
+            type="button"
+            onClick={onAgentModeToggle}
+            className={`qt-tool-palette-badge ${agentModeEnabled ? 'qt-tool-palette-badge-on' : 'qt-tool-palette-badge-off'}`}
+            title={agentModeEnabled ? 'Disable agent mode' : 'Enable agent mode'}
+            aria-describedby={agentModeInheritedNote ? agentModeNoteId : undefined}
+          >
+            <Icon name="monitor" className="w-3.5 h-3.5" />
+            <span>{agentModeEnabled ? 'Agent On' : 'Agent Off'}</span>
+          </button>
+          {agentModeInheritedNote && (
+            <span id={agentModeNoteId} className="qt-text-secondary text-xs">{agentModeInheritedNote}</span>
+          )}
+        </div>
       )}
 
       {/* Roleplay Template */}
@@ -1346,7 +1404,7 @@ function ChatSection({
           disabled={alertImagesSaving}
           className="qt-select text-sm"
         >
-          <option value="inherit">Inherit from project</option>
+          <option value="inherit">{alertInheritLabel}</option>
           <option value="enabled">Announce to characters</option>
           <option value="disabled">Keep silent</option>
         </select>
@@ -1428,6 +1486,7 @@ interface VisibilitySectionProps {
   onSetAnswerConfirmationOverride?: (value: 'ON' | 'OFF' | null) => void
   webSearchProviderName?: string | null
   onSetWebSearchProviderName?: (value: string | null) => void
+  inheritedSettings?: InheritedChatSettings | null
 }
 
 /** The sidebar's on/off switch: a pill with a sliding knob. */
@@ -1469,6 +1528,7 @@ function TriStateSelect({
   onChange,
   onLabel,
   offLabel,
+  inheritLabel = 'Inherit',
   title,
 }: {
   id: string
@@ -1476,6 +1536,8 @@ function TriStateSelect({
   onChange: (value: boolean | null) => void
   onLabel: string
   offLabel: string
+  /** The Inherit option's words — what it gives and where from, when known. */
+  inheritLabel?: string
   title: string
 }) {
   return (
@@ -1489,15 +1551,15 @@ function TriStateSelect({
       className="qt-select qt-select-sm"
       title={title}
     >
-      <option value="inherit">Inherit</option>
+      <option value="inherit">{inheritLabel}</option>
       <option value="on">{onLabel}</option>
       <option value="off">{offLabel}</option>
     </select>
   )
 }
 
+/** Inherit is the empty value; its label is written from `inheritedSettings`. */
 const CORE_WHISPER_INTERVAL_OPTIONS = [
-  { value: '', label: 'Inherit' },
   { value: '3', label: '3 turns' },
   { value: '6', label: '6 turns' },
   { value: '9', label: '9 turns' },
@@ -1528,8 +1590,14 @@ function VisibilitySection({
   onSetAnswerConfirmationOverride,
   webSearchProviderName,
   onSetWebSearchProviderName,
+  inheritedSettings,
 }: VisibilitySectionProps) {
   const id = useId()
+  const whisperInherited = inheritedSettings?.coreWhisperEnabled
+  const cadenceInherited = inheritedSettings?.coreWhisperInterval
+  const thinkingInherited = inheritedSettings?.showThinking
+  const confirmationInherited = inheritedSettings?.answerConfirmation
+  const searchInherited = inheritedSettings?.webSearchProvider
   return (
     <div className="qt-chat-sidebar-section qt-chat-sidebar-section-visibility flex flex-col gap-3">
       {onToggleAllWhispers && (
@@ -1584,6 +1652,7 @@ function VisibilitySection({
                 onChange={onSetCoreWhisperEnabled}
                 onLabel="Always"
                 offLabel="Never"
+                inheritLabel={inheritOptionLabel(whisperInherited, onOffText(whisperInherited?.value, 'always', 'never'))}
                 title="When does Aurora offer this chat's characters their own Core/ packet? Inherit defers to per-character and global settings."
               />
             </div>
@@ -1601,6 +1670,9 @@ function VisibilitySection({
                 className="qt-select qt-select-sm"
                 title="Assistant turns between periodic Core whispers in this chat. Inherit defers to the global default."
               >
+                <option value="">
+                  {inheritOptionLabel(cadenceInherited, `${cadenceInherited?.value ?? ''} turns`)}
+                </option>
                 {CORE_WHISPER_INTERVAL_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}
@@ -1622,6 +1694,7 @@ function VisibilitySection({
               onChange={onSetShowThinking}
               onLabel="Show"
               offLabel="Hide"
+              inheritLabel={inheritOptionLabel(thinkingInherited, onOffText(thinkingInherited?.value, 'show', 'hide'))}
               title="Show reasoning models' chain-of-thought in this chat. Inherit defers to the global default. Display-only — never sent to any model."
             />
           </div>
@@ -1642,7 +1715,9 @@ function VisibilitySection({
               className="qt-select qt-select-sm"
               title="Vet this chat's looked-up answers against what the character actually knew. Inherit defers to the project, then the global default."
             >
-              <option value="inherit">Inherit</option>
+              <option value="inherit">
+                {inheritOptionLabel(confirmationInherited, onOffText(confirmationInherited?.value))}
+              </option>
               <option value="ON">On</option>
               <option value="OFF">Off</option>
             </select>
@@ -1658,7 +1733,10 @@ function VisibilitySection({
               id={`${id}-web-search`}
               value={webSearchProviderName}
               onChange={onSetWebSearchProviderName}
-              inheritLabel="Inherit"
+              inheritLabel={(displayNameOf) => inheritOptionLabel(
+                searchInherited,
+                searchInherited?.value ? displayNameOf(searchInherited.value) : 'automatic',
+              )}
               className="qt-select qt-select-sm"
               title="The provider the search_web tool uses in this chat. Inherit defers to the project, then the global setting. If it cannot run, the next one is tried. Native web search ignores this."
             />

@@ -6,8 +6,8 @@
  * @module photos/save-image-response
  */
 
-import { NextResponse } from 'next/server';
-import { badRequest, successResponse } from '@/lib/api/responses';
+import type { NextResponse } from 'next/server';
+import { badRequest, errorResponse, successResponse } from '@/lib/api/responses';
 import type { SaveImageToAlbumError, SaveImageToAlbumOutput } from './save-image-to-album';
 
 /** 200 with the saved picture's whereabouts. */
@@ -31,15 +31,10 @@ export function savedImageResponse(saved: SaveImageToAlbumOutput): NextResponse 
  */
 export function saveImageErrorResponse(error: SaveImageToAlbumError): NextResponse {
   if (error.code === 'ALREADY_SAVED') {
-    return NextResponse.json(
-      {
-        error: error.message,
-        code: error.code,
-        relativePath: error.existingRelativePath,
-        keptAt: error.existingCreatedAt,
-      },
-      { status: 409 },
-    );
+    return errorResponse(error.message, 409, {
+      code: error.code,
+      extra: { relativePath: error.existingRelativePath, keptAt: error.existingCreatedAt },
+    });
   }
   return badRequest(error.message);
 }

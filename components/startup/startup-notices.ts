@@ -1,3 +1,5 @@
+import { getErrorMessage } from '@/lib/error-utils';
+
 /**
  * One-shot startup notices: read what the server recorded during startup
  * (plugin upgrades, migration warnings), show each as a toast in turn, then
@@ -64,7 +66,7 @@ export function createStartupNotifier<TResponse>(config: StartupNoticesConfig<TR
       await fetch(config.markNotifiedUrl, { method: 'POST' })
     } catch (error) {
       console.error(`Error checking ${config.label}`, {
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     } finally {
       inProgress = false

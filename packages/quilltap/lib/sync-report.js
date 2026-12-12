@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Rendering for `quilltap sync`.
+ * Rendering for `quilltap stores sync`.
  *
  * Deliberately pure — actions and a colour switch in, lines out — so the
  * report's shape can be tested without a server, a store, or a directory, the
@@ -25,11 +25,11 @@
  * @module sync-report
  */
 
-const RESET = '\x1b[0m';
-const DIM = '\x1b[2m';
-const GREEN = '\x1b[32m';
-const RED = '\x1b[31m';
-const YELLOW = '\x1b[33m';
+// The raw escapes; whether to use them is the caller's `colour` switch.
+const {
+  CODES: { reset: RESET, dim: DIM, green: GREEN, red: RED, yellow: YELLOW },
+} = require('./cli/colour');
+const { exitFor } = require('./cli/errors');
 
 /** Column widths. `conflict` is the longest action word at 8. */
 const ACTION_WIDTH = 8;
@@ -141,25 +141,32 @@ function formatSummary(summary, elapsedMs, dryRun) {
 }
 
 /**
- * The process exit code a report earns.
+ * The error code a report earns (lib/cli/errors.js), or null when it is clean.
  *
- *   0  clean
- *   1  something failed outright
- *   2  at least one conflict is still unresolved
+ *   null           clean (exit 0)
+ *   ERROR          something failed outright (exit 1)
+ *   SYNC_CONFLICT  at least one conflict is still unresolved (exit 7)
  *
- * `--dry-run` uses the same codes, so a script can gate on a clean plan before
- * it lets a real run proceed.
+ * A failure outranks a conflict. `--dry-run` uses the same codes, so a script
+ * can gate on a clean plan before it lets a real run proceed.
  */
+function errorCodeFor(summary) {
+  if (summary.failed > 0) return 'ERROR';
+  if (summary.conflicts > 0) return 'SYNC_CONFLICT';
+  return null;
+}
+
+/** The process exit status a report earns: 0, 1 (a failure) or 7 (a conflict). */
 function exitCodeFor(summary) {
-  if (summary.failed > 0) return 1;
-  if (summary.conflicts > 0) return 2;
-  return 0;
+  const code = errorCodeFor(summary);
+  return code === null ? 0 : exitFor(code);
 }
 
 module.exports = {
   formatActionLine,
   formatActionLines,
   formatSummary,
+  errorCodeFor,
   exitCodeFor,
   detailFor,
   displayPath,

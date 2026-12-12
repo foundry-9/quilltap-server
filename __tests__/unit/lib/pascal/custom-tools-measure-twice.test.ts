@@ -69,7 +69,7 @@ const CTX = { userId: 'user-1', provenance: 'operator' as const, announce: false
 const body = (fields: Partial<InventoryCreateBody>): InventoryCreateBody =>
   ({ kind: 'item', equippedByDefault: false, maxEquipped: 1, canCopy: false, isArchetype: false, parentId: null, itemIds: [], metadata: {}, ...fields }) as InventoryCreateBody
 const loc = async (scope: 'project' | 'character', id: string) =>
-  (await resolveInventoryLocation(scope, id, repos(), 'user-1')) as InventoryLocation
+  (await resolveInventoryLocation(scope, id, repos())) as InventoryLocation
 
 /** Each character gets an instance of the project's `tape measure` archetype, and carries it. */
 async function seed(): Promise<void> {

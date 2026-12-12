@@ -314,7 +314,7 @@ export async function postEstablishedFact(
     // Imported lazily: the queue drags in the job processor, which nothing
     // else this writer serves needs.
     const { enqueueEstablishedFactMemories } = await import('@/lib/background-jobs/queue-service');
-    const jobId = await enqueueEstablishedFactMemories(params.userId, {
+    const jobId = await enqueueEstablishedFactMemories({
       chatId: params.chatId,
       messageId: message.id,
     });

@@ -18,6 +18,7 @@
  */
 
 import type { UsageCategory } from '@/lib/schemas/llm-log.types'
+import { pickProfileId } from '@/lib/profiles/pick'
 
 /** What one call, or one ledger, adds up to. */
 export interface UsageTally {
@@ -130,13 +131,12 @@ export function orderProfilesByChatUse<T>(profiles: readonly T[]): T[] {
  * The connection profile a character is seated on by default: the
  * character's own default while it still names a profile in the list, then
  * the profile marked `isDefault`. Null when neither applies — each picker
- * supplies its own last resort (the first profile, "as is", none).
+ * supplies its own last resort (the first profile, "as is", none). A binding
+ * of the one default pick (`pickProfileId`, `lastResort: 'none'`).
  */
 export function resolveDefaultConnectionProfileId(
   character: { defaultConnectionProfileId?: string | null } | null | undefined,
   profiles: ReadonlyArray<{ id: string; isDefault?: boolean | null }>,
 ): string | null {
-  const characterDefault = character?.defaultConnectionProfileId
-  if (characterDefault && profiles.some((p) => p.id === characterDefault)) return characterDefault
-  return profiles.find((p) => p.isDefault)?.id ?? null
+  return pickProfileId(profiles, { preferredId: character?.defaultConnectionProfileId, lastResort: 'none' })
 }

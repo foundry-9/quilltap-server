@@ -15,6 +15,7 @@ import { AbstractBaseRepository } from './base.repository';
 import { logger } from '@/lib/logger';
 import { getLogsDir } from '@/lib/paths';
 import { TypedQueryFilter } from '../interfaces';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * Terminal Sessions Repository
@@ -121,7 +122,7 @@ export class TerminalSessionsRepository extends AbstractBaseRepository<TerminalS
               logger.warn('Failed to unlink terminal transcript', {
                 sessionId: session.id,
                 transcriptPath,
-                error: error instanceof Error ? error.message : String(error),
+                error: getErrorMessage(error),
               });
             }
           }
@@ -226,7 +227,7 @@ export class TerminalSessionsRepository extends AbstractBaseRepository<TerminalS
               logger.warn('Failed to remove orphaned terminal transcript', {
                 sessionId,
                 filePath,
-                error: error instanceof Error ? error.message : String(error),
+                error: getErrorMessage(error),
               });
             }
           }

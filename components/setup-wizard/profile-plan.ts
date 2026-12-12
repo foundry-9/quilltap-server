@@ -11,7 +11,7 @@
  * @module components/setup-wizard/profile-plan
  */
 
-import { makeUniqueProfileName, normalizeProfileName } from '@/lib/llm/connection-profile-names'
+import { makeUniqueProfileName, normalizeProfileName } from '@/lib/profiles/names'
 
 /** A profile the wizard preloaded from the instance. */
 export interface ExistingProfileRef {

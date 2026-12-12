@@ -16,7 +16,7 @@ import { useState } from 'react'
 import type {
   ProviderOptionField,
   ProviderOptionsSchema,
-} from '@quilltap/plugin-types'
+} from '@quilltap/plugin-sdk'
 import { fieldAppliesToModel } from '@/lib/plugins/model-matchers'
 
 interface ProviderOptionsPanelProps {

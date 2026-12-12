@@ -20,6 +20,7 @@ Read before changing anything under `lib/memory/`, or any code that creates, edi
 Read before changing how a chat is created, how a turn is run, what goes into a prompt, or how a reply is streamed.
 
 - Casting and opening a chat: `castChat`, `runOpening`
+- Inherited chat settings: the ladder
 - Recording an operator's post: `recordOperatorPost`
 - Building a turn's context: `buildContext`
 - Stream frames: `StreamFrame`
@@ -76,8 +77,7 @@ Read before changing how a document or store is read, written, named, moved or r
 - Which stores a search covers
 - Reach: what a character or a cast can see
 - Store names, references and renames
-- Legacy `folders` rows: `ensureByPath`
-- The general shelves and stray files
+- Quilltap Uploads and stray files
 
 ## [Wardrobe, Inventory, Atlas and scenarios](item-families.md)
 
@@ -117,6 +117,7 @@ Read before changing a schema, writing a migration, adding or changing a backgro
 Read before writing client code that fetches or mutates server state, adds a modal or a settings card, changes first-run setup, or builds a shared UI piece. Styling and themes are in [themes.md](themes.md).
 
 - Client data fetching (TanStack Query)
+- Workspace tab views
 - Settings cards and settings links
 - First-run setup
 - Accessibility (WCAG 2.2 AA) and modals
@@ -125,7 +126,7 @@ Read before writing client code that fetches or mutates server state, adds a mod
 
 ## [Themes and styling](themes.md)
 
-Read before changing anything under `lib/themes/`, `themes/bundled/`, `app/styles/`, the theme editor, the specimen gallery, or before adding a CSS class or CSS variable.
+Read before changing anything under `lib/themes/`, `lib/icons/`, `themes/bundled/`, `app/styles/`, the theme editor, the specimen gallery, or before adding a CSS class or CSS variable.
 
 - `qt-*` semantic classes
 - Undefined `qt-*` classes (lint gate)
@@ -133,6 +134,7 @@ Read before changing anything under `lib/themes/`, `themes/bundled/`, `app/style
 - Generated variable files
 - The compiled `qt-*` layer
 - Bundle format
+- The icon registry
 - Bundled and installed themes
 - Architecture
 - Drafts, the preview and the client engine
@@ -147,6 +149,11 @@ Read before adding a dependency or native module, changing the build, the standa
 
 - Technology stack
 - The filesystem boundary
+- Layers: the layer map and its ratchet (`architecture/`)
+- Runtime role: `lib/process/runtime.ts` (`isJobChild`, `hasParentChannel`, `jobChildEnvironment`)
+- Process-wide state: `processSingleton`, `architecture/module-state-allowlist.json` and its gate
+- Start-up phases: `SERVER_STARTUP_PHASES` (`lib/startup/phases/`), `runStartupPhases`, `runServerStartup`
+- Shared helpers (`lib/utils/`): `createKeyedLock`, `createSingleFlight`, `createCache`, `writeFileAtomic` (`lib/files/`), `getErrorMessage` and `toError` (`lib/error-utils.ts`), `sleepSync`
 - Next.js 16
 - Plugin on/off state
 

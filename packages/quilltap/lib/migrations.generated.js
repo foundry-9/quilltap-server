@@ -1075,5 +1075,49 @@ module.exports = [
   {
     "id": "reset-default-multi-character-prefill-v1",
     "description": "reset-default-multi-character-prefill-v1"
+  },
+  {
+    "id": "repair-duplicate-default-profiles-v1",
+    "description": "Profiles: one default per kind, the one already in use (#512)"
+  },
+  {
+    "id": "delete-context-summary-rows-v1",
+    "description": "Chat messages: delete the unread context-summary rows (4.17 data-model leftovers, Phase 4)"
+  },
+  {
+    "id": "drop-character-default-roleplay-template-v1",
+    "description": "Characters, chats, users: drop the dead columns (4.17 data-model leftovers, Phase 5)"
+  },
+  {
+    "id": "drop-chat-show-system-events-override-v1",
+    "description": "drop-chat-show-system-events-override-v1"
+  },
+  {
+    "id": "drop-users-auth-columns-v1",
+    "description": "drop-users-auth-columns-v1"
+  },
+  {
+    "id": "fold-chat-settings-into-instance-settings-v1",
+    "description": "Instance settings: fold the chat_settings row into instance_settings keys (4.17 settings spec, Phase 3)"
+  },
+  {
+    "id": "rehome-retired-user-rows-v1",
+    "description": "Owner rows: give rows saved under a retired user id to the single user (4.17 data-model leftovers, Phase 7)"
+  },
+  {
+    "id": "add-profile-unique-name-indexes-v1",
+    "description": "add-profile-unique-name-indexes-v1"
+  },
+  {
+    "id": "drop-legacy-folders-table-v1",
+    "description": "Files: drop the legacy folders table nothing reads (4.17 file identity, Phase 2)"
+  },
+  {
+    "id": "retarget-file-references-to-links-v1",
+    "description": "Files: stored references re-addressed to link ids, with aliases for the retired ids (4.17 file identity, Phase 4)"
+  },
+  {
+    "id": "convert-held-avatar-jobs-to-held-status-v1",
+    "description": "Background jobs: avatar refreshes held for the next turn get the HELD status (#598)"
   }
 ];

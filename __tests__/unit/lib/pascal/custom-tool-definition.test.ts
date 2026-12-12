@@ -10,8 +10,8 @@
  * file the loader will refuse, or red-lines one it would have taken.
  */
 
-import fs from 'fs'
 import path from 'path'
+import { readSourceFiles } from '../../../helpers/source-tree'
 import Ajv2020 from 'ajv/dist/2020'
 import {
   QtapCustomToolSchema,
@@ -1194,34 +1194,19 @@ describe('inventoryAggregate and any-of', () => {
 describe('no raw reads of a gate or a when', () => {
   const ROOTS = ['lib', 'app', 'components']
   const EXEMPT = new Set([
-    path.join('lib', 'pascal', 'custom-tool.types.ts'),
-    path.join('lib', 'pascal', 'tool-draft.ts'),
+    'lib/pascal/custom-tool.types.ts',
+    'lib/pascal/tool-draft.ts',
   ])
   const SUBJECTS = 'metadata|progress|inventory|inventoryCount|inventoryAggregate|params|roll|llm|outcome'
   const RAW = new RegExp(`(?:availableWhen|withheldWhen|\\.when)\\??\\.(?:${SUBJECTS})\\b`)
 
-  function* walk(dir: string): Generator<string> {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue
-      const full = path.join(dir, entry.name)
-      if (entry.isDirectory()) yield* walk(full)
-      else if (/\.(ts|tsx)$/.test(entry.name)) yield full
-    }
-  }
-
   it('finds none outside the schema and the draft model', () => {
-    const repo = path.resolve(__dirname, '../../../..')
     const offenders: string[] = []
-    for (const root of ROOTS) {
-      for (const file of walk(path.join(repo, root))) {
-        const relative = path.relative(repo, file)
-        if (EXEMPT.has(relative)) continue
-        fs.readFileSync(file, 'utf8')
-          .split('\n')
-          .forEach((line, i) => {
-            if (RAW.test(line)) offenders.push(`${relative}:${i + 1}: ${line.trim()}`)
-          })
-      }
+    for (const { rel: relative, text } of readSourceFiles({ roots: ROOTS, includeTests: true })) {
+      if (EXEMPT.has(relative)) continue
+      text.split('\n').forEach((line, i) => {
+        if (RAW.test(line)) offenders.push(`${relative}:${i + 1}: ${line.trim()}`)
+      })
     }
     expect(offenders).toEqual([])
   })

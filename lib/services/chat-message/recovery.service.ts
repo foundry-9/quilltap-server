@@ -19,6 +19,7 @@ import {
 import type { ConnectionProfile, Character } from '@/lib/schemas/types'
 import type { AttachedFile } from './types'
 import type { getRepositories } from '@/lib/repositories/factory'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('RecoveryService')
 
@@ -365,7 +366,7 @@ export async function attemptRequestLimitRecovery(
     logger.warn('LLM recovery failed, falling back to static message', {
       chatId,
       errorType,
-      error: recoveryError instanceof Error ? recoveryError.message : String(recoveryError),
+      error: getErrorMessage(recoveryError),
     })
 
     // Fall back to static message

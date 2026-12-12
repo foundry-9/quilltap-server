@@ -24,13 +24,14 @@
 
 import fs from 'fs'
 import path from 'path'
+import { listSourceFiles } from '../../../helpers/source-tree'
 
 const ROOT = process.cwd()
 
 const CHUNKS_REPOSITORY = path.join('lib', 'database', 'repositories', 'doc-mount-chunks.repository.ts')
 
 const SCANNED_ROOTS = ['lib', 'app', 'scripts', 'migrations', 'plugins']
-const EXEMPT_DIRS = [path.join('migrations', 'scripts')]
+const EXEMPT_DIRS = ['migrations/scripts']
 
 /** A repository call that rewrites an existing chunk row. */
 const REPOSITORY_UPDATE = /docMountChunks\s*\.\s*(?:update|updateMany|upsert\w*)\s*\(/
@@ -42,27 +43,14 @@ function setClause(afterSet: string): string {
   return afterSet.split(/\bWHERE\b/i)[0]
 }
 
-function walk(dir: string, out: string[]): void {
-  let entries: fs.Dirent[]
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true })
-  } catch {
-    return
-  }
-  for (const entry of entries) {
-    if (entry.name === 'node_modules' || entry.name === '__tests__' || entry.name === 'dist') continue
-    const full = path.join(dir, entry.name)
-    const rel = path.relative(ROOT, full)
-    if (EXEMPT_DIRS.some(d => rel === d || rel.startsWith(d + path.sep))) continue
-    if (entry.isDirectory()) walk(full, out)
-    else if (/\.(ts|tsx|js|mjs|cjs)$/.test(entry.name)) out.push(full)
-  }
-}
-
+/** Every scanned source file, as an absolute path. */
 function sourceFiles(): string[] {
-  const files: string[] = []
-  for (const root of SCANNED_ROOTS) walk(path.join(ROOT, root), files)
-  return files
+  return listSourceFiles({
+    roots: SCANNED_ROOTS,
+    extensions: ['.ts', '.tsx', '.js', '.mjs', '.cjs'],
+    includeTests: true,
+    exclude: [...EXEMPT_DIRS, /(^|\/)(__tests__|dist)\//],
+  }).map((rel) => path.join(ROOT, rel))
 }
 
 describe('a document-store chunk\'s text never changes under its id', () => {

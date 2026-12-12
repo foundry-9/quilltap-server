@@ -21,6 +21,8 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { setJobResult } from '@/lib/background-jobs/child/child-repositories-proxy';
 import { logger } from '@/lib/logger';
 import type { MemoryMaintenancePayload } from '../queue-service';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * Wall-clock budget for one job's consolidation calls. The dispatcher marks a
@@ -61,7 +63,7 @@ function enqueuedBefore(a: BackgroundJob, b: BackgroundJob): boolean {
 async function findOtherRunningMaintenance(job: BackgroundJob): Promise<string | null> {
   const characterId = (job.payload as Record<string, unknown> | undefined)?.characterId;
   try {
-    const processing = await getRepositories().backgroundJobs.findByUserId(job.userId, 'PROCESSING');
+    const processing = await getRepositories().backgroundJobs.findWindow('PROCESSING');
     const other = processing.find(
       (j) =>
         j.id !== job.id &&
@@ -73,7 +75,7 @@ async function findOtherRunningMaintenance(job: BackgroundJob): Promise<string |
   } catch (error) {
     log.warn('Could not check for a concurrent maintenance run; running anyway', {
       jobId: job.id,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return null;
   }
@@ -92,7 +94,7 @@ export async function handleMemoryMaintenance(job: BackgroundJob): Promise<void>
   const running = await findOtherRunningMaintenance(job);
   if (running) {
     const { enqueueMemoryMaintenance } = await import('../queue-service');
-    const successorId = await enqueueMemoryMaintenance(job.userId, payload, {
+    const successorId = await enqueueMemoryMaintenance(payload, {
       scheduledAt: new Date(Date.now() + MAINTENANCE_DEFER_MS),
     });
     log.info('Another maintenance run is under way for the character; deferred', {
@@ -112,7 +114,7 @@ export async function handleMemoryMaintenance(job: BackgroundJob): Promise<void>
       ...(payload.phases ? { phases: payload.phases } : {}),
       ...(payload.settings ? { settings: payload.settings } : {}),
     },
-    { userId: job.userId, timeBudgetMs: MAINTENANCE_JOB_TIME_BUDGET_MS },
+    { userId: SINGLE_USER_ID, timeBudgetMs: MAINTENANCE_JOB_TIME_BUDGET_MS },
   );
   const summary = summarizeMaintenance(report);
 

@@ -1,0 +1,176 @@
+{
+  "provider": "grok",
+  "case": "cache-read",
+  "model": "grok-4",
+  "stream": {
+    "requests": [
+      {
+        "body": {
+          "model": "grok-4",
+          "input": [
+            {
+              "type": "message",
+              "role": "system",
+              "content": "You are a patient archivist."
+            },
+            {
+              "type": "message",
+              "role": "user",
+              "content": [
+                {
+                  "type": "input_text",
+                  "text": "What is the date on the ledger?"
+                }
+              ]
+            }
+          ],
+          "store": false,
+          "temperature": 0.7,
+          "max_output_tokens": 4096,
+          "top_p": 1,
+          "stream": true,
+          "prompt_cache_key": "qt-character-cafe"
+        }
+      }
+    ],
+    "client": {
+      "apiKey": "sk-test-key",
+      "baseURL": "https://api.x.ai/v1",
+      "timeout": 300000,
+      "maxRetries": 2,
+      "quilltapUserAgent": true
+    },
+    "chunks": [
+      {
+        "content": "Cached.",
+        "done": false
+      },
+      {
+        "content": "",
+        "done": true,
+        "usage": {
+          "promptTokens": 200,
+          "completionTokens": 30,
+          "totalTokens": 230
+        },
+        "attachmentResults": {
+          "sent": [],
+          "failed": []
+        },
+        "rawResponse": {
+          "id": "resp_1",
+          "object": "chat.completion",
+          "created": 1767225600,
+          "model": "model-from-server",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "Cached."
+              },
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 1000,
+            "completion_tokens": 30,
+            "total_tokens": 1030
+          }
+        },
+        "rawProviderUsage": {
+          "input_tokens": 1000,
+          "input_tokens_details": {
+            "cached_tokens": 800
+          },
+          "output_tokens": 30,
+          "output_tokens_details": {
+            "reasoning_tokens": 0
+          },
+          "total_tokens": 1030
+        },
+        "cacheUsage": {
+          "cacheReadInputTokens": 800,
+          "cachedTokens": 800
+        }
+      }
+    ]
+  },
+  "send": {
+    "requests": [
+      {
+        "body": {
+          "model": "grok-4",
+          "input": [
+            {
+              "type": "message",
+              "role": "system",
+              "content": "You are a patient archivist."
+            },
+            {
+              "type": "message",
+              "role": "user",
+              "content": [
+                {
+                  "type": "input_text",
+                  "text": "What is the date on the ledger?"
+                }
+              ]
+            }
+          ],
+          "store": false,
+          "temperature": 0.7,
+          "max_output_tokens": 4096,
+          "top_p": 1,
+          "stream": false,
+          "prompt_cache_key": "qt-character-cafe"
+        }
+      }
+    ],
+    "client": {
+      "apiKey": "sk-test-key",
+      "baseURL": "https://api.x.ai/v1",
+      "timeout": 300000,
+      "maxRetries": 2,
+      "quilltapUserAgent": true
+    },
+    "response": {
+      "content": "Cached.",
+      "finishReason": "stop",
+      "usage": {
+        "promptTokens": 200,
+        "completionTokens": 30,
+        "totalTokens": 230
+      },
+      "raw": {
+        "id": "resp_1",
+        "object": "chat.completion",
+        "created": 1767225600,
+        "model": "model-from-server",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "Cached."
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 1000,
+          "completion_tokens": 30,
+          "total_tokens": 1030
+        }
+      },
+      "attachmentResults": {
+        "sent": [],
+        "failed": []
+      },
+      "cacheUsage": {
+        "cacheReadInputTokens": 800,
+        "cachedTokens": 800
+      }
+    }
+  }
+}

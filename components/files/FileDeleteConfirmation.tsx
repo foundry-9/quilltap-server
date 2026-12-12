@@ -9,6 +9,7 @@
  */
 
 import { BaseModal } from '@/components/ui/BaseModal'
+import { DestructiveActions } from '@/components/ui/DestructiveActions'
 
 interface FileAssociation {
   characters: { id: string; name: string; usage: string }[]
@@ -36,22 +37,13 @@ export default function FileDeleteConfirmation({
   const hasMessages = associations.messages.length > 0
 
   const footer = (
-    <div className="flex justify-end gap-2">
-      <button
-        onClick={onCancel}
-        disabled={isDeleting}
-        className="qt-button qt-button-secondary"
-      >
-        Cancel
-      </button>
-      <button
-        onClick={onConfirm}
-        disabled={isDeleting}
-        className="qt-button qt-bg-destructive qt-text-on-destructive hover:qt-bg-destructive/90 disabled:opacity-50"
-      >
-        {isDeleting ? 'Deleting...' : 'Delete Anyway'}
-      </button>
-    </div>
+    <DestructiveActions
+      confirmLabel="Delete file"
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+      busy={isDeleting}
+      busyLabel="Deleting…"
+    />
   )
 
   return (

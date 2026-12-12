@@ -31,7 +31,6 @@ import type {
   ExportedProject,
   ExportedGroup,
   ExportedRoleplayTemplate,
-  ExportedFolder,
   ExportedFileWithBytes,
   ExportedPluginConfig,
   ExportedInstanceSetting,
@@ -159,7 +158,9 @@ export async function assembleExportFromStream(
   const disguiseTimeline: ChatDisguiseTimelineRow[] = [];
   const heldMail: HeldMailRow[] = [];
 
-  const folderRecords: ExportedFolder[] = [];
+  // `folder` records (the legacy folders table, written by `files` exports
+  // before 4.17) are counted and ignored.
+  let legacyFolderRecordCount = 0;
   const filesById = new Map<string, ExportedFileWithBytes>();
   const fileOrder: string[] = [];
   const promptTemplates: PromptTemplate[] = [];
@@ -425,7 +426,7 @@ export async function assembleExportFromStream(
         break;
 
       case 'folder':
-        folderRecords.push((record as { data: ExportedFolder }).data);
+        legacyFolderRecordCount++;
         break;
 
       case 'file': {
@@ -517,6 +518,12 @@ export async function assembleExportFromStream(
     );
   }
 
+  if (legacyFolderRecordCount > 0) {
+    logger.debug('Ignored legacy folder records in this export', {
+      count: legacyFolderRecordCount,
+    });
+  }
+
   if (unknownKindCount > 0) {
     logger.info('Some NDJSON records were skipped due to unknown kind', {
       count: unknownKindCount,
@@ -564,7 +571,6 @@ export async function assembleExportFromStream(
     avatarTimeline,
     disguiseTimeline,
     heldMail,
-    fileFolders: folderRecords,
     files: fileOrder.map((id) => filesById.get(id)!),
     promptTemplates,
     providerModels,
@@ -608,11 +614,6 @@ interface CollectedArrays {
   avatarTimeline: ChatAvatarTimelineRow[];
   disguiseTimeline: ChatDisguiseTimelineRow[];
   heldMail: HeldMailRow[];
-  /**
-   * General file-library folders. Named `fileFolders` rather than `folders`
-   * because `folders` is already taken by the document-store folder rows.
-   */
-  fileFolders: ExportedFolder[];
   files: ExportedFileWithBytes[];
   promptTemplates: PromptTemplate[];
   providerModels: ProviderModel[];
@@ -673,11 +674,7 @@ function buildExportDataForType(
         ...(c.heldMail.length > 0 && { heldMail: c.heldMail }),
       };
     case 'files':
-      // `folders` is the same field name the document-store branch uses; the
-      // two never coexist because a .qtap carries exactly one export type,
-      // and each importer is gated on its own primary array (`files` vs
-      // `mountPoints`).
-      return { files: c.files, folders: c.fileFolders };
+      return { files: c.files };
     case 'prompt-templates':
       return { promptTemplates: c.promptTemplates };
     case 'provider-models':

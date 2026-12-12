@@ -20,6 +20,7 @@ import { buildEpisodeFoldMessages, FOLD_EPISODE_CAP } from '../prompts/episode'
 import { clockAt, type ExtractionContext } from '../context'
 import type { AdmittedCandidate, ExtractionPass, PassCall } from '../run'
 import { stretchHeardByRoom, type TranscriptWindow } from '../window'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** Cap on fragment links attached to one episode (per character). */
 export const MAX_FRAGMENT_LINKS = 8
@@ -88,7 +89,7 @@ export function episodeFoldPass(): ExtractionPass {
             chatId: ctx.chat.id,
             characterId,
             episodeId: memory.id,
-            error: error instanceof Error ? error.message : String(error),
+            error: getErrorMessage(error),
           })
         }
       }

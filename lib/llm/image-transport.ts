@@ -15,39 +15,35 @@
  * model received nothing at all and nothing said so. Both halves have to
  * agree before raw bytes are worth sending.
  *
- * The plugin manifest is the source of truth. `lib/llm/attachment-support.ts`
- * keeps a client-safe mirror for UI queries; this module is server-only
- * because the provider registry pulls in server-only code.
+ * The plugin's declaration (`attachmentSupport` on its text part) is the
+ * source of truth, read through the provider catalogue
+ * (`lib/plugins/provider-catalogue.ts`). This module is server-only because
+ * the catalogue reads the plugin registry.
  *
  * @module llm/image-transport
  */
 
-import { getAttachmentSupport, isProviderRegistryInitialized } from '@/lib/plugins/provider-registry';
-import { staticProviderCanTransportImages } from '@/lib/llm/attachment-support';
+import { logger } from '@/lib/logger';
+import { providerAttachmentSupport } from '@/lib/plugins/provider-catalogue';
 import { profileSupportsMimeType } from '@/lib/llm/connection-profile-utils';
 
 /**
  * True when the provider's plugin can serialise image attachments into its
- * request payload.
- *
- * Consults the live plugin registry first — a plugin declaring
- * `attachmentSupport.supportsAttachments` with at least one `image/*` MIME
- * type can transport images. Falls back to the client-safe static mirror when
- * the registry isn't up yet (startup, tests, the job child before it boots
- * plugins), and to `true` for a provider neither source knows, so a
- * third-party vision plugin isn't crippled by our ignorance of it.
+ * request payload: its declaration supports attachments with at least one
+ * `image/*` MIME type. A provider no installed plugin answers to (a
+ * third-party plugin since removed, or the registry before plugins load)
+ * returns `true`, so a vision plugin isn't crippled by our ignorance of it.
  */
 export function providerCanTransportImages(provider: string): boolean {
-  if (isProviderRegistryInitialized()) {
-    const support = getAttachmentSupport(provider.toUpperCase());
-    if (support) {
-      return (
-        support.supportsAttachments === true &&
-        (support.supportedMimeTypes ?? []).some(t => t.startsWith('image/'))
-      );
-    }
+  const support = providerAttachmentSupport(provider.toUpperCase());
+  if (!support) {
+    logger.debug('[ImageTransport] No attachment declaration for provider; assuming it can send images', { provider });
+    return true;
   }
-  return staticProviderCanTransportImages(provider);
+  return (
+    support.supportsAttachments === true &&
+    (support.supportedMimeTypes ?? []).some(t => t.startsWith('image/'))
+  );
 }
 
 /**

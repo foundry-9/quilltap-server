@@ -14,7 +14,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { logger } from '@/lib/logger';
 import { resolveInside } from '@/lib/paths/resolve-inside';
-import { ICON_REGISTRY } from '@/components/ui/icons/icon-registry';
+import { ICON_REGISTRY } from '@/lib/icons/registry';
 import { DEFAULT_SUBSYSTEM_DEFINITIONS } from '@/lib/foundry/subsystem-defaults';
 import { THEME_CHOICES, THEME_TOKENS } from './registry';
 import { HOOK_CATALOGUE } from './hooks';

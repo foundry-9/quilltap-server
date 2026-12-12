@@ -10,6 +10,7 @@ import { executeCascadeDelete } from '@/lib/cascade-delete';
 import { logger } from '@/lib/logger';
 import { notFound, serverError } from '@/lib/api/responses';
 import type { RequestContext } from '@/lib/api/middleware';
+import { toError } from '@/lib/error-utils';
 
 export async function handleDelete(
   req: NextRequest,
@@ -57,7 +58,7 @@ export async function handleDelete(
       deletedMemories: result.deletedMemories,
     });
   } catch (error) {
-    logger.error('[Characters v1] Error deleting character', { characterId: id }, error instanceof Error ? error : undefined);
+    logger.error('[Characters v1] Error deleting character', { characterId: id }, toError(error));
     return serverError('Failed to delete character');
   }
 }

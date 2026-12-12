@@ -6,6 +6,7 @@ import { queryKeys } from '@/lib/query/keys'
 import { Icon } from '@/components/ui/icon'
 import { useModalState } from '@/hooks/useModalState'
 import type { LLMLog } from '@/lib/schemas/types'
+import type { LLMLogListResponse } from '@/lib/api/contract/responses/llm-logs'
 import { getErrorMessage } from '@/lib/error-utils'
 import LLMLogViewerModal from '@/components/chat/LLMLogViewerModal'
 import { formatDateTime } from '@/lib/format-time'
@@ -15,7 +16,7 @@ import { Spinner } from '@/components/ui/Spinner'
 export default function LLMLogsCard() {
   const { data, isLoading, error: loadError, refetch: mutateLogs } = useQuery({
     queryKey: queryKeys.llmLogs.recent(20),
-    queryFn: ({ signal }) => apiFetch<{ logs: LLMLog[] }>('/api/v1/llm-logs?limit=20', { signal }),
+    queryFn: ({ signal }) => apiFetch<LLMLogListResponse>('/api/v1/llm-logs?limit=20', { signal }),
   })
   const logs = data?.logs ?? []
 

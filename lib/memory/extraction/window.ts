@@ -26,6 +26,7 @@
  * @module memory/extraction/window
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import type { MessageEvent } from '@/lib/schemas/types'
 import type { TurnTranscript } from '@/lib/services/chat-message/turn-transcript'
 import { speakerLabel, type SpeakerNames } from '@/lib/chat/speaker-names'
@@ -143,9 +144,7 @@ export function renderStretch(messages: ReadonlyArray<StretchMessage>): string {
   return messages
     .map(m => {
       const stamp = m.createdAt ? `[${m.createdAt.slice(0, 16).replace('T', ' ')}] ` : ''
-      const content = m.content.length > STRETCH_MESSAGE_CHAR_CAP
-        ? `${m.content.slice(0, STRETCH_MESSAGE_CHAR_CAP)}…`
-        : m.content
+      const content = truncateText(m.content, STRETCH_MESSAGE_CHAR_CAP)
       return `${stamp}${m.speaker}: ${content}`
     })
     .join('\n\n')

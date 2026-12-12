@@ -8,11 +8,12 @@
  */
 
 import { NextRequest } from 'next/server';
-import { z } from 'zod';
 import { createContextHandler } from '@/lib/api/middleware';
 import { withCollectionActionDispatch } from '@/lib/api/middleware/actions';
 import { badRequest, created, errorResponse, successResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
+import { API } from '@/lib/api/contract';
+import { CreateDraftSchema } from '@/lib/api/contract/schemas/theme-drafts';
 
 const getDrafts = () => import('@/lib/themes/drafts');
 const getDraftErrors = () => import('@/lib/themes/drafts/api-errors');
@@ -23,13 +24,6 @@ async function ensureThemesLoaded() {
   const { isPluginSystemInitialized, initializePlugins } = await getPluginInit();
   if (!isPluginSystemInitialized()) await initializePlugins();
 }
-
-const CreateDraftSchema = z
-  .object({
-    name: z.string().trim().min(1).max(100),
-    from: z.string().min(1).max(64).optional(),
-  })
-  .strict();
 
 async function handleList() {
   await ensureThemesLoaded();
@@ -72,7 +66,7 @@ async function handleImport(request: NextRequest) {
   if (!Number.isFinite(length) || length <= 0) return errorResponse('The upload must say its length (Content-Length)', 411);
   if (length > MAX_BUNDLE_SIZE + MULTIPART_ALLOWANCE) {
     logger.info('Refusing a theme import past the bundle size limit', { context: 'theme-drafts-api', length });
-    return errorResponse(`The archive is larger than a theme may be (${MAX_BUNDLE_SIZE / 1024 / 1024} MB)`, 413, { reason: 'limit' });
+    return errorResponse(`The archive is larger than a theme may be (${MAX_BUNDLE_SIZE / 1024 / 1024} MB)`, 413, { details: { reason: 'limit' } });
   }
 
   const form = await request.formData();
@@ -83,7 +77,7 @@ async function handleImport(request: NextRequest) {
   }
   const upload = files[0];
   if (upload.size > MAX_BUNDLE_SIZE) {
-    return errorResponse(`The archive is larger than a theme may be (${MAX_BUNDLE_SIZE / 1024 / 1024} MB)`, 413, { reason: 'limit' });
+    return errorResponse(`The archive is larger than a theme may be (${MAX_BUNDLE_SIZE / 1024 / 1024} MB)`, 413, { details: { reason: 'limit' } });
   }
 
   await ensureThemesLoaded();
@@ -99,7 +93,7 @@ async function handleImport(request: NextRequest) {
   }
 }
 
-export const GET = createContextHandler(withCollectionActionDispatch({}, () => handleList()));
+export const GET = createContextHandler(() => handleList());
 export const POST = createContextHandler(
-  withCollectionActionDispatch({ import: (request) => handleImport(request) }, (request) => handleCreate(request)),
+  withCollectionActionDispatch(API['/api/v1/theme-drafts'].POST, { import: (request) => handleImport(request) }, (request) => handleCreate(request)),
 );

@@ -21,6 +21,7 @@ import { GENERAL_DISGUISE_CONTAINER, containerOfDisguiseOrigin, type DisguiseCon
 import { DisguiseRequestError, fetchHeldMail, useDisguiseMutations } from '@/lib/hooks/use-disguises'
 import { useItemOverlays } from '@/components/item-browser/useItemOverlays'
 import { describeItemRefusal } from '@/components/item-browser/item-tier'
+import type { ConfirmFn } from '@/lib/alert'
 
 export type DisguiseEditorState =
   | { kind: 'create'; folder: string }
@@ -29,7 +30,7 @@ export type DisguiseEditorState =
 export interface DisguiseActionsOptions {
   /** The shelf being browsed. */
   container: DisguiseContainer | null
-  requestConfirmation: (message: string) => Promise<boolean>
+  requestConfirmation: ConfirmFn
   requestAlert: (message: string, buttons?: string[]) => Promise<string | undefined>
 }
 
@@ -80,7 +81,12 @@ export function useDisguiseActions({ container, requestConfirmation, requestAler
           (letters) => letters.length,
           () => null,
         )
-        if (!(await requestConfirmation(deleteDisguiseMessage(disguise.name, waiting)))) return
+        const confirmed = await requestConfirmation({
+          body: deleteDisguiseMessage(disguise.name, waiting),
+          confirmLabel: 'Delete disguise',
+          tone: 'danger',
+        })
+        if (!confirmed) return
         await mutations.remove(shelf, disguise.id)
         showSuccessToast(`"${disguise.name}" has gone up the chimney`)
       } catch (error) {

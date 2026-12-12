@@ -13,8 +13,9 @@
  *
  * Errors are caught per-group so one bad group doesn't block startup.
  *
- * Runs as Phase 3.4 in instrumentation.ts, between document mount point
- * scan (3.3) and background schedulers (3.5). Synchronous (awaited) so
+ * Runs as the `group-scenarios` start-up phase, between the document
+ * mount point scan (`mount-point-scan`) and the background schedulers
+ * (`schedulers-and-watchers`). Synchronous (awaited) so
  * the API is consistent before the first request lands — the cost is
  * one query per group plus, at most, one mount-point create per
  * never-touched legacy group.
@@ -27,9 +28,9 @@
 
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
-import { SINGLE_USER_ID } from '@/lib/auth/single-user';
 import { resolveScenarioLocation } from '@/lib/scenarios/location';
 import { ensureGroupKnowledgeFolder } from '@/lib/mount-index/group-knowledge';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export async function ensureGroupScenariosForAllGroups(): Promise<{
   total: number;
@@ -53,7 +54,7 @@ export async function ensureGroupScenariosForAllGroups(): Promise<{
     groups = await repos.groups.findAllRaw();
   } catch (error) {
     logger.error('ensure-group-scenarios: failed to list groups', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return { total: 0, provisioned: 0, healed: 0, failed: 1 };
   }
@@ -65,7 +66,7 @@ export async function ensureGroupScenariosForAllGroups(): Promise<{
       // `ensure: true` finds, adopts or creates the official store and heals
       // the `Scenarios/` folder inside it; a folder failure throws, and is
       // counted as a failure below rather than reported as healthy.
-      const location = await resolveScenarioLocation('group', group.id, repos, SINGLE_USER_ID, { ensure: true });
+      const location = await resolveScenarioLocation('group', group.id, repos, { ensure: true });
       if (!location) {
         failed++;
         continue;
@@ -81,7 +82,7 @@ export async function ensureGroupScenariosForAllGroups(): Promise<{
       logger.warn('ensure-group-scenarios: failed for group; continuing', {
         groupId: group.id,
         groupName: group.name,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }

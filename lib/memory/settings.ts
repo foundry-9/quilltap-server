@@ -84,10 +84,9 @@ function withCapFor(maintenance: MemoryMaintenanceSettings): ResolvedMemoryMaint
 
 /**
  * Every memory knob, typed, with defaults filled. The memory settings are
- * instance-wide; `userId` is accepted so callers need not change when a knob
- * becomes per-user, and appears in the debug log.
+ * instance-wide.
  */
-export async function resolveMemorySettings(userId?: string): Promise<MemorySettings> {
+export async function resolveMemorySettings(): Promise<MemorySettings> {
   const [limits, mode, recall, consolidation, maintenance] = await Promise.all([
     getMemoryExtractionLimits(),
     getMemoryExtractionModeSettings(),
@@ -96,7 +95,6 @@ export async function resolveMemorySettings(userId?: string): Promise<MemorySett
     getMemoryMaintenanceSettings(),
   ])
   logger.debug('[MemorySettings] Resolved memory settings', {
-    userId: userId ?? null,
     maintenanceEnabled: maintenance.enabled,
     perCharacterCap: maintenance.perCharacterCap,
     capOverrides: Object.keys(maintenance.perCharacterCapOverrides).length,

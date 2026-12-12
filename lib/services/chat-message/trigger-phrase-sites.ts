@@ -14,10 +14,10 @@
 
 import type { ToolEffect } from '@/lib/tools/effect-types'
 import { runTriggeredCustomTools } from '@/lib/pascal/trigger-runner'
-import type { ChatSettings } from '@/lib/schemas/settings.types'
+import type { InstanceSettings } from '@/lib/schemas/settings.types'
 import type { MessageEvent } from '@/lib/schemas/chat.types'
 
-type TriggerSettings = Pick<ChatSettings, 'customTools' | 'customToolTriggers'> | null | undefined
+type TriggerSettings = Pick<InstanceSettings, 'customTools' | 'customToolTriggers'> | null | undefined
 
 interface RoomShape {
   projectId?: string | null

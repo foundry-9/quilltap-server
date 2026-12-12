@@ -51,6 +51,7 @@ import { resolveBrahmaMaxAgentTurns } from './turn-budget'
 import type { ToolEffect } from '@/lib/tools/effects'
 import { researchOnlyTextBlockToolOptions } from '@/lib/services/chat-message/text-block-tool-options'
 import { openAgentRun } from '@/lib/agent-runs/registry'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('BrahmaOneShot')
 
@@ -102,7 +103,7 @@ export async function runBrahmaQuery(opts: RunBrahmaQueryOptions): Promise<Brahm
 
   // Profile (model): project override → global inline setting → the user's
   // default. The standalone Console's per-chat picker does not apply here.
-  const connectionProfile = await resolveInlineBrahmaConnectionProfile(repos, userId, chatId)
+  const connectionProfile = await resolveInlineBrahmaConnectionProfile(repos, chatId)
   if (!connectionProfile) {
     logger.debug('No connection profile resolvable for Brahma query', { chatId })
     return { ok: false, detail: 'no-profile' }
@@ -176,7 +177,7 @@ export async function runBrahmaQuery(opts: RunBrahmaQueryOptions): Promise<Brahm
   } catch (error) {
     logger.debug('Brahma one-shot could not read the asking chat; no asked-from note', {
       chatId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
   const note = askedFromNote(askedFromChat)

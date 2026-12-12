@@ -9,10 +9,10 @@
 
 import { describe, it, expect, beforeEach } from '@jest/globals';
 
-const mockFindByUserId = jest.fn();
+const mockFindAll = jest.fn();
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: () => ({
-    characters: { findByUserId: (...args: unknown[]) => mockFindByUserId(...args) },
+    characters: { findAll: (...args: unknown[]) => mockFindAll(...args) },
   }),
 }));
 
@@ -47,42 +47,42 @@ const jeeves = {
 describe('character-resolver archived rules', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockFindByUserId.mockResolvedValue([archivedBertie, liveBertie, jeeves]);
+    mockFindAll.mockResolvedValue([archivedBertie, liveBertie, jeeves]);
   });
 
   describe('findCharactersByName', () => {
     it('skips archived characters in name matches', async () => {
-      const matches = await findCharactersByName(USER, 'bertie');
+      const matches = await findCharactersByName('bertie');
       expect(matches.map((c) => c.id)).toEqual([LIVE_ID]);
     });
 
     it('returns empty when the only namesake is archived', async () => {
-      mockFindByUserId.mockResolvedValue([archivedBertie, jeeves]);
-      const matches = await findCharactersByName(USER, 'Bertie');
+      mockFindAll.mockResolvedValue([archivedBertie, jeeves]);
+      const matches = await findCharactersByName('Bertie');
       expect(matches).toEqual([]);
     });
   });
 
   describe('resolveCharacterByNameOrId', () => {
     it('resolves the live namesake by name, not the older archived one', async () => {
-      const resolved = await resolveCharacterByNameOrId(USER, 'Bertie');
+      const resolved = await resolveCharacterByNameOrId('Bertie');
       expect(resolved?.id).toBe(LIVE_ID);
     });
 
     it('returns null for a name whose only holder is archived', async () => {
-      mockFindByUserId.mockResolvedValue([archivedBertie, jeeves]);
-      const resolved = await resolveCharacterByNameOrId(USER, 'Bertie');
+      mockFindAll.mockResolvedValue([archivedBertie, jeeves]);
+      const resolved = await resolveCharacterByNameOrId('Bertie');
       expect(resolved).toBeNull();
     });
 
     it('still resolves an archived character by exact id (caller refuses with the named message)', async () => {
-      const resolved = await resolveCharacterByNameOrId(USER, ARCHIVED_ID);
+      const resolved = await resolveCharacterByNameOrId(ARCHIVED_ID);
       expect(resolved?.id).toBe(ARCHIVED_ID);
       expect(resolved?.archivedAt).toBeTruthy();
     });
 
     it('resolves live characters by name as before', async () => {
-      const resolved = await resolveCharacterByNameOrId(USER, 'jeeves');
+      const resolved = await resolveCharacterByNameOrId('jeeves');
       expect(resolved?.id).toBe(jeeves.id);
     });
   });

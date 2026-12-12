@@ -68,6 +68,7 @@ import { loadDisguisePool } from './pool'
 import { checkRoomFor, knownToInChat, snapshotFromRef, userBindingWith, WearRefusal, type WearRoom } from './wear-room'
 import { announceArrivalOutfit, changeBack, currentOutfitEntry, dressThePart, faceBefore } from './wear-wardrobe'
 import { afterChange, newlyKnowing, recompileIfOperatorSeat } from './wear-effects'
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 
 export { WearRefusal, type WearRefusalCode } from './wear-room'
 
@@ -310,7 +311,7 @@ async function wearNew(room: WearRoom, input: PutOnInput, current: Wearing | nul
   // After "left and joined", Aurora describes what the newcomer arrived in.
   if (announce === 'swap') await announceArrivalOutfit(room, snapshot.name)
   // Then a redraw, queued for the next turn.
-  await refreshAvatarForAppearance(room.repos, { userId: room.chat.userId, chatId: room.chat.id, characterId: room.wearer.id }, '[Disguises] put-on')
+  await refreshAvatarForAppearance(room.repos, { userId: SINGLE_USER_ID, chatId: room.chat.id, characterId: room.wearer.id }, '[Disguises] put-on')
 
   const mailReleased = await afterChange(room, {
     change,
@@ -381,7 +382,7 @@ export function takeOffDisguise(input: TakeOffInput): Promise<WearResult> {
       await changeBack(room, current.outfitEntryBefore, announce === 'reveal' ? 'change' : 'none')
     }
     if (announce === 'swap') await announceArrivalOutfit(room, room.wearer.name)
-    await refreshAvatarForAppearance(room.repos, { userId: room.chat.userId, chatId: room.chat.id, characterId: room.wearer.id }, '[Disguises] take-off')
+    await refreshAvatarForAppearance(room.repos, { userId: SINGLE_USER_ID, chatId: room.chat.id, characterId: room.wearer.id }, '[Disguises] take-off')
 
     // A reveal on the way out lets everyone in on the wearing that just closed.
     const learners = announce === 'reveal' ? newlyKnowing(room, room.ledger, ledgerAfter, current, closed) : []
@@ -452,7 +453,7 @@ export function refreshDisguise(input: WearBase & { announce?: Exclude<DisguiseA
     if (snapshot.portraitImageId !== current.snapshot.portraitImageId) {
       await setChatAvatar(room.repos, { chatId: room.chat.id, characterId: room.wearer.id, imageId: snapshot.portraitImageId, source: 'disguise' })
     }
-    await refreshAvatarForAppearance(room.repos, { userId: room.chat.userId, chatId: room.chat.id, characterId: room.wearer.id }, '[Disguises] refresh')
+    await refreshAvatarForAppearance(room.repos, { userId: SINGLE_USER_ID, chatId: room.chat.id, characterId: room.wearer.id }, '[Disguises] refresh')
     const binding = await userBindingWith(room, room.ledger)
     await recompileIfOperatorSeat(room, binding?.participantId === room.seat.id)
     logger.info('[Disguises] A disguise was refreshed from its file', { context: CONTEXT, chatId: room.chat.id, participantId: room.seat.id })

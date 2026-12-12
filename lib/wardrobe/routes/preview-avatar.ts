@@ -28,27 +28,30 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 import type { RequestContext } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
-import { getErrorMessage } from '@/lib/error-utils';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 import { badRequest, errorResponse, serverError } from '@/lib/api/responses';
 import { buildCharacterAvatarPrompt } from '@/lib/image-gen/avatar-prompt';
 import { outwardOf, OPERATOR_VIEWER } from '@/lib/characters/outward';
 import { resolveAesthetic } from '@/lib/image-gen/aesthetic';
 import { resolveAvatarImageProfile } from '@/lib/image-gen/profile-resolution';
+import { resolveProfileApiKey } from '@/lib/profiles/resolve-api-key';
 import { decodeProviderImage, makeLoggedImageAttempt } from '@/lib/image-gen/image-attempt';
 import { createGeneratedFileRow } from '@/lib/files/generated-file-row';
+import { storedFileUrl } from '@/lib/files/stored-file-ref';
 import { saveFileToCharacterGallery } from '@/lib/photos/character-gallery-service';
 import { trackActivity } from '@/lib/background-jobs/activity-registry';
 import {
   getCharacterVaultStore,
   writeCharacterAvatarToVault,
 } from '@/lib/file-storage/character-vault-bridge';
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service';
+import { resolveConciergeSettings } from '@/lib/concierge/resolver';
 import {
   generateImageWithConciergeFailover,
   getConciergeTrail,
 } from '@/lib/services/dangerous-content/image-failover';
 import type { ImageProfile } from '@/lib/schemas/types';
 import { EquippedSlotsSchema } from '@/lib/schemas/wardrobe.types';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 const LOG_CONTEXT = 'api.v1.wardrobe.preview-avatar';
 
@@ -57,6 +60,9 @@ const previewAvatarSchema = z.object({
   equippedSlots: EquippedSlotsSchema,
   imageProfileId: z.string().min(1).optional(),
 });
+
+const NO_IMAGE_PROFILE_MESSAGE =
+  'No image profile is configured. Set one in Settings → Images before generating avatars.';
 
 const handlePreviewAvatar = async (req: NextRequest, { user, repos }: RequestContext) => {
   let parsed: z.infer<typeof previewAvatarSchema>;
@@ -72,20 +78,25 @@ const handlePreviewAvatar = async (req: NextRequest, { user, repos }: RequestCon
   const { characterId, equippedSlots, imageProfileId } = parsed;
 
   const character = await repos.characters.findById(characterId);
-  if (!character || character.userId !== user.id) {
+  if (!character) {
     return badRequest('Character not found');
   }
 
-  // The one-shot pick, else the user's default — each checked for an API key.
-  const imageProfile = (await resolveAvatarImageProfile(user.id, repos, {
+  // The one-shot pick, else the user's default — each checked for usability
+  // (an API key, or a provider that needs none).
+  const imageProfile = (await resolveAvatarImageProfile(repos, {
     override: imageProfileId ?? null,
   })) as ImageProfile | null;
-  if (!imageProfile?.apiKeyId) {
-    return badRequest('No image profile is configured. Set one in Settings → Images before generating avatars.');
+  if (!imageProfile) {
+    return badRequest(NO_IMAGE_PROFILE_MESSAGE);
   }
 
-  const apiKey = await repos.connections.findApiKeyByIdAndUserId(imageProfile.apiKeyId, user.id);
-  if (!apiKey?.key_value) {
+  // The key the profile sends: its stored key, or '' when its provider needs none.
+  const key = await resolveProfileApiKey(repos, imageProfile);
+  if (!key.ok && key.reason === 'no-key') {
+    return badRequest(NO_IMAGE_PROFILE_MESSAGE);
+  }
+  if (!key.ok) {
     return badRequest('API key for image profile is missing or invalid');
   }
 
@@ -115,8 +126,8 @@ const handlePreviewAvatar = async (req: NextRequest, { user, repos }: RequestCon
 
   // No chat: the global Concierge policy decides whether a refusal may fail
   // over; there is no Locked state to honour and nothing to announce.
-  const chatSettings = await repos.chatSettings.findByUserId(user.id);
-  const conciergePolicy = resolveConciergeSettings(chatSettings ?? null, null);
+  const chatSettings = await getInstanceSettings();
+  const conciergePolicy = resolveConciergeSettings(chatSettings, null);
 
   // Portrait through the shared builder, so the preview shows what the profile
   // actually produces — LoRAs, residual options and all — mapped onto the
@@ -137,7 +148,7 @@ const handlePreviewAvatar = async (req: NextRequest, { user, repos }: RequestCon
   let failover;
   try {
     failover = await generateImageWithConciergeFailover(
-      { profile: imageProfile, apiKey: apiKey.key_value },
+      { profile: imageProfile, apiKey: key.apiKey },
       attempt,
       { userId: user.id, chatId: null, purpose: 'avatar', conciergePolicy },
     );
@@ -157,7 +168,7 @@ const handlePreviewAvatar = async (req: NextRequest, { user, repos }: RequestCon
         : `Image generation failed: ${getErrorMessage(error)}`,
       // 422 is a content refusal; anything else is the provider failing.
       refused ? 422 : 502,
-      { trail, refused },
+      { details: { trail, refused } },
     );
   }
 
@@ -230,15 +241,18 @@ const handlePreviewAvatar = async (req: NextRequest, { user, repos }: RequestCon
       context: LOG_CONTEXT,
       characterId,
       fileId: file.id,
+      linkId: written.linkId,
       albumLinkId,
       profileId: failover.profile.id,
       rerouted: failover.rerouted,
     });
 
+    // The preview is addressed by the link the vault write created (refactor
+    // 4.17, Phase 3); its row records the same link.
     return NextResponse.json({
-      fileId: file.id,
+      fileId: written.linkId,
       albumLinkId,
-      url: `/api/v1/files/${file.id}`,
+      url: storedFileUrl(written.linkId),
       mimeType: written.storedMimeType,
       prompt,
       rerouted: failover.rerouted,
@@ -248,7 +262,7 @@ const handlePreviewAvatar = async (req: NextRequest, { user, repos }: RequestCon
     logger.error(
       '[Avatar Preview] Failed to save preview image',
       { context: LOG_CONTEXT, characterId },
-      error instanceof Error ? error : undefined,
+      toError(error),
     );
     return serverError('Failed to save avatar preview');
   }

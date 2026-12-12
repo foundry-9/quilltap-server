@@ -14,6 +14,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { logger } from '@/lib/logger';
+import { writeFileAtomic } from '@/lib/files/atomic-write';
 import { safeFetch, SafeFetchError } from '@/lib/net/safe-fetch';
 import { getThemesDir } from '@/lib/paths';
 import { resolveInside } from '@/lib/paths/resolve-inside';
@@ -160,7 +161,7 @@ export async function readIndex(): Promise<ThemeBundleIndex> {
 export async function writeIndex(index: ThemeBundleIndex): Promise<void> {
   const indexPath = getIndexPath();
   await fs.mkdir(path.dirname(indexPath), { recursive: true });
-  await fs.writeFile(indexPath, JSON.stringify(index, null, 2), 'utf-8');
+  await writeFileAtomic(indexPath, JSON.stringify(index, null, 2));
   bundleLogger.debug('Theme bundle index updated', { themeCount: index.themes.length });
 }
 

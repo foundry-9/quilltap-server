@@ -11,8 +11,9 @@
  *
  * Errors are caught per-project so one bad project doesn't block startup.
  *
- * Runs as Phase 3.4 in instrumentation.ts, between document mount point
- * scan (3.3) and background schedulers (3.5). Synchronous (awaited) so
+ * Runs as the `project-scenarios` start-up phase, between the document
+ * mount point scan (`mount-point-scan`) and the background schedulers
+ * (`schedulers-and-watchers`). Synchronous (awaited) so
  * the API is consistent before the first request lands — the cost is
  * one query per project plus, at most, one mount-point create per
  * never-touched legacy project.
@@ -25,8 +26,8 @@
 
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
-import { SINGLE_USER_ID } from '@/lib/auth/single-user';
 import { resolveScenarioLocation } from '@/lib/scenarios/location';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export async function ensureProjectScenariosForAllProjects(): Promise<{
   total: number;
@@ -50,7 +51,7 @@ export async function ensureProjectScenariosForAllProjects(): Promise<{
     projects = await repos.projects.findAllRaw();
   } catch (error) {
     logger.error('ensure-project-scenarios: failed to list projects', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return { total: 0, provisioned: 0, healed: 0, failed: 1 };
   }
@@ -62,7 +63,7 @@ export async function ensureProjectScenariosForAllProjects(): Promise<{
       // `ensure: true` finds, adopts or creates the official store and heals
       // the `Scenarios/` folder inside it; a folder failure throws, and is
       // counted as a failure below rather than reported as healthy.
-      const location = await resolveScenarioLocation('project', project.id, repos, SINGLE_USER_ID, { ensure: true });
+      const location = await resolveScenarioLocation('project', project.id, repos, { ensure: true });
       if (!location) {
         failed++;
         continue;
@@ -77,7 +78,7 @@ export async function ensureProjectScenariosForAllProjects(): Promise<{
       logger.warn('ensure-project-scenarios: failed for project; continuing', {
         projectId: project.id,
         projectName: project.name,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }

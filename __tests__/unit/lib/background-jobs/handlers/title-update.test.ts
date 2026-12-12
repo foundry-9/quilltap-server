@@ -1,5 +1,6 @@
 import { handleTitleUpdate } from '@/lib/background-jobs/handlers/title-update'
 import { getRepositories } from '@/lib/repositories/factory'
+import { getInstanceSettings } from '@/lib/instance-settings'
 import {
   considerTitleUpdate,
   considerHelpChatTitleUpdate,
@@ -17,6 +18,10 @@ jest.mock('@/lib/logger', () => ({
 }))
 
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}))
 jest.mock('@/lib/memory/cheap-llm-tasks', () => ({
   considerTitleUpdate: jest.fn(),
   considerHelpChatTitleUpdate: jest.fn(),
@@ -29,10 +34,10 @@ jest.mock('@/lib/llm/cheap-llm', () => ({
   getCheapLLMProvider: jest.fn(),
   resolveUncensoredCheapLLMSelection: jest.fn(),
 }))
-jest.mock('@/lib/services/dangerous-content/resolver.service', () => ({
+jest.mock('@/lib/concierge/resolver', () => ({
   resolveConciergeSettings: jest.fn(() => ({ onDuty: false, routeDirect: false, failoverAllowed: false, source: 'off-duty' })),
 }))
-jest.mock('@/lib/services/dangerous-content/chat-override', () => ({
+jest.mock('@/lib/concierge/chat-override', () => ({
   shouldUseUncensoredRoute: () => false,
 }))
 jest.mock('@/lib/services/system-events.service', () => ({
@@ -52,7 +57,6 @@ const mockExtractRoomConversation = extractRoomConversation as jest.MockedFuncti
 
 const baseChat = (overrides: Record<string, unknown> = {}) => ({
   id: 'chat-1',
-  userId: 'user-1',
   chatType: 'salon',
   title: 'Chat with Alice',
   isManuallyRenamed: false,
@@ -72,23 +76,12 @@ const createMockRepos = (chatOverrides: Record<string, unknown> = {}) => ({
     findById: jest.fn(async () => ({
       id: 'profile-1', provider: 'OPENAI', modelName: 'gpt-4o-mini',
     })),
-    findByUserId: jest.fn(async () => []),
-  },
-  chatSettings: {
-    findByUserId: jest.fn(async () => ({
-      cheapLLMSettings: {
-        strategy: 'PROVIDER_CHEAPEST',
-        userDefinedProfileId: null,
-        defaultCheapProfileId: null,
-        fallbackToLocal: true,
-      },
-    })),
+    findAll: jest.fn(async () => []),
   },
 })
 
 const baseJob = (payloadOverrides: Record<string, unknown> = {}) => ({
   id: 'job-1',
-  userId: 'user-1',
   type: 'TITLE_UPDATE' as const,
   status: 'PROCESSING' as const,
   payload: {
@@ -110,6 +103,14 @@ const baseJob = (payloadOverrides: Record<string, unknown> = {}) => ({
 
 beforeEach(() => {
   jest.clearAllMocks()
+  jest.mocked(getInstanceSettings).mockResolvedValue({
+    cheapLLMSettings: {
+      strategy: 'PROVIDER_CHEAPEST',
+      userDefinedProfileId: null,
+      defaultCheapProfileId: null,
+      fallbackToLocal: true,
+    },
+  } as never)
   mockGetCheapLLMProvider.mockReturnValue({
     provider: 'OPENAI', modelName: 'gpt-4o-mini', connectionProfileId: 'profile-1', isLocal: false,
   } as never)

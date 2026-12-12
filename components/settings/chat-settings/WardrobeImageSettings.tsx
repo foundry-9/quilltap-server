@@ -16,6 +16,7 @@
 import { SettingsCard } from '@/components/ui/SettingsCard'
 import type { ChatSettings, ImageProfile } from './types'
 import { DEFAULT_WARDROBE_IMAGE_SETTINGS } from './types'
+import { pickProfile } from '@/lib/profiles/pick'
 
 export interface WardrobeImageSettingsProps {
   settings: ChatSettings
@@ -41,7 +42,7 @@ export function WardrobeImageSettings({
   onGenerateFromToolsChange,
 }: WardrobeImageSettingsProps) {
   const wardrobeImageSettings = settings.wardrobeImageSettings ?? DEFAULT_WARDROBE_IMAGE_SETTINGS
-  const defaultProfile = imageProfiles.find((profile) => profile.isDefault)
+  const defaultProfile = pickProfile(imageProfiles, { lastResort: 'none' })
 
   return (
     <SettingsCard

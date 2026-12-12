@@ -2,7 +2,8 @@
 
 import { useState, useCallback } from 'react'
 import { useFormState } from '@/hooks/useFormState'
-import { PromptTemplate, INITIAL_FORM_DATA } from './types'
+import { jsonEqual } from '@/lib/hooks/use-draft'
+import { PromptTemplate, INITIAL_FORM_DATA, type TemplateFormData } from './types'
 import { usePrompts } from './hooks/usePrompts'
 import { PromptList } from './PromptList'
 import { PromptModal } from './PromptModal'
@@ -19,27 +20,38 @@ export default function PromptsTab() {
   const [isModalOpen, setIsModalOpen] = useState(false)
 
   const form = useFormState(INITIAL_FORM_DATA)
+  // What the dialog opened with, so a stray click cannot throw away the
+  // difference (#516).
+  const [openingFormData, setOpeningFormData] = useState<TemplateFormData>(INITIAL_FORM_DATA)
+  const isDirty = isModalOpen && !jsonEqual(form.formData, openingFormData)
   const prompts = usePrompts()
+
+  /** Fill the form and remember it as the dialog's opening value. */
+  const { setFormData } = form
+  const openWith = useCallback(
+    (data: TemplateFormData) => {
+      setFormData(data)
+      setOpeningFormData(data)
+      setIsModalOpen(true)
+    },
+    [setFormData]
+  )
 
   const { clearSaveError } = prompts
 
   const openCreateModal = useCallback(() => {
     clearSaveError()
     setEditingTemplate(null)
-    form.resetForm()
-    setIsModalOpen(true)
-  }, [form, clearSaveError])
+    openWith(INITIAL_FORM_DATA)
+  }, [openWith, clearSaveError])
 
   const openEditModal = useCallback(
     (template: PromptTemplate) => {
       clearSaveError()
       setEditingTemplate(template)
-      form.setField('name', template.name)
-      form.setField('description', template.description || '')
-      form.setField('content', template.content)
-      setIsModalOpen(true)
+      openWith({ name: template.name, description: template.description || '', content: template.content })
     },
-    [form, clearSaveError]
+    [openWith, clearSaveError]
   )
 
   const closeModal = useCallback(() => {
@@ -60,12 +72,9 @@ export default function PromptsTab() {
     (template: PromptTemplate) => {
       clearSaveError()
       setEditingTemplate(null)
-      form.setField('name', `${template.name} (Copy)`)
-      form.setField('description', template.description || '')
-      form.setField('content', template.content)
-      setIsModalOpen(true)
+      openWith({ name: `${template.name} (Copy)`, description: template.description || '', content: template.content })
     },
-    [form, clearSaveError]
+    [openWith, clearSaveError]
   )
 
   const handleDelete = useCallback(
@@ -150,6 +159,7 @@ export default function PromptsTab() {
         editingTemplate={editingTemplate}
         formData={form.formData}
         isSaving={prompts.saving}
+        dirty={isDirty}
         error={prompts.saveError}
         onClose={closeModal}
         onSave={handleSave}

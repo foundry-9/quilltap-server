@@ -5,18 +5,12 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { z } from 'zod';
+import { toggleAgentModeSchema } from '@/lib/api/contract/schemas/chats';
 import { logger } from '@/lib/logger';
 import { notFound, serverError, successResponse } from '@/lib/api/responses';
 import { resolveAgentModeSetting } from '@/lib/services/chat-message/agent-mode-resolver.service';
 import type { RequestContext } from '@/lib/api/middleware';
-
-/**
- * Schema for toggle agent mode request
- */
-const toggleAgentModeSchema = z.object({
-  enabled: z.boolean().nullable().optional(),
-});
+import { loadChatLadderContext } from '@/lib/settings/chat-ladder-context';
 
 /**
  * Toggle agent mode for a chat
@@ -28,7 +22,7 @@ const toggleAgentModeSchema = z.object({
 export async function handleToggleAgentMode(
   req: NextRequest,
   chatId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   const body = await req.json();
   const validatedData = toggleAgentModeSchema.parse(body);
@@ -49,30 +43,17 @@ export async function handleToggleAgentMode(
     return serverError('Failed to update chat');
   }
 
-  // Resolve the cascade to return the effective state
-  let primaryCharacter = null;
+  // Resolve the ladder to return the effective state, with the first
+  // character seat as the character rung
   const characterParticipant = updatedChat.participants.find(
     (p) => p.type === 'CHARACTER' && p.characterId
   );
-  if (characterParticipant?.characterId) {
-    try {
-      primaryCharacter = await repos.characters.findById(characterParticipant.characterId);
-    } catch {
-      // Character might have been deleted
-    }
-  }
-
-  let project = null;
-  if (updatedChat.projectId) {
-    try {
-      project = await repos.projects.findById(updatedChat.projectId);
-    } catch {
-      // Project might have been deleted
-    }
-  }
-
-  const chatSettings = await repos.chatSettings.findByUserId(user.id);
-  const resolved = resolveAgentModeSetting(updatedChat, project, primaryCharacter, chatSettings);
+  const ladder = await loadChatLadderContext({
+    repos,
+    chat: updatedChat,
+    characterId: characterParticipant?.characterId ?? null,
+  });
+  const resolved = resolveAgentModeSetting(updatedChat, ladder.project, ladder.character, ladder.instance);
 
   logger.info('[Chats v1] Agent mode toggled', {
     chatId,

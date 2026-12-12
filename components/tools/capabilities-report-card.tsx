@@ -258,9 +258,11 @@ export function CapabilitiesReportCard() {
   }
 
   const handleDeleteReport = async (report: ReportInfo) => {
-    const confirmed = await showConfirmation(
-      `Are you sure you want to delete "${report.filename}"?`,
-    )
+    const confirmed = await showConfirmation({
+      body: `Consign "${report.filename}" to the fire? The report is gone for good once it is.`,
+      confirmLabel: 'Delete report',
+      tone: 'danger',
+    })
     if (!confirmed) return
     deleteMutation.mutate(report.id)
   }
@@ -367,7 +369,7 @@ export function CapabilitiesReportCard() {
 
                   <button
                     onClick={() => handleDeleteReport(report)}
-                    className="qt-button qt-button-icon qt-button-destructive p-2"
+                    className="qt-button qt-button-icon qt-button-ghost hover:qt-text-destructive p-2"
                     title="Delete Report"
                     aria-label="Delete Report"
                   >

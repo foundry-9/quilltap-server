@@ -6,7 +6,7 @@
  * is final. Each row gets a fresh `id`; `chatId` and `characterId` are
  * remapped; `effectiveAt`, `source` and `createdAt` are copied as they are, so
  * the dated sequence survives the trip. `imageId` follows the imported vault
- * link (`idMaps.docMountFileLinks`), exactly as a chat's `characterAvatars`
+ * link (`idMaps.storedFiles`), exactly as a chat's `characterAvatars`
  * entries do in reconcile; an id with no entry (a legacy `files.id`, or a link
  * the bundle did not carry) is kept, and the Salon's resolver falls back when
  * it names nothing. A null `imageId` stays null.
@@ -90,7 +90,7 @@ export async function importAvatarTimeline(
   const { rows, droppedInvalid, droppedUnknownChat } = remapAvatarTimelineRows(incoming, {
     chatIds: idMaps.chats,
     characterIds: idMaps.characters,
-    imageIds: idMaps.docMountFileLinks,
+    imageIds: idMaps.storedFiles,
     mintId: () => randomUUID(),
   });
   if (droppedInvalid > 0) {

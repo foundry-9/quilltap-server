@@ -19,6 +19,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { ApiFetchError, apiErrorMessage } from '@/lib/query/fetcher'
 import { showErrorToast, showWarningToast } from '@/lib/toast'
 import { fetchThemeDraft, type DraftDetail } from '../use-theme-drafts'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** Said when a save or an operation finds the draft changed under it. */
 export const CHANGED_ELSEWHERE =
@@ -76,7 +77,7 @@ export function describeFailure(err: unknown): OperationFailure {
     }
     return { ok: false, message }
   }
-  return { ok: false, message: err instanceof Error ? err.message : 'The atelier could not do that.' }
+  return { ok: false, message: getErrorMessage(err, 'The atelier could not do that.') }
 }
 
 /** Whether a 409 is a stale revision (as against a file still in use). */

@@ -14,16 +14,14 @@
 
 import { logger } from '@/lib/logger'
 import { processSingleton } from '@/lib/utils/process-singleton'
+import { isJobChild } from '@/lib/process/runtime'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** How far back the ledger keeps insert times. */
 export const RATE_LEDGER_WINDOW_MS = 60 * 60 * 1000
 
 /** characterId → insert times (ms), oldest first. */
 const inserts = processSingleton('memory.admission.rateLedger', () => new Map<string, number[]>())
-
-function isJobChild(): boolean {
-  return process.env.QUILLTAP_JOB_CHILD === '1'
-}
 
 function prune(characterId: string, now: number): number[] {
   const times = (inserts.get(characterId) ?? []).filter(t => now - t <= RATE_LEDGER_WINDOW_MS)
@@ -54,7 +52,7 @@ export async function countRecentAdmissions(characterId: string, sinceMs: number
   } catch (error) {
     logger.warn('[Memory] Could not read the admission rate ledger; counting none', {
       characterId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return 0
   }

@@ -13,7 +13,7 @@
  * the memory search twice — episodic signals inert (pre-overhaul path) vs.
  * live — returning both candidate tables so the retrieval constants can be
  * tuned against real chats. Read-only developer tool; wrapped by
- * `quilltap recall-replay`.
+ * `quilltap dev recall-replay`.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -25,6 +25,8 @@ import type { MemorySearchExtraction } from '@/lib/memory/cheap-llm-tasks';
 import { getCheapLLMProvider } from '@/lib/llm/cheap-llm';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata } from '@/lib/schemas/types';
+import { getInstanceSettings } from '@/lib/instance-settings';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export async function handleRecallReplay(
   req: NextRequest,
@@ -77,11 +79,8 @@ export async function handleRecallReplay(
     asOf,
   });
 
-  const chatSettings = await repos.chatSettings.findByUserId(user.id);
-  if (!chatSettings) {
-    return badRequest('Chat settings not found.');
-  }
-  const availableProfiles = await repos.connections.findByUserId(user.id);
+  const chatSettings = await getInstanceSettings();
+  const availableProfiles = await repos.connections.findAll();
   // Anchor on the first participant's profile when set, else any profile —
   // the cheap-LLM resolver only needs a fallback anchor.
   const participantProfileId = chat.participants.find(p => p.connectionProfileId)?.connectionProfileId;
@@ -122,7 +121,7 @@ export async function handleRecallReplay(
     });
     return successResponse(result);
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Recall replay failed';
+    const message = getErrorMessage(error, 'Recall replay failed');
     logger.warn('[Chats v1] Recall replay failed', { chatId, error: message });
     return errorResponse(message, 400);
   }

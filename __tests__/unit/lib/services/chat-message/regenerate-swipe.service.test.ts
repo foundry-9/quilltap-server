@@ -57,6 +57,10 @@ jest.mock('@/lib/services/chat-message/message-edit-impact', () => ({
 }))
 
 const retireMemories = jest.fn(async (..._args: unknown[]) => ({ retired: 1 }))
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}))
 jest.mock('@/lib/memory/retire', () => ({
   retireMemories: (...args: unknown[]) => retireMemories(...args),
 }))
@@ -64,19 +68,24 @@ jest.mock('@/lib/memory/retire', () => ({
 import { regenerateMessageAsSwipe } from '@/lib/services/chat-message/regenerate-swipe.service'
 import { resolveRespondingParticipant } from '@/lib/services/chat-message/participant-resolver.service'
 import type { MessageEvent, ChatMetadataBase } from '@/lib/schemas/types'
+import { getRepositories } from '@/lib/repositories/factory'
+import { getInstanceSettings } from '@/lib/instance-settings'
 
 const now = Date.now()
 const iso = (ms: number) => new Date(ms).toISOString()
 
-const buildRepos = (overrides: Record<string, unknown> = {}) => ({
+/** The settings are read through getInstanceSettings(); everything else comes from getRepositories(). */
+const wireInstanceSettings = (repos: object): never => {
+  jest.mocked(getRepositories).mockReturnValue(repos as never)
+  return repos as never
+}
+
+const buildRepos = (overrides: Record<string, unknown> = {}) => wireInstanceSettings({
   chats: {
     addMessage: jest.fn(async () => {}),
     updateMessage: jest.fn(async () => {}),
     update: jest.fn(async () => {}),
     getMessages: jest.fn(async () => []),
-  },
-  chatSettings: {
-    findByUserId: jest.fn(async () => ({ memoryCascadePreferences: { onSwipeRegenerate: 'DELETE_MEMORIES' } })),
   },
   memories: {
   },
@@ -102,6 +111,7 @@ const makeMessage = (id: string, role: 'USER' | 'ASSISTANT', createdMs: number, 
 
 beforeEach(() => {
   jest.clearAllMocks()
+  jest.mocked(getInstanceSettings).mockResolvedValue({ memoryCascadePreferences: { onSwipeRegenerate: 'DELETE_MEMORIES' } } as never)
 })
 
 describe('regenerateMessageAsSwipe', () => {
@@ -181,7 +191,7 @@ describe('regenerateMessageAsSwipe', () => {
 
     // The responder was resolved from the target's own participant.
     expect(resolveRespondingParticipant).toHaveBeenCalledWith(
-      repos, chat, 'user-1', 'p-abigail', true
+      repos, chat, 'p-abigail', true
     )
 
     // The original is anchored at index 0 of the new group (persisted, not just in-memory).
@@ -283,9 +293,10 @@ describe('regenerateMessageAsSwipe', () => {
   describe('memory cascade', () => {
     const opener = makeMessage('msg-user', 'USER', now, 'p-revenant')
     const target = makeMessage('msg-abigail', 'ASSISTANT', now + 100, 'p-abigail')
-    const cascade = (onSwipeRegenerate: string) => ({
-      chatSettings: { findByUserId: jest.fn(async () => ({ memoryCascadePreferences: { onSwipeRegenerate } })) },
-    })
+    const cascade = (onSwipeRegenerate: string) => {
+      jest.mocked(getInstanceSettings).mockResolvedValue({ memoryCascadePreferences: { onSwipeRegenerate } } as never)
+      return {}
+    }
 
     it('retires the replaced line\'s memories and enqueues extraction over the stored transcript', async () => {
       const findBySourceMessageId = jest.fn(async () => [{ id: 'mem-1' }])
@@ -299,11 +310,10 @@ describe('regenerateMessageAsSwipe', () => {
       })
 
       expect(regenerateEditedMessageMemories).toHaveBeenCalledTimes(1)
-      const [passedChat, transcript, passedTarget, passedUser, options] = regenerateEditedMessageMemories.mock.calls[0] as any[]
+      const [passedChat, transcript, passedTarget, options] = regenerateEditedMessageMemories.mock.calls[0] as any[]
       expect(passedChat).toBe(chat)
       expect(transcript.map((m: MessageEvent) => m.id)).toEqual(['msg-user', 'msg-abigail', newSwipe.id])
       expect(passedTarget).toMatchObject({ id: 'msg-abigail', swipeGroupId: 'swipe-msg-abigail', swipeIndex: 0 })
-      expect(passedUser).toBe('user-1')
       expect(options).toEqual({ reason: 'swipe-regenerate' })
       // The helper retired them; no second retire beside it.
       expect(retireMemories).not.toHaveBeenCalled()

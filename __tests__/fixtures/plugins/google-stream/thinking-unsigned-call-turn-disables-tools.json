@@ -1,0 +1,309 @@
+{
+  "provider": "google",
+  "case": "thinking-unsigned-call-turn-disables-tools",
+  "model": "gemini-3-pro-preview",
+  "stream": {
+    "requests": [
+      {
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-pro-preview:streamGenerateContent?alt=sse",
+        "method": "POST",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "Quilltap/<version>",
+          "x-goog-api-key": "test-google-key"
+        },
+        "body": {
+          "contents": [
+            {
+              "parts": [
+                {
+                  "text": "When is high water at Gullhaven?"
+                }
+              ],
+              "role": "user"
+            },
+            {
+              "parts": [
+                {
+                  "functionCall": {
+                    "args": {
+                      "harbour": "Gullhaven"
+                    },
+                    "name": "get_tide"
+                  }
+                }
+              ],
+              "role": "model"
+            },
+            {
+              "parts": [
+                {
+                  "functionResponse": {
+                    "name": "get_tide",
+                    "response": {
+                      "high": "05:58"
+                    }
+                  }
+                }
+              ],
+              "role": "user"
+            },
+            {
+              "parts": [
+                {
+                  "text": "And at Saltmere?"
+                }
+              ],
+              "role": "user"
+            }
+          ],
+          "systemInstruction": {
+            "parts": [
+              {
+                "text": "You are a patient lighthouse keeper."
+              }
+            ],
+            "role": "user"
+          },
+          "safetySettings": [
+            {
+              "category": "HARM_CATEGORY_HATE_SPEECH",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_HARASSMENT",
+              "threshold": "BLOCK_NONE"
+            }
+          ],
+          "generationConfig": {
+            "temperature": 0.7,
+            "topP": 1,
+            "maxOutputTokens": 8192,
+            "thinkingConfig": {
+              "thinkingLevel": "high",
+              "includeThoughts": true
+            }
+          }
+        },
+        "hasSignal": false
+      }
+    ],
+    "chunks": [
+      {
+        "content": "Near seven.",
+        "done": false
+      },
+      {
+        "content": "",
+        "done": true,
+        "usage": {
+          "promptTokens": 70,
+          "completionTokens": 3,
+          "totalTokens": 73
+        },
+        "attachmentResults": {
+          "sent": [],
+          "failed": []
+        },
+        "rawResponse": {
+          "candidates": [
+            {
+              "content": {
+                "parts": [
+                  {
+                    "text": "Near seven."
+                  }
+                ],
+                "role": "model"
+              },
+              "finishReason": "STOP",
+              "index": 0
+            }
+          ],
+          "modelVersion": "scripted",
+          "responseId": "resp-stream-1",
+          "usageMetadata": {
+            "promptTokenCount": 70,
+            "candidatesTokenCount": 3,
+            "totalTokenCount": 73,
+            "promptTokensDetails": [
+              {
+                "modality": "TEXT",
+                "tokenCount": 70
+              }
+            ]
+          },
+          "sdkHttpResponse": {
+            "headers": {
+              "content-type": "text/event-stream",
+              "x-scripted": "stream"
+            }
+          }
+        },
+        "rawProviderUsage": {
+          "promptTokenCount": 70,
+          "candidatesTokenCount": 3,
+          "totalTokenCount": 73,
+          "promptTokensDetails": [
+            {
+              "modality": "TEXT",
+              "tokenCount": 70
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "send": {
+    "requests": [
+      {
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-pro-preview:generateContent",
+        "method": "POST",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "Quilltap/<version>",
+          "x-goog-api-key": "test-google-key",
+          "x-server-timeout": "300"
+        },
+        "body": {
+          "contents": [
+            {
+              "parts": [
+                {
+                  "text": "When is high water at Gullhaven?"
+                }
+              ],
+              "role": "user"
+            },
+            {
+              "parts": [
+                {
+                  "functionCall": {
+                    "args": {
+                      "harbour": "Gullhaven"
+                    },
+                    "name": "get_tide"
+                  }
+                }
+              ],
+              "role": "model"
+            },
+            {
+              "parts": [
+                {
+                  "functionResponse": {
+                    "name": "get_tide",
+                    "response": {
+                      "high": "05:58"
+                    }
+                  }
+                }
+              ],
+              "role": "user"
+            },
+            {
+              "parts": [
+                {
+                  "text": "And at Saltmere?"
+                }
+              ],
+              "role": "user"
+            }
+          ],
+          "systemInstruction": {
+            "parts": [
+              {
+                "text": "You are a patient lighthouse keeper."
+              }
+            ],
+            "role": "user"
+          },
+          "safetySettings": [
+            {
+              "category": "HARM_CATEGORY_HATE_SPEECH",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_HARASSMENT",
+              "threshold": "BLOCK_NONE"
+            }
+          ],
+          "generationConfig": {
+            "temperature": 0.7,
+            "topP": 1,
+            "maxOutputTokens": 8192,
+            "thinkingConfig": {
+              "thinkingLevel": "high",
+              "includeThoughts": true
+            }
+          }
+        },
+        "hasSignal": true
+      }
+    ],
+    "response": {
+      "content": "Near seven.",
+      "finishReason": "STOP",
+      "usage": {
+        "promptTokens": 70,
+        "completionTokens": 3,
+        "totalTokens": 73
+      },
+      "raw": {
+        "sdkHttpResponse": {
+          "headers": {
+            "content-type": "application/json; charset=UTF-8",
+            "x-scripted": "send"
+          }
+        },
+        "candidates": [
+          {
+            "content": {
+              "parts": [
+                {
+                  "text": "Near seven."
+                }
+              ],
+              "role": "model"
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "modelVersion": "scripted",
+        "responseId": "resp-send-1",
+        "usageMetadata": {
+          "promptTokenCount": 70,
+          "candidatesTokenCount": 3,
+          "totalTokenCount": 73,
+          "promptTokensDetails": [
+            {
+              "modality": "TEXT",
+              "tokenCount": 70
+            }
+          ]
+        }
+      },
+      "attachmentResults": {
+        "sent": [],
+        "failed": []
+      }
+    }
+  }
+}

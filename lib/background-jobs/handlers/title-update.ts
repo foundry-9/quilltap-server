@@ -23,13 +23,15 @@ import {
 } from '@/lib/memory/cheap-llm-tasks';
 import { getCheapLLMProvider, CheapLLMConfig, resolveUncensoredCheapLLMSelection } from '@/lib/llm/cheap-llm';
 import { logger } from '@/lib/logger';
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service';
-import { shouldUseUncensoredRoute } from '@/lib/services/dangerous-content/chat-override';
+import { resolveConciergeSettings } from '@/lib/concierge/resolver';
+import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override';
 import { createTitleGenerationEvent } from '@/lib/services/system-events.service';
 import { estimateMessageCost } from '@/lib/services/cost-estimation.service';
 import type { TitleUpdatePayload } from '../queue-service';
 import { applyAutoTitle } from '@/lib/chat/auto-title';
 import { loadSpeakerNames } from '@/lib/chat/speaker-names';
+import { getInstanceSettings } from '@/lib/instance-settings';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 /**
  * Handle a title update job
@@ -64,13 +66,10 @@ export async function handleTitleUpdate(job: BackgroundJob): Promise<void> {
   }
 
   // Get user's chat settings for cheap LLM config
-  const chatSettings = await repos.chatSettings.findByUserId(job.userId);
-  if (!chatSettings) {
-    throw new Error(`Chat settings not found for user: ${job.userId}`);
-  }
+  const chatSettings = await getInstanceSettings();
 
   // Get available profiles for cheap LLM selection
-  const availableProfiles = await repos.connections.findByUserId(job.userId);
+  const availableProfiles = await repos.connections.findAll();
 
   // Convert settings to config (handle null -> undefined conversion)
   const cheapLLMConfig: CheapLLMConfig = {
@@ -146,7 +145,7 @@ export async function handleTitleUpdate(job: BackgroundJob): Promise<void> {
         recentMessages,
         existingContext,
         cheapLLMSelection,
-        job.userId,
+        SINGLE_USER_ID,
         payload.chatId,
         speakerNames,
       )
@@ -155,7 +154,7 @@ export async function handleTitleUpdate(job: BackgroundJob): Promise<void> {
         recentMessages,
         existingContext,
         cheapLLMSelection,
-        job.userId,
+        SINGLE_USER_ID,
         payload.chatId,
         speakerNames,
       );
@@ -188,7 +187,6 @@ export async function handleTitleUpdate(job: BackgroundJob): Promise<void> {
         cheapLLMSelection.modelName,
         result.usage.promptTokens,
         result.usage.completionTokens,
-        job.userId,
       );
       await createTitleGenerationEvent(
         payload.chatId,
@@ -233,7 +231,7 @@ export async function handleTitleUpdate(job: BackgroundJob): Promise<void> {
   // The chokepoint re-reads the chat (a hand rename during the LLM call
   // still wins) and queues the story background when the title changed.
   await applyAutoTitle({
-    userId: job.userId,
+    userId: SINGLE_USER_ID,
     chatId: payload.chatId,
     title: result.result.suggestedTitle,
     chatSettings,

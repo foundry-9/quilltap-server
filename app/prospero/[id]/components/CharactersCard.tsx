@@ -21,6 +21,7 @@ import { useCharactersList } from '@/lib/hooks/use-characters-list'
 import type { Project } from '../types'
 import { CollapsibleCard } from '@/components/ui/CollapsibleCard'
 import { Icon } from '@/components/ui/icon'
+import { compareTitles } from '@/lib/utils/title-sort'
 
 interface CharacterOption {
   id: string
@@ -78,7 +79,7 @@ export function CharactersCard({
       .filter(c => !onRoster.has(c.id))
       .filter(c => !shouldHideByIds(c.tags || []))
       .filter(c => !term || c.name.toLowerCase().includes(term) || (c.title ?? '').toLowerCase().includes(term))
-      .sort((a, b) => a.name.localeCompare(b.name))
+      .sort((a, b) => compareTitles(a.name, b.name))
   }, [charactersData, project.characterRoster, search, shouldHideByIds])
 
   const handleAdd = async (characterId: string) => {

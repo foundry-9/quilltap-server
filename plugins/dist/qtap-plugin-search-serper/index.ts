@@ -3,14 +3,15 @@
  *
  * Provides web search via the Serper.dev API (Google search results).
  * Get a free API key at https://serper.dev/ (2,500 free searches/month)
+ *
+ * The search, the key check, the time limits and the result text come from
+ * the SDK's search skeleton (`defineSearchProvider`); this file says how to
+ * ask Serper and how to read its answers. Serper's `date` is free text, so a
+ * relative date ("2 days ago") is shown as written (#486).
  */
 
-import type {
-  SearchProviderPlugin,
-  SearchResult,
-  SearchOutput,
-} from '@quilltap/plugin-types';
-import { getQuilltapUserAgent } from '@quilltap/plugin-utils';
+import type { SearchProviderPlugin, SearchResult } from '@quilltap/plugin-sdk';
+import { defineSearchProvider } from '@quilltap/plugin-sdk/runtime';
 
 // ============================================================================
 // SERPER API TYPES
@@ -47,21 +48,21 @@ interface SerperResponse {
 
 const SERPER_API_URL = 'https://google.serper.dev/search';
 
+const INVALID_KEY = 'Invalid Serper API key. Please check your API key in Settings > API Keys.';
+
 // ============================================================================
 // PLUGIN IMPLEMENTATION
 // ============================================================================
 
-export const plugin: SearchProviderPlugin = {
+export const plugin: SearchProviderPlugin = defineSearchProvider({
+  pluginName: 'qtap-plugin-search-serper',
+  apiName: 'Serper API',
+
   metadata: {
     providerName: 'SERPER',
     displayName: 'Serper Web Search',
     description: 'Google search results via the Serper.dev API',
     abbreviation: 'SRP',
-    colors: {
-      bg: 'bg-orange-100',
-      text: 'text-orange-800',
-      icon: 'text-orange-600',
-    },
   },
 
   config: {
@@ -70,138 +71,42 @@ export const plugin: SearchProviderPlugin = {
     requiresBaseUrl: false,
   },
 
-  /**
-   * Execute a web search using the Serper.dev API
-   */
-  async executeSearch(
-    query: string,
-    maxResults: number,
-    apiKey: string,
-    _baseUrl?: string
-  ): Promise<SearchOutput> {
-    try {
-      const response = await fetch(SERPER_API_URL, {
-        method: 'POST',
-        headers: {
-          'X-API-KEY': apiKey,
-          'Content-Type': 'application/json',
-          'User-Agent': getQuilltapUserAgent(),
-        },
-        body: JSON.stringify({
-          q: query,
-          num: maxResults,
-        }),
+  request: (query, maxResults, apiKey) => ({
+    url: SERPER_API_URL,
+    method: 'POST',
+    headers: {
+      'X-API-KEY': apiKey,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ q: query, num: maxResults }),
+  }),
+
+  parse: (json, maxResults): SearchResult[] => {
+    const data = json as SerperResponse;
+    const results: SearchResult[] = (data.organic ?? []).map((result) => ({
+      title: result.title,
+      url: result.link,
+      snippet: result.snippet,
+      publishedDate: result.date,
+    }));
+
+    // With a knowledge graph and room left under maxResults, put it first.
+    const kg = data.knowledgeGraph;
+    if (kg?.description && results.length < maxResults) {
+      results.unshift({
+        title: kg.title ?? 'Knowledge Graph',
+        url: kg.source?.link ?? '',
+        snippet: kg.description,
       });
-
-      if (!response.ok) {
-        const errorText = await response.text();
-
-        if (response.status === 401 || response.status === 403) {
-          return {
-            success: false,
-            error: 'Invalid Serper API key. Please check your API key in Settings > API Keys.',
-            totalFound: 0,
-            query,
-          };
-        }
-
-        if (response.status === 429) {
-          return {
-            success: false,
-            error: 'Serper API rate limit exceeded. Please try again later or upgrade your plan at serper.dev.',
-            totalFound: 0,
-            query,
-          };
-        }
-
-        return {
-          success: false,
-          error: `Serper API error: ${response.status} ${response.statusText} - ${errorText}`,
-          totalFound: 0,
-          query,
-        };
-      }
-
-      const data: SerperResponse = await response.json();
-
-      // Map Serper results to standard format
-      const results: SearchResult[] = (data.organic ?? []).map((result) => ({
-        title: result.title,
-        url: result.link,
-        snippet: result.snippet,
-        publishedDate: result.date,
-      }));
-
-      // If we have a knowledge graph result and few organic results, include it
-      const kg = data.knowledgeGraph;
-      if (kg?.description && results.length < maxResults) {
-        results.unshift({
-          title: kg.title ?? 'Knowledge Graph',
-          url: kg.source?.link ?? '',
-          snippet: kg.description,
-        });
-      }
-
-      return {
-        success: true,
-        results,
-        totalFound: results.length,
-        query,
-      };
-    } catch (error) {
-      return {
-        success: false,
-        error: error instanceof Error ? error.message : 'Unknown error during Serper web search',
-        totalFound: 0,
-        query,
-      };
     }
+
+    return results;
   },
 
-  /**
-   * Format search results for LLM context
-   */
-  formatResults(results: SearchResult[]): string {
-    if (results.length === 0) {
-      return 'No search results found.';
-    }
-
-    const formatted = results.map((result, index) => {
-      const dateStr = result.publishedDate
-        ? ` (Published: ${new Date(result.publishedDate).toLocaleDateString()})`
-        : '';
-
-      return `[Result ${index + 1}]${dateStr}
-Title: ${result.title}
-URL: ${result.url}
-Summary: ${result.snippet}`;
-    });
-
-    return `Found ${results.length} search results:\n\n${formatted.join('\n\n')}`;
-  },
-
-  /**
-   * Validate a Serper API key by making a minimal search request
-   */
-  async validateApiKey(apiKey: string, _baseUrl?: string): Promise<boolean> {
-    try {
-      const response = await fetch(SERPER_API_URL, {
-        method: 'POST',
-        headers: {
-          'X-API-KEY': apiKey,
-          'Content-Type': 'application/json',
-          'User-Agent': getQuilltapUserAgent(),
-        },
-        body: JSON.stringify({
-          q: 'test',
-          num: 1,
-        }),
-      });
-
-      return response.ok;
-    } catch {
-      return false;
-    }
+  statusMessages: {
+    401: INVALID_KEY,
+    403: INVALID_KEY,
+    429: 'Serper API rate limit exceeded. Please try again later or upgrade your plan at serper.dev.',
   },
 
   icon: {
@@ -213,4 +118,4 @@ Summary: ${result.snippet}`;
       },
     ],
   },
-};
+});

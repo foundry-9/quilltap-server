@@ -1,0 +1,13 @@
+{
+  "contract": 1,
+  "sdkVersion": "1.0.0",
+  "name": "qtap-plugin-kit-undeclared",
+  "title": "Fixture kit-undeclared",
+  "description": "A plugin kit test fixture.",
+  "version": "1.0.0",
+  "author": "Quilltap tests",
+  "main": "index.js",
+  "capabilities": [
+    "TOOL_PROVIDER"
+  ]
+}

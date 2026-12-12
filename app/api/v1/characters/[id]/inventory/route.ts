@@ -12,8 +12,10 @@
  */
 
 import { createInventoryCollectionHandlers } from '@/lib/inventory/routes/inventory-route-factory';
+import { API } from '@/lib/api/contract';
 
 export const { GET, POST } = createInventoryCollectionHandlers<{ id: string }>({
+  contract: API['/api/v1/characters/[id]/inventory'],
   scope: 'character',
   paramsToId: ({ id }) => id,
   logTag: '[Characters v1]',

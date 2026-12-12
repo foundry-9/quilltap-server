@@ -23,7 +23,6 @@
 
 import { execSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, readdirSync, statSync } from 'node:fs';
-import { builtinModules } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -57,86 +56,6 @@ function dirSize(dir) {
   } catch {
     return '?';
   }
-}
-
-/**
- * Reduce a require specifier to its package name: "ajv/dist/runtime/uri" ->
- * "ajv", "@quilltap/plugin-types/foo" -> "@quilltap/plugin-types".
- */
-function packageNameOf(specifier) {
-  const parts = specifier.split('/');
-  return specifier.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0];
-}
-
-/**
- * Drop each plugin's node_modules when nothing actually resolves against it.
- *
- * esbuild inlines a plugin's dependencies into its index.js, so these trees are
- * usually pure dead weight — around 680 MB across the 14 bundled plugins, which
- * is the bulk of the tarball. But they are NOT uniformly redundant: a few
- * packages survive bundling as bare require() calls, either because the plugin
- * marks them external (zod) or because a dependency requires them dynamically
- * in a way esbuild cannot follow (@modelcontextprotocol/sdk reaching for ajv
- * and ajv/dist/runtime/*).
- *
- * Whether that matters depends on where the require can resolve. Node walks up
- * from the plugin directory, so a package present in the standalone root is
- * found with or without the plugin's own copy. Docker gets away with deleting
- * all of these because its image carries the full production node_modules; the
- * standalone root is only Next's traced subset, and packages like ajv and
- * @quilltap/plugin-types are not in it.
- *
- * So a tree is load-bearing only when some require resolves from it and NOT
- * from the root — which also correctly ignores specifiers that resolve from
- * neither. `ws` reaching for its optional native accelerators (bufferutil,
- * utf-8-validate) is the case that matters there: absent everywhere today, and
- * handled by a fallback, so keeping the tree would buy nothing.
- *
- * Computed per build rather than hardcoded, so it stays correct as plugin
- * dependencies change instead of silently going stale.
- */
-function pruneRedundantPluginModules(pluginsDest) {
-  const rootModules = join(STAGING_DIR, 'node_modules');
-  const builtins = new Set(builtinModules);
-  let dropped = 0;
-  let kept = 0;
-
-  for (const entry of readdirSync(pluginsDest)) {
-    const pluginDir = join(pluginsDest, entry);
-    const treeDir = join(pluginDir, 'node_modules');
-    const bundle = join(pluginDir, 'index.js');
-    if (!existsSync(treeDir) || !statSync(pluginDir).isDirectory()) continue;
-
-    // No bundle to inspect — leave the tree alone rather than guess.
-    if (!existsSync(bundle)) {
-      console.log(`    Kept:     ${entry}/node_modules (no index.js to analyze)`);
-      kept++;
-      continue;
-    }
-
-    const source = readFileSync(bundle, 'utf-8');
-    const specifiers = new Set();
-    for (const m of source.matchAll(/require\(\s*["']([^"'.][^"']*)["']\s*\)/g)) {
-      specifiers.add(packageNameOf(m[1]));
-    }
-
-    const needed = [...specifiers].filter(pkg => {
-      if (pkg.startsWith('node:') || builtins.has(pkg)) return false;
-      const inRoot = existsSync(join(rootModules, pkg));
-      const inTree = existsSync(join(treeDir, pkg));
-      return inTree && !inRoot;
-    });
-
-    if (needed.length === 0) {
-      rmSync(treeDir, { recursive: true, force: true });
-      dropped++;
-    } else {
-      console.log(`    Kept:     ${entry}/node_modules (resolves ${needed.join(', ')})`);
-      kept++;
-    }
-  }
-
-  console.log(`    Pruned ${dropped} redundant plugin node_modules, kept ${kept}`);
 }
 
 // Read root version
@@ -234,7 +153,6 @@ if (existsSync(PLUGINS_DIST)) {
   const pluginsDest = join(STAGING_DIR, 'plugins', 'dist');
   mkdirSync(pluginsDest, { recursive: true });
   copyDir(`${PLUGINS_DIST}/.`, pluginsDest);
-  pruneRedundantPluginModules(pluginsDest);
 }
 
 const standaloneNodeModules = join(STAGING_DIR, 'node_modules');

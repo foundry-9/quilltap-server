@@ -26,7 +26,6 @@ jest.mock('@/lib/files/get-file-associations', () => ({
 const mockFindAllRaw = jest.fn();
 
 jest.mock('@/lib/repositories/factory', () => ({
-  getUserRepositories: jest.fn(),
   getRepositories: jest.fn(() => ({
     characters: { findAllRaw: mockFindAllRaw },
   })),
@@ -35,6 +34,7 @@ jest.mock('@/lib/repositories/factory', () => ({
 describe('files item delete action', () => {
   let handleDeleteFile: typeof import('@/app/api/v1/files/[id]/actions/delete').handleDeleteFile;
   let ctx: any;
+  let storage: { deleteFile: jest.Mock };
 
   function makeRequest(url = 'https://localhost:3000/api/v1/files/file-1'): NextRequest {
     return { nextUrl: new URL(url) } as unknown as NextRequest;
@@ -50,7 +50,6 @@ describe('files item delete action', () => {
         files: {
           findById: jest.fn().mockResolvedValue({
             id: 'file-1',
-            userId: 'other-user',
             mimeType: 'text/plain',
             linkedTo: [],
             storageKey: null,
@@ -59,25 +58,21 @@ describe('files item delete action', () => {
         },
       },
     };
+    // The route finds the row by its id or by the link id a reference holds
+    // (4.17); here both answer through the row mock the cases configure.
+    ctx.repos.files.findByIdOrMountLinkId = jest.fn((id: string) => ctx.repos.files.findById(id));
+    ctx.repos.docMountLinkAliases = { findLegacyFileIdsByLinkId: jest.fn().mockResolvedValue([]) };
 
     jest.isolateModules(() => {
       handleDeleteFile = require('@/app/api/v1/files/[id]/actions/delete').handleDeleteFile;
+      storage = require('@/lib/file-storage/manager').fileStorageManager;
     });
-  });
-
-  it('forbids deletion of files owned by another user', async () => {
-    const response = await handleDeleteFile(makeRequest(), ctx, 'file-1');
-    const body = await response.json();
-
-    expect(response.status).toBe(403);
-    expect(body.error).toBe('Forbidden');
   });
 
   describe('held archive bundles (character-archive spec §4.2a)', () => {
     function setArchiveFile() {
       ctx.repos.files.findById.mockResolvedValue({
         id: 'file-1',
-        userId: 'user-1',
         mimeType: 'application/octet-stream',
         category: 'ARCHIVE',
         linkedTo: [],
@@ -125,6 +120,30 @@ describe('files item delete action', () => {
 
       expect(response.status).toBe(200);
       expect(ctx.repos.files.delete).toHaveBeenCalledWith('file-1');
+    });
+  });
+
+  describe('a row written before 4.17, named by its alias link (#599)', () => {
+    it('finds the row through the alias and deletes that row and its bytes, and nothing else', async () => {
+      const legacyRow = { id: 'row-old', mountLinkId: null, mimeType: 'text/plain', linkedTo: [], storageKey: 'mount-blob:mp-1:blob-old' };
+      ctx.repos.files.findById.mockImplementation(async (id: string) => (id === 'row-old' ? legacyRow : null));
+      ctx.repos.docMountLinkAliases.findLegacyFileIdsByLinkId.mockImplementation(async (linkId: string) =>
+        linkId === 'link-old' ? ['row-old'] : []);
+
+      const response = await handleDeleteFile(makeRequest('https://localhost:3000/api/v1/files/link-old'), ctx, 'link-old');
+
+      expect(response.status).toBe(200);
+      expect(storage.deleteFile).toHaveBeenCalledTimes(1);
+      expect(storage.deleteFile).toHaveBeenCalledWith(legacyRow);
+      expect(ctx.repos.files.delete).toHaveBeenCalledTimes(1);
+      expect(ctx.repos.files.delete).toHaveBeenCalledWith('row-old');
+    });
+
+    it('answers 404 for a link no row stands behind', async () => {
+      ctx.repos.files.findById.mockResolvedValue(null);
+      const response = await handleDeleteFile(makeRequest('https://localhost:3000/api/v1/files/link-none'), ctx, 'link-none');
+      expect(response.status).toBe(404);
+      expect(ctx.repos.files.delete).not.toHaveBeenCalled();
     });
   });
 });

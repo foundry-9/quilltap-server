@@ -216,7 +216,7 @@ A theme may replace any of the app's built-in icons by mapping app icon names to
 | `.svg` | Mask | Tinted with `currentColor`, so it follows hover, active and disabled colours. |
 | `.webp` | Image | Drawn in its own colours; use it for artwork with a baked palette. |
 
-Names must be app icon names (the list is [ICON_INVENTORY.md](./ICON_INVENTORY.md); the source of truth is `components/ui/icons/icon-registry.ts`); an unknown name or another file type is an error. Author `.svg` overrides at 24×24; for `.webp`, 48×48 or larger.
+Names must be app icon names (the list is [ICON_INVENTORY.md](./ICON_INVENTORY.md); the source of truth is `lib/icons/registry.ts`); an unknown name or another file type is an error. Author `.svg` overrides at 24×24; for `.webp`, 48×48 or larger.
 
 **The `thinking` icon is animated.** It is the quill that rocks while a reply is awaited, while tokens stream and while a tool call runs, and it is a separate name from `brand` so that replacing the brand mark doesn't set it rocking in the Salon. The motion is its own hook, `.qt-thinking-indicator`, which custom CSS can retune:
 

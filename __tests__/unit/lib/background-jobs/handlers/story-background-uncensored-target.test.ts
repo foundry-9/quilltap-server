@@ -24,12 +24,14 @@
  * bare jest.mock() factories, behaviour wired in beforeEach.
  */
 
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 import { handleStoryBackgroundGeneration } from '@/lib/background-jobs/handlers/story-background'
 import { getRepositories } from '@/lib/repositories/factory'
+import { getInstanceSettings, defaultInstanceSettings } from '@/lib/instance-settings'
 import { createImageProvider } from '@/lib/llm/plugin-factory'
 import { convertToWebP } from '@/lib/files/webp-conversion'
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
-import { shouldUseUncensoredRoute } from '@/lib/services/dangerous-content/chat-override'
+import { resolveConciergeSettings } from '@/lib/concierge/resolver'
+import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override'
 import { getCheapLLMProvider, resolveUncensoredCheapLLMSelection } from '@/lib/llm/cheap-llm'
 import {
   craftStoryBackgroundPrompt,
@@ -60,17 +62,21 @@ jest.mock('@/lib/logger', () => {
   return { logger: makeLogger() }
 })
 
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}))
 jest.mock('@/lib/llm/plugin-factory', () => ({ createImageProvider: jest.fn() }))
 jest.mock('@/lib/files/webp-conversion', () => ({ convertToWebP: jest.fn() }))
-jest.mock('@/lib/services/dangerous-content/resolver.service', () => ({
-  ...jest.requireActual('@/lib/services/dangerous-content/resolver.service'),
+jest.mock('@/lib/concierge/resolver', () => ({
+  ...jest.requireActual('@/lib/concierge/resolver'),
   resolveConciergeSettings: jest.fn(),
 }))
-jest.mock('@/lib/services/dangerous-content/chat-override', () => ({
+jest.mock('@/lib/concierge/chat-override', () => ({
   // The real derivation and failover gates (anything but Locked may fail
   // over), read by the resolver and the image failover chokepoint the handler
   // calls through; only the route question is steered per test.
-  ...jest.requireActual('@/lib/services/dangerous-content/chat-override'),
+  ...jest.requireActual('@/lib/concierge/chat-override'),
   shouldUseUncensoredRoute: jest.fn(),
 }))
 jest.mock('@/lib/services/dangerous-content/understudy', () => ({
@@ -114,7 +120,6 @@ jest.mock('@/lib/services/lantern-notifications/writer', () => ({
   postLanternRefusalNotification: jest.fn().mockResolvedValue(null),
 }))
 
-const USER = 'user-1'
 const CHAT_ID = 'chat-1'
 const WEBP_BYTES = Buffer.from('converted webp bytes')
 
@@ -127,8 +132,8 @@ const mockConvertToWebP = jest.mocked(convertToWebP)
 const mockResolveDanger = jest.mocked(resolveConciergeSettings)
 
 const actualResolver = jest.requireActual(
-  '@/lib/services/dangerous-content/resolver.service',
-) as typeof import('@/lib/services/dangerous-content/resolver.service')
+  '@/lib/concierge/resolver',
+) as typeof import('@/lib/concierge/resolver')
 
 /** A real policy, from the real resolver, for the given global settings and chat state. */
 function policyFor(
@@ -162,7 +167,6 @@ const SELECTION = {
 function makeJob(characterIds: string[] = [], extra: Record<string, unknown> = {}) {
   return {
     id: 'job-1',
-    userId: USER,
     payload: {
       chatId: CHAT_ID,
       characterIds,
@@ -231,6 +235,7 @@ function imageProviderMock() {
 beforeEach(() => {
   jest.clearAllMocks()
 
+  jest.mocked(getInstanceSettings).mockResolvedValue(defaultInstanceSettings())
   mockGetRepositories.mockReturnValue({
     chats: {
       findById: jest.fn().mockResolvedValue({
@@ -243,7 +248,7 @@ beforeEach(() => {
     },
     characters: {
       findById: jest.fn().mockResolvedValue(null),
-      findByUserId: jest.fn().mockResolvedValue([]),
+      findAll: jest.fn().mockResolvedValue([]),
     },
     imageProfiles: {
       findById: jest.fn().mockResolvedValue({
@@ -252,12 +257,11 @@ beforeEach(() => {
       }),
     },
     connections: {
-      findApiKeyByIdAndUserId: jest.fn().mockResolvedValue({ key_value: 'sk-test' }),
-      findByUserId: jest.fn().mockResolvedValue([
+      findApiKeyById: jest.fn().mockResolvedValue({ key_value: 'sk-test' }),
+      findAll: jest.fn().mockResolvedValue([
         { id: 'p1', isDefault: true, provider: 'openai', modelName: 'm' },
       ]),
     },
-    chatSettings: { findByUserId: jest.fn().mockResolvedValue(null) },
     files: { create: jest.fn().mockResolvedValue({ id: 'file-1' }) },
   } as never)
 
@@ -288,7 +292,7 @@ beforeEach(() => {
 
   mockWriteLantern.mockResolvedValue({
     storageKey: 'mount-blob:mock-lantern:blob-1', mountPointId: 'mock-lantern',
-    blobId: 'blob-1', relativePath: 'generated/story.webp',
+    blobId: 'blob-1', linkId: 'link-1', relativePath: 'generated/story.webp',
     storedMimeType: 'image/webp', sizeBytes: WEBP_BYTES.length, sha256: 'unused',
   } as never)
 })
@@ -353,25 +357,24 @@ describe('story-background handler — uncensoredImageTarget', () => {
     // asserts the chat spicy, the pre-screen is off, and the prompt must still
     // go out candid and bound for the uncensored profile — with every scan
     // disabled (nothing left to classify).
-    const actualOverride = jest.requireActual('@/lib/services/dangerous-content/chat-override')
+    const actualOverride = jest.requireActual('@/lib/concierge/chat-override')
     mockShouldUseUncensoredRoute.mockImplementation(actualOverride.shouldUseUncensoredRoute)
     mockResolveDanger.mockImplementation(actualResolver.resolveConciergeSettings)
 
     const repos = mockGetRepositories() as never as {
       chats: { findById: jest.Mock }
-      chatSettings: { findByUserId: jest.Mock }
     }
     repos.chats.findById.mockResolvedValue({
       id: CHAT_ID, projectId: null, title: 'The Morning After',
       sceneState: null, messageCount: 0, contextSummary: null,
       conciergeMode: 'unmoderated', conciergeModeSetBy: 'operator', isDangerousChat: false,
     })
-    repos.chatSettings.findByUserId.mockResolvedValue({
+    jest.mocked(getInstanceSettings).mockResolvedValue({
       conciergeSettings: {
         ...actualResolver.DEFAULT_CONCIERGE_SETTINGS,
         uncensoredImageProfileId: 'uncensored-image-profile',
       },
-    })
+    } as never)
 
     await handleStoryBackgroundGeneration(makeJob())
 
@@ -385,26 +388,25 @@ describe('story-background handler — uncensoredImageTarget', () => {
   })
 
   it('crafts candidly for an Unmoderated chat even while the Concierge is off duty (real predicate + resolver)', async () => {
-    const actualOverride = jest.requireActual('@/lib/services/dangerous-content/chat-override')
+    const actualOverride = jest.requireActual('@/lib/concierge/chat-override')
     mockShouldUseUncensoredRoute.mockImplementation(actualOverride.shouldUseUncensoredRoute)
     mockResolveDanger.mockImplementation(actualResolver.resolveConciergeSettings)
 
     const repos = mockGetRepositories() as never as {
       chats: { findById: jest.Mock }
-      chatSettings: { findByUserId: jest.Mock }
     }
     repos.chats.findById.mockResolvedValue({
       id: CHAT_ID, projectId: null, title: 'The Morning After',
       sceneState: null, messageCount: 0, contextSummary: null,
       conciergeMode: 'unmoderated', conciergeModeSetBy: 'operator', isDangerousChat: false,
     })
-    repos.chatSettings.findByUserId.mockResolvedValue({
+    jest.mocked(getInstanceSettings).mockResolvedValue({
       conciergeSettings: {
         ...actualResolver.DEFAULT_CONCIERGE_SETTINGS,
         enabled: false,
         uncensoredImageProfileId: 'uncensored-image-profile',
       },
-    })
+    } as never)
 
     await handleStoryBackgroundGeneration(makeJob())
 
@@ -424,7 +426,7 @@ describe('story-background handler — appearance sanitization gate', () => {
       ...repos,
       characters: {
         findById: jest.fn().mockResolvedValue(CHARACTER),
-        findByUserId: jest.fn().mockResolvedValue([CHARACTER]),
+        findAll: jest.fn().mockResolvedValue([CHARACTER]),
       },
     } as never)
   }
@@ -541,7 +543,7 @@ describe('story-background handler — moderation reroute', () => {
     await handleStoryBackgroundGeneration(makeJob())
 
     expect(mockResolveReroute).toHaveBeenCalledWith(
-      expect.objectContaining({ userId: USER, exclude: ['profile-1'] }),
+      expect.objectContaining({ userId: SINGLE_USER_ID, exclude: ['profile-1'] }),
     )
     // The ordinary painter was offered the concealed prompt...
     expect(craftTargetFlag(0)).toBe(false)
@@ -585,7 +587,7 @@ describe('story-background handler — moderation reroute', () => {
       ...repos,
       characters: {
         findById: jest.fn().mockResolvedValue(CHARACTER),
-        findByUserId: jest.fn().mockResolvedValue([CHARACTER]),
+        findAll: jest.fn().mockResolvedValue([CHARACTER]),
       },
     } as never)
     mockSanitizeAppearances.mockImplementation(async (a: never) =>
@@ -626,7 +628,7 @@ describe('story-background handler — moderation reroute', () => {
     // Concealed, candid on the cheap LLM (empty), candid on the understudy.
     expect(mockCraftPrompt).toHaveBeenCalledTimes(3)
     expect(mockResolveTextUnderstudy).toHaveBeenCalledWith(
-      expect.objectContaining({ userId: USER, exclude: ['p1'] }),
+      expect.objectContaining({ userId: SINGLE_USER_ID, exclude: ['p1'] }),
     )
     expect(craftTargetFlag(2)).toBe(true)
     const second = imageProviderMock().generateImage.mock.calls[0][0] as { prompt: string }
@@ -814,7 +816,7 @@ describe('story-background handler — Atlas things (atlas spec §5.8)', () => {
     jest.mocked(loadImageAtlasView).mockResolvedValueOnce({ entries: [convertible], shadowedCount: 0 } as never)
     const repos = mockGetRepositories() as never as {
       chats: { findById: jest.Mock }
-      characters: { findByUserId: jest.Mock }
+      characters: { findAll: jest.Mock }
       disguiseTimeline?: { findByChatId: jest.Mock }
     }
     repos.chats.findById.mockResolvedValue({
@@ -822,7 +824,7 @@ describe('story-background handler — Atlas things (atlas spec §5.8)', () => {
       scenarioText: 'They arrive in the convertible.',
       participants: [{ id: 'seat-o', type: 'CHARACTER', characterId: 'char-o', status: 'active', displayOrder: 0 }],
     })
-    repos.characters.findByUserId.mockResolvedValue([{ id: 'char-o', name: 'Olga', aliases: [] }])
+    repos.characters.findAll.mockResolvedValue([{ id: 'char-o', name: 'Olga', aliases: [] }])
     repos.disguiseTimeline = {
       findByChatId: jest.fn().mockResolvedValue([{
         id: '33333333-3333-4333-8333-333333333333', chatId: CHAT_ID, participantId: 'seat-o', characterId: 'char-o',

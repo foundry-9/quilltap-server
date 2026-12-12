@@ -25,6 +25,7 @@ import {
 import { updateItemImagePrompts } from '@/lib/wardrobe/item-mutations';
 import type { WardrobeLocation } from '@/lib/wardrobe/location';
 import { optimizeWardrobeImagePrompts } from '@/lib/wardrobe/prompt-optimizer';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 const NO_CHEAP_LLM_MESSAGE =
   'No connection profile is configured to run the review. Add one in your provider settings.';
@@ -42,8 +43,8 @@ export async function handleOptimizeImagePrompts(
   // Archived pieces are left out by the read; composites by the optimizer.
   const items = (await location.readItems(false)).filter((item) => !wanted || wanted.has(item.id));
 
-  const chatSettings = await ctx.repos.chatSettings.findByUserId(ctx.user.id);
-  const resolved = await resolveCheapLLMSelectionForUser(ctx.repos, ctx.user.id, chatSettings);
+  const chatSettings = await getInstanceSettings();
+  const resolved = await resolveCheapLLMSelectionForUser(ctx.repos, chatSettings);
   if (!resolved) return badRequest(NO_CHEAP_LLM_MESSAGE);
 
   logger.debug('[Wardrobe v1] Optimizing image prompts', {

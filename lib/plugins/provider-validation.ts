@@ -10,7 +10,8 @@
 
 import { logger } from '@/lib/logger';
 import { providerRegistry, getConfigRequirements, getProvider } from './provider-registry';
-import { getErrorMessage } from '@/lib/error-utils';
+import { listProviderNames, providerEmbeddingModels, providerServes } from './provider-catalogue';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 import { providerAcceptsApiKey, providerRequiresApiKey } from '@/lib/llm/api-key-support';
 
 // ============================================================================
@@ -92,14 +93,14 @@ export function validateProviderConfig(
 /**
  * Whether a provider accepts the sampling parameters `temperature` / `top_p`.
  *
- * Read from the plugin's `capabilities.samplingParameters`; omitted means
+ * Read from the plugin's `text.capabilities.samplingParameters`; omitted means
  * true. A provider the registry does not know (not loaded yet, or a CLI run
  * without plugins) also answers true, so nothing is stripped on a guess.
  *
  * @param provider The provider name
  */
 export function acceptsSamplingParameters(provider: string): boolean {
-  return getProvider(provider)?.capabilities?.samplingParameters ?? true;
+  return getProvider(provider)?.text?.capabilities.samplingParameters ?? true;
 }
 
 /**
@@ -223,7 +224,7 @@ export async function testProviderConnection(
       provider,
       error: errorMessage,
       context: 'provider-validation.testProviderConnection',
-    }, error instanceof Error ? error : undefined);
+    }, toError(error));
 
     return {
       valid: false,
@@ -233,23 +234,43 @@ export async function testProviderConnection(
 }
 
 /**
- * Get all providers that support embeddings
+ * Get all providers that support embeddings (the provider catalogue's list).
  *
  * @returns Array of provider names that support embeddings
  */
 export function getEmbeddingProviders(): string[] {
-  return providerRegistry
-    .getAllProviders()
-    .filter(p => p.capabilities.embeddings)
-    .map(p => p.metadata.providerName);
+  return listProviderNames('embedding');
 }
 
 /**
- * Get embedding models for a specific provider
+ * Why an embedding profile may not use this provider, or null when it may.
  *
- * Queries the provider plugin for its embedding model information.
- * Returns the models from the plugin's getModelInfo if available,
- * filtered to only those that are suitable for embeddings.
+ * The profile schemas take any provider name (#511), so the embedding routes
+ * ask the provider catalogue instead (`providerServes`): a name is usable when
+ * an installed plugin provides embeddings under it, bundled or third-party.
+ *
+ * @param provider The provider name from the request
+ * @returns The refusal message, or null
+ */
+export function embeddingProviderRefusal(provider: string): string | null {
+  if (providerServes(provider, 'embedding')) {
+    logger.debug('Embedding provider is available', {
+      provider,
+      context: 'provider-validation.embeddingProviderRefusal',
+    });
+    return null;
+  }
+  logger.debug('Embedding provider is not available', {
+    provider,
+    available: getEmbeddingProviders(),
+    context: 'provider-validation.embeddingProviderRefusal',
+  });
+  return `Provider ${provider} is not available`;
+}
+
+/**
+ * Get embedding models for a specific provider: the plugin's declared
+ * embedding models, from the provider catalogue.
  *
  * @param provider The provider name
  * @returns Array of embedding model info or empty array
@@ -260,26 +281,15 @@ export function getEmbeddingModels(provider: string): Array<{
   dimensions?: number;
   description?: string;
 }> {
-  const providerPlugin = getProvider(provider);
-  if (!providerPlugin) {
+  const models = providerEmbeddingModels(provider);
+  if (!models) {
     logger.warn('Provider not found for embedding models', {
       provider,
       context: 'provider-validation.getEmbeddingModels',
     });
     return [];
   }
-
-  if (!providerPlugin.capabilities.embeddings) {
-    return [];
-  }
-
-  // Use plugin's getEmbeddingModels method
-  if (providerPlugin.getEmbeddingModels) {
-    return providerPlugin.getEmbeddingModels();
-  }
-
-  // Fallback: return empty array if plugin doesn't implement embedding models
-  return [];
+  return models;
 }
 
 /**

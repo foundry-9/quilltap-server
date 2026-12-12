@@ -1,50 +1,39 @@
 # Update npm dependencies across all packages and plugins
 
-Update dependencies in the root project, the packages and the distributed plugins, then bump and rebuild what actually changed.
+Update dependencies in the root project and the CLI, then rebuild the bundled plugins and the plugin SDK, which take their dependencies from the root.
 
-**A version bump records a change in what ships.** The hand-published packages (`packages/plugin-types`, `packages/plugin-utils`) are **never bumped by this routine**. A dependency update does not change what they publish, and every bump of one costs the human a manual `npm publish` and then a bump of everything that depends on it. The rule and its reasons are in [workflow.md](../../docs/developer/rules/workflow.md#packages-changes).
+**A version bump records a change in what ships.** A dependency update does not change what a package publishes, so this routine bumps nothing. The rule and its reasons are in [workflow.md](../../docs/developer/rules/workflow.md#packages-changes). Bundled plugins have no version of their own: the build stamps them with the host's.
 
-## Step 1: Discover packages and plugins
+## Step 1: What gets updated
 
-- **Hand-published packages**: every subdirectory of `packages/` that contains a `package.json`, except `packages/quilltap`
-- **The CLI**: `packages/quilltap`
-- **Plugins**: every subdirectory of `plugins/dist/` that contains a `package.json`
+- **The root project**, which also carries the bundled plugins' dependencies and the plugin SDK's build tools and peers.
+- **The CLI**: `packages/quilltap`.
+
+`packages/plugin-sdk` has no dependencies, lockfile or `node_modules` of its own: it builds with the root's `tsup` and `tsc` and compiles against the root's `zod`, `openai` and `@types/node`. Never run `npm install` or `npm update` there (`scripts/check-no-local-deps.mjs` fails `npm run lint` if it gets its own `zod` or `openai`). The bundled plugins in `plugins/dist/` have no `package.json`. The third-party packages they bundle (`openai`, `@anthropic-ai/sdk`, `@modelcontextprotocol/sdk`, `html-to-text`) are root dependencies, so the root update moves them.
 
 ## Step 2: Update
 
-Run these (in parallel where possible):
+Run these with the default `npm` on `PATH` (`/usr/local/bin/npm`; the nvm npm 11.8 strips `libc` from the lockfile):
 
-- **Root project, `packages/quilltap` and each plugin:** `npm update -S`. These ship their dependencies — the app and the CLI install them, a plugin bundles them — so `package.json` records the versions in use.
-- **Each hand-published package:** `npm update`, **without `-S`**. That moves `node_modules` and the tracked `package-lock.json` to the newest versions the existing ranges allow and leaves `package.json` alone. `-S` would rewrite the floor of every range, dev dependencies included, and a rewritten `package.json` is what used to set off a bump and a publish.
+- **Root project and `packages/quilltap`:** `npm update -S`. These ship their dependencies — the app and the CLI install them, the bundled plugins inline theirs — so `package.json` records the versions in use.
 
-## Step 3: Check that the hand-published packages still build
+## Step 3: Check that the plugin SDK still builds
 
-In each hand-published package run `npm run typecheck` and `npm run build`. The update can move the build tools and the SDK types the package compiles against, and this is where that shows.
+In `packages/plugin-sdk` run `npm run typecheck` and `npm run build`. The update can move the build tools and the types the SDK compiles against, and this is where that shows.
 
-- **Both pass:** nothing more to do for that package. Do not bump its version, do not add an entry to its `CHANGELOG.md`, do not ask for a publish. Its lockfile change is committed as it is.
-- **Either fails:** fix the package's source. That is a real change to what it publishes: bump its version, record it in the package's `CHANGELOG.md`, then stop and ask the human to `npm publish` before installing it anywhere (the `packages/` hard stop in [CLAUDE.md](../../CLAUDE.md)).
-
-## Step 4: Identify which plugins changed
-
-Run `git diff --name-only` and note which plugin `package.json` files changed.
-
-## Step 5: Bump the changed plugins
-
-For each plugin whose `package.json` changed:
-
-- Bump the patch version in `package.json`
-- Bump the patch version in `manifest.json` to match (every plugin has one)
+- **Both pass:** nothing more to do. Do not bump its version or add a changelog entry.
+- **Either fails:** fix the SDK's source. That is a real change to what it publishes: bump its version by semver ([workflow.md](../../docs/developer/rules/workflow.md#packages-changes)) and record it in `docs/CHANGELOG.md`. It publishes at release (`release.yml`); never `npm publish` by hand.
 
 Do not bump `packages/quilltap` or the root project here. `scripts/update_version.sh` stamps both at commit.
 
-## Step 6: Rebuild plugins
-
-If any plugins were changed, run:
+## Step 4: Rebuild the bundled plugins
 
 ```
 npm run build:plugins
 ```
 
-## Step 7: Report
+The build type-checks every plugin against the updated packages and bundles them from the root `node_modules`. Commit the rebuilt `plugins/dist/*/index.js` with the lockfile; `npm run lint` fails on a stale bundle. No plugin version is bumped.
 
-List the notable version changes. Say plainly that no package needs publishing — or, if Step 3 forced a source fix, name the package, its old and new version, and that it is waiting on `npm publish`.
+## Step 5: Report
+
+List the notable version changes and which plugin bundles the rebuild changed. Say plainly that nothing was bumped — or, if Step 3 forced a source fix, the SDK's old and new version.

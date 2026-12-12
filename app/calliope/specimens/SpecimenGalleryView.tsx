@@ -21,6 +21,7 @@ import { SectionJump } from '@/components/ui/SectionJump'
 import { hookGroups } from '@/components/theme-editor/assets/styles-model'
 import { THEME_CHOICES } from '@/lib/themes/engine/client'
 import { seekFrames } from '@/components/theme-editor/seek-frames'
+import { PageTitle } from '@/components/layout/PageTitle'
 
 type ModeChoice = 'window' | 'light' | 'dark' | 'both'
 
@@ -107,7 +108,7 @@ export function SpecimenGalleryView() {
     <div data-theme="default" className={`${windowMode} h-full overflow-y-auto qt-scroll-container qt-bg-default qt-text`} data-testid="theme-specimens-panel" data-inspect-ignore="">
       <div className="max-w-6xl mx-auto p-4 space-y-4 @container">
         <header className="space-y-1">
-          <h1 className="qt-heading-2">Calliope&rsquo;s Specimens</h1>
+          <PageTitle kind="theme-specimens" className="qt-heading-2" />
           <p className="qt-text-small qt-text-secondary">
             Every hook a theme may dress, drawn in each of its variants and states and wearing{' '}
             {preview ? <>the draft <strong>{themeName}</strong>, as the Atelier previews it</> : <><strong>{themeName}</strong>, the theme you wear</>}.

@@ -19,13 +19,10 @@
  * @module llm/fallback/engine
  */
 
+import { PLUGIN_ERROR_CODES } from '@quilltap/plugin-sdk'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import {
-  APIKeyError,
   ContentLimitError,
-  ModelNotFoundError,
-  NetworkError,
-  RateLimitError,
   TokenLimitError,
   isContentLimitError,
   isTokenLimitError,
@@ -34,6 +31,7 @@ import {
 import { profileCanReceiveAttachment } from '@/lib/llm/image-transport'
 import { classifyRefusal } from '@/lib/services/dangerous-content/refusal'
 import { pickTierCandidate } from './tier-picker'
+import { getErrorMessage } from '@/lib/error-utils'
 import type { ConnectionProfile } from '@/lib/schemas/types'
 import type {
   FallbackAttempt,
@@ -49,16 +47,45 @@ const logger = createServiceLogger('FallbackEngine')
 export interface FallbackRepos {
   connections: {
     findById(id: string): Promise<ConnectionProfile | null>
-    findByUserId(userId: string): Promise<ConnectionProfile[]>
+    findAll(): Promise<ConnectionProfile[]>
   }
 }
 
 /**
+ * The trigger each plugin error code means (`PLUGIN_ERROR_CODES`, the plugin
+ * contract). A plugin sets the code with `pluginError(code, …)` from the SDK's
+ * runtime; the host reads the string, never a class, because a plugin is its
+ * own module graph. `MODERATION_REJECTED` is not here: the refusal check
+ * ahead of this table reads it.
+ */
+const PLUGIN_ERROR_CODE_TRIGGERS: Readonly<Record<string, FallbackTrigger>> = {
+  [PLUGIN_ERROR_CODES.AUTH]: 'auth',
+  [PLUGIN_ERROR_CODES.RATE_LIMIT]: 'rate-limit',
+  [PLUGIN_ERROR_CODES.MODEL_NOT_FOUND]: 'model-missing',
+  [PLUGIN_ERROR_CODES.NETWORK]: 'network',
+}
+
+/** The trigger a plugin error's `.code` names, or null when it names none. */
+function triggerFromPluginErrorCode(error: unknown): FallbackTrigger | null {
+  if (!error || typeof error !== 'object') return null
+  const code = (error as { code?: unknown }).code
+  if (typeof code !== 'string' || !Object.prototype.hasOwnProperty.call(PLUGIN_ERROR_CODE_TRIGGERS, code)) return null
+  const trigger = PLUGIN_ERROR_CODE_TRIGGERS[code]
+  const retryAfterMs = (error as { retryAfterMs?: unknown }).retryAfterMs
+  logger.debug('Classified a provider failure by its plugin error code', {
+    code,
+    trigger,
+    ...(typeof retryAfterMs === 'number' ? { retryAfterMs } : {}),
+  })
+  return trigger
+}
+
+/**
  * Message fragments that mean "the upstream is having a bad day" without
- * arriving as one of our typed errors. Providers reach us through plugins,
+ * arriving with a plugin error code. Providers reach us through plugins,
  * and a plugin that rethrows a bare `Error` with the HTTP status in the text
  * is common enough that matching on it is worth more than the tidiness of
- * insisting on the taxonomy.
+ * insisting on the codes.
  */
 const PROVIDER_ERROR_PATTERNS = [
   /\b5\d\d\b/,
@@ -103,7 +130,7 @@ const TRANSIENT_STREAM_DECODE_PATTERNS = [
  */
 export function isTransientStreamDecodeError(error: unknown): boolean {
   if (classifyRefusal({ error }).refused) return false
-  const message = error instanceof Error ? error.message : String(error ?? '')
+  const message = getErrorMessage(error, '')
   return TRANSIENT_STREAM_DECODE_PATTERNS.some((p) => p.test(message))
 }
 
@@ -129,7 +156,13 @@ export function classifyFallbackTrigger(error: unknown): FallbackTrigger | null 
   // a throw never reached the Concierge's uncensored retry at all.
   if (classifyRefusal({ error }).refused) return 'moderation-refusal'
 
-  // Non-triggers next: these are checked before the typed-error ladder
+  // Then the plugin's own word: an error carrying one of the contract's codes
+  // (`pluginError`) says what went wrong, and outranks anything its message
+  // might be read to say. An error with no code goes on to the patterns.
+  const coded = triggerFromPluginErrorCode(error)
+  if (coded) return coded
+
+  // Non-triggers next: these are checked before the message patterns
   // because several of them arrive *as* LLMProviderError subclasses.
   if (error instanceof TokenLimitError || error instanceof ContentLimitError) return null
   if (isTokenLimitError(error) || isContentLimitError(error)) return null
@@ -138,12 +171,7 @@ export function classifyFallbackTrigger(error: unknown): FallbackTrigger | null 
   const name = error instanceof Error ? error.name : ''
   if (name === 'ZodError') return null
 
-  if (error instanceof APIKeyError) return 'auth'
-  if (error instanceof RateLimitError) return 'rate-limit'
-  if (error instanceof NetworkError) return 'network'
-  if (error instanceof ModelNotFoundError) return 'model-missing'
-
-  const message = error instanceof Error ? error.message : String(error ?? '')
+  const message = getErrorMessage(error, '')
 
   // The cheap path's own deadline. Not an LLMProviderError — it is raised by
   // Quilltap, not the provider — but it means exactly the same thing to the
@@ -260,7 +288,7 @@ export async function buildFallbackChain(
 
   // 3. One auto-picked tier replacement — the last resort, and opt-in.
   if (primary.allowTierFallback) {
-    const allProfiles = await repos.connections.findByUserId(context.userId)
+    const allProfiles = await repos.connections.findAll()
     const pick = pickTierCandidate(primary, allProfiles, {
       ...context,
       alreadyTried: Array.from(claimed),
@@ -308,7 +336,7 @@ export function recordAttempt(
     provider: profile.provider,
     modelName: profile.modelName,
     trigger,
-    error: error instanceof Error ? error.message : String(error ?? 'unknown error'),
+    error: getErrorMessage(error, 'unknown error'),
   }
 }
 

@@ -35,7 +35,7 @@ beforeEach(() => {
   findApiKey.mockResolvedValue({ key_value: 'sk-test' })
   resolveDefaultModel.mockResolvedValue('claude-haiku-newest')
   ;(getRepositories as jest.Mock).mockReturnValue({
-    connections: { findApiKeyByIdAndUserId: findApiKey },
+    connections: { findApiKeyById: findApiKey },
   })
   ;(getCheapModelConfig as jest.Mock).mockReturnValue({ resolveDefaultModel })
 })

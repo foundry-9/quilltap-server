@@ -17,17 +17,28 @@ import path from 'node:path'
 import type {
   ImageOrientationSupport,
   OrientationStrategy,
-} from '@quilltap/plugin-types'
+} from '@quilltap/plugin-sdk'
 
 type AnyPlugin = {
   getImageGenerationModels?: () => Array<{ id: string; orientationSupport?: ImageOrientationSupport }>
   getImageProviderConstraints?: () => { orientationSupport?: ImageOrientationSupport }
 }
 
+/** A contract-1 plugin's image part, read under the contract-0 names this test checks. */
+type ImagePart = {
+  getModels?: AnyPlugin['getImageGenerationModels']
+  getConstraints?: AnyPlugin['getImageProviderConstraints']
+}
+
 function loadPlugin(name: string): AnyPlugin {
   const bundle = require(path.join(process.cwd(), 'plugins', 'dist', name, 'index.js'))
   const exported = bundle.default ?? bundle.plugin ?? bundle
-  return (exported.default ?? exported) as AnyPlugin
+  const plugin = (exported.default ?? exported) as AnyPlugin & { image?: ImagePart }
+  if (!plugin.image) return plugin
+  return {
+    getImageGenerationModels: plugin.image.getModels,
+    getImageProviderConstraints: plugin.image.getConstraints,
+  }
 }
 
 const VALID_STRATEGIES: OrientationStrategy[] = ['size', 'aspectRatio', 'prompt']

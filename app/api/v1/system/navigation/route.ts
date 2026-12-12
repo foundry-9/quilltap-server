@@ -16,10 +16,11 @@
 import { buildNavigationListing } from '@/lib/navigation/listing';
 import { serverError, successResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
+import { createContextFreeHandler } from '@/lib/api/middleware';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export const GET = createContextFreeHandler(async () => {
   try {
     const listing = buildNavigationListing();
     logger.debug('[api.v1.system.navigation] Serving the navigation listing', {
@@ -31,4 +32,4 @@ export async function GET() {
     logger.error('[api.v1.system.navigation] Failed to build the navigation listing', { error });
     return serverError('Failed to build the navigation listing');
   }
-}
+});

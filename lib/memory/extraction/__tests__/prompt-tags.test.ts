@@ -164,7 +164,7 @@ describe('Prompt structure — TAGS block, skip bullet, and cache-safe ORIENTING
   it('truncates an over-long project description to 1500 chars with an ellipsis', () => {
     const long = 'x'.repeat(2000);
     const system = selfSystem({ projectDescription: long, chatContextSummary: null });
-    expect(system).toContain(`PROJECT: ${'x'.repeat(1500)}…`);
+    expect(system).toContain(`PROJECT: ${'x'.repeat(1499)}…`);
     expect(system).not.toContain('x'.repeat(1501));
   });
 });

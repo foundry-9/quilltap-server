@@ -23,7 +23,7 @@ export async function verifyBrahmaChat(
   const { user, repos } = context;
   const chat = await repos.chats.findById(id);
 
-  if (!chat || chat.userId !== user.id || chat.chatType !== 'brahma') {
+  if (!chat || chat.chatType !== 'brahma') {
     return notFound('Brahma Console chat');
   }
 
@@ -45,7 +45,7 @@ export async function validateConsoleContextRefs(
     if (ref.kind === 'general') continue;
     if (ref.kind === 'chat') {
       const chat = await repos.chats.findById(ref.id);
-      if (!chat || chat.userId !== user.id) return `Conversation ${ref.id} not found`;
+      if (!chat) return `Conversation ${ref.id} not found`;
       if (!(CONTEXT_CHAT_TYPES as readonly string[]).includes(chat.chatType ?? 'salon')) {
         return `Conversation ${ref.id} is not a Salon or autonomous conversation`;
       }

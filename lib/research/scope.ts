@@ -25,6 +25,7 @@ import type { TieredMountPool } from '@/lib/mount-index/tiered-mount-pool'
 import { classifyMount, resolveOwnerStore, type OwnerScope } from '@/lib/mount-index/reach'
 import { foldName, nearestByName } from './text'
 import { matchStoreRef } from '@/lib/mount-index/store-ref'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('ResearchScope')
 
@@ -78,7 +79,7 @@ export async function withOwners(stores: AccessibleMountPoint[]): Promise<Scoped
     } catch (error) {
       logger.debug('Store owner lookup failed', {
         mountPointId: store.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
     out.push({ ...store, owner })
@@ -118,7 +119,6 @@ async function findOwnerIdByName(kind: 'character' | 'project' | 'group', name: 
 export async function resolveStoreArg(
   scope: ResearchScope,
   ref: string,
-  userId: string,
 ): Promise<StoreResolution> {
   const stores = await storesInScope(scope)
   const trimmed = ref.trim()
@@ -129,7 +129,7 @@ export async function resolveStoreArg(
     const kind = (shorthand ? shorthand[1].toLowerCase() : 'general') as OwnerScope
     const ownerId = kind === 'general' ? null : await findOwnerIdByName(kind as 'character' | 'project' | 'group', shorthand![2])
     if (kind === 'general' || ownerId) {
-      const owned = await resolveOwnerStore(kind, ownerId, getRepositories(), userId, { archived: 'allow', context: 'research' })
+      const owned = await resolveOwnerStore(kind, ownerId, getRepositories(), { archived: 'allow', context: 'research' })
       targetId = owned?.mountPointId ?? null
     }
   } else {

@@ -21,7 +21,9 @@
 
 const fs = require('fs');
 const path = require('path');
-const { resolveDataDirAndPassphrase, printDefaultInstanceHint } = require('./db-helpers');
+const { printDefaultInstanceHint } = require('./db-helpers');
+const { out } = require('./cli/output');
+const { CliError } = require('./cli/errors');
 
 const DEFAULT_STALL_MS = 30_000;
 const READ_CHUNK_BYTES = 8 * 1024 * 1024;
@@ -95,89 +97,41 @@ function streamMaterialize(filePath, stallMs) {
   });
 }
 
-// ---------- argument parsing ----------
+// ---------- options ----------
 
-function parseFlags(args) {
-  const flags = {
-    dataDir: '',
-    instance: '',
-    all: false,
-    json: false,
-    help: false,
-    stallMs: DEFAULT_STALL_MS,
+/** The options file-verify reads, from what the parser read (`input.flags`). */
+function options(input) {
+  const f = input.flags;
+  return {
+    all: Boolean(f.all),
+    stallMs: f['stall-ms'] !== undefined ? (Number(f['stall-ms']) || DEFAULT_STALL_MS) : DEFAULT_STALL_MS,
   };
-  let i = 0;
-  while (i < args.length) {
-    const a = args[i];
-    switch (a) {
-      case '-d': case '--data-dir': flags.dataDir = args[++i]; break;
-      case '-i': case '--instance': flags.instance = args[++i]; break;
-      case '--all': flags.all = true; break;
-      case '--json': flags.json = true; break;
-      case '--stall-ms': flags.stallMs = Number(args[++i]) || DEFAULT_STALL_MS; break;
-      case '-h': case '--help': flags.help = true; break;
-      default:
-        if (a.startsWith('-')) console.error(`unknown flag: ${a}`);
-        break;
-    }
-    i++;
-  }
-  return flags;
-}
-
-function printHelp() {
-  console.log(`Usage: quilltap file-verify [options]
-
-Force-download the instance's cloud-evicted (dataless) data files so the
-databases are fully local before anything opens them. Reads each placeholder to
-nowhere, which faults it in through the cloud provider (iCloud Drive, etc.).
-Safe to run repeatedly; a no-op when nothing is evicted. macOS only for now.
-
-Only the TOP-LEVEL files of the data directory are considered (the backups/
-subdirectory is left alone).
-
-Options:
-  -d, --data-dir <path>     Use a specific data directory (instance root)
-  -i, --instance <name>     Use a named instance
-  --all                     Read every top-level file, not just dataless ones
-  --stall-ms <ms>           Treat a download as stalled after this many ms with
-                            no bytes (per-chunk, not per-file; default ${DEFAULT_STALL_MS})
-  --json                    Output as JSON
-  -h, --help                Show this help message
-
-Examples:
-  quilltap file-verify --instance Ignite
-  quilltap file-verify --instance Friday --json
-  quilltap file-verify -d ~/iCloud/Quilltap/Ignite
-`);
 }
 
 // ---------- main entry point ----------
 
-async function fileVerifyCommand(args) {
-  const flags = parseFlags(args);
-  if (flags.help) {
-    printHelp();
-    return;
-  }
+/**
+ * `data`: `{ dataDir, detectionSupported, checked, targeted, downloaded,
+ * failed, failedNames }`. Evicted files are what the command is for, not a
+ * problem it reports: finding and fetching them is success (exit 0). A file
+ * that did not finish downloading is ERROR (exit 1), with the summary as the
+ * error's `details`.
+ */
+async function fileVerify(input, ctx) {
+  const flags = options(input);
+  const o = out();
 
-  let resolved;
-  try {
-    resolved = resolveDataDirAndPassphrase({ dataDir: flags.dataDir, instance: flags.instance });
-  } catch (err) {
-    console.error(`Error: ${err.message}`);
-    process.exit(1);
-  }
+  const resolved = ctx.instance();
   printDefaultInstanceHint(resolved);
   // resolved.dataDir already points at the instance's data/ directory.
   const targetDir = resolved.dataDir;
 
   const supported = isDetectionSupported();
-  if (!supported && !flags.json) {
-    console.log(
+  if (!supported) {
+    const message =
       'Evicted-file detection is supported on macOS only; on this platform no file is reported as evicted.' +
-        (flags.all ? '' : ' Pass --all to read every top-level file anyway.'),
-    );
+      (flags.all ? '' : ' Pass --all to read every top-level file anyway.');
+    o.warn('DETECTION_UNSUPPORTED', message, { text: message });
   }
 
   const files = listTopLevelFiles(targetDir);
@@ -194,18 +148,16 @@ async function fileVerifyCommand(args) {
   };
 
   if (targets.length === 0) {
-    if (flags.json) {
-      console.log(JSON.stringify(summary, null, 2));
-    } else {
-      console.log(
+    if (!o.json) {
+      o.line(
         `Nothing to fetch — all ${files.length} top-level file(s) in ${targetDir} are already ashore.`,
       );
     }
-    return;
+    return summary;
   }
 
-  if (!flags.json) {
-    console.log(
+  if (!o.json) {
+    o.line(
       `Fetching ${targets.length} file(s) down from the cloud (of ${files.length} top-level):`,
     );
   }
@@ -213,34 +165,40 @@ async function fileVerifyCommand(args) {
   for (let i = 0; i < targets.length; i++) {
     const file = targets[i];
     const mb = (file.size / (1024 * 1024)).toFixed(1);
-    if (!flags.json) {
-      process.stdout.write(`  Coaxing «${file.name}» (${mb} MB) down — ${i + 1}/${targets.length}… `);
+    if (!o.json) {
+      o.write(`  Coaxing «${file.name}» (${mb} MB) down — ${i + 1}/${targets.length}… `);
     }
     try {
       await streamMaterialize(file.full, flags.stallMs);
       summary.downloaded++;
-      if (!flags.json) console.log('secured.');
+      if (!o.json) o.line('secured.');
     } catch (err) {
       summary.failed++;
       summary.failedNames.push(file.name);
-      if (!flags.json) console.log(`failed (${err.message}).`);
+      if (!o.json) o.line(`failed (${err.message}).`);
     }
   }
 
-  if (flags.json) {
-    console.log(JSON.stringify(summary, null, 2));
-  } else {
-    console.log(
+  if (!o.json) {
+    o.line(
       `Done — ${summary.downloaded} secured, ${summary.failed} failed.` +
         (summary.failed ? ` Failed: ${summary.failedNames.join(', ')}` : ''),
     );
   }
 
-  if (summary.failed > 0) process.exit(1);
+  if (summary.failed > 0) {
+    throw new CliError(
+      'ERROR',
+      `${summary.failed} file(s) did not finish downloading: ${summary.failedNames.join(', ')}`,
+      { hint: 'Check the connection and the cloud service, then run it again (with a larger --stall-ms for a very large file).', details: summary },
+    );
+  }
+  return summary;
 }
 
 module.exports = {
-  fileVerifyCommand,
+  handlers: { fileVerify },
+  options,
   isDatalessStat,
   isDetectionSupported,
 };

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, jest } from '@jest/globals'
+import { describe, it, expect, beforeEach } from '@jest/globals'
 
 jest.mock('@/lib/logger', () => {
   const childLogger = {
@@ -23,8 +23,13 @@ jest.mock('@/lib/logger', () => {
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(),
 }))
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}))
 
 import { getRepositories } from '@/lib/repositories/factory'
+import { getInstanceSettings, defaultInstanceSettings } from '@/lib/instance-settings'
 import {
   executeHelpSettingsTool,
   formatHelpSettingsResults,
@@ -130,12 +135,12 @@ describe('executeHelpSettingsTool', () => {
 
   it('returns success with valid category "overview"', async () => {
     const mockRepos = {
-      connections: { findByUserId: jest.fn().mockResolvedValue([]) },
-      embeddingProfiles: { findByUserId: jest.fn().mockResolvedValue([]) },
-      imageProfiles: { findByUserId: jest.fn().mockResolvedValue([]) },
-      roleplayTemplates: { findByUserId: jest.fn().mockResolvedValue([]) },
-      chatSettings: { findByUserId: jest.fn().mockResolvedValue(null) },
+      connections: { findAll: jest.fn().mockResolvedValue([]) },
+      embeddingProfiles: { findAll: jest.fn().mockResolvedValue([]) },
+      imageProfiles: { findAll: jest.fn().mockResolvedValue([]) },
+      roleplayTemplates: { findUserCreated: jest.fn().mockResolvedValue([]) },
     }
+    jest.mocked(getInstanceSettings).mockResolvedValue(defaultInstanceSettings())
     mockGetRepositories.mockReturnValue(mockRepos as any)
 
     const result = await executeHelpSettingsTool({ category: 'overview' }, context)
@@ -184,9 +189,8 @@ describe('executeHelpSettingsTool', () => {
       timezone: 'UTC',
     }
 
-    const mockRepos = {
-      chatSettings: { findByUserId: jest.fn().mockResolvedValue(chatSettings) },
-    }
+    const mockRepos = {}
+    jest.mocked(getInstanceSettings).mockResolvedValue(chatSettings as never)
     mockGetRepositories.mockReturnValue(mockRepos as any)
 
     const result = await executeHelpSettingsTool({ category: 'chat' }, context)
@@ -196,18 +200,15 @@ describe('executeHelpSettingsTool', () => {
     expect(result.data?.tokenDisplaySettings).toBeDefined()
     expect(result.data).not.toHaveProperty('conciergeSettings')
     expect(result.data).not.toHaveProperty('dangerousContentSettings')
-    expect(mockRepos.chatSettings.findByUserId).toHaveBeenCalledWith('user-123')
+    expect(getInstanceSettings).toHaveBeenCalled()
   })
 
   it('returns the Concierge settings, defaults filled, for the "concierge" category', async () => {
-    const mockRepos = {
-      chatSettings: {
-        findByUserId: jest.fn().mockResolvedValue({
-          userId: 'user-123',
-          conciergeSettings: { enabled: false, preScreen: { enabled: true } },
-        }),
-      },
-    }
+    const mockRepos = {}
+    jest.mocked(getInstanceSettings).mockResolvedValue({
+      userId: 'user-123',
+      conciergeSettings: { enabled: false, preScreen: { enabled: true } },
+    } as never)
     mockGetRepositories.mockReturnValue(mockRepos as any)
 
     const result = await executeHelpSettingsTool({ category: 'concierge' }, context)
@@ -252,7 +253,7 @@ describe('executeHelpSettingsTool', () => {
     ]
 
     const mockRepos = {
-      connections: { findByUserId: jest.fn().mockResolvedValue(mockConnections) },
+      connections: { findAll: jest.fn().mockResolvedValue(mockConnections) },
     }
     mockGetRepositories.mockReturnValue(mockRepos as any)
 
@@ -286,7 +287,7 @@ describe('executeHelpSettingsTool', () => {
     ]
 
     const mockRepos = {
-      embeddingProfiles: { findByUserId: jest.fn().mockResolvedValue(mockEmbeddings) },
+      embeddingProfiles: { findAll: jest.fn().mockResolvedValue(mockEmbeddings) },
     }
     mockGetRepositories.mockReturnValue(mockRepos as any)
 
@@ -310,9 +311,9 @@ describe('executeHelpSettingsTool', () => {
     ]
 
     const mockRepos = {
-      imageProfiles: { findByUserId: jest.fn().mockResolvedValue(mockImages) },
-      chatSettings: { findByUserId: jest.fn().mockResolvedValue({ storyBackgroundsSettings: { enabled: true } }) },
+      imageProfiles: { findAll: jest.fn().mockResolvedValue(mockImages) },
     }
+    jest.mocked(getInstanceSettings).mockResolvedValue({ storyBackgroundsSettings: { enabled: true } } as never)
     mockGetRepositories.mockReturnValue(mockRepos as any)
 
     const result = await executeHelpSettingsTool({ category: 'images' }, context)
@@ -329,9 +330,8 @@ describe('executeHelpSettingsTool', () => {
       tagStyles: { characterName: 'bold' },
     }
 
-    const mockRepos = {
-      chatSettings: { findByUserId: jest.fn().mockResolvedValue(chatSettings) },
-    }
+    const mockRepos = {}
+    jest.mocked(getInstanceSettings).mockResolvedValue(chatSettings as never)
     mockGetRepositories.mockReturnValue(mockRepos as any)
 
     const result = await executeHelpSettingsTool({ category: 'appearance' }, context)
@@ -351,9 +351,9 @@ describe('executeHelpSettingsTool', () => {
     ]
 
     const mockRepos = {
-      roleplayTemplates: { findByUserId: jest.fn().mockResolvedValue(mockTemplates) },
-      chatSettings: { findByUserId: jest.fn().mockResolvedValue({ defaultRoleplayTemplateId: 'tpl-1' }) },
+      roleplayTemplates: { findUserCreated: jest.fn().mockResolvedValue(mockTemplates) },
     }
+    jest.mocked(getInstanceSettings).mockResolvedValue({ defaultRoleplayTemplateId: 'tpl-1' } as never)
     mockGetRepositories.mockReturnValue(mockRepos as any)
 
     const result = await executeHelpSettingsTool({ category: 'templates' }, context)
@@ -368,9 +368,8 @@ describe('executeHelpSettingsTool', () => {
       timezone: 'America/New_York',
     }
 
-    const mockRepos = {
-      chatSettings: { findByUserId: jest.fn().mockResolvedValue(chatSettings) },
-    }
+    const mockRepos = {}
+    jest.mocked(getInstanceSettings).mockResolvedValue(chatSettings as never)
     mockGetRepositories.mockReturnValue(mockRepos as any)
 
     const result = await executeHelpSettingsTool({ category: 'system' }, context)
@@ -380,9 +379,8 @@ describe('executeHelpSettingsTool', () => {
   })
 
   it('handles missing chat settings gracefully', async () => {
-    const mockRepos = {
-      chatSettings: { findByUserId: jest.fn().mockResolvedValue(null) },
-    }
+    const mockRepos = {}
+    jest.mocked(getInstanceSettings).mockResolvedValue(defaultInstanceSettings())
     mockGetRepositories.mockReturnValue(mockRepos as any)
 
     const result = await executeHelpSettingsTool({ category: 'system' }, context)
@@ -395,12 +393,12 @@ describe('executeHelpSettingsTool', () => {
   it('returns error on database failure', async () => {
     const mockError = new Error('Database connection failed')
     const mockRepos = {
-      connections: { findByUserId: jest.fn().mockRejectedValue(mockError) },
-      embeddingProfiles: { findByUserId: jest.fn().mockResolvedValue([]) },
-      imageProfiles: { findByUserId: jest.fn().mockResolvedValue([]) },
-      roleplayTemplates: { findByUserId: jest.fn().mockResolvedValue([]) },
-      chatSettings: { findByUserId: jest.fn().mockResolvedValue(null) },
+      connections: { findAll: jest.fn().mockRejectedValue(mockError) },
+      embeddingProfiles: { findAll: jest.fn().mockResolvedValue([]) },
+      imageProfiles: { findAll: jest.fn().mockResolvedValue([]) },
+      roleplayTemplates: { findUserCreated: jest.fn().mockResolvedValue([]) },
     }
+    jest.mocked(getInstanceSettings).mockResolvedValue(defaultInstanceSettings())
     mockGetRepositories.mockReturnValue(mockRepos as any)
 
     const result = await executeHelpSettingsTool({ category: 'overview' }, context)

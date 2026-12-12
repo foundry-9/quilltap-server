@@ -1,815 +1,208 @@
 # Quilltap Search Provider Plugin Development Guide
 
-This guide walks you through creating a Quilltap search provider plugin from scratch, from an empty directory to publishing on npm. Search provider plugins supply pluggable web search backends for Quilltap's built-in `search_web` tool.
+A search provider plugin supplies the backend for Quilltap's built-in `search_web` tool. The tool is part of Quilltap; your plugin says how to ask a search API and how to read its answer. This guide covers plugin contract 1 (Quilltap 4.17 and later). It starts from the plugin kit in the `quilltap` command line and then explains the interface.
 
-## Table of Contents
+Related guides: [Tool plugins](TOOL_PLUGIN_DEVELOPMENT.md), [Provider plugins](PROVIDER_PLUGIN_DEVELOPMENT.md), [System prompt plugins](SYSTEM_PROMPT_PLUGIN_DEVELOPMENT.md), the [manifest reference](PLUGIN_MANIFEST.md), the [SDK README](../../packages/plugin-sdk/README.md), the user-facing [Plugins from the Command Line](../../help/cli-plugins.md) and [Web Search Provider](../../help/web-search-provider.md).
 
-1. [Overview](#overview)
-2. [Prerequisites](#prerequisites)
-3. [Project Setup](#project-setup)
-4. [Required Files](#required-files)
-5. [Plugin Manifest](#plugin-manifest)
-6. [Implementing Your Search Provider](#implementing-your-search-provider)
-7. [Building Your Plugin](#building-your-plugin)
-8. [Testing Your Search Provider](#testing-your-search-provider)
-9. [Publishing to npm](#publishing-to-npm)
-10. [Complete Example](#complete-example)
+## Moving a plugin from @quilltap/plugin-types / plugin-utils to contract 1
 
----
+| Was | Now |
+|---|---|
+| `@quilltap/plugin-types` (types) and `@quilltap/plugin-utils` (helpers) | `@quilltap/plugin-sdk` as a devDependency; import from `@quilltap/plugin-sdk` and `@quilltap/plugin-sdk/runtime` |
+| Bundle your own copy, or mark the packages external and hope | Mark `HOST_PROVIDED_MODULES` (and Node built-ins) external; Quilltap lends them. `zod` is lent, so input validation can use it |
+| React lent by the host | Not lent. Contract 1 has no React surface; bundle anything else you import |
+| `compatibility.quilltapVersion` | Delete it; the build stamps `contract` and `sdkVersion` (`stampManifest`, `stampPackageJson`) |
+| A tool's `validateInput(input)` | `validateInput(input, toolName)` |
+| `renderIcon`, `colors` | `icon` (`PluginIconData`) |
+| Legacy tool methods (`getToolDefinition`, `execute`, `getMultipleToolDefinitions`) | `getToolDefinitions` + `executeByName` |
+| Undeclared tool effects | `getToolEffects` for every tool |
+| A flat `TextProviderPlugin` (`createProvider`, `createImageProvider`, `createEmbeddingProvider`, `toolFormat`, …) | `ProviderPlugin` with `text`, `image` and `embedding` parts (`defineProvider` builds one) |
+| `PluginError`, `ApiKeyError`, `RateLimitError`, … | `pluginError(code, message)` with `PLUGIN_ERROR_CODES` |
+| Copying into `plugins/installed` or `plugins/site` | `quilltap plugins link <dir>` |
+| Hand-rolled tests | `node --test` with `@quilltap/plugin-sdk/testing`, then `quilltap plugins validate` |
 
-## Overview
+Search plugins have no tool methods, so most rows do not apply to them; the ones that do are the package change, the stamp, the lent modules and the tests. As of 4.17 Quilltap loads only stamped plugins. An unstamped one shows "Not loaded" on its card in Settings > Plugins.
 
-Search provider plugins power Quilltap's `search_web` tool with pluggable backends. The `search_web` tool is a built-in Prospero tool that LLMs can invoke during conversations to look things up on the web. The tool itself is built into Quilltap, but the actual search execution is delegated to whichever search provider plugin is installed and configured.
+## Start from the kit
 
-Common use cases:
-
-- Integrating a commercial search API (e.g., Serper, Bing, Brave Search)
-- Adding a privacy-focused backend (e.g., DuckDuckGo, SearXNG)
-- Connecting to a self-hosted search index
-- Building a domain-specific search provider (e.g., academic papers, news feeds)
-
-How it works:
-
-1. A user installs a search provider plugin and configures an API key in Settings > API Keys.
-2. When an LLM invokes the `search_web` tool, Quilltap calls your plugin's `executeSearch` method with the query and API key.
-3. Your plugin hits the external search API and returns standardized `SearchResult` objects.
-4. Quilltap calls your plugin's `formatResults` method to convert the results into a text block for the LLM's context. Only the provider that ran the search formats its results.
-
----
-
-## Prerequisites
-
-Before starting, ensure you have:
-
-- **Node.js** 18 or higher
-- **npm** 8 or higher
-- An npm account (for publishing)
-- Basic knowledge of TypeScript
-- API documentation for the search service you are integrating
-
----
-
-## Project Setup
-
-### Step 1: Create Your Project Directory
-
-Plugin names must follow the pattern `qtap-plugin-<name>`. Choose a descriptive name that includes "search" for discoverability.
-
-```bash
-mkdir qtap-plugin-search-mysearch
-cd qtap-plugin-search-mysearch
+```sh
+npx quilltap plugins create search ./qtap-plugin-search-example
+cd qtap-plugin-search-example
+npm install
+npm test
+npx quilltap plugins validate .
+npx quilltap plugins link . --instance <name>
 ```
 
-### Step 2: Initialize npm Package
+The plugin name must be `qtap-plugin-<words>` or `@scope/qtap-plugin-<words>`. The kit writes:
 
-```bash
-npm init -y
-```
+| File | What it is |
+|---|---|
+| `package.json` | devDependencies `@quilltap/plugin-sdk`, `zod`, `esbuild`, `typescript`; scripts `build`, `typecheck`, `test`, `validate`; keyword `quilltap-plugin`; `files` lists what gets published |
+| `manifest.json` | name, version, `main: "index.js"`, `capabilities: ["SEARCH_PROVIDER"]`, `searchProviderConfig`, `permissions` |
+| `src/index.ts` | the plugin |
+| `build.mjs` | esbuild, then the two stamps |
+| `test/plugin.test.mjs` | `node --test` against the built bundle |
+| `tsconfig.json`, `README.md`, `.gitignore` | as named |
 
-### Step 3: Install Dependencies
-
-```bash
-# Quilltap type definitions
-npm install @quilltap/plugin-types@^1.14.0
-
-# Build tools
-npm install --save-dev esbuild typescript
-```
-
-### Step 4: Configure package.json
-
-Edit your `package.json`:
+### manifest.json
 
 ```json
 {
-  "name": "qtap-plugin-search-mysearch",
-  "version": "1.0.0",
-  "description": "MySearch web search provider for Quilltap",
+  "name": "qtap-plugin-search-example",
+  "title": "Search Example",
+  "version": "0.1.0",
   "main": "index.js",
-  "scripts": {
-    "build": "node esbuild.config.mjs"
-  },
-  "keywords": [
-    "quilltap",
-    "quilltap-plugin",
-    "search",
-    "web-search",
-    "mysearch"
-  ],
-  "author": "Your Name <you@example.com>",
-  "license": "MIT",
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/yourusername/qtap-plugin-search-mysearch"
-  },
-  "dependencies": {
-    "@quilltap/plugin-types": "^1.14.0"
-  },
-  "devDependencies": {
-    "esbuild": "^0.27.0"
-  }
-}
-```
-
-### Step 5: Create TypeScript Configuration
-
-Create `tsconfig.json`:
-
-```json
-{
-  "compilerOptions": {
-    "target": "ES2020",
-    "module": "ESNext",
-    "moduleResolution": "node",
-    "declaration": true,
-    "declarationDir": "./dist",
-    "outDir": "./dist",
-    "strict": true,
-    "esModuleInterop": true,
-    "skipLibCheck": true,
-    "resolveJsonModule": true
-  },
-  "include": ["src/**/*"],
-  "exclude": ["node_modules", "dist"]
-}
-```
-
-Note that search provider plugins do not need React or JSX support, so you can omit the `"jsx"` compiler option.
-
-### Step 6: Create Build Configuration
-
-Create `esbuild.config.mjs`:
-
-```javascript
-import * as esbuild from 'esbuild';
-
-await esbuild.build({
-  entryPoints: ['src/index.ts'],
-  bundle: true,
-  platform: 'node',
-  target: 'node18',
-  format: 'cjs',  // CRITICAL: Must be 'cjs' or 'esm', NOT 'iife'
-  outfile: 'index.js',
-  external: [
-    '@quilltap/plugin-types',
-    'react',
-    'react-dom',
-  ],
-  sourcemap: false,
-  minify: false,
-  treeShaking: true,
-  logLevel: 'info',
-});
-
-console.log('Build complete: index.js');
-```
-
-> **CRITICAL: Module Format**
->
-> The `format` option **must** be `'cjs'` (CommonJS) or `'esm'` (ES Modules).
->
-> **Do NOT use `format: 'iife'`** - this wraps your code in an Immediately Invoked Function Expression that doesn't export anything at the module level. Quilltap uses Node.js `require()` to load plugins, and IIFE-bundled code will appear as an empty object with no exports.
->
-> If your plugin isn't loading correctly, check your build output - it should have `module.exports` or `exports` statements, not be wrapped in `(() => { ... })()`.
-
----
-
-## Required Files
-
-Your search provider plugin needs these files:
-
-```
-qtap-plugin-search-mysearch/
-├── package.json          # npm package configuration
-├── manifest.json         # Quilltap plugin manifest (REQUIRED)
-├── tsconfig.json         # TypeScript configuration
-├── esbuild.config.mjs    # Build configuration
-├── src/
-│   └── index.ts          # Plugin entry point (REQUIRED)
-└── README.md             # Documentation
-```
-
-Search provider plugins are simpler than LLM provider plugins. You typically need only one source file that exports the `SearchProviderPlugin` object.
-
----
-
-## Plugin Manifest
-
-Create `manifest.json` - this tells Quilltap about your search provider:
-
-```json
-{
-  "$schema": "https://quilltap.io/schemas/plugin-manifest.json",
-  "name": "qtap-plugin-search-mysearch",
-  "title": "MySearch Web Search",
-  "description": "Web search results via the MySearch API. Provides web search capabilities for the search_web tool.",
-  "version": "1.0.0",
-  "author": {
-    "name": "Your Name",
-    "email": "you@example.com",
-    "url": "https://your-website.com"
-  },
-  "license": "MIT",
-  "main": "index.js",
-  "compatibility": {
-    "quilltapVersion": ">=2.10.0",
-    "nodeVersion": ">=18.0.0"
-  },
   "capabilities": ["SEARCH_PROVIDER"],
-  "category": "PROVIDER",
-  "typescript": true,
-  "enabledByDefault": true,
-  "status": "STABLE",
-  "keywords": ["search", "web", "mysearch"],
+  "category": "INTEGRATION",
   "searchProviderConfig": {
-    "providerName": "MY_SEARCH",
-    "displayName": "MySearch Web Search",
-    "description": "Web search results via the MySearch API",
-    "abbreviation": "MSE",
-    "colors": {
-      "bg": "bg-blue-100",
-      "text": "text-blue-800",
-      "icon": "text-blue-600"
-    },
+    "providerName": "SEARCH_EXAMPLE",
+    "displayName": "Search Example",
+    "description": "Web search through Search Example, for the search_web tool.",
+    "abbreviation": "SEA",
     "requiresApiKey": true,
-    "apiKeyLabel": "MySearch API Key",
+    "apiKeyLabel": "Search Example API Key",
     "requiresBaseUrl": false
   },
-  "permissions": {
-    "network": ["api.mysearch.com"]
-  }
+  "permissions": { "network": ["api.example.com"], "fileSystem": [], "environment": [], "database": false, "userData": false },
+  "keywords": ["quilltap", "quilltap-plugin", "search"]
 }
 ```
 
-### Key Manifest Fields
+`providerName` is upper-case letters, digits and underscores, starting with a letter. `abbreviation` is 2 to 4 upper-case characters and is drawn on the default icon. `permissions` is a declaration: it is not enforced and the app does not show it; `quilltap plugins validate` prints it, and your README should repeat it. There is no `compatibility` block; the build adds `"contract": 1` and `"sdkVersion"`.
 
-| Field | Description |
-|-------|-------------|
-| `capabilities` | Must include `"SEARCH_PROVIDER"` |
-| `category` | Must be `"PROVIDER"` |
-| `searchProviderConfig.providerName` | Unique identifier (uppercase). Must match between the manifest and the plugin's `metadata.providerName`. Also used to look up the API key. |
-| `searchProviderConfig.displayName` | Human-readable name shown in the UI |
-| `searchProviderConfig.description` | Short description of the search service |
-| `searchProviderConfig.abbreviation` | 2-4 character abbreviation for compact UI display |
-| `searchProviderConfig.colors` | Tailwind CSS classes for the provider badge (background, text, and icon) |
-| `searchProviderConfig.requiresApiKey` | Whether users must provide an API key |
-| `searchProviderConfig.apiKeyLabel` | Label displayed on the API key input field in Settings |
-| `searchProviderConfig.requiresBaseUrl` | Set to `true` if users need to specify a custom endpoint (e.g., self-hosted SearXNG) |
-| `permissions.network` | Domains your plugin will connect to |
+### src/index.ts
 
----
+The kit's example calls a placeholder API with `fetch`:
 
-## Implementing Your Search Provider
-
-### Interface Reference
-
-The `SearchProviderPlugin` interface is defined in `@quilltap/plugin-types`. Here is a summary of every field and method:
-
-| Field / Method | Type | Required | Description |
-|----------------|------|----------|-------------|
-| `metadata` | `SearchProviderMetadata` | Yes | Provider identity: `providerName`, `displayName`, `description`, `abbreviation`, and `colors`. |
-| `config` | `SearchProviderConfigRequirements` | Yes | Configuration requirements: `requiresApiKey`, `apiKeyLabel`, `requiresBaseUrl`, and optional `baseUrlDefault`. |
-| `executeSearch(query, maxResults, apiKey, baseUrl?)` | `(query: string, maxResults: number, apiKey: string, baseUrl?: string) => Promise<SearchOutput>` | Yes | Executes a web search query and returns results or an error. |
-| `formatResults(results)` | `(results: SearchResult[]) => string` | Yes | Converts an array of `SearchResult` objects into a formatted string that will be injected into the LLM's conversation context. |
-| `validateApiKey(apiKey, baseUrl?)` | `(apiKey: string, baseUrl?: string) => Promise<boolean>` | No | Tests whether an API key is valid by making a minimal API call. Called when the user saves a new key in Settings > API Keys. |
-| `icon` | `PluginIconData` | No | SVG icon data for the provider. If omitted, Quilltap generates a default icon from the `abbreviation`. |
-
-### Data Types
-
-#### SearchOutput
-
-Returned by `executeSearch`. Always includes `success`, `totalFound`, and `query`. On success, includes `results`. On failure, includes `error`.
-
-```typescript
-interface SearchOutput {
-  /** Whether the search was successful */
-  success: boolean;
-
-  /** Array of search results (present when success is true) */
-  results?: SearchResult[];
-
-  /** Error message (present when success is false) */
-  error?: string;
-
-  /** Total number of results found */
-  totalFound: number;
-
-  /** The query that was searched */
-  query: string;
-}
-```
-
-#### SearchResult
-
-A single web search result. The `title`, `url`, and `snippet` fields are required. The `publishedDate` field is optional and helps the LLM assess the recency of information.
-
-```typescript
-interface SearchResult {
-  /** Title of the search result */
-  title: string;
-
-  /** URL of the search result */
-  url: string;
-
-  /** Text snippet / summary of the result */
-  snippet: string;
-
-  /** Date the result was published (ISO string or human-readable) */
-  publishedDate?: string;
-}
-```
-
-#### PluginIconData
-
-SVG icon data. You can provide either a complete SVG string or a `viewBox` plus an array of `paths`:
-
-```typescript
-interface PluginIconData {
-  /** Raw SVG string (complete <svg> element) */
-  svg?: string;
-
-  /** SVG viewBox attribute (e.g., '0 0 24 24') */
-  viewBox?: string;
-
-  /** SVG path elements */
-  paths?: Array<{
-    d: string;
-    fill?: string;
-    stroke?: string;
-    strokeWidth?: number;
-  }>;
-}
-```
-
-### Complete Plugin Implementation (src/index.ts)
-
-```typescript
-import type {
-  SearchProviderPlugin,
-  SearchResult,
-  SearchOutput,
-} from '@quilltap/plugin-types';
-
-// ============================================================================
-// API TYPES (specific to your search provider)
-// ============================================================================
-
-interface MySearchApiResult {
-  title: string;
-  link: string;
-  description: string;
-  date?: string;
-}
-
-interface MySearchApiResponse {
-  results: MySearchApiResult[];
-  total: number;
-  query: string;
-}
-
-// ============================================================================
-// CONSTANTS
-// ============================================================================
-
-const API_URL = 'https://api.mysearch.com/v1/search';
-
-// ============================================================================
-// PLUGIN IMPLEMENTATION
-// ============================================================================
+```ts
+import type { SearchOutput, SearchProviderPlugin, SearchResult } from '@quilltap/plugin-sdk';
+import { createPluginLogger } from '@quilltap/plugin-sdk/runtime';
 
 export const plugin: SearchProviderPlugin = {
-  metadata: {
-    providerName: 'MY_SEARCH',
-    displayName: 'MySearch Web Search',
-    description: 'Search via MySearch API',
-    abbreviation: 'MSE',
-    colors: {
-      bg: 'bg-blue-100',
-      text: 'text-blue-800',
-      icon: 'text-blue-600',
-    },
+  metadata: { providerName: 'SEARCH_EXAMPLE', displayName: 'Search Example', description: '…', abbreviation: 'SEA' },
+  config: { requiresApiKey: true, apiKeyLabel: 'Search Example API Key', requiresBaseUrl: false },
+
+  executeSearch: async (query, maxResults, apiKey): Promise<SearchOutput> => {
+    // call the API; on success:
+    return { success: true, results: [/* SearchResult[] */], totalFound: 0, query };
+    // on failure: { success: false, error: 'Search answered 401', totalFound: 0, query }
   },
 
-  config: {
-    requiresApiKey: true,
-    apiKeyLabel: 'MySearch API Key',
-    requiresBaseUrl: false,
-  },
-
-  /**
-   * Execute a web search using the MySearch API
-   */
-  async executeSearch(
-    query: string,
-    maxResults: number,
-    apiKey: string,
-    _baseUrl?: string
-  ): Promise<SearchOutput> {
-    try {
-      const response = await fetch(API_URL, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${apiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          q: query,
-          limit: maxResults,
-        }),
-      });
-
-      // Handle authentication errors
-      if (response.status === 401 || response.status === 403) {
-        return {
-          success: false,
-          error: 'Invalid MySearch API key. Please check your API key in Settings > API Keys.',
-          totalFound: 0,
-          query,
-        };
-      }
-
-      // Handle rate limiting
-      if (response.status === 429) {
-        return {
-          success: false,
-          error: 'MySearch API rate limit exceeded. Please try again later.',
-          totalFound: 0,
-          query,
-        };
-      }
-
-      // Handle other HTTP errors
-      if (!response.ok) {
-        const errorText = await response.text();
-        return {
-          success: false,
-          error: `MySearch API error: ${response.status} ${response.statusText} - ${errorText}`,
-          totalFound: 0,
-          query,
-        };
-      }
-
-      const data: MySearchApiResponse = await response.json();
-
-      // Map API-specific results to the standard SearchResult format
-      const results: SearchResult[] = data.results.map((result) => ({
-        title: result.title,
-        url: result.link,
-        snippet: result.description,
-        publishedDate: result.date,
-      }));
-
-      return {
-        success: true,
-        results,
-        totalFound: results.length,
-        query,
-      };
-    } catch (error) {
-      return {
-        success: false,
-        error: error instanceof Error
-          ? error.message
-          : 'Unknown error during MySearch web search',
-        totalFound: 0,
-        query,
-      };
-    }
-  },
-
-  /**
-   * Format search results for LLM context
-   */
-  formatResults(results: SearchResult[]): string {
-    if (results.length === 0) {
-      return 'No search results found.';
-    }
-
-    const formatted = results.map((result, index) => {
-      const dateStr = result.publishedDate
-        ? ` (Published: ${result.publishedDate})`
-        : '';
-
-      return `[Result ${index + 1}]${dateStr}
-Title: ${result.title}
-URL: ${result.url}
-Summary: ${result.snippet}`;
-    });
-
-    return `Found ${results.length} search results:\n\n${formatted.join('\n\n')}`;
-  },
-
-  /**
-   * Validate a MySearch API key by making a minimal search request
-   */
-  async validateApiKey(apiKey: string, _baseUrl?: string): Promise<boolean> {
-    try {
-      const response = await fetch(API_URL, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${apiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          q: 'test',
-          limit: 1,
-        }),
-      });
-
-      return response.ok;
-    } catch {
-      return false;
-    }
-  },
-
-  /**
-   * Search icon (magnifying glass)
-   */
-  icon: {
-    viewBox: '0 0 24 24',
-    paths: [
-      {
-        d: 'M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z',
-        fill: 'currentColor',
-      },
-    ],
-  },
+  formatResults: (results) =>
+    results.map((r, i) => '[' + (i + 1) + '] ' + r.title + '\n' + r.url + '\n' + r.snippet).join('\n\n'),
 };
-
-export default plugin;
 ```
 
-### Key Implementation Notes
+The module exports `plugin`. One module provides one family (a search provider is not also a tool or a provider).
 
-**Error handling in `executeSearch`:** Always return a `SearchOutput` object, even on failure. Do not throw exceptions from `executeSearch`. Catch errors and return `{ success: false, error: '...', totalFound: 0, query }`. This lets Quilltap relay a meaningful error message to the LLM instead of crashing the tool call.
+## The interface
 
-**Mapping results:** Your search API will return results in its own format. The job of `executeSearch` is to normalize those results into the standard `SearchResult` shape (`title`, `url`, `snippet`, and optionally `publishedDate`).
+`SearchProviderPlugin` is defined in `packages/plugin-sdk/src/contract/plugins/search-provider.ts`.
 
-**Formatting for LLMs:** The `formatResults` method converts structured results into a plain-text block. Keep formatting clean and consistent. Number the results. Include URLs so the LLM can cite sources. The output of this method is injected directly into the conversation as a tool result.
+| Member | Required | Purpose |
+|---|---|---|
+| `metadata` | yes | `providerName`, `displayName`, `description`, `abbreviation` |
+| `config` | yes | `requiresApiKey`, `apiKeyLabel?`, `requiresBaseUrl`, `baseUrlDefault?` |
+| `executeSearch(query, maxResults, apiKey, baseUrl?)` | yes | Run the search; answer a `SearchOutput` |
+| `formatResults(results)` | yes | The text the model reads |
+| `validateApiKey(apiKey, baseUrl?)` | no | Cheap call that answers whether the key works |
+| `icon` | no | `PluginIconData` (SVG). Without one, Quilltap draws the abbreviation |
+| `dispose()` | no | Release what the plugin holds; called when the plugin leaves the registries; 5-second limit |
 
-**Base URL support:** If your search provider supports self-hosted or custom endpoints, set `requiresBaseUrl: true` in the config and the manifest. Quilltap will show a base URL input field alongside the API key. The `baseUrl` parameter will be passed to `executeSearch` and `validateApiKey`.
+A `SearchResult` is `{ title, url, snippet, publishedDate? }`. A `SearchOutput` is `{ success, results?, error?, totalFound, query }`: set `results` when `success` is true and `error` (a message a user can act on) when it is false.
 
----
+### The shortcut: `defineSearchProvider`
 
-## API Key Integration
+Most search APIs are one HTTP request and a JSON answer. `defineSearchProvider` (from `@quilltap/plugin-sdk/runtime`) builds the whole plugin from four things: how to make the request, how to read the answer, and what to tell the user when the API refuses. It supplies `executeSearch` with the SDK's 30-second `search` budget and one error envelope, a `validateApiKey` that runs a one-result search under the 15-second `keyCheck` budget, and a `formatResults` that numbers each result with its date, title, URL and summary. The bundled Brave plugin (`plugins/dist/qtap-plugin-search-brave/index.ts`) is built this way:
 
-Users configure API keys in **Settings > API Keys**. When a user adds a new API key, they select a provider from a dropdown that is populated by installed plugins. The provider name in the dropdown comes from your manifest's `searchProviderConfig.providerName`.
+```ts
+import type { SearchProviderPlugin, SearchResult } from '@quilltap/plugin-sdk';
+import { defineSearchProvider } from '@quilltap/plugin-sdk/runtime';
 
-The `providerName` must match exactly between three places:
+export const plugin: SearchProviderPlugin = defineSearchProvider({
+  pluginName: 'qtap-plugin-search-example',
+  apiName: 'Example Search API',
+  metadata: { providerName: 'SEARCH_EXAMPLE', displayName: 'Search Example', description: '…', abbreviation: 'SEA' },
+  config: { requiresApiKey: true, apiKeyLabel: 'Search Example API Key', requiresBaseUrl: false },
 
-1. `manifest.json` > `searchProviderConfig.providerName`
-2. Your plugin's `metadata.providerName`
-3. The `provider` field on the API key record in the database
+  request: (query, maxResults, apiKey) => ({
+    url: 'https://api.example.com/search?' + new URLSearchParams({ q: query, count: String(maxResults) }),
+    method: 'GET',
+    headers: { Authorization: 'Bearer ' + apiKey, Accept: 'application/json' },
+  }),
 
-When the `search_web` tool is invoked, Quilltap looks up the API key for the search provider by matching the `providerName`. API keys are encrypted at rest in the SQLite database and decrypted only when passed to your plugin's `executeSearch` method.
+  parse: (json, maxResults): SearchResult[] =>
+    ((json as { results?: Array<{ title?: string; url?: string; snippet?: string }> }).results ?? [])
+      .slice(0, maxResults)
+      .map((r) => ({ title: r.title ?? '', url: r.url ?? '', snippet: r.snippet ?? '' })),
 
-If your plugin sets `config.requiresApiKey: true`, the `search_web` tool will not be available unless the user has configured a valid API key for your provider.
-
-Several search provider plugins can be installed at once (Serper and Brave are both bundled). The user may choose one globally (Settings → Games & Tools → Web Search Provider), per project and per chat; the stored value is your `metadata.providerName`, so keep it stable across releases. A search tries, in order: the chat's choice, the project's, the global one, then every other registered provider that can run, in registration order. A provider "can run" when it needs no API key or has an active key stored; one without a key is skipped, so installing your plugin does not take web search away from a user who has a key for another provider.
-
-If your `executeSearch` throws, times out (30 seconds) or returns `success: false`, Quilltap tries the next provider in that order, and reports every failure only when all of them fail. Return a clear `error` string: it is what the user sees when yours was the only provider that could run. `resolveSearchProvider` in `lib/tools/handlers/web-search-handler.ts` makes this choice; nothing else picks a backend.
-
----
-
-## Building Your Plugin
-
-```bash
-npm run build
+  statusMessages: {
+    401: 'Invalid Search Example API key. Check it in Settings > API Keys.',
+    429: 'Search Example rate limit exceeded. Try again later.',
+  },
+});
 ```
 
-Verify the output:
+`parse` does not cut the list to `maxResults` itself; do it. `errorMessage(status, bodyText)` is optional, for APIs that name their errors in the body; it is consulted before `statusMessages`. `request` may be a `GET` or a `POST` (give `body` as an already-serialized string), and `defineSearchProvider` adds Quilltap's User-Agent unless you set one. `request` is called as `request(query, maxResults, apiKey, baseUrl)`, and a key check as `request('test', 1, apiKey, baseUrl)`, where `baseUrl` is the one Quilltap passed to `executeSearch` or `validateApiKey` (see "Base URL" in [How Quilltap calls your plugin](#how-quilltap-calls-your-plugin)), or undefined. To use it, take the fourth parameter and keep a constant as the fallback: `request: (query, maxResults, apiKey, baseUrl) => ({ url: (baseUrl || 'https://api.example.com') + '/search?' + …, … })`. SDK 1.0.0 passed no base URL; a `request` that takes three parameters works as before. If you need something it does not do (a query that takes two calls, say), write `executeSearch` yourself as in the kit's example.
 
-- `index.js` should exist and contain `module.exports` or `exports`
-- `manifest.json` should be in your project root
+### Writing `executeSearch` yourself
 
-Check the build output is NOT wrapped in an IIFE:
+Bound every request. Quilltap abandons a search after 30 seconds, but abandoning does not cancel your request, so put a signal on it:
 
-```bash
-head -5 index.js
+```ts
+import { callSignal } from '@quilltap/plugin-sdk/runtime';
+
+const response = await fetch(url, { headers, signal: callSignal('search') });
 ```
 
-Good output:
+`callSignal('search')` is the SDK's budget for a search (30 s); `callBudgetMs` and `sdkCallOptions` are the matching helpers. Catch network errors and answer `{ success: false, error, totalFound: 0, query }`, so the caller can try the next provider. Search results are public data, so plain `fetch` to your API is correct; use `hostFetch` only for a URL the user typed.
 
-```javascript
-"use strict";
-var __defProp = Object.defineProperty;
-// ... more CommonJS code
-module.exports = ...
+## How Quilltap calls your plugin
+
+- **Registration.** The provider appears in Settings > API Keys as a provider choice under your `providerName`, and in the Web Search Provider settings.
+- **The key.** When `requiresApiKey` is true, Quilltap looks for the user's active API key whose provider equals your `metadata.providerName` and passes it as `apiKey`. A provider with no key is skipped, so installing your plugin never takes web search away from a user who has a key for another provider. A provider with `requiresApiKey: false` is called with `''`. Keys are encrypted at rest and decrypted only for the call.
+- **Choosing a backend.** Several search plugins can be installed (Serper and Brave are bundled). A search tries, in order, the chat's choice, the project's, the global choice (Settings > Games & Tools > Web Search Provider), then every other registered provider that can run. The stored selection is your `providerName`, so keep it stable across releases. `resolveSearchProvider` in `lib/tools/handlers/web-search-handler.ts` is the only place that decides.
+- **Failure.** If `executeSearch` throws, runs past 30 seconds or answers `success: false`, Quilltap tries the next provider and reports every failure only when all of them fail. Make `error` a message the user can act on.
+- **Formatting.** Only the provider that ran the search formats its results with its `formatResults`.
+- **Base URL.** Quilltap calls `executeSearch` with your declared default as `baseUrl`: the manifest's `searchProviderConfig.baseUrlDefault`, else `config.baseUrlDefault` in the plugin. It must be an `http` or `https` URL with no user name or password in it; otherwise, or when you declare none, `baseUrl` is undefined. A `localhost` default is rewritten to reach the host machine when Quilltap runs in Docker or a VM, as an API key check's is. There is no setting yet where a user can enter a search base URL, so `requiresBaseUrl` asks for nothing and does not stop the provider from being tried. Keep a constant as a fallback, as the kit does (`baseUrl || DEFAULT`). `defineSearchProvider` passes `baseUrl` on to `request` (SDK 1.1.0 and later; 1.0.0 passed none).
+
+## Logging
+
+`createPluginLogger('qtap-plugin-<name>')` writes into Quilltap's own log, tagged with the plugin; outside Quilltap it writes to the console. Log counts, status codes and timings. Never log the API key or the full query text.
+
+## Errors
+
+A search plugin reports failure in its `SearchOutput`, not by throwing. If you throw, the caller treats it as a failure of this provider and moves on. `pluginError` and `PLUGIN_ERROR_CODES` exist for providers whose errors drive model failover; they are not needed here.
+
+## Build, test, link, publish
+
+**Build.** `npm run build` writes `index.js` (CommonJS, Node 20) with `HOST_PROVIDED_MODULES`, `zod/*` and Node built-ins external, then stamps `manifest.json` and `package.json` with `"contract": 1` and `"sdkVersion"`. Quilltap lends `@quilltap/plugin-sdk`, `/runtime`, `/openai-compatible` and `zod`; anything else you import is bundled. React is not lent.
+
+**Test.** The kit's test runs with `node --test` against the built bundle, using `createTestHost()`, `checkExportShape` and `loadManifest` from `@quilltap/plugin-sdk/testing`. The generated test checks the export shape and `formatResults`. To test `executeSearch` without the network, replace `globalThis.fetch` for the duration of the test:
+
+```js
+import { mock, test } from 'node:test';
+
+test('maps the API answer', async () => {
+  mock.method(globalThis, 'fetch', async () =>
+    new Response(JSON.stringify({ results: [{ title: 'The Brass Key', url: 'https://example.com/key', snippet: 'A short history.' }] })));
+  const out = await plugin.executeSearch('brass key', 3, 'test-key');
+  assert.equal(out.success, true);
+  assert.equal(out.results[0].title, 'The Brass Key');
+});
 ```
 
-Bad output (IIFE - will not work):
+**Validate.** `npx quilltap plugins validate [dir]` checks the manifest, the stamp (including that `package.json` carries the same one), the main file, loads the plugin and runs `checkExportShape` for `SEARCH_PROVIDER` (`plugin` with `executeSearch` and `formatResults`). A capability flag without its export is an error. Exit code 1 on an error. It runs the plugin's code, so use it only on folders you trust.
 
-```javascript
-"use strict";
-(() => {
-  // ... code wrapped in function
-})();
-```
+**Link.** `npx quilltap plugins link . --instance <name>` validates, symlinks the folder into that instance's `plugins/dev/` and asks a running server to reload; the plugin shows a "Development" badge. It is a write command: on a terminal it asks; in a script pass `--write` (or `--yes`). `--force` replaces a link to another folder. Rebuild and run `link` again after a change. A Docker instance needs the folder bind-mounted into `plugins/dev/`. `quilltap plugins unlink <name>` removes the link. Then add an API key for the provider in Settings > API Keys and pick it under Web Search Provider.
 
----
-
-## Testing Your Search Provider
-
-### Local Testing
-
-1. Copy your built plugin to Quilltap's plugin directory:
-
-   ```bash
-   cp index.js manifest.json /path/to/quilltap/plugins/site/qtap-plugin-search-mysearch/
-   ```
-
-2. Restart Quilltap
-
-3. Go to **Settings > Plugins** and verify your plugin appears
-
-4. Add an API key in **Settings > API Keys** (select your provider from the dropdown)
-
-5. Open a chat with a connection profile that has tools enabled
-
-6. Ask the LLM something that triggers a web search (e.g., "Search the web for the latest news about TypeScript 6.0")
-
-7. Verify that search results appear in the tool output
-
-### Verify Provider Registration
-
-Check the logs at `logs/combined.log` for:
-
-```
-Search provider registered { name: 'MY_SEARCH', displayName: 'MySearch Web Search' }
-```
-
-If you see:
-
-```
-Search provider plugin module does not export a valid plugin object { exports: [] }
-```
-
-Your build configuration is wrong - check that `format: 'cjs'` is set in your esbuild config.
-
-### Common Issues During Testing
-
-| Symptom | Likely Cause |
-|---------|--------------|
-| Plugin not visible in Settings > Plugins | Missing or malformed `manifest.json` |
-| Provider not in API Keys dropdown | `capabilities` does not include `"SEARCH_PROVIDER"` |
-| "No search provider configured" in chat | No API key saved for your provider, or plugin is disabled |
-| Search returns empty results | Check your API response mapping; log the raw API response |
-| `validateApiKey` always fails | Verify the endpoint and authentication scheme match your API docs |
-
----
-
-## Publishing to npm
-
-### Prepare for Publishing
-
-1. Update version in `package.json`
-2. Ensure `manifest.json` version matches
-3. Build: `npm run build`
-4. Test locally one more time
-
-### Publish
-
-```bash
-# Login to npm (first time only)
-npm login
-
-# Publish
-npm publish
-```
-
-For scoped packages:
-
-```bash
-npm publish --access public
-```
-
-### After Publishing
-
-Users can install your plugin via Quilltap's UI:
-
-1. Go to **Settings > Plugins**
-2. Search for your plugin name
-3. Click Install
-
----
-
-## Complete Example
-
-See the bundled Serper plugin as a complete, working reference implementation:
-
-**`plugins/dist/qtap-plugin-search-serper/`**
-
-This plugin integrates [Serper.dev](https://serper.dev/) (Google search results) and demonstrates:
-
-- Mapping a third-party API response to the standard `SearchResult` format
-- Handling knowledge graph results alongside organic results
-- Graceful error handling for authentication failures, rate limits, and network errors
-- API key validation via a minimal test search
-- SVG icon data for the provider badge
-
-The Serper plugin is a single-file implementation (plus manifest), which is typical for search provider plugins. It is a good starting point for your own plugin.
-
-The bundled Brave plugin, **`plugins/dist/qtap-plugin-search-brave/`**, is a second example for an API that takes a `GET` with query parameters and reports errors with a code in a JSON body ([Brave Search API](https://brave.com/search/api/)).
-
----
+**Publish.** `npm run build`, `npm test`, `npx quilltap plugins validate .`, `npm publish`. Name the package `qtap-plugin-<name>` or `@scope/qtap-plugin-<name>` and keep the `quilltap-plugin` keyword. Quilltap installs the newest version whose `package.json` stamp it can load, so publish after building. Install, upgrade, uninstall and the on/off switch take effect without a restart.
 
 ## Troubleshooting
 
-### Plugin Not Loading
-
-1. **Check build format**: Ensure `format: 'cjs'` in esbuild config
-2. **Check exports**: Your `index.js` must export a `plugin` object
-3. **Check manifest**: Validate against schema, ensure `main` points to the correct file
-4. **Check logs**: Look for errors in Quilltap's `logs/combined.log`
-
-### Provider Not Appearing in API Key Dropdown
-
-1. Ensure `capabilities` includes `"SEARCH_PROVIDER"`
-2. Ensure `searchProviderConfig.requiresApiKey` is `true`
-3. Restart Quilltap after installation
-4. Check that the plugin is enabled in Settings > Plugins
-
-### API Key Validation Failing
-
-1. Check your `validateApiKey` implementation
-2. Verify the API endpoint and authentication headers match your API documentation
-3. Check network permissions in manifest include the correct domain
-
-### Search Returning No Results
-
-1. Log the raw API response in `executeSearch` to verify the response shape
-2. Verify your result mapping matches the API's response format
-3. Confirm the API key has the correct permissions/plan for search queries
-4. Check that `maxResults` is being passed correctly to your API
-
----
-
-## API Reference
-
-### SearchProviderPlugin Interface
-
-```typescript
-interface SearchProviderPlugin {
-  // Required
-  metadata: SearchProviderMetadata;
-  config: SearchProviderConfigRequirements;
-  executeSearch(query: string, maxResults: number, apiKey: string, baseUrl?: string): Promise<SearchOutput>;
-  formatResults(results: SearchResult[]): string;
-
-  // Optional
-  validateApiKey?(apiKey: string, baseUrl?: string): Promise<boolean>;
-  icon?: PluginIconData;
-}
-```
-
-### SearchProviderMetadata
-
-```typescript
-interface SearchProviderMetadata {
-  providerName: string;   // Internal identifier (e.g., 'SERPER', 'BING')
-  displayName: string;    // Human-readable name (e.g., 'Serper Web Search')
-  description: string;    // Short description
-  abbreviation: string;   // 2-4 chars for compact display (e.g., 'SRP')
-  colors: {
-    bg: string;           // Tailwind background class (e.g., 'bg-orange-100')
-    text: string;         // Tailwind text class (e.g., 'text-orange-800')
-    icon: string;         // Tailwind icon class (e.g., 'text-orange-600')
-  };
-}
-```
-
-### SearchProviderConfigRequirements
-
-```typescript
-interface SearchProviderConfigRequirements {
-  requiresApiKey: boolean;     // Whether an API key is needed
-  apiKeyLabel?: string;        // Label for the API key input field
-  requiresBaseUrl: boolean;    // Whether a custom base URL is needed
-  baseUrlDefault?: string;     // Default base URL value (if applicable)
-}
-```
-
-### SearchOutput
-
-```typescript
-interface SearchOutput {
-  success: boolean;
-  results?: SearchResult[];
-  error?: string;
-  totalFound: number;
-  query: string;
-}
-```
-
-### SearchResult
-
-```typescript
-interface SearchResult {
-  title: string;
-  url: string;
-  snippet: string;
-  publishedDate?: string;
-}
-```
-
-See `@quilltap/plugin-types` for complete type definitions.
+- **"Not loaded" on the card.** Read the message: no stamp means rebuild; "Update Quilltap" means the plugin needs a newer Quilltap.
+- **Not in the API key dropdown.** The plugin is off or failed to load, or `searchProviderConfig.providerName` is malformed.
+- **"No API key configured".** The key's provider must equal `metadata.providerName` exactly, and the key must be active.
+- **Key validation fails.** `validateApiKey` should make the cheapest authenticated call and answer false on any failure; `defineSearchProvider` does this for you.
+- **No results.** Return `success: true` with an empty `results` array only when the API really found nothing; otherwise return `success: false` with the reason so the next provider is tried.

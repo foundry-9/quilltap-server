@@ -10,8 +10,9 @@ import MarkdownLexicalEditor from '@/components/markdown-editor/MarkdownLexicalE
 import type { OutfitSelection } from '@/components/wardrobe'
 import { DisguiseSelector, type DisguiseSelection } from '@/components/disguises/disguise-selector'
 import { useUserCharacterDisplayName } from '@/hooks/usePersonaDisplayName'
+import { booleanCodec, usePersistentState } from '@/hooks/usePersistentState'
 import type { TimestampConfig } from '@/lib/schemas/types'
-import { CONCIERGE_STATES, type ConciergeState } from '@/lib/services/dangerous-content/chat-override'
+import { CONCIERGE_STATES, type ConciergeState } from '@/lib/concierge/chat-override'
 import { ConciergeOffDutyHint } from '@/components/chat/ConciergeOffDutyHint'
 import {
   CONCIERGE_STATE_PRESENTATION,
@@ -39,6 +40,11 @@ const ScenarioBuilderDialog = dynamic(
   { ssr: false },
 )
 
+/** Whether **More options** was left open, remembered per browser. */
+const MORE_OPTIONS_STORAGE_KEY = 'quilltap:new-chat:more-options-open'
+/** The folded region, named by the disclosure's `aria-controls`. */
+const MORE_OPTIONS_REGION_ID = 'new-chat-more-options'
+
 interface NewChatFormProps {
   /**
    * Layout only: when true, renders connection-profile, system-prompt and
@@ -61,6 +67,7 @@ export function NewChatForm({ showSingleCharacterControls = false }: NewChatForm
     selectedCharacters,
     setSelectedCharacters,
     state,
+    overrides,
     setOverrides,
     setAutonomousEnabled,
     project,
@@ -444,391 +451,140 @@ export function NewChatForm({ showSingleCharacterControls = false }: NewChatForm
     singleLlm.character.systemPrompts &&
     singleLlm.character.systemPrompts.length > 1
 
+  // --- More options --------------------------------------------------------
+  // Everything but the cast, the connection profile, Play As and the project
+  // folds away. The fold stays mounted while closed (`hidden`), so typed text
+  // and each selector's own state survive a close and reopen, and every value
+  // inside it is submitted exactly as when it shows. An autonomous room holds
+  // its settings in here, so the fold is forced open while the box is ticked —
+  // without touching the remembered choice, which returns when it is unticked.
+  const [moreOptionsChosen, setMoreOptionsChosen] = usePersistentState(
+    MORE_OPTIONS_STORAGE_KEY,
+    false,
+    booleanCodec,
+  )
+  const moreOptionsOpen = moreOptionsChosen || isAutonomous
+  const toggleMoreOptions = () => {
+    setMoreOptionsChosen((open) => !open)
+  }
+
+  // Folded fields that hold something — a value preselected by a project, a
+  // character's chat defaults, a continuation or a pick — named under the
+  // closed disclosure so nothing rides along unseen.
+  const outfitOverrides = state.outfitSelections.length
+  const disguiseOverrides = overrides.disguiseSelections?.length ?? 0
+  const foldedInUse: string[] = []
+  if (
+    showSystemPromptDropdown &&
+    singleLlm?.selectedSystemPromptId &&
+    singleLlm.selectedSystemPromptId !== singleDefaultPromptId
+  ) {
+    foldedInUse.push('System Prompt')
+  }
+  if (showSingleCharacterControls && (singleLlm?.selectedSubpromptIds?.length ?? 0) > 0) {
+    foldedInUse.push('Subprompts')
+  }
+  if (roleplayTemplates.length > 0 && state.roleplayTemplateId) foldedInUse.push('Roleplay Template')
+  if (state.imageProfileId) foldedInUse.push('Image Generation Profile')
+  if (state.conciergeState !== conciergeDefaultState) foldedInUse.push('The Concierge')
+  if (scenarioSelection.kind !== 'custom' || state.scenario.trim().length > 0) {
+    foldedInUse.push('Starting Scenario')
+  }
+  if (outfitCharacters.length > 0 && outfitOverrides > 0) foldedInUse.push('Starting Outfit')
+  if (outfitCharacters.length > 0 && disguiseOverrides > 0) foldedInUse.push('Arrives as')
+  if (!isAutonomous && state.avatarGenerationEnabled) foldedInUse.push('Auto-generate character avatars')
+  if (!isAutonomous && state.timestampConfig && state.timestampConfig.mode !== 'NONE') {
+    foldedInUse.push('Date and time')
+  }
+
+  const showEssentialsCard =
+    profiles.length === 0 ||
+    (showSingleCharacterControls && Boolean(singleLlm)) ||
+    (!isAutonomous && playAsOptions.length > 0)
+
   return (
-    <div className="new-chat-form grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
-      {/* Autonomous toggle (spans both columns) */}
-      <div className="md:col-span-2 rounded-xl border qt-border-default qt-bg-card/60 p-4">
-        <label className="flex items-start gap-3 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={isAutonomous}
-            onChange={(e) => setAutonomousEnabled(e.target.checked)}
-            className="qt-checkbox mt-1"
-            disabled={creating || hasUserControlled}
-          />
-          <span>
-            <span className="font-medium qt-text">Make this an autonomous room</span>
-            <span className="block qt-text-xs qt-text-muted mt-1">
-              Autonomous rooms run when scheduled or started manually. They have no human user, no
-              composer, and pause for nobody.{' '}
-              <Link href="/help/autonomous-rooms" className="underline hover:no-underline qt-text-primary">
-                Learn more
-              </Link>
-              .
-            </span>
-          </span>
-        </label>
-        {hasUserControlled && !isAutonomous && (
-          <p className="mt-2 qt-text-xs qt-text-warning">
-            A character is set to Play As (user). Autonomous rooms have no user —
-            revert it to &ldquo;Chat as yourself&rdquo; to enable.
-          </p>
-        )}
-      </div>
-
-      {/* Left card: Character Customization */}
-      <div className="rounded-xl border qt-border-default qt-bg-card p-6 space-y-4">
-        <h3 className="qt-section-title">Character Customization</h3>
-
-        {profiles.length === 0 && (
-          <div className="rounded-lg border qt-border-warning/50 qt-bg-warning/10 p-3 qt-text-warning">
-            <p className="qt-label">No connection profiles available</p>
-            <p className="mt-1 qt-body-sm">
-              <Link href={settingsGroupHref('connections')} className="underline hover:no-underline">
-                Add an AI provider
-              </Link>{' '}
-              to start a chat.
-            </p>
-          </div>
-        )}
-
-        {showSingleCharacterControls && singleLlm && (
-          <div>
-            <label htmlFor="new-chat-profile" className="mb-2 qt-label">
-              Connection Profile *
-            </label>
-            <select
-              id="new-chat-profile"
-              value={singleLlm.connectionProfileId}
-              onChange={(e) => handleSingleProfileChange(e.target.value)}
-              disabled={creating}
-              className="qt-select"
-            >
-              <option value="">Select a profile</option>
-              {profiles.map((profile) => (
-                <option key={profile.id} value={profile.id}>
-                  {profile.name}
-                  {profile.modelName ? ` (${profile.modelName})` : ''}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-
-        {showSystemPromptDropdown && singleLlm && (
-          <div>
-            <label htmlFor="new-chat-system-prompt" className="mb-2 qt-label">
-              System Prompt
-            </label>
-            <select
-              id="new-chat-system-prompt"
-              value={singleLlm.selectedSystemPromptId || ''}
-              onChange={(e) => handleSingleSystemPromptChange(e.target.value || null)}
-              disabled={creating}
-              className="qt-select"
-            >
-              <option value="">Use Default</option>
-              {singleLlm.character.systemPrompts!.map((prompt) => (
-                <option key={prompt.id} value={prompt.id}>
-                  {prompt.name}
-                  {prompt.id === singleDefaultPromptId ? ' (Default)' : ''}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-
-        {showSingleCharacterControls && singleLlm && (
-          <div>
-            <label className="mb-2 qt-label">Subprompts</label>
-            <SubpromptPicker
-              characterId={singleLlm.character.id}
-              characterName={singleLlm.character.name}
-              selectedIds={singleLlm.selectedSubpromptIds ?? []}
-              onChange={handleSingleSubpromptsChange}
-              disabled={creating}
-            />
-          </div>
-        )}
-
-        {!isAutonomous && playAsOptions.length > 0 && (
-          <div>
-            <label htmlFor="new-chat-partner" className="mb-2 qt-label">
-              Play As (Optional)
-            </label>
-            <select
-              id="new-chat-partner"
-              value={userEntry?.character.id ?? ''}
-              onChange={(e) => handlePlayAsChange(e.target.value)}
-              disabled={creating}
-              className="qt-select"
-            >
-              <option value="">Chat as yourself</option>
-              {playAsOptions.map((opt) => (
-                <option key={opt.id} value={opt.id}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-            {!hasUserControlled && (
-              <div
-                role="note"
-                data-testid="new-chat-no-player-warning"
-                className="mt-2 rounded-lg border qt-border-warning/50 qt-bg-warning/10 p-3 qt-text-warning"
-              >
-                <p className="qt-label">You have not taken a seat at the table</p>
-                <p className="mt-1 qt-body-sm">
-                  No character is set to Play As, so you will enter as yourself, a guest with no
-                  name, no face and no history the cast can remember. For a proper roleplay, add
-                  your own character to the cast and choose it here. If you meant for the cast to
-                  carry on without you, tick &ldquo;Make this an autonomous room&rdquo; above.
-                </p>
-              </div>
-            )}
-          </div>
-        )}
-
-        {roleplayTemplates.length > 0 && (
-          <div>
-            <label htmlFor="new-chat-roleplay-template" className="mb-2 qt-label">
-              Roleplay Template
-            </label>
-            <select
-              id="new-chat-roleplay-template"
-              value={state.roleplayTemplateId ?? ''}
-              onChange={(e) => handleRoleplayTemplateChange(e.target.value)}
-              disabled={creating}
-              className="qt-select"
-            >
-              <option value="">
-                No Template{defaultRoleplayTemplateId === null ? ' (default)' : ''}
-              </option>
-              {roleplayTemplates.map((template) => (
-                <option key={template.id} value={template.id}>
-                  {template.name}
-                  {template.isBuiltIn ? ' (Built-in)' : ''}
-                  {template.id === defaultRoleplayTemplateId ? ' (default)' : ''}
-                </option>
-              ))}
-            </select>
-            <p className="qt-text-xs qt-text-muted mt-1">
-              Sets how prose, dialogue, and asides are dressed for this conversation. You may
-              change your mind later from the chat&rsquo;s own sidebar.
-            </p>
-          </div>
-        )}
-
-        <div>
-          <label className="mb-2 qt-label">
-            Image Generation Profile (Optional)
-          </label>
-          {imageProfiles.length > 0 ? (
-            <ImageProfilePicker
-              value={state.imageProfileId || null}
-              onChange={handleImageProfileChange}
-              characterId={characterIdForImage}
-              userCharacterId={userEntry?.character.id}
-            />
-          ) : (
-            <p className="qt-text-xs qt-text-muted">
-              No image profiles configured.
-            </p>
-          )}
-        </div>
-
-        {/* The Concierge — settle the chat's state before the first word is
-            spoken, so the opening greeting is generated under it. */}
-        <div>
-          <label htmlFor="new-chat-concierge" className="mb-2 qt-label">
-            <span className="flex items-center gap-1.5">
-              The Concierge
-              <Icon
-                name={conciergePresentation.icon}
-                className={`w-3.5 h-3.5 ${conciergeToneTextClass(conciergePresentation.tone)}`}
-              />
-            </span>
-          </label>
-          <select
-            id="new-chat-concierge"
-            value={state.conciergeState}
-            onChange={(e) => handleConciergeStateChange(e.target.value as ConciergeState)}
-            disabled={creating || !conciergeOnDuty}
-            className="qt-select"
-          >
-            {CONCIERGE_STATES.map((value) => (
-              <option key={value} value={value}>
-                {CONCIERGE_STATE_PRESENTATION[value].label}{value === conciergeDefaultState ? ' (default)' : ''}
-              </option>
-            ))}
-          </select>
-          {conciergeOnDuty ? (
-            <p className="qt-text-xs qt-text-muted mt-1">{conciergePresentation.detail}</p>
-          ) : (
-            <ConciergeOffDutyHint className="block qt-text-xs qt-text-muted mt-1" />
-          )}
-        </div>
-
-        <div>
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <label htmlFor="new-chat-scenario-select" className="qt-label">
-              Starting Scenario (Optional)
-            </label>
-            <button
-              type="button"
-              onClick={() => setBuilderOpen(true)}
-              disabled={creating || profiles.length === 0}
-              className="qt-button-secondary qt-button-sm inline-flex items-center gap-1.5"
-            >
-              <img
-                src={STAFF_AVATARS.host ?? '/images/avatars/host-avatar.webp'}
-                alt=""
-                className="h-4 w-4 rounded-full"
-              />
-              Ask the Host to set the scene
-            </button>
-          </div>
-          <ScenarioSelect
-            id="new-chat-scenario-select"
-            selection={scenarioSelection}
-            onChange={handleScenarioSelectionChange}
-            onBrowse={() => setBrowserOpen(true)}
-            projectScenarios={projectScenarios}
-            generalScenarios={generalScenarios}
-            groupScenarios={groupScenarios}
-            characterScenarios={singleCharacterScenarios}
-            characterDefaultScenarioId={singleLlm?.character.defaultScenarioId ?? null}
-            disabled={creating}
-          />
-          {browserOpen && (
-            <ScenarioBrowserDialog
-              isOpen={browserOpen}
-              onClose={() => setBrowserOpen(false)}
-              hierarchy={scenarioHierarchy}
-              onPick={handleScenarioSelectionChange}
-            />
-          )}
-          <label className="mb-2 flex items-center gap-2 text-xs qt-text-muted">
-            <input
-              type="checkbox"
-              checked={showArchivedScenarios}
-              onChange={(e) => setShowArchivedScenarios(e.target.checked)}
-              disabled={creating}
-              className="qt-checkbox"
-            />
-            Show archived
-          </label>
-          {showOverrideNote && characterDefaultScenario && (
-            <p className="mb-2 text-xs qt-text-muted">
-              Using the project default. Character default:{' '}
-              <button
-                type="button"
-                onClick={switchToCharacterDefault}
-                className="underline hover:no-underline qt-text-primary"
-                disabled={creating}
-              >
-                {characterDefaultScenario.title}
-              </button>{' '}
-              — click to switch.
-            </p>
-          )}
-          {selectedPreset && selectedPreset.content && (
-            <div className="rounded-lg border qt-border-default qt-bg-muted/40 px-3 py-2 text-sm qt-text-secondary whitespace-pre-wrap">
-              {selectedPreset.content}
+    <div className="new-chat-form space-y-6">
+      {/* Always shown: the connection profile and Play As (the cast picker
+          sits above the form; the project picker follows this card). */}
+      {showEssentialsCard && (
+        <div className="rounded-xl border qt-border-default qt-bg-card p-6 space-y-4">
+          {profiles.length === 0 && (
+            <div className="rounded-lg border qt-border-warning/50 qt-bg-warning/10 p-3 qt-text-warning">
+              <p className="qt-label">No connection profiles available</p>
+              <p className="mt-1 qt-body-sm">
+                <Link href={settingsGroupHref('connections')} className="underline hover:no-underline">
+                  Add an AI provider
+                </Link>{' '}
+                to start a chat.
+              </p>
             </div>
           )}
-          {selectedPreset && (
-            <p className="mb-1 mt-2 text-xs qt-text-muted">
-              Your notes here are added beneath the scenario above.
-            </p>
-          )}
-          <MarkdownLexicalEditor
-            value={state.scenario}
-            onChange={handleScenarioNotesChange}
-            disabled={creating}
-            remountKey={scenarioEditorKey}
-            namespace="NewChatForm.scenario"
-            ariaLabel={selectedPreset ? 'Additional scenario notes' : 'Starting scenario'}
-            minHeight="6rem"
-          />
-          {builderOpen && (
-            <ScenarioBuilderDialog
-              isOpen={builderOpen}
-              onClose={() => setBuilderOpen(false)}
-              cast={builderCast}
-              projectId={builderProjectId}
-              projectName={builderProjectName}
-              onUse={handleUseBuiltScene}
-              onSaved={handleBuiltSceneSaved}
-            />
-          )}
-        </div>
 
-        {outfitCharacters.length > 0 && (
-          <OutfitSelector
-            characters={outfitCharacters}
-            onSelectionsChange={handleOutfitSelectionsChange}
-            disabled={creating}
-            sourceChatId={continuationFromChatId}
-            previousOutfitSummary={previousOutfitSummary}
-            defaultModes={outfitModes}
-            projectId={selectedProjectId}
-          />
-        )}
-
-        {outfitCharacters.length > 0 && (
-          <DisguiseSelector
-            characters={outfitCharacters}
-            onSelectionsChange={handleDisguiseSelectionsChange}
-            defaultModes={disguiseModes}
-            previousDisguises={previousDisguises}
-            disabled={creating}
-            projectId={selectedProjectId}
-          />
-        )}
-
-        {!isAutonomous && (
-          <div>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={state.avatarGenerationEnabled}
-                onChange={(e) =>
-                  setOverrides((prev) => ({ ...prev, avatarGenerationEnabled: e.target.checked }))
-                }
-                className="qt-checkbox"
+          {showSingleCharacterControls && singleLlm && (
+            <div>
+              <label htmlFor="new-chat-profile" className="mb-2 qt-label">
+                Connection Profile *
+              </label>
+              <select
+                id="new-chat-profile"
+                value={singleLlm.connectionProfileId}
+                onChange={(e) => handleSingleProfileChange(e.target.value)}
                 disabled={creating}
-              />
-              <span className="qt-text-small">Auto-generate character avatars</span>
-            </label>
-            <p className="qt-text-xs qt-text-muted mt-1">
-              Generate new portraits when outfits change (uses image API)
-            </p>
-          </div>
-        )}
-      </div>
+                className="qt-select"
+              >
+                <option value="">Select a profile</option>
+                {profiles.map((profile) => (
+                  <option key={profile.id} value={profile.id}>
+                    {profile.name}
+                    {profile.modelName ? ` (${profile.modelName})` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
-      {/* Right card: Reality Injection Mode (chat) or Autonomous Room (autonomous) */}
-      {isAutonomous ? (
-        <AutonomousRoomCard
-          value={state.autonomous}
-          onChange={updateAutonomous}
-          settingsHint={autonomousSettingsHint}
-          disabled={creating}
-        />
-      ) : (
-        <div className="rounded-xl border qt-border-default qt-bg-card p-6 space-y-4">
-          <h3 className="qt-section-title">Reality Injection Mode</h3>
-          <TimestampConfigCard
-            value={state.timestampConfig}
-            onChange={handleTimestampConfigChange}
-            compact
-            disabled={creating}
-          />
+          {!isAutonomous && playAsOptions.length > 0 && (
+            <div>
+              <label htmlFor="new-chat-partner" className="mb-2 qt-label">
+                Play As (Optional)
+              </label>
+              <select
+                id="new-chat-partner"
+                value={userEntry?.character.id ?? ''}
+                onChange={(e) => handlePlayAsChange(e.target.value)}
+                disabled={creating}
+                className="qt-select"
+              >
+                <option value="">Chat as yourself</option>
+                {playAsOptions.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+              {!hasUserControlled && (
+                <div
+                  role="note"
+                  data-testid="new-chat-no-player-warning"
+                  className="mt-2 rounded-lg border qt-border-warning/50 qt-bg-warning/10 p-3 qt-text-warning"
+                >
+                  <p className="qt-label">You have not taken a seat at the table</p>
+                  <p className="mt-1 qt-body-sm">
+                    No character is set to Play As, so you will enter as yourself, a guest with no
+                    name, no face and no history the cast can remember. For a proper roleplay, add
+                    a character you play to the cast and choose it here. If you meant for the cast to
+                    carry on without you, tick &ldquo;Make this an autonomous room&rdquo; under
+                    More options below.
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
       {showProjectPicker && availableProjects.length > 0 ? (
-        <div className="md:col-span-2 rounded-lg border qt-border-default qt-bg-card/50 p-3 space-y-2">
+        <div className="rounded-lg border qt-border-default qt-bg-card/50 p-3 space-y-2">
           <label htmlFor="new-chat-project-select" className="qt-text-xs qt-text-muted">
             File this chat under a project
           </label>
@@ -859,7 +615,7 @@ export function NewChatForm({ showSingleCharacterControls = false }: NewChatForm
           </div>
         </div>
       ) : project ? (
-        <div className="md:col-span-2 rounded-lg border qt-border-default qt-bg-card/50 p-3">
+        <div className="rounded-lg border qt-border-default qt-bg-card/50 p-3">
           <div className="flex items-center gap-3">
             <div
               className="w-6 h-6 rounded flex items-center justify-center flex-shrink-0"
@@ -874,6 +630,341 @@ export function NewChatForm({ showSingleCharacterControls = false }: NewChatForm
           </div>
         </div>
       ) : null}
+
+      <div>
+        <button
+          type="button"
+          onClick={toggleMoreOptions}
+          aria-expanded={moreOptionsOpen}
+          aria-controls={MORE_OPTIONS_REGION_ID}
+          disabled={isAutonomous}
+          className="qt-button qt-button-ghost qt-button-sm inline-flex items-center gap-1.5"
+        >
+          <Icon name={moreOptionsOpen ? 'chevron-down' : 'chevron-right'} className="w-4 h-4" />
+          More options
+        </button>
+        {!moreOptionsOpen && foldedInUse.length > 0 && (
+          <p data-testid="new-chat-more-options-in-use" className="mt-1 qt-text-xs qt-text-muted">
+            Set inside: {foldedInUse.join(', ')}
+          </p>
+        )}
+      </div>
+
+      {/* The fold. `hidden` on a wrapper with no display class of its own, so
+          the grid inside cannot override it; closed, it is out of the tab
+          order and the accessibility tree but still mounted. */}
+      <div id={MORE_OPTIONS_REGION_ID} hidden={!moreOptionsOpen}>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
+          {/* Autonomous toggle (spans both columns): first in the fold */}
+          <div className="md:col-span-2 rounded-xl border qt-border-default qt-bg-card/60 p-4">
+            <label className="flex items-start gap-3 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={isAutonomous}
+                onChange={(e) => setAutonomousEnabled(e.target.checked)}
+                className="qt-checkbox mt-1"
+                disabled={creating || hasUserControlled}
+              />
+              <span>
+                <span className="font-medium qt-text">Make this an autonomous room</span>
+                <span className="block qt-text-xs qt-text-muted mt-1">
+                  Autonomous rooms run when scheduled or started manually. They have no human user, no
+                  composer, and pause for nobody.{' '}
+                  <Link href="/help/autonomous-rooms" className="underline hover:no-underline qt-text-primary">
+                    Learn more
+                  </Link>
+                  .
+                </span>
+              </span>
+            </label>
+            {hasUserControlled && !isAutonomous && (
+              <p className="mt-2 qt-text-xs qt-text-warning">
+                A character is set to Play As (user). Autonomous rooms have no user —
+                revert it to &ldquo;Chat as yourself&rdquo; to enable.
+              </p>
+            )}
+          </div>
+
+          {/* Left card: Character Customization */}
+          <div className="rounded-xl border qt-border-default qt-bg-card p-6 space-y-4">
+            <h3 className="qt-section-title">Character Customization</h3>
+
+            {showSystemPromptDropdown && singleLlm && (
+              <div>
+                <label htmlFor="new-chat-system-prompt" className="mb-2 qt-label">
+                  System Prompt
+                </label>
+                <select
+                  id="new-chat-system-prompt"
+                  value={singleLlm.selectedSystemPromptId || ''}
+                  onChange={(e) => handleSingleSystemPromptChange(e.target.value || null)}
+                  disabled={creating}
+                  className="qt-select"
+                >
+                  <option value="">Use Default</option>
+                  {singleLlm.character.systemPrompts!.map((prompt) => (
+                    <option key={prompt.id} value={prompt.id}>
+                      {prompt.name}
+                      {prompt.id === singleDefaultPromptId ? ' (Default)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {showSingleCharacterControls && singleLlm && (
+              <div>
+                <label className="mb-2 qt-label">Subprompts</label>
+                <SubpromptPicker
+                  characterId={singleLlm.character.id}
+                  characterName={singleLlm.character.name}
+                  selectedIds={singleLlm.selectedSubpromptIds ?? []}
+                  onChange={handleSingleSubpromptsChange}
+                  disabled={creating}
+                />
+              </div>
+            )}
+
+            {roleplayTemplates.length > 0 && (
+              <div>
+                <label htmlFor="new-chat-roleplay-template" className="mb-2 qt-label">
+                  Roleplay Template
+                </label>
+                <select
+                  id="new-chat-roleplay-template"
+                  value={state.roleplayTemplateId ?? ''}
+                  onChange={(e) => handleRoleplayTemplateChange(e.target.value)}
+                  disabled={creating}
+                  className="qt-select"
+                >
+                  <option value="">
+                    No Template{defaultRoleplayTemplateId === null ? ' (default)' : ''}
+                  </option>
+                  {roleplayTemplates.map((template) => (
+                    <option key={template.id} value={template.id}>
+                      {template.name}
+                      {template.isBuiltIn ? ' (Built-in)' : ''}
+                      {template.id === defaultRoleplayTemplateId ? ' (default)' : ''}
+                    </option>
+                  ))}
+                </select>
+                <p className="qt-text-xs qt-text-muted mt-1">
+                  Sets how prose, dialogue, and asides are dressed for this conversation. You may
+                  change your mind later from the chat&rsquo;s own sidebar.
+                </p>
+              </div>
+            )}
+
+            <div>
+              <label className="mb-2 qt-label">
+                Image Generation Profile (Optional)
+              </label>
+              {imageProfiles.length > 0 ? (
+                <ImageProfilePicker
+                  value={state.imageProfileId || null}
+                  onChange={handleImageProfileChange}
+                  characterId={characterIdForImage}
+                  userCharacterId={userEntry?.character.id}
+                />
+              ) : (
+                <p className="qt-text-xs qt-text-muted">
+                  No image profiles configured.
+                </p>
+              )}
+            </div>
+
+            {/* The Concierge — settle the chat's state before the first word is
+                spoken, so the opening greeting is generated under it. */}
+            <div>
+              <label htmlFor="new-chat-concierge" className="mb-2 qt-label">
+                <span className="flex items-center gap-1.5">
+                  The Concierge
+                  <Icon
+                    name={conciergePresentation.icon}
+                    className={`w-3.5 h-3.5 ${conciergeToneTextClass(conciergePresentation.tone)}`}
+                  />
+                </span>
+              </label>
+              <select
+                id="new-chat-concierge"
+                value={state.conciergeState}
+                onChange={(e) => handleConciergeStateChange(e.target.value as ConciergeState)}
+                disabled={creating || !conciergeOnDuty}
+                className="qt-select"
+              >
+                {CONCIERGE_STATES.map((value) => (
+                  <option key={value} value={value}>
+                    {CONCIERGE_STATE_PRESENTATION[value].label}{value === conciergeDefaultState ? ' (default)' : ''}
+                  </option>
+                ))}
+              </select>
+              {conciergeOnDuty ? (
+                <p className="qt-text-xs qt-text-muted mt-1">{conciergePresentation.detail}</p>
+              ) : (
+                <ConciergeOffDutyHint className="block qt-text-xs qt-text-muted mt-1" />
+              )}
+            </div>
+
+            <div>
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <label htmlFor="new-chat-scenario-select" className="qt-label">
+                  Starting Scenario (Optional)
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setBuilderOpen(true)}
+                  disabled={creating || profiles.length === 0}
+                  className="qt-button-secondary qt-button-sm inline-flex items-center gap-1.5"
+                >
+                  <img
+                    src={STAFF_AVATARS.host ?? '/images/avatars/host-avatar.webp'}
+                    alt=""
+                    className="h-4 w-4 rounded-full"
+                  />
+                  Ask the Host to set the scene
+                </button>
+              </div>
+              <ScenarioSelect
+                id="new-chat-scenario-select"
+                selection={scenarioSelection}
+                onChange={handleScenarioSelectionChange}
+                onBrowse={() => setBrowserOpen(true)}
+                projectScenarios={projectScenarios}
+                generalScenarios={generalScenarios}
+                groupScenarios={groupScenarios}
+                characterScenarios={singleCharacterScenarios}
+                characterDefaultScenarioId={singleLlm?.character.defaultScenarioId ?? null}
+                disabled={creating}
+              />
+              {browserOpen && (
+                <ScenarioBrowserDialog
+                  isOpen={browserOpen}
+                  onClose={() => setBrowserOpen(false)}
+                  hierarchy={scenarioHierarchy}
+                  onPick={handleScenarioSelectionChange}
+                />
+              )}
+              <label className="mb-2 flex items-center gap-2 text-xs qt-text-muted">
+                <input
+                  type="checkbox"
+                  checked={showArchivedScenarios}
+                  onChange={(e) => setShowArchivedScenarios(e.target.checked)}
+                  disabled={creating}
+                  className="qt-checkbox"
+                />
+                Show archived
+              </label>
+              {showOverrideNote && characterDefaultScenario && (
+                <p className="mb-2 text-xs qt-text-muted">
+                  Using the project default. Character default:{' '}
+                  <button
+                    type="button"
+                    onClick={switchToCharacterDefault}
+                    className="underline hover:no-underline qt-text-primary"
+                    disabled={creating}
+                  >
+                    {characterDefaultScenario.title}
+                  </button>{' '}
+                  — click to switch.
+                </p>
+              )}
+              {selectedPreset && selectedPreset.content && (
+                <div className="rounded-lg border qt-border-default qt-bg-muted/40 px-3 py-2 text-sm qt-text-secondary whitespace-pre-wrap">
+                  {selectedPreset.content}
+                </div>
+              )}
+              {selectedPreset && (
+                <p className="mb-1 mt-2 text-xs qt-text-muted">
+                  Your notes here are added beneath the scenario above.
+                </p>
+              )}
+              <MarkdownLexicalEditor
+                value={state.scenario}
+                onChange={handleScenarioNotesChange}
+                disabled={creating}
+                remountKey={scenarioEditorKey}
+                namespace="NewChatForm.scenario"
+                ariaLabel={selectedPreset ? 'Additional scenario notes' : 'Starting scenario'}
+                minHeight="6rem"
+              />
+              {builderOpen && (
+                <ScenarioBuilderDialog
+                  isOpen={builderOpen}
+                  onClose={() => setBuilderOpen(false)}
+                  cast={builderCast}
+                  projectId={builderProjectId}
+                  projectName={builderProjectName}
+                  onUse={handleUseBuiltScene}
+                  onSaved={handleBuiltSceneSaved}
+                />
+              )}
+            </div>
+
+            {outfitCharacters.length > 0 && (
+              <OutfitSelector
+                characters={outfitCharacters}
+                onSelectionsChange={handleOutfitSelectionsChange}
+                disabled={creating}
+                sourceChatId={continuationFromChatId}
+                previousOutfitSummary={previousOutfitSummary}
+                defaultModes={outfitModes}
+                projectId={selectedProjectId}
+              />
+            )}
+
+            {outfitCharacters.length > 0 && (
+              <DisguiseSelector
+                characters={outfitCharacters}
+                onSelectionsChange={handleDisguiseSelectionsChange}
+                defaultModes={disguiseModes}
+                previousDisguises={previousDisguises}
+                disabled={creating}
+                projectId={selectedProjectId}
+              />
+            )}
+
+            {!isAutonomous && (
+              <div>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={state.avatarGenerationEnabled}
+                    onChange={(e) =>
+                      setOverrides((prev) => ({ ...prev, avatarGenerationEnabled: e.target.checked }))
+                    }
+                    className="qt-checkbox"
+                    disabled={creating}
+                  />
+                  <span className="qt-text-small">Auto-generate character avatars</span>
+                </label>
+                <p className="qt-text-xs qt-text-muted mt-1">
+                  Generate new portraits when outfits change (uses image API)
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* Right card: Date and time (chat) or Autonomous Room (autonomous) */}
+          {isAutonomous ? (
+            <AutonomousRoomCard
+              value={state.autonomous}
+              onChange={updateAutonomous}
+              settingsHint={autonomousSettingsHint}
+              disabled={creating}
+            />
+          ) : (
+            <div className="rounded-xl border qt-border-default qt-bg-card p-6 space-y-4">
+              <h3 className="qt-section-title">Date and time</h3>
+              <TimestampConfigCard
+                value={state.timestampConfig}
+                onChange={handleTimestampConfigChange}
+                compact
+                disabled={creating}
+              />
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   )
 }

@@ -1,31 +1,28 @@
 /**
  * DeepSeek Provider Implementation for Quilltap Plugin
  *
- * Extends the shared OpenAICompatibleProvider base class from
- * @quilltap/plugin-utils to talk to DeepSeek's OpenAI-compatible
- * Chat Completions API at https://api.deepseek.com.
+ * Extends the SDK's OpenAICompatibleProvider (the lent
+ * `@quilltap/plugin-sdk/openai-compatible`) to talk to DeepSeek's
+ * OpenAI-compatible Chat Completions API at https://api.deepseek.com.
  *
- * The base class already handles message normalization, the OpenAI SDK
- * client, validateApiKey, and getAvailableModels. We override
- * sendMessage / streamMessage to:
+ * The base class owns the client, the one stream loop, sendMessage,
+ * validateApiKey and getAvailableModels. What is DeepSeek's own:
  *
- *   - Forward function tools and tool_choice on `deepseek-chat`
- *   - Forward response_format (JSON mode / JSON Schema)
- *   - Surface DeepSeek's prompt-cache hit/miss tokens via cacheUsage
- *   - Accumulate streamed tool-call fragments
+ *   - The request body: function tools and tool_choice (only when asked),
+ *     response_format (JSON mode / JSON Schema), `user_id` for per-character
+ *     KV-cache isolation, and the params DeepSeek ignores while thinking left
+ *     out of a thinking turn
+ *   - `reasoning_content` streamed as thinking, and sent back on an assistant
+ *     turn that called tools
+ *   - Prompt-cache hits read from `prompt_cache_hit_tokens`
  */
 
-import OpenAI from 'openai';
+import type { LLMMessage, LLMParams } from '@quilltap/plugin-sdk';
 import {
   OpenAICompatibleProvider,
+  type ChatCompletionUsage,
   type OpenAICompatibleProviderConfig,
-} from '@quilltap/plugin-utils/openai-compatible';
-import type {
-  LLMParams,
-  LLMResponse,
-  StreamChunk,
-  LLMMessage,
-} from './types';
+} from '@quilltap/plugin-sdk/openai-compatible';
 import { STATIC_MODELS } from './models';
 
 const DEEPSEEK_BASE_URL = 'https://api.deepseek.com';
@@ -96,16 +93,6 @@ function stripThinkingIncompatibleParams(body: Record<string, unknown>): void {
   delete body.presence_penalty;
 }
 
-type ChatMessage = OpenAI.Chat.Completions.ChatCompletionMessageParam;
-
-interface DeepSeekUsage {
-  prompt_tokens?: number;
-  completion_tokens?: number;
-  total_tokens?: number;
-  prompt_cache_hit_tokens?: number;
-  prompt_cache_miss_tokens?: number;
-}
-
 export class DeepSeekProvider extends OpenAICompatibleProvider {
   constructor(config?: Partial<OpenAICompatibleProviderConfig>) {
     super({
@@ -118,73 +105,28 @@ export class DeepSeekProvider extends OpenAICompatibleProvider {
     });
   }
 
+  /** DeepSeek streams its thinking as `reasoning_content`. */
+  protected override readonly reasoningFields = ['reasoning_content'];
+
   /**
-   * Map LLMMessages to OpenAI chat-completion format, preserving
-   * assistant tool_calls and tool-result messages so multi-turn tool
-   * loops survive a round-trip through DeepSeek.
+   * The final stream chunk always carries usage, the raw usage and a raw
+   * response with the finish reason, as this plugin's own loop did.
    */
-  private formatMessages(messages: LLMMessage[]): ChatMessage[] {
-    const out: ChatMessage[] = [];
-    for (const msg of messages) {
-      if (msg.role === 'tool') {
-        if (!msg.toolCallId) continue;
-        out.push({
-          role: 'tool',
-          tool_call_id: msg.toolCallId,
-          content: msg.content,
-        });
-        continue;
-      }
+  protected override readonly completeFinalChunk = true;
 
-      if (msg.role === 'assistant' && msg.toolCalls && msg.toolCalls.length > 0) {
-        // DeepSeek thinking-mode rule: when the assistant turn carries tool
-        // calls, `reasoning_content` from the original response MUST be sent
-        // back on this turn or the next request 400s. See
-        // https://api-docs.deepseek.com/guides/thinking_mode#tool-calls
-        const assistantMessage: Record<string, unknown> = {
-          role: 'assistant',
-          content: msg.content || null,
-          tool_calls: msg.toolCalls.map((tc) => ({
-            id: tc.id,
-            type: 'function',
-            function: {
-              name: tc.function.name,
-              arguments: tc.function.arguments,
-            },
-          })),
-        };
-        if (msg.reasoningContent) {
-          assistantMessage.reasoning_content = msg.reasoningContent;
-        }
-        // Deliberate widening: the message is built as a Record so it can carry
-        // DeepSeek's non-OpenAI `reasoning_content`, which means it no longer
-        // overlaps ChatMessage's discriminated union. Route through unknown.
-        out.push(assistantMessage as unknown as ChatMessage);
-        continue;
-      }
-
-      if (msg.role === 'system') {
-        out.push({ role: 'system', content: msg.content });
-        continue;
-      }
-
-      if (msg.role === 'assistant') {
-        out.push({ role: 'assistant', content: msg.content });
-        continue;
-      }
-
-      // user — DeepSeek does not accept attachments, so we drop them and
-      // surface the failure through attachmentResults on the response.
-      out.push({ role: 'user', content: msg.content });
-    }
-    return out;
+  /**
+   * DeepSeek thinking-mode rule: when the assistant turn carries tool calls,
+   * `reasoning_content` from the original response MUST be sent back on this
+   * turn or the next request 400s. See
+   * https://api-docs.deepseek.com/guides/thinking_mode#tool-calls
+   */
+  protected override assistantWireMessage(msg: LLMMessage, wire: Record<string, unknown>): Record<string, unknown> {
+    return msg.reasoningContent ? { ...wire, reasoning_content: msg.reasoningContent } : wire;
   }
 
   /**
    * The base class copies these off `params.profileParameters` (allow-listed;
-   * undefined, null and the empty string omit the key). DeepSeek is the one
-   * plugin that extends the base, so it inherits the mechanism rather than
-   * reaching it by composition the way Z.AI and Ollama do.
+   * undefined, null and the empty string omit the key).
    */
   protected override readonly profileParamAllowlist = DEEPSEEK_PROFILE_PARAM_ALLOWLIST;
 
@@ -199,27 +141,30 @@ export class DeepSeekProvider extends OpenAICompatibleProvider {
     return value;
   }
 
-  private extractCacheUsage(usage: DeepSeekUsage | null | undefined) {
-    const hit = usage?.prompt_cache_hit_tokens;
-    if (hit === undefined || hit <= 0) return undefined;
-    return { cacheReadInputTokens: hit, cachedTokens: hit };
+  /**
+   * DeepSeek's prompt-cache hits (`prompt_cache_hit_tokens`; its
+   * `prompt_tokens` = cache hit + cache miss). Kept as DeepSeek reports them
+   * on the LLM log through `rawProviderUsage`.
+   */
+  protected override cacheReadsFrom(usage: ChatCompletionUsage): number {
+    const hit = usage.prompt_cache_hit_tokens;
+    return typeof hit === 'number' ? hit : 0;
   }
 
-  override async sendMessage(params: LLMParams, apiKey: string): Promise<LLMResponse> {
-    this.validateApiKeyRequirement(apiKey);
-    const attachmentResults = this.collectAttachmentFailures(params);
-
-    const client = this.createClient(apiKey);
-    const messages = this.formatMessages(params.messages);
-
+  /**
+   * The request body, streaming or not. DeepSeek takes no attachments: they
+   * are left out and reported as refused in the attachment results.
+   */
+  protected override buildRequestBody(params: LLMParams, stream: boolean): Record<string, unknown> {
     const body: Record<string, unknown> = {
       model: params.model,
-      messages,
+      messages: this.wireMessages(params.messages, { sent: [], failed: [] }),
       temperature: params.temperature ?? 0.7,
       max_tokens: params.maxTokens ?? 4096,
       top_p: params.topP ?? 1,
-      stream: false,
+      stream,
     };
+    if (stream) body.stream_options = { include_usage: true };
 
     if (params.stop) body.stop = params.stop;
 
@@ -228,16 +173,7 @@ export class DeepSeekProvider extends OpenAICompatibleProvider {
       if (params.toolChoice) body.tool_choice = params.toolChoice;
     }
 
-    if (params.responseFormat) {
-      if (params.responseFormat.type === 'json_object') {
-        body.response_format = { type: 'json_object' };
-      } else if (params.responseFormat.type === 'json_schema' && params.responseFormat.jsonSchema) {
-        body.response_format = {
-          type: 'json_schema',
-          json_schema: params.responseFormat.jsonSchema,
-        };
-      }
-    }
+    this.applyResponseFormat(body, params);
 
     // DeepSeek V4+: user_id provides per-character KV-cache isolation
     // (https://api-docs.deepseek.com/quick_start/rate_limit). Quilltap
@@ -248,205 +184,12 @@ export class DeepSeekProvider extends OpenAICompatibleProvider {
 
     this.applyProfileParams(body, params);
     stripThinkingIncompatibleParams(body);
-
-    try {
-      const response = (await client.chat.completions.create(
-        body as unknown as OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming,
-        this.buildRequestOptions(params)
-      )) as OpenAI.Chat.Completions.ChatCompletion;
-
-      const choice = response.choices[0];
-      const msg = choice.message;
-      const reasoningContent = (msg as { reasoning_content?: string }).reasoning_content;
-
-      const toolCalls = (msg.tool_calls ?? [])
-        .filter((tc): tc is OpenAI.Chat.Completions.ChatCompletionMessageFunctionToolCall =>
-          (tc as { type?: string }).type === 'function' || 'function' in tc
-        )
-        .map((tc) => {
-          const rawArgs = tc.function.arguments as unknown;
-          const argsString = typeof rawArgs === 'string' ? rawArgs : JSON.stringify(rawArgs ?? {});
-          return {
-            id: tc.id,
-            type: 'function' as const,
-            function: {
-              name: tc.function.name,
-              arguments: argsString,
-            },
-          };
-        });
-
-      const cacheUsage = this.extractCacheUsage(response.usage as DeepSeekUsage | undefined);
-
-      return {
-        content: msg.content ?? '',
-        finishReason: choice.finish_reason,
-        usage: {
-          // Exclude cache-read tokens from prompt/total so cached input is not
-          // charged against budgets or cost; cacheUsage still reports them for
-          // display. (DeepSeek's prompt_tokens = cache_hit + cache_miss.)
-          promptTokens: Math.max(0, (response.usage?.prompt_tokens ?? 0) - (cacheUsage?.cacheReadInputTokens ?? 0)),
-          completionTokens: response.usage?.completion_tokens ?? 0,
-          totalTokens: Math.max(0, (response.usage?.total_tokens ?? 0) - (cacheUsage?.cacheReadInputTokens ?? 0)),
-        },
-        raw: response,
-        toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
-        attachmentResults,
-        ...(reasoningContent ? { reasoningContent } : {}),
-        ...(cacheUsage ? { cacheUsage } : {}),
-      };
-    } catch (error) {
-      this.logger.error(
-        'DeepSeek API error in sendMessage',
-        { context: 'DeepSeekProvider.sendMessage', baseUrl: this.baseUrl },
-        error instanceof Error ? error : undefined
-      );
-      throw error;
-    }
-  }
-
-  override async *streamMessage(params: LLMParams, apiKey: string): AsyncGenerator<StreamChunk> {
-    this.validateApiKeyRequirement(apiKey);
-    const attachmentResults = this.collectAttachmentFailures(params);
-
-    const client = this.createClient(apiKey);
-    const messages = this.formatMessages(params.messages);
-
-    const body: Record<string, unknown> = {
+    this.logger.debug('DeepSeek request body built', {
+      context: 'DeepSeekProvider.buildRequestBody',
       model: params.model,
-      messages,
-      temperature: params.temperature ?? 0.7,
-      max_tokens: params.maxTokens ?? 4096,
-      top_p: params.topP ?? 1,
-      stream: true,
-      stream_options: { include_usage: true },
-    };
-
-    if (params.stop) body.stop = params.stop;
-
-    if (params.tools && params.tools.length > 0) {
-      body.tools = params.tools;
-      if (params.toolChoice) body.tool_choice = params.toolChoice;
-    }
-
-    if (params.responseFormat) {
-      if (params.responseFormat.type === 'json_object') {
-        body.response_format = { type: 'json_object' };
-      } else if (params.responseFormat.type === 'json_schema' && params.responseFormat.jsonSchema) {
-        body.response_format = {
-          type: 'json_schema',
-          json_schema: params.responseFormat.jsonSchema,
-        };
-      }
-    }
-
-    // DeepSeek V4+: user_id provides per-character KV-cache isolation
-    // (https://api-docs.deepseek.com/quick_start/rate_limit). Quilltap
-    // already builds a per-character key in lib/llm/cache-key.ts.
-    if (typeof params.cacheKey === 'string' && params.cacheKey.length > 0) {
-      body.user_id = params.cacheKey;
-    }
-
-    this.applyProfileParams(body, params);
-    stripThinkingIncompatibleParams(body);
-
-    try {
-      const stream = (await client.chat.completions.create(
-        body as unknown as OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming,
-        this.buildRequestOptions(params)
-      )) as AsyncIterable<OpenAI.Chat.Completions.ChatCompletionChunk>;
-
-      const toolCallAccumulator = new Map<
-        number,
-        { id: string; name: string; arguments: string }
-      >();
-      let finishReason: string | null = null;
-      let usage: DeepSeekUsage | null = null;
-      let reasoningContent = '';
-
-      for await (const chunk of stream) {
-        const choice = chunk.choices[0];
-        if (!choice) {
-          if (chunk.usage) usage = chunk.usage as DeepSeekUsage;
-          continue;
-        }
-        const delta = choice.delta;
-
-        if (delta?.content) {
-          yield { content: delta.content, done: false };
-        }
-
-        const deltaReasoning = (delta as { reasoning_content?: string } | undefined)?.reasoning_content;
-        if (deltaReasoning) {
-          reasoningContent += deltaReasoning;
-          yield { content: '', done: false, reasoningContent };
-        }
-
-        if (delta?.tool_calls) {
-          for (const tcDelta of delta.tool_calls) {
-            const idx = tcDelta.index;
-            const existing = toolCallAccumulator.get(idx) ?? { id: '', name: '', arguments: '' };
-            if (tcDelta.id) existing.id = tcDelta.id;
-            if (tcDelta.function?.name) existing.name = tcDelta.function.name;
-            if (tcDelta.function?.arguments) existing.arguments += tcDelta.function.arguments;
-            toolCallAccumulator.set(idx, existing);
-          }
-        }
-
-        if (choice.finish_reason) finishReason = choice.finish_reason;
-        if (chunk.usage) usage = chunk.usage as DeepSeekUsage;
-      }
-
-      const toolCalls = Array.from(toolCallAccumulator.values()).map((tc) => ({
-        id: tc.id,
-        type: 'function' as const,
-        function: { name: tc.name, arguments: tc.arguments },
-      }));
-
-      const rawResponse = {
-        choices: [
-          {
-            index: 0,
-            message: {
-              role: 'assistant',
-              content: '',
-              tool_calls: toolCalls.length > 0 ? toolCalls : undefined,
-              ...(reasoningContent ? { reasoning_content: reasoningContent } : {}),
-            },
-            finish_reason: finishReason,
-          },
-        ],
-        usage,
-      };
-
-      const cacheUsage = this.extractCacheUsage(usage);
-
-      yield {
-        content: '',
-        done: true,
-        usage: {
-          // Cache-read tokens excluded from prompt/total (see sendMessage).
-          promptTokens: Math.max(0, (usage?.prompt_tokens ?? 0) - (cacheUsage?.cacheReadInputTokens ?? 0)),
-          completionTokens: usage?.completion_tokens ?? 0,
-          totalTokens: Math.max(0, (usage?.total_tokens ?? 0) - (cacheUsage?.cacheReadInputTokens ?? 0)),
-        },
-        toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
-        attachmentResults,
-        rawResponse,
-        // Keep DeepSeek's own hit/miss split (prompt_cache_hit_tokens /
-        // prompt_cache_miss_tokens) on the LLM log so cache health can be
-        // audited from the provider's numbers, not just our derived ones.
-        rawProviderUsage: (usage ?? null) as Record<string, unknown> | null,
-        ...(reasoningContent ? { reasoningContent } : {}),
-        ...(cacheUsage ? { cacheUsage } : {}),
-      };
-    } catch (error) {
-      this.logger.error(
-        'DeepSeek API error in streamMessage',
-        { context: 'DeepSeekProvider.streamMessage', baseUrl: this.baseUrl },
-        error instanceof Error ? error : undefined
-      );
-      throw error;
-    }
+      stream,
+      thinking: willRunThinkingTurn(body),
+    });
+    return body;
   }
 }

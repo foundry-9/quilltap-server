@@ -51,6 +51,7 @@ import { buildCustomToolLlmInvoker } from '@/lib/pascal/llm-consult';
 import { buildCustomToolLibrary, listCustomToolDestinations } from '@/lib/pascal/workbench';
 import { resolveBenchWardrobe } from '@/lib/pascal/bench-wardrobe';
 import { CharacterVaultUnavailableError } from '@/lib/characters/vault/layout';
+import { API } from '@/lib/api/contract';
 
 const HANDLER = 'api.v1.custom-tools';
 
@@ -356,9 +357,9 @@ async function handleAudit(req: NextRequest, ctx: RequestContext): Promise<NextR
 // ---------------------------------------------------------------------------
 
 export const GET = createContextHandler(
-  withCollectionActionDispatch({ destinations: handleDestinations }, handleLibrary)
+  withCollectionActionDispatch(API['/api/v1/custom-tools'].GET, { destinations: handleDestinations }, handleLibrary)
 );
 
 export const POST = createContextHandler(
-  withCollectionActionDispatch({ preview: handlePreview, audit: handleAudit })
+  withCollectionActionDispatch(API['/api/v1/custom-tools'].POST, { preview: handlePreview, audit: handleAudit })
 );

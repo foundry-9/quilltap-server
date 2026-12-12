@@ -26,6 +26,7 @@ import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { ResolvedInventoryItem } from '@/lib/schemas/inventory.types';
 import { loadEquippedSet } from '@/lib/inventory/equipped-set';
 import { inventoryLabel } from '@/lib/inventory/resolve';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** Which objects a phrase is drawn from. */
 export interface CarryingPhraseOptions {
@@ -75,7 +76,7 @@ export async function loadCarryingPhrase(
       chatId: chat.id,
       characterId,
       context: 'inventory',
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return null;
   }

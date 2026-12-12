@@ -12,80 +12,48 @@ const {
   resolveCharacter,
   resolveCharactersByAlias,
   readVaultAliases,
+  matchByName,
   resolveChat,
-  resolveProject,
+  decodeText,
+  cliCore,
+  printDefaultInstanceHint,
+  loadDbKey,
 } = require('./db-helpers');
-const { getLockStatus, acquireWriteLock, releaseWriteLock, HEARTBEAT_FRESH_MS } = require('./lock-helpers');
-const { decodeText } = require('./text-codec');
+const { getLockStatus, acquireWriteLock, releaseWriteLock } = require('./lock-helpers');
+const { LONG_TIMEOUT_MS } = require('./cli/server-client');
+const { out, result, makePage, listBounds, pageOf } = require('./cli/output');
+const { CliError, CliUsageError } = require('./cli/errors');
 
-// Tables grouped by domain for `db schema` (with-no-arg) overview, and for
-// DB-routing when a verb names a specific table. Keep this list short — it's
-// a cheat-sheet, not an exhaustive catalogue.
-const DB_DOMAINS = {
-  main: {
-    'Characters & memory': ['characters', 'wardrobe_items', 'character_plugin_data', 'memories'],
-    'Chats & messages': ['chats', 'chat_messages', 'chat_settings', 'chat_documents', 'terminal_sessions'],
-    'Projects & files': ['projects', 'files', 'folders'],
-    'Connections & templates': ['connection_profiles', 'prompt_templates', 'roleplay_templates'],
-    'System': ['background_jobs', 'migrations_state', 'instance_settings', 'users'],
-  },
-  logs: {
-    'LLM logs': ['llm_logs'],
-    'Log entries': ['log_entries'],
-  },
-  mount: {
-    'Document mount index': [
-      'doc_mount_points', 'doc_mount_folders', 'doc_mount_files',
-      'doc_mount_documents', 'doc_mount_chunks', 'doc_mount_blobs',
-      'doc_mount_file_links', 'project_doc_mount_links',
-    ],
-  },
-};
-
-// Lookup: table name → which DB it lives in
-const TABLE_DB = (() => {
-  const m = {};
-  for (const [db, groups] of Object.entries(DB_DOMAINS)) {
-    for (const tables of Object.values(groups)) {
-      for (const t of tables) m[t] = db;
-    }
-  }
-  return m;
-})();
-
+// The schema reference, as a link that resolves outside a source checkout.
 // GitHub heading anchors: lowercase, spaces → dashes, most punctuation dropped.
 // Underscores are preserved, so `### chat_messages` → `#chat_messages`.
+const DDL_URL = 'https://github.com/foundry-9/quilltap-server/blob/main/docs/developer/DDL.md';
+
 function ddlAnchor(tableName) {
-  return `docs/developer/DDL.md#${tableName.toLowerCase()}`;
+  return `${DDL_URL}#${tableName.toLowerCase()}`;
 }
 
-// ---------- arg parsing ----------
+// ---------- the server ----------
 
-function parseSubArgs(args) {
-  const flags = {};
-  const positional = [];
-  let i = 0;
-  while (i < args.length) {
-    const a = args[i];
-    if (a.startsWith('--')) {
-      const eq = a.indexOf('=');
-      if (eq !== -1) {
-        flags[a.slice(2, eq)] = a.slice(eq + 1);
-      } else {
-        const next = args[i + 1];
-        if (next !== undefined && !next.startsWith('--')) {
-          flags[a.slice(2)] = next;
-          i++;
-        } else {
-          flags[a.slice(2)] = true;
-        }
-      }
-    } else {
-      positional.push(a);
-    }
-    i++;
-  }
-  return { flags, positional };
+/**
+ * The running server's client for a verb that calls it (lib/cli/server-client.js
+ * through the dispatcher's `ctx.server`): found from --server-url,
+ * QUILLTAP_URL, --port or the instance's lock, and checked against that lock.
+ * `need` is 'always' for a form that cannot run without it. `ctx.cli` is the
+ * dispatcher's context.
+ */
+function serverFor(ctx, need = null) {
+  return ctx.cli.server(need ? { need } : {});
+}
+
+/** SQL LIMIT for a list bound: -1 (no limit) under --all. */
+function sqlLimit(limit) {
+  return limit === null ? -1 : limit;
+}
+
+/** A list result whose total is known. */
+function listResult(data, rows, { limit, offset, total }) {
+  return result(data, { page: makePage({ limit, offset, returned: rows.length, total }) });
 }
 
 function asInt(v, dflt) {
@@ -100,16 +68,17 @@ function asBool(v) {
 
 // ---------- output ----------
 
-function printTable(rows) {
-  if (!rows || rows.length === 0) {
-    console.log('(no results)');
-    return;
-  }
-  console.table(rows);
+/** A line of the text result (through the sink). */
+function say(...parts) {
+  out().line(...parts);
 }
 
-function printJson(data) {
-  process.stdout.write(JSON.stringify(data, null, 2) + '\n');
+function printTable(rows) {
+  if (!rows || rows.length === 0) {
+    say('(no results)');
+    return;
+  }
+  out().table(rows);
 }
 
 function truncate(s, n) {
@@ -120,23 +89,23 @@ function truncate(s, n) {
 }
 
 function printRecord(label, row) {
-  console.log(`── ${label} ──`);
+  say(`── ${label} ──`);
   for (const [k, v] of Object.entries(row)) {
     if (v == null) continue;
     if (typeof v === 'string' && v.length > 80) {
-      console.log(`  ${k}:`);
-      for (const line of v.split('\n')) console.log(`    ${line}`);
+      say(`  ${k}:`);
+      for (const line of v.split('\n')) say(`    ${line}`);
     } else {
-      console.log(`  ${k}: ${v}`);
+      say(`  ${k}: ${v}`);
     }
   }
 }
 
 // ---------- verb: schema ----------
 
-function cmdSchema(args, ctx) {
-  const { flags, positional } = parseSubArgs(args);
-  const json = asBool(flags.json);
+function cmdSchema(input, ctx) {
+  const { flags, args: positional } = input;
+  const json = out().json;
 
   if (flags.grep) {
     return schemaGrep(String(flags.grep), { json, ctx });
@@ -149,8 +118,29 @@ function cmdSchema(args, ctx) {
   return schemaForTable(table, { json, ctx });
 }
 
+const DB_ORDER = ['main', 'logs', 'mount'];
+
 function getAllTables(db) {
   return db.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all().map(r => r.name);
+}
+
+/**
+ * Each database's tables, from `sqlite_master`, sorted, `sqlite_*` left out.
+ * A database that cannot be opened is absent from the answer.
+ */
+function listTables(ctx) {
+  const openers = { main: ctx.openMain, logs: ctx.openLogs, mount: ctx.openMounts };
+  const out = {};
+  for (const which of DB_ORDER) {
+    let db;
+    try { db = openers[which](); } catch { continue; }
+    try {
+      out[which] = getAllTables(db).filter(t => !t.startsWith('sqlite_'));
+    } finally {
+      try { db.close(); } catch {}
+    }
+  }
+  return out;
 }
 
 function getTableInfo(db, table) {
@@ -165,20 +155,10 @@ function getIndexes(db, table) {
   return db.prepare(`PRAGMA index_list("${table.replace(/"/g, '""')}")`).all();
 }
 
-function openDbForTable(ctx, table) {
-  const which = TABLE_DB[table] || 'main';
-  if (which === 'logs') return { db: ctx.openLogs(), which };
-  if (which === 'mount') return { db: ctx.openMounts(), which };
-  return { db: ctx.openMain(), which };
-}
-
 function schemaForTable(table, { json, ctx }) {
-  // Try main first, fall back to other DBs if not found
-  const order = (TABLE_DB[table] === 'logs') ? ['logs', 'main', 'mount']
-    : (TABLE_DB[table] === 'mount') ? ['mount', 'main', 'logs']
-    : ['main', 'logs', 'mount'];
-
-  for (const which of order) {
+  // Main, then the LLM logs, then the mount index: the first that holds the
+  // table answers. A database that cannot be opened is skipped.
+  for (const which of DB_ORDER) {
     const opener = which === 'logs' ? ctx.openLogs : which === 'mount' ? ctx.openMounts : ctx.openMain;
     let db;
     try { db = opener(); } catch { continue; }
@@ -189,14 +169,12 @@ function schemaForTable(table, { json, ctx }) {
       const fks = getForeignKeys(db, table);
       const idxs = getIndexes(db, table);
 
-      if (json) {
-        printJson({ database: which, table, columns: cols, foreignKeys: fks, indexes: idxs });
-        return;
-      }
+      const data = { database: which, table, columns: cols, foreignKeys: fks, indexes: idxs };
+      if (json) return data;
 
-      console.log(`Table: ${table}  (database: ${which})`);
-      console.log('');
-      console.log('Columns:');
+      say(`Table: ${table}  (database: ${which})`);
+      say('');
+      say('Columns:');
       const rows = cols.map(c => ({
         name: c.name,
         type: c.type,
@@ -204,64 +182,40 @@ function schemaForTable(table, { json, ctx }) {
         default: c.dflt_value === null ? '' : c.dflt_value,
         pk: c.pk ? `pk${c.pk > 1 ? '(' + c.pk + ')' : ''}` : '',
       }));
-      console.table(rows);
+      out().table(rows);
       if (fks.length) {
-        console.log('Foreign keys:');
-        console.table(fks.map(f => ({ from: f.from, to: `${f.table}.${f.to}`, onDelete: f.on_delete, onUpdate: f.on_update })));
+        say('Foreign keys:');
+        out().table(fks.map(f => ({ from: f.from, to: `${f.table}.${f.to}`, onDelete: f.on_delete, onUpdate: f.on_update })));
       }
       if (idxs.length) {
-        console.log('Indexes:');
+        say('Indexes:');
         for (const idx of idxs) {
           const cols = db.prepare(`PRAGMA index_info("${idx.name.replace(/"/g, '""')}")`).all().map(c => c.name).join(', ');
-          console.log(`  ${idx.unique ? 'UNIQUE ' : ''}${idx.name} (${cols})`);
+          say(`  ${idx.unique ? 'UNIQUE ' : ''}${idx.name} (${cols})`);
         }
       }
-      console.log('');
-      console.log(`→ ${ddlAnchor(table)}`);
-      return;
+      say('');
+      say(`Schema reference: ${ddlAnchor(table)}`);
+      return data;
     } finally {
       try { db.close(); } catch {}
     }
   }
-  throw new Error(`Table '${table}' not found in any database.`);
+  throw new CliError('NOT_FOUND', `Table '${table}' not found in any database.`);
 }
 
 function schemaOverview({ json, ctx }) {
-  const out = {};
-  for (const [which, opener] of [['main', ctx.openMain], ['logs', ctx.openLogs], ['mount', ctx.openMounts]]) {
-    let db;
-    try { db = opener(); } catch { continue; }
-    try {
-      out[which] = getAllTables(db);
-    } finally {
-      try { db.close(); } catch {}
-    }
-  }
+  const databases = listTables(ctx);
+  const data = { databases };
+  if (json) return data;
 
-  if (json) {
-    printJson({ databases: out, domains: DB_DOMAINS });
-    return;
+  for (const [which, tables] of Object.entries(databases)) {
+    say(`── ${which} database (${tables.length} tables) ──`);
+    for (const t of tables) say(`  ${t}`);
+    say('');
   }
-
-  for (const [whichDb, groups] of Object.entries(DB_DOMAINS)) {
-    if (!out[whichDb]) continue;
-    const present = new Set(out[whichDb]);
-    console.log(`── ${whichDb} database (${out[whichDb].length} tables) ──`);
-    for (const [groupName, tables] of Object.entries(groups)) {
-      const hits = tables.filter(t => present.has(t));
-      if (hits.length === 0) continue;
-      console.log(`  ${groupName}:`);
-      for (const t of hits) console.log(`    ${t}`);
-    }
-    const grouped = new Set(Object.values(groups).flat());
-    const ungrouped = out[whichDb].filter(t => !grouped.has(t) && !t.startsWith('sqlite_'));
-    if (ungrouped.length) {
-      console.log('  Other:');
-      for (const t of ungrouped) console.log(`    ${t}`);
-    }
-    console.log('');
-  }
-  console.log("Use `quilltap db schema <table>` for column details, or `quilltap db schema --grep <text>` to search.");
+  say("Use `quilltap db schema <table>` for column details, or `quilltap db schema --grep <text>` to search.");
+  return data;
 }
 
 function schemaGrep(needle, { json, ctx }) {
@@ -290,38 +244,41 @@ function schemaGrep(needle, { json, ctx }) {
     }
   }
 
-  if (json) { printJson({ query: needle, matches }); return; }
+  const data = { query: needle, matches };
+  if (json) return data;
 
   if (matches.length === 0) {
-    console.log(`No tables or columns matching '${needle}'.`);
-    return;
+    say(`No tables or columns matching '${needle}'.`);
+    return data;
   }
   for (const m of matches) {
     const flag = m.tableMatch ? '*' : ' ';
-    console.log(`${flag} ${m.database}: ${m.table}`);
-    for (const c of m.columns) console.log(`      .${c}`);
+    say(`${flag} ${m.database}: ${m.table}`);
+    for (const c of m.columns) say(`      .${c}`);
   }
-  console.log('');
-  console.log('(* = table name matched; columns shown are matched columns, or all columns if the whole table matched)');
+  say('');
+  say('(* = table name matched; columns shown are matched columns, or all columns if the whole table matched)');
+  return data;
 }
 
 // ---------- verb: find ----------
 
-function cmdFind(args, ctx) {
-  const [kind, ...rest] = args;
-  if (!kind) throw new Error('Usage: quilltap db find <character|chat|project> [query]');
-  const { flags, positional } = parseSubArgs(rest);
-  const json = asBool(flags.json);
-  const limit = asInt(flags.limit, 50);
-  const query = positional.join(' ');
+function cmdFind(input, ctx) {
+  const { flags, args: positional } = input;
+  const [kind, ...words] = positional;
+  if (!kind) throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap db find <character|chat|project> [query]');
+  const json = out().json;
+  const bounds = listBounds(flags);
+  const query = words.join(' ');
 
-  if (kind === 'character') return findCharacters(query, { json, limit, ctx });
-  if (kind === 'chat') return findChats(query, { json, limit, ctx });
-  if (kind === 'project') return findProjects(query, { json, limit, ctx });
-  throw new Error(`Unknown find kind: ${kind}. Try character|chat|project.`);
+  if (kind === 'character') return findCharacters(query, { json, bounds, ctx });
+  if (kind === 'chat') return findChats(query, { json, bounds, ctx });
+  if (kind === 'project') return findProjects(query, { json, bounds, ctx });
+  throw new CliUsageError('BAD_VALUE', `Unknown find kind: ${kind}. Try character|chat|project.`);
 }
 
-function findCharacters(query, { json, limit, ctx }) {
+function findCharacters(query, { json, bounds, ctx }) {
+  const { limit, offset } = bounds;
   // Aliases live in each character's vault `properties.json` post-4.6, not on
   // the `characters` row, so name matching comes from the main DB and alias
   // matching/display comes from the mount-index DB.
@@ -336,25 +293,28 @@ function findCharacters(query, { json, limit, ctx }) {
     const SELECT_COLS =
       'SELECT id, name, npc, isFavorite, controlledBy, characterDocumentMountPointId AS mp FROM characters';
     let rows;
+    let page;
     if (!query) {
-      rows = db.prepare(`${SELECT_COLS} ORDER BY name LIMIT ?`).all(limit);
+      rows = db.prepare(`${SELECT_COLS} ORDER BY name LIMIT ? OFFSET ?`).all(sqlLimit(limit), offset);
+      const total = db.prepare('SELECT count(*) AS n FROM characters').get().n;
+      page = makePage({ limit, offset, returned: rows.length, total });
     } else if (UUID_RE.test(query)) {
-      rows = db.prepare(`${SELECT_COLS} WHERE id = ?`).all(query);
+      ({ rows, page } = pageOf(db.prepare(`${SELECT_COLS} WHERE id = ?`).all(query), bounds));
     } else {
-      const byName = db
-        .prepare(`${SELECT_COLS} WHERE LOWER(name) LIKE LOWER(?) ORDER BY name`)
-        .all(`%${query}%`);
+      // Names are compared under the server's fold in JavaScript: SQLite's
+      // LOWER() folds ASCII only, so "élodie" missed "Élodie" (#561).
+      const byName = matchByName(db.prepare(`${SELECT_COLS} ORDER BY name`).all(), 'name', query).partial;
       const seen = new Set(byName.map((r) => r.id));
-      rows = [...byName];
+      const all = [...byName];
       // Fold in alias matches from the vault, then re-fetch their rows so the
       // output columns stay uniform.
       for (const m of resolveCharactersByAlias(db, mounts, query)) {
         if (seen.has(m.id)) continue;
         seen.add(m.id);
         const r = db.prepare(`${SELECT_COLS} WHERE id = ?`).get(m.id);
-        if (r) rows.push(r);
+        if (r) all.push(r);
       }
-      rows = rows.slice(0, limit);
+      ({ rows, page } = pageOf(all, bounds));
     }
 
     // Attach vault-sourced aliases for display and drop the internal mount id.
@@ -363,91 +323,70 @@ function findCharacters(query, { json, limit, ctx }) {
       aliases: readVaultAliases(mounts, mp),
     }));
 
-    if (json) return printJson(enriched);
-    printTable(
-      enriched.map((r) => ({
-        ...r,
-        aliases: r.aliases.length ? r.aliases.join(', ') : '',
-      })),
-    );
+    if (!json) {
+      printTable(
+        enriched.map((r) => ({
+          ...r,
+          aliases: r.aliases.length ? r.aliases.join(', ') : '',
+        })),
+      );
+    }
+    return result(enriched, { page });
   } finally {
     if (mounts) { try { mounts.close(); } catch {} }
     db.close();
   }
 }
 
-function findChats(query, { json, limit, ctx }) {
+/**
+ * One kind of `find` over a single table: everything (newest or by name), one
+ * id, or the rows of `listed` whose `field` contains the query under the
+ * server's name fold (SQLite's LOWER() folds ASCII only, #561), a page at a
+ * time.
+ */
+function findInTable(db, { json, bounds, query, all, byId, listed, field, count }) {
+  const { limit, offset } = bounds;
+  let rows;
+  let page;
+  if (!query) {
+    rows = db.prepare(`${all} LIMIT ? OFFSET ?`).all(sqlLimit(limit), offset);
+    page = makePage({ limit, offset, returned: rows.length, total: db.prepare(count).get().n });
+  } else if (UUID_RE.test(query)) {
+    ({ rows, page } = pageOf(db.prepare(byId).all(query), bounds));
+  } else {
+    ({ rows, page } = pageOf(matchByName(db.prepare(listed).all(), field, query).partial, bounds));
+  }
+  if (!json) printTable(rows);
+  return result(rows, { page });
+}
+
+function findChats(query, { json, bounds, ctx }) {
   const db = ctx.openMain();
   try {
-    let rows;
-    if (!query) {
-      rows = db.prepare('SELECT id, title, chatType, messageCount, lastMessageAt FROM chats ORDER BY lastMessageAt DESC LIMIT ?').all(limit);
-    } else if (UUID_RE.test(query)) {
-      rows = db.prepare('SELECT id, title, chatType, projectId, messageCount, lastMessageAt FROM chats WHERE id = ?').all(query);
-    } else {
-      rows = db.prepare(
-        'SELECT id, title, chatType, projectId, messageCount, lastMessageAt FROM chats WHERE LOWER(title) LIKE LOWER(?) ORDER BY lastMessageAt DESC LIMIT ?'
-      ).all(`%${query}%`, limit);
-    }
-    if (json) return printJson(rows);
-    printTable(rows);
+    return findInTable(db, {
+      json, bounds, query,
+      all: 'SELECT id, title, chatType, messageCount, lastMessageAt FROM chats ORDER BY lastMessageAt DESC',
+      byId: 'SELECT id, title, chatType, projectId, messageCount, lastMessageAt FROM chats WHERE id = ?',
+      listed: 'SELECT id, title, chatType, projectId, messageCount, lastMessageAt FROM chats ORDER BY lastMessageAt DESC',
+      field: 'title',
+      count: 'SELECT count(*) AS n FROM chats',
+    });
   } finally {
     db.close();
   }
 }
 
-function findProjects(query, { json, limit, ctx }) {
+function findProjects(query, { json, bounds, ctx }) {
   const db = ctx.openMain();
   try {
-    let rows;
-    if (!query) {
-      rows = db.prepare('SELECT id, name, createdAt FROM projects ORDER BY name LIMIT ?').all(limit);
-    } else if (UUID_RE.test(query)) {
-      rows = db.prepare('SELECT id, name, description, createdAt FROM projects WHERE id = ?').all(query);
-    } else {
-      rows = db.prepare(
-        'SELECT id, name, createdAt FROM projects WHERE LOWER(name) LIKE LOWER(?) ORDER BY name LIMIT ?'
-      ).all(`%${query}%`, limit);
-    }
-    if (json) return printJson(rows);
-    printTable(rows);
-  } finally {
-    db.close();
-  }
-}
-
-// ---------- verb: chats ----------
-
-function cmdChats(args, ctx) {
-  const { flags } = parseSubArgs(args);
-  const json = asBool(flags.json);
-  const limit = asInt(flags.limit, 50);
-
-  const db = ctx.openMain();
-  try {
-    let rows;
-    if (flags.character) {
-      const c = resolveCharacter(db, String(flags.character), ctx.openMounts);
-      rows = db.prepare(
-        "SELECT id, title, chatType, messageCount, lastMessageAt, projectId " +
-        "FROM chats WHERE participants LIKE ? ORDER BY lastMessageAt DESC LIMIT ?"
-      ).all(`%${c.id}%`, limit);
-      if (!json) console.log(`Chats for character: ${c.name} (${c.id})`);
-    } else if (flags.project) {
-      const p = resolveProject(db, String(flags.project));
-      rows = db.prepare(
-        "SELECT id, title, chatType, messageCount, lastMessageAt " +
-        "FROM chats WHERE projectId = ? ORDER BY lastMessageAt DESC LIMIT ?"
-      ).all(p.id, limit);
-      if (!json) console.log(`Chats for project: ${p.name} (${p.id})`);
-    } else {
-      rows = db.prepare(
-        "SELECT id, title, chatType, messageCount, lastMessageAt, projectId " +
-        "FROM chats ORDER BY lastMessageAt DESC LIMIT ?"
-      ).all(limit);
-    }
-    if (json) return printJson(rows);
-    printTable(rows);
+    return findInTable(db, {
+      json, bounds, query,
+      all: 'SELECT id, name, createdAt FROM projects ORDER BY name',
+      byId: 'SELECT id, name, description, createdAt FROM projects WHERE id = ?',
+      listed: 'SELECT id, name, createdAt FROM projects ORDER BY name',
+      field: 'name',
+      count: 'SELECT count(*) AS n FROM projects',
+    });
   } finally {
     db.close();
   }
@@ -455,12 +394,13 @@ function cmdChats(args, ctx) {
 
 // ---------- verb: messages ----------
 
-function cmdMessages(args, ctx) {
-  const { flags } = parseSubArgs(args);
-  const json = asBool(flags.json);
+function cmdMessages(input, ctx) {
+  const { flags } = input;
+  const json = out().json;
   const last = asInt(flags.last, 20);
-  const full = asBool(flags.full);
-  if (!flags.chat) throw new Error('Usage: quilltap db messages --chat <id|title> [--last N] [--full] [--from <participant>] [--type <type>]');
+  if (!flags.chat) {
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap db messages --chat <id|title> [--last N] [--full] [--from <participant>] [--type <type>]');
+  }
 
   const db = ctx.openMain();
   try {
@@ -479,23 +419,26 @@ function cmdMessages(args, ctx) {
     params.push(last);
     const rows = db.prepare(sql).all(...params).reverse(); // oldest first
 
-    // `content` may be a brotli BLOB (see lib/text-codec.js). Decode before
+    // `content` may be a brotli BLOB (see decodeText in lib/db-helpers.js). Decode before
     // anything prints or JSON-serializes it — a raw BLOB prints as binary and
     // JSON.stringify turns it into a byte array.
     for (const r of rows) r.content = decodeText(r.content);
 
-    if (json) return printJson({ chat, total: totalRow.n, returned: rows.length, messages: rows });
+    const data = { chat, total: totalRow.n, returned: rows.length, messages: rows };
+    if (json) return data;
 
-    console.log(`Chat: ${chat.title} (${chat.id}) — showing ${rows.length} of ${totalRow.n} matching messages`);
+    say(`Chat: ${chat.title} (${chat.id}) — showing ${rows.length} of ${totalRow.n} matching messages`);
+    // The table cuts each cell at 120 characters; the global --full lifts it.
     const summary = rows.map(r => ({
       createdAt: r.createdAt,
       id: r.id,
       role: r.role,
       type: r.type,
       from: r.systemSender || r.participantId || '',
-      content: full ? r.content : truncate(r.content, 120),
+      content: r.content,
     }));
     printTable(summary);
+    return data;
   } finally {
     db.close();
   }
@@ -503,18 +446,26 @@ function cmdMessages(args, ctx) {
 
 // ---------- verb: logs ----------
 
-function cmdLogs(args, ctx) {
-  const { flags } = parseSubArgs(args);
-  const json = asBool(flags.json);
-  const limit = asInt(flags.limit, 50);
+function cmdLogs(input, ctx) {
+  const { flags } = input;
+  const json = out().json;
+  // `--tail N` is the most recent N logs: N is that mode's limit, and --limit
+  // and --all do not apply to it (as --limit did not before).
+  const tailMode = !flags.message && !flags.chat && !flags.character && Boolean(flags.tail);
+  const bounds = tailMode
+    ? { limit: asInt(flags.tail, 20), offset: flags.offset !== undefined ? Number(flags.offset) : 0 }
+    : listBounds(flags);
+  const { limit, offset } = bounds;
 
   const logsDb = ctx.openLogs();
   try {
-    let rows;
+    let where;
+    let param;
+    let cols;
     if (flags.message) {
-      rows = logsDb.prepare(
-        'SELECT id, createdAt, type, provider, modelName, chatId, characterId, durationMs FROM llm_logs WHERE messageId = ? ORDER BY createdAt DESC LIMIT ?'
-      ).all(String(flags.message), limit);
+      where = 'messageId = ?';
+      param = String(flags.message);
+      cols = 'id, createdAt, type, provider, modelName, chatId, characterId, durationMs';
     } else if (flags.chat) {
       // need to resolve chat from main DB if a name was given
       let chatId = String(flags.chat);
@@ -526,26 +477,30 @@ function cmdLogs(args, ctx) {
           main.close();
         }
       }
-      rows = logsDb.prepare(
-        'SELECT id, createdAt, type, provider, modelName, messageId, characterId, durationMs FROM llm_logs WHERE chatId = ? ORDER BY createdAt DESC LIMIT ?'
-      ).all(chatId, limit);
+      where = 'chatId = ?';
+      param = chatId;
+      cols = 'id, createdAt, type, provider, modelName, messageId, characterId, durationMs';
     } else if (flags.character) {
       const main = ctx.openMain();
       let c;
       try { c = resolveCharacter(main, String(flags.character), ctx.openMounts); } finally { main.close(); }
-      rows = logsDb.prepare(
-        'SELECT id, createdAt, type, provider, modelName, chatId, messageId, durationMs FROM llm_logs WHERE characterId = ? ORDER BY createdAt DESC LIMIT ?'
-      ).all(c.id, limit);
-    } else if (flags.tail) {
-      const n = asInt(flags.tail, 20);
-      rows = logsDb.prepare(
-        'SELECT id, createdAt, type, provider, modelName, chatId, messageId, characterId, durationMs FROM llm_logs ORDER BY createdAt DESC LIMIT ?'
-      ).all(n);
+      where = 'characterId = ?';
+      param = c.id;
+      cols = 'id, createdAt, type, provider, modelName, chatId, messageId, durationMs';
+    } else if (tailMode) {
+      where = null;
+      cols = 'id, createdAt, type, provider, modelName, chatId, messageId, characterId, durationMs';
     } else {
-      throw new Error('Usage: quilltap db logs (--chat <id|title> | --message <id> | --character <id|name> | --tail N) [--limit N]');
+      throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap db logs (--chat <id|title> | --message <id> | --character <id|name> | --tail N) [--limit N]');
     }
-    if (json) return printJson(rows);
-    printTable(rows);
+    const whereSql = where ? `WHERE ${where}` : '';
+    const params = where ? [param] : [];
+    const rows = logsDb.prepare(
+      `SELECT ${cols} FROM llm_logs ${whereSql} ORDER BY createdAt DESC LIMIT ? OFFSET ?`
+    ).all(...params, sqlLimit(limit), offset);
+    const total = logsDb.prepare(`SELECT count(*) AS n FROM llm_logs ${whereSql}`).get(...params).n;
+    if (!json) printTable(rows);
+    return listResult(rows, rows, { limit, offset, total });
   } finally {
     logsDb.close();
   }
@@ -553,25 +508,26 @@ function cmdLogs(args, ctx) {
 
 // ---------- verb: message (single record) ----------
 
-function cmdMessage(args, ctx) {
-  const { flags, positional } = parseSubArgs(args);
+function cmdMessage(input, ctx) {
+  const { flags, args: positional } = input;
   const id = positional[0];
-  if (!id) throw new Error('Usage: quilltap db message <id> [--json] [--rendered]');
-  const json = asBool(flags.json);
+  if (!id) throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap db message <id> [--rendered]');
+  const json = out().json;
   const rendered = asBool(flags.rendered);
 
   const db = ctx.openMain();
   try {
     const row = db.prepare('SELECT * FROM chat_messages WHERE id = ?').get(id);
-    if (!row) throw new Error(`No chat_message with id ${id}`);
+    if (!row) throw new CliError('NOT_FOUND', `No chat_message with id ${id}`);
 
-    // The four large text columns may be brotli BLOBs (see lib/text-codec.js).
-    // Decode before anything prints or JSON-serializes them.
-    for (const col of ['content', 'opaqueContent', 'description', 'context']) {
+    // The three large text columns may be brotli BLOBs (see decodeText in lib/db-helpers.js).
+    // Decode before anything prints or JSON-serializes them. (`context` held
+    // only the retired context-summary rows, which 4.17 deleted.)
+    for (const col of ['content', 'opaqueContent', 'description']) {
       if (col in row) row[col] = decodeText(row[col]);
     }
 
-    if (json) return printJson(row);
+    if (json) return row;
 
     printRecord(`Message ${row.id}`, {
       chatId: row.chatId,
@@ -584,14 +540,15 @@ function cmdMessage(args, ctx) {
       modelName: row.modelName,
       tokenCount: row.tokenCount,
     });
-    console.log('');
-    console.log('── Content ──');
-    console.log(row.content || '(empty)');
+    say('');
+    say('── Content ──');
+    say(row.content || '(empty)');
     if (rendered && row.renderedHtml) {
-      console.log('');
-      console.log('── Rendered HTML ──');
-      console.log(row.renderedHtml);
+      say('');
+      say('── Rendered HTML ──');
+      say(row.renderedHtml);
     }
+    return row;
   } finally {
     db.close();
   }
@@ -599,25 +556,25 @@ function cmdMessage(args, ctx) {
 
 // ---------- verb: log (single record) ----------
 
-function cmdLog(args, ctx) {
-  const { flags, positional } = parseSubArgs(args);
+function cmdLog(input, ctx) {
+  const { flags, args: positional } = input;
   const id = positional[0];
-  if (!id) throw new Error('Usage: quilltap db log <id> [--json] [--field request|response|both]');
-  const json = asBool(flags.json);
+  if (!id) throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap db log <id> [--field request|response|both]');
+  const json = out().json;
   const field = flags.field || 'both';
 
   const db = ctx.openLogs();
   try {
     const row = db.prepare('SELECT * FROM llm_logs WHERE id = ?').get(id);
-    if (!row) throw new Error(`No llm_log with id ${id}`);
+    if (!row) throw new CliError('NOT_FOUND', `No llm_log with id ${id}`);
 
-    // request/response may be brotli BLOBs (see lib/text-codec.js). Decode
+    // request/response may be brotli BLOBs (see decodeText in lib/db-helpers.js). Decode
     // before anything reads, prints or JSON-serializes them — a raw BLOB
     // would print as binary and JSON.stringify as a byte array.
     row.request = decodeText(row.request);
     row.response = decodeText(row.response);
 
-    if (json) return printJson(row);
+    if (json) return row;
 
     let finishReason = null;
     try {
@@ -639,15 +596,16 @@ function cmdLog(args, ctx) {
       cacheUsage: row.cacheUsage,
     });
     if (field === 'request' || field === 'both') {
-      console.log('');
-      console.log('── Request ──');
-      console.log(row.request);
+      say('');
+      say('── Request ──');
+      say(row.request);
     }
     if (field === 'response' || field === 'both') {
-      console.log('');
-      console.log('── Response ──');
-      console.log(row.response);
+      say('');
+      say('── Response ──');
+      say(row.response);
     }
+    return row;
   } finally {
     db.close();
   }
@@ -655,15 +613,20 @@ function cmdLog(args, ctx) {
 
 // ---------- verb: memories ----------
 
-function cmdMemories(args, ctx) {
-  const { flags } = parseSubArgs(args);
-  const json = asBool(flags.json);
-  const limit = asInt(flags.limit, 50);
-  if (!flags.character) throw new Error('Usage: quilltap db memories --character <id|name> [--about <id|name>] [--source AUTO|MANUAL|CONSOLIDATED] [--tier hot|cold] [--limit N]');
+function cmdMemories(input, ctx) {
+  const { flags } = input;
+  const json = out().json;
+  if (!flags.character) {
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap db memories --character <id|name> [--about <id|name>] [--source AUTO|MANUAL|CONSOLIDATED] [--tier hot|cold] [--limit N]');
+  }
   const tier = flags.tier === undefined ? null : String(flags.tier).toLowerCase();
   if (tier !== null && tier !== 'hot' && tier !== 'cold') {
-    throw new Error(`--tier must be hot or cold (got '${flags.tier === true ? '' : flags.tier}')`);
+    throw new CliUsageError('BAD_VALUE', `--tier must be hot or cold (got '${flags.tier === true ? '' : flags.tier}')`);
   }
+  const { limit, offset } = listBounds(flags);
+  // The fuller tool for the same rows (spec 4.17 CLI surface, §5.7): one line
+  // on stderr, nothing under --quiet.
+  out().note(`Hint: "quilltap memories ls --character ${flags.character}" lists memories with more filters and sorts.`);
 
   const db = ctx.openMain();
   try {
@@ -694,14 +657,16 @@ function cmdMemories(args, ctx) {
       SELECT id, createdAt, source, ${tierSelect}, importance, reinforcementCount,
              aboutCharacterId, chatId, summary
       FROM memories WHERE ${conditions.join(' AND ')}
-      ORDER BY createdAt DESC LIMIT ?
-    `).all(...params, limit);
+      ORDER BY createdAt DESC LIMIT ? OFFSET ?
+    `).all(...params, sqlLimit(limit), offset);
 
     const totalRow = db.prepare(`SELECT count(*) AS n FROM memories WHERE ${conditions.join(' AND ')}`).get(...params);
 
-    if (json) return printJson({ holder, total: totalRow.n, returned: rows.length, memories: rows });
+    const data = { holder, total: totalRow.n, returned: rows.length, memories: rows };
+    const res = listResult(data, rows, { limit, offset, total: totalRow.n });
+    if (json) return res;
 
-    console.log(`Memories held by ${holder.name} (${holder.id})${tier ? ` [${tier}]` : ''} — ${rows.length} of ${totalRow.n}`);
+    say(`Memories held by ${holder.name} (${holder.id})${tier ? ` [${tier}]` : ''} — ${rows.length} of ${totalRow.n}`);
     printTable(rows.map(r => ({
       createdAt: r.createdAt,
       id: r.id,
@@ -712,6 +677,7 @@ function cmdMemories(args, ctx) {
       about: r.aboutCharacterId === holder.id ? 'self' : (r.aboutCharacterId || ''),
       summary: truncate(r.summary, 100),
     })));
+    return res;
   } finally {
     db.close();
   }
@@ -959,28 +925,11 @@ function inspectCharacterVault(row, mounts) {
   return status;
 }
 
-async function cmdCharacters(args, ctx) {
-  const { flags, positional } = parseSubArgs(args);
-  const sub = positional[0] || 'status';
-  switch (sub) {
-    case 'status':
-      return cmdCharactersStatus(flags, ctx);
-    case 'archives':
-      return cmdCharactersArchives(flags, ctx);
-    case 'archive':
-      return cmdCharactersArchiveVerb('archive', positional[1], flags, ctx);
-    case 'rehydrate':
-      return cmdCharactersArchiveVerb('rehydrate', positional[1], flags, ctx);
-    case 'export':
-      return cmdCharactersExport(positional[1], flags, ctx);
-    default:
-      throw new Error(`Unknown characters subcommand: ${sub}. Try: status, archives, archive, rehydrate, export`);
-  }
-}
-
 function cmdCharactersStatus(flags, ctx) {
-  const json = asBool(flags.json);
-  const limit = asInt(flags.limit, 0);
+  const json = out().json;
+  // The bound pages the characters listed, after --diverged / --blocked; the
+  // summary counts every character scanned.
+  const bounds = listBounds(flags);
   const onlyDiverged = asBool(flags.diverged);
   const onlyBlocked = asBool(flags.blocked);
   const idQuery = flags.id ? String(flags.id) : null;
@@ -1012,10 +961,6 @@ function cmdCharactersStatus(flags, ctx) {
       params.push(c.id);
     } else {
       sql += ' ORDER BY name';
-      if (limit > 0) {
-        sql += ' LIMIT ?';
-        params.push(limit);
-      }
     }
     const rows = main.prepare(sql).all(...params);
 
@@ -1030,15 +975,14 @@ function cmdCharactersStatus(flags, ctx) {
       return true;
     });
 
-    if (json) {
-      const summary = {
-        totalScanned: all.length,
-        returned: filtered.length,
-        counts: summarizeCharacterStatuses(all),
-        characters: filtered,
-      };
-      return printJson(summary);
-    }
+    const { rows: shown, page } = pageOf(filtered, bounds);
+    const res = result({
+      totalScanned: all.length,
+      returned: shown.length,
+      counts: summarizeCharacterStatuses(all),
+      characters: shown,
+    }, { page });
+    if (json) return res;
 
     const summary = summarizeCharacterStatuses(all);
     let headline = `Scanned ${all.length} character${all.length === 1 ? '' : 's'}: ` +
@@ -1046,14 +990,14 @@ function cmdCharactersStatus(flags, ctx) {
       `${summary.noVault} with no vault, ${summary.empty} empty`;
     if (summary.physIncomplete > 0) headline += `, ${summary.physIncomplete} with incomplete physical files`;
     headline += '.';
-    console.log(headline);
-    console.log('');
+    say(headline);
+    say('');
     // The readPropertiesFromDocumentStore flag and the DB side of the
     // prompts/scenarios counts only exist before the 4.6 cutover. Post-cutover
     // (the normal case now) the vault is canonical, so drop the dead `flag`
     // column and show vault-only counts instead of misleading `vault/db`.
     const anyPreCutover = all.some(s => s.preCutover);
-    printTable(filtered.map(s => {
+    printTable(shown.map(s => {
       const missing = s.vault === 'missing';
       const row = { id: s.id.slice(0, 8), name: truncate(s.name, 28) };
       if (anyPreCutover) row.flag = s.flag == null ? '-' : s.flag;
@@ -1068,10 +1012,11 @@ function cmdCharactersStatus(flags, ctx) {
       return row;
     }));
 
-    if (filtered.length > 0 && filtered.some(s => s.diverged.length > 0)) {
-      console.log('');
-      console.log('Run with --json to see the full diverged-field list per character.');
+    if (shown.length > 0 && shown.some(s => s.diverged.length > 0)) {
+      say('');
+      say('Run with --json to see the full diverged-field list per character.');
     }
+    return res;
   } finally {
     try { mounts.close(); } catch {}
     try { main.close(); } catch {}
@@ -1094,22 +1039,23 @@ function summarizeCharacterStatuses(all) {
 
 // ---------- characters: archive shelf ----------
 
-const ARCHIVE_MAGIC = Buffer.from('QTAPARC1', 'ascii');
-const ARCHIVE_INTERNAL_PASSPHRASE = '__quilltap_no_passphrase__';
-
 /**
  * List archived characters and the ARCHIVE bundle files on the shelf,
  * including loose bundles (files rows no character points at — the survivors
  * of a "keep archived bundles" wipe). Read-only.
  */
 function cmdCharactersArchives(flags, ctx) {
-  const json = asBool(flags.json);
+  const json = out().json;
   const main = ctx.openMain();
   try {
     const cols = new Set(main.prepare('PRAGMA table_info(characters)').all().map(r => r.name));
     if (!cols.has('archivedAt')) {
-      console.log('This database predates character archiving (no archivedAt column).');
-      return;
+      // An empty shelf, said in words in text mode and as a warning beside the
+      // (empty) data under --json.
+      const message = 'This database predates character archiving (no archivedAt column).';
+      if (json) out().warn('NO_ARCHIVING', message, { text: false });
+      else say(message);
+      return { archivedCharacters: [], bundles: [], looseBundles: [] };
     }
     const archived = main.prepare(
       'SELECT id, name, archivedAt, archiveFileId FROM characters WHERE archivedAt IS NOT NULL ORDER BY archivedAt DESC'
@@ -1121,17 +1067,16 @@ function cmdCharactersArchives(flags, ctx) {
     const referenced = new Set(archived.map(c => c.archiveFileId).filter(Boolean));
     const looseBundles = bundles.filter(b => !referenced.has(b.id));
 
-    if (json) {
-      return printJson({ archivedCharacters: archived, bundles, looseBundles });
-    }
+    const data = { archivedCharacters: archived, bundles, looseBundles };
+    if (json) return data;
 
     if (archived.length === 0 && bundles.length === 0) {
-      console.log('The archive shelf stands empty — no archived characters, no bundles.');
-      return;
+      say('The archive shelf stands empty — no archived characters, no bundles.');
+      return data;
     }
 
     if (archived.length > 0) {
-      console.log(`Archived characters (${archived.length}):`);
+      say(`Archived characters (${archived.length}):`);
       printTable(archived.map(c => ({
         id: c.id.slice(0, 8),
         name: truncate(c.name, 28),
@@ -1140,8 +1085,8 @@ function cmdCharactersArchives(flags, ctx) {
       })));
     }
     if (bundles.length > 0) {
-      console.log('');
-      console.log(`Archive bundles (${bundles.length}${looseBundles.length > 0 ? `, ${looseBundles.length} loose` : ''}):`);
+      say('');
+      say(`Archive bundles (${bundles.length}${looseBundles.length > 0 ? `, ${looseBundles.length} loose` : ''}):`);
       printTable(bundles.map(b => ({
         id: b.id.slice(0, 8),
         file: truncate(b.originalFilename, 44),
@@ -1150,6 +1095,7 @@ function cmdCharactersArchives(flags, ctx) {
         state: referenced.has(b.id) ? 'held by character' : 'loose (importable only)',
       })));
     }
+    return data;
   } finally {
     try { main.close(); } catch {}
   }
@@ -1160,82 +1106,86 @@ function cmdCharactersArchives(flags, ctx) {
  * archive pipeline (export, encryption, prune) and the passphrase cache live
  * in the server process — the CLI cannot run them against the raw database —
  * so the server must be up, and it is the server that holds the instance
- * lock. `--write` is still required as the explicit opt-in to a write.
+ * lock. Both are guarded writes (spec §5.5): the character is found offline
+ * and the command says what would happen; the dispatcher's guard
+ * (`confirmWrite`) then decides whether the server is asked.
  */
 async function cmdCharactersArchiveVerb(verb, query, flags, ctx) {
   if (!query) {
-    throw new Error(`Usage: characters ${verb} <name|id> --write [--port N]`);
+    throw new CliUsageError('MISSING_ARGUMENT', `Usage: characters ${verb} <name|id> --write`);
   }
-  if (!asBool(flags.write)) {
-    throw new Error(`characters ${verb} changes data; add --write to proceed.`);
-  }
-  const port = asInt(flags.port, 3000);
 
   const main = ctx.openMain();
   let character;
+  let archivedAt = null;
   try {
     character = resolveCharacter(main, String(query), ctx.openMounts);
+    const cols = new Set(main.prepare('PRAGMA table_info(characters)').all().map(r => r.name));
+    if (cols.has('archivedAt')) {
+      const row = main.prepare('SELECT archivedAt FROM characters WHERE id = ?').get(character.id);
+      archivedAt = (row && row.archivedAt) || null;
+    }
   } finally {
     try { main.close(); } catch {}
   }
 
-  const url = `http://localhost:${port}/api/v1/characters/${encodeURIComponent(character.id)}?action=${verb}`;
-  let res;
-  try {
-    res = await fetch(url, { method: 'POST' });
-  } catch (err) {
-    throw new Error(
-      `Could not reach the Quilltap server at http://localhost:${port}: ${err.message}\n` +
-      `The ${verb} operation runs inside the server (it needs the export pipeline and the ` +
-      'unlocked passphrase), so start the server first.'
-    );
-  }
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(body.error || `${verb} failed with HTTP ${res.status}`);
-  }
+  const preview = {
+    action: verb,
+    character: { id: character.id, name: character.name, archivedAt },
+  };
+  if (!flags.write) say(verb === 'archive'
+    ? `Would archive ${character.name} (${character.id}): the running server packs the character into an archive bundle.${archivedAt ? ` (They were archived at ${archivedAt}; the server decides what a second archive does.)` : ''}`
+    : `Would rehydrate ${character.name} (${character.id}) from their archive bundle.${archivedAt ? '' : ' (They are not archived; the server decides what that does.)'}`);
+  if (!(await ctx.cli.confirmWrite(preview))) return ctx.cli.dryRun(preview);
 
-  if (asBool(flags.json)) return printJson(body);
+  const client = await serverFor(ctx);
+  const body = await client.request('POST', `/api/v1/characters/${encodeURIComponent(character.id)}?action=${verb}`, {
+    why: `The ${verb} operation runs inside the server (it needs the export pipeline and the ` +
+      'unlocked passphrase), so start the server first.',
+    action: verb,
+    prefix: `${verb} failed`,
+    timeoutMs: LONG_TIMEOUT_MS,
+  }) || {};
+
+  // The server's warnings are warnings here too (stderr in text mode).
+  if (verb !== 'archive') {
+    for (const w of body.warnings || []) out().warn('SERVER_WARNING', String(w), { text: `warning: ${w}` });
+  }
+  if (out().json) return body;
   if (verb === 'archive') {
-    console.log(
+    say(
       body.pruneComplete === false
         ? `${character.name} is archived, but the prune did not finish — run the same command again to complete it.`
         : `${character.name} rests in the archive. Bundle file: ${body.archiveFileId || '(none)'}.`
     );
   } else {
     const r = body.restored;
-    console.log(
+    say(
       r
         ? `${character.name} is awake again — ${r.memories} memories, ${r.documents} documents, ${r.blobs} blobs restored.`
         : `${character.name} is awake again.`
     );
     if (body.archiveBundleFileId) {
-      console.log(`The archive bundle stays in the file library (file ${body.archiveBundleFileId}); delete it there if you no longer want the spare copy.`);
+      say(`The archive bundle stays in the file library (file ${body.archiveBundleFileId}); delete it there if you no longer want the spare copy.`);
     }
-    for (const w of body.warnings || []) console.log(`warning: ${w}`);
   }
+  return body;
 }
 
-/** Parse + decrypt a QTAPARC1 bundle. Returns null on a wrong passphrase. */
+/**
+ * Parse + decrypt a QTAPARC1 bundle with the server's own `decryptArchive`
+ * (`lib/characters/archive-format.ts`, through the core bundle). Returns null
+ * on a wrong passphrase; a damaged or unreadable bundle throws the core's
+ * `ArchiveFormatError` or `ArchiveIntegrityError`.
+ */
 function tryDecryptArchiveBundle(data, passphrase) {
-  const crypto = require('crypto');
-  const headerLength = data.readUInt32BE(ARCHIVE_MAGIC.length);
-  const bodyStart = ARCHIVE_MAGIC.length + 4 + headerLength;
-  if (headerLength <= 0 || data.length < bodyStart + 16) {
-    throw new Error('Archive bundle is truncated (bad header or missing auth tag).');
+  const { decryptArchive, ArchivePassphraseMismatchError } = cliCore();
+  try {
+    return decryptArchive(data, passphrase);
+  } catch (err) {
+    if (err instanceof ArchivePassphraseMismatchError) return null;
+    throw err;
   }
-  const header = JSON.parse(data.subarray(ARCHIVE_MAGIC.length + 4, bodyStart).toString('utf8'));
-  const salt = Buffer.from(header.salt, 'hex');
-  const iv = Buffer.from(header.iv, 'hex');
-  const key = crypto.pbkdf2Sync(passphrase, new Uint8Array(salt), header.kdfIterations, 32, header.kdfDigest);
-  const keyHash = crypto.createHash('sha256').update(new Uint8Array(key)).digest('hex');
-  if (keyHash !== header.keyHash) return null;
-
-  const ciphertext = data.subarray(bodyStart, data.length - 16);
-  const authTag = data.subarray(data.length - 16);
-  const decipher = crypto.createDecipheriv(header.algorithm, new Uint8Array(key), new Uint8Array(iv));
-  decipher.setAuthTag(new Uint8Array(authTag));
-  return Buffer.concat([decipher.update(new Uint8Array(ciphertext)), decipher.final()]);
 }
 
 /**
@@ -1249,7 +1199,7 @@ function tryDecryptArchiveBundle(data, passphrase) {
  */
 async function cmdCharactersExport(query, flags, ctx) {
   if (!query) {
-    throw new Error('Usage: characters export <name|id> [--out <path>] [--port N]');
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: characters export <name|id> [--out <path>] [--port N]');
   }
 
   const main = ctx.openMain();
@@ -1287,11 +1237,12 @@ async function cmdCharactersExport(query, flags, ctx) {
     }
     const data = fs.readFileSync(bundlePath);
 
-    if (!data.subarray(0, ARCHIVE_MAGIC.length).equals(ARCHIVE_MAGIC)) {
+    const { isEncryptedArchive, INTERNAL_PASSPHRASE } = cliCore();
+    if (!isEncryptedArchive(data)) {
       // Pre-encryption plaintext bundle — pass it through untouched.
       plaintext = data;
     } else {
-      plaintext = tryDecryptArchiveBundle(data, ARCHIVE_INTERNAL_PASSPHRASE);
+      plaintext = tryDecryptArchiveBundle(data, INTERNAL_PASSPHRASE);
       if (plaintext === null && process.env.QUILLTAP_DB_PASSPHRASE) {
         plaintext = tryDecryptArchiveBundle(data, process.env.QUILLTAP_DB_PASSPHRASE);
       }
@@ -1309,39 +1260,32 @@ async function cmdCharactersExport(query, flags, ctx) {
     }
   } else {
     // Live character: the export pipeline lives in the server.
-    const port = asInt(flags.port, 3000);
-    const url = `http://localhost:${port}/api/v1/system/tools?action=export`;
-    let res;
-    try {
-      res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          type: 'characters',
-          scope: 'selected',
-          selectedIds: [character.id],
-          includeMemories: true,
-        }),
-      });
-    } catch (err) {
-      throw new Error(
-        `Could not reach the Quilltap server at http://localhost:${port}: ${err.message}\n` +
-        'Exporting a live character runs the server\'s export pipeline, so start the server first. ' +
-        '(Archived characters export offline from their bundle.)'
-      );
-    }
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      throw new Error(body.error || `Export failed with HTTP ${res.status}`);
-    }
-    plaintext = Buffer.from(await res.arrayBuffer());
+    // Live character: the export pipeline lives in the server, which this
+    // form needs ('optional' covers the archived form, which does not).
+    const client = await serverFor(ctx, 'always');
+    plaintext = await client.request('POST', '/api/v1/system/tools?action=export', {
+      body: {
+        type: 'characters',
+        scope: 'selected',
+        selectedIds: [character.id],
+        includeMemories: true,
+      },
+      as: 'buffer',
+      why: 'Exporting a live character runs the server\'s export pipeline, so start the server first. ' +
+        '(Archived characters export offline from their bundle.)',
+      prefix: 'Export failed',
+      timeoutMs: LONG_TIMEOUT_MS,
+    });
   }
 
   fs.writeFileSync(outPath, plaintext);
-  console.log(`Wrote ${plaintext.length} bytes to ${outPath}`);
-  if (archiveFile) {
-    console.log('This is the decrypted archive bundle — a plaintext .qtap. Guard it accordingly.');
+  if (!out().json) {
+    say(`Wrote ${plaintext.length} bytes to ${outPath}`);
+    if (archiveFile) {
+      say('This is the decrypted archive bundle — a plaintext .qtap. Guard it accordingly.');
+    }
   }
+  return { character: { id: character.id, name: character.name }, path: outPath, bytes: plaintext.length, source: archiveFile ? 'archive' : 'server' };
 }
 
 // ---------- verb: optimize ----------
@@ -1373,9 +1317,9 @@ function fileSize(filePath) {
   }
 }
 
-function cmdOptimize(args, ctx) {
-  const { flags, positional } = parseSubArgs(args);
-  const json = asBool(flags.json);
+async function cmdOptimize(input, ctx) {
+  const { args: positional } = input;
+  const json = out().json;
 
   // Resolve target list
   let targets;
@@ -1385,20 +1329,38 @@ function cmdOptimize(args, ctx) {
     targets = positional.map(p => {
       if (!OPTIMIZE_TARGETS[p]) {
         const allowed = Object.keys(OPTIMIZE_TARGETS).join(' | ');
-        throw new Error(`Unknown optimize target '${p}'. Allowed: ${allowed} | all`);
+        throw new CliUsageError('BAD_VALUE', `Unknown optimize target '${p}'. Allowed: ${allowed} | all`);
       }
       return p;
     });
   }
 
-  // VACUUM rewrites each database file, so optimize is a writer: it claims the
-  // instance lock for the whole run (a server starting mid-VACUUM then refuses
-  // to open), refusing while a live instance holds it, and releases it after,
-  // as `maintenance run` does. Checking the lock without taking it left a
-  // window in which a server could start beside the VACUUM.
+  // VACUUM rewrites each database file, so optimize is destructive (§5.5):
+  // without --write it lists what it would rewrite and asks the guard.
+  const preview = {
+    targets: targets.map((key) => {
+      const target = OPTIMIZE_TARGETS[key];
+      const dbPath = path.join(ctx.dataDir, target.filename);
+      const exists = fs.existsSync(dbPath);
+      return { target: target.label, path: dbPath, exists, sizeBytes: exists ? fileSize(dbPath) : null };
+    }),
+  };
+  if (!json && !input.flags.write) {
+    say('Would VACUUM, ANALYZE and PRAGMA optimize:');
+    for (const t of preview.targets) {
+      say(`  ${t.target.padEnd(13)} ${t.exists ? formatBytes(t.sizeBytes) : '(not found; skipped)'}  ${t.path}`);
+    }
+  }
+  if (!(await ctx.cli.confirmWrite(preview))) return ctx.cli.dryRun(preview);
+
+  // With --write it claims the instance lock for the whole run (a server
+  // starting mid-VACUUM then refuses to open), refusing while a live instance
+  // holds it, and releases it after, as `maintenance run` does. Checking the
+  // lock without taking it left a window in which a server could start beside
+  // the VACUUM.
   acquireWriteLock(ctx.dataDir);
   try {
-    optimizeTargets(targets, ctx, json);
+    return optimizeTargets(targets, ctx, json);
   } finally {
     releaseWriteLock(ctx.dataDir);
   }
@@ -1410,44 +1372,58 @@ function optimizeTargets(targets, ctx, json) {
     const target = OPTIMIZE_TARGETS[key];
     const dbPath = path.join(ctx.dataDir, target.filename);
     if (!fs.existsSync(dbPath)) {
-      if (!json) console.log(`Skipping ${target.label}: ${dbPath} not found.`);
+      if (!json) say(`Skipping ${target.label}: ${dbPath} not found.`);
       results.push({ target: target.label, skipped: true, reason: 'not found' });
       continue;
     }
-    const result = optimizeOneDb(key, dbPath, ctx);
+    const result = optimizeOneDb(key, dbPath, ctx, json);
     results.push(result);
   }
 
-  if (json) {
-    printJson({ results });
-    return;
+  if (!json) {
+    // Final summary
+    const totalSaved = results
+      .filter(r => !r.skipped && r.sizeBefore != null && r.sizeAfter != null)
+      .reduce((acc, r) => acc + (r.sizeBefore - r.sizeAfter), 0);
+    if (totalSaved > 0) {
+      say('');
+      say(`Total reclaimed: ${formatBytes(totalSaved)}`);
+    }
   }
 
-  // Final summary
-  const totalSaved = results
-    .filter(r => !r.skipped && r.sizeBefore != null && r.sizeAfter != null)
-    .reduce((acc, r) => acc + (r.sizeBefore - r.sizeAfter), 0);
-  if (totalSaved > 0) {
-    console.log('');
-    console.log(`Total reclaimed: ${formatBytes(totalSaved)}`);
+  const failedCount = results.filter(r => r.ok === false).length;
+  if (failedCount > 0) {
+    // A target that could not be opened, or whose step failed, fails the run
+    // (exit 1) so a script can tell, as `db backup` does; the rest were still
+    // optimized, and the whole report is the error's details (#564).
+    throw new CliError('ERROR', `${failedCount} of ${results.length} database${results.length === 1 ? '' : 's'} could not be optimized`, { details: { results } });
   }
+  return { results };
 }
 
-function optimizeOneDb(key, dbPath, ctx) {
+/** A line of the text result, or nothing under --json: the envelope is all stdout carries (#493). */
+function progressPrinter(json) {
+  return json ? () => {} : say;
+}
+
+function optimizeOneDb(key, dbPath, ctx, json = false) {
   const target = OPTIMIZE_TARGETS[key];
   const opener = key === 'main' ? openMainDb : key === 'llm-logs' ? openLlmLogsDb : openMountIndexDb;
+  const say = progressPrinter(json);
 
-  console.log('');
-  console.log(`── ${target.label}  (${dbPath}) ──`);
+  say('');
+  say(`── ${target.label}  (${dbPath}) ──`);
   const sizeBefore = fileSize(dbPath);
-  console.log(`  size before: ${formatBytes(sizeBefore)}`);
+  say(`  size before: ${formatBytes(sizeBefore)}`);
 
   let db;
   try {
     db = opener(ctx.dataDir, ctx.pepper, { readonly: false });
   } catch (err) {
-    console.log(`  open failed: ${err.message}`);
-    return { target: target.label, skipped: true, reason: err.message };
+    say(`  open failed: ${err.message}`);
+    // An open that fails is a failed target, not a skip: only a database the
+    // instance never had is skipped (#564).
+    return { target: target.label, skipped: false, ok: false, step: 'open', error: err.message };
   }
 
   const steps = [];
@@ -1458,12 +1434,12 @@ function optimizeOneDb(key, dbPath, ctx) {
       info = fn() || '';
     } catch (err) {
       const elapsed = Date.now() - t0;
-      console.log(`  ${name}: FAILED after ${formatDuration(elapsed)} — ${err.message}`);
+      say(`  ${name}: FAILED after ${formatDuration(elapsed)} — ${err.message}`);
       steps.push({ name, ok: false, ms: elapsed, error: err.message });
       throw err;
     }
     const elapsed = Date.now() - t0;
-    console.log(`  ${name}: ${formatDuration(elapsed)}${info ? ` (${info})` : ''}`);
+    say(`  ${name}: ${formatDuration(elapsed)}${info ? ` (${info})` : ''}`);
     steps.push({ name, ok: true, ms: elapsed });
   }
 
@@ -1473,7 +1449,12 @@ function optimizeOneDb(key, dbPath, ctx) {
     runStep('PRAGMA optimize', () => { db.pragma('optimize'); });
   } catch {
     try { db.close(); } catch {}
-    return { target: target.label, skipped: false, sizeBefore, sizeAfter: fileSize(dbPath), steps };
+    const failedStep = steps.find(st => !st.ok);
+    return {
+      target: target.label, skipped: false, ok: false,
+      step: failedStep.name, error: failedStep.error,
+      sizeBefore, sizeAfter: fileSize(dbPath), steps,
+    };
   } finally {
     try { db.close(); } catch {}
   }
@@ -1485,7 +1466,7 @@ function optimizeOneDb(key, dbPath, ctx) {
     : delta > 0
       ? `reclaimed ${formatBytes(delta)}`
       : `grew by ${formatBytes(-delta)}`;
-  console.log(`  size after:  ${formatBytes(sizeAfter)}  (${deltaStr})`);
+  say(`  size after:  ${formatBytes(sizeAfter)}  (${deltaStr})`);
   return { target: target.label, skipped: false, sizeBefore, sizeAfter, steps };
 }
 
@@ -1508,16 +1489,16 @@ function resolveBackupTargets(positional) {
   return positional.map(p => {
     if (!BACKUP_TARGETS[p]) {
       const allowed = Object.keys(BACKUP_TARGETS).join(' | ');
-      throw new Error(`Unknown backup target '${p}'. Allowed: ${allowed} | all`);
+      throw new CliUsageError('BAD_VALUE', `Unknown backup target '${p}'. Allowed: ${allowed} | all`);
     }
     return p;
   });
 }
 
-async function cmdBackup(args, ctx) {
-  const { flags, positional } = parseSubArgs(args);
-  const json = asBool(flags.json);
-  const out = typeof flags.out === 'string' ? flags.out : '';
+async function cmdBackup(input, ctx) {
+  const { flags, args: positional } = input;
+  const json = out().json;
+  const outDir = typeof flags.out === 'string' ? flags.out : '';
 
   const targets = resolveBackupTargets(positional);
 
@@ -1526,17 +1507,17 @@ async function cmdBackup(args, ctx) {
   const lockStatus = getLockStatus(ctx.dataDir);
   if (!json && (lockStatus.state === 'active' || lockStatus.state === 'suspect')) {
     const pidPart = lockStatus.lock && lockStatus.lock.pid ? ` (PID ${lockStatus.lock.pid})` : '';
-    console.log(`Live instance detected${pidPart} — taking online snapshot.`);
+    say(`Live instance detected${pidPart} — taking online snapshot.`);
   }
 
   // Resolve destination directory. Default: <dataDir>/backups/<ISO-timestamp>/
-  const destDir = out
-    ? (out.startsWith('~') ? path.join(require('os').homedir(), out.slice(1)) : out)
+  const destDir = outDir
+    ? (outDir.startsWith('~') ? path.join(require('os').homedir(), outDir.slice(1)) : outDir)
     : path.join(ctx.dataDir, 'backups', isoTimestampForDir());
   fs.mkdirSync(destDir, { recursive: true });
 
   if (!json) {
-    console.log(`Destination: ${destDir}`);
+    say(`Destination: ${destDir}`);
   }
 
   const results = [];
@@ -1544,45 +1525,44 @@ async function cmdBackup(args, ctx) {
     const target = BACKUP_TARGETS[key];
     const sourcePath = path.join(ctx.dataDir, target.filename);
     if (!fs.existsSync(sourcePath)) {
-      if (!json) console.log(`Skipping ${target.label}: ${sourcePath} not found.`);
+      if (!json) say(`Skipping ${target.label}: ${sourcePath} not found.`);
       results.push({ target: target.label, source: sourcePath, skipped: true, ok: false, reason: 'not found' });
       continue;
     }
-    const result = await backupOneDb(key, sourcePath, destDir, ctx);
+    const result = await backupOneDb(key, sourcePath, destDir, ctx, json);
     results.push(result);
   }
 
   const okCount = results.filter(r => r.ok).length;
   const totalBytes = results.filter(r => r.ok && r.destSize != null).reduce((acc, r) => acc + r.destSize, 0);
 
-  if (json) {
-    printJson({ destDir, results, summary: { ok: okCount, total: results.length, totalBytes } });
-    return;
+  const data = { destDir, results, summary: { ok: okCount, total: results.length, totalBytes } };
+  if (!json) {
+    say('');
+    say(`Snapshot complete: ${okCount}/${results.length} target${results.length === 1 ? '' : 's'} (${formatBytes(totalBytes)} written).`);
   }
-
-  console.log('');
-  console.log(`Snapshot complete: ${okCount}/${results.length} target${results.length === 1 ? '' : 's'} (${formatBytes(totalBytes)} written).`);
 
   if (okCount !== results.length) {
-    // Surface failure via non-zero exit so scripts can pick it up.
-    const err = new Error('one or more snapshots failed');
-    err.silent = true;
-    throw err;
+    // A failed (or skipped) snapshot fails the run (exit 1), so a script can
+    // tell; the report is the error's details.
+    throw new CliError('ERROR', `${results.length - okCount} of ${results.length} snapshots failed`, { details: data });
   }
+  return data;
 }
 
-async function backupOneDb(key, sourcePath, destDir, ctx) {
+async function backupOneDb(key, sourcePath, destDir, ctx, json = false) {
   const target = BACKUP_TARGETS[key];
+  const say = progressPrinter(json);
   const opener = key === 'main' ? openMainDb : key === 'llm-logs' ? openLlmLogsDb : openMountIndexDb;
   const destPath = path.join(destDir, target.filename);
 
-  console.log('');
-  console.log(`── ${target.label}  (${sourcePath}) ──`);
+  say('');
+  say(`── ${target.label}  (${sourcePath}) ──`);
   const sourceSize = fileSize(sourcePath);
-  console.log(`  source size: ${formatBytes(sourceSize)}`);
+  say(`  source size: ${formatBytes(sourceSize)}`);
 
   if (fs.existsSync(destPath)) {
-    console.log(`  refusing: destination ${destPath} already exists`);
+    say(`  refusing: destination ${destPath} already exists`);
     return { target: target.label, source: sourcePath, sourceSize, dest: destPath, ok: false, error: 'destination exists' };
   }
 
@@ -1593,7 +1573,7 @@ async function backupOneDb(key, sourcePath, destDir, ctx) {
   try {
     src = opener(ctx.dataDir, ctx.pepper, { readonly: false });
   } catch (err) {
-    console.log(`  open failed: ${err.message}`);
+    say(`  open failed: ${err.message}`);
     return { target: target.label, source: sourcePath, sourceSize, dest: destPath, ok: false, error: err.message };
   }
 
@@ -1615,34 +1595,38 @@ async function backupOneDb(key, sourcePath, destDir, ctx) {
     if (inTxn) { try { src.exec('ROLLBACK'); } catch {} }
     try { src.close(); } catch {}
     try { if (fs.existsSync(destPath)) fs.unlinkSync(destPath); } catch {}
-    console.log(`  backup failed: ${err.message}`);
+    say(`  backup failed: ${err.message}`);
     return { target: target.label, source: sourcePath, sourceSize, dest: destPath, ok: false, error: err.message, durationMs: Date.now() - t0 };
   } finally {
     try { src.close(); } catch {}
   }
   const durationMs = Date.now() - t0;
   const destSize = fileSize(destPath);
-  console.log(`  dest: ${destPath}`);
-  console.log(`  dest size:   ${formatBytes(destSize)}  (${formatDuration(durationMs)})`);
+  say(`  dest: ${destPath}`);
+  say(`  dest size:   ${formatBytes(destSize)}  (${formatDuration(durationMs)})`);
 
   // Post-flight: open the snapshot with the same key and run quick_check.
   let verifyDb;
   try {
-    verifyDb = openEncryptedDb(destPath, ctx.pepper, { readonly: true, friendlyName: `snapshot of ${target.label}` });
+    verifyDb = openEncryptedDb(destPath, ctx.pepper, {
+      readonly: true,
+      friendlyName: `snapshot of ${target.label}`,
+      connection: key === 'main' ? 'main' : key === 'llm-logs' ? 'llm-logs' : 'mount-index',
+    });
   } catch (err) {
-    console.log(`  verify failed: ${err.message}`);
+    say(`  verify failed: ${err.message}`);
     return { target: target.label, source: sourcePath, sourceSize, dest: destPath, destSize, durationMs, ok: false, error: `verify open failed: ${err.message}` };
   }
   try {
     const rows = verifyDb.pragma('quick_check');
     const result = rows && rows[0] ? (rows[0].integrity_check || rows[0].quick_check || Object.values(rows[0])[0]) : 'unknown';
     if (result !== 'ok') {
-      console.log(`  verify failed: quick_check returned ${result}`);
+      say(`  verify failed: quick_check returned ${result}`);
       return { target: target.label, source: sourcePath, sourceSize, dest: destPath, destSize, durationMs, ok: false, error: `quick_check: ${result}` };
     }
-    console.log(`  verify: ok`);
+    say(`  verify: ok`);
   } catch (err) {
-    console.log(`  verify failed: ${err.message}`);
+    say(`  verify failed: ${err.message}`);
     return { target: target.label, source: sourcePath, sourceSize, dest: destPath, destSize, durationMs, ok: false, error: err.message };
   } finally {
     try { verifyDb.close(); } catch {}
@@ -1653,9 +1637,9 @@ async function backupOneDb(key, sourcePath, destDir, ctx) {
 
 // ---------- verb: integrity ----------
 
-function cmdIntegrity(args, ctx) {
-  const { flags, positional } = parseSubArgs(args);
-  const json = asBool(flags.json);
+function cmdIntegrity(input, ctx) {
+  const { args: positional } = input;
+  const json = out().json;
 
   let targets;
   if (positional.length === 0 || (positional.length === 1 && positional[0] === 'all')) {
@@ -1664,7 +1648,7 @@ function cmdIntegrity(args, ctx) {
     targets = positional.map(p => {
       if (!INTEGRITY_TARGETS[p]) {
         const allowed = Object.keys(INTEGRITY_TARGETS).join(' | ');
-        throw new Error(`Unknown integrity target '${p}'. Allowed: ${allowed} | all`);
+        throw new CliUsageError('BAD_VALUE', `Unknown integrity target '${p}'. Allowed: ${allowed} | all`);
       }
       return p;
     });
@@ -1674,7 +1658,7 @@ function cmdIntegrity(args, ctx) {
   const lockStatus = getLockStatus(ctx.dataDir);
   if (!json && (lockStatus.state === 'active' || lockStatus.state === 'suspect')) {
     const pidPart = lockStatus.lock && lockStatus.lock.pid ? ` (PID ${lockStatus.lock.pid})` : '';
-    console.log(`Live instance detected${pidPart} — running read-only checks.`);
+    say(`Live instance detected${pidPart} — running read-only checks.`);
   }
 
   const results = [];
@@ -1682,56 +1666,54 @@ function cmdIntegrity(args, ctx) {
     const target = INTEGRITY_TARGETS[key];
     const dbPath = path.join(ctx.dataDir, target.filename);
     if (!fs.existsSync(dbPath)) {
-      if (!json) console.log(`Skipping ${target.label}: ${dbPath} not found.`);
+      if (!json) say(`Skipping ${target.label}: ${dbPath} not found.`);
       results.push({ target: target.label, ok: false, openable: false, issues: [], reason: 'not found' });
       continue;
     }
-    const result = integrityOneDb(key, dbPath, ctx);
+    const result = integrityOneDb(key, dbPath, ctx, json);
     results.push(result);
   }
 
   const anyOpenFailed = results.some(r => r.openable === false && r.reason !== 'not found');
   const anyIssues = results.some(r => r.openable !== false && !r.ok);
 
-  if (json) {
-    printJson({ results });
-  } else {
-    console.log('');
+  if (!json) {
+    say('');
     if (!anyIssues && !anyOpenFailed) {
-      console.log('All databases reported ok.');
+      say('All databases reported ok.');
     } else if (anyOpenFailed) {
-      console.log('One or more databases could not be opened.');
+      say('One or more databases could not be opened.');
     } else {
-      console.log('One or more databases reported integrity issues — see above.');
+      say('One or more databases reported integrity issues — see above.');
     }
   }
 
+  // The report goes with the failure: error.details under --json.
+  const data = { results };
   if (anyOpenFailed) {
-    const err = new Error('database open failure');
-    err.silent = true;
-    err.exitCode = 2;
-    throw err;
+    const n = results.filter(r => r.openable === false && r.reason !== 'not found').length;
+    throw new CliError('DB_OPEN_FAILED', `${n} database${n === 1 ? '' : 's'} could not be opened`, { details: data });
   }
   if (anyIssues) {
-    const err = new Error('integrity issues detected');
-    err.silent = true;
-    err.exitCode = 1;
-    throw err;
+    const n = results.filter(r => r.openable !== false && !r.ok).length;
+    throw new CliError('PROBLEMS_FOUND', `${n} database${n === 1 ? '' : 's'} reported integrity issues`, { details: data });
   }
+  return data;
 }
 
-function integrityOneDb(key, dbPath, ctx) {
+function integrityOneDb(key, dbPath, ctx, json = false) {
   const target = INTEGRITY_TARGETS[key];
+  const say = progressPrinter(json);
   const opener = key === 'main' ? openMainDb : key === 'llm-logs' ? openLlmLogsDb : openMountIndexDb;
 
-  console.log('');
-  console.log(`── ${target.label}  (${dbPath}) ──`);
+  say('');
+  say(`── ${target.label}  (${dbPath}) ──`);
 
   let db;
   try {
     db = opener(ctx.dataDir, ctx.pepper, { readonly: true });
   } catch (err) {
-    console.log(`  open failed: ${err.message}`);
+    say(`  open failed: ${err.message}`);
     return { target: target.label, ok: false, openable: false, issues: [], reason: err.message };
   }
 
@@ -1754,11 +1736,11 @@ function integrityOneDb(key, dbPath, ctx) {
     }
     if (lines.length === 1 && lines[0] === 'ok') {
       integrityCheck = 'ok';
-      console.log('  integrity_check: ok');
+      say('  integrity_check: ok');
     } else {
       integrityCheck = lines.join('; ');
       for (const line of lines) {
-        console.log(`  integrity_check: ${line}`);
+        say(`  integrity_check: ${line}`);
         issues.push({ pragma: 'integrity_check', message: line });
       }
     }
@@ -1766,7 +1748,7 @@ function integrityOneDb(key, dbPath, ctx) {
     try { db.close(); } catch {}
   }
   const durationMs = Date.now() - t0;
-  console.log(`  duration: ${formatDuration(durationMs)}`);
+  say(`  duration: ${formatDuration(durationMs)}`);
 
   return {
     target: target.label,
@@ -1780,48 +1762,67 @@ function integrityOneDb(key, dbPath, ctx) {
 
 // ---------- dispatch ----------
 
+/** Each verb: `(input, ctx)`, `input` as the parser read it, `ctx` from makeCtx. */
 const VERBS = {
   schema: cmdSchema,
   find: cmdFind,
-  chats: cmdChats,
   messages: cmdMessages,
   logs: cmdLogs,
   message: cmdMessage,
   log: cmdLog,
   memories: cmdMemories,
-  characters: cmdCharacters,
+  charactersStatus: (input, ctx) => cmdCharactersStatus(input.flags, ctx),
+  charactersArchives: (input, ctx) => cmdCharactersArchives(input.flags, ctx),
+  charactersArchive: (input, ctx) => cmdCharactersArchiveVerb('archive', input.args[0], input.flags, ctx),
+  charactersRehydrate: (input, ctx) => cmdCharactersArchiveVerb('rehydrate', input.args[0], input.flags, ctx),
+  charactersExport: (input, ctx) => cmdCharactersExport(input.args[0], input.flags, ctx),
   optimize: cmdOptimize,
   backup: cmdBackup,
   integrity: cmdIntegrity,
 };
 
-function isVerb(arg) {
-  return Object.prototype.hasOwnProperty.call(VERBS, arg);
-}
-
-async function runVerb(args, ctx) {
-  const [verb, ...rest] = args;
-  const handler = VERBS[verb];
-  if (!handler) throw new Error(`Unknown db subcommand: ${verb}`);
-  return handler(rest, ctx);
-}
-
-function makeCtx(dataDir, pepper) {
+/**
+ * @param {string} dataDir  the instance's data/ directory
+ * @param {string|null} pepper
+ * @param {object|null} [cli]  the dispatcher's context (lib/cli/dispatch.js),
+ *   for the verbs that call the running server; null in tests that call none.
+ */
+function makeCtx(dataDir, pepper, cli = null) {
   return {
     dataDir,
     pepper,
+    cli,
     openMain:   () => openMainDb(dataDir, pepper, { readonly: true }),
     openLogs:   () => openLlmLogsDb(dataDir, pepper, { readonly: true }),
     openMounts: () => openMountIndexDb(dataDir, pepper, { readonly: true }),
   };
 }
 
+/** Run one verb against a ready context (a rejected promise on failure). */
+async function runVerb(verb, input, ctx) {
+  return VERBS[verb](input, ctx);
+}
+
+/** A verb as the dispatcher calls it: resolve the instance, load the key, run. */
+function verbHandler(verb) {
+  return async (input, cli) => {
+    const resolved = cli.instance();
+    printDefaultInstanceHint(resolved);
+    const pepper = await loadDbKey(resolved.dataDir, resolved.passphrase);
+    return runVerb(verb, input, makeCtx(resolved.dataDir, pepper, cli));
+  };
+}
+
+const handlers = Object.fromEntries(Object.keys(VERBS).map((verb) => [verb, verbHandler(verb)]));
+
 module.exports = {
+  handlers,
   VERBS,
-  isVerb,
   runVerb,
   makeCtx,
-  DB_DOMAINS,
-  TABLE_DB,
   ddlAnchor,
+  listTables,
+  schemaForTable,
+  schemaOverview,
+  tryDecryptArchiveBundle,
 };

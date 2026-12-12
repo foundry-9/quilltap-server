@@ -21,7 +21,6 @@ function provider(id: string, config: Partial<ProviderInfo['configRequirements']
     displayName: id,
     description: '',
     abbreviation: id.slice(0, 3),
-    colors: { bg: '', text: '', icon: '' },
     capabilities: { chat: true, imageGeneration: false, embeddings: true, webSearch: false },
     configRequirements: { requiresApiKey: true, requiresBaseUrl: false, ...config },
   }

@@ -19,10 +19,13 @@ jest.mock('@/lib/logger', () => {
   return { logger };
 });
 
+// The real wrapper refuses an undeclared `?action=` before the handler; the
+// stand-in keeps that check (a request without one passes it untouched).
 jest.mock('@/lib/api/middleware', () => ({
   createContextHandler:
     (handler: (req: any, ctx: any) => Promise<any>) =>
     async (req: any) =>
+      (req.url && jest.requireActual('@/lib/api/middleware/actions').refuseUndeclaredAction(req)) ||
       handler(req, { user: { id: 'user-1' }, repos: {} }),
 }));
 
@@ -146,7 +149,8 @@ describe('PUT', () => {
   });
 
   it('refuses an unknown ?action= without writing', async () => {
-    const res = await PUT({ nextUrl: new URL('http://localhost/api/v1/settings/x?action=typo'), json: async () => ({}) } as never);
+    const url = 'http://localhost/api/v1/settings/data-retention?action=typo';
+    const res = await PUT({ url, method: 'PUT', nextUrl: new URL(url), json: async () => ({}) } as never);
     expect(res.status).toBe(400);
     expect(setSettings).not.toHaveBeenCalled();
   });

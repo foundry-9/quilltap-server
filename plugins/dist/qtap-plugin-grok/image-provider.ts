@@ -5,16 +5,18 @@
  * API: POST /v1/images/generations (compatible with OpenAI SDK)
  */
 
-import OpenAI from 'openai';
 import type { Images } from 'openai/resources';
-import type { ImageProvider as ImageProviderBase, ImageGenParams, ImageGenResponse } from './types';
-import { createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
-import { ModerationRejectionError } from '@quilltap/plugin-types';
+import type { ImageProvider as ImageProviderBase, ImageGenParams, ImageGenResponse, GeneratedImage } from '@quilltap/plugin-sdk';
+import {
+  callSignal,
+  createPluginLogger,
+  downloadImage,
+  getQuilltapUserAgent,
+  toModerationRejection,
+} from '@quilltap/plugin-sdk/runtime';
+import { openAIClient } from '@quilltap/plugin-sdk/openai-compatible';
 
 const logger = createPluginLogger('qtap-plugin-grok');
-
-/** xAI error codes (OpenAI-compatible) that mean the request was refused on content grounds. */
-const MODERATION_CODES = new Set(['moderation_blocked', 'content_policy_violation']);
 
 /**
  * Turn an xAI Images error into `ModerationRejectionError` when it is a
@@ -22,21 +24,14 @@ const MODERATION_CODES = new Set(['moderation_blocked', 'content_policy_violatio
  * leave every other error exactly as thrown.
  */
 export function toGrokImageModerationError(error: unknown): unknown {
-  if (!error || typeof error !== 'object') return error;
-  const err = error as { code?: unknown; status?: unknown; message?: unknown; error?: { code?: unknown } };
-  const code = typeof err.code === 'string' ? err.code
-    : typeof err.error?.code === 'string' ? err.error.code
-    : undefined;
-  const message = typeof err.message === 'string' ? err.message : '';
-  if ((code && MODERATION_CODES.has(code)) || message.toLowerCase().includes('content moderation')) {
-    return new ModerationRejectionError(
-      message || 'xAI refused this image request on content grounds',
-      typeof err.status === 'number' ? err.status : undefined,
-      code ?? 'content_moderation',
-      'qtap-plugin-grok',
-    );
-  }
-  return error;
+  return toModerationRejection(error, {
+    pluginName: 'qtap-plugin-grok',
+    providerName: 'xAI',
+    message: 'xAI refused this image request on content grounds',
+    codes: ['moderation_blocked', 'content_policy_violation'],
+    phrases: ['content moderation'],
+    defaultReason: 'content_moderation',
+  });
 }
 
 export class GrokImageProvider implements ImageProviderBase {
@@ -57,11 +52,7 @@ export class GrokImageProvider implements ImageProviderBase {
       throw new Error('Grok provider requires an API key');
     }
 
-    const client = new OpenAI({
-      apiKey,
-      baseURL: this.baseUrl,
-      defaultHeaders: { 'User-Agent': getQuilltapUserAgent() },
-    });
+    const client = openAIClient({ apiKey, baseURL: this.baseUrl, call: 'image' });
 
     const model = params.model ?? 'grok-imagine-image';
 
@@ -102,23 +93,22 @@ export class GrokImageProvider implements ImageProviderBase {
       logger.error('Invalid response from Grok Images API', { context: 'GrokImageProvider.generateImage' });
       throw new Error('Invalid response from Grok Images API');
     }
-    return {
-      images: response.data.map((img: { b64_json?: string; url?: string; revised_prompt?: string }) => ({
-        data: img.b64_json || img.url || '',
-        mimeType: 'image/jpeg',
-        revisedPrompt: img.revised_prompt,
-      })),
-      raw: response,
-    };
+    const images: GeneratedImage[] = [];
+    for (const img of response.data as { b64_json?: string; url?: string; revised_prompt?: string }[]) {
+      // An image answered by URL alone is downloaded: every consumer reads base64.
+      if (!img.b64_json && img.url) {
+        const downloaded = await downloadImage(img.url, { label: 'Grok' });
+        images.push({ data: downloaded.data, mimeType: downloaded.mimeType, revisedPrompt: img.revised_prompt });
+        continue;
+      }
+      images.push({ data: img.b64_json || '', mimeType: 'image/jpeg', revisedPrompt: img.revised_prompt });
+    }
+    return { images, raw: response };
   }
 
   async validateApiKey(apiKey: string): Promise<boolean> {
     try {
-      const client = new OpenAI({
-        apiKey,
-        baseURL: this.baseUrl,
-        defaultHeaders: { 'User-Agent': getQuilltapUserAgent() },
-      });
+      const client = openAIClient({ apiKey, baseURL: this.baseUrl, call: 'keyCheck' });
       await client.models.list();
       return true;
     } catch (error) {
@@ -150,6 +140,7 @@ export class GrokImageProvider implements ImageProviderBase {
         Authorization: `Bearer ${apiKey}`,
         'User-Agent': getQuilltapUserAgent(),
       },
+      signal: callSignal('modelList'),
     });
     if (!response.ok) {
       throw new Error(`xAI image-generation-models list failed: HTTP ${response.status}`);

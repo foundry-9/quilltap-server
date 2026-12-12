@@ -35,6 +35,7 @@ import { findRecordsAnywhere } from '@/lib/inventory/dependents';
 import { readTiers, shadowLayers, type TierSpec, type UnreadMount } from '@/lib/mount-index/item-tiers';
 import { GENERAL_INVENTORY_ORIGIN, type InventoryLocation } from '@/lib/inventory/location';
 import { resolveItem, type InventoryRecordWithOrigin } from '@/lib/inventory/resolve';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export interface InventoryTierMounts {
   groupMountPointIds: string[];
@@ -189,7 +190,7 @@ async function projectNameOf(
     logger.warn('[InventoryPool] Project name lookup failed', {
       projectId,
       context: 'inventory',
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return 'Project';
   }
@@ -212,7 +213,7 @@ export async function loadInventoryPool(
       logger.warn('[InventoryPool] Project lookup for chat failed', {
         chatId: opts.chatId,
         context: 'inventory',
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }

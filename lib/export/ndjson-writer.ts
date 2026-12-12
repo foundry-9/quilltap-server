@@ -10,7 +10,7 @@
 
 import { loadBundleCursors, withBundleCursorFields } from '@/lib/memory/extraction/cursor-bundle';
 import { logger as baseLogger } from '@/lib/logger';
-import { getUserRepositories, getRepositories } from '@/lib/repositories/factory';
+import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import packageJson from '@/package.json';
 import type {
   ExportOptions,
@@ -36,8 +36,10 @@ import { fileStorageManager } from '@/lib/file-storage/manager';
 import { docStoreExportExclusion, isFileExcludedFromExport } from './excluded-files';
 import { redactPluginConfigSecrets } from '@/lib/plugins/config-secrets';
 import { listPortableInstanceSettings } from '@/lib/instance-settings';
+import { createInstanceSettingNameIndex, instanceSettingRefs } from './instance-setting-names';
 import { isWardrobeItemDocumentPath, wardrobeItemIdForDocument } from '@/lib/wardrobe/vault-parsers';
 import { isDisguiseDocumentPath, parseDisguiseFile } from '@/lib/disguises/vault-readers';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 const logger = baseLogger.child({ module: 'export:ndjson-writer' });
 const APP_VERSION = packageJson.version;
@@ -85,7 +87,7 @@ function* chunkBase64(
 // ============================================================================
 
 async function resolveTagNames(
-  repos: ReturnType<typeof getUserRepositories>,
+  repos: RepositoryContainer,
   tagIds: string[] | undefined
 ): Promise<string[]> {
   if (!tagIds || tagIds.length === 0) return [];
@@ -102,7 +104,7 @@ async function resolveTagNames(
 }
 
 async function resolveApiKeyLabel(
-  repos: ReturnType<typeof getUserRepositories>,
+  repos: RepositoryContainer,
   apiKeyId?: string | null
 ): Promise<string | undefined> {
   if (!apiKeyId) return undefined;
@@ -206,21 +208,20 @@ async function exportedWardrobeImageFiles(
   } catch (error) {
     logger.warn('Failed to load wardrobe item pictures for export', {
       itemId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return [];
   }
 }
 
 async function* streamCharacters(
-  userId: string,
   ids: string[],
   includeMemories: boolean,
   counts: QuilltapExportCounts,
   wardrobeItemIds: Set<string>,
   disguiseIds: Set<string>
 ): AsyncGenerator<QtapRecord> {
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
   const globalRepos = getRepositories();
 
   for (const id of ids) {
@@ -265,7 +266,7 @@ async function* streamCharacters(
     } catch (error) {
       logger.warn('Failed to load wardrobe items for character export', {
         characterId: id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
 
@@ -284,7 +285,7 @@ async function* streamCharacters(
     } catch (error) {
       logger.warn('Failed to load plugin data for character export', {
         characterId: id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
 
@@ -309,7 +310,7 @@ async function* streamCharacters(
         logger.warn('Failed to export character vault', {
           characterId: id,
           mountPointId: character.characterDocumentMountPointId,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
       }
     }
@@ -327,7 +328,7 @@ async function* streamCharacters(
       } catch (error) {
         logger.warn('Failed to load memories for character export', {
           characterId: id,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
       }
     }
@@ -335,12 +336,11 @@ async function* streamCharacters(
 }
 
 async function* streamChats(
-  userId: string,
   ids: string[],
   includeMemories: boolean,
   counts: QuilltapExportCounts
 ): AsyncGenerator<QtapRecord> {
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
 
   // For chat-memory collection we filter all characters' memories by chatId.
   // Load the character list once up front so we're not doing it per chat.
@@ -398,7 +398,7 @@ async function* streamChats(
     } catch (error) {
       logger.warn('Failed to load chat messages for export', {
         chatId: id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
 
@@ -417,7 +417,7 @@ async function* streamChats(
     } catch (error) {
       logger.warn('Failed to load chat informs for export', {
         chatId: id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
 
@@ -432,7 +432,7 @@ async function* streamChats(
     } catch (error) {
       logger.warn('Failed to load outfit history for export', {
         chatId: id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
 
@@ -447,7 +447,7 @@ async function* streamChats(
     } catch (error) {
       logger.warn('Failed to load avatar timeline for export', {
         chatId: id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
 
@@ -463,7 +463,7 @@ async function* streamChats(
     } catch (error) {
       logger.warn('Failed to load disguise ledger for export', {
         chatId: id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
 
@@ -479,7 +479,7 @@ async function* streamChats(
     } catch (error) {
       logger.warn('Failed to load conversation annotations for export', {
         chatId: id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
 
@@ -492,7 +492,7 @@ async function* streamChats(
     } catch (error) {
       logger.warn('Failed to load chat documents for export', {
         chatId: id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
 
@@ -516,16 +516,15 @@ async function* streamChats(
 }
 
 async function* streamRoleplayTemplates(
-  userId: string,
   ids: string[],
   counts: QuilltapExportCounts
 ): AsyncGenerator<QtapRecord> {
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
   const globalRepos = getRepositories();
 
   for (const id of ids) {
     const template = await globalRepos.roleplayTemplates.findById(id);
-    if (!template || template.isBuiltIn || template.userId !== userId) continue;
+    if (!template || template.isBuiltIn) continue;
     const tagNames = await resolveTagNames(repos, template.tags);
     const data: ExportedRoleplayTemplate = {
       ...template,
@@ -537,11 +536,10 @@ async function* streamRoleplayTemplates(
 }
 
 async function* streamConnectionProfiles(
-  userId: string,
   ids: string[],
   counts: QuilltapExportCounts
 ): AsyncGenerator<QtapRecord> {
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
   for (const id of ids) {
     const profile = await repos.connections.findById(id);
     if (!profile) continue;
@@ -555,11 +553,10 @@ async function* streamConnectionProfiles(
 }
 
 async function* streamImageProfiles(
-  userId: string,
   ids: string[],
   counts: QuilltapExportCounts
 ): AsyncGenerator<QtapRecord> {
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
   for (const id of ids) {
     const profile = await repos.imageProfiles.findById(id);
     if (!profile) continue;
@@ -573,11 +570,10 @@ async function* streamImageProfiles(
 }
 
 async function* streamEmbeddingProfiles(
-  userId: string,
   ids: string[],
   counts: QuilltapExportCounts
 ): AsyncGenerator<QtapRecord> {
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
   for (const id of ids) {
     const profile = await repos.embeddingProfiles.findById(id);
     if (!profile) continue;
@@ -591,11 +587,10 @@ async function* streamEmbeddingProfiles(
 }
 
 async function* streamTags(
-  userId: string,
   ids: string[],
   counts: QuilltapExportCounts
 ): AsyncGenerator<QtapRecord> {
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
   for (const id of ids) {
     const tag = await repos.tags.findById(id);
     if (!tag) continue;
@@ -605,11 +600,10 @@ async function* streamTags(
 }
 
 async function* streamProjects(
-  userId: string,
   ids: string[],
   counts: QuilltapExportCounts
 ): AsyncGenerator<QtapRecord> {
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
   for (const id of ids) {
     const project = await repos.projects.findById(id);
     if (!project) continue;
@@ -620,7 +614,7 @@ async function* streamProjects(
       if (character) characterRosterNames.push(character.name);
     }
 
-    const chatCount = await getRepositories().chats.count({ projectId: id, userId });
+    const chatCount = await getRepositories().chats.count({ projectId: id });
     logger.debug('Counted project chats for export', { projectId: id, chatCount });
 
     const allFiles = await repos.files.findAll();
@@ -638,11 +632,10 @@ async function* streamProjects(
 }
 
 async function* streamGroups(
-  userId: string,
   ids: string[],
   counts: QuilltapExportCounts
 ): AsyncGenerator<QtapRecord> {
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
   for (const id of ids) {
     const group = await repos.groups.findById(id);
     if (!group) continue;
@@ -659,7 +652,7 @@ async function* streamGroups(
     } catch (error) {
       logger.warn('Failed to load group members for export', {
         groupId: id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
 
@@ -672,7 +665,7 @@ async function* streamGroups(
     } catch (error) {
       logger.warn('Failed to load group linked stores for export', {
         groupId: id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
 
@@ -868,7 +861,6 @@ async function* streamOneStore(
 }
 
 async function* streamDocumentStores(
-  _userId: string,
   ids: string[],
   counts: QuilltapExportCounts,
   wardrobeItemIds: Set<string>,
@@ -901,7 +893,7 @@ async function* streamWardrobeWear(
   } catch (error) {
     logger.warn('Failed to load wardrobe wear ledger for export', {
       itemCount: wardrobeItemIds.size,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return;
   }
@@ -937,7 +929,7 @@ async function* streamHeldMail(
   } catch (error) {
     logger.warn('Failed to load held mail for export', {
       disguiseCount: disguiseIds.size,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return;
   }
@@ -952,45 +944,17 @@ async function* streamHeldMail(
 }
 
 /**
- * General file library: folders first (so the importer can build the tree
- * before anything references it), then each file's metadata followed by its
- * bytes as a `file_blob` header plus ordered `file_blob_chunk` records —
- * the same shape as the document-store blob pair.
+ * General file library: each file's metadata followed by its bytes as a
+ * `file_blob` header plus ordered `file_blob_chunk` records — the same shape
+ * as the document-store blob pair. A file's folder travels as its own
+ * `folderPath`; `folder` records are no longer written (the legacy folders
+ * table was dropped in 4.17), and the importer ignores them in older bundles.
  */
 async function* streamFiles(
-  userId: string,
   ids: string[],
   counts: QuilltapExportCounts
 ): AsyncGenerator<QtapRecord> {
-  const repos = getUserRepositories(userId);
-  const globalRepos = getRepositories();
-
-  // Folders are cheap metadata and the whole tree is emitted regardless of
-  // which files were selected: a file whose folder is missing would import
-  // into a flat root, and re-creating the tree later is not possible.
-  try {
-    const folders = await globalRepos.folders.findByUserId(userId);
-    // Parents before children — the importer resolves parentFolderId by path.
-    const sorted = [...folders].sort((a, b) => a.path.length - b.path.length);
-    for (const folder of sorted) {
-      yield {
-        kind: 'folder',
-        data: {
-          id: folder.id,
-          path: folder.path,
-          name: folder.name,
-          parentFolderId: folder.parentFolderId ?? null,
-          projectId: folder.projectId ?? null,
-        },
-      };
-      bump(counts, 'folders');
-    }
-  } catch (error) {
-    logger.warn('Failed to load folders for file export', {
-      userId,
-      error: error instanceof Error ? error.message : String(error),
-    });
-  }
+  const repos = getRepositories();
 
   const idSet = new Set(ids);
   const allFiles = await repos.files.findAll();
@@ -1014,7 +978,7 @@ async function* streamFiles(
     } catch (error) {
       logger.warn('Failed to read file bytes for export — exporting metadata only', {
         fileId: file.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
 
@@ -1023,7 +987,7 @@ async function* streamFiles(
     // provenance only and the importer discards it. mountLinkId names a link
     // in this instance's store and does not travel at all: the importer's
     // own write makes the row's link.
-    const { userId: _ownerId, storageKey, mountLinkId: _mountLinkId, ...fileRest } = file;
+    const { storageKey, mountLinkId: _mountLinkId, ...fileRest } = file;
     yield {
       kind: 'file',
       data: {
@@ -1050,7 +1014,6 @@ async function* streamFiles(
 }
 
 async function* streamPromptTemplates(
-  userId: string,
   ids: string[],
   counts: QuilltapExportCounts
 ): AsyncGenerator<QtapRecord> {
@@ -1059,14 +1022,13 @@ async function* streamPromptTemplates(
     const template = await globalRepos.promptTemplates.findById(id);
     // Built-ins are seeded from `prompts/` on every instance — they never
     // travel, exactly as with roleplay templates.
-    if (!template || template.isBuiltIn || template.userId !== userId) continue;
+    if (!template || template.isBuiltIn) continue;
     yield { kind: 'prompt_template', data: template };
     bump(counts, 'promptTemplates');
   }
 }
 
 async function* streamProviderModels(
-  _userId: string,
   ids: string[],
   counts: QuilltapExportCounts
 ): AsyncGenerator<QtapRecord> {
@@ -1082,13 +1044,12 @@ async function* streamProviderModels(
 }
 
 async function* streamPluginConfigs(
-  userId: string,
   ids: string[],
   counts: QuilltapExportCounts
 ): AsyncGenerator<QtapRecord> {
   const globalRepos = getRepositories();
   const idSet = new Set(ids);
-  const configs = await globalRepos.pluginConfigs.findByUserId(userId);
+  const configs = await globalRepos.pluginConfigs.findAll();
 
   for (const config of configs) {
     if (!idSet.has(config.id)) continue;
@@ -1100,7 +1061,7 @@ async function* streamPluginConfigs(
       config.config
     );
 
-    const { userId: _ownerId, ...rest } = config;
+    const rest = config;
     yield {
       kind: 'plugin_config',
       data: {
@@ -1114,19 +1075,22 @@ async function* streamPluginConfigs(
 }
 
 async function* streamInstanceSettings(
-  _userId: string,
   ids: string[],
   counts: QuilltapExportCounts
 ): AsyncGenerator<QtapRecord> {
   const idSet = new Set(ids);
-  // The exclusion of instance-local keys lives with the key constants in
-  // lib/instance-settings so a new setting is a conscious decision.
+  // Which keys travel is the registry's call (listPortableInstanceSettings);
+  // each record carries the names behind the ids in its value, so the
+  // importer can find the same profile, template or tag on another instance.
   const settings = await listPortableInstanceSettings();
+  const names = createInstanceSettingNameIndex();
   for (const setting of settings) {
     if (!idSet.has(setting.key)) continue;
-    yield { kind: 'instance_setting', data: setting };
+    const refs = await instanceSettingRefs(setting.key, setting.value, names);
+    yield { kind: 'instance_setting', data: { ...setting, ...(refs.length > 0 && { refs }) } };
     bump(counts, 'instanceSettings');
   }
+  logger.debug('Streamed instance settings', { count: counts.instanceSettings ?? 0 });
 }
 
 // ============================================================================
@@ -1138,12 +1102,11 @@ async function* streamInstanceSettings(
  * materializing any of the heavy payload. Returns an array of IDs only.
  */
 async function resolveExportIds(
-  userId: string,
   options: ExportOptions
 ): Promise<string[]> {
   if (options.scope === 'selected') return options.selectedIds ?? [];
 
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
   const globalRepos = getRepositories();
 
   switch (options.type) {
@@ -1153,7 +1116,7 @@ async function resolveExportIds(
       return (await repos.chats.findAll()).map((c) => c.id);
     case 'roleplay-templates':
       return (await globalRepos.roleplayTemplates.findAll())
-        .filter((t) => !t.isBuiltIn && t.userId === userId)
+        .filter((t) => !t.isBuiltIn)
         .map((t) => t.id);
     case 'connection-profiles':
       return (await repos.connections.findAll()).map((p) => p.id);
@@ -1175,12 +1138,12 @@ async function resolveExportIds(
         .map((f) => f.id);
     case 'prompt-templates':
       return (await globalRepos.promptTemplates.findAll())
-        .filter((t) => !t.isBuiltIn && t.userId === userId)
+        .filter((t) => !t.isBuiltIn)
         .map((t) => t.id);
     case 'provider-models':
       return (await globalRepos.providerModels.findAll()).map((m) => m.id);
     case 'plugin-configs':
-      return (await globalRepos.pluginConfigs.findByUserId(userId)).map((c) => c.id);
+      return (await globalRepos.pluginConfigs.findAll()).map((c) => c.id);
     case 'instance-settings':
       // Keyed by setting key rather than a UUID — the table has no id column.
       return (await listPortableInstanceSettings()).map((s) => s.key);
@@ -1194,17 +1157,15 @@ async function resolveExportIds(
  * footer last.
  */
 export async function* streamExportRecords(
-  userId: string,
   options: ExportOptions
 ): AsyncGenerator<QtapRecord> {
   logger.info('Creating NDJSON export', {
-    userId,
     type: options.type,
     scope: options.scope,
   });
 
   const counts: QuilltapExportCounts = {};
-  const ids = await resolveExportIds(userId, options);
+  const ids = await resolveExportIds(options);
 
   // Envelope with an empty counts object — footer carries the authoritative
   // counts once we've actually emitted every record.
@@ -1223,49 +1184,49 @@ export async function* streamExportRecords(
 
   switch (options.type) {
     case 'characters':
-      yield* streamCharacters(userId, ids, includeMemories, counts, wardrobeItemIds, disguiseIds);
+      yield* streamCharacters(ids, includeMemories, counts, wardrobeItemIds, disguiseIds);
       break;
     case 'chats':
-      yield* streamChats(userId, ids, includeMemories, counts);
+      yield* streamChats(ids, includeMemories, counts);
       break;
     case 'roleplay-templates':
-      yield* streamRoleplayTemplates(userId, ids, counts);
+      yield* streamRoleplayTemplates(ids, counts);
       break;
     case 'connection-profiles':
-      yield* streamConnectionProfiles(userId, ids, counts);
+      yield* streamConnectionProfiles(ids, counts);
       break;
     case 'image-profiles':
-      yield* streamImageProfiles(userId, ids, counts);
+      yield* streamImageProfiles(ids, counts);
       break;
     case 'embedding-profiles':
-      yield* streamEmbeddingProfiles(userId, ids, counts);
+      yield* streamEmbeddingProfiles(ids, counts);
       break;
     case 'tags':
-      yield* streamTags(userId, ids, counts);
+      yield* streamTags(ids, counts);
       break;
     case 'projects':
-      yield* streamProjects(userId, ids, counts);
+      yield* streamProjects(ids, counts);
       break;
     case 'groups':
-      yield* streamGroups(userId, ids, counts);
+      yield* streamGroups(ids, counts);
       break;
     case 'document-stores':
-      yield* streamDocumentStores(userId, ids, counts, wardrobeItemIds, disguiseIds);
+      yield* streamDocumentStores(ids, counts, wardrobeItemIds, disguiseIds);
       break;
     case 'files':
-      yield* streamFiles(userId, ids, counts);
+      yield* streamFiles(ids, counts);
       break;
     case 'prompt-templates':
-      yield* streamPromptTemplates(userId, ids, counts);
+      yield* streamPromptTemplates(ids, counts);
       break;
     case 'provider-models':
-      yield* streamProviderModels(userId, ids, counts);
+      yield* streamProviderModels(ids, counts);
       break;
     case 'plugin-configs':
-      yield* streamPluginConfigs(userId, ids, counts);
+      yield* streamPluginConfigs(ids, counts);
       break;
     case 'instance-settings':
-      yield* streamInstanceSettings(userId, ids, counts);
+      yield* streamInstanceSettings(ids, counts);
       break;
     default:
       throw new Error(`Unknown export type: ${options.type}`);
@@ -1277,7 +1238,6 @@ export async function* streamExportRecords(
   yield { kind: '__footer__', counts };
 
   logger.info('NDJSON export stream complete', {
-    userId,
     type: options.type,
     counts,
   });
@@ -1289,7 +1249,6 @@ export async function* streamExportRecords(
  * enqueue — we never build a string larger than a single record.
  */
 export function createNdjsonStream(
-  userId: string,
   options: ExportOptions
 ): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
@@ -1297,7 +1256,7 @@ export function createNdjsonStream(
 
   return new ReadableStream<Uint8Array>({
     async start() {
-      iterator = streamExportRecords(userId, options);
+      iterator = streamExportRecords(options);
     },
     async pull(controller) {
       if (!iterator) {
@@ -1314,17 +1273,16 @@ export function createNdjsonStream(
       } catch (err) {
         logger.error(
           'NDJSON export stream failed',
-          { userId, type: options.type },
-          err instanceof Error ? err : undefined
+          { type: options.type },
+          toError(err)
         );
         controller.error(err);
       }
     },
     async cancel(reason) {
       logger.warn('NDJSON export stream cancelled', {
-        userId,
         type: options.type,
-        reason: reason instanceof Error ? reason.message : String(reason),
+        reason: getErrorMessage(reason),
       });
       if (iterator && typeof iterator.return === 'function') {
         try {

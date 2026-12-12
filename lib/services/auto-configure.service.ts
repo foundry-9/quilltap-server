@@ -33,11 +33,13 @@ import { lookupModelFacts, type ModelFacts, type ModelFactSource } from '@/lib/l
 import { sameRouteProfileIds } from '@/lib/llm/tool-reliability'
 import { getProviderMetadata } from '@/lib/plugins/provider-registry'
 import { requiresApiKey } from '@/lib/plugins/provider-validation'
-import { getUserRepositories } from '@/lib/repositories/user-scoped'
+import { resolveProviderTarget } from '@/lib/plugins/provider-target'
+import { getRepositories } from '@/lib/repositories/factory'
 import { logLLMCall } from '@/lib/services/llm-logging.service'
 import { logger } from '@/lib/logger'
 import type { LLMMessage } from '@/lib/llm/base'
 import type { ConnectionProfile } from '@/lib/schemas/types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** The fields Auto-Configure sets, each reported with its source. */
 export type AutoConfigureField =
@@ -227,12 +229,12 @@ function validateResult(raw: Record<string, unknown>): EstimatedSettings {
  * Returns '' for a profile with no key on a provider that does not require
  * one (Ollama, a llama-server without `--api-key`).
  */
-async function getApiKey(profile: ConnectionProfile, userId: string): Promise<string> {
+async function getApiKey(profile: ConnectionProfile): Promise<string> {
   if (!profile.apiKeyId) {
     if (!requiresApiKey(profile.provider)) return ''
     throw new Error(`Profile "${profile.name}" has no API key configured`)
   }
-  const repos = getUserRepositories(userId)
+  const repos = getRepositories()
   const apiKey = await repos.connections.findApiKeyById(profile.apiKeyId)
   if (!apiKey) {
     throw new Error(`Could not retrieve API key for profile "${profile.name}"`)
@@ -296,7 +298,7 @@ async function cleanupWithCheapLLM(
 
   let cheapApiKey = ''
   if (cheapSelection.connectionProfileId) {
-    const repos = getUserRepositories(userId)
+    const repos = getRepositories()
     const cheapProfile = await repos.connections.findById(cheapSelection.connectionProfileId)
     if (cheapProfile?.apiKeyId) {
       const key = await repos.connections.findApiKeyById(cheapProfile.apiKeyId)
@@ -339,7 +341,7 @@ async function cleanupWithCheapLLM(
     durationMs: cleanupDurationMs,
   }).catch(err => {
     logger.warn('[Auto-Configure] Failed to log cheap LLM cleanup call', {
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     })
   })
 
@@ -357,7 +359,7 @@ async function analyzeWithProfile(
   userId: string,
   allProfiles: ConnectionProfile[]
 ): Promise<EstimatedSettings> {
-  const apiKey = await getApiKey(profile, userId)
+  const apiKey = await getApiKey(profile)
   const llmProvider = await createLLMProvider(profile.provider, profile.baseUrl ?? undefined)
 
   const startedAt = Date.now()
@@ -384,7 +386,7 @@ async function analyzeWithProfile(
     durationMs,
   }).catch(err => {
     logger.warn('[Auto-Configure] Failed to log LLM call', {
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     })
   })
 
@@ -397,11 +399,11 @@ async function analyzeWithProfile(
         profileId: profile.id,
         provider: profile.provider,
         modelName: profile.modelName,
-        primaryError: primaryError instanceof Error ? primaryError.message : String(primaryError),
-        cleanupError: cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
+        primaryError: getErrorMessage(primaryError),
+        cleanupError: getErrorMessage(cleanupError),
       })
       throw new Error(
-        `Failed to parse response from ${profile.provider}: ${primaryError instanceof Error ? primaryError.message : String(primaryError)}`
+        `Failed to parse response from ${profile.provider}: ${getErrorMessage(primaryError)}`
       )
     })
   }
@@ -412,15 +414,34 @@ async function analyzeWithProfile(
  * none (keyless providers, a new profile with no key chosen yet, a key that
  * no longer resolves). A missing key only costs the live catalog.
  */
-async function resolveTargetApiKey(target: AutoConfigureTarget, userId: string): Promise<string> {
+async function resolveTargetApiKey(target: AutoConfigureTarget): Promise<string> {
   if (!target.apiKeyId) return ''
   try {
-    const key = await getUserRepositories(userId).connections.findApiKeyById(target.apiKeyId)
-    return key?.key_value ?? ''
+    // A stored key is loaded through the provider target, as every model list
+    // and probe loads one: it goes only to the provider it was saved for. A
+    // key that is gone, or was saved for another provider, is not sent, and
+    // only the live catalog is lost.
+    const resolved = await resolveProviderTarget(
+      getRepositories(),
+      { provider: target.provider, apiKeyId: target.apiKeyId, baseUrl: target.baseUrl },
+      { baseUrlOptional: true, keyOptional: true },
+    )
+    if (!resolved.ok) {
+      logger.warn('[Auto-Configure] The target profile\'s API key cannot be used for this provider; skipping its live catalog', {
+        provider: target.provider,
+        reason: resolved.message,
+      })
+      return ''
+    }
+    logger.debug('[Auto-Configure] Target key resolved for the live catalog', {
+      provider: resolved.provider,
+      hasApiKey: !!resolved.apiKey,
+    })
+    return resolved.apiKey
   } catch (error) {
     logger.warn('[Auto-Configure] Could not read the target profile\'s API key; skipping its live catalog', {
       provider: target.provider,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return ''
   }
@@ -431,9 +452,9 @@ async function resolveTargetApiKey(target: AutoConfigureTarget, userId: string):
  * base URL), whose logs are the observed tool evidence. Empty when they
  * cannot be read: the observation is only skipped.
  */
-async function resolveRouteProfileIds(target: AutoConfigureTarget, userId: string): Promise<string[]> {
+async function resolveRouteProfileIds(target: AutoConfigureTarget): Promise<string[]> {
   try {
-    const profiles = await getUserRepositories(userId).connections.findAll()
+    const profiles = await getRepositories().connections.findAll()
     const ids = sameRouteProfileIds(profiles, target)
     logger.debug('[Auto-Configure] Route profiles for observed tool reliability', {
       provider: target.provider,
@@ -444,7 +465,7 @@ async function resolveRouteProfileIds(target: AutoConfigureTarget, userId: strin
   } catch (error) {
     logger.warn('[Auto-Configure] Could not list profiles; skipping observed tool reliability', {
       provider: target.provider,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return []
   }
@@ -459,7 +480,7 @@ async function estimateWithLLM(
   messages: LLMMessage[],
   userId: string
 ): Promise<{ estimate: EstimatedSettings | null; failures: string[] }> {
-  const repos = getUserRepositories(userId)
+  const repos = getRepositories()
   const defaultProfile = await repos.connections.findDefault()
   if (!defaultProfile) {
     return { estimate: null, failures: ['No default connection profile configured.'] }
@@ -485,7 +506,7 @@ async function estimateWithLLM(
       }
       return { estimate, failures }
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err)
+      const message = getErrorMessage(err)
       failures.push(`${candidate.provider} (${candidate.modelName}): ${message}`)
       logger.warn('[Auto-Configure] Candidate failed, trying next', {
         provider: candidate.provider,
@@ -519,8 +540,8 @@ export async function autoConfigureProfile(
 
   // 1. Known facts.
   const [apiKey, routeProfileIds] = await Promise.all([
-    resolveTargetApiKey(target, userId),
-    resolveRouteProfileIds(target, userId),
+    resolveTargetApiKey(target),
+    resolveRouteProfileIds(target),
   ])
   const facts = await lookupModelFacts({ provider, modelName, apiKey, baseUrl, routeProfileIds })
   const limitsKnown = facts.maxContext !== undefined && facts.maxTokens !== undefined

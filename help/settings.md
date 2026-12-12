@@ -6,13 +6,19 @@ url: /settings
 
 > **[Open this page in Quilltap](/settings)**
 
-The Settings page, whose heading reads **The Foundry**, is where you configure Quilltap: which AI services it uses, how chats look and behave, how memory works, how themes look, and how your data is protected and backed up. Settings are sorted into ten groups, and each group holds cards, one card per topic. Most changes save as soon as you make them.
+The Settings page, whose heading reads **Settings · The Foundry** (The Foundry is the name of Quilltap's settings), is where you configure Quilltap: which AI services it uses, how chats look and behave, how memory works, how themes look, and how your data is protected and backed up. Settings are sorted into ten groups, and each group holds cards, one card per topic. Most changes save as soon as you make them.
 
 ## Opening Settings
 
 1. Click **Settings** (the gear) at the bottom of the left rail.
 2. Quilltap opens the **Connections** group, unless something needs your attention. In that case it opens the group that holds the first problem (see "The Attention Strip" below).
 3. Choose a group from the list on the left. On a narrow screen, use the **Section** menu at the top. Then open the card you want by clicking its title.
+
+## Help for a Card
+
+Every card has a small question-mark button at the right end of its title bar, after the arrow that opens and closes the card. Click it to open the **Help** dialog on the help page that explains that card. The card stays open or closed as it was. A screen reader names the button "Help:" followed by the card's title, for example "Help: API Keys".
+
+The heading at the top of the page has the same button. It opens this page.
 
 You can also link straight to a place in Settings:
 
@@ -22,6 +28,8 @@ You can also link straight to a place in Settings:
 | `/settings?section=uncensored-desk` | A card. Its group opens, the card opens, and the page scrolls to it |
 | `/settings?persona=pascal` | One part of Quilltap's settings, wherever they live (see "Viewing One Part at a Time") |
 | `/settings?q=password` | The page, already searched |
+
+Settings opens as a tab titled "Settings · The Foundry". A link to a group or a card names its group in the tab instead, for example "Settings · Connections", and a link to one part of Quilltap names that part.
 
 ## Finding a Setting
 
@@ -56,7 +64,7 @@ When nothing is wrong, the strip does not appear.
 Connect Quilltap to AI services. Cards: **AI Stack Setup Wizard**, **Providers**, and **Cheap LLM Settings**.
 
 - **AI Stack Setup Wizard** is a guided walk through providers, keys, models and profiles. See [AI Stack Setup Wizard](setup-wizard.md).
-- **Providers** lists every provider you use, with its API keys and every connection, image and embedding profile that relies on it. The **By kind** view switches to four lists: **API Keys**, **Connection Profiles**, **Image Profiles** and **Embedding Profiles**. See [API Keys Settings](api-keys-settings.md), [Connection Profiles](connection-profiles.md), [Image Generation Profiles](image-generation-profiles.md) and [Embedding Profiles](embedding-profiles.md).
+- **Providers** lists every provider you use, marked with its icon, with its API keys and every connection, image and embedding profile that relies on it. The **By kind** view switches to four lists: **API Keys**, **Connection Profiles**, **Image Profiles** and **Embedding Profiles**. See [API Keys Settings](api-keys-settings.md), [Connection Profiles](connection-profiles.md), [Image Generation Profiles](image-generation-profiles.md) and [Embedding Profiles](embedding-profiles.md).
 - **Cheap LLM Settings** chooses the smaller model used for background tasks such as titles, summaries and memory extraction. See [Chat Settings: AI Services](chat-settings-ai-services.md).
 - **Parallel Calls in Chats** sets how many tool calls and memory calls a chat makes at the same time. See [Parallel Calls in Chats](chat-parallel-calls.md).
 
@@ -66,7 +74,7 @@ How you write in the Salon and how conversations appear. Cards: **Composition Mo
 
 ### Context & Memory
 
-What characters remember and how much history each reply gets. Cards: **Context Compression**, **Memory Cascade**, **Data Retention**, **Extraction Grain**, **Recall Relevance** and **Maintenance**. Under **Advanced**: **Repair Missing Embeddings**, **Regenerate Memories** and **Regenerate Conversation Summaries**. See [Memory Maintenance](memory-maintenance.md), [Recall Relevance](memory-recall-relevance.md) and [Data Retention](data-retention.md).
+What characters remember and how much history each reply gets. Cards: **Context Compression**, **Memory Cascade**, **Data Retention**, **The Log**, **Extraction Grain**, **Recall Relevance** and **Maintenance**. Under **Advanced**: **Repair Missing Embeddings**, **Regenerate Memories** and **Regenerate Conversation Summaries**. See [Memory Maintenance](memory-maintenance.md), [Recall Relevance](memory-recall-relevance.md), [Data Retention](data-retention.md) and [The Log](the-log.md).
 
 ### Characters & Prompts
 

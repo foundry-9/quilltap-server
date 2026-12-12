@@ -33,6 +33,7 @@ import { resolveConsoleConnectionProfile, runConsoleTurn, type ConsoleSendOption
 import { findToolEnabledProfileOrDefault, profileAllowsTools } from '@/lib/services/console-engine/tool-profile'
 import type { ConsolePersona, ConsoleRepos, ConsoleTurnPlanBase } from '@/lib/services/console-engine/persona'
 import { researchOnlyTextBlockToolOptions } from '@/lib/services/chat-message/text-block-tool-options'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('Calliope')
 
@@ -49,12 +50,12 @@ const CALLIOPE_TURN_PLAN: ConsoleTurnPlanBase = Object.freeze({
 })
 
 /** Her setting's profile when it names one the user owns; null otherwise. */
-async function settingProfile(repos: ConsoleRepos, userId: string): Promise<ConnectionProfile | null> {
+async function settingProfile(repos: ConsoleRepos): Promise<ConnectionProfile | null> {
   try {
     const { connectionProfileId } = await getCalliopeSettings()
     if (!connectionProfileId) return null
     const profile = await repos.connections.findById(connectionProfileId)
-    if (profile && profile.userId === userId) {
+    if (profile) {
       if (profileAllowsTools(profile)) return profile
       logger.warn('Calliope\'s configured profile has tool use switched off; falling back to the default', { connectionProfileId })
       return null
@@ -62,7 +63,7 @@ async function settingProfile(repos: ConsoleRepos, userId: string): Promise<Conn
     logger.debug('Calliope\'s configured profile is gone; falling back to the default', { connectionProfileId })
   } catch (error) {
     logger.warn('Calliope settings unreadable; falling back to the default profile', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
   return null
@@ -77,7 +78,7 @@ export async function resolveCalliopeMaxAgentTurns(): Promise<number> {
   } catch (error) {
     logger.warn('Calliope turn budget unreadable; using default', {
       default: DEFAULT_CALLIOPE_MAX_AGENT_TURNS,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return DEFAULT_CALLIOPE_MAX_AGENT_TURNS
   }
@@ -91,7 +92,7 @@ async function draftName(draftId: string): Promise<string> {
   } catch (error) {
     logger.debug('Draft unreadable while building Calliope\'s prompt; naming it by id', {
       draftId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return draftId
   }
@@ -106,8 +107,8 @@ export const CALLIOPE_PERSONA: ConsolePersona<ConsoleTurnPlanBase> = {
   // Reading the draft and proposing a change are both tool calls: no tools, no Calliope.
   requiresTools: true,
   // With no tool-enabled profile at all the default is returned, to be refused.
-  defaultConnectionProfile: async (repos, userId) =>
-    (await settingProfile(repos, userId)) ?? findToolEnabledProfileOrDefault(repos, userId),
+  defaultConnectionProfile: async (repos) =>
+    (await settingProfile(repos)) ?? findToolEnabledProfileOrDefault(repos),
   maxAgentTurns: resolveCalliopeMaxAgentTurns,
   planTurn: (chat) => {
     logger.debug('Calliope turn plan', { chatId: chat.id, draftId: chat.themeDraftId ?? null })
@@ -152,10 +153,9 @@ export const CALLIOPE_PERSONA: ConsolePersona<ConsoleTurnPlanBase> = {
 /** The model a Calliope conversation talks to: pinned, else her setting, else the default. */
 export function resolveCalliopeConnectionProfile(
   repos: ConsoleRepos,
-  userId: string,
   pinnedConnectionProfileId: string | null | undefined,
 ): Promise<ConnectionProfile | null> {
-  return resolveConsoleConnectionProfile(repos, userId, pinnedConnectionProfileId, CALLIOPE_PERSONA)
+  return resolveConsoleConnectionProfile(repos, pinnedConnectionProfileId, CALLIOPE_PERSONA)
 }
 
 /** Send a message in a Calliope conversation and stream her reply. */

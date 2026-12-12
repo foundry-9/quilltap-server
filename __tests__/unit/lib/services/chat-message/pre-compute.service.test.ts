@@ -55,7 +55,7 @@ jest.mock('@/lib/llm/cheap-llm', () => ({
   resolveUncensoredCheapLLMSelection: (...args: any[]) => mockResolveUncensoredCheapLLMSelection(...args),
 }))
 
-const { resolveConciergeSettings } = jest.requireActual('@/lib/services/dangerous-content/resolver.service') as typeof import('@/lib/services/dangerous-content/resolver.service')
+const { resolveConciergeSettings } = jest.requireActual('@/lib/concierge/resolver') as typeof import('@/lib/concierge/resolver')
 
 const {
   runPreContextPreCompute,

@@ -124,6 +124,31 @@ export function isNonPublicAddress(address: string): boolean {
   return true;
 }
 
+/**
+ * True when the address reaches only this machine: `localhost`, an IPv4
+ * address in 127.0.0.0/8, `::1`, or an IPv4-mapped IPv6 form of a 127.x
+ * address. Brackets and a zone id are ignored. The unspecified addresses
+ * (`0.0.0.0`, `::`) and any other name are not loopback.
+ */
+export function isLoopbackAddress(address: string): boolean {
+  const ip = normalizeHost(address);
+  if (ip === 'localhost') return true;
+  const family = isIP(ip);
+  if (family === 4) {
+    const b = parseIPv4(ip);
+    return b !== null && b[0] === 127;
+  }
+  if (family === 6) {
+    const g = parseIPv6(ip);
+    if (!g) return false;
+    if (g.slice(0, 7).every((x) => x === 0) && g[7] === 1) return true; // ::1
+    const leadingZero = g.slice(0, 5).every((x) => x === 0);
+    if (leadingZero && g[5] === 0xffff) return v4FromGroups(g[6], g[7])[0] === 127; // mapped
+    return false;
+  }
+  return false;
+}
+
 /** Hostnames that name the local machine regardless of DNS. */
 export function isLocalHostname(hostname: string): boolean {
   const h = normalizeHost(hostname).replace(/\.$/, '');

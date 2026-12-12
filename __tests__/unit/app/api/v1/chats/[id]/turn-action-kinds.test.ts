@@ -6,7 +6,7 @@
 
 
 import { TURN_ACTION_KINDS } from '@/app/api/v1/chats/[id]/actions/turn'
-import { turnActionSchema } from '@/app/api/v1/chats/[id]/schemas'
+import { turnActionSchema } from '@/lib/api/contract/schemas/chats'
 
 describe('turn action names', () => {
   it('cover every turn action exactly once', () => {

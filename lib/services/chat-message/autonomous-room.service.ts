@@ -22,9 +22,11 @@ import { logger } from '@/lib/logger';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { computeNextRunFromCron } from './autonomous-room-cron';
 import type { ChatMetadataBase } from '@/lib/schemas/types';
+import { getInstanceSettings } from '@/lib/instance-settings';
+import { resolveChatSetting } from '@/lib/settings/chat-ladder';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const HANDLER = 'autonomous-room.service';
-const DEFAULT_FRESHNESS_WINDOW_MS = 12 * 60 * 60 * 1000;
 
 export type StartManualRunResult =
   | { ok: true; runId: string; jobId: string }
@@ -61,9 +63,14 @@ export async function startAutonomousRoomManually(
   const nowIso = new Date(now).toISOString();
   const runId = randomUUID();
 
-  const chatSettings = await repos.chatSettings.findByUserId(userId);
-  const defaultFreshnessMs = chatSettings?.autonomousRoomSettings?.defaultFreshnessWindowMs ?? DEFAULT_FRESHNESS_WINDOW_MS;
-  const freshnessWindowMs = chat.scheduleFreshnessWindowMs ?? defaultFreshnessMs;
+  const freshness = resolveChatSetting('freshnessWindowMs', { chat, instance: await getInstanceSettings() });
+  const freshnessWindowMs = freshness.value;
+  logger.debug('Manual start: resolved freshness window', {
+    context: HANDLER,
+    chatId,
+    freshnessWindowMs,
+    source: freshness.source,
+  });
 
   // Consume the upcoming cron slot if it falls inside the freshness window:
   // a manual start that happens close to the scheduled slot replaces it,
@@ -248,7 +255,7 @@ export async function resumeAutonomousRoom(
     // deliberately left untouched — this continues the existing run.
   } as unknown as Partial<ChatMetadataBase>);
 
-  const jobId = await enqueueAutonomousRoomTurn(userId, { chatId, runId });
+  const jobId = await enqueueAutonomousRoomTurn({ chatId, runId });
 
   logger.info('Autonomous-room: resumed (continuing run)', {
     context: HANDLER,
@@ -324,7 +331,6 @@ export type UpdateAutonomousRoomSettingsResult =
  */
 export async function updateAutonomousRoomSettings(
   chatId: string,
-  userId: string,
   patch: AutonomousRoomSettingsPatch,
 ): Promise<UpdateAutonomousRoomSettingsResult> {
   const repos = getRepositories();
@@ -400,7 +406,7 @@ export async function updateAutonomousRoomSettings(
   // --- Destructive-tool authorization, clamped by the user-level ceiling ---
   let clampedDestructive = false;
   if (patch.runDestructiveToolsAllowed !== undefined) {
-    const chatSettings = await repos.chatSettings.findByUserId(userId);
+    const chatSettings = await getInstanceSettings();
     const policyRefuse =
       chatSettings?.autonomousRoomSettings?.destructiveToolPolicy === 'always_refuse';
     const allowed = policyRefuse ? false : patch.runDestructiveToolsAllowed;
@@ -562,7 +568,7 @@ export async function reconcileFailedAutonomousTurn(
   } catch (err) {
     logger.error('Autonomous-room: reconcile-after-failure threw', {
       context: HANDLER,
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
   }
 }

@@ -9,7 +9,6 @@
  */
 
 import { createContextParamsHandler } from '@/lib/api/middleware';
-import { withActionDispatch } from '@/lib/api/middleware/actions';
 import { successResponse, errorResponse, notFound, forbidden } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import { generateTemplateRenderingPatterns } from '@/lib/chat/annotations';
@@ -31,7 +30,7 @@ import { RoleplayTemplateUpdateSchema } from '@/lib/roleplay-templates/template-
  * Returns 404 if template not found or user doesn't own it (for user-created templates)
  */
 export const GET = createContextParamsHandler<{ id: string }>(
-  async (req, { user, repos }, { id }) => {
+  async (req, { repos }, { id }) => {
     const template = await repos.roleplayTemplates.findById(id);
 
     if (!template) {
@@ -66,7 +65,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
  * }
  */
 export const PUT = createContextParamsHandler<{ id: string }>(
-  async (req, { user, repos }, { id }) => {
+  async (req, { repos }, { id }) => {
     const existingTemplate = await repos.roleplayTemplates.findById(id);
 
     if (!existingTemplate) {
@@ -77,7 +76,6 @@ export const PUT = createContextParamsHandler<{ id: string }>(
     if (existingTemplate.isBuiltIn) {
       logger.warn('Attempted to edit built-in roleplay template', {
         templateId: id,
-        userId: user.id,
       });
       return forbidden('Cannot edit built-in roleplay templates');
     }
@@ -87,11 +85,10 @@ export const PUT = createContextParamsHandler<{ id: string }>(
 
     // If name is being updated, check for duplicates
     if (validatedData.name && validatedData.name !== existingTemplate.name) {
-      const existingByName = await repos.roleplayTemplates.findByName(user.id, validatedData.name);
+      const existingByName = await repos.roleplayTemplates.findUserCreatedByName(validatedData.name);
       if (existingByName) {
         logger.warn('Duplicate roleplay template name', {
           templateId: id,
-          userId: user.id,
           newName: validatedData.name,
         });
         return errorResponse('A roleplay template with this name already exists', 409);
@@ -131,7 +128,6 @@ export const PUT = createContextParamsHandler<{ id: string }>(
     logger.info('Roleplay template updated successfully', {
       templateId: id,
       templateName: updatedTemplate?.name,
-      userId: user.id,
     });
 
     return successResponse(updatedTemplate);
@@ -150,7 +146,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(
  */
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string }>(
-  withActionDispatch<{ id: string }>({}, async (req, { user, repos }, { id }) => {
+  async (req, { repos }, { id }) => {
     const existingTemplate = await repos.roleplayTemplates.findById(id);
 
     if (!existingTemplate) {
@@ -161,7 +157,6 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
     if (existingTemplate.isBuiltIn) {
       logger.warn('Attempted to delete built-in roleplay template', {
         templateId: id,
-        userId: user.id,
       });
       return forbidden('Cannot delete built-in roleplay templates');
     }
@@ -171,7 +166,6 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
     if (!deleted) {
       logger.warn('Failed to delete roleplay template', {
         templateId: id,
-        userId: user.id,
       });
       return errorResponse('Failed to delete roleplay template', 500);
     }
@@ -179,12 +173,11 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
     logger.info('Roleplay template deleted successfully', {
       templateId: id,
       templateName: existingTemplate.name,
-      userId: user.id,
     });
 
     return successResponse({
       success: true,
       deletedId: id,
     });
-  })
+  }
 );

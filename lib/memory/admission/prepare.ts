@@ -27,6 +27,7 @@ import { resolveWhenPhrase } from '../time/clock'
 import { extractNovelDetails } from './novel-details'
 import { disguiseNamesKnownTo } from '@/lib/disguises/memory-names'
 import type { AdmissionRow } from './types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** Cap on regex-derived fallback entities so noise can't flood the column. */
 const FALLBACK_ANCHOR_MAX_ENTITIES = 6
@@ -42,7 +43,7 @@ async function sourceChatOf(row: AdmissionRow): Promise<SourceChat | null> {
   } catch (error) {
     logger.debug('[Admission] Could not read the source chat for the name-presence check', {
       chatId: row.chatId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return null
   }
@@ -135,7 +136,7 @@ export async function applyNamePresenceCheck(row: AdmissionRow, notes: string[] 
     logger.warn('[Admission] Name-presence check failed; using proposed aboutCharacterId unchanged', {
       holderCharacterId: row.characterId,
       proposedAboutCharacterId: proposed,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return row
   }

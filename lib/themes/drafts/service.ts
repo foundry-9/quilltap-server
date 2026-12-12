@@ -20,6 +20,8 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createServiceLogger } from '@/lib/logging/create-logger';
+import { createCache } from '@/lib/utils/cache';
+import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import { sha256OfString } from '@/lib/utils/sha256';
 import { getThemesDir } from '@/lib/paths';
 import { resolveInside, resolveInsideSync } from '@/lib/paths/resolve-inside';
@@ -371,10 +373,11 @@ export const LEFT_OUT_WHEN_UNUSED: ReadonlySet<DraftFileKind> = new Set(['font',
 export const REMOVABLE_KINDS: ReadonlySet<DraftFileKind> = new Set(['font', 'image', 'licence']);
 
 /** What each font file says about itself, by content hash (a font's bytes never change under its hash). */
-const fontFactsCache = new Map<string, DraftFontFacts | null>();
+const fontFactsCache = createCache<DraftFontFacts | null>('themes.draftFontFacts', { maxEntries: 500 });
 
 async function fontFactsFor(store: DraftsStore, id: string, file: DraftFileEntry): Promise<DraftFontFacts | null> {
-  if (fontFactsCache.has(file.sha256)) return fontFactsCache.get(file.sha256) ?? null;
+  const known = fontFactsCache.get(file.sha256);
+  if (known !== undefined) return known;
   let facts: DraftFontFacts | null = null;
   try {
     const read = readFontInfo(await readDraftBytes(store, id, file.path));
@@ -385,7 +388,6 @@ async function fontFactsFor(store: DraftsStore, id: string, file: DraftFileEntry
   } catch (e) {
     logger.debug('Could not read a draft font file', { draftId: id, file: file.path, error: (e as Error).message });
   }
-  if (fontFactsCache.size > 500) fontFactsCache.clear();
   fontFactsCache.set(file.sha256, facts);
   return facts;
 }
@@ -622,7 +624,8 @@ function freeId(base: string, taken: ReadonlySet<string>): string {
 }
 
 /** Creates are serialised so two at once cannot pick the same free id. */
-let createChain: Promise<unknown> = Promise.resolve();
+const serialiseCreate = createKeyedLock('themes.drafts.create');
+const CREATE_KEY = 'create';
 
 /**
  * Create a draft named `name`: blank (an empty tokens document — the default
@@ -630,9 +633,7 @@ let createChain: Promise<unknown> = Promise.resolve();
  * id and name at version 0.1.0. The copy keeps no link to its source.
  */
 export function createDraft(input: { name: string; from?: string }): Promise<DraftDetail> {
-  const run = createChain.then(() => createDraftNow(input));
-  createChain = run.catch(() => undefined);
-  return run;
+  return serialiseCreate(CREATE_KEY, () => createDraftNow(input));
 }
 
 async function createDraftNow({ name, from }: { name: string; from?: string }): Promise<DraftDetail> {
@@ -713,9 +714,7 @@ async function writeNewDraft(
  * temporary directory is removed whatever happens.
  */
 export function importDraft(upload: { fileName: string; bytes: Buffer }): Promise<DraftImportResult> {
-  const run = createChain.then(() => importDraftNow(upload));
-  createChain = run.catch(() => undefined);
-  return run;
+  return serialiseCreate(CREATE_KEY, () => importDraftNow(upload));
 }
 
 async function importDraftNow(upload: { fileName: string; bytes: Buffer }): Promise<DraftImportResult> {

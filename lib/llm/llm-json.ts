@@ -1,12 +1,60 @@
 /**
- * Cheap-LLM JSON Parsing Helpers
+ * Model JSON: the one door for parsing JSON a model wrote.
  *
  * Shared plumbing for every path that asks an LLM for structured JSON and has
  * to survive what actually comes back: markdown code fences, raw control
- * characters inside string literals, and output truncated at the maxTokens
- * boundary. `parseLLMJson` is the front door; the other exports are its
- * individually-testable stages.
+ * characters inside string literals, output truncated at the maxTokens
+ * boundary, and the looser slips `jsonrepair` mends (unquoted keys, single
+ * quotes, trailing commas). `parseLLMJson` is the front door,
+ * `parseLLMJsonDetailed` also says which stage read the text, and
+ * `parseLLMJsonObject` digs an object out of prose first. The other exports
+ * are the stages, individually testable.
+ *
+ * Stages, in order (refactor 4.17 spec §5.6); each runs only when every
+ * earlier one threw:
+ *
+ *   1. `strict`   — fences stripped (case-insensitive), then `JSON.parse`.
+ *   2. `escaped`  — raw control characters inside strings escaped.
+ *   3. `closed`   — the truncation closer (`repairTruncatedJson`).
+ *   4. `repaired` — `jsonrepair`, only on text that starts with `{` or `[` and
+ *                   has nothing after its outermost value closes, and kept only
+ *                   when it gives an object (text starting `{`) or an array
+ *                   (text starting `[`). `jsonrepair` reads plain prose as a
+ *                   string and line-separated text as a list, so without the
+ *                   gate a refusal would come back as data.
+ *
+ * When nothing reads the text, the error of the `closed` stage is thrown, as
+ * before the `repaired` stage existed.
+ *
+ * Client-safe: no logger here (the AI wizard imports it). A server caller that
+ * wants a debug line when a stage past `strict` was needed passes
+ * `llmJsonDebug(context)` from `./llm-json-log`.
  */
+
+import { jsonrepair } from 'jsonrepair';
+
+/** Which stage of {@link parseLLMJsonDetailed} read the text. */
+export type LLMJsonStage = 'strict' | 'escaped' | 'closed' | 'repaired';
+
+/** Called once when a stage past `strict` read the text. */
+export type LLMJsonRescueHook = (
+  message: string,
+  detail: { stage: LLMJsonStage; context?: string },
+) => void;
+
+export interface ParseLLMJsonOptions {
+  /** The caller, named in the rescue hook's detail. */
+  context?: string;
+  /** Called when a stage past `strict` read the text (a server caller logs it). */
+  onRescue?: LLMJsonRescueHook;
+  /**
+   * The tool-call parser's mode (`lib/tools/simple-json-parser.ts`): the text
+   * as given to `JSON.parse`, then straight to `jsonrepair` with no gate, as
+   * its tiers have always read a `<tool_call>` body. No fence strip, and no
+   * `escaped` or `closed` stage. The parser checks the shape itself.
+   */
+  toolCallPayload?: boolean;
+}
 
 /**
  * Strip markdown code fences from LLM output before JSON parsing
@@ -15,8 +63,9 @@ export function stripCodeFences(text: string): string {
   let cleaned = text.trim();
   // Remove ```json ... ``` or ``` ... ``` (single source for every cheap-LLM JSON
   // parser; the regex form tolerates both newline- and inline-delimited fences).
-  if (cleaned.startsWith('```json')) {
-    cleaned = cleaned.replace(/^```json\s*/, '').replace(/\s*```$/, '');
+  // The language tag is case-insensitive: ```JSON is a fence too.
+  if (/^```json/i.test(cleaned)) {
+    cleaned = cleaned.replace(/^```json\s*/i, '').replace(/\s*```$/, '');
   } else if (cleaned.startsWith('```')) {
     cleaned = cleaned.replace(/^```\s*/, '').replace(/\s*```$/, '');
   }
@@ -141,37 +190,139 @@ export function escapeControlCharsInStrings(text: string): string {
  * code fence anywhere in the text (a verdict such as "Here you go: ```json
  * {...}``` hope that helps"). `stripCodeFences` only recognises a fence at the
  * very start; this matches one anywhere, then slices from the first `{` to the
- * last `}` before handing off to {@link parseLLMJson} for the usual repairs.
+ * last `}` before handing off to {@link parseLLMJson} for the usual stages.
  * Throws when nothing parses.
  */
-export function parseLLMJsonObject<T>(text: string): T {
+export function parseLLMJsonObject<T>(text: string, options?: ParseLLMJsonOptions): T {
   const trimmed = text.trim();
   const fenceMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
   const body = fenceMatch ? fenceMatch[1].trim() : trimmed;
   const start = body.indexOf('{');
   const end = body.lastIndexOf('}');
   const jsonText = start >= 0 && end > start ? body.slice(start, end + 1) : body;
-  return parseLLMJson<T>(jsonText);
+  return parseLLMJson<T>(jsonText, options);
+}
+
+/**
+ * True when `text` is shaped like one JSON value that `jsonrepair` may mend:
+ * it starts with `{` or `[`, and nothing but whitespace follows the point where
+ * its outermost bracket closes (a value that never closes is truncated, which
+ * is fine). JSON followed by a line of prose is refused: `jsonrepair` would
+ * read it as a list of the value and the prose.
+ */
+function isRepairable(text: string): boolean {
+  const first = text[0];
+  if (first !== '{' && first !== '[') return false;
+
+  let inString = false;
+  let escaped = false;
+  let depth = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (ch === '\\' && inString) {
+      escaped = true;
+      continue;
+    }
+    if (ch === '"') {
+      inString = !inString;
+      continue;
+    }
+    if (inString) continue;
+    if (ch === '{' || ch === '[') depth++;
+    else if (ch === '}' || ch === ']') {
+      depth--;
+      if (depth === 0) return text.slice(i + 1).trim() === '';
+    }
+  }
+  return true;
+}
+
+/**
+ * The `repaired` stage: `jsonrepair`, gated as the module doc says. Returns
+ * `undefined` when the gate refuses the text or the result, or `jsonrepair`
+ * throws.
+ */
+function tryRepaired(text: string, gated: boolean): { value: unknown } | undefined {
+  if (gated && !isRepairable(text)) return undefined;
+  let value: unknown;
+  try {
+    value = JSON.parse(jsonrepair(text));
+  } catch {
+    return undefined;
+  }
+  if (gated) {
+    if (value === null || typeof value !== 'object') return undefined;
+    if (Array.isArray(value) !== (text[0] === '[')) return undefined;
+  }
+  return { value };
+}
+
+function rescued<T>(
+  value: unknown,
+  stage: LLMJsonStage,
+  options: ParseLLMJsonOptions | undefined,
+): { value: T; stage: LLMJsonStage } {
+  options?.onRescue?.('[LLMJson] Model JSON read past the strict stage', {
+    stage,
+    context: options?.context,
+  });
+  return { value: value as T, stage };
+}
+
+/**
+ * Parse JSON from LLM output through the stages in order, and say which one
+ * read it. Throws when none does.
+ */
+export function parseLLMJsonDetailed<T>(
+  text: string,
+  options?: ParseLLMJsonOptions,
+): { value: T; stage: LLMJsonStage } {
+  if (options?.toolCallPayload) {
+    let strictValue: unknown;
+    try {
+      strictValue = JSON.parse(text);
+    } catch (strictError) {
+      const repaired = tryRepaired(text, false);
+      if (repaired) return rescued<T>(repaired.value, 'repaired', options);
+      throw strictError;
+    }
+    return { value: strictValue as T, stage: 'strict' };
+  }
+
+  const cleaned = stripCodeFences(text);
+  try {
+    return { value: JSON.parse(cleaned) as T, stage: 'strict' };
+  } catch {
+    // LLMs commonly emit raw control characters inside string literals and/or
+    // truncate output at the maxTokens boundary. Escape control chars first,
+    // then repair any truncation, then let jsonrepair try what is left.
+  }
+  const escaped = escapeControlCharsInStrings(cleaned);
+  let escapedValue: unknown;
+  try {
+    escapedValue = JSON.parse(escaped);
+  } catch {
+    let closedValue: unknown;
+    try {
+      closedValue = JSON.parse(repairTruncatedJson(escaped));
+    } catch (closedError) {
+      const repaired = tryRepaired(cleaned, true);
+      if (repaired) return rescued<T>(repaired.value, 'repaired', options);
+      throw closedError;
+    }
+    return rescued<T>(closedValue, 'closed', options);
+  }
+  return rescued<T>(escapedValue, 'escaped', options);
 }
 
 /**
  * Parse JSON from LLM output, handling code fences, truncated output,
- * and common formatting issues from LLM responses.
+ * and common formatting issues from LLM responses. Throws when nothing parses.
  */
-export function parseLLMJson<T>(text: string): T {
-  const cleaned = stripCodeFences(text);
-  try {
-    return JSON.parse(cleaned) as T;
-  } catch {
-    // LLMs commonly emit raw control characters inside string literals and/or
-    // truncate output at the maxTokens boundary. Escape control chars first,
-    // then repair any truncation before a final parse attempt.
-    const escaped = escapeControlCharsInStrings(cleaned);
-    try {
-      return JSON.parse(escaped) as T;
-    } catch {
-      const repaired = repairTruncatedJson(escaped);
-      return JSON.parse(repaired) as T;
-    }
-  }
+export function parseLLMJson<T>(text: string, options?: ParseLLMJsonOptions): T {
+  return parseLLMJsonDetailed<T>(text, options).value;
 }

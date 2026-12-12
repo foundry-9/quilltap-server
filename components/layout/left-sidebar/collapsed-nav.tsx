@@ -5,7 +5,9 @@
  *
  * The top of the rail, drawn from the navigation registry
  * (`lib/navigation/registry.ts`): the plain buttons (Home, Characters) and the
- * four group buttons, each opening its flyout (`nav-flyout.tsx`).
+ * four group buttons, each opening its flyout (`nav-flyout.tsx`). Each button
+ * carries a `qt-collapsed-nav-label` with its registry label, shown only when
+ * the rail is the narrow layout's drawer.
  *
  * @module components/layout/left-sidebar/collapsed-nav
  */
@@ -17,6 +19,7 @@ import { useWorkspaceOptional } from '@/components/providers/workspace-provider'
 import { parseHrefToIntent } from '@/lib/navigation/route-to-intent'
 import { NAV_GROUPS, NAV_TOP, navItemTabKinds, type NavItem, type NavItemId } from '@/lib/navigation/registry'
 import type { TabKind } from '@/lib/workspace/types'
+import { focusedActiveTab } from '@/lib/workspace/workspace-reducer'
 import { useNavRail } from './nav-rail-context'
 import { navFlyoutId } from './nav-flyout'
 
@@ -29,9 +32,7 @@ export function useCurrentTabKind(): TabKind | null {
   const ws = useWorkspaceOptional()
   const pathname = usePathname()
   if (ws && pathname === '/workspace') {
-    const pane = ws.state.focusedPane === 'right' && ws.state.panes.right ? ws.state.panes.right : ws.state.panes.left
-    const activeId = pane.activeTabId
-    return activeId ? ws.state.tabs[activeId]?.kind ?? null : null
+    return focusedActiveTab(ws.state)?.kind ?? null
   }
   return pathname ? parseHrefToIntent(pathname)?.kind ?? null : null
 }
@@ -77,6 +78,7 @@ export function CollapsedNav() {
           aria-label={item.label}
         >
           <Icon name={item.icon} className={item.id === 'home' ? 'w-8 h-8' : 'w-7 h-7'} />
+          <span className="qt-collapsed-nav-label">{item.label}</span>
         </a>
       ))}
       {NAV_GROUPS.map((group) => {
@@ -98,6 +100,7 @@ export function CollapsedNav() {
             aria-label={group.label}
           >
             <Icon name={group.icon} className="w-7 h-7" />
+            <span className="qt-collapsed-nav-label">{group.label}</span>
           </button>
         )
       })}

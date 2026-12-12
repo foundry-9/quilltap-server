@@ -15,6 +15,16 @@
  * pick, `imageFileId`, and this module is the only writer of it (the PUT item
  * routes validate a hand-chosen value through {@link assertItemImageChoice}).
  *
+ * A picture is named by its link id ({@link pictureIdOf}), resolved once
+ * where the pictures are listed ({@link resolveItemPictures}): the link its
+ * row records (`mountLinkId`), else the link its row's alias names
+ * (`doc_mount_link_aliases`, while that link exists: the link refactor 4.17's
+ * Phase 4 rewrote the item's `imageFileId` to, and the normal case for a
+ * picture made before 4.17), else the row's own id when neither exists (its
+ * bytes are gone; such a picture is listed but cannot be chosen). Every write
+ * stores the link id in `imageFileId`; an item that still holds a row's
+ * `files.id` matches its picture ({@link isPictureRef}) until it is rewritten.
+ *
  * Server-only.
  *
  * @module lib/wardrobe/item-images
@@ -30,11 +40,13 @@ import {
 import { buildMountBlobStorageKey, parseMountBlobStorageKey } from '@/lib/file-storage/mount-blob-key';
 import { readMountBlob } from '@/lib/file-storage/store-blob';
 import { createGeneratedFileRow } from '@/lib/files/generated-file-row';
+import { findFileRowForId, linkIdsForFileRows } from '@/lib/files/stored-file-ref';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { FileEntry, FileSource } from '@/lib/schemas/file.types';
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
 import { resolveWardrobeLocation, type WardrobeLocation } from '@/lib/wardrobe/location';
 import type { WardrobeContainerScope } from '@/lib/wardrobe/wardrobe-container';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const LOG_CONTEXT = 'wardrobe.item-images';
 
@@ -78,12 +90,11 @@ export interface WardrobeItemHome {
  */
 export async function resolveWardrobeItemHome(
   repos: RepositoryContainer,
-  userId: string,
   scope: WardrobeContainerScope,
   containerId: string | null | undefined,
   itemId: string,
 ): Promise<WardrobeItemHome | null> {
-  const location = await resolveWardrobeLocation(scope, containerId, repos, userId);
+  const location = await resolveWardrobeLocation(scope, containerId, repos);
   if (!location) return null;
 
   const containerItems = await location.readItems(true);
@@ -116,6 +127,44 @@ export interface WardrobeItemImageSummary {
   model?: string;
 }
 
+/**
+ * A picture row as listed: the row, with the id it is referenced by resolved
+ * ({@link resolveItemPictures}). `linkId` is the picture's link (recorded, or
+ * through its row's alias); null when no link holds the row's bytes.
+ */
+export type ItemPicture = FileEntry & { linkId: string | null };
+
+/** A row, listed ({@link ItemPicture}) or as written (its `mountLinkId` recorded). */
+type PictureRow = Pick<FileEntry, 'id' | 'mountLinkId'> & { linkId?: string | null };
+
+/**
+ * The id a picture is referenced by: its link ({@link ItemPicture}`.linkId`
+ * for a listed row; the recorded `mountLinkId` for a row just written), else
+ * the row's own id when no link holds it. Pure.
+ */
+export function pictureIdOf(file: PictureRow): string {
+  return file.linkId || file.mountLinkId || file.id;
+}
+
+/** Whether a stored reference (`imageFileId`, a chosen id) names this picture: its link, its recorded link, or its row id. Pure. */
+export function isPictureRef(file: PictureRow, ref: string | null | undefined): boolean {
+  return !!ref && (ref === file.id || (!!file.mountLinkId && ref === file.mountLinkId) || (!!file.linkId && ref === file.linkId));
+}
+
+/**
+ * Resolve each row's link once, for a list of picture rows: the recorded
+ * `mountLinkId`, else the row's alias while its link exists (one batched read,
+ * `findLinkIdsByLegacyFileIds`), else null. A row in hand, never an id from
+ * text: this is not one of the alias table's text doors.
+ */
+export async function resolveItemPictures(
+  repos: Pick<RepositoryContainer, 'docMountLinkAliases' | 'docMountFileLinks'>,
+  rows: readonly FileEntry[],
+): Promise<ItemPicture[]> {
+  const linkIds = await linkIdsForFileRows(rows, repos);
+  return rows.map((f) => ({ ...f, linkId: linkIds.get(f.id) ?? null }));
+}
+
 export function wardrobeImageUrl(fileId: string): string {
   return `/api/v1/files/${fileId}`;
 }
@@ -124,11 +173,12 @@ export function wardrobeImageThumbnailUrl(fileId: string): string {
   return `/api/v1/files/${fileId}?action=thumbnail`;
 }
 
-export function toWardrobeImageSummary(file: FileEntry): WardrobeItemImageSummary {
+export function toWardrobeImageSummary(file: FileEntry & { linkId?: string | null }): WardrobeItemImageSummary {
+  const id = pictureIdOf(file);
   return {
-    fileId: file.id,
-    url: wardrobeImageUrl(file.id),
-    thumbnailUrl: wardrobeImageThumbnailUrl(file.id),
+    fileId: id,
+    url: wardrobeImageUrl(id),
+    thumbnailUrl: wardrobeImageThumbnailUrl(id),
     source: file.source,
     createdAt: file.createdAt,
     ...(file.generationPrompt ? { prompt: file.generationPrompt } : {}),
@@ -147,11 +197,11 @@ export function isItemPicture(file: Pick<FileEntry, 'category' | 'generationKey'
   return file.category === 'IMAGE' && !file.generationKey;
 }
 
-/** The item's pictures, newest first. */
+/** The item's pictures, newest first, each with its link resolved ({@link resolveItemPictures}). */
 export async function listWardrobeItemImages(
-  repos: Pick<RepositoryContainer, 'files'>,
+  repos: Pick<RepositoryContainer, 'files' | 'docMountLinkAliases' | 'docMountFileLinks'>,
   itemId: string,
-): Promise<FileEntry[]> {
+): Promise<ItemPicture[]> {
   const files = await repos.files.findByLinkedTo(itemId);
   const own = files.filter(isItemPicture);
   if (own.length !== files.filter((f) => f.category === 'IMAGE').length) {
@@ -161,23 +211,48 @@ export async function listWardrobeItemImages(
       passedOver: files.filter((f) => f.category === 'IMAGE').length - own.length,
     });
   }
-  return own
+  const sorted = own
     .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
+  return resolveItemPictures(repos, sorted);
 }
 
 /**
- * Refuse an `imageFileId` that is not one of the item's own pictures. `null`
- * (clear the picture) is always allowed. The PUT item routes call this before
- * passing a hand-set `imageFileId` through.
+ * The picture to make current when the current one goes: the newest other
+ * picture that has a link (a picture whose bytes are gone is never chosen),
+ * else none. Pure.
+ */
+export function nextCurrentPicture(images: readonly ItemPicture[], removed: Pick<FileEntry, 'id'>): string | null {
+  const next = images.find((f) => f.id !== removed.id && !!f.linkId);
+  return next ? pictureIdOf(next) : null;
+}
+
+/**
+ * Refuse an `imageFileId` that is not one of the item's own pictures, named by
+ * its link id: the item's current picture is a stored reference, and from
+ * refactor 4.17 Phase 5 a stored reference holds a link id and nothing else
+ * (a retired `files.id` is refused). `null` (clear the picture) is always
+ * allowed, and so is the value the item already stores (`stored`): sending
+ * it back is not a choice, even when it is a `files.id` not yet rewritten (a
+ * folder-backed store the boot step skipped). The PUT item routes of every
+ * family call this before passing a hand-set `imageFileId` through.
  */
 export async function assertItemImageChoice(
-  repos: Pick<RepositoryContainer, 'files'>,
+  repos: Pick<RepositoryContainer, 'files' | 'docMountFileLinks' | 'docMountLinkAliases'>,
   itemId: string,
   fileId: string | null | undefined,
+  stored?: string | null,
 ): Promise<void> {
   if (fileId === undefined || fileId === null) return;
+  if (stored && fileId === stored) {
+    logger.debug('[WardrobeImages] Item picture unchanged; not a choice', { context: LOG_CONTEXT, itemId, fileId });
+    return;
+  }
   const images = await listWardrobeItemImages(repos, itemId);
-  if (!images.some((f) => f.id === fileId)) {
+  // Own: the picture's resolved link, or a retired id of it. Then a link.
+  const own = images.some((f) => isPictureRef(f, fileId));
+  const isLink = own && !!(await repos.docMountFileLinks.findByIdWithContent(fileId));
+  if (!own || !isLink) {
+    logger.debug('[WardrobeImages] Refused an item picture choice', { context: LOG_CONTEXT, itemId, fileId, own, isLink });
     throw new ForeignWardrobeImageError(itemId, fileId);
   }
 }
@@ -213,7 +288,7 @@ export async function addWardrobeItemImage(
   repos: RepositoryContainer,
   home: WardrobeItemHome,
   input: AddWardrobeItemImageInput,
-): Promise<{ file: FileEntry; item: WardrobeItem | null }> {
+): Promise<{ file: FileEntry; linkId: string; item: WardrobeItem | null }> {
   const mountPointId = await home.resolveMount();
   const description = `Wardrobe image for “${home.item.title}”`;
 
@@ -244,18 +319,23 @@ export async function addWardrobeItemImage(
     },
   });
 
-  const item = await home.update({ imageFileId: file.id });
+  // The item binds the link the bridge wrote (refactor 4.17, Phase 3); the
+  // row records the same link as `mountLinkId`.
+  const item = await home.update({ imageFileId: written.linkId });
 
   logger.info('[WardrobeImages] Added wardrobe item image', {
     context: LOG_CONTEXT,
     scope: home.scope,
     itemId: home.item.id,
     fileId: file.id,
+    linkId: written.linkId,
     kind: input.kind,
     sizeBytes: written.sizeBytes,
   });
 
-  return { file, item };
+  // `linkId` is returned beside the row: in the job child the row is a
+  // buffered write and the returned object is synthetic.
+  return { file, linkId: written.linkId, item };
 }
 
 /** The source picture for a link is not a stored wardrobe picture. */
@@ -279,8 +359,10 @@ export async function linkWardrobeItemImage(
   repos: RepositoryContainer,
   home: WardrobeItemHome,
   input: { userId: string; sourceFileId: string },
-): Promise<{ file: FileEntry; item: WardrobeItem | null }> {
-  const source = await repos.files.findById(input.sourceFileId);
+): Promise<{ file: FileEntry; linkId: string; item: WardrobeItem | null }> {
+  // The source picture by its link id (what the gallery hands out from 4.17)
+  // or its row id.
+  const source = await findFileRowForId(input.sourceFileId, repos);
   const bytes = source?.category === 'IMAGE' && source.storageKey && parseMountBlobStorageKey(source.storageKey)
     ? await readMountBlob(source.storageKey)
     : null;
@@ -320,16 +402,24 @@ export async function setCurrentWardrobeItemImage(
   home: WardrobeItemHome,
   fileId: string,
 ): Promise<string> {
-  await assertItemImageChoice(repos, home.item.id, fileId);
+  const chosen = (await listWardrobeItemImages(repos, home.item.id)).find((f) => isPictureRef(f, fileId));
+  // A picture no link holds (its bytes are gone) is listed but never chosen.
+  if (!chosen || !chosen.linkId) {
+    logger.debug('[WardrobeImages] Refused to make a picture current', { context: LOG_CONTEXT, itemId: home.item.id, fileId, own: !!chosen });
+    throw new ForeignWardrobeImageError(home.item.id, fileId);
+  }
   // A tombstone refuses here, before the write, the way every other write does.
   await home.resolveMount();
-  await home.update({ imageFileId: fileId });
+  // Whichever id was chosen by, the item records the picture's link id.
+  const pictureId = pictureIdOf(chosen);
+  await home.update({ imageFileId: pictureId });
   logger.debug('[WardrobeImages] Set current wardrobe item image', {
     context: LOG_CONTEXT,
     itemId: home.item.id,
     fileId,
+    pictureId,
   });
-  return fileId;
+  return pictureId;
 }
 
 /**
@@ -366,7 +456,7 @@ export async function deleteWardrobeItemImage(
   fileId: string,
 ): Promise<string | null> {
   const images = await listWardrobeItemImages(repos, home.item.id);
-  const target = images.find((f) => f.id === fileId);
+  const target = images.find((f) => isPictureRef(f, fileId));
   if (!target) throw new ForeignWardrobeImageError(home.item.id, fileId);
 
   // Refuse a tombstone before touching anything.
@@ -374,8 +464,8 @@ export async function deleteWardrobeItemImage(
   await removeImageFile(repos, home.item.id, target);
 
   let current = home.item.imageFileId ?? null;
-  if (current === fileId || (current && !images.some((f) => f.id === current))) {
-    current = images.find((f) => f.id !== fileId)?.id ?? null;
+  if (isPictureRef(target, current) || (current && !images.some((f) => isPictureRef(f, current)))) {
+    current = nextCurrentPicture(images, target);
     await home.update({ imageFileId: current });
   }
 
@@ -412,7 +502,7 @@ export async function cleanupItemImages(
     logger.warn(`${logTag} Could not list wardrobe item images for cleanup`, {
       ...meta,
       itemId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return;
   }
@@ -429,7 +519,7 @@ export async function cleanupItemImages(
         ...meta,
         itemId,
         fileId: file.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -454,8 +544,11 @@ export async function cleanupItemImages(
  *   returned `pendingMove` is applied by {@link commitMovedImages} once the
  *   item has landed and the source copy is gone.
  * - `copy` (fresh item id): each picture is linked under the new id, with a
- *   new `files` row linked to the new item. Returns the old → new file id map
- *   so the copy's `imageFileId` points at its own copy.
+ *   new `files` row linked to the new item.
+ *
+ * Either way the returned map takes each picture's old ids (its row id and
+ * its recorded link) to the destination link it now lives at, so the landed
+ * item's `imageFileId` names its picture by its link (refactor 4.17).
  */
 export async function carryItemImages(
   repos: RepositoryContainer,
@@ -497,6 +590,14 @@ export async function carryItemImages(
     });
     const storageKey = buildMountBlobStorageKey(args.destinationMountPointId, written.blobId);
 
+    // The landed item references this picture by its destination link.
+    const mapPicture = () => {
+      fileIdMap.set(file.id, written.linkId);
+      if (file.mountLinkId) fileIdMap.set(file.mountLinkId, written.linkId);
+      // The link the item's reference was rewritten to through the row's alias.
+      if (file.linkId) fileIdMap.set(file.linkId, written.linkId);
+    };
+
     if (args.mode === 'move') {
       pendingMove.repoints.push({
         fileId: file.id,
@@ -507,9 +608,9 @@ export async function carryItemImages(
           ? { mountPointId: parsed.mountPointId, leafName: file.originalFilename }
           : null,
       });
-      fileIdMap.set(file.id, file.id);
+      mapPicture();
     } else {
-      const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...rest } = file;
+      const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, linkId: _linkId, ...rest } = file;
       const copy = await repos.files.create(
         {
           ...rest,
@@ -522,7 +623,13 @@ export async function carryItemImages(
         },
         { id: randomUUID() },
       );
-      fileIdMap.set(file.id, copy.id);
+      mapPicture();
+      logger.debug('[WardrobeImages] Copied a picture for a transfer', {
+        context: LOG_CONTEXT,
+        fileId: file.id,
+        copyFileId: copy.id,
+        linkId: written.linkId,
+      });
     }
   }
 
@@ -533,7 +640,7 @@ export async function carryItemImages(
       sourceItemId: args.sourceItemId,
       destinationItemId: args.destinationItemId,
       destinationMountPointId: args.destinationMountPointId,
-      count: fileIdMap.size,
+      count: images.length,
     });
   }
   return { fileIdMap, pendingMove };
@@ -575,7 +682,7 @@ export async function commitMovedImages(
         context: LOG_CONTEXT,
         itemId,
         fileId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -608,7 +715,7 @@ export async function discardMovedImages(
         fileId,
         mountPointId: destinationLink.mountPointId,
         leafName: destinationLink.leafName,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -636,7 +743,7 @@ export async function dropSourceImageLinks(
         itemId,
         mountPointId: link.mountPointId,
         leafName: link.leafName,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }

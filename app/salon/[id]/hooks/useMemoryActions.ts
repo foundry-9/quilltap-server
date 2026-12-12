@@ -4,6 +4,8 @@ import { useCallback } from 'react'
 import { showConfirmation } from '@/lib/alert'
 import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { confirmAndReextractChatMemories } from '@/lib/chat-utils'
+import { errorSentence } from '@/lib/api/contract/errors'
+import type { ChatMemoryCountResponse } from '@/lib/api/contract/responses/memories'
 
 interface UseMemoryActionsParams {
   chatId: string
@@ -22,7 +24,7 @@ export function useMemoryActions({ chatId, chatMemoryCount, setChatMemoryCount }
     try {
       const countRes = await fetch(`/api/v1/memories?chatId=${chatId}`, { cache: 'no-store' })
       if (countRes.ok) {
-        const countData = await countRes.json()
+        const countData = (await countRes.json()) as ChatMemoryCountResponse
         count = countData.memoryCount || 0
         setChatMemoryCount(count)
       }
@@ -36,9 +38,11 @@ export function useMemoryActions({ chatId, chatMemoryCount, setChatMemoryCount }
       return
     }
 
-    const confirmed = await showConfirmation(
-      `Delete the memories extracted from this chat (${count} on record)? Hand-written entries, archived entries and consolidated digests stay on the shelf. This action cannot be undone.`
-    )
+    const confirmed = await showConfirmation({
+      body: `Delete the memories extracted from this chat (${count} on record)? Hand-written entries, archived entries and consolidated digests stay on the shelf. This action cannot be undone.`,
+      confirmLabel: 'Delete memories',
+      tone: 'danger',
+    })
 
     if (!confirmed) {
       return
@@ -57,7 +61,7 @@ export function useMemoryActions({ chatId, chatMemoryCount, setChatMemoryCount }
           : `Deleted ${data.deletedCount} memories`)
       } else {
         const errorData = await res.json()
-        showErrorToast(`Failed to delete memories: ${errorData.error}`)
+        showErrorToast(`Failed to delete memories: ${errorSentence(errorData) ?? res.statusText}`)
       }
     } catch {
       showErrorToast('Failed to delete memories')

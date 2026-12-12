@@ -3,14 +3,16 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import type { QtapUriParts } from '@/lib/doc-edit/qtap-uri'
-import { resolveDocumentExistsForChat } from '@/app/salon/[id]/hooks/documentModeApi'
-import { openDocumentInChat } from '@/lib/documents/open-document-in-chat'
+import { resolveDocumentExistsForChat } from '@/components/chat/hooks/documentModeApi'
+import { openDocumentInChat } from '@/lib/hooks/open-document-in-chat'
 import ImageModal from '@/components/chat/ImageModal'
 import { useWorkspaceOptional } from '@/components/providers/workspace-provider'
 import { QtapLinkContext, type QtapLinkOrigin, type QtapTargetKind, type QtapTargetResolution } from '@/components/qtap/QtapLinkContext'
 import { apiFetch } from '@/lib/query/fetcher'
 import { showErrorToast, showWarningToast } from '@/lib/toast'
 import { standaloneDocKey, type DocumentStandaloneTabPayload, type WorkspaceState, type WorkspaceTab } from '@/lib/workspace/types'
+import { focusedActiveTab } from '@/lib/workspace/workspace-reducer'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface QtapLinkProviderProps {
   children: ReactNode
@@ -54,8 +56,7 @@ export function chatIdForLink(
   if (fromPath) return fromPath
   if (!state) return null
   if (tabId) return getChatIdFromTab(state.tabs[tabId])
-  const focused = state.panes[state.focusedPane] ?? state.panes.left
-  return focused.activeTabId ? getChatIdFromTab(state.tabs[focused.activeTabId]) : null
+  return getChatIdFromTab(focusedActiveTab(state) ?? undefined)
 }
 
 /** A target the chat-less route can address (no `self`, no on-disk `project`). */
@@ -185,7 +186,7 @@ export function QtapLinkProvider({ children }: QtapLinkProviderProps) {
       { filePath: parts.path, scope: parts.scope, mountPoint: resolution.mountPointId ?? parts.mountPoint, mode: 'split' },
       { openTab: inWorkspace ? ws!.openTab : null },
     ).catch((error) => {
-      showErrorToast(error instanceof Error ? error.message : 'Failed to open document')
+      showErrorToast(getErrorMessage(error, 'Failed to open document'))
     })
   }, [focusChat, inWorkspace, pathname, router, ws])
 

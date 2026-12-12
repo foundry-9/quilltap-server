@@ -30,6 +30,8 @@ import {
   setSiblingDegraded,
   type SiblingDatabaseSpec,
 } from './sibling-database';
+import { isJobChild } from '@/lib/process/runtime';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * The two protection steps a close runs. Passed in by the sibling's client
@@ -77,7 +79,7 @@ export function createSiblingClient(
     // writes are buffered and applied by the parent. Opening read-only makes
     // that a fact rather than a convention — a write that slips past the
     // buffer fails loudly instead of landing beside the parent's applier.
-    const readOnly = process.env.QUILLTAP_JOB_CHILD === '1';
+    const readOnly = isJobChild();
     const db = readOnly ? new Database(config.path, { readonly: true }) : new Database(config.path);
     let configured = false;
     try {
@@ -157,7 +159,7 @@ export function createSiblingClient(
       log.error(`Failed to initialize ${spec.label} database — entering degraded mode`, {
         path: config.path,
         attempts: result.attempts,
-        error: result.error instanceof Error ? result.error.message : String(result.error),
+        error: getErrorMessage(result.error),
       });
       setSiblingDegraded(spec, true);
       return null;
@@ -191,7 +193,7 @@ export function createSiblingClient(
         return true;
       } catch (error) {
         log.error(`Error closing ${spec.label} database connection`, {
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
         // Never throw — shutdown must proceed
         return false;

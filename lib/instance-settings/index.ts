@@ -3,33 +3,60 @@
  *
  * The `instance_settings` table is a tiny key/value store for configuration
  * that belongs to the *server instance* rather than to any particular user.
- * The version guard (`lib/startup/version-guard.ts`) and a couple of
- * startup migrations already use it; this module adds typed helpers for
- * the memory-extraction knobs.
+ * Every key is declared in the registry (`./keys.ts`) with its schema, its
+ * default and its class.
+ *
+ * **Instance-wide preferences have one reader and one writer:**
+ * {@link getInstanceSettings} and {@link updateInstanceSettings}, over the 25
+ * preference keys (`./preference-rows.ts`). They were the `chat_settings`
+ * row until `fold-chat-settings-into-instance-settings-v1` (refactor 4.17
+ * spec 6, §5.3); that table is frozen and nothing reads it
+ * (`settings-store-chokepoint.test.ts`). The typed getters and setters below
+ * serve the other keys.
  *
  * Why instance-wide rather than per-user: Quilltap is single-user per
- * instance, but the `chat_settings` table accumulates orphan rows over a
- * database's lifetime (old test users, migrated accounts, etc.). Reading
- * a "knob" from chat_settings means picking the right row out of the pile,
- * which is brittle. The processor concurrency cap and per-hour extraction
- * limits both affect the single background processor that this server
- * runs; they're a property of the instance, not of any user.
+ * instance, and a per-user row accumulated orphans over a database's lifetime
+ * (old test users, migrated accounts), so reading a knob meant picking the
+ * right row out of the pile. A key names one value for the instance.
  */
 
 import type { z } from 'zod';
 import { rawQuery } from '@/lib/database/manager';
+import { sqlInList } from '@/lib/database/backends/sqlite/in-list';
+import { getErrorMessage } from '@/lib/error-utils';
 import { logger } from '@/lib/logger';
+import { patchSchemaOf } from '@/lib/schemas/patch-schema';
+import { createKeyedLock } from '@/lib/utils/keyed-lock';
+import {
+  INSTANCE_SETTING_KEYS,
+  InstanceSettingsSchema,
+  PREFERENCE_GROUP_KEYS,
+  PREFERENCE_KEYS,
+  classOfInstanceSettingKey,
+  defaultInstanceSettings,
+  type InstanceSettings,
+  type InstanceSettingsPatch,
+  type PreferenceGroupKey,
+} from './keys';
+import {
+  assembleInstanceSettings,
+  encodePreferenceValue,
+  preferenceValuesOfPatch,
+  readGroupFields,
+  type StoredSettingRow,
+} from './preference-rows';
+import { isPortableInstanceSettingKey } from './portable';
 import {
   BrahmaConsoleSettingsSchema,
   type BrahmaConsoleSettings,
-  DEFAULT_BRAHMA_MAX_AGENT_TURNS,
   CalliopeSettingsSchema,
   type CalliopeSettings,
   CharacterGenerationSettingsSchema,
   type CharacterGenerationSettings,
+  CharacterLogSettingsSchema,
+  type CharacterLogSettings,
   ChatParallelCallsSettingsSchema,
   type ChatParallelCallsSettings,
-  DEFAULT_CALLIOPE_MAX_AGENT_TURNS,
   DataRetentionSettingsSchema,
   type DataRetentionSettings,
   MemoryConsolidationSettingsSchema,
@@ -47,6 +74,7 @@ import {
   WebSearchSettingsSchema,
   type WebSearchSettings,
 } from '@/lib/schemas/settings.types';
+import { isJobChild } from '@/lib/process/runtime';
 
 const KEY_MAX_CONCURRENT_JOBS = 'maxConcurrentJobs';
 const KEY_MEMORY_EXTRACTION_LIMITS = 'memoryExtractionLimits';
@@ -65,63 +93,29 @@ const KEY_TABOO = 'taboo';
 const KEY_CHARACTER_GENERATION = 'characterGeneration';
 const KEY_CHAT_PARALLEL_CALLS = 'chatParallelCalls';
 const KEY_WEB_SEARCH = 'webSearch';
+const KEY_CHARACTER_LOG = 'characterLog';
+const KEY_FILE_REFERENCE_RETARGET = 'fileReferenceRetarget';
 
 /** Key the version guard writes (see `lib/startup/version-guard.ts`). */
 const KEY_HIGHEST_APP_VERSION = 'highest_app_version';
 
-/**
- * Settings that must never leave the instance that wrote them.
- *
- * Keep this list beside the key constants above so adding a setting is a
- * conscious include/exclude decision rather than an accident: the
- * `instance-settings` export type dumps the whole table minus this set, so a
- * new key is portable by default.
- *
- *  - The three mount-point pointers are UUIDs into *this* instance's
- *    mount-index database (the same set backup restore has to remap — see
- *    `MOUNT_POINT_SETTING_KEYS` in `lib/backup/restore/uuid-remap.ts`).
- *    Carrying them over would aim the Lantern, uploads, and general stores at
- *    mount points that don't exist on the receiving instance.
- *  - `lastMaintenanceSweepAt` is local timing state; importing it would make
- *    the receiving instance skip a sweep it never ran.
- *  - `highest_app_version` is the version guard's downgrade tripwire. An
- *    imported value could lock a perfectly healthy instance out of its own
- *    database.
- */
-export const NON_PORTABLE_INSTANCE_SETTING_KEYS: ReadonlySet<string> = new Set([
-  KEY_LANTERN_BACKGROUNDS_MOUNT_POINT_ID,
-  KEY_USER_UPLOADS_MOUNT_POINT_ID,
-  KEY_GENERAL_MOUNT_POINT_ID,
-  KEY_LAST_MAINTENANCE_SWEEP_AT,
-  KEY_HIGHEST_APP_VERSION,
-]);
-
-const DEFAULT_MAX_CONCURRENT_JOBS = 4;
-// Memory defaults come from their Zod schemas' `.default()`s — one copy each.
-const DEFAULT_MEMORY_EXTRACTION_LIMITS: MemoryExtractionLimits = MemoryExtractionLimitsSchema.parse({});
-const DEFAULT_MEMORY_RECALL_SETTINGS: MemoryRecallSettings = MemoryRecallSettingsSchema.parse({});
-const DEFAULT_MEMORY_MAINTENANCE_SETTINGS: MemoryMaintenanceSettings = MemoryMaintenanceSettingsSchema.parse({});
-const DEFAULT_MEMORY_CONSOLIDATION_SETTINGS: MemoryConsolidationSettings =
-  MemoryConsolidationSettingsSchema.parse({});
-const DEFAULT_MEMORY_EXTRACTION_MODE_SETTINGS: MemoryExtractionModeSettings =
-  MemoryExtractionModeSettingsSchema.parse({});
-const DEFAULT_DATA_RETENTION_SETTINGS: DataRetentionSettings = {
-  staleChatDays: 30,
-};
-const DEFAULT_BRAHMA_CONSOLE_SETTINGS: BrahmaConsoleSettings = {
-  maxAgentTurns: DEFAULT_BRAHMA_MAX_AGENT_TURNS,
-};
-const DEFAULT_CALLIOPE_SETTINGS: CalliopeSettings = {
-  maxAgentTurns: DEFAULT_CALLIOPE_MAX_AGENT_TURNS,
-};
-const DEFAULT_CHARACTER_GENERATION_SETTINGS: CharacterGenerationSettings =
-  CharacterGenerationSettingsSchema.parse({});
-const DEFAULT_CHAT_PARALLEL_CALLS_SETTINGS: ChatParallelCallsSettings =
-  ChatParallelCallsSettingsSchema.parse({});
-const DEFAULT_WEB_SEARCH_SETTINGS: WebSearchSettings = { providerName: null };
-const DEFAULT_TABOO_SETTINGS: TabooSettings = {
-  phrases: [],
-};
+// Every default is the registry's (`./keys.ts`): one copy each.
+const DEFAULTS = INSTANCE_SETTING_KEYS;
+const DEFAULT_MAX_CONCURRENT_JOBS = DEFAULTS.maxConcurrentJobs.default as number;
+const DEFAULT_MEMORY_EXTRACTION_LIMITS = DEFAULTS.memoryExtractionLimits.default as MemoryExtractionLimits;
+const DEFAULT_MEMORY_RECALL_SETTINGS = DEFAULTS.memoryRecall.default as MemoryRecallSettings;
+const DEFAULT_MEMORY_MAINTENANCE_SETTINGS = DEFAULTS.memoryMaintenance.default as MemoryMaintenanceSettings;
+const DEFAULT_MEMORY_CONSOLIDATION_SETTINGS = DEFAULTS.memoryConsolidation.default as MemoryConsolidationSettings;
+const DEFAULT_MEMORY_EXTRACTION_MODE_SETTINGS =
+  DEFAULTS.memoryExtractionMode.default as MemoryExtractionModeSettings;
+const DEFAULT_DATA_RETENTION_SETTINGS = DEFAULTS.dataRetention.default as DataRetentionSettings;
+const DEFAULT_BRAHMA_CONSOLE_SETTINGS = DEFAULTS.brahmaConsole.default as BrahmaConsoleSettings;
+const DEFAULT_CALLIOPE_SETTINGS = DEFAULTS.calliope.default as CalliopeSettings;
+const DEFAULT_CHARACTER_GENERATION_SETTINGS = DEFAULTS.characterGeneration.default as CharacterGenerationSettings;
+const DEFAULT_CHAT_PARALLEL_CALLS_SETTINGS = DEFAULTS.chatParallelCalls.default as ChatParallelCallsSettings;
+const DEFAULT_WEB_SEARCH_SETTINGS = DEFAULTS.webSearch.default as WebSearchSettings;
+const DEFAULT_CHARACTER_LOG_SETTINGS = DEFAULTS.characterLog.default as CharacterLogSettings;
+const DEFAULT_TABOO_SETTINGS = DEFAULTS.taboo.default as TabooSettings;
 
 async function readSetting(key: string): Promise<string | null> {
   try {
@@ -133,7 +127,7 @@ async function readSetting(key: string): Promise<string | null> {
   } catch (error) {
     logger.warn('[InstanceSettings] Failed to read setting', {
       key,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return null;
   }
@@ -164,7 +158,7 @@ async function readJsonSetting<T>(
     return schema.parse(JSON.parse(raw));
   } catch (error) {
     logger.warn(`[InstanceSettings] ${key} failed to parse — using defaults`, {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return defaults;
   }
@@ -318,6 +312,36 @@ export async function setDataRetentionSettings(
   value: DataRetentionSettings,
 ): Promise<DataRetentionSettings> {
   return writeJsonSetting(KEY_DATA_RETENTION, DataRetentionSettingsSchema, value);
+}
+
+/**
+ * Read the characters' Log retention (`instance_settings['characterLog']`):
+ * how many days a Log line is kept, 0 = every line. Returns the default
+ * (keep every line) when the setting hasn't been written yet. Read by the
+ * daily cleanup scheduler (`runScheduledCleanup`), and by the cleanup job
+ * (`LLM_LOG_CLEANUP`) when its payload names no retention.
+ */
+export async function getCharacterLogSettings(): Promise<CharacterLogSettings> {
+  const settings = await readJsonSetting(
+    KEY_CHARACTER_LOG,
+    CharacterLogSettingsSchema,
+    DEFAULT_CHARACTER_LOG_SETTINGS,
+  );
+  logger.debug('[InstanceSettings] Read character log settings', {
+    retentionDays: settings.retentionDays,
+  });
+  return settings;
+}
+
+/** Persist the characters' Log retention; returns exactly what was stored. */
+export async function setCharacterLogSettings(
+  value: CharacterLogSettings,
+): Promise<CharacterLogSettings> {
+  const validated = await writeJsonSetting(KEY_CHARACTER_LOG, CharacterLogSettingsSchema, value);
+  logger.debug('[InstanceSettings] Wrote character log settings', {
+    retentionDays: validated.retentionDays,
+  });
+  return validated;
 }
 
 /**
@@ -529,9 +553,55 @@ export async function setLastMaintenanceSweepAt(when: Date = new Date()): Promis
 }
 
 /**
+ * Whether the boot step `settleLegacyFileReferences` (refactor 4.17 Phase 4)
+ * has finished: true once a full pass found nothing left to file or rewrite.
+ * A stored value the key's schema refuses reads as not finished, so the step
+ * runs again rather than being skipped on a guess.
+ */
+export async function isFileReferenceRetargetDone(): Promise<boolean> {
+  const raw = await readSetting(KEY_FILE_REFERENCE_RETARGET);
+  if (raw === null) return false;
+  try {
+    return INSTANCE_SETTING_KEYS.fileReferenceRetarget.schema.safeParse(JSON.parse(raw)).success;
+  } catch {
+    logger.warn('[InstanceSettings] fileReferenceRetarget is not valid JSON; treating the step as unfinished');
+    return false;
+  }
+}
+
+/**
+ * Record that `settleLegacyFileReferences` has finished (`"done"`), so later
+ * boots skip it. Parent only: in the job child it throws
+ * {@link InstanceSettingsWriteInChildError}.
+ */
+export async function markFileReferenceRetargetDone(): Promise<void> {
+  if (isJobChild()) {
+    throw new InstanceSettingsWriteInChildError([KEY_FILE_REFERENCE_RETARGET]);
+  }
+  await writeSetting(KEY_FILE_REFERENCE_RETARGET, JSON.stringify('done'));
+  logger.debug('[InstanceSettings] Recorded the stored-file reference retarget as done');
+}
+
+/**
+ * Read the version guard's tripwire (`highest_app_version`): the highest
+ * Quilltap version that has opened this database, or null when never written
+ * or unreadable. Written by `lib/startup/version-guard.ts`, which runs before
+ * the backend exists; read here for the Almanack.
+ */
+export async function getHighestAppVersion(): Promise<string | null> {
+  const version = await readSetting(KEY_HIGHEST_APP_VERSION);
+  logger.debug('[InstanceSettings] Read the highest app version', { found: version !== null });
+  return version;
+}
+
+/**
  * Every portable `instance_settings` row, in key order — the payload behind
- * the `instance-settings` export type ("move my setup"). Keys in
- * {@link NON_PORTABLE_INSTANCE_SETTING_KEYS} are withheld.
+ * the `instance-settings` export type ("move my setup"). Portability is by
+ * declaration (refactor 4.17 spec 6, §5.5): a key of class `preference` or
+ * `setting` in the registry travels; a `state` key (store pointers, timing,
+ * the version tripwire, one-shot upgrade markers) and any key the registry
+ * does not name never do. The export writer, its entity picker and the
+ * System Tools picker all list from here.
  *
  * Returns [] when the table is missing (very old databases predating the
  * instance_settings provisioning migration), matching `dumpInstanceSettings`
@@ -545,32 +615,171 @@ export async function listPortableInstanceSettings(): Promise<
       (await rawQuery<Array<{ key: string; value: string }>>(
         'SELECT "key", "value" FROM "instance_settings" ORDER BY "key"',
       )) ?? [];
-    return rows.filter((row) => !NON_PORTABLE_INSTANCE_SETTING_KEYS.has(row.key));
+    const portable = rows.filter((row) => isPortableInstanceSettingKey(row.key));
+    logger.debug('[InstanceSettings] Listed the portable instance settings', {
+      stored: rows.length,
+      portable: portable.length,
+    });
+    return portable;
   } catch (error) {
     logger.warn('[InstanceSettings] Failed to list settings for export', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return [];
   }
 }
 
 /**
- * Upsert one raw `instance_settings` row.
- *
- * Exposed for the `instance-settings` importer, which writes values it cannot
- * interpret — the whole point of "move my setup" is that a setting travels
- * without the import path needing a typed helper for it. Prefer the typed
- * setters above everywhere else.
+ * Write one setting an Instance Settings import brought in, replacing the
+ * instance's own value. Only a portable key is accepted (see
+ * {@link listPortableInstanceSettings}); the value is validated against the
+ * key's schema and stored as JSON, and the validated value is returned. The
+ * importer (`importInstanceSettings`) has already swapped the ids inside it
+ * for this instance's. Writes are serialized with the preference writer's.
  */
-export async function writeInstanceSetting(key: string, value: string): Promise<void> {
-  await writeSetting(key, value);
+export async function writeImportedInstanceSetting(key: string, value: unknown): Promise<unknown> {
+  if (!isPortableInstanceSettingKey(key)) {
+    throw new Error(`"${key}" is not a setting that moves between instances`);
+  }
+  const validated = INSTANCE_SETTING_KEYS[key].schema.parse(value);
+  await settingsWriteChain('instance', () => writeSetting(key, encodePreferenceValue(validated)));
+  logger.debug('[InstanceSettings] Wrote an imported instance setting', {
+    key,
+    class: classOfInstanceSettingKey(key),
+  });
+  return validated;
 }
+
+// ============================================================================
+// The instance-wide preferences: one reader, one writer
+// ============================================================================
+
+/**
+ * Thrown by {@link updateInstanceSettings} in the forked job child, before it
+ * touches the database. The parent is the only database writer, and a job
+ * that changed a setting could not read its own write back.
+ */
+export class InstanceSettingsWriteInChildError extends Error {
+  constructor(fields: readonly string[]) {
+    super(
+      `Instance settings are written by the parent process only; a background job tried to write ${fields.join(', ') || 'nothing'}`,
+    );
+    this.name = 'InstanceSettingsWriteInChildError';
+  }
+}
+
+/** The patch a write accepts: every field optional, none defaulted, each validated by its schema. */
+const InstanceSettingsPatchSchema = patchSchemaOf(InstanceSettingsSchema);
+
+/** `IN (…)` over the preference keys: the one statement the reader runs. */
+const PREFERENCE_KEY_LIST = sqlInList(PREFERENCE_KEYS);
+const SELECT_PREFERENCES =
+  `SELECT "key", "value" FROM "instance_settings" WHERE "key" IN ${PREFERENCE_KEY_LIST.sql}`;
+const UPSERT_SETTING =
+  'INSERT INTO "instance_settings" ("key", "value") VALUES (?, ?) ' +
+  'ON CONFLICT("key") DO UPDATE SET "value" = excluded."value"';
+
+/** One settings write at a time for the instance. */
+const settingsWriteChain = createKeyedLock('instance-settings.update');
+
+/**
+ * The parent's main connection, for the writer's transaction, loaded on the
+ * first write. This module is imported nearly everywhere (every reader of a
+ * setting, the job child included) and only the writer needs the SQLite
+ * client, which brings the backend's whole module graph with it. A dynamic
+ * import, kept so it loads once; not a synchronous `require`, which returns
+ * no exports under the Next bundler.
+ */
+let mainDb: Promise<typeof import('@/lib/database/repositories/main-db')> | null = null;
+function loadMainDb(): Promise<typeof import('@/lib/database/repositories/main-db')> {
+  mainDb ??= import('@/lib/database/repositories/main-db');
+  return mainDb;
+}
+
+/**
+ * Every instance-wide preference, with the defaults before anything has been
+ * saved. Never null. Read fresh on every call, with no cache: the job child
+ * reads the parent's writes through its own read-only connection. A failed
+ * read answers the defaults, with a warning.
+ */
+export async function getInstanceSettings(): Promise<InstanceSettings> {
+  let rows: StoredSettingRow[];
+  try {
+    rows = (await rawQuery<StoredSettingRow[]>(SELECT_PREFERENCES, PREFERENCE_KEY_LIST.params)) ?? [];
+  } catch (error) {
+    logger.warn('[InstanceSettings] Failed to read the instance settings; answering defaults', {
+      error: getErrorMessage(error),
+    });
+    return defaultInstanceSettings();
+  }
+  logger.debug('[InstanceSettings] Read the instance settings', { storedKeys: rows.length });
+  return assembleInstanceSettings(rows);
+}
+
+/**
+ * Write a patch of instance-wide preferences and return the new settings.
+ * A one-column field is replaced whole (a nested object included); the
+ * fields of a group key are written one by one over what is stored. Each
+ * value is validated against its schema first, and every touched key is
+ * written in one transaction; writes for the instance are serialized. Parent
+ * only: in the job child it throws {@link InstanceSettingsWriteInChildError}.
+ */
+export async function updateInstanceSettings(patch: InstanceSettingsPatch): Promise<InstanceSettings> {
+  const fields = Object.keys(patch);
+  if (isJobChild()) {
+    logger.warn('[InstanceSettings] Refused a settings write in the job child', { fields });
+    throw new InstanceSettingsWriteInChildError(fields);
+  }
+  const validated = InstanceSettingsPatchSchema.parse(patch) as InstanceSettingsPatch;
+  logger.debug('[InstanceSettings] Updating instance settings', { fields });
+  const { runAtomicallyOnMainDb } = await loadMainDb();
+  return settingsWriteChain('instance', async () =>
+    runAtomicallyOnMainDb('Instance settings', (db) => {
+      const select = db.prepare(SELECT_PREFERENCES);
+      const stored = new Map(
+        (select.all(...PREFERENCE_KEY_LIST.params) as StoredSettingRow[]).map((row) => [row.key, row.value]),
+      );
+      const currentGroups: Partial<Record<PreferenceGroupKey, Partial<InstanceSettings>>> = {};
+      for (const group of PREFERENCE_GROUP_KEYS) {
+        const raw = stored.get(group);
+        if (raw === undefined) continue;
+        try {
+          currentGroups[group] = readGroupFields(group, JSON.parse(raw));
+        } catch {
+          // Unreadable: the write starts the group afresh from the patch.
+          logger.warn('[InstanceSettings] A stored preference group is not valid JSON; rewriting it', { key: group });
+        }
+      }
+      const values = preferenceValuesOfPatch(validated, currentGroups);
+      const upsert = db.prepare(UPSERT_SETTING);
+      for (const [key, value] of values) upsert.run(key, encodePreferenceValue(value));
+      logger.debug('[InstanceSettings] Wrote instance settings', { keys: [...values.keys()] });
+      return assembleInstanceSettings(select.all(...PREFERENCE_KEY_LIST.params) as StoredSettingRow[]);
+    }),
+  );
+}
+
+export {
+  INSTANCE_SETTING_KEYS,
+  InstanceSettingsSchema,
+  classOfInstanceSettingKey,
+  defaultInstanceSettings,
+} from './keys';
+export { isPortableInstanceSettingKey } from './portable';
+export type {
+  InstanceSettingClass,
+  InstanceSettingKey,
+  InstanceSettings,
+  InstanceSettingsField,
+  InstanceSettingsPatch,
+} from './keys';
 
 // Re-export the schema for callers that want to validate independently.
 export {
   BrahmaConsoleSettingsSchema,
   CalliopeSettingsSchema,
   CharacterGenerationSettingsSchema,
+  CharacterLogSettingsSchema,
   ChatParallelCallsSettingsSchema,
   DataRetentionSettingsSchema,
   MemoryConsolidationSettingsSchema,
@@ -585,6 +794,7 @@ export type {
   BrahmaConsoleSettings,
   CalliopeSettings,
   CharacterGenerationSettings,
+  CharacterLogSettings,
   ChatParallelCallsSettings,
   DataRetentionSettings,
   MemoryConsolidationSettings,

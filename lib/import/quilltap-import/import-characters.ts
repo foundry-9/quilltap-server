@@ -8,13 +8,14 @@
 
 import { randomUUID } from 'crypto';
 import { logger } from '@/lib/logger';
-import { getUserRepositories, getRepositories } from '@/lib/repositories/factory';
+import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import type { Character } from '@/lib/schemas/types';
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
 import type { ExportedCharacter, ExportedWardrobeItem } from '@/lib/export/types';
 import { type LegacyOutfitPreset, legacyPresetToComposite } from './legacy-presets';
 import { type ImportOptions, type IdMappingState, type ImportCounts, countsFrom, noteWritten } from './types';
 import { insertUnderPolicy, OutcomeTally } from '@/lib/backup/insert-policy';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const moduleLogger = logger.child({ module: 'import:quilltap-import-service' });
 
@@ -69,11 +70,10 @@ function rememberBundleVault(
 }
 
 export async function importCharacters(
-  userId: string,
   characters: Character[],
   options: ImportOptions,
   idMaps: IdMappingState,
-  repos: ReturnType<typeof getUserRepositories>,
+  repos: RepositoryContainer,
   warnings: string[]
 ): Promise<ImportCounts> {
   const tally = new OutcomeTally();
@@ -179,12 +179,12 @@ export async function importCharacters(
     } catch (error) {
       warnings.push(
         `Failed to import the wardrobe or plugin data of character "${character.name}": ${
-          error instanceof Error ? error.message : String(error)
+          getErrorMessage(error)
         }`
       );
       moduleLogger.warn('Failed to import character sidecars', {
         characterId: outcome.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -322,13 +322,13 @@ async function importCharacterWardrobeItems(
     } catch (error) {
       warnings.push(
         `Failed to import wardrobe item "${item.title}": ${
-          error instanceof Error ? error.message : String(error)
+          getErrorMessage(error)
         }`
       );
       moduleLogger.warn('Failed to import wardrobe item', {
         wardrobeItemId: item.id,
         characterId: newCharacterId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -361,13 +361,13 @@ async function importCharacterPluginData(
     } catch (error) {
       warnings.push(
         `Failed to import plugin data for "${pluginName}": ${
-          error instanceof Error ? error.message : String(error)
+          getErrorMessage(error)
         }`
       );
       moduleLogger.warn('Failed to import plugin data', {
         pluginName,
         characterId: newCharacterId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }

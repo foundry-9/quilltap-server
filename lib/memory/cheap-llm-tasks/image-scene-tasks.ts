@@ -2,13 +2,16 @@
  * Image, scene, and attachment-focused cheap LLM tasks.
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
+import { scenePromptGuidanceLength } from '@/lib/image-gen/prompt-length'
 import { z } from 'zod'
 import type { LLMMessage } from '@/lib/llm/base'
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
 import { logger } from '@/lib/logger'
 import { renderLabelledTranscript, type SpeakerNames } from '@/lib/chat/speaker-names'
 import { describeOutfit, buildOutfitSlotValues } from '@/lib/wardrobe/outfit-description'
-import { stripCodeFences } from '@/lib/llm/llm-json'
+import { parseLLMJson } from '@/lib/llm/llm-json'
+import { llmJsonDebug } from '@/lib/llm/llm-json-log'
 import { executeCheapLLMTask } from './core-execution'
 import { renderKnownThings } from '@/lib/atlas/image-reference'
 import type {
@@ -186,7 +189,7 @@ export const SCENE_CLOTHING_MAX_CHARS = 200
 export function capClothingSummary(value: unknown): string {
   const text = typeof value === 'string' ? value.trim() : ''
   if (text.length <= SCENE_CLOTHING_MAX_CHARS) return text
-  return text.slice(0, SCENE_CLOTHING_MAX_CHARS - 1).trimEnd() + '…'
+  return truncateText(text, SCENE_CLOTHING_MAX_CHARS, { trimEnd: true })
 }
 
 /**
@@ -656,9 +659,7 @@ Create the final image prompt (maximize detail while staying under the limit):`,
       prompt = prompt.replace(/^["']|["']$/g, '')
 
       // Truncate if it exceeds the target length
-      if (prompt.length > expansionContext.targetLength) {
-        prompt = prompt.substring(0, expansionContext.targetLength - 3) + '...'
-      }
+      prompt = truncateText(prompt, expansionContext.targetLength, { ellipsis: '...' })
 
       return prompt
     },
@@ -869,8 +870,9 @@ Update the scene state based on these new messages:`,
         throw new Error('Empty LLM response (likely content refusal)')
       }
 
-      const cleanContent = stripCodeFences(content)
-      const shaped = SceneStateLLMResultSchema.safeParse(JSON.parse(cleanContent))
+      const shaped = SceneStateLLMResultSchema.safeParse(
+        parseLLMJson<unknown>(content, llmJsonDebug('scene-state-tracking')),
+      )
       if (!shaped.success) {
         logger.warn('[SceneStateTracking] LLM response is not a scene state', {
           issues: shaped.error.issues.slice(0, 5).map((i) => `${i.path.join('.')}: ${i.message}`),
@@ -922,11 +924,9 @@ export async function craftStoryBackgroundPrompt(
     ? `\nCharacters to include as figures in the scene:\n${context.characters.map(c => `- ${c.name}: ${c.description}`).join('\n')}`
     : '\nNo specific characters to include - create an atmospheric scene matching the context.'
 
-  // Provider-specific length guidance
-  let lengthGuidance = 'Keep the prompt under 1200 characters.'
-  if (context.provider === 'GROK') {
-    lengthGuidance = 'Keep the prompt under 1000 characters for Grok image generation.'
-  }
+  // Length guidance: the lesser of 1,200 and the image provider's own declared
+  // prompt limit (its plugin's `maxPromptBytes`).
+  const lengthGuidance = `Keep the prompt under ${scenePromptGuidanceLength(context.provider)} characters.`
 
   // Default aesthetics + the Ariel Clause (empty unless any are set).
   const aestheticSection = buildAestheticSection(context)
@@ -1060,8 +1060,7 @@ Determine what each character currently looks like and is wearing:`,
     userId,
     (content: string): AppearanceResolutionItem[] => {
       try {
-        const cleanContent = stripCodeFences(content)
-        const parsed = JSON.parse(cleanContent)
+        const parsed = parseLLMJson<any>(content, llmJsonDebug('resolve-character-appearances'))
         if (!Array.isArray(parsed)) {
           return []
         }
@@ -1125,8 +1124,7 @@ export async function sanitizeAppearance(
     userId,
     (content: string): SanitizedAppearance[] => {
       try {
-        const cleanContent = stripCodeFences(content)
-        const parsed = JSON.parse(cleanContent)
+        const parsed = parseLLMJson<any>(content, llmJsonDebug('sanitize-appearance'))
         if (!Array.isArray(parsed)) {
           return appearances // Return originals if parsing fails
         }

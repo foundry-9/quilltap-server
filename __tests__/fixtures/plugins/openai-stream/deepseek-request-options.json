@@ -1,0 +1,273 @@
+{
+  "provider": "deepseek",
+  "case": "request-options",
+  "model": "deepseek-v4-pro",
+  "stream": {
+    "request": {
+      "body": {
+        "model": "deepseek-v4-pro",
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a patient archivist."
+          },
+          {
+            "role": "assistant",
+            "content": "Good evening."
+          },
+          {
+            "role": "user",
+            "content": "Read these."
+          }
+        ],
+        "temperature": 0.2,
+        "max_tokens": 200000,
+        "top_p": 1,
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "stop": [
+          "###"
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "get_weather",
+              "description": "The weather in a town",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "town": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "town"
+                ]
+              }
+            }
+          }
+        ],
+        "tool_choice": "required",
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {
+            "name": "ledger",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "user_id": "qt-character-0123456789",
+        "frequency_penalty": 0.3,
+        "thinking": {
+          "type": "disabled"
+        },
+        "reasoning_effort": "low"
+      },
+      "budget": {
+        "timeout": 45000,
+        "maxRetries": 0
+      },
+      "client": {
+        "apiKey": "sk-test-key",
+        "baseURL": "https://api.deepseek.com",
+        "quilltapUserAgent": true
+      }
+    },
+    "chunks": [
+      {
+        "content": "{\"date\":\"the ninth\"}",
+        "done": false
+      },
+      {
+        "content": "",
+        "done": true,
+        "usage": {
+          "promptTokens": 120,
+          "completionTokens": 30,
+          "totalTokens": 150
+        },
+        "attachmentResults": {
+          "sent": [],
+          "failed": [
+            {
+              "id": "att-1",
+              "error": "DeepSeek models do not accept file attachments. Send text-only messages."
+            },
+            {
+              "id": "att-2",
+              "error": "DeepSeek models do not accept file attachments. Send text-only messages."
+            },
+            {
+              "id": "att-3",
+              "error": "DeepSeek models do not accept file attachments. Send text-only messages."
+            },
+            {
+              "id": "att-4",
+              "error": "DeepSeek models do not accept file attachments. Send text-only messages."
+            }
+          ]
+        },
+        "rawResponse": {
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": ""
+              },
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 120,
+            "completion_tokens": 30,
+            "total_tokens": 150
+          }
+        },
+        "rawProviderUsage": {
+          "prompt_tokens": 120,
+          "completion_tokens": 30,
+          "total_tokens": 150
+        }
+      }
+    ]
+  },
+  "send": {
+    "request": {
+      "body": {
+        "model": "deepseek-v4-pro",
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a patient archivist."
+          },
+          {
+            "role": "assistant",
+            "content": "Good evening."
+          },
+          {
+            "role": "user",
+            "content": "Read these."
+          }
+        ],
+        "temperature": 0.2,
+        "max_tokens": 200000,
+        "top_p": 1,
+        "stream": false,
+        "stop": [
+          "###"
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "get_weather",
+              "description": "The weather in a town",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "town": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "town"
+                ]
+              }
+            }
+          }
+        ],
+        "tool_choice": "required",
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {
+            "name": "ledger",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "user_id": "qt-character-0123456789",
+        "frequency_penalty": 0.3,
+        "thinking": {
+          "type": "disabled"
+        },
+        "reasoning_effort": "low"
+      },
+      "budget": {
+        "timeout": 45000,
+        "maxRetries": 0
+      },
+      "client": {
+        "apiKey": "sk-test-key",
+        "baseURL": "https://api.deepseek.com",
+        "quilltapUserAgent": true
+      }
+    },
+    "response": {
+      "content": "{\"date\":\"the ninth\"}",
+      "finishReason": "stop",
+      "usage": {
+        "promptTokens": 120,
+        "completionTokens": 30,
+        "totalTokens": 150
+      },
+      "raw": {
+        "id": "chatcmpl-2",
+        "object": "chat.completion",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "{\"date\":\"the ninth\"}"
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 120,
+          "completion_tokens": 30,
+          "total_tokens": 150
+        }
+      },
+      "attachmentResults": {
+        "sent": [],
+        "failed": [
+          {
+            "id": "att-1",
+            "error": "DeepSeek models do not accept file attachments. Send text-only messages."
+          },
+          {
+            "id": "att-2",
+            "error": "DeepSeek models do not accept file attachments. Send text-only messages."
+          },
+          {
+            "id": "att-3",
+            "error": "DeepSeek models do not accept file attachments. Send text-only messages."
+          },
+          {
+            "id": "att-4",
+            "error": "DeepSeek models do not accept file attachments. Send text-only messages."
+          }
+        ]
+      }
+    }
+  }
+}

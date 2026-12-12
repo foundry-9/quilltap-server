@@ -6,7 +6,7 @@
  * it without rendering anything.
  */
 
-import type { Message } from '../types'
+import type { Message } from '@/components/chat/types'
 import type { StorytellerBid, StorytellerRound } from '@/lib/schemas/storyteller.types'
 import type { DoneFrame, PostedFrame } from '@/lib/chat/stream-frames'
 
@@ -129,8 +129,14 @@ export function sendFailureToastText(message: string, restored: boolean): string
   return `${sentence} ${SUBMISSION_RESTORED_NOTE}`
 }
 
-/** How long a failed-send toast stays up — long enough to actually read it. */
-export const SEND_FAILURE_TOAST_MS = 8000
+/**
+ * A failed turn's reason, kept with the chat so the user line that offers
+ * Resend can show it after the toast is gone. Client state only: it does not
+ * survive a reload.
+ */
+export interface TurnError {
+  message: string
+}
 
 /**
  * The optimistic assistant bubble a `done` frame closes, shown until the

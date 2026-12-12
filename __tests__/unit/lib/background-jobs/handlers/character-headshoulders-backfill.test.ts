@@ -79,8 +79,7 @@ const makeRepos = (charOverrides: Record<string, unknown> = {}) => {
   })
   const repos = {
     characters: { findById, update },
-    chatSettings: { findByUserId: jest.fn().mockResolvedValue(null) },
-    connections: { findByUserId: jest.fn().mockResolvedValue([{ id: 'profile-1', isDefault: true }]) },
+    connections: { findAll: jest.fn().mockResolvedValue([{ id: 'profile-1', isDefault: true }]) },
   }
   return { repos, update, findById }
 }
@@ -153,7 +152,7 @@ describe('handleCharacterHeadShouldersBackfill', () => {
 
   it('skips cleanly when no connection profile is configured', async () => {
     const { repos, update } = makeRepos()
-    repos.connections.findByUserId = jest.fn().mockResolvedValue([])
+    repos.connections.findAll = jest.fn().mockResolvedValue([])
     mockGetRepositories.mockReturnValue(repos as never)
 
     await handleCharacterHeadShouldersBackfill(buildJob() as never)

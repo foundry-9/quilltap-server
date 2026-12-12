@@ -10,6 +10,7 @@
 
 import fs from 'fs';
 import { logger } from '@/lib/logger';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const moduleLogger = logger.child({ module: 'backup:temporary-storage' });
 
@@ -68,7 +69,7 @@ function ensureCleanupRunning(): void {
           moduleLogger.warn('Failed to delete expired backup zip file', {
             backupId,
             zipPath: data.zipPath,
-            error: error instanceof Error ? error.message : String(error),
+            error: getErrorMessage(error),
           });
         }
         storage.delete(backupId);

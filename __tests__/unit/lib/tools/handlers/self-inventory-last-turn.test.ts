@@ -34,7 +34,7 @@ describe('buildLastTurnSection', () => {
     const section = await buildLastTurnSection(character, context)
 
     expect(findPage).toHaveBeenCalledTimes(1)
-    expect(findPage).toHaveBeenCalledWith('user-1', { kind: 'chat', chatId: 'chat-1' }, 1)
+    expect(findPage).toHaveBeenCalledWith({ kind: 'chat', chatId: 'chat-1' }, 1)
     expect(findByChatId).not.toHaveBeenCalled()
     expect(section).toEqual(expect.objectContaining({
       available: true,

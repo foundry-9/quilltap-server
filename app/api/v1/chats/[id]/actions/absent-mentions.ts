@@ -4,7 +4,7 @@
  * GET /api/v1/chats/[id]?action=absent-mentions — for each workspace character
  * named in the chat but not in it, the message that first names them, the
  * name as written there, their card, and the URL of their current portrait
- * (`avatarUrl`, via `resolveCharacterAvatar`; null when they have none) for
+ * (`avatarUrl`, via `resolveStoredFileImage`; null when they have none) for
  * the chat sidebar's Concepts Named card.
  *
  * Drives the Salon's name chips: the first mention gets a chip, and hovering
@@ -18,7 +18,7 @@ import { notFound, successResponse } from '@/lib/api/responses';
 import type { RequestContext } from '@/lib/api/middleware';
 import { findAbsentMentions, presenceOf } from '@/lib/chat/absent-mentions';
 import { resolveUserIdentity } from '@/lib/services/chat-message/user-identity-resolver.service';
-import { resolveCharacterAvatar } from '@/lib/photos/resolve-character-avatar';
+import { resolveStoredFileImage } from '@/lib/files/stored-file-ref';
 import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
 
 /** GET ?action=absent-mentions */
@@ -28,7 +28,7 @@ export async function handleGetAbsentMentions(chatId: string, { user, repos }: R
 
   const [messages, candidates, persona] = await Promise.all([
     repos.chats.getMessages(chatId),
-    repos.characters.findByUserId(user.id),
+    repos.characters.findAll(),
     resolveUserIdentity(repos, user.id, chat, chat.activeTypingParticipantId ?? null),
   ]);
 
@@ -48,7 +48,7 @@ export async function handleGetAbsentMentions(chatId: string, { user, repos }: R
   const withAvatars = await Promise.all(
     mentions.map(async (m) => {
       const imageId = imageIdById.get(m.characterId) ?? null;
-      const avatar = imageId ? await resolveCharacterAvatar(imageId, repos).catch(() => null) : null;
+      const avatar = imageId ? await resolveStoredFileImage(imageId, repos).catch(() => null) : null;
       return { ...m, avatarUrl: avatar?.url ?? null };
     }),
   );

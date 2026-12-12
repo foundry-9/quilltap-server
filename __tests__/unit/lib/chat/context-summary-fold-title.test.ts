@@ -24,6 +24,11 @@ jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(),
 }))
 
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}))
+
 jest.mock('@/lib/llm/cheap-llm', () => ({
   getCheapLLMProvider: jest.fn(() => ({ provider: 'anthropic', modelName: 'claude-haiku-4-5-20251001' })),
   resolveUncensoredCheapLLMSelection: jest.fn((s: unknown) => s),
@@ -35,11 +40,11 @@ jest.mock('@/lib/memory/cheap-llm-tasks', () => ({
   generateHelpChatTitleFromSummary: jest.fn(),
 }))
 
-jest.mock('@/lib/services/dangerous-content/chat-override', () => ({
+jest.mock('@/lib/concierge/chat-override', () => ({
   shouldUseUncensoredRoute: jest.fn(() => false),
 }))
 
-jest.mock('@/lib/services/dangerous-content/resolver.service', () => ({
+jest.mock('@/lib/concierge/resolver', () => ({
   resolveConciergeSettings: jest.fn(() => ({ routeDirect: false, source: 'off-duty' })),
 }))
 
@@ -83,6 +88,7 @@ jest.mock('@/lib/chat/auto-title', () => ({
 
 import { generateContextSummary, checkAndGenerateSummaryIfNeeded, isContextSummaryFoldInFlight } from '@/lib/chat/context-summary'
 import { getRepositories } from '@/lib/repositories/factory'
+import { getInstanceSettings } from '@/lib/instance-settings'
 import { foldChatSummary, generateTitleFromSummary } from '@/lib/memory/cheap-llm-tasks'
 import { applyAutoTitle } from '@/lib/chat/auto-title'
 
@@ -121,8 +127,8 @@ function primeRepos(chatOver: Record<string, unknown> = {}) {
       deleteMessagesByIds: jest.fn(async () => 0),
     },
     characters: { findByIdRaw: jest.fn(async () => ({ id: 'char-amy', name: 'Amy' })) },
-    chatSettings: { findByUserId: jest.fn(async () => chatSettings) },
   })
+  jest.mocked(getInstanceSettings).mockResolvedValue(chatSettings as never)
 }
 
 function options(): never {
@@ -179,6 +185,20 @@ describe('generateContextSummary — fold title', () => {
     expect(mockFold).toHaveBeenCalledTimes(1)
     expect(mockTitle).not.toHaveBeenCalled()
     expect(mockApply).not.toHaveBeenCalled()
+  })
+})
+
+describe('generateContextSummary — no summary row in the transcript (4.17 data-model leftovers, Phase 4)', () => {
+  it('stores the fold on the chat and adds no message row', async () => {
+    primeRepos()
+    const result = await generateContextSummary(options())
+
+    expect(result.success).toBe(true)
+    const repos = mockRepos.mock.results[0].value
+    expect(repos.chats.update).toHaveBeenCalledWith('chat-1', expect.objectContaining({
+      contextSummary: 'Active threads: bread and cheese.',
+    }))
+    expect(repos.chats.addMessage).not.toHaveBeenCalled()
   })
 })
 

@@ -3,18 +3,20 @@
 /**
  * useWorkspaceShortcuts — keyboard shortcuts for the tabbed workspace.
  *
- * All shortcuts are namespaced under **Ctrl/Cmd + Alt** so they don't collide
- * with the browser's or Electron shell's own bindings (Cmd+W, Ctrl+Tab, …), and
- * are inert while the user is typing in a field (input/textarea/contenteditable)
- * so the Salon composer is never hijacked.
+ * The chords live in the registry (`lib/keyboard/shortcuts.ts`) and are
+ * answered through `useShortcut`, which matches `KeyboardEvent.code` (a Mac's
+ * Option layer changes `key`, #519), skips text fields and dialogs, and calls
+ * `preventDefault` when a handler acts. All of them sit under Primary+Alt
+ * (Cmd+Option on a Mac, Ctrl+Alt elsewhere):
  *
- *  - Ctrl/Cmd+Alt+→ / ←   — next / previous tab in the focused pane (wraps)
- *  - Ctrl/Cmd+Alt+1 … 9   — jump to the nth tab in the focused pane
- *  - Ctrl/Cmd+Alt+W       — close the focused pane's active tab (guarded)
- *  - Ctrl/Cmd+Alt+\       — toggle split (split off the active tab / rejoin)
+ *  - `workspace.next-tab` / `prev-tab` — step through the focused pane's tabs
+ *    (wraps). Brackets, since a browser keeps Cmd+Option+arrows and a Linux
+ *    desktop Ctrl+Alt+arrows (#518); the arrows stay bound for the desktop app.
+ *  - `workspace.go-to-tab` — 1 … 9, the nth tab in the focused pane
+ *  - `workspace.close-tab` — close the focused pane's active tab (guarded)
+ *  - `workspace.toggle-split` — split off the active tab, or rejoin
  *
- * The listener attaches once and reads the latest store through a ref, so it
- * never re-binds on every state change.
+ * The handlers read the latest workspace through a ref.
  *
  * @module components/workspace/useWorkspaceShortcuts
  */
@@ -22,12 +24,7 @@
 import { useEffect, useRef } from 'react'
 import { useWorkspace } from '@/components/providers/workspace-provider'
 import { getPaneState, isSplit } from '@/lib/workspace/workspace-reducer'
-
-function isEditableTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false
-  const tag = target.tagName
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable
-}
+import { useShortcut } from '@/lib/keyboard/use-shortcut'
 
 export function useWorkspaceShortcuts(): void {
   const ws = useWorkspace()
@@ -36,62 +33,49 @@ export function useWorkspaceShortcuts(): void {
     wsRef.current = ws
   }, [ws])
 
-  useEffect(() => {
-    function onKeyDown(e: KeyboardEvent) {
-      // Namespace: require Alt AND (Ctrl or Cmd). Bail otherwise so plain typing
-      // and single-modifier chords are untouched.
-      if (!e.altKey || !(e.ctrlKey || e.metaKey)) return
-      if (isEditableTarget(e.target)) return
+  /** The focused pane, its tab order and the index of its active tab. */
+  const focused = () => {
+    const { state } = wsRef.current
+    const pane = state.focusedPane
+    const ps = getPaneState(state, pane)
+    if (!ps) return null
+    const { order, activeTabId } = ps
+    return { pane, order, activeTabId, activeIndex: activeTabId ? order.indexOf(activeTabId) : -1 }
+  }
 
-      const { state, setActive, requestCloseTab, unsplit, splitTo } = wsRef.current
-      const pane = state.focusedPane
-      const ps = getPaneState(state, pane)
-      if (!ps) return
-      const { order, activeTabId } = ps
-      const activeIndex = activeTabId ? order.indexOf(activeTabId) : -1
+  const step = (dir: 1 | -1) => {
+    const f = focused()
+    if (!f || f.order.length < 2) return false
+    const base = f.activeIndex < 0 ? 0 : f.activeIndex
+    wsRef.current.setActive(f.pane, f.order[(base + dir + f.order.length) % f.order.length])
+  }
 
-      switch (e.key) {
-        case 'ArrowRight':
-        case 'ArrowLeft': {
-          if (order.length < 2) return
-          e.preventDefault()
-          const dir = e.key === 'ArrowRight' ? 1 : -1
-          const base = activeIndex < 0 ? 0 : activeIndex
-          const next = (base + dir + order.length) % order.length
-          setActive(pane, order[next])
-          return
-        }
-        case 'w':
-        case 'W': {
-          if (!activeTabId) return
-          e.preventDefault()
-          // A user close: the tab's close guard may save first or refuse (#222).
-          void requestCloseTab(activeTabId)
-          return
-        }
-        case '\\': {
-          e.preventDefault()
-          if (isSplit(state)) {
-            unsplit()
-          } else if (activeTabId && order.length >= 2) {
-            // Only split off a tab when one would remain behind in this pane.
-            splitTo(activeTabId, 'right')
-          }
-          return
-        }
-        default: {
-          if (e.key >= '1' && e.key <= '9') {
-            const n = Number(e.key) - 1
-            if (n < order.length) {
-              e.preventDefault()
-              setActive(pane, order[n])
-            }
-          }
-        }
-      }
+  useShortcut('workspace.next-tab', () => step(1))
+  useShortcut('workspace.prev-tab', () => step(-1))
+
+  useShortcut('workspace.go-to-tab', (_e, match) => {
+    const f = focused()
+    const n = typeof match === 'object' ? match.digit - 1 : -1
+    if (!f || n < 0 || n >= f.order.length) return false
+    wsRef.current.setActive(f.pane, f.order[n])
+  })
+
+  useShortcut('workspace.close-tab', () => {
+    const f = focused()
+    if (!f?.activeTabId) return false
+    // A user close: the tab's close guard may save first or refuse (#222).
+    void wsRef.current.requestCloseTab(f.activeTabId)
+  })
+
+  useShortcut('workspace.toggle-split', () => {
+    const f = focused()
+    if (!f) return false
+    const { state, unsplit, splitTo } = wsRef.current
+    if (isSplit(state)) {
+      unsplit()
+    } else if (f.activeTabId && f.order.length >= 2) {
+      // Only split off a tab when one would remain behind in this pane.
+      splitTo(f.activeTabId, 'right')
     }
-
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
+  })
 }

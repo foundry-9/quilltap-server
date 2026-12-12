@@ -16,10 +16,16 @@ import { selectCheapLLMFromProfiles } from '@/lib/llm/cheap-llm-user-selection'
 import { providerRegistry } from '@/lib/plugins/provider-registry'
 import { getRepositories } from '@/lib/repositories/factory'
 import type { ConnectionProfile } from '@/lib/schemas/types'
+import { scanBundledLocalProviders } from '../../../helpers/bundled-local-providers'
 
 jest.mock('@/lib/plugins/provider-registry', () => ({
   providerRegistry: { validateApiKey: jest.fn() },
   getCheapModelConfig: jest.fn(() => ({ defaultModel: 'hosted-cheap' })),
+}))
+// The cheap-LLM ladder leaves out a local profile whose plugin is not loaded
+// (#628); the registry above is a stand-in, so every provider counts as loaded.
+jest.mock('@/lib/plugins/provider-catalogue', () => ({
+  providerServes: jest.fn(() => true),
 }))
 jest.mock('@/lib/plugins/provider-validation', () => ({
   getDefaultBaseUrl: jest.fn(() => 'http://localhost:11434'),
@@ -31,7 +37,6 @@ const findKey = jest.fn()
 function profile(id: string, provider: string, over: Partial<ConnectionProfile> = {}): ConnectionProfile {
   return {
     id,
-    userId: 'user-1',
     name: id,
     provider,
     modelName: `${id}-model`,
@@ -48,12 +53,18 @@ const ollama = profile('ollama', 'OLLAMA', { baseUrl: 'http://localhost:11434' }
 /** Let the background probe finish. */
 const settle = () => new Promise<void>(resolve => setImmediate(resolve))
 
+// Which providers run locally is read from the scanned plugin manifests;
+// this file scans none, so it is told what the bundled ones declare.
+beforeAll(() => {
+  scanBundledLocalProviders()
+})
+
 beforeEach(() => {
   clearLocalReachabilityCache()
   validate.mockReset()
   findKey.mockReset()
   jest.mocked(getRepositories).mockReturnValue({
-    connections: { findApiKeyByIdAndUserId: findKey },
+    connections: { findApiKeyById: findKey },
   } as never)
 })
 
@@ -128,7 +139,7 @@ describe('isLocalProfileReachable', () => {
 
     await refreshLocalReachability(keyed)
 
-    expect(findKey).toHaveBeenCalledWith('k9', 'user-1')
+    expect(findKey).toHaveBeenCalledWith('k9')
     expect(validate).toHaveBeenCalledWith('LLAMA_CPP', 'secret', 'http://localhost:8080')
   })
 })

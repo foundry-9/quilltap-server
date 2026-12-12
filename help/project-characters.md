@@ -14,7 +14,7 @@ Use the roster when some characters should not read or change the project's mate
 
 The roster gates these three things, when a character uses its own tools on them:
 
-- **Project files.** Whether a character may list, read, search, write or edit the project's documents, with tools such as `doc_read_file`, `doc_list_files`, `doc_grep`, `doc_write_file` and `search_scriptorium`.
+- **Project files.** Whether a character may list, read, search, write or edit the project's documents, with tools such as `doc_read_file`, `doc_list_files`, `doc_grep`, `doc_write_file` and `search`.
 - **The shared wardrobe.** Whether a character may browse and put on the garments in the project's `Wardrobe/` folders, with the `wardrobe_*` tools such as `wardrobe_list` and `wardrobe_wear`.
 - **The project's inventory.** Whether a character may see, take or pick up the objects on the project's inventory shelf, with the `inventory_*` tools or a custom tool's inventory effects. See Project Inventory.
 
@@ -68,7 +68,7 @@ Each card shows the character's avatar, its name and the number of chats it has 
 - **What a character already has on.** Garments already worn stay on. A character off the roster just cannot choose new ones from the project's wardrobe.
 - **What a character already carries.** An object already in a character's hands stays there. The character can still see it and set it down. It cannot take anything new from the project's shelf or pick up a copy of one of its objects.
 - **You.** When you dress a character yourself in the Salon's outfit dialog, or hand it an object from the Inventory dialog, the project's wardrobe and inventory are always available. Items the project's shelf marks **Equipped by default** still arrive with every character.
-- **Other stores.** A character's own vault, group stores and Quilltap General follow their own rules.
+- **Other stores.** A character's own vault (the document store Quilltap keeps for that character), group stores and Quilltap General follow their own rules.
 
 ## Troubleshooting
 

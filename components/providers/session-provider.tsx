@@ -1,12 +1,13 @@
 "use client";
 
 import { createContext, useContext, useEffect, useState, useCallback, type ReactNode } from "react";
-import { QueryProvider } from "@/lib/query/QueryProvider";
+import { QueryProvider } from "@/components/providers/query-provider";
 import { RealtimeProvider } from "./realtime-provider";
 import { TagStyleProvider } from "./tag-style-provider";
 import { QuickHideProvider } from "./quick-hide-provider";
 
 import { ContentWidthProvider } from "./content-width-provider";
+import { TouchReturnProvider } from "./touch-return-provider";
 import { AvatarDisplayProvider } from "./avatar-display-provider";
 import { InspectProvider } from '@/components/theme-inspect/InspectProvider';
 import { ThemeProvider } from "./theme-provider";
@@ -199,9 +200,11 @@ export function Providers({ children }: { children: React.ReactNode }) {
           <TagStyleProvider>
             <QuickHideProvider>
                 <ContentWidthProvider>
-                  <AvatarDisplayProvider>
-                    {children}
-                  </AvatarDisplayProvider>
+                  <TouchReturnProvider>
+                    <AvatarDisplayProvider>
+                      {children}
+                    </AvatarDisplayProvider>
+                  </TouchReturnProvider>
                 </ContentWidthProvider>
             </QuickHideProvider>
           </TagStyleProvider>

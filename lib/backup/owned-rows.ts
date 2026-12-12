@@ -16,7 +16,6 @@
 
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
-import { getUserRepositories } from '@/lib/repositories/user-scoped';
 import type { Character, Project, Group, LLMLog } from '@/lib/schemas/types';
 
 const moduleLogger = logger.child({ module: 'backup:owned-rows' });
@@ -49,13 +48,12 @@ function overlay<T extends { id: string }>(raw: T[], hydrated: T[], kind: string
   return { rows, unreadable };
 }
 
-export async function readOwnedCharacters(userId: string): Promise<OwnedRows<Character>> {
+export async function readOwnedCharacters(): Promise<OwnedRows<Character>> {
   const [raw, hydrated] = await Promise.all([
     getRepositories().characters.findAllRaw(),
-    getUserRepositories(userId).characters.findAll(),
+    getRepositories().characters.findAll(),
   ]);
-  const owned = (raw as unknown as Character[]).filter((row) => row.userId === userId);
-  return overlay(owned, hydrated, 'character');
+  return overlay(raw as unknown as Character[], hydrated, 'character');
 }
 
 export interface OwnedRowsOptions {
@@ -68,35 +66,35 @@ export interface OwnedRowsOptions {
 }
 
 /** Projects are global (no owner column): every project is the user's. */
-export async function readOwnedProjects(userId: string, options: OwnedRowsOptions = {}): Promise<OwnedRows<Project>> {
+export async function readOwnedProjects(options: OwnedRowsOptions = {}): Promise<OwnedRows<Project>> {
   const projects = getRepositories().projects;
   const [raw, hydrated] = await Promise.all([
     options.strict ? projects.findAllRawOrThrow() : projects.findAllRaw(),
-    getUserRepositories(userId).projects.findAll(),
+    getRepositories().projects.findAll(),
   ]);
   return overlay(raw as unknown as Project[], hydrated, 'project');
 }
 
 /** Groups are global (no owner column): every group is the user's. */
-export async function readOwnedGroups(userId: string, options: OwnedRowsOptions = {}): Promise<OwnedRows<Group>> {
+export async function readOwnedGroups(options: OwnedRowsOptions = {}): Promise<OwnedRows<Group>> {
   const groups = getRepositories().groups;
   const [raw, hydrated] = await Promise.all([
     options.strict ? groups.findAllRawOrThrow() : groups.findAllRaw(),
-    getUserRepositories(userId).groups.findAll(),
+    getRepositories().groups.findAll(),
   ]);
   return overlay(raw as unknown as Group[], hydrated, 'group');
 }
 
 /** Every LLM log of the user, newest first, read a page at a time. */
-export async function readAllLlmLogs(userId: string): Promise<LLMLog[]> {
+export async function readAllLlmLogs(): Promise<LLMLog[]> {
   const repo = getRepositories().llmLogs;
   const logs: LLMLog[] = [];
   for (let offset = 0; ; offset += LLM_LOG_PAGE) {
-    const page = await repo.findByUserId(userId, LLM_LOG_PAGE, offset);
+    const page = await repo.findRecent(LLM_LOG_PAGE, offset);
     logs.push(...page);
     if (page.length < LLM_LOG_PAGE) break;
   }
-  moduleLogger.debug('Read every LLM log', { userId, count: logs.length });
+  moduleLogger.debug('Read every LLM log', { count: logs.length });
   return logs;
 }
 

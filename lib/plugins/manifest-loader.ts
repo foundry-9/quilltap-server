@@ -7,27 +7,37 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { logger } from '@/lib/logger';
+import { assessContract, type ContractStampSource } from '@quilltap/plugin-sdk';
 import {
-  PluginManifest,
-  validatePluginManifest,
-  safeValidatePluginManifest,
+  safeValidateManifest,
+  type PluginManifest,
   type PluginCapability,
 } from '@/lib/schemas/plugin-manifest';
 import { isSitePluginEnabled } from './site-plugins';
-import { getNpmPluginsDir } from '@/lib/paths';
-import { parseVersion } from '@/lib/utils/semver';
+import { getNpmPluginsDir, getDevPluginsDir } from '@/lib/paths';
+import { getErrorMessage } from '@/lib/error-utils';
+import { bundledPluginsDir } from '@/lib/cli-core/plugins/load-module';
 
 // ============================================================================
 // TYPES
 // ============================================================================
 
-export type PluginSource = 'included' | 'npm' | 'git' | 'manual';
+/**
+ * Where a plugin was found: `'included'` (bundled, the app's `plugins/dist/`),
+ * `'npm'` (installed from npm, `<data>/plugins/npm/`) or `'linked'` (a
+ * development plugin, `<data>/plugins/dev/`). Only these three folders are
+ * scanned.
+ */
+export type PluginSource = 'included' | 'npm' | 'linked';
+
 
 export interface LoadedPlugin {
+  /** The manifest, as the contract has it. */
   manifest: PluginManifest;
   pluginPath: string;
   manifestPath: string;
   enabled: boolean;
+  /** What the manifest declared. */
   capabilities: PluginCapability[];
   source: PluginSource;
   /** Version from package.json (preferred for display) */
@@ -41,19 +51,31 @@ export interface PluginLoadError {
   pluginPath: string;
   error: string;
   details?: unknown;
+  /** The folder the plugin was found in, when a scan refused it. */
+  source?: PluginSource;
+  /** Its package name (`@scope/name` for a scoped npm plugin), when a scan refused it. */
+  packageName?: string;
 }
 
 export interface PluginScanResult {
   plugins: LoadedPlugin[];
   errors: PluginLoadError[];
+  /**
+   * The `providerConfig.providerName` of every manifest the scan read whose
+   * `providerConfig.runsLocally` is true: the plugins listed in `plugins`,
+   * and also those the site configuration leaves out and those refused by
+   * their contract stamp after their manifest was read. The source of
+   * `lib/plugins/provider-locality.ts`. Absent, the plugin registry takes it
+   * from `plugins`.
+   */
+  localProviderNames?: string[];
 }
 
 // ============================================================================
 // CONSTANTS
 // ============================================================================
 
-const PLUGINS_DIR = path.join(process.cwd(), 'plugins');
-const PLUGINS_DIST_DIR = path.join(process.cwd(), 'plugins', 'dist');
+const PLUGINS_DIST_DIR = bundledPluginsDir();
 const MANIFEST_FILENAME = 'manifest.json';
 
 async function pathExists(filePath: string): Promise<boolean> {
@@ -74,6 +96,14 @@ function getPluginsNpmDir(): string {
 }
 
 /**
+ * Get the development plugins directory path (<data>/plugins/dev).
+ * The only plugin folder where symlinks are followed.
+ */
+function getPluginsDevDir(): string {
+  return getDevPluginsDir();
+}
+
+/**
  * Check if a directory name is a valid plugin directory
  * Handles both unscoped (qtap-plugin-*) and scoped (@org--qtap-plugin-*) directories
  */
@@ -82,16 +112,6 @@ function isPluginDirectoryName(dirName: string): boolean {
   if (dirName.startsWith('qtap-plugin-')) return true;
   // Scoped (converted): @quilltap--qtap-plugin-gab-ai
   if (dirName.startsWith('@') && dirName.includes('--qtap-plugin-')) return true;
-  return false;
-}
-
-/**
- * Check if a package name is a valid Quilltap plugin
- * Handles both unscoped (qtap-plugin-*) and scoped (@org/qtap-plugin-*) packages
- */
-function isQuilltapPlugin(name: string): boolean {
-  if (name.startsWith('qtap-plugin-')) return true;
-  if (name.startsWith('@') && name.includes('/qtap-plugin-')) return true;
   return false;
 }
 
@@ -133,7 +153,6 @@ async function getPackageName(pluginPath: string): Promise<string | undefined> {
 type PackageJsonShape = {
   name?: string;
   version?: string;
-  repository?: string | { url?: string };
 };
 
 async function readPackageJson(pluginPath: string): Promise<PackageJsonShape | null> {
@@ -146,101 +165,93 @@ async function readPackageJson(pluginPath: string): Promise<PackageJsonShape | n
   }
 }
 
-/**
- * Determines the source of a plugin based on its path and package.json
- * @param pluginPath - Path to the plugin directory
- * @returns Plugin source type
- */
-async function determinePluginSource(pluginPath: string): Promise<PluginSource> {
-  // Check if plugin is in plugins/dist (included with Quilltap)
-  if (pluginPath.includes(path.join('plugins', 'dist'))) {
-    return 'included';
-  }
-
-  // Check if plugin is in a node_modules directory (npm-installed)
-  // This takes precedence over git repository detection since npm packages
-  // often have repository fields in their package.json
-  if (pluginPath.includes('node_modules')) {
-    return 'npm';
-  }
-
-  // Check for package.json to determine source
-  try {
-    const packageJsonPath = path.join(pluginPath, 'package.json');
-    await fs.access(packageJsonPath);
-
-    // Read package.json to check for repository info
-    const packageJson = await readPackageJson(pluginPath);
-    if (!packageJson) {
-      return 'manual';
-    }
-
-    // If it has a valid plugin name and version, likely from npm
-    if (packageJson.name && isQuilltapPlugin(packageJson.name) && packageJson.version) {
-      return 'npm';
-    }
-
-    // If it has a git repository, it's from git (cloned directly)
-    if (packageJson.repository) {
-      const repoUrl = typeof packageJson.repository === 'string'
-        ? packageJson.repository
-        : packageJson.repository.url;
-
-      if (repoUrl && (repoUrl.includes('git') || repoUrl.includes('github') || repoUrl.includes('gitlab'))) {
-        return 'git';
-      }
-    }
-
-    return 'manual';
-  } catch {
-    // No package.json or can't read it = manual installation
-    return 'manual';
-  }
-}
-
 // ============================================================================
 // MANIFEST LOADING
 // ============================================================================
 
+/** A manifest read and judged: the form the host holds, and what it declared. */
+export type ManifestReadResult =
+  | { success: true; manifest: PluginManifest; capabilities: PluginCapability[] }
+  /**
+   * `manifest` is set when the manifest passed the contract's schema and was
+   * refused by its contract stamp: it was read, and what it declares about
+   * itself (whether its provider runs locally) still holds.
+   */
+  | { success: false; error: string; details?: unknown; manifest?: PluginManifest };
+
+/** The name and stamp fields of raw manifest data, for `assessContract`. */
+function contractStampOf(data: unknown): ContractStampSource {
+  if (!data || typeof data !== 'object') return {};
+  const { name, contract, sdkVersion } = data as Record<string, unknown>;
+  return { name: typeof name === 'string' ? name : undefined, contract, sdkVersion };
+}
+
+/**
+ * Judge parsed manifest data against the plugin contract.
+ *
+ * A manifest must carry the contract stamp and pass the contract's schema and
+ * `assessContract`, whose message is the plugin's load error. One without a
+ * `contract` field, from any folder, is refused with `assessContract`'s
+ * `CONTRACT_MISSING` message, which tells its author to rebuild it against the
+ * plugin SDK.
+ *
+ * @param data - Parsed `manifest.json`
+ * @param source - The folder the plugin was found in
+ */
+export function readManifestData(data: unknown, source: PluginSource): ManifestReadResult {
+  const stamp = assessContract(contractStampOf(data));
+  if (!stamp.ok && stamp.code === 'CONTRACT_MISSING') {
+    logger.warn('Plugin refused: built for an older plugin contract', { source, plugin: contractStampOf(data).name });
+    return { success: false, error: stamp.message, details: { code: stamp.code } };
+  }
+
+  const result = safeValidateManifest(data);
+  if (!result.success) {
+    return { success: false, error: 'Manifest validation failed', details: result.errors.issues };
+  }
+  const assessment = assessContract(result.data);
+  if (!assessment.ok) {
+    logger.warn('Plugin refused by its contract stamp', {
+      plugin: result.data.name,
+      code: assessment.code,
+      contract: result.data.contract,
+      sdkVersion: result.data.sdkVersion,
+    });
+    return { success: false, error: assessment.message, details: { code: assessment.code }, manifest: result.data };
+  }
+  return { success: true, manifest: result.data, capabilities: [...result.data.capabilities] };
+}
+
 /**
  * Loads and validates a plugin manifest from a file
  * @param manifestPath - Path to the manifest.json file
+ * @param source - The folder it was found in (see {@link readManifestData})
  * @returns Validated manifest or null if invalid
  */
-export async function loadPluginManifest(manifestPath: string): Promise<PluginManifest | null> {
-  try {
-    const content = await fs.readFile(manifestPath, 'utf-8');
-    const data = JSON.parse(content);
-    return validatePluginManifest(data);
-  } catch (error) {
-    logger.error('Failed to load plugin manifest:', { manifestPath, error });
-    return null;
-  }
+export async function loadPluginManifest(
+  manifestPath: string,
+  source: PluginSource,
+): Promise<PluginManifest | null> {
+  const result = await loadPluginManifestSafe(manifestPath, source);
+  if (result.success) return result.manifest;
+  logger.error('Failed to load plugin manifest:', { manifestPath, error: result.error, details: result.details });
+  return null;
 }
 
 /**
  * Loads a plugin manifest with detailed error information
  * @param manifestPath - Path to the manifest.json file
+ * @param source - The folder it was found in (see {@link readManifestData})
  * @returns Success or error result
  */
-export async function loadPluginManifestSafe(manifestPath: string): Promise<
-  | { success: true; manifest: PluginManifest }
-  | { success: false; error: string; details?: unknown }
-> {
+export async function loadPluginManifestSafe(
+  manifestPath: string,
+  source: PluginSource,
+): Promise<ManifestReadResult> {
   try {
     const content = await fs.readFile(manifestPath, 'utf-8');
     const data = JSON.parse(content);
-
-    const result = safeValidatePluginManifest(data);
-    if (result.success) {
-      return { success: true, manifest: result.data };
-    }
-
-    return {
-      success: false,
-      error: 'Manifest validation failed',
-      details: result.errors.issues,
-    };
+    return readManifestData(data, source);
   } catch (error) {
     if (error instanceof SyntaxError) {
       return {
@@ -253,7 +264,7 @@ export async function loadPluginManifestSafe(manifestPath: string): Promise<
     return {
       success: false,
       error: 'Failed to read manifest file',
-      details: error instanceof Error ? error.message : String(error),
+      details: getErrorMessage(error),
     };
   }
 }
@@ -281,70 +292,123 @@ async function isPluginDirectory(dirPath: string): Promise<boolean> {
 }
 
 /**
- * Scans plugin directories for all installed plugins
- * Searches in the plugins/dist directory and data directory plugins/npm
- * @param pluginsDir - Base plugins directory (defaults to ./plugins)
+ * Checks whether a symlink resolves to a directory. A dangling link, or a
+ * link to a file, is logged and skipped.
+ * @param linkPath - Path of the symlink
+ */
+async function isSymlinkToDirectory(linkPath: string): Promise<boolean> {
+  try {
+    const target = await fs.stat(linkPath);
+    if (target.isDirectory()) return true;
+    logger.debug('Skipping development plugin symlink that is not a directory', { linkPath });
+    return false;
+  } catch (error) {
+    logger.warn('Skipping development plugin symlink whose target cannot be read', {
+      linkPath,
+      error: getErrorMessage(error),
+    });
+    return false;
+  }
+}
+
+/** A folder the scan reads, and the source of what it finds there. */
+interface PluginFolder {
+  dirPath: string;
+  source: PluginSource;
+}
+
+/**
+ * The three plugin folders, in scan order: bundled (`plugins/dist/`), npm
+ * installs (`<data>/plugins/npm/`) and development plugins
+ * (`<data>/plugins/dev/`, the only folder where symlinks are followed). A
+ * plugin found in a later folder replaces one of the same name found earlier.
+ */
+function pluginFolders(): PluginFolder[] {
+  return [
+    { dirPath: PLUGINS_DIST_DIR, source: 'included' },
+    { dirPath: getPluginsNpmDir(), source: 'npm' },
+    { dirPath: getPluginsDevDir(), source: 'linked' },
+  ];
+}
+
+/**
+ * Where a plugin folder's manifest is. An npm install keeps the package under
+ * `<dir>/node_modules/<package name>/` (the package name, with its `/`, not
+ * the safe directory name); the other folders hold the plugin itself.
+ */
+async function locatePlugin(
+  folder: PluginFolder,
+  dirName: string,
+  packageName: string,
+): Promise<{ pluginPath: string; manifestPath: string }> {
+  const pluginPath = path.join(folder.dirPath, dirName);
+  if (folder.source === 'npm') {
+    const npmPluginPath = path.join(pluginPath, 'node_modules', packageName);
+    const npmManifestPath = path.join(npmPluginPath, MANIFEST_FILENAME);
+    if (await pathExists(npmManifestPath)) {
+      return { pluginPath: npmPluginPath, manifestPath: npmManifestPath };
+    }
+  }
+  return { pluginPath, manifestPath: path.join(pluginPath, MANIFEST_FILENAME) };
+}
+
+/**
+ * Scans the three plugin folders for plugins: the app's `plugins/dist/`
+ * (bundled), the data directory's `plugins/npm/` (npm installs) and
+ * `plugins/dev/` (development plugins; the only folder where symlinks are
+ * followed).
  * @returns Scan results with loaded plugins and errors
  */
-export async function scanPlugins(
-  pluginsDir: string = PLUGINS_DIR
-): Promise<PluginScanResult> {
+export async function scanPlugins(): Promise<PluginScanResult> {
   const result: PluginScanResult = {
     plugins: [],
     errors: [],
+    localProviderNames: [],
   };
 
-  // Helper function to scan a single directory
-  // isNpmInstalled indicates if plugins in this directory are npm-installed (manifest in node_modules)
-  const scanDirectory = async (dirPath: string, isNpmInstalled: boolean = false) => {
+  // Where a provider's models run is the manifest's own statement: it is
+  // noted for every manifest read, before the site filter, so a plugin left
+  // out or refused after its manifest was read still answers.
+  const noteLocality = (manifest: PluginManifest | undefined) => {
+    const config = manifest?.providerConfig;
+    if (!config?.runsLocally || !config.providerName) return;
+    result.localProviderNames!.push(config.providerName);
+    logger.debug('Plugin manifest declares a local provider', {
+      plugin: manifest!.name,
+      provider: config.providerName,
+    });
+  };
+
+  const scanDirectory = async (folder: PluginFolder) => {
+    const { dirPath, source } = folder;
     try {
-      // Check if directory exists, create only for standard directories
-      const dirExists = await pathExists(dirPath);
-      if (!dirExists) {
-        // Only create site directory automatically
-        if (dirPath === getPluginsNpmDir()) {
-          await fs.mkdir(dirPath, { recursive: true });
-        } else {
-          return; // Skip non-existent directories
-        }
+      if (!(await pathExists(dirPath))) {
+        // The npm folder is created on first use; the others are skipped when absent.
+        if (source !== 'npm') return;
+        await fs.mkdir(dirPath, { recursive: true });
       }
 
-      // Read all entries in directory
       const entries = await fs.readdir(dirPath, { withFileTypes: true });
 
-      // Process each potential plugin directory
       for (const entry of entries) {
-        if (!entry.isDirectory()) continue;
         // Skip non-plugin directories (handles both unscoped and scoped directory names)
         if (!isPluginDirectoryName(entry.name)) continue;
-        // Skip special directories
-        if (entry.name === 'registry.json') continue;
-
-        // Convert directory name back to package name for scoped packages
-        const packageName = dirToPackageName(entry.name);
-
-        let pluginPath = path.join(dirPath, entry.name);
-        let manifestPath = path.join(pluginPath, MANIFEST_FILENAME);
-
-        // For npm-installed plugins, check inside node_modules
-        // node_modules uses the actual package name (with /), not the safe directory name
-        if (isNpmInstalled) {
-          const npmPluginPath = path.join(pluginPath, 'node_modules', packageName);
-          const npmManifestPath = path.join(npmPluginPath, MANIFEST_FILENAME);
-          const npmExists = await pathExists(npmManifestPath);
-          if (npmExists) {
-            pluginPath = npmPluginPath;
-            manifestPath = npmManifestPath;
-          }
+        // A Dirent for a symlink reports isDirectory() false. Symlinks are
+        // followed in the dev folder only, and only to a directory.
+        if (!entry.isDirectory()) {
+          if (source !== 'linked' || !entry.isSymbolicLink()) continue;
+          if (!(await isSymlinkToDirectory(path.join(dirPath, entry.name)))) continue;
         }
 
-        // Skip if not a plugin directory
+        const { pluginPath, manifestPath } = await locatePlugin(folder, entry.name, dirToPackageName(entry.name));
+
         if (!(await isPluginDirectory(pluginPath))) {
           continue;
         }
 
-        // Load and validate manifest
-        const loadResult = await loadPluginManifestSafe(manifestPath);
+        const loadResult = await loadPluginManifestSafe(manifestPath, source);
+
+        noteLocality(loadResult.manifest);
 
         if (!loadResult.success) {
           result.errors.push({
@@ -352,6 +416,8 @@ export async function scanPlugins(
             pluginPath,
             error: loadResult.error,
             details: loadResult.details,
+            source,
+            packageName: dirToPackageName(entry.name),
           });
           continue;
         }
@@ -359,16 +425,17 @@ export async function scanPlugins(
         const manifest = loadResult.manifest;
 
         // Check if plugin is enabled by site configuration
-        const siteEnabled = isSitePluginEnabled(manifest.name);
-        if (!siteEnabled) {
+        if (!isSitePluginEnabled(manifest.name)) {
           continue;
         }
 
-        // Get capabilities from manifest
-        const capabilities = [...manifest.capabilities];
-
-        // Determine plugin source and get package info
-        const source = await determinePluginSource(pluginPath);
+        if (source === 'linked') {
+          logger.debug('Development plugin found', {
+            plugin: manifest.name,
+            pluginPath,
+            symlink: entry.isSymbolicLink(),
+          });
+        }
         const [packageVersion, npmPackageName] = await Promise.all([
           getPackageVersion(pluginPath),
           getPackageName(pluginPath),
@@ -379,7 +446,7 @@ export async function scanPlugins(
           pluginPath,
           manifestPath,
           enabled: manifest.enabledByDefault ?? false,
-          capabilities,
+          capabilities: loadResult.capabilities,
           source,
           packageVersion,
           packageName: npmPackageName,
@@ -388,89 +455,54 @@ export async function scanPlugins(
     } catch (error) {
       logger.warn('Failed to scan plugin directory', {
         dirPath,
-        isNpmInstalled,
-        error: error instanceof Error ? error.message : String(error),
+        source,
+        error: getErrorMessage(error),
       });
     }
   };
 
-  // Scan top-level plugins directory (legacy, for backward compatibility)
-  await scanDirectory(pluginsDir);
+  for (const folder of pluginFolders()) {
+    await scanDirectory(folder);
+  }
 
-  // Scan plugins/dist directory (bundled plugins)
-  await scanDirectory(PLUGINS_DIST_DIR);
-
-  // Scan data directory plugins/npm (site-wide npm-installed plugins)
-  await scanDirectory(getPluginsNpmDir(), true);
+  logger.debug('Plugin folders scanned', {
+    plugins: result.plugins.length,
+    errors: result.errors.length,
+  });
 
   return result;
 }
 
 /**
- * Loads a specific plugin by name
- * Searches in plugins/dist and data directory plugins/npm
- * @param pluginName - Name of the plugin (directory name)
- * @param pluginsDir - Base plugins directory (defaults to ./plugins)
+ * Loads a specific plugin by name, from the first of the three plugin
+ * folders that holds it: bundled, then npm, then dev.
+ * @param pluginName - Name of the plugin (directory name, or a scoped package name)
  * @returns Loaded plugin or null if not found/invalid
  */
-export async function loadPlugin(
-  pluginName: string,
-  pluginsDir: string = PLUGINS_DIR
-): Promise<LoadedPlugin | null> {
+export async function loadPlugin(pluginName: string): Promise<LoadedPlugin | null> {
   // Convert scoped package names to safe directory names for filesystem lookup
   // @quilltap/qtap-plugin-gab-ai -> @quilltap--qtap-plugin-gab-ai
   const safeDirName = pluginName.startsWith('@') && pluginName.includes('/')
     ? pluginName.replace('/', '--')
     : pluginName;
 
-  // Helper to try loading from a path
-  const tryLoadFromPath = async (basePath: string, isNpmInstalled: boolean): Promise<{
-    pluginPath: string;
-    manifestPath: string;
-  } | null> => {
-    let pluginPath = path.join(basePath, safeDirName);
-    let manifestPath = path.join(pluginPath, MANIFEST_FILENAME);
-
-    // For npm-installed plugins, check inside node_modules
-    // node_modules uses the actual package name (with /), not the safe directory name
-    if (isNpmInstalled) {
-      const npmPluginPath = path.join(pluginPath, 'node_modules', pluginName);
-      const npmManifestPath = path.join(npmPluginPath, MANIFEST_FILENAME);
-      const npmExists = await pathExists(npmManifestPath);
-      if (npmExists) {
-        pluginPath = npmPluginPath;
-        manifestPath = npmManifestPath;
-      }
+  let found: { pluginPath: string; manifestPath: string; source: PluginSource } | null = null;
+  for (const folder of pluginFolders()) {
+    const located = await locatePlugin(folder, safeDirName, pluginName);
+    if (await isPluginDirectory(located.pluginPath)) {
+      found = { ...located, source: folder.source };
+      break;
     }
-
-    if (await isPluginDirectory(pluginPath)) {
-      return { pluginPath, manifestPath };
-    }
-    return null;
-  };
-
-  // Search order: dist (bundled) > site > top-level (legacy)
-  const searchPaths: Array<{ path: string; isNpm: boolean }> = [
-    { path: PLUGINS_DIST_DIR, isNpm: false },
-    { path: getPluginsNpmDir(), isNpm: true },
-    { path: pluginsDir, isNpm: false },
-  ];
-
-  let foundPath: { pluginPath: string; manifestPath: string } | null = null;
-
-  for (const { path: searchPath, isNpm } of searchPaths) {
-    foundPath = await tryLoadFromPath(searchPath, isNpm);
-    if (foundPath) break;
   }
 
-  if (!foundPath) {
+  if (!found) {
     logger.warn('Plugin directory not found or invalid:', { pluginName });
     return null;
   }
 
-  const { pluginPath, manifestPath } = foundPath;
+  const { pluginPath, manifestPath, source } = found;
 
-  const loadResult = await loadPluginManifestSafe(manifestPath);
+  const loadResult = await loadPluginManifestSafe(manifestPath, source);
   if (!loadResult.success) {
     logger.error('Failed to load plugin:', {
       pluginName,
@@ -481,12 +513,6 @@ export async function loadPlugin(
   }
 
   const manifest = loadResult.manifest;
-
-  // Get capabilities from manifest
-  const capabilities = [...manifest.capabilities];
-
-  // Determine plugin source and get package version
-  const source = await determinePluginSource(pluginPath);
   const packageVersion = await getPackageVersion(pluginPath);
 
   return {
@@ -494,84 +520,10 @@ export async function loadPlugin(
     pluginPath,
     manifestPath,
     enabled: manifest.enabledByDefault ?? false,
-    capabilities,
+    capabilities: loadResult.capabilities,
     source,
     packageVersion,
   };
-}
-
-// ============================================================================
-// VALIDATION HELPERS
-// ============================================================================
-
-/**
- * Checks if a plugin meets minimum version requirements
- * @param manifest - Plugin manifest
- * @param quilltapVersion - Current Quilltap version
- * @returns True if compatible
- */
-export function isPluginCompatible(
-  manifest: PluginManifest,
-  quilltapVersion: string
-): boolean {
-  const ZERO = { major: 0, minor: 0, patch: 0 };
-  const toTriple = (v: string): [number, number, number] => {
-    const p = parseVersion(v) ?? ZERO;
-    return [p.major, p.minor, p.patch];
-  };
-
-  const current = toTriple(quilltapVersion);
-  const minMatch = new RegExp(/>=?(.+)/).exec(manifest.compatibility.quilltapVersion);
-  const maxMatch = manifest.compatibility.quilltapMaxVersion?.match(/<=?(.+)/);
-
-  if (minMatch) {
-    const min = toTriple(minMatch[1]);
-    for (let i = 0; i < 3; i++) {
-      if (current[i] < min[i]) return false;
-      if (current[i] > min[i]) break;
-    }
-  }
-
-  if (maxMatch) {
-    const max = toTriple(maxMatch[1]);
-    for (let i = 0; i < 3; i++) {
-      if (current[i] > max[i]) return false;
-      if (current[i] < max[i]) break;
-    }
-  }
-
-  return true;
-}
-
-/**
- * Validates plugin permissions against security policy
- * @param manifest - Plugin manifest
- * @returns Array of security warnings/errors
- */
-export function validatePluginSecurity(manifest: PluginManifest): string[] {
-  const warnings: string[] = [];
-
-  if (!manifest.sandboxed) {
-    warnings.push('Plugin runs without sandboxing - security risk');
-  }
-
-  if (manifest.permissions?.userData) {
-    warnings.push('Plugin requests access to user data');
-  }
-
-  if (manifest.permissions?.database) {
-    warnings.push('Plugin requests database access');
-  }
-
-  if (manifest.permissions?.network && manifest.permissions.network.length > 0) {
-    warnings.push(`Plugin requests network access to: ${manifest.permissions.network.join(', ')}`);
-  }
-
-  if (manifest.permissions?.fileSystem && manifest.permissions.fileSystem.length > 0) {
-    warnings.push(`Plugin requests file system access to: ${manifest.permissions.fileSystem.join(', ')}`);
-  }
-
-  return warnings;
 }
 
 // ============================================================================
@@ -579,8 +531,8 @@ export function validatePluginSecurity(manifest: PluginManifest): string[] {
 // ============================================================================
 
 export {
-  PLUGINS_DIR,
   PLUGINS_DIST_DIR,
   getPluginsNpmDir,
+  getPluginsDevDir,
   MANIFEST_FILENAME,
 };

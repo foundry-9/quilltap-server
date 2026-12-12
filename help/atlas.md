@@ -12,7 +12,7 @@ The Atlas has no tools for characters, and nothing in it speaks. It is only look
 
 ## Where to find it
 
-- **From the menu:** open **Objects** and choose **The Atlas**. In the workspace it opens as a tab. In a Salon chat it opens with the chat's project selected, or Quilltap General if the chat has no project. Anywhere else it opens on Quilltap General.
+- **From the menu:** open **Objects** and choose **Atlas**. In the workspace it opens as a tab titled "Atlas". In a Salon chat it opens with the chat's project selected, or Quilltap General if the chat has no project. Anywhere else it opens on Quilltap General.
 - **On a project's page in Prospero:** the card titled **The Atlas** shows how many entries the project has and browses them. See [Project Atlas](project-atlas.md).
 - **On a character's page in Aurora:** open the **Appearance** section. The card titled **The Atlas** there has an **Open atlas** button for that character's private entries.
 
@@ -24,7 +24,7 @@ Every entry is filed on one of four shelves. You choose the shelf from the dropd
 
 | Shelf | Who is told about it |
 |---|---|
-| A character's vault | That character only |
+| A character's vault (the document store Quilltap keeps for that character) | That character only |
 | A group | Every member of the group |
 | A project | Every character in a chat of that project |
 | Quilltap General | Every character in every chat |
@@ -50,7 +50,7 @@ Writing an entry by hand works when the details are in your head. When they are 
 1. In **Name the thing**, type the thing's name or a short description, for example "the Convertible" or "the brass contraption in the cellar".
 2. **Search the document stores and records** is ticked at first. Brahma then reads your document stores and searches your characters, memories and conversations. It can only read; it changes nothing. Untick it and Brahma uses only what you write here and its general knowledge.
 3. **Further details (optional)** is for facts Brahma should take as given, where to look, what to leave out, or how long the entry should be.
-4. **Model** picks the model. It defaults to the project's Brahma model for a project's Atlas, otherwise the model set in the Console's settings (see [The Brahma Console](brahma-console.md)), otherwise your default profile. Brahma does not work without tools, so profiles with **Allow tool use** unticked are not listed, whether or not searching is on.
+4. **Model** picks the model. It defaults to the project's Brahma model for a project's Atlas, otherwise the model set in the Console's settings (see [The Brahma Console](brahma-console.md)), otherwise your default profile, or, if your default profile has tool use off, the first profile that allows it in your Settings list order. Brahma does not work without tools, so profiles with **Allow tool use** unticked are not listed, whether or not searching is on.
 5. Click **Draft the entry**. Brahma's searches appear as it makes them.
 
 Before it starts, Brahma is given what a first search already found: documents that mention your subject, and conversations that discuss it. It then opens the few that matter and stops once it has enough.
@@ -111,7 +111,7 @@ Entries are listed alphabetically, ignoring capitals and a leading "The", so "Th
 
 ## Files and backups
 
-- Entries are ordinary Markdown files in an `Atlas/` folder of the shelf's [document store](scriptorium.md). The fields are in the frontmatter and the knowledge is the body. You can edit one in Document Mode, and the browser, the next turn and the chips all see the change at once. A file in `Atlas/` with no `id` in its frontmatter is treated as your own note and left alone.
+- Entries are ordinary Markdown files in an `Atlas/` folder of the shelf's [document store](mount-points.md). The fields are in the frontmatter and the knowledge is the body. You can edit one in Document Mode, and the browser, the next turn and the chips all see the change at once. A file in `Atlas/` with no `id` in its frontmatter is treated as your own note and left alone.
 - `Atlas/` in a character's vault is a private folder. It is hidden from the character's own document tools, as `Wardrobe/` and `Inventory/` are.
 - A character's own Atlas entries are not kept when the character is archived.
 - Entries are included in backups and `.qtap` exports as ordinary store documents.
@@ -144,4 +144,4 @@ Characters with help tools enabled can navigate directly to this page:
 - [Story Backgrounds](story-backgrounds.md) — how the Lantern paints, and what it consults
 - [The Inventory](inventory.md) — what a character carries, as opposed to what the world contains
 - [The Wardrobe](wardrobe.md) — where a character's clothing is kept, including designing an outfit from a written brief
-- [The Scriptorium](scriptorium.md) — where the `Atlas/` folders live as files
+- [The Scriptorium](mount-points.md) — where the `Atlas/` folders live as files

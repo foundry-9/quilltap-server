@@ -22,8 +22,8 @@ const mockGetRepositories = jest.mocked(getRepositories)
 const mockGetRepositoriesSafe = jest.mocked(getRepositoriesSafe)
 
 type RoleplayTemplateRepo = {
-  findAllForUser: jest.Mock
-  findByName: jest.Mock
+  findAll: jest.Mock
+  findUserCreatedByName: jest.Mock
   create: jest.Mock
   findById: jest.Mock
   update: jest.Mock
@@ -56,12 +56,9 @@ let templateCounter = 0
 function buildTemplate(overrides: Partial<RoleplayTemplate> = {}): RoleplayTemplate {
   templateCounter += 1
   const timestamp = overrides.createdAt ?? '2024-01-01T00:00:00.000Z'
-  const hasUserId = Object.prototype.hasOwnProperty.call(overrides, 'userId')
-  const userId = hasUserId ? overrides.userId ?? null : defaultSession.user.id
 
   return {
     id: overrides.id ?? `template-${templateCounter}`,
-    userId,
     name: overrides.name ?? `Template ${templateCounter}`,
     description: overrides.description ?? 'formatting rules',
     systemPrompt: overrides.systemPrompt ?? 'Use this format',
@@ -81,8 +78,8 @@ let mockRoleplayRepo: RoleplayTemplateRepo
 beforeEach(() => {
   templateCounter = 0
   mockRoleplayRepo = {
-    findAllForUser: jest.fn(),
-    findByName: jest.fn(),
+    findAll: jest.fn(),
+    findUserCreatedByName: jest.fn(),
     create: jest.fn(),
     findById: jest.fn(),
     update: jest.fn(),
@@ -112,21 +109,21 @@ describe('Roleplay Template Routes', () => {
 
       expect(res.status).toBe(500)
       expect(data).toEqual({ error: 'Internal server error' })
-      expect(mockRoleplayRepo.findAllForUser).not.toHaveBeenCalled()
+      expect(mockRoleplayRepo.findAll).not.toHaveBeenCalled()
     })
 
     it('returns sorted templates with built-ins first', async () => {
-      const builtinZulu = buildTemplate({ id: 'template-zulu', name: 'Zulu', isBuiltIn: true, userId: null })
-      const builtinAlpha = buildTemplate({ id: 'template-alpha', name: 'Alpha', isBuiltIn: true, userId: null })
-      const userBeta = buildTemplate({ id: 'template-beta', name: 'Beta', isBuiltIn: false, userId: defaultSession.user.id })
+      const builtinZulu = buildTemplate({ id: 'template-zulu', name: 'Zulu', isBuiltIn: true })
+      const builtinAlpha = buildTemplate({ id: 'template-alpha', name: 'Alpha', isBuiltIn: true })
+      const userBeta = buildTemplate({ id: 'template-beta', name: 'Beta', isBuiltIn: false })
 
-      mockRoleplayRepo.findAllForUser.mockResolvedValue([userBeta, builtinZulu, builtinAlpha])
+      mockRoleplayRepo.findAll.mockResolvedValue([userBeta, builtinZulu, builtinAlpha])
 
       const res = await listRoleplayTemplates(createMockRequest('http://localhost/api/v1/roleplay-templates'))
       const data = await res.json()
 
       expect(res.status).toBe(200)
-      expect(mockRoleplayRepo.findAllForUser).toHaveBeenCalledWith('user-123')
+      expect(mockRoleplayRepo.findAll).toHaveBeenCalled()
       expect(data.map((tpl: RoleplayTemplate) => tpl.id)).toEqual([
         'template-alpha',
         'template-zulu',
@@ -150,11 +147,11 @@ describe('Roleplay Template Routes', () => {
       expect(res.status).toBe(400)
       expect(data.error).toBe('Validation error')
       expect(data.message).toContain('Name is required')
-      expect(mockRoleplayRepo.findByName).not.toHaveBeenCalled()
+      expect(mockRoleplayRepo.findUserCreatedByName).not.toHaveBeenCalled()
     })
 
     it('returns 409 when name already exists', async () => {
-      mockRoleplayRepo.findByName.mockResolvedValue(buildTemplate({ id: 'existing' }))
+      mockRoleplayRepo.findUserCreatedByName.mockResolvedValue(buildTemplate({ id: 'existing' }))
 
       const req = createMockRequest(
         'http://localhost/api/v1/roleplay-templates',
@@ -176,10 +173,9 @@ describe('Roleplay Template Routes', () => {
         name: 'My Template',
         description: 'desc',
         systemPrompt: 'Use this prompt',
-        userId: defaultSession.user.id,
       })
 
-      mockRoleplayRepo.findByName.mockResolvedValue(null)
+      mockRoleplayRepo.findUserCreatedByName.mockResolvedValue(null)
       mockRoleplayRepo.create.mockResolvedValue(createdTemplate)
 
       const req = createMockRequest(
@@ -198,7 +194,6 @@ describe('Roleplay Template Routes', () => {
 
       expect(res.status).toBe(201)
       expect(mockRoleplayRepo.create).toHaveBeenCalledWith({
-        userId: 'user-123',
         name: 'My Template',
         description: 'desc',
         systemPrompt: 'Use this prompt',
@@ -217,7 +212,7 @@ describe('Roleplay Template Routes', () => {
     })
 
     it('accepts null narration (unmarked prose) with an unmarked style and Markdown asterisks off', async () => {
-      mockRoleplayRepo.findByName.mockResolvedValueOnce(null)
+      mockRoleplayRepo.findUserCreatedByName.mockResolvedValueOnce(null)
       mockRoleplayRepo.create.mockResolvedValueOnce(buildTemplate({ name: 'Prose' }) as any)
 
       const req = createMockRequest(
@@ -271,7 +266,7 @@ describe('Roleplay Template Routes', () => {
     })
 
     it('returns template when accessible', async () => {
-      const template = buildTemplate({ id: 'template-1', isBuiltIn: true, userId: null })
+      const template = buildTemplate({ id: 'template-1', isBuiltIn: true })
       mockRoleplayRepo.findById.mockResolvedValue(template)
 
       const res = await getRoleplayTemplate(
@@ -288,7 +283,7 @@ describe('Roleplay Template Routes', () => {
   describe('PUT /api/v1/roleplay-templates/[id]', () => {
     it('prevents built-in templates from being edited', async () => {
       mockRoleplayRepo.findById.mockResolvedValue(
-        buildTemplate({ id: 'template-1', userId: 'user-123', isBuiltIn: true }),
+        buildTemplate({ id: 'template-1', isBuiltIn: true }),
       )
 
       const res = await updateRoleplayTemplate(
@@ -303,9 +298,9 @@ describe('Roleplay Template Routes', () => {
     })
 
     it('returns 409 when renaming to an existing template', async () => {
-      const existing = buildTemplate({ id: 'template-1', name: 'Old Name', userId: 'user-123' })
+      const existing = buildTemplate({ id: 'template-1', name: 'Old Name' })
       mockRoleplayRepo.findById.mockResolvedValue(existing)
-      mockRoleplayRepo.findByName.mockResolvedValue(buildTemplate({ id: 'template-2', name: 'New Name' }))
+      mockRoleplayRepo.findUserCreatedByName.mockResolvedValue(buildTemplate({ id: 'template-2', name: 'New Name' }))
 
       const res = await updateRoleplayTemplate(
         createMockRequest('http://localhost/api/v1/roleplay-templates/template-1', { name: 'New Name' }, 'PUT'),
@@ -319,10 +314,10 @@ describe('Roleplay Template Routes', () => {
     })
 
     it('updates template with trimmed values', async () => {
-      const existing = buildTemplate({ id: 'template-1', name: 'Old Name', userId: 'user-123' })
+      const existing = buildTemplate({ id: 'template-1', name: 'Old Name' })
       const updated = { ...existing, name: 'New Name', systemPrompt: 'Formatted output' }
       mockRoleplayRepo.findById.mockResolvedValue(existing)
-      mockRoleplayRepo.findByName.mockResolvedValue(null)
+      mockRoleplayRepo.findUserCreatedByName.mockResolvedValue(null)
       mockRoleplayRepo.update.mockResolvedValue(updated)
 
       const res = await updateRoleplayTemplate(
@@ -348,7 +343,7 @@ describe('Roleplay Template Routes', () => {
   describe('DELETE /api/v1/roleplay-templates/[id]', () => {
     it('prevents deleting built-in templates', async () => {
       mockRoleplayRepo.findById.mockResolvedValue(
-        buildTemplate({ id: 'template-1', userId: 'user-123', isBuiltIn: true }),
+        buildTemplate({ id: 'template-1', isBuiltIn: true }),
       )
 
       const res = await deleteRoleplayTemplate(
@@ -363,7 +358,7 @@ describe('Roleplay Template Routes', () => {
     })
 
     it('deletes template successfully', async () => {
-      mockRoleplayRepo.findById.mockResolvedValue(buildTemplate({ id: 'template-1', userId: 'user-123' }))
+      mockRoleplayRepo.findById.mockResolvedValue(buildTemplate({ id: 'template-1' }))
       mockRoleplayRepo.delete.mockResolvedValue(true)
 
       const res = await deleteRoleplayTemplate(

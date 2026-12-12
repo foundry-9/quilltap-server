@@ -12,7 +12,7 @@ Some buttons only appear when the store allows the action. A store that is turne
 
 ## Folders Quilltap Creates
 
-The general shelves come with folders Quilltap fills itself: `chat/`, `images/`, `uploads/`, `photos/`, `diagnostics/`, `restored/`, `imported/` and `recovered/`. The [Files](files.md) page says what goes in each. If you rename or delete one, Quilltap makes it again when something next needs it. Add your own folders next to them as you like.
+Quilltap Uploads comes with folders Quilltap fills itself: `chat/`, `images/`, `uploads/`, `photos/`, `diagnostics/`, `restored/`, `imported/` and `recovered/`. The [Files](files.md) page says what goes in each. If you rename or delete one, Quilltap makes it again when something next needs it. Add your own folders next to them as you like.
 
 ## Make a Folder
 
@@ -37,7 +37,7 @@ You can also make a folder from inside a **Move to…** or **Copy to…** dialog
 3. In the dialog, choose a store, then a folder in it.
 4. Confirm.
 
-- To tidy within the general shelves, leave the store as it is and choose a folder.
+- To tidy within Quilltap Uploads, leave the store as it is and choose a folder.
 - To give a file to a project, choose the project's store. That is how a general file becomes a project file.
 - Moving or copying a folder carries everything inside it.
 - A copy never replaces an existing file, and neither does a move. If the destination already has a file of that name, the action fails. Rename one of the files and try again.
@@ -112,7 +112,7 @@ Characters with help tools enabled can navigate directly to this page:
 
 ## Related Pages
 
-- [Files](files.md) — the general shelves
+- [Files](files.md) — Quilltap Uploads
 - [Uploading Files](file-uploads.md) — every way a file gets in
 - [Searching and Previewing Files](file-search-preview.md) — finding a file and viewing it
 - [The Scriptorium](mount-points.md) — every document store and its file browser

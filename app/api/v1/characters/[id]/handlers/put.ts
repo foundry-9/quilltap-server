@@ -12,12 +12,12 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
-import { z } from 'zod';
 import { exists } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import type { CharacterRow, PhysicalDescription } from '@/lib/schemas/types';
 import { logger } from '@/lib/logger';
 import { badRequest, conflict, notFound, successResponse } from '@/lib/api/responses';
+import type { CharacterUpdatedResponse } from '@/lib/api/contract/responses/characters';
 import type { RequestContext } from '@/lib/api/middleware';
 import { writeStoreFile, DEPICTION_GUIDELINES_FILENAME } from '@/lib/image-gen/aesthetic';
 import { readVaultFile } from '@/lib/characters/vault/readers';
@@ -31,14 +31,8 @@ import {
 } from '@/lib/database/repositories/characters.repository';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { recompileCharacterSeats } from '@/lib/services/system-prompt-compiler/character-fanout';
-
-/** `?action=patch-metadata`: keys to set and keys to remove, merged server-side. */
-const patchMetadataSchema = z
-  .object({
-    set: z.record(z.string(), z.unknown()).optional(),
-    unset: z.array(z.string()).optional(),
-  })
-  .strict();
+import { API } from '@/lib/api/contract';
+import { patchMetadataSchema } from '@/lib/api/contract/schemas/characters';
 
 export async function handlePut(
   req: NextRequest,
@@ -58,6 +52,7 @@ export async function handlePut(
 
   return dispatchAction(
     req,
+    API['/api/v1/characters/[id]'].PUT,
     {
       // The depiction-guidelines (Ariel Clause) file lives in the character's
       // vault root, not the character row. A side-store write, so it carries
@@ -181,5 +176,5 @@ async function handleUpdateCharacter(
 
   logger.info('[Characters v1] Character updated', { characterId: id, fields: Object.keys(validated) });
 
-  return NextResponse.json({ character });
+  return successResponse<CharacterUpdatedResponse>({ character });
 }

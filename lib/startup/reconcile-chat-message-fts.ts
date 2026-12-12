@@ -35,6 +35,7 @@ import {
   missingChatMessageFtsObjects,
   rebuildChatMessageFtsIndex,
 } from '@/lib/database/backends/sqlite/chat-message-fts';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('Startup:ChatMessageFtsReconcile');
 
@@ -100,7 +101,7 @@ export async function reconcileChatMessageFts(): Promise<ChatMessageFtsReconcile
     // A broken index must never keep the instance from starting: search
     // degrades to the exact-scan fallback, which is slow but correct.
     logger.warn('Chat message FTS reconciliation failed; search may be degraded', {
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
   }
 

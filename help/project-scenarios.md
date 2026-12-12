@@ -108,7 +108,7 @@ Characters with help tools enabled can navigate directly to this page:
 - [Project Chats](project-chats.md) — Conversations in projects
 - [Project Settings](project-settings.md) — Other project configuration
 - [General Scenarios](general-scenarios.md) — Scenarios offered in every chat
-- [The Scriptorium](scriptorium.md) — Browsing and editing document stores directly
+- [The Scriptorium](mount-points.md) — Browsing and editing document stores directly
 - [Scenario Builder](scenario-builder.md) — Having the Host research and draft a scene
 - [Scenario Browser](scenario-browser.md) — Picking a scene from any shelf
 - [Chats Overview](chats.md) — The Scenario control in the Chat Sidebar

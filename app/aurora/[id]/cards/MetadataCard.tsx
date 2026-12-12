@@ -25,6 +25,8 @@ import { PROGRESSIONS_METADATA_KEY } from '@/lib/progressions/schema'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { SectionCard } from '../components/SectionCard'
 import { useCharacterPage } from '../CharacterPageContext'
+import type { CharacterResponse } from '@/lib/api/contract/responses/characters'
+import { getErrorMessage } from '@/lib/error-utils'
 
 type MetadataObject = Record<string, unknown>
 
@@ -49,7 +51,7 @@ export function parseMetadataDraft(text: string): { value: MetadataObject } | { 
   try {
     parsed = JSON.parse(trimmed)
   } catch (error) {
-    return { error: `That is not valid JSON: ${error instanceof Error ? error.message : String(error)}` }
+    return { error: `That is not valid JSON: ${getErrorMessage(error)}` }
   }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
     return { error: 'metadata.json must be a JSON object — { "key": value, … }.' }
@@ -66,10 +68,6 @@ export function metadataPatchForSave(
   openedKeys: readonly string[],
 ): { set: MetadataObject; unset: string[] } {
   return { set: { ...edited }, unset: openedKeys.filter((key) => !(key in edited)) }
-}
-
-interface CharacterResponse {
-  character?: { metadata?: unknown }
 }
 
 export function MetadataCard() {

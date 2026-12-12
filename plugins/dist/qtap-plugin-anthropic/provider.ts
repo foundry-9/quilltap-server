@@ -7,8 +7,14 @@
 
 import Anthropic from '@anthropic-ai/sdk'
 import type { ThinkingTypes } from '@anthropic-ai/sdk/resources/models'
-import type { TextProvider, LLMParams, LLMResponse, StreamChunk, LLMMessage, ImageGenParams, ImageGenResponse } from './types'
-import { buildSdkClientOptions, createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils'
+import type { TextProvider, LLMParams, LLMResponse, StreamChunk, LLMMessage } from '@quilltap/plugin-sdk'
+import {
+  buildSdkClientOptions,
+  createPluginLogger,
+  decodeBase64Text,
+  getQuilltapUserAgent,
+  sdkCallOptions,
+} from '@quilltap/plugin-sdk/runtime'
 
 const logger = createPluginLogger('qtap-plugin-anthropic')
 
@@ -37,24 +43,6 @@ const ANTHROPIC_SUPPORTED_MIME_TYPES = [
 ]
 
 type ImageMediaType = 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp'
-
-/**
- * A text-file attachment's `data` may hold either the raw text or a base64
- * encoding of it. `Buffer.from(s, 'base64')` never throws — it silently mangles
- * non-base64 input (`"hello"` → garbage, `"x=1"` → empty) — so a bare try/catch
- * can't tell the two apart. Round-trip instead: decode, re-encode, and compare
- * (normalizing padding/whitespace). A match means the input really was base64,
- * so return the decoded text; a mismatch means it was plain text all along, so
- * return it verbatim.
- */
-function decodeBase64Text(data: string): string {
-  const normalize = (s: string): string => s.replace(/\s+/g, '').replace(/=+$/, '')
-  const decoded = Buffer.from(data, 'base64')
-  if (normalize(decoded.toString('base64')) === normalize(data)) {
-    return decoded.toString('utf-8')
-  }
-  return data
-}
 
 // Cache control type for prompt caching
 // TTL: '5m' = 5 minutes (default, 1.25x write cost), '1h' = 1 hour (2x write cost)
@@ -829,17 +817,81 @@ export class AnthropicProvider implements TextProvider {
     // Accumulated reasoning from thinking blocks (cumulative)
     let streamReasoning = ''
 
-    // Track all content blocks (text, tool_use, and thinking) for proper detection
+    // Track all content blocks (text, tool_use, thinking and redacted_thinking) for proper detection
     const contentBlocks: Array<{
-      type: 'text' | 'tool_use' | 'thinking'
+      type: 'text' | 'tool_use' | 'thinking' | 'redacted_thinking'
       text?: string
       thinking?: string
       signature?: string
+      /** The opaque, encrypted payload of a redacted_thinking block. */
+      data?: string
       id?: string
       name?: string
       input?: Record<string, unknown>
       partialJson?: string
     }> = []
+
+    let doneSent = false
+
+    // The done chunk, from the state collected so far.
+    const buildDoneChunk = (): StreamChunk => {
+      // Build cache usage object if available
+      const cacheUsage = (cacheCreationInputTokens !== undefined || cacheReadInputTokens !== undefined)
+        ? {
+            cacheCreationInputTokens,
+            cacheReadInputTokens,
+          }
+        : undefined
+
+      // Build the full message object for tool call detection.
+      // Include thinking blocks with their signatures, and redacted thinking
+      // blocks with their data, so multi-turn tool rounds can echo the
+      // thinking content back as required by Anthropic's API.
+      const fullMessageContent = contentBlocks.length > 0
+        ? contentBlocks.map(b => {
+            if (b.type === 'thinking') {
+              return { type: 'thinking' as const, thinking: b.thinking || '', signature: b.signature || '' }
+            }
+            if (b.type === 'redacted_thinking') {
+              return { type: 'redacted_thinking' as const, data: b.data || '' }
+            }
+            if (b.type === 'tool_use') {
+              return { type: 'tool_use' as const, id: b.id, name: b.name, input: b.input }
+            }
+            return { type: 'text' as const, text: b.text || '' }
+          })
+        : [{ type: 'text' as const, text: fullContent }]
+
+      const fullMessage = {
+        id: messageId,
+        type: 'message' as const,
+        role: 'assistant' as const,
+        content: fullMessageContent,
+        model: model,
+        stop_reason: stopReason,
+        usage: {
+          input_tokens: totalInputTokens,
+          output_tokens: totalOutputTokens,
+        },
+      }
+
+      return {
+        content: '',
+        done: true,
+        usage: {
+          // Every input token except cache reads: input_tokens plus cache
+          // writes — see sendMessage. cacheUsage reports both for display.
+          promptTokens: totalInputTokens + (cacheCreationInputTokens ?? 0),
+          completionTokens: totalOutputTokens,
+          totalTokens: totalInputTokens + (cacheCreationInputTokens ?? 0) + totalOutputTokens,
+        },
+        attachmentResults,
+        rawResponse: fullMessage,
+        rawProviderUsage,
+        cacheUsage,
+        ...(streamReasoning ? { reasoningContent: streamReasoning } : {}),
+      }
+    }
 
     for await (const event of stream) {
       // Handle content_block_start - initializes a new content block
@@ -850,6 +902,15 @@ export class AnthropicProvider implements TextProvider {
         } else if (block.type === 'thinking') {
           // ThinkingBlock: has thinking + signature fields
           contentBlocks[event.index] = { type: 'thinking', thinking: '', signature: '' }
+        } else if (block.type === 'redacted_thinking') {
+          // RedactedThinkingBlock: the whole opaque payload arrives on the start
+          // event and has no deltas. Anthropic asks for it to be sent back
+          // unchanged with tool results, so it is kept for the raw response.
+          contentBlocks[event.index] = { type: 'redacted_thinking', data: block.data ?? '' }
+          logger.debug('Received a redacted thinking block', {
+            context: 'AnthropicProvider.streamMessage',
+            index: event.index,
+          })
         } else if (block.type === 'tool_use') {
 
           contentBlocks[event.index] = {
@@ -936,7 +997,18 @@ export class AnthropicProvider implements TextProvider {
 
       // Track usage and stop reason from message_delta event
       if (event.type === 'message_delta') {
-        totalOutputTokens = event.usage.output_tokens
+        // message_delta carries the final usage: output_tokens always, and the
+        // input and cache counts when the API updates them late. A count it
+        // carries replaces the one from message_start.
+        const deltaUsage = (event.usage ?? {}) as Record<string, unknown>
+        if (typeof deltaUsage.output_tokens === 'number') totalOutputTokens = deltaUsage.output_tokens
+        if (typeof deltaUsage.input_tokens === 'number') totalInputTokens = deltaUsage.input_tokens
+        if (typeof deltaUsage.cache_creation_input_tokens === 'number') {
+          cacheCreationInputTokens = deltaUsage.cache_creation_input_tokens
+        }
+        if (typeof deltaUsage.cache_read_input_tokens === 'number') {
+          cacheReadInputTokens = deltaUsage.cache_read_input_tokens
+        }
         if (event.delta.stop_reason) {
           stopReason = event.delta.stop_reason
         }
@@ -952,62 +1024,22 @@ export class AnthropicProvider implements TextProvider {
 
       // Final event
       if (event.type === 'message_stop') {
-        // Build cache usage object if available
-        const cacheUsage = (cacheCreationInputTokens !== undefined || cacheReadInputTokens !== undefined)
-          ? {
-              cacheCreationInputTokens,
-              cacheReadInputTokens,
-            }
-          : undefined
-
-        // Count tool_use blocks for logging
-        const toolUseCount = contentBlocks.filter(b => b.type === 'tool_use').length
-
-        // Build the full message object for tool call detection.
-        // Include thinking blocks with their signatures so multi-turn tool rounds
-        // can echo the thinking content back as required by Anthropic's API.
-        const fullMessageContent = contentBlocks.length > 0
-          ? contentBlocks.map(b => {
-              if (b.type === 'thinking') {
-                return { type: 'thinking' as const, thinking: b.thinking || '', signature: b.signature || '' }
-              }
-              if (b.type === 'tool_use') {
-                return { type: 'tool_use' as const, id: b.id, name: b.name, input: b.input }
-              }
-              return { type: 'text' as const, text: b.text || '' }
-            })
-          : [{ type: 'text' as const, text: fullContent }]
-
-        const fullMessage = {
-          id: messageId,
-          type: 'message' as const,
-          role: 'assistant' as const,
-          content: fullMessageContent,
-          model: model,
-          stop_reason: stopReason,
-          usage: {
-            input_tokens: totalInputTokens,
-            output_tokens: totalOutputTokens,
-          },
-        }
-
-        yield {
-          content: '',
-          done: true,
-          usage: {
-            // Every input token except cache reads: input_tokens plus cache
-            // writes — see sendMessage. cacheUsage reports both for display.
-            promptTokens: totalInputTokens + (cacheCreationInputTokens ?? 0),
-            completionTokens: totalOutputTokens,
-            totalTokens: totalInputTokens + (cacheCreationInputTokens ?? 0) + totalOutputTokens,
-          },
-          attachmentResults,
-          rawResponse: fullMessage,
-          rawProviderUsage,
-          cacheUsage,
-          ...(streamReasoning ? { reasoningContent: streamReasoning } : {}),
-        }
+        doneSent = true
+        yield buildDoneChunk()
       }
+    }
+
+    // A stream that closes without message_stop (cut by the server or a
+    // proxy) still ends the turn: send the done chunk from what was collected,
+    // so the host gets the usage, the tool calls and the stop reason seen.
+    if (!doneSent) {
+      logger.warn('Anthropic stream ended without message_stop; finishing from the collected state', {
+        context: 'AnthropicProvider.streamMessage',
+        messageId,
+        stopReason,
+        blockCount: contentBlocks.filter(Boolean).length,
+      })
+      yield buildDoneChunk()
     }
   }
 
@@ -1016,6 +1048,7 @@ export class AnthropicProvider implements TextProvider {
       const client = new Anthropic({
         apiKey,
         defaultHeaders: clientHeaders(),
+        ...sdkCallOptions('keyCheck'),
       })
       // Listing one model proves the key without naming a model that may
       // retire, and costs nothing
@@ -1037,6 +1070,7 @@ export class AnthropicProvider implements TextProvider {
     const client = new Anthropic({
       apiKey,
       defaultHeaders: clientHeaders(),
+      ...sdkCallOptions('modelList'),
     })
     const models: string[] = []
     for await (const model of client.models.list({ limit: 100 })) {
@@ -1055,6 +1089,7 @@ export class AnthropicProvider implements TextProvider {
     const client = new Anthropic({
       apiKey,
       defaultHeaders: clientHeaders(),
+      ...sdkCallOptions('modelList'),
     })
     for await (const model of client.models.list({ limit: 100, lifecycle: ['active'] })) {
       if (model.line === 'haiku') {

@@ -23,6 +23,11 @@ import {
   recordUnlockSuccess,
 } from '@/lib/startup/unlock-throttle';
 import { dispatchAction } from '@/lib/api/middleware/actions';
+import { API } from '@/lib/api/contract';
+import type { UnlockStateResponse } from '@/lib/api/contract/responses/system';
+import { createContextFreeHandler } from '@/lib/api/middleware';
+import { getInstanceSettings } from '@/lib/instance-settings';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,7 +40,7 @@ type UnlockAction = 'setup' | 'unlock' | 'store' | 'change-passphrase' | 'lock';
  *
  * Returns the current database key state.
  */
-export async function GET() {
+export const GET = createContextFreeHandler(async () => {
   try {
     const { startupState } = await import('@/lib/startup/startup-state');
     const { getDbKeyState, getHasUserPassphrase } = await import('@/lib/startup/dbkey');
@@ -48,45 +53,41 @@ export async function GET() {
     let autoLockMinutes: number | null = null;
     if (state === 'resolved') {
       try {
-        const { getRepositories } = await import('@/lib/database/repositories');
-        const repos = getRepositories();
-        // Get chat settings for the default user
-        const { SINGLE_USER_ID } = await import('@/lib/auth/single-user');
-        const userId = SINGLE_USER_ID;
-        const chatSettings = await repos.chatSettings.findByUserId(userId);
+        // The instance's settings (the defaults before anything is saved)
+        const chatSettings = await getInstanceSettings();
         if (chatSettings?.autoLockSettings?.enabled) {
           autoLockMinutes = chatSettings.autoLockSettings.idleMinutes;
         }
       } catch (settingsError) {
         unlockLogger.debug('Could not fetch auto-lock settings', {
-          error: settingsError instanceof Error ? settingsError.message : String(settingsError),
+          error: getErrorMessage(settingsError),
         });
       }
     }
 
-    return successResponse({ state, hasUserPassphrase, autoLockMinutes });
+    return successResponse<UnlockStateResponse>({ state, hasUserPassphrase, autoLockMinutes });
   } catch (error) {
     unlockLogger.error('Error getting database key status', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return serverError('Failed to get database key status');
   }
-}
+});
 
 /**
  * POST /api/v1/system/unlock?action=setup|unlock|store
  *
  * Dispatches database key actions.
  */
-export async function POST(request: NextRequest) {
-  return dispatchAction(request, {
+export const POST = createContextFreeHandler(async (request: NextRequest) => {
+  return dispatchAction(request, API['/api/v1/system/unlock'].POST, {
     setup: () => runUnlockAction(request, 'setup', (body) => handleSetup(getPassphrase(body))),
     unlock: () => runUnlockAction(request, 'unlock', (body) => handleThrottledUnlock(getPassphrase(body))),
     store: () => runUnlockAction(request, 'store', (body) => handleStore(getPassphrase(body))),
     'change-passphrase': () => runUnlockAction(request, 'change-passphrase', handleChangePassphrase),
     lock: () => runUnlockAction(request, 'lock', () => handleLock()),
   });
-}
+});
 
 /**
  * Parse the JSON body, run one key action against it, and turn a thrown error
@@ -107,9 +108,9 @@ async function runUnlockAction(
   } catch (error) {
     unlockLogger.error('Error in database key action', {
       action,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
-    return serverError(error instanceof Error ? error.message : 'Internal server error');
+    return serverError(getErrorMessage(error, 'Internal server error'));
   }
 }
 
@@ -154,9 +155,9 @@ async function handleSetup(passphrase: string): Promise<NextResponse> {
   unlockLogger.info('Database key setup complete');
 
   // Encrypt any existing plaintext databases now — on fresh installs the
-  // database is created during migrations (Phase 1) before the user runs
+  // database is created during migrations (`run-migrations`) before the user runs
   // setup, so it starts life as plaintext.  Without this, the DB would
-  // only get encrypted on the next restart (Phase -0.5b).
+  // only get encrypted on the next restart (`encrypt-databases`).
   const pepper = process.env.ENCRYPTION_MASTER_PEPPER;
   let suspended = false;
 
@@ -182,7 +183,7 @@ async function handleSetup(passphrase: string): Promise<NextResponse> {
 
       // A handle that failed to close may still be open on its file, and the
       // conversion replaces the file: a write through that handle would land
-      // in the old one and be lost. Leave every file as it is; Phase -0.5b
+      // in the old one and be lost. Leave every file as it is; `encrypt-databases`
       // converts them at the next start, before anything opens them.
       const dbPaths = suspension.closeFailures.length > 0
         ? []
@@ -193,7 +194,7 @@ async function handleSetup(passphrase: string): Promise<NextResponse> {
         });
       }
 
-      // All three databases, mirroring Phase -0.5b's list. Leaving the mount
+      // All three databases, mirroring `encrypt-databases`'s list. Leaving the mount
       // index out meant document-store bytes sat in plaintext on disk until
       // the next restart.
       for (const dbPath of dbPaths) {
@@ -210,9 +211,9 @@ async function handleSetup(passphrase: string): Promise<NextResponse> {
       }
     }
   } catch (encErr) {
-    // Non-fatal — Phase -0.5b will retry on next restart
+    // Non-fatal — `encrypt-databases` will retry on next restart
     unlockLogger.warn('Post-setup database encryption failed (will retry on next restart)', {
-      error: encErr instanceof Error ? encErr.message : String(encErr),
+      error: getErrorMessage(encErr),
     });
   }
 
@@ -229,10 +230,10 @@ async function handleSetup(passphrase: string): Promise<NextResponse> {
     } catch (resumeErr) {
       // Never fail the response over this: the pepper below is the user's one
       // and only chance to write the key down, and a restart repairs the
-      // connection anyway (Phase -0.5a reopens with the key from .dbkey).
+      // connection anyway (`provision-db-key` reopens with the key from .dbkey).
       requiresRestart = true;
       unlockLogger.error('Failed to reopen database after setup — a restart is required', {
-        error: resumeErr instanceof Error ? resumeErr.message : String(resumeErr),
+        error: getErrorMessage(resumeErr),
       });
     }
   }
@@ -247,7 +248,7 @@ async function handleSetup(passphrase: string): Promise<NextResponse> {
       unlockLogger.debug('Background job processor woken after setup');
     } catch (wakeErr) {
       unlockLogger.warn('Could not wake the background job processor after setup', {
-        error: wakeErr instanceof Error ? wakeErr.message : String(wakeErr),
+        error: getErrorMessage(wakeErr),
       });
     }
   }
@@ -270,7 +271,7 @@ async function handleThrottledUnlock(passphrase: string): Promise<NextResponse> 
   if (retryAfter > 0) {
     unlockLogger.warn('Unlock attempt refused: too many failed attempts', { retryAfterSeconds: retryAfter });
     const response = errorResponse('Too many failed unlock attempts. Try again later.', 429, {
-      retryAfterSeconds: retryAfter,
+      details: { retryAfterSeconds: retryAfter },
     });
     response.headers.set('Retry-After', String(retryAfter));
     return response;
@@ -338,7 +339,7 @@ async function handleUnlock(passphrase: string): Promise<NextResponse> {
       } catch (migrationError) {
         // Migration to .dbkey failed, but pepper is unlocked — continue anyway
         unlockLogger.warn('Failed to migrate legacy pepper to .dbkey file, continuing with unlocked pepper', {
-          error: migrationError instanceof Error ? migrationError.message : String(migrationError),
+          error: getErrorMessage(migrationError),
         });
         overrideDbKeyState('resolved');
       }
@@ -371,7 +372,7 @@ async function handleUnlock(passphrase: string): Promise<NextResponse> {
     }
   } catch (resumeErr) {
     unlockLogger.error('Failed to reopen the database after unlock', {
-      error: resumeErr instanceof Error ? resumeErr.message : String(resumeErr),
+      error: getErrorMessage(resumeErr),
     });
     // Stay locked rather than half-unlocked: with the key cleared again, every
     // reader of the lock state agrees, and a second attempt can retry the reopen.
@@ -389,7 +390,7 @@ async function handleUnlock(passphrase: string): Promise<NextResponse> {
     resumeProcessor();
   } catch (wakeErr) {
     unlockLogger.warn('Could not resume the background job processor after unlock', {
-      error: wakeErr instanceof Error ? wakeErr.message : String(wakeErr),
+      error: getErrorMessage(wakeErr),
     });
   }
 
@@ -400,7 +401,7 @@ async function handleUnlock(passphrase: string): Promise<NextResponse> {
     resumeIntervalSchedulers();
   } catch (wakeErr) {
     unlockLogger.warn('Could not resume the interval schedulers after unlock', {
-      error: wakeErr instanceof Error ? wakeErr.message : String(wakeErr),
+      error: getErrorMessage(wakeErr),
     });
   }
 
@@ -439,14 +440,14 @@ async function handleUnlock(passphrase: string): Promise<NextResponse> {
         await register();
       } catch (err) {
         unlockLogger.error('Deferred startup initialization failed', {
-          error: err instanceof Error ? err.message : String(err),
+          error: getErrorMessage(err),
         });
         startupState.setPhase('failed');
-        startupState.setError(err instanceof Error ? err.message : String(err));
+        startupState.setError(getErrorMessage(err));
         startupProgress.publish({
           rawLabel: 'subsystem:errored',
           level: 'error',
-          detail: err instanceof Error ? err.message : String(err),
+          detail: getErrorMessage(err),
         });
       }
     });
@@ -521,7 +522,7 @@ async function handleChangePassphrase(body: Record<string, unknown>): Promise<Ne
     // The passphrase change itself already succeeded; report the archive
     // sweep as wholly failed rather than pretending it ran.
     unlockLogger.error('Archive re-encryption pass failed', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     archives = {
       total: -1,
@@ -530,7 +531,7 @@ async function handleChangePassphrase(body: Record<string, unknown>): Promise<Ne
         {
           fileId: '',
           filename: '(all archives)',
-          reason: error instanceof Error ? error.message : String(error),
+          reason: getErrorMessage(error),
         },
       ],
     };
@@ -597,7 +598,7 @@ async function performLock(): Promise<NextResponse> {
     await suspendProcessor();
   } catch (stopErr) {
     unlockLogger.warn('Error stopping the background job processor during lock', {
-      error: stopErr instanceof Error ? stopErr.message : String(stopErr),
+      error: getErrorMessage(stopErr),
     });
   }
 
@@ -612,7 +613,7 @@ async function performLock(): Promise<NextResponse> {
     await suspendIntervalSchedulers();
   } catch (stopErr) {
     unlockLogger.warn('Error holding the interval schedulers during lock', {
-      error: stopErr instanceof Error ? stopErr.message : String(stopErr),
+      error: getErrorMessage(stopErr),
     });
   }
 
@@ -629,7 +630,7 @@ async function performLock(): Promise<NextResponse> {
     }
   } catch (closeErr) {
     unlockLogger.warn('Error suspending the database during lock', {
-      error: closeErr instanceof Error ? closeErr.message : String(closeErr),
+      error: getErrorMessage(closeErr),
     });
   }
 

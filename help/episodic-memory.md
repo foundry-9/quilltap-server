@@ -22,7 +22,7 @@ A memory also records the places and people it involves. This helps Quilltap fin
 
 A real outing spans many turns, and one-line notes lose the thread. So Quilltap also writes **episodes**: short, dated accounts of what happened, where, and with whom. It writes an episode when part of a chat is folded into the chat's running summary (the summary that replaces older messages once a chat grows long). This is an extra call to your cheap LLM each time a stretch is folded. The individual notes from that stretch are linked to the episode.
 
-- **Timeline.** The running summary also gains a dated **Timeline** of events. It is copied into the vault of each character in the chat, in the `Conversation Summaries` folder (see [Regenerate Conversation Summaries](conversation-summary-regenerate.md)).
+- **Timeline.** The running summary also gains a dated **Timeline** of events. It is copied into the vault of each character in the chat (the document store Quilltap keeps for that character), in the `Conversation Summaries` folder (see [Regenerate Conversation Summaries](conversation-summary-regenerate.md)).
 - **Episodes are written once per stretch.** Quilltap remembers how far it has gone, so a later pass writes episodes only for chapters it has not yet covered. A very long unwritten stretch is read a few dozen messages at a time.
 - **Quiet chats are caught up.** If a chat goes quiet for a couple of hours, the daily maintenance round continues writing the episodes it has not yet reached, a few at a time, but never past the last part of the chat that has been folded into the summary.
 - **Episodes get some protection** in Memory Maintenance (see [Memory Maintenance](memory-maintenance.md)).
@@ -98,7 +98,7 @@ Memories do not record an agreement unless the agreeing person's own words of as
 
 ## For developers and tinkerers
 
-With Quilltap running, `quilltap recall-replay <chatId>` replays a turn's memory recall against the running server and prints the ranking table with every multiplier that fired, so you can see why a memory surfaced or sank. It changes nothing. Add `--turn <n>` to replay an earlier turn, or `--json` for raw output. See [The Command Line and the Commonplace Book](cli-memories.md) for options.
+With Quilltap running, `quilltap dev recall-replay <chatId>` replays a turn's memory recall against the running server and prints the ranking table with every multiplier that fired, so you can see why a memory surfaced or sank. It changes nothing. Add `--turn <n>` to replay an earlier turn, or `--json` for raw output. See [The Command Line and the Commonplace Book](cli-memories.md) for options.
 
 ## In-Chat Navigation
 

@@ -46,6 +46,19 @@ The backup creates a ZIP file containing:
 - Database-backed document text, and binary blobs (staged as loose files under
   `mount-blobs/` rather than base64-inflated into JSON)
 - Project ↔ store and group ↔ store associations
+- Link aliases (`doc_mount_link_aliases`, 4.17): each retired `files.id` and the
+  link it was re-addressed to, so ids quoted in old chat text still resolve
+  after a restore (`data/doc-mount-link-aliases.json`; optional, so older
+  archives restore without it)
+- A backup made before 4.17 holds file ids where attachments, avatars, chat and
+  project backgrounds, and item pictures now hold document-store link ids. A
+  restore re-addresses them at the end: each restored file is matched to the
+  link that holds its bytes, an alias is recorded for it, and every reference
+  is rewritten to that link. A reference whose file did not come back is left
+  as it is (it shows nothing, as before). The match uses the backup's own
+  aliases, never this instance's, so restoring this instance's own backup as
+  a new account lands on the restored copy's files. When a new-account restore
+  gives a file a fresh id, its alias is recorded under that id as well.
 - This is where vault-first content travels: character fields, scenarios,
   knowledge, and **wardrobe items** are `Wardrobe/*.md` and `Scenarios/*.md`
   documents in a store, not rows of their own. (The `wardrobe_items` and
@@ -337,13 +350,13 @@ Since the databases are encrypted, neither the standard `sqlite3` CLI nor `sqlci
 
 ```bash
 # Verify database file is valid (requires .dbkey file in the data directory)
-npx quilltap db "SELECT COUNT(*) FROM users;"
+npx quilltap db sql "SELECT COUNT(*) FROM users;"
 
 # For a specific data directory
-npx quilltap db --data-dir /path/to/backup-data "SELECT COUNT(*) FROM users;"
+npx quilltap db sql "SELECT COUNT(*) FROM users;" --data-dir /path/to/backup-data
 
 # If the .dbkey is passphrase-protected
-npx quilltap db --passphrase <pass> "SELECT COUNT(*) FROM users;"
+npx quilltap db sql "SELECT COUNT(*) FROM users;" --passphrase <pass>
 
 # For compressed backups, verify archive integrity first
 tar -tzf quilltap-backup-YYYYMMDD.db.tar.gz | head
@@ -363,8 +376,8 @@ cp quilltap-backup-YYYYMMDD.db /tmp/quilltap-test/data/quilltap.db
 cp quilltap.dbkey /tmp/quilltap-test/data/quilltap.dbkey
 
 # Verify data
-npx quilltap db --data-dir /tmp/quilltap-test "SELECT COUNT(*) FROM users;"
-npx quilltap db --data-dir /tmp/quilltap-test "SELECT COUNT(*) FROM characters;"
+npx quilltap db sql "SELECT COUNT(*) FROM users;" --data-dir /tmp/quilltap-test
+npx quilltap db sql "SELECT COUNT(*) FROM characters;" --data-dir /tmp/quilltap-test
 
 # Clean up
 rm -rf /tmp/quilltap-test
@@ -401,7 +414,7 @@ If SQLite database is corrupted:
 
 ```bash
 # Check database integrity (uses the Quilltap CLI since databases are encrypted)
-npx quilltap db "PRAGMA integrity_check;"
+npx quilltap db sql "PRAGMA integrity_check;"
 
 # If corrupted, restore from backup (include the .dbkey file if restoring to a fresh location)
 cp quilltap-backup-YYYYMMDD.db /path/to/quilltap.db
@@ -617,11 +630,11 @@ To confirm a restore landed:
 
 ```bash
 # Stores and links live in the mount-index database
-npx quilltap db --mount-points "SELECT COUNT(*) FROM doc_mount_points;"
-npx quilltap db --mount-points "SELECT COUNT(*) FROM doc_mount_file_links;"
+npx quilltap db sql "SELECT COUNT(*) FROM doc_mount_points;" --database mounts
+npx quilltap db sql "SELECT COUNT(*) FROM doc_mount_file_links;" --database mounts
 
 # User file rows in the main database
-npx quilltap db "SELECT COUNT(*) FROM files;"
+npx quilltap db sql "SELECT COUNT(*) FROM files;"
 ```
 
 A restored archive that held document stores must come back with non-zero
@@ -632,11 +645,11 @@ pre-4.8 defect.
 
 ```bash
 # Check SQLite database validity (requires .dbkey file)
-npx quilltap db "PRAGMA integrity_check;"
+npx quilltap db sql "PRAGMA integrity_check;"
 
 # Verify table counts
-npx quilltap db "SELECT COUNT(*) FROM users;"
-npx quilltap db "SELECT COUNT(*) FROM characters;"
+npx quilltap db sql "SELECT COUNT(*) FROM users;"
+npx quilltap db sql "SELECT COUNT(*) FROM characters;"
 
 # Check file storage connectivity
 ls -la /path/to/quilltap/files/

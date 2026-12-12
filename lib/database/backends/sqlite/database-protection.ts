@@ -26,6 +26,7 @@
 
 import type { Database as DatabaseType } from 'better-sqlite3';
 import { logger } from '@/lib/logger';
+import { getErrorMessage } from '@/lib/error-utils';
 
 // ============================================================================
 // HMR-Safe Global State
@@ -109,10 +110,6 @@ function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 /**
  * Build the protection functions for one database.
  */
@@ -142,7 +139,7 @@ export function createDatabaseProtection(spec: DatabaseProtectionSpec): Database
       return null;
     } catch (error) {
       log.debug(`Could not read the ${named('journal mode')}; checkpointing as if in WAL mode`, {
-        error: errorMessage(error),
+        error: getErrorMessage(error),
       });
       return null;
     }
@@ -183,7 +180,7 @@ export function createDatabaseProtection(spec: DatabaseProtectionSpec): Database
         return passed;
       } catch (error) {
         log.error(`${line('database integrity check threw an error')}${degrades}`, {
-          error: errorMessage(error),
+          error: getErrorMessage(error),
         });
         spec.onIntegrityFailure?.();
         return false;
@@ -211,7 +208,7 @@ export function createDatabaseProtection(spec: DatabaseProtectionSpec): Database
           log.debug(line('periodic WAL checkpoint completed'), { result });
         } catch (error) {
           log.error(line('periodic WAL checkpoint failed'), {
-            error: errorMessage(error),
+            error: getErrorMessage(error),
           });
         }
       }, CHECKPOINT_INTERVAL_MS);
@@ -234,7 +231,7 @@ export function createDatabaseProtection(spec: DatabaseProtectionSpec): Database
         log.info(line('shutdown WAL checkpoint completed'), { result });
       } catch (error) {
         log.error(line('shutdown WAL checkpoint failed'), {
-          error: errorMessage(error),
+          error: getErrorMessage(error),
         });
         // Never throw — shutdown must proceed
       }
@@ -248,7 +245,7 @@ export function createDatabaseProtection(spec: DatabaseProtectionSpec): Database
         log.info(line('pre-backup WAL checkpoint completed'), { result });
       } catch (error) {
         log.error(line('pre-backup WAL checkpoint failed'), {
-          error: errorMessage(error),
+          error: getErrorMessage(error),
         });
         // Never throw — backup should proceed regardless
       }

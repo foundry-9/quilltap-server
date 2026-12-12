@@ -46,6 +46,8 @@ import {
   type ListedWardrobeItem,
   type WardrobeContainer,
 } from '@/lib/wardrobe/wardrobe-container'
+import type { ConfirmFn } from '@/lib/alert'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export type EditorRequest =
   | { kind: 'edit'; item: WardrobeItem }
@@ -62,7 +64,7 @@ export interface UseWardrobeItemActionsOptions {
   container: WardrobeContainer | null
   /** Chat context, so a mutation can refresh what its characters wear. */
   chatId: string | null
-  requestConfirmation: (message: string) => Promise<boolean>
+  requestConfirmation: ConfirmFn
 }
 
 /** What the list knows when the row menu asks for a guidance change. */
@@ -233,7 +235,12 @@ export function useWardrobeItemActions({
     async (item: WardrobeItem) => {
       const home = addressOf(item)
       if (!home) return
-      if (!(await requestConfirmation(`Delete "${item.title}"? This cannot be undone.`))) return
+      const confirmed = await requestConfirmation({
+        body: `Delete "${item.title}"? This cannot be undone.`,
+        confirmLabel: 'Delete item',
+        tone: 'danger',
+      })
+      if (!confirmed) return
       if (await send({ url: wardrobeItemUrl(home, item.id), method: 'DELETE' }, 'Failed to delete item')) {
         showSuccessToast(`Deleted "${item.title}"`)
       }
@@ -360,7 +367,7 @@ export function useWardrobeItemActions({
         void queryClient.invalidateQueries({ queryKey: queryKeys.wardrobe.images(item.id) })
         await refresh()
       } catch (error) {
-        showErrorToast(error instanceof Error ? error.message : 'Failed to generate a picture')
+        showErrorToast(getErrorMessage(error, 'Failed to generate a picture'))
       } finally {
         setGeneratingImageIds((prev) => {
           const next = new Set(prev)

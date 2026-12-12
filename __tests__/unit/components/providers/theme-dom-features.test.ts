@@ -3,7 +3,8 @@
  * (Calliope Live, Spec A Stage 2.3).
  */
 
-import { applyThemeToDom, THEME_FEATURE_ATTRIBUTES } from '@/components/providers/theme/theme-utils';
+import { applyThemeToDom } from '@/components/providers/theme/theme-utils';
+import { THEME_FEATURE_ATTRIBUTES } from '@/lib/themes/feature-attributes';
 
 describe('applyThemeToDom', () => {
   const root = document.documentElement;

@@ -9,15 +9,17 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getServerSession, type ExtendedSession } from '@/lib/auth/session';
 import { getRepositoriesSafe, type RepositoryContainer } from '@/lib/repositories/factory';
-import { startupState } from '@/lib/startup/startup-state';
+import { startupState, type StartupStop } from '@/lib/startup/startup-state';
 import { logger } from '@/lib/logger';
-import { validationError, serverError, badRequest } from '@/lib/api/responses';
+import { validationError, serverError, badRequest, errorResponse } from '@/lib/api/responses';
 import { guardRequestBodyParsers, RequestBodyParseError } from '@/lib/api/request-body';
 import type { User } from '@/lib/schemas/types';
 import { ProjectStoreUnavailableError } from '@/lib/projects/project-store/schema';
 import { GroupStoreUnavailableError } from '@/lib/groups/group-store/schema';
 import { CharacterVaultUnavailableError } from '@/lib/characters/vault/layout';
 import { CharacterArchivedError } from '@/lib/characters/archive-guard';
+import { refuseUndeclaredAction } from './actions';
+import { toError } from '@/lib/error-utils';
 
 const contextLogger = logger.child({ module: 'api-context-middleware' });
 
@@ -41,9 +43,26 @@ async function ensureServerReady(): Promise<void> {
   }
 
   if (!startupState.isReady()) {
+    // A start-up that has stopped for good (an instance lock conflict, the
+    // version guard, the `failed` phase) will never become ready in this
+    // process: refuse at once rather than wait for it.
+    refuseIfStartupStopped();
     const isReady = await startupState.waitForReady(30000);
     if (!isReady) {
-      contextLogger.warn('Server startup not complete after 30s, proceeding anyway', {
+      // Start-up may have stopped while this request waited (`failed`
+      // resolves the wait early).
+      refuseIfStartupStopped();
+      // A request may go on only once start-up has run its migrations: until
+      // then the database it would read and write is still being changed
+      // under it (#611). Ask the client to come back instead.
+      if (startupState.areStartupMigrationsPending()) {
+        contextLogger.warn('Server startup still migrating after 30s; refusing API request with 503', {
+          currentPhase: startupState.getPhase(),
+          retryAfterSeconds: STARTUP_RETRY_AFTER_SECONDS,
+        });
+        throw new StartupInProgressError(startupState.getPhase());
+      }
+      contextLogger.warn('Server startup not complete after 30s, migrations done; proceeding', {
         currentPhase: startupState.getPhase(),
       });
     }
@@ -52,6 +71,46 @@ async function ensureServerReady(): Promise<void> {
   if (!startupState.isPepperResolved()) {
     const pepperState = startupState.getPepperState();
     throw new PepperNotReadyError(pepperState);
+  }
+}
+
+/** Throw `StartupStoppedError` when start-up has stopped for good. */
+function refuseIfStartupStopped(): void {
+  const stop = startupState.getStartupStop();
+  if (!stop) return;
+  contextLogger.debug('Refusing API request — start-up has stopped', {
+    reason: stop.reason,
+    errorMessage: stop.errorMessage,
+    phase: startupState.getPhase(),
+  });
+  throw new StartupStoppedError(stop);
+}
+
+/** How long a request refused mid-migration asks its client to wait (Retry-After). */
+const STARTUP_RETRY_AFTER_SECONDS = 5;
+
+/**
+ * Error thrown when a request has waited out the start-up wait and start-up
+ * has still not run its migrations
+ */
+class StartupInProgressError extends Error {
+  public phase: string;
+  constructor(phase: string) {
+    super('Start-up in progress');
+    this.name = 'StartupInProgressError';
+    this.phase = phase;
+  }
+}
+
+/**
+ * Error thrown when start-up has stopped and will not finish in this process
+ */
+class StartupStoppedError extends Error {
+  public stop: StartupStop;
+  constructor(stop: StartupStop) {
+    super('Start-up stopped');
+    this.name = 'StartupStoppedError';
+    this.stop = stop;
   }
 }
 
@@ -103,40 +162,73 @@ export type ContextParamsHandler<P = Record<string, string | string[]>, T = Next
 type ContextBuildResult = { context: RequestContext } | { response: NextResponse };
 
 /**
+ * The readiness gate every request that runs app or plugin code passes first:
+ * wait for start-up (`ensureServerReady`), then answer at once while the
+ * database key is not resolved — **423** `{ error: 'Locked', unlockUrl,
+ * pepperState }` while a passphrase is pending, **503** `{ error: 'Setup
+ * required', setupUrl, pepperState }` while first-run setup is needed — or
+ * while start-up has stopped for good — **503** `{ error: 'Start-up stopped',
+ * reason, errorMessage, statusUrl }` plus `instanceLockConflict` or
+ * `versionGuardBlock` (`startupState.getStartupStop()`). A start-up that is
+ * still running is waited for up to 30 seconds; if its migrations have still
+ * not run by then the answer is **503** `{ error: 'Start-up in progress',
+ * phase, statusUrl }` with `Retry-After`, otherwise the request is let
+ * through (#611). Returns that early response, or null when the request may go on.
+ * Any other error is thrown. `buildRequestContext` (every `/api/v1/` route with a
+ * context) and `/api/plugin-routes/[...path]` both call it; it is the one
+ * copy of the gate.
+ */
+export async function checkServerReadiness(): Promise<NextResponse | null> {
+  try {
+    await ensureServerReady();
+  } catch (error) {
+    if (error instanceof StartupStoppedError) {
+      // Same family as the setup 503: an `error` string plus what the
+      // start-up screen already shows for this state.
+      const { reason, errorMessage, instanceLockConflict, versionGuardBlock } = error.stop;
+      return errorResponse('Start-up stopped', 503, {
+        extra: {
+          reason,
+          errorMessage,
+          statusUrl: '/api/v1/system/startup-status',
+          ...(instanceLockConflict ? { instanceLockConflict } : {}),
+          ...(versionGuardBlock ? { versionGuardBlock } : {}),
+        },
+      });
+    }
+    if (error instanceof StartupInProgressError) {
+      return errorResponse('Start-up in progress', 503, {
+        extra: { phase: error.phase, statusUrl: '/api/v1/system/startup-status' },
+        headers: { 'Retry-After': String(STARTUP_RETRY_AFTER_SECONDS) },
+      });
+    }
+    if (error instanceof PepperNotReadyError) {
+      // Locked (passphrase pending) answers 423, like /api/health; a key that
+      // still needs first-run setup keeps its 503.
+      if (error.pepperState === 'needs-passphrase') {
+        return errorResponse('Locked', 423, { extra: { unlockUrl: '/unlock', pepperState: error.pepperState } });
+      }
+      return errorResponse('Setup required', 503, { extra: { setupUrl: '/setup', pepperState: error.pepperState } });
+    }
+    throw error;
+  }
+  return null;
+}
+
+/**
  * Shared context-building logic: ensures server readiness, validates the
  * session, and resolves the user record. Returns either a ready context or an
  * early-exit response — callers check which they got before proceeding.
  */
 async function buildRequestContext(): Promise<ContextBuildResult> {
-  try {
-    await ensureServerReady();
-  } catch (error) {
-    if (error instanceof PepperNotReadyError) {
-      // Locked (passphrase pending) answers 423, like /api/health; a key that
-      // still needs first-run setup keeps its 503.
-      if (error.pepperState === 'needs-passphrase') {
-        return {
-          response: NextResponse.json(
-            { error: 'Locked', unlockUrl: '/unlock', pepperState: error.pepperState },
-            { status: 423 }
-          ),
-        };
-      }
-      return {
-        response: NextResponse.json(
-          { error: 'Setup required', setupUrl: '/setup', pepperState: error.pepperState },
-          { status: 503 }
-        ),
-      };
-    }
-    throw error;
-  }
+  const notReady = await checkServerReadiness();
+  if (notReady) return { response: notReady };
 
   const session = await getServerSession();
 
   if (!session?.user?.id) {
     contextLogger.error('Failed to get user session');
-    return { response: NextResponse.json({ error: 'Internal server error' }, { status: 500 }) };
+    return { response: serverError('Internal server error') };
   }
 
   const repos = await getRepositoriesSafe();
@@ -144,7 +236,7 @@ async function buildRequestContext(): Promise<ContextBuildResult> {
 
   if (!user) {
     contextLogger.warn('User not found', { userId: session.user.id });
-    return { response: NextResponse.json({ error: 'User not found' }, { status: 500 }) };
+    return { response: errorResponse('User not found', 500) };
   }
 
   return { context: { user, repos, session } };
@@ -213,41 +305,29 @@ async function handleRouteError(
         projectId: error.projectId,
         officialMountPointId: error.officialMountPointId,
       });
-      return NextResponse.json(
-        { error: 'Project document store unavailable', projectId: error.projectId },
-        { status: 503 },
-      );
+      return errorResponse('Project document store unavailable', 503, { extra: { projectId: error.projectId } });
     }
     if (error instanceof GroupStoreUnavailableError) {
       contextLogger.error(`[${method} ${url}] Group document store unavailable`, {
         groupId: error.groupId,
         officialMountPointId: error.officialMountPointId,
       });
-      return NextResponse.json(
-        { error: 'Group document store unavailable', groupId: error.groupId },
-        { status: 503 },
-      );
+      return errorResponse('Group document store unavailable', 503, { extra: { groupId: error.groupId } });
     }
     if (error instanceof CharacterVaultUnavailableError) {
       contextLogger.error(`[${method} ${url}] Character vault unavailable`, {
         characterId: error.characterId,
         characterDocumentMountPointId: error.characterDocumentMountPointId,
       });
-      return NextResponse.json(
-        { error: 'Character vault unavailable', characterId: error.characterId },
-        { status: 503 },
-      );
+      return errorResponse('Character vault unavailable', 503, { extra: { characterId: error.characterId } });
     }
     // A write that reached an archived character (the tombstone guard) is the
     // caller's conflict, not a crash.
     if (error instanceof CharacterArchivedError) {
       contextLogger.warn(`[${method} ${url}] Write refused: character is archived`, { error: error.message });
-      return NextResponse.json(
-        { error: 'This character is archived; rehydrate it to make changes.' },
-        { status: 409 },
-      );
+      return errorResponse('This character is archived; rehydrate it to make changes.', 409);
     }
-    contextLogger.error(`[${method} ${url}] Unhandled route error`, {}, error instanceof Error ? error : undefined);
+    contextLogger.error(`[${method} ${url}] Unhandled route error`, {}, toError(error));
     return serverError('Internal server error');
   }
 }
@@ -256,6 +336,8 @@ async function handleRouteError(
  * Higher-order function to create a route handler with context
  *
  * Creates a complete route handler that can be directly exported.
+ * An `?action=` the API registry does not declare for this route and verb is a
+ * 400 before anything else, the start-up wait included (`refuseUndeclaredAction`).
  * Automatically catches ZodErrors (returning 400) and unhandled errors (returning 500).
  */
 export function createContextHandler(
@@ -265,6 +347,8 @@ export function createContextHandler(
   ) => Promise<NextResponse>
 ): (request: NextRequest) => Promise<NextResponse> {
   return async (request: NextRequest) => {
+    const refused = refuseUndeclaredAction(request);
+    if (refused) return refused;
     const result = await buildRequestContext();
     if ('response' in result) return result.response;
     return handleRouteError(request, () => handler(request, result.context));
@@ -275,7 +359,8 @@ export function createContextHandler(
  * Higher-order function to create a route handler with context and params
  *
  * Creates a complete route handler that can be directly exported for routes
- * with dynamic parameters like [id].
+ * with dynamic parameters like [id]. Refuses an undeclared `?action=` first,
+ * as `createContextHandler` does.
  */
 export function createContextParamsHandler<P extends Record<string, string | string[]>>(
   handler: (
@@ -288,12 +373,36 @@ export function createContextParamsHandler<P extends Record<string, string | str
   context: { params: Promise<P> }
 ) => Promise<NextResponse> {
   return async (request: NextRequest, context: { params: Promise<P> }) => {
+    const refused = refuseUndeclaredAction(request);
+    if (refused) return refused;
     const result = await buildRequestContext();
     if ('response' in result) return result.response;
     const params = await context.params;
     return handleRouteError(request, () => handler(request, result.context, params));
   };
 }
+
+/**
+ * Wrap a route handler that must answer without a request context — before
+ * start-up finishes, while the database is locked, or with no user at all
+ * (the unlock and setup routes, start-up status, the theme list). It only
+ * refuses an undeclared `?action=` (the 400 every other route gives) and then
+ * runs the handler as it is: no start-up wait, no session, no error mapping.
+ * The handler's parameters after the request are kept, so Next.js sees the
+ * same route context; a handler that took no request is given one.
+ */
+export function createContextFreeHandler<F extends (request: NextRequest, ...rest: never[]) => Promise<Response>>(
+  handler: F
+): (request: NextRequest, ...rest: RestAfterRequest<Parameters<F>>) => ReturnType<F> {
+  return (request: NextRequest, ...rest: RestAfterRequest<Parameters<F>>) => {
+    const refused = refuseUndeclaredAction(request);
+    if (refused) return Promise.resolve(refused) as ReturnType<F>;
+    return (handler as unknown as (request: NextRequest, ...rest: unknown[]) => ReturnType<F>)(request, ...rest);
+  };
+}
+
+/** A handler's parameters after the request (none for a handler that takes none). */
+type RestAfterRequest<A extends unknown[]> = A extends [unknown, ...infer Rest] ? Rest : [];
 
 /**
  * Check if a resource exists (type guard)

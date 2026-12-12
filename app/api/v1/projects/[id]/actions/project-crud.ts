@@ -11,8 +11,9 @@ import { exists, enrichWithDefaultImage } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { badRequest, notFound, serverError, successResponse } from '@/lib/api/responses';
 import { isInstalledSearchProvider, UNKNOWN_SEARCH_PROVIDER_MESSAGE } from '@/lib/tools/web-search-provider-name';
-import { updateProjectSchema } from '../schemas';
+import { updateProjectSchema } from '@/lib/api/contract/schemas/projects';
 import type { RequestContext } from '@/lib/api/middleware';
+import { toError } from '@/lib/error-utils';
 
 type Repos = RequestContext['repos'];
 type StoredProject = NonNullable<Awaited<ReturnType<Repos['projects']['findById']>>>;
@@ -72,7 +73,7 @@ async function enrichProject(project: StoredProject, repos: Repos) {
  */
 export async function handleGetDefault(
   projectId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   try {
     const project = await repos.projects.findById(projectId);
@@ -83,7 +84,7 @@ export async function handleGetDefault(
 
     return successResponse({ project: await enrichProject(project, repos) });
   } catch (error) {
-    logger.error('[Projects v1] Error fetching project', { projectId }, error instanceof Error ? error : undefined);
+    logger.error('[Projects v1] Error fetching project', { projectId }, toError(error));
     return serverError('Failed to fetch project');
   }
 }
@@ -94,7 +95,7 @@ export async function handleGetDefault(
 export async function handlePutDefault(
   req: NextRequest,
   projectId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   const existingProject = await repos.projects.findById(projectId);
 
@@ -113,7 +114,7 @@ export async function handlePutDefault(
     return notFound('Project');
   }
 
-  logger.info('[Projects v1] Project updated', { projectId, userId: user.id });
+  logger.info('[Projects v1] Project updated', { projectId });
 
   return successResponse({ project: await enrichProject(project, repos) });
 }
@@ -123,7 +124,7 @@ export async function handlePutDefault(
  */
 export async function handleDeleteProject(
   projectId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   try {
     const existingProject = await repos.projects.findById(projectId);
@@ -148,11 +149,11 @@ export async function handleDeleteProject(
     // Delete the project
     await repos.projects.delete(projectId);
 
-    logger.info('[Projects v1] Project deleted', { projectId, userId: user.id });
+    logger.info('[Projects v1] Project deleted', { projectId });
 
     return successResponse({ success: true });
   } catch (error) {
-    logger.error('[Projects v1] Error deleting project', { projectId }, error instanceof Error ? error : undefined);
+    logger.error('[Projects v1] Error deleting project', { projectId }, toError(error));
     return serverError('Failed to delete project');
   }
 }

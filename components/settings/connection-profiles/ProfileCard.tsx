@@ -4,7 +4,7 @@ import { CSS } from '@dnd-kit/utilities'
 import { SettingsCard, type SettingsCardBadge } from '@/components/ui/SettingsCard'
 import { TagBadge } from '@/components/tags/tag-badge'
 import { MissingApiKeyBadge } from '@/components/ui/MissingApiKeyBadge'
-import { getProfileAttachmentSupportDescription } from '@/lib/llm/connection-profile-utils'
+import { describeProfileAttachmentSupport } from '@/lib/llm/attachment-support'
 import { getModelClass } from '@/lib/llm/model-classes'
 import { formatTokenCount } from '@/lib/utils/format-tokens'
 import { readProfileUsage, tallyTokens, type UsageTally } from '@/lib/llm/profile-usage'
@@ -17,6 +17,8 @@ interface ProfileCardProps {
   providerRequiresApiKey?: boolean
   /** Whether this profile's provider accepts temperature / top_p (default true) */
   providerTakesSamplingParameters?: boolean
+  /** The MIME types this profile's provider plugin can send (the providers payload's `attachmentSupport`) */
+  providerAttachmentMimeTypes?: string[]
   onEdit: (profile: ConnectionProfile) => void
   onDelete: (profileId: string) => void
   deleteConfirming: string | null
@@ -27,6 +29,8 @@ interface ProfileCardProps {
 }
 
 const LEDGER_LABELS = { chat: 'Chat', automatic: 'Automatic' } as const
+
+const NO_MIME_TYPES: string[] = []
 
 function usageBreakdown(tally: UsageTally): string {
   const parts = [
@@ -97,6 +101,7 @@ function ProfileCardContent({
   cheapDefaultProfileId,
   providerRequiresApiKey = true,
   providerTakesSamplingParameters = true,
+  providerAttachmentMimeTypes = NO_MIME_TYPES,
   onEdit,
   onDelete,
   deleteConfirming,
@@ -151,6 +156,7 @@ function ProfileCardContent({
         onConfirmChange: (confirming) => onDeleteConfirmChange(confirming ? profile.id : null),
         onConfirm: () => onDelete(profile.id),
         message: 'Delete this profile?',
+        confirmLabel: 'Delete profile',
         isDeleting: isDeleting,
       }}
     >
@@ -163,7 +169,7 @@ function ProfileCardContent({
 
       {/* Attachment support description */}
       <p className="qt-text-xs mt-1">
-        {getProfileAttachmentSupportDescription(profile as any)}
+        {describeProfileAttachmentSupport(profile.supportsImageUpload, providerAttachmentMimeTypes)}
       </p>
 
       {/* Usage: the chat and automatic ledgers */}

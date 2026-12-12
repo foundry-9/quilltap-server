@@ -9,7 +9,12 @@
 
 import { beforeEach, describe, expect, it, jest } from '@jest/globals'
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types'
+import { getRepositories } from '@/lib/repositories/factory'
 
+jest.mock('@/lib/instance-settings', () => ({
+  ...(jest.requireActual('@/lib/instance-settings') as object),
+  getInstanceSettings: jest.fn(),
+}))
 jest.mock('@/lib/logger', () => {
   const base: Record<string, unknown> = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }
   base.child = jest.fn(() => base)
@@ -50,7 +55,7 @@ jest.mock('@/lib/files/webp-conversion', () => ({
 }))
 
 const mockResolveConcierge = jest.fn<(...args: unknown[]) => unknown>()
-jest.mock('@/lib/services/dangerous-content/resolver.service', () => ({
+jest.mock('@/lib/concierge/resolver', () => ({
   resolveConciergeSettings: (...args: unknown[]) => mockResolveConcierge(...args),
 }))
 
@@ -90,6 +95,8 @@ const {
   NoWardrobeImageProfileError,
   WardrobeImageGenerationError,
 } = require('@/lib/wardrobe/item-image-generation') as typeof import('@/lib/wardrobe/item-image-generation')
+
+const { getInstanceSettings } = require('@/lib/instance-settings') as typeof import('@/lib/instance-settings')
 
 const NOW = '2026-01-01T00:00:00.000Z'
 
@@ -141,7 +148,7 @@ let repos: any
 beforeEach(() => {
   jest.clearAllMocks()
   repos = {
-    connections: { findApiKeyByIdAndUserId: jest.fn(async () => ({ key_value: 'sk-test' })) },
+    connections: { findApiKeyById: jest.fn(async () => ({ key_value: 'sk-test' })) },
     characters: {
       findById: jest.fn(async () => ({
         id: 'char-1',
@@ -151,15 +158,17 @@ beforeEach(() => {
         archivedAt: null,
       })),
     },
-    chatSettings: { findByUserId: jest.fn(async () => ({})) },
     chats: { findById: jest.fn(async () => null) },
   }
+  jest.mocked(getInstanceSettings).mockResolvedValue({} as never)
+  jest.mocked(getRepositories).mockReturnValue(repos as never)
   mockResolveConcierge.mockReturnValue({ state: 'moderated', routeDirect: false })
   mockResolveProfile.mockResolvedValue(primary)
   mockGetProjectOfficialMountPointId.mockResolvedValue(null)
   mockGenerateImage.mockResolvedValue({ images: [{ data: Buffer.from('png-bytes').toString('base64'), mimeType: 'image/png' }] })
   mockConvertToWebP.mockResolvedValue({ buffer: Buffer.from('webp'), mimeType: 'image/webp', width: 768, height: 1024 })
-  mockAddImage.mockResolvedValue({ file: { id: 'file-new', size: 4 }, item: { ...garment, imageFileId: 'file-new' } })
+  // The new picture's row, and the link the bridge wrote, which the item binds.
+  mockAddImage.mockResolvedValue({ file: { id: 'file-new', size: 4 }, linkId: 'link-new', item: { ...garment, imageFileId: 'link-new' } })
   // Default: the primary answers first time — run the real attempt closure.
   mockFailover.mockImplementation(async (prim: any, attempt: any) => ({
     result: await attempt(prim.profile, prim.apiKey),
@@ -228,7 +237,7 @@ describe('generateWardrobeItemImage', () => {
       imageProfileId: 'prof-primary',
     })
 
-    expect(mockResolveProfile).toHaveBeenCalledWith('user-1', repos, 'prof-primary')
+    expect(mockResolveProfile).toHaveBeenCalledWith(repos, 'prof-primary')
     expect(result.subject).toBe('worn')
     expect(result.prompt).toContain('emerald velvet opera coat')
     expect(result.prompt).toContain('Lady Agatha')
@@ -245,8 +254,9 @@ describe('generateWardrobeItemImage', () => {
       generationModel: 'gpt-image-1',
     })
     expect(result).toMatchObject({
-      fileId: 'file-new',
-      url: '/api/v1/files/file-new',
+      // The result names the picture by its link (refactor 4.17).
+      fileId: 'link-new',
+      url: '/api/v1/files/link-new',
       rerouted: false,
       trail: null,
       profile: { id: 'prof-primary', name: 'Primary' },
@@ -312,7 +322,7 @@ describe('generateWardrobeItemImage', () => {
   })
 
   it('throws NoWardrobeImageProfileError when the profile\'s key cannot be read', async () => {
-    repos.connections.findApiKeyByIdAndUserId.mockResolvedValue(null)
+    repos.connections.findApiKeyById.mockResolvedValue(null)
     await expect(
       generateWardrobeItemImage(repos, { userId: 'user-1', home: makeHome() as any, containerId: 'char-1' }),
     ).rejects.toBeInstanceOf(NoWardrobeImageProfileError)

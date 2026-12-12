@@ -38,7 +38,7 @@ appearance/
 - Default theme with preview
 - Bundled themes (Art Deco, Earl Grey, Great Estate, Madman's Box, Old School, Rains)
 - User-installed bundle themes (.qtap-theme format)
-- Refused themes (version 1 bundles, plugin themes) listed by `RefusedThemes` with an explanation and, for bundles, an Uninstall button
+- Refused themes (version 1 bundles) listed by `RefusedThemes` with an explanation and an Uninstall button
 - Live preview of color swatches
 - Dark mode support badges
 - Source badges ("Built-in" / "Bundle")

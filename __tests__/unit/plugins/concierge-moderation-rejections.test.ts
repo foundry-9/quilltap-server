@@ -8,8 +8,6 @@
  * the finish reason that says a refusal happened.
  */
 
-jest.mock('@google/genai', () => ({ GoogleGenAI: jest.fn() }), { virtual: true })
-
 import { classifyRefusal } from '@/lib/services/dangerous-content/refusal'
 import { extractFinishReason, isTruncatedFinishReason } from '@/lib/llm/extract-finish-reason'
 import { toOpenAIImageModerationError } from '@/plugins/dist/qtap-plugin-openai/image-provider'

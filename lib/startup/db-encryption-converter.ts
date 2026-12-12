@@ -26,6 +26,7 @@ import Database from 'better-sqlite3';
 import fs from 'fs';
 import { logger as migrationLogger } from '../../migrations/lib/logger';
 import { getDatabaseEncryptionState } from './db-encryption-state';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const log = migrationLogger.child({ context: 'db-encryption-converter' });
 
@@ -87,7 +88,7 @@ export function sweepPreEncryptionBackup(dbPath: string, pepper: string): PreEnc
     }
     log.warn('Keeping pre-encryption copy: the encrypted database did not open with the key', {
       dbPath,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return 'kept';
   }
@@ -99,7 +100,7 @@ export function sweepPreEncryptionBackup(dbPath: string, pepper: string): PreEnc
   } catch (error) {
     log.warn('Could not remove pre-encryption copy', {
       dbPath,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return 'kept';
   }
@@ -206,7 +207,7 @@ export function convertDatabaseToEncrypted(dbPath: string, pepper: string): void
   } catch (error) {
     log.error('Database encryption conversion failed', {
       dbPath,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
 
     // Clean up: close DB if still open

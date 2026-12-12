@@ -51,7 +51,7 @@ describe('anchor probe on a lexical profile', () => {
     expect(result.lexicalProfile).toBe(true)
     expect(result.note).toMatch(/not measurable/)
     expect(result.thresholds.reinforce).toBe(0.4)
-    expect(mockGenerate.mock.calls[0][3]).toMatchObject({ lexicalText: 'Lorian fears deep water\n\nHe nearly drowned as a boy.' })
+    expect(mockGenerate.mock.calls[0][2]).toMatchObject({ lexicalText: 'Lorian fears deep water\n\nHe nearly drowned as a boy.' })
   })
 
   it('reports a neural profile as measurable', async () => {

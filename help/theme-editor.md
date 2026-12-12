@@ -10,7 +10,7 @@ The Atelier is Quilltap's theme editor. You build a theme of your own in it, see
 
 To open it, choose one of these:
 
-- Open **Studio** on the left rail and choose **The Atelier**.
+- Open **Studio** on the left rail and choose **Theme Editor**. The tab and the page are titled "Theme Editor · Calliope's Atelier".
 - Open **Settings**, choose **Appearance**, and click **Design a theme** in the **Theme** section.
 - Ask a character that has help tools to take you there.
 
@@ -28,7 +28,7 @@ The Atelier opens on your list of drafts. To start one:
 
 To work from a file instead, click **Open a theme file** and choose a `.qtap-theme` file. The file goes through the same checks as an install. A file that would not install is refused with the reasons, and a theme made for an earlier Quilltap is refused outright. The draft keeps the file's name and version. If its id is already taken (always the case when you open a theme you have installed), the draft gets the next free id, such as `rains-2`, and the Atelier tells you. Nothing you already have is replaced.
 
-To delete a draft, click the bin icon beside it in the list and confirm. A deleted draft is gone for good. A theme you already installed from it stays installed, and the draft's Calliope conversations are deleted with it.
+To delete a draft, click the bin icon beside it in the list and click **Delete draft** in the confirmation. A deleted draft is gone for good. A theme you already installed from it stays installed, and the draft's Calliope conversations are deleted with it.
 
 ## Where drafts are stored
 
@@ -112,7 +112,7 @@ The **Primitives** card is folded and sits below all the token sections, above F
 - Rename it. Every reference to it is rewritten.
 - Change its kind.
 - See what follows it.
-- **Remove** it. If anything follows it, the Atelier lists every value that will take the primitive's value instead and asks you to confirm. The theme looks the same afterwards, with one fewer name.
+- **Remove** it. If anything follows it, the Atelier lists every value that will take the primitive's value instead and asks you to confirm with **Remove primitive**. The theme looks the same afterwards, with one fewer name.
 
 ## Undo, redo and saving
 
@@ -248,7 +248,7 @@ You can also attach a picture (a painting, a photograph, a swatch) and tell her 
 
 ## Calliope's conversations
 
-Her conversations belong to the draft. The menu at the top of her panel lists this draft's conversations and opens on the most recent. **+** starts a new one. The bin deletes the current one, with its attached pictures, after asking. Deleting a draft deletes its conversations. What you kept stays in the draft whatever happens to the conversation. Her conversations are left out of global search.
+Her conversations belong to the draft. The menu at the top of her panel lists this draft's conversations and opens on the most recent. **+** starts a new one. The bin deletes the current one, with its attached pictures, after asking. The confirmation's button reads **Delete conversation**. Deleting a draft deletes its conversations. What you kept stays in the draft whatever happens to the conversation. Her conversations are left out of global search.
 
 The model she is using is shown at the top of her panel. Choose another there for this conversation only. The list holds only connection profiles with **Allow tool use** ticked, because she reads your draft and makes proposals by calling tools.
 
@@ -264,7 +264,7 @@ Several places in the Atelier start a question to her with the request already w
 
 Open **Settings**, choose **Appearance**, and find the **Calliope** card ([open it](/settings?section=calliope)). It has two settings:
 
-- **Calliope's engine**: the connection profile (a saved model and provider setup) a new conversation starts on. The default is your default profile, shown as **Use my default profile**. She works by calling tools, so only profiles with **Allow tool use** ticked are listed, and she does not run on any other. If your default profile has tool use off, a new conversation starts on the first profile that allows it. Pick a profile whose model supports tools. A reasoning model needs a generous **max tokens** setting on its profile. If her reply runs past the allowance she says it came back empty and asks you to ask again for less, or to raise the limit.
+- **Calliope's engine**: the connection profile (a saved model and provider setup) a new conversation starts on. The default is your default profile, shown as **Use my default profile**. She works by calling tools, so only profiles with **Allow tool use** ticked are listed, and she does not run on any other. If your default profile has tool use off, a new conversation starts on the first profile that allows it, in the order your connection profiles are listed in Settings. Pick a profile whose model supports tools. A reasoning model needs a generous **max tokens** setting on its profile. If her reply runs past the allowance she says it came back empty and asks you to ask again for less, or to raise the limit.
 - **Let Calliope take up to … turns**: how many steps (reading, looking up, measuring, proposing) she may take on one request before she must stop and report. The default is 25. A whole new look takes more steps than one change. Quilltap also stops her if she asks the same question twice over, whatever this number is.
 
 ## Installing
@@ -317,4 +317,4 @@ Characters with help tools enabled can navigate directly to this page:
 - [Making a Theme](making-a-theme.md) — a guided walk-through from blank draft to a theme you can share
 - [Themes](themes.md) — choosing, installing, previewing and exporting themes
 - [Appearance Settings](appearance-settings.md) — the other appearance controls
-- [The Scriptorium](scriptorium.md) — where Quilltap General and its `Themes/` folder live
+- [The Scriptorium](mount-points.md) — where Quilltap General and its `Themes/` folder live

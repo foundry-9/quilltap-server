@@ -14,7 +14,7 @@ import { OpenGalleryButton } from '@/components/theme-specimens/OpenGalleryButto
 import { InspectToggle } from '@/components/theme-inspect/InspectToggle'
 import { CalliopeAvatar } from './calliope/CalliopeAvatar'
 import { issueHandOffText } from './calliope/hand-off'
-import type { EditorMode } from './model'
+import type { EditorMode } from '@/lib/themes/editor-model'
 import type { DraftDetail, DraftExportForm } from './use-theme-drafts'
 
 interface DraftHeaderProps {

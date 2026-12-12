@@ -20,6 +20,7 @@ import {
   type BundleSignatureDocument,
 } from '@/lib/themes/crypto';
 import type { RegistryIndex, RegistrySource } from '@/lib/themes/types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const trustLogger = logger.child({ module: 'theme-registry-trust' });
 
@@ -146,7 +147,7 @@ export async function checkBundleSignature(
   try {
     zip = await hashBundleZip(buffer);
   } catch (err) {
-    return { ok: false, signed: false, verified: false, errors: [err instanceof Error ? err.message : String(err)] };
+    return { ok: false, signed: false, verified: false, errors: [getErrorMessage(err)] };
   }
 
   if (!zip.signatureJson) {

@@ -3,7 +3,7 @@
  * Defines the interface that all log transports must implement
  */
 
-import { LogLevel } from '@/lib/logger';
+import { LogLevel } from '@/lib/logging/level';
 
 /**
  * Error information included in log data

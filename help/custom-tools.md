@@ -15,7 +15,7 @@ A "tool" in this sense is something a model can call during a chat. A model deci
 ## Quick start
 
 1. Open the **Salon** (Quilltap's chat screen) and choose a chat.
-2. Open the Scriptorium (Quilltap's document stores) and pick a store the character can reach, such as the project's store or the character's own vault. See [The Scriptorium](scriptorium.md).
+2. Open the Scriptorium (Quilltap's document stores) and pick a store the character can reach, such as the project's store or the character's own vault (the document store Quilltap keeps for that character). See [The Scriptorium](mount-points.md).
 3. Create a folder named `Tools` at the top of the store.
 4. Inside it, create a file named `unlock.tool.json` with the example under "A first tool" below.
 5. Return to the chat. The tool is available at once; there is nothing to restart.
@@ -576,7 +576,7 @@ A phrase matches when it appears anywhere in the message, in any mixture of capi
 
 ### Who can set one off
 
-Everyone who speaks can set one off: you, a character you play, and every character a model plays, including in autonomous rooms. The tool runs as the speaker, using their fact sheet, their groups and their version of the tool if it is defined differently per character. A tool that is gated away from a character cannot be triggered by that character either. When you speak as nobody in particular, the tool rolls as nobody: every metadata test fails to match, and effects that need a character are skipped.
+Everyone who speaks can set one off: you, a character you play (some apps call this a persona), and every character a model plays, including in autonomous rooms. The tool runs as the speaker, using their fact sheet, their groups and their version of the tool if it is defined differently per character. A tool that is gated away from a character cannot be triggered by that character either. When you speak as nobody in particular, the tool rolls as nobody: every metadata test fails to match, and effects that need a character are skipped.
 
 ### What is never listened to
 
@@ -957,7 +957,7 @@ There are shortcuts in the composer. Type `/pascal` at the start of a word to op
 
 If you run a tool with the same few sets of figures often, use presets. Under a tool's parameters (if it has any) are a dropdown of saved presets, a box for naming a new one, **Save preset**, **Reset to defaults**, and a **Save into** selector naming the store the next preset will be saved in.
 
-**Save preset** saves the current figures under the name you give, as a small JSON file named `Tools/{tool}.{preset}.settings.json`, next to the tool definitions. **Save into** offers every store on the running character's list: their vault, their groups' stores, the project's store and Quilltap General. It starts on the character's own vault unless you change it. A preset saved in a group or project store is available to everyone at that table. A preset saved in the vault belongs to that character and travels with the vault. It is an ordinary file, so you can read, edit or delete it in [The Scriptorium](scriptorium.md). Saving under a name already used in the same store replaces the earlier preset.
+**Save preset** saves the current figures under the name you give, as a small JSON file named `Tools/{tool}.{preset}.settings.json`, next to the tool definitions. **Save into** offers every store on the running character's list: their vault, their groups' stores, the project's store and Quilltap General. It starts on the character's own vault unless you change it. A preset saved in a group or project store is available to everyone at that table. A preset saved in the vault belongs to that character and travels with the vault. It is an ordinary file, so you can read, edit or delete it in [The Scriptorium](mount-points.md). Saving under a name already used in the same store replaces the earlier preset.
 
 The dropdown looks for presets in the same order as tools: the character's vault, then their groups' stores, then the project's, then Quilltap General. Each entry names its store. If two stores hold a preset with the same name, the nearer one is used, so a personal `aggressive` in the vault outranks the shared `aggressive` without changing it. Hover over the entry to see which one it outranks. A character with no vault still sees the shared presets, and the nearest shared store becomes the default place to save.
 
@@ -983,7 +983,7 @@ If a tool is defined differently for different characters, or lives in one chara
 
 If a tool resolves to the same file for everyone, it is listed once. Running it still rolls as somebody, and that somebody is you: the character you are playing in this scene, or the one you are typing as when you play several. Your sheet is tested, and your character's groups are used to resolve `$state` references.
 
-When it cannot be you, the row says so. This happens in a room where you are playing nobody, and for a tool whose gate your own character did not pass. The listing then shows another participant's name beside the tool, such as "as Friday", the same way as for a tool defined differently per character. You cannot choose a different character there, but you can see whose roll it will be before you commit. If it matters, have that character call the tool in the story instead.
+When it cannot be you, the row says so. This happens in a room where you are playing nobody, and for a tool whose gate the character you play did not pass. The listing then shows another participant's name beside the tool, such as "as Friday", the same way as for a tool defined differently per character. You cannot choose a different character there, but you can see whose roll it will be before you commit. If it matters, have that character call the tool in the story instead.
 
 ## Letting a character write a tool: `edit_custom_tool`
 
@@ -1073,4 +1073,4 @@ Characters with help tools enabled can navigate directly to this setting:
 - [System Transparency](character-system-transparency.md) — why a character's vault may be left out of a `chat` reach.
 - [Project Characters](project-characters.md) — the roster that decides whether a character reaches a project's stores.
 - [Random Number Generation](rng-tool.md) — automatic dice detection under Settings, Games & Tools, Automation.
-- [The Scriptorium](scriptorium.md) — the document stores your `Tools` folders live in, which a researched oracle reads and a `file` effect writes to.
+- [The Scriptorium](mount-points.md) — the document stores your `Tools` folders live in, which a researched oracle reads and a `file` effect writes to.

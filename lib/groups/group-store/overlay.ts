@@ -9,7 +9,7 @@
  * @module groups/group-store/overlay
  */
 
-import { getRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/locator';
 import { createDocumentStoreOverlay } from '@/lib/database/document-store-overlay';
 import type { Group, GroupProperties } from '@/lib/schemas/group.types';
 import {

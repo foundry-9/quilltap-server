@@ -51,7 +51,7 @@ function wantedIds(wanted: ReadonlySet<ReplaceTargetId>): MessageTargetId[] {
  * matcher has text a case-folding scan can narrow by; every chat otherwise.
  */
 async function candidateChats(run: ReplaceRun): Promise<ChatMetadata[]> {
-  const chats = await listReplaceableChats(run.userId);
+  const chats = await listReplaceableChats();
   const prefilter = run.matcher.prefilterText;
   if (prefilter === null) {
     log.debug('No prefilter for this term; reading every chat', { chats: chats.length });
@@ -98,7 +98,7 @@ export const messagesHandler: ReplaceTargetHandler<MessageTargetId> = {
       if (run.stopRequested()) break;
       const chat = chats[i];
       try {
-        const outcome = await replaceInChatMessages(chat.id, run.matcher, run.userId, classes);
+        const outcome = await replaceInChatMessages(chat.id, run.matcher, classes);
         // One render of the chat is queued however many classes changed in
         // it, so it is credited once, to the first (#442).
         let renderCredited = !outcome.renderQueued;

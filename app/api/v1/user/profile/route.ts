@@ -11,38 +11,20 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextHandler, RequestContext } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
-import { getFilePath } from '@/lib/api/middleware/file-path';
+import { findFileRowForId, storedFileUrl } from '@/lib/files/stored-file-ref';
+import { requireLinkIdField } from '@/lib/api/stored-file-field';
 import { themeRegistry } from '@/lib/themes/theme-registry';
 import { ThemePreferenceSchema, type ThemePreference } from '@/lib/themes/types';
-import { z } from 'zod';
+import { avatarSchema, themePreferenceUpdateSchema, updateProfileSchema } from '@/lib/api/contract/schemas/user';
 import { logger } from '@/lib/logger';
+import { getInstanceSettings, updateInstanceSettings } from '@/lib/instance-settings';
 import {
   badRequest,
   notFound,
   serverError,
   successResponse,
 } from '@/lib/api/responses';
-
-// ============================================================================
-// Schemas
-// ============================================================================
-
-const updateProfileSchema = z.object({
-  // null clears the field: neither is required in a single-user instance.
-  name: z.string().min(1).max(200).nullable().optional(),
-  email: z.email().nullable().optional(),
-  image: z.url().optional().or(z.literal('')),
-});
-
-const avatarSchema = z.object({
-  imageId: z.string().nullable(),
-});
-
-const themePreferenceUpdateSchema = z.object({
-  activeThemeId: z.string().nullable().optional(),
-  colorMode: z.enum(['light', 'dark', 'system']).optional(),
-  customOverrides: z.record(z.string(), z.string()).optional(),
-});
+import { API } from '@/lib/api/contract';
 
 // ============================================================================
 // GET Handler
@@ -51,30 +33,19 @@ const themePreferenceUpdateSchema = z.object({
 export const GET = createContextHandler(async (req, context) =>
   dispatchAction(
     req,
+    API['/api/v1/user/profile'].GET,
     { 'theme-preference': () => handleGetThemePreference(context) },
     () => handleGetProfile(context)
   )
 );
 
-async function handleGetThemePreference({ user, repos }: RequestContext): Promise<NextResponse> {
-  // Get user's chat settings
-  let chatSettings = await repos.chatSettings.findByUserId(user.id);
-
-  // If no settings exist, create with defaults
-  if (!chatSettings) {
-    chatSettings = await repos.chatSettings.updateForUser(user.id, {
-      avatarDisplayMode: 'ALWAYS',
-      avatarDisplayStyle: 'CIRCULAR',
-      tagStyles: {},
-      themePreference: {
-        activeThemeId: null,
-        colorMode: 'system',
-      },
-    });
-  }
+async function handleGetThemePreference({ user }: RequestContext): Promise<NextResponse> {
+  // The instance's settings, with the defaults before anything is saved.
+  const chatSettings = await getInstanceSettings();
+  logger.debug('[User Profile v1] Read theme preference', { userId: user.id });
 
   // Extract theme preference (with fallback to defaults)
-  const themePreference: ThemePreference = chatSettings?.themePreference ?? {
+  const themePreference: ThemePreference = chatSettings.themePreference ?? {
     activeThemeId: null,
     colorMode: 'system',
   };
@@ -110,6 +81,7 @@ async function handleGetProfile({ user, repos }: RequestContext): Promise<NextRe
 export const PUT = createContextHandler(async (req, context) =>
   dispatchAction(
     req,
+    API['/api/v1/user/profile'].PUT,
     { 'theme-preference': () => handleUpdateThemePreference(req, context) },
     () => handleUpdateProfile(req, context)
   )
@@ -117,7 +89,7 @@ export const PUT = createContextHandler(async (req, context) =>
 
 async function handleUpdateThemePreference(
   req: NextRequest,
-  { user, repos }: RequestContext
+  { user }: RequestContext
 ): Promise<NextResponse> {
   const body = await req.json();
 
@@ -140,8 +112,8 @@ async function handleUpdateThemePreference(
   }
 
   // Get current settings to merge with
-  let chatSettings = await repos.chatSettings.findByUserId(user.id);
-  const currentPreference = chatSettings?.themePreference ?? {
+  const chatSettings = await getInstanceSettings();
+  const currentPreference = chatSettings.themePreference ?? {
     activeThemeId: null,
     colorMode: 'system',
   };
@@ -164,14 +136,11 @@ async function handleUpdateThemePreference(
     return badRequest('Invalid theme preference data');
   }
 
-  // Update chat settings with new theme preference
-  chatSettings = await repos.chatSettings.updateForUser(user.id, {
+  // Update chat settings with new theme preference (the writer throws if
+  // the write fails, which the middleware answers with a 500)
+  await updateInstanceSettings({
     themePreference: validationResult.data,
   });
-
-  if (!chatSettings) {
-    return serverError('Failed to update theme preference');
-  }
 
   logger.info('[User Profile v1] Theme preference updated', {
     userId: user.id,
@@ -235,39 +204,37 @@ async function handleUpdateProfile(req: NextRequest, { user, repos }: RequestCon
 // ============================================================================
 
 export const PATCH = createContextHandler(async (req, context) =>
-  dispatchAction(req, { 'set-avatar': () => handleSetAvatar(req, context) })
+  dispatchAction(req, API['/api/v1/user/profile'].PATCH, { 'set-avatar': () => handleSetAvatar(req, context) })
 );
 
 async function handleSetAvatar(req: NextRequest, { user, repos }: RequestContext): Promise<NextResponse> {
   const body = await req.json();
   const { imageId } = avatarSchema.parse(body);
 
-  // If imageId is provided, verify it from repository
+  // If imageId is provided, it must be a stored file's link id (refactor 4.17
+  // Phase 5): anything else is a 400 naming the field. The profile records
+  // the link's stable URL.
+  let imageUrl: string | null = null;
   if (imageId) {
-    const fileEntry = await repos.files.findById(imageId);
-
-    // Verify file exists
-    if (!fileEntry) {
-      logger.warn('[User Profile v1] File not found for avatar', {
-        fileId: imageId,
-        userId: user.id,
-      });
-      return notFound('File');
-    }
-
-    // Verify file category is valid for avatar
+    const check = await requireLinkIdField(imageId, 'imageId', repos);
+    if (!check.ok) return check.response;
+    const { link } = check;
+    // Verify the file is a picture: the row's category where a row describes
+    // it, else the link's type.
+    const fileEntry = await findFileRowForId(imageId, repos);
     const validCategories = ['IMAGE', 'AVATAR'];
-    if (!validCategories.includes(fileEntry.category)) {
+    if (fileEntry ? !validCategories.includes(fileEntry.category) : !(link.originalMimeType ?? '').startsWith('image/')) {
       logger.warn('[User Profile v1] File category invalid for avatar', {
-        fileId: imageId,
-        category: fileEntry.category,
+        imageId,
+        category: fileEntry?.category ?? null,
+        mimeType: link.originalMimeType ?? null,
       });
-      return badRequest(`Invalid file category. Expected IMAGE or AVATAR, got ${fileEntry.category}`);
+      return badRequest(`Invalid file category. Expected IMAGE or AVATAR, got ${fileEntry?.category ?? link.originalMimeType ?? 'unknown'}`);
     }
+    imageUrl = storedFileUrl(link.id);
   }
 
-  // Update user with the image URL (file API path) or null
-  const imageUrl = imageId ? `/api/v1/files/${imageId}` : null;
+  // Update user with the image URL (the stored file's stable URL) or null
   const updatedUser = await repos.users.update(user.id, { image: imageUrl });
 
   if (!updatedUser) {
@@ -278,20 +245,8 @@ async function handleSetAvatar(req: NextRequest, { user, repos }: RequestContext
   logger.info('[User Profile v1] Avatar updated', {
     userId: user.id,
     imageId: imageId || null,
+    imageUrl,
   });
-
-  // Build response with image info
-  let image = null;
-  if (imageId) {
-    const fileEntry = await repos.files.findById(imageId);
-    if (fileEntry) {
-      image = {
-        id: fileEntry.id,
-        filepath: getFilePath(fileEntry),
-        url: imageUrl,
-      };
-    }
-  }
 
   return successResponse({
     profile: {

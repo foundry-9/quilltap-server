@@ -50,7 +50,7 @@ import { getRepositories } from '@/lib/repositories/factory'
 import { logger } from '@/lib/logger'
 import type { Memory } from '@/lib/schemas/types'
 import { sortBySalience } from '../scoring'
-import { processSingleton } from '@/lib/utils/process-singleton'
+import { createCache } from '@/lib/utils/cache'
 import { INNER_CIRCLE_ALLOWANCE, INNER_CIRCLE_ARCHIVE_SHARE } from './tags'
 import {
   innerCircleAllowanceFor,
@@ -106,8 +106,7 @@ interface CacheEntry {
   archive: FrozenArchive
 }
 
-/** Insertion-ordered: the first key is the least recently used. */
-const cache = processSingleton('memory.frozenArchiveCache', () => new Map<string, CacheEntry>())
+const cache = createCache<CacheEntry>('memory.frozenArchive', { maxEntries: FROZEN_ARCHIVE_CACHE_MAX_ENTRIES })
 
 function cacheKey(characterId: string, chatId: string): string {
   return `${characterId}\u0000${chatId}`
@@ -157,20 +156,11 @@ export async function getOrComputeFrozenArchive(
     cached.presence === presence &&
     cached.circle === circle
   ) {
-    // Refresh recency.
-    cache.delete(key)
-    cache.set(key, cached)
     return cached.archive
   }
 
   const archive = await computeFrozenArchive(characterId, size, present, members, knobs)
-  cache.delete(key)
   cache.set(key, { characterId, generation: compactionGeneration, size, presence, circle, archive })
-  while (cache.size > FROZEN_ARCHIVE_CACHE_MAX_ENTRIES) {
-    const oldest = cache.keys().next().value
-    if (oldest === undefined) break
-    cache.delete(oldest)
-  }
 
   logger.debug('[FrozenArchive] Computed archive', {
     characterId,
@@ -193,8 +183,8 @@ export async function getOrComputeFrozenArchive(
  */
 export function invalidateFrozenArchive(characterId: string): void {
   let dropped = 0
-  for (const [key, entry] of cache) {
-    if (entry.characterId === characterId) {
+  for (const key of cache.keys()) {
+    if (cache.peek(key)?.characterId === characterId) {
       cache.delete(key)
       dropped++
     }

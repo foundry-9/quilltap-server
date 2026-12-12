@@ -3,6 +3,9 @@
  *
  * GET /api/v1/groups/[id] - Get group details
  * GET /api/v1/groups/[id]?action=members - List member characters
+ * GET /api/v1/groups/[id]?action=get-state - Get the group's state
+ *
+ * The registry entry, `lib/api/contract/resources/groups.ts`, declares them.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -13,6 +16,7 @@ import {
   handleGetState,
 } from '../actions';
 import type { RequestContext } from '@/lib/api/middleware';
+import { API } from '@/lib/api/contract';
 
 
 /**
@@ -25,6 +29,7 @@ export async function handleGet(
 ): Promise<NextResponse> {
   return dispatchAction(
     req,
+    API['/api/v1/groups/[id]'].GET,
     {
       members: () => handleGetMembers(groupId, ctx),
       'get-state': () => handleGetState(groupId, ctx),

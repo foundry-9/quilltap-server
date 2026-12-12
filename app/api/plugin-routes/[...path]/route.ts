@@ -4,12 +4,29 @@
  * Dynamically routes requests to plugin-defined API endpoints.
  * This catch-all route intercepts requests to /api/plugin-routes/[...path]
  * and delegates them to the appropriate plugin handler.
+ *
+ * A handler file is required by the plugin loader (`loadPluginRouteHandler`),
+ * through the same require as a plugin's main module: it is lent the host's
+ * modules (the plugin SDK and `zod`) and is kept by plugin path and version,
+ * so an upgrade is served its new handler (#581). Quilltap has one user and no
+ * login, so no session is asked for: a handler is passed the single user's id.
+ *
+ * Before a route is looked up or its handler loaded, every request (every verb,
+ * `requiresAuth: false` routes and OPTIONS included) passes the request
+ * middleware's own readiness gate (`checkServerReadiness`): it waits for
+ * start-up, and answers 423 while the instance is locked and 503 while it
+ * needs first-run setup. The `?action=` registry check does not apply: plugin
+ * routes are not `/api/v1/` actions.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { getServerSession } from '@/lib/auth/session';
+import { checkServerReadiness } from '@/lib/api/middleware';
+import { categoryErrorResponse } from '@/lib/api/responses';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { logger } from '@/lib/logger';
+import { loadPluginRouteHandler } from '@/lib/plugins/loader';
 import { findPluginRoute, type PluginRouteInfo } from '@/lib/plugins/route-loader';
+import { getErrorMessage } from '@/lib/error-utils';
 
 // ============================================================================
 // TYPE DEFINITIONS
@@ -46,50 +63,28 @@ function getErrorDetails(error: unknown): { message: string; stack?: string } {
 }
 
 /**
- * Checks if the user is authenticated
- * Returns the session if authenticated, null otherwise
+ * The user id a handler is passed. Quilltap has one user and no login, so a
+ * route that declares `requiresAuth` (the default) is passed the single
+ * user's id and one that declares `requiresAuth: false` an empty string, as
+ * when the id came from a session.
  */
-async function checkAuthentication(
-  routeMatch: PluginRouteInfo,
-  apiPath: string
-): Promise<{ authenticated: true; userId: string } | { authenticated: false; response: NextResponse }> {// If route doesn't require auth, allow through
-  if (!routeMatch.route.requiresAuth) {return { authenticated: true, userId: '' };
-  }
-
-  // Check session
-  const session = await getServerSession();
-
-  if (!session?.user?.id) {
-    logger.warn('Unauthorized access attempt to authenticated plugin route', {
-      plugin: routeMatch.plugin.manifest.name,
-      apiPath,
-      hasSession: !!session,
-      hasUser: !!session?.user,
-    });
-
-    return {
-      authenticated: false,
-      response: NextResponse.json(
-        {
-          error: 'Unauthorized',
-          message: 'Authentication required to access this plugin route',
-          plugin: routeMatch.plugin.manifest.name,
-        },
-        { status: 401 }
-      ),
-    };
-  }return { authenticated: true, userId: session.user.id };
+function routeUserId(routeMatch: PluginRouteInfo): string {
+  return routeMatch.route.requiresAuth ? SINGLE_USER_ID : '';
 }
 
 /**
- * Dynamically imports the handler module from a plugin
- * Returns null if the import fails, logging the error
+ * Loads the handler module through the plugin loader.
+ * Returns null if the load fails, logging the error
  */
-async function loadHandlerModule(
-  routeMatch: PluginRouteInfo,
-  apiPath: string
-): Promise<PluginRouteHandler | null> {try {
-    const handlerModule = await import(routeMatch.handlerPath) as PluginRouteHandler;return handlerModule;
+function loadHandlerModule(routeMatch: PluginRouteInfo): PluginRouteHandler | null {
+  try {
+    const handlerModule = loadPluginRouteHandler(routeMatch.plugin, routeMatch.handlerPath) as PluginRouteHandler;
+    logger.debug('Plugin route handler loaded', {
+      plugin: routeMatch.plugin.manifest.name,
+      routePath: routeMatch.route.path,
+      handlerPath: routeMatch.handlerPath,
+    });
+    return handlerModule;
   } catch (importError) {
     const errorDetails = getErrorDetails(importError);
     logger.error('Plugin failed to provide route handler - handler module could not be loaded', {
@@ -133,13 +128,11 @@ async function invokeHandler(
       stack: errorDetails.stack,
     });
 
-    return NextResponse.json(
-      {
-        error: 'Internal Server Error',
-        message: `Plugin "${routeMatch.plugin.manifest.name}" handler failed while processing ${method} ${apiPath}`,
-        plugin: routeMatch.plugin.manifest.name,
-      },
-      { status: 500 }
+    return categoryErrorResponse(
+      'Internal Server Error',
+      `Plugin "${routeMatch.plugin.manifest.name}" handler failed while processing ${method} ${apiPath}`,
+      500,
+      { extra: { plugin: routeMatch.plugin.manifest.name } }
     );
   }
 }
@@ -163,40 +156,38 @@ async function handleRequest(
     const { path: pathSegments } = await params.params;
     const apiPath = `/api/${pathSegments.join('/')}`;
 
+    // The readiness gate comes first: no route is looked up and no plugin
+    // code runs while the instance is starting, locked or awaiting setup.
+    const notReady = await checkServerReadiness();
+    if (notReady) {
+      logger.debug('Plugin route refused: the instance is not ready', { apiPath, method, status: notReady.status });
+      return notReady;
+    }
 
     // Find matching plugin route
     const routeMatch = findPluginRoute(apiPath, method);
     if (!routeMatch) {
       logger.warn('No plugin route found', { apiPath, method });
-      return NextResponse.json(
-        { error: 'Not Found', message: `No plugin route found for ${method} ${apiPath}`, path: apiPath, method },
-        { status: 404 }
-      );
+      return categoryErrorResponse('Not Found', `No plugin route found for ${method} ${apiPath}`, 404, {
+        extra: { path: apiPath, method },
+      });
     }// Check if method is allowed for this route
     if (!routeMatch.route.methods.includes(method)) {
       logger.warn('HTTP method not allowed for plugin route', { apiPath, method, allowedMethods: routeMatch.route.methods });
-      return NextResponse.json(
-        { error: 'Method Not Allowed', message: `Method ${method} not allowed for route ${apiPath}`, allowedMethods: routeMatch.route.methods },
-        { status: 405, headers: { Allow: routeMatch.route.methods.join(', ') } }
-      );
-    }
-
-    // Authentication check
-    const authResult = await checkAuthentication(routeMatch, apiPath);
-    if (!authResult.authenticated) {
-      return authResult.response;
+      return categoryErrorResponse('Method Not Allowed', `Method ${method} not allowed for route ${apiPath}`, 405, {
+        extra: { allowedMethods: routeMatch.route.methods },
+        headers: { Allow: routeMatch.route.methods.join(', ') },
+      });
     }
 
     // Load the handler module
-    const handlerModule = await loadHandlerModule(routeMatch, apiPath);
+    const handlerModule = loadHandlerModule(routeMatch);
     if (!handlerModule) {
-      return NextResponse.json(
-        {
-          error: 'Service Unavailable',
-          message: `Plugin "${routeMatch.plugin.manifest.name}" failed to provide the route handler for ${apiPath}`,
-          plugin: routeMatch.plugin.manifest.name,
-        },
-        { status: 503 }
+      return categoryErrorResponse(
+        'Service Unavailable',
+        `Plugin "${routeMatch.plugin.manifest.name}" failed to provide the route handler for ${apiPath}`,
+        503,
+        { extra: { plugin: routeMatch.plugin.manifest.name } }
       );
     }
 
@@ -212,18 +203,16 @@ async function handleRequest(
           (key) => typeof handlerModule[key as keyof PluginRouteHandler] === 'function'
         ),
       });
-      return NextResponse.json(
-        {
-          error: 'Service Unavailable',
-          message: `Plugin "${routeMatch.plugin.manifest.name}" declares ${method} for ${apiPath} but handler does not export it`,
-          plugin: routeMatch.plugin.manifest.name,
-        },
-        { status: 503 }
+      return categoryErrorResponse(
+        'Service Unavailable',
+        `Plugin "${routeMatch.plugin.manifest.name}" declares ${method} for ${apiPath} but handler does not export it`,
+        503,
+        { extra: { plugin: routeMatch.plugin.manifest.name } }
       );
     }
 
     // Invoke the handler
-    const response = await invokeHandler(handler, request, routeMatch, method, apiPath, pathSegments, authResult.userId);
+    const response = await invokeHandler(handler, request, routeMatch, method, apiPath, pathSegments, routeUserId(routeMatch));
 
     const duration = Date.now() - startTime;
     logger.info('Plugin route request completed', {
@@ -241,14 +230,9 @@ async function handleRequest(
 
     logger.error('Plugin route request failed', { method, error: errorDetails.message, duration });
 
-    return NextResponse.json(
-      {
-        error: 'Internal Server Error',
-        message: 'An unexpected error occurred while processing the plugin route',
-        details: errorDetails.message,
-      },
-      { status: 500 }
-    );
+    return categoryErrorResponse('Internal Server Error', 'An unexpected error occurred while processing the plugin route', 500, {
+      details: errorDetails.message,
+    });
   }
 }
 
@@ -303,6 +287,11 @@ export async function OPTIONS(request: NextRequest, params: RouteParams): Promis
     const { path: pathSegments } = await params.params;
     const apiPath = `/api/${pathSegments.join('/')}`;
 
+    const notReady = await checkServerReadiness();
+    if (notReady) {
+      logger.debug('Plugin route OPTIONS refused: the instance is not ready', { apiPath, status: notReady.status });
+      return notReady;
+    }
 
     // Try to find the route to get allowed methods
     // We check for each method to build the allowed list
@@ -317,13 +306,7 @@ export async function OPTIONS(request: NextRequest, params: RouteParams): Promis
 
     if (methods.length === 0) {
 
-      return NextResponse.json(
-        {
-          error: 'Not Found',
-          message: `No plugin route found for ${apiPath}`,
-        },
-        { status: 404 }
-      );
+      return categoryErrorResponse('Not Found', `No plugin route found for ${apiPath}`, 404);
     }
 
 
@@ -335,15 +318,9 @@ export async function OPTIONS(request: NextRequest, params: RouteParams): Promis
     });
   } catch (error) {
     logger.error('OPTIONS request failed', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
 
-    return NextResponse.json(
-      {
-        error: 'Internal Server Error',
-        message: 'Failed to process OPTIONS request',
-      },
-      { status: 500 }
-    );
+    return categoryErrorResponse('Internal Server Error', 'Failed to process OPTIONS request', 500);
   }
 }

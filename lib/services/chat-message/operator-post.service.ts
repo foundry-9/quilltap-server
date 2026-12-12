@@ -27,12 +27,13 @@ import { runCarinaMarkupQuery } from '@/lib/services/carina/markup-runner'
 import { executeRngTool, formatRngResults } from '@/lib/tools/handlers/rng-handler'
 import type { getRepositories } from '@/lib/repositories/factory'
 import type { ChatEvent, ChatParticipantBase, DangerFlag } from '@/lib/schemas/chat.types'
-import type { ChatSettings } from '@/lib/schemas/settings.types'
 import { detectAndConvertRngPatterns } from './rng-pattern-detector.service'
 import { runUserMessageTriggers } from './trigger-phrase-sites'
 import { encodeCarinaAnswerEvent, encodePascalResultEvent, safeEnqueue, type TurnStatusEmitter } from './streaming.service'
 import type { SubmissionLedger } from './turn-stream'
 import type { AttachedFile, PendingToolResultInput } from './types'
+import type { InstanceSettings } from '@/lib/instance-settings'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('OperatorPost')
 
@@ -41,7 +42,7 @@ export interface OperatorPostParams {
   chatId: string
   userId: string
   chat: { projectId?: string | null }
-  chatSettings: ChatSettings | null
+  chatSettings: InstanceSettings | null
   /** What the operator typed ('' for an attachments- or tools-only send). */
   content: string
   /** The file ids the send named; the USER row lists them all. */
@@ -227,7 +228,7 @@ async function linkAttachments(params: OperatorPostParams, userMessageId: string
       logger.warn('[OperatorPost] Failed to link attachment to user message', {
         chatId: params.chatId,
         fileId: file.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }
@@ -249,7 +250,7 @@ async function announceImageUploads(params: OperatorPostParams): Promise<void> {
     logger.warn('Failed to post Librarian upload announcement', {
       chatId: params.chatId,
       uploadCount: uploads.length,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
 }
@@ -263,7 +264,7 @@ async function attachDangerFlags(params: OperatorPostParams, userMessageId: stri
     logger.warn('[DangerousContent] Failed to attach dangerFlags to user message', {
       chatId: params.chatId,
       messageId: userMessageId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
 }

@@ -27,8 +27,16 @@ export const SIDEBAR_HOOKS: readonly HookDef[] = [
     className: 'qt-left-sidebar',
     surface: 'sidebar',
     label: 'Left rail',
-    description: 'The permanent icon rail down the left of the window.',
+    description:
+      'The permanent icon rail down the left of the window. On a narrow screen (below 640 pixels) it is a drawer, off-canvas until the Menu button opens it, its width `--qt-narrow-drawer-width`.',
     within: ['qt-app-layout'],
+    variants: [
+      {
+        attribute: 'data-drawer',
+        values: ['open', 'closed'],
+        description: 'Whether the drawer is open. Only a narrow screen draws it as a drawer; at wider widths the rail is in place either way.',
+      },
+    ],
     states: [{ kind: 'class', className: 'qt-left-sidebar-collapsed', label: 'Collapsed (always, today: the rail has no expanded form)' }],
     since: 1,
   },
@@ -64,6 +72,15 @@ export const SIDEBAR_HOOKS: readonly HookDef[] = [
       { kind: 'aria', attribute: 'aria-expanded', values: ['true', 'false'], label: "A group button's flyout is open" },
     ],
     since: 1,
+  },
+  {
+    className: 'qt-collapsed-nav-label',
+    surface: 'sidebar',
+    label: 'Rail button label (narrow screens)',
+    description:
+      "A rail button's name in text, beside its icon. Drawn only in the narrow screen's drawer; at wider widths the name is in the button's `title` and `aria-label`. Worn by the top buttons, the group buttons, the footer's pinned buttons and the profile button.",
+    within: ['qt-collapsed-nav-button', 'qt-left-sidebar-item', 'qt-left-sidebar-profile'],
+    since: 2,
   },
   {
     className: 'qt-left-sidebar-footer',

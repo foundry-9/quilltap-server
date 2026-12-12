@@ -26,6 +26,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger'
 import { logEmbeddingSearchDegraded } from '@/lib/embedding/search-degradation-log'
 import { RECALL_MULTIPLIERS } from './tags'
 import { memoryDateStamp, type MemoryClock } from '../time/clock'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('ConversationSummarySearch')
 
@@ -95,7 +96,7 @@ export interface SearchVaultConversationSummariesOptions {
 export async function searchVaultConversationSummaries(
   options: SearchVaultConversationSummariesOptions,
 ): Promise<VaultConversationMatch[]> {
-  const { characterId, query, userId, embeddingProfileId, excludeConversationId } = options
+  const { characterId, query, embeddingProfileId, excludeConversationId } = options
   const limit = options.limit ?? 10
   if (limit <= 0) return []
   const trimmedQuery = query?.trim()
@@ -114,7 +115,6 @@ export async function searchVaultConversationSummaries(
     try {
       const result = await generateEmbeddingForUser(
         trimmedQuery,
-        userId,
         embeddingProfileId ?? undefined,
       )
       queryEmbedding = result.embedding
@@ -122,7 +122,7 @@ export async function searchVaultConversationSummaries(
       logger.warn('Failed to embed query for vault conversation search', {
         context: 'memory.conversation-summary-search',
         characterId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
       return []
     }

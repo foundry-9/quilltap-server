@@ -13,14 +13,20 @@ import {
   type BaseSelection,
 } from 'lexical';
 import { $isCodeNode, type CodeNode } from '@lexical/code';
-import { isMacPlatform } from '@/lib/utils/platform';
+import { matchShortcut } from '@/lib/keyboard/shortcuts';
+import { DEFAULT_TOUCH_RETURN, touchReturnAddsNewline, type TouchReturn } from '@/lib/keyboard/touch-return';
 
 /**
  * KeyboardPlugin - Handles keyboard behavior for the chat composer
  *
- * Manages two modes:
+ * Manages two modes, with the chords from the shortcut registry
+ * (`lib/keyboard/shortcuts.ts`, the `composer.*` entries):
  * - Chat mode: Enter to submit, Shift+Enter for new line
+ * - Chat mode on a touch keyboard (`lib/keyboard/touch-return.ts`): while the
+ *   pointer is coarse and the browser's setting is `'newline'`, a plain Enter
+ *   adds a new line and Cmd/Ctrl+Enter (or the Send button) submits
  * - Composition mode: Cmd+Enter (Mac) or Ctrl+Enter (non-Mac) to submit
+ * - Either mode: Cmd/Ctrl+Shift+Enter submits as established fact
  *
  * Also handles code block escape: pressing Enter on a blank trailing
  * line inside a code block exits the block and creates a new paragraph.
@@ -67,17 +73,21 @@ interface KeyboardPluginProps {
   documentEditingMode: boolean;
   /** Callback to submit the message */
   onSubmit: (opts?: ComposerSubmitOptions) => void;
+  /**
+   * What a plain Enter does in chat mode on a touch keyboard: the browser's
+   * setting (`TouchReturnProvider`). Defaults to `'newline'`.
+   */
+  touchReturn?: TouchReturn;
 }
 
 export default function KeyboardPlugin({
   documentEditingMode,
   onSubmit,
+  touchReturn = DEFAULT_TOUCH_RETURN,
 }: KeyboardPluginProps) {
   const [editor] = useLexicalComposerContext();
 
   useEffect(() => {
-    const isMac = isMacPlatform();
-
     const handleKeyEnter = (event: KeyboardEvent | null) => {
       if (event === null) {
         return false;
@@ -113,47 +123,39 @@ export default function KeyboardPlugin({
         return true;
       }
 
-      // Cmd+Shift+Enter (Mac) / Ctrl+Shift+Enter (elsewhere), in either mode:
-      // send this one line as established fact, without arming the composer.
-      const primaryModifier = isMac
-        ? event.metaKey && !event.ctrlKey
-        : event.ctrlKey && !event.metaKey;
-      if (primaryModifier && event.shiftKey) {
+      // `composer.send-fact` (Cmd+Shift+Enter on a Mac, Ctrl+Shift+Enter
+      // elsewhere), in either mode: send this one line as established fact,
+      // without arming the composer.
+      if (matchShortcut(event, 'composer.send-fact')) {
         event.preventDefault();
         onSubmit({ establishedFact: true });
         return true;
       }
 
-      if (documentEditingMode) {
-        // Composition mode: Cmd+Enter (Mac) or Ctrl+Enter (non-Mac)
-        if (isMac) {
-          // Mac: Cmd+Enter (metaKey true, ctrlKey false)
-          if (event.metaKey && !event.ctrlKey) {
-            event.preventDefault();
-            onSubmit();
-            return true;
-          }
-        } else {
-          // Non-Mac: Ctrl+Enter (ctrlKey true, metaKey false)
-          if (event.ctrlKey && !event.metaKey) {
-            event.preventDefault();
-            onSubmit();
-            return true;
-          }
-        }
-        // Plain Enter in composition mode: let Lexical handle paragraph insertion
-        return false;
-      } else {
-        // Chat mode: Enter to submit, Shift+Enter for linebreak
-        if (!event.shiftKey && !event.metaKey && !event.ctrlKey) {
-          // Plain Enter: submit
+      // On a touch keyboard (asked now, not at mount: a tablet can gain or
+      // lose a keyboard mid-chat) chat mode behaves like composition mode for
+      // Enter, unless this browser's setting says Return sends.
+      const enterAddsNewline = documentEditingMode || touchReturnAddsNewline(touchReturn);
+
+      // `composer.send-composition` (Cmd+Enter / Ctrl+Enter) sends where a
+      // plain Enter starts a new paragraph.
+      if (enterAddsNewline) {
+        if (matchShortcut(event, 'composer.send-composition')) {
           event.preventDefault();
           onSubmit();
           return true;
         }
-        // Shift+Enter or Cmd+Enter or Ctrl+Enter: let Lexical handle it
         return false;
       }
+
+      // Chat mode: `composer.send` (a plain Enter) sends. Any other Enter,
+      // `composer.newline` (Shift+Enter) among them, is Lexical's to insert.
+      if (matchShortcut(event, 'composer.send')) {
+        event.preventDefault();
+        onSubmit();
+        return true;
+      }
+      return false;
     };
 
     return editor.registerCommand(
@@ -161,7 +163,7 @@ export default function KeyboardPlugin({
       handleKeyEnter,
       COMMAND_PRIORITY_HIGH
     );
-  }, [editor, documentEditingMode, onSubmit]);
+  }, [editor, documentEditingMode, onSubmit, touchReturn]);
 
   return null;
 }

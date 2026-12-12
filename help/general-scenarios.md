@@ -97,9 +97,9 @@ A chat's scenario can be changed while you are talking. In the chat sidebar, ope
 
 ## Everything else in Quilltap General
 
-Quilltap General is also a shared shelf for any file you want every chat to reach. Every character in every chat except help chats can use the document tools on it, naming it as `mount_point: "Quilltap General"`. See [The Scriptorium](scriptorium.md).
+Quilltap General is also a shared document store for any file you want every chat to reach. Every character in every chat except help chats can use the document tools on it, naming it as `mount_point: "Quilltap General"`. See [The Scriptorium](mount-points.md).
 
-A `Knowledge/` folder in Quilltap General is searched for passages relevant to the conversation. A matching file can then be shown to the character during a turn. Put a style guide or a world glossary there if every chat should know it. Character vaults and project stores can have their own `Knowledge/` folders, and when a phrase matches in several places the character's own folder ranks first, then the project's, then Quilltap General.
+A `Knowledge/` folder in Quilltap General is searched for passages relevant to the conversation. A matching file can then be shown to the character during a turn. Put a style guide or a world glossary there if every chat should know it. Character vaults (the document store Quilltap keeps for each character) and project stores can have their own `Knowledge/` folders, and when a phrase matches in several places the character's own folder ranks first, then the project's, then Quilltap General.
 
 ## If something goes wrong
 
@@ -127,5 +127,5 @@ Characters with help tools enabled can navigate directly to this page:
 - [Scenario Builder](scenario-builder.md) — having the Host research and write a scene
 - [Scenario Browser](scenario-browser.md) — choosing a scene from any shelf
 - [Groups](groups.md) — group scenarios
-- [The Scriptorium](scriptorium.md) — browsing and editing document stores directly
+- [The Scriptorium](mount-points.md) — browsing and editing document stores directly
 - [Chats](chats.md) — starting a chat and changing its scene

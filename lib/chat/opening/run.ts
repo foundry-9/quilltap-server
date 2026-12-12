@@ -28,13 +28,13 @@
  */
 
 import { logger } from '@/lib/logger'
-import { getErrorMessage } from '@/lib/error-utils'
+import { getErrorMessage, toError } from '@/lib/error-utils'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
 import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types'
 import type { OutfitSelection } from '@/lib/schemas/wardrobe.types'
 import { isCurrentTurnStopped } from '@/lib/chat/turn-control'
 import { publishRealtime } from '@/lib/realtime/bus'
-import { processSingleton } from '@/lib/utils/process-singleton'
+import { createSingleFlight } from '@/lib/utils/single-flight'
 import { compileAllIdentityStacks } from '@/lib/services/system-prompt-compiler/compiler'
 import { inertNarrator, type GreenRoomNarrator } from './narrator'
 import { seatArrivals } from './arrival'
@@ -211,11 +211,11 @@ function readPlan(raw: unknown): OpeningPlan {
 // One opening per chat
 // ---------------------------------------------------------------------------
 
-const inFlight = processSingleton('chat.openings', () => new Map<string, Promise<void>>())
+const openings = createSingleFlight<void>('chat.openings')
 
 /** Wait for this chat's opening, if one is running in this process. */
 export async function waitForOpening(chatId: string): Promise<void> {
-  const running = inFlight.get(chatId)
+  const running = openings.peek(chatId)
   if (!running) return
   logger.debug('[Opening] Waiting for the chat to finish opening', { chatId })
   await running.catch(() => {})
@@ -236,18 +236,11 @@ export interface RunOpeningInput {
  * phase's failure — every phase fails soft and the opening goes on.
  */
 export async function runOpening(input: RunOpeningInput): Promise<void> {
-  const running = inFlight.get(input.chatId)
-  if (running) {
+  if (openings.peek(input.chatId)) {
     await waitForOpening(input.chatId)
     return
   }
-  const work = walkPhases(input)
-  inFlight.set(input.chatId, work)
-  try {
-    await work
-  } finally {
-    inFlight.delete(input.chatId)
-  }
+  await openings.run(input.chatId, () => walkPhases(input))
 }
 
 async function walkPhases(input: RunOpeningInput): Promise<void> {
@@ -310,7 +303,7 @@ async function walkPhases(input: RunOpeningInput): Promise<void> {
         chatId,
         phase: phase.key,
         error: getErrorMessage(error),
-      }, error instanceof Error ? error : undefined)
+      }, toError(error))
     }
     logger.debug('[Opening] Phase finished', { chatId, phase: phase.key, elapsedMs: Date.now() - startedAt })
     if (!opened) await repos.chats.setOpeningState(chatId, 'running', phase.key)

@@ -45,6 +45,90 @@ export const BackgroundJobTypeEnum = z.enum([
 ]);
 export type BackgroundJobType = z.infer<typeof BackgroundJobTypeEnum>;
 
+// ============================================================================
+// JOB PAYLOADS AN OPERATOR MAY START BY HAND
+// ============================================================================
+//
+// `POST /api/v1/system/jobs` starts only the job types below, each with its
+// payload parsed by the schema here. A type is listed when starting it by hand
+// is a sweep, a rebuild or a reindex, and its payload is empty or made of ids
+// and plain flags the handler looks up again. Every other type is queued only
+// by the code that owns it. The payload types for these jobs are inferred
+// from these schemas (`lib/background-jobs/queue-service.ts`).
+
+/** `EMBEDDING_REFIT`: rebuild a built-in profile's TF-IDF vocabulary. */
+export const EmbeddingRefitPayloadSchema = z
+  .object({
+    /** The embedding profile; the handler refits only a built-in one. */
+    profileId: UUIDSchema,
+    /** Queue a full reindex after the refit (the default unless `false`). */
+    triggerReindex: z.boolean().optional(),
+  })
+  .strict();
+
+/** `EMBEDDING_REINDEX_ALL`: re-embed every memory, chunk and help doc for a profile. */
+export const EmbeddingReindexAllPayloadSchema = z
+  .object({
+    /** The embedding profile. */
+    profileId: UUIDSchema,
+    /**
+     * `'all'` (the default) wipes and re-embeds everything; `'mismatched-dim'`
+     * re-embeds only rows whose stored width differs from the profile's
+     * target (`truncateToDimensions ?? dimensions`), without deleting vector
+     * stores or cancelling jobs.
+     */
+    scope: z.enum(['all', 'mismatched-dim']).optional(),
+  })
+  .strict();
+
+/** `EMBEDDING_REAPPLY_PROFILE`: slice and renormalize stored vectors to the profile's width. */
+export const EmbeddingReapplyProfilePayloadSchema = z
+  .object({
+    /** The embedding profile whose `truncateToDimensions` and `normalizeL2` are applied. */
+    profileId: UUIDSchema,
+  })
+  .strict();
+
+/** `CONVERSATION_RENDER`: render one chat's transcript into the Scriptorium again. */
+export const ConversationRenderPayloadSchema = z
+  .object({
+    chatId: UUIDSchema,
+    /** Embed every interchange chunk, not only the newest. */
+    fullReembed: z.boolean().optional(),
+  })
+  .strict();
+
+/** A job started by hand with no payload. */
+const EmptyOperatorPayloadSchema = z.object({}).strict();
+
+/**
+ * The job types `POST /api/v1/system/jobs` starts, each with its payload
+ * schema. `LLM_LOG_CLEANUP` started here takes no payload, so it prunes by the
+ * saved retention settings.
+ */
+export const OPERATOR_JOB_PAYLOAD_SCHEMAS = {
+  LLM_LOG_CLEANUP: EmptyOperatorPayloadSchema,
+  EMBEDDING_REFIT: EmbeddingRefitPayloadSchema,
+  EMBEDDING_REINDEX_ALL: EmbeddingReindexAllPayloadSchema,
+  EMBEDDING_REAPPLY_PROFILE: EmbeddingReapplyProfilePayloadSchema,
+  CONVERSATION_RENDER: ConversationRenderPayloadSchema,
+  REGENERATE_CONVERSATION_SUMMARIES: EmptyOperatorPayloadSchema,
+} as const satisfies Partial<Record<BackgroundJobType, z.ZodType<Record<string, unknown>>>>;
+
+/** A job type an operator may start by hand. */
+export type OperatorJobType = keyof typeof OPERATOR_JOB_PAYLOAD_SCHEMAS;
+
+/** The job types an operator may start by hand, in a fixed order. */
+export const OPERATOR_JOB_TYPES = Object.keys(OPERATOR_JOB_PAYLOAD_SCHEMAS) as OperatorJobType[];
+
+/** The payload an operator-started job of type `T` carries. */
+export type OperatorJobPayload<T extends OperatorJobType> = z.infer<(typeof OPERATOR_JOB_PAYLOAD_SCHEMAS)[T]>;
+
+/** Whether a job type is one an operator may start by hand. */
+export function isOperatorJobType(type: string): type is OperatorJobType {
+  return Object.prototype.hasOwnProperty.call(OPERATOR_JOB_PAYLOAD_SCHEMAS, type);
+}
+
 export const BackgroundJobStatusEnum = z.enum([
   'PENDING',
   'PROCESSING',
@@ -52,6 +136,9 @@ export const BackgroundJobStatusEnum = z.enum([
   'FAILED',
   'DEAD',
   'PAUSED',
+  // Held until its chat's next turn (today, only automatic avatar refreshes).
+  // Never claimed; releasing it moves it to PENDING.
+  'HELD',
 ]);
 export type BackgroundJobStatus = z.infer<typeof BackgroundJobStatusEnum>;
 
@@ -61,7 +148,6 @@ export type BackgroundJobStatus = z.infer<typeof BackgroundJobStatusEnum>;
 
 export const BackgroundJobSchema = z.object({
   id: UUIDSchema,
-  userId: UUIDSchema,
   type: BackgroundJobTypeEnum,
   status: BackgroundJobStatusEnum.default('PENDING'),
   payload: z.record(z.string(), z.unknown()),               // Type-specific payload
@@ -79,13 +165,10 @@ export const BackgroundJobSchema = z.object({
 export type BackgroundJob = z.infer<typeof BackgroundJobSchema>;
 
 /**
- * The `scheduledAt` of a job held until its chat's next turn (today, only
- * automatic avatar refreshes) — a far-future time the claimer never reaches.
- * Releasing the job sets `scheduledAt` to now.
+ * Is this job still held for its chat's next turn (status `HELD`)? The
+ * claimer never takes a held job; releasing it moves it to `PENDING`.
+ * Client-safe.
  */
-export const HELD_UNTIL_NEXT_TURN = '9999-12-31T23:59:59.999Z';
-
-/** Is this job still held for its chat's next turn? Client-safe. */
-export function isHeldForNextTurn(job: { scheduledAt: string; payload?: Record<string, unknown> | null }): boolean {
-  return job.payload?.awaitingTurn === true && job.scheduledAt >= HELD_UNTIL_NEXT_TURN;
+export function isHeldForNextTurn(job: { status: string }): boolean {
+  return job.status === 'HELD';
 }

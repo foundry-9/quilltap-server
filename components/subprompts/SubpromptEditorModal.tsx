@@ -13,6 +13,7 @@
 
 import { useState } from 'react'
 import { BaseModal } from '@/components/ui/BaseModal'
+import { jsonEqual } from '@/lib/hooks/use-draft'
 import MarkdownLexicalEditor from '@/components/markdown-editor/MarkdownLexicalEditor'
 import { PromptFieldLabel } from '@/components/prompt-fields/PromptFieldLabel'
 import { PROMPT_FIELD_HINTS } from '@/components/prompt-fields/field-hints'
@@ -54,8 +55,11 @@ function SubpromptEditorForm({
   onSaved,
 }: SubpromptEditorModalProps) {
   const { create, update } = useCharacterSubprompts(characterId, { enabled: false })
-  const [title, setTitle] = useState(() => editing?.title ?? '')
-  const [content, setContent] = useState(() => editing?.content ?? '')
+  const [opening] = useState(() => ({ title: editing?.title ?? '', content: editing?.content ?? '' }))
+  const [title, setTitle] = useState(opening.title)
+  const [content, setContent] = useState(opening.content)
+  // A stray click must not throw away what was typed (#516).
+  const dirty = !jsonEqual({ title, content }, opening)
 
   const saving = create.isPending || update.isPending
   const disabled = !title.trim() || !content.trim() || saving
@@ -100,6 +104,7 @@ function SubpromptEditorForm({
       title={titleText}
       maxWidth="2xl"
       showCloseButton={true}
+      dirty={dirty}
       footer={footer}
     >
       <div className="space-y-4">

@@ -12,16 +12,21 @@
  * POST /api/v1/characters/[id]?action=refresh-archive - Re-render and re-embed all conversations
  * POST /api/v1/characters/[id]?action=rename - Bulk rename/replace across character data, memories, and chats
  * POST /api/v1/characters/[id]?action=archive - Pack the character into an encrypted bundle and prune the vault
- * POST /api/v1/characters/[id]?action=rehydrate - Bring an archived character back (refuses until WP B4)
+ * POST /api/v1/characters/[id]?action=rehydrate - Bring an archived character back from its bundle
+ *
+ * The full, current list of actions is the registry entry,
+ * `lib/api/contract/resources/characters.ts`.
  */
 
+import { readdressRehydratedVault } from '@/lib/startup/settle-legacy-file-references';
 import { NextRequest, NextResponse } from 'next/server';
 import { exists, enrichWithDefaultImage } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
-import { resolveCharacterAvatar } from '@/lib/photos/resolve-character-avatar';
+import { requireLinkIdField } from '@/lib/api/stored-file-field';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
-import { notFound, badRequest, serverError, conflict } from '@/lib/api/responses';
+import { notFound, badRequest, serverError, conflict, successResponse } from '@/lib/api/responses';
+import type { CharacterArchivedResponse, CharacterAvatarResponse, CharacterRehydratedResponse } from '@/lib/api/contract/responses/characters';
 import { runCharacterOptimizer } from '@/lib/services/character-optimizer.service';
 import { OPTIMIZER_INSTRUCTIONS_MAX_LENGTH } from '@/lib/characters/optimizer-limits';
 import type { OptimizerProgressEvent } from '@/lib/services/character-optimizer.service';
@@ -46,22 +51,16 @@ import type { Character } from '@/lib/schemas/types';
 import { repairCharacterVault } from '@/lib/characters/vault/health';
 import { CharacterArchivedError } from '@/lib/characters/archive-guard';
 import { publishRealtime } from '@/lib/realtime/bus';
-
-const avatarSchema = z.object({
-  imageId: z.string().nullable(),
-});
-
-const addTagSchema = z.object({
-  tagId: z.uuid(),
-});
-
-const removeTagSchema = z.object({
-  tagId: z.uuid(),
-});
-
-const setDefaultPartnerSchema = z.object({
-  partnerId: z.uuid().nullable(),
-});
+import { API } from '@/lib/api/contract';
+import {
+  addTagSchema,
+  avatarSchema,
+  generateExternalPromptSchema,
+  removeTagSchema,
+  renameSchema,
+  setDefaultPartnerSchema,
+} from '@/lib/api/contract/schemas/characters';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 const optimizeStreamSchema = z.object({
   connectionProfileId: z.string().uuid(),
@@ -76,25 +75,6 @@ const optimizeStreamSchema = z.object({
 }).refine((v) => v.useMemories || v.instructions.trim().length > 0, {
   message: 'A refinement needs memories to consult, instructions to follow, or both.',
   path: ['instructions'],
-});
-
-const generateExternalPromptSchema = z.object({
-  connectionProfileId: z.string().uuid(),
-  systemPromptId: z.string().uuid(),
-  scenarioId: z.string().uuid().optional(),
-  maxTokens: z.number().int().min(1000).max(20000),
-});
-
-const renameReplacementPairSchema = z.object({
-  oldValue: z.string().min(1, 'Find value is required'),
-  newValue: z.string().min(1, 'Replace value is required'),
-  caseSensitive: z.boolean().default(false),
-});
-
-const renameSchema = z.object({
-  primaryRename: renameReplacementPairSchema.optional(),
-  additionalReplacements: z.array(renameReplacementPairSchema).default([]),
-  dryRun: z.boolean().default(true),
 });
 
 
@@ -196,7 +176,7 @@ export async function handlePost(
     return hydratedPostHandlers(req, ctx, id, character)[action]();
   };
 
-  return dispatchAction<HydratedAction | 'repair-vault'>(req, {
+  return dispatchAction(req, API['/api/v1/characters/[id]'].POST, {
     ...(Object.fromEntries(HYDRATED_ACTIONS.map((a) => [a, viaHydrated(a)])) as Record<HydratedAction, () => Promise<NextResponse>>),
     // Seed an absent properties.json / metadata.json (or scaffold a missing
     // vault) and nothing else — never a present file (D1, D10).
@@ -229,7 +209,7 @@ function hydratedPostHandlers(
         });
         return NextResponse.json({ character: updatedCharacter });
       } catch (error) {
-        logger.error('[Characters v1] Error toggling favorite', { characterId: id }, error instanceof Error ? error : undefined);
+        logger.error('[Characters v1] Error toggling favorite', { characterId: id }, toError(error));
         return serverError('Failed to toggle favorite');
       }
     },
@@ -238,23 +218,25 @@ function hydratedPostHandlers(
       const body = await req.json();
       const { imageId } = avatarSchema.parse(body);
 
-      // Validate image if provided. Post-Phase-3 imageId is a doc_mount_file_links
-      // id pointing into the character's vault `photos/`; the resolver falls back
-      // to a legacy `files.id` for pre-migration imports.
+      // Validate image if provided: a stored file's link id and nothing else
+      // (refactor 4.17 Phase 5); any other id is a 400 naming the field.
+      let storedImageId: string | null = null;
       if (imageId) {
-        const resolved = await resolveCharacterAvatar(imageId, repos);
-
-        if (!resolved) {
-          return notFound('Image file');
+        const check = await requireLinkIdField(imageId, 'imageId', repos);
+        if (!check.ok) return check.response;
+        const mimeType = check.link.originalMimeType;
+        if (mimeType && !mimeType.startsWith('image/')) {
+          return badRequest(`Invalid file type. Expected an image, got ${mimeType}`);
         }
-
-        if (resolved.mimeType && !resolved.mimeType.startsWith('image/')) {
-          return badRequest(`Invalid file type. Expected an image, got ${resolved.mimeType}`);
-        }
+        storedImageId = check.link.id;
+        logger.debug('[Characters v1] Avatar choice is a stored file', {
+          characterId: id,
+          linkId: storedImageId,
+        });
       }
 
       const updatedCharacter = await repos.characters.update(id, {
-        defaultImageId: imageId,
+        defaultImageId: storedImageId,
       });
 
       // Build response with file info
@@ -262,11 +244,11 @@ function hydratedPostHandlers(
 
       logger.info('[Characters v1] Avatar updated', {
         characterId: id,
-        newImageId: imageId,
+        newImageId: storedImageId,
       });
 
       // `{ character }`, like every other character-returning action.
-      return NextResponse.json({
+      return successResponse<CharacterAvatarResponse>({
         character: {
           ...updatedCharacter,
           defaultImage,
@@ -319,7 +301,7 @@ function hydratedPostHandlers(
 
         return NextResponse.json({ character: updatedCharacter });
       } catch (error) {
-        logger.error('[Characters v1] Error toggling controlledBy', { characterId: id }, error instanceof Error ? error : undefined);
+        logger.error('[Characters v1] Error toggling controlledBy', { characterId: id }, toError(error));
         return serverError('Failed to toggle controlled-by');
       }
     },
@@ -333,7 +315,7 @@ function hydratedPostHandlers(
 
         return NextResponse.json({ character: updatedCharacter });
       } catch (error) {
-        logger.error('[Characters v1] Error toggling Carina eligibility', { characterId: id }, error instanceof Error ? error : undefined);
+        logger.error('[Characters v1] Error toggling Carina eligibility', { characterId: id }, toError(error));
         return serverError('Failed to toggle Carina eligibility');
       }
     },
@@ -405,7 +387,7 @@ function hydratedPostHandlers(
         let queued = 0;
         for (const chat of chats) {
           try {
-            await enqueueConversationRender(user.id, {
+            await enqueueConversationRender({
               chatId: chat.id,
               fullReembed: true,
             }, { lane: 'backfill' }); // a rebuild of every chat's archive, not live work
@@ -424,7 +406,7 @@ function hydratedPostHandlers(
 
         return NextResponse.json({ queued, total: chats.length });
       } catch (error) {
-        logger.error('[Characters v1] Error refreshing conversation archive', { characterId: id }, error instanceof Error ? error : undefined);
+        logger.error('[Characters v1] Error refreshing conversation archive', { characterId: id }, toError(error));
         return serverError('Failed to refresh conversation archive');
       }
     },
@@ -437,7 +419,7 @@ function hydratedPostHandlers(
           archiveFileId: result.archiveFileId,
           pruneComplete: result.pruneComplete,
         });
-        return NextResponse.json(result);
+        return successResponse<CharacterArchivedResponse>(result);
       } catch (error) {
         if (error instanceof ArchiveKeyUnavailableError) {
           return badRequest(
@@ -448,21 +430,27 @@ function hydratedPostHandlers(
           logger.error('[Characters v1] Archive bundle failed verification', { characterId: id }, error);
           return serverError(error.message);
         }
-        logger.error('[Characters v1] Error archiving character', { characterId: id }, error instanceof Error ? error : undefined);
-        return serverError(error instanceof Error ? error.message : 'Failed to archive character');
+        logger.error('[Characters v1] Error archiving character', { characterId: id }, toError(error));
+        return serverError(getErrorMessage(error, 'Failed to archive character'));
       }
     },
 
     rehydrate: async () => {
       try {
         const result = await rehydrateCharacter(user.id, id);
+        // The boot step left the tombstone's vault alone: re-address its item
+        // pictures now it is live (refactor 4.17 Phase 5). Never fails the
+        // rehydrate; a failure is a warning.
+        const readdressed = await readdressRehydratedVault(id, repos);
+        if (readdressed.warning) result.warnings.push(readdressed.warning);
         logger.info('[Characters v1] Character rehydrated', {
+          itemPicturesReaddressed: readdressed.itemsUpdated,
           characterId: id,
           archiveBundleFileId: result.archiveBundleFileId,
           restored: result.restored,
           warningCount: result.warnings.length,
         });
-        return NextResponse.json(result);
+        return successResponse<CharacterRehydratedResponse>(result);
       } catch (error) {
         // Operator-fixable conditions are 400s with the named diagnosis: the
         // passphrase this bundle was sealed under (predates a change), or a
@@ -477,8 +465,8 @@ function hydratedPostHandlers(
           logger.error('[Characters v1] Archive bundle failed rehydration verification', { characterId: id }, error);
           return serverError(error.message);
         }
-        logger.error('[Characters v1] Error rehydrating character', { characterId: id }, error instanceof Error ? error : undefined);
-        return serverError(error instanceof Error ? error.message : 'Failed to rehydrate character');
+        logger.error('[Characters v1] Error rehydrating character', { characterId: id }, toError(error));
+        return serverError(getErrorMessage(error, 'Failed to rehydrate character'));
       }
     },
 
@@ -503,7 +491,7 @@ function hydratedPostHandlers(
           logger.info('[Characters v1] Refused a rename: the Library\'s Search & Replace is running', { characterId: id });
           return conflict(error.message);
         }
-        logger.error('[Characters v1] Error processing rename', { characterId: id }, error instanceof Error ? error : undefined);
+        logger.error('[Characters v1] Error processing rename', { characterId: id }, toError(error));
         return serverError('Failed to process rename request');
       }
     },

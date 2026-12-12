@@ -1,22 +1,27 @@
 'use strict';
 
-const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync } = require('child_process');
+
+// The lock's shared core: the records, the verdict (decideLockClaim), the file
+// primitives and the claim mutex, from the server's own
+// lib/database/backends/sqlite/instance-lock-core.ts through the generated
+// bundle. Required on first use, as the CLI requires everything else.
+function core() {
+  return require('./cli-core.generated');
+}
 
 // ============================================================================
 // Is this lock held?
 //
-// One predicate answers that for the whole CLI: the writers (`db --write`,
+// One predicate answers that for the whole CLI: the writers (`db sql --write`,
 // `db optimize`, `instances restore-key`, `maintenance run`), each of which
 // claims the lock for its run through acquireWriteLock() (judged by
-// getLockStatus()), and `db --lock-status` / `--lock-clean` / `--lock-override`
-// through assessLock() directly. It mirrors the server's own decision in
-// lib/database/backends/sqlite/instance-lock.ts (decideLockClaim), which this
-// plain-JS package cannot import. So that the two cannot drift, both are run
-// against one table of cases:
+// getLockStatus()), and `lock status` / `lock clean` / `lock override`
+// through assessLock() directly. It is the server's own decision,
+// decideLockClaim, behind the CLI's active / suspect / stale wording, and the
+// shared table of cases holds both to it:
 // __tests__/unit/lib/database/instance-lock-verdicts.fixture.json.
 //
 // A hostname that differs from ours does NOT mean a different machine. macOS
@@ -26,62 +31,15 @@ const { execFileSync } = require('child_process');
 // writer came to open the database beside a running server.
 // ============================================================================
 
-/**
- * How long a lock's heartbeat may go unrefreshed before its holder is presumed
- * gone. Must equal HEARTBEAT_FRESH_MS in the server's instance-lock.ts; the
- * shared verdict table pins both.
- */
-const HEARTBEAT_FRESH_MS = 5 * 60 * 1000;
-
-/**
- * How long a lock file that is not a lock record must have sat untouched
- * before it may be removed as a crash's leftover. A writer that creates the
- * file and then fills it in leaves it empty for an instant. Equals
- * CORRUPT_LOCK_SETTLE_MS in the server's instance-lock.ts.
- */
-const CORRUPT_LOCK_SETTLE_MS = 5000;
-
 /** Check whether a PID is alive using signal 0. EPERM means it exists. */
 function isPidAlive(pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return err.code === 'EPERM';
-  }
-}
-
-/** Command names a Quilltap server runs under; the server's probe uses the same. */
-const QUILLTAP_PROCESS_PATTERN = /node|electron|quilltap|next-server/i;
-
-/**
- * Does this PID look like a Node/Quilltap process (best effort)? Conservative:
- * answers true whenever it cannot tell. The server's copy is
- * `pidLooksLikeNode` in lib/database/backends/sqlite/instance-lock.ts.
- */
-function verifyPidIsNode(pid) {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  const probe = { encoding: 'utf8', timeout: 2000, stdio: ['ignore', 'pipe', 'pipe'] };
-  try {
-    if (process.platform === 'linux') {
-      const cmdline = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8');
-      return QUILLTAP_PROCESS_PATTERN.test(cmdline.split('\0')[0] || '');
-    }
-    if (process.platform === 'darwin') {
-      return QUILLTAP_PROCESS_PATTERN.test(execFileSync('ps', ['-p', String(pid), '-o', 'comm='], probe).trim());
-    }
-    if (process.platform === 'win32') {
-      return QUILLTAP_PROCESS_PATTERN.test(execFileSync('tasklist', ['/FI', `PID eq ${pid}`, '/NH'], probe).trim());
-    }
-    return true;
-  } catch {
-    return true;
-  }
+  return core().isPidAlive(pid);
 }
 
 /**
- * THE predicate. Pure: every fact about the outside world comes in as an
- * argument, which is what lets the shared verdict table drive it.
+ * THE predicate: the server's decideLockClaim, in the CLI's words. Pure: every
+ * fact about the outside world comes in as an argument, which is what lets the
+ * shared verdict table drive it.
  *
  * The rule, which is the server's, case for case:
  *   - The PID is alive here and looks like Node/Quilltap: active, under any
@@ -97,9 +55,13 @@ function verifyPidIsNode(pid) {
  *
  * A lock PID that is the asker's own PID number never counts as a live
  * holder: probing it would only find the asker. On the same hostname its
- * writer is gone (stale); under another hostname — a container whose server
- * crashed as PID 1, read by a CLI that is PID 1 in its own container — the
- * heartbeat decides. The server's `decideLockClaim` treats it the same way.
+ * writer is gone (stale; the server's `reentrant`, since a writer never
+ * re-enters); under another hostname — a container whose server crashed as
+ * PID 1, read by a CLI that is PID 1 in its own container — the heartbeat
+ * decides.
+ *
+ * The mapping: `held` by an unrecognised process is `suspect`, any other
+ * `held` is `active`, `stale` is `stale`, and `reentrant` is `stale`.
  *
  * @param {object} lock  The parsed lock record.
  * @param {{ hostname: string, askerPid: number, pidAlive: boolean, looksLikeNode: boolean, now: number }} facts
@@ -112,66 +74,73 @@ function verifyPidIsNode(pid) {
  *   A writer may claim the lock only when `state` is 'stale'.
  */
 function assessLockRecord(lock, { hostname, askerPid, pidAlive, looksLikeNode, now }) {
-  const sameHost = lock.hostname === hostname;
-  const pidIsAsker = lock.pid === askerPid;
-  const alive = Boolean(pidAlive) && !pidIsAsker;
+  const decision = core().decideLockClaim(lock, {
+    hostname,
+    pid: askerPid,
+    ownRecord: false,
+    pidAlive: Boolean(pidAlive),
+    looksLikeNode: Boolean(looksLikeNode),
+    now,
+  });
+  const { sameHost, heartbeatAgeMs, heartbeatFresh } = decision;
+  const alive = Boolean(pidAlive) && lock.pid !== askerPid;
   const isNode = alive && Boolean(looksLikeNode);
-  const heartbeatAgeMs = lock.lastHeartbeat
-    ? now - new Date(lock.lastHeartbeat).getTime()
-    : Infinity;
-  const heartbeatFresh = heartbeatAgeMs < HEARTBEAT_FRESH_MS;
   const verdict = (state, reason) => ({
     state, reason, sameHost, alive, isNode, heartbeatAgeMs, heartbeatFresh,
   });
 
-  if (sameHost) {
-    if (pidIsAsker) {
-      return verdict('stale', `PID ${lock.pid} is this process's own, so whoever wrote the lock is gone`);
-    }
-    if (!alive) {
-      return verdict('stale', `PID ${lock.pid} is no longer running`);
-    }
-    if (isNode) {
-      return verdict('active', `held by PID ${lock.pid} on this host`);
-    }
-    if (heartbeatFresh) {
+  if (decision.verdict === 'reentrant') {
+    return verdict('stale', `PID ${lock.pid} is this process's own, so whoever wrote the lock is gone`);
+  }
+  if (decision.verdict === 'held') {
+    if (decision.heldBy === 'unrecognised-process') {
       return verdict(
         'suspect',
         `PID ${lock.pid} is alive but does not look like a Quilltap process, and its heartbeat is still fresh`,
       );
     }
-    return verdict(
-      'stale',
-      `PID ${lock.pid} is alive but does not look like a Quilltap process, and the lock has no recent heartbeat — the PID has been reused`,
-    );
-  }
-
-  if (isNode) {
-    return verdict(
-      'active',
-      `held by PID ${lock.pid}, which is alive on this machine (the lock was recorded under hostname ${lock.hostname})`,
-    );
-  }
-  if (heartbeatFresh) {
+    if (decision.heldBy === 'process') {
+      return sameHost
+        ? verdict('active', `held by PID ${lock.pid} on this host`)
+        : verdict(
+          'active',
+          `held by PID ${lock.pid}, which is alive on this machine (the lock was recorded under hostname ${lock.hostname})`,
+        );
+    }
     const ageStr = Math.round(heartbeatAgeMs / 1000) + 's';
     return verdict(
       'active',
       `held by ${lock.environment || 'unknown'} instance on ${lock.hostname} (heartbeat ${ageStr} ago)`,
     );
   }
-  return verdict('stale', `held by ${lock.hostname} but no recent heartbeat`);
+
+  if (!sameHost) {
+    return verdict('stale', `held by ${lock.hostname} but no recent heartbeat`);
+  }
+  if (alive) {
+    return verdict(
+      'stale',
+      `PID ${lock.pid} is alive but does not look like a Quilltap process, and the lock has no recent heartbeat — the PID has been reused`,
+    );
+  }
+  return verdict('stale', `PID ${lock.pid} is no longer running`);
 }
 
 /**
  * The predicate applied to this machine, now: probes the PID and reads the
  * clock, then defers to assessLockRecord(). The PID is probed whatever
  * hostname the lock records — except this process's own, where the probe
- * would only find us.
+ * would only find us. The probe (`ps` / `tasklist`) runs with this
+ * process's environment less the variables no child inherits (the core's
+ * `withoutWithheldEnv`: the database pepper and passphrase), as the server's
+ * probe does.
  */
 function assessLock(lock, hostname = os.hostname()) {
   const askerPid = process.pid;
   const pidAlive = lock.pid !== askerPid && isPidAlive(lock.pid);
-  const looksLikeNode = pidAlive ? verifyPidIsNode(lock.pid) : false;
+  const looksLikeNode = pidAlive
+    ? core().pidLooksLikeNode(lock.pid, { env: core().withoutWithheldEnv(process.env) })
+    : false;
   return assessLockRecord(lock, { hostname, askerPid, pidAlive, looksLikeNode, now: Date.now() });
 }
 
@@ -231,80 +200,17 @@ function getLockStatus(dataDir) {
 }
 
 // ============================================================================
-// Server port resolution
-//
-// CLI tools that talk to a RUNNING server over HTTP (memory-diff, recall-replay,
-// anchor-probe, memories consolidate) need its port. The server records the
-// port it listens on in the instance lock, so naming an instance (or a data
-// dir) is enough to find it. An explicit --port always wins.
-// ============================================================================
-
-const DEFAULT_SERVER_PORT = 3000;
-
-/**
- * Decide which port to call.
- *
- * @param {{ port?: number, instance?: string, dataDir?: string }} opts
- *   `port` is the explicit --port (undefined when not given).
- * @returns {{ port: number, source: 'flag'|'lock'|'default', note: string|null,
- *            hint: string }}
- *   `note` is a one-line message to print when the lock supplied the port;
- *   `hint` is the connection-failure advice.
- * @throws if both instance and dataDir are given, or the instance is unknown.
- */
-function resolveServerPort({ port, instance, dataDir } = {}) {
-  const baseHint = 'Start the server (npm run dev) or pass --port to match a non-default port.';
-  if (port !== undefined && port !== null) {
-    return { port, source: 'flag', note: null, hint: baseHint };
-  }
-  if (!instance && !dataDir) {
-    return { port: DEFAULT_SERVER_PORT, source: 'default', note: null, hint: baseHint };
-  }
-
-  // Lazy require: db-helpers is heavier and nothing else here needs it.
-  const { resolveDataDirAndPassphrase } = require('./db-helpers');
-  const resolved = resolveDataDirAndPassphrase({ instance, dataDir });
-  const label = resolved.instanceName || resolved.dataDir;
-  const status = getLockStatus(resolved.dataDir);
-  const lockPort = status.lock && Number.isInteger(status.lock.port) &&
-    status.lock.port >= 1 && status.lock.port <= 65535
-    ? status.lock.port
-    : null;
-
-  if (status.state === 'active' && lockPort !== null) {
-    return {
-      port: lockPort,
-      source: 'lock',
-      note: `Using port ${lockPort} from the ${label} instance lock`,
-      hint: baseHint,
-    };
-  }
-
-  let why;
-  if (status.state === 'active') why = 'its lock records no port (server predates port recording)';
-  else if (status.state === 'absent') why = 'it has no instance lock, so no server appears to be running';
-  else if (status.state === 'stale') why = `its lock is stale (${status.reason})`;
-  else if (status.state === 'suspect') why = `its lock looks suspect (${status.reason})`;
-  else why = 'its lock file is unreadable';
-  return {
-    port: DEFAULT_SERVER_PORT,
-    source: 'default',
-    note: null,
-    hint: `${baseHint}\nNo port found for the ${label} instance: ${why}; fell back to ${DEFAULT_SERVER_PORT}.`,
-  };
-}
-
-
-// ============================================================================
 // Write-lock acquire / release
 //
-// When the CLI opens the database read-write (`quilltap db --write`), it must
+// When the CLI opens the database read-write (`quilltap db sql --write`, `db repl --write`), it must
 // claim the very same `<dataDir>/quilltap.lock` the server uses, in the very
 // same JSON shape, so that a server starting mid-operation sees it and refuses
-// to run. This mirrors `lib/database/backends/sqlite/instance-lock.ts`
-// (buildLockContent / addHistoryEntry / writeLockFile / acquireInstanceLock /
-// releaseInstanceLock). We reuse getLockStatus() above for the live/stale
-// decision rather than re-deriving liveness.
+// to run. The record (buildLockRecord / addHistoryEntry), the writes
+// (writeLockFile / createLockFileExclusive) and the claim mutex are the
+// server's own, from the core; the session around them (acquireWriteLock /
+// releaseWriteLock, the heartbeat, the exit handlers) is the CLI's. We reuse
+// getLockStatus() above for the live/stale decision rather than re-deriving
+// liveness.
 //
 // Hard rule: NO overrides. A live lock (state 'active' or 'suspect') is always
 // refused. Only an absent or stale (dead-PID / no-heartbeat) lock is claimed —
@@ -312,18 +218,16 @@ function resolveServerPort({ port, instance, dataDir } = {}) {
 //
 // A stale lock is claimed under the claim mutex beside it, `quilltap.lock.claim`
 // — the same file the server takes (claimMutexPathFor / replaceLockUnderClaimMutex
-// in instance-lock.ts). A rename over the lock is not exclusive: two processes
+// in instance-lock-core.ts). A rename over the lock is not exclusive: two processes
 // that read the same stale record would both rename their own record in and
 // both believe they held it. Under the mutex the claimer reads the lock again
 // and replaces it only if it is still the record it judged (#423).
 // ============================================================================
 
-const MAX_HISTORY_ENTRIES = 50;
-
 // The lock record this process wrote, captured at write time: where it is, and
 // the PID and acquisition timestamp in it. "Is this lock mine" is answered
 // against this snapshot, the way the server answers it — never by comparing
-// hostnames, which can change under a long `db --repl --write` session and
+// hostnames, which can change under a long `db repl --write` session and
 // would then make us drop our own heartbeat and leave our own lock behind.
 // Any process that takes the lock overwrites both fields, so a real takeover
 // still shows.
@@ -343,336 +247,17 @@ function isOwnedLock(lockPath, lock) {
     lock.startedAt === ownedLock.startedAt;
 }
 
-/**
- * Detect the runtime environment for lock metadata. JS port of the server's
- * detectEnvironmentType() so a CLI run inside Docker writes the right
- * environment and the cross-host heartbeat semantics keep working.
- */
-function detectEnvironmentType() {
-  if (process.versions && process.versions.electron) return 'electron';
-  if (process.env.ELECTRON_DEV) return 'electron';
-  if (require('./platform-paths').isDockerContainer()) return 'docker';
-  return 'local';
-}
-
 /** Build a fresh lock content object for the current process. */
 function buildLockContent() {
   const now = new Date().toISOString();
-  return {
+  return core().buildLockRecord({
     pid: process.pid,
     hostname: os.hostname(),
-    startedAt: now,
-    lastHeartbeat: now,
-    environment: detectEnvironmentType(),
+    environment: core().detectEnvironmentType(),
     processTitle: process.title,
     processArgv0: process.argv[0] || '',
-    history: [],
-  };
-}
-
-/** Append a history entry, trimming to MAX_HISTORY_ENTRIES. Returns a new object. */
-function addHistoryEntry(content, event, detail) {
-  const entry = {
-    event,
-    pid: process.pid,
-    hostname: os.hostname(),
-    timestamp: new Date().toISOString(),
-    ...(detail ? { detail } : {}),
-  };
-  const history = [...(content.history || []), entry];
-  if (history.length > MAX_HISTORY_ENTRIES) {
-    history.splice(0, history.length - MAX_HISTORY_ENTRIES);
-  }
-  return { ...content, history };
-}
-
-/**
- * A temp name beside the lock that no other writer will pick. Two processes
- * sharing one temp name could rename each other's half-written file into
- * place, and a file at the lock path must always be a complete record.
- */
-function tempPathFor(lockPath) {
-  return `${lockPath}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-}
-
-/** Replace the lock file atomically via tmp + rename (matches the server). */
-function writeLockFileAtomic(lockPath, content) {
-  const tmpPath = tempPathFor(lockPath);
-  try {
-    fs.writeFileSync(tmpPath, JSON.stringify(content, null, 2) + '\n', 'utf8');
-    fs.renameSync(tmpPath, lockPath);
-  } catch (err) {
-    try { fs.unlinkSync(tmpPath); } catch { /* ignore cleanup failure */ }
-    throw err;
-  }
-}
-
-/** Write `data` to an open descriptor and push it to disk where the filesystem can. */
-function writeAndSync(fd, data) {
-  fs.writeSync(fd, data, 0, 'utf8');
-  try { fs.fsyncSync(fd); } catch { /* not every filesystem can; nothing depends on it */ }
-}
-
-/**
- * Publish `data` at `targetPath` whole, failing if something is already there:
- * written to a temp file, then hard-linked into place. link() fails with
- * EEXIST when the name is taken, and the name appears with everything behind
- * it (matches the server's linkFileIntoPlace).
- *
- * @returns {'created'|'exists'|'no-hard-links'} `no-hard-links` when the
- *   filesystem cannot link (exFAT, some network mounts) and the caller must
- *   fall back to an exclusive create.
- */
-function linkFileIntoPlace(targetPath, data) {
-  const tmpPath = tempPathFor(targetPath);
-  try {
-    const fd = fs.openSync(tmpPath, 'wx');
-    try {
-      writeAndSync(fd, data);
-    } finally {
-      fs.closeSync(fd);
-    }
-    try {
-      fs.linkSync(tmpPath, targetPath);
-      return 'created';
-    } catch (err) {
-      // Anything but EEXIST, having just written a file in this directory,
-      // means the filesystem has no hard links.
-      return err.code === 'EEXIST' ? 'exists' : 'no-hard-links';
-    }
-  } finally {
-    try { fs.unlinkSync(tmpPath); } catch { /* ignore cleanup failure */ }
-  }
-}
-
-/**
- * Create the lock file, failing if one exists, so that it is never visible
- * half-written (matches the server's createLockFileExclusive).
- *
- * The record is linked into place whole. The server claims a lock file that
- * is not a complete record as left over from a crash, which is only safe if
- * no live writer ever shows one — an exclusive create followed by a write does.
- *
- * @returns {boolean} true if we created the lock; false if one is there.
- */
-function createLockFileExclusive(lockPath, content) {
-  const data = JSON.stringify(content, null, 2) + '\n';
-  const linked = linkFileIntoPlace(lockPath, data);
-  if (linked !== 'no-hard-links') return linked === 'created';
-  return createLockFileWithoutHardLinks(lockPath, content, data);
-}
-
-/**
- * Exclusive create for a filesystem without hard links. Still exclusive, but
- * the file exists empty for an instant before the record lands in it, and a
- * process reading it in that instant takes it for a crash leftover and claims
- * it. So the create only counts if our record is what is there afterwards.
- */
-function createLockFileWithoutHardLinks(lockPath, content, data) {
-  let fd;
-  try {
-    fd = fs.openSync(lockPath, fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY);
-  } catch (err) {
-    if (err.code === 'EEXIST') return false;
-    throw err;
-  }
-  try {
-    writeAndSync(fd, data);
-  } finally {
-    fs.closeSync(fd);
-  }
-  const read = readLockRecord(lockPath);
-  return read.state === 'ok' &&
-    read.lock.pid === content.pid &&
-    read.lock.startedAt === content.startedAt;
-}
-
-// ----------------------------------------------------------------------------
-// The claim mutex. Mirrors the server's, name for name; the two must agree on
-// the file (`<lock>.claim`), on what "abandoned" means (CORRUPT_LOCK_SETTLE_MS)
-// and on re-reading the lock under it.
-// ----------------------------------------------------------------------------
-
-/** How long a claimer waits for another process's claim to finish. */
-const CLAIM_MUTEX_WAIT_MS = 500;
-const CLAIM_MUTEX_POLL_MS = 20;
-
-/** The claim mutex beside a lock: `quilltap.lock.claim`. */
-function claimMutexPathFor(lockPath) {
-  return `${lockPath}.claim`;
-}
-
-/** Block this thread for `ms`. Acquisition is synchronous end to end. */
-function sleepSync(ms) {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-}
-
-/**
- * Create `filePath` holding `data`, failing if something is there: linked
- * into place whole, or an exclusive create where there are no hard links.
- *
- * @returns {boolean} true if this call created the file.
- */
-function createFileExclusive(filePath, data) {
-  const linked = linkFileIntoPlace(filePath, data);
-  if (linked !== 'no-hard-links') return linked === 'created';
-  let fd;
-  try {
-    fd = fs.openSync(filePath, fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY);
-  } catch (err) {
-    if (err.code === 'EEXIST') return false;
-    throw err;
-  }
-  try {
-    writeAndSync(fd, data);
-  } finally {
-    fs.closeSync(fd);
-  }
-  return true;
-}
-
-/** Is the claim mutex on disk the one this call created? */
-function claimMutexIsOurs(mutexPath, content) {
-  try {
-    return fs.readFileSync(mutexPath, 'utf8') === content;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Remove a claim mutex its taker died holding: one that has sat untouched for
- * CORRUPT_LOCK_SETTLE_MS. Moved aside and looked at again rather than
- * unlinked, so that of two processes breaking the same abandoned mutex the
- * second cannot remove the first one's fresh one; a live mutex caught that
- * way is put back.
- *
- * @returns {boolean} true when no mutex is in the way any more.
- */
-function breakAbandonedClaimMutex(mutexPath) {
-  let mtimeMs;
-  try {
-    mtimeMs = fs.statSync(mutexPath).mtimeMs;
-  } catch {
-    return !fs.existsSync(mutexPath);
-  }
-  if (Date.now() - mtimeMs < CORRUPT_LOCK_SETTLE_MS) return false;
-
-  let abandoned;
-  try {
-    abandoned = fs.readFileSync(mutexPath, 'utf8');
-  } catch (err) {
-    return err.code === 'ENOENT';
-  }
-
-  const asidePath = `${mutexPath}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.abandoned`;
-  try {
-    fs.renameSync(mutexPath, asidePath);
-  } catch (err) {
-    return err.code === 'ENOENT';
-  }
-
-  let moved = null;
-  try { moved = fs.readFileSync(asidePath, 'utf8'); } catch { /* read as "not the one we judged" */ }
-  if (moved !== abandoned && moved !== null) {
-    // Another process broke the abandoned mutex and took a fresh one between
-    // our read and our rename. Give it back.
-    try { createFileExclusive(mutexPath, moved); } catch { /* best effort */ }
-  }
-  try { fs.unlinkSync(asidePath); } catch { /* ignore cleanup failure */ }
-  return moved === abandoned;
-}
-
-/**
- * Replace the lock with `content`, exclusively: take the claim mutex, check
- * under it that the lock is still the one the caller judged, rename the new
- * record in, let the mutex go.
- *
- * @param {() => boolean} stillTheLockJudged
- * @returns {'claimed'|'changed'|'busy'} `changed`: the lock is no longer the
- *   one judged, decide again. `busy`: another process holds the mutex.
- */
-function replaceLockUnderClaimMutex(lockPath, content, stillTheLockJudged) {
-  return underClaimMutex(lockPath, stillTheLockJudged, () => {
-    writeLockFileAtomic(lockPath, content);
-    return 'claimed';
+    now,
   });
-}
-
-/**
- * Remove the lock, exclusively: under the claim mutex, check that the lock is
- * still the one the caller judged, write `finalRecord` over it (when given, so
- * its history says who removed it), then unlink it. `db --lock-clean` and
- * `--lock-override` remove a lock this way, so a server claiming the same lock
- * at that moment (it takes the same mutex) cannot have its fresh lock deleted
- * from under it.
- *
- * @param {object|null} finalRecord
- * @param {() => boolean} stillTheLockJudged
- * @returns {'removed'|'changed'|'busy'} as {@link replaceLockUnderClaimMutex};
- *   an unlink that fails throws.
- */
-function removeLockUnderClaimMutex(lockPath, finalRecord, stillTheLockJudged) {
-  return underClaimMutex(lockPath, stillTheLockJudged, () => {
-    if (finalRecord) {
-      try { writeLockFileAtomic(lockPath, finalRecord); } catch { /* best effort: the unlink is what matters */ }
-    }
-    try {
-      fs.unlinkSync(lockPath);
-    } catch (err) {
-      if (err.code !== 'ENOENT') throw err;
-    }
-    return 'removed';
-  });
-}
-
-/**
- * Run `act` holding the claim mutex, once `stillTheLockJudged` agrees the
- * lock is unchanged. The one place the mutex is taken and let go.
- *
- * @returns {string} what `act` returned, `changed` or `busy`.
- */
-function underClaimMutex(lockPath, stillTheLockJudged, act) {
-  const mutexPath = claimMutexPathFor(lockPath);
-  const mutexContent = JSON.stringify({
-    pid: process.pid,
-    hostname: os.hostname(),
-    token: crypto.randomBytes(8).toString('hex'),
-    createdAt: new Date().toISOString(),
-  }) + '\n';
-
-  if (!createFileExclusive(mutexPath, mutexContent)) {
-    if (!breakAbandonedClaimMutex(mutexPath) || !createFileExclusive(mutexPath, mutexContent)) {
-      return 'busy';
-    }
-  }
-
-  try {
-    if (!stillTheLockJudged()) return 'changed';
-    // Last look before the write: a process that took this mutex for
-    // abandoned (we were stalled past the settle window) owns the claim now.
-    if (!claimMutexIsOurs(mutexPath, mutexContent)) return 'busy';
-    return act();
-  } finally {
-    try {
-      if (claimMutexIsOurs(mutexPath, mutexContent)) fs.unlinkSync(mutexPath);
-    } catch { /* left behind, the next claimer removes it once it has settled */ }
-  }
-}
-
-/**
- * Wait for another process's claim to finish. Counted in polls, not by the
- * clock.
- *
- * @returns {boolean} true once the claim mutex is gone.
- */
-function waitForClaimMutex(lockPath) {
-  const mutexPath = claimMutexPathFor(lockPath);
-  for (let poll = 0; poll < CLAIM_MUTEX_WAIT_MS / CLAIM_MUTEX_POLL_MS; poll++) {
-    if (!fs.existsSync(mutexPath)) return true;
-    sleepSync(CLAIM_MUTEX_POLL_MS);
-  }
-  return !fs.existsSync(mutexPath);
 }
 
 function startHeartbeat(lockPath) {
@@ -694,9 +279,9 @@ function startHeartbeat(lockPath) {
       lock.lastHeartbeat = new Date().toISOString();
       // The hostname is a label; keep it current when the OS renames us.
       lock.hostname = os.hostname();
-      writeLockFileAtomic(lockPath, lock);
+      core().writeLockFile(lockPath, lock);
     } catch { /* best effort */ }
-  }, 60_000);
+  }, core().HEARTBEAT_INTERVAL_MS);
   if (typeof heartbeatTimer.unref === 'function') heartbeatTimer.unref();
 }
 
@@ -711,25 +296,35 @@ function registerExitHandlers(dataDir) {
   if (exitHandlersRegistered) return;
   exitHandlersRegistered = true;
   // 'exit' can only run sync work — releaseWriteLock's unlink is sync, so this works.
+  // It also runs when an uncaught exception ends the process (Node prints the
+  // stack and exits 1), so that case needs no handler of its own.
   process.once('exit', () => { releaseWriteLock(dataDir); });
-  process.once('SIGINT', () => { releaseWriteLock(dataDir); process.exit(130); });
-  process.once('SIGTERM', () => { releaseWriteLock(dataDir); process.exit(143); });
-  process.once('uncaughtException', (err) => {
+  // A signal: release the lock, then die of the same signal (exit 130 / 143 to
+  // the shell), as the process would have without us. `once` has already taken
+  // this listener off, so the re-raised signal meets the default action.
+  const dieOf = (signal) => () => {
     releaseWriteLock(dataDir);
-    console.error(err && err.stack ? err.stack : String(err));
-    process.exit(1);
-  });
+    process.kill(process.pid, signal);
+  };
+  process.once('SIGINT', dieOf('SIGINT'));
+  process.once('SIGTERM', dieOf('SIGTERM'));
 }
 
 /**
- * How many times acquisition will decide again on a lock that another process
- * creates, removes or claims underneath it. The server's MAX_ACQUIRE_ATTEMPTS.
+ * The refusal when another process holds the lock: a CliError LOCKED (exit
+ * 5), still marked `.locked = true` for callers that ask.
  */
-const MAX_ACQUIRE_ATTEMPTS = 3;
+function lockedError(message) {
+  const { CliError } = require('./cli/errors');
+  const err = new CliError('LOCKED', message);
+  err.locked = true;
+  return err;
+}
 
 /**
- * Acquire the instance lock for a read-write CLI session. Throws (with
- * `.locked = true` when a live instance holds it) if the lock is not free.
+ * Acquire the instance lock for a read-write CLI session. Throws a CliError
+ * LOCKED (exit 5, `.locked = true`) when a live instance holds it, and a plain
+ * Error (exit 1) when the lock file is corrupt.
  * On success the lock is held until releaseWriteLock() / process exit.
  */
 function acquireWriteLock(dataDir) {
@@ -738,16 +333,15 @@ function acquireWriteLock(dataDir) {
   // someone's: a refusal from then on is "in use", whatever its state.
   let lostRace = false;
 
+  const { MAX_ACQUIRE_ATTEMPTS, HEARTBEAT_FRESH_MS } = core();
   for (let attempt = 1; attempt <= MAX_ACQUIRE_ATTEMPTS; attempt++) {
     const status = getLockStatus(dataDir);
 
     if (lostRace && (status.state === 'active' || status.state === 'suspect' || status.state === 'corrupt')) {
-      const e = new Error(
+      throw lockedError(
         `Database is currently in use — ${status.reason || 'lock just claimed by another process'}.\n` +
         'Stop the running Quilltap instance before opening the database read-write.',
       );
-      e.locked = true;
-      throw e;
     }
 
     if (status.state === 'active' || status.state === 'suspect') {
@@ -759,15 +353,13 @@ function acquireWriteLock(dataDir) {
         lines.push('Its PID may have been reused since a crash. The lock is claimed automatically once its');
         lines.push(`heartbeat is ${Math.round(HEARTBEAT_FRESH_MS / 60000)} minutes old; try again then.`);
       }
-      lines.push('(See `quilltap db --lock-status` for details.)');
-      const err = new Error(lines.join('\n'));
-      err.locked = true;
-      throw err;
+      lines.push('(See `quilltap lock status` for details.)');
+      throw lockedError(lines.join('\n'));
     }
     if (status.state === 'corrupt') {
       throw new Error(
         `Lock file at ${status.lockPath} is corrupt. Inspect it manually or clean it with ` +
-        '`quilltap db --lock-clean`, then retry.',
+        '`quilltap lock clean`, then retry.',
       );
     }
 
@@ -781,20 +373,18 @@ function acquireWriteLock(dataDir) {
       // Another process is claiming it, or already has. Let a claim under way
       // finish, then decide again on what it wrote.
       lostRace = true;
-      if (claim.outcome === 'busy' && !waitForClaimMutex(lockPath)) {
-        const e = new Error(
+      if (claim.outcome === 'busy' && !core().waitForClaimMutex(lockPath)) {
+        throw lockedError(
           'Database is currently in use — another Quilltap process is taking over the instance lock right now.\n' +
-          'Try again in a few seconds. (See `quilltap db --lock-status` for details.)',
+          'Try again in a few seconds. (See `quilltap lock status` for details.)',
         );
-        e.locked = true;
-        throw e;
       }
       continue;
     }
 
     // Absent — exclusive create so we lose cleanly to any racing process.
-    const content = addHistoryEntry(buildLockContent(), 'acquired', 'Read-write CLI session (quilltap db --write)');
-    if (createLockFileExclusive(lockPath, content)) {
+    const content = core().addHistoryEntry(buildLockContent(), 'acquired', 'Read-write CLI session (quilltap CLI writer)');
+    if (core().createLockFileExclusive(lockPath, content)) {
       finishAcquire(dataDir, lockPath, content);
       return;
     }
@@ -803,12 +393,10 @@ function acquireWriteLock(dataDir) {
     lostRace = true;
   }
 
-  const e = new Error(
+  throw lockedError(
     'Database is currently in use — the instance lock kept changing hands while this command tried to take it.\n' +
-    'Try again in a few seconds. (See `quilltap db --lock-status` for details.)',
+    'Try again in a few seconds. (See `quilltap lock status` for details.)',
   );
-  e.locked = true;
-  throw e;
 }
 
 /**
@@ -820,8 +408,9 @@ function acquireWriteLock(dataDir) {
  */
 function claimStaleLock(lockPath, existing, reason) {
   let content = { ...buildLockContent(), history: (existing && existing.history) || [] };
+  const { addHistoryEntry, replaceLockUnderClaimMutex } = core();
   content = addHistoryEntry(content, 'stale-detected', reason);
-  content = addHistoryEntry(content, 'stale-claimed', `Claimed by PID ${process.pid} (quilltap db --write)`);
+  content = addHistoryEntry(content, 'stale-claimed', `Claimed by PID ${process.pid} (quilltap CLI writer)`);
   // Still the record judged stale: same holder, same acquisition, and a
   // heartbeat that has not moved since (the server's test, field for field).
   const outcome = replaceLockUnderClaimMutex(lockPath, content, () => {
@@ -852,8 +441,8 @@ function releaseWriteLock(dataDir) {
     // Gone already, or unreadable — don't touch a lock we can't prove is ours.
     if (read.state !== 'ok') return;
     if (!isOwnedLock(lockPath, read.lock)) return;
-    const updated = addHistoryEntry(read.lock, 'released', `Released by PID ${process.pid} (quilltap db --write)`);
-    try { writeLockFileAtomic(lockPath, updated); } catch { /* best effort */ }
+    const updated = core().addHistoryEntry(read.lock, 'released', `Released by PID ${process.pid} (quilltap CLI writer)`);
+    try { core().writeLockFile(lockPath, updated); } catch { /* best effort */ }
     try { fs.unlinkSync(lockPath); } catch { /* best effort */ }
   } catch {
     /* never throw from release */
@@ -862,9 +451,35 @@ function releaseWriteLock(dataDir) {
   }
 }
 
+/** The claim mutex beside a lock: `quilltap.lock.claim`, the server's. */
+function claimMutexPathFor(lockPath) {
+  return core().claimMutexPathFor(lockPath);
+}
+
+/**
+ * Remove the lock, exclusively, under the claim mutex the server takes: the
+ * core's removeLockUnderClaimMutex. `lock clean` and `lock override`
+ * remove a lock this way.
+ *
+ * @param {object|null} finalRecord
+ * @param {() => boolean} stillTheLockJudged
+ * @returns {'removed'|'changed'|'busy'} an unlink that fails throws.
+ */
+function removeLockUnderClaimMutex(lockPath, finalRecord, stillTheLockJudged) {
+  return core().removeLockUnderClaimMutex(lockPath, finalRecord, stillTheLockJudged);
+}
+
+/** Replace the lock file atomically via tmp + rename: the core's writeLockFile. */
+function writeLockFileAtomic(lockPath, content) {
+  return core().writeLockFile(lockPath, content);
+}
+
 module.exports = {
-  HEARTBEAT_FRESH_MS,
-  CORRUPT_LOCK_SETTLE_MS,
+  /** The server's freshness window, from the core. */
+  get HEARTBEAT_FRESH_MS() { return core().HEARTBEAT_FRESH_MS; },
+  /** The server's settle window for a corrupt lock or an abandoned claim mutex, from the core. */
+  get CORRUPT_LOCK_SETTLE_MS() { return core().CORRUPT_LOCK_SETTLE_MS; },
+  isPidAlive,
   claimMutexPathFor,
   getLockStatus,
   assessLock,
@@ -874,5 +489,4 @@ module.exports = {
   acquireWriteLock,
   releaseWriteLock,
   writeLockFileAtomic,
-  resolveServerPort,
 };

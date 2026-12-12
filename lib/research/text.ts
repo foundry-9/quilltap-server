@@ -7,6 +7,7 @@
  * @module lib/research/text
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { findAllMatches } from '@/lib/doc-edit/diacritics'
 
 /** Fold a name for comparison: accents, case and spacing. */
@@ -99,7 +100,7 @@ export function dateOf(iso: string | null | undefined): string {
 /** Clip a line to `max` characters with an ellipsis. */
 export function clipLine(line: string, max: number): string {
   const trimmed = line.trim()
-  return trimmed.length > max ? `${trimmed.slice(0, max)}…` : trimmed
+  return truncateText(trimmed, max)
 }
 
 /** The soft ceiling on a research-kit result, in characters (research kit §5.8). */

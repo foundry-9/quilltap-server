@@ -206,7 +206,8 @@ describe('WardrobeControlDialog — staging before the worn snapshot arrives', (
     mockShowConfirmation.mockResolvedValueOnce(false)
     fireEvent.click(screen.getByRole('button', { name: /Done/ }))
     await waitFor(() => expect(mockShowConfirmation).toHaveBeenCalledTimes(1))
-    expect(String(mockShowConfirmation.mock.calls[0][0])).toContain('Alice')
+    expect(mockShowConfirmation.mock.calls[0][0]).toMatchObject({ confirmLabel: 'Discard changes', tone: 'danger' })
+    expect(String(mockShowConfirmation.mock.calls[0][0].body)).toContain('Alice')
     expect(equipCalls).toHaveLength(0)
     expect(screen.getByTestId('live-slots')).toBeInTheDocument()
 

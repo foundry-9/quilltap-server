@@ -33,6 +33,7 @@ import type { ResponseStatus } from './useSSEStreaming'
 import { parseFrame } from '@/lib/chat/stream-frames'
 import { describeRetryFailure } from '../concierge-retry'
 import { splitSseBuffer } from '@/components/agent-stream/parse-agent-stream'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** What the message row needs to render a line that is being re-rolled. */
 export interface RegenerationState {
@@ -204,7 +205,7 @@ export function useRegeneration(): RegenerationController {
       if (newSwipeId) selectSwipeVariant?.(newSwipeId)
       notifyQueueChange()
     } catch (err) {
-      showErrorToast(err instanceof Error ? err.message : 'Failed to generate alternative response')
+      showErrorToast(getErrorMessage(err, 'Failed to generate alternative response'))
     } finally {
       cancelPendingFlush()
       contentBufferRef.current = ''

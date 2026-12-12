@@ -20,9 +20,9 @@
  * `syntheticWriteResult` assumes of a buffered `create*`.
  */
 
-import fs from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
+import { readSourceFiles } from '../../../helpers/source-tree';
 import { createRepositories, getRepositories } from '@/lib/database/repositories';
 import {
   METHOD_OVERRIDES,
@@ -53,8 +53,12 @@ const PARENT_ONLY_METHODS: Record<string, string> = {
   'projects.provisionOfficialStore': "restore and the repository's own create, both in the parent",
   'groups.provisionOfficialStore': "restore and the repository's own create, both in the parent",
   'chats.replaceInMessages': 'the search-and-replace services only (through replaceInChatMessages); returns the counts they report',
-  'embeddingProfiles.unsetAllDefaults': 'the embedding-profile routes only',
-  'imageProfiles.unsetAllDefaults': 'the image-profile routes only',
+  // The one door for a kind's default (refactor 4.17 profile kernel, §5.2): the
+  // profile routes only, writing through the raw main connection, which is
+  // read-only in the child.
+  'connections.makeDefault': 'the connection-profile routes only; one raw statement on the main connection',
+  'imageProfiles.makeDefault': 'the image-profile routes only; one raw statement on the main connection',
+  'embeddingProfiles.makeDefault': 'the embedding-profile routes only; one raw statement on the main connection',
   'promptTemplates.seedSamplePrompts': 'start-up seeding',
   'roleplayTemplates.seedBuiltInTemplates': 'start-up seeding',
   'users.migrateUserId': 'the start-up move of a legacy user id to the single user',
@@ -114,10 +118,15 @@ interface ClassFacts {
 
 function readClassFacts(): Map<string, ClassFacts> {
   const classes = new Map<string, ClassFacts>();
-  for (const file of fs.readdirSync(REPOSITORY_DIR)) {
-    if (!file.endsWith('.ts')) continue;
-    const fullPath = path.join(REPOSITORY_DIR, file);
-    const source = ts.createSourceFile(fullPath, fs.readFileSync(fullPath, 'utf8'), ts.ScriptTarget.Latest, true);
+  // The repositories sit directly in the directory; its subfolders are not scanned.
+  const repositoryFiles = readSourceFiles({
+    roots: ['lib/database/repositories'],
+    extensions: ['.ts'],
+    exclude: [/^lib\/database\/repositories\/[^/]+\//],
+  });
+  for (const { rel, abs, text } of repositoryFiles) {
+    const file = path.basename(rel);
+    const source = ts.createSourceFile(abs, text, ts.ScriptTarget.Latest, true);
     const visit = (node: ts.Node): void => {
       if (ts.isClassDeclaration(node) && node.name) {
         const className = node.name.text;
@@ -213,7 +222,7 @@ describe('repository method classification guard', () => {
     // A walk that silently found nothing would pass every check below.
     expect(publicMethods.length).toBeGreaterThan(400);
     expect(byFqn.has('chats.findById')).toBe(true);
-    expect(byFqn.get('tags.findByUserId')?.declaredIn).toBe('UserOwnedBaseRepository');
+    expect(byFqn.get('chats.findByIds')?.declaredIn).toBe('TaggableBaseRepository');
     expect(byFqn.has('chats.safeQuery')).toBe(false);
   });
 

@@ -24,7 +24,9 @@ All three databases — main (`quilltap.db`), LLM logs (`quilltap-llm-logs.db`),
 
 ```
 lib/startup/
-├── dbkey.ts                  # .dbkey file management and pepper lifecycle
+├── dbkey.ts                  # pepper lifecycle: the state machine around the key file
+├── dbkey-file.ts             # .dbkey format, read/write, wrap/unwrap (pure; shared with the CLI)
+├── pepper-crypto.ts          # AES-256-GCM + PBKDF2 string primitives
 ├── db-encryption-state.ts    # Detects whether a DB file is encrypted or plaintext
 ├── db-encryption-converter.ts # Converts plaintext DBs to encrypted format
 ├── startup-state.ts          # Global startup state machine (includes locked mode)
@@ -107,12 +109,14 @@ The `.dbkey` file is a JSON document containing all cryptographic parameters nee
 | `salt` | 32-byte random salt for PBKDF2 (hex-encoded) |
 | `iv` | 16-byte random IV for AES-GCM (hex-encoded) |
 | `ciphertext` | The encrypted pepper (hex-encoded) |
-| `authTag` | GCM authentication tag for tamper detection (hex-encoded) |
+| `authTag` | GCM authentication tag for tamper detection (hex-encoded); must be the full 16 bytes |
 | `pepperHash` | SHA-256 of the plaintext pepper — used for verification, not decryption |
 
 ### Security Properties
 
-- **File permissions**: Set to `0o600` (owner read/write only).
+- **File permissions**: Set to exactly `0o600` (owner read/write only) by every safe write, whatever the umask or the old mode. The owner is kept: when the existing file's uid/gid differ from the writer's, the temporary file is `fchown`ed to them before the rename. A key file the process may not write (`access W_OK`) is refused, as before.
+- **Atomic writes**: Every write goes through `writeDbKeyFileContent` (`lib/startup/dbkey-file.ts`): a temporary file beside the key file, `fchmod` 0600, flushed, renamed over it, and the folder flushed where the platform allows. A crash or a full disk mid-write leaves the whole old file. A symlinked key file is written through to its target (a relative link read against the real folder that holds it). Hard links, extended attributes and ACLs are not carried across a replacement.
+- **In-place fallback**: where a rename is impossible (an existing key file, and the safe write failed with `EBUSY`, `EXDEV`, `EACCES`, `EPERM` or `EROFS`, or the owner could not be kept: a single-file bind mount, an unwritable folder, a file held open on Windows), the bytes are written in place and flushed, owner and mode unchanged, with a warning that the write was not crash-safe. Never on `ENOSPC`, `EIO` or any other failure.
 - **Opaque design**: The file does not reveal whether a user passphrase was used. The `hasPassphrase` field was intentionally removed to prevent information leakage — an attacker cannot determine whether to attempt cracking a passphrase.
 - **Tamper detection**: The GCM auth tag ensures that any modification to the file (including the ciphertext, IV, or salt) causes decryption to fail.
 - **Fresh random values**: Each encryption operation generates a new random salt and IV, even when re-wrapping with the same passphrase.
@@ -132,9 +136,9 @@ Defined in `lib/startup/dbkey.ts`:
 
 ### Startup Phase Sequence
 
-The startup sequence is orchestrated in `instrumentation.ts`:
+The startup sequence is the start-up phase table, `lib/startup/phases/server.ts`, run from `register()` in `instrumentation.ts` ([platform.md, "Start-up phases"](rules/platform.md#start-up-phases)):
 
-#### Phase -0.5a: Database Key Provisioning
+#### `provision-db-key`: Database Key Provisioning
 
 `provisionDbKey()` runs before any logger/env imports to avoid circular dependencies. Resolution logic:
 
@@ -145,11 +149,11 @@ The startup sequence is orchestrated in `instrumentation.ts`:
 
 If the state is `needs-passphrase`, the server enters **locked mode** (`startup-state.ts` sets `isLockedMode = true`). All API routes return `423 Locked` until the unlock endpoint is called.
 
-#### Phase -0.5b: Database Encryption Conversion
+#### `encrypt-databases`: Database Encryption Conversion
 
 If the pepper is resolved and a database file exists but is plaintext (detected by `isDatabaseEncrypted()` in `db-encryption-state.ts`, which checks whether the first 16 bytes match the SQLite magic header `"SQLite format 3\0"`), the `convertDatabaseToEncrypted()` function runs.
 
-#### Phase 1 onward
+#### `run-migrations` onward
 
 Migrations, seeding, plugins, and other startup tasks proceed normally.
 
@@ -175,7 +179,7 @@ Implemented in `lib/startup/db-encryption-converter.ts`.
 7. **Verify**: Reopen with key and run `SELECT count(*) FROM sqlite_master`
 8. **Replace**: Remove original WAL/SHM files, rename working copy over original
 
-The `.pre-sqlcipher.bak` copy outlives the start that made it. At each later start, Phase -0.5b first calls `sweepPreEncryptionBackup` for each of the three databases, which deletes the copy only when the database file is encrypted and opens with the key (a database converted by the running process keeps its copy until the next start).
+The `.pre-sqlcipher.bak` copy outlives the start that made it. At each later start, `encrypt-databases` first calls `sweepPreEncryptionBackup` for each of the three databases, which deletes the copy only when the database file is encrypted and opens with the key (a database converted by the running process keeps its copy until the next start).
 
 ### Error Recovery
 
@@ -206,7 +210,7 @@ All endpoints are at `/api/v1/system/unlock`. They are **unauthenticated** becau
 
 `npx quilltap instances restore-key` (`packages/quilltap/lib/dbkey-restore.js`) writes a `.dbkey` from the pepper with the server down — the recovery twin of `?action=store`, and the only route out of a forgotten passphrase, since a locked server accepts nothing but the passphrase it no longer has.
 
-The CLI is plain Node and cannot import this module, so `packages/quilltap/lib/dbkey.js` mirrors the file format and the write-side PBKDF2 constants. `__tests__/unit/lib/startup/dbkey-cli-format.test.ts` drives real files through both implementations in both directions; keep the two in sync.
+The format, the read and write, the wrap and the unwrap are `lib/startup/dbkey-file.ts`, a pure module the CLI runs from its core bundle (`packages/quilltap/lib/cli-core.generated.js`); `packages/quilltap/lib/dbkey.js` only keeps the CLI's `dataDir`-based signatures around it. Both sides therefore refuse a tag shorter than 16 bytes and check the unwrapped pepper against `pepperHash`. On the CLI a wrong passphrase or a damaged file gives one message; the server still tells the two apart in its log and in `changePassphrase`'s answer. A key file that exists but cannot be parsed throws in the core; the server's state machine reads it as absent and logs it. `__tests__/unit/lib/startup/dbkey-cli-format.test.ts` and `dbkey-core-round-trip.test.ts` drive real files through both sides in both directions.
 
 Two properties of that command exist because of the resolution logic above:
 
@@ -221,7 +225,7 @@ After `?action=setup` generates a pepper and writes the `.dbkey` file:
 
 1. The pepper is returned **once** in the response for the user to save
 2. Any existing plaintext databases are encrypted immediately (closes migration and app DB connections first)
-3. If post-setup encryption fails, it's non-fatal — Phase -0.5b will retry on next restart
+3. If post-setup encryption fails, it's non-fatal — `encrypt-databases` will retry on next restart
 
 ### Unlock Flow Details
 
@@ -229,7 +233,7 @@ After `?action=unlock` successfully decrypts the pepper:
 
 1. `startupState.setPepperState('resolved')` exits locked mode
 2. `resumeDatabase()` reopens the databases if a lock had suspended them, and the job processor is started again
-3. If the server phase was `locked` and there was no suspended database to reopen (the start stopped at the passphrase prompt), `register()` from `instrumentation.ts` is re-invoked via `setImmediate()` to run deferred startup phases (migrations, seeding, plugins)
+3. If the server phase was `locked` and there was no suspended database to reopen (the start stopped at the passphrase prompt), `register()` from `instrumentation.ts` is re-invoked via `setImmediate()` to run the start-up phases again from the top (migrations, seeding, plugins)
 4. If the phase was `locked` and a suspended database was reopened (an auto-lock), start-up has already run: the phase goes back to `complete` and `register()` is not called again
 
 A locked instance keeps its instance lock (`data/quilltap.lock`) and the lock's heartbeat. The process is still running, so no other Quilltap may claim the data directory while it waits for the passphrase.
@@ -257,18 +261,18 @@ The Quilltap CLI replicates the same `.dbkey` decryption logic:
 
 ```bash
 # Standard usage (auto-decrypts .dbkey with internal passphrase)
-npx quilltap db --tables
-npx quilltap db "SELECT COUNT(*) FROM characters;"
-npx quilltap db --repl
+npx quilltap db tables
+npx quilltap db sql "SELECT COUNT(*) FROM characters;"
+npx quilltap db repl
 
 # If passphrase-protected
-npx quilltap db --passphrase <pass> --tables
+npx quilltap db tables --passphrase <pass>
 
 # Query LLM logs database
-npx quilltap db --llm-logs --tables
+npx quilltap db tables --database logs
 
 # Custom data directory
-npx quilltap db --data-dir /path/to/data --tables
+npx quilltap db tables --data-dir /path/to/data
 ```
 
 **Important**: Neither the standard `sqlite3` CLI nor the `sqlcipher` CLI can open these databases. Always use the Quilltap CLI.

@@ -3,62 +3,85 @@
  *
  * Backend-agnostic repository for plugin configuration entities.
  * Works with SQLite through the database abstraction layer.
- * Configuration is stored per-user, per-plugin.
+ * Configuration is stored per plugin.
  */
 
 import { PluginConfig, PluginConfigSchema } from '@/lib/schemas/types';
-import { UserOwnedBaseRepository } from './base.repository';
+import { AbstractBaseRepository } from './base.repository';
 import { logger } from '@/lib/logger';
 
 /**
  * Plugin Configuration Repository
- * Implements CRUD operations for plugin configs with user-scoping and plugin-specific queries.
+ * Implements CRUD operations for plugin configs and plugin-specific queries.
  */
-export class PluginConfigRepository extends UserOwnedBaseRepository<PluginConfig> {
+export class PluginConfigRepository extends AbstractBaseRepository<PluginConfig> {
   constructor() {
     super('plugin_configs', PluginConfigSchema);
   }
 
   /**
-   * Find plugin config by user ID and plugin name
-   * @param userId The user ID
+   * Find a plugin's config by plugin name
    * @param pluginName The plugin name
    * @returns Promise<PluginConfig | null> The config if found, null otherwise
    */
-  async findByUserAndPlugin(userId: string, pluginName: string): Promise<PluginConfig | null> {
+  async findByPlugin(pluginName: string): Promise<PluginConfig | null> {
     return this.safeQuery(
       () => this.findOneByFilter({
-        userId,
         pluginName,
       }),
-      'Error finding plugin config by user and plugin',
-      { userId, pluginName },
+      'Error finding plugin config by plugin',
+      { pluginName },
       null
     );
   }
 
   /**
-   * Update config for a user/plugin combination (creates if not exists).
-   * One row per (userId, pluginName): the read is strict and a lost race on
-   * the unique constraint resolves to the winning row (#414).
-   * @param userId The user ID
+   * The saved on/off choice of every plugin that has one, read from the
+   * `pluginName` and `enabled` columns alone, or a throw when the table cannot
+   * be read. The plugin loader reads the choices through this, for two
+   * reasons: a failed read is never taken for "no choices saved" (`findAll`
+   * reports a failed read as an empty list), and a row whose other fields fail
+   * validation still gives its choice (`findAll` drops such a row), so a
+   * plugin saved as off is read as off whatever else its row holds.
+   *
+   * @throws whatever the underlying query threw
+   */
+  async findEnablementChoicesOrThrow(): Promise<Array<{ pluginName: string; enabled: boolean }>> {
+    return this.safeQuery(async () => {
+      const collection = await this.getCollection();
+      const rows = (await collection.find({})) as Array<Record<string, unknown>>;
+      const choices: Array<{ pluginName: string; enabled: boolean }> = [];
+      for (const row of rows) {
+        const pluginName = row.pluginName;
+        if (typeof pluginName !== 'string' || pluginName === '') continue;
+        const enabled = row.enabled;
+        if (enabled === true || enabled === 1) choices.push({ pluginName, enabled: true });
+        else if (enabled === false || enabled === 0) choices.push({ pluginName, enabled: false });
+      }
+      logger.debug('Read the saved plugin on/off choices', { rows: rows.length, choices: choices.length });
+      return choices;
+    }, 'Error reading the saved plugin on/off choices');
+  }
+
+  /**
+   * Update a plugin's config (creates it if it does not exist).
+   * One row per plugin: the read is strict and a lost race on the unique
+   * constraint resolves to the winning row (#414).
    * @param pluginName The plugin name
    * @param config The configuration values to set
-   * @param enabled Optional per-user enable flag. Omit to leave it untouched;
+   * @param enabled Optional enable flag. Omit to leave it untouched;
    *   backup restore and `.qtap` import both pass it so a plugin the user had
    *   switched off doesn't come back on.
    * @returns Promise<PluginConfig> The updated or created config
    */
-  async upsertForUserPlugin(
-    userId: string,
+  async upsertForPlugin(
     pluginName: string,
     config: Record<string, unknown>,
     enabled?: boolean
   ): Promise<PluginConfig> {
     const { row, created } = await this.upsertByKey({
-      key: { userId, pluginName },
+      key: { pluginName },
       create: () => ({
-        userId,
         pluginName,
         config,
         ...(enabled !== undefined && { enabled }),
@@ -69,7 +92,7 @@ export class PluginConfigRepository extends UserOwnedBaseRepository<PluginConfig
         ...(enabled !== undefined && { enabled }),
       }),
     });
-    logger.debug('Plugin config saved', { userId, pluginName, configId: row.id, created });
+    logger.debug('Plugin config saved', { pluginName, configId: row.id, created });
     return row;
   }
 }

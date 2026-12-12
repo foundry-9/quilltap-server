@@ -26,6 +26,8 @@ import type {
   CustomToolLibraryResponse,
   MountAttachment,
 } from '@/lib/pascal/workbench'
+import { compareTitles } from '@/lib/utils/title-sort'
+import { PageTitle } from '@/components/layout/PageTitle'
 
 interface WorkbenchLibraryProps {
   onOpen: (mountPointId: string, path: string) => void
@@ -123,7 +125,7 @@ export function WorkbenchLibrary({ onOpen, onCreate, onDuplicate }: Readonly<Wor
         )
       : tools
     return [...matched].sort(
-      (a, b) => a.title.localeCompare(b.title) || a.mountName.localeCompare(b.mountName)
+      (a, b) => compareTitles(a.title, b.title) || compareTitles(a.mountName, b.mountName)
     )
   }, [tools, search])
 
@@ -140,7 +142,7 @@ export function WorkbenchLibrary({ onOpen, onCreate, onDuplicate }: Readonly<Wor
       entry.tools.push(tool)
       byStore.set(tool.mountPointId, entry)
     }
-    return [...byStore.entries()].sort((a, b) => a[1].mountName.localeCompare(b[1].mountName))
+    return [...byStore.entries()].sort((a, b) => compareTitles(a[1].mountName, b[1].mountName))
   }, [filteredTools, groupByStore])
 
   const handleDuplicate = async (tool: CustomToolLibraryEntry) => {
@@ -153,7 +155,12 @@ export function WorkbenchLibrary({ onOpen, onCreate, onDuplicate }: Readonly<Wor
   }
 
   const handleDelete = async (tool: { mountPointId: string; definitionPath: string; title: string }) => {
-    if (!(await showConfirmation(`Clear ${tool.title} from the table? The file ${tool.definitionPath} will be deleted.`))) return
+    const confirmed = await showConfirmation({
+      body: `Clear ${tool.title} from the table? The file ${tool.definitionPath} will be deleted, and it cannot be undone.`,
+      confirmLabel: 'Delete tool',
+      tone: 'danger',
+    })
+    if (!confirmed) return
     deleteMutation.mutate({ mountPointId: tool.mountPointId, path: tool.definitionPath, title: tool.title })
   }
 
@@ -338,10 +345,11 @@ export function WorkbenchLibrary({ onOpen, onCreate, onDuplicate }: Readonly<Wor
       <div className="max-w-4xl mx-auto p-4 space-y-4">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div>
-            <h1 className="qt-card-title flex items-center gap-2">
-              <Icon name="wrench" className="w-5 h-5" />
-              Pascal&rsquo;s Workbench
-            </h1>
+            <PageTitle
+              kind="custom-tools"
+              className="qt-card-title flex items-center gap-2"
+              leading={<Icon name="wrench" className="w-5 h-5" />}
+            />
             <p className="text-xs qt-text-secondary mt-1">
               Every contrivance on the premises, face up — whichever store it calls home.
             </p>

@@ -2,7 +2,7 @@
 
 <!-- GENERATED FILE — DO NOT EDIT BY HAND. Source: lib/themes/hooks/. Regenerate with `npm run generate:theme-hooks-doc`. -->
 
-The structural hooks a theme's custom CSS may rely on — catalogue version **2**, 232 hooks. Anything not listed here is an implementation detail and may change without notice. The catalogue lives in `lib/themes/hooks/`; `npm run lint` fails when the markup and the catalogue drift apart.
+The structural hooks a theme's custom CSS may rely on — catalogue version **2**, 238 hooks. Anything not listed here is an implementation detail and may change without notice. The catalogue lives in `lib/themes/hooks/`; `npm run lint` fails when the markup and the catalogue drift apart.
 
 ## Conventions
 
@@ -27,6 +27,8 @@ The catalogue version rises by one in any change that removes a hook, removes a 
 | `.qt-app-scroll` | Content scroll area. The scrolling region under the page toolbar that holds the page or the workspace. | `.qt-app-content` |  |  |
 | `.qt-page-toolbar` | Page toolbar. The one global toolbar across the top of the content; it follows the focused workspace pane. | `.qt-app-content` |  |  |
 | `.qt-page-toolbar-left` | Page toolbar, left group | `.qt-page-toolbar` |  |  |
+| `.qt-narrow-menu-button` | Menu button (narrow screens). The first thing in the page toolbar's left group on a narrow screen (below 640 pixels): it opens and closes the left rail as a drawer. Not drawn at wider widths. | `.qt-page-toolbar-left` |  | `aria-expanded="true"` / `aria-expanded="false"` — The drawer is open |
+| `.qt-narrow-drawer-scrim` | Drawer scrim (narrow screens). The shade over the page behind the open drawer on a narrow screen; a click on it closes the drawer. Its colour is `--qt-narrow-scrim-bg`. | `.qt-app-layout` |  |  |
 | `.qt-page-toolbar-center` | Page toolbar, centre group | `.qt-page-toolbar` |  |  |
 | `.qt-page-toolbar-right` | Page toolbar, right group | `.qt-page-toolbar` |  |  |
 | `.qt-footer` | Footer. The line at the foot of the main column: version, data directory, copyright. | `.qt-app-main` |  |  |
@@ -40,6 +42,7 @@ The catalogue version rises by one in any change that removes a hook, removes a 
 | `.qt-workspace-backdrop-layer` | Workspace backdrop layer | `.qt-workspace-backdrop` |  |  |
 | `.qt-workspace-pane-chrome` | Pane chrome. A pane's tab strip area, above its content. | `.qt-workspace` | `data-pane`: `left`, `right` |  |
 | `.qt-tab-strip` | Tab strip | `.qt-workspace-pane-chrome` | `data-pane`: `left`, `right` |  |
+| `.qt-narrow-pane-switch` | Pane switch (narrow screens). On a narrow screen (below 640 pixels) a split workspace shows one pane at a time; this button, at the end of the shown pane's strip, shows the other pane ("Other pane · 3 tabs"). Not drawn otherwise. | `.qt-workspace-pane-chrome` |  |  |
 | `.qt-tab-select` | Tab button. The focusable part of a workspace tab (icon and title). | `.qt-tab` |  | `aria-selected="true"` / `aria-selected="false"` — The visible tab in its pane |
 | `.qt-tab-icon` | Tab icon | `.qt-tab` |  |  |
 | `.qt-tab-label` | Tab title | `.qt-tab-select` |  |  |
@@ -76,10 +79,11 @@ The catalogue version rises by one in any change that removes a hook, removes a 
 
 | Class | What it is | Inside | Variants | States |
 |---|---|---|---|---|
-| `.qt-left-sidebar` | Left rail. The permanent icon rail down the left of the window. | `.qt-app-layout` |  | `.qt-left-sidebar-collapsed` — Collapsed (always, today: the rail has no expanded form) |
+| `.qt-left-sidebar` | Left rail. The permanent icon rail down the left of the window. On a narrow screen (below 640 pixels) it is a drawer, off-canvas until the Menu button opens it, its width `--qt-narrow-drawer-width`. | `.qt-app-layout` | `data-drawer`: `open`, `closed` | `.qt-left-sidebar-collapsed` — Collapsed (always, today: the rail has no expanded form) |
 | `.qt-left-sidebar-content` | Rail navigation area | `.qt-left-sidebar` |  |  |
 | `.qt-collapsed-nav` | Rail navigation | `.qt-left-sidebar-content` |  |  |
 | `.qt-collapsed-nav-button` | Rail navigation button. An icon link (Home, Characters) or a group button that opens its flyout menu (Conversations, Objects, Library, Studio). Its name is in `title` / `aria-label`; the text label is in the flyout. | `.qt-collapsed-nav` | `data-nav`: `home`, `characters`, `conversations`, `objects`, `library`, `studio` | `aria-current="page"` — The button for the focused workspace pane's active tab — for a group, when one of its rows is (none when nothing corresponds)<br>`aria-expanded="true"` / `aria-expanded="false"` — A group button's flyout is open |
+| `.qt-collapsed-nav-label` | Rail button label (narrow screens). A rail button's name in text, beside its icon. Drawn only in the narrow screen's drawer; at wider widths the name is in the button's `title` and `aria-label`. Worn by the top buttons, the group buttons, the footer's pinned buttons and the profile button. | `.qt-collapsed-nav-button`, `.qt-left-sidebar-item`, `.qt-left-sidebar-profile` |  |  |
 | `.qt-left-sidebar-footer` | Rail footer | `.qt-left-sidebar` |  |  |
 | `.qt-left-sidebar-footer-actions` | Rail footer buttons | `.qt-left-sidebar-footer` |  |  |
 | `.qt-left-sidebar-item` | Rail footer button. A pinned button: Help, Quick-hide, Settings. | `.qt-left-sidebar-footer-actions` | `data-nav`: `help`, `quick-hide`, `settings` | `aria-expanded="true"` / `aria-expanded="false"` — Its flyout is open (quick-hide)<br>`aria-current="page"` — Settings, when it is the focused pane's active tab |
@@ -126,6 +130,8 @@ The catalogue version rises by one in any change that removes a hook, removes a 
 | `.qt-chat-composer` | Composer |  |  |  |
 | `.qt-chat-composer-input` | Composer input | `.qt-chat-composer` |  |  |
 | `.qt-chat-composer-send` | Send button | `.qt-chat-composer` |  |  |
+| `.qt-narrow-composer-tools-button` | Composer Tools button (narrow chats). In a chat narrower than 640 pixels (a phone, or a narrow pane of a split) it stands where the gutter tools, the "speaking as" portrait and the composer toolbar were, and opens them in the Tools sheet. Not drawn in a wider chat. | `.qt-chat-composer` |  | `aria-expanded="true"` / `aria-expanded="false"` — The Tools sheet is open |
+| `.qt-narrow-composer-tools-sheet` | Composer Tools sheet (narrow chats). The dialog the Tools button opens at the foot of the window: the gutter tools, the "speaking as" portrait with its established-fact toggle, and the composer toolbar. It wears `qt-dialog` too. | `.qt-dialog-overlay` |  |  |
 | `.qt-chat-toolbar` | Salon toolbar |  |  |  |
 | `.qt-chat-toolbar-button` | Salon toolbar button | `.qt-chat-toolbar` |  | `.qt-chat-toolbar-button-active` — On |
 | `.qt-participant-card` | Participant card. One seat in the participant sidebar. |  |  | `.qt-participant-card-active` — Their turn<br>`.qt-participant-card-inactive` — Absent<br>`.qt-participant-card-silent` — Silent<br>`.qt-participant-card-dangerous` — The chat is Unmoderated |
@@ -204,7 +210,7 @@ The catalogue version rises by one in any change that removes a hook, removes a 
 | `.qt-settings-rail-count` | Rail match count. While searching: how many settings in the group match. | `.qt-settings-rail-item` |  |  |
 | `.qt-settings-panel` | Settings panel. The selected group's cards. | `.qt-settings-layout` |  |  |
 | `.qt-settings-advanced-divider` | Advanced divider | `.qt-settings-panel` |  |  |
-| `.qt-collapsible-card` | Settings card. A collapsible card. On the Settings page it carries `data-card`; the same component appears without it elsewhere, so scope by `.qt-settings-panel` or `[data-card]`. |  | `data-card`: `setup-wizard`, `providers`, `api-keys`, `connection-profiles`, `image-profiles`, `embedding-profiles`, `cheap-llm`, `chat-parallel-calls`, `composition-mode`, `composer-spellcheck`, `composer-slash-commands`, `composer-doc-references`, `text-replacements`, `smart-typography`, `auto-scroll`, `token-display`, `time-zone`, `thinking-display`, `context-compression`, `memory-cascade`, `data-retention`, `memory-extraction-grain`, `memory-recall`, `memory-maintenance`, `memory-backfill`, `memory-regenerate`, `conversation-summaries-regenerate`, `roleplay-templates`, `prompts`, `core-whisper`, `taboo`, `character-generation`, `story-backgrounds`, `wardrobe-images`, `default-aesthetics`, `image-description`, `automation`, `custom-tools`, `general-state`, `agent-mode`, `answer-confirmation`, `brahma-console`, `web-search`, `autonomous-rooms`, `autonomous-room-schedules`, `on-duty`, `uncensored-desk`, `refusals`, `display`, `pre-screening`, `appearance`, `dynamic-backgrounds`, `avatar-settings`, `calliope`, `tags`, `encryption-passphrase`, `auto-lock`, `delete-all-data`, `plugins`, `backup-restore`, `import-export`, `llm-logging`, `llm-logs`, `tasks-queue`, `capabilities-report` |  |
+| `.qt-collapsible-card` | Settings card. A collapsible card. On the Settings page it carries `data-card`; the same component appears without it elsewhere, so scope by `.qt-settings-panel` or `[data-card]`. |  | `data-card`: `setup-wizard`, `providers`, `api-keys`, `connection-profiles`, `image-profiles`, `embedding-profiles`, `cheap-llm`, `chat-parallel-calls`, `composition-mode`, `composer-spellcheck`, `composer-slash-commands`, `composer-doc-references`, `text-replacements`, `smart-typography`, `auto-scroll`, `token-display`, `time-zone`, `thinking-display`, `context-compression`, `memory-cascade`, `data-retention`, `character-log`, `memory-extraction-grain`, `memory-recall`, `memory-maintenance`, `memory-backfill`, `memory-regenerate`, `conversation-summaries-regenerate`, `roleplay-templates`, `prompts`, `core-whisper`, `taboo`, `character-generation`, `story-backgrounds`, `wardrobe-images`, `default-aesthetics`, `image-description`, `automation`, `custom-tools`, `general-state`, `agent-mode`, `answer-confirmation`, `brahma-console`, `web-search`, `autonomous-rooms`, `autonomous-room-schedules`, `on-duty`, `uncensored-desk`, `refusals`, `display`, `pre-screening`, `appearance`, `dynamic-backgrounds`, `avatar-settings`, `calliope`, `tags`, `encryption-passphrase`, `auto-lock`, `delete-all-data`, `plugins`, `backup-restore`, `import-export`, `llm-logging`, `llm-logs`, `tasks-queue`, `capabilities-report` |  |
 | `.qt-collapsible-card-header` | Settings card header. The disclosure button. | `.qt-collapsible-card` |  | `aria-expanded="true"` / `aria-expanded="false"` — Open |
 | `.qt-collapsible-card-icon` | Settings card icon | `.qt-collapsible-card-header` |  |  |
 | `.qt-collapsible-card-chevron` | Settings card chevron | `.qt-collapsible-card-header` |  | `.qt-collapsible-card-chevron-open` — Open |

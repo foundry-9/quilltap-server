@@ -2,7 +2,7 @@
  * Salon avatars fixed to their moment — the server half.
  *
  * Reads a chat's avatar timeline and resolves each distinct image once
- * through `resolveCharacterAvatar` (vault link first, legacy file second), so
+ * through `resolveStoredFileImage` (`lib/files/stored-file-ref.ts`), so
  * the client receives display-ready {@link SalonAvatarSegment}s and never
  * guesses whether an image still exists. The pure selection is
  * `avatarAt` in `salon-avatar.ts`.
@@ -11,9 +11,10 @@
  */
 
 import { logger } from '@/lib/logger';
-import { resolveCharacterAvatar } from '@/lib/photos/resolve-character-avatar';
+import { resolveStoredFileImage } from '@/lib/files/stored-file-ref';
 import type { RepositoryContainer } from '@/lib/database/repositories';
 import type { SalonAvatarSegment } from './salon-avatar';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const log = logger.child({ module: 'salon-avatar' });
 
@@ -29,13 +30,13 @@ export async function loadAvatarTimeline(
   for (const row of rows) {
     if (!row.imageId || urls.has(row.imageId)) continue;
     try {
-      const resolved = await resolveCharacterAvatar(row.imageId, repos);
+      const resolved = await resolveStoredFileImage(row.imageId, repos);
       urls.set(row.imageId, resolved?.url ?? null);
     } catch (error) {
       log.warn('Could not resolve an avatar timeline image; treating it as missing', {
         chatId,
         imageId: row.imageId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       urls.set(row.imageId, null);
     }
@@ -105,13 +106,13 @@ async function resolveOwnAvatarUrl(
   try {
     const character = await repos.characters.findById(characterId);
     if (!character?.defaultImageId) return null;
-    const resolved = await resolveCharacterAvatar(character.defaultImageId, repos);
+    const resolved = await resolveStoredFileImage(character.defaultImageId, repos);
     return resolved?.url ?? null;
   } catch (error) {
     log.warn('Could not read a character for their own avatar; showing the placeholder', {
       chatId,
       characterId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return null;
   }

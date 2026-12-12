@@ -2,7 +2,7 @@ import {
   groupToolMessagesIntoAssistants,
   resolveToolRowAttributionMessage,
 } from './group-tool-messages'
-import type { Message } from './types'
+import type { Message } from '@/components/chat/types'
 
 let seq = 0
 function msg(partial: Partial<Message> & { role: string }): Message {

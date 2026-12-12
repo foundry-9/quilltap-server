@@ -43,7 +43,8 @@ import {
   getConciergeReason,
   getConciergeState,
   type ConciergeState,
-} from '@/lib/services/dangerous-content/chat-override';
+} from '@/lib/concierge/chat-override';
+import { isJobChild } from '@/lib/process/runtime';
 
 const logger = createServiceLogger('ConciergeManualFlip');
 
@@ -150,7 +151,7 @@ export async function applyConciergeFlip(
     return { newState: current, changed: false };
   }
 
-  if (by === 'concierge' && process.env.QUILLTAP_JOB_CHILD === '1') {
+  if (by === 'concierge' && isJobChild()) {
     logger.warn('Concierge flip refused in the job child; the parent decides', { chatId, to: requested, reason });
     return { newState: current, changed: false };
   }

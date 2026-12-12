@@ -39,6 +39,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { emitDocumentDeleted } from '@/lib/mount-index/db-store-events';
 import { sanitizeLeafName } from './bridge-path-helpers';
 import { writeStoreBlob } from './store-blob';
+import { isJobChild } from '@/lib/process/runtime';
 
 const LOG_CONTEXT = 'file-storage.wardrobe-image-bridge';
 
@@ -76,7 +77,7 @@ function timestampStem(now: Date): string {
 }
 
 function refuseInJobChild(operation: string): void {
-  if (process.env.QUILLTAP_JOB_CHILD === '1') {
+  if (isJobChild()) {
     throw new Error(
       `${operation} is parent-process only; wardrobe image links are removed from API routes, never from the job child`,
     );
@@ -119,7 +120,7 @@ export interface WriteWardrobeItemImageResult {
 export async function writeWardrobeItemImage(
   input: WriteWardrobeItemImageInput,
 ): Promise<WriteWardrobeItemImageResult> {
-  if (process.env.QUILLTAP_JOB_CHILD === '1') {
+  if (isJobChild()) {
     const { callHost } = await import('@/lib/background-jobs/child/host-rpc-client');
     logger.debug('[WardrobeImageBridge] Routing wardrobe image write to the parent', {
       context: LOG_CONTEXT,

@@ -8,8 +8,7 @@
  */
 
 import { BackgroundJob, BackgroundJobSchema, BackgroundJobType, BackgroundJobStatus } from '@/lib/schemas/types';
-import { HELD_UNTIL_NEXT_TURN } from '@/lib/schemas/job.types';
-import { UserOwnedBaseRepository, CreateOptions } from './base.repository';
+import { AbstractBaseRepository, CreateOptions } from './base.repository';
 import { QueryFilter, TypedQueryFilter } from '../interfaces';
 import { logger } from '@/lib/logger';
 import {
@@ -30,13 +29,15 @@ export interface QueueStats {
   failed: number;
   dead: number;
   paused: number;
+  /** Held for their chat's next turn: waiting, not working. */
+  held: number;
 }
 
 /**
- * The rows {@link BackgroundJobsRepository.findByUserId} returns when the
+ * The rows {@link BackgroundJobsRepository.findWindow} returns when the
  * caller names no limit: a recent-activity window, not the whole set.
  */
-const USER_JOBS_DEFAULT_LIMIT = 100;
+const JOBS_WINDOW_DEFAULT_LIMIT = 100;
 
 /**
  * Filter for a job the caller still owns: PROCESSING and, when the claimed
@@ -55,7 +56,7 @@ function claimedFilter(id: string, attempts?: number): TypedQueryFilter<Backgrou
  * Background Jobs Repository
  * Implements CRUD operations and queue-specific methods for background jobs.
  */
-export class BackgroundJobsRepository extends UserOwnedBaseRepository<BackgroundJob> {
+export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJob> {
   constructor() {
     super('background_jobs', BackgroundJobSchema);
   }
@@ -99,23 +100,23 @@ export class BackgroundJobsRepository extends UserOwnedBaseRepository<Background
   }
 
   /**
-   * A user's jobs, optionally of one status, at most `options.limit` of them
-   * (default {@link USER_JOBS_DEFAULT_LIMIT}). Newest first by default, so
+   * The jobs, optionally of one status, at most `options.limit` of them
+   * (default {@link JOBS_WINDOW_DEFAULT_LIMIT}). Not named `findAll`, which
+   * is every row: this is a capped window. Newest first by default, so
    * this is a recent-activity window, never the whole set: a count goes
    * through {@link countByTypes} or `getStats`, a type-scoped read through
    * {@link findAbsorbers}. `order: 'claim'` reads in the claimer's order
    * (lane, then oldest), so the window holds the jobs that run next.
    */
-  async findByUserId(
-    userId: string,
+  async findWindow(
     status?: BackgroundJobStatus,
     options: { limit?: number; order?: 'newest' | 'claim' } = {},
   ): Promise<BackgroundJob[]> {
-    const limit = options.limit ?? USER_JOBS_DEFAULT_LIMIT;
+    const limit = options.limit ?? JOBS_WINDOW_DEFAULT_LIMIT;
     const order = options.order ?? 'newest';
     return this.safeQuery(
       async () => {
-        const query: TypedQueryFilter<BackgroundJob> = { userId };
+        const query: TypedQueryFilter<BackgroundJob> = {};
         if (status) {
           query.status = status;
         }
@@ -124,23 +125,22 @@ export class BackgroundJobsRepository extends UserOwnedBaseRepository<Background
           sort: order === 'claim' ? { priority: -1, createdAt: 1 } : { createdAt: -1 },
           limit,
         });
-        logger.debug('Read a window of user jobs', { userId, status, limit, order, found: results.length });
+        logger.debug('Read a window of jobs', { status, limit, order, found: results.length });
         return results;
       },
-      'Error finding background jobs by user ID',
-      { userId },
+      'Error finding a window of background jobs',
+      { status },
       []
     );
   }
 
   /**
-   * How many of a user's jobs of each type sit in `statuses`, optionally
+   * How many jobs of each type sit in `statuses`, optionally
    * narrowed to one payload field's value. One indexed COUNT per type and no
    * row cap, so a backlog of any size is counted whole. Every requested type
    * is present in the result (0 when none); all zeros when the read fails.
    */
   async countByTypes(
-    userId: string,
     types: readonly BackgroundJobType[],
     statuses: readonly BackgroundJobStatus[],
     scope: { payloadField?: 'entityType' | 'chatId'; payloadValue?: string } = {},
@@ -152,28 +152,27 @@ export class BackgroundJobsRepository extends UserOwnedBaseRepository<Background
         const collection = await this.getCollection();
         const counts = zeros();
         for (const type of types) {
-          const filter: QueryFilter = { userId, type, status: { $in: [...statuses] } };
+          const filter: QueryFilter = { type, status: { $in: [...statuses] } };
           if (scope.payloadField && scope.payloadValue !== undefined) {
             filter[`payload.${scope.payloadField}`] = scope.payloadValue;
           }
           counts[type] = await collection.countDocuments(filter as TypedQueryFilter<BackgroundJob>);
         }
-        logger.debug('Counted user jobs by type', { userId, statuses, ...scope, counts });
+        logger.debug('Counted jobs by type', { statuses, ...scope, counts });
         return counts;
       },
       'Error counting background jobs by type',
-      { userId, types, statuses },
+      { types, statuses },
       zeros()
     );
   }
 
   /**
-   * How many of a user's FAILED jobs will be retried (attempts left). 0 when
-   * the read fails.
+   * How many FAILED jobs will be retried (attempts left). 0 when the read
+   * fails.
    */
-  async countRetryableFailed(userId: string): Promise<number> {
+  async countRetryableFailed(): Promise<number> {
     return this.count({
-      userId,
       status: 'FAILED',
       $expr: { $lt: ['$attempts', '$maxAttempts'] },
     } as TypedQueryFilter<BackgroundJob>);
@@ -207,7 +206,7 @@ export class BackgroundJobsRepository extends UserOwnedBaseRepository<Background
   /**
    * The jobs of one type an enqueue may be absorbed by — PENDING only, or
    * PENDING and PROCESSING — for `enqueueDeduped`. Optionally narrowed to one
-   * user and to one payload field's value (`payload.chatId`,
+   * payload field's value (`payload.chatId`,
    * `payload.entityId`) so a hot type is not read whole on every enqueue.
    *
    * No row cap: a window that crowded out the absorbing job would enqueue a
@@ -217,12 +216,11 @@ export class BackgroundJobsRepository extends UserOwnedBaseRepository<Background
   async findAbsorbers(
     type: BackgroundJobType,
     statuses: readonly BackgroundJobStatus[],
-    scope: { userId?: string; payloadField?: 'chatId' | 'entityId'; payloadValue?: string } = {},
+    scope: { payloadField?: 'chatId' | 'entityId'; payloadValue?: string } = {},
   ): Promise<BackgroundJob[]> {
     return this.safeQuery(
       async () => {
         const filter: TypedQueryFilter<BackgroundJob> = { type, status: { $in: [...statuses] } };
-        if (scope.userId) filter.userId = scope.userId;
         const query: QueryFilter = { ...filter };
         if (scope.payloadField && scope.payloadValue !== undefined) {
           query[`payload.${scope.payloadField}`] = scope.payloadValue;
@@ -243,7 +241,9 @@ export class BackgroundJobsRepository extends UserOwnedBaseRepository<Background
 
   /**
    * Claim the next available job atomically
-   * Uses findOneAndUpdate for concurrent-safe job claiming.
+   * Uses findOneAndUpdate for concurrent-safe job claiming. Only PENDING and
+   * FAILED jobs are taken: a PAUSED or HELD job never is, however old its
+   * `scheduledAt`.
    * Jobs are sorted by priority (highest first), then creation time (oldest first).
    */
   async claimNextJob(): Promise<BackgroundJob | null> {
@@ -293,7 +293,7 @@ export class BackgroundJobsRepository extends UserOwnedBaseRepository<Background
   }
 
   /**
-   * Queued rows (PENDING, FAILED, PAUSED) whose `priority` is none of the
+   * Queued rows (PENDING, FAILED, PAUSED, HELD) whose `priority` is none of the
    * given lane values, for the start-up re-ranking pass
    * (`normalizeJobPriorities`). Rows are returned unvalidated — id, type and
    * payload only — so a row whose type this build no longer knows is the
@@ -306,7 +306,7 @@ export class BackgroundJobsRepository extends UserOwnedBaseRepository<Background
       async () => {
         const collection = await this.getCollection();
         const rows = await collection.find({
-          status: { $in: ['PENDING', 'FAILED', 'PAUSED'] },
+          status: { $in: ['PENDING', 'FAILED', 'PAUSED', 'HELD'] },
           priority: { $nin: [...lanePriorities] },
         } as TypedQueryFilter<BackgroundJob>);
         logger.debug('Read queued jobs whose priority is not a lane', { found: rows.length });
@@ -384,7 +384,7 @@ export class BackgroundJobsRepository extends UserOwnedBaseRepository<Background
     options?: CreateOptions
   ): Promise<BackgroundJob> {
     const job = await this._create(data, options);
-    logger.debug('Background job created', { jobId: job.id, type: data.type, userId: data.userId });
+    logger.debug('Background job created', { jobId: job.id, type: data.type });
     return job;
   }
 
@@ -571,7 +571,7 @@ export class BackgroundJobsRepository extends UserOwnedBaseRepository<Background
    * included — which made the toolbar's poll expensive enough that it had to
    * be rationed. It is now cheap enough to poll on a heartbeat.
    */
-  async getStats(userId?: string): Promise<QueueStats> {
+  async getStats(): Promise<QueueStats> {
     return this.safeQuery(
       async () => {
         const collection = await this.getCollection();
@@ -582,6 +582,7 @@ export class BackgroundJobsRepository extends UserOwnedBaseRepository<Background
           { key: 'failed', status: 'FAILED' },
           { key: 'dead', status: 'DEAD' },
           { key: 'paused', status: 'PAUSED' },
+          { key: 'held', status: 'HELD' },
         ];
 
         const stats: QueueStats = {
@@ -591,21 +592,19 @@ export class BackgroundJobsRepository extends UserOwnedBaseRepository<Background
           failed: 0,
           dead: 0,
           paused: 0,
+          held: 0,
         };
 
         for (const { key, status } of statuses) {
           const filter: TypedQueryFilter<BackgroundJob> = { status } as TypedQueryFilter<BackgroundJob>;
-          if (userId) {
-            filter.userId = userId;
-          }
           stats[key] = await collection.countDocuments(filter);
         }
 
         return stats;
       },
       'Error getting queue statistics',
-      { userId },
-      { pending: 0, processing: 0, completed: 0, failed: 0, dead: 0, paused: 0 }
+      {},
+      { pending: 0, processing: 0, completed: 0, failed: 0, dead: 0, paused: 0, held: 0 }
     );
   }
 
@@ -618,8 +617,44 @@ export class BackgroundJobsRepository extends UserOwnedBaseRepository<Background
    * JSON and all) out of SQLCipher the way {@link getActiveCountsByType} does,
    * which matters when a mount-point scan has fanned out thousands of
    * `EMBEDDING_GENERATE` jobs.
+   *
+   * A HELD job (waiting for its chat's next turn) is waiting, not working: the
+   * status list leaves it out.
    */
-  async getActiveCountsByKind(userId?: string): Promise<Record<ActivityKind, number>> {
+  async getActiveCountsByKind(): Promise<Record<ActivityKind, number>> {
+    return this.countByKind(
+      { status: { $in: ['PENDING', 'PROCESSING'] } } as TypedQueryFilter<BackgroundJob>,
+      'Error getting active counts by kind',
+    );
+  }
+
+  /**
+   * Get failed job counts grouped by activity kind: jobs whose last attempt
+   * failed and which still have attempts left (status FAILED), as the Tasks
+   * Queue lists them. A DEAD job (out of attempts) is not counted: it is kept
+   * unlisted for the retention window, and nothing more will happen to it. A
+   * HELD job is not counted either. Same shape and cost as
+   * {@link getActiveCountsByKind}: one `COUNT(*)` per kind on the status index.
+   */
+  async getFailedCountsByKind(): Promise<Record<ActivityKind, number>> {
+    const counts = await this.countByKind(
+      {
+        status: 'FAILED',
+        $expr: { $lt: ['$attempts', '$maxAttempts'] },
+      } as TypedQueryFilter<BackgroundJob>,
+      'Error getting failed counts by kind',
+    );
+    if (ACTIVITY_KINDS.some((kind) => counts[kind] > 0)) {
+      logger.debug('Counted failed jobs by kind', { counts });
+    }
+    return counts;
+  }
+
+  /** One `COUNT(*)` per activity kind over the rows `statusFilter` admits. */
+  private async countByKind(
+    statusFilter: TypedQueryFilter<BackgroundJob>,
+    errorMessage: string,
+  ): Promise<Record<ActivityKind, number>> {
     return this.safeQuery(
       async () => {
         const collection = await this.getCollection();
@@ -631,23 +666,14 @@ export class BackgroundJobsRepository extends UserOwnedBaseRepository<Background
           );
           if (types.length === 0) continue;
 
-          // A job held for its chat's next turn is waiting, not working.
-          const filter: TypedQueryFilter<BackgroundJob> = {
-            status: { $in: ['PENDING', 'PROCESSING'] },
-            type: { $in: types },
-            scheduledAt: { $lt: HELD_UNTIL_NEXT_TURN },
-          } as TypedQueryFilter<BackgroundJob>;
-          if (userId) {
-            filter.userId = userId;
-          }
-
+          const filter = { ...statusFilter, type: { $in: types } } as TypedQueryFilter<BackgroundJob>;
           counts[kind] = await collection.countDocuments(filter);
         }
 
         return counts;
       },
-      'Error getting active counts by kind',
-      { userId },
+      errorMessage,
+      {},
       emptyActivityCounts()
     );
   }
@@ -655,17 +681,14 @@ export class BackgroundJobsRepository extends UserOwnedBaseRepository<Background
   /**
    * Get active (PENDING + PROCESSING) job counts grouped by job type
    */
-  async getActiveCountsByType(userId?: string): Promise<Record<string, number>> {
+  async getActiveCountsByType(): Promise<Record<string, number>> {
     return this.safeQuery(
       async () => {
-        // A job held for its chat's next turn is waiting, not working.
+        // A HELD job (waiting for its chat's next turn) is waiting, not
+        // working: the status list leaves it out.
         const filter: TypedQueryFilter<BackgroundJob> = {
           status: { $in: ['PENDING', 'PROCESSING'] },
-          scheduledAt: { $lt: HELD_UNTIL_NEXT_TURN },
         } as TypedQueryFilter<BackgroundJob>;
-        if (userId) {
-          filter.userId = userId;
-        }
 
         const jobs = await this.findByFilter(filter);
         const counts: Record<string, number> = {};
@@ -677,7 +700,7 @@ export class BackgroundJobsRepository extends UserOwnedBaseRepository<Background
         return counts;
       },
       'Error getting active counts by type',
-      { userId },
+      {},
       {}
     );
   }
@@ -686,7 +709,7 @@ export class BackgroundJobsRepository extends UserOwnedBaseRepository<Background
    * Reap finished jobs on per-status retention windows, keyed off
    * `completedAt`. COMPLETED jobs are reaped after the shorter window; DEAD
    * (retry-exhausted) jobs after the longer one. PENDING, PROCESSING, FAILED,
-   * and PAUSED are deliberately left alone — FAILED in particular is the
+   * PAUSED and HELD are deliberately left alone — FAILED in particular is the
    * transient between-retries state and must not be reaped on a timer.
    *
    * @returns counts of rows deleted in each bucket.
@@ -721,7 +744,8 @@ export class BackgroundJobsRepository extends UserOwnedBaseRepository<Background
   }
 
   /**
-   * Cancel a pending job
+   * Cancel a job that has not started: PENDING, FAILED, or HELD for its
+   * chat's next turn. It becomes DEAD, stamped finished.
    */
   async cancel(id: string): Promise<boolean> {
     return this.safeQuery(
@@ -729,7 +753,7 @@ export class BackgroundJobsRepository extends UserOwnedBaseRepository<Background
         const collection = await this.getCollection();
         const now = this.getCurrentTimestamp();
         const result = await collection.updateOne(
-          { id, status: { $in: ['PENDING', 'FAILED'] } },
+          { id, status: { $in: ['PENDING', 'FAILED', 'HELD'] } },
           {
             $set: {
               status: 'DEAD',
@@ -749,6 +773,33 @@ export class BackgroundJobsRepository extends UserOwnedBaseRepository<Background
         return true;
       },
       'Error cancelling background job',
+      { jobId: id },
+      false
+    );
+  }
+
+  /**
+   * Release a job held for its chat's next turn: HELD becomes PENDING,
+   * scheduled now, so the claimer takes it. A compare-and-set on HELD, so a
+   * job cancelled (or already released) since the caller read it is left as
+   * it is. Returns whether the row changed; in the job child the write is
+   * buffered and the return is `undefined`, so a caller reports from its
+   * own read.
+   */
+  async markReleasedFromHold(id: string): Promise<boolean> {
+    return this.safeQuery(
+      async () => {
+        const collection = await this.getCollection();
+        const now = this.getCurrentTimestamp();
+        const result = await collection.updateOne(
+          { id, status: 'HELD' } as TypedQueryFilter<BackgroundJob>,
+          { $set: { status: 'PENDING', scheduledAt: now, updatedAt: now } }
+        );
+        const released = result.modifiedCount > 0;
+        logger.debug(released ? 'Released a held job' : 'Held job not found or no longer held', { jobId: id });
+        return released;
+      },
+      'Error releasing a held background job',
       { jobId: id },
       false
     );

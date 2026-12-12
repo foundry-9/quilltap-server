@@ -23,7 +23,7 @@ Each export contains exactly one kind of thing. The list in the dialog is:
 - **Files & Folders**: the general file library, with the files themselves.
 - **Provider Models**: the catalogue of models. This is useful only for an instance that cannot reach the provider to fetch it, since Quilltap rebuilds it whenever you refresh models.
 - **Plugin Settings**: any setting a plugin marks as a password is left out.
-- **Instance Settings**: your overall setup, for moving to another instance.
+- **Instance Settings**: your instance-wide settings, for moving your setup to another instance. See "Which settings an Instance Settings export carries" below.
 
 ## How to export
 
@@ -70,11 +70,68 @@ The conflict strategy decides what happens when an item in the file matches one 
 - **Overwrite existing entities.** The imported version replaces yours. Use it to update something with a newer copy. The item keeps its identity, so chats, memories, projects and groups that refer to it still find it. A profile keeps the API key it already had. Built-in roleplay templates are never overwritten, and a file's copy of one is passed over.
 - **Import as duplicates.** Quilltap creates a copy even if the item exists. Names get " (imported)" added, for example a character "Alice" becomes "Alice (imported)", and a chat gets the same suffix after its title. The copy is complete, and references inside the import are updated to point at the copies.
 
+## Imported profiles and your defaults
+
+An import never changes which connection, image or embedding profile is your default. A profile that was the default where it was exported arrives here as an ordinary profile. If you overwrite one of your profiles with an imported copy, it keeps whether it was your default. To make an imported profile the default, edit it in **Settings** and tick the default box (**Set as default connection profile**, **Set as default image profile** or **Set as default embedding profile**).
+
+Profile names are unique within each kind (connection, image and embedding), ignoring capital letters and extra spaces. If an imported profile has a name already used by a profile of the same kind here, Quilltap adds a number, for example "Flux (2)". With **Duplicate**, the copy is named with "(imported)" at the end, and gets a number too if that name is taken.
+
+If an earlier version of Quilltap left you with two default profiles of the same kind after an import, the upgrade fixes it. It keeps the profile Quilltap was already using as the default and turns the default off on the others.
+
 ## Document stores and settings on import
 
 - **Document stores from folders arrive disabled.** A store that points at a folder on the exporting computer (a filesystem or Obsidian store) is imported switched off. The preview shows the folder path. Check that the folder is one you recognize, then enable the store in the Scriptorium. Overwriting never changes an existing store's folder or type.
-- **Instance settings overwrite on purpose.** That is the point of "move my setup". A few keys never travel, because they describe things that exist only on the original instance, such as the pointers to its own document stores and its version records.
+- **Plugin settings never switch a plugin on.** Imported plugin settings are merged into what the plugin already has here. If the file has a plugin switched off, the import switches it off here too, but it never switches a plugin on.
+- **A tool plugin whose settings change is switched off.** A tool plugin gives models a tool they can call, such as the curl tool or the MCP connector. When an import changes the settings of a tool plugin, or of a plugin that is not installed here, Quilltap switches that plugin off. The **Warnings** on the **Import Complete** screen name it: its settings were imported and it is switched off. Open **Settings**, then the **Plugins** card, check the plugin's **Settings**, and switch it on when you are happy with them. If the import leaves a tool plugin's settings exactly as they were, the plugin is not switched off. See [Plugins](plugins.md).
+- **Instance settings overwrite on purpose.** That is the point of "move my setup". The settings in the file replace the same settings here, whatever conflict strategy you choose. See the next two sections for which settings are in the file and how their profile choices are matched.
 - **Files are re-filed.** File contents come across in full but receive new storage locations here. Attachments that refer to characters or chats not present on this instance are unhooked, and the warnings say how many.
+- **Pictures in older exports are re-pointed.** An export made before Quilltap 4.17 refers to pictures and attachments by an older kind of file id. When a file the export carries is imported, every portrait, chat attachment, story background and wardrobe picture in the same import that used it is updated to the imported copy. A character portrait that names a file the export does not carry, and that does not exist on this instance, is cleared, and the warnings name it.
+
+## Which settings an Instance Settings export carries
+
+An Instance Settings export carries every instance-wide setting you can change on the Settings page, as long as it has been saved at least once on this instance. That includes:
+
+- In **Connections**: **Cheap LLM Settings** and **Parallel Calls in Chats**.
+- In **Composer & Display**: **Composition Mode**, **Composer**, **Slash Commands**, **Document References**, the **Text Replacement** on/off switch, **Smart Typography**, **Auto-Scroll**, **Token Display**, **Time Zone** and **Thinking / Reasoning**.
+- In **Context & Memory**: **Context Compression**, **Memory Cascade**, **Data Retention**, **The Log**, **Extraction Grain**, **Recall Relevance** and **Maintenance**, including the memory extraction limits and the consolidation settings.
+- In **Characters & Prompts**: the default template picked on the **Roleplay Templates** card, **Aurora's Core Whisper**, **Taboo** and **Character Generation**.
+- In **Images**: **Story Backgrounds**, **Wardrobe Images** and **Image Description**.
+- In **Games & Tools**: **Automation**, **Custom Tools**, **Agent Mode**, **Answer Confirmation**, **Brahma Console**, **Web Search Provider** and **Autonomous Rooms**.
+- In **Moderation**: every Concierge setting (the Concierge is the feature that can retry a refused reply on a different model).
+- In **Appearance**: your theme choice, **Dynamic Backgrounds**, **Avatar Settings**, **Calliope**, and the colors and emoji of your tags.
+- In **Security**: **Auto-Lock**.
+- In **Data & Maintenance**: **LLM Logging**, and how many background tasks run at once, set on the **Tasks Queue** card.
+
+It does not carry things that are stored as their own items rather than as settings: profiles, API keys, providers, plugins, roleplay and prompt templates, tags themselves, text replacement rules, and the aesthetics and general state kept in the Quilltap General document store. Export those with their own export types. It also never carries the links to this instance's own document stores, its version and timing records, or the one-time upgrade markers Quilltap uses to remember work it has already done.
+
+## How profile and template choices are matched on import
+
+Some settings point at another item: the Concierge's uncensored profiles, the cheap LLM profile, the story background and wardrobe image profiles, the image description profile, the Brahma Console and Calliope engines, the default roleplay template, the colors of your tags, and per-character memory limits. Each profile or template has a different internal ID on every Quilltap, so the export also records the name of each item a setting points at.
+
+When you import the file, Quilltap looks for an item of the same kind with the same name on this instance. Names match regardless of capital letters and extra spaces at the ends.
+
+- If it finds one, the setting points at that item.
+- If it does not, that one choice is left at its default (usually "none" or automatic), and the **Warnings** on the **Import Complete** screen name the setting and the missing item. The rest of the setting still imports.
+- The built-in roleplay templates are the same on every instance, so a default built-in template always carries over.
+- Tag colors carry over for tags with the same name here. Colors for tags that are missing are left out.
+- A per-character memory limit carries over only if that exact character is on this instance. A character imported from a file usually gets a new identity, so set its limit again after importing.
+- The import preview marks each setting that will lose a choice this way, before anything is written.
+
+A file made by a Quilltap older than 4.17 has no names in it. For those files, a choice is kept if the same item already exists here with the same internal ID (for example, on a copy restored from a backup) and is left at its default otherwise.
+
+A setting whose value this version of Quilltap does not accept is skipped and named in the warnings. An older file may also hold the one-time upgrade markers and other internal records. Those are skipped, are not listed in the preview, and are counted as skipped.
+
+### The order for setting up a second instance
+
+1. Export **Connection Profiles**, **Image Profiles**, **Roleplay Templates** and **Tags**, and import them on the new instance first.
+2. Enter your API keys again on the new instance.
+3. Export **Instance Settings** and import it last, so every profile, template and tag it points at is already there.
+
+If you imported the settings first, import the same Instance Settings file again after the profiles. It is safe to import it more than once.
+
+### Opening an Instance Settings file in an older Quilltap
+
+A Quilltap older than 4.17 imports the settings it knows, but it does not match profiles by name, and it does not use the settings that came from the old chat settings, such as your theme, time zone and Concierge choices, until that instance is upgraded. Upgrade the receiving instance before importing.
 
 ## Relationships
 
@@ -127,6 +184,9 @@ This is expected for a short while. Each memory is re-indexed against your embed
 **I ended up with duplicates.**
 **Import as duplicates** always makes copies. Use **Skip existing entities** or **Overwrite existing entities** to avoid them, and delete the extras by hand.
 
+**A tool plugin is switched off after an import.**
+The import changed the plugin's settings, so Quilltap switched it off until you check them. The warning on the **Import Complete** screen names the plugin. Open the **Plugins** card in **Settings**, review the plugin's **Settings**, and switch it on.
+
 **An imported document store does nothing.**
 Stores that point at folders arrive disabled. Enable them in the Scriptorium after checking the path.
 
@@ -134,7 +194,7 @@ Stores that point at folders arrive disabled. Enable them in the Scriptorium aft
 
 - **Moving everything, or protecting against disaster:** use Backup & Restore.
 - **Sharing one character or a few chats:** use Export Data.
-- **Setting up a second Quilltap with the same configuration:** export Connection Profiles, Image Profiles, Embedding Profiles, Plugin Settings and Instance Settings, import them there, and enter API keys again.
+- **Setting up a second Quilltap with the same configuration:** export Connection Profiles, Image Profiles, Embedding Profiles, Roleplay Templates, Tags and Plugin Settings, import them there, enter API keys again, and import Instance Settings last (see "The order for setting up a second instance" above).
 - **Collaborating:** share exports and import with **Skip existing entities** so you do not overwrite each other's work.
 
 ## In-Chat Navigation
@@ -149,5 +209,5 @@ Characters with help tools enabled can navigate directly to this page:
 - [Deleting Your Data](system-delete-data.md) — export what you want to keep first
 - [Importing and Exporting Characters](character-import-export.md) — character-specific formats, including SillyTavern
 - [Managing Tasks](system-tasks-queue.md) — watch re-indexing after an import
-- [The Scriptorium](scriptorium.md) — enable imported document stores
+- [The Scriptorium](mount-points.md) — enable imported document stores
 - [System Tools](system-tools.md) — overview of the maintenance tools

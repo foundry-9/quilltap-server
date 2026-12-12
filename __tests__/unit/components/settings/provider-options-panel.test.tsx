@@ -7,7 +7,7 @@ import { describe, it, expect, jest } from '@jest/globals'
 import { render, screen, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import React from 'react'
-import type { ProviderOptionsSchema } from '@quilltap/plugin-types'
+import type { ProviderOptionsSchema } from '@quilltap/plugin-sdk'
 import { ProviderOptionsPanel } from '@/components/settings/connection-profiles/ProviderOptionsPanel'
 
 const SCHEMA: ProviderOptionsSchema = {

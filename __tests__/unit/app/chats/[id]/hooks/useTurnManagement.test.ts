@@ -12,7 +12,7 @@
 import { renderHook, act } from '@testing-library/react'
 import type { TurnState } from '@/lib/chat/turn-manager'
 import type { ChatParticipantBase, Character } from '@/lib/schemas/types'
-import type { ParticipantData } from '@/components/chat/ParticipantCard'
+import type { ParticipantData } from '@/lib/chat/turn-manager/types'
 
 
 jest.mock('@/lib/toast', () => ({
@@ -616,9 +616,18 @@ describe('useTurnManagement', () => {
       })
 
       expect(mockShowErrorToast).toHaveBeenCalledWith(
-        'Failed to determine next speaker. Please try again.'
+        'Failed to determine next speaker. Please try again.',
+        { action: { label: 'Retry', onClick: expect.any(Function) } }
       )
       expect(triggerContinueMode).not.toHaveBeenCalled()
+
+      // Retry asks the server again.
+      const calls = mockFetch.mock.calls.length
+      const options = mockShowErrorToast.mock.calls[0][1] as { action: { onClick: () => void } }
+      await act(async () => {
+        options.action.onClick()
+      })
+      expect(mockFetch.mock.calls.length).toBe(calls + 1)
     })
 
     it('should say the floor is yours when next speaker is the user participant', async () => {
@@ -776,7 +785,10 @@ describe('useTurnManagement', () => {
         await result.current.handleSkipUserTurn('p3')
       })
 
-      expect(mockShowErrorToast).toHaveBeenCalledWith('Failed to skip turn. Please try again.')
+      expect(mockShowErrorToast).toHaveBeenCalledWith(
+        'Failed to skip turn. Please try again.',
+        { action: { label: 'Retry', onClick: expect.any(Function) } },
+      )
       expect(triggerContinueMode).not.toHaveBeenCalled()
     })
   })

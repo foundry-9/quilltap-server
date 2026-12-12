@@ -2,7 +2,7 @@
 
 **Status:** Phase 1 (the `<Icon>` system), the Phase 2 sidebar pilot, **and the Phase 2b app-wide sweep are all complete.** Every icon-bearing component file has been migrated to `<Icon>`; the only inline `<svg>` left in `components/` are the genuine non-icon graphics catalogued in §4. The canonical name list below (signed off 2026-06-09, plus the 14 names the sweep surfaced — see §2.1) is the permanent public contract that `.qtap-theme` bundles target. Renaming an icon after themes ship overrides for it is a breaking change; add freely, rename with care.
 
-Source of truth for the *implemented* set: [`components/ui/icons/icon-registry.ts`](../../components/ui/icons/icon-registry.ts) (**91 icons**). Adding/renaming an icon = edit that file, drop the default SVG in `public/images/icons/`, and run `npm run generate:icon-css`.
+Source of truth for the *implemented* set: [`lib/icons/registry.ts`](../../lib/icons/registry.ts) (**91 icons**). Adding/renaming an icon = edit that file, drop the default SVG in `public/images/icons/`, and run `npm run generate:icon-css`.
 
 ---
 
@@ -16,7 +16,7 @@ Source of truth for the *implemented* set: [`components/ui/icons/icon-registry.t
 
 ## 2. Canonical icon-name list (the contract)
 
-`✓` = implemented in the registry at Phase 1. `NEW` = was proposed here and has **since been implemented** during the Phase 2b sweep — every name in the tables below now exists in `icon-registry.ts` (plus the §2.1 additions). Names lean toward **function** a theme author would recognize. Several pairs intentionally **share a default glyph** but stay distinct names so a theme can diverge them later (noted).
+`✓` = implemented in the registry at Phase 1. `NEW` = was proposed here and has **since been implemented** during the Phase 2b sweep — every name in the tables below now exists in `lib/icons/registry.ts` (plus the §2.1 additions). Names lean toward **function** a theme author would recognize. Several pairs intentionally **share a default glyph** but stay distinct names so a theme can diverge them later (noted).
 
 ### General UI & actions
 | Name | Status | Glyph | Consolidates (examples) |
@@ -152,7 +152,7 @@ The post-sweep audit (`grep -rn '<svg' components/`) returns **only** these cate
 
 - **Loading spinners** (`animate-spin`, the `M4 12a8 8 0 018-8V0…` arc) — the bulk of what remains, across dialogs/cards/steps, incl. the shared `components/tools/import-export/components/LoadingSpinner.tsx`. (Consolidating these into one shared spinner is a possible future cleanup, out of scope here.)
 - **Charts / bar graphs** — `components/tools/capabilities-report-card.tsx` (document-with-bars data-viz, 2 svgs).
-- **Provider badges** — `components/image-profiles/ProviderIcon.tsx` (plugin-supplied dynamic SVGs + abbreviation badges, 3 svgs).
+- **Provider badges** — `components/providers/ProviderIcon.tsx` (plugin-supplied dynamic SVGs from the provider catalogue, and the abbreviation tile for a plugin without an icon, 2 svgs). A provider mark is the plugin's artwork, not a registry glyph, so it does not go through `<Icon>`.
 - **Pending-state rings** — `components/characters/ai-wizard/steps/GenerationStep.tsx` plain `<circle r="10">` field-status bullets (paired with the spinner = in-progress and `check-circle` = done).
 - **Chat-bubble tails** — `components/help-chat/HelpChatMessageList.tsx` (3 small triangle tails; bespoke geometric artwork).
 - **Drop-zone illustration** — `components/tools/import-export/steps/ImportFileStep.tsx` (two-way transfer-arrow drop-zone art).

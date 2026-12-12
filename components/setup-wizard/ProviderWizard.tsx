@@ -11,11 +11,15 @@ import { ModelSelectionStep } from './steps/ModelSelectionStep'
 import { EmbeddingProviderStep } from './steps/EmbeddingProviderStep'
 import { ImageProviderStep } from './steps/ImageProviderStep'
 import { TestConfirmStep } from './steps/TestConfirmStep'
+import type { FirstRunStepNumber } from './FirstRunStep'
+import { pickProfile } from '@/lib/profiles/pick'
 
 interface ProviderWizardProps {
   mode: 'setup' | 'settings'
   onComplete: () => void
   onCancel?: () => void
+  /** First run's step line ("Step 3 of 3"); only the `/setup/providers` page passes it. */
+  firstRunStep?: FirstRunStepNumber
 }
 
 const STEP_TITLES: Record<string, { title: string; subtitle: string }> = {
@@ -55,7 +59,7 @@ const STEP_TITLES: Record<string, { title: string; subtitle: string }> = {
  * Multi-provider AI stack setup wizard.
  * Guides users through configuring API keys, selecting models, and creating profiles.
  */
-export function ProviderWizard({ mode, onComplete, onCancel }: ProviderWizardProps) {
+export function ProviderWizard({ mode, onComplete, onCancel, firstRunStep }: ProviderWizardProps) {
   const {
     state,
     dispatch,
@@ -97,7 +101,7 @@ export function ProviderWizard({ mode, onComplete, onCancel }: ProviderWizardPro
         }
 
         // Pre-populate chat config from default connection profile
-        const defaultProfile = config.connectionProfiles.find((p) => p.isDefault)
+        const defaultProfile = pickProfile(config.connectionProfiles, { lastResort: 'none' })
         const chatConfig = defaultProfile
           ? { provider: defaultProfile.provider, model: defaultProfile.modelName }
           : { provider: '', model: '' }
@@ -109,13 +113,13 @@ export function ProviderWizard({ mode, onComplete, onCancel }: ProviderWizardPro
           : { strategy: config.chatSettings?.cheapLLMSettings?.strategy as 'PROVIDER_CHEAPEST' || 'PROVIDER_CHEAPEST' as const }
 
         // Pre-populate embedding config
-        const defaultEmb = config.embeddingProfiles.find((p) => p.isDefault) || config.embeddingProfiles[0]
+        const defaultEmb = pickProfile(config.embeddingProfiles, { lastResort: 'first' })
         const embeddingConfig = defaultEmb
           ? { provider: defaultEmb.provider, model: defaultEmb.modelName, dimensions: defaultEmb.dimensions || undefined }
           : null
 
         // Pre-populate image config
-        const defaultImg = config.imageProfiles.find((p) => p.isDefault) || config.imageProfiles[0]
+        const defaultImg = pickProfile(config.imageProfiles, { lastResort: 'first' })
         const imageConfig = defaultImg
           ? { provider: defaultImg.provider, model: defaultImg.modelName }
           : null
@@ -204,6 +208,7 @@ export function ProviderWizard({ mode, onComplete, onCancel }: ProviderWizardPro
   return (
     <WizardLayout
       currentStep={state.currentStep}
+      firstRunStep={firstRunStep}
       title={stepInfo.title}
       subtitle={stepInfo.subtitle}
       footer={

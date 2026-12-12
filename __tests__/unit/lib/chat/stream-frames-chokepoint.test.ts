@@ -11,6 +11,7 @@
 
 import fs from 'fs'
 import path from 'path'
+import { readSourceFiles } from '../../../helpers/source-tree'
 
 const ROOT = process.cwd()
 const SCAN_DIRS = [
@@ -32,52 +33,35 @@ const SCAN_FILES = ['lib/api/agent-run-stream.ts']
 /** Where the retired untagged-bag dialect must not come back. */
 const LEGACY_SCAN_DIRS = ['lib', 'app', 'components']
 const LEGACY_FORBIDDEN = [/\blegacyFrameEncoder\b/, /\btoLegacyBag\b/]
-const EXTENSIONS = new Set(['.ts', '.tsx'])
 
 const FORBIDDEN = [/data: \$\{/, /\btagSseChunk\b/, /\btaggingController\b/]
 
-function walk(dir: string, out: string[]): void {
-  let entries: fs.Dirent[]
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true })
-  } catch {
-    return
-  }
-  for (const entry of entries) {
-    if (entry.name === 'node_modules' || entry.name === '__tests__' || entry.name.startsWith('.')) continue
-    const full = path.join(dir, entry.name)
-    if (entry.isDirectory()) walk(full, out)
-    else if (EXTENSIONS.has(path.extname(entry.name))) out.push(full)
-  }
-}
+// Colocated tests are scanned too, as they always were; only `__tests__` folders are skipped.
+const scan = (roots: string[]) =>
+  readSourceFiles({ roots, includeTests: true, exclude: [/(^|\/)__tests__\//] })
 
 describe('Salon stream-frame chokepoint', () => {
   it('no file on the turn path or the agent surfaces builds an SSE frame except stream-frames.ts', () => {
-    const files: string[] = []
-    for (const dir of SCAN_DIRS) walk(path.join(ROOT, dir), files)
-    for (const file of SCAN_FILES) files.push(path.join(ROOT, file))
+    const files = scan([...SCAN_DIRS, ...SCAN_FILES])
     expect(files.length).toBeGreaterThan(30)
 
     const offenders: string[] = []
-    for (const file of files) {
-      const text = fs.readFileSync(file, 'utf8')
+    for (const { rel, text } of files) {
       for (const pattern of FORBIDDEN) {
-        if (pattern.test(text)) offenders.push(`${path.relative(ROOT, file)}: ${pattern}`)
+        if (pattern.test(text)) offenders.push(`${rel}: ${pattern}`)
       }
     }
     expect(offenders).toEqual([])
   })
 
   it('nothing in lib/, app/ or components/ speaks the untagged-bag dialect', () => {
-    const files: string[] = []
-    for (const dir of LEGACY_SCAN_DIRS) walk(path.join(ROOT, dir), files)
+    const files = scan(LEGACY_SCAN_DIRS)
     expect(files.length).toBeGreaterThan(500)
 
     const offenders: string[] = []
-    for (const file of files) {
-      const text = fs.readFileSync(file, 'utf8')
+    for (const { rel, text } of files) {
       for (const pattern of LEGACY_FORBIDDEN) {
-        if (pattern.test(text)) offenders.push(`${path.relative(ROOT, file)}: ${pattern}`)
+        if (pattern.test(text)) offenders.push(`${rel}: ${pattern}`)
       }
     }
     expect(offenders).toEqual([])

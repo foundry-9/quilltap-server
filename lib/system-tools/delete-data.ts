@@ -12,6 +12,7 @@ import type { RequestContext } from '@/lib/api/middleware';
 import { serverError, successResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import { deleteAllUserData, previewDeleteAllUserData } from '@/lib/backup/restore-service';
+import { toError } from '@/lib/error-utils';
 
 const DELETE_CONFIRMATION = 'DELETE_ALL_MY_DATA';
 
@@ -44,7 +45,7 @@ export async function handleDeleteData(req: NextRequest, context: RequestContext
       keepArchivedCharacterBundles,
     });
 
-    const summary = await deleteAllUserData(user.id, { keepArchivedCharacterBundles });
+    const summary = await deleteAllUserData({ keepArchivedCharacterBundles });
 
     logger.info('[System Tools v1] Complete data deletion finished', { userId: user.id, summary });
 
@@ -54,7 +55,7 @@ export async function handleDeleteData(req: NextRequest, context: RequestContext
     logger.error(
       '[System Tools v1] Delete all data failed',
       { userId: user.id },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError('Failed to delete data');
   }
@@ -66,7 +67,7 @@ export async function handleDeleteDataPreview(_req: NextRequest, context: Reques
   try {
     logger.debug('[System Tools v1] Generating delete preview', { userId: user.id });
 
-    const summary = await previewDeleteAllUserData(user.id);
+    const summary = await previewDeleteAllUserData();
 
     logger.info('[System Tools v1] Delete preview generated', { userId: user.id, summary });
 
@@ -75,7 +76,7 @@ export async function handleDeleteDataPreview(_req: NextRequest, context: Reques
     logger.error(
       '[System Tools v1] Preview delete failed',
       { userId: user.id },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError('Failed to preview data deletion');
   }

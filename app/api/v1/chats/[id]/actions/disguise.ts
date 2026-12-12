@@ -10,11 +10,10 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { z } from 'zod';
 import { logger } from '@/lib/logger';
-import { badRequest, notFound, serverError } from '@/lib/api/responses';
+import { badRequest, errorResponse, notFound, serverError } from '@/lib/api/responses';
 import type { RequestContext } from '@/lib/api/middleware';
-import { DisguiseRefSchema } from '@/lib/schemas/disguise.types';
+import { disguiseActionSchema } from '@/lib/api/contract/schemas/chats';
 import {
   changeDisguise,
   putOnDisguise,
@@ -23,22 +22,8 @@ import {
   takeOffDisguise,
   WearRefusal,
 } from '@/lib/disguises/wear';
-import { resolveCharacterAvatar } from '@/lib/photos/resolve-character-avatar';
-
-const AnnounceSchema = z.enum(['swap', 'reveal', 'none']);
-const KnownToSchema = z.union([z.literal('everyone'), z.array(z.string().min(1)).max(100)]);
-
-export const disguiseActionSchema = z
-  .object({
-    participantId: z.string().min(1),
-    op: z.enum(['put-on', 'take-off', 'change', 'refresh', 'set-audience']),
-    disguise: DisguiseRefSchema.optional(),
-    announce: AnnounceSchema.optional(),
-    knownTo: KnownToSchema.optional(),
-    dress: z.boolean().optional(),
-    changeBack: z.boolean().optional(),
-  })
-  .strict();
+import { resolveStoredFileImage } from '@/lib/files/stored-file-ref';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 /** POST ?action=disguise */
 export async function handleDisguise(
@@ -76,9 +61,9 @@ export async function handleDisguise(
   } catch (error) {
     if (error instanceof WearRefusal) {
       logger.info('[Chats v1] Disguise refused', { chatId, op: body.op, code: error.code, context: 'disguises' });
-      return NextResponse.json({ error: error.message, code: error.code, details: error.details }, { status: error.status });
+      return errorResponse(error.message, error.status, { code: error.code, details: error.details });
     }
-    logger.error('[Chats v1] Disguise action failed', { chatId, op: body.op }, error instanceof Error ? error : undefined);
+    logger.error('[Chats v1] Disguise action failed', { chatId, op: body.op }, toError(error));
     return serverError('The change of face could not be made');
   }
 }
@@ -97,12 +82,12 @@ export async function handleGetDisguiseLedger(
       const id = row.snapshot?.portraitImageId;
       if (!id || id in portraitUrls) continue;
       try {
-        portraitUrls[id] = (await resolveCharacterAvatar(id, repos))?.url ?? null;
+        portraitUrls[id] = (await resolveStoredFileImage(id, repos))?.url ?? null;
       } catch (error) {
         logger.debug('[Chats v1] A disguise portrait could not be resolved; it shows the mask', {
           chatId,
           imageId: id,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
           context: 'disguises',
         });
         portraitUrls[id] = null;
@@ -111,7 +96,7 @@ export async function handleGetDisguiseLedger(
     logger.debug('[Chats v1] Disguise ledger read', { chatId, rows: rows.length, context: 'disguises' });
     return NextResponse.json({ data: { rows, portraitUrls } });
   } catch (error) {
-    logger.error('[Chats v1] Error loading the disguise ledger', { chatId }, error instanceof Error ? error : undefined);
+    logger.error('[Chats v1] Error loading the disguise ledger', { chatId }, toError(error));
     return serverError('Failed to load the disguise ledger');
   }
 }

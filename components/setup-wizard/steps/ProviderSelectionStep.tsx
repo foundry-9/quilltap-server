@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react'
 import { Icon } from '@/components/ui/icon'
 import { providersWithCapability, type WizardState, type WizardAction, type ProviderInfo } from '../useProviderWizardState'
 import { fetchProviders } from '../wizard-api'
+import { ProviderTile } from '../ProviderTile'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface ProviderSelectionStepProps {
   state: WizardState
@@ -35,7 +37,7 @@ export function ProviderSelectionStep({ state, dispatch }: ProviderSelectionStep
       })
       .catch((err) => {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Failed to load providers')
+          setError(getErrorMessage(err, 'Failed to load providers'))
           setLoading(false)
         }
       })
@@ -84,7 +86,7 @@ export function ProviderSelectionStep({ state, dispatch }: ProviderSelectionStep
                 dispatch({ type: 'SET_AVAILABLE_PROVIDERS', providers })
               })
               .catch((err) => {
-                setError(err instanceof Error ? err.message : 'Failed to load providers')
+                setError(getErrorMessage(err, 'Failed to load providers'))
               })
               .finally(() => setLoading(false))
           }}
@@ -123,11 +125,7 @@ export function ProviderSelectionStep({ state, dispatch }: ProviderSelectionStep
               }`}
             >
               <div className="flex items-start gap-3">
-                <span
-                  className={`qt-badge-provider-${provider.id.toLowerCase()} inline-flex items-center justify-center w-10 h-10 rounded-lg text-sm font-bold shrink-0`}
-                >
-                  {provider.abbreviation}
-                </span>
+                <ProviderTile provider={provider} size="large" />
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="font-semibold">{provider.displayName}</span>

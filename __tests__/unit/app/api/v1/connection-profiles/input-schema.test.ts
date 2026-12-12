@@ -47,7 +47,7 @@ beforeEach(() => {
   jest.mocked(getRepositories).mockReturnValue(mockRepos)
   jest.mocked(getRepositoriesSafe).mockResolvedValue(mockRepos)
   setupAuthMocks(jest.mocked(getServerSession) as jest.Mock, mockRepos)
-  mockRepos.connections.findByUserId = jest.fn(async () => [existing])
+  mockRepos.connections.findAll = jest.fn(async () => [existing])
   mockRepos.connections.findById.mockImplementation(async (id: string) => {
     if (id === PROFILE_ID) return existing
     if (id === OTHER_ID) return { id, userId: USER, transport: 'api' }

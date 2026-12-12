@@ -56,9 +56,6 @@ const mockRepos = {
   projectDocMountLinks: {
     findByProjectId: jest.fn(),
   },
-  chatSettings: {
-    findByUserId: jest.fn(),
-  },
 }
 
 // The shared reach walk reads group and project rows raw; answer those reads
@@ -79,6 +76,11 @@ jest.mock('@/lib/database/backends/sqlite/mount-index-client', () => ({
   isMountIndexDegraded: jest.fn(() => false),
 }))
 
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}))
+
 jest.mock('@/lib/wardrobe/pool', () => ({
   loadWearablePool: jest.fn(),
 }))
@@ -96,6 +98,7 @@ import {
   executeSelfInventoryTool,
   formatSelfInventoryResults,
 } from '@/lib/tools/handlers/self-inventory-handler'
+import { getInstanceSettings } from '@/lib/instance-settings'
 import { loadWearablePool } from '@/lib/wardrobe/pool'
 import { loadInventoryContext } from '@/lib/inventory/context'
 import { resolveCustomToolRoster } from '@/lib/pascal/custom-tools'
@@ -578,7 +581,7 @@ describe('self-inventory holdings section', () => {
       metadata: { rank: 'captain' },
     })
     mockRepos.chats.findById.mockResolvedValue({ id: 'chat-1', projectId: 'proj-1', participants: [] })
-    mockRepos.chatSettings.findByUserId.mockResolvedValue({ customTools: true })
+    jest.mocked(getInstanceSettings).mockResolvedValue({ customTools: true } as never)
     mockLoadWearablePool.mockResolvedValue({
       wearable: () => [
         { id: 'w1', origin: { scope: 'character' } },
@@ -661,7 +664,7 @@ describe('self-inventory holdings section', () => {
   })
 
   it('custom tools switched off reports unavailable without resolving a roster', async () => {
-    mockRepos.chatSettings.findByUserId.mockResolvedValue({ customTools: false })
+    jest.mocked(getInstanceSettings).mockResolvedValue({ customTools: false } as never)
     const output = await executeSelfInventoryTool({ sections: ['holdings.customTools'] }, baseContext)
     expect(output.holdings?.customTools).toEqual(expect.objectContaining({ available: false }))
     expect(mockResolveRoster).not.toHaveBeenCalled()

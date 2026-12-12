@@ -9,17 +9,22 @@
  * size are controlled via the top-level image_config parameter.
  *
  * Model discovery uses the OpenRouter models API, checking each model's
- * output_modalities for "image" support.
+ * architecture.output_modalities for "image" support.
  */
 
-import { OpenRouter } from '@openrouter/sdk';
 import type {
   ImageProvider,
   ImageGenParams,
   ImageGenResponse,
-} from './types';
-import { createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
-import { ModerationRejectionError } from '@quilltap/plugin-types';
+} from '@quilltap/plugin-sdk';
+import {
+  callSignal,
+  createPluginLogger,
+  downloadImage,
+  ModerationRejectionError,
+  toModerationRejection,
+} from '@quilltap/plugin-sdk/runtime';
+import { OPENROUTER_API_BASE, listOpenRouterModels, openRouterHeaders } from './openrouter-api';
 
 const logger = createPluginLogger('qtap-plugin-openrouter');
 
@@ -46,6 +51,24 @@ const REFUSAL_PATTERNS = [
 export function isOpenRouterRefusalBody(body: string): boolean {
   const lowered = body.toLowerCase();
   return REFUSAL_PATTERNS.some((p) => lowered.includes(p));
+}
+
+/**
+ * The error for a non-2xx answer: a `ModerationRejectionError` when its body
+ * states a content refusal, else a plain error with the same message.
+ */
+function httpError(status: number, body: string): Error {
+  const message = `OpenRouter API error: ${status} - ${body}`;
+  const rejection = toModerationRejection(
+    { message, status },
+    {
+      pluginName: 'qtap-plugin-openrouter',
+      providerName: 'OpenRouter',
+      phrases: REFUSAL_PATTERNS,
+      defaultReason: 'content refusal',
+    },
+  );
+  return rejection instanceof Error ? rejection : new Error(message);
 }
 
 /**
@@ -112,16 +135,11 @@ export class OpenRouterImageProvider implements ImageProvider {
     }
 
     try {
-      const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      const response = await fetch(`${OPENROUTER_API_BASE}/chat/completions`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${apiKey}`,
-          'HTTP-Referer': process.env.BASE_URL || 'http://localhost:3000',
-          'X-Title': 'Quilltap',
-          'User-Agent': getQuilltapUserAgent(),
-        },
+        headers: openRouterHeaders(apiKey),
         body: JSON.stringify(body),
+        signal: callSignal('image'),
       });
 
       if (!response.ok) {
@@ -132,15 +150,7 @@ export class OpenRouterImageProvider implements ImageProvider {
           error: errorText,
           model,
         });
-        if (isOpenRouterRefusalBody(errorText)) {
-          throw new ModerationRejectionError(
-            `OpenRouter API error: ${response.status} - ${errorText}`,
-            response.status,
-            'content refusal',
-            'qtap-plugin-openrouter',
-          );
-        }
-        throw new Error(`OpenRouter API error: ${response.status} - ${errorText}`);
+        throw httpError(response.status, errorText);
       }
 
       const data = await response.json();
@@ -155,7 +165,7 @@ export class OpenRouterImageProvider implements ImageProvider {
         contentIsArray: Array.isArray(data.choices?.[0]?.message?.content),
       });
 
-      return this.parseImageResponse(data);
+      return await this.parseImageResponse(data);
     } catch (error) {
       logger.error('Failed to generate image via OpenRouter', {
         context: 'OpenRouterImageProvider.generateImage',
@@ -175,7 +185,7 @@ export class OpenRouterImageProvider implements ImageProvider {
    * - Images in content array (multipart content)
    * - Inline data format (Gemini native passthrough)
    */
-  private parseImageResponse(data: any): ImageGenResponse {
+  private async parseImageResponse(data: any): Promise<ImageGenResponse> {
     const images: { data?: string; url?: string; mimeType?: string }[] = [];
     let textContent = '';
 
@@ -249,6 +259,16 @@ export class OpenRouterImageProvider implements ImageProvider {
       throw new Error('No images returned from OpenRouter API');
     }
 
+    // An image answered by URL alone is downloaded: every consumer reads base64.
+    for (const image of images) {
+      if (!image.data && image.url) {
+        const downloaded = await downloadImage(image.url, { label: 'OpenRouter' });
+        image.data = downloaded.data;
+        image.mimeType = downloaded.mimeType;
+        delete image.url;
+      }
+    }
+
     logger.debug('Successfully parsed image response', {
       context: 'OpenRouterImageProvider.parseImageResponse',
       imageCount: images.length,
@@ -280,12 +300,7 @@ export class OpenRouterImageProvider implements ImageProvider {
 
   async validateApiKey(apiKey: string): Promise<boolean> {
     try {
-      const client = new OpenRouter({
-        apiKey,
-        httpReferer: process.env.BASE_URL || 'http://localhost:3000',
-        appTitle: getQuilltapUserAgent(),
-      });
-      await client.models.list();
+      await listOpenRouterModels(apiKey, 'keyCheck');
       return true;
     } catch (error) {
       logger.error('OpenRouter API key validation failed for image generation', {
@@ -298,7 +313,7 @@ export class OpenRouterImageProvider implements ImageProvider {
   /**
    * Get available image generation models.
    * Dynamically discovers models via the OpenRouter models API by checking
-   * each model's output_modalities for "image" support.
+   * each model's architecture.output_modalities for "image" support.
    * Returns the static list if no API key is provided; with a key, throws on
    * transport failure or an empty result so the caller can fall back to
    * `supportedModels` and label the list as built-in rather than live.
@@ -311,45 +326,23 @@ export class OpenRouterImageProvider implements ImageProvider {
       return [...FALLBACK_IMAGE_MODELS];
     }
 
-    const client = new OpenRouter({
-      apiKey,
-      httpReferer: process.env.BASE_URL || 'http://localhost:3000',
-      appTitle: getQuilltapUserAgent(),
-    });
-
-    // models.list() returns a paginated async-iterable and the model array
-    // lives at page.result.data. This read was left on the pre-0.13
-    // `response.data`, which is undefined on a PageIterator — so discovery
-    // silently found nothing and always fell through to FALLBACK_IMAGE_MODELS.
-    const pages = await client.models.list();
+    const models = await listOpenRouterModels(apiKey);
     const imageModels: string[] = [];
 
-    for await (const page of pages) {
-      for (const model of page.result?.data ?? []) {
-        const modelAny = model as any;
-
-        // Check output_modalities for "image" (OpenRouter's documented field)
-        const outputModalities = modelAny.output_modalities || modelAny.outputModalities;
-        if (Array.isArray(outputModalities) && outputModalities.includes('image')) {
-          imageModels.push(model.id);
-          continue;
-        }
-
-        // Fallback: check architecture.outputModality
-        const outputModality = modelAny.architecture?.outputModality;
-        if (typeof outputModality === 'string' && outputModality.includes('image')) {
-          imageModels.push(model.id);
-          continue;
-        }
-
-        // Fallback: check supported_generation_methods
-        const genMethods = modelAny.supported_generation_methods;
-        if (Array.isArray(genMethods) && genMethods.includes('image')) {
-          imageModels.push(model.id);
-          continue;
-        }
+    for (const model of models) {
+      // OpenRouter lists a model's output types in architecture.output_modalities
+      // (an array); a model that outputs images includes "image" there (#538).
+      const outputModalities = model.architecture?.output_modalities;
+      if (Array.isArray(outputModalities) && outputModalities.includes('image')) {
+        imageModels.push(model.id);
       }
     }
+
+    logger.debug('Filtered OpenRouter model list for image output', {
+      context: 'OpenRouterImageProvider.getAvailableModels',
+      listed: models.length,
+      imageModels: imageModels.length,
+    });
 
     if (imageModels.length === 0) {
       throw new Error('OpenRouter listed no image-output models for this API key');

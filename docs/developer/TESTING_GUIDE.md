@@ -9,6 +9,8 @@ This guide documents testing conventions, patterns, and infrastructure for Quill
 - [Writing Tests](#writing-tests)
 - [Mock Patterns](#mock-patterns)
 - [Test Organization](#test-organization)
+- [Grep-tests](#grep-tests)
+- [Type-checking tests](#type-checking-tests)
 - [Running Tests](#running-tests)
 - [Coverage](#coverage)
 - [Best Practices](#best-practices)
@@ -20,12 +22,13 @@ Quilltap uses Jest for unit testing with the following goals:
 - **Comprehensive coverage** of business logic, utilities, and critical paths
 - **Fast execution** through effective mocking and parallelization
 - **Maintainable tests** using factories, centralized mocks, and clear patterns
-- **CI integration** via pre-commit hooks that run tests before allowing commits
+- **Gated before work lands:** [`/commit`](../../.claude/commands/commit.md) step 7 runs `npm run lint`, `npx tsc`, `npm run typecheck:tests`, `npm run test:unit` and `npm run test:integration`. CI (`.github/workflows/ci.yml`) runs lint and both type-checks on every push to and pull request into `main` and `bugfix`, the unit suite (plain on pull requests, under coverage on pushes) and the integration suites. A pull request that changes only docs skips the suites. The pre-commit hook runs no tests (see [Pre-commit Hook](#pre-commit-hook)).
 
 ### Test Types
 
 - **Unit tests** (`__tests__/unit/`) - Test individual functions, classes, and modules in isolation
-- **Integration tests** (`__tests__/integration/`) - Test API routes and multi-module interactions
+- **Integration tests** (`__tests__/integration/` and any `*.integration.test.*`) - Test API routes, migrations and multi-module interactions against real SQLite, under `jest.integration.config.ts`
+  - A suite that needs the whole data layer (every migration, all three databases, `getRepositories()`) starts a throwaway instance with `startRealInstance` (`__tests__/helpers/real-instance.ts`) and copies the mock block from `__tests__/unit/lib/repositories/single-user-equivalence.integration.test.ts` (the real `better-sqlite3` by absolute path, the manager and repository factory unmocked, the checkpoint timers and instance lock stubbed). That suite's snapshot is the proof that the `userId` refactor phases change nothing a user sees.
 
 This guide focuses on **unit tests**.
 
@@ -37,6 +40,7 @@ Tests are configured in [jest.config.ts](../jest.config.ts):
 
 - **Environment**: jsdom (for React component testing)
 - **Setup file**: [jest.setup.ts](../jest.setup.ts) - Global mocks and test utilities
+- **Integration suites**: [jest.integration.config.ts](../jest.integration.config.ts) adds [jest.integration.setup.ts](../jest.integration.setup.ts), which turns off the root `__mocks__/better-sqlite3.ts` stand-in, and maps a bare `better-sqlite3` to the real driver. CLI code run in-process under these suites gets the real driver even where the CLI's own `node_modules` is not installed (CI); it needs no per-file `jest.mock`.
 - **Coverage**: v8 provider with text, lcov, and json-summary reporters
 - **Transform**: Handles TypeScript, JSX, and ESM modules
 
@@ -104,8 +108,9 @@ configureFindById(mockRepos.charactersRepository, character)
 ```
 
 Available utilities:
-- `createMockUserRepositories()` - Full set of user-scoped repositories
+- `createMockUserRepositories()` - The user's repositories (characters, chats, tags, profiles, memories, files, LLM logs), shaped as the retired per-user container was
 - `createMockGlobalRepositories()` - Global/system repositories
+- `plainRepositoryMocks(global, user)` (`__tests__/helpers/plain-repository-mocks.ts`) - One `getRepositories()` mock from the two: the user mock's `findAll()`, `findApiKeyById()` and `findDefault()` answer the same base names, and its `getAllApiKeys()` and `llmLogs.countByUserId()` answer `getApiKeys()` and `llmLogs.count()` (no base method takes a `userId` since Phase 9). A method both mocks define and the code could reach either way throws, so the suite picks one
 - `configureFindById()` - Set up findById mock responses
 - `configureFindAll()` - Set up findAll/list mock responses
 - `configureCreate()` - Set up create mock responses
@@ -226,6 +231,10 @@ describe('getChatWithCharacters', () => {
   })
 })
 ```
+
+`jest.setup.ts` already mocks `@/lib/repositories/factory` for every test; a test's own `jest.mock` replaces it, and `jest.unmock` gives the real factory.
+
+**The repository locator follows the factory.** The document-store, vault and overlay modules (`lib/mount-index/database-store.ts`, `lib/characters/vault/*`, the store overlays, …) import `getRepositories` from `@/lib/repositories/locator`, not from the factory ([data-and-jobs.md](rules/data-and-jobs.md#repositories)). Both Jest configs map that module to `__mocks__/repositories-locator.ts`, which re-exports `getRepositories` and `getRepositoriesSafe` from `@/lib/repositories/factory`, so whatever a test does to the factory (an automock, a mock factory, the real one) is what those modules see. Mock the factory, never the locator. The mapper's pattern also matches the relative path next/jest's SWC transform rewrites an `@/` import to (`../repositories/locator`); it does not match `./locator` (the factory's own import) or `../../../../lib/repositories/locator`, which is how `__tests__/unit/lib/repositories/locator.test.ts` loads the real module.
 
 ## Mock Patterns
 
@@ -441,13 +450,40 @@ describe('Module', () => {
 })
 ```
 
+## Grep-tests
+
+A grep-test reads the source tree and fails when a pattern appears where it should not: a chokepoint fence ("only this module may call that"), a guard ("nothing under here spells that path"), or a ratchet that tolerates known violations and may only shrink. They are how the "one door per decision" rules in CLAUDE.md stay true.
+
+- **Name** the file `*-chokepoint.test.ts`, `*-fence.test.ts` or `*-guard.test.ts`.
+- **List files through [`__tests__/helpers/source-tree.ts`](../../__tests__/helpers/source-tree.ts)**, never with your own `readdirSync` walk. `readSourceFiles({ roots, extensions?, includeTests?, exclude? })` returns `{ rel, abs, text }` for each file, and `listSourceFiles` returns only the repo-relative paths. The list comes from `git ls-files --cached --others --exclude-standard`, so `.gitignore` is the one ignore list (`node_modules`, `.next`, `coverage`, plugin installs and agent worktrees never appear) and a new file that is not yet staged is still scanned. A test states its roots, its allowlists and its patterns, and nothing else.
+- **Defaults:** `.ts` and `.tsx` files; tests and mocks (`__tests__/`, `__mocks__/`, `*.test.*`, `*.spec.*`) are dropped unless `includeTests: true`. Use `exclude` (repo-relative path prefixes, or patterns tested against the path) to leave out generated or deliberately exempt folders, and `extensions` when the fence covers `.js`, `.mjs` or `.css` too.
+- **Comments:** when a comment could match the pattern (a docblock naming the thing the fence forbids), run the text through `stripComments`. It blanks `//` and block comments outside strings, templates and regular expressions, and keeps the line breaks, so a failure can still cite a line number.
+- **A ratchet** computes `{ file: count }`, keeps its baseline as a literal object in the test file, and passes both to `compareWithBaseline`, which returns `added`, `grown`, `shrunk` and `gone`. The test fails on any non-empty list, naming the files: new or grown violations are fixed; shrunk or gone ones come out of the baseline in the same commit. The baseline always equals the tree. One exception: the layer ratchet (`__tests__/unit/architecture/layering.test.ts`) keeps its baseline in `architecture/baseline.json`, keyed by file edge, because ESLint reads it too ("Layers" in [platform.md](rules/platform.md#layers)).
+- **Prove the fence can fail.** A fence that scans nothing passes forever: assert the file count is above a floor, or that a known file is in the list, and add a case that shows the pattern catches what it should.
+- **One walker.** `__tests__/unit/helpers/source-tree.test.ts` fails if another test both walks a directory and reads source under `lib/`, `app/`, `components/`, `hooks/`, `migrations/`, `packages/` or `plugins/`. A test that walks a temporary directory it built, or a folder that is not source, goes on that test's allowlist with a reason. A new grep-test is not an exception.
+
+## Type-checking tests
+
+Jest's SWC transform strips types without checking them, and `tsconfig.json` (what `npx tsc` checks) excludes `__tests__/` and `scripts/`. A second project, [`tsconfig.tests.json`](../../tsconfig.tests.json), checks them, and `npm run typecheck:tests` ([`scripts/typecheck-tests.mjs`](../../scripts/typecheck-tests.mjs)) runs it.
+
+- **What it checks:** `__tests__/**`, `scripts/**/*.ts`, `jest.setup.ts`, `jest.integration.setup.ts` and the `.d.ts` files under `types/` and `lib/`, with the same settings as the app plus three that match what Jest runs: `@quilltap/plugin-sdk` and its three other entries resolve to their source under `packages/plugin-sdk/src/` (as Jest's `moduleNameMapper` does), every file is a module (`moduleDetection: "force"`), and [`types/jest-dom-globals.d.ts`](../../types/jest-dom-globals.d.ts) declares the jest-dom matchers on `@jest/globals`'s `expect`. Only errors in files under `__tests__/` and `scripts/` count. Errors elsewhere are listed as "not counted": `lib/` and the rest of the app are `npx tsc`'s job, and plugin sources are checked by `npm run build:plugins`.
+- **The baseline:** [`scripts/typecheck-tests.baseline.json`](../../scripts/typecheck-tests.baseline.json) holds the errors the tests had when the check arrived, as `{ "<file>": { "TSnnnn": count } }`, with no line numbers. The check passes only when the counts equal it exactly.
+- **A new error** (any count above the baseline, or a file or code not in it) fails with `baseline N, now M`, every diagnostic of that code in that file, and "Fix the new error. The baseline only shrinks." Fix it; don't raise the baseline.
+- **A fixed error** also fails: the baseline is stale. Run `npm run typecheck:tests -- --update` and commit the baseline with the fix. `--update` only lowers counts and removes entries; it refuses, writing nothing, if any count would rise or a new file or code would appear.
+- **Moving a test file** is the one reason to raise an entry by hand: move its entry to the new path in the same commit, so the change is visible in review.
+- **Where it runs:** `/commit` step 7, CI's Lint job and the release checklist's verify step. It is not part of `npm run lint`. It takes about 23 seconds cold and 4 seconds warm (`tsconfig.tests.tsbuildinfo`, ignored by git, keeps the incremental state).
+- New test files should type-check cleanly. Burning the baseline down, a directory at a time, is tracked in [the 4.17 gates spec](features/refactor-4-17-gates-and-tooling.md) §5.2.
+
 ## Running Tests
 
 ### NPM Scripts
 
 ```bash
-# Run all unit tests
+# Run the unit suite, then the integration suites
 npm test
+
+# Run the unit suite only (pass a path or pattern after --)
+npm run test:unit
 
 # Run tests in watch mode
 npm run test:watch
@@ -456,26 +492,27 @@ npm run test:watch
 npm run test:coverage
 
 # Run specific test file
-npm test -- search.service.test.ts
+npm run test:unit -- search.service.test.ts
 
 # Run tests matching pattern
-npm test -- --testNamePattern="should parse query"
+npm run test:unit -- --testNamePattern="should parse query"
 
 # Run integration tests
 npm run test:integration
+
+# Type-check __tests__/ and scripts/ against the baseline
+npm run typecheck:tests
 ```
 
 ### Pre-commit Hook
 
-The `.githooks/pre-commit` hook automatically:
-1. Kills the dev server
-2. Runs ESLint
-3. Runs all unit tests
-4. Runs `npx tsc` to check types
-5. Builds plugins
-6. Runs full Next.js build
+The `.githooks/pre-commit` hook runs no lint, tests or type-check. It has four steps:
+1. Stops the Node processes running from this checkout (the dev server among them)
+2. Removes the `.next` directory
+3. Stops watchman watching this repository
+4. Refreshes `package-lock.json` (`npm install --package-lock-only`), regenerates the plugin manifest schema, rebuilds the plugins, and stages the lockfile, `package.json`, `README.md`, `packages/quilltap/package.json`, the schema and `plugins/`
 
-Tests must pass before commits are allowed. This ensures code quality but can slow iteration during active development.
+The checks run in [`/commit`](../../.claude/commands/commit.md) step 7 and in CI. Which gate runs where is in the Gates table in [workflow.md](rules/workflow.md#gates).
 
 ### Debugging Tests
 

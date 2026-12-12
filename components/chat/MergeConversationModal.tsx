@@ -33,24 +33,7 @@ import { disguisesAsBefore, useDisguiseLedger } from '@/lib/hooks/use-disguise-l
 import type { DisguiseSelectionMode } from '@/lib/schemas/disguise.types'
 import type { OutfitSelection, PreviousOutfitSummary } from '@/components/wardrobe'
 import { chatActivityAt } from '@/lib/chat/chat-activity'
-
-interface MergeChatParticipant {
-  id: string
-  type: 'CHARACTER'
-  status: string
-  removedAt?: string | null
-  character: { id: string; name: string } | null
-}
-
-interface MergeChatRow {
-  id: string
-  title: string
-  createdAt: string
-  updatedAt: string
-  lastMessageAt: string | null
-  participants: MergeChatParticipant[]
-  chatType?: 'salon' | 'help' | 'autonomous' | 'brahma' | 'calliope'
-}
+import type { ChatListResponse, ChatListRow } from '@/lib/api/contract/responses/chats'
 
 interface OutfitSummaryResponse {
   summary: PreviousOutfitSummary
@@ -67,7 +50,7 @@ interface MergeConversationModalProps {
   onMerged: () => void | Promise<void>
 }
 
-function presentCharacters(chat: MergeChatRow): { id: string; name: string }[] {
+function presentCharacters(chat: ChatListRow): { id: string; name: string }[] {
   const seen = new Set<string>()
   const out: { id: string; name: string }[] = []
   for (const p of chat.participants) {
@@ -92,7 +75,7 @@ export function MergeConversationModal({
   // "12m ago" column freezes at whatever it read when the list arrived.
   const nowMs = useNow(60_000)
   const [step, setStep] = useState<'pick' | 'configure'>('pick')
-  const [selectedSource, setSelectedSource] = useState<MergeChatRow | null>(null)
+  const [selectedSource, setSelectedSource] = useState<ChatListRow | null>(null)
   const [outfitSelections, setOutfitSelections] = useState<OutfitSelection[]>([])
   const [disguiseSelections, setDisguiseSelections] = useState<DisguiseSelection[]>([])
   // Which incoming characters the operator wants to bring across. Seeded to all
@@ -106,7 +89,7 @@ export function MergeConversationModal({
 
   const { data: chatsData, isLoading: chatsLoading } = useQuery({
     queryKey: queryKeys.chats.list({ includeAutonomous: false }),
-    queryFn: ({ signal }) => apiFetch<{ chats: MergeChatRow[] }>('/api/v1/chats', { signal }),
+    queryFn: ({ signal }) => apiFetch<ChatListResponse>('/api/v1/chats', { signal }),
     enabled: isOpen,
   })
 
@@ -162,7 +145,7 @@ export function MergeConversationModal({
   }, [isMerging, onClose])
 
   const handlePick = useCallback(
-    (chat: MergeChatRow) => {
+    (chat: ChatListRow) => {
       const here = new Set(existingCharacterIds)
       const eligible = presentCharacters(chat).filter((c) => !here.has(c.id))
       setSelectedSource(chat)

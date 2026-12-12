@@ -42,7 +42,7 @@
  * Never throws: a describer that fails leaves a note where the bytes were.
  *
  * The per-image shrink is not here: it needs the raw buffer, and stays at load
- * time in `lib/chat-files-v2.ts` (`shrinkImageForLlmTransport`). Nothing here
+ * time in `lib/chat-files.ts` (`shrinkImageForLlmTransport`). Nothing here
  * touches a stored file.
  *
  * Design of record: docs/developer/features/complete/refactor-4-12-image-transport-budget.md

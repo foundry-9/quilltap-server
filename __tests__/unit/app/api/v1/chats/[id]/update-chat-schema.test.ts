@@ -4,7 +4,7 @@
  * alone is a manual rename.
  */
 
-import { updateChatSchema, withManualRenameFlag } from '@/app/api/v1/chats/[id]/schemas'
+import { updateChatSchema, withManualRenameFlag } from '@/lib/api/contract/schemas/chats'
 
 describe('updateChatSchema', () => {
   it('does not carry a contextSummary through', () => {

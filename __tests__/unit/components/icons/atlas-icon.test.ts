@@ -8,7 +8,7 @@
 
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { isIconName, ICON_REGISTRY } from '@/components/ui/icons/icon-registry'
+import { isIconName, ICON_REGISTRY } from '@/lib/icons/registry'
 import { DEFAULT_TAB_META } from '@/lib/workspace/tab-meta'
 
 describe('atlas icon', () => {
@@ -32,6 +32,6 @@ describe('atlas icon', () => {
   })
 
   it('is the Atlas workspace tab icon', () => {
-    expect(DEFAULT_TAB_META.atlas).toEqual({ title: 'The Atlas', icon: 'atlas' })
+    expect(DEFAULT_TAB_META.atlas).toEqual({ label: 'Atlas', title: 'Atlas', icon: 'atlas', help: 'atlas' })
   })
 })

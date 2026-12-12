@@ -11,15 +11,20 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { exists, enrichWithDefaultImage, getFilePath, resolveEditorTags } from '@/lib/api/middleware';
+import { exists, enrichWithDefaultImage, resolveEditorTags } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { getCascadeDeletePreview } from '@/lib/cascade-delete';
 import { exportSTCharacter, createSTCharacterPNG } from '@/lib/sillytavern/character';
-import { readCharacterAvatarBuffer } from '@/lib/photos/resolve-character-avatar';
+import {
+  readStoredFileBytes,
+  resolveStoredFile,
+  resolveStoredFileImage,
+} from '@/lib/files/stored-file-ref';
 import { isCharacterAlbumRelativePath } from '@/lib/photos/photos-paths';
 import { CHARACTER_VAULT_FILE_PATHS } from '@/lib/characters/vault/layout';
 import { inspectCharacterVault } from '@/lib/characters/vault/health';
 import type { Character } from '@/lib/schemas/types';
+import type { CharacterResponse } from '@/lib/api/contract/responses/characters';
 import { logger } from '@/lib/logger';
 import { readPagination } from '@/lib/api/query-params';
 import { buildContentDisposition } from '@/lib/api/content-disposition';
@@ -32,9 +37,11 @@ import {
   getConciergeProvenance,
   getConciergeReason,
   getConciergeState,
-} from '@/lib/services/dangerous-content/chat-override';
+} from '@/lib/concierge/chat-override';
 import { deriveScriptoriumStatus } from '@/lib/scriptorium/status';
 import { resolveInventoryLocation } from '@/lib/inventory/location';
+import { API } from '@/lib/api/contract';
+import { toError } from '@/lib/error-utils';
 
 
 /** The GET actions that answer from the hydrated character. */
@@ -76,6 +83,7 @@ export async function handleGet(
 
   return dispatchAction(
     req,
+    API['/api/v1/characters/[id]'].GET,
     {
       ...(Object.fromEntries(HYDRATED_ACTIONS.map((a) => [a, viaHydrated(a)])) as Record<HydratedAction, () => Promise<NextResponse>>),
       // Which keystones are present, which parse, and why not — from the row
@@ -92,7 +100,7 @@ function hydratedGetHandlers(
   id: string,
   character: Character
 ): { actions: Record<HydratedAction, () => Promise<NextResponse>>; fallback: () => Promise<NextResponse> } {
-  const { user, repos } = ctx;
+  const { repos } = ctx;
 
   const handleGetDefault = async (): Promise<NextResponse> => {
     try {
@@ -107,9 +115,9 @@ function hydratedGetHandlers(
         },
       };
 
-      return NextResponse.json({ character: enrichedCharacter });
+      return successResponse<CharacterResponse>({ character: enrichedCharacter });
     } catch (error) {
-      logger.error('[Characters v1] Error fetching character', { characterId: id }, error instanceof Error ? error : undefined);
+      logger.error('[Characters v1] Error fetching character', { characterId: id }, toError(error));
       return serverError('Failed to fetch character');
     }
   };
@@ -130,7 +138,8 @@ function hydratedGetHandlers(
         if (format === 'png') {
           let avatarBuffer: Buffer | undefined;
           if (character.defaultImageId) {
-            const bytes = await readCharacterAvatarBuffer(character.defaultImageId, repos);
+            const resolved = await resolveStoredFile(character.defaultImageId, repos);
+            const bytes = resolved ? (await readStoredFileBytes(resolved.link))?.bytes ?? null : null;
             if (bytes) {
               avatarBuffer = bytes;
             } else {
@@ -159,7 +168,7 @@ function hydratedGetHandlers(
           },
         });
       } catch (error) {
-        logger.error('[Characters v1] Error exporting character', { characterId: id }, error instanceof Error ? error : undefined);
+        logger.error('[Characters v1] Error exporting character', { characterId: id }, toError(error));
         return serverError('Failed to export character');
       }
     },
@@ -167,36 +176,53 @@ function hydratedGetHandlers(
     chats: async () => {
       try {
         const { searchParams } = req.nextUrl;
-        const search = searchParams.get('search')?.toLowerCase() || '';
+        const search = searchParams.get('search') || '';
         const { limit, offset } = readPagination(req, { defaultLimit: 10, maxLimit: 200 });
 
         const allChats = await repos.chats.findByCharacterId(id);
-        const userChats = allChats.filter((chat) => chat.userId === user.id);
+        const userChats = allChats;
 
         // Activity is the stored `lastMessageAt` — when a character last posted
-        // — not "the newest row of any kind". This used to re-derive it from
-        // `msg.type === 'message'`, which counted every Staff announcement and
-        // floated dead conversations to the top. See `lib/chat/chat-activity.ts`.
-        const chatsWithMessages = await Promise.all(
-          userChats.map(async (chat) => {
-            const allMessages = await repos.chats.getMessages(chat.id);
-            return { chat, messages: allMessages, lastMessageAt: chatActivityAt(chat) };
-          })
-        );
+        // — not "the newest row of any kind". See `lib/chat/chat-activity.ts`.
+        // The page is cut from the rows alone; only its own chats have their
+        // transcripts read (#523).
+        const sortedChats = [...userChats].sort(byChatActivityDesc);
 
-        chatsWithMessages.sort((a, b) => byChatActivityDesc(a.chat, b.chat));
-
-        let filteredChats = chatsWithMessages;
+        let filteredChats = sortedChats;
         if (search) {
-          filteredChats = chatsWithMessages.filter(({ chat, messages }) => {
-            if (chat.title?.toLowerCase().includes(search)) {
-              return true;
-            }
-            return messages.some(msg => msg.type === 'message' && msg.content.toLowerCase().includes(search));
+          // Titles match from the rows; message text through one scoped query
+          // that matches user and character lines and folds ASCII case only.
+          const lowered = search.toLowerCase();
+          const withText = new Set(
+            await repos.chats.findChatIdsWithMessageText(search, {
+              chatIds: sortedChats.map((chat) => chat.id),
+            })
+          );
+          filteredChats = sortedChats.filter(
+            (chat) => chat.title?.toLowerCase().includes(lowered) || withText.has(chat.id)
+          );
+          logger.debug('[Characters v1] Searched character chats', {
+            characterId: id,
+            chats: sortedChats.length,
+            messageMatches: withText.size,
+            matches: filteredChats.length,
           });
         }
 
-        const paginatedChats = filteredChats.slice(offset, offset + limit);
+        const paginatedChats = await Promise.all(
+          filteredChats.slice(offset, offset + limit).map(async (chat) => ({
+            chat,
+            messages: await repos.chats.getMessages(chat.id),
+            lastMessageAt: chatActivityAt(chat),
+          }))
+        );
+        logger.debug('[Characters v1] Character chats page', {
+          characterId: id,
+          total: filteredChats.length,
+          offset,
+          limit,
+          transcriptsRead: paginatedChats.length,
+        });
 
         const projectIds = new Set<string>();
         for (const { chat } of paginatedChats) {
@@ -245,11 +271,13 @@ function hydratedGetHandlers(
 
             let storyBackground = null;
             if (chat.storyBackgroundImageId) {
-              const bgFile = await repos.files.findById(chat.storyBackgroundImageId);
-              if (bgFile) {
+              // A link, a `files.id` through its link, or a legacy row no
+              // store holds (served from the row until Phase 4 files it).
+              const bg = await resolveStoredFileImage(chat.storyBackgroundImageId, repos);
+              if (bg) {
                 storyBackground = {
-                  id: bgFile.id,
-                  filepath: getFilePath(bgFile),
+                  id: chat.storyBackgroundImageId,
+                  filepath: bg.fileUrl,
                 };
               }
             }
@@ -285,7 +313,7 @@ function hydratedGetHandlers(
 
         return NextResponse.json({ chats: enrichedChats, total: filteredChats.length });
       } catch (error) {
-        logger.error('[Characters v1] Error fetching character chats', { characterId: id }, error instanceof Error ? error : undefined);
+        logger.error('[Characters v1] Error fetching character chats', { characterId: id }, toError(error));
         return serverError('Failed to fetch chats');
       }
     },
@@ -314,7 +342,7 @@ function hydratedGetHandlers(
           memoryCount: preview.memoryCount,
         });
       } catch (error) {
-        logger.error('[Characters v1] Error generating cascade delete preview', { characterId: id }, error instanceof Error ? error : undefined);
+        logger.error('[Characters v1] Error generating cascade delete preview', { characterId: id }, toError(error));
         return serverError('Failed to generate preview');
       }
     },
@@ -325,7 +353,7 @@ function hydratedGetHandlers(
           partnerId: character.defaultPartnerId || null,
         });
       } catch (error) {
-        logger.error('[Characters v1] Error fetching default partner', { characterId: id }, error instanceof Error ? error : undefined);
+        logger.error('[Characters v1] Error fetching default partner', { characterId: id }, toError(error));
         return serverError('Failed to fetch default partner');
       }
     },
@@ -337,7 +365,7 @@ function hydratedGetHandlers(
         const validTags = await resolveEditorTags(character.tags, repos);
         return NextResponse.json({ tags: validTags });
       } catch (error) {
-        logger.error('[Characters v1] Error fetching character tags', { characterId: id }, error instanceof Error ? error : undefined);
+        logger.error('[Characters v1] Error fetching character tags', { characterId: id }, toError(error));
         return serverError('Failed to fetch character tags');
       }
     },
@@ -356,7 +384,7 @@ function hydratedGetHandlers(
           mountPointId ? repos.docMountFileLinks.findByMountPointId(mountPointId) : Promise.resolve([]),
           repos.groupCharacterMembers.findByCharacterId(id),
           // Read probe only — never `ensure`, so the stats never provision a folder.
-          resolveInventoryLocation('character', id, repos, user.id),
+          resolveInventoryLocation('character', id, repos),
         ]);
 
         // The character's own Inventory shelf (live objects only), split the
@@ -467,7 +495,7 @@ function hydratedGetHandlers(
 
         return NextResponse.json({ stats, groups, vault });
       } catch (error) {
-        logger.error('[Characters v1] Error computing character stats', { characterId: id }, error instanceof Error ? error : undefined);
+        logger.error('[Characters v1] Error computing character stats', { characterId: id }, toError(error));
         return serverError('Failed to compute character stats');
       }
     },

@@ -50,7 +50,6 @@ export type {
 
   // Entity types
   BaseEntity,
-  UserOwnedEntity,
   TaggableEntity,
 
   // Schema types
@@ -126,7 +125,6 @@ export type {
 // Base repositories - classes
 export {
   AbstractBaseRepository,
-  UserOwnedBaseRepository,
   TaggableBaseRepository,
 } from './repositories/base.repository';
 

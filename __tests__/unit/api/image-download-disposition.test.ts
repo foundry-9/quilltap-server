@@ -7,6 +7,12 @@
  * to disk instead of buffering it into renderer memory.
  */
 
+// No link holds these bytes, so the route serves them from the row's key.
+jest.mock('@/lib/files/stored-file-ref', () => ({
+  resolveStoredFile: jest.fn(async () => null),
+  readStoredFileBytes: jest.fn(),
+}));
+
 import { describe, it, expect, beforeEach } from '@jest/globals';
 import { NextRequest } from 'next/server';
 
@@ -49,7 +55,7 @@ function ctx(originalFilename: string): RequestContext {
     user: { id: 'user-1' },
     repos: {
       files: {
-        findById: jest.fn().mockResolvedValue({
+        findByIdOrMountLinkId: jest.fn().mockResolvedValue({
           id: 'file-1',
           originalFilename,
           mimeType: 'image/webp',

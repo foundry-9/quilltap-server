@@ -15,9 +15,11 @@ import {
   type CheapLLMSelection,
 } from '@/lib/llm/cheap-llm'
 import type { ConnectionProfile, Provider } from '@/lib/schemas/types'
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
+import { resolveConciergeSettings } from '@/lib/concierge/resolver'
 import { getResolvedCheapModel } from '@/lib/llm/cheap-model-resolver'
 import { isLocalProfileReachable } from '@/lib/llm/local-reachability'
+import { providerServes } from '@/lib/plugins/provider-catalogue'
+import { scanBundledLocalProviders } from '../helpers/bundled-local-providers'
 
 // Anthropic names its cheap model at run time; stand in for the cached answer
 jest.mock('@/lib/llm/cheap-model-resolver', () => ({
@@ -32,6 +34,14 @@ jest.mock('@/lib/llm/local-reachability', () => ({
 }))
 const mockReachable = jest.mocked(isLocalProfileReachable)
 
+// Whether a provider's plugin is loaded: this file registers none, so every
+// provider is taken as loaded unless a test says otherwise (#628).
+jest.mock('@/lib/plugins/provider-catalogue', () => ({
+  ...jest.requireActual('@/lib/plugins/provider-catalogue'),
+  providerServes: jest.fn(() => true),
+}))
+const mockServes = jest.mocked(providerServes)
+
 // Helper to create a mock connection profile
 function createMockProfile(
   id: string,
@@ -42,7 +52,6 @@ function createMockProfile(
 ): ConnectionProfile {
   return {
     id,
-    userId: 'test-user-id',
     name: `Test ${provider} Profile`,
     provider,
     modelName,
@@ -56,6 +65,12 @@ function createMockProfile(
     updatedAt: new Date().toISOString(),
   }
 }
+
+// Which providers run locally is read from the scanned plugin manifests;
+// this file scans none, so it is told what the bundled ones declare.
+beforeAll(() => {
+  scanBundledLocalProviders()
+})
 
 describe('Cheap LLM Provider Selection', () => {
   describe('getCheapestModel', () => {
@@ -474,6 +489,77 @@ describe('Cheap LLM Provider Selection', () => {
         expect(selection.isLocal).toBe(false)
         expect(mockReachable).not.toHaveBeenCalled()
       })
+    })
+  })
+
+  // #628: a local profile whose plugin is switched off is as if it did not
+  // exist — the pick is the one a user with no local profile gets.
+  describe('a local profile whose provider plugin is not loaded', () => {
+    const anthropic = createMockProfile('anthropic-1', 'ANTHROPIC', 'claude-sonnet-5-5')
+    const ollama = createMockProfile('ollama-1', 'OLLAMA', 'llama3.2:70b', 'http://localhost:11434')
+    const cheapOllama = createMockProfile('ollama-cheap', 'OLLAMA', 'llama3.2:3b', 'http://localhost:11434', true)
+    const cheapOpenAI = createMockProfile('openai-cheap', 'OPENAI', 'gpt-4o-mini', undefined, true)
+
+    beforeEach(() => {
+      mockServes.mockImplementation(provider => provider !== 'OLLAMA')
+    })
+    afterEach(() => {
+      mockServes.mockReset()
+      mockServes.mockReturnValue(true)
+      mockReachable.mockReset()
+      mockReachable.mockReturnValue(false)
+    })
+
+    it('Local First passes it over and picks as if there were no local profile', () => {
+      const config: CheapLLMConfig = { strategy: 'LOCAL_FIRST', fallbackToLocal: true }
+      const withOllama = getCheapLLMProvider(anthropic, config, [anthropic, ollama])
+      const withoutLocal = getCheapLLMProvider(anthropic, config, [anthropic])
+
+      expect(withOllama).toEqual(withoutLocal)
+      expect(withOllama.provider).toBe('ANTHROPIC')
+      expect(withOllama.isLocal).toBe(false)
+    })
+
+    it('User Defined skips a cheap-flagged local profile for the next cheap one', () => {
+      const selection = getCheapLLMProvider(
+        anthropic,
+        { strategy: 'USER_DEFINED', fallbackToLocal: false },
+        [anthropic, cheapOllama, cheapOpenAI]
+      )
+
+      expect(selection.connectionProfileId).toBe('openai-cheap')
+      expect(selection.provider).toBe('OPENAI')
+    })
+
+    it('User Defined with that local profile chosen falls through as if it were missing', () => {
+      const config: CheapLLMConfig = { strategy: 'USER_DEFINED', userDefinedProfileId: 'ollama-1', fallbackToLocal: false }
+      const withOllama = getCheapLLMProvider(anthropic, config, [anthropic, ollama])
+      const withoutLocal = getCheapLLMProvider(anthropic, config, [anthropic])
+
+      expect(withOllama).toEqual(withoutLocal)
+      expect(withOllama.provider).toBe('ANTHROPIC')
+    })
+
+    it('Fallback to Local does not take it even when its server answers', () => {
+      mockReachable.mockReturnValue(true)
+      const selection = getCheapLLMProvider(
+        anthropic,
+        { strategy: 'PROVIDER_CHEAPEST', fallbackToLocal: true },
+        [anthropic, ollama]
+      )
+
+      expect(selection.provider).toBe('ANTHROPIC')
+    })
+
+    it('still takes the local profile once its plugin is loaded', () => {
+      mockServes.mockReturnValue(true)
+      const selection = getCheapLLMProvider(
+        anthropic,
+        { strategy: 'LOCAL_FIRST', fallbackToLocal: true },
+        [anthropic, ollama]
+      )
+
+      expect(selection.provider).toBe('OLLAMA')
     })
   })
 

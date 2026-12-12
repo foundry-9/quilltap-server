@@ -12,23 +12,16 @@
  */
 
 import type {
-  TextProviderPlugin,
   EmbeddingModelInfo,
   ImageGenerationModelInfo,
   ImageOrientationSupport,
   ProviderOptionsSchema,
-} from './types';
+} from '@quilltap/plugin-sdk';
+import { createPluginLogger, defineProvider } from '@quilltap/plugin-sdk/runtime';
 import { OpenRouterProvider, SUPPORTED_IMAGE_MIME_TYPES } from './provider';
 import { fetchOpenRouterModelCatalog } from './model-catalog';
-import { OpenRouterEmbeddingProvider } from './embedding-provider';
+import { createOpenRouterEmbeddingProvider } from './embedding-provider';
 import { OpenRouterImageProvider } from './image-provider';
-import {
-  createPluginLogger,
-  parseOpenAIToolCalls,
-  type OpenAIToolDefinition,
-  type ToolCallRequest,
-} from '@quilltap/plugin-utils';
-import { hasAnyXMLToolMarkers, parseAllXMLAsToolCalls, stripAllXMLToolMarkers } from '@quilltap/plugin-utils/tools';
 
 const logger = createPluginLogger('qtap-plugin-openrouter');
 
@@ -40,11 +33,6 @@ const metadata = {
   displayName: 'OpenRouter',
   description:
     'OpenRouter provides access to 100+ models including GPT-4, Claude, Gemini, Llama and more with unified pricing',
-  colors: {
-    bg: 'bg-orange-100',
-    text: 'text-orange-800',
-    icon: 'text-orange-600',
-  },
   abbreviation: 'ORT',
 } as const;
 
@@ -58,12 +46,10 @@ const config = {
 } as const;
 
 /**
- * Supported capabilities
+ * What the chat provider supports beyond plain chat. The parts the plugin
+ * exports (text, image and embedding) say what it offers.
  */
 const capabilities = {
-  chat: true,
-  imageGeneration: true,
-  embeddings: true,
   webSearch: true,
   toolUse: false,
 } as const;
@@ -182,12 +168,14 @@ const optionsSchema: ProviderOptionsSchema = {
 };
 
 /**
- * The OpenRouter Provider Plugin
- * Implements the LLMProviderPlugin interface for Quilltap
- * Provides access to cutting-edge and open-source models via unified API
+ * The OpenRouter provider plugin: chat over Chat Completions, image
+ * generation and embeddings, all for 100+ routed models. `defineProvider`
+ * fills in the key check, the model list and the tool hooks.
  */
-export const plugin: TextProviderPlugin = {
+export const plugin = defineProvider({
+  pluginName: 'qtap-plugin-openrouter',
   metadata,
+  config,
 
   icon: {
     viewBox: '0 0 24 24',
@@ -196,346 +184,205 @@ export const plugin: TextProviderPlugin = {
     ],
   },
 
-  config,
+  provider: () => new OpenRouterProvider(),
 
-  capabilities,
+  text: {
+    capabilities,
+    attachmentSupport,
+    messageFormat,
+    charsPerToken: 3.5,
+    cheapModels,
+    defaultContextWindow: 128000,
 
-  attachmentSupport,
+    /**
+     * Connection-profile options schema rendered by the host's profile editor.
+     */
+    getProviderOptionsSchema: () => optionsSchema,
 
-  // Runtime configuration
-  messageFormat,
-  charsPerToken: 3.5,
-  toolFormat: 'openai', // OpenRouter uses OpenAI format
-  cheapModels,
-  defaultContextWindow: 128000,
+    /**
+     * Live, detailed text-model catalog (context, output cap, tools, images,
+     * reasoning) as OpenRouter serves it. Throws on failure; the host caches.
+     */
+    getModelCatalog: async (apiKey: string, _baseUrl?: string) => {
+      logger.debug('Fetching OpenRouter model catalog', { context: 'plugin.getModelCatalog' });
+      const catalog = await fetchOpenRouterModelCatalog(apiKey);
+      logger.debug('OpenRouter model catalog ready', {
+        context: 'plugin.getModelCatalog',
+        count: catalog.length,
+      });
+      return catalog;
+    },
 
-  /**
-   * Connection-profile options schema rendered by the host's profile editor.
-   */
-  getProviderOptionsSchema: () => optionsSchema,
+    /**
+     * Static information about popular OpenRouter models.
+     */
+    getModelInfo: () => {
+      return [
+        {
+          id: 'openai/gpt-4-turbo',
+          name: 'OpenAI GPT-4 Turbo',
+          contextWindow: 128000,
+          maxOutputTokens: 4096,
+          supportsImages: true,
+          supportsTools: true,
+        },
+        {
+          id: 'anthropic/claude-3-opus',
+          name: 'Anthropic Claude 3 Opus',
+          contextWindow: 200000,
+          maxOutputTokens: 4096,
+          supportsImages: true,
+          supportsTools: true,
+        },
+        {
+          id: 'anthropic/claude-3-sonnet',
+          name: 'Anthropic Claude 3 Sonnet',
+          contextWindow: 200000,
+          maxOutputTokens: 4096,
+          supportsImages: true,
+          supportsTools: true,
+        },
+        {
+          id: 'google/gemini-pro-1.5',
+          name: 'Google Gemini 1.5 Pro',
+          contextWindow: 1000000,
+          maxOutputTokens: 8192,
+          supportsImages: true,
+          supportsTools: true,
+        },
+        {
+          id: 'meta-llama/llama-2-70b-chat',
+          name: 'Meta Llama 2 70B Chat',
+          contextWindow: 4096,
+          maxOutputTokens: 2048,
+          supportsImages: false,
+          supportsTools: false,
+        },
+        {
+          id: 'mistralai/mistral-7b-instruct',
+          name: 'Mistral 7B Instruct',
+          contextWindow: 8192,
+          maxOutputTokens: 4096,
+          supportsImages: false,
+          supportsTools: false,
+        },
+      ];
+    },
 
-  /**
-   * Factory method to create an OpenRouter LLM provider instance
-   */
-  createProvider: (baseUrl?: string) => {
-    return new OpenRouterProvider();
+    /**
+     * OpenRouter uses the OpenAI tool format. It routes to any model, so every
+     * XML form a model might write a tool call in is read.
+     */
+    tools: { format: 'openai' },
   },
 
-  /**
-   * Factory method to create an OpenRouter image generation provider instance
-   */
-  createImageProvider: (baseUrl?: string) => {
-    return new OpenRouterImageProvider();
+  image: {
+    createProvider: () => new OpenRouterImageProvider(),
+
+    /**
+     * Static information about popular OpenRouter image generation models.
+     */
+    getModels: (): ImageGenerationModelInfo[] => {
+      // OpenRouter passes an aspect_ratio through to the underlying model.
+      // Portrait → 3:4, landscape → 16:9, square → 1:1.
+      const aspectOrientation: ImageOrientationSupport = {
+        strategy: 'aspectRatio',
+        portrait: { aspectRatio: '3:4' },
+        landscape: { aspectRatio: '16:9' },
+        square: { aspectRatio: '1:1' },
+      };
+      return [
+        {
+          id: 'google/gemini-2.0-flash-exp:free',
+          name: 'Gemini 2.0 Flash Experimental (Free)',
+          supportedAspectRatios: ['1:1', '3:4', '4:3', '9:16', '16:9'],
+          orientationSupport: aspectOrientation,
+          description:
+            'Free experimental Gemini 2.0 model with image generation capabilities',
+        },
+        {
+          id: 'google/gemini-2.5-flash-preview-05-20',
+          name: 'Gemini 2.5 Flash Preview',
+          supportedAspectRatios: ['1:1', '3:4', '4:3', '9:16', '16:9'],
+          orientationSupport: aspectOrientation,
+          description:
+            'Fast preview model with state-of-the-art image generation',
+        },
+        {
+          id: 'google/gemini-2.5-flash-preview-native-image',
+          name: 'Gemini 2.5 Flash Native Image',
+          supportedAspectRatios: ['1:1', '3:4', '4:3', '9:16', '16:9'],
+          orientationSupport: aspectOrientation,
+          description:
+            'Native image generation variant of Gemini 2.5 Flash',
+        },
+        {
+          id: 'google/gemini-3-pro-image-preview',
+          name: 'Nano Banana Pro (Gemini 3 Pro Image)',
+          supportedAspectRatios: ['1:1', '3:4', '4:3', '9:16', '16:9', '21:9'],
+          orientationSupport: aspectOrientation,
+          description:
+            'Advanced image generation with fine-grained creative controls, 2K/4K output support',
+        },
+      ];
+    },
+
   },
 
-  /**
-   * Factory method to create an OpenRouter embedding provider instance
-   */
-  createEmbeddingProvider: (baseUrl?: string) => {
-    return new OpenRouterEmbeddingProvider();
+  embedding: {
+    createProvider: () => createOpenRouterEmbeddingProvider(),
+
+    /**
+     * Static information about popular OpenRouter embedding models.
+     */
+    getModels: (): EmbeddingModelInfo[] => {
+      return [
+        {
+          id: 'openai/text-embedding-3-small',
+          name: 'OpenAI Text Embedding 3 Small',
+          dimensions: 1536,
+          description: 'OpenAI small embedding model, efficient for most use cases',
+        },
+        {
+          id: 'openai/text-embedding-3-large',
+          name: 'OpenAI Text Embedding 3 Large',
+          dimensions: 3072,
+          description: 'OpenAI large embedding model for highest quality',
+        },
+        {
+          id: 'openai/text-embedding-ada-002',
+          name: 'OpenAI Ada 002',
+          dimensions: 1536,
+          description: 'OpenAI legacy embedding model',
+        },
+        {
+          id: 'cohere/embed-english-v3.0',
+          name: 'Cohere Embed English v3',
+          dimensions: 1024,
+          description: 'Cohere English embedding model',
+        },
+        {
+          id: 'cohere/embed-multilingual-v3.0',
+          name: 'Cohere Embed Multilingual v3',
+          dimensions: 1024,
+          description: 'Cohere multilingual embedding model',
+        },
+        {
+          id: 'voyage/voyage-large-2',
+          name: 'Voyage Large 2',
+          dimensions: 1536,
+          description: 'Voyage AI large embedding model',
+        },
+        {
+          id: 'voyage/voyage-code-2',
+          name: 'Voyage Code 2',
+          dimensions: 1536,
+          description: 'Voyage AI embedding model optimized for code',
+        },
+      ];
+    },
+
   },
-
-  /**
-   * Get list of available models from OpenRouter API
-   * Requires a valid API key
-   * Returns 100+ models from various providers
-   */
-  getAvailableModels: async (apiKey: string, baseUrl?: string) => {
-    try {
-      const provider = new OpenRouterProvider();
-      const models = await provider.getAvailableModels(apiKey);
-      return models;
-    } catch (error) {
-      logger.error(
-        'Failed to fetch OpenRouter models',
-        { context: 'plugin.getAvailableModels' },
-        error instanceof Error ? error : undefined
-      );
-      return [];
-    }
-  },
-
-  /**
-   * Live, detailed text-model catalog (context, output cap, tools, images,
-   * reasoning) as OpenRouter serves it. Throws on failure; the host caches.
-   */
-  getModelCatalog: async (apiKey: string, _baseUrl?: string) => {
-    logger.debug('Fetching OpenRouter model catalog', { context: 'plugin.getModelCatalog' });
-    const catalog = await fetchOpenRouterModelCatalog(apiKey);
-    logger.debug('OpenRouter model catalog ready', {
-      context: 'plugin.getModelCatalog',
-      count: catalog.length,
-    });
-    return catalog;
-  },
-
-  /**
-   * Validate an OpenRouter API key
-   */
-  validateApiKey: async (apiKey: string, baseUrl?: string) => {
-    try {
-      const provider = new OpenRouterProvider();
-      const isValid = await provider.validateApiKey(apiKey);
-      return isValid;
-    } catch (error) {
-      logger.error(
-        'Error validating OpenRouter API key',
-        { context: 'plugin.validateApiKey' },
-        error instanceof Error ? error : undefined
-      );
-      return false;
-    }
-  },
-
-  /**
-   * Get static model information
-   * Returns cached information about popular OpenRouter models
-   */
-  getModelInfo: () => {
-    return [
-      {
-        id: 'openai/gpt-4-turbo',
-        name: 'OpenAI GPT-4 Turbo',
-        contextWindow: 128000,
-        maxOutputTokens: 4096,
-        supportsImages: true,
-        supportsTools: true,
-      },
-      {
-        id: 'anthropic/claude-3-opus',
-        name: 'Anthropic Claude 3 Opus',
-        contextWindow: 200000,
-        maxOutputTokens: 4096,
-        supportsImages: true,
-        supportsTools: true,
-      },
-      {
-        id: 'anthropic/claude-3-sonnet',
-        name: 'Anthropic Claude 3 Sonnet',
-        contextWindow: 200000,
-        maxOutputTokens: 4096,
-        supportsImages: true,
-        supportsTools: true,
-      },
-      {
-        id: 'google/gemini-pro-1.5',
-        name: 'Google Gemini 1.5 Pro',
-        contextWindow: 1000000,
-        maxOutputTokens: 8192,
-        supportsImages: true,
-        supportsTools: true,
-      },
-      {
-        id: 'meta-llama/llama-2-70b-chat',
-        name: 'Meta Llama 2 70B Chat',
-        contextWindow: 4096,
-        maxOutputTokens: 2048,
-        supportsImages: false,
-        supportsTools: false,
-      },
-      {
-        id: 'mistralai/mistral-7b-instruct',
-        name: 'Mistral 7B Instruct',
-        contextWindow: 8192,
-        maxOutputTokens: 4096,
-        supportsImages: false,
-        supportsTools: false,
-      },
-    ];
-  },
-
-  /**
-   * Get static embedding model information
-   * Returns cached information about popular OpenRouter embedding models
-   */
-  getEmbeddingModels: (): EmbeddingModelInfo[] => {
-    return [
-      {
-        id: 'openai/text-embedding-3-small',
-        name: 'OpenAI Text Embedding 3 Small',
-        dimensions: 1536,
-        description: 'OpenAI small embedding model, efficient for most use cases',
-      },
-      {
-        id: 'openai/text-embedding-3-large',
-        name: 'OpenAI Text Embedding 3 Large',
-        dimensions: 3072,
-        description: 'OpenAI large embedding model for highest quality',
-      },
-      {
-        id: 'openai/text-embedding-ada-002',
-        name: 'OpenAI Ada 002',
-        dimensions: 1536,
-        description: 'OpenAI legacy embedding model',
-      },
-      {
-        id: 'cohere/embed-english-v3.0',
-        name: 'Cohere Embed English v3',
-        dimensions: 1024,
-        description: 'Cohere English embedding model',
-      },
-      {
-        id: 'cohere/embed-multilingual-v3.0',
-        name: 'Cohere Embed Multilingual v3',
-        dimensions: 1024,
-        description: 'Cohere multilingual embedding model',
-      },
-      {
-        id: 'voyage/voyage-large-2',
-        name: 'Voyage Large 2',
-        dimensions: 1536,
-        description: 'Voyage AI large embedding model',
-      },
-      {
-        id: 'voyage/voyage-code-2',
-        name: 'Voyage Code 2',
-        dimensions: 1536,
-        description: 'Voyage AI embedding model optimized for code',
-      },
-    ];
-  },
-
-  /**
-   * Get static image generation model information
-   * Returns cached information about popular OpenRouter image generation models
-   */
-  getImageGenerationModels: (): ImageGenerationModelInfo[] => {
-    // OpenRouter passes an aspect_ratio through to the underlying model.
-    // Portrait → 3:4, landscape → 16:9, square → 1:1.
-    const aspectOrientation: ImageOrientationSupport = {
-      strategy: 'aspectRatio',
-      portrait: { aspectRatio: '3:4' },
-      landscape: { aspectRatio: '16:9' },
-      square: { aspectRatio: '1:1' },
-    };
-    return [
-      {
-        id: 'google/gemini-2.0-flash-exp:free',
-        name: 'Gemini 2.0 Flash Experimental (Free)',
-        supportedAspectRatios: ['1:1', '3:4', '4:3', '9:16', '16:9'],
-        orientationSupport: aspectOrientation,
-        description:
-          'Free experimental Gemini 2.0 model with image generation capabilities',
-      },
-      {
-        id: 'google/gemini-2.5-flash-preview-05-20',
-        name: 'Gemini 2.5 Flash Preview',
-        supportedAspectRatios: ['1:1', '3:4', '4:3', '9:16', '16:9'],
-        orientationSupport: aspectOrientation,
-        description:
-          'Fast preview model with state-of-the-art image generation',
-      },
-      {
-        id: 'google/gemini-2.5-flash-preview-native-image',
-        name: 'Gemini 2.5 Flash Native Image',
-        supportedAspectRatios: ['1:1', '3:4', '4:3', '9:16', '16:9'],
-        orientationSupport: aspectOrientation,
-        description:
-          'Native image generation variant of Gemini 2.5 Flash',
-      },
-      {
-        id: 'google/gemini-3-pro-image-preview',
-        name: 'Nano Banana Pro (Gemini 3 Pro Image)',
-        supportedAspectRatios: ['1:1', '3:4', '4:3', '9:16', '16:9', '21:9'],
-        orientationSupport: aspectOrientation,
-        description:
-          'Advanced image generation with fine-grained creative controls, 2K/4K output support',
-      },
-    ];
-  },
-
-  /**
-   * Render the OpenRouter icon
-   */
-
-  /**
-   * Format tools from OpenAI format to OpenAI format
-   * OpenRouter uses OpenAI format, with Grok constraints applied if needed
-   *
-   * @param tools Array of tools in OpenAI format
-   * @returns Array of tools in OpenAI format
-   */
-  formatTools: (
-    tools: (OpenAIToolDefinition | Record<string, unknown>)[],
-  ): OpenAIToolDefinition[] => {
-    try {
-      const formattedTools: OpenAIToolDefinition[] = [];
-
-      for (const tool of tools) {
-        // Validate tool has function property (OpenAI format)
-        if (!('function' in tool)) {
-          logger.warn('Skipping tool with invalid format', {
-            context: 'plugin.formatTools',
-          });
-          continue;
-        }
-
-        // Tools already in OpenAI format, pass through
-        formattedTools.push(tool as OpenAIToolDefinition);
-      }
-      return formattedTools;
-    } catch (error) {
-      logger.error(
-        'Error formatting tools for OpenRouter',
-        { context: 'plugin.formatTools' },
-        error instanceof Error ? error : undefined
-      );
-      return [];
-    }
-  },
-
-  /**
-   * Parse tool calls from OpenRouter response format
-   * Extracts tool calls from OpenRouter API responses (OpenAI format)
-   *
-   * @param response OpenRouter API response object
-   * @returns Array of tool call requests
-   */
-  parseToolCalls: (response: any): ToolCallRequest[] => {
-    try {
-      const toolCalls = parseOpenAIToolCalls(response);
-      return toolCalls;
-    } catch (error) {
-      logger.error(
-        'Error parsing tool calls from OpenRouter response',
-        { context: 'plugin.parseToolCalls' },
-        error instanceof Error ? error : undefined
-      );
-      return [];
-    }
-  },
-
-  /**
-   * Detect spontaneous XML tool call markers in OpenRouter text responses
-   * Checks all XML formats since OpenRouter routes to any model
-   */
-  hasTextToolMarkers(text: string): boolean {
-    return hasAnyXMLToolMarkers(text);
-  },
-
-  /**
-   * Parse spontaneous XML tool calls from OpenRouter text responses
-   */
-  parseTextToolCalls(text: string): ToolCallRequest[] {
-    try {
-      const results = parseAllXMLAsToolCalls(text);
-      return results;
-    } catch (error) {
-      logger.error(
-        'Error parsing text tool calls',
-        { context: 'openrouter.parseTextToolCalls' },
-        error instanceof Error ? error : undefined
-      );
-      return [];
-    }
-  },
-
-  /**
-   * Strip spontaneous XML tool call markers from OpenRouter text responses
-   */
-  stripTextToolMarkers(text: string): string {
-    return stripAllXMLToolMarkers(text);
-  },
-};
+});
 
 export default plugin;

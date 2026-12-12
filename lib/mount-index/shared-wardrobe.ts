@@ -20,6 +20,7 @@ import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
 import { readCharacterVaultWardrobe } from '@/lib/wardrobe/vault-readers';
 import { CHARACTER_WARDROBE_FOLDER } from '@/lib/mount-index/character-vault';
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** Shared wardrobe lives under the same `Wardrobe/` folder name as character vaults. */
 export const SHARED_WARDROBE_FOLDER = CHARACTER_WARDROBE_FOLDER;
@@ -38,7 +39,7 @@ export async function ensureSharedWardrobeFolder(
     logger.warn('[SharedWardrobe] Failed to ensure Wardrobe folder', {
       mountPointId,
       context: 'wardrobe',
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return { folderId: null };
   }

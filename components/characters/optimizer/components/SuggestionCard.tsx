@@ -253,7 +253,7 @@ export function SuggestionCard({
             <button
               type="button"
               onClick={onReject}
-              className="qt-button-destructive qt-button-sm flex-1 min-w-[80px]"
+              className="qt-button-secondary qt-button-sm flex-1 min-w-[80px]"
             >
               <Icon name="close" className="w-3.5 h-3.5" />
               Reject

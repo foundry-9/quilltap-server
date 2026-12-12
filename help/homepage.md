@@ -52,7 +52,7 @@ Rest the pointer on the asterisk to read the reason and where to change it. See 
 
 ## The Company
 
-This band is a wall of character portraits, two rows deep (three rows when the window is narrow). Favorites come first, each with a small star. Then come the characters you have chatted with most, and the rest in alphabetical order. Characters that you play yourself and characters marked as NPCs are not shown.
+This band is a wall of character portraits, two rows deep (three rows when the window is narrow). Favorites come first, each with a small star. Then come the characters you have chatted with most, and the rest in alphabetical order, ignoring capitals and a leading "The". Characters that you play yourself and characters marked as NPCs are not shown.
 
 - **Click a portrait** to start a new chat with that character.
 - **Rest the pointer on a portrait**, or reach it with the **Tab** key, to open a small card. It shows the character's title and the model they use. It also has two links: **Resume** (followed by the title of the latest chat with them, if there is one) and **Open** (followed by the character's name and "page"), which opens the character's page in Aurora (the characters area). Press **Escape** to close the card.

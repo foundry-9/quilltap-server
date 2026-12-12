@@ -9,27 +9,18 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, exists } from '@/lib/api/middleware';
-import { withActionDispatch, dispatchAction } from '@/lib/api/middleware/actions';
+import { dispatchAction } from '@/lib/api/middleware/actions';
 import { getFilePath } from '@/lib/api/middleware/file-path';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import { logger } from '@/lib/logger';
-import { z } from 'zod';
-import { successResponse, notFound, badRequest, serverError, forbidden } from '@/lib/api/responses';
+import { successResponse, notFound, badRequest, serverError, forbidden, errorResponse } from '@/lib/api/responses';
 import { getPhotoLinkSummaryBySha256 } from '@/lib/photos/photo-link-summary';
-
-// Post-photos-Phase-3: 'CHARACTER' tag is no longer accepted here. Character
-// galleries are sourced from each character's vault `photos/` folder via
-// /api/v1/characters/[id]/photos — tagging an image-v2 row with a character
-// id no longer affects what the Aurora gallery surfaces.
-const addTagSchema = z.object({
-  tagType: z.enum(['CHAT', 'THEME']),
-  tagId: z.string(),
-});
-
-const removeTagSchema = z.object({
-  tagId: z.string(),
-});
-
+import { API } from '@/lib/api/contract';
+import { addTagSchema, removeTagSchema } from '@/lib/api/contract/schemas/images';
+import { findFileRowForId, resolveStoredFile, storedFileUrl, type ResolvedStoredFile } from '@/lib/files/stored-file-ref';
+import type { FileEntry } from '@/lib/schemas/types';
+import type { RepositoryContainer } from '@/lib/repositories/factory';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 type CharacterGalleryLink = { characterId: string; characterName: string; linkId: string };
 
@@ -61,26 +52,58 @@ async function characterGalleryLinksFor(
   return links;
 }
 
+/**
+ * What an id names here: the stored file it resolves to (`resolveStoredFile`,
+ * from text — the id may come from an old URL or a model's quote) and the
+ * `files` row that describes it, when one does (`findFileRowForId`: by its
+ * own id, the link it records, or the link its alias names), so the link id
+ * the image list hands out reaches the row's metadata, usage counts and
+ * delete, whether or not the row records its link.
+ */
+async function lookUpImage(
+  id: string,
+  repos: Parameters<typeof resolveStoredFile>[1] & Pick<RepositoryContainer, 'files'>,
+): Promise<{ resolved: ResolvedStoredFile | null; image: FileEntry | null }> {
+  const [resolved, image] = await Promise.all([
+    resolveStoredFile(id, repos, { fromText: true }),
+    // By its id, the link it records, or (a row written before 4.17) the
+    // link its alias names.
+    findFileRowForId(id, repos),
+  ]);
+  logger.debug('[Images v1] Looked up image id', {
+    id,
+    linkId: resolved?.linkId ?? null,
+    via: resolved?.via ?? null,
+    fileId: image?.id ?? null,
+  });
+  return { resolved, image };
+}
+
+/** Every id a reference to this picture may hold: the row's, its recorded link, the link it resolved to. */
+function referenceIdsOf(image: FileEntry, resolved: ResolvedStoredFile | null): string[] {
+  return Array.from(new Set([image.id, image.mountLinkId, resolved?.linkId].filter((v): v is string => !!v)));
+}
+
 // ============================================================================
 // GET Handler
 // ============================================================================
 
-export const GET = createContextParamsHandler<{ id: string }>(async (req, { user, repos }, { id }) => {
+export const GET = createContextParamsHandler<{ id: string }>(async (_req, { user, repos }, { id }) => {
   try {
-    const image = await repos.files.findById(id);
+    const { resolved, image } = await lookUpImage(id, repos);
 
     if (!image) {
       // An album picture is a doc_mount_file_links row with no FileEntry; the
       // image viewer is handed its link id (#260). Answer with its albums.
-      const link = await repos.docMountFileLinks.findByIdWithContent(id);
+      const link = resolved?.link ?? null;
       if (link && (link.originalMimeType ?? '').startsWith('image/')) {
-        const allCharacters = await repos.characters.findByUserId(user.id);
+        const allCharacters = await repos.characters.findAll();
         const characterGalleryLinks = await characterGalleryLinksFor(link.sha256, allCharacters, repos);
-        logger.debug('[Images v1] Resolved an album link id', { linkId: id, albums: characterGalleryLinks.length });
+        logger.debug('[Images v1] Resolved an album link id', { linkId: link.id, albums: characterGalleryLinks.length });
         return successResponse({
           data: {
-            id,
-            linkId: id,
+            id: link.id,
+            linkId: link.id,
             userId: user.id,
             filename: link.originalFileName ?? link.fileName,
             mimeType: link.originalMimeType,
@@ -96,12 +119,14 @@ export const GET = createContextParamsHandler<{ id: string }>(async (req, { user
       return notFound('Image');
     }
 
-    // Count usages by checking related entities
-    const allCharacters = await repos.characters.findByUserId(user.id);
+    // Count usages by checking related entities, under every id a reference
+    // to this picture may hold.
+    const refIds = referenceIdsOf(image, resolved);
+    const allCharacters = await repos.characters.findAll();
 
-    const charactersUsingAsDefault = allCharacters.filter(c => c.defaultImageId === id).length;
+    const charactersUsingAsDefault = allCharacters.filter(c => !!c.defaultImageId && refIds.includes(c.defaultImageId)).length;
     const chatAvatarOverrides = allCharacters.reduce((count, c) => {
-      return count + c.avatarOverrides.filter(o => o.imageId === id).length;
+      return count + c.avatarOverrides.filter(o => refIds.includes(o.imageId)).length;
     }, 0);
 
     // Map source to old format
@@ -123,12 +148,15 @@ export const GET = createContextParamsHandler<{ id: string }>(async (req, { user
       ? await characterGalleryLinksFor(image.sha256, allCharacters, repos)
       : [];
 
+    // The picture's id is its link's from 4.17; `fileId` is the row's.
     return successResponse({
       data: {
-        id: image.id,
+        id: resolved?.linkId ?? image.id,
+        linkId: resolved?.linkId ?? null,
+        fileId: image.id,
         userId: user.id,
         filename: image.originalFilename,
-        filepath: getFilePath(image),
+        filepath: resolved ? storedFileUrl(resolved.linkId) : getFilePath(image),
         mimeType: image.mimeType,
         size: image.size,
         width: image.width,
@@ -147,7 +175,7 @@ export const GET = createContextParamsHandler<{ id: string }>(async (req, { user
       },
     });
   } catch (error) {
-    logger.error('[Images v1] Error fetching image', { imageId: (req as any).params?.id }, error instanceof Error ? error : undefined);
+    logger.error('[Images v1] Error fetching image', { imageId: id }, toError(error));
     return serverError('Failed to fetch image');
   }
 });
@@ -157,29 +185,26 @@ export const GET = createContextParamsHandler<{ id: string }>(async (req, { user
 // ============================================================================
 
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
-export const DELETE = createContextParamsHandler<{ id: string }>(withActionDispatch<{ id: string }>({}, async (req, { user, repos }, { id }) => {
+export const DELETE = createContextParamsHandler<{ id: string }>(async (_req, { repos }, { id }) => {
   try {
     // Check if image exists
-    const image = await repos.files.findById(id);
+    const { resolved, image } = await lookUpImage(id, repos);
 
     if (!image) {
-      // An album picture is a doc_mount_file_links row with no FileEntry; the
-      // image viewer is handed its link id (#260). Answer with its albums.
-      const link = await repos.docMountFileLinks.findByIdWithContent(id);
+      // An album picture is a doc_mount_file_links row with no FileEntry.
+      // This route deletes `files` rows only, so it refuses and names the
+      // album routes that remove the picture, rather than answering 200 and
+      // deleting nothing (#597).
+      const link = resolved?.link ?? null;
       if (link && (link.originalMimeType ?? '').startsWith('image/')) {
-        const allCharacters = await repos.characters.findByUserId(user.id);
+        const allCharacters = await repos.characters.findAll();
         const characterGalleryLinks = await characterGalleryLinksFor(link.sha256, allCharacters, repos);
-        logger.debug('[Images v1] Resolved an album link id', { linkId: id, albums: characterGalleryLinks.length });
-        return successResponse({
-          data: {
-            id,
-            linkId: id,
-            userId: user.id,
-            filename: link.originalFileName ?? link.fileName,
-            mimeType: link.originalMimeType,
-            characterGalleryLinks,
-          },
-        });
+        logger.debug('[Images v1] Refused to delete an album link id', { linkId: link.id, albums: characterGalleryLinks.length });
+        return errorResponse(
+          'This picture lives in a character\'s photo album. Remove it with DELETE /api/v1/characters/[id]/photos/[linkId].',
+          409,
+          { code: 'ALBUM_PICTURE', details: { linkId: link.id, characterGalleryLinks } },
+        );
       }
       return notFound('Image');
     }
@@ -199,12 +224,14 @@ export const DELETE = createContextParamsHandler<{ id: string }>(withActionDispa
       }
     }
 
-    // Count usages by checking related entities
-    const allCharacters = await repos.characters.findByUserId(user.id);
+    // Count usages by checking related entities, under every id a reference
+    // to this picture may hold.
+    const refIds = referenceIdsOf(image, resolved);
+    const allCharacters = await repos.characters.findAll();
 
-    const charactersUsingAsDefault = allCharacters.filter(c => c.defaultImageId === id);
+    const charactersUsingAsDefault = allCharacters.filter(c => !!c.defaultImageId && refIds.includes(c.defaultImageId));
     const chatAvatarOverrides = allCharacters.reduce((acc, c) => {
-      const overrides = c.avatarOverrides.filter(o => o.imageId === id);
+      const overrides = c.avatarOverrides.filter(o => refIds.includes(o.imageId));
       return overrides.length > 0 ? [...acc, { characterId: c.id, overrides }] : acc;
     }, [] as Array<{ characterId: string; overrides: Array<{ chatId: string; imageId: string }> }>);
 
@@ -230,7 +257,7 @@ export const DELETE = createContextParamsHandler<{ id: string }>(withActionDispa
       for (const { characterId, overrides } of chatAvatarOverrides) {
         const character = allCharacters.find(c => c.id === characterId);
         if (character) {
-          const updatedOverrides = character.avatarOverrides.filter(o => o.imageId !== id);
+          const updatedOverrides = character.avatarOverrides.filter(o => !refIds.includes(o.imageId));
           await repos.characters.update(characterId, { avatarOverrides: updatedOverrides });
         }
       }
@@ -254,14 +281,14 @@ export const DELETE = createContextParamsHandler<{ id: string }>(withActionDispa
         logger.warn('[Images v1] Failed to delete from storage', {
           imageId: id,
           storageKey: image.storageKey,
-          error: storageError instanceof Error ? storageError.message : 'Unknown error',
+          error: getErrorMessage(storageError),
         });
         // Continue with metadata deletion even if storage deletion fails
       }
     }
 
     // Delete file metadata from repository
-    const deleted = await repos.files.delete(id);
+    const deleted = await repos.files.delete(image.id);
 
     if (!deleted) {
       logger.warn('[Images v1] Failed to delete file metadata', { imageId: id });
@@ -275,25 +302,26 @@ export const DELETE = createContextParamsHandler<{ id: string }>(withActionDispa
 
     return successResponse({ success: true });
   } catch (error) {
-    logger.error('[Images v1] Error deleting image', { imageId: (req as any).params?.id }, error instanceof Error ? error : undefined);
+    logger.error('[Images v1] Error deleting image', { imageId: id }, toError(error));
     return serverError('Failed to delete image');
   }
-}));
+});
 
 // ============================================================================
 // POST Handler - Actions
 // ============================================================================
 
-export const POST = createContextParamsHandler<{ id: string }>(async (req, { user, repos }, { id }) => {
-  // Verify ownership first
-  const image = await repos.files.findById(id);
+export const POST = createContextParamsHandler<{ id: string }>(async (req, { repos }, { id }) => {
+  // The row that describes the picture: by its own id, the link it records,
+  // or the link its alias names.
+  const image = await findFileRowForId(id, repos);
   if (!image) {
     return notFound('Image');
   }
 
-  return dispatchAction(req, {
-    'add-tag': () => handleAddTag(req, user, repos, id, image),
-    'remove-tag': () => handleRemoveTag(req, user, repos, id, image),
+  return dispatchAction(req, API['/api/v1/images/[id]'].POST, {
+    'add-tag': () => handleAddTag(req, repos, image.id, image),
+    'remove-tag': () => handleRemoveTag(req, repos, image.id, image),
   });
 });
 
@@ -301,7 +329,7 @@ export const POST = createContextParamsHandler<{ id: string }>(async (req, { use
 // Helper: Add Tag
 // ============================================================================
 
-async function handleAddTag(req: NextRequest, user: any, repos: any, imageId: string, image: any): Promise<NextResponse> {
+async function handleAddTag(req: NextRequest, repos: any, imageId: string, image: any): Promise<NextResponse> {
   const body = await req.json();
   const { tagType, tagId } = addTagSchema.parse(body);
 
@@ -311,7 +339,7 @@ async function handleAddTag(req: NextRequest, user: any, repos: any, imageId: st
   }
 
   // Verify the tagged entity exists and belongs to user
-  const entityError = await verifyTaggedEntity(tagType, tagId, user.id, repos);
+  const entityError = await verifyTaggedEntity(tagType, tagId, repos);
   if (entityError) {
     return entityError;
   }
@@ -355,7 +383,7 @@ async function handleAddTag(req: NextRequest, user: any, repos: any, imageId: st
 // Helper: Remove Tag
 // ============================================================================
 
-async function handleRemoveTag(req: NextRequest, user: any, repos: any, imageId: string, image: any): Promise<NextResponse> {
+async function handleRemoveTag(req: NextRequest, repos: any, imageId: string, image: any): Promise<NextResponse> {
   const body = await req.json();
   const { tagId } = removeTagSchema.parse(body);
 
@@ -377,7 +405,6 @@ async function handleRemoveTag(req: NextRequest, user: any, repos: any, imageId:
 async function verifyTaggedEntity(
   tagType: 'CHAT' | 'THEME',
   tagId: string,
-  userId: string,
   repos: any
 ): Promise<NextResponse | null> {
   if (tagType === 'CHAT') {

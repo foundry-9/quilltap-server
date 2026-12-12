@@ -15,9 +15,38 @@ There are two instructions, because the look of a place and the look of a person
 - **Default Image Aesthetic** controls the scene itself: medium, era, palette, and quality of light. It applies to story backgrounds, to pictures a character makes with the `generate_image` tool, and to pictures of items in the Atlas and Inventory.
 - **Default Character Aesthetic** controls how people and their clothing are drawn. It applies to character avatars, to the figures inside story backgrounds and `generate_image` pictures, and to pictures of wardrobe items.
 
-Each field accepts Markdown text. Quilltap uses roughly the first 4,000 characters of each, so keep them short and concrete.
+Each field accepts plain text or Markdown.
 
-Name the medium. For story backgrounds and `generate_image` pictures, a model writes the final image prompt, and it words the prompt to suit the medium you name. For a painted or drawn medium ("watercolor", "ink illustration") it describes brushwork, line and palette. For a photographic one ("35mm film photograph") it describes the lens, depth of field and grain. If you name no medium, it adds none and describes only the light, the materials and the composition.
+## How your text reaches the image model
+
+Your text gets to the image model (the AI service that draws the picture) in one of two ways, depending on the kind of picture.
+
+- **Rewritten by a model first.** For story backgrounds and `generate_image` pictures, a language model writes the final image prompt (the text description the image model draws from). Your aesthetic is given to it as a style to apply, and it rewrites your words into the prompt. Up to about 4,000 characters of each field is used.
+- **Sent to the image model as written.** For avatars, wardrobe item pictures, and pictures of Atlas and Inventory items, no language model is involved. Your text is placed at the start of the prompt as "Art direction", word for word. Only the first **600 characters** are used, and the text is cut at that point even in the middle of a word.
+
+## How long to make an aesthetic
+
+Aim for about 250 to 500 characters: two to four short lines. That fits under the 600-character limit, so every kind of picture gets all of it. It also leaves room in the prompt for the subject itself. A long aesthetic placed directly at the start of a short prompt can overpower the item or person being drawn.
+
+Text beyond 600 characters still reaches story backgrounds and `generate_image` pictures, but avatars and item pictures never see it. Put anything you need in every picture in the first few lines.
+
+## What to write in an aesthetic
+
+- **Start with the medium**, such as "watercolor", "ink illustration", "oil painting", or "35mm film photograph". The prompt writer chooses its wording from it. For a painted or drawn medium it describes brushwork, line and palette. For a photographic one it describes the lens, depth of field and grain. If you name no medium, it adds none and describes only the light, the materials and the composition. Putting the medium first also means it survives the 600-character cut.
+- **Then add era or setting, palette, and light.** Use concrete visual words ("brass and lacquer surfaces", "muted teal and tarnished gold") rather than moods ("cozy", "epic").
+- **Write short descriptive phrases, not requests.** Some pictures send your text to the image model word for word, and image models draw from descriptions. "Please make it feel inviting" gives them nothing to draw. They also handle "no X" poorly, and may draw the thing you named.
+- **Keep people and clothing out of the Default Image Aesthetic.** Describe those in the Default Character Aesthetic. Avatars read only the character aesthetic.
+
+An example of a Default Image Aesthetic, about 260 characters long:
+
+```markdown
+Hand-inked 1920s editorial illustration with flat gouache color washes.
+Art-deco geometry, brass and lacquer surfaces, gaslight haze.
+Palette: muted teal, oxblood, tarnished gold, cream.
+Warm low-angle light, soft vignette, visible paper texture.
+```
+
+The same advice applies to the Default Character Aesthetic, with its lines describing how faces, figures, and clothing are drawn.
 
 ## Setting them
 
@@ -28,7 +57,7 @@ Name the medium. For story backgrounds and `generate_image` pictures, a model wr
 
 To remove an instruction, clear the field and save. Changes apply to pictures made afterward, not to pictures that already exist.
 
-Each field is stored as a file in your **Quilltap General** document store: `lantern-aesthetics.md` for the scene and `aurora-aesthetics.md` for people, both in the top-level folder. You can create or edit those files in [the Scriptorium](scriptorium.md) instead, and they work the same way. Quilltap General is the document store that exists in every Quilltap instance and is shared by all chats.
+Each field is stored as a file in your **Quilltap General** document store: `lantern-aesthetics.md` for the scene and `aurora-aesthetics.md` for people, both in the top-level folder. You can create or edit those files in [the Scriptorium](mount-points.md) instead, and they work the same way. Quilltap General is the document store that exists in every Quilltap instance and is shared by all chats.
 
 ## Per-project overrides
 
@@ -63,7 +92,7 @@ How they are used:
 ## If something goes wrong
 
 **My style does not show up in pictures.**
-- Image models vary in how closely they follow style instructions. Make the instruction specific ("flat-colour 1920s travel-poster illustration, muted greens and golds") rather than abstract.
+- Image models vary in how closely they follow style instructions. Make the instruction specific ("flat-color 1920s travel-poster illustration, muted greens and golds") rather than abstract.
 - Pictures already made are not redrawn.
 - A project override may be hiding the global text. Check the project's **Default Aesthetics**.
 - Avatars use only the character aesthetic. A style written only in **Default Image Aesthetic** will not affect them.
@@ -75,7 +104,10 @@ That is intended. They apply to backgrounds and `generate_image` pictures only.
 The character has no document vault yet. Save any change on the character to create one.
 
 **The text seems cut off.**
-Long fields are shortened to the limits above before they reach the image prompt writer.
+Long fields are shortened before they are used: about 4,000 characters for story backgrounds and `generate_image` pictures, and 600 characters for avatars and item pictures. Character depiction guidelines are shortened to about 2,000 characters.
+
+**Avatars or item pictures ignore part of my style.**
+They use only the first 600 characters of the aesthetic. Shorten it, or move the most important words to the start.
 
 ## In-Chat Navigation
 
@@ -87,6 +119,6 @@ Characters with help tools enabled can navigate directly to this page:
 
 - [Story Backgrounds](story-backgrounds.md) — the backgrounds these styles shape
 - [Image Generation Profiles](image-generation-profiles.md) — choosing the image model
-- [The Scriptorium](scriptorium.md) — editing the style files directly
+- [The Scriptorium](mount-points.md) — editing the style files directly
 - [Wardrobe Images](wardrobe-images.md) — pictures of garments and outfits
 - [Character Editing](character-editing.md) — the character page, including the Appearance section

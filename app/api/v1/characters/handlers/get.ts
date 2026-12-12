@@ -5,12 +5,14 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
+import type { CharacterListResponse } from '@/lib/api/contract/responses/characters';
 import { enrichWithDefaultImage } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
-import { serverError } from '@/lib/api/responses';
+import { serverError, successResponse } from '@/lib/api/responses';
 import type { RequestContext } from '@/lib/api/middleware';
 import { diagramStyleOrDefault } from '@/lib/markdown/diagrams';
 import { resolveCharacterKind } from '@/lib/characters/kind';
+import { toError } from '@/lib/error-utils';
 
 export async function handleGet(
   req: NextRequest,
@@ -19,7 +21,7 @@ export async function handleGet(
   const { user, repos } = ctx;
 
   try {
-    let characters = await repos.characters.findByUserId(user.id);
+    let characters = await repos.characters.findAll();
 
     const { searchParams } = req.nextUrl;
 
@@ -111,12 +113,12 @@ export async function handleGet(
       })
     );
 
-    return NextResponse.json({
+    return successResponse<CharacterListResponse>({
       characters: enrichedCharacters,
       count: enrichedCharacters.length,
     });
   } catch (error) {
-    logger.error('[Characters v1] Error listing characters', {}, error instanceof Error ? error : undefined);
+    logger.error('[Characters v1] Error listing characters', {}, toError(error));
     return serverError('Failed to fetch characters');
   }
 }

@@ -17,15 +17,9 @@
  */
 
 import { logger } from '@/lib/logger';
+import { getErrorMessage } from '@/lib/error-utils';
 import { strictRepositoryFailuresActive } from './strict-failures';
 import { isQueryTranslationError } from '../query-translation-error';
-
-/**
- * Extract a human-readable error message from an unknown error value.
- */
-export function extractErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 /**
  * Execute an async operation with standardized error handling.
@@ -67,7 +61,7 @@ export async function safeQuery<R>(
     const untranslatable = isQueryTranslationError(error);
     logger.error(errorMessage, {
       ...context,
-      error: extractErrorMessage(error),
+      error: getErrorMessage(error),
       ...(strict ? { strictFailures: true } : {}),
       ...(untranslatable ? { untranslatableQuery: true } : {}),
     });

@@ -24,6 +24,10 @@ jest.mock('@/lib/database/backends/sqlite/mount-index-client', () => ({
   isMountIndexDegraded: jest.fn(() => true),
 }));
 
+jest.mock('@/lib/instance-settings/restore-rows', () => ({
+  deleteInstancePreferences: jest.fn().mockResolvedValue(0),
+}));
+
 jest.mock('@/lib/file-storage/manager', () => ({
   fileStorageManager: { deleteFile: jest.fn() },
 }));
@@ -42,29 +46,27 @@ const emptyUserRepos = {
   memories: { findByCharacterId: jest.fn().mockResolvedValue([]), delete: jest.fn() },
 };
 const globalRepos = {
-  promptTemplates: { findByUserId: jest.fn().mockResolvedValue([]), delete: jest.fn() },
-  roleplayTemplates: { findByUserId: jest.fn().mockResolvedValue([]), delete: jest.fn() },
-  chatSettings: { findByUserId: jest.fn().mockResolvedValue(null), delete: jest.fn() },
-  folders: { findByUserId: jest.fn().mockResolvedValue([]), delete: jest.fn() },
+  promptTemplates: { findUserCreated: jest.fn().mockResolvedValue([]), delete: jest.fn() },
+  roleplayTemplates: { findUserCreated: jest.fn().mockResolvedValue([]), delete: jest.fn() },
+  folders: { findAll: jest.fn().mockResolvedValue([]), delete: jest.fn() },
   wardrobe: { findAll: jest.fn().mockResolvedValue([]), delete: jest.fn() },
   logEntries: { deleteAll: jest.fn().mockResolvedValue(0) },
   characters: { findAllRaw: jest.fn().mockResolvedValue([]) },
   projects: { findAllRaw: jest.fn().mockResolvedValue([]) },
   groups: { findAllRaw: jest.fn().mockResolvedValue([]) },
-  llmLogs: { deleteByUserId: jest.fn().mockResolvedValue(0) },
+  llmLogs: { deleteAll: jest.fn().mockResolvedValue(0) },
 };
 
-jest.mock('@/lib/repositories/user-scoped', () => ({
-  getUserRepositories: jest.fn(() => emptyUserRepos),
-}));
 jest.mock('@/lib/repositories/factory', () => ({
-  getRepositories: jest.fn(() => globalRepos),
+  getRepositories: jest.fn(() =>
+    require('../../../../__tests__/helpers/plain-repository-mocks').plainRepositoryMocks(globalRepos, emptyUserRepos),
+  ),
 }));
 
 import { deleteUserData } from '../delete-service';
 
 it('truncates conversation_annotations on a replace-mode / delete-all clear', async () => {
-  await deleteUserData('user-1');
+  await deleteUserData();
 
   const truncated = rawQuery.mock.calls.map((c) => c[0] as string);
   expect(truncated).toContain('DELETE FROM "conversation_annotations"');
@@ -72,7 +74,7 @@ it('truncates conversation_annotations on a replace-mode / delete-all clear', as
 
 it('truncates wardrobe_wear_stats so a replace-mode restore replaces the ledger', async () => {
   rawQuery.mockClear();
-  await deleteUserData('user-1');
+  await deleteUserData();
 
   const truncated = rawQuery.mock.calls.map((c) => c[0] as string);
   expect(truncated).toContain('DELETE FROM "wardrobe_wear_stats"');

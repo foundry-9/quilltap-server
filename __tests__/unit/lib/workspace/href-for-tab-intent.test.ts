@@ -21,6 +21,7 @@ describe('hrefForTabIntent', () => {
     ['scriptorium', { storeId: 's1' }],
     ['settings', { section: 'api-keys' }],
     ['settings', { group: 'connections' }],
+    ['settings', { section: 'tasks-queue', kind: 'summary' }],
     ['settings-wizard', undefined],
     ['files', undefined],
     ['photos', undefined],

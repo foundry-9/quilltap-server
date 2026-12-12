@@ -41,6 +41,7 @@ import {
   writeProjectStoreManagedFields,
   readProjectStoreProperties,
 } from '@/lib/projects/project-store/write-overlay';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('Startup:ProjectStoreBackfill');
 
@@ -113,7 +114,7 @@ export async function backfillProjectStores(): Promise<ProjectStoreBackfillResul
       logger.error('Failed to backfill project store', {
         projectId: project.id,
         name: project.name,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
         stack: err instanceof Error ? err.stack : undefined,
       });
     }

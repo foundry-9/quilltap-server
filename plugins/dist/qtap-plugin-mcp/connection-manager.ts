@@ -5,8 +5,8 @@
  * for tool discovery, execution, and lifecycle management.
  */
 
-import { createPluginLogger, getBuiltinToolNames } from '@quilltap/plugin-utils';
-import type { ToolEffect, UniversalTool } from '@quilltap/plugin-types';
+import { createPluginLogger, isReservedToolName } from '@quilltap/plugin-sdk/runtime';
+import type { ToolEffect, UniversalTool } from '@quilltap/plugin-sdk';
 import { MCPClient } from './mcp-client';
 import { parseServerConfigs } from './security';
 import { convertToolsWithCollisionHandling } from './tool-generator';
@@ -164,10 +164,15 @@ export class MCPConnectionManager {
       });
     }
 
-    // Convert with collision detection across all servers
-    // Pass built-in Quilltap tool names to avoid shadowing them
-    const existingToolNames = getBuiltinToolNames();
-    const { tools, mappings } = convertToolsWithCollisionHandling(serverTools, existingToolNames);
+    // Convert with collision detection across all servers. A tool named like
+    // one of Quilltap's own is renamed with its server's prefix (the host
+    // would refuse it under its own name); one whose prefixed name is
+    // reserved too is left out.
+    const { tools, mappings, skipped } = convertToolsWithCollisionHandling(serverTools, isReservedToolName);
+
+    for (const tool of skipped) {
+      managerLogger.warn('MCP tool left out: its name is reserved for a Quilltap tool even with the server prefix', tool);
+    }
 
     this.allTools = tools;
 
@@ -399,17 +404,30 @@ export class MCPConnectionManager {
 
   /**
    * Disconnect from all servers
+   *
+   * Called through the plugin's `dispose()` when the host unloads the plugin
+   * (turned off, upgraded, uninstalled). One server failing to close does not
+   * keep the others open.
    */
   async disconnectAll(): Promise<void> {
-    managerLogger.info('Disconnecting all MCP servers');
+    managerLogger.info('Disconnecting all MCP servers', { servers: Array.from(this.clients.keys()) });
 
     for (const [serverId, client] of this.clients) {
-      await client.disconnect();
+      try {
+        await client.disconnect();
+        managerLogger.debug('MCP server disconnected', { serverId });
+      } catch (error) {
+        managerLogger.warn('MCP server did not disconnect cleanly', {
+          serverId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
     }
 
     this.clients.clear();
     this.toolIndex.clear();
     this.allTools = [];
+    this.initialized = false;
   }
 
   /**

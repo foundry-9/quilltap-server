@@ -25,6 +25,7 @@
  */
 
 import { logger } from '@/lib/logger';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const moduleLogger = logger.child({ module: 'backup:insert-policy' });
 
@@ -82,7 +83,7 @@ export interface InsertPolicyOptions<E extends { id: string }> {
 }
 
 function describe(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  return getErrorMessage(error);
 }
 
 /**

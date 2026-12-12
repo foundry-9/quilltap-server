@@ -19,6 +19,7 @@
 import type { TextMatcher } from '../text-matcher';
 import type { ReplaceTargetId } from '../targets';
 import type { ReplaceSample, TargetOutcome, TargetPreview } from '../types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** Occurrences shown per class in a preview. */
 export const SAMPLES_PER_TARGET = 8;
@@ -145,5 +146,5 @@ export class OutcomeTally {
 
 /** The message of a thrown value, for a failure line. */
 export function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  return getErrorMessage(error);
 }

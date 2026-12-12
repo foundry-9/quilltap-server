@@ -8,9 +8,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
 import { badRequest } from '@/lib/api/responses';
 import { retireMemories } from '@/lib/memory/retire';
-import { bulkReattributeSchema } from '../schemas';
+import { bulkReattributeSchema } from '@/lib/api/contract/schemas/chats';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * Bulk re-attribute messages from one participant to another
@@ -85,7 +86,7 @@ export async function handleBulkReattribute(
         '[Chats v1] Failed to delete memories during bulk re-attribution',
         {
           memoryCount: memoryIdsToRetire.length,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         }
       );
       // Best effort cleanup: the re-attribution itself still proceeds

@@ -43,6 +43,7 @@ import {
   shouldReportProgression,
   type ReportReason,
 } from './engine';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const CONTEXT = 'progressions.prompt-section';
 
@@ -136,7 +137,7 @@ export async function buildProgressionsSection(
     logger.warn('Progressions section failed to build; the turn continues without it', {
       context: CONTEXT,
       characterId: character.id,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return '';
   }

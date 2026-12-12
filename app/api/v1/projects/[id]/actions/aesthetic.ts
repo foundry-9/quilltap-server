@@ -26,7 +26,7 @@ import {
 export async function handleGetAesthetic(
   req: NextRequest,
   projectId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   const project = await repos.projects.findById(projectId);
   if (!exists(project)) {
@@ -46,7 +46,7 @@ export async function handleGetAesthetic(
 export async function handlePutAesthetic(
   req: NextRequest,
   projectId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   const project = await repos.projects.findById(projectId);
   if (!exists(project)) {
@@ -67,7 +67,6 @@ export async function handlePutAesthetic(
     kind,
     length: content.trim().length,
     deleted: content.trim().length === 0,
-    userId: user.id,
   });
   return successResponse({ success: true });
 }

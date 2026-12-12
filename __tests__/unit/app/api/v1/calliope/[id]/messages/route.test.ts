@@ -63,7 +63,7 @@ const get = () => new NextRequest(url, { method: 'GET' })
 
 beforeEach(() => {
   jest.clearAllMocks()
-  chat = { id: CHAT, userId: 'u1', chatType: 'calliope', themeDraftId: 'd1' }
+  chat = { id: CHAT, chatType: 'calliope', themeDraftId: 'd1' }
   msgs = [
     { id: 'm1', type: 'message', role: 'USER', content: 'hi', attachments: ['a1', 'a2'] },
     { id: 'm2', type: 'message', role: 'ASSISTANT', content: 'yo' },
@@ -132,10 +132,5 @@ describe('GET', () => {
   it('rethrows other draft errors', async () => {
     ;(readDraft as jest.Mock).mockRejectedValue(new Error('disk'))
     await expect(GET(get(), params)).rejects.toThrow('disk')
-  })
-
-  it('404s for another user\'s conversation', async () => {
-    chat.userId = 'other'
-    expect((await GET(get(), params)).status).toBe(404)
   })
 })

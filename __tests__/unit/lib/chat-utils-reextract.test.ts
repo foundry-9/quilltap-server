@@ -33,7 +33,7 @@ describe('confirmAndReextractChatMemories', () => {
     confirm.mockResolvedValue(false)
     const fetchMock = mockFetch(200, {})
     expect(await confirmAndReextractChatMemories('chat-1')).toBe(false)
-    expect(confirm).toHaveBeenCalledWith(REEXTRACT_MEMORIES_CONFIRMATION)
+    expect(confirm).toHaveBeenCalledWith({ body: REEXTRACT_MEMORIES_CONFIRMATION, confirmLabel: 'Rebuild memories', tone: 'danger' })
     expect(fetchMock).not.toHaveBeenCalled()
   })
 

@@ -79,4 +79,17 @@ describe('listAllPhotoAlbumOptions', () => {
     const options = await listAllPhotoAlbumOptions(repos([{ id: 'mp-notes', name: 'Notes' }]))
     expect(options).toEqual([{ mountPointId: 'mp-notes', name: 'Notes', kind: 'document-store', isDefault: true }])
   })
+
+  it('files a leading "The" under its next word, and the first album becomes the default', async () => {
+    mockGeneralId.mockResolvedValue(null)
+    const options = await listAllPhotoAlbumOptions(
+      repos([
+        { id: 'mp-zephyr', name: 'Zephyr Notes' },
+        { id: 'mp-the-atelier', name: 'The Atelier' },
+        { id: 'mp-boathouse', name: 'Boathouse' },
+      ]),
+    )
+    expect(options.map((o) => o.name)).toEqual(['The Atelier', 'Boathouse', 'Zephyr Notes'])
+    expect(options.find((o) => o.isDefault)?.mountPointId).toBe('mp-the-atelier')
+  })
 })

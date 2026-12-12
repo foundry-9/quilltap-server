@@ -14,6 +14,10 @@ jest.mock('@/lib/logging/create-logger', () => ({
   createServiceLogger: () => ({ debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }),
 }))
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}))
 jest.mock('@/lib/services/concierge-notifications/writer', () => ({
   postConciergeManualAnnouncement: jest.fn(async () => null),
   postConciergeRefusalAnnouncement: jest.fn(async () => null),
@@ -26,14 +30,15 @@ jest.mock('@/lib/services/dangerous-content/understudy', () => ({
 }))
 
 import { getRepositories } from '@/lib/repositories/factory'
+import { getInstanceSettings } from '@/lib/instance-settings'
 import {
   postConciergeManualAnnouncement,
   postConciergeRefusalAnnouncement,
 } from '@/lib/services/concierge-notifications/writer'
 import { resolveUncensoredImageUnderstudy } from '@/lib/services/dangerous-content/understudy'
 import { generateImageWithConciergeFailover } from '@/lib/services/dangerous-content/image-failover'
-import { shouldUseUncensoredRoute } from '@/lib/services/dangerous-content/chat-override'
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
+import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override'
+import { resolveConciergeSettings } from '@/lib/concierge/resolver'
 import type { ImageProfile } from '@/lib/schemas/types'
 
 const HOUSE = { id: 'house', name: 'House Painter', provider: 'GOOGLE', modelName: 'imagen' } as unknown as ImageProfile
@@ -73,11 +78,9 @@ beforeEach(() => {
       getModerationRefusalLedger: jest.fn(async () => ({ count: ledger, lastAt: null })),
       resetModerationRefusalLedger: jest.fn(),
     },
-    chatSettings: {
-      findByUserId: jest.fn(async () => ({
-        conciergeSettings: { enabled: true, autoSwitchAfterRefusals: 2 },
-      })),
-    },
+  } as never)
+  jest.mocked(getInstanceSettings).mockResolvedValue({
+    conciergeSettings: { enabled: true, autoSwitchAfterRefusals: 2 },
   } as never)
   jest.mocked(resolveUncensoredImageUnderstudy).mockResolvedValue({ profile: FRANK, apiKey: 'sk-frank' } as never)
 })

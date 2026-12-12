@@ -1,5 +1,6 @@
 /**
- * Cloud-file pre-materialization (startup Phase -1, before the .dbkey is read).
+ * Cloud-file pre-materialization (the `materialize-cloud-files` start-up phase,
+ * before the .dbkey is read).
  *
  * An instance can live in a cloud-synced folder — iCloud Drive on macOS today,
  * OneDrive / Google Drive File Stream on Windows tomorrow. Those providers
@@ -47,6 +48,7 @@ import path from 'path';
 import { logger as migrationLogger } from '../../migrations/lib/logger';
 import { getDataDir, getPlatform } from '@/lib/paths';
 import { isNotFullyMaterialized } from '@/lib/files/cloud-placeholder';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** No bytes for this long during a read = treat the download as stalled. */
 const DEFAULT_STALL_MS = 30_000;
@@ -197,7 +199,7 @@ export async function materializeDataDirFiles(options?: {
       summary.failedNames.push(file.name);
       migrationLogger.warn(
         `  …«${file.name}» would not come down (${
-          err instanceof Error ? err.message : String(err)
+          getErrorMessage(err)
         }); pressing on regardless.`,
       );
     }

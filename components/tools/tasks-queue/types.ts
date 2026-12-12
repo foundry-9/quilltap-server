@@ -7,6 +7,8 @@ export interface QueueStats {
   completed: number
   dead: number
   paused: number
+  /** Jobs held for their chat's next turn. */
+  held: number
   activeTotal: number
 }
 
@@ -21,7 +23,7 @@ export interface JobDetail {
   id: string
   type: string
   typeName: string
-  status: 'PENDING' | 'PROCESSING' | 'FAILED' | 'PAUSED'
+  status: 'PENDING' | 'PROCESSING' | 'FAILED' | 'PAUSED' | 'HELD'
   priority: number
   /**
    * The job's lane, as the queue listing reports it; null for a priority no
@@ -40,13 +42,6 @@ export interface JobDetail {
   characterName?: string
   /** An avatar refresh held until the chat's next turn. */
   awaitingTurn?: boolean
-}
-
-export interface FullJobDetail extends JobDetail {
-  payload: Record<string, unknown>
-  createdAt: string
-  updatedAt: string
-  userId: string
 }
 
 export interface QueueData {

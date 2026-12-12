@@ -18,13 +18,16 @@
  * And because `findAll()` validates strictly, a live row with one field the
  * schema refuses was dropped, and the schedulers saw no user at all.
  *
- * All four now read `chatSettings.findForInstance()`: the single user's row,
- * through the lenient read. These tests run them against the real repository
- * over an in-memory table.
+ * All four then read `chatSettings.findForInstance()`: the single user's row,
+ * through the lenient read. Since the 4.17 fold they read
+ * `getInstanceSettings()`, over the keys that row folded into
+ * (`fold-chat-settings-into-instance-settings-v1`: the single user's row,
+ * newest valid, else repaired). These tests fold the rows that way and run the
+ * schedulers over the keys; the frozen repository's own read is still checked
+ * at the end.
  */
 
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { readSourceFiles } from '../../helpers/source-tree';
 import { runScheduledCleanup } from '@/lib/background-jobs/scheduled-cleanup';
 import {
   scheduleAutonomousRooms,
@@ -43,6 +46,9 @@ import {
   defaultChatSettings,
 } from '@/lib/database/repositories/chat-settings.repository';
 import { getRepositories } from '@/lib/repositories/factory';
+import { rawQuery } from '@/lib/database/manager';
+import { legacyRowToKeys, pickInstanceRow } from '@/lib/instance-settings/legacy-row';
+import { encodePreferenceValue } from '@/lib/instance-settings/preference-rows';
 import {
   enqueueAutonomousRoomScheduleTick,
   enqueueChatDangerClassification,
@@ -113,11 +119,21 @@ const summaryClassifierOn = {
   },
 };
 
-let chats: { findByUserId: jest.Mock };
-let connections: { findByUserId: jest.Mock };
+let chats: { findAll: jest.Mock };
+let connections: { findAll: jest.Mock };
 
-/** Point `getRepositories()` at the real chat-settings repository over these rows. */
+/**
+ * Fold these rows into preference keys as the migration does, and answer the
+ * reader's statement with them; point `getRepositories()` at the frozen
+ * repository over the same rows.
+ */
 function useRows(rows: Row[]): void {
+  const picked = pickInstanceRow(rows.filter((row) => row.userId === SINGLE_USER_ID));
+  const stored = picked
+    ? Object.entries(legacyRowToKeys(picked)).map(([key, value]) => ({ key, value: encodePreferenceValue(value) }))
+    : [];
+  jest.mocked(rawQuery).mockImplementation((async (sql: string) =>
+    /"instance_settings" WHERE "key" IN/.test(sql) ? stored : []) as never);
   const repo = new ChatSettingsRepository();
   const collection = fakeCollection(rows);
   (repo as unknown as { getCollection: () => Promise<unknown> }).getCollection = async () => collection;
@@ -128,8 +144,8 @@ const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 beforeEach(() => {
   jest.clearAllMocks();
-  chats = { findByUserId: jest.fn().mockResolvedValue([]) };
-  connections = { findByUserId: jest.fn().mockResolvedValue([{ id: 'profile-1' }]) };
+  chats = { findAll: jest.fn().mockResolvedValue([]) };
+  connections = { findAll: jest.fn().mockResolvedValue([{ id: 'profile-1' }]) };
   jest.mocked(enqueueLLMLogCleanup).mockResolvedValue('job-cleanup');
   jest.mocked(enqueueAutonomousRoomScheduleTick).mockResolvedValue('job-tick' as never);
   jest.mocked(enqueueChatDangerClassification).mockResolvedValue({ jobId: 'job-danger', isNew: true } as never);
@@ -158,9 +174,8 @@ describe('LLM log cleanup scheduler', () => {
     const result = await runScheduledCleanup();
 
     expect(enqueueLLMLogCleanup).toHaveBeenCalledTimes(1);
-    expect(enqueueLLMLogCleanup).toHaveBeenCalledWith(SINGLE_USER_ID, {
-      userId: SINGLE_USER_ID,
-      retentionDays: 90,
+    expect(enqueueLLMLogCleanup).toHaveBeenCalledWith({
+      llmRetentionDays: 90,
     });
     expect(result).toEqual({ usersProcessed: 1, jobsEnqueued: 1 });
   });
@@ -177,9 +192,8 @@ describe('LLM log cleanup scheduler', () => {
     await runScheduledCleanup();
 
     expect(enqueueLLMLogCleanup).toHaveBeenCalledTimes(1);
-    expect(enqueueLLMLogCleanup).toHaveBeenCalledWith(SINGLE_USER_ID, {
-      userId: SINGLE_USER_ID,
-      retentionDays: 90,
+    expect(enqueueLLMLogCleanup).toHaveBeenCalledWith({
+      llmRetentionDays: 90,
     });
   });
 
@@ -191,13 +205,17 @@ describe('LLM log cleanup scheduler', () => {
     expect(enqueueLLMLogCleanup).not.toHaveBeenCalled();
   });
 
-  it('enqueues nothing when only a legacy row exists', async () => {
-    useRows([legacyRow({ llmLoggingSettings: { enabled: true, retentionDays: 30 } })]);
+  it("ignores a legacy row's retention: with no instance row the defaults apply", async () => {
+    useRows([legacyRow({ llmLoggingSettings: { enabled: true, retentionDays: 5 } })]);
 
     const result = await runScheduledCleanup();
 
-    expect(enqueueLLMLogCleanup).not.toHaveBeenCalled();
-    expect(result).toEqual({ usersProcessed: 0, jobsEnqueued: 0 });
+    // The default retention (30 days), not the legacy row's 5, for the instance user.
+    expect(enqueueLLMLogCleanup).toHaveBeenCalledTimes(1);
+    expect(enqueueLLMLogCleanup).toHaveBeenCalledWith({
+      llmRetentionDays: 30,
+    });
+    expect(result).toEqual({ usersProcessed: 1, jobsEnqueued: 1 });
   });
 });
 
@@ -213,7 +231,7 @@ describe('autonomous-room scheduler', () => {
     await flush();
 
     expect(enqueueAutonomousRoomScheduleTick).toHaveBeenCalledTimes(1);
-    expect(enqueueAutonomousRoomScheduleTick).toHaveBeenCalledWith(SINGLE_USER_ID);
+    expect(enqueueAutonomousRoomScheduleTick).toHaveBeenCalledWith();
   });
 
   it('still ticks when the live row holds one field the schema refuses', async () => {
@@ -223,16 +241,17 @@ describe('autonomous-room scheduler', () => {
     await flush();
 
     expect(enqueueAutonomousRoomScheduleTick).toHaveBeenCalledTimes(1);
-    expect(enqueueAutonomousRoomScheduleTick).toHaveBeenCalledWith(SINGLE_USER_ID);
+    expect(enqueueAutonomousRoomScheduleTick).toHaveBeenCalledWith();
   });
 
-  it('does not tick for a legacy row alone', async () => {
+  it('ticks for the instance user, never a legacy row\'s user, when only a legacy row exists', async () => {
     useRows([legacyRow()]);
 
     scheduleAutonomousRooms(60 * 60 * 1000);
     await flush();
 
-    expect(enqueueAutonomousRoomScheduleTick).not.toHaveBeenCalled();
+    expect(enqueueAutonomousRoomScheduleTick).toHaveBeenCalledTimes(1);
+    expect(enqueueAutonomousRoomScheduleTick).toHaveBeenCalledWith();
   });
 });
 
@@ -248,25 +267,24 @@ describe('danger scan scheduler', () => {
     await scheduleDangerScan(60 * 60 * 1000);
     await flush();
     expect(isDangerScanSchedulerRunning()).toBe(true);
-    expect(chats.findByUserId).not.toHaveBeenCalled();
+    expect(chats.findAll).not.toHaveBeenCalled();
 
     const result = await runScheduledDangerScan();
-    expect(chats.findByUserId).not.toHaveBeenCalled();
+    expect(chats.findAll).not.toHaveBeenCalled();
     expect(result).toEqual({ usersProcessed: 0, chatsEnqueued: 0 });
   });
 
   it("sweeps the instance user's chats when the live row opted in", async () => {
     useRows([legacyRow(), liveRow(summaryClassifierOn)]);
-    chats.findByUserId.mockResolvedValue([
+    chats.findAll.mockResolvedValue([
       { id: 'chat-1', chatType: 'salon', participants: [], messageCount: 3, isDangerousChat: null, contextSummary: 'So far' },
     ]);
 
     const result = await runScheduledDangerScan();
 
-    expect(chats.findByUserId).toHaveBeenCalledTimes(1);
-    expect(chats.findByUserId).toHaveBeenCalledWith(SINGLE_USER_ID);
+    expect(chats.findAll).toHaveBeenCalledTimes(1);
+    expect(chats.findAll).toHaveBeenCalledWith();
     expect(enqueueChatDangerClassification).toHaveBeenCalledWith(
-      SINGLE_USER_ID,
       { chatId: 'chat-1', connectionProfileId: 'profile-1' },
       { lane: 'backfill' },
     );
@@ -313,27 +331,13 @@ describe('ChatSettingsRepository.findForInstance', () => {
 });
 
 describe('one door for the instance settings', () => {
-  const ROOT = join(__dirname, '..', '..', '..');
-
-  function sourceFiles(dir: string): string[] {
-    const out: string[] = [];
-    for (const name of readdirSync(dir)) {
-      if (name === 'node_modules' || name === '__tests__' || name === '__mocks__') continue;
-      const full = join(dir, name);
-      if (statSync(full).isDirectory()) out.push(...sourceFiles(full));
-      else if (/\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name)) out.push(full);
-    }
-    return out;
-  }
-
   it('nothing under lib/ or app/ enumerates the chat_settings table', () => {
-    const files = [...sourceFiles(join(ROOT, 'lib')), ...sourceFiles(join(ROOT, 'app'))];
+    const files = readSourceFiles({ roots: ['lib', 'app'] });
     expect(files.length).toBeGreaterThan(500);
-    // A row is not a user. Read `chatSettings.findForInstance()` (or
-    // `findByUserId` with the request's user) instead.
+    // A row is not a user, and the table is frozen: read getInstanceSettings().
     const offending = files
-      .filter((full) => /chatSettings\s*\.\s*findAll\s*\(/.test(readFileSync(full, 'utf-8')))
-      .map((full) => full.slice(ROOT.length + 1));
+      .filter(({ text }) => /chatSettings\s*\.\s*findAll\s*\(/.test(text))
+      .map(({ rel }) => rel);
     expect(offending).toEqual([]);
   });
 });

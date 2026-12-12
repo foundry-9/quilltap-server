@@ -175,6 +175,8 @@ export interface SettingsTabPayload {
   q?: string
   /** A provider card to open inside Connections → Providers. */
   provider?: string
+  /** An activity kind the Tasks Queue card's list opens filtered to. */
+  kind?: string
 }
 export interface WardrobeTabPayload {
   characterId?: string

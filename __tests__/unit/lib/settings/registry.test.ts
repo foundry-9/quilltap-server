@@ -219,3 +219,33 @@ describe('searchSettingsCards', () => {
     expect(searchSettingsCards('   ')).toEqual([])
   })
 })
+
+describe('The Log card (refactor 4.17, Phase 1)', () => {
+  it('sits in Context & Memory, directly after Data Retention', () => {
+    const card = getSettingsCard('character-log')
+    expect(card).toMatchObject({
+      id: 'character-log',
+      group: 'context-memory',
+      title: 'The Log',
+      description: "How long the characters' Log keeps its lines",
+      persona: 'commonplace-book',
+      keywords: ['log', 'ledger', 'log entries', 'retention', 'keep'],
+      help: 'the-log',
+    })
+    expect(card!.hostedBy).toBeUndefined()
+
+    const ids = SETTINGS_CARDS.filter((c) => c.group === 'context-memory').map((c) => c.id)
+    expect(ids.indexOf('character-log')).toBe(ids.indexOf('data-retention') + 1)
+  })
+
+  it('opens from its own address', () => {
+    expect(resolveSettingsLink(params('section=character-log'))).toMatchObject({
+      group: 'context-memory',
+      card: 'character-log',
+    })
+  })
+
+  it('is found by searching for the ledger', () => {
+    expect(searchSettingsCards('ledger').map((c) => c.id)).toEqual(['character-log'])
+  })
+})

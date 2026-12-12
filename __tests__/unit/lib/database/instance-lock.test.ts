@@ -631,6 +631,32 @@ describe('Instance Lock Manager', () => {
   // Acquisition over an existing record: whose it is, and who is alive
   // ==========================================================================
 
+  describe('an owner snapshot lost across an HMR boundary (#570)', () => {
+    it('getInstanceLockOwnership adopts the record carrying our PID', () => {
+      const content = createMockLockContent({ pid: process.pid, startedAt: '2026-12-01T10:00:00.000Z' });
+      (mockFs.readFileSync as jest.Mock).mockReturnValue(JSON.stringify(content));
+      globalThis.__quilltapInstanceLockPath = LOCK_PATH;
+      globalThis.__quilltapInstanceLockOwner = undefined;
+
+      expect(instanceLock.getInstanceLockOwnership()).toEqual({ pid: process.pid, startedAt: '2026-12-01T10:00:00.000Z' });
+      expect(globalThis.__quilltapInstanceLockOwner).toMatchObject({ pid: process.pid, startedAt: '2026-12-01T10:00:00.000Z' });
+    });
+
+    it('stays null for a record carrying another PID', () => {
+      const content = createMockLockContent({ pid: process.pid + 1, startedAt: '2026-12-01T10:00:00.000Z' });
+      (mockFs.readFileSync as jest.Mock).mockReturnValue(JSON.stringify(content));
+      globalThis.__quilltapInstanceLockPath = LOCK_PATH;
+
+      expect(instanceLock.getInstanceLockOwnership()).toBeNull();
+      expect(globalThis.__quilltapInstanceLockOwner).toBeUndefined();
+    });
+
+    it('stays null, reading nothing, when no lock is held', () => {
+      expect(instanceLock.getInstanceLockOwnership()).toBeNull();
+      expect(mockFs.readFileSync).not.toHaveBeenCalled();
+    });
+  });
+
   describe('acquisition over an existing record', () => {
     /** The child logger instance-lock.ts logs through, in this test's module registry. */
     const moduleLogger = () =>
@@ -736,7 +762,7 @@ describe('Instance Lock Manager', () => {
         expect(error.kind).toBe('held');
         expect(error.message).toMatch(/PID 4242 .* does not look like Quilltap/);
         expect(error.message).toMatch(/start again in \d+s/);
-        expect(error.message).toContain('npx quilltap db --lock-override');
+        expect(error.message).toContain('npx quilltap lock override --write');
         expect(error.message).not.toMatch(/Kill the other process/);
         expect(disk.read()).toEqual(theirs);
       });
@@ -755,7 +781,7 @@ describe('Instance Lock Manager', () => {
         const error = acquireExpectingRefusal();
 
         expect(error.message).toMatch(/PID 4242 is running on this machine and looks like Quilltap/);
-        expect(error.message).toContain('npx quilltap db --lock-override');
+        expect(error.message).toContain('npx quilltap lock override --write');
       });
     });
 
@@ -799,7 +825,7 @@ describe('Instance Lock Manager', () => {
 
       expect(error.message).toMatch(/Docker container, PID 4242 on other-host/);
       expect(error.message).toMatch(/start again in \d+s/);
-      expect(error.message).toContain('npx quilltap db --lock-override');
+      expect(error.message).toContain('npx quilltap lock override --write');
       expect(error.message).not.toContain('--lock-clean');
     });
   });

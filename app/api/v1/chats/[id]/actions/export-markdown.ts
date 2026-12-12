@@ -15,6 +15,8 @@ import { buildContentDisposition } from '@/lib/api/content-disposition';
 import { buildMarkdownTranscript, transcriptFilename } from '@/lib/export/markdown-transcript';
 import { BRAHMA_CARINA_ANSWERER_ID } from '@/lib/services/carina/brahma-answerer';
 import type { RequestContext } from '@/lib/api/middleware';
+import { getInstanceSettings } from '@/lib/instance-settings';
+import { toError } from '@/lib/error-utils';
 
 export async function handleExportMarkdown(
   chatId: string,
@@ -53,7 +55,7 @@ export async function handleExportMarkdown(
     const characters = await repos.characters.findByIds([...characterIds]);
     const characterNamesById = new Map(characters.map((c) => [c.id, c.name]));
 
-    const chatSettings = await repos.chatSettings.findByUserId(user.id);
+    const chatSettings = await getInstanceSettings();
 
     const markdown = buildMarkdownTranscript({
       chat,
@@ -84,7 +86,7 @@ export async function handleExportMarkdown(
     logger.error(
       '[Chats v1] Error exporting Markdown transcript',
       { chatId },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError('Failed to export chat as Markdown');
   }

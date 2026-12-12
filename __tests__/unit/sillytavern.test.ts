@@ -205,14 +205,14 @@ describe('SillyTavern Chat Import/Export', () => {
 
   describe('importSTChat', () => {
     it('should import SillyTavern chat data', () => {
-      const result = importSTChat(mockSTChat, 'char-789', 'user-456')
+      const result = importSTChat(mockSTChat, 'char-789')
 
       expect(result.messages).toBeDefined()
       expect(result.metadata).toEqual({ note_prompt: 'Test note' })
     })
 
     it('should handle swipes correctly', () => {
-      const result = importSTChat(mockSTChat, 'char-789', 'user-456')
+      const result = importSTChat(mockSTChat, 'char-789')
 
       // Should create multiple message records for swipes
       const swipeMessages = result.messages.filter(

@@ -77,16 +77,15 @@ export interface ApplyChatMergeResult {
  */
 async function resolveMergedProfileId(
   sourceProfileId: string | null | undefined,
-  userId: string,
   repos: Repos,
 ): Promise<string | null> {
   if (sourceProfileId) {
     const existing = await repos.connections.findById(sourceProfileId);
     if (existing) return sourceProfileId;
   }
-  const userDefault = await repos.connections.findDefault(userId);
+  const userDefault = await repos.connections.findDefault();
   if (userDefault) return userDefault.id;
-  const all = await repos.connections.findByUserId(userId);
+  const all = await repos.connections.findAll();
   return all[0]?.id ?? null;
 }
 
@@ -176,7 +175,6 @@ export async function applyChatMerge(
 
       const connectionProfileId = await resolveMergedProfileId(
         sourceParticipant.connectionProfileId,
-        userId,
         repos,
       );
 

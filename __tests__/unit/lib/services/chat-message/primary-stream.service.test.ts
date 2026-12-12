@@ -92,6 +92,11 @@ jest.mock('@/lib/services/chat-message/provider-failover.service', () => ({
   attemptHardErrorFailover: (...args: any[]) => mockAttemptHardErrorFailover(...(args as [])),
 }))
 
+const mockRecordNativeToolRefusal = jest.fn()
+jest.mock('@/lib/llm/model-catalog', () => ({
+  recordNativeToolRefusal: (...args: unknown[]) => mockRecordNativeToolRefusal(...args),
+}))
+
 jest.mock('@/lib/llm/message-formatter', () => ({
   // Pass through unchanged — the closure does final newline trimming itself.
   normalizeContentBlockFormat: (s: string) => s,
@@ -405,54 +410,36 @@ describe('primary-stream.service', () => {
     })
   })
 
-  describe('runPrimaryStream — tool-unsupported retry', () => {
-    it('retries with empty tools and succeeds', async () => {
-      mockIsToolUnsupportedError.mockReturnValue(true)
-      nextStreamMessageScripts = [
-        [], // first call yields nothing then throws
-        [
-          { content: 'retried-fine' },
-          { done: true, usage: { promptTokens: 7 }, cacheUsage: null, rawResponse: { id: 'r2' } },
-        ],
-      ]
-      nextStreamMessageBehaviours = ['throw', 'happy']
-      nextStreamMessageErrors = [new Error('TOOLS_UNSUPPORTED')]
-
-      const opts = makeBaseOpts()
-      const result = await runPrimaryStream(opts as any)
-
-      expect(result.earlyReturn).toBeUndefined()
-      expect(streamMessageCalls).toHaveLength(2)
-      expect(streamMessageCalls[1]?.tools).toEqual([])
-      expect(opts.streaming.fullResponse).toBe('retried-fine')
-      expect(opts.streaming.usage).toEqual({ promptTokens: 7 })
-      expect(opts.preservePartialOnError).not.toHaveBeenCalled()
-    })
-
-    it('preserves partial + re-throws when the retry also fails', async () => {
-      mockIsToolUnsupportedError.mockReturnValue(true)
-      nextStreamMessageScripts = [
-        [{ content: 'partial-' }],
-        [],
-      ]
-      nextStreamMessageBehaviours = ['throw', 'throw']
-      nextStreamMessageErrors = [new Error('first-fail'), new Error('retry-fail')]
-
-      const opts = makeBaseOpts()
-      await expect(runPrimaryStream(opts as any)).rejects.toThrow('retry-fail')
-      expect(opts.preservePartialOnError).toHaveBeenCalledTimes(1)
-      expect((opts.preservePartialOnError as jest.Mock).mock.calls[0]?.[0]).toBeInstanceOf(Error)
-    })
-
-    it('does not retry when actualTools is empty (falls through to preserve)', async () => {
+  describe('runPrimaryStream — native tools refused', () => {
+    it('records the refusal and hands the turn back for a text-tool retry', async () => {
       mockIsToolUnsupportedError.mockReturnValue(true)
       nextStreamMessageScripts = [[]]
       nextStreamMessageBehaviours = ['throw']
       nextStreamMessageErrors = [new Error('TOOLS_UNSUPPORTED')]
 
-      const opts = makeBaseOpts({ actualTools: [] })
+      const opts = makeBaseOpts({ resolvedToolMode: 'native' })
+      const result = await runPrimaryStream(opts as any)
+
+      expect(result).toEqual({ retryWithTextTools: true })
+      // The request is not re-sent here: the orchestrator rebuilds the prompt first.
+      expect(streamMessageCalls).toHaveLength(1)
+      expect(mockRecordNativeToolRefusal).toHaveBeenCalledWith({ provider: 'ANTHROPIC', modelName: 'claude', baseUrl: null })
+      expect(mockEncodeStatusEvent).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        message: 'Retrying with text tools for Alice...',
+      }))
+      expect(opts.preservePartialOnError).not.toHaveBeenCalled()
+    })
+
+    it('does not hand back a turn that sent no native tools (falls through to preserve)', async () => {
+      mockIsToolUnsupportedError.mockReturnValue(true)
+      nextStreamMessageScripts = [[]]
+      nextStreamMessageBehaviours = ['throw']
+      nextStreamMessageErrors = [new Error('TOOLS_UNSUPPORTED')]
+
+      const opts = makeBaseOpts({ actualTools: [], resolvedToolMode: 'simple-json' })
       await expect(runPrimaryStream(opts as any)).rejects.toThrow('TOOLS_UNSUPPORTED')
       expect(streamMessageCalls).toHaveLength(1)
+      expect(mockRecordNativeToolRefusal).not.toHaveBeenCalled()
       expect(opts.preservePartialOnError).toHaveBeenCalledTimes(1)
     })
   })

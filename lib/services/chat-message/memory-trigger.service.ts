@@ -16,8 +16,8 @@
 
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { checkAndGenerateSummaryIfNeeded } from '@/lib/chat/context-summary'
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
-import { isClassifierOnDuty } from '@/lib/services/dangerous-content/chat-override'
+import { resolveConciergeSettings } from '@/lib/concierge/resolver'
+import { isClassifierOnDuty } from '@/lib/concierge/chat-override'
 import {
   enqueueChatDangerClassification,
   enqueueSceneStateTracking,
@@ -27,6 +27,7 @@ import {
 import { findAutonomousTurnAnchorMessageId, findTurnOpenerMessageId } from './turn-transcript'
 import type { getRepositories } from '@/lib/repositories/factory'
 import type { ConnectionProfile, MessageEvent, CheapLLMSettings } from '@/lib/schemas/types'
+import { getInstanceSettings } from '@/lib/instance-settings'
 
 const logger = createServiceLogger('MemoryTriggerService')
 
@@ -79,7 +80,7 @@ export async function triggerTurnMemoryExtraction(
     const extractionAnchorMessageId =
       turnOpenerMessageId === null ? findAutonomousTurnAnchorMessageId(messageEvents) : null
 
-    await enqueueMemoryExtraction(options.userId, {
+    await enqueueMemoryExtraction({
       chatId: options.chatId,
       turnOpenerMessageId,
       extractionAnchorMessageId,
@@ -110,7 +111,7 @@ export async function triggerContextSummaryCheck(
       return
     }
 
-    const availableProfiles = await repos.connections.findByUserId(options.userId)
+    const availableProfiles = await repos.connections.findAll()
 
     checkAndGenerateSummaryIfNeeded(
       options.chatId,
@@ -165,7 +166,7 @@ export async function triggerChatDangerClassification(
     // on duty for this chat (Concierge enabled, chat Moderated, operator opted
     // in). Passing `chat` rules out a moderation-exempt chat type (Help Chat,
     // Brahma Console), so those surfaces are never enqueued either.
-    const chatSettings = await repos.chatSettings.findByUserId(options.userId)
+    const chatSettings = await getInstanceSettings()
     const conciergePolicy = resolveConciergeSettings(chatSettings, chat)
     if (!conciergePolicy.summaryClassification) {
       logger.debug('[DangerClassification] Summary classifier not on duty; skipping enqueue', {
@@ -200,7 +201,7 @@ export async function triggerChatDangerClassification(
     }
 
     // Enqueue the classification job
-    await enqueueChatDangerClassification(options.userId, {
+    await enqueueChatDangerClassification({
       chatId: options.chatId,
       connectionProfileId: options.connectionProfile.id,
     })
@@ -231,7 +232,7 @@ export async function triggerSceneStateTracking(
       return
     }
 
-    await enqueueSceneStateTracking(options.userId, {
+    await enqueueSceneStateTracking({
       chatId: options.chatId,
       characterIds: options.characterIds,
       connectionProfileId: options.connectionProfile.id,
@@ -255,7 +256,7 @@ export async function triggerConversationRender(
   }
 ): Promise<void> {
   try {
-    await enqueueConversationRender(options.userId, {
+    await enqueueConversationRender({
       chatId: options.chatId,
     })
   } catch (error) {

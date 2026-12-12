@@ -88,7 +88,6 @@ const GROUP_ID_2 = '00000000-0000-4000-8000-000000000007'
 function profile(overrides: Record<string, unknown> = {}) {
   return {
     id: PROFILE_ID,
-    userId: USER_ID,
     provider: 'anthropic',
     modelName: 'claude-sonnet-5',
     allowToolUse: true,
@@ -191,15 +190,6 @@ describe('POST /api/v1/scenario-builder?action=build — profile checks', () => 
     expect(runBuilder).not.toHaveBeenCalled()
   })
 
-  it("404s when the profile belongs to a different user", async () => {
-    const repos = makeRepos({
-      connections: { findById: jest.fn(async () => profile({ userId: 'someone-else' })) },
-    })
-    const res = await POST(req(buildBody(), { action: 'build' }), ctx(repos))
-    expect(res.status).toBe(404)
-    expect(runBuilder).not.toHaveBeenCalled()
-  })
-
   it('400s when the profile has tool use switched off', async () => {
     const repos = makeRepos({
       connections: { findById: jest.fn(async () => profile({ allowToolUse: false })) },
@@ -267,19 +257,10 @@ describe('POST /api/v1/scenario-builder?action=build — named groups', () => {
 describe('POST /api/v1/scenario-builder?action=build — chatId', () => {
   it('400s for a help chat', async () => {
     const repos = makeRepos({
-      chats: { findById: jest.fn(async () => ({ id: CHAT_ID, userId: USER_ID, chatType: 'help' })) },
+      chats: { findById: jest.fn(async () => ({ id: CHAT_ID, chatType: 'help' })) },
     })
     const res = await POST(req(buildBody({ chatId: CHAT_ID }), { action: 'build' }), ctx(repos))
     expect(res.status).toBe(400)
-    expect(runBuilder).not.toHaveBeenCalled()
-  })
-
-  it('404s for a chat owned by someone else', async () => {
-    const repos = makeRepos({
-      chats: { findById: jest.fn(async () => ({ id: CHAT_ID, userId: 'someone-else', chatType: 'salon' })) },
-    })
-    const res = await POST(req(buildBody({ chatId: CHAT_ID }), { action: 'build' }), ctx(repos))
-    expect(res.status).toBe(404)
     expect(runBuilder).not.toHaveBeenCalled()
   })
 
@@ -293,7 +274,7 @@ describe('POST /api/v1/scenario-builder?action=build — chatId', () => {
     for (const chatType of ['salon', 'autonomous']) {
       runBuilder.mockClear()
       const repos = makeRepos({
-        chats: { findById: jest.fn(async () => ({ id: CHAT_ID, userId: USER_ID, chatType })) },
+        chats: { findById: jest.fn(async () => ({ id: CHAT_ID, chatType })) },
       })
       const res = await POST(req(buildBody({ chatId: CHAT_ID }), { action: 'build' }), ctx(repos))
       expect(res.status).toBe(200)

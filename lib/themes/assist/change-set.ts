@@ -4,7 +4,7 @@
  * A proposal is a title, a reason and a list of named operations on a
  * draft's tokens document and stylesheet — never a document. Operations are
  * applied in order with the engine's and the editor's own pure edits
- * (`components/theme-editor/model.ts`, `lib/themes/engine/primitives.ts`), so
+ * (`lib/themes/editor-model.ts`, `lib/themes/engine/primitives.ts`), so
  * a kept proposal changes the draft exactly as the same edits made by hand
  * would. This module is the one place a change set is applied
  * (`applyChangeSet`) and described (`describeChangeSet`); judging it needs
@@ -16,8 +16,9 @@
  * @module themes/assist/change-set
  */
 
+import { truncateText } from '@/lib/utils/truncate-text';
 import { z } from 'zod';
-import { resetToken, setChoice, setTokenValue } from '@/components/theme-editor/model';
+import { resetToken, setChoice, setTokenValue } from '@/lib/themes/editor-model';
 import {
   PRIMITIVE_TYPES,
   THEME_CHOICES,
@@ -216,7 +217,7 @@ export interface ChangeLine {
   after?: string;
 }
 
-const clip = (text: string, max = 160) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+const clip = (text: string, max = 160) => truncateText(text, max);
 const linesIn = (text: string) => (text === '' ? 0 : text.replace(/\n$/, '').split('\n').length);
 
 function tokenState(tokens: ThemeTokensDocument, name: string): string {

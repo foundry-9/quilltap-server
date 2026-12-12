@@ -170,7 +170,6 @@ export type LLMLogRequestHashes = z.infer<typeof LLMLogRequestHashesSchema>;
 
 export const LLMLogSchema = z.object({
   id: UUIDSchema,
-  userId: UUIDSchema,
 
   // Type of LLM operation
   type: LLMLogTypeEnum,

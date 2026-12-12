@@ -64,8 +64,9 @@ export function ProjectCard({ project, onClick, onDelete, onOpen }: ProjectCardP
         )}
         <button
           onClick={(e) => { e.stopPropagation(); onDelete() }}
-          className="qt-button-destructive qt-shadow-sm"
+          className="qt-button-secondary qt-shadow-sm hover:qt-text-destructive"
           title="Delete project"
+          aria-label="Delete project"
         >
           <Icon name="trash" className="w-5 h-5" />
         </button>

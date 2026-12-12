@@ -27,7 +27,7 @@ describe('SetupPage unlock-state check failure', () => {
     global.fetch = fetchMock as unknown as typeof fetch
 
     render(<SetupPage />)
-    expect(await screen.findByText('Failed to check pepper vault status')).toBeTruthy()
+    expect(await screen.findByText('Failed to check the encryption key status')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     await waitFor(() => expect(screen.getByText('Welcome to Quilltap')).toBeTruthy())
     expect(fetchMock).toHaveBeenCalledTimes(2)

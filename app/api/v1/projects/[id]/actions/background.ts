@@ -5,19 +5,21 @@
  */
 
 import { NextResponse } from 'next/server';
-import { exists, getFilePath } from '@/lib/api/middleware';
+import { exists } from '@/lib/api/middleware';
+import { resolveStoredFileImage } from '@/lib/files/stored-file-ref';
 import { logger } from '@/lib/logger';
 import { notFound, serverError } from '@/lib/api/responses';
 import { normalizeBackgroundDisplayMode } from '@/lib/schemas/project.types';
 import type { BackgroundDisplayMode } from '@/lib/schemas/project.types';
 import type { RequestContext } from '@/lib/api/middleware';
+import { toError } from '@/lib/error-utils';
 
 /**
  * Get project story background based on backgroundDisplayMode
  */
 export async function handleGetBackground(
   projectId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   try {
     const project = await repos.projects.findById(projectId);
@@ -44,10 +46,12 @@ export async function handleGetBackground(
         .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
 
       if (projectChats.length > 0 && projectChats[0].storyBackgroundImageId) {
-        const file = await repos.files.findById(projectChats[0].storyBackgroundImageId);
-        if (file) {
+        // A legacy row no store holds is served from the row until Phase 4 files it.
+        const bg = await resolveStoredFileImage(projectChats[0].storyBackgroundImageId, repos);
+        if (bg) {
+          logger.debug('[Projects v1] Latest chat backdrop resolved', { projectId, linkId: bg.linkId, via: bg.via });
           return NextResponse.json({
-            backgroundUrl: getFilePath(file),
+            backgroundUrl: bg.fileUrl,
             displayMode,
             sourceChatId: projectChats[0].id,
           });
@@ -58,7 +62,7 @@ export async function handleGetBackground(
     // No background available
     return NextResponse.json({ backgroundUrl: null, displayMode });
   } catch (error) {
-    logger.error('[Projects v1] Error getting background', { projectId }, error instanceof Error ? error : undefined);
+    logger.error('[Projects v1] Error getting background', { projectId }, toError(error));
     return serverError('Failed to get background');
   }
 }

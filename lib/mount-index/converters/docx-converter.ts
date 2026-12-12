@@ -1,6 +1,7 @@
 import fs from 'fs/promises';
 import mammoth from 'mammoth';
 import { createServiceLogger } from '@/lib/logging/create-logger';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('MountIndex:DocxConverter');
 
@@ -20,7 +21,7 @@ export async function convertDocxBufferToText(buffer: Buffer): Promise<string> {
     return result.value;
   } catch (error) {
     logger.warn('Failed to extract text from DOCX buffer', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return '';
   }
@@ -36,7 +37,7 @@ export async function convertDocxToText(absolutePath: string): Promise<string> {
   } catch (error) {
     logger.warn('Failed to read DOCX from disk', {
       path: absolutePath,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return '';
   }

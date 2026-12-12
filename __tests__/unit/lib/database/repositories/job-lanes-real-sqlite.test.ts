@@ -125,27 +125,27 @@ describe('claim order follows the lanes', () => {
   it('a title and a story background jump a memory backlog; a rebuild runs last', async () => {
     const extractions: string[] = [];
     for (let i = 0; i < 10; i++) {
-      extractions.push(stamp(await enqueueMemoryExtraction(USER, {
+      extractions.push(stamp(await enqueueMemoryExtraction({
         chatId: 'busy-chat',
         turnOpenerMessageId: `opener-${i}`,
         connectionProfileId: PROFILE,
       })));
     }
-    const title = stamp(await enqueueTitleUpdate(USER, { chatId: 'new-chat', connectionProfileId: PROFILE, currentInterchange: 2 }));
-    const background = stamp((await enqueueStoryBackgroundGeneration(USER, { chatId: 'new-chat', imageProfileId: PROFILE, characterIds: [] })).jobId);
-    const regenerate = stamp(await enqueueMemoryRegenerateChat(USER, { chatId: 'old-chat', connectionProfileId: PROFILE }));
+    const title = stamp(await enqueueTitleUpdate({ chatId: 'new-chat', connectionProfileId: PROFILE, currentInterchange: 2 }));
+    const background = stamp((await enqueueStoryBackgroundGeneration({ chatId: 'new-chat', imageProfileId: PROFILE, characterIds: [] })).jobId);
+    const regenerate = stamp(await enqueueMemoryRegenerateChat({ chatId: 'old-chat', connectionProfileId: PROFILE }));
 
     expect(await claimAll()).toEqual([title, background, ...extractions, regenerate]);
   });
 
   it('a rebuild queued first still waits for live extraction queued after it', async () => {
-    const backfill = stamp(await enqueueMemoryExtraction(USER, {
+    const backfill = stamp(await enqueueMemoryExtraction({
       chatId: 'old-chat',
       turnOpenerMessageId: 'old-opener',
       connectionProfileId: PROFILE,
       backfill: true,
     }));
-    const live = stamp(await enqueueMemoryExtraction(USER, {
+    const live = stamp(await enqueueMemoryExtraction({
       chatId: 'live-chat',
       turnOpenerMessageId: 'live-opener',
       connectionProfileId: PROFILE,
@@ -155,16 +155,16 @@ describe('claim order follows the lanes', () => {
   });
 
   it('a room turn and a live extraction share a lane and interleave by age', async () => {
-    const turnA = stamp(await enqueueAutonomousRoomTurn(USER, { chatId: 'room', runId: 'run-1' }));
-    const extractA = stamp(await enqueueMemoryExtraction(USER, { chatId: 'salon', turnOpenerMessageId: 'a', connectionProfileId: PROFILE }));
-    const turnB = stamp(await enqueueAutonomousRoomTurn(USER, { chatId: 'room', runId: 'run-1' }));
-    const extractB = stamp(await enqueueMemoryExtraction(USER, { chatId: 'salon', turnOpenerMessageId: 'b', connectionProfileId: PROFILE }));
+    const turnA = stamp(await enqueueAutonomousRoomTurn({ chatId: 'room', runId: 'run-1' }));
+    const extractA = stamp(await enqueueMemoryExtraction({ chatId: 'salon', turnOpenerMessageId: 'a', connectionProfileId: PROFILE }));
+    const turnB = stamp(await enqueueAutonomousRoomTurn({ chatId: 'room', runId: 'run-1' }));
+    const extractB = stamp(await enqueueMemoryExtraction({ chatId: 'salon', turnOpenerMessageId: 'b', connectionProfileId: PROFILE }));
 
     expect(await claimAll()).toEqual([turnA, extractA, turnB, extractB]);
   });
 
   it('a failed job returns to its own lane', async () => {
-    const title = await enqueueTitleUpdate(USER, { chatId: 'new-chat', connectionProfileId: PROFILE, currentInterchange: 2 });
+    const title = await enqueueTitleUpdate({ chatId: 'new-chat', connectionProfileId: PROFILE, currentInterchange: 2 });
     expect((await repo.claimNextJob())?.id).toBe(title);
     await repo.markFailed(title, 'transient');
     expect((await repo.findById(title))?.priority).toBe(400);

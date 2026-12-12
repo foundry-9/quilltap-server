@@ -41,7 +41,7 @@ const repos = () => getFakeRepos() as never
 const body = (fields: Partial<InventoryCreateBody>): InventoryCreateBody =>
   ({ kind: 'item', equippedByDefault: false, maxEquipped: 1, canCopy: false, isArchetype: false, parentId: null, itemIds: [], metadata: {}, ...fields }) as InventoryCreateBody
 const loc = async (scope: 'project' | 'character', id: string) =>
-  (await resolveInventoryLocation(scope, id, repos(), 'user-1')) as InventoryLocation
+  (await resolveInventoryLocation(scope, id, repos())) as InventoryLocation
 const carried = (characterId: string) =>
   ((state.chats.get('chat-1')?.equippedInventory ?? {}) as Record<string, string[]>)[characterId] ?? []
 const run = (gestures: Array<{ index: number; inventory: { action: 'equip' | 'unequip' | 'pick_up'; items: string[]; equip?: boolean } }>, extra = {}) =>

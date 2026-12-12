@@ -84,10 +84,9 @@ export function buildConsoleTurnPlan(chat: Pick<ChatMetadata, 'consoleMode'>): C
  */
 export async function resolveBrahmaConnectionProfile(
   repos: ReturnType<typeof getRepositories>,
-  userId: string,
   consoleConnectionProfileId: string | null | undefined
 ): Promise<ConnectionProfile | null> {
-  return resolveConsoleConnectionProfile(repos, userId, consoleConnectionProfileId, BRAHMA_CONSOLE_PERSONA)
+  return resolveConsoleConnectionProfile(repos, consoleConnectionProfileId, BRAHMA_CONSOLE_PERSONA)
 }
 
 /** Brahma, as the console engine runs him. */
@@ -152,9 +151,9 @@ export const BRAHMA_CONSOLE_PERSONA: ConsolePersona<ConsoleTurnPlan> = {
   // Writing Assistant: the manifest of the operator's named sources, rebuilt
   // each turn from the stored refs (stable unless the context is edited, so
   // the prompt-cache prefix survives). Empty is absent.
-  buildSystemPrompt: async ({ repos, userId, chat, connectionProfile, toolInstructions, plan }) => {
+  buildSystemPrompt: async ({ repos, chat, connectionProfile, toolInstructions, plan }) => {
     const contextManifest = plan.writing
-      ? renderConsoleContextManifest(await resolveConsoleContext(repos, userId, chat.consoleContext))
+      ? renderConsoleContextManifest(await resolveConsoleContext(repos, chat.consoleContext))
       : ''
     return buildBrahmaSystemPrompt({
       profile: connectionProfile,

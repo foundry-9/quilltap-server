@@ -47,7 +47,7 @@ const body = (fields: Partial<InventoryCreateBody>): InventoryCreateBody =>
   ({ kind: 'item', equippedByDefault: false, maxEquipped: 1, canCopy: false, isArchetype: false, parentId: null, itemIds: [], metadata: {}, ...fields }) as InventoryCreateBody
 
 async function project(): Promise<InventoryLocation> {
-  return (await resolveInventoryLocation('project', 'project-1', repos(), 'user-1')) as InventoryLocation
+  return (await resolveInventoryLocation('project', 'project-1', repos())) as InventoryLocation
 }
 
 function addChat(id: string, characterIds: string[]) {

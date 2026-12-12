@@ -21,12 +21,13 @@ import { useUserCharacterDisplayName } from '@/hooks/usePersonaDisplayName'
 import AvatarStack from '@/components/ui/AvatarStack'
 import { formatChatListDate } from '@/lib/format-time'
 import { DAY_GRANULARITY_MS, useNow } from '@/hooks/useNow'
+import { useNarrowLayout } from '@/hooks/useNarrowLayout'
 import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { Icon } from '@/components/ui/icon'
 import { chatActivityAt } from '@/lib/chat/chat-activity'
 import { ConciergeMark } from '@/components/chat/ConciergeMark'
 import { Tooltip } from '@/components/ui/Tooltip'
-import type { ConciergeProvenance, ConciergeState } from '@/lib/services/dangerous-content/chat-override'
+import type { ConciergeProvenance, ConciergeState } from '@/lib/concierge/chat-override'
 import type { ConciergeModeReason } from '@/lib/schemas/chat.types'
 import type { ScriptoriumStatus } from '@/lib/scriptorium/status'
 
@@ -99,9 +100,9 @@ export interface ChatCardData {
 
 /** The Scriptorium badge's tooltip for each status. */
 const SCRIPTORIUM_TOOLTIPS: Record<ScriptoriumStatus, string> = {
-  embedded: 'Scriptorium: transcribed and indexed, every word findable — click to re-render',
-  rendered: 'Scriptorium: transcribed, the indexing still under way — click to re-render',
-  none: 'Scriptorium: not yet transcribed — click to render and index',
+  embedded: 'Search index: transcribed and indexed, every word findable — click to re-render',
+  rendered: 'Search index: transcribed, the indexing still under way — click to re-render',
+  none: 'Search index: not yet transcribed — click to render and index',
 }
 
 export interface ChatCardProps {
@@ -174,6 +175,9 @@ export function ChatCard({
   // this readout needs to roll "today" over to "Yesterday" on a list that
   // has been open since last night.
   const nowMs = useNow(DAY_GRANULARITY_MS)
+  // On a phone four large portraits (about 320 pixels) are wider than the
+  // card; two small ones take the thumbnail's width, so the words keep room.
+  const narrow = useNarrowLayout()
 
   const participantNames = formatParticipantNames(chat.participants)
   const dateStr = formatChatListDate(
@@ -240,7 +244,11 @@ export function ChatCard({
               />
             </div>
           ) : showAvatars && chat.participants.length > 0 ? (
-            <AvatarStack entities={chat.participants} size="lg" />
+            <AvatarStack
+              entities={chat.participants}
+              size={narrow ? 'sm' : 'lg'}
+              maxDisplay={narrow ? 2 : undefined}
+            />
           ) : null}
 
           {/* Content */}
@@ -378,7 +386,7 @@ export function ChatCard({
                 onClick={handleAction}
                 className={
                   actionType === 'delete'
-                    ? 'chat-card__action inline-flex h-10 w-10 items-center justify-center rounded-lg qt-bg-destructive qt-text-on-destructive shadow transition hover:qt-bg-destructive/90'
+                    ? 'chat-card__action qt-button-icon qt-button-ghost h-10 w-10 hover:qt-text-destructive'
                     : 'inline-flex h-10 w-10 items-center justify-center rounded-lg qt-bg-muted qt-text-secondary shadow transition hover:qt-text-destructive hover:qt-bg-destructive/10'
                 }
                 aria-label={actionType === 'delete' ? 'Delete chat' : 'Remove from project'}

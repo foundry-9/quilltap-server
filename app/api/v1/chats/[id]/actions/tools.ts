@@ -5,20 +5,11 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import { logger } from '@/lib/logger';
 import { successResponse } from '@/lib/api/responses';
-import { toolResultSchema } from '../schemas';
+import { toolResultSchema, updateToolSettingsSchema } from '@/lib/api/contract/schemas/chats';
 import type { RequestContext } from '@/lib/api/middleware';
-
-/**
- * Schema for updating tool settings
- */
-const updateToolSettingsSchema = z.object({
-  disabledTools: z.array(z.string()).default([]),
-  disabledToolGroups: z.array(z.string()).default([]),
-});
 
 /**
  * Add a tool result message to the chat

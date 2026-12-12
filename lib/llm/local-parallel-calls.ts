@@ -16,6 +16,8 @@ import { logger } from '@/lib/logger'
 import { getRepositories } from '@/lib/repositories/factory'
 import { processSingleton } from '@/lib/utils/process-singleton'
 import { buildCheapLLMConfig, getCheapLLMProvider, type CheapLLMSelection } from './cheap-llm'
+import { getInstanceSettings } from '@/lib/instance-settings'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** Routes already warned about, keyed `profile:limit`, so a chat does not repeat it every turn. */
 const warned = processSingleton('llm.localParallelCallsWarned', () => new Set<string>())
@@ -66,12 +68,12 @@ export interface DefaultBackgroundRoute {
  * Provider Cheapest; this is the common case, for the settings card's warning.
  * Null when there is no profile to resolve against or the read fails.
  */
-export async function resolveDefaultBackgroundRoute(userId: string): Promise<DefaultBackgroundRoute | null> {
+export async function resolveDefaultBackgroundRoute(): Promise<DefaultBackgroundRoute | null> {
   try {
     const repos = getRepositories()
     const [profiles, chatSettings] = await Promise.all([
-      repos.connections.findByUserId(userId),
-      repos.chatSettings.findByUserId(userId),
+      repos.connections.findAll(),
+      getInstanceSettings(),
     ])
     const current = profiles.find(p => p.isDefault) ?? profiles[0]
     if (!current) return null
@@ -92,7 +94,7 @@ export async function resolveDefaultBackgroundRoute(userId: string): Promise<Def
     }
   } catch (error) {
     logger.warn('[Parallel Calls] Could not resolve the default background route', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return null
   }

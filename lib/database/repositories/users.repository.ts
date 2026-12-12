@@ -12,6 +12,15 @@ import { logger } from '@/lib/logger';
 import { User, UserSchema } from '@/lib/schemas/types';
 import { AbstractBaseRepository, CreateOptions } from './base.repository';
 import { TypedQueryFilter, UpdateSpec } from '../interfaces';
+import { requireMainDb } from './main-db';
+import { getRawLLMLogsDatabase } from '../backends/sqlite/llm-logs-client';
+import {
+  REHOMED_MAIN_OWNER_TABLES,
+  REHOMED_LLM_LOGS_OWNER_TABLES,
+  rehomeOwnerRows,
+  type RehomeTableResult,
+} from '../rehome-owner-rows';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * Users Repository
@@ -156,46 +165,54 @@ export class UsersRepository extends AbstractBaseRepository<User> {
   }
 
   /**
-   * Migrate a user from an old ID to a new ID
-   * Updates the user record and all related records that reference the user.
-   * Runs within a transaction so all updates succeed or all roll back.
+   * Migrate a user from an old ID to a new ID: the start-up fold of a legacy
+   * user into the single user (`getOrCreateSingleUser`).
+   *
+   * Every owner table the re-home covers moves through
+   * `lib/database/rehome-owner-rows.ts`, with its collision rules (a colliding
+   * profile or tag is renamed, a duplicate plugin config deleted, a second
+   * default profile cleared). `chat_settings` (frozen until its drop in 4.18)
+   * moves as it always has, and the user's own primary key last, all in one
+   * transaction on the main database. The LLM logs live in their own database
+   * and move after it in a transaction of their own; if that database is not
+   * open, `rehome-retired-user-rows-v1` moves them at the next start.
    */
   async migrateUserId(oldId: string, newId: string): Promise<void> {
     return this.safeQuery(
       async () => {
         const { withTransaction } = await import('../manager');
+        const source = { kind: 'owner', id: oldId } as const;
+        const log = {
+          debug: (message: string, context?: Record<string, unknown>) =>
+            logger.debug(message, { context: 'UsersRepository.migrateUserId', ...context }),
+        };
+        const moved: RehomeTableResult[] = [];
 
         await withTransaction(async (getCollection) => {
-          // Tables that have a userId column referencing users
-          // Note: table names must match actual SQLite table names from the schema
-          const tablesWithUserId = [
-            'chat_settings',
-            'chats',
-            'characters',
-            'api_keys',
-            'connection_profiles',
-            'embedding_profiles',
-            'prompt_templates',
-            'files',
-            // `projects` dropped its userId column (single-user tables carry none)
-          ];
+          // The transaction is open on the main connection, so these
+          // statements commit or roll back with it.
+          moved.push(
+            ...rehomeOwnerRows(requireMainDb('UsersRepository.migrateUserId'), {
+              tables: REHOMED_MAIN_OWNER_TABLES,
+              source,
+              toUserId: newId,
+              log,
+            }),
+          );
 
-          // Update the userId foreign key in each related table
-          for (const table of tablesWithUserId) {
-            try {
-              const collection = getCollection(table);
-              const result = await collection.updateMany(
-                { userId: oldId } as TypedQueryFilter<any>,
-                { $set: { userId: newId } } as UpdateSpec<unknown>
-              );
-            } catch (tableError) {
-              // Table might not exist yet or might not have userId column — log and continue
-              logger.warn('Could not migrate userId in table', {
-                context: 'UsersRepository.migrateUserId',
-                table,
-                error: tableError instanceof Error ? tableError.message : String(tableError),
-              });
-            }
+          // chat_settings (one row per owner) moves as before; nothing reads
+          // it since the 4.17 fold into instance settings.
+          try {
+            await getCollection('chat_settings').updateMany(
+              { userId: oldId } as TypedQueryFilter<any>,
+              { $set: { userId: newId } } as UpdateSpec<unknown>
+            );
+          } catch (tableError) {
+            logger.warn('Could not migrate userId in table', {
+              context: 'UsersRepository.migrateUserId',
+              table: 'chat_settings',
+              error: getErrorMessage(tableError),
+            });
           }
 
           // Finally, update the user's own primary key
@@ -206,10 +223,26 @@ export class UsersRepository extends AbstractBaseRepository<User> {
           );
         });
 
+        const logsDb = getRawLLMLogsDatabase();
+        if (logsDb) {
+          moved.push(
+            ...logsDb.transaction(() =>
+              rehomeOwnerRows(logsDb, { tables: REHOMED_LLM_LOGS_OWNER_TABLES, source, toUserId: newId, log }),
+            )(),
+          );
+        } else {
+          logger.warn('LLM-logs database is not open; its rows move at the next start', {
+            context: 'UsersRepository.migrateUserId',
+          });
+        }
+
         logger.info('User ID migration completed', {
           context: 'UsersRepository.migrateUserId',
           oldId,
           newId,
+          rehomed: Object.fromEntries(moved.filter((r) => r.rehomed > 0).map((r) => [r.table, r.rehomed])),
+          renamed: Object.fromEntries(moved.filter((r) => r.renamed > 0).map((r) => [r.table, r.renamed])),
+          deleted: Object.fromEntries(moved.filter((r) => r.deleted > 0).map((r) => [r.table, r.deleted])),
         });
       },
       'Error migrating user ID',

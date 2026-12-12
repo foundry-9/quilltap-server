@@ -168,7 +168,6 @@ describe('enqueueEmbeddingJobsForMountPoint', () => {
     await enqueueEmbeddingJobsForMountPoint('mp-1')
 
     expect(mockEnqueueEmbeddingGenerate).toHaveBeenCalledWith(
-      'user-1',
       expect.objectContaining({
         entityType: 'MOUNT_CHUNK',
         entityId: 'chunk-abc',
@@ -188,7 +187,6 @@ describe('enqueueEmbeddingJobsForMountPoint', () => {
     await enqueueEmbeddingJobsForMountPoint('mp-1')
 
     expect(mockEnqueueEmbeddingGenerate).toHaveBeenCalledWith(
-      'user-1',
       expect.objectContaining({ profileId: 'default-profile' })
     )
   })
@@ -293,11 +291,9 @@ describe('enqueueEmbeddingJobsForMountPoint', () => {
     expect(count).toBe(2)
     expect(mockEnqueueEmbeddingGenerate).toHaveBeenCalledTimes(2)
     expect(mockEnqueueEmbeddingGenerate).toHaveBeenCalledWith(
-      'user-1',
       expect.objectContaining({ entityId: 'ok-1' })
     )
     expect(mockEnqueueEmbeddingGenerate).toHaveBeenCalledWith(
-      'user-1',
       expect.objectContaining({ entityId: 'ok-2' })
     )
     // The blocked link's vectors are scrubbed even though its chunks weren't enqueued.

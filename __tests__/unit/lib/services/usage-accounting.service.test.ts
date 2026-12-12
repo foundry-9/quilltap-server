@@ -66,7 +66,7 @@ describe('accountLLMCall', () => {
     expect(repos.connections.incrementUsage).toHaveBeenCalledWith('p1', 'chat', tally)
     expect(repos.chats.addCallUsage).toHaveBeenCalledWith('c1', tally)
     expect(mockEstimate).toHaveBeenCalledWith('ANTHROPIC', 'claude-x',
-      { promptTokens: 100, completionTokens: 50, cacheReadTokens: 900, cacheWriteTokens: 0 }, 'u1')
+      { promptTokens: 100, completionTokens: 50, cacheReadTokens: 900, cacheWriteTokens: 0 })
     expect(repos.chats.addEstimatedCost).toHaveBeenCalledWith('c1', 0.02, 'registry')
   })
 

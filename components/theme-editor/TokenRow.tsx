@@ -40,7 +40,7 @@ import {
   type EditorSnapshot,
   type RowModeView,
   type RowSource,
-} from './model'
+} from '@/lib/themes/editor-model'
 
 /** Apply an edit: `key` names what changed (edits of one key in quick succession undo as one). */
 export type EditFn = (key: string, change: (snapshot: EditorSnapshot) => ThemeTokensDocument) => void

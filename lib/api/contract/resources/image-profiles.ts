@@ -1,0 +1,36 @@
+/**
+ * The `/api/v1/image-profiles` routes: every verb and the `?action=` names it answers.
+ * The shared verbs come from the profile family (`../families/profiles.ts`);
+ * the actions below are the image kind's own.
+ * Part of the API contract (`lib/api/contract/`); see `../define.ts`.
+ */
+import { defineResource, read, write } from '../define';
+import { profileRoutes } from '../families/profiles';
+import { imageOptionsSchemaQuery, listImageModelsQuery, listImageProfilesQuery } from '../schemas/image-profiles';
+
+export const imageProfiles = defineResource({
+  name: 'image-profiles',
+  houseName: 'The Lantern',
+  summary: 'Image profiles: the image provider, model, key and defaults that pictures are generated with',
+  routes: {
+    ...profileRoutes('image', {
+      list: { note: '`sortByCharacter` puts those matching a character\'s tags first', query: listImageProfilesQuery },
+      collection: {
+        GET: {
+          'list-providers': read('List the image providers with their declared models and legacy names (the provider catalogue, filtered)', { agentOnly: true }),
+          'list-models': write('List a provider\'s image models, live with a key (or none, for a provider that needs none) or its built-in list, and cache a live list (the provider door\'s image list); calls the image provider', { query: listImageModelsQuery, agentOnly: true }),
+          'options-schema': read('Get the option fields and LoRA support the profile editor shows for a provider and model', { query: imageOptionsSchemaQuery }),
+        },
+        POST: {
+          'validate-key': read('Check a stored key by listing the provider\'s models (the provider door\'s image probe); calls the image provider', { agentOnly: true }),
+          'lora-metadata': read('Ask HuggingFace what it knows about a LoRA source; renders no verdict'),
+        },
+      },
+      item: {
+        POST: {
+          generate: write('Generate images with this profile and store them; calls the image provider, and the LLM provider to expand placeholders'),
+        },
+      },
+    }),
+  },
+});

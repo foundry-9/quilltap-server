@@ -27,6 +27,7 @@ import {
   encryptPepperWithParams,
   hashPepper,
 } from './pepper-crypto';
+import { getErrorMessage } from '@/lib/error-utils';
 
 // ============================================================================
 // Types
@@ -165,7 +166,7 @@ export function getPepperState(): PepperState {
  * Provision the pepper on startup
  *
  * Determines the pepper state and auto-resolves when possible.
- * Called from instrumentation.ts before logger/env imports.
+ * Called from the `provision-db-key` start-up phase before logger/env imports.
  */
 export async function provisionPepper(): Promise<PepperState> {
   log.info('Provisioning pepper vault');
@@ -247,7 +248,7 @@ export async function provisionPepper(): Promise<PepperState> {
     return 'needs-setup';
   } catch (error) {
     log.error('Error during pepper provisioning', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     // If we can't even check the vault, fall through to needs-setup
     setCurrentPepperState('needs-setup');

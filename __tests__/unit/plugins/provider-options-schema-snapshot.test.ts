@@ -31,40 +31,40 @@ const { plugin: llamacppPlugin } = require('../../../plugins/dist/qtap-plugin-ll
 
 describe('Provider options schemas', () => {
   it('Anthropic exposes an options schema', () => {
-    expect(anthropicPlugin.getProviderOptionsSchema?.()).toMatchSnapshot()
+    expect(anthropicPlugin.text.getProviderOptionsSchema?.()).toMatchSnapshot()
   })
 
   it('OpenAI exposes an options schema', () => {
-    expect(openaiPlugin.getProviderOptionsSchema?.()).toMatchSnapshot()
+    expect(openaiPlugin.text.getProviderOptionsSchema?.()).toMatchSnapshot()
   })
 
   it('OpenRouter exposes an options schema', () => {
-    expect(openrouterPlugin.getProviderOptionsSchema?.()).toMatchSnapshot()
+    expect(openrouterPlugin.text.getProviderOptionsSchema?.()).toMatchSnapshot()
   })
 
   it('DeepSeek exposes an options schema', () => {
-    expect(deepseekPlugin.getProviderOptionsSchema?.()).toMatchSnapshot()
+    expect(deepseekPlugin.text.getProviderOptionsSchema?.()).toMatchSnapshot()
   })
 
   it('Z.AI exposes an options schema', () => {
-    expect(zaiPlugin.getProviderOptionsSchema?.()).toMatchSnapshot()
+    expect(zaiPlugin.text.getProviderOptionsSchema?.()).toMatchSnapshot()
   })
 
   it('Ollama exposes an options schema', () => {
-    expect(ollamaPlugin.getProviderOptionsSchema?.()).toMatchSnapshot()
+    expect(ollamaPlugin.text.getProviderOptionsSchema?.()).toMatchSnapshot()
   })
 
   it('NanoGPT exposes an options schema', () => {
-    expect(nanogptPlugin.getProviderOptionsSchema?.()).toMatchSnapshot()
+    expect(nanogptPlugin.text.getProviderOptionsSchema?.()).toMatchSnapshot()
   })
 
   // Added with the Bug 71 fix: this plugin had no schema at all, so every
   // endpoint setting a local runtime accepts was unreachable from the editor.
   it('OpenAI-compatible exposes an options schema', () => {
-    expect(openaiCompatiblePlugin.getProviderOptionsSchema?.()).toMatchSnapshot()
+    expect(openaiCompatiblePlugin.text.getProviderOptionsSchema?.()).toMatchSnapshot()
   })
 
   it('llama.cpp exposes an options schema', () => {
-    expect(llamacppPlugin.getProviderOptionsSchema?.()).toMatchSnapshot()
+    expect(llamacppPlugin.text.getProviderOptionsSchema?.()).toMatchSnapshot()
   })
 })

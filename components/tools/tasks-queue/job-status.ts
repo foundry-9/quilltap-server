@@ -13,6 +13,8 @@ export function jobStatusColor(status: string): string {
       return 'qt-text-destructive'
     case 'PAUSED':
       return 'qt-text-warning'
+    case 'HELD':
+      return 'qt-text-warning'
     default:
       return 'qt-text-secondary'
   }

@@ -22,7 +22,7 @@ jest.mock('@/lib/api/middleware', () => ({
     (handler: (req: any, ctx: any, params: any) => Promise<any>) =>
     async (req: any, { params }: { params: Promise<any> }) =>
       handler(req, mockCtx, await params),
-  dispatchAction: (_req: unknown, handlers: Record<string, () => Promise<unknown>>, fallback?: () => Promise<unknown>) => {
+  dispatchAction: (_req: unknown, _spec: unknown, handlers: Record<string, () => Promise<unknown>>, fallback?: () => Promise<unknown>) => {
     if (mockAction === null) return fallback ? fallback() : { status: 400 }
     const h = handlers[mockAction]
     return h ? h() : { status: 400 }
@@ -63,7 +63,7 @@ jest.mock('@/lib/memory/maintenance', () => ({ MAINTENANCE_PHASES: ['fold-near-d
 jest.mock('@/lib/memory/anchor-gate-probe', () => ({}))
 jest.mock('@/lib/embedding/embedding-service', () => ({}))
 jest.mock('@/lib/background-jobs/processor', () => ({}))
-jest.mock('@/lib/services/dangerous-content/resolver.service', () => ({}))
+jest.mock('@/lib/concierge/resolver', () => ({}))
 
 import { POST } from '@/app/api/v1/memories/route'
 import { toAdmissionRow } from '@/lib/memory/candidate'

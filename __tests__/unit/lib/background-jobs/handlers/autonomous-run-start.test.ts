@@ -97,7 +97,7 @@ describe('beginAutonomousRun', () => {
       scheduleLastRunAt: '2026-06-11T00:00:00.000Z',
       scheduleNextRunAt: '2026-06-12T10:00:00.000Z',
     })
-    expect(mockEnqueue).toHaveBeenCalledWith('user-1', { chatId: 'chat-1', runId: 'run-NEW' })
+    expect(mockEnqueue).toHaveBeenCalledWith({ chatId: 'chat-1', runId: 'run-NEW' })
   })
 
   it('opens a room that was cast but never opened before its run begins', async () => {

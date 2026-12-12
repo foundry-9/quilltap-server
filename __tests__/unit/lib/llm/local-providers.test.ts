@@ -11,6 +11,7 @@ import { getApiKeyForCheapLLMSelection } from '@/lib/services/api-key.service'
 import { getRepositories } from '@/lib/repositories/factory'
 import { getDefaultBaseUrl } from '@/lib/plugins/provider-validation'
 import type { ConnectionProfile } from '@/lib/schemas/types'
+import { scanBundledLocalProviders } from '../../../helpers/bundled-local-providers'
 
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(),
@@ -18,6 +19,13 @@ jest.mock('@/lib/repositories/factory', () => ({
 
 jest.mock('@/lib/llm/cheap-model-resolver', () => ({
   getResolvedCheapModel: jest.fn(() => null),
+}))
+
+// The cheap-LLM ladder leaves out a local profile whose plugin is not loaded
+// (#628); this file registers no plugins, so every provider counts as loaded.
+jest.mock('@/lib/plugins/provider-catalogue', () => ({
+  ...jest.requireActual('@/lib/plugins/provider-catalogue'),
+  providerServes: jest.fn(() => true),
 }))
 
 jest.mock('@/lib/plugins/provider-validation', () => ({
@@ -38,6 +46,12 @@ function profile(id: string, provider: string, extra: Partial<ConnectionProfile>
     ...extra,
   } as unknown as ConnectionProfile
 }
+
+// Which providers run locally is read from the scanned plugin manifests;
+// this file scans none, so it is told what the bundled ones declare.
+beforeAll(() => {
+  scanBundledLocalProviders()
+})
 
 describe('isLocalProvider', () => {
   it.each(['OLLAMA', 'LLAMA_CPP', 'llama_cpp'])('counts %s as local', (provider) => {
@@ -101,11 +115,11 @@ describe('cheap-LLM selection on llama.cpp', () => {
 
 describe('getApiKeyForCheapLLMSelection', () => {
   const findById = jest.fn()
-  const findApiKeyByIdAndUserId = jest.fn()
+  const findApiKeyById = jest.fn()
 
   beforeEach(() => {
     jest.clearAllMocks()
-    ;(getRepositories as jest.Mock).mockReturnValue({ connections: { findById, findApiKeyByIdAndUserId } })
+    ;(getRepositories as jest.Mock).mockReturnValue({ connections: { findById, findApiKeyById } })
   })
 
   const local = { provider: 'LLAMA_CPP', modelName: 'm', isLocal: true, connectionProfileId: 'lc' }
@@ -113,19 +127,19 @@ describe('getApiKeyForCheapLLMSelection', () => {
 
   it('sends the key a local profile holds — local is not keyless', async () => {
     findById.mockResolvedValue({ id: 'lc', apiKeyId: 'k9' })
-    findApiKeyByIdAndUserId.mockResolvedValue({ key_value: 'sekrit' })
-    await expect(getApiKeyForCheapLLMSelection(local as never, 'u')).resolves.toBe('sekrit')
+    findApiKeyById.mockResolvedValue({ key_value: 'sekrit' })
+    await expect(getApiKeyForCheapLLMSelection(local as never)).resolves.toBe('sekrit')
   })
 
   it('resolves to an empty key for a local profile that holds none', async () => {
     findById.mockResolvedValue({ id: 'lc', apiKeyId: null })
-    await expect(getApiKeyForCheapLLMSelection(local as never, 'u')).resolves.toBe('')
-    await expect(getApiKeyForCheapLLMSelection({ ...local, connectionProfileId: undefined } as never, 'u')).resolves.toBe('')
+    await expect(getApiKeyForCheapLLMSelection(local as never)).resolves.toBe('')
+    await expect(getApiKeyForCheapLLMSelection({ ...local, connectionProfileId: undefined } as never)).resolves.toBe('')
   })
 
   it('still resolves to null for a hosted profile with no key', async () => {
     findById.mockResolvedValue({ id: 'oa', apiKeyId: null })
-    await expect(getApiKeyForCheapLLMSelection(hosted as never, 'u')).resolves.toBeNull()
-    await expect(getApiKeyForCheapLLMSelection({ ...hosted, connectionProfileId: undefined } as never, 'u')).resolves.toBeNull()
+    await expect(getApiKeyForCheapLLMSelection(hosted as never)).resolves.toBeNull()
+    await expect(getApiKeyForCheapLLMSelection({ ...hosted, connectionProfileId: undefined } as never)).resolves.toBeNull()
   })
 })

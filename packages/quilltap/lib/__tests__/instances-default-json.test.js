@@ -35,16 +35,15 @@ function run(...args) {
 }
 
 /**
- * `instances add` always prompts for a passphrase, so register through stdin.
- * The directory is created first — otherwise a second "save anyway?" prompt
- * consumes the answer meant for the passphrase question.
+ * `instances add` off a terminal needs --no-passphrase (or --passphrase):
+ * it asks no questions there. The directory is created first, so the
+ * "save anyway?" question does not arise.
  */
 function addInstance(name) {
   const dir = path.join(home, name.toLowerCase());
   fs.mkdirSync(dir, { recursive: true });
-  execFileSync(process.execPath, [BIN, 'instances', 'add', name, dir], {
+  execFileSync(process.execPath, [BIN, 'instances', 'add', name, dir, '--no-passphrase'], {
     encoding: 'utf8',
-    input: 'n\n',
     env: { ...process.env, HOME: home, USERPROFILE: home, APPDATA: path.join(home, 'AppData') },
   });
   return dir;
@@ -61,7 +60,8 @@ afterEach(() => {
 describe('instances default --json', () => {
   it('reports null on an empty registry instead of hunting for an instance named "--json"', () => {
     const out = run('default', '--json');
-    expect(JSON.parse(out)).toEqual({ defaultInstance: null });
+    // Phase 3: the answer is the envelope's data.
+    expect(JSON.parse(out).data).toEqual({ defaultInstance: null });
     // The bug 120 failure mode, spelled out so a regression is unambiguous.
     expect(out).not.toMatch(/Unknown instance/);
   });
@@ -69,14 +69,15 @@ describe('instances default --json', () => {
   it('reports the registered default as JSON', () => {
     addInstance('Friday');
     run('default', 'Friday');
-    expect(JSON.parse(run('default', '--json'))).toEqual({ defaultInstance: 'Friday' });
+    expect(JSON.parse(run('default', '--json')).data).toEqual({ defaultInstance: 'Friday' });
   });
 
   it('leaves the set path alone — a name still sets, with or without the flag', () => {
     addInstance('Friday');
     expect(run('default', 'Friday')).toMatch(/Set default instance to "Friday"/);
     expect(run('default')).toBe('Friday');
-    expect(run('default', 'Friday', '--json')).toMatch(/Set default instance to "Friday"/);
+    // Under --json the set path answers with the envelope (its text goes to stderr).
+    expect(JSON.parse(run('default', 'Friday', '--json')).data).toEqual({ defaultInstance: 'Friday' });
   });
 
   it('still prints the plain report with no flag', () => {
@@ -104,9 +105,9 @@ describe('instances remove', () => {
 
 describe('instances list --json', () => {
   it('emits the registry as an array', () => {
-    expect(JSON.parse(run('list', '--json'))).toEqual([]);
+    expect(JSON.parse(run('list', '--json')).data).toEqual([]);
     addInstance('Friday');
-    const [entry] = JSON.parse(run('list', '--json'));
+    const [entry] = JSON.parse(run('list', '--json')).data;
     expect(entry).toMatchObject({ name: 'Friday', hasPassphrase: false });
   });
 });
@@ -115,8 +116,8 @@ describe('the flags the help text advertises actually parse', () => {
   // The completion-coverage suite checks help -> templates. This checks the
   // other direction for the two flags bug 120 was about: that a flag the help
   // names is one the parser honours.
-  it('names --json on the list verb in `instances --help`', () => {
-    const help = execFileSync(process.execPath, [BIN, 'instances', '--help'], { encoding: 'utf8' });
-    expect(help).toMatch(/^\s*list \[--json\]/m);
+  it('names --json among the global options in `instances list --help` (global since Phase 3)', () => {
+    const help = execFileSync(process.execPath, [BIN, 'instances', 'list', '--help'], { encoding: 'utf8' });
+    expect(help).toMatch(/Global options:.*--json/s);
   });
 });

@@ -6,8 +6,7 @@ This plugin provides integration with OpenRouter's API, enabling Quilltap to acc
 
 - **Access to 100+ Models**: Chat completion models from OpenAI (GPT-4, GPT-3.5), Anthropic (Claude 3 family), Google (Gemini), Meta (Llama), Mistral, and many more
 - **Live Model Catalog**: Context window, output cap, tool-calling, image-input and reasoning support are read from OpenRouter's `/api/v1/models` listing (`getModelCatalog`), used by connection-profile Auto-Configure
-- **Real-time Pricing**: Fetch current pricing for all available models directly from OpenRouter
-- **Cost-aware Model Selection**: Use the pricing fetcher to select the most cost-effective models for your use case
+- **Pricing**: Quilltap reads OpenRouter's per-model prices itself, for cost estimates and cheap-model selection
 - **Unified API**: Single API key to access models from multiple providers
 - **Function Calling**: Tool use and function calling support (model-dependent)
 - **Image Generation**: Support for image generation via available models
@@ -16,11 +15,7 @@ This plugin provides integration with OpenRouter's API, enabling Quilltap to acc
 
 ## Installation
 
-The plugin is included with Quilltap. To ensure you have the latest version of the OpenRouter SDK:
-
-```bash
-npm install @openrouter/sdk@latest
-```
+The plugin is included with Quilltap. It has no third-party dependencies: every call to OpenRouter (chat, model lists, embeddings, images) is a direct `fetch` with a time limit.
 
 ## Configuration
 
@@ -89,26 +84,6 @@ OpenRouter proxies to many different models with varying capabilities. File atta
 
 ## Pricing
 
-### Real-time Pricing Fetch
-
-The plugin includes a pricing fetcher that retrieves current costs directly from OpenRouter:
-
-```typescript
-import { fetchOpenRouterPricing, sortByCost, findCheapestModel } from './pricing-fetcher';
-
-// Fetch all current models and pricing
-const models = await fetchOpenRouterPricing(apiKey);
-
-// Sort by cost
-const sorted = sortByCost(models);
-
-// Find cheapest option
-const cheapest = findCheapestModel(models);
-
-// Find cheapest with vision
-const cheapestVision = findCheapestModel(models, { requireVision: true });
-```
-
 ### Cost Information
 
 OpenRouter provides transparent, per-token pricing. Costs are significantly lower for many open-source models compared to directly using premium APIs.
@@ -172,20 +147,6 @@ const response = await provider.sendMessage({
     }
   ],
   model: 'anthropic/claude-3-opus',
-}, apiKey);
-```
-
-### Cost-aware Model Selection
-
-```typescript
-import { fetchOpenRouterPricing, findCheapestModel } from './pricing-fetcher';
-
-const models = await fetchOpenRouterPricing(apiKey);
-const cheapest = findCheapestModel(models);
-
-const response = await provider.sendMessage({
-  messages: [{ role: 'user', content: 'Quick question' }],
-  model: cheapest.modelId,
 }, apiKey);
 ```
 

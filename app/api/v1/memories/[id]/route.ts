@@ -8,34 +8,20 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler } from '@/lib/api/middleware';
-import { withActionDispatch } from '@/lib/api/middleware/actions';
-import { z } from 'zod';
 import { logger } from '@/lib/logger';
-import { badRequest, errorResponse, notFound, serverError } from '@/lib/api/responses';
+import { badRequest, errorResponse, notFound, serverError, successResponse } from '@/lib/api/responses';
+import type { MemoryUpdatedResponse } from '@/lib/api/contract/responses/memories';
 import { scheduleRefit, handleEntityDeletion } from '@/lib/embedding/embedding-job-scheduler';
 import { retireMemories } from '@/lib/memory/retire';
 import { updateMemory } from '@/lib/memory/admission';
-
-// Validation schema for updating a memory
-const updateMemorySchema = z.object({
-  // Trimmed: a blank edit is a 400 (bug 236).
-  content: z.string().trim().min(1).optional(),
-  summary: z.string().trim().min(1).optional(),
-  keywords: z.array(z.string()).optional(),
-  tags: z.array(z.uuid()).optional(),
-  importance: z.number().min(0).max(1).optional(),
-  aboutCharacterId: z.uuid().nullable().optional(),
-  chatId: z.uuid().nullable().optional(),
-  relatedMemoryIds: z.array(z.uuid()).optional(),
-  /** Standing fact: always remembered in full (inner-circle-recall.md Part C). */
-  keystone: z.boolean().optional(),
-});
+import { updateMemorySchema } from '@/lib/api/contract/schemas/memories';
+import { toError } from '@/lib/error-utils';
 
 /**
  * GET /api/v1/memories/[id] - Get a specific memory
  */
 export const GET = createContextParamsHandler<{ id: string }>(
-  async (req, { user, repos }, { id: memoryId }) => {
+  async (req, { repos }, { id: memoryId }) => {
     try {// Find the memory - need to check ownership via character
       const memory = await repos.memories.findById(memoryId);
       if (!memory) {
@@ -70,7 +56,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
 
       return NextResponse.json({ memory: memoryWithTags });
     } catch (error) {
-      logger.error('[Memories API v1] Error fetching memory', {}, error instanceof Error ? error : undefined);
+      logger.error('[Memories API v1] Error fetching memory', {}, toError(error));
       return serverError('Failed to fetch memory');
     }
   }
@@ -143,7 +129,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(
       })
     );
 
-    return NextResponse.json({ memory });
+    return successResponse<MemoryUpdatedResponse>({ memory });
   }
 );
 
@@ -152,7 +138,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(
  */
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string }>(
-  withActionDispatch<{ id: string }>({}, async (req, { user, repos }, { id: memoryId }) => {
+  async (req, { user, repos }, { id: memoryId }) => {
     try {// Find the memory
       const existingMemory = await repos.memories.findById(memoryId);
       if (!existingMemory) {
@@ -195,8 +181,8 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
 
       return NextResponse.json({ success: true });
     } catch (error) {
-      logger.error('[Memories API v1] Error deleting memory', {}, error instanceof Error ? error : undefined);
+      logger.error('[Memories API v1] Error deleting memory', {}, toError(error));
       return serverError('Failed to delete memory');
     }
-  })
+  }
 );

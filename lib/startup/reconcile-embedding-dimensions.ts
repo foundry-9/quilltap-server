@@ -43,6 +43,7 @@ import type { Database as DatabaseType } from 'better-sqlite3'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { EMBEDDING_DIM_SQL } from '@/lib/embedding/float32-conversion'
 import { tableExists } from '@/lib/database/backends/sqlite/introspection'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('Startup:EmbeddingDimReconcile')
 
@@ -113,7 +114,7 @@ export async function reconcileEmbeddingDimensions(): Promise<EmbeddingDimension
     return await runReconcile()
   } catch (error) {
     logger.error('Embedding dimension reconcile failed', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return { targetDimensions: null, skippedReason: null, ...EMPTY_RESULT }
   }
@@ -203,7 +204,7 @@ async function runReconcile(): Promise<EmbeddingDimensionReconcileResult> {
     result.mismatched.mountChunks
 
   if (totalMismatched > 0) {
-    result.reindexEnqueued = await enqueueMismatchedReindex(profile.userId, profile.id)
+    result.reindexEnqueued = await enqueueMismatchedReindex(profile.id)
   }
 
   if (totalMismatched > 0) {
@@ -297,7 +298,7 @@ async function countNonconformingMountChunks(
     return rows.filter((r) => !failedIds.has(r.id)).length
   } catch (error) {
     logger.warn('Mount-chunk dimension check skipped', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return 0
   }
@@ -308,7 +309,7 @@ async function countNonconformingMountChunks(
  * already pending/processing so repeated boots while a backlog drains cannot
  * stack duplicate sweeps.
  */
-async function enqueueMismatchedReindex(userId: string, profileId: string): Promise<boolean> {
+async function enqueueMismatchedReindex(profileId: string): Promise<boolean> {
   const { getRepositories } = await import('@/lib/repositories/factory')
   const { enqueueEmbeddingReindexAll } = await import('@/lib/background-jobs/queue-service')
 
@@ -322,6 +323,6 @@ async function enqueueMismatchedReindex(userId: string, profileId: string): Prom
     return false
   }
 
-  await enqueueEmbeddingReindexAll(userId, { profileId, scope: 'mismatched-dim' })
+  await enqueueEmbeddingReindexAll({ profileId, scope: 'mismatched-dim' })
   return true
 }

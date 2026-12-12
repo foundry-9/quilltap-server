@@ -16,7 +16,6 @@ jest.mock('@/lib/logger', () => ({
 }));
 jest.mock('@/lib/mount-index/delete-store-cascade', () => ({ deleteStoreCascade: jest.fn() }));
 jest.mock('@/lib/repositories/factory', () => ({
-  getUserRepositories: jest.fn(),
   getRepositories: jest.fn(),
 }));
 
@@ -36,7 +35,7 @@ function makeIdMaps(mountPoints: Map<string, string>): any {
     projects: new Map(),
     groups: new Map(),
     mountPoints,
-    docMountFileLinks: new Map(),
+    storedFiles: new Map(),
     characterVaultMounts: new Map(),
     skippedCharacterVaults: new Set(),
     preserveIdsSkips: new Set(),
@@ -76,19 +75,19 @@ beforeEach(() => jest.clearAllMocks());
 describe('reconcileRelationships — chat scenario source', () => {
   it('follows the store to its imported id', async () => {
     const { repos, update } = setup([NEW]);
-    await reconcileRelationships('user-1', repos, makeIdMaps(new Map([[OLD, NEW]])), []);
+    await reconcileRelationships(repos, makeIdMaps(new Map([[OLD, NEW]])), []);
     expect(update).toHaveBeenCalledWith('chat-new', expect.objectContaining({ scenarioSource: { ...SOURCE, mountPointId: NEW } }));
   });
 
   it('keeps a source whose store already lives in this instance', async () => {
     const { repos, update } = setup([OLD]);
-    await reconcileRelationships('user-1', repos, makeIdMaps(new Map()), []);
+    await reconcileRelationships(repos, makeIdMaps(new Map()), []);
     expect(update).not.toHaveBeenCalledWith('chat-new', expect.objectContaining({ scenarioSource: expect.anything() }));
   });
 
   it('drops a source whose store did not come across', async () => {
     const { repos, update } = setup([]);
-    await reconcileRelationships('user-1', repos, makeIdMaps(new Map()), []);
+    await reconcileRelationships(repos, makeIdMaps(new Map()), []);
     expect(update).toHaveBeenCalledWith('chat-new', expect.objectContaining({ scenarioSource: null }));
   });
 });

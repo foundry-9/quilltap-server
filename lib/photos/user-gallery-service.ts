@@ -22,9 +22,11 @@
  * @module photos/user-gallery-service
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { logger } from '@/lib/logger';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { getUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge';
+import { findFileRowForId, readStoredFileBytes, resolveStoredFile } from '@/lib/files/stored-file-ref';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
 import { emitDocumentWritten } from '@/lib/mount-index/db-store-events';
 import { invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache';
@@ -46,6 +48,7 @@ import { getPhotoLinkSummaryBySha256, type PhotoLinkSummary } from './photo-link
 import type { GenerationModeration } from '@/lib/schemas/file.types';
 import { findUncensoredImages, withGenerationModeration } from './uncensored-images';
 import { SceneStateSchema } from '@/lib/schemas/chat.types';
+import { getErrorMessage } from '@/lib/error-utils'
 
 const USER_LINKED_BY_NAME = 'You';
 
@@ -67,14 +70,12 @@ async function isUserGalleryLink(
 }
 
 export interface SaveToUserGalleryInput {
-  /** image-v2 FileEntry id to save. Exactly one of `fileId` / `linkId`. */
-  fileId?: string;
   /**
-   * An existing `doc_mount_file_links.id` (a picture in any album) to save.
-   * Album pictures have no images-v2 FileEntry, so the bytes are read from
-   * the link's blob (#260).
+   * The stored file to save: a `doc_mount_file_links.id` (an upload, a
+   * generated picture, a picture in any album). The bytes are read from the
+   * link (#260); a retired `files.id` is not accepted (refactor 4.17 Phase 5).
    */
-  linkId?: string;
+  linkId: string;
   caption?: string | null;
   tags?: string[];
   /** Optional chat id so scene state can be captured (matches keep_image). */
@@ -248,7 +249,7 @@ export async function saveToUserGallery(
   enqueueEmbeddingJobsForMountPoint(target.mountPointId).catch(err => {
     logger.warn('Failed to enqueue embedding after saveToUserGallery', {
       mountPointId: target.mountPointId,
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
   });
 
@@ -286,70 +287,42 @@ interface GallerySource {
 }
 
 /**
- * Read the bytes and provenance of what is being saved: an images-v2
- * FileEntry by `fileId`, or an album picture by `linkId`.
+ * Read the bytes and provenance of what is being saved. The request names it
+ * by `linkId`, resolved through `resolveStoredFile`. The provenance
+ * (generation prompt, model) is the `files` row's, where one describes the
+ * picture.
  */
 async function resolveGallerySource(input: SaveToUserGalleryInput): Promise<GallerySource> {
-  const { fileId, linkId, userId, repos } = input;
-  if ((fileId ? 1 : 0) + (linkId ? 1 : 0) !== 1) {
-    throw new Error('Provide exactly one of fileId or linkId');
+  const { linkId: id, repos } = input;
+  const resolved = await resolveStoredFile(id, repos);
+  if (!resolved) {
+    logger.debug('User gallery save names no stored file', { id });
+    throw new Error(`Image not found: ${id}`);
   }
-
-  if (linkId) {
-    const link = await repos.docMountFileLinks.findByIdWithContent(linkId);
-    if (!link) {
-      throw new Error(`Image not found: ${linkId}`);
-    }
-    const mimeType = link.originalMimeType ?? 'application/octet-stream';
-    if (!mimeType.startsWith('image/')) {
-      throw new Error(`Link ${linkId} is not an image`);
-    }
-    const buffer = await repos.docMountBlobs.readDataByFileId(link.fileId);
-    if (!buffer || buffer.length === 0) {
-      throw new Error(`Image ${linkId} has empty bytes`);
-    }
-    logger.debug('Resolved album link for user gallery save', { linkId, fileId: link.fileId });
-    return {
-      buffer,
-      fileId: link.fileId,
-      mimeType,
-      originalFilename: link.originalFileName ?? link.fileName,
-      generationPrompt: null,
-      generationRevisedPrompt: null,
-      generationModel: null,
-    };
+  const { link } = resolved;
+  const fileEntry = await findFileRowForId(id, repos);
+  const mimeType = fileEntry?.mimeType ?? link.originalMimeType ?? 'application/octet-stream';
+  if (!mimeType.startsWith('image/') && fileEntry?.category !== 'IMAGE') {
+    throw new Error(`File ${id} is not an image`);
   }
-
-  const fileEntry = await repos.files.findById(fileId!);
-  if (!fileEntry) {
-    throw new Error(`Image not found: ${fileId}`);
+  const bytes = await readStoredFileBytes(link);
+  if (!bytes || bytes.bytes.length === 0) {
+    throw new Error(`Image ${id} has empty bytes`);
   }
-  if (fileEntry.category !== 'IMAGE' && !fileEntry.mimeType.startsWith('image/')) {
-    throw new Error(`File ${fileId} is not an image (category=${fileEntry.category})`);
-  }
-  if (fileEntry.userId !== userId) {
-    throw new Error(`File ${fileId} is not owned by the calling user`);
-  }
-
-  // Read the bytes via the file storage manager (handles mount-blob / disk /
-  // legacy storage all the same). Done lazy-import to keep sharp/webp out of
-  // the gallery service module load. The caller hashes the actual bytes once
-  // and reuses the value for both the re-save guard and the link write — the
-  // FileEntry's sha256 is an upload-time input hash that can diverge from the
-  // stored bytes across a transcode.
-  const { fileStorageManager } = await import('@/lib/file-storage/manager');
-  const buffer = await fileStorageManager.downloadFile(fileEntry);
-  if (!buffer || buffer.length === 0) {
-    throw new Error(`Image ${fileId} has empty bytes`);
-  }
+  logger.debug('Resolved stored file for user gallery save', {
+    id,
+    linkId: resolved.linkId,
+    via: resolved.via,
+    hasFileRow: !!fileEntry,
+  });
   return {
-    buffer,
-    fileId: fileEntry.id,
-    mimeType: fileEntry.mimeType,
-    originalFilename: fileEntry.originalFilename,
-    generationPrompt: fileEntry.generationPrompt ?? null,
-    generationRevisedPrompt: fileEntry.generationRevisedPrompt ?? null,
-    generationModel: fileEntry.generationModel ?? null,
+    buffer: bytes.bytes,
+    fileId: fileEntry?.id ?? link.fileId,
+    mimeType,
+    originalFilename: fileEntry?.originalFilename ?? link.originalFileName ?? link.fileName,
+    generationPrompt: fileEntry?.generationPrompt ?? null,
+    generationRevisedPrompt: fileEntry?.generationRevisedPrompt ?? null,
+    generationModel: fileEntry?.generationModel ?? null,
   };
 }
 
@@ -367,7 +340,7 @@ async function resolveGallerySource(input: SaveToUserGalleryInput): Promise<Gall
 export async function listUserGallery(
   input: ListUserGalleryInput
 ): Promise<ListUserGalleryOutput> {
-  const { mountPointId, query, tags, limit, offset, userId, repos } = input;
+  const { mountPointId, query, tags, limit, offset, repos } = input;
 
   const effectiveLimit = Math.max(1, Math.min(limit ?? DEFAULT_LIMIT, 200));
   const effectiveOffset = Math.max(0, offset ?? 0);
@@ -418,7 +391,7 @@ export async function listUserGallery(
 
   if (query && query.trim().length > 0) {
     const photoMountIds = Array.from(new Set(allPhotoLinks.map(e => e.mountPointId)));
-    const queryEmbedding = await generateEmbeddingForUser(query, userId);
+    const queryEmbedding = await generateEmbeddingForUser(query);
     const hits = await searchDocumentChunks(queryEmbedding.embedding, {
       mountPointIds: photoMountIds,
       pathPrefix: `${PHOTOS_FOLDER}/`,
@@ -574,7 +547,7 @@ function extractPromptExcerpt(extractedText: string | null): string {
   const match = extractedText.match(/##\s+Original prompt\s*\n+([^\n][^\n]*(?:\n[^\n#][^\n]*)*)/);
   if (!match) return '';
   const para = match[1].trim();
-  return para.length > 200 ? `${para.slice(0, 200).trimEnd()}…` : para;
+  return truncateText(para, 200, { trimEnd: true });
 }
 
 /**
@@ -585,7 +558,6 @@ function extractPromptExcerpt(extractedText: string | null): string {
  */
 export async function getUserGalleryEntry(
   linkId: string,
-  _userId: string,
   repos: ReturnType<typeof getRepositories>
 ): Promise<UserGalleryEntry | null> {
   const link = await repos.docMountFileLinks.findByIdWithContent(linkId);

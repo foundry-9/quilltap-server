@@ -7,7 +7,6 @@
 
 import { NextRequest } from 'next/server';
 import { createContextParamsHandler } from '@/lib/api/middleware';
-import { withActionDispatch } from '@/lib/api/middleware/actions';
 import {
   successResponse,
   badRequest,
@@ -20,6 +19,7 @@ import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/database/repositories';
 import { TextReplacementRulePatchSchema } from '@/lib/schemas/text-replacement.types';
 import { TextReplacementRuleConflictError } from '@/lib/database/repositories/text-replacement-rules.repository';
+import { toError } from '@/lib/error-utils';
 
 export const PATCH = createContextParamsHandler<{ id: string }>(
   async (req: NextRequest, _ctx, { id }) => {
@@ -51,7 +51,7 @@ export const PATCH = createContextParamsHandler<{ id: string }>(
       logger.error(
         '[Text Replacements v1] Error updating rule',
         { ruleId: id },
-        error instanceof Error ? error : undefined,
+        toError(error),
       );
       return serverError('Failed to update text replacement rule');
     }
@@ -60,7 +60,7 @@ export const PATCH = createContextParamsHandler<{ id: string }>(
 
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string }>(
-  withActionDispatch<{ id: string }>({}, async (_req: NextRequest, _ctx, { id }) => {
+  async (_req: NextRequest, _ctx, { id }) => {
     try {
       const repos = getRepositories();
       const deleted = await repos.textReplacementRules.delete(id);
@@ -74,9 +74,9 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
       logger.error(
         '[Text Replacements v1] Error deleting rule',
         { ruleId: id },
-        error instanceof Error ? error : undefined,
+        toError(error),
       );
       return serverError('Failed to delete text replacement rule');
     }
-  },)
+  }
 );

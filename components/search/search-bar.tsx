@@ -1,28 +1,29 @@
 'use client'
 
-import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
+import { useState, useRef, useEffect, useCallback, useMemo, useId } from 'react'
 import { Icon } from '@/components/ui/icon'
-import { useRouter } from 'next/navigation'
 import { useClickOutside } from '@/hooks/useClickOutside'
 import { SearchResults } from './search-results'
 import { SearchDialog } from './search-dialog'
+import { useResultNavigation } from './use-result-navigation'
 import { ConversationMatches } from './conversation-matches'
 import { usePageToolbarOptional } from '@/components/providers/page-toolbar-provider'
 import { CONVERSATION_SEARCH_MIN_QUERY } from '@/lib/chat/conversation-search'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
-import { isMacPlatform } from '@/lib/utils/platform'
-import type { SearchResult, SearchResponse, SearchType } from './types'
+import { useShortcut, useMacKeyboard } from '@/lib/keyboard/use-shortcut'
+import { shortcutLabel } from '@/lib/keyboard/shortcuts'
+import { SEARCH_PER_TYPE_PREVIEW } from '@/lib/schemas/search.types'
+import type { SearchGroup, SearchResponse, SearchType } from '@/lib/schemas/search.types'
 
-const INLINE_LIMIT = 20
-const NO_RESULTS: SearchResult[] = []
-const NO_COUNTS: Partial<Record<SearchType, number>> = {}
+const NO_GROUPS: SearchGroup[] = []
 
 export function SearchBar() {
-  const router = useRouter()
   const containerRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  const listboxRef = useRef<HTMLDivElement>(null)
+  const listboxId = `qt-search-bar-results-${useId().replace(/[^A-Za-z0-9_-]/g, '')}`
 
   // Desktop inline search state
   const [query, setQuery] = useState('')
@@ -54,32 +55,19 @@ export function SearchBar() {
     return () => conversation.setHighlight(null)
   }, [conversation, trimmedQuery])
 
-  // Global keyboard shortcut (Cmd+K on macOS, Ctrl+K on Windows/Linux)
-  // On macOS, Ctrl+K is "delete to end of line" and should not be intercepted
-  useEffect(() => {
-    const isMac = isMacPlatform()
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      // On macOS: only respond to Cmd+K (metaKey)
-      // On other platforms: only respond to Ctrl+K (ctrlKey)
-      const isShortcutPressed = isMac ? (e.metaKey && !e.ctrlKey) : (e.ctrlKey && !e.metaKey)
-
-      if (isShortcutPressed && e.key === 'k') {
-        e.preventDefault()
-        // On desktop, focus the input
-        // On mobile, open the dialog
-        if (window.innerWidth >= 768) {
-          inputRef.current?.focus()
-          setShowDropdown(true)
-        } else {
-          setIsDialogOpen(true)
-        }
-      }
+  // `search.focus` (Cmd+K on a Mac, Ctrl+K elsewhere; Primary keeps a Mac's
+  // Ctrl+K, delete to end of line, for the text field). A wide window focuses
+  // the bar; a narrow one opens the dialog.
+  useShortcut('search.focus', () => {
+    if (window.innerWidth >= 768) {
+      inputRef.current?.focus()
+      setShowDropdown(true)
+    } else {
+      setIsDialogOpen(true)
     }
-
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [])
+  })
+  const macKeyboard = useMacKeyboard()
+  const searchChord = shortcutLabel('search.focus', macKeyboard)
 
   // Close dropdown when clicking outside
   useClickOutside(containerRef, () => setShowDropdown(false))
@@ -88,7 +76,7 @@ export function SearchBar() {
     queryKey: queryKeys.uiSearch.inline(submittedQuery),
     queryFn: ({ signal }) =>
       apiFetch<SearchResponse>(
-        `/api/v1/ui/search?q=${encodeURIComponent(submittedQuery)}&limit=${INLINE_LIMIT}`,
+        `/api/v1/ui/search?q=${encodeURIComponent(submittedQuery)}&perType=${SEARCH_PER_TYPE_PREVIEW}`,
         { signal },
       ),
     enabled: hasSearched,
@@ -96,8 +84,7 @@ export function SearchBar() {
     placeholderData: keepPreviousData,
   })
   // With no term submitted the kept-previous answer is not this search's.
-  const results = hasSearched ? (searchQuery.data?.results ?? NO_RESULTS) : NO_RESULTS
-  const countsByType = hasSearched ? (searchQuery.data?.countsByType ?? NO_COUNTS) : NO_COUNTS
+  const groups = hasSearched ? (searchQuery.data?.groups ?? NO_GROUPS) : NO_GROUPS
   const isLoading = hasSearched && searchQuery.isFetching
   useEffect(() => {
     if (searchQuery.error) {
@@ -157,23 +144,40 @@ export function SearchBar() {
     setShowDropdown(false)
   }
 
-  // Handle clicking on a type count to open dialog filtered to that type
-  const handleTypeCountClick = (type: SearchType) => {
+  // A group's "Show all N" row opens the dialog on that one type
+  const handleShowAll = (type: SearchType) => {
     setDialogInitialQuery(query)
     setDialogInitialTypes([type])
     setIsDialogOpen(true)
     setShowDropdown(false)
   }
 
-  // Handle keyboard navigation
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter' && query.length >= 2) {
-      // Perform immediate search
+  const isOpen = showDropdown && (query.length >= 2 || hasSearched)
+  // The rows on screen answer the term in the box: it was submitted, and the
+  // answer is its own rather than the previous term's kept on screen.
+  const resultsCurrent = hasSearched && submittedQuery === query
+    && !!searchQuery.data && !searchQuery.isPlaceholderData && !isLoading
+  const navigation = useResultNavigation({
+    listRef: listboxRef,
+    listboxId,
+    isOpen,
+    resetKey: `${query}\u0000${submittedQuery}`,
+    resultsCurrent,
+    searchNow: () => {
       if (searchTimeoutRef.current) {
         clearTimeout(searchTimeoutRef.current)
       }
+      setShowDropdown(true)
       performSearch(query)
-    } else if (e.key === 'Escape') {
+    },
+    onOpen: () => setShowDropdown(true),
+  })
+
+  // Arrow keys, Home, End and Enter move through and open the results;
+  // Escape closes them, then clears the term.
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (navigation.onKeyDown(e)) return
+    if (e.key === 'Escape') {
       // First Escape closes the results; a second clears the query and with
       // it the highlight in the conversation.
       if (showDropdown) {
@@ -207,8 +211,9 @@ export function SearchBar() {
             onChange={handleInputChange}
             onKeyDown={handleKeyDown}
             onFocus={handleFocus}
-            placeholder={conversation ? 'Search this chat & all… (⌘K)' : 'Search... (⌘K)'}
+            placeholder={conversation ? `Search this chat & all… (${searchChord})` : `Search... (${searchChord})`}
             aria-label="Search"
+            {...navigation.comboboxProps}
             className="qt-input w-48 lg:w-64 pl-9 pr-8 py-1.5 focus:border-transparent transition-all"
           />
           {query && (
@@ -227,9 +232,9 @@ export function SearchBar() {
         </div>
 
         {/* Dropdown results */}
-        {showDropdown && (query.length >= 2 || hasSearched) && (
+        {isOpen && (
           <div className="absolute top-full left-0 mt-2 w-96 qt-bg-popover rounded-lg qt-shadow-lg border qt-border-default overflow-hidden z-50">
-            <div className="max-h-96 overflow-y-auto">
+            <div ref={listboxRef} id={listboxId} role="listbox" aria-label="Search results" className="max-h-96 overflow-y-auto">
               {conversationResults && (
                 <>
                   <ConversationMatches
@@ -237,6 +242,8 @@ export function SearchBar() {
                     total={conversationResults.total}
                     query={query}
                     onSelect={handleConversationSelect}
+                    listboxId={listboxId}
+                    activeOptionId={navigation.activeId}
                   />
                   <div className="px-3 pt-2 pb-1 border-t qt-border-default qt-text-xs font-semibold uppercase tracking-wider">
                     Everywhere
@@ -245,12 +252,13 @@ export function SearchBar() {
               )}
               {hasSearched ? (
                 <SearchResults
-                  results={results}
+                  groups={groups}
                   query={query}
                   isLoading={isLoading}
                   onResultClick={handleResultClick}
-                  countsByType={countsByType}
-                  onTypeCountClick={handleTypeCountClick}
+                  listboxId={listboxId}
+                  activeOptionId={navigation.activeId}
+                  onShowAll={handleShowAll}
                 />
               ) : (
                 <div className="p-4 text-center qt-text-small">
@@ -258,7 +266,7 @@ export function SearchBar() {
                 </div>
               )}
             </div>
-            {results?.length > 0 && (
+            {groups.length > 0 && (
               <div className="px-3 py-2 border-t qt-border-default qt-bg-muted">
                 <button
                   onClick={() => {

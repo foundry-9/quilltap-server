@@ -53,7 +53,7 @@ const body = (fields: Partial<InventoryCreateBody>): InventoryCreateBody =>
   ({ kind: 'item', equippedByDefault: false, maxEquipped: 1, canCopy: false, isArchetype: false, parentId: null, itemIds: [], metadata: {}, ...fields }) as InventoryCreateBody
 
 async function loc(scope: 'project' | 'character', id: string): Promise<InventoryLocation> {
-  return (await resolveInventoryLocation(scope, id, repos(), 'user-1')) as InventoryLocation
+  return (await resolveInventoryLocation(scope, id, repos())) as InventoryLocation
 }
 
 beforeEach(() => {

@@ -16,6 +16,7 @@
 
 import { useEffect } from 'react'
 import { useCharactersList } from '@/lib/hooks/use-characters-list'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const MAX_DICTIONARY_WORDS = 5000
 
@@ -69,7 +70,7 @@ export function useDictionaryFeed(): void {
     shell
       .setDictionaryWords(words)
       .catch((err: unknown) => {
-        const message = err instanceof Error ? err.message : String(err)
+        const message = getErrorMessage(err)
         console.error('[spellcheck-feed] push failed', { error: message })
       })
   }, [data])

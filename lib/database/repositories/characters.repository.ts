@@ -33,7 +33,7 @@ import {
   type LocatedItem,
 } from '@/lib/characters/vault/items';
 import { ensureCharacterVault } from '@/lib/mount-index/character-vault';
-import { createKeyedWriteChain } from './keyed-write-chain';
+import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import { readVaultFileStrict } from '@/lib/characters/vault/readers';
 import { parseVaultMetadata } from '@/lib/characters/vault/parsers';
 
@@ -41,6 +41,7 @@ import { parseVaultMetadata } from '@/lib/characters/vault/parsers';
 // (the shared item-folder ops) can raise it without importing a repository.
 export { CharacterArchivedError, validateCharacterArchivePatch } from '@/lib/characters/archive-guard';
 import { CharacterArchivedError, validateCharacterArchivePatch } from '@/lib/characters/archive-guard';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * What `update()` takes: any field of the character except the two
@@ -53,7 +54,7 @@ export type CharacterUpdate = Partial<Omit<Character, 'systemPrompts' | 'scenari
  * One write chain per key, process-wide. Run `fn` after every earlier write
  * queued on `key`; never re-enter the same key from `fn`.
  */
-const runSerialized = createKeyedWriteChain('characters.repository.writeChains');
+const runSerialized = createKeyedLock('characters.repository.writeChains');
 
 /**
  * A key-level fact-sheet patch found `metadata.json` present but not a JSON
@@ -86,7 +87,7 @@ async function reconcileVaultNames(trigger: string, characterId: string): Promis
     logger.warn('Store-name reconcile after a character change failed', {
       trigger,
       characterId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 }
@@ -181,17 +182,12 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
   // CHARACTER QUERIES
   // ============================================================================
 
-  /** Characters belonging to a user. */
-  async findByUserId(userId: string): Promise<Character[]> {
-    return this.hydrate(await this.findByFilter({ userId } as TypedQueryFilter<CharacterRow>));
-  }
-
-  /** User-controlled characters of a user. */
-  async findUserControlled(userId: string): Promise<Character[]> {
+  /** User-controlled characters. */
+  async findUserControlled(): Promise<Character[]> {
     return this.safeQuery(
-      async () => this.hydrate(await this.findByFilter({ userId, controlledBy: 'user' })),
+      async () => this.hydrate(await this.findByFilter({ controlledBy: 'user' })),
       'Error finding user-controlled characters',
-      { userId },
+      {},
       [],
     );
   }

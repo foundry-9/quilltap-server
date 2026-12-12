@@ -10,21 +10,19 @@
  * - Web search integration
  */
 
-import type { TextProviderPlugin, EmbeddingModelInfo, ImageGenerationModelInfo, ImageOrientationSupport, ProviderOptionsSchema, ProviderOptionsSchemaContext } from './types';
+import type {
+  EmbeddingModelInfo,
+  ImageGenerationModelInfo,
+  ImageOrientationSupport,
+  ProviderOptionsSchema,
+  ProviderOptionsSchemaContext,
+} from '@quilltap/plugin-sdk';
+import { defineProvider } from '@quilltap/plugin-sdk/runtime';
 import { OpenAIProvider } from './provider';
 import { OpenAIImageProvider } from './image-provider';
-import { OpenAIEmbeddingProvider } from './embedding-provider';
+import { createOpenAIEmbeddingProvider } from './embedding-provider';
 import { OPENAI_IMAGE_MODELS } from './image-models';
 import { getOpenAIImageOptionsSchema } from './image-options-schema';
-import {
-  createPluginLogger,
-  parseOpenAIToolCalls,
-  type OpenAIToolDefinition,
-  type ToolCallRequest,
-} from '@quilltap/plugin-utils';
-import { hasAnyXMLToolMarkers, parseAllXMLAsToolCalls, stripAllXMLToolMarkers } from '@quilltap/plugin-utils/tools';
-
-const logger = createPluginLogger('qtap-plugin-openai');
 
 /**
  * Plugin metadata configuration
@@ -33,11 +31,6 @@ const metadata = {
   providerName: 'OPENAI',
   displayName: 'OpenAI',
   description: 'OpenAI GPT models, embeddings and GPT Image generation',
-  colors: {
-    bg: 'bg-green-100',
-    text: 'text-green-800',
-    icon: 'text-green-600',
-  },
   abbreviation: 'OAI',
 } as const;
 
@@ -51,12 +44,10 @@ const config = {
 } as const;
 
 /**
- * Supported capabilities
+ * What the chat provider supports beyond plain chat. The parts the plugin
+ * exports (text, image and embedding) say what it offers.
  */
 const capabilities = {
-  chat: true,
-  imageGeneration: true,
-  embeddings: true,
   webSearch: true,
   toolUse: true,
 } as const;
@@ -146,15 +137,18 @@ const optionsSchema: ProviderOptionsSchema = {
   ],
 };
 
-/**
- * The OpenAI Provider Plugin
- * Implements the LLMProviderPlugin interface for Quilltap
- */
 // Re-export moderation provider for plugin system discovery
 export { moderationPlugin } from './moderation-provider';
 
-export const plugin: TextProviderPlugin = {
+/**
+ * The OpenAI provider plugin: chat (Responses API), GPT Image generation and
+ * embeddings. `defineProvider` fills in the key check, the model list and
+ * the tool hooks.
+ */
+export const plugin = defineProvider({
+  pluginName: 'qtap-plugin-openai',
   metadata,
+  config,
 
   icon: {
     viewBox: '0 0 24 24',
@@ -163,280 +157,159 @@ export const plugin: TextProviderPlugin = {
     ],
   },
 
-  config,
+  provider: () => new OpenAIProvider(),
 
-  capabilities,
+  text: {
+    capabilities,
+    attachmentSupport,
+    messageFormat,
+    charsPerToken: 3.5,
+    cheapModels,
+    defaultContextWindow: 128000,
 
-  attachmentSupport,
+    /**
+     * Connection-profile options schema rendered by the host's profile editor.
+     */
+    getProviderOptionsSchema: () => optionsSchema,
 
-  // Runtime configuration
-  messageFormat,
-  charsPerToken: 3.5,
-  toolFormat: 'openai',
-  cheapModels,
-  defaultContextWindow: 128000,
+    /**
+     * Static model information, without API calls.
+     */
+    getModelInfo: () => {
+      return [
+        {
+          id: 'gpt-4o',
+          name: 'GPT-4o',
+          contextWindow: 128000,
+          maxOutputTokens: 4096,
+          supportsImages: true,
+          supportsTools: true,
+        },
+        {
+          id: 'gpt-4-turbo',
+          name: 'GPT-4 Turbo',
+          contextWindow: 128000,
+          maxOutputTokens: 4096,
+          supportsImages: true,
+          supportsTools: true,
+        },
+        {
+          id: 'gpt-4',
+          name: 'GPT-4',
+          contextWindow: 8192,
+          maxOutputTokens: 2048,
+          supportsImages: false,
+          supportsTools: true,
+        },
+        {
+          id: 'gpt-3.5-turbo',
+          name: 'GPT-3.5 Turbo',
+          contextWindow: 4096,
+          maxOutputTokens: 2048,
+          supportsImages: false,
+          supportsTools: true,
+        },
+      ];
+    },
 
-  /**
-   * Connection-profile options schema rendered by the host's profile editor.
-   */
-  getProviderOptionsSchema: () => optionsSchema,
 
-  /**
-   * Factory method to create an OpenAI LLM provider instance
-   */
-  createProvider: (baseUrl?: string) => {
-    return new OpenAIProvider();
+    /**
+     * OpenAI is the universal tool format. Some models (e.g. GPT-5) now and
+     * then write a tool call out as XML instead of calling it natively.
+     */
+    tools: { format: 'openai' },
   },
 
-  /**
-   * Factory method to create an OpenAI image generation provider instance
-   */
-  createImageProvider: (baseUrl?: string) => {
-    return new OpenAIImageProvider();
+  image: {
+    createProvider: () => new OpenAIImageProvider(),
+
+    /**
+     * Image-profile options, built per model from the capability table: the
+     * quality tiers, the size list and the GPT Image extras are the selected
+     * model's own, so the editor never offers a knob that model would reject.
+     */
+    getOptionsSchema: (context?: ProviderOptionsSchemaContext): ProviderOptionsSchema =>
+      getOpenAIImageOptionsSchema(context?.modelName),
+
+    /**
+     * Statically-declared image generation models with per-model orientation
+     * support. Ids, names and size lists come from the capability table in
+     * `image-models.ts`; only the orientation mappings are added here.
+     *
+     * OpenAI is the proof case for model-keyed orientation: gpt-image portrait is
+     * 1024x1536, DALL·E 3 portrait is 1024x1792, and DALL·E 2 is square only (its
+     * portrait/landscape are omitted so the host degrades to a prompt hint rather
+     * than sending a size the API rejects).
+     */
+    getModels: (): ImageGenerationModelInfo[] => {
+      const gptImageOrientation: ImageOrientationSupport = {
+        strategy: 'size',
+        portrait: { size: '1024x1536', nominalWidth: 1024, nominalHeight: 1536 },
+        landscape: { size: '1536x1024', nominalWidth: 1536, nominalHeight: 1024 },
+        square: { size: '1024x1024', nominalWidth: 1024, nominalHeight: 1024 },
+      };
+      const dalle3Orientation: ImageOrientationSupport = {
+        strategy: 'size',
+        portrait: { size: '1024x1792', nominalWidth: 1024, nominalHeight: 1792 },
+        landscape: { size: '1792x1024', nominalWidth: 1792, nominalHeight: 1024 },
+        square: { size: '1024x1024', nominalWidth: 1024, nominalHeight: 1024 },
+      };
+      const dalle2Orientation: ImageOrientationSupport = {
+        strategy: 'size',
+        // DALL·E 2 supports square only; portrait/landscape intentionally omitted.
+        portrait: {},
+        landscape: {},
+        square: { size: '1024x1024', nominalWidth: 1024, nominalHeight: 1024 },
+      };
+      // The standard gpt-image trio is the orientation mapping even for the
+      // arbitrary-resolution families: those accept far more, but a documented
+      // standard size is the safe thing to send for a semantic "make it portrait".
+      const orientationFor = (id: string): ImageOrientationSupport => {
+        if (id === 'dall-e-3') return dalle3Orientation;
+        if (id === 'dall-e-2') return dalle2Orientation;
+        return gptImageOrientation;
+      };
+
+      return OPENAI_IMAGE_MODELS.map(model => ({
+        id: model.id,
+        name: model.name,
+        supportedSizes: [...model.sizes],
+        orientationSupport: orientationFor(model.id),
+      }));
+    },
+
   },
 
-  /**
-   * Image-profile options, built per model from the capability table: the
-   * quality tiers, the size list and the GPT Image extras are the selected
-   * model's own, so the editor never offers a knob that model would reject.
-   */
-  getImageProviderOptionsSchema: (
-    context?: ProviderOptionsSchemaContext
-  ): ProviderOptionsSchema => getOpenAIImageOptionsSchema(context?.modelName),
+  embedding: {
+    createProvider: (baseUrl?: string) => createOpenAIEmbeddingProvider(baseUrl),
 
-  /**
-   * Statically-declared image generation models with per-model orientation
-   * support. Ids, names and size lists come from the capability table in
-   * `image-models.ts`; only the orientation mappings are added here.
-   *
-   * OpenAI is the proof case for model-keyed orientation: gpt-image portrait is
-   * 1024x1536, DALL·E 3 portrait is 1024x1792, and DALL·E 2 is square only (its
-   * portrait/landscape are omitted so the host degrades to a prompt hint rather
-   * than sending a size the API rejects).
-   */
-  getImageGenerationModels: (): ImageGenerationModelInfo[] => {
-    const gptImageOrientation: ImageOrientationSupport = {
-      strategy: 'size',
-      portrait: { size: '1024x1536', nominalWidth: 1024, nominalHeight: 1536 },
-      landscape: { size: '1536x1024', nominalWidth: 1536, nominalHeight: 1024 },
-      square: { size: '1024x1024', nominalWidth: 1024, nominalHeight: 1024 },
-    };
-    const dalle3Orientation: ImageOrientationSupport = {
-      strategy: 'size',
-      portrait: { size: '1024x1792', nominalWidth: 1024, nominalHeight: 1792 },
-      landscape: { size: '1792x1024', nominalWidth: 1792, nominalHeight: 1024 },
-      square: { size: '1024x1024', nominalWidth: 1024, nominalHeight: 1024 },
-    };
-    const dalle2Orientation: ImageOrientationSupport = {
-      strategy: 'size',
-      // DALL·E 2 supports square only; portrait/landscape intentionally omitted.
-      portrait: {},
-      landscape: {},
-      square: { size: '1024x1024', nominalWidth: 1024, nominalHeight: 1024 },
-    };
-    // The standard gpt-image trio is the orientation mapping even for the
-    // arbitrary-resolution families: those accept far more, but a documented
-    // standard size is the safe thing to send for a semantic "make it portrait".
-    const orientationFor = (id: string): ImageOrientationSupport => {
-      if (id === 'dall-e-3') return dalle3Orientation;
-      if (id === 'dall-e-2') return dalle2Orientation;
-      return gptImageOrientation;
-    };
+    /**
+     * Embedding models supported by OpenAI.
+     */
+    getModels: (): EmbeddingModelInfo[] => {
+      return [
+        {
+          id: 'text-embedding-3-small',
+          name: 'Text Embedding 3 Small',
+          dimensions: 1536,
+          description: 'Smaller, faster, and cheaper. Good for most use cases.',
+        },
+        {
+          id: 'text-embedding-3-large',
+          name: 'Text Embedding 3 Large',
+          dimensions: 3072,
+          description: 'Larger model with higher accuracy for complex tasks.',
+        },
+        {
+          id: 'text-embedding-ada-002',
+          name: 'Text Embedding Ada 002',
+          dimensions: 1536,
+          description: 'Legacy model. Consider using text-embedding-3-small instead.',
+        },
+      ];
+    },
 
-    return OPENAI_IMAGE_MODELS.map(model => ({
-      id: model.id,
-      name: model.name,
-      supportedSizes: [...model.sizes],
-      orientationSupport: orientationFor(model.id),
-    }));
   },
-
-  /**
-   * Factory method to create an OpenAI embedding provider instance
-   */
-  createEmbeddingProvider: (baseUrl?: string) => {
-    return new OpenAIEmbeddingProvider(baseUrl);
-  },
-
-  /**
-   * Get list of available models from OpenAI API
-   * Requires a valid API key
-   */
-  getAvailableModels: async (apiKey: string, baseUrl?: string) => {
-    try {
-      const provider = new OpenAIProvider();
-      const models = await provider.getAvailableModels(apiKey);
-      return models;
-    } catch (error) {
-      logger.error('Failed to fetch OpenAI models', { context: 'plugin.getAvailableModels' }, error instanceof Error ? error : undefined);
-      return [];
-    }
-  },
-
-  /**
-   * Validate an OpenAI API key
-   */
-  validateApiKey: async (apiKey: string, baseUrl?: string) => {
-    try {
-      const provider = new OpenAIProvider();
-      const isValid = await provider.validateApiKey(apiKey);
-      return isValid;
-    } catch (error) {
-      logger.error('Error validating OpenAI API key', { context: 'plugin.validateApiKey' }, error instanceof Error ? error : undefined);
-      return false;
-    }
-  },
-
-  /**
-   * Get static model information
-   * Returns cached information about OpenAI models without needing API calls
-   */
-  getModelInfo: () => {
-    return [
-      {
-        id: 'gpt-4o',
-        name: 'GPT-4o',
-        contextWindow: 128000,
-        maxOutputTokens: 4096,
-        supportsImages: true,
-        supportsTools: true,
-      },
-      {
-        id: 'gpt-4-turbo',
-        name: 'GPT-4 Turbo',
-        contextWindow: 128000,
-        maxOutputTokens: 4096,
-        supportsImages: true,
-        supportsTools: true,
-      },
-      {
-        id: 'gpt-4',
-        name: 'GPT-4',
-        contextWindow: 8192,
-        maxOutputTokens: 2048,
-        supportsImages: false,
-        supportsTools: true,
-      },
-      {
-        id: 'gpt-3.5-turbo',
-        name: 'GPT-3.5 Turbo',
-        contextWindow: 4096,
-        maxOutputTokens: 2048,
-        supportsImages: false,
-        supportsTools: true,
-      },
-    ];
-  },
-
-  /**
-   * Get embedding models supported by OpenAI
-   * Returns cached information about available embedding models
-   */
-  getEmbeddingModels: (): EmbeddingModelInfo[] => {
-    return [
-      {
-        id: 'text-embedding-3-small',
-        name: 'Text Embedding 3 Small',
-        dimensions: 1536,
-        description: 'Smaller, faster, and cheaper. Good for most use cases.',
-      },
-      {
-        id: 'text-embedding-3-large',
-        name: 'Text Embedding 3 Large',
-        dimensions: 3072,
-        description: 'Larger model with higher accuracy for complex tasks.',
-      },
-      {
-        id: 'text-embedding-ada-002',
-        name: 'Text Embedding Ada 002',
-        dimensions: 1536,
-        description: 'Legacy model. Consider using text-embedding-3-small instead.',
-      },
-    ];
-  },
-
-  /**
-   * Format tools from OpenAI format to OpenAI format
-   * Tools pass through as-is since OpenAI is the universal format
-   *
-   * @param tools Array of tools in OpenAI format
-   * @returns Array of tools in OpenAI format
-   */
-  formatTools: (
-    tools: (OpenAIToolDefinition | Record<string, unknown>)[],
-  ): OpenAIToolDefinition[] => {
-    try {
-      const formattedTools: OpenAIToolDefinition[] = [];
-
-      for (const tool of tools) {
-        // Validate tool has function property (OpenAI format)
-        if (!('function' in tool)) {
-          logger.warn('Skipping tool with invalid format', {
-            context: 'plugin.formatTools',
-          });
-          continue;
-        }
-
-        // Tools already in OpenAI format, pass through
-        formattedTools.push(tool as OpenAIToolDefinition);
-      }
-      return formattedTools;
-    } catch (error) {
-      logger.error(
-        'Error formatting tools for OpenAI',
-        { context: 'plugin.formatTools' },
-        error instanceof Error ? error : undefined
-      );
-      return [];
-    }
-  },
-
-  /**
-   * Parse tool calls from OpenAI response format
-   * Extracts tool calls from OpenAI API responses
-   *
-   * @param response OpenAI API response object
-   * @returns Array of tool call requests
-   */
-  parseToolCalls: (response: any): ToolCallRequest[] => {
-    try {
-      const toolCalls = parseOpenAIToolCalls(response);
-      return toolCalls;
-    } catch (error) {
-      logger.error(
-        'Error parsing tool calls from OpenAI response',
-        { context: 'plugin.parseToolCalls' },
-        error instanceof Error ? error : undefined
-      );
-      return [];
-    }
-  },
-
-  /**
-   * Detect spontaneous XML tool markers in response text
-   * Some models (e.g. GPT-5) occasionally emit <tool_use> XML instead of using native function calling
-   */
-  hasTextToolMarkers(text: string): boolean {
-    return hasAnyXMLToolMarkers(text);
-  },
-
-  parseTextToolCalls(text: string): ToolCallRequest[] {
-    try {
-      const results = parseAllXMLAsToolCalls(text);
-      return results;
-    } catch (error) {
-      logger.error(
-        'Error parsing text tool calls',
-        { context: 'openai.parseTextToolCalls' },
-        error instanceof Error ? error : undefined
-      );
-      return [];
-    }
-  },
-
-  stripTextToolMarkers(text: string): string {
-    return stripAllXMLToolMarkers(text);
-  },
-};
+});
 
 export default plugin;

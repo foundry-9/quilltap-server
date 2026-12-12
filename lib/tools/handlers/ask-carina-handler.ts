@@ -13,6 +13,7 @@ import { validateAskCarinaInput } from '../ask-carina-tool';
 import type { AskCarinaToolOutput } from '../ask-carina-tool';
 import type { MessageEvent } from '@/lib/schemas/types';
 import type { ToolEffect } from '../effect-types';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 export type { AskCarinaToolOutput };
 
@@ -119,8 +120,8 @@ export async function executeAskCarinaTool(
     });
     return { success: false, answer: '', error: errMsg };
   } catch (error) {
-    const msg = error instanceof Error ? error.message : 'Unexpected error in ask_carina handler';
-    moduleLogger.error('ask_carina handler threw unexpectedly', { chatId: context.chatId }, error instanceof Error ? error : undefined);
+    const msg = getErrorMessage(error, 'Unexpected error in ask_carina handler');
+    moduleLogger.error('ask_carina handler threw unexpectedly', { chatId: context.chatId }, toError(error));
     return { success: false, answer: '', error: msg };
   }
 }

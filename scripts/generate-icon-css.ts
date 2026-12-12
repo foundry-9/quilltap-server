@@ -2,12 +2,15 @@
  * generate-icon-css.ts
  *
  * Regenerates `app/styles/qt-components/_icons.css` from the canonical icon
- * registry (`components/ui/icons/icon-registry.ts`) — the single source of
+ * registry (`lib/icons/registry.ts`) — the single source of
  * truth for the default icon set.
  *
  * Run after adding, removing, or renaming an icon, or changing a default asset:
  *
  *   npm run generate:icon-css
+ *
+ * `--check` generates in memory, compares with the committed file and exits 1
+ * when it is stale, writing nothing (`npm run lint` runs it).
  *
  * The output is committed and loaded as plain CSS in `<head>`; nothing
  * generates icon CSS at runtime, so there is no flash of unstyled icons.
@@ -15,9 +18,9 @@
  * (see `iconOverrides` in `lib/themes/engine/compile.ts`).
  */
 
-import { writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ICON_REGISTRY } from '../components/ui/icons/icon-registry';
+import { ICON_REGISTRY } from '../lib/icons/registry';
 
 const OUT_PATH = join(process.cwd(), 'app', 'styles', 'qt-components', '_icons.css');
 
@@ -25,7 +28,7 @@ const HEADER = `/**
  * Quilltap Icon System — DEFAULT icon styles.
  *
  * !!! GENERATED FILE — DO NOT EDIT BY HAND !!!
- * Source of truth: components/ui/icons/icon-registry.ts
+ * Source of truth: lib/icons/registry.ts
  * Regenerate with: npm run generate:icon-css
  *
  * <Icon name="x" /> renders <span class="qt-icon" data-icon="x">. The glyph and
@@ -96,7 +99,7 @@ const rules = Object.entries(ICON_REGISTRY)
   .map(([name, def]) => ruleFor(name, def))
   .join('\n');
 
-const content = `${HEADER}\n\n@layer components {\n${BASE}\n/* ---- per-icon defaults (generated from icon-registry.ts) ---- */\n${rules}\n}\n`;
+const content = `${HEADER}\n\n@layer components {\n${BASE}\n/* ---- per-icon defaults (generated from lib/icons/registry.ts) ---- */\n${rules}\n}\n`;
 
 // Guard: a stray "*/" in the header/base prose closes a CSS comment early and
 // breaks the whole stylesheet (e.g. writing "w-*/h-*" instead of "w- / h-").
@@ -110,5 +113,16 @@ if (opens !== closes) {
   );
 }
 
-writeFileSync(OUT_PATH, content, 'utf8');
-console.log(`Wrote ${Object.keys(ICON_REGISTRY).length} icon rules to ${OUT_PATH}`);
+if (process.argv.includes('--check')) {
+  const committed = existsSync(OUT_PATH) ? readFileSync(OUT_PATH, 'utf8') : null;
+  if (committed !== content) {
+    console.error(
+      `check-icon-css: app/styles/qt-components/_icons.css is ${committed === null ? 'missing' : 'stale'}: run \`npm run generate:icon-css\`.`,
+    );
+    process.exit(1);
+  }
+  console.log('check-icon-css: app/styles/qt-components/_icons.css is current.');
+} else {
+  writeFileSync(OUT_PATH, content, 'utf8');
+  console.log(`Wrote ${Object.keys(ICON_REGISTRY).length} icon rules to ${OUT_PATH}`);
+}

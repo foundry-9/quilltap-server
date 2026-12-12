@@ -11,7 +11,7 @@
  * (`lib/themes/drafts/serve.ts`).
  */
 
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest } from 'next/server';
 import { themeRegistry } from '@/lib/themes/theme-registry';
 import { initializePlugins, isPluginSystemInitialized } from '@/lib/startup/plugin-initialization';
 import { logger } from '@/lib/logger';
@@ -19,7 +19,9 @@ import * as fs from 'fs/promises';
 import * as path from 'path';
 import { resolveInside, PathOutsideBaseError } from '@/lib/paths/resolve-inside';
 import { serveStoredBytes } from '@/lib/api/serve-stored-bytes';
+import { errorResponse } from '@/lib/api/responses';
 import { registryAnswers, serveDraftThemeFile } from '@/lib/themes/drafts/serve';
+import { toError } from '@/lib/error-utils';
 
 // MIME types for font files
 const FONT_MIME_TYPES: Record<string, string> = {
@@ -50,10 +52,7 @@ export async function GET(
         context: 'GET /api/themes/fonts',
         pathSegments,
       });
-      return NextResponse.json(
-        { error: 'Invalid font path' },
-        { status: 400 }
-      );
+      return errorResponse('Invalid font path', 400);
     }
 
     // First segment is "bundle:<themeId>" (URL encoding may split it), rest is the font path
@@ -69,13 +68,13 @@ export async function GET(
       fontPathSegments = pathSegments.slice(1);
     } else {
       logger.debug('Theme font request outside a bundle', { context: 'GET /api/themes/fonts', first: pathSegments[0] });
-      return NextResponse.json({ error: 'Theme not found' }, { status: 404 });
+      return errorResponse('Theme not found', 404);
     }
     const relativeFontPath = fontPathSegments.join('/');
 
     // Ensure plugin/theme system is initialized
     if (!isPluginSystemInitialized()) {
-      logger.info('Plugin system not initialized, initializing now', {
+      logger.debug('Plugin system not initialized, initializing now', {
         context: 'themes-fonts-GET',
       });
       await initializePlugins();
@@ -101,10 +100,7 @@ export async function GET(
         context: 'GET /api/themes/fonts',
         pluginName,
       });
-      return NextResponse.json(
-        { error: 'Theme not found' },
-        { status: 404 }
-      );
+      return errorResponse('Theme not found', 404);
     }
 
     // Check if this font is registered with the theme
@@ -118,10 +114,7 @@ export async function GET(
         relativeFontPath,
         registeredFonts: fonts.map(f => f.src),
       });
-      return NextResponse.json(
-        { error: 'Font not found' },
-        { status: 404 }
-      );
+      return errorResponse('Font not found', 404);
     }
 
     // The font must resolve inside its bundle (symlinks resolved).
@@ -131,10 +124,7 @@ export async function GET(
         context: 'GET /api/themes/fonts',
         pluginName,
       });
-      return NextResponse.json(
-        { error: 'Font not found' },
-        { status: 404 }
-      );
+      return errorResponse('Font not found', 404);
     }
     let fontFilePath: string;
     try {
@@ -147,10 +137,7 @@ export async function GET(
         src: fontEntry.src,
         reason: err.reason,
       });
-      return NextResponse.json(
-        { error: 'Invalid path' },
-        { status: 400 }
-      );
+      return errorResponse('Invalid path', 400);
     }
 
     // Read the font file
@@ -176,22 +163,16 @@ export async function GET(
           context: 'GET /api/themes/fonts',
           filePath: fontFilePath,
         },
-        readError instanceof Error ? readError : undefined
+        toError(readError)
       );
-      return NextResponse.json(
-        { error: 'Font file not found' },
-        { status: 404 }
-      );
+      return errorResponse('Font file not found', 404);
     }
   } catch (error) {
     logger.error(
       'Failed to serve font',
       { context: 'GET /api/themes/fonts' },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
-    return NextResponse.json(
-      { error: 'Failed to serve font' },
-      { status: 500 }
-    );
+    return errorResponse('Failed to serve font', 500);
   }
 }

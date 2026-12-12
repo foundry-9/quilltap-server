@@ -49,15 +49,14 @@ import {
   type PhaseOutcome,
   type PhaseSkipReason,
 } from './types'
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
+import { isJobChild } from '@/lib/process/runtime'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const log = logger.child({ module: 'memory:maintenance' })
 
 /** The share of a run's time budget the near-duplicate fold may spend; consolidation gets the rest. */
 export const FOLD_BUDGET_SHARE = 0.4
-
-function isJobChild(): boolean {
-  return process.env.QUILLTAP_JOB_CHILD === '1'
-}
 
 /** The phases a request exempts from the switches (see `MaintenanceRequest.exemptPhases`). */
 export function exemptPhasesFor(
@@ -181,7 +180,7 @@ export function announceMaintenance(summary: MaintenanceSummary, opts: { rowsCha
   } catch (error) {
     log.warn('Maintenance announce failed (non-fatal)', {
       characterId: summary.characterId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
 }
@@ -235,9 +234,9 @@ export async function runMaintenance(
   } catch {
     holder = contentless
   }
-  const userId = ctx.userId ?? holderRaw.userId
+  const userId = ctx.userId ?? SINGLE_USER_ID
 
-  const settings = await resolveMemorySettings(userId)
+  const settings = await resolveMemorySettings()
   if (request.settings?.consolidation) {
     settings.maintenance.consolidation = { ...settings.maintenance.consolidation, ...request.settings.consolidation }
   }
@@ -271,11 +270,11 @@ export async function runMaintenance(
     // The vectors are the default profile's; fold on its scale (TF-IDF cosines run lower).
     let provider: string | null = null
     try {
-      provider = (await repos.embeddingProfiles.findDefault(userId))?.provider ?? null
+      provider = (await repos.embeddingProfiles.findDefault())?.provider ?? null
     } catch (error) {
       log.debug('Could not read the default embedding profile; folding on the neural scale', {
         characterId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
     const planned = await planNearDuplicateFolds(corpus.all(), admissionThresholdsForProvider(provider), nowMs)

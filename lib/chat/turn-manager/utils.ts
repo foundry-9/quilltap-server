@@ -7,6 +7,7 @@
 import type { TurnState, TurnSelectionResult } from './types';
 import type { ChatParticipantBase } from '@/lib/schemas/types';
 import { isParticipantPresent } from '@/lib/schemas/types';
+import { isUserDrivenSeat } from '@/lib/schemas/chat.types';
 
 /**
  * Gets the queue position for a participant (1-indexed), or 0 if not in queue.
@@ -69,26 +70,11 @@ export function getSelectionExplanation(result: TurnSelectionResult): string {
 }
 
 /**
- * True when the human is driving this seat right now — either because they own
- * it (`controlledBy === 'user'`) or because they are impersonating it this
- * session (its id is in `impersonatingParticipantIds`).
- *
- * Impersonation is an OVERLAY on top of ownership (Bug 44): the seat's durable
- * `controlledBy` column is left untouched, so any reader that means "who is
- * typing right now / who does NOT get an LLM turn / whose voice a typed message
- * carries" must consult this helper rather than the bare column. Readers that
- * mean "who OWNS this seat" (the stable user seat, `isAllLLM`, the identity
- * stacks) deliberately keep reading `controlledBy` — that stability is what
- * keeps the seat from moving mid-conversation.
+ * Whether the human drives a seat right now (ownership or the impersonation
+ * overlay). It lives with the participant schema (`lib/schemas/chat.types.ts`)
+ * so lower layers (the image prompt expansion) ask the same door (#633).
  */
-export function isUserDrivenSeat(
-  participant: Pick<ChatParticipantBase, 'id' | 'controlledBy'>,
-  impersonatingParticipantIds?: readonly string[] | null
-): boolean {
-  if (participant.controlledBy === 'user') return true;
-  return Array.isArray(impersonatingParticipantIds)
-    && impersonatingParticipantIds.includes(participant.id);
-}
+export { isUserDrivenSeat };
 
 /**
  * Finds the first user-controlled participant in the participants list.

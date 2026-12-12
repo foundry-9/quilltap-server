@@ -13,13 +13,12 @@
  * @see https://docs.nano-gpt.com/api-reference/endpoint/moderations
  */
 
-import { createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
-
 import type {
   ModerationProviderPlugin,
   ModerationResult,
   ModerationCategoryResult,
-} from '@quilltap/plugin-types';
+} from '@quilltap/plugin-sdk';
+import { createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-sdk/runtime';
 
 import { validateNanoGPTApiKey } from './api-key';
 import { NANOGPT_CHECK_TIMEOUT_MS, nanogptUrl } from './models';
@@ -42,11 +41,6 @@ export const moderationPlugin: ModerationProviderPlugin = {
     displayName: 'NanoGPT Moderation',
     description: 'Content moderation via the NanoGPT moderation endpoint (billed per use)',
     abbreviation: 'NGT',
-    colors: {
-      bg: 'bg-emerald-100',
-      text: 'text-emerald-800',
-      icon: 'text-emerald-600',
-    },
   },
 
   config: {
@@ -61,7 +55,9 @@ export const moderationPlugin: ModerationProviderPlugin = {
     logger.debug('NanoGPT moderation request', { context: 'moderationPlugin.moderate', url, chars: content.length });
 
     // One deadline for the whole exchange, body included; the host's
-    // gatekeeper falls back when this throws.
+    // gatekeeper falls back when this throws. The call-budget table has no
+    // kind for a moderation call, so the plugin's own 15 s applies.
+    const deadline = AbortSignal.timeout(NANOGPT_CHECK_TIMEOUT_MS);
     let response: Response;
     let data: NanoGPTModerationResponse | undefined;
     try {
@@ -73,7 +69,7 @@ export const moderationPlugin: ModerationProviderPlugin = {
           'User-Agent': getQuilltapUserAgent(),
         },
         body: JSON.stringify({ input: content }),
-        signal: AbortSignal.timeout(NANOGPT_CHECK_TIMEOUT_MS),
+        signal: deadline,
       });
       if (response.ok) data = (await response.json()) as NanoGPTModerationResponse;
     } catch (error) {

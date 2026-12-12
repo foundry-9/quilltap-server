@@ -81,16 +81,16 @@ function request(body: unknown): NextRequest {
 }
 
 function ctx(messages: unknown[] = [REFUSED_TOOL]) {
+  const repos = {
+    chats: {
+      getMessages: jest.fn().mockResolvedValue(messages),
+      update: jest.fn(),
+      setConciergeMode: jest.fn(),
+    },
+  }
   return {
     user: { id: 'user-1' },
-    repos: {
-      chats: {
-        getMessages: jest.fn().mockResolvedValue(messages),
-        update: jest.fn(),
-        setConciergeMode: jest.fn(),
-      },
-      chatSettings: { findByUserId: jest.fn().mockResolvedValue(null) },
-    },
+    repos,
   } as never
 }
 
@@ -141,7 +141,7 @@ it('redraws on the understudy and posts a new TOOL message beside the original, 
     expect.objectContaining({ profileId: 'desk-img', primaryVia: 'concierge', callingParticipantId: 'seat-1' }),
   )
 
-  const [, chatId, , toolMessages, images, characterId, participantId, , options] = mockSave.mock.calls[0]
+  const [, chatId, toolMessages, images, characterId, participantId, , options] = mockSave.mock.calls[0]
   expect(chatId).toBe('chat-1')
   expect(images.map(i => i.id)).toEqual(['img-9'])
   expect(characterId).toBe('char-1')
@@ -178,11 +178,13 @@ it('a soft refusal (a picture that "succeeded") is redrawn without an announceme
 
 it('reports a failed redraw without posting anything', async () => {
   mockGate.mockResolvedValue({ ok: true, understudy: UNDERSTUDY as never })
-  mockGenerate.mockResolvedValue({ success: false, error: 'PROVIDER_ERROR', message: 'nope' } as never)
+  mockGenerate.mockResolvedValue({ success: false, error: 'PROVIDER_ERROR', code: 'PROVIDER_ERROR', message: 'nope' } as never)
 
   const res = await handleRetryImageUncensored(request({ toolMessageId: 'tool-1' }), 'chat-1', CHAT, ctx())
 
   expect(res.status).toBe(502)
+  // The sentence in `error`, the machine code beside it at the top level (S9.P7).
+  expect(await res.json()).toEqual({ error: 'nope', code: 'PROVIDER_ERROR' })
   expect(mockSave).not.toHaveBeenCalled()
 })
 

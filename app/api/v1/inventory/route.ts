@@ -14,8 +14,10 @@
 import type { NextRequest } from 'next/server';
 import { createInventoryCollectionHandlers } from '@/lib/inventory/routes/inventory-route-factory';
 import { handleInventoryTransfer } from '@/lib/inventory/routes/transfer';
+import { API } from '@/lib/api/contract';
 
-const handlers = createInventoryCollectionHandlers<Record<string, never>>({
+const handlers = createInventoryCollectionHandlers({
+  contract: API['/api/v1/inventory'],
   scope: 'general',
   paramsToId: () => null,
   logTag: '[Inventory General v1]',

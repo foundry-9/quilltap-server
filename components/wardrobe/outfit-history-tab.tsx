@@ -25,6 +25,7 @@ import { formatRelativeDate } from '@/lib/format-time'
 import { useNow } from '@/hooks/useNow'
 import { WARDROBE_SLOT_TYPES, WARDROBE_SLOT_META } from '@/lib/schemas/wardrobe.types'
 import type { WardrobeItemType } from '@/lib/schemas/wardrobe.types'
+import type { ConfirmFn } from '@/lib/alert'
 
 export interface OutfitHistorySlotItem {
   itemId: string
@@ -64,7 +65,7 @@ export interface OutfitHistoryTabProps {
   stageEntry: (entry: OutfitHistoryEntry) => void
   /** Throw away this character's staged edits (a staged pick included). */
   discardStagedEdits: () => void
-  requestConfirmation: (message: string) => Promise<boolean>
+  requestConfirmation: ConfirmFn
 }
 
 /** The ids in an entry that Wear again will leave off. */
@@ -128,9 +129,11 @@ export function OutfitHistoryTab({
     // A staged pick that still stands is simply replaced; other edits are
     // the operator's to give up.
     if (hasStagedEdits && stagedIndex === null) {
-      const ok = await requestConfirmation(
-        `Discard the staged changes to ${characterName}'s outfit and stage outfit ${entry.index} instead?`,
-      )
+      const ok = await requestConfirmation({
+        body: `Discard the staged changes to ${characterName}'s outfit and stage outfit ${entry.index} instead?`,
+        confirmLabel: 'Discard changes',
+        tone: 'danger',
+      })
       if (!ok) return
     }
     stageEntry(entry)

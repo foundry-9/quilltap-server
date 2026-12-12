@@ -17,199 +17,19 @@ var __copyProps = (to, from, except, desc) => {
 };
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-// index.ts
-var index_exports = {};
-__export(index_exports, {
-  default: () => index_default,
+// plugins/dist/qtap-plugin-ollama/index.ts
+var qtap_plugin_ollama_exports = {};
+__export(qtap_plugin_ollama_exports, {
+  default: () => qtap_plugin_ollama_default,
   plugin: () => plugin
 });
-module.exports = __toCommonJS(index_exports);
+module.exports = __toCommonJS(qtap_plugin_ollama_exports);
+var import_runtime5 = require("@quilltap/plugin-sdk/runtime");
 
-// node_modules/@quilltap/plugin-types/dist/index.mjs
-var HOST_SERVICE_GLOBALS = {
-  createLogger: "__quilltap_logger_factory",
-  appVersion: "__quilltap_app_version"
-};
-var SERVICE_NAMES = Object.keys(HOST_SERVICE_GLOBALS);
-function hostGlobals() {
-  return globalThis;
-}
-function readHostServices() {
-  const globals = hostGlobals();
-  const services = {};
-  const createLogger = globals[HOST_SERVICE_GLOBALS.createLogger];
-  if (typeof createLogger === "function") {
-    services.createLogger = createLogger;
-  }
-  const appVersion = globals[HOST_SERVICE_GLOBALS.appVersion];
-  if (typeof appVersion === "string") {
-    services.appVersion = appVersion;
-  }
-  return services;
-}
+// plugins/dist/qtap-plugin-ollama/provider.ts
+var import_runtime2 = require("@quilltap/plugin-sdk/runtime");
 
-// node_modules/@quilltap/plugin-utils/dist/index.mjs
-var import_fs = require("fs");
-function parseOpenAIToolCalls(response) {
-  const toolCalls = [];
-  try {
-    const resp = response;
-    let toolCallsArray = resp?.tool_calls;
-    if (!toolCallsArray) {
-      toolCallsArray = resp?.toolCalls;
-    }
-    if (!toolCallsArray) {
-      const choices = resp?.choices;
-      toolCallsArray = choices?.[0]?.message?.tool_calls || choices?.[0]?.message?.toolCalls;
-    }
-    if (!toolCallsArray) {
-      const choices = resp?.choices;
-      toolCallsArray = choices?.[0]?.delta?.tool_calls || choices?.[0]?.delta?.toolCalls;
-    }
-    if (toolCallsArray && Array.isArray(toolCallsArray) && toolCallsArray.length > 0) {
-      for (const toolCall of toolCallsArray) {
-        const tc = toolCall;
-        if (tc.type === "function" && tc.function) {
-          const argsStr = tc.function.arguments || "{}";
-          const trimmed = argsStr.trim();
-          if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) {
-            continue;
-          }
-          try {
-            toolCalls.push({
-              name: tc.function.name,
-              arguments: JSON.parse(argsStr),
-              callId: tc.id || void 0
-            });
-          } catch {
-            continue;
-          }
-        }
-      }
-    }
-  } catch (error) {
-    console.error("[plugin-utils] Error parsing OpenAI tool calls:", error);
-  }
-  return toolCalls;
-}
-function getCoreLoggerFactory() {
-  return readHostServices().createLogger ?? null;
-}
-function createConsoleLoggerWithChild(prefix, minLevel = "debug", baseContext = {}) {
-  const levels = ["debug", "info", "warn", "error"];
-  const shouldLog = (level) => levels.indexOf(level) >= levels.indexOf(minLevel);
-  const formatContext = (context) => {
-    const merged = { ...baseContext, ...context };
-    const entries = Object.entries(merged).filter(([key]) => key !== "context").map(([key, value]) => `${key}=${JSON.stringify(value)}`).join(" ");
-    return entries ? ` ${entries}` : "";
-  };
-  const logger5 = {
-    debug: (message, context) => {
-      if (shouldLog("debug")) {
-        console.debug(`[${prefix}] ${message}${formatContext(context)}`);
-      }
-    },
-    info: (message, context) => {
-      if (shouldLog("info")) {
-        console.info(`[${prefix}] ${message}${formatContext(context)}`);
-      }
-    },
-    warn: (message, context) => {
-      if (shouldLog("warn")) {
-        console.warn(`[${prefix}] ${message}${formatContext(context)}`);
-      }
-    },
-    error: (message, context, error) => {
-      if (shouldLog("error")) {
-        console.error(
-          `[${prefix}] ${message}${formatContext(context)}`,
-          error ? `
-${error.stack || error.message}` : ""
-        );
-      }
-    },
-    child: (additionalContext) => {
-      return createConsoleLoggerWithChild(prefix, minLevel, {
-        ...baseContext,
-        ...additionalContext
-      });
-    }
-  };
-  return logger5;
-}
-function createPluginLogger(pluginName, minLevel = "debug") {
-  const coreFactory = getCoreLoggerFactory();
-  if (coreFactory) {
-    return coreFactory(pluginName);
-  }
-  return createConsoleLoggerWithChild(pluginName, minLevel);
-}
-function applyProfileParameters(body, params, allowlist, normalize) {
-  const profile = params.profileParameters;
-  if (!profile || typeof profile !== "object") return;
-  const bag = profile;
-  for (const key of allowlist) {
-    const raw = bag[key];
-    if (raw === void 0 || raw === null) continue;
-    if (typeof raw === "string" && raw === "") continue;
-    const value = normalize ? normalize(key, raw, params, body) : raw;
-    if (value === void 0) continue;
-    body[key] = value;
-  }
-}
-function collapseLeadingSystemMessages(messages) {
-  let runLength = 0;
-  while (runLength < messages.length && messages[runLength].role === "system") {
-    runLength++;
-  }
-  if (runLength < 2) return messages;
-  const run = messages.slice(0, runLength);
-  const merged = {
-    ...run[0],
-    content: run.map((m) => m.content ?? "").filter((c) => c.length > 0).join("\n\n")
-  };
-  return [merged, ...messages.slice(runLength)];
-}
-var DEFAULT_REQUEST_TIMEOUT_MS = 3e5;
-function resolveRequestTimeoutMs(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
-  const requested = params.requestTimeoutMs;
-  return typeof requested === "number" && requested > 0 ? requested : defaultMs;
-}
-function buildRequestAbortSignal(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
-  return AbortSignal.timeout(resolveRequestTimeoutMs(params, defaultMs));
-}
-async function openWithFirstByteTimeout(budgetMs, open, controller = new AbortController()) {
-  const firstByteTimer = setTimeout(() => controller.abort(), budgetMs);
-  try {
-    return await open(controller.signal);
-  } finally {
-    clearTimeout(firstByteTimer);
-  }
-}
-function resolveProfileTimeoutMs(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
-  const value = params.profileParameters?.request_timeout_seconds;
-  const n = typeof value === "number" ? value : typeof value === "string" && value !== "" ? Number(value) : NaN;
-  return Number.isFinite(n) && n > 0 ? n * 1e3 : defaultMs;
-}
-function assertFiniteEmbedding(embedding, providerName) {
-  if (!Array.isArray(embedding) || embedding.length === 0) {
-    throw new Error(`No embedding returned from ${providerName}`);
-  }
-  for (let i = 0; i < embedding.length; i++) {
-    if (typeof embedding[i] !== "number" || !Number.isFinite(embedding[i])) {
-      throw new Error(`${providerName} returned a non-finite (NaN/Inf) embedding`);
-    }
-  }
-}
-var rewriteLogger = createPluginLogger("host-rewrite");
-function getQuilltapVersion() {
-  return readHostServices().appVersion ?? "unknown";
-}
-function getQuilltapUserAgent() {
-  return `Quilltap/${getQuilltapVersion()}`;
-}
-
-// think-parser.ts
+// plugins/dist/qtap-plugin-ollama/think-parser.ts
 var OPEN_TAG = "<think>";
 var CLOSE_TAG = "</think>";
 function partialTagSuffixLength(text, tag) {
@@ -308,7 +128,8 @@ function extractThinkBlocks(content) {
   return { content: out, reasoning: parser.reasoning };
 }
 
-// profile-options.ts
+// plugins/dist/qtap-plugin-ollama/profile-options.ts
+var import_runtime = require("@quilltap/plugin-sdk/runtime");
 var OLLAMA_OPTION_PARAM_ALLOWLIST = [
   "num_ctx",
   "top_k",
@@ -336,7 +157,7 @@ var NUMERIC_OPTIONS = /* @__PURE__ */ new Set([
 ]);
 var POSITIVE_INTEGER_OPTIONS = /* @__PURE__ */ new Set(["num_ctx"]);
 var OLLAMA_THINK_LEVELS = ["low", "medium", "high", "max"];
-var DEFAULT_REQUEST_TIMEOUT_SECONDS = DEFAULT_REQUEST_TIMEOUT_MS / 1e3;
+var DEFAULT_REQUEST_TIMEOUT_SECONDS = (0, import_runtime.resolveProfileTimeoutMs)({}) / 1e3;
 function resolveThinkSetting(params) {
   const value = params.profileParameters?.enable_thinking;
   if (value !== true && value !== "true") return false;
@@ -369,24 +190,23 @@ function normalizeTopLevel(key, value) {
 }
 function applyOllamaProfileParameters(body, params) {
   const options = body.options ?? {};
-  applyProfileParameters(
+  (0, import_runtime.applyProfileParameters)(
     options,
     params,
     OLLAMA_OPTION_PARAM_ALLOWLIST,
     (key, value) => normalizeOption(key, value)
   );
   body.options = options;
-  applyProfileParameters(
+  (0, import_runtime.applyProfileParameters)(
     body,
     params,
     OLLAMA_TOP_LEVEL_PARAM_ALLOWLIST,
     (key, value) => normalizeTopLevel(key, value)
   );
 }
-var OLLAMA_METADATA_TIMEOUT_MS = 15e3;
 
-// provider.ts
-var logger = createPluginLogger("qtap-plugin-ollama");
+// plugins/dist/qtap-plugin-ollama/provider.ts
+var logger = (0, import_runtime2.createPluginLogger)("qtap-plugin-ollama");
 function isThinkRejection(errorText) {
   return /think/i.test(errorText);
 }
@@ -465,7 +285,7 @@ var OllamaProvider = class {
         content: m.content
       };
     });
-    const messages = collapseLeadingSystemMessages(mappedMessages);
+    const messages = (0, import_runtime2.collapseLeadingSystemMessages)(mappedMessages);
     const enableThinking = resolveThinkSetting(params);
     const requestBody = {
       model: params.model,
@@ -498,13 +318,13 @@ var OllamaProvider = class {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "User-Agent": getQuilltapUserAgent()
+          "User-Agent": (0, import_runtime2.getQuilltapUserAgent)()
         },
         body: JSON.stringify(requestBody),
         // Non-streaming: the whole exchange is one JSON blob, so bounding the
         // entire request is right. A local endpoint that stops answering — a
         // model still loading, a crashed runner — fails instead of hanging.
-        signal: buildRequestAbortSignal(params, resolveProfileTimeoutMs(params))
+        signal: (0, import_runtime2.buildRequestAbortSignal)(params, (0, import_runtime2.resolveProfileTimeoutMs)(params))
       });
       const { response, errorText } = await fetchWithThinkRetry(doFetch, requestBody, {
         context: "OllamaProvider.sendMessage",
@@ -554,13 +374,13 @@ var OllamaProvider = class {
       const openStream = async () => {
         const controller = new AbortController();
         streamController = controller;
-        return openWithFirstByteTimeout(
-          resolveRequestTimeoutMs(params, resolveProfileTimeoutMs(params)),
+        return (0, import_runtime2.openWithFirstByteTimeout)(
+          (0, import_runtime2.resolveRequestTimeoutMs)(params, (0, import_runtime2.resolveProfileTimeoutMs)(params)),
           (signal) => fetch(`${this.baseUrl}/api/chat`, {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
-              "User-Agent": getQuilltapUserAgent()
+              "User-Agent": (0, import_runtime2.getQuilltapUserAgent)()
             },
             body: JSON.stringify(requestBody),
             signal
@@ -753,11 +573,12 @@ var OllamaProvider = class {
       const response = await fetch(`${this.baseUrl}/api/tags`, {
         method: "GET",
         headers: {
-          "User-Agent": getQuilltapUserAgent()
+          "User-Agent": (0, import_runtime2.getQuilltapUserAgent)()
         },
-        signal: AbortSignal.timeout(OLLAMA_METADATA_TIMEOUT_MS)
+        signal: (0, import_runtime2.callSignal)("keyCheck")
       });
       const isValid = response.ok;
+      logger.debug("Ollama server checked", { context: "OllamaProvider.validateApiKey", baseUrl: this.baseUrl, status: response.status });
       return isValid;
     } catch (error) {
       logger.error("Ollama server validation failed", { context: "OllamaProvider.validateApiKey", baseUrl: this.baseUrl }, error instanceof Error ? error : void 0);
@@ -769,9 +590,9 @@ var OllamaProvider = class {
       const response = await fetch(`${this.baseUrl}/api/tags`, {
         method: "GET",
         headers: {
-          "User-Agent": getQuilltapUserAgent()
+          "User-Agent": (0, import_runtime2.getQuilltapUserAgent)()
         },
-        signal: AbortSignal.timeout(OLLAMA_METADATA_TIMEOUT_MS)
+        signal: (0, import_runtime2.callSignal)("modelList")
       });
       if (!response.ok) {
         logger.error("Failed to fetch Ollama models", { context: "OllamaProvider.getAvailableModels", status: response.status });
@@ -779,6 +600,7 @@ var OllamaProvider = class {
       }
       const data = await response.json();
       const models = data.models?.map((m) => m.name) ?? [];
+      logger.debug("Listed Ollama models", { context: "OllamaProvider.getAvailableModels", baseUrl: this.baseUrl, count: models.length });
       return models;
     } catch (error) {
       logger.error("Failed to fetch Ollama models", { context: "OllamaProvider.getAvailableModels", baseUrl: this.baseUrl }, error instanceof Error ? error : void 0);
@@ -787,8 +609,9 @@ var OllamaProvider = class {
   }
 };
 
-// model-catalog.ts
-var logger2 = createPluginLogger("qtap-plugin-ollama");
+// plugins/dist/qtap-plugin-ollama/model-catalog.ts
+var import_runtime3 = require("@quilltap/plugin-sdk/runtime");
+var logger2 = (0, import_runtime3.createPluginLogger)("qtap-plugin-ollama");
 var SHOW_CONCURRENCY = 4;
 function contextLengthOf(modelInfo) {
   if (!modelInfo) return void 0;
@@ -800,9 +623,9 @@ function contextLengthOf(modelInfo) {
 async function showModel(baseUrl, name) {
   const response = await fetch(`${baseUrl}/api/show`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", "User-Agent": getQuilltapUserAgent() },
+    headers: { "Content-Type": "application/json", "User-Agent": (0, import_runtime3.getQuilltapUserAgent)() },
     body: JSON.stringify({ model: name }),
-    signal: AbortSignal.timeout(OLLAMA_METADATA_TIMEOUT_MS)
+    signal: (0, import_runtime3.callSignal)("modelList")
   });
   if (!response.ok) {
     throw new Error(`Ollama /api/show failed for ${name}: ${response.status}`);
@@ -824,8 +647,8 @@ async function showModel(baseUrl, name) {
 async function fetchOllamaModelCatalog(baseUrl) {
   const tagsResponse = await fetch(`${baseUrl}/api/tags`, {
     method: "GET",
-    headers: { "User-Agent": getQuilltapUserAgent() },
-    signal: AbortSignal.timeout(OLLAMA_METADATA_TIMEOUT_MS)
+    headers: { "User-Agent": (0, import_runtime3.getQuilltapUserAgent)() },
+    signal: (0, import_runtime3.callSignal)("modelList")
   });
   if (!tagsResponse.ok) {
     logger2.error("Ollama model catalog listing failed", { context: "getModelCatalog", baseUrl, status: tagsResponse.status });
@@ -847,8 +670,9 @@ async function fetchOllamaModelCatalog(baseUrl) {
   return catalog;
 }
 
-// embedding-provider.ts
-var logger3 = createPluginLogger("qtap-plugin-ollama");
+// plugins/dist/qtap-plugin-ollama/embedding-provider.ts
+var import_runtime4 = require("@quilltap/plugin-sdk/runtime");
+var logger3 = (0, import_runtime4.createPluginLogger)("qtap-plugin-ollama");
 var NUM_CTX_CEILING = 16384;
 var NUM_CTX_FALLBACK = 8192;
 var numCtxCache = /* @__PURE__ */ new Map();
@@ -888,9 +712,10 @@ var OllamaEmbeddingProvider = class {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "User-Agent": getQuilltapUserAgent()
+        "User-Agent": (0, import_runtime4.getQuilltapUserAgent)()
       },
-      body: JSON.stringify(requestPayload)
+      body: JSON.stringify(requestPayload),
+      signal: (0, import_runtime4.callSignal)("embedding")
     });
     if (response.status === 404) {
       logger3.warn("Ollama /api/embed not found (404); falling back to legacy /api/embeddings", {
@@ -913,7 +738,13 @@ var OllamaEmbeddingProvider = class {
     }
     const data = await response.json();
     const embedding = Array.isArray(data.embeddings) ? data.embeddings[0] : void 0;
-    assertFiniteEmbedding(embedding, "Ollama");
+    (0, import_runtime4.assertFiniteEmbedding)(embedding, "Ollama");
+    logger3.debug("Ollama embedding generated", {
+      context: "OllamaEmbeddingProvider.generateEmbedding",
+      model,
+      numCtx,
+      dimensions: embedding.length
+    });
     return {
       embedding,
       model,
@@ -934,9 +765,10 @@ var OllamaEmbeddingProvider = class {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "User-Agent": getQuilltapUserAgent()
+        "User-Agent": (0, import_runtime4.getQuilltapUserAgent)()
       },
-      body: JSON.stringify({ model, prompt: text })
+      body: JSON.stringify({ model, prompt: text }),
+      signal: (0, import_runtime4.callSignal)("embedding")
     });
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
@@ -951,7 +783,7 @@ var OllamaEmbeddingProvider = class {
     }
     const data = await response.json();
     const embedding = data.embedding;
-    assertFiniteEmbedding(embedding, "Ollama");
+    (0, import_runtime4.assertFiniteEmbedding)(embedding, "Ollama");
     return {
       embedding,
       model,
@@ -996,10 +828,10 @@ var OllamaEmbeddingProvider = class {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "User-Agent": getQuilltapUserAgent()
+          "User-Agent": (0, import_runtime4.getQuilltapUserAgent)()
         },
         body: JSON.stringify({ model }),
-        signal: AbortSignal.timeout(OLLAMA_METADATA_TIMEOUT_MS)
+        signal: (0, import_runtime4.callSignal)("modelList")
       });
       if (!response.ok) {
         logger3.warn("Ollama /api/show failed; using fallback num_ctx", {
@@ -1074,15 +906,20 @@ var OllamaEmbeddingProvider = class {
     try {
       const response = await fetch(`${this.baseUrl}/api/tags`, {
         headers: {
-          "User-Agent": getQuilltapUserAgent()
+          "User-Agent": (0, import_runtime4.getQuilltapUserAgent)()
         },
-        signal: AbortSignal.timeout(OLLAMA_METADATA_TIMEOUT_MS)
+        signal: (0, import_runtime4.callSignal)("modelList")
       });
       if (!response.ok) {
         return [];
       }
       const data = await response.json();
       const models = data.models?.map((m) => m.name) || [];
+      logger3.debug("Listed Ollama models for embeddings", {
+        context: "OllamaEmbeddingProvider.getAvailableModels",
+        baseUrl: this.baseUrl,
+        count: models.length
+      });
       return models;
     } catch (error) {
       logger3.error("Failed to fetch Ollama models", {
@@ -1101,9 +938,14 @@ var OllamaEmbeddingProvider = class {
     try {
       const response = await fetch(`${this.baseUrl}/api/tags`, {
         headers: {
-          "User-Agent": getQuilltapUserAgent()
+          "User-Agent": (0, import_runtime4.getQuilltapUserAgent)()
         },
-        signal: AbortSignal.timeout(OLLAMA_METADATA_TIMEOUT_MS)
+        signal: (0, import_runtime4.callSignal)("keyCheck")
+      });
+      logger3.debug("Ollama embedding server checked", {
+        context: "OllamaEmbeddingProvider.isAvailable",
+        baseUrl: this.baseUrl,
+        status: response.status
       });
       return response.ok;
     } catch {
@@ -1112,354 +954,22 @@ var OllamaEmbeddingProvider = class {
   }
 };
 
-// node_modules/@quilltap/plugin-utils/dist/tools/index.mjs
-var TOOL_NAME_ALIASES = {
-  // Direct mappings
-  "search": "search",
-  "generate_image": "generate_image",
-  "search_web": "search_web",
-  // Memory/Search tool aliases
-  "memory": "search",
-  "memory_search": "search",
-  "search_memory": "search",
-  "memories": "search",
-  "search_memories": "search",
-  "search_scriptorium": "search",
-  // Image tool aliases
-  "image": "generate_image",
-  "create_image": "generate_image",
-  "image_generation": "generate_image",
-  "gen_image": "generate_image",
-  // Web search aliases
-  "web_search": "search_web",
-  "websearch": "search_web",
-  "web": "search_web",
-  // Help tool aliases
-  "help_search": "help_search",
-  "helpsearch": "help_search",
-  "search_help": "help_search",
-  "help_navigate": "help_navigate",
-  "helpnavigate": "help_navigate"
-};
-function normalizeToolName(name) {
-  const normalized = name.toLowerCase().trim();
-  return TOOL_NAME_ALIASES[normalized] || name;
-}
-function convertToToolCallRequest(parsed) {
-  switch (parsed.toolName) {
-    case "search":
-      return {
-        name: "search",
-        arguments: {
-          query: parsed.arguments.query || parsed.arguments.search || Object.values(parsed.arguments)[0] || "",
-          limit: parsed.arguments.limit
-        }
-      };
-    case "generate_image":
-      return {
-        name: "generate_image",
-        arguments: {
-          prompt: parsed.arguments.prompt || parsed.arguments.description || Object.values(parsed.arguments)[0] || ""
-        }
-      };
-    case "search_web":
-      return {
-        name: "search_web",
-        arguments: {
-          query: parsed.arguments.query || parsed.arguments.search || Object.values(parsed.arguments)[0] || ""
-        }
-      };
-    case "help_search":
-      return {
-        name: "help_search",
-        arguments: {
-          query: parsed.arguments.query || parsed.arguments.search || Object.values(parsed.arguments)[0] || "",
-          limit: parsed.arguments.limit
-        }
-      };
-    case "help_navigate":
-      return {
-        name: "help_navigate",
-        arguments: {
-          url: parsed.arguments.url || parsed.arguments.path || Object.values(parsed.arguments)[0] || ""
-        }
-      };
-    default:
-      return {
-        name: parsed.toolName,
-        arguments: parsed.arguments
-      };
-  }
-}
-function parseFunctionCallsFormat(response) {
-  const results = [];
-  const functionCallsPattern = /<function_calls>([\s\S]*?)<\/function_calls>/gi;
-  let wrapperMatch;
-  while ((wrapperMatch = functionCallsPattern.exec(response)) !== null) {
-    const wrapperContent = wrapperMatch[1];
-    const wrapperStartIndex = wrapperMatch.index;
-    const contentOffset = wrapperStartIndex + "<function_calls>".length;
-    const invokePattern = /<invoke\s+name=["']([^"']+)["']>([\s\S]*?)<\/invoke>/gi;
-    let invokeMatch;
-    while ((invokeMatch = invokePattern.exec(wrapperContent)) !== null) {
-      const toolName = invokeMatch[1];
-      const paramContent = invokeMatch[2];
-      const invokeStartIndex = contentOffset + invokeMatch.index;
-      const invokeEndIndex = invokeStartIndex + invokeMatch[0].length;
-      const args = {};
-      let format = "claude";
-      const deepseekParamPattern = /<parameter\s+name=["']([^"']+)["']\s+string=["']([^"']*)["'][^>]*>([^<]*)<\/parameter>/gi;
-      let paramMatch;
-      while ((paramMatch = deepseekParamPattern.exec(paramContent)) !== null) {
-        const paramName = paramMatch[1];
-        const stringAttr = paramMatch[2];
-        const value = paramMatch[3].trim();
-        if (stringAttr === "false") {
-          const numVal = Number(value);
-          if (!isNaN(numVal)) {
-            args[paramName] = numVal;
-          } else if (value === "true") {
-            args[paramName] = true;
-          } else if (value === "false") {
-            args[paramName] = false;
-          } else {
-            args[paramName] = value;
-          }
-        } else {
-          args[paramName] = value;
-        }
-        format = "deepseek";
-      }
-      if (Object.keys(args).length === 0) {
-        const claudeParamPattern = /<parameter\s+name=["']([^"']+)["']>([^<]*)<\/parameter>/gi;
-        while ((paramMatch = claudeParamPattern.exec(paramContent)) !== null) {
-          args[paramMatch[1]] = paramMatch[2].trim();
-        }
-      }
-      const antmlParamPattern = /<parameter\s+name=["']([^"']+)["']>([^<]*)<\/antml:parameter>/gi;
-      while ((paramMatch = antmlParamPattern.exec(paramContent)) !== null) {
-        args[paramMatch[1]] = paramMatch[2].trim();
-      }
-      results.push({
-        toolName: normalizeToolName(toolName),
-        arguments: args,
-        fullMatch: invokeMatch[0],
-        startIndex: invokeStartIndex,
-        endIndex: invokeEndIndex,
-        format
-      });
-    }
-  }
-  return results;
-}
-function parseToolCallFormat(response) {
-  const results = [];
-  const toolCallPattern = /<tool_call>([\s\S]*?)<\/tool_call>/gi;
-  let match;
-  while ((match = toolCallPattern.exec(response)) !== null) {
-    const content = match[1];
-    const startIndex = match.index;
-    const nameMatch = /<name>([^<]+)<\/name>/i.exec(content);
-    if (!nameMatch) continue;
-    const toolName = nameMatch[1].trim();
-    const args = {};
-    const argsMatch = /<arguments>([\s\S]*?)<\/arguments>/i.exec(content);
-    if (argsMatch) {
-      const argsContent = argsMatch[1];
-      const argPattern = /<(\w+)>([^<]*)<\/\1>/gi;
-      let argMatch;
-      while ((argMatch = argPattern.exec(argsContent)) !== null) {
-        args[argMatch[1]] = argMatch[2].trim();
-      }
-    }
-    results.push({
-      toolName: normalizeToolName(toolName),
-      arguments: args,
-      fullMatch: match[0],
-      startIndex,
-      endIndex: startIndex + match[0].length,
-      format: "generic"
-    });
-  }
-  return results;
-}
-function parseFunctionCallFormat(response) {
-  const results = [];
-  const functionCallPattern = /<function_call\s+name=["']([^"']+)["']>([\s\S]*?)<\/function_call>/gi;
-  let match;
-  while ((match = functionCallPattern.exec(response)) !== null) {
-    const toolName = match[1];
-    const content = match[2];
-    const startIndex = match.index;
-    const args = {};
-    const paramPattern = /<param\s+name=["']([^"']+)["']>([^<]*)<\/param>/gi;
-    let paramMatch;
-    while ((paramMatch = paramPattern.exec(content)) !== null) {
-      args[paramMatch[1]] = paramMatch[2].trim();
-    }
-    const parameterPattern = /<parameter\s+name=["']([^"']+)["']>([^<]*)<\/parameter>/gi;
-    while ((paramMatch = parameterPattern.exec(content)) !== null) {
-      args[paramMatch[1]] = paramMatch[2].trim();
-    }
-    results.push({
-      toolName: normalizeToolName(toolName),
-      arguments: args,
-      fullMatch: match[0],
-      startIndex,
-      endIndex: startIndex + match[0].length,
-      format: "function_call"
-    });
-  }
-  return results;
-}
-function parseToolUseFormat(response) {
-  const results = [];
-  const toolUsePattern = /<tool_use(?:\s+name=["']([^"']+)["'])?\s*>([\s\S]*?)<\/tool_use>/gi;
-  let match;
-  while ((match = toolUsePattern.exec(response)) !== null) {
-    const attrName = match[1];
-    const content = match[2];
-    const startIndex = match.index;
-    const trimmedContent = content.trim();
-    if (trimmedContent.startsWith("{")) {
-      try {
-        const jsonBlob = JSON.parse(trimmedContent);
-        if (typeof jsonBlob === "object" && jsonBlob !== null && jsonBlob.name) {
-          const args2 = jsonBlob.input || jsonBlob.arguments || jsonBlob.parameters || {};
-          results.push({
-            toolName: normalizeToolName(jsonBlob.name),
-            arguments: typeof args2 === "object" && args2 !== null ? args2 : {},
-            fullMatch: match[0],
-            startIndex,
-            endIndex: startIndex + match[0].length,
-            format: "tool_use"
-          });
-          continue;
-        }
-      } catch {
-      }
-    }
-    let toolName = attrName;
-    if (!toolName) {
-      const nameMatch = /<name>([^<]+)<\/name>/i.exec(content);
-      if (!nameMatch) continue;
-      toolName = nameMatch[1].trim();
-    }
-    const args = {};
-    const argsMatch = /<(?:arguments|input|parameters)>([\s\S]*?)<\/(?:arguments|input|parameters)>/i.exec(content);
-    if (argsMatch) {
-      const argsContent = argsMatch[1].trim();
-      if (argsContent.startsWith("{")) {
-        try {
-          const parsed = JSON.parse(argsContent);
-          if (typeof parsed === "object" && parsed !== null) {
-            Object.assign(args, parsed);
-          }
-        } catch {
-        }
-      }
-      if (Object.keys(args).length === 0) {
-        const argPattern = /<(\w+)>([^<]*)<\/\1>/gi;
-        let argMatch;
-        while ((argMatch = argPattern.exec(argsContent)) !== null) {
-          args[argMatch[1]] = argMatch[2].trim();
-        }
-      }
-    }
-    results.push({
-      toolName: normalizeToolName(toolName),
-      arguments: args,
-      fullMatch: match[0],
-      startIndex,
-      endIndex: startIndex + match[0].length,
-      format: "tool_use"
-    });
-  }
-  return results;
-}
-function parseInvokeFormat(response) {
-  const results = [];
-  const invokePattern = /<invoke\s+name=["']([^"']+)["']>([\s\S]*?)<\/invoke>/gi;
-  let match;
-  while ((match = invokePattern.exec(response)) !== null) {
-    const toolName = match[1];
-    const paramContent = match[2];
-    const startIndex = match.index;
-    const args = {};
-    const paramPattern = /<parameter\s+name=["']([^"']+)["']>([^<]*)<\/parameter>/gi;
-    let paramMatch;
-    while ((paramMatch = paramPattern.exec(paramContent)) !== null) {
-      args[paramMatch[1]] = paramMatch[2].trim();
-    }
-    results.push({
-      toolName: normalizeToolName(toolName),
-      arguments: args,
-      fullMatch: match[0],
-      startIndex,
-      endIndex: startIndex + match[0].length,
-      format: "invoke"
-    });
-  }
-  return results;
-}
-function parseAllXMLFormats(response) {
-  const allResults = [];
-  allResults.push(...parseFunctionCallsFormat(response));
-  allResults.push(...parseToolCallFormat(response));
-  allResults.push(...parseFunctionCallFormat(response));
-  allResults.push(...parseToolUseFormat(response));
-  allResults.push(...parseInvokeFormat(response));
-  const seen = /* @__PURE__ */ new Set();
-  const deduped = allResults.filter((result) => {
-    if (seen.has(result.startIndex)) {
-      return false;
-    }
-    seen.add(result.startIndex);
-    return true;
-  });
-  deduped.sort((a, b) => a.startIndex - b.startIndex);
-  return deduped;
-}
-function parseAllXMLAsToolCalls(response) {
-  return parseAllXMLFormats(response).map(convertToToolCallRequest);
-}
-function hasAnyXMLToolMarkers(response) {
-  return /<function_calls>/i.test(response) || /<tool_call>/i.test(response) || /<function_call\s+/i.test(response) || /<tool_use[\s>]/i.test(response) || /<invoke\s+name=/i.test(response);
-}
-function stripAllXMLToolMarkers(response) {
-  let stripped = response;
-  stripped = stripped.replace(/<function_calls>[\s\S]*?<\/function_calls>/gi, "");
-  stripped = stripped.replace(/<tool_call>[\s\S]*?<\/tool_call>/gi, "");
-  stripped = stripped.replace(/<function_call\s+[^>]*>[\s\S]*?<\/function_call>/gi, "");
-  stripped = stripped.replace(/<tool_use[\s>][\s\S]*?<\/tool_use>/gi, "");
-  stripped = stripped.replace(/<invoke\s+name=["'][^"']*["']>[\s\S]*?<\/invoke>/gi, "");
-  stripped = stripped.replace(/\n{3,}/g, "\n\n").replace(/  +/g, " ").trim();
-  return stripped;
-}
-
-// index.ts
-var logger4 = createPluginLogger("qtap-plugin-ollama");
+// plugins/dist/qtap-plugin-ollama/index.ts
+var logger4 = (0, import_runtime5.createPluginLogger)("qtap-plugin-ollama");
+var OLLAMA_DEFAULT_BASE_URL = "http://localhost:11434";
 var metadata = {
   providerName: "OLLAMA",
   displayName: "Ollama",
   description: "Local Ollama LLM models for offline AI inference",
-  colors: {
-    bg: "bg-gray-100",
-    text: "text-gray-800",
-    icon: "text-gray-600"
-  },
   abbreviation: "OLL"
 };
 var config = {
   requiresApiKey: false,
   requiresBaseUrl: true,
   baseUrlLabel: "Ollama Base URL",
-  baseUrlDefault: "http://localhost:11434"
+  baseUrlDefault: OLLAMA_DEFAULT_BASE_URL
 };
 var capabilities = {
-  chat: true,
-  imageGeneration: false,
-  embeddings: true,
   webSearch: false,
   // The provider forwards native tool definitions and normalizes tool_calls,
   // and modern local models (Qwen3 family, Llama 3.x, …) handle them. The
@@ -1576,267 +1086,131 @@ var optionsSchema = {
     }
   ]
 };
-var plugin = {
+var staticModelInfo = [
+  {
+    id: "llama2",
+    name: "Llama 2",
+    contextWindow: 4096,
+    maxOutputTokens: 2048,
+    supportsImages: false,
+    supportsTools: false
+  },
+  {
+    id: "neural-chat",
+    name: "Neural Chat",
+    contextWindow: 4096,
+    maxOutputTokens: 2048,
+    supportsImages: false,
+    supportsTools: false
+  },
+  {
+    id: "mistral",
+    name: "Mistral",
+    contextWindow: 8192,
+    maxOutputTokens: 2048,
+    supportsImages: false,
+    supportsTools: false
+  },
+  {
+    id: "llava",
+    name: "LLaVA (Vision)",
+    contextWindow: 4096,
+    maxOutputTokens: 2048,
+    supportsImages: true,
+    supportsTools: false
+  },
+  {
+    id: "dolphin-mixtral",
+    name: "Dolphin Mixtral",
+    contextWindow: 32768,
+    maxOutputTokens: 4096,
+    supportsImages: false,
+    supportsTools: false
+  }
+];
+var embeddingModels = [
+  {
+    id: "nomic-embed-text",
+    name: "Nomic Embed Text",
+    dimensions: 768,
+    description: "High-quality open embedding model. Good balance of speed and accuracy."
+  },
+  {
+    id: "mxbai-embed-large",
+    name: "MixedBread Embed Large",
+    dimensions: 1024,
+    description: "Large embedding model with excellent performance."
+  },
+  {
+    id: "all-minilm",
+    name: "All MiniLM",
+    dimensions: 384,
+    description: "Fast and lightweight. Good for quick semantic search."
+  },
+  {
+    id: "snowflake-arctic-embed",
+    name: "Snowflake Arctic Embed",
+    dimensions: 1024,
+    description: "State-of-the-art retrieval embedding model."
+  }
+];
+var plugin = (0, import_runtime5.defineProvider)({
+  pluginName: "qtap-plugin-ollama",
   metadata,
+  config,
   icon: {
     viewBox: "0 0 24 24",
     paths: [
       { d: "M7 2l2 5h6l2-5h-2l-1.5 3h-3L9 2H7zM12 8a6 6 0 100 12 6 6 0 000-12zm-2 4a1 1 0 110 2 1 1 0 010-2zm4 0a1 1 0 110 2 1 1 0 010-2z", fill: "currentColor", fillRule: "evenodd" }
     ]
   },
-  config,
-  capabilities,
-  attachmentSupport,
-  // Runtime configuration
-  messageFormat,
-  charsPerToken: 3.5,
-  toolFormat: "openai",
-  // Ollama uses OpenAI-compatible format
-  cheapModels,
-  defaultContextWindow: 8192,
-  // Conservative default for local models
-  /**
-   * Connection-profile options schema rendered by the host's profile editor.
-   */
-  getProviderOptionsSchema: () => optionsSchema,
-  /**
-   * Which profile option decides whether a turn will be a thinking turn.
-   * The host needs the answer to pick the multi-character turn anchor: Ollama
-   * opens a thinking model's reasoning block from the chat template at the
-   * start of the assistant turn, so a `[Name]` prefill means the block is
-   * never opened and the reasoning is lost entirely (bug 68). No
-   * `thinksByDefault` fallback applies here — Ollama's models are whatever the
-   * user has pulled, so an unticked box is the only honest answer, and a
-   * thinking-off profile rightly keeps the stronger prefill anchor.
-   */
-  thinkingTurnRule: {
-    optionKey: "enable_thinking",
-    enabledValues: [true],
-    disabledValues: [false]
+  provider: (baseUrl) => new OllamaProvider(baseUrl || OLLAMA_DEFAULT_BASE_URL),
+  text: {
+    capabilities,
+    attachmentSupport,
+    messageFormat,
+    charsPerToken: 3.5,
+    cheapModels,
+    defaultContextWindow: 8192,
+    // Conservative default for local models
+    /**
+     * Connection-profile options schema rendered by the host's profile editor.
+     */
+    getProviderOptionsSchema: () => optionsSchema,
+    /**
+     * Which profile option decides whether a turn will be a thinking turn.
+     * The host needs the answer to pick the multi-character turn anchor: Ollama
+     * opens a thinking model's reasoning block from the chat template at the
+     * start of the assistant turn, so a `[Name]` prefill means the block is
+     * never opened and the reasoning is lost entirely (bug 68). No
+     * `thinksByDefault` fallback applies here — Ollama's models are whatever the
+     * user has pulled, so an unticked box is the only honest answer, and a
+     * thinking-off profile rightly keeps the stronger prefill anchor.
+     */
+    thinkingTurnRule: {
+      optionKey: "enable_thinking",
+      enabledValues: [true],
+      disabledValues: [false]
+    },
+    /**
+     * Live, detailed model list (context window, tools, vision, thinking).
+     * Throws on failure so the host does not cache a partial list.
+     */
+    getModelCatalog: async (_apiKey, baseUrl) => {
+      const url = baseUrl || OLLAMA_DEFAULT_BASE_URL;
+      logger4.debug("Fetching Ollama model catalog", { context: "plugin.getModelCatalog", baseUrl: url });
+      return fetchOllamaModelCatalog(url);
+    },
+    getModelInfo: () => staticModelInfo.map((model) => ({ ...model })),
+    // Ollama takes tools in the OpenAI format.
+    tools: { format: "openai" }
   },
-  /**
-   * Factory method to create an Ollama LLM provider instance
-   * Requires baseUrl parameter for Ollama server connection
-   */
-  createProvider: (baseUrl) => {
-    const url = baseUrl || config.baseUrlDefault;
-    return new OllamaProvider(url);
-  },
-  /**
-   * Ollama does not support image generation
-   */
-  createImageProvider: (baseUrl) => {
-    throw new Error("Ollama does not support image generation");
-  },
-  /**
-   * Factory method to create an Ollama embedding provider instance
-   */
-  createEmbeddingProvider: (baseUrl) => {
-    const url = baseUrl || config.baseUrlDefault;
-    return new OllamaEmbeddingProvider(url);
-  },
-  /**
-   * Get list of available models from Ollama server
-   * No API key required, uses baseUrl to connect to local/remote Ollama instance
-   */
-  getAvailableModels: async (apiKey, baseUrl) => {
-    const url = baseUrl || config.baseUrlDefault;
-    try {
-      const provider = new OllamaProvider(url);
-      const models = await provider.getAvailableModels(apiKey);
-      return models;
-    } catch (error) {
-      logger4.error("Failed to fetch Ollama models", { context: "plugin.getAvailableModels", baseUrl: url }, error instanceof Error ? error : void 0);
-      return [];
-    }
-  },
-  /**
-   * Live, detailed model list (context window, tools, vision, thinking).
-   * Throws on failure so the host does not cache a partial list.
-   */
-  getModelCatalog: async (apiKey, baseUrl) => {
-    const url = baseUrl || config.baseUrlDefault;
-    logger4.debug("Fetching Ollama model catalog", { context: "plugin.getModelCatalog", baseUrl: url });
-    return fetchOllamaModelCatalog(url);
-  },
-  /**
-   * Validate Ollama server connection
-   * Ollama doesn't use API keys, just verifies server is reachable
-   */
-  validateApiKey: async (apiKey, baseUrl) => {
-    const url = baseUrl || config.baseUrlDefault;
-    try {
-      const provider = new OllamaProvider(url);
-      const isValid = await provider.validateApiKey(apiKey);
-      return isValid;
-    } catch (error) {
-      logger4.error("Error validating Ollama server", { context: "plugin.validateApiKey", baseUrl: url }, error instanceof Error ? error : void 0);
-      return false;
-    }
-  },
-  /**
-   * Get static model information
-   * Returns cached information about common Ollama models
-   */
-  getModelInfo: () => {
-    return [
-      {
-        id: "llama2",
-        name: "Llama 2",
-        contextWindow: 4096,
-        maxOutputTokens: 2048,
-        supportsImages: false,
-        supportsTools: false
-      },
-      {
-        id: "neural-chat",
-        name: "Neural Chat",
-        contextWindow: 4096,
-        maxOutputTokens: 2048,
-        supportsImages: false,
-        supportsTools: false
-      },
-      {
-        id: "mistral",
-        name: "Mistral",
-        contextWindow: 8192,
-        maxOutputTokens: 2048,
-        supportsImages: false,
-        supportsTools: false
-      },
-      {
-        id: "llava",
-        name: "LLaVA (Vision)",
-        contextWindow: 4096,
-        maxOutputTokens: 2048,
-        supportsImages: true,
-        supportsTools: false
-      },
-      {
-        id: "dolphin-mixtral",
-        name: "Dolphin Mixtral",
-        contextWindow: 32768,
-        maxOutputTokens: 4096,
-        supportsImages: false,
-        supportsTools: false
-      }
-    ];
-  },
-  /**
-   * Get embedding models supported by Ollama
-   * Returns static information about available embedding models
-   */
-  getEmbeddingModels: () => {
-    return [
-      {
-        id: "nomic-embed-text",
-        name: "Nomic Embed Text",
-        dimensions: 768,
-        description: "High-quality open embedding model. Good balance of speed and accuracy."
-      },
-      {
-        id: "mxbai-embed-large",
-        name: "MixedBread Embed Large",
-        dimensions: 1024,
-        description: "Large embedding model with excellent performance."
-      },
-      {
-        id: "all-minilm",
-        name: "All MiniLM",
-        dimensions: 384,
-        description: "Fast and lightweight. Good for quick semantic search."
-      },
-      {
-        id: "snowflake-arctic-embed",
-        name: "Snowflake Arctic Embed",
-        dimensions: 1024,
-        description: "State-of-the-art retrieval embedding model."
-      }
-    ];
-  },
-  /**
-   * Render the Ollama icon
-   */
-  /**
-   * Format tools from OpenAI format to OpenAI format
-   * Ollama uses OpenAI format, with Grok constraints applied if needed
-   *
-   * @param tools Array of tools in OpenAI format
-   * @returns Array of tools in OpenAI format
-   */
-  formatTools: (tools) => {
-    try {
-      const formattedTools = [];
-      for (const tool of tools) {
-        if (!("function" in tool)) {
-          logger4.warn("Skipping tool with invalid format", {
-            context: "plugin.formatTools"
-          });
-          continue;
-        }
-        formattedTools.push(tool);
-      }
-      return formattedTools;
-    } catch (error) {
-      logger4.error(
-        "Error formatting tools for Ollama",
-        { context: "plugin.formatTools" },
-        error instanceof Error ? error : void 0
-      );
-      return [];
-    }
-  },
-  /**
-   * Parse tool calls from Ollama response format
-   * Extracts tool calls from Ollama API responses (OpenAI format)
-   *
-   * @param response Ollama API response object
-   * @returns Array of tool call requests
-   */
-  parseToolCalls: (response) => {
-    try {
-      const toolCalls = parseOpenAIToolCalls(response);
-      return toolCalls;
-    } catch (error) {
-      logger4.error(
-        "Error parsing tool calls from Ollama response",
-        { context: "plugin.parseToolCalls" },
-        error instanceof Error ? error : void 0
-      );
-      return [];
-    }
-  },
-  /**
-   * Detect spontaneous XML tool call markers in Ollama text responses
-   * Checks all XML formats since local models are unpredictable
-   */
-  hasTextToolMarkers(text) {
-    return hasAnyXMLToolMarkers(text);
-  },
-  /**
-   * Parse spontaneous XML tool calls from Ollama text responses
-   */
-  parseTextToolCalls(text) {
-    try {
-      const results = parseAllXMLAsToolCalls(text);
-      return results;
-    } catch (error) {
-      logger4.error(
-        "Error parsing text tool calls",
-        { context: "ollama.parseTextToolCalls" },
-        error instanceof Error ? error : void 0
-      );
-      return [];
-    }
-  },
-  /**
-   * Strip spontaneous XML tool call markers from Ollama text responses
-   */
-  stripTextToolMarkers(text) {
-    return stripAllXMLToolMarkers(text);
+  embedding: {
+    createProvider: (baseUrl) => new OllamaEmbeddingProvider(baseUrl || OLLAMA_DEFAULT_BASE_URL),
+    getModels: () => embeddingModels.map((model) => ({ ...model }))
   }
-};
-var index_default = plugin;
+});
+var qtap_plugin_ollama_default = plugin;
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   plugin

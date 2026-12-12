@@ -21,10 +21,21 @@
 import { restore } from '@/lib/backup/restore/restore';
 import { parseBackupZip, getFileFromExtractedBackup } from '@/lib/backup/restore/archive';
 import { writeLibraryFileBytes } from '@/lib/file-storage/library-file-writer';
-import { getUserRepositories } from '@/lib/repositories/user-scoped';
 import { getRepositories } from '@/lib/repositories/factory';
-import { rawQuery } from '@/lib/database/manager';
+import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks';
 import { ChatMetadataBaseSchema } from '@/lib/schemas/chat.types';
+import { assembleInstanceSettings } from '@/lib/instance-settings/preference-rows';
+
+/** The instance-setting rows the restore wrote, in one call. */
+function restoredSettingRows(): Array<{ key: string; value: string }> {
+  expect(mockRestoreInstanceSettingRows).toHaveBeenCalledTimes(1)
+  return mockRestoreInstanceSettingRows.mock.calls[0][0]
+}
+
+/** The preferences the restore wrote, as `getInstanceSettings()` will read them. */
+function restoredPreferences(): Record<string, unknown> {
+  return assembleInstanceSettings(restoredSettingRows())
+}
 
 jest.mock('@/lib/backup/restore/archive', () => ({
   parseBackupZip: jest.fn(),
@@ -34,10 +45,6 @@ jest.mock('@/lib/backup/restore/archive', () => ({
 
 jest.mock('@/lib/backup/restore/delete-service', () => ({
   deleteUserData: jest.fn(),
-}))
-
-jest.mock('@/lib/repositories/user-scoped', () => ({
-  getUserRepositories: jest.fn(),
 }))
 
 jest.mock('@/lib/repositories/factory', () => ({
@@ -79,15 +86,25 @@ jest.mock('@/lib/database/manager', () => ({
   rawQuery: jest.fn(),
 }))
 
-jest.mock('@/lib/llm/connection-profile-names', () => ({
+// The instance settings' write (the archived chat_settings row arrives as
+// preference keys since the 4.17 fold): captured, and read back through the
+// reader's own assembly of stored rows.
+const mockRestoreInstanceSettingRows = jest.fn(async (rows: Array<{ key: string; value: string }>) => ({
+  written: rows.length,
+  kept: 0,
+  failed: [],
+}))
+jest.mock('@/lib/instance-settings/restore-rows', () => ({
+  restoreInstanceSettingRows: (...args: [Array<{ key: string; value: string }>]) => mockRestoreInstanceSettingRows(...args),
+}))
+
+jest.mock('@/lib/profiles/names', () => ({
   normalizeProfileName: jest.fn((n: string) => n),
   makeUniqueProfileName: jest.fn((n: string) => n),
 }))
 
 const mockedParseBackupZip = parseBackupZip as jest.MockedFunction<typeof parseBackupZip>
-const mockedGetUserRepositories = getUserRepositories as jest.MockedFunction<typeof getUserRepositories>
 const mockedGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>
-const mockedRawQuery = rawQuery as jest.MockedFunction<typeof rawQuery>
 
 const EMPTY_COLLECTIONS = [
   'characters', 'tags', 'connectionProfiles', 'imageProfiles', 'embeddingProfiles',
@@ -150,7 +167,7 @@ const NEW_MEMORY_FIELDS = {
 
 const NEW_CHAT_SETTINGS_FIELDS = {
   customTools: false,
-  answerConfirmationSettings: { enabled: true, model: 'some-model' },
+  answerConfirmationSettings: { enabled: true },
 }
 
 /** Columns added to connection_profiles in 4.9. */
@@ -230,7 +247,6 @@ function buildRepoMocks() {
   const memoriesCreate = jest.fn().mockImplementation((data: Record<string, unknown>, opts?: { id?: string }) =>
     Promise.resolve({ ...data, id: opts?.id ?? 'generated-memory-id' })
   )
-  const chatSettingsCreate = jest.fn().mockResolvedValue({})
   const setCursor = jest.fn().mockResolvedValue(undefined)
   const tfidfCreate = jest.fn().mockResolvedValue({})
   const connectionsCreate = jest.fn().mockImplementation((data: Record<string, unknown>, opts?: { id?: string }) =>
@@ -242,6 +258,9 @@ function buildRepoMocks() {
   const imageProfilesCreate = jest.fn().mockImplementation((data: Record<string, unknown>, opts?: { id?: string }) =>
     Promise.resolve({ ...data, id: opts?.id ?? 'generated-image-profile-id' })
   )
+  const embeddingProfilesCreate = jest.fn().mockImplementation((data: Record<string, unknown>, opts?: { id?: string }) =>
+    Promise.resolve({ ...data, id: opts?.id ?? 'generated-embedding-profile-id' })
+  )
 
   const userRepos = new Proxy({} as Record<string, unknown>, {
     get(_t, prop: string) {
@@ -249,6 +268,7 @@ function buildRepoMocks() {
         return repoStub({ create: chatsCreate, addMessage, getLastPlayedMessageAt, update: chatsUpdate })
       if (prop === 'connections') return repoStub({ create: connectionsCreate, findAll: jest.fn().mockResolvedValue([]) })
       if (prop === 'imageProfiles') return repoStub({ create: imageProfilesCreate })
+      if (prop === 'embeddingProfiles') return repoStub({ create: embeddingProfilesCreate })
       if (prop === 'files') return repoStub({ create: filesCreate })
       return repoStub()
     },
@@ -256,7 +276,6 @@ function buildRepoMocks() {
 
   const globalRepos = new Proxy({} as Record<string, unknown>, {
     get(_t, prop: string) {
-      if (prop === 'chatSettings') return repoStub({ create: chatSettingsCreate })
       if (prop === 'memoryExtractionCursors') return repoStub({ setCursor })
       if (prop === 'tfidfVocabularies') return repoStub({ create: tfidfCreate })
       // Memories restore through the global repository, owner checked by a raw
@@ -269,8 +288,7 @@ function buildRepoMocks() {
     },
   })
 
-  mockedGetUserRepositories.mockReturnValue(userRepos as never)
-  mockedGetRepositories.mockReturnValue(globalRepos as never)
+  mockedGetRepositories.mockReturnValue(plainRepositoryMocks(globalRepos, userRepos) as never)
 
   return {
     chatsCreate,
@@ -278,11 +296,11 @@ function buildRepoMocks() {
     getLastPlayedMessageAt,
     chatsUpdate,
     memoriesCreate,
-    chatSettingsCreate,
     setCursor,
     tfidfCreate,
     connectionsCreate,
     imageProfilesCreate,
+    embeddingProfilesCreate,
     filesCreate,
   }
 }
@@ -297,6 +315,17 @@ function primeArchive(data: Record<string, unknown>) {
 
 /** The timestamps the fixtures below were archived with. */
 const ARCHIVED_AT = { createdAt: '2026-07-01T00:00:00.000Z', updatedAt: '2026-07-01T00:00:00.000Z' }
+
+// Plugin on/off choices go through their one writer and are applied by one
+// reload (#609).
+const mockPersistPluginEnablement = jest.fn(async (_name: string, _enabled: boolean) => undefined)
+jest.mock('@/lib/plugins/enablement', () => ({
+  persistPluginEnablement: (name: string, enabled: boolean) => mockPersistPluginEnablement(name, enabled),
+}))
+const mockReloadPlugins = jest.fn(async () => ({ success: true }))
+jest.mock('@/lib/plugins/loader', () => ({
+  reloadPlugins: () => mockReloadPlugins(),
+}))
 
 describe('restore field fidelity — 4.9 data-model additions', () => {
   beforeEach(() => {
@@ -324,7 +353,7 @@ describe('restore field fidelity — 4.9 data-model additions', () => {
     const { connectionsCreate } = buildRepoMocks()
     profileArchive({ provider: 'OPENAI', supportsImageUpload: true, ...NEW_CONNECTION_PROFILE_FIELDS })
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
     expect(connectionsCreate).toHaveBeenCalledTimes(1)
     expect(connectionsCreate.mock.calls[0][0]).toMatchObject(NEW_CONNECTION_PROFILE_FIELDS)
@@ -341,7 +370,7 @@ describe('restore field fidelity — 4.9 data-model additions', () => {
     // profileUsesNamePrefill() resolves the provider default.
     profileArchive({ provider: 'ANTHROPIC', supportsImageUpload: true })
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
     expect(connectionsCreate).toHaveBeenCalledTimes(1)
     expect(connectionsCreate.mock.calls[0][0]).toHaveProperty('multiCharacterPrefill', null)
@@ -355,7 +384,7 @@ describe('restore field fidelity — 4.9 data-model additions', () => {
     // restored profile a fallback its owner never configured.
     profileArchive({ provider: 'OPENAI', supportsImageUpload: true })
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
     expect(connectionsCreate).toHaveBeenCalledTimes(1)
     expect(connectionsCreate.mock.calls[0][0]).toMatchObject({
@@ -372,7 +401,7 @@ describe('restore field fidelity — 4.9 data-model additions', () => {
     // contract, so it gets refused on the way back too.
     profileArchive({ provider: 'OPENAI', fallbackProfileId: 'profile-1' })
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
     expect(connectionsCreate).toHaveBeenCalledTimes(1)
     expect(connectionsCreate.mock.calls[0][0]).toHaveProperty('fallbackProfileId', null)
@@ -386,7 +415,7 @@ describe('restore field fidelity — 4.9 data-model additions', () => {
     // it from the historic provider map. The two paths now agree.
     profileArchive({ provider: 'ANTHROPIC' })
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
     expect(connectionsCreate.mock.calls[0][0]).toHaveProperty('supportsImageUpload', true)
   })
@@ -395,7 +424,7 @@ describe('restore field fidelity — 4.9 data-model additions', () => {
     const { connectionsCreate } = buildRepoMocks()
     profileArchive({ provider: 'OLLAMA' })
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
     expect(connectionsCreate.mock.calls[0][0]).toHaveProperty('supportsImageUpload', false)
   })
@@ -420,7 +449,7 @@ describe('restore field fidelity — 4.9 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
     expect(chatsCreate.mock.calls[0][0]).toMatchObject({ equippedOutfit: NEW_EQUIPPED_OUTFIT })
   })
@@ -445,7 +474,7 @@ describe('restore field fidelity — 4.9 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
     // The operator's ruling is a *value* the dropped column carried: the
     // restore must turn it into conciergeMode before the row reaches the
@@ -465,7 +494,7 @@ describe('restore field fidelity — 4.9 data-model additions', () => {
   })
 
   it('translates pre-4.10 Concierge settings into conciergeSettings through restore', async () => {
-    const { chatSettingsCreate } = buildRepoMocks()
+    buildRepoMocks()
     primeArchive(
       makeBackupData({
         chatSettings: [
@@ -487,9 +516,9 @@ describe('restore field fidelity — 4.9 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
-    expect(chatSettingsCreate.mock.calls[0][0]).toMatchObject({
+    expect(restoredPreferences()).toMatchObject({
       conciergeSettings: {
         enabled: true,
         uncensoredTextProfileId: '11111111-1111-4111-8111-111111111111',
@@ -502,7 +531,7 @@ describe('restore field fidelity — 4.9 data-model additions', () => {
   })
 
   it('leaves a 4.10 archive\'s conciergeSettings exactly as stored', async () => {
-    const { chatSettingsCreate } = buildRepoMocks()
+    buildRepoMocks()
     const conciergeSettings = { enabled: false, autoSwitchAfterRefusals: 0 }
     primeArchive(
       makeBackupData({
@@ -519,13 +548,13 @@ describe('restore field fidelity — 4.9 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
-    expect(chatSettingsCreate.mock.calls[0][0].conciergeSettings).toEqual(conciergeSettings)
+    expect(restoredPreferences().conciergeSettings).toMatchObject(conciergeSettings)
   })
 
   it('carries the cheap-LLM fallback opt-in inside cheapLLMSettings through restore', async () => {
-    const { chatSettingsCreate } = buildRepoMocks()
+    buildRepoMocks()
     primeArchive(
       makeBackupData({
         chatSettings: [
@@ -540,11 +569,11 @@ describe('restore field fidelity — 4.9 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
     // `allowCheapFallback` defaults to false, so losing it in transit reads as
     // the user having declined an automatic stand-in they actually opted into.
-    expect(chatSettingsCreate.mock.calls[0][0]).toMatchObject({
+    expect(restoredPreferences()).toMatchObject({
       cheapLLMSettings: NEW_CHEAP_LLM_SETTINGS,
     })
   })
@@ -566,7 +595,7 @@ describe('restore field fidelity — 4.9 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
     // `parameters` is an open bag: nothing downstream validates its shape, so
     // nothing downstream would notice the reserved `loras` key going missing.
@@ -585,16 +614,11 @@ describe('restore field fidelity — 4.9 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
-    // instance_settings is upserted by raw SQL rather than through a
-    // repository, so the value travels as an opaque string — the guard is that
-    // the row is written at all, and written verbatim.
-    const upsert = mockedRawQuery.mock.calls.find(
-      (call) => Array.isArray(call[1]) && (call[1] as unknown[])[0] === 'memoryRecall'
-    )
-    expect(upsert).toBeDefined()
-    expect((upsert as unknown[])[1]).toEqual(['memoryRecall', NEW_MEMORY_RECALL_SETTING])
+    // instance_settings rows travel as opaque strings — the guard is that the
+    // row is written at all, and written verbatim.
+    expect(restoredSettingRows()).toContainEqual({ key: 'memoryRecall', value: NEW_MEMORY_RECALL_SETTING })
   })
 })
 
@@ -626,7 +650,7 @@ describe('restore field fidelity — 4.8 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
     expect(chatsCreate).toHaveBeenCalledTimes(1)
     expect(chatsCreate.mock.calls[0][0]).toMatchObject(NEW_CHAT_FIELDS)
@@ -666,7 +690,7 @@ describe('restore field fidelity — 4.8 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
     expect(getLastPlayedMessageAt).toHaveBeenCalledWith('chat-1')
     expect(chatsUpdate).toHaveBeenCalledWith('chat-1', { lastMessageAt: '2026-05-05T00:00:00.000Z' })
@@ -695,7 +719,7 @@ describe('restore field fidelity — 4.8 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
     expect(chatsCreate.mock.calls[0][1]).toEqual({ id: 'chat-1', ...chatTimes })
     // `addMessage` stamps updatedAt with the wall clock; the follow-up write
@@ -724,14 +748,14 @@ describe('restore field fidelity — 4.8 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
     expect(memoriesCreate).toHaveBeenCalledTimes(1)
     expect(memoriesCreate.mock.calls[0][0]).toMatchObject(NEW_MEMORY_FIELDS)
   })
 
   it('carries every new chat_settings column through restore', async () => {
-    const { chatSettingsCreate } = buildRepoMocks()
+    buildRepoMocks()
     primeArchive(
       makeBackupData({
         chatSettings: [
@@ -746,10 +770,9 @@ describe('restore field fidelity — 4.8 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
-    expect(chatSettingsCreate).toHaveBeenCalledTimes(1)
-    expect(chatSettingsCreate.mock.calls[0][0]).toMatchObject(NEW_CHAT_SETTINGS_FIELDS)
+        expect(restoredPreferences()).toMatchObject(NEW_CHAT_SETTINGS_FIELDS)
   })
 
   it('preserves memory ids so relatedMemoryIds edges still resolve after restore', async () => {
@@ -781,7 +804,7 @@ describe('restore field fidelity — 4.8 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
     expect(memoriesCreate).toHaveBeenCalledTimes(2)
     // Each memory must be re-inserted under its backed-up id; otherwise the
@@ -809,7 +832,7 @@ describe('restore field fidelity — 4.8 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
     expect(memoriesCreate).toHaveBeenCalledTimes(2)
     expect(memoriesCreate.mock.calls[0][0]).toMatchObject({ source: 'CONSOLIDATED', consolidatedFrom: ['mem-a'] })
@@ -836,7 +859,7 @@ describe('restore field fidelity — 4.8 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
     const data = memoriesCreate.mock.calls[0][0] as Record<string, unknown>
     expect(data.tier).toBeUndefined()
@@ -866,7 +889,7 @@ describe('restore field fidelity — 4.8 data-model additions', () => {
       })
     )
 
-    const summary = await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    const summary = await restore('/tmp/backup.zip', { mode: 'merge' })
 
     expect(memoriesCreate).toHaveBeenCalledTimes(1)
     expect(memoriesCreate.mock.calls[0][0].embedding).toEqual([0.25, -0.5])
@@ -902,7 +925,7 @@ describe('restore field fidelity — 4.8 data-model additions', () => {
       })
     )
 
-    const summary = await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    const summary = await restore('/tmp/backup.zip', { mode: 'merge' })
 
     const byId = new Map(memoriesCreate.mock.calls.map((c) => [(c[1] as { id: string }).id, c[0] as Record<string, unknown>]))
     expect(byId.get('mem-bare')!.embedding).toEqual([0.1, 0.9])
@@ -935,7 +958,7 @@ describe('restore field fidelity — 4.8 data-model additions', () => {
     })
     primeArchive(makeBackupData({ memories: [row('mem-1'), row('mem-2')] }))
 
-    const summary = await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    const summary = await restore('/tmp/backup.zip', { mode: 'merge' })
 
     expect(memoriesCreate).toHaveBeenCalledTimes(2)
     expect(summary.memories).toBe(1)
@@ -967,7 +990,7 @@ describe('restore field fidelity — 4.10 data-model additions', () => {
 
   const NEW_410_CHAT_SETTINGS_FIELDS = {
     impersonationVoiceMode: 'ask',
-    wardrobeImageSettings: { imageProfileId: 'img-1', toolImagesEnabled: true },
+    wardrobeImageSettings: { imageProfileId: '7a7a7a7a-0000-4000-8000-00000000007a', generateFromTools: true },
     // 4.14: dynamic backgrounds ride with the rest of the row (no ids, no ID_FIELDS entry)
     dynamicBackgrounds: { enabled: true, allowUncensored: true, refreshMinutes: 7 },
   }
@@ -990,7 +1013,7 @@ describe('restore field fidelity — 4.10 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
     // A 4.10 archive's Concierge state is restored as stored, not re-derived.
     expect(chatsCreate.mock.calls[0][0]).toMatchObject(NEW_410_CHAT_FIELDS)
@@ -1017,22 +1040,22 @@ describe('restore field fidelity — 4.10 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
     expect(memoriesCreate.mock.calls[0][0]).toMatchObject({ supersededAt: '2026-10-02T00:00:00.000Z' })
   })
 
   it('carries every new 4.10 chat_settings column through restore', async () => {
-    const { chatSettingsCreate } = buildRepoMocks()
+    buildRepoMocks()
     primeArchive(
       makeBackupData({
         chatSettings: [{ id: 'settings-1', userId: 'old-user', ...NEW_410_CHAT_SETTINGS_FIELDS }],
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
-    expect(chatSettingsCreate.mock.calls[0][0]).toMatchObject(NEW_410_CHAT_SETTINGS_FIELDS)
+    expect(restoredPreferences()).toMatchObject(NEW_410_CHAT_SETTINGS_FIELDS)
   })
 
   it("carries a TF-IDF vocabulary's textShapeVersion through restore", async () => {
@@ -1043,9 +1066,9 @@ describe('restore field fidelity — 4.10 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
-    expect(tfidfCreate.mock.calls[0][0]).toMatchObject({ textShapeVersion: 2, userId: 'user-1' })
+    expect(tfidfCreate.mock.calls[0][0]).toMatchObject({ textShapeVersion: 2 })
   })
 })
 
@@ -1107,7 +1130,7 @@ describe('restore field fidelity — 4.11 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
     expect(chatsCreate.mock.calls[0][0]).toMatchObject(NEW_411_CHAT_FIELDS)
     expect(addMessage.mock.calls[0][1]).toMatchObject(NEW_411_MESSAGE_FIELDS)
@@ -1123,22 +1146,22 @@ describe('restore field fidelity — 4.11 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
     expect(memoriesCreate.mock.calls[0][0]).toMatchObject({ keystone: true })
   })
 
   it('carries every new 4.11 chat_settings column through restore', async () => {
-    const { chatSettingsCreate } = buildRepoMocks()
+    buildRepoMocks()
     primeArchive(
       makeBackupData({
         chatSettings: [{ id: 'settings-1', userId: 'old-user', ...NEW_411_CHAT_SETTINGS_FIELDS }],
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
-    expect(chatSettingsCreate.mock.calls[0][0]).toMatchObject(NEW_411_CHAT_SETTINGS_FIELDS)
+    expect(restoredPreferences()).toMatchObject(NEW_411_CHAT_SETTINGS_FIELDS)
   })
 
   it("carries a roleplay template's unmarked-text fields through restore", async () => {
@@ -1160,9 +1183,9 @@ describe('restore field fidelity — 4.11 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
-    expect(roleplayCreate.mock.calls[0][0]).toMatchObject({ ...unmarked, userId: 'user-1' })
+    expect(roleplayCreate.mock.calls[0][0]).toMatchObject({ ...unmarked })
     // Restored under its backup id, so chats naming it still find it (#190).
     expect(roleplayCreate.mock.calls[0][1]).toEqual({ id: 'rt-1' })
   })
@@ -1172,19 +1195,11 @@ describe('restore field fidelity — 4.11 data-model additions', () => {
     mockedIsLLMLogsDegraded.mockReturnValue(false)
     const llmLogsCreate = jest.fn().mockResolvedValue({})
     const logEntriesCreate = jest.fn().mockResolvedValue({})
-    const userRepos = mockedGetUserRepositories('user-1') as unknown as Record<string, unknown>
     const globalRepos = mockedGetRepositories() as unknown as Record<string, unknown>
-    mockedGetUserRepositories.mockReturnValue(
-      new Proxy(userRepos, {
-        get(target, prop: string) {
-          if (prop === 'llmLogs') return repoStub({ create: llmLogsCreate })
-          return target[prop]
-        },
-      }) as never
-    )
     mockedGetRepositories.mockReturnValue(
       new Proxy(globalRepos, {
         get(target, prop: string) {
+          if (prop === 'llmLogs') return repoStub({ create: llmLogsCreate })
           if (prop === 'logEntries') return repoStub({ create: logEntriesCreate })
           return target[prop]
         },
@@ -1205,7 +1220,7 @@ describe('restore field fidelity — 4.11 data-model additions', () => {
       })
     )
 
-    const summary = await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    const summary = await restore('/tmp/backup.zip', { mode: 'merge' })
 
     expect(llmLogsCreate.mock.calls[0][0]).toMatchObject({ type: 'STORYTELLER_BID', storytellerRoundId: 'round-1' })
     expect(logEntriesCreate).toHaveBeenCalledWith(
@@ -1223,7 +1238,7 @@ describe('restore field fidelity — 4.11 data-model additions', () => {
       })
     )
 
-    const summary = await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    const summary = await restore('/tmp/backup.zip', { mode: 'merge' })
 
     expect(summary.logEntries).toBe(0)
     expect(summary.warnings).toContain('Log entries were not restored because the logs database is in degraded mode')
@@ -1264,7 +1279,7 @@ describe('restore field fidelity — 4.12 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
     expect(addMessage.mock.calls[0][1]).toMatchObject({ isEstablishedFact: true })
     expect(addMessage.mock.calls[1][1]).toMatchObject({ systemSender: 'host', systemKind: 'established-fact' })
@@ -1291,7 +1306,7 @@ describe('restore field fidelity — 4.12 data-model additions', () => {
     const { connectionsCreate } = buildRepoMocks()
     profileArchive({ provider: 'OPENAI', supportsImageUpload: true, maxImagesPerRequest: 12 })
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
     expect(connectionsCreate).toHaveBeenCalledTimes(1)
     expect(connectionsCreate.mock.calls[0][0]).toHaveProperty('maxImagesPerRequest', 12)
@@ -1301,7 +1316,7 @@ describe('restore field fidelity — 4.12 data-model additions', () => {
     const { connectionsCreate } = buildRepoMocks()
     profileArchive({ provider: 'OPENAI', supportsImageUpload: true })
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
     expect(connectionsCreate).toHaveBeenCalledTimes(1)
     expect(connectionsCreate.mock.calls[0][0]).toHaveProperty('maxImagesPerRequest', 4)
@@ -1339,7 +1354,7 @@ describe('restore field fidelity — 4.13 data-model additions', () => {
     const { connectionsCreate } = buildRepoMocks()
     profileArchive({ toolResultVerbatimTurns: 12 })
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
     expect(connectionsCreate).toHaveBeenCalledTimes(1)
     expect(connectionsCreate.mock.calls[0][0]).toHaveProperty('toolResultVerbatimTurns', 12)
@@ -1349,7 +1364,7 @@ describe('restore field fidelity — 4.13 data-model additions', () => {
     const { connectionsCreate } = buildRepoMocks()
     profileArchive({ toolResultVerbatimTurns: 0 })
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
     expect(connectionsCreate.mock.calls[0][0]).toHaveProperty('toolResultVerbatimTurns', 0)
   })
@@ -1358,7 +1373,7 @@ describe('restore field fidelity — 4.13 data-model additions', () => {
     const { connectionsCreate } = buildRepoMocks()
     profileArchive({})
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
     expect(connectionsCreate.mock.calls[0][0]).toHaveProperty('toolResultVerbatimTurns', 3)
   })
@@ -1391,7 +1406,7 @@ describe('restore field fidelity — 4.14 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
     expect(chatsCreate).toHaveBeenCalledTimes(1)
     expect(chatsCreate.mock.calls[0][0]).toMatchObject({ chatType: 'calliope', themeDraftId: 'rains-variant' })
@@ -1427,7 +1442,7 @@ describe('restore field fidelity — 4.14 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
     expect(filesCreate).toHaveBeenCalledTimes(1)
     expect(filesCreate.mock.calls[0][0]).toHaveProperty('generationModeration', 'uncensored-failover')
@@ -1476,7 +1491,7 @@ describe('restore field fidelity — 4.15 data-model additions', () => {
     const { connectionsCreate } = buildRepoMocks()
     profileArchive(PROFILE_USAGE_LEDGERS)
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
     expect(connectionsCreate).toHaveBeenCalledTimes(1)
     expect(connectionsCreate.mock.calls[0][0]).toMatchObject(PROFILE_USAGE_LEDGERS)
@@ -1486,7 +1501,7 @@ describe('restore field fidelity — 4.15 data-model additions', () => {
     const { connectionsCreate } = buildRepoMocks()
     profileArchive({ totalTokens: 1500, totalPromptTokens: 1000, totalCompletionTokens: 500, messageCount: 7 })
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
     const restored = connectionsCreate.mock.calls[0][0]
     expect(restored).toMatchObject({ chatCallCount: 7, chatPromptTokens: 1000, chatCompletionTokens: 500 })
@@ -1514,14 +1529,14 @@ describe('restore field fidelity — 4.15 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
     expect(chatsCreate).toHaveBeenCalledTimes(1)
     expect(chatsCreate.mock.calls[0][0]).toMatchObject(newChatFields)
   })
 
   it('carries every new 4.15 chat_settings column through restore', async () => {
-    const { chatSettingsCreate } = buildRepoMocks()
+    buildRepoMocks()
     const newSettingsFields = { timezone: 'America/Chicago', composerDocReferences: false }
     primeArchive(
       makeBackupData({
@@ -1537,10 +1552,9 @@ describe('restore field fidelity — 4.15 data-model additions', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
-    expect(chatSettingsCreate).toHaveBeenCalledTimes(1)
-    expect(chatSettingsCreate.mock.calls[0][0]).toMatchObject(newSettingsFields)
+        expect(restoredPreferences()).toMatchObject(newSettingsFields)
   })
 })
 
@@ -1607,7 +1621,7 @@ describe('restore field fidelity — 4.16 data-model additions', () => {
     const { chatsCreate } = buildRepoMocks()
     parkedSeatArchive()
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
     expect(chatsCreate).toHaveBeenCalledTimes(1)
     const participants = chatsCreate.mock.calls[0][0].participants as Array<Record<string, unknown>>
@@ -1624,7 +1638,7 @@ describe('restore field fidelity — 4.16 data-model additions', () => {
     const { chatsCreate } = buildRepoMocks()
     parkedSeatArchive()
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
     // The repository parses the payload with the chat schema before writing
     // the participants JSON; a field the schema did not declare would be
@@ -1636,5 +1650,155 @@ describe('restore field fidelity — 4.16 data-model additions', () => {
     expect(parked.archivedFromStatus).toBe('silent')
     const plain = stored.participants.find((p) => p.characterId === PRESENT_CHAR_ID)!
     expect(plain.archivedFromStatus).toBeUndefined()
+  })
+})
+
+describe('restore of default profiles (#512)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+  })
+
+  function defaultsArchive() {
+    const profile = (id: string, extra: Record<string, unknown>) => ({
+      id,
+      userId: 'old-user',
+      name: `Profile ${id}`,
+      provider: 'OPENAI',
+      modelName: 'some-model',
+      isDefault: true,
+      ...ARCHIVED_AT,
+      ...extra,
+    })
+    primeArchive(
+      makeBackupData({
+        connectionProfiles: [profile('11111111-1111-4111-8111-111111111111', {})],
+        imageProfiles: [profile('22222222-2222-4222-8222-222222222222', { parameters: {} })],
+        embeddingProfiles: [profile('33333333-3333-4333-8333-333333333333', {})],
+      })
+    )
+  }
+
+  it('Import as New Data (new-account) brings no profile in as the default', async () => {
+    const { connectionsCreate, imageProfilesCreate, embeddingProfilesCreate } = buildRepoMocks()
+    defaultsArchive()
+
+    await restore('/tmp/backup.zip', { mode: 'new-account' })
+
+    for (const create of [connectionsCreate, imageProfilesCreate, embeddingProfilesCreate]) {
+      expect(create).toHaveBeenCalledTimes(1)
+      expect(create.mock.calls[0][0]).toHaveProperty('isDefault', false)
+    }
+  })
+
+  it('replace mode keeps the archive\'s own default flags (the destination was emptied first)', async () => {
+    const { connectionsCreate, imageProfilesCreate, embeddingProfilesCreate } = buildRepoMocks()
+    defaultsArchive()
+
+    await restore('/tmp/backup.zip', { mode: 'replace' })
+
+    for (const create of [connectionsCreate, imageProfilesCreate, embeddingProfilesCreate]) {
+      expect(create).toHaveBeenCalledTimes(1)
+      expect(create.mock.calls[0][0]).toHaveProperty('isDefault', true)
+    }
+  })
+})
+
+describe('restore of profile names (refactor 4.17 profile kernel, Phase 8)', () => {
+  // The name helpers are mocked to identity for the rest of this file; this
+  // block runs the real rule.
+  beforeEach(() => {
+    jest.clearAllMocks()
+    const actual = jest.requireActual('@/lib/profiles/names')
+    const names = jest.requireMock('@/lib/profiles/names') as Record<string, jest.Mock>
+    names.normalizeProfileName.mockImplementation(actual.normalizeProfileName)
+    names.makeUniqueProfileName.mockImplementation(actual.makeUniqueProfileName)
+  })
+
+  afterEach(() => {
+    const names = jest.requireMock('@/lib/profiles/names') as Record<string, jest.Mock>
+    names.normalizeProfileName.mockImplementation((n: string) => n)
+    names.makeUniqueProfileName.mockImplementation((n: string) => n)
+  })
+
+  /** A backup made before the name rule: two image and two embedding profiles differ only in case. */
+  function duplicateNamesArchive() {
+    const profile = (id: string, name: string, extra: Record<string, unknown> = {}) => ({
+      id,
+      name,
+      provider: 'OPENAI',
+      modelName: 'some-model',
+      isDefault: false,
+      ...ARCHIVED_AT,
+      ...extra,
+    })
+    primeArchive(
+      makeBackupData({
+        imageProfiles: [
+          profile('22222222-2222-4222-8222-222222222221', 'Flux', { parameters: {} }),
+          profile('22222222-2222-4222-8222-222222222222', 'flux', { parameters: {} }),
+        ],
+        embeddingProfiles: [
+          profile('33333333-3333-4333-8333-333333333331', 'Index'),
+          profile('33333333-3333-4333-8333-333333333332', ' INDEX '),
+        ],
+      })
+    )
+  }
+
+  it.each(['replace', 'new-account'] as const)('claims a free name for each image and embedding profile (%s)', async (mode) => {
+    const { imageProfilesCreate, embeddingProfilesCreate } = buildRepoMocks()
+    duplicateNamesArchive()
+
+    await restore('/tmp/backup.zip', { mode })
+
+    expect(imageProfilesCreate.mock.calls.map((call) => call[0].name)).toEqual(['Flux', 'flux (2)'])
+    expect(embeddingProfilesCreate.mock.calls.map((call) => call[0].name)).toEqual(['Index', 'INDEX (2)'])
+  })
+})
+
+describe('restore applies the plugin on/off choices at once (#609)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+  })
+
+  function pluginConfig(pluginName: string, enabled: boolean | undefined, config: Record<string, unknown> = {}) {
+    return {
+      id: `cfg-${pluginName}`,
+      pluginName,
+      config,
+      ...(enabled === undefined ? {} : { enabled }),
+      createdAt: '2026-07-01T00:00:00.000Z',
+      updatedAt: '2026-07-01T00:00:00.000Z',
+    }
+  }
+
+  it('writes each choice, on and off, through persistPluginEnablement and reloads the plugins once', async () => {
+    buildRepoMocks()
+    primeArchive(makeBackupData({
+      pluginConfigs: [
+        pluginConfig('qtap-plugin-loaded', false, { depth: 2 }),
+        pluginConfig('qtap-plugin-unloaded', true),
+        pluginConfig('qtap-plugin-undecided', undefined, { units: 'metric' }),
+      ],
+    }))
+
+    const summary = await restore('/tmp/backup.zip', { mode: 'replace' })
+
+    expect(mockPersistPluginEnablement.mock.calls).toEqual([
+      ['qtap-plugin-loaded', false],
+      ['qtap-plugin-unloaded', true],
+    ])
+    expect(mockReloadPlugins).toHaveBeenCalledTimes(1)
+    expect(summary.pluginConfigs).toBe(3)
+  })
+
+  it('does not reload when the backup carries no on/off choice', async () => {
+    buildRepoMocks()
+    primeArchive(makeBackupData({ pluginConfigs: [pluginConfig('qtap-plugin-undecided', undefined)] }))
+
+    await restore('/tmp/backup.zip', { mode: 'replace' })
+
+    expect(mockPersistPluginEnablement).not.toHaveBeenCalled()
+    expect(mockReloadPlugins).not.toHaveBeenCalled()
   })
 })

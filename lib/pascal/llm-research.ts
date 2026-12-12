@@ -65,9 +65,9 @@ import {
 } from '@/lib/services/brahma-console/inline-profile';
 import { resolveBrahmaMaxAgentTurns } from '@/lib/services/brahma-console/turn-budget';
 import { BRAHMA_SQL_PROMPT } from '@/lib/brahma-console/brahma-sql-prompt';
-import { shouldUseUncensoredRoute } from '@/lib/services/dangerous-content/chat-override';
+import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override';
 import { resolveProviderForDangerousContent } from '@/lib/services/dangerous-content/provider-routing.service';
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service';
+import { resolveConciergeSettings } from '@/lib/concierge/resolver';
 import {
   actingCharacterIsOpaqueToVaults,
   collectPeerCharacterIdsForReads,
@@ -80,6 +80,7 @@ import type { LlmInvokeOptions, LlmInvokeResult } from './custom-tools';
 import type { CustomToolConsultContext } from './llm-consult';
 import { buildCustomToolResearchSystemPrompt, buildCustomToolResearchUserMessage } from './research-prompt';
 import { buildResearchTranscript } from './research-transcript';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 const CONTEXT = 'pascal.llm-research';
 
@@ -212,8 +213,8 @@ async function resolveResearchModel(
   // Brahma's inline profile: the project's override, the global inline
   // setting, then the default profile. The Workbench has no chat and no project.
   const profile = chat
-    ? await resolveInlineBrahmaConnectionProfile(repos, userId, chat.id)
-    : await resolveBrahmaConnectionProfileForProject(repos, userId, null, { surface: 'custom-tool-research' });
+    ? await resolveInlineBrahmaConnectionProfile(repos, chat.id)
+    : await resolveBrahmaConnectionProfileForProject(repos, null, { surface: 'custom-tool-research' });
   if (!profile) return { ok: false, reason: 'no connection profile is available for a researched consult' };
 
   const key = await resolveConnectionProfileApiKey(repos, profile);
@@ -222,7 +223,7 @@ async function resolveResearchModel(
   // The same reroute a chat turn takes in an Unmoderated chat. A plain consult
   // already reroutes there; a researched one must not be the exception.
   if (chat && shouldUseUncensoredRoute(chat) && !profile.isDangerousCompatible) {
-    const chatSettings = await repos.chatSettings.findByUserId(userId);
+    const chatSettings = await getInstanceSettings();
     const conciergePolicy = resolveConciergeSettings(chatSettings, chat);
     if (conciergePolicy.routeDirect) {
       const route = await resolveProviderForDangerousContent(profile, key.apiKey, conciergePolicy, userId);

@@ -29,7 +29,7 @@ jest.mock('@/lib/api/middleware', () => ({
 }));
 jest.mock('@/lib/api/middleware/actions', () => ({
   withCollectionActionDispatch:
-    (handlers: Record<string, (req: unknown, ctx: unknown) => Promise<unknown>>, fallback: (req: unknown, ctx: unknown) => Promise<unknown>) =>
+    (_spec: unknown, handlers: Record<string, (req: unknown, ctx: unknown) => Promise<unknown>>, fallback: (req: unknown, ctx: unknown) => Promise<unknown>) =>
     async (req: { url: string }, ctx: unknown) => {
       const action = new URL(req.url).searchParams.get('action');
       return action && handlers[action] ? handlers[action](req, ctx) : fallback(req, ctx);

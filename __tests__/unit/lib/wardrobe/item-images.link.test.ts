@@ -42,9 +42,11 @@ function makeHome(itemId: string): WardrobeItemHome {
 function makeRepos(source: object | null = null) {
   return {
     files: {
-      findById: jest.fn(async () => source),
+      // The source is found by its row id or by the link id it records.
+      findByIdOrMountLinkId: jest.fn(async () => source),
       create: jest.fn(async (data: object, options?: { id?: string }) => ({ ...data, id: options?.id })),
     },
+    docMountLinkAliases: { findLinkIdsByLegacyFileIds: jest.fn(async () => new Map()), findLegacyFileIdsByLinkId: jest.fn(async () => []) },
   }
 }
 
@@ -93,7 +95,9 @@ describe('addWardrobeItemImage', () => {
       }),
       expect.objectContaining({ id: expect.any(String) }),
     )
-    expect(home.update).toHaveBeenCalledWith({ imageFileId: file.id })
+    // The item binds the bridge's link id, not the row's (refactor 4.17).
+    expect(home.update).toHaveBeenCalledWith({ imageFileId: 'link-1' })
+    expect(home.update).not.toHaveBeenCalledWith({ imageFileId: file.id })
   })
 })
 
@@ -127,7 +131,8 @@ describe('linkWardrobeItemImage', () => {
       expect.anything(),
     )
     expect(file.id).not.toBe('file-src')
-    expect(home.update).toHaveBeenCalledWith({ imageFileId: file.id })
+    // The new picture is current by its own link (refactor 4.17).
+    expect(home.update).toHaveBeenCalledWith({ imageFileId: 'link-1' })
   })
 
   it('refuses a source that is not a stored picture', async () => {

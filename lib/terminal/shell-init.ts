@@ -20,6 +20,7 @@ import { existsSync, mkdirSync, writeFileSync, unlinkSync, rmSync } from 'fs';
 import path from 'path';
 import packageJson from '@/package.json';
 import { logger } from '@/lib/logger';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const shellInitLogger = logger.child({ module: 'terminal-shell-init' });
 
@@ -193,7 +194,7 @@ export function prepareShellInit(opts: {
   } catch (err) {
     shellInitLogger.warn('[ShellInit] Failed to ensure init dir; skipping bootstrap', {
       dir: opts.dir,
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
     return { args: [], envOverrides: {} };
   }
@@ -213,7 +214,7 @@ export function prepareShellInit(opts: {
             shellInitLogger.debug('[ShellInit] Failed to remove bash rcfile', {
               sessionId: opts.sessionId,
               rcPath,
-              error: err instanceof Error ? err.message : String(err),
+              error: getErrorMessage(err),
             });
           }
         },
@@ -222,7 +223,7 @@ export function prepareShellInit(opts: {
       shellInitLogger.warn('[ShellInit] Failed to write bash rcfile; spawning plain bash', {
         sessionId: opts.sessionId,
         rcPath,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
       return { args: [], envOverrides: {} };
     }
@@ -249,7 +250,7 @@ export function prepareShellInit(opts: {
             shellInitLogger.debug('[ShellInit] Failed to remove zsh ZDOTDIR', {
               sessionId: opts.sessionId,
               zdotdir,
-              error: err instanceof Error ? err.message : String(err),
+              error: getErrorMessage(err),
             });
           }
         },
@@ -258,7 +259,7 @@ export function prepareShellInit(opts: {
       shellInitLogger.warn('[ShellInit] Failed to write zsh ZDOTDIR; spawning plain zsh', {
         sessionId: opts.sessionId,
         zdotdir,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
       return { args: [], envOverrides: {} };
     }

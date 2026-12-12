@@ -11,39 +11,35 @@
  * application version — travel on `globalThis` instead.
  *
  * That contract used to exist only as two key names, written out separately in
- * `@quilltap/plugin-utils` (the reader) and in the host (the writer), each with
- * its own copy of the logger type. It is now defined once, in
- * `@quilltap/plugin-types` (`common/host-services.ts`), and this suite holds
- * three things about it:
+ * the plugin-side helper library (the reader) and in the host (the writer),
+ * each with its own copy of the logger type. It is now defined once, in the
+ * plugin SDK's contract (`packages/plugin-sdk/src/contract/host-services.ts`),
+ * and this suite holds three things about it:
  *
  *   - **the wire format** — the key names are pinned here as literals, because
- *     every plugin already built reads them through the copy of plugin-utils
- *     it was bundled with, and an older host writes them. Changing one cuts
- *     those plugins off from the log and the version without any error.
- *   - **the round trip** — what the host provides is what plugin-utils reads.
- *   - **one door** — the names appear in one source file, the host provides
- *     its services from one module, and the host does not import plugin-utils
- *     (a plugin-side helper library) to do it.
+ *     every plugin already built reads them through the copy of the SDK's
+ *     runtime it was bundled with or lent, and an older host writes them.
+ *     Changing one cuts those plugins off from the log and the version without
+ *     any error.
+ *   - **the round trip** — what the host provides is what the runtime reads.
+ *   - **one door** — the names appear in one source file, and the host
+ *     provides its services from one module.
  */
 
 import fs from 'node:fs'
 import path from 'node:path'
-import ts from 'typescript'
+import { listSourceFiles } from '../../helpers/source-tree'
 import {
   provideHostServices,
   readHostServices,
   withdrawHostServices,
-} from '@quilltap/plugin-types'
+} from '@quilltap/plugin-sdk'
 import {
-  __clearCoreLoggerFactory,
-  __clearQuilltapVersion,
-  __injectCoreLoggerFactory,
-  __injectQuilltapVersion,
   createPluginLogger,
   getQuilltapUserAgent,
   getQuilltapVersion,
   hasCoreLogger,
-} from '@quilltap/plugin-utils'
+} from '@quilltap/plugin-sdk/runtime'
 import {
   provideHostServicesToPlugins,
   withdrawHostServicesFromPlugins,
@@ -148,20 +144,6 @@ describe('host services: round trip', () => {
     provideHostServices({ createLogger: undefined })
     expect(readHostServices()).toEqual({ appVersion: '2.0.0' })
   })
-
-  it('the deprecated plugin-utils injectors still go through the same contract', () => {
-    const factory = jest.fn()
-
-    __injectCoreLoggerFactory(factory)
-    __injectQuilltapVersion('9.9.9')
-    expect(readHostServices()).toEqual({ createLogger: factory, appVersion: '9.9.9' })
-    expect(globals[LOGGER_KEY]).toBe(factory)
-    expect(globals[VERSION_KEY]).toBe('9.9.9')
-
-    __clearCoreLoggerFactory()
-    __clearQuilltapVersion()
-    expect(readHostServices()).toEqual({})
-  })
 })
 
 // ---------------------------------------------------------------------------
@@ -169,32 +151,19 @@ describe('host services: round trip', () => {
 // ---------------------------------------------------------------------------
 
 const ROOT = path.resolve(__dirname, '../../..')
-const DEFINITION = path.join('packages', 'plugin-types', 'src', 'common', 'host-services.ts')
+const DEFINITION = path.join('packages', 'plugin-sdk', 'src', 'contract', 'host-services.ts')
 const HOST_DOOR = path.join('lib', 'plugins', 'host-services.ts')
 const HOST_DIRS = ['app', 'components', 'hooks', 'lib']
 
-function walk(dir: string, out: string[] = []): string[] {
-  if (!fs.existsSync(dir)) return out
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const full = path.join(dir, entry.name)
-    if (entry.isDirectory()) {
-      if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue
-      walk(full, out)
-    } else if (/\.tsx?$/.test(entry.name)) {
-      out.push(full)
-    }
-  }
-  return out
-}
+// Tests are scanned too: a key written in a test would still be a second holder.
+const absolute = (roots: string[]) =>
+  listSourceFiles({ roots, includeTests: true }).map((rel) => path.join(ROOT, rel))
 
-const hostFiles = HOST_DIRS.flatMap((dir) => walk(path.join(ROOT, dir)))
-const sdkFiles = [
-  ...walk(path.join(ROOT, 'packages', 'plugin-types', 'src')),
-  ...walk(path.join(ROOT, 'packages', 'plugin-utils', 'src')),
-]
+const hostFiles = absolute(HOST_DIRS)
+const sdkFiles = absolute(['packages/plugin-sdk/src'])
 // Plugin sources only; the built `index.js` bundles carry an inlined copy of
 // the SDK and are not `.ts`.
-const pluginFiles = walk(path.join(ROOT, 'plugins', 'dist'))
+const pluginFiles = absolute(['plugins/dist'])
 
 function relative(file: string): string {
   return path.relative(ROOT, file)
@@ -226,20 +195,5 @@ describe('host services: one door', () => {
       .map(relative)
 
     expect(callers).toEqual([HOST_DOOR])
-  })
-
-  it('the host does not import @quilltap/plugin-utils', () => {
-    const importers = hostFiles
-      .filter((file) => {
-        const source = fs.readFileSync(file, 'utf8')
-        if (!source.includes('@quilltap/plugin-utils')) return false
-        // The compiler's own scanner, so a mention in a comment does not count.
-        return ts
-          .preProcessFile(source, true, true)
-          .importedFiles.some(({ fileName }) => /^@quilltap\/plugin-utils(\/|$)/.test(fileName))
-      })
-      .map(relative)
-
-    expect(importers).toEqual([])
   })
 })

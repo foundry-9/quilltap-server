@@ -6,6 +6,7 @@ import { useDialogStateWithFileInput } from '@/hooks/useDialogState'
 import type { ImportState, ImportStep, ImportPreviewUI } from '../types'
 import { previewHasMemories } from '../utils'
 import type { QuilltapExport, ConflictStrategy } from '@/lib/export/types'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 interface UseImportDataOptions {
   isOpen: boolean
@@ -216,7 +217,7 @@ export function useImportData({
 
         if (!response.ok) {
           const data = await response.json()
-          throw new Error(data.error || 'Failed to load preview')
+          throw new Error(errorSentence(data) ?? 'Failed to load preview')
         }
 
         const preview: ImportPreviewUI = await response.json()
@@ -323,7 +324,7 @@ export function useImportData({
 
       if (!response.ok) {
         const data = await response.json()
-        throw new Error(data.error || 'Failed to import data')
+        throw new Error(errorSentence(data) ?? 'Failed to import data')
       }
 
       const result = await response.json()

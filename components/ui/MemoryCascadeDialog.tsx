@@ -10,6 +10,7 @@
 
 import { useState } from 'react'
 import { BaseModal, ModalTitle } from '@/components/ui/BaseModal'
+import { DestructiveActions } from '@/components/ui/DestructiveActions'
 import type { MemoryCascadeAction } from '@/lib/schemas/settings.types'
 
 export type { MemoryCascadeAction }
@@ -130,14 +131,7 @@ export function MemoryCascadeDialog({
         </span>
       </label>
 
-      <div className="flex justify-end gap-2">
-        <button onClick={onClose} className="qt-button-secondary qt-button-sm">
-          Cancel
-        </button>
-        <button onClick={handleConfirm} className="qt-button-destructive qt-button-sm">
-          Delete Message
-        </button>
-      </div>
+      <DestructiveActions confirmLabel="Delete message" onConfirm={handleConfirm} onCancel={onClose} />
     </BaseModal>
   )
 }

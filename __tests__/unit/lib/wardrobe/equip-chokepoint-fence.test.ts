@@ -12,6 +12,7 @@
 
 import fs from 'fs'
 import path from 'path'
+import { readSourceFiles } from '../../../helpers/source-tree'
 
 const ROOT = process.cwd()
 const SCAN_DIRS = ['lib', 'app']
@@ -22,24 +23,12 @@ const SANCTIONED = new Set([
   'lib/database/repositories/wardrobe-wear.repository.ts',
 ])
 
-function walk(dir: string, out: string[]): void {
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === 'node_modules' || entry.name === '__tests__') continue
-    const full = path.join(dir, entry.name)
-    if (entry.isDirectory()) walk(full, out)
-    else if (/\.(ts|tsx)$/.test(entry.name)) out.push(full)
-  }
-}
-
 describe('equip chokepoint fence', () => {
   it('no code outside the chokepoint calls setEquippedOutfit(', () => {
-    const files: string[] = []
-    for (const dir of SCAN_DIRS) walk(path.join(ROOT, dir), files)
-
-    const offenders = files
-      .map((file) => path.relative(ROOT, file).split(path.sep).join('/'))
-      .filter((rel) => !SANCTIONED.has(rel))
-      .filter((rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8').includes('setEquippedOutfit('))
+    const offenders = readSourceFiles({ roots: SCAN_DIRS, includeTests: true, exclude: [/(^|\/)__tests__\//] })
+      .filter(({ rel }) => !SANCTIONED.has(rel))
+      .filter(({ text }) => text.includes('setEquippedOutfit('))
+      .map(({ rel }) => rel)
 
     expect(offenders).toEqual([])
   })

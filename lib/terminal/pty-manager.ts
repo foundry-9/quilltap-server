@@ -24,6 +24,7 @@ import { TerminalScreen, type ScreenRendering } from './screen';
 import { prepareShellInit } from './shell-init';
 import type { PtySession, PtySessionMeta, WsServerMsg } from './types';
 import type { TerminalSession } from '@/lib/schemas/terminal.types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const ptyLogger = logger.child({ module: 'pty-manager' });
 
@@ -82,7 +83,7 @@ class PtyManager {
       ptyLogger.warn('[PTY] Failed to render terminal summary', {
         sessionId: session.meta.id,
         reason,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
       return;
     }
@@ -120,7 +121,7 @@ class PtyManager {
           } catch (sendErr) {
             ptyLogger.debug('[PTY] Failed to broadcast chat-update', {
               sessionId: session.meta.id,
-              error: sendErr instanceof Error ? sendErr.message : String(sendErr),
+              error: getErrorMessage(sendErr),
             });
           }
         });
@@ -167,7 +168,7 @@ class PtyManager {
       ptySpawn = ptyModule.spawn;
     } catch (importErr) {
       ptyLogger.error('[PTY] Failed to import node-pty', {
-        error: importErr instanceof Error ? importErr.message : String(importErr),
+        error: getErrorMessage(importErr),
       });
       throw new Error('node-pty module not available');
     }
@@ -226,7 +227,7 @@ class PtyManager {
       } catch (dirErr) {
         ptyLogger.warn('[PTY] Failed to create transcript directory', {
           transcriptsDir,
-          error: dirErr instanceof Error ? dirErr.message : String(dirErr),
+          error: getErrorMessage(dirErr),
         });
       }
 
@@ -236,7 +237,7 @@ class PtyManager {
       } catch (streamErr) {
         ptyLogger.warn('[PTY] Failed to open transcript stream', {
           transcriptPath,
-          error: streamErr instanceof Error ? streamErr.message : String(streamErr),
+          error: getErrorMessage(streamErr),
         });
         transcriptStream = null;
       }
@@ -297,7 +298,7 @@ class PtyManager {
             } catch (writeErr) {
               ptyLogger.warn('[PTY] Transcript write failed', {
                 sessionId: id,
-                error: writeErr instanceof Error ? writeErr.message : String(writeErr),
+                error: getErrorMessage(writeErr),
               });
             }
           }
@@ -311,7 +312,7 @@ class PtyManager {
             } catch (sendErr) {
               ptyLogger.debug('[PTY] Failed to send output to subscriber', {
                 sessionId: id,
-                error: sendErr instanceof Error ? sendErr.message : String(sendErr),
+                error: getErrorMessage(sendErr),
               });
             }
           });
@@ -319,7 +320,7 @@ class PtyManager {
       } catch (handlerErr) {
         ptyLogger.error('[PTY] Failed to wire onData handler', {
           sessionId: id,
-          error: handlerErr instanceof Error ? handlerErr.message : String(handlerErr),
+          error: getErrorMessage(handlerErr),
         });
       }
 
@@ -349,7 +350,7 @@ class PtyManager {
             } catch (closeErr) {
               ptyLogger.debug('[PTY] Failed to close subscriber socket', {
                 sessionId: id,
-                error: closeErr instanceof Error ? closeErr.message : String(closeErr),
+                error: getErrorMessage(closeErr),
               });
             }
           });
@@ -361,7 +362,7 @@ class PtyManager {
             } catch (endErr) {
               ptyLogger.warn('[PTY] Failed to close transcript stream', {
                 sessionId: id,
-                error: endErr instanceof Error ? endErr.message : String(endErr),
+                error: getErrorMessage(endErr),
               });
             }
           }
@@ -374,7 +375,7 @@ class PtyManager {
             } catch (cleanupErr) {
               ptyLogger.debug('[PTY] Failed to clean up shell-init artifacts', {
                 sessionId: id,
-                error: cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr),
+                error: getErrorMessage(cleanupErr),
               });
             }
           }
@@ -422,7 +423,7 @@ class PtyManager {
       } catch (handlerErr) {
         ptyLogger.error('[PTY] Failed to wire onExit handler', {
           sessionId: id,
-          error: handlerErr instanceof Error ? handlerErr.message : String(handlerErr),
+          error: getErrorMessage(handlerErr),
         });
       }
 
@@ -436,7 +437,7 @@ class PtyManager {
       } catch (dbErr) {
         ptyLogger.error('[PTY] Failed to persist session to database', {
           sessionId: id,
-          error: dbErr instanceof Error ? dbErr.message : String(dbErr),
+          error: getErrorMessage(dbErr),
         });
         throw dbErr;
       }
@@ -458,7 +459,7 @@ class PtyManager {
         chatId: opts.chatId,
         shell,
         cwd,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
 
       if (pty) {
@@ -510,7 +511,7 @@ class PtyManager {
       ptyLogger.warn('[PTY] Failed to send kill signal', {
         sessionId: id,
         signal,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
     }
   }
@@ -543,7 +544,7 @@ class PtyManager {
     } catch (err) {
       ptyLogger.warn('[PTY] Failed to send initial messages to subscriber', {
         sessionId: id,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
       session.subscribers.delete(ws);
       return false;
@@ -582,7 +583,7 @@ class PtyManager {
     } catch (err) {
       ptyLogger.warn('[PTY] Failed to write to PTY', {
         sessionId: id,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
       return false;
     }
@@ -606,7 +607,7 @@ class PtyManager {
         sessionId: id,
         cols,
         rows,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
     }
   }
@@ -652,7 +653,7 @@ class PtyManager {
       } catch (err) {
         ptyLogger.warn('[PTY] Failed to send SIGKILL', {
           sessionId: id,
-          error: err instanceof Error ? err.message : String(err),
+          error: getErrorMessage(err),
         });
       }
     }, graceMs);

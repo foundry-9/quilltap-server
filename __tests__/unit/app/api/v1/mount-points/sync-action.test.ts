@@ -34,7 +34,7 @@ jest.mock('@/lib/api/middleware', () => {
 
 jest.mock('@/lib/api/middleware/actions', () => ({
   withActionDispatch:
-    (handlers: Record<string, (req: any, ctx: any, params: any) => Promise<any>>) =>
+    (_spec: unknown, handlers: Record<string, (req: any, ctx: any, params: any) => Promise<any>>) =>
     async (req: any, ctx: any, params: any) => {
       const action = new URL(req.url).searchParams.get('action') ?? '';
       return handlers[action](req, ctx, params);

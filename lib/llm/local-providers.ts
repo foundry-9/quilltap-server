@@ -13,20 +13,23 @@
  * `acceptsApiKey` (`lib/plugins/provider-validation.ts`) for that, and never
  * skip a key lookup because a provider is local.
  *
- * `OPENAI_COMPATIBLE` is deliberately absent: it is a local runtime as often
- * as a hosted gateway, and nothing about the profile says which.
- *
  * Where a local server listens by default is the plugin manifest's
  * `baseUrlDefault` (`getDefaultBaseUrl`, `lib/plugins/provider-validation.ts`),
  * not restated here.
  *
+ * The answer is the provider catalogue's `runsLocally` fact — the plugin
+ * manifest's `providerConfig.runsLocally`, read from every installed plugin's
+ * manifest at the plugin scan whether the plugin is switched on or not — taken
+ * from its source (`lib/plugins/provider-locality.ts`) rather than the
+ * catalogue module, which sits above the provider registry and so above this
+ * module's readers.
+ *
  * @module llm/local-providers
  */
 
-/** The providers that run models on the user's own hardware. */
-const LOCAL_PROVIDERS: ReadonlySet<string> = new Set(['OLLAMA', 'LLAMA_CPP'])
+import { providerRunsLocally } from '@/lib/plugins/provider-locality'
 
 /** True when the provider runs models on the user's own hardware. */
 export function isLocalProvider(provider: string | null | undefined): boolean {
-  return !!provider && LOCAL_PROVIDERS.has(provider.toUpperCase())
+  return providerRunsLocally(provider)
 }

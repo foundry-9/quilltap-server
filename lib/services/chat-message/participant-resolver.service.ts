@@ -67,7 +67,6 @@ export interface AllParticipantsData {
 export async function resolveRespondingParticipant(
   repos: ReturnType<typeof getRepositories>,
   chat: ChatMetadataBase,
-  userId: string,
   requestedRespondingParticipantId?: string,
   isContinueMode: boolean = false,
   activeUserParticipantId?: string | null

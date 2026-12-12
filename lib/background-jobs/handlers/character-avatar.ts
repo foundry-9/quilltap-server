@@ -11,6 +11,7 @@
 
 import { BackgroundJob } from '@/lib/schemas/types';
 import { getRepositories } from '@/lib/repositories/factory';
+import { resolveProfileApiKey } from '@/lib/profiles/resolve-api-key';
 import {
   getCharacterVaultStore,
   writeCharacterAvatarToVault,
@@ -20,7 +21,7 @@ import { getErrorMessage } from '@/lib/error-utils';
 import type { CharacterAvatarGenerationPayload } from '../queue-service';
 import {
   resolveConciergeSettings,
-} from '@/lib/services/dangerous-content/resolver.service';
+} from '@/lib/concierge/resolver';
 import {
   classifyContent as classifyDangerousContent,
 } from '@/lib/services/dangerous-content/gatekeeper.service';
@@ -39,10 +40,13 @@ import { resolveAesthetic, getProjectOfficialMountPointId } from '@/lib/image-ge
 import { buildImageGenParams } from '@/lib/image-gen/params-builder';
 import { decodeProviderImage, makeLoggedImageAttempt } from '@/lib/image-gen/image-attempt';
 import { createGeneratedFileRow } from '@/lib/files/generated-file-row';
+import { linkIdForFileRow } from '@/lib/files/stored-file-ref';
 import { postLanternImageNotification } from '@/lib/services/lantern-notifications/writer';
 import { deriveAvatarCacheKey, lookupCachedAvatar } from '@/lib/image-gen/avatar-cache';
 import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
 import { figureInCast, seatIdForCharacter } from '@/lib/image-gen/depicted-figure';
+import { getInstanceSettings } from '@/lib/instance-settings';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 /**
  * Point a chat (and the character's per-chat override) at an avatar image.
@@ -57,12 +61,17 @@ async function bindAvatarToChat(
     chat: { characterAvatars?: unknown; messageCount?: number | null };
     character: { id: string; avatarOverrides?: Array<{ chatId: string; imageId: string }> | null };
     chatId: string;
-    fileId: string;
+    /**
+     * The picture's link id — the bridge's `written.linkId`, or a cached
+     * roll's own link — which every binding below records (refactor 4.17,
+     * Phase 3). Never the `files` row's id.
+     */
+    linkId: string;
     /** Timeline source: a freshly drawn avatar, or a reused one for the same configuration. */
     source: 'generated' | 'cache';
   },
 ): Promise<void> {
-  const { chat, character, chatId, fileId, source } = args;
+  const { chat, character, chatId, linkId, source } = args;
 
   // The Salon avatar timeline: from this moment the chat's bubbles for this
   // character carry the new look; earlier bubbles keep theirs. Recorded
@@ -72,7 +81,7 @@ async function bindAvatarToChat(
   await repos.avatarTimeline.record({
     chatId,
     characterId: character.id,
-    imageId: fileId,
+    imageId: linkId,
     source,
     priorImageId,
   });
@@ -82,7 +91,7 @@ async function bindAvatarToChat(
   // read the same snapshot, and a whole-map write from each dropped the
   // other's binding.
   await repos.chats.setCharacterAvatar(chatId, character.id, {
-    imageId: fileId,
+    imageId: linkId,
     generatedAt: new Date().toISOString(),
     afterMessageCount: chat.messageCount ?? 0,
   });
@@ -90,13 +99,13 @@ async function bindAvatarToChat(
     context: 'background-jobs.character-avatar',
     chatId,
     characterId: character.id,
-    fileId,
+    linkId,
     source,
   });
 
   const existingOverrides = character.avatarOverrides || [];
   const filteredOverrides = existingOverrides.filter(o => o.chatId !== chatId);
-  filteredOverrides.push({ chatId, imageId: fileId });
+  filteredOverrides.push({ chatId, imageId: linkId });
 
   await repos.characters.update(character.id, {
     avatarOverrides: filteredOverrides,
@@ -154,7 +163,9 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
     throw new Error(`Image profile not found: ${payload.imageProfileId}`);
   }
 
-  if (!imageProfile.apiKeyId) {
+  // The key the profile sends: its stored key, or '' when its provider needs none.
+  const imageKey = await resolveProfileApiKey(repos, imageProfile);
+  if (!imageKey.ok && imageKey.reason === 'no-key') {
     logger.warn('[CharacterAvatar] Image profile has no API key, skipping', {
       context: 'background-jobs.character-avatar',
       jobId: job.id,
@@ -162,15 +173,14 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
     });
     return;
   }
-
-  const apiKey = await repos.connections.findApiKeyByIdAndUserId(imageProfile.apiKeyId, job.userId);
-  if (!apiKey?.key_value) {
+  if (!imageKey.ok) {
     logger.warn('[CharacterAvatar] API key not found or invalid, skipping', {
       context: 'background-jobs.character-avatar',
       jobId: job.id,
     });
     return;
   }
+  const imageApiKey = imageKey.apiKey;
 
   // 4. Build portrait prompt — 3/4 head-and-shoulders crop, no scenario context.
   // Scenario text is deliberately excluded: it often mentions other characters
@@ -237,8 +247,8 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
   // The chat's Concierge policy, resolved before the cache: the key is the
   // prompt alone, so a portrait the uncensored desk drew for one chat would
   // otherwise turn up in a chat that may not use the desk.
-  const chatSettings = await repos.chatSettings.findByUserId(job.userId) ?? undefined;
-  const conciergePolicy = resolveConciergeSettings(chatSettings ?? null, chat);
+  const chatSettings = await getInstanceSettings();
+  const conciergePolicy = resolveConciergeSettings(chatSettings, chat);
   // A chat may show an uncensored portrait when the Concierge may send its
   // calls to the desk (Unmoderated, or a Moderated chat with failover), or
   // when its own profile is itself uncensored.
@@ -257,12 +267,24 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
     const cached = await lookupCachedAvatar(repos, cacheKey, payload.characterId, {
       allowUncensored: allowUncensoredCached,
     });
-    if (cached) {
+    // A hit binds the roll's own link: the one its row records, or for an
+    // older roll the link holding its bytes. A roll no link holds (its bytes
+    // went with its last link, or never entered a store) is a miss and is
+    // drawn again: a reference binds a link id and nothing else.
+    const cachedLinkId = cached ? await linkIdForFileRow(cached, repos) : null;
+    if (cached && !cachedLinkId) {
+      logger.info('[CharacterAvatar] Cached avatar has no link holding its bytes; regenerating', {
+        context: 'background-jobs.character-avatar',
+        jobId: job.id,
+        fileId: cached.id,
+      });
+    }
+    if (cached && cachedLinkId) {
       await bindAvatarToChat(repos, {
         chat,
         character,
         chatId: payload.chatId,
-        fileId: cached.id,
+        linkId: cachedLinkId,
         source: 'cache',
       });
 
@@ -274,6 +296,7 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
         chatId: payload.chatId,
         characterId: payload.characterId,
         fileId: cached.id,
+        linkId: cachedLinkId,
         leafCounts,
       });
       return;
@@ -296,16 +319,16 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
   // The policy itself was resolved before the cache lookup.
 
   let effectiveImageProfile = imageProfile;
-  let effectiveApiKey: string = apiKey.key_value;
+  let effectiveApiKey: string = imageApiKey;
 
   if (conciergePolicy.routeDirect) {
     // An Unmoderated chat goes straight to the uncensored desk: the verdict is
     // already in, so there is no pre-screen to wait on.
     const routeResult = await resolveImageProviderForDangerousContent(
       imageProfile,
-      apiKey.key_value,
+      imageApiKey,
       conciergePolicy,
-      job.userId
+      SINGLE_USER_ID
     );
     if (routeResult.rerouted) {
       effectiveImageProfile = routeResult.imageProfile;
@@ -320,7 +343,7 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
   } else if (conciergePolicy.preScreen.enabled && conciergePolicy.preScreen.scanImagePrompts) {
     let cheapLLMSelection: CheapLLMSelection | null = null;
     try {
-      const resolved = await resolveCheapLLMSelectionForUser(repos, job.userId, chatSettings);
+      const resolved = await resolveCheapLLMSelectionForUser(repos, chatSettings);
       cheapLLMSelection = resolved?.selection ?? null;
     } catch (error) {
       logger.warn('[CharacterAvatar] Failed to build cheap LLM selection for danger classification', {
@@ -335,7 +358,7 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
         const classification = await classifyDangerousContent(
           prompt,
           cheapLLMSelection,
-          job.userId,
+          SINGLE_USER_ID,
           conciergePolicy,
           payload.chatId
         );
@@ -352,9 +375,9 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
           if (conciergePolicy.failoverAllowed) {
             const routeResult = await resolveImageProviderForDangerousContent(
               imageProfile,
-              apiKey.key_value,
+              imageApiKey,
               conciergePolicy,
-              job.userId
+              SINGLE_USER_ID
             );
 
             if (routeResult.rerouted) {
@@ -398,7 +421,7 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
   // Concierge reroute, or the post-hoc understudy) has a shape mechanism, LoRA
   // support and stored options of its own, so that case rebuilds.
   const attemptPortrait = makeLoggedImageAttempt({
-    userId: job.userId,
+    userId: SINGLE_USER_ID,
     logType: 'IMAGE_GENERATION',
     prompt,
     primaryProfileId: effectiveImageProfile.id,
@@ -418,7 +441,7 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
       { profile: effectiveImageProfile, apiKey: effectiveApiKey },
       attemptPortrait,
       {
-        userId: job.userId,
+        userId: SINGLE_USER_ID,
         chatId: payload.chatId,
         purpose: 'avatar',
         conciergePolicy,
@@ -470,6 +493,9 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
   }
 
   const fileId = crypto.randomUUID();
+  // The link the vault write creates: what the chat binds and the notice
+  // carries. Set by the bridge (over host-RPC in the job child, so it is real).
+  let linkId: string;
 
   try {
     // Every avatar goes to the character's vault, project context or not.
@@ -507,7 +533,7 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
     // avatar path no longer mints a folder row per image at all (cf. bug 114).
     await createGeneratedFileRow(repos, {
       id: fileId,
-      userId: job.userId,
+      userId: SINGLE_USER_ID,
       originalFilename: decoded.filename,
       stored: written,
       width: decoded.width,
@@ -528,10 +554,13 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
       generationModeration: failover.moderation,
     });
 
+    linkId = written.linkId;
+
     logger.info('[CharacterAvatar] Avatar image saved', {
       context: 'background-jobs.character-avatar',
       jobId: job.id,
       fileId,
+      linkId,
     });
   } catch (error) {
     logger.error('[CharacterAvatar] Failed to save avatar image', {
@@ -546,7 +575,7 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
     chat,
     character,
     chatId: payload.chatId,
-    fileId,
+    linkId,
     source: 'generated',
   });
 
@@ -556,13 +585,14 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
     chatId: payload.chatId,
     characterId: payload.characterId,
     fileId,
+    linkId,
   });
 
   // The portrait notice names the sitter as the picture shows them: the
   // room's view of the seat (the outward door).
   await postLanternImageNotification({
     chatId: payload.chatId,
-    fileId,
+    linkId,
     kind: { kind: 'avatar', characterName: figure.outward.name },
     prompt,
     routeTrail: failover.trail,

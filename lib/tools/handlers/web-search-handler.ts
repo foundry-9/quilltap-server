@@ -20,10 +20,14 @@ import {
 import { logger } from '@/lib/logger'
 import { withTimeout } from '@/lib/promise-timeout'
 import { searchProviderRegistry } from '@/lib/plugins/search-provider-registry'
-import type { SearchProviderPlugin } from '@quilltap/plugin-types'
+import { pluginRegistry } from '@/lib/plugins/registry'
+import { rewriteLocalhostUrl } from '@/lib/host-rewrite'
+import type { SearchProviderPlugin } from '@quilltap/plugin-sdk'
 
-import { getUserRepositories } from '@/lib/repositories/user-scoped'
+import { getRepositories } from '@/lib/repositories/factory'
 import { getWebSearchSettings } from '@/lib/instance-settings'
+import { chatSettingCandidates } from '@/lib/settings/chat-ladder'
+import { getErrorMessage, toError } from '@/lib/error-utils'
 
 /** How long one provider search may take before the tool call gives up on it. */
 const WEB_SEARCH_TIMEOUT_MS = 30_000
@@ -133,8 +137,8 @@ export interface WebSearchProviderChoice {
  * order. What the "Web search provider" pickers offer (only the ready ones are
  * selectable). Display names and readiness only — never a key. Never throws.
  */
-export async function listWebSearchProviders(userId: string): Promise<WebSearchProviderChoice[]> {
-  const keys = createKeyLookup(userId)
+export async function listWebSearchProviders(): Promise<WebSearchProviderChoice[]> {
+  const keys = createKeyLookup()
   const providers = await Promise.all(
     searchProviderRegistry.getAllProviders().map(async (provider) => ({
       providerName: provider.metadata.providerName,
@@ -144,7 +148,6 @@ export async function listWebSearchProviders(userId: string): Promise<WebSearchP
     })),
   )
   logger.debug('Listed web search providers', {
-    userId,
     registered: providers.length,
     ready: providers.filter((p) => p.ready).length,
   })
@@ -162,7 +165,7 @@ export async function describeWebSearchBackends(userId: string): Promise<{
   active: string | null
   legacySerperEnv: boolean
 }> {
-  const providers = await listWebSearchProviders(userId)
+  const providers = await listWebSearchProviders()
   const resolved = await resolveSearchProvider({ userId })
   const first = resolved?.candidates[0]
   logger.debug('Described web search backends', {
@@ -225,14 +228,18 @@ async function resolveSearchProvider(scope: WebSearchScope): Promise<SearchResol
   }
 
   const selected = await readSelections(scope)
-  const keys = createKeyLookup(scope.userId)
+  const keys = createKeyLookup()
   const order: Array<{ provider: SearchProviderPlugin; source: SearchCandidateSource }> = []
   const seen = new Set<string>()
-  const levels: Array<[SearchCandidateSource, string | null]> = [
-    ['chat', selected.chat],
-    ['project', selected.project],
-    ['global', selected.global],
-  ]
+  // The levels' order is the chat-setting ladder's (`webSearchProvider`).
+  const levels = chatSettingCandidates('webSearchProvider', {
+    chat: { webSearchProviderName: selected.chat },
+    project: { webSearchProviderName: selected.project },
+    instance: { webSearch: { providerName: selected.global } },
+  }).map(({ value, source }): [SearchCandidateSource, string | null] => [
+    source === 'instance' ? 'global' : source === 'project' ? 'project' : 'chat',
+    value,
+  ])
   for (const [source, name] of levels) {
     if (!name || seen.has(name)) continue
     const provider = searchProviderRegistry.getProvider(name)
@@ -295,14 +302,14 @@ async function readSelections(scope: WebSearchScope): Promise<SearchResolution['
   let projectId = scope.projectId ?? null
   if (scope.chatId) {
     try {
-      const row = await getUserRepositories(scope.userId).chats.findById(scope.chatId)
+      const row = await getRepositories().chats.findById(scope.chatId)
       chat = row?.webSearchProviderName ?? null
       projectId = projectId ?? row?.projectId ?? null
     } catch (error) {
       logger.warn('Could not read the chat\'s web search provider; ignoring it', {
         userId: scope.userId,
         chatId: scope.chatId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }
@@ -310,43 +317,97 @@ async function readSelections(scope: WebSearchScope): Promise<SearchResolution['
   let project: string | null = null
   if (projectId) {
     try {
-      const row = await getUserRepositories(scope.userId).projects.findById(projectId)
-      project = row?.webSearchProviderName ?? null
+      const row = await getRepositories().projects.findById(projectId)
+      project = chatSettingCandidates('webSearchProvider', { project: row })[0]?.value ?? null
     } catch (error) {
       logger.warn('Could not read the project\'s web search provider; ignoring it', {
         userId: scope.userId,
         projectId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }
 
   let global: string | null = null
   try {
-    global = (await getWebSearchSettings()).providerName ?? null
+    const webSearch = await getWebSearchSettings()
+    global = chatSettingCandidates('webSearchProvider', { instance: { webSearch } })[0]?.value ?? null
   } catch (error) {
     logger.warn('Could not read the instance web search provider; ignoring it', {
       userId: scope.userId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
 
   return { chat, project, global }
 }
 
+/** Where a search provider's base URL came from. */
+type SearchBaseUrlSource = 'manifest' | 'plugin-config' | 'none'
+
+/**
+ * The base URL a search provider is called with (#579). No setting holds a
+ * search base URL, so it is the plugin's declared default: the manifest's
+ * `searchProviderConfig.baseUrlDefault` (found through the plugin that owns
+ * the provider, as the loader recorded it), else the `baseUrlDefault` in the
+ * plugin's own `config`. A default the plugin declares is its own endpoint,
+ * like a chat provider's, so it is not a `safeFetch` URL; it must still be an
+ * http(s) URL with no credentials in it, or nothing is passed. It goes
+ * through the same localhost rewrite as a search key check.
+ */
+function resolveSearchBaseUrl(provider: SearchProviderPlugin): { baseUrl: string | undefined; source: SearchBaseUrlSource } {
+  const providerName = provider.metadata.providerName
+  const owner = searchProviderRegistry.getOwningPluginName(providerName)
+  const manifestDefault = owner ? pluginRegistry.get(owner)?.manifest.searchProviderConfig?.baseUrlDefault : undefined
+  const declared: Array<[SearchBaseUrlSource, string | undefined]> = [
+    ['manifest', manifestDefault],
+    ['plugin-config', provider.config.baseUrlDefault],
+  ]
+  for (const [source, candidate] of declared) {
+    const raw = candidate?.trim()
+    if (!raw) continue
+    const refusal = searchBaseUrlProblem(raw)
+    if (refusal) {
+      logger.warn('A search provider\'s declared base URL is not usable; it is not passed on', {
+        provider: providerName,
+        owner,
+        source,
+        reason: refusal,
+      })
+      return { baseUrl: undefined, source: 'none' }
+    }
+    const baseUrl = rewriteLocalhostUrl(raw)
+    logger.debug('Search provider base URL resolved', { provider: providerName, owner, source, rewritten: baseUrl !== raw })
+    return { baseUrl, source }
+  }
+  logger.debug('Search provider declares no base URL', { provider: providerName, owner })
+  return { baseUrl: undefined, source: 'none' }
+}
+
+/** Why a declared search base URL cannot be used, or null when it can. */
+function searchBaseUrlProblem(raw: string): string | null {
+  let url: URL
+  try {
+    url = new URL(raw)
+  } catch {
+    return 'not a URL'
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return `scheme ${url.protocol} is not http or https`
+  if (url.username || url.password) return 'it carries credentials'
+  return null
+}
+
 /**
  * A lookup of the user's active API key for a search provider, reading the
  * stored keys at most once. A lookup that fails reads as no key.
  */
-function createKeyLookup(userId: string): (providerName: string) => Promise<string | null> {
+function createKeyLookup(): (providerName: string) => Promise<string | null> {
   let keysPromise: Promise<Array<{ provider: string; isActive: boolean; key_value: string }> | null> | null = null
   const load = async () => {
     try {
-      return await getUserRepositories(userId).connections.getAllApiKeys()
+      return await getRepositories().connections.getApiKeys()
     } catch (error) {
-      logger.error('Failed to retrieve API keys for search providers', {
-        userId,
-      }, error instanceof Error ? error : undefined)
+      logger.error('Failed to retrieve API keys for search providers', toError(error))
       return null
     }
   }
@@ -413,13 +474,14 @@ export async function executeWebSearchTool(
     const failures: Array<{ displayName: string; error: string }> = []
     for (const { provider, apiKey, source } of resolved.candidates) {
       const providerName = provider.metadata.providerName
+      const { baseUrl } = resolveSearchBaseUrl(provider)
       let failure: string
       try {
         // A search plugin's request carries no deadline of its own, and a
         // provider that accepts the connection and then says nothing would hold
         // the tool call, and the turn waiting on it, for minutes.
         const providerResult = await withTimeout(
-          provider.executeSearch(query, maxResults, apiKey, undefined),
+          provider.executeSearch(query, maxResults, apiKey, baseUrl),
           WEB_SEARCH_TIMEOUT_MS,
           `${providerName} did not answer the search within ${WEB_SEARCH_TIMEOUT_MS / 1000} seconds`,
         )
@@ -450,7 +512,7 @@ export async function executeWebSearchTool(
         }
         failure = providerResult.error ?? 'Search provider returned an error'
       } catch (error) {
-        failure = error instanceof Error ? error.message : String(error)
+        failure = getErrorMessage(error)
       }
 
       logger.warn('Web search provider failed; trying the next one', {
@@ -477,10 +539,10 @@ export async function executeWebSearchTool(
       query,
     }
   } catch (error) {
-    logger.error('Web search tool execution failed', { userId: context.userId }, error instanceof Error ? error : undefined)
+    logger.error('Web search tool execution failed', { userId: context.userId }, toError(error))
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Unknown error during web search',
+      error: getErrorMessage(error, 'Unknown error during web search'),
       totalFound: 0,
       query: typeof input === 'object' && input !== null && 'query' in input
         ? String((input as Record<string, unknown>).query)
@@ -625,7 +687,7 @@ export function formatWebSearchResults(results: WebSearchResult[], providerName?
     } catch (error) {
       logger.warn('Search provider formatResults failed, using built-in formatter', {
         provider: provider.metadata.providerName,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }

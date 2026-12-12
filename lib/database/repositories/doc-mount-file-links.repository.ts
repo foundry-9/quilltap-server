@@ -11,7 +11,7 @@
  * find* methods here return DocMountFileLinkWithContent for that reason.
  *
  * Cleanup: `removeLinkTx` / `removeLinksTx` are the one way a link and
- * everything hanging from it leave the index — chunks, a hard-link group of
+ * everything hanging from it leave the index — chunks, aliases, a hard-link group of
  * one, and the content row with its document/blob payload once no link is
  * left. All explicit: no foreign-key cascade is assumed. `deleteWithGC` runs
  * one in a transaction; the store cascade empties a store through
@@ -26,6 +26,7 @@ import type { Database as DatabaseType } from 'better-sqlite3';
 import { randomUUID } from 'crypto';
 import * as posixPath from 'path/posix';
 import { logger } from '@/lib/logger';
+import { getErrorMessage } from '@/lib/error-utils';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import {
   DocMountBrowserEntry,
@@ -102,7 +103,28 @@ function dropChunksForLinks(db: SyncDb, linkIds: string[]): number {
   try {
     return db.prepare(`DELETE FROM doc_mount_chunks WHERE linkId IN ${list.sql}`).run(...list.params).changes;
   } catch (err) {
-    if (!/no such table/i.test(err instanceof Error ? err.message : String(err))) throw err;
+    if (!/no such table/i.test(getErrorMessage(err))) throw err;
+    return 0;
+  }
+}
+
+/**
+ * Delete every alias (`doc_mount_link_aliases`) naming one of `linkIds`;
+ * returns how many went. An alias names a link a retired `files.id` was
+ * re-addressed to, and goes with that link, so an old prose URL naming the
+ * deleted file answers nothing rather than a stranger's link.
+ *
+ * Tolerates a mount index that has no alias table yet (it is made on first
+ * use, and a missing table holds no aliases). Anything else rolls the
+ * enclosing write back.
+ */
+function dropAliasesForLinks(db: SyncDb, linkIds: string[]): number {
+  if (linkIds.length === 0) return 0;
+  const list = sqlInList(linkIds);
+  try {
+    return db.prepare(`DELETE FROM doc_mount_link_aliases WHERE linkId IN ${list.sql}`).run(...list.params).changes;
+  } catch (err) {
+    if (!/no such table/i.test(getErrorMessage(err))) throw err;
     return 0;
   }
 }
@@ -200,6 +222,7 @@ function removeLinksWithCounts(
   // Chunks first, explicitly: tables the schema translator built carry no
   // foreign keys, so nothing cascades (#189).
   counts.chunks = dropChunksForLinks(db, rows.map(r => r.id));
+  const aliases = dropAliasesForLinks(db, rows.map(r => r.id));
   const deleteLink = db.prepare('DELETE FROM doc_mount_file_links WHERE id = ?');
   for (const row of rows) counts.links += deleteLink.run(row.id).changes;
 
@@ -228,13 +251,14 @@ function removeLinksWithCounts(
     mountPointId: r.mountPointId,
     fileCollected: collected.has(r.fileId) && !rows.slice(i + 1).some(later => later.fileId === r.fileId),
   }));
-  logger.debug('Removed doc-mount links', { ...counts, mountPointIds: Array.from(new Set(rows.map(r => r.mountPointId))) });
+  logger.debug('Removed doc-mount links', { ...counts, aliases, mountPointIds: Array.from(new Set(rows.map(r => r.mountPointId))) });
   return { removed, counts };
 }
 
 /**
  * Remove one link and everything that hangs from it: the one way a file
- * leaves a store. Deletes the link's chunks, the link, dissolves a hard-link
+ * leaves a store. Deletes the link's chunks, its aliases
+ * (`doc_mount_link_aliases`), the link, dissolves a hard-link
  * group left with one member, and collects the content row with its
  * document/blob payload when no link is left (`gcOrphanedFileRow`).
  *
@@ -926,6 +950,25 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       async () => this.queryJoined('WHERE l.fileId = ?', [fileId]),
       'Error finding file links by file ID',
       { fileId },
+      []
+    );
+  }
+
+  /**
+   * Every link in one store whose content has one of these SHA-256 hashes.
+   * The 4.17 reference settle asks it before filing a loose file, so bytes a
+   * store already holds are aliased rather than written twice.
+   */
+  async findInStoreBySha256(mountPointId: string, sha256s: readonly string[]): Promise<DocMountFileLinkWithContent[]> {
+    const hashes = Array.from(new Set(sha256s.filter(Boolean)));
+    if (hashes.length === 0) return [];
+    return this.safeQuery(
+      async () => {
+        const list = sqlInList(hashes);
+        return this.queryJoined(`WHERE l.mountPointId = ? AND f.sha256 IN ${list.sql}`, [mountPointId, ...list.params]);
+      },
+      'Error finding a store\'s links by content hash',
+      { mountPointId, hashes: hashes.length },
       []
     );
   }

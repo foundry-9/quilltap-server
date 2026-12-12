@@ -7,14 +7,16 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { exists, enrichWithDefaultImage, getFilePath } from '@/lib/api/middleware';
+import { exists, enrichWithDefaultImage } from '@/lib/api/middleware';
+import { resolveStoredFileImage } from '@/lib/files/stored-file-ref';
 import { readPagination } from '@/lib/api/query-params';
 import { logger } from '@/lib/logger';
 import { notFound, serverError, successResponse } from '@/lib/api/responses';
-import { addChatSchema, removeChatSchema } from '../schemas';
+import { addChatSchema, removeChatSchema } from '@/lib/api/contract/schemas/projects';
 import type { RequestContext } from '@/lib/api/middleware';
 import { byChatActivityDesc } from '@/lib/chat/chat-activity';
-import { getConciergeProvenance, getConciergeReason, getConciergeState } from '@/lib/services/dangerous-content/chat-override';
+import { getConciergeProvenance, getConciergeReason, getConciergeState } from '@/lib/concierge/chat-override';
+import { toError } from '@/lib/error-utils';
 
 /**
  * List chats associated with project (paginated)
@@ -22,7 +24,7 @@ import { getConciergeProvenance, getConciergeReason, getConciergeState } from '@
 export async function handleListChats(
   req: NextRequest,
   projectId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   try {
     const project = await repos.projects.findById(projectId);
@@ -82,11 +84,13 @@ export async function handleListChats(
         // Get story background if available
         let storyBackground = null;
         if (chat.storyBackgroundImageId) {
-          const bgFile = await repos.files.findById(chat.storyBackgroundImageId);
-          if (bgFile) {
+          // A link, a `files.id` through its link, or a legacy row no store
+          // holds (served from the row until Phase 4 files it).
+          const bg = await resolveStoredFileImage(chat.storyBackgroundImageId, repos);
+          if (bg) {
             storyBackground = {
-              id: bgFile.id,
-              filepath: getFilePath(bgFile),
+              id: chat.storyBackgroundImageId,
+              filepath: bg.fileUrl,
             };
           }
         }
@@ -119,7 +123,7 @@ export async function handleListChats(
       },
     });
   } catch (error) {
-    logger.error('[Projects v1] Error listing project chats', { projectId }, error instanceof Error ? error : undefined);
+    logger.error('[Projects v1] Error listing project chats', { projectId }, toError(error));
     return serverError('Failed to list chats');
   }
 }
@@ -130,7 +134,7 @@ export async function handleListChats(
 export async function handleAddChat(
   req: NextRequest,
   projectId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   const project = await repos.projects.findById(projectId);
   if (!exists(project)) {
@@ -160,7 +164,7 @@ export async function handleAddChat(
 export async function handleRemoveChat(
   req: NextRequest,
   projectId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   const project = await repos.projects.findById(projectId);
   if (!exists(project)) {

@@ -10,7 +10,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import React from 'react'
 import { DraftResourcesContext, ValueControl, type ControlProps } from '@/components/theme-editor/controls'
-import { draftResources } from '@/components/theme-editor/model'
+import { draftResources } from '@/lib/themes/editor-model'
 import { formatShadow, parseShadow } from '@/lib/themes/engine/client'
 
 function show(props: Partial<ControlProps> & Pick<ControlProps, 'type' | 'value'>, resources = draftResources(null, [])) {

@@ -40,6 +40,7 @@ import type { TurnState } from './types';
 import { pickWeightedRandom } from './weighted-random';
 import { getPresentCharacterSeats } from './utils';
 import { turnManagerLogger as logger } from './logger';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * The chat identity {@link resolveCycleOrder} needs. The *current* rotation
@@ -233,7 +234,7 @@ async function persist(
     logger.warn('[Turn Manager] Failed to persist cycle order', {
       chatId: chat.id,
       how,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 }

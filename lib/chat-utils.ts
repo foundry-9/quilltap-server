@@ -7,13 +7,15 @@
  * keeps its static guarantees.
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { showConfirmation } from '@/lib/alert'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { apiFetch, apiErrorMessage } from '@/lib/query/fetcher'
 import { notifyQueueChange } from '@/components/layout/queue-status-badges'
 import type { ChatCardData } from '@/components/chat/ChatCard'
-import type { ConciergeProvenance, ConciergeState } from '@/lib/services/dangerous-content/chat-override'
+import type { ConciergeProvenance, ConciergeState } from '@/lib/concierge/chat-override'
 import type { ConciergeModeReason } from '@/lib/schemas/chat.types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 // ----------------------------------------------------------------------------
 // Salon list — chats with full participant + project metadata
@@ -28,13 +30,17 @@ interface SalonChatParticipantShape {
   character?: {
     id: string
     name: string
-    avatarUrl?: string
-    defaultImageId?: string
-    defaultImage?: { id: string; filepath: string; url?: string }
+    avatarUrl?: string | null
+    defaultImageId?: string | null
+    defaultImage?: { id: string; filepath: string; url?: string | null } | null
     tags?: string[]
-  }
+  } | null
 }
 
+/**
+ * What the card transform reads from a Salon list row. The rows themselves are
+ * `ChatListRow` (`lib/api/contract/responses/chats.ts`), which satisfies this.
+ */
 export interface SalonChatShape {
   id: string
   title: string
@@ -122,7 +128,7 @@ function getCharacterChatPreview(messages: CharacterChatMessageShape[]): string 
   const lastMessage = messages[messages.length - 1]
   if (!lastMessage) return null
   const content = lastMessage.content.replace(/\n/g, ' ').trim()
-  return content.length > 100 ? content.slice(0, 100) + '...' : content
+  return truncateText(content, 100, { ellipsis: '...' })
 }
 
 export function transformCharacterChatToCardData(chat: CharacterChatShape): ChatCardData {
@@ -161,14 +167,18 @@ export function transformCharacterChatToCardData(chat: CharacterChatShape): Chat
  * refresh (query invalidation, local state update, etc.).
  */
 export async function confirmAndDeleteChat(chatId: string): Promise<boolean> {
-  const confirmed = await showConfirmation('Are you sure you want to delete this chat?')
+  const confirmed = await showConfirmation({
+    body: 'Consign this chat to oblivion? Every message in it goes, and it cannot be undone.',
+    confirmLabel: 'Delete chat',
+    tone: 'danger',
+  })
   if (!confirmed) return false
   try {
     const res = await fetch(`/api/v1/chats/${chatId}`, { method: 'DELETE' })
     if (!res.ok) throw new Error('Failed to delete chat')
     return true
   } catch (err) {
-    showErrorToast(err instanceof Error ? err.message : 'Failed to delete chat')
+    showErrorToast(getErrorMessage(err, 'Failed to delete chat'))
     return false
   }
 }
@@ -190,7 +200,11 @@ export const REEXTRACT_MEMORIES_CONFIRMATION =
  * own. Returns whether the rebuild was queued.
  */
 export async function confirmAndReextractChatMemories(chatId: string): Promise<boolean> {
-  const confirmed = await showConfirmation(REEXTRACT_MEMORIES_CONFIRMATION)
+  const confirmed = await showConfirmation({
+    body: REEXTRACT_MEMORIES_CONFIRMATION,
+    confirmLabel: 'Rebuild memories',
+    tone: 'danger',
+  })
   if (!confirmed) return false
   try {
     const data = await apiFetch<{ turnCount: number }>(

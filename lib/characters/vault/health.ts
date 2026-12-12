@@ -27,6 +27,7 @@ import {
 } from './layout';
 import { CharacterVaultMetadataSchema, CharacterVaultPhysicalPromptsSchema } from './file-schemas';
 import { ensureCharacterMetadataFile, ensureCharacterPropertiesFile } from './scaffold';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export interface VaultFileHealth {
   path: string;
@@ -76,7 +77,7 @@ function parseError(path: string, raw: string, ctx: { characterId: string; mount
     // Markdown is text; any content reads.
     return null;
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = getErrorMessage(error);
     // The strict parser's error leads with who and where; the report wants why.
     return message.replace(/^Character \S+ has no usable vault \([^)]*\): /, '');
   }

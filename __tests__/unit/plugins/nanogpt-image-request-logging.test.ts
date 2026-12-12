@@ -15,7 +15,7 @@
  */
 
 import { NanoGPTImageProvider } from '@/plugins/dist/qtap-plugin-nanogpt/image-provider';
-import * as pluginUtils from '@quilltap/plugin-utils';
+import * as pluginRuntime from '@quilltap/plugin-sdk/runtime';
 
 // Mock OpenAI (NanoGPT's images route is OpenAI-shaped).
 jest.mock('openai', () => {
@@ -30,8 +30,8 @@ jest.mock('openai', () => {
 
 // Intercept the plugin logger. `createPluginLogger` runs at module load, so the
 // recorder has to be installed by the mock factory rather than injected after.
-jest.mock('@quilltap/plugin-utils', () => {
-  const actual = jest.requireActual('@quilltap/plugin-utils');
+jest.mock('@quilltap/plugin-sdk/runtime', () => {
+  const actual = jest.requireActual('@quilltap/plugin-sdk/runtime');
   const records: { level: string; message: string; context: Record<string, unknown> }[] = [];
   const record = (level: string) => (message: string, context: Record<string, unknown> = {}) => {
     records.push({ level, message, context });
@@ -56,7 +56,7 @@ import OpenAI from 'openai';
 type LogRecord = { level: string; message: string; context: Record<string, unknown> };
 
 function logRecords(): LogRecord[] {
-  return (pluginUtils as unknown as { __records: LogRecord[] }).__records;
+  return (pluginRuntime as unknown as { __records: LogRecord[] }).__records;
 }
 
 function generateMock(): jest.Mock {

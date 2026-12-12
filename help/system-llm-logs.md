@@ -81,9 +81,11 @@ A character's own page also has an **LLM Logs** section in its history area that
 Open **Settings**, choose **Data & Maintenance**, and open the **LLM Logging** card. The heading inside the card reads **LLM Request Logging**.
 
 - **Enable Logging**. On by default. When it is off, nothing new is recorded and the Inspector button disappears.
-- **Log Retention**. 30 days by default, and greyed out while logging is off. Logs older than this are deleted automatically. Enter 0 to keep logs forever, or any number up to 365 (higher numbers are set to 365). The value is saved when you leave the field or press Enter. An empty or non-numeric entry is ignored and the old value returns.
+- **Keep LLM logs for**. 30 days by default, and greyed out while logging is off. LLM logs older than this are deleted automatically. Enter 0 to keep them forever, or any number up to 365 (higher numbers are set to 365). The value is saved when you leave the field or press Enter. An empty or non-numeric entry is ignored and the old value returns.
 
-The automatic cleanup of LLM logs runs only while logging is on and retention is above 0. The same cleanup also removes old lines from [the Log](the-log.md), the characters' shared book, using the same number of days. That part runs even when LLM logging is off, as long as retention is above 0.
+The automatic cleanup of LLM logs runs only while logging is on and **Keep LLM logs for** is above 0.
+
+This setting does not apply to [the Log](the-log.md), the characters' shared book, even though it is kept in the same database file. The Log has its own setting, **Keep Log lines for** on **The Log** card in the **Context & Memory** group, and keeps every line by default.
 
 Logs are stored on your own computer in a separate database file, `quilltap-llm-logs.db`, so heavy logging cannot damage your main data. They are included in backups.
 
@@ -121,7 +123,7 @@ Cache read tokens are normally billed at a lower rate than ordinary prompt token
 
 **A message has no "View LLM request/response logs" button.** No log is attached to it. It may be older than your retention period, or logging was off at the time.
 
-**Older logs are gone.** The retention period deleted them. Raise **Log Retention** or set it to 0.
+**Older logs are gone.** The retention period deleted them. Raise **Keep LLM logs for** or set it to 0.
 
 **Do logs contain my private conversations?** Yes. They hold your prompts and the model's replies. They stay on your computer and in your backups. Before sharing a log or a backup with anyone, check what is in it.
 

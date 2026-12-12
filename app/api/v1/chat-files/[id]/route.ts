@@ -4,21 +4,42 @@
  * POST /api/v1/chat-files/:id?action=tag - Tag a chat file with CHARACTER
  * DELETE /api/v1/chat-files/:id - Delete a chat file
  *
- * Uses the repository pattern for metadata and S3 for file storage.
+ * Metadata goes through the repositories; the bytes live in the document
+ * stores, through the file-storage manager.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
 import { withActionDispatch } from '@/lib/api/middleware/actions';
 import { logger } from '@/lib/logger';
-import { z } from 'zod';
-import { notFound, badRequest, serverError, unauthorized, validationError, successResponse } from '@/lib/api/responses';
+import { notFound, badRequest, serverError, validationError, successResponse } from '@/lib/api/responses';
+import type { ChatFileDeletedResponse } from '@/lib/api/contract/responses/chat-files';
 import { fileStorageManager } from '@/lib/file-storage/manager';
+import { API } from '@/lib/api/contract';
+import { tagSchema } from '@/lib/api/contract/schemas/chat-files';
+import { getErrorMessage, toError } from '@/lib/error-utils';
+import { findFileRowForId } from '@/lib/files/stored-file-ref';
 
-const tagSchema = z.object({
-  tagType: z.literal('CHARACTER'),
-  tagId: z.string(),
-});
+/**
+ * The chat a file belongs to: the first `linkedTo` entry that resolves to a
+ * chat. `linkedTo` holds message ids as well as chat ids, in no promised
+ * order, so no entry can be taken for the chat by its shape (#524).
+ */
+async function findLinkedChat(
+  repos: RequestContext['repos'],
+  linkedTo: readonly string[],
+  fileId: string
+) {
+  for (const linkId of linkedTo) {
+    const chat = await repos.chats.findById(linkId);
+    if (chat) {
+      logger.debug('[chat-files v1] Resolved the file\'s chat', { fileId, chatId: chat.id, links: linkedTo.length });
+      return chat;
+    }
+  }
+  logger.debug('[chat-files v1] No linkedTo entry is a chat', { fileId, links: linkedTo.length });
+  return null;
+}
 
 /**
  * Handle POST ?action=tag
@@ -30,7 +51,7 @@ async function handleTag(
   params: { id: string }
 ): Promise<NextResponse> {
   const { id } = params;
-  const { user, repos } = ctx;
+  const { repos } = ctx;
 
   const body = await request.json();
   const parseResult = tagSchema.safeParse(body);
@@ -41,23 +62,20 @@ async function handleTag(
 
   const { tagType, tagId } = parseResult.data;
 
-  // Get the file from the repository
-  const fileEntry = await repos.files.findById(id);
+  // The row describing the file: by its own id, by the link id a chat
+  // attachment holds from 4.17, or through that link's alias (a row written
+  // before then; #599).
+  const fileEntry = await findFileRowForId(id, repos);
+  logger.debug('POST /api/v1/chat-files/[id]?action=tag - resolved the file row', { id, fileId: fileEntry?.id ?? null });
 
   if (!fileEntry) {
     return notFound('File');
   }
 
-  // Verify the file is linked to a chat
-  const chatId = fileEntry.linkedTo.find((linkId: string) => linkId.startsWith('chat-') || linkId.length === 36);
-  if (!chatId) {
-    return badRequest('File is not associated with a chat');
-  }
-
-  // Verify chat belongs to user
-  const chat = await repos.chats.findById(chatId);
+  // The file must belong to a chat that still exists
+  const chat = await findLinkedChat(repos, fileEntry.linkedTo, id);
   if (!chat) {
-    return unauthorized();
+    return notFound('Chat');
   }
 
   // Verify the tagged entity exists and belongs to user
@@ -80,7 +98,7 @@ async function handleTag(
   }
 
   // Add the tag to the file using repository
-  const updatedFileEntry = await repos.files.addTag(id, tagId);
+  await repos.files.addTag(fileEntry.id, tagId);
 
   return NextResponse.json({
     data: {
@@ -97,6 +115,7 @@ async function handleTag(
  */
 export const POST = createContextParamsHandler<{ id: string }>(
   withActionDispatch(
+    API['/api/v1/chat-files/[id]'].POST,
     {
       tag: handleTag,
     },
@@ -111,28 +130,25 @@ export const POST = createContextParamsHandler<{ id: string }>(
  */
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string }>(
-  withActionDispatch<{ id: string }>({}, async (request: NextRequest, ctx, params) => {
+  async (request: NextRequest, ctx, params) => {
     const { id } = params;
-    const { user, repos } = ctx;
+    const { repos } = ctx;
 
     try {
-      // Get the file from repository
-      const fileEntry = await repos.files.findById(id);
+      // The row describing the file: by its own id, by the link id a chat
+      // attachment holds from 4.17, or through that link's alias (a row
+      // written before then; #599).
+      const fileEntry = await findFileRowForId(id, repos);
 
       if (!fileEntry) {
         return notFound('File');
       }
+      logger.debug('DELETE /api/v1/chat-files/[id] - resolved the file row', { id, fileId: fileEntry.id });
 
-      // Verify the file is linked to a chat
-      const chatId = fileEntry.linkedTo.find((linkId: string) => linkId.startsWith('chat-') || linkId.length === 36);
-      if (!chatId) {
-        return badRequest('File is not associated with a chat');
-      }
-
-      // Verify chat belongs to user
-      const chat = await repos.chats.findById(chatId);
+      // The file must belong to a chat that still exists
+      const chat = await findLinkedChat(repos, fileEntry.linkedTo, id);
       if (!chat) {
-        return unauthorized();
+        return notFound('Chat');
       }
 
       // Delete from storage if file has storageKey
@@ -143,27 +159,27 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
           logger.warn('DELETE /api/v1/chat-files/[id] - Failed to delete from storage', {
             fileId: id,
             storageKey: fileEntry.storageKey,
-            error: storageError instanceof Error ? storageError.message : 'Unknown error',
+            error: getErrorMessage(storageError),
           });
           // Continue with metadata deletion even if storage deletion fails
         }
       }
 
       // Delete the file metadata from repository
-      const deleted = await repos.files.delete(id);
+      const deleted = await repos.files.delete(fileEntry.id);
 
       if (!deleted) {
         return notFound('File');
       }
 
-      return successResponse({ success: true });
+      return successResponse<ChatFileDeletedResponse>({ success: true });
     } catch (error) {
       logger.error(
         'Error deleting file',
         { context: 'DELETE /api/v1/chat-files/[id]' },
-        error instanceof Error ? error : undefined
+        toError(error)
       );
       return serverError('Failed to delete file');
     }
-  })
+  }
 );

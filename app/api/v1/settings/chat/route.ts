@@ -11,9 +11,9 @@ import { createContextHandler, type RequestContext } from '@/lib/api/middleware'
 import { z } from 'zod'
 import { successResponse, serverError, badRequest } from '@/lib/api/responses'
 import { logger } from '@/lib/logger'
-import { ChatSettingsSchema } from '@/lib/schemas/settings.types'
 import { patchSchemaOf } from '@/lib/schemas/patch-schema'
-import { defaultChatSettings } from '@/lib/database/repositories/chat-settings.repository'
+import { InstanceSettingsSchema, getInstanceSettings, updateInstanceSettings } from '@/lib/instance-settings'
+import { toError } from '@/lib/error-utils'
 
 /**
  * The keys a PUT may no longer carry: `dangerousContentSettings`,
@@ -34,27 +34,22 @@ function findRetiredConciergeKeys(body: unknown): string[] {
 }
 
 /**
- * The write-side shape of a PUT: every operator-settable key of
- * `ChatSettingsSchema`, each optional and none defaulted (`patchSchemaOf`, bug
+ * The write-side shape of a PUT: every operator-settable field of
+ * `InstanceSettingsSchema`, each optional and none defaulted (`patchSchemaOf`, bug
  * 244), and **strict** — an unknown key is a 400 rather than silently dropped:
  * a field the client thinks it saved but the route never wrote (Core whisper's
  * toggles, for one) reads back unchanged and looks like a UI that won't take
  * the click.
  *
- * The repository replaces each top-level key wholesale and the clients send
+ * The writer replaces each top-level key wholesale and the clients send
  * whole nested objects, so a nested object validates against its full
  * sub-schema (its own field defaults fill what a client left out — the same
- * values a read would have filled in). Server-owned and non-operator columns
- * (`id`, `userId`, timestamps, `defaultTimestampConfig`) are not writable
- * here. `timezone` is the instance default time zone: an IANA name this
+ * values a read would have filled in). `defaultTimestampConfig` is not
+ * writable here. `timezone` is the instance default time zone: an IANA name this
  * runtime accepts, or `null` to clear it.
  */
 export const ChatSettingsPutSchema = patchSchemaOf(
-  ChatSettingsSchema.omit({
-    id: true,
-    userId: true,
-    createdAt: true,
-    updatedAt: true,
+  InstanceSettingsSchema.omit({
     defaultTimestampConfig: true,
   }).extend({
     timezone: z
@@ -73,48 +68,42 @@ export type ChatSettingsPut = z.infer<typeof ChatSettingsPutSchema>
  * Write a validated patch. The only check the schema cannot make is that a
  * named roleplay template exists.
  */
-async function updateChatSettings(userId: string, repos: RequestContext['repos'], patch: ChatSettingsPut) {
+async function updateChatSettings(repos: RequestContext['repos'], patch: ChatSettingsPut) {
   if (patch.defaultRoleplayTemplateId) {
     const template = await repos.roleplayTemplates.findById(patch.defaultRoleplayTemplateId)
     if (!template) {
       logger.warn('[Settings v1] Rejected an unknown default roleplay template', {
-        userId,
         templateId: patch.defaultRoleplayTemplateId,
       })
       return badRequest('Invalid roleplay template ID')
     }
   }
 
-  logger.debug('[Settings v1] Updating chat settings', { userId, keys: Object.keys(patch) })
+  logger.debug('[Settings v1] Updating chat settings', { keys: Object.keys(patch) })
   if (patch.conciergeSettings) {
     logger.debug('[Settings v1] Updating Concierge settings', {
-      userId,
       enabled: patch.conciergeSettings.enabled,
       preScreen: patch.conciergeSettings.preScreen.enabled,
       summaryClassification: patch.conciergeSettings.preScreen.summaryClassification,
     })
   }
 
-  return successResponse(await repos.chatSettings.updateForUser(userId, patch))
+  return successResponse(await updateInstanceSettings(patch))
 }
 
 /**
  * GET /api/v1/settings/chat
- * Get chat settings for the authenticated user. A user who has never saved
- * any gets the defaults — answered, not written: the row is created by the
- * first PUT (`updateForUser`), so a read never writes.
+ * The instance's chat settings: every field, with the defaults where nothing
+ * has been saved yet (answered, not written; a read never writes). The row's
+ * identity fields (`id`, `userId`, timestamps) are not part of the answer.
  */
-export const GET = createContextHandler(async (req: NextRequest, { user, repos }: RequestContext) => {
+export const GET = createContextHandler(async (req: NextRequest) => {
   try {
-    const chatSettings = await repos.chatSettings.findByUserId(user.id)
-    if (chatSettings) {
-      return successResponse(chatSettings)
-    }
-
-    logger.debug('[Settings v1] No chat settings saved yet; answering defaults', { userId: user.id })
-    return successResponse(defaultChatSettings(user.id))
+    const chatSettings = await getInstanceSettings()
+    logger.debug('[Settings v1] Answering chat settings')
+    return successResponse(chatSettings)
   } catch (error) {
-    logger.error('[Settings v1] Error fetching chat settings', { userId: user.id }, error instanceof Error ? error : undefined)
+    logger.error('[Settings v1] Error fetching chat settings', toError(error))
     return serverError('Failed to fetch chat settings')
   }
 })
@@ -123,14 +112,14 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
  * PUT /api/v1/settings/chat
  * Update chat settings for the authenticated user
  */
-export const PUT = createContextHandler(async (req: NextRequest, { user, repos }: RequestContext) => {
+export const PUT = createContextHandler(async (req: NextRequest, { repos }: RequestContext) => {
   const body = await req.json()
 
   // Settings the Concierge's own object replaced (phase 4). A stale client
   // must fail loudly rather than write a column nothing reads any more.
   const retired = findRetiredConciergeKeys(body)
   if (retired.length > 0) {
-    logger.warn('[Settings v1] Rejected a PUT carrying retired Concierge settings', { userId: user.id, retired })
+    logger.warn('[Settings v1] Rejected a PUT carrying retired Concierge settings', { retired })
     return badRequest(
       `Invalid settings: ${retired.join(', ')} ${retired.length === 1 ? 'was' : 'were'} replaced by conciergeSettings`,
     )
@@ -139,5 +128,5 @@ export const PUT = createContextHandler(async (req: NextRequest, { user, repos }
   // A malformed body throws a ZodError, which the middleware answers with a
   // 400 and the issues (#166). Anything else is a real 500.
   const patch = ChatSettingsPutSchema.parse(body)
-  return updateChatSettings(user.id, repos, patch)
+  return updateChatSettings(repos, patch)
 })

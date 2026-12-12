@@ -5,30 +5,52 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useAsyncOperation } from '@/hooks/useAsyncOperation'
 import { apiErrorMessage } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
-import { useApiKeysQuery, useImageProfilesQuery, type ApiKeyRow, type ImageProfileRow } from '@/lib/hooks/use-profiles'
+import { useImageProfilesQuery, useProvidersQuery, type ImageProfileRow } from '@/lib/hooks/use-profiles'
+import { isProfileUsable, type ProviderKeyFacts } from '@/lib/profiles/usability'
+import { findProvider } from '@/components/providers/find-provider'
 import { useAutoAssociate } from '@/hooks/useAutoAssociate'
-import { useModalState } from '@/hooks/useModalState'
 import { fetchJson } from '@/lib/fetch-helpers'
-import { ProviderBadge } from '@/components/image-profiles/ProviderIcon'
-import { ImageProfileModal } from '@/components/image-profiles/ImageProfileModal'
+import { ProviderBadge } from '@/components/providers/ProviderIcon'
+import { ProfileEditorHost, useProfileEditor } from '@/components/profiles/ProfileEditorHost'
 import { SectionHeader } from '@/components/ui/SectionHeader'
 import { LoadingState } from '@/components/ui/LoadingState'
 import { ErrorAlert } from '@/components/ui/ErrorAlert'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { MissingApiKeyBadge } from '@/components/ui/MissingApiKeyBadge'
 import { SettingsCard, SettingsCardBadge, SettingsCardMetadata } from '@/components/ui/SettingsCard'
+import { compareTitles } from '@/lib/utils/title-sort'
 
-type ApiKey = ApiKeyRow
 type ImageProfile = ImageProfileRow
 
-const EMPTY_PROFILES: ImageProfile[] = []
-const EMPTY_KEYS: ApiKey[] = []
+/** A provider as `GET /api/v1/providers` lists it, as far as the key question reads one. */
+interface ProviderKeyRow extends ProviderKeyFacts {
+  name: string
+  legacyNames?: string[]
+}
 
+const EMPTY_PROFILES: ImageProfile[] = []
+const EMPTY_PROVIDERS: ProviderKeyRow[] = []
+
+/**
+ * The Image Profiles card ("By kind"). A profile opens in the shared profile
+ * editor (`useProfileEditor()`).
+ */
 export default function ImageProfilesTab() {
+  return (
+    <ProfileEditorHost>
+      <ImageProfilesList />
+    </ProfileEditorHost>
+  )
+}
+
+function ImageProfilesList() {
+  const editor = useProfileEditor()
   const queryClient = useQueryClient()
   // Shared lists: a profile created or deleted here shows in every picker.
   const profilesQuery = useImageProfilesQuery<ImageProfile>({ refetchOnMount: 'always' })
-  const { data: apiKeys = EMPTY_KEYS } = useApiKeysQuery<ApiKey>()
+  // Provider facts for the missing-key warning: a profile whose provider
+  // needs no key is not missing one. Until they load, every provider needs one.
+  const { data: providers = EMPTY_PROVIDERS } = useProvidersQuery<ProviderKeyRow>()
   const profiles = profilesQuery.data ?? EMPTY_PROFILES
   const loadingProfiles = profilesQuery.isPending
   const profilesError = profilesQuery.error ? apiErrorMessage(profilesQuery.error, 'Failed to load profiles') : null
@@ -49,13 +71,8 @@ export default function ImageProfilesTab() {
 
   const refreshProfiles = () => queryClient.invalidateQueries({ queryKey: queryKeys.imageProfiles.all })
 
-  const {
-    isOpen: isModalOpen,
-    payload: editingProfile,
-    openModal: handleOpenModal,
-    closeModal: handleCloseModal,
-    handleSuccess: handleModalSuccess,
-  } = useModalState<ImageProfile>(() => refreshProfiles())
+  const handleOpenModal = (profile?: ImageProfile) =>
+    profile ? editor.openEdit('image', profile) : editor.openNew('image')
 
   const handleDelete = async (id: string) => {
     const result = await executeDelete(async () => {
@@ -113,7 +130,7 @@ export default function ImageProfilesTab() {
             }}
           />
         ) : (
-          profiles.slice().sort((a, b) => a.name.localeCompare(b.name)).map(profile => {
+          profiles.slice().sort((a, b) => compareTitles(a.name, b.name)).map(profile => {
             // Build badges array
             const badges: SettingsCardBadge[] = []
             if (profile.isDefault) {
@@ -145,13 +162,16 @@ export default function ImageProfilesTab() {
                   onConfirmChange: (confirming) => setDeleteConfirming(confirming ? profile.id : null),
                   onConfirm: () => handleDelete(profile.id),
                   message: 'Delete this profile?',
+                  confirmLabel: 'Delete profile',
                   isDeleting: deletingProfile,
                 }}
               >
                 {/* Provider badge and missing API key warning */}
                 <div className="flex items-center gap-2 mt-1 mb-2">
                   <ProviderBadge provider={profile.provider} />
-                  {!profile.apiKey && <MissingApiKeyBadge />}
+                  {!isProfileUsable({ apiKeyId: profile.apiKey?.id ?? null }, findProvider(providers, profile.provider)) && (
+                    <MissingApiKeyBadge />
+                  )}
                 </div>
 
                 {/* Parameters Display */}
@@ -176,15 +196,6 @@ export default function ImageProfilesTab() {
         )}
       </div>
 
-      {/* Image Profile Modal - key ensures remount when switching profiles */}
-      <ImageProfileModal
-        key={editingProfile?.id || 'new'}
-        isOpen={isModalOpen}
-        onClose={handleCloseModal}
-        onSuccess={handleModalSuccess}
-        profile={editingProfile || undefined}
-        apiKeys={apiKeys}
-      />
     </div>
   )
 }

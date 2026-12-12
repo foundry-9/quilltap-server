@@ -23,7 +23,7 @@
 
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { BaseModal } from '@/components/ui/BaseModal'
-import { showAlert, showConfirmation } from '@/lib/alert'
+import { showAlert, showConfirmation, type ConfirmFn } from '@/lib/alert'
 import {
   GENERAL_CONTAINER,
   GENERAL_WARDROBE_NAME,
@@ -133,7 +133,7 @@ export interface ItemControlState {
   containerLabel: string
   /** True while a confirmation or alert is up (the dialog must not close). */
   confirming: boolean
-  requestConfirmation: (message: string) => Promise<boolean>
+  requestConfirmation: ConfirmFn
   requestAlert: (message: string, buttons?: string[]) => Promise<string | undefined>
 }
 
@@ -161,10 +161,10 @@ export function useItemControlState(kind: ItemControlKind, initial: ItemContaine
   // document.body (outside the modal), so a click on its buttons would
   // otherwise read as a click outside the dialog and close it.
   const [confirming, setConfirming] = useState(false)
-  const requestConfirmation = useCallback(async (message: string): Promise<boolean> => {
+  const requestConfirmation = useCallback<ConfirmFn>(async (options) => {
     setConfirming(true)
     try {
-      return await showConfirmation(message)
+      return await showConfirmation(options)
     } finally {
       setConfirming(false)
     }

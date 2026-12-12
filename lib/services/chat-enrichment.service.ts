@@ -12,24 +12,33 @@ import type {
   ChatParticipantBase,
   ChatMetadata,
   Character,
-  FileEntry,
   Project,
 } from '@/lib/schemas/types'
-import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
-import { getFilePath } from '@/lib/api/middleware/file-path'
 import {
-  resolveCharacterAvatar,
-  buildMountFileUrl,
-  buildLegacyFileUrl,
-} from '@/lib/photos/resolve-character-avatar'
+  resolveStoredFileImage,
+  resolveStoredFileImages,
+  type StoredFileImage,
+} from '@/lib/files/stored-file-ref'
 import { logger } from '@/lib/logger'
 import { byChatActivityDesc } from '@/lib/chat/chat-activity'
-import { getConciergeProvenance, getConciergeReason, getConciergeState } from '@/lib/services/dangerous-content/chat-override'
-import type { ConciergeProvenance, ConciergeState } from '@/lib/services/dangerous-content/chat-override'
-import type { ConciergeModeReason } from '@/lib/schemas/chat.types'
-import { deriveScriptoriumStatus, type ScriptoriumStatus } from '@/lib/scriptorium/status'
-import { diagramStyleOrDefault, type DiagramStyle } from '@/lib/markdown/diagrams'
+import type {
+  EnrichedCharacterDetail,
+  EnrichedCharacterSystemPrompt,
+  EnrichedImage,
+  EnrichedCharacterSummary,
+  EnrichedChatSummary,
+  EnrichedConnectionProfile,
+  EnrichedImageProfile,
+  EnrichedParticipantDetail,
+  EnrichedParticipantSummary,
+  EnrichedProject,
+  EnrichedStoryBackground,
+  EnrichedTag,
+} from '@/lib/api/contract/responses/chats'
+import { getConciergeProvenance, getConciergeReason, getConciergeState } from '@/lib/concierge/chat-override'
+import { deriveScriptoriumStatus } from '@/lib/scriptorium/status'
+import { diagramStyleOrDefault } from '@/lib/markdown/diagrams'
 
 type Repos = RepositoryContainer
 
@@ -43,14 +52,12 @@ type Repos = RepositoryContainer
  */
 export interface ChatListPreloaded {
   characters: Map<string, Character>
-  files: Map<string, FileEntry>
   /**
-   * Vault link ids resolved up front for character avatars and story
-   * backgrounds. Post-Phase-3 `defaultImageId` / `storyBackgroundImageId`
-   * carry `doc_mount_file_links.id`; we look them up alongside `files`
-   * so the per-character enrichment hot path stays one map lookup.
+   * Character avatars and story backgrounds resolved up front
+   * (`resolveStoredFileImages`), keyed by the id the reference holds, so the
+   * per-character enrichment hot path stays one map lookup.
    */
-  docMountFileLinks: Map<string, DocMountFileLinkWithContent>
+  storedFiles: Map<string, StoredFileImage>
   projects: Map<string, Project>
   /** Memory counts per chatId (zero when absent). */
   memoryCounts: Map<string, number>
@@ -67,183 +74,23 @@ export interface ChatListPreloaded {
 // Types
 // ============================================================================
 
-/**
- * Image info for enriched entities
- */
-export interface EnrichedImage {
-  id: string
-  filepath: string
-  url: string | null
-}
-
-/**
- * Base character info shared between summary and detailed views
- */
-export interface EnrichedCharacterBase {
-  id: string
-  name: string
-  title: string | null
-  avatarUrl: string | null
-  defaultImageId: string | null
-  defaultImage: EnrichedImage | null
-  talkativeness: number
-}
-
-/**
- * Named system prompt summary for detail view
- */
-export interface EnrichedCharacterSystemPrompt {
-  id: string
-  name: string
-  isDefault: boolean
-}
-
-/**
- * Character info for list/summary view (includes tags)
- */
-export interface EnrichedCharacterSummary extends EnrichedCharacterBase {
-  tags: string[]
-}
-
-/**
- * Character info for detail view (no tags, used with full participant).
- * Includes the character's named system prompts so per-participant overrides
- * can be chosen from the sidebar.
- */
-export interface EnrichedCharacterDetail extends EnrichedCharacterBase {
-  systemPrompts: EnrichedCharacterSystemPrompt[]
-  /** Archive tombstone timestamp — participant chips badge archived seats
-   *  (character-archive spec §5.2). Mirrors the enrichment in
-   *  `app/api/v1/chats/[id]/helpers.ts`. */
-  archivedAt: string | null
-  /** How the character's diagrams look in the Salon (vault `diagramStyle`). */
-  diagramStyle: DiagramStyle
-}
-
-
-/**
- * Connection profile info for detailed participant view
- */
-export interface EnrichedConnectionProfile {
-  id: string
-  name: string
-  provider: string
-  modelName: string
-  /** Whether this profile permits tool use — surfaced so the tool-settings
-   *  dialog can warn that per-chat tool toggles are moot when it's false. */
-  allowToolUse: boolean
-  apiKey: {
-    id: string
-    provider: string
-    label: string
-  } | null
-}
-
-/**
- * Image profile info for detailed participant view
- */
-export interface EnrichedImageProfile {
-  id: string
-  name: string
-  provider: string
-  modelName: string
-}
-
-/**
- * Participant info for list/summary view (simpler, for chat lists)
- */
-export interface EnrichedParticipantSummary {
-  id: string
-  type: 'CHARACTER'
-  displayOrder: number
-  isActive: boolean
-  status: string
-  removedAt?: string | null
-  character: EnrichedCharacterSummary | null
-}
-
-/**
- * Participant info for detail view (fuller, for single chat view)
- */
-export interface EnrichedParticipantDetail {
-  id: string
-  type: 'CHARACTER'
-  controlledBy: 'llm' | 'user'
-  displayOrder: number
-  isActive: boolean
-  status: string
-  removedAt?: string | null
-  character: EnrichedCharacterDetail | null
-  connectionProfile: EnrichedConnectionProfile | null
-  imageProfile: EnrichedImageProfile | null
-  selectedSystemPromptId: string | null
-  /** Ids of the character's subprompts in play for this chat. */
-  selectedSubpromptIds: string[]
-  /** Per-chat talkativeness override (0.1–1.0). Null/undefined → inherit from character. */
-  talkativeness?: number | null
-  createdAt: string
-  updatedAt: string
-}
-
-/**
- * Tag info for enriched chats
- */
-export interface EnrichedTag {
-  tag: {
-    id: string
-    name: string
-  }
-}
-
-/**
- * Project info for enriched chats
- */
-export interface EnrichedProject {
-  id: string
-  name: string
-  color: string | null
-}
-
-/**
- * Story background info for enriched chats
- */
-export interface EnrichedStoryBackground {
-  id: string
-  filepath: string
-}
-
-/**
- * Enriched chat for list view
- */
-export interface EnrichedChatSummary {
-  id: string
-  title: string
-  contextSummary: string | null
-  createdAt: string
-  updatedAt: string
-  lastMessageAt: string | null
-  participants: EnrichedParticipantSummary[]
-  tags: EnrichedTag[]
-  project: EnrichedProject | null
-  storyBackground: EnrichedStoryBackground | null
-  /**
-   * The derived Concierge state (Moderated / Unmoderated / Locked). Lists
-   * carry this instead of the stored columns so nothing downstream has to
-   * read them (and get it wrong).
-   */
-  conciergeState: ConciergeState
-  /** Who put the chat in its state; `null` for Moderated. */
-  conciergeSetBy: ConciergeProvenance
-  /** Why the chat is in its state; `null` for Moderated. */
-  conciergeReason: ConciergeModeReason | null
-  /** The classifier's categories, for the mark's tooltip. `[]` when none. */
-  dangerCategories: string[]
-  chatType: 'salon' | 'help' | 'autonomous' | 'brahma' | 'calliope'
-  /** Scriptorium status, derived from chunk embeddings (lib/scriptorium/status.ts). */
-  scriptoriumStatus: ScriptoriumStatus
-  _count: { messages: number; memories: number }
-  _allTagIds: string[] // Internal field for filtering
-}
+// The enriched shapes are what the chat routes answer, so they are declared in
+// the API contract (`lib/api/contract/responses/chats.ts`) and built here.
+export type {
+  EnrichedImage,
+  EnrichedCharacterBase,
+  EnrichedCharacterSystemPrompt,
+  EnrichedCharacterSummary,
+  EnrichedCharacterDetail,
+  EnrichedConnectionProfile,
+  EnrichedImageProfile,
+  EnrichedParticipantSummary,
+  EnrichedParticipantDetail,
+  EnrichedTag,
+  EnrichedProject,
+  EnrichedStoryBackground,
+  EnrichedChatSummary,
+} from '@/lib/api/contract/responses/chats'
 
 // ============================================================================
 // Character Enrichment
@@ -272,21 +119,12 @@ export async function getCharacterSummary(
   let defaultImage: EnrichedImage | null = null
   if (character.defaultImageId) {
     if (preloaded) {
-      const link = preloaded.docMountFileLinks.get(character.defaultImageId)
-      if (link) {
-        defaultImage = {
-          id: character.defaultImageId,
-          filepath: buildMountFileUrl(link.mountPointId, link.relativePath),
-          url: null,
-        }
-      } else {
-        const fileEntry = preloaded.files.get(character.defaultImageId) ?? null
-        if (fileEntry) {
-          defaultImage = { id: fileEntry.id, filepath: buildLegacyFileUrl(fileEntry.id), url: null }
-        }
+      const resolved = preloaded.storedFiles.get(character.defaultImageId)
+      if (resolved) {
+        defaultImage = { id: character.defaultImageId, filepath: resolved.url, url: null }
       }
     } else {
-      const resolved = await resolveCharacterAvatar(character.defaultImageId, repos)
+      const resolved = await resolveStoredFileImage(character.defaultImageId, repos)
       if (resolved) {
         defaultImage = { id: resolved.id, filepath: resolved.url, url: null }
       }
@@ -332,7 +170,7 @@ export async function getCharacterDetail(
   if (chatId && character.avatarOverrides?.length) {
     const override = character.avatarOverrides.find(o => o.chatId === chatId)
     if (override) {
-      const resolved = await resolveCharacterAvatar(override.imageId, repos)
+      const resolved = await resolveStoredFileImage(override.imageId, repos)
       if (resolved) {
         const overrideImage: EnrichedImage = { id: resolved.id, filepath: resolved.url, url: null }
         return {
@@ -353,7 +191,7 @@ export async function getCharacterDetail(
 
   let defaultImage: EnrichedImage | null = null
   if (character.defaultImageId) {
-    const resolved = await resolveCharacterAvatar(character.defaultImageId, repos)
+    const resolved = await resolveStoredFileImage(character.defaultImageId, repos)
     if (resolved) {
       defaultImage = { id: resolved.id, filepath: resolved.url, url: null }
     }
@@ -572,13 +410,14 @@ export async function enrichChatForList(
 
   let storyBackground: EnrichedStoryBackground | null = null
   if (chat.storyBackgroundImageId) {
-    const bgFile = preloaded
-      ? preloaded.files.get(chat.storyBackgroundImageId) ?? null
-      : await repos.files.findById(chat.storyBackgroundImageId)
-    if (bgFile) {
+    // A link id; anything else names no stored file and shows no backdrop.
+    const bg = preloaded
+      ? preloaded.storedFiles.get(chat.storyBackgroundImageId) ?? null
+      : await resolveStoredFileImage(chat.storyBackgroundImageId, repos)
+    if (bg) {
       storyBackground = {
-        id: bgFile.id,
-        filepath: getFilePath(bgFile),
+        id: chat.storyBackgroundImageId,
+        filepath: bg.fileUrl,
       }
     }
   }
@@ -647,10 +486,10 @@ export async function enrichChatsForList(
 
   const characterIds = new Set<string>()
   const projectIds = new Set<string>()
-  const fileIds = new Set<string>()
+  const storedFileIds = new Set<string>()
   for (const chat of sortedChats) {
     if (chat.projectId) projectIds.add(chat.projectId)
-    if (chat.storyBackgroundImageId) fileIds.add(chat.storyBackgroundImageId)
+    if (chat.storyBackgroundImageId) storedFileIds.add(chat.storyBackgroundImageId)
     for (const p of chat.participants) {
       if (p.type === 'CHARACTER' && p.characterId) characterIds.add(p.characterId)
     }
@@ -661,26 +500,15 @@ export async function enrichChatsForList(
     : []
   const charactersMap = new Map(characters.map(c => [c.id, c]))
 
-  // Story backgrounds still resolve through the legacy files table (they
-  // live in the Lantern Backgrounds mount but `chat.storyBackgroundImageId`
-  // continues to point at a `files` row by design).
-  const characterAvatarIds = new Set<string>()
+  // Avatars and backdrops resolve through the one door, by link id.
   for (const character of characters) {
-    if (character.defaultImageId) characterAvatarIds.add(character.defaultImageId)
+    if (character.defaultImageId) storedFileIds.add(character.defaultImageId)
   }
-  // An avatar is usually a vault link, but one picked from Avatar Rolls (or
-  // not yet migrated) is a `files` row — the same two paths
-  // `resolveCharacterAvatar` walks. Ask the files batch for them too, or the
-  // chat cards fall back to a lettered placeholder (#468).
-  for (const avatarId of characterAvatarIds) fileIds.add(avatarId)
 
   const chatIds = sortedChats.map((c) => c.id)
 
-  const [files, links, projects, memoryCounts, conversationChunkCounts, messageCounts] = await Promise.all([
-    fileIds.size > 0 ? repos.files.findByIds(Array.from(fileIds)) : Promise.resolve([] as FileEntry[]),
-    characterAvatarIds.size > 0
-      ? repos.docMountFileLinks.findByIdsWithContent(Array.from(characterAvatarIds))
-      : Promise.resolve([] as DocMountFileLinkWithContent[]),
+  const [storedFiles, projects, memoryCounts, conversationChunkCounts, messageCounts] = await Promise.all([
+    resolveStoredFileImages(Array.from(storedFileIds), repos),
     projectIds.size > 0 ? repos.projects.findByIds(Array.from(projectIds)) : Promise.resolve([] as Project[]),
     chatIds.length > 0
       ? repos.memories.countByChatIds(chatIds)
@@ -695,8 +523,7 @@ export async function enrichChatsForList(
 
   const preloaded: ChatListPreloaded = {
     characters: charactersMap,
-    files: new Map(files.map(f => [f.id, f])),
-    docMountFileLinks: new Map(links.map(l => [l.id, l])),
+    storedFiles,
     projects: new Map(projects.map(p => [p.id, p])),
     memoryCounts,
     conversationChunkCounts,

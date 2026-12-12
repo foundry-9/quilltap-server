@@ -6,7 +6,7 @@
  * Step 3: Review and confirm the search/replace operation.
  */
 
-import type { SearchReplacePreview } from '../types';
+import type { SearchReplacePreview } from '@/lib/search-replace/types';
 
 interface ConfirmationStepProps {
   searchText: string;

@@ -244,7 +244,7 @@ function HeldRun({ chatId, hold, waiting, onSettled }: Readonly<HeldRunProps>) {
           </button>
           <button
             type="button"
-            className="qt-button qt-button-destructive"
+            className="qt-button qt-button-primary"
             onClick={() => resolveMutation.mutate({ kind: 'veto' })}
             disabled={busy}
           >

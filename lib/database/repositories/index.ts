@@ -9,7 +9,7 @@
 import { logger } from '@/lib/logger';
 
 // Export base repository and types
-export { AbstractBaseRepository, UserOwnedBaseRepository, TaggableBaseRepository } from './base.repository';
+export { AbstractBaseRepository, TaggableBaseRepository } from './base.repository';
 export type { CreateOptions, ValidationResult } from './base.repository';
 
 // Export all repository classes
@@ -20,7 +20,6 @@ export { ChatSettingsRepository } from './chat-settings.repository';
 export { ConnectionProfilesRepository } from './connection-profiles.repository';
 export { EmbeddingProfilesRepository } from './embedding-profiles.repository';
 export { FilesRepository } from './files.repository';
-export { FoldersRepository } from './folders.repository';
 export { ImageProfilesRepository } from './image-profiles.repository';
 export { LLMLogsRepository } from './llm-logs.repository';
 export { LogEntriesRepository, type LogEntryFilter } from './log-entries.repository';
@@ -53,6 +52,7 @@ export { DocMountFoldersRepository } from './doc-mount-folders.repository';
 export { DocMountChunksRepository } from './doc-mount-chunks.repository';
 export { DocMountDocumentsRepository } from './doc-mount-documents.repository';
 export { DocMountBlobsRepository } from './doc-mount-blobs.repository';
+export { DocMountLinkAliasesRepository } from './doc-mount-link-aliases.repository';
 export { ProjectDocMountLinksRepository } from './project-doc-mount-links.repository';
 export { GroupDocMountLinksRepository } from './group-doc-mount-links.repository';
 export { GroupCharacterMembersRepository } from './group-character-members.repository';
@@ -76,7 +76,6 @@ import { ChatSettingsRepository } from './chat-settings.repository';
 import { ConnectionProfilesRepository } from './connection-profiles.repository';
 import { EmbeddingProfilesRepository } from './embedding-profiles.repository';
 import { FilesRepository } from './files.repository';
-import { FoldersRepository } from './folders.repository';
 import { ImageProfilesRepository } from './image-profiles.repository';
 import { LLMLogsRepository } from './llm-logs.repository';
 import { LogEntriesRepository } from './log-entries.repository';
@@ -104,6 +103,7 @@ import { DocMountFoldersRepository } from './doc-mount-folders.repository';
 import { DocMountChunksRepository } from './doc-mount-chunks.repository';
 import { DocMountDocumentsRepository } from './doc-mount-documents.repository';
 import { DocMountBlobsRepository } from './doc-mount-blobs.repository';
+import { DocMountLinkAliasesRepository } from './doc-mount-link-aliases.repository';
 import { ProjectDocMountLinksRepository } from './project-doc-mount-links.repository';
 import { GroupDocMountLinksRepository } from './group-doc-mount-links.repository';
 import { GroupCharacterMembersRepository } from './group-character-members.repository';
@@ -118,6 +118,7 @@ import { ChatDisguiseTimelineRepository } from './chat-disguise-timeline.reposit
 import { HeldMailRepository } from './held-mail.repository';
 import { TerminalSessionsRepository } from './terminal-sessions.repository';
 import { TextReplacementRulesRepository } from './text-replacement-rules.repository';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * Container interface for all repository instances.
@@ -131,7 +132,6 @@ export interface RepositoryContainer {
   connections: ConnectionProfilesRepository;
   embeddingProfiles: EmbeddingProfilesRepository;
   files: FilesRepository;
-  folders: FoldersRepository;
   imageProfiles: ImageProfilesRepository;
   llmLogs: LLMLogsRepository;
   logEntries: LogEntriesRepository;
@@ -159,6 +159,7 @@ export interface RepositoryContainer {
   docMountChunks: DocMountChunksRepository;
   docMountDocuments: DocMountDocumentsRepository;
   docMountBlobs: DocMountBlobsRepository;
+  docMountLinkAliases: DocMountLinkAliasesRepository;
   projectDocMountLinks: ProjectDocMountLinksRepository;
   groupDocMountLinks: GroupDocMountLinksRepository;
   groupCharacterMembers: GroupCharacterMembersRepository;
@@ -198,7 +199,6 @@ export function createRepositories(): RepositoryContainer {
       connections: new ConnectionProfilesRepository(),
       embeddingProfiles: new EmbeddingProfilesRepository(),
       files: new FilesRepository(),
-      folders: new FoldersRepository(),
       imageProfiles: new ImageProfilesRepository(),
       llmLogs: new LLMLogsRepository(),
       logEntries: new LogEntriesRepository(),
@@ -226,6 +226,8 @@ export function createRepositories(): RepositoryContainer {
       docMountChunks: new DocMountChunksRepository(),
       docMountDocuments: new DocMountDocumentsRepository(),
       docMountBlobs: new DocMountBlobsRepository(),
+      // Retired files.id → link (refactor 4.17 Phase 4); read by resolveStoredFile for ids from text.
+      docMountLinkAliases: new DocMountLinkAliasesRepository(),
       projectDocMountLinks: new ProjectDocMountLinksRepository(),
       groupDocMountLinks: new GroupDocMountLinksRepository(),
       groupCharacterMembers: new GroupCharacterMembersRepository(),
@@ -247,7 +249,7 @@ export function createRepositories(): RepositoryContainer {
     return repositories;
   } catch (error) {
     logger.error('Failed to create database repository container', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     throw error;
   }

@@ -20,7 +20,7 @@ import {
   type EditHistory,
   type EditorMode,
   type EditorSnapshot,
-} from './model'
+} from '@/lib/themes/editor-model'
 
 /**
  * The editing state around the draft's tokens: the store rows read, the one

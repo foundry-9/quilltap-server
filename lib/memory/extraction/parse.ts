@@ -14,7 +14,9 @@
  * @module memory/extraction/parse
  */
 
-import { stripCodeFences } from '@/lib/llm/llm-json'
+import { truncateText } from '@/lib/utils/truncate-text'
+import { parseLLMJson } from '@/lib/llm/llm-json'
+import { llmJsonDebug } from '@/lib/llm/llm-json-log'
 import { coerceImportance, normaliseTargeting, type TargetingTags } from '../candidate'
 import type { MemoryDraft } from '../cheap-llm-tasks/types'
 
@@ -60,7 +62,7 @@ export function capWithEventSlot(drafts: MemoryDraft[], cap: number): MemoryDraf
 
 function parseJsonItems(raw: string): unknown[] | null {
   try {
-    const parsed = JSON.parse(stripCodeFences(raw))
+    const parsed = parseLLMJson<unknown>(raw, llmJsonDebug('memory-extraction'))
     return Array.isArray(parsed) ? parsed : [parsed]
   } catch {
     return null
@@ -214,7 +216,7 @@ export function parseEpisodeDrafts(raw: string, cap: number): MemoryDraft[] {
     const entities = strings(item.entities, DRAFT_ENTITY_CAP)
     drafts.push({
       content: narrative,
-      summary: optionalString(item.summary) ?? narrative.slice(0, 60),
+      summary: optionalString(item.summary) ?? truncateText(narrative, 60, { ellipsis: '' }),
       keywords: entities.map(e => e.toLowerCase()),
       importance: typeof item.importance === 'number' && Number.isFinite(item.importance)
         ? Math.min(EPISODE_IMPORTANCE.max, Math.max(EPISODE_IMPORTANCE.min, item.importance))

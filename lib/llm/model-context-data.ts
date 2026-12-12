@@ -6,18 +6,32 @@
  * Used by the context manager to determine how many tokens
  * can be included in a request.
  *
- * NOTE: Registered plugins provide defaultContextWindow and model info
- * via the provider registry. The hardcoded DEFAULT_CONTEXT_BY_PROVIDER
- * is kept as a fallback for unknown providers and backward compatibility.
+ * Every model fact is read in one order (profile-kernel spec §5.11): the
+ * profile, then observed evidence, the provider's live catalog, the plugin's
+ * model table, OpenRouter's public catalogue, the host's per-model tables,
+ * the plugin's provider-wide declaration, the host's per-provider table, and
+ * last a hard default. Model-specific beats provider-wide; within a level the
+ * plugin beats the host. This file is the synchronous reader of that order
+ * for the context window (it skips the asynchronous sources: observed, live
+ * catalog, OpenRouter public), and it holds the host's tables, which
+ * `lookupModelFacts` (`model-catalog.ts`) also reads through
+ * {@link findHostModelFacts}. A model is found in every table by
+ * `findModelEntry` (`model-entry.ts`): no substring matching.
  */
 
 import { Provider } from '@/lib/schemas/types'
-import { FALLBACK_PRICING, ModelPricing } from './pricing'
-import { getDefaultContextWindow, getProvider } from '@/lib/plugins/provider-registry'
+import { FALLBACK_PRICING } from './pricing'
+import { getDeclaredContextWindow, getStaticModelInfo } from '@/lib/plugins/provider-registry'
 import { getModelClass } from './model-classes'
+import { findModelEntry } from './model-entry'
+import { logger } from '@/lib/logger'
+
+/** The window when nothing at all is known about a provider or its model. */
+export const HARD_DEFAULT_CONTEXT_WINDOW = 8192
 
 /**
- * Default context window sizes by provider when model is unknown
+ * Default context window sizes by provider when model is unknown: the host's
+ * per-provider table, read after the plugin's own `defaultContextWindow`.
  * These are conservative defaults to ensure we don't exceed limits
  */
 const DEFAULT_CONTEXT_BY_PROVIDER: Record<Provider, number> = {
@@ -31,8 +45,13 @@ const DEFAULT_CONTEXT_BY_PROVIDER: Record<Provider, number> = {
 }
 
 /**
- * Model-specific context limits that may differ from fallback pricing
- * Add entries here for models that need specific overrides
+ * The host's per-model context table, read after the plugin's model table
+ * and before `FALLBACK_PRICING`. Keyed by model id whatever the provider (an
+ * OpenRouter-style `vendor/model` id also answers to its bare model name,
+ * through `findModelEntry`). Three `vendor/model` entries repeat the
+ * OpenRouter plugin's table, which is read first for OpenRouter; they stay
+ * for the other gateways (NanoGPT, an OpenAI-compatible server) that take the
+ * same ids and whose plugins do not list them.
  */
 const MODEL_CONTEXT_OVERRIDES: Record<string, number> = {
   // Ollama models - context varies by model and system memory
@@ -59,8 +78,80 @@ const MODEL_CONTEXT_OVERRIDES: Record<string, number> = {
   'gpt-3.5-turbo-16k': 16385,
 }
 
+const MODEL_CONTEXT_OVERRIDE_ENTRIES: ReadonlyArray<{ id: string; contextWindow: number }> =
+  Object.entries(MODEL_CONTEXT_OVERRIDES).map(([id, contextWindow]) => ({ id, contextWindow }))
+
+/** What the host's per-model tables say about one model. */
+export interface HostModelFacts {
+  contextWindow?: number
+  maxOutputTokens?: number
+  supportsTools?: boolean
+  supportsImages?: boolean
+}
+
+function positive(value: number | null | undefined): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined
+}
+
 /**
- * Get context window size for a model
+ * The host's per-model tables for a model on a provider: the context
+ * override table, then `FALLBACK_PRICING` (its context, output limit and
+ * capabilities). Null when neither names the model.
+ */
+export function findHostModelFacts(provider: string, modelName: string): HostModelFacts | null {
+  const override = findModelEntry(MODEL_CONTEXT_OVERRIDE_ENTRIES, modelName)
+  const priced = findModelEntry(
+    (FALLBACK_PRICING[provider as Provider] ?? []).map(m => ({ ...m, id: m.modelId })),
+    modelName
+  )
+  if (!override && !priced) return null
+  const facts: HostModelFacts = {}
+  const contextWindow = override?.contextWindow ?? positive(priced?.contextLength)
+  if (contextWindow !== undefined) facts.contextWindow = contextWindow
+  const maxOutputTokens = positive(priced?.maxCompletionTokens)
+  if (maxOutputTokens !== undefined) facts.maxOutputTokens = maxOutputTokens
+  if (typeof priced?.supportsTools === 'boolean') facts.supportsTools = priced.supportsTools
+  if (typeof priced?.supportsVision === 'boolean') facts.supportsImages = priced.supportsVision
+  return facts
+}
+
+/** Which step of the order answered a context-window lookup. */
+export type ContextWindowSourceKind = 'plugin-table' | 'host-table' | 'plugin-default' | 'host-default' | 'default'
+
+/**
+ * Get context window size for a model, and which step of the order gave it.
+ * The synchronous reader of §5.11's order, without the profile (see
+ * {@link resolveContextWindow}): the plugin's model table, the host's
+ * per-model tables, the plugin's `defaultContextWindow`, the host's
+ * per-provider table, then {@link HARD_DEFAULT_CONTEXT_WINDOW}.
+ */
+export function lookupModelContextLimit(
+  provider: Provider,
+  modelName: string
+): { contextWindow: number; source: ContextWindowSourceKind } {
+  const answer = (contextWindow: number, source: ContextWindowSourceKind) => {
+    logger.debug('[ModelContext] Context window resolved', { provider, modelName, contextWindow, source })
+    return { contextWindow, source }
+  }
+
+  const pluginEntry = findModelEntry(getStaticModelInfo(provider), modelName)
+  const pluginWindow = positive(pluginEntry?.contextWindow)
+  if (pluginWindow !== undefined) return answer(pluginWindow, 'plugin-table')
+
+  const hostWindow = findHostModelFacts(provider, modelName)?.contextWindow
+  if (hostWindow !== undefined) return answer(hostWindow, 'host-table')
+
+  const declared = positive(getDeclaredContextWindow(provider))
+  if (declared !== undefined) return answer(declared, 'plugin-default')
+
+  const hostDefault = positive(DEFAULT_CONTEXT_BY_PROVIDER[provider])
+  if (hostDefault !== undefined) return answer(hostDefault, 'host-default')
+
+  return answer(HARD_DEFAULT_CONTEXT_WINDOW, 'default')
+}
+
+/**
+ * Get context window size for a model (see {@link lookupModelContextLimit}).
  *
  * @param provider The LLM provider
  * @param modelName The model name/identifier
@@ -70,56 +161,7 @@ export function getModelContextLimit(
   provider: Provider,
   modelName: string
 ): number {
-  // First check for explicit overrides
-  const override = MODEL_CONTEXT_OVERRIDES[modelName]
-  if (override) {
-    return override
-  }
-
-  // Check model with provider prefix for OpenRouter
-  const prefixedModel = `${provider.toLowerCase()}/${modelName}`
-  const prefixedOverride = MODEL_CONTEXT_OVERRIDES[prefixedModel]
-  if (prefixedOverride) {
-    return prefixedOverride
-  }
-
-  // Try to get context from plugin's model info
-  const plugin = getProvider(provider)
-  if (plugin?.getModelInfo) {
-    const models = plugin.getModelInfo()
-    const modelInfo = models.find(
-      m => m.id === modelName ||
-        m.id.includes(modelName) ||
-        modelName.includes(m.id)
-    )
-    if (modelInfo?.contextWindow) {
-      return modelInfo.contextWindow
-    }
-  }
-
-  // Check fallback pricing data
-  const providerPricing = FALLBACK_PRICING[provider]
-  if (providerPricing) {
-    const modelPricing = providerPricing.find(
-      (m: ModelPricing) =>
-        m.modelId === modelName ||
-        m.modelId.includes(modelName) ||
-        modelName.includes(m.modelId)
-    )
-    if (modelPricing?.contextLength) {
-      return modelPricing.contextLength
-    }
-  }
-
-  // Try plugin's default context window
-  const registryDefault = getDefaultContextWindow(provider)
-  if (registryDefault !== 8192) {
-    // Registry returned a non-default value
-    return registryDefault
-  }
-
-  // Fall back to hardcoded provider default
-  return DEFAULT_CONTEXT_BY_PROVIDER[provider] || 8192
+  return lookupModelContextLimit(provider, modelName).contextWindow
 }
 
 /**

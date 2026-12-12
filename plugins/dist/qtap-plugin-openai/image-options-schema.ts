@@ -19,7 +19,7 @@ import type {
   ProviderOptionEnumValue,
   ProviderOptionField,
   ProviderOptionsSchema,
-} from './types';
+} from '@quilltap/plugin-sdk';
 import {
   ARBITRARY_SIZE_RULES,
   OPENAI_IMAGE_MODELS,

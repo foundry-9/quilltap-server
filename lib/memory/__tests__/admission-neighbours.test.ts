@@ -244,7 +244,6 @@ describe('gatherNeighbours', () => {
       const { neighbours, reembedded } = await gatherNeighbours('char-1', EMBEDDING, { probe })
       expect(memoryIndex.reload).toHaveBeenCalledTimes(1)
       expect(mockGenerateEmbedding).toHaveBeenCalledTimes(1)
-      expect(mockGenerateEmbedding.mock.calls[0][1]).toBe('user-1')
       expect(reembedded).toBe(1)
       expect(neighbours).toEqual([expect.objectContaining({ cosine: 1, memory: expect.objectContaining({ id: 'twin' }) })])
       expect(decide(neighbours)).toEqual({ kind: 'absorb', into: 'twin' })

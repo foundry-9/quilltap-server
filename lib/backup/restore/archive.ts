@@ -26,13 +26,11 @@ import type {
 } from '../types';
 import type {
   Character,
-  ChatSettings,
   Tag,
   ConnectionProfile,
   ImageProfile,
   EmbeddingProfile,
   FileEntry,
-  Folder,
   PromptTemplate,
   RoleplayTemplate,
   ProviderModel,
@@ -45,6 +43,7 @@ import type {
   TfidfVocabulary,
   EmbeddingStatus,
 } from '@/lib/schemas/types';
+import type { LegacyChatSettingsRow } from '@/lib/instance-settings/legacy-row';
 import type { WardrobeItem, EquippedSlots } from '@/lib/schemas/wardrobe.types';
 import type { ChatDocument } from '@/lib/schemas/chat-document.types';
 import type { ChatInform } from '@/lib/schemas/chat-inform.types';
@@ -65,6 +64,7 @@ import type {
   ProjectDocMountLink,
   GroupDocMountLink,
   GroupCharacterMember,
+  DocMountLinkAlias,
 } from '@/lib/schemas/mount-index.types';
 import {
   inspectBackupArchive,
@@ -84,6 +84,7 @@ import {
   orderedComponentIds,
   upgradeLegacyEquippedSlots,
 } from './legacy-migrations';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const execFileAsync = promisify(execFile);
 
@@ -98,7 +99,7 @@ export async function cleanupDir(dirPath: string): Promise<void> {
   } catch (error) {
     moduleLogger.warn('Failed to clean up temp directory', {
       dirPath,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 }
@@ -232,9 +233,12 @@ export async function parseBackupZip(zipPath: string): Promise<{ data: BackupDat
     // Plugin configs are optional for backwards compatibility with older backups
     const pluginConfigs = await readJsonArrayFileOptional<PluginConfig>(rootPath, 'data/plugin-configs.json', []);
     // Chat settings are optional for backwards compatibility with older backups
-    const chatSettings = await readJsonArrayFileOptional<ChatSettings>(rootPath, 'data/chat-settings.json', []);
-    // Folders are optional for backwards compatibility with older backups
-    const folders = await readJsonArrayFileOptional<Folder>(rootPath, 'data/folders.json', []);
+    const chatSettings = await readJsonArrayFileOptional<LegacyChatSettingsRow>(rootPath, 'data/chat-settings.json', []);
+    // Backups before 4.17 carry data/folders.json, the rows of the legacy
+    // folders table, which has since been dropped. Accepted and ignored.
+    if (fs.existsSync(path.join(rootPath, 'data', 'folders.json'))) {
+      moduleLogger.debug('Ignoring the legacy folders.json in this backup', { rootFolder });
+    }
     // Wardrobe items are optional for backwards compatibility
     let wardrobeItems = await readJsonArrayFileOptional<WardrobeItem>(rootPath, 'data/wardrobe-items.json', []);
     // Back-compat: pre-rework backups stored outfit presets as a separate entity in
@@ -298,6 +302,8 @@ export async function parseBackupZip(zipPath: string): Promise<{ data: BackupDat
     const projectDocMountLinks = await readJsonArrayFileOptional<ProjectDocMountLink>(rootPath, 'data/project-doc-mount-links.json', []);
     const groupDocMountLinks = await readJsonArrayFileOptional<GroupDocMountLink>(rootPath, 'data/group-doc-mount-links.json', []);
     const groupCharacterMembers = await readJsonArrayFileOptional<GroupCharacterMember>(rootPath, 'data/group-character-members.json', []);
+    // Link aliases (4.17) — optional, so an older archive just has none.
+    const docMountLinkAliases = await readJsonArrayFileOptional<DocMountLinkAlias>(rootPath, 'data/doc-mount-link-aliases.json', []);
     const textReplacementRules = await readJsonArrayFileOptional<TextReplacementRule>(rootPath, 'data/text-replacement-rules.json', []);
     // Wear ledger (4.11) — optional, so an older archive just has none.
     const wardrobeWear = await readJsonArrayFileOptional<WardrobeWearStatsRow>(rootPath, 'data/wardrobe-wear.json', []);
@@ -334,7 +340,6 @@ export async function parseBackupZip(zipPath: string): Promise<{ data: BackupDat
       llmLogs,
       pluginConfigs,
       chatSettings,
-      folders,
       wardrobeItems,
       characterPluginData,
       conversationAnnotations,
@@ -355,6 +360,7 @@ export async function parseBackupZip(zipPath: string): Promise<{ data: BackupDat
       projectDocMountLinks,
       groupDocMountLinks,
       groupCharacterMembers,
+      docMountLinkAliases,
       textReplacementRules,
       wardrobeWear,
       wardrobeHistory,

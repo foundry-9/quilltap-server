@@ -17,7 +17,7 @@ import {
   resolveUncensoredTextUnderstudy,
 } from './understudy'
 import type { ConnectionProfile, ImageProfile } from '@/lib/schemas/types'
-import type { ResolvedConciergePolicy } from './resolver.service'
+import type { ResolvedConciergePolicy } from '@/lib/concierge/resolver'
 
 const logger = createServiceLogger('DangerousContentProviderRouting')
 

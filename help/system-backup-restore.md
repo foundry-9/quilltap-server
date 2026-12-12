@@ -14,11 +14,11 @@ To find it, go to **Settings**, open the **Data & Maintenance** group, and use t
 
 A full backup includes:
 
-- Characters and everything attached to them, including character vaults, wardrobe items, per-character plugin data and character groups with their members.
+- Characters and everything attached to them, including character vaults (the document store Quilltap keeps for each character), wardrobe items, per-character plugin data and character groups with their members.
 - All chats and messages, annotations, Informs and Document Mode panes.
 - Memories (a character's long-term memory) with their search data.
 - Every uploaded file and folder.
-- Projects, and your document stores in the Scriptorium (the mount points, folders, files, document text, and attached images and PDFs).
+- Projects, and your document stores in the Scriptorium (the stores themselves, their folders, files, document text, and attached images and PDFs).
 - Connection, image and embedding profiles, with the API keys left out (see below).
 - Chat and display settings, text replacement rules, plugin settings and your instance-wide settings.
 - Your own prompt templates, roleplay templates and tags.
@@ -76,16 +76,21 @@ Archives that contain symbolic links, or an unreasonable number of entries or am
 
 ## Replace or import as new data
 
-**Replace Existing Data** deletes your current data (characters, chats, memories, files, profiles, document stores and so on, the same things Delete All Data removes) and fills Quilltap from the backup. Installed plugins and instance-wide settings are not wiped first; the backup's settings are written over them.
+**Replace Existing Data** deletes your current data (characters, chats, memories, files, profiles, document stores and so on, the same things Delete All Data removes) and fills Quilltap from the backup. Your chat and display settings (theme, time zone, the Concierge, composer and the rest) are cleared and replaced by the backup's. Installed plugins and the other instance-wide settings are not wiped first; the backup's settings are written over them.
 
 - Use it to recover from corruption or to move to a new computer.
 - It cannot be undone. You must tick **I understand this action cannot be undone** before **Start Restore** becomes available.
 - Anything you created after the backup was made is lost.
+- Default profiles are restored as they were in the backup.
+- A backup made before Quilltap 4.17 can hold two profiles of the same kind whose names differ only in capital letters or spaces. The later one arrives with a number added, for example "Flux (2)", because names are now unique within each kind.
 
 **Import as New Data** keeps what you have and adds the backup's contents alongside it, with new internal IDs.
 
 - Use it to merge data from another instance, or to try a backup out safely.
 - Existing data is left untouched. Items from the backup become additional copies.
+- Your chat and display settings stay as they are. On a new installation where some of them have never been saved, those take the backup's values. A backup setting that points at a profile, template, tag or character points at that item's new copy.
+- A profile from the backup whose name is already used by a profile of the same kind here arrives with a number added, for example "Flux (2)". Names are compared ignoring capital letters and extra spaces.
+- Your default connection, image and embedding profiles stay the defaults. Profiles from the backup arrive as ordinary profiles, even if they were the defaults where the backup was made. To use one as a default, edit it in **Settings** and tick the default box (**Set as default connection profile**, **Set as default image profile** or **Set as default embedding profile**).
 
 ## Archived characters and Replace mode
 
@@ -95,7 +100,7 @@ Only the bundle files survive. The archived characters' records are replaced by 
 
 ## What happens after a restore
 
-- **Plugins.** A restore never installs plugin code from a backup. The preview and the result list the plugins that were in the backup, under **Plugins left at the door**. Reinstall the ones you want from the Plugins page.
+- **Plugins.** A restore never installs plugin code from a backup. The preview and the result list the plugins that were in the backup, under **Plugins left at the door**. Reinstall the ones you want from the Plugins page. Each plugin's on or off choice from the backup takes effect as soon as the restore finishes, with no restart.
 - **API keys.** Re-enter them in your connection, image and embedding profiles.
 - **Search data.** At the end of every restore, Quilltap checks the search data against this instance's embedding profile. The summary reports one of three results:
   - **Nothing to do.** The data matches. This is the normal result when you restore onto the computer that made the backup.
@@ -106,10 +111,11 @@ Only the bundle files survive. The archived characters' records are replaced by 
 
 ## Restoring an older backup
 
-Backups from older Quilltap versions generally restore on a current version, and a setting a backup does not carry is filled in with the default it would have had on upgrade. Two things to know:
+Backups from older Quilltap versions generally restore on a current version, and a setting a backup does not carry is filled in with the default it would have had on upgrade. Three things to know:
 
 - Backups made before the built-in roleplay templates received fixed identities cannot say which built-in template a chat used. Such chats fall back to the default template, and you can pick another by hand.
 - If you restored an old backup on an earlier Quilltap build and found character vaults unreachable or uploaded files missing, restore the same file again on a current build. The backup was intact. Earlier builds unpacked it incorrectly.
+- Backups made before Quilltap 4.17 point to pictures and attachments in an older way. At the end of the restore, Quilltap matches each restored file to its copy in a document store and updates every portrait, chat attachment, story background and item picture to use that copy, so they keep showing the same picture. A file that the backup did not contain still shows as missing, as it did before.
 
 ## When to make backups
 

@@ -67,7 +67,7 @@ function makeRepos(overrides: Record<string, any> = {}): RepositoryContainer {
         baseUrl: null,
         apiKeyId: 'key-1',
       }),
-      findApiKeyByIdAndUserId: jest.fn().mockResolvedValue({
+      findApiKeyById: jest.fn().mockResolvedValue({
         id: 'key-1',
         key_value: 'sk-test-key',
       }),
@@ -246,7 +246,7 @@ describe('generateExternalPrompt', () => {
           baseUrl: null,
           apiKeyId: 'key-missing',
         }),
-        findApiKeyByIdAndUserId: jest.fn().mockResolvedValue(null),
+        findApiKeyById: jest.fn().mockResolvedValue(null),
       },
     });
     const request = makeRequest();
@@ -339,8 +339,20 @@ describe('generateExternalPrompt', () => {
     expect(result.tokensUsed).toBe(0);
   });
 
-  it('returns generic error message for non-Error throws', async () => {
+  it('returns the thrown string for a non-Error throw', async () => {
     mockSendMessage.mockRejectedValue('something unexpected');
+
+    const repos = makeRepos();
+    const request = makeRequest();
+
+    const result = await generateExternalPrompt('char-1', request, 'user-1', repos);
+
+    expect(result.success).toBe(false);
+    expect(result.error).toBe('something unexpected');
+  });
+
+  it('returns the generic error message for a non-Error throw with no message', async () => {
+    mockSendMessage.mockRejectedValue({ code: 42 });
 
     const repos = makeRepos();
     const request = makeRequest();
@@ -404,7 +416,7 @@ describe('generateExternalPrompt', () => {
           baseUrl: 'https://custom.api.example.com',
           apiKeyId: 'key-1',
         }),
-        findApiKeyByIdAndUserId: jest.fn().mockResolvedValue({
+        findApiKeyById: jest.fn().mockResolvedValue({
           id: 'key-1',
           key_value: 'sk-test-key',
         }),

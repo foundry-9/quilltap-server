@@ -6,7 +6,8 @@ import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { showErrorToast } from '@/lib/toast'
 import type { LLMLog } from '@/lib/schemas/types'
-import type { Message } from '../types'
+import type { LLMLogListResponse } from '@/lib/api/contract/responses/llm-logs'
+import type { Message } from '@/components/chat/types'
 
 interface UseLLMLogsParams {
   chatId: string
@@ -25,7 +26,7 @@ export function useLLMLogs({
   const { data: logsData, isLoading, refetch: refetchLogs } = useQuery({
     queryKey: queryKeys.llmLogs.byChat(chatId),
     queryFn: ({ signal }) =>
-      apiFetch<{ logs: LLMLog[] }>(`/api/v1/llm-logs?chatId=${chatId}&includeMessages=true`, { signal }),
+      apiFetch<LLMLogListResponse>(`/api/v1/llm-logs?chatId=${chatId}&includeMessages=true`, { signal }),
     enabled: messages.length > 0,
   })
 

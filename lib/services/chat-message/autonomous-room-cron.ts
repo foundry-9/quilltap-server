@@ -15,6 +15,7 @@
  */
 
 import { Cron } from 'croner';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export type CronNextRunResult =
   | { ok: true; nextRunAt: string | null }
@@ -40,7 +41,7 @@ export function computeNextRunFromCron(cron: string, anchor: Date = new Date()):
     return {
       ok: false,
       message: `Invalid cron expression: ${cron}`,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     };
   }
 }

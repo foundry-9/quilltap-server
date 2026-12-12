@@ -3,26 +3,19 @@
   "name": "qtap-plugin-grok",
   "title": "Grok Provider",
   "description": "Provides Grok xAI models and image generation for Quilltap",
-  "version": "1.0.72",
+  "version": "4.17.0",
   "author": {
     "name": "Foundry-9 LLC",
     "email": "charles.sebold@foundry-9.com",
     "url": "https://foundry-9.com"
   },
   "license": "MIT",
-  "compatibility": {
-    "quilltapVersion": ">=1.7.0",
-    "nodeVersion": ">=18.0.0"
-  },
   "capabilities": [
     "LLM_PROVIDER",
     "IMAGE_PROVIDER"
   ],
   "category": "PROVIDER",
   "main": "index.js",
-  "typescript": true,
-  "frontend": "REACT",
-  "styling": "TAILWIND",
   "enabledByDefault": true,
   "status": "STABLE",
   "keywords": [
@@ -39,11 +32,6 @@
     "displayName": "Grok (xAI)",
     "description": "Grok models by xAI including Grok-2 and image generation capabilities",
     "abbreviation": "XAI",
-    "colors": {
-      "bg": "bg-purple-100",
-      "text": "text-purple-800",
-      "icon": "text-purple-600"
-    },
     "requiresApiKey": true,
     "requiresBaseUrl": false,
     "apiKeyLabel": "Grok API Key",
@@ -70,5 +58,7 @@
     ],
     "userData": false,
     "database": false
-  }
+  },
+  "contract": 1,
+  "sdkVersion": "1.1.0"
 }

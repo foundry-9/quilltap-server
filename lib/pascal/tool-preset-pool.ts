@@ -23,6 +23,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { resolveTieredMountPool, type MountTier } from '@/lib/mount-index/tiered-mount-pool';
 import { listToolsFolderFiles, orderedMounts } from './custom-tools';
 import { parsePresetFromPath } from './tool-presets';
+import { compareTitles } from '@/lib/utils/title-sort';
 
 const CONTEXT = 'pascal.tool-preset-pool';
 
@@ -118,7 +119,7 @@ export async function resolveToolPresetPool(ctx: ToolPresetPoolContext): Promise
     }
   }
 
-  const presets = [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
+  const presets = [...byName.values()].sort((a, b) => compareTitles(a.name, b.name));
 
   logger.debug('Tool presets resolved', {
     context: CONTEXT,

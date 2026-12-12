@@ -38,7 +38,7 @@ let general: AtlasLocation
 beforeEach(async () => {
   resetStore()
   jest.clearAllMocks()
-  general = (await resolveAtlasLocation('general', null, getFakeRepos() as never, 'user-1')) as AtlasLocation
+  general = (await resolveAtlasLocation('general', null, getFakeRepos() as never)) as AtlasLocation
 })
 
 it('creates an entry with normalised aliases and publishes the atlas topic', async () => {

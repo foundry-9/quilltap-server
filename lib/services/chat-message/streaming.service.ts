@@ -8,7 +8,6 @@
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { createLLMProvider, type LLMMessage } from '@/lib/llm'
 import { buildToolsForProvider, checkModelSupportsTools, type DocToolsMode, type ResearchKitMode } from '@/lib/tools'
-import { getRepositories } from '@/lib/repositories/factory'
 import { logLLMCall } from '@/lib/services/llm-logging.service'
 import { normalizeContentBlockFormat } from '@/lib/llm/message-formatter'
 import { computeRequestPrefixHashes } from '@/lib/llm/cache-prefix-hashes'
@@ -23,7 +22,7 @@ import { currentTurnStopSignal } from '@/lib/chat/turn-control'
 import { resolveCustomToolRoster, type RosterContext, type DiscoveredCustomTool } from '@/lib/pascal/custom-tools'
 import type { ConnectionProfile, ImageProfile, MessageEvent } from '@/lib/schemas/types'
 import type { LLMLogType } from '@/lib/schemas/llm-log.types'
-import type { UniversalTool } from '@/lib/plugins/interfaces'
+import type { UniversalTool } from '@quilltap/plugin-sdk'
 import type { FallbackResult } from '@/lib/chat/file-attachment-fallback'
 import type { StreamingResult, StreamingState, ReasoningSegment } from './types'
 import type { StorytellerBid, StorytellerRound } from '@/lib/schemas/storyteller.types'
@@ -50,6 +49,7 @@ import {
   type ToolEffectSpec,
   type ToolOffer,
 } from '@/lib/tools/effects'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('StreamingService')
 
@@ -206,6 +206,12 @@ function applyEffectCeilingToTools(
 export interface BuildToolsOptions {
   connectionProfile: ConnectionProfile
   userId: string
+  /**
+   * Decrypted key for the profile's provider. Lets the native-tool decision
+   * read the provider's live catalog; without it only a keyless provider's
+   * catalog is read.
+   */
+  apiKey?: string
   imageProfileId?: string | null
   imageProfile?: ImageProfile | null
   /** Project ID if chat is associated with a project (enables project_info tool) */
@@ -369,8 +375,20 @@ export async function buildTools(options: BuildToolsOptions): Promise<BuiltTools
   const modelSupportsNativeTools = await checkModelSupportsTools(
     connectionProfile.provider,
     connectionProfile.modelName,
-    userId
+    userId,
+    {
+      baseUrl: connectionProfile.baseUrl,
+      apiKey: options.apiKey,
+      pseudoToolMode: connectionProfile.pseudoToolMode,
+    }
   )
+  logger.debug('Native tool support resolved for the build', {
+    profileId: connectionProfile.id,
+    provider: connectionProfile.provider,
+    modelName: connectionProfile.modelName,
+    modelSupportsNativeTools,
+    withKey: !!options.apiKey,
+  })
 
   // Native web search: the profile asks and the provider supports it
   // (`nativeWebSearchSupported`), on a surface that has not shut the web.
@@ -384,21 +402,16 @@ export async function buildTools(options: BuildToolsOptions): Promise<BuiltTools
     return { tools: [], modelSupportsNativeTools, useNativeWebSearch, customToolEffects, pluginToolEffects, offer: offeredTools([]) }
   }
 
-  // Fetch user's plugin tool configurations from database
+  // Fetch user's plugin tool configurations from database, keyed by each
+  // plugin's registry key through the plugin that owns it (#578)
   let toolConfigs = new Map<string, Record<string, unknown>>()
   try {
-    const repos = getRepositories()
-    const userPluginConfigs = await repos.pluginConfigs.findByUserId(userId)
-    for (const config of userPluginConfigs) {
-      // Extract tool name from plugin name (e.g., 'qtap-plugin-curl' -> 'curl')
-      const toolName = config.pluginName.replace(/^qtap-plugin-/, '')
-      toolConfigs.set(toolName, config.config)
-    }
-
+    const { loadSavedToolConfigs } = await import('@/lib/plugins/tool-configs')
+    toolConfigs = await loadSavedToolConfigs()
   } catch (configError) {
     logger.warn('Failed to load plugin tool configs, using defaults', {
       userId,
-      error: configError instanceof Error ? configError.message : String(configError),
+      error: getErrorMessage(configError),
     })
   }
 
@@ -421,7 +434,7 @@ export async function buildTools(options: BuildToolsOptions): Promise<BuiltTools
       // goes to the table without their custom tools.
       logger.warn('Failed to resolve custom-tool roster; run_custom withheld', {
         chatId: customToolContext.chatId,
-        error: rosterError instanceof Error ? rosterError.message : String(rosterError),
+        error: getErrorMessage(rosterError),
       })
     }
   }
@@ -479,12 +492,14 @@ export async function buildTools(options: BuildToolsOptions): Promise<BuiltTools
     const toolSourceMap = new Map<string, ToolSourceMetadata>()
 
     // Get hierarchy info from all plugins that support it
-    const allPlugins = (await import('@/lib/plugins/tool-registry')).toolRegistry.getAllPlugins()
+    const { toolRegistry: hierarchyRegistry } = await import('@/lib/plugins/tool-registry')
+    const allPlugins = hierarchyRegistry.getAllPlugins()
     for (const plugin of allPlugins) {
       if (typeof plugin.getToolHierarchy === 'function') {
         try {
           const pluginName = plugin.metadata.toolName
-          const config = toolConfigs.get(pluginName) || {}
+          // Its own saved settings, or its own defaults; never another plugin's
+          const config = hierarchyRegistry.configFor(pluginName, toolConfigs)
           const hierarchy = await plugin.getToolHierarchy(config)
 
           for (const info of hierarchy) {
@@ -496,7 +511,7 @@ export async function buildTools(options: BuildToolsOptions): Promise<BuiltTools
         } catch (err) {
           logger.warn('Failed to get tool hierarchy for filtering', {
             plugin: plugin.metadata.toolName,
-            error: err instanceof Error ? err.message : String(err),
+            error: getErrorMessage(err),
           })
         }
       }
@@ -529,7 +544,7 @@ export async function buildTools(options: BuildToolsOptions): Promise<BuiltTools
   } catch (effectsError) {
     logger.warn('Failed to read plugin tool effects; plugin tools count as write', {
       userId,
-      error: effectsError instanceof Error ? effectsError.message : String(effectsError),
+      error: getErrorMessage(effectsError),
     })
   }
 
@@ -645,7 +660,7 @@ export async function* streamMessage(
     }).catch(err => {
       logger.warn('Failed to log LLM call from streaming service', {
         userId,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       })
     })
   }
@@ -726,7 +741,7 @@ export async function* streamMessage(
     }
     exhausted = true
   } catch (error) {
-    failure = error instanceof Error ? error.message : String(error)
+    failure = getErrorMessage(error)
     throw error
   } finally {
     if (!logged) {

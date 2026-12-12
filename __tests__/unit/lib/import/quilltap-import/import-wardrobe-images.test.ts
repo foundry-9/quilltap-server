@@ -1,7 +1,9 @@
 /**
  * Wardrobe picture import (wardrobe-item-images.md §7): each exported picture
  * row is re-minted against the blob the imported vault carried, keeping the
- * exported file id when it is free, and the item is pointed at its own copy.
+ * exported file id when it is free, and the item is pointed at the link that
+ * holds its own copy (refactor 4.17 Phase 5: a stored reference is a link id).
+ * The exported `files.id` maps to that link in `idMaps.storedFiles`.
  */
 
 jest.mock('@/lib/logger', () => {
@@ -19,7 +21,7 @@ jest.mock('crypto', () => {
   return { ...actual, randomUUID: jest.fn(() => 'minted-file-id') }
 })
 
-import { importWardrobeItemImages } from '@/lib/import/quilltap-import/import-wardrobe-images'
+import { importWardrobeItemImages, mapWardrobePictureLinks } from '@/lib/import/quilltap-import/import-wardrobe-images'
 import { getRepositories } from '@/lib/repositories/factory'
 import type { ExportedCharacter } from '@/lib/export/types'
 import type { IdMappingState } from '@/lib/import/quilltap-import/types'
@@ -67,6 +69,7 @@ function makeIdMaps(): IdMappingState {
     characters: new Map([[SRC_CHAR, NEW_CHAR]]),
     characterVaultMounts: new Map([[NEW_CHAR, SRC_VAULT]]),
     mountPoints: new Map([[SRC_VAULT, NEW_VAULT]]),
+    storedFiles: new Map(),
   } as unknown as IdMappingState
 }
 
@@ -76,7 +79,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   repos = {
     docMountFileLinks: {
-      findByMountPointAndPath: jest.fn(async () => ({ fileId: 'mount-file-1', sha256: 'sha-1', fileSizeBytes: 999 })),
+      findByMountPointAndPath: jest.fn(async () => ({ id: 'vault-link-1', fileId: 'mount-file-1', sha256: 'sha-1', fileSizeBytes: 999 })),
     },
     docMountBlobs: {
       findByFileId: jest.fn(async () => ({ id: 'blob-1', storedMimeType: 'image/webp' })),
@@ -93,7 +96,8 @@ beforeEach(() => {
 describe('importWardrobeItemImages', () => {
   it('re-mints the file row against the imported vault blob, preserving the free exported id', async () => {
     const warnings: string[] = []
-    const created = await importWardrobeItemImages('user-1', [makeCharacter()], makeIdMaps(), warnings)
+    const idMaps = makeIdMaps()
+    const created = await importWardrobeItemImages([makeCharacter()], idMaps, warnings)
 
     expect(created).toBe(1)
     expect(warnings).toEqual([])
@@ -103,7 +107,6 @@ describe('importWardrobeItemImages', () => {
     )
     expect(repos.files.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        userId: 'user-1',
         sha256: 'sha-1',
         size: 999,
         originalFilename: LEAF,
@@ -116,23 +119,40 @@ describe('importWardrobeItemImages', () => {
       }),
       { id: 'file-1', createdAt: '2026-01-01T12:00:00.000Z' },
     )
-    // The id survived, so the vault frontmatter's imageFileId already names it.
-    expect(repos.wardrobe.update).not.toHaveBeenCalled()
+    // A pre-4.17 bundle's item names its picture by `files.id`: the item now
+    // names the link that holds the copy, and the bundle's id maps to it.
+    expect(repos.wardrobe.update).toHaveBeenCalledWith(ITEM_ID, { imageFileId: 'vault-link-1' }, NEW_CHAR)
+    expect(idMaps.storedFiles.get('file-1')).toBe('vault-link-1')
   })
 
-  it('mints a fresh id when the exported one is taken, and repoints the item', async () => {
+  it('mints a fresh row id when the exported one is taken; the item still names the link', async () => {
     repos.files.findById.mockResolvedValue({ id: 'file-1' })
-    const created = await importWardrobeItemImages('user-1', [makeCharacter()], makeIdMaps(), [])
+    const created = await importWardrobeItemImages([makeCharacter()], makeIdMaps(), [])
 
     expect(created).toBe(1)
     expect(repos.files.create.mock.calls[0][1]).toMatchObject({ id: 'minted-file-id' })
-    expect(repos.wardrobe.update).toHaveBeenCalledWith(ITEM_ID, { imageFileId: 'minted-file-id' }, NEW_CHAR)
+    expect(repos.wardrobe.update).toHaveBeenCalledWith(ITEM_ID, { imageFileId: 'vault-link-1' }, NEW_CHAR)
+  })
+
+  it('a 4.17 bundle that names the picture by its vault link follows the store phase\'s map', async () => {
+    const idMaps = makeIdMaps()
+    // The store phase kept the vault link's id: nothing to repoint.
+    idMaps.storedFiles.set('vault-link-1', 'vault-link-1')
+    await importWardrobeItemImages([makeCharacter('vault-link-1')], idMaps, [])
+    expect(repos.wardrobe.update).not.toHaveBeenCalled()
+
+    // The store phase gave the link a fresh id: the item follows it.
+    jest.clearAllMocks()
+    const reminted = makeIdMaps()
+    reminted.storedFiles.set('vault-link-0', 'vault-link-1')
+    await importWardrobeItemImages([makeCharacter('vault-link-0')], reminted, [])
+    expect(repos.wardrobe.update).toHaveBeenCalledWith(ITEM_ID, { imageFileId: 'vault-link-1' }, NEW_CHAR)
   })
 
   it('clears the pointer and warns when the bytes did not travel', async () => {
     repos.docMountFileLinks.findByMountPointAndPath.mockResolvedValue(null)
     const warnings: string[] = []
-    const created = await importWardrobeItemImages('user-1', [makeCharacter()], makeIdMaps(), warnings)
+    const created = await importWardrobeItemImages([makeCharacter()], makeIdMaps(), warnings)
 
     expect(created).toBe(0)
     expect(repos.files.create).not.toHaveBeenCalled()
@@ -143,7 +163,7 @@ describe('importWardrobeItemImages', () => {
   it('does nothing for a character with no imported vault', async () => {
     const idMaps = makeIdMaps()
     idMaps.characterVaultMounts.clear()
-    const created = await importWardrobeItemImages('user-1', [makeCharacter()], idMaps, [])
+    const created = await importWardrobeItemImages([makeCharacter()], idMaps, [])
     expect(created).toBe(0)
     expect(repos.files.create).not.toHaveBeenCalled()
     expect(repos.wardrobe.update).not.toHaveBeenCalled()
@@ -152,14 +172,38 @@ describe('importWardrobeItemImages', () => {
   it('skips characters the importer did not create', async () => {
     const idMaps = makeIdMaps()
     idMaps.characters.clear()
-    expect(await importWardrobeItemImages('user-1', [makeCharacter()], idMaps, [])).toBe(0)
+    expect(await importWardrobeItemImages([makeCharacter()], idMaps, [])).toBe(0)
     expect(repos.docMountFileLinks.findByMountPointAndPath).not.toHaveBeenCalled()
   })
 
   it('turns a create failure into a warning, never a throw', async () => {
     repos.files.create.mockRejectedValue(new Error('constraint'))
     const warnings: string[] = []
-    await expect(importWardrobeItemImages('user-1', [makeCharacter()], makeIdMaps(), warnings)).resolves.toBe(0)
+    await expect(importWardrobeItemImages([makeCharacter()], makeIdMaps(), warnings)).resolves.toBe(0)
     expect(warnings.some((w) => w.includes('constraint'))).toBe(true)
+  })
+})
+
+describe('mapWardrobePictureLinks (refactor 4.17 Phase 5)', () => {
+  it("maps each picture's exported files.id to its imported vault link, writing nothing", async () => {
+    const idMaps = makeIdMaps()
+
+    expect(await mapWardrobePictureLinks([makeCharacter()], idMaps)).toBe(1)
+
+    expect(idMaps.storedFiles.get('file-1')).toBe('vault-link-1')
+    expect(repos.docMountFileLinks.findByMountPointAndPath).toHaveBeenCalledWith(NEW_VAULT, `Wardrobe/images/${ITEM_ID}/${LEAF}`)
+    expect(repos.files.create).not.toHaveBeenCalled()
+  })
+
+  it('leaves an id already mapped, and a character with no imported vault', async () => {
+    const idMaps = makeIdMaps()
+    idMaps.storedFiles.set('file-1', 'mapped-earlier')
+    expect(await mapWardrobePictureLinks([makeCharacter()], idMaps)).toBe(0)
+    expect(idMaps.storedFiles.get('file-1')).toBe('mapped-earlier')
+
+    const noVault = makeIdMaps()
+    noVault.characterVaultMounts.clear()
+    expect(await mapWardrobePictureLinks([makeCharacter()], noVault)).toBe(0)
+    expect(noVault.storedFiles.size).toBe(0)
   })
 })

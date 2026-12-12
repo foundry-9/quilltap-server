@@ -28,6 +28,8 @@ import { queryKeys } from '@/lib/query/keys'
 import { BaseModal, ModalTitle } from '@/components/ui/BaseModal'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { buildMountFileItemUrl } from '@/components/files/mountBlobUrl'
+import { useTabTitle } from '@/components/workspace/useTabTitle'
+import { entityTabTitle } from '@/lib/workspace/tab-meta'
 import {
   TOOLS_FOLDER,
   TOOL_FILE_SUFFIX,
@@ -52,6 +54,7 @@ import { SideEffectsSection } from './SideEffectsSection'
 import { ProvingBench } from './ProvingBench'
 import { DestinationPicker, type PickedDestination } from './DestinationPicker'
 import { useCustomToolDestinations } from './use-custom-tool-destinations'
+import type { MountFileWrittenResponse } from '@/lib/api/contract/responses/mount-points'
 
 interface WorkbenchEditorProps {
   /** Edit an existing file. */
@@ -128,6 +131,9 @@ export function WorkbenchEditor({ source, create, onBack, onOpenOther }: Readonl
   const [location, setLocation] = useState<{ mountPointId: string; path: string } | null>(source ?? null)
   const [mtime, setMtime] = useState<number | null>(null)
   const [loadedName, setLoadedName] = useState<string | null>(null)
+  // The tab is titled by the definition's saved name (a new one keeps the
+  // Workbench's own label until it is saved under a name).
+  useTabTitle(entityTabTitle('custom-tools', loadedName))
   const [benchOpen, setBenchOpen] = useState(true)
   const [pickerOpen, setPickerOpen] = useState<'save' | 'save-as' | null>(null)
   const [conflicted, setConflicted] = useState(false)
@@ -288,7 +294,7 @@ export function WorkbenchEditor({ source, create, onBack, onOpenOther }: Readonl
     const hasMtime = opts.expectedMtime !== null && opts.expectedMtime !== undefined && !opts.force
     if (hasMtime) body.expected_mtime = opts.expectedMtime
     if (opts.force || hasMtime) body.force = true
-    return apiFetch<{ mtime: number }>(buildMountFileItemUrl(mountPointId, path), {
+    return apiFetch<MountFileWrittenResponse>(buildMountFileItemUrl(mountPointId, path), {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -377,7 +383,10 @@ export function WorkbenchEditor({ source, create, onBack, onOpenOther }: Readonl
 
     // Repair mode may save an invalid file back only as itself (§6.4).
     if (liveJson && !liveJson.valid) {
-      const confirmed = await showConfirmation('Save it broken? It will stay off the table until it validates.')
+      const confirmed = await showConfirmation({
+        body: 'Save it broken? It will stay off the table until it validates.',
+        confirmLabel: 'Save anyway',
+      })
       if (!confirmed) return
     }
 
@@ -461,7 +470,15 @@ export function WorkbenchEditor({ source, create, onBack, onOpenOther }: Readonl
   }
 
   const handleBack = async () => {
-    if (dirty && !(await showConfirmation('Leave the workbench? Unsaved changes will be lost.'))) return
+    if (dirty) {
+      const confirmed = await showConfirmation({
+        body: 'Leave the workbench? Unsaved changes will be lost.',
+        confirmLabel: 'Discard changes',
+        cancelLabel: 'Keep editing',
+        tone: 'danger',
+      })
+      if (!confirmed) return
+    }
     onBack()
   }
 

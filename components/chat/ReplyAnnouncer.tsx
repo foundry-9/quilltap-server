@@ -12,6 +12,7 @@
  * @module components/chat/ReplyAnnouncer
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { useEffect, useRef, useState } from 'react'
 
 const MAX_SPOKEN_CHARS = 300
@@ -32,7 +33,7 @@ interface ReplyAnnouncerProps {
 
 function spokenText(content: string): string {
   const flat = content.replace(/\s+/g, ' ').trim()
-  return flat.length > MAX_SPOKEN_CHARS ? `${flat.slice(0, MAX_SPOKEN_CHARS)}…` : flat
+  return truncateText(flat, MAX_SPOKEN_CHARS)
 }
 
 export function ReplyAnnouncer({ messages, nameFor }: ReplyAnnouncerProps) {

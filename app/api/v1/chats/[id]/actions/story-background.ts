@@ -8,13 +8,15 @@
 import { NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
 import { badRequest, notFound, serverError, successResponse } from '@/lib/api/responses';
-import { getFilePath } from '@/lib/api/middleware/file-path';
+import { findFileRowForId, resolveStoredFile, storedFileUrl } from '@/lib/files/stored-file-ref';
 import { enqueueStoryBackgroundGeneration } from '@/lib/background-jobs/queue-service';
 import { resolveImageProfileForChat } from '@/lib/image-gen/profile-resolution';
 import { getPhotoLinkSummaryBySha256 } from '@/lib/photos/photo-link-summary';
 import { isParticipantPresent } from '@/lib/schemas/chat.types';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata } from '@/lib/schemas/types';
+import { getInstanceSettings } from '@/lib/instance-settings';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 /**
  * Handle get-background action
@@ -37,9 +39,9 @@ export async function handleGetStoryBackground(
       return successResponse({ backgroundUrl: null, fileId: null, filename: null, sha256: null, linkSummary: null });
     }
 
-    // Get the file info to build the URL
-    const file = await repos.files.findById(chat.storyBackgroundImageId);
-    if (!file) {
+    // The backdrop as a stored file, by its link id. `fileId` answers with the link id.
+    const resolved = await resolveStoredFile(chat.storyBackgroundImageId, repos);
+    if (!resolved) {
       logger.warn('[Chats v1] Story background file not found', {
         chatId,
         storyBackgroundImageId: chat.storyBackgroundImageId,
@@ -47,19 +49,22 @@ export async function handleGetStoryBackground(
       return successResponse({ backgroundUrl: null, fileId: null, filename: null, sha256: null, linkSummary: null });
     }
 
-    const backgroundUrl = getFilePath(file);
-    const linkSummary = file.sha256
-      ? await getPhotoLinkSummaryBySha256(file.sha256, repos)
+    const { link } = resolved;
+    const file = await findFileRowForId(chat.storyBackgroundImageId, repos);
+    const backgroundUrl = storedFileUrl(resolved.linkId);
+    const linkSummary = link.sha256
+      ? await getPhotoLinkSummaryBySha256(link.sha256, repos)
       : null;
+    logger.debug('[Chats v1] Story background resolved', { chatId, linkId: resolved.linkId, via: resolved.via });
     return successResponse({
       backgroundUrl,
-      fileId: file.id,
-      filename: file.originalFilename,
-      sha256: file.sha256,
+      fileId: resolved.linkId,
+      filename: file?.originalFilename ?? link.originalFileName ?? link.fileName,
+      sha256: link.sha256,
       linkSummary,
     });
   } catch (error) {
-    logger.error('[Chats v1] Failed to get story background', { chatId }, error instanceof Error ? error : undefined);
+    logger.error('[Chats v1] Failed to get story background', { chatId }, toError(error));
     return serverError('Failed to get story background');
   }
 }
@@ -85,13 +90,13 @@ export async function handleRegenerateBackground(
     excludeImageProfileIds?: string[];
   } = {}
 ): Promise<NextResponse> {
-  const { user, repos } = ctx;
+  const { repos } = ctx;
   const forceUncensored = options.forceUncensored === true;
   const excludeImageProfileIds = forceUncensored ? options.excludeImageProfileIds ?? [] : [];
 
   try {
     // Get chat settings to check if story backgrounds are enabled
-    const chatSettings = await repos.chatSettings.findByUserId(user.id);
+    const chatSettings = await getInstanceSettings();
 
     // Check if story backgrounds are enabled
     if (!chatSettings?.storyBackgroundsSettings?.enabled) {
@@ -99,7 +104,7 @@ export async function handleRegenerateBackground(
     }
 
     // Resolve the image profile to use
-    const imageProfileId = await resolveImageProfileForChat(user.id, chat, chatSettings, repos);
+    const imageProfileId = await resolveImageProfileForChat(chat, chatSettings, repos);
     if (!imageProfileId) {
       return badRequest('No image profile available for story background generation. Configure an image profile in Chat Settings.');
     }
@@ -116,7 +121,7 @@ export async function handleRegenerateBackground(
     }
 
     // Queue the story background generation job
-    const { jobId, isNew } = await enqueueStoryBackgroundGeneration(user.id, {
+    const { jobId, isNew } = await enqueueStoryBackgroundGeneration({
       chatId: chat.id,
       imageProfileId,
       characterIds,
@@ -152,8 +157,8 @@ export async function handleRegenerateBackground(
   } catch (error) {
     logger.error('[Chats v1] Failed to queue story background regeneration', {
       chatId,
-      error: error instanceof Error ? error.message : String(error),
-    }, error instanceof Error ? error : undefined);
+      error: getErrorMessage(error),
+    }, toError(error));
     return serverError('Failed to queue story background regeneration');
   }
 }

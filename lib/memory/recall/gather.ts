@@ -26,6 +26,7 @@ import { cosineSimilarity } from '@/lib/embedding/embedding-service'
 import { isEmbeddingReindexInProgress } from '@/lib/embedding/search-degradation-log'
 import { getLiteralPhrase } from '@/lib/embedding/literal-boost'
 import { logger } from '@/lib/logger'
+import { QUERY_STOP_WORDS } from '@/lib/text/stop-words'
 import { memoryIndex } from '../index-store'
 import { defaultMinCosineForProvider } from '../scoring'
 import { selectSpecificAnchors } from './tuning'
@@ -70,21 +71,9 @@ export interface Gathered {
  */
 const dimensionMismatchWarned = new Set<string>()
 
-/** Stop words the text strategy ignores when matching word by word. */
-const TEXT_SEARCH_STOP_WORDS = new Set([
-  'a', 'an', 'the', 'and', 'or', 'but', 'in', 'on', 'at', 'to', 'for',
-  'of', 'with', 'by', 'is', 'was', 'are', 'were', 'be', 'been', 'being',
-  'have', 'has', 'had', 'do', 'does', 'did', 'will', 'would', 'could',
-  'should', 'may', 'might', 'can', 'shall', 'that', 'this', 'these',
-  'those', 'it', 'its', 'my', 'your', 'his', 'her', 'our', 'their',
-  'what', 'which', 'who', 'whom', 'how', 'when', 'where', 'why',
-  'not', 'no', 'nor', 'if', 'then', 'than', 'so', 'as', 'about',
-  'from', 'into', 'up', 'out', 'off', 'over', 'under', 'again',
-  'before', 'after', 'between', 'through',
-])
-
+/** A query's words longer than two letters that are not {@link QUERY_STOP_WORDS}. */
 export function significantQueryWords(text: string): string[] {
-  return text.toLowerCase().split(/\s+/).filter(w => w.length > 2 && !TEXT_SEARCH_STOP_WORDS.has(w))
+  return text.toLowerCase().split(/\s+/).filter(w => w.length > 2 && !QUERY_STOP_WORDS.has(w))
 }
 
 /** Text-match score in [0, 1] for one memory against one query string. */

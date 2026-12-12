@@ -19,7 +19,7 @@ import { useId, useLayoutEffect, useMemo, useRef, useState, type MutableRefObjec
 import { CodeEditor, type CodeEditorHandle } from '@/components/code-editor'
 import type { ResolvedTheme, ThemeTokensDocument } from '@/lib/themes/engine/client'
 import { themeDraftAction, type DraftDetail } from '../use-theme-drafts'
-import type { EditorMode } from '../model'
+import type { EditorMode } from '@/lib/themes/editor-model'
 import { useDraftOperations } from './use-draft-operations'
 import { ConfirmRemoveDialog } from './shared'
 import { StylesReference } from './StylesReference'
@@ -191,7 +191,7 @@ export function StylesSection({ detail, value, onChange, status, flushRef, token
       <ConfirmRemoveDialog
         subject={removing ? styles.path : null}
         title="Remove the stylesheet?"
-        confirmLabel="Remove it"
+        confirmLabel="Remove stylesheet"
         onConfirm={remove}
         onClose={() => setRemoving(false)}
         body={

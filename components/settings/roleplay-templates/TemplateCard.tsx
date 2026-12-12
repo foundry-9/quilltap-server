@@ -62,7 +62,8 @@ export function TemplateCard({
       }
     },
     onConfirm: () => onConfirmDelete?.(template.id),
-    message: 'Are you sure you want to delete this template?',
+    message: 'Delete this template?',
+    confirmLabel: 'Delete template',
     isDeleting: saving,
   } : undefined
 

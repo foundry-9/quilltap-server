@@ -14,7 +14,7 @@
  * @module tools/canonicalize
  */
 
-import type { UniversalTool } from '@/lib/plugins/interfaces/tool-plugin'
+import type { UniversalTool } from '@quilltap/plugin-sdk'
 
 function sortKeysDeep<T>(value: T): T {
   if (value === null || typeof value !== 'object') {

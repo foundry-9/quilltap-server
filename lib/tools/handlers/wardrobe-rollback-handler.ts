@@ -21,6 +21,7 @@ import {
   loadToolPool,
   type WardrobeToolContext,
 } from './wardrobe-handler-shared';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** Every wardrobe tool runs in the same context (see `WardrobeToolContext`). */
 export type WardrobeRollbackToolContext = WardrobeToolContext;
@@ -73,7 +74,7 @@ export async function executeWardrobeRollbackTool(
       skipped: outcome.skipped.map((item) => ({ item_id: item.itemId, title: item.title, reason: item.reason })),
     };
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = getErrorMessage(error);
     logger.warn('Wardrobe rollback failed', {
       context: CONTEXT,
       chatId: context.chatId,

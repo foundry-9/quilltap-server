@@ -32,6 +32,7 @@ import { newJobRow, type EmbeddingReindexAllPayload } from '../queue-service';
 import { ensureProcessorRunning } from '../processor';
 import { syncHelpDocs } from '@/lib/help/help-doc-sync';
 import { memoryIndex } from '@/lib/memory/index-store';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** Max jobs per batch insert (SQLite variable limit is 999; stay well under). */
 const BATCH_SIZE = 200;
@@ -57,10 +58,9 @@ function embeddingMatchesDim(
  * every row goes to the backfill lane whatever its entity type.
  */
 function buildJobRecord(
-  userId: string,
   payload: Record<string, unknown>,
 ): Omit<BackgroundJob, 'id' | 'createdAt' | 'updatedAt'> {
-  return newJobRow(userId, 'EMBEDDING_GENERATE', payload, { lane: 'backfill' });
+  return newJobRow('EMBEDDING_GENERATE', payload, { lane: 'backfill' });
 }
 
 /**
@@ -170,7 +170,7 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
         failedSkipped++;
         continue;
       }
-      jobRecords.push(buildJobRecord(job.userId, {
+      jobRecords.push(buildJobRecord({
         entityType,
         entityId: row.id,
         ...extra(row),
@@ -218,7 +218,7 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
   } catch (error) {
     logger.error('[EmbeddingReindexAll] Failed to process help docs', {
       context: 'handleEmbeddingReindexAll',
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     // Continue with memories and chunks even if help docs fail
   }
@@ -227,7 +227,7 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
   // Phase 2: Character memories
   // ============================================================================
   // Enumerate character ids from the memories table itself, NOT the characters
-  // repository: `characters.findByUserId` silently drops characters whose
+  // repository: `characters.findAll` silently drops characters whose
   // vault is unavailable, and a dropped character's memories would then be
   // left permanently un-re-embedded. Memories are the ground truth here.
   const memoryCharacterIds = await repos.memories.findDistinctCharacterIds();
@@ -251,7 +251,7 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
   // Phase 3: Conversation chunks (Scriptorium)
   // ============================================================================
   try {
-    const chats = await repos.chats.findByUserId(job.userId);
+    const chats = await repos.chats.findAll();
     const failedChunkIds = await failedIdsFor('CONVERSATION_CHUNK');
 
     for (const chat of chats) {
@@ -265,7 +265,7 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
   } catch (error) {
     logger.error('[EmbeddingReindexAll] Failed to process conversation chunks', {
       context: 'handleEmbeddingReindexAll',
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 
@@ -287,7 +287,7 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
   } catch (error) {
     logger.error('[EmbeddingReindexAll] Failed to process document mount chunks', {
       context: 'handleEmbeddingReindexAll',
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 

@@ -17,6 +17,7 @@ import {
   TermsCard,
   useGlobalSearchReplace,
 } from '@/components/tools/global-search-replace'
+import { PageTitle } from '@/components/layout/PageTitle'
 
 export function SearchReplaceView() {
   const bgStyle = useSubsystemBackgroundStyle('commonplace-book')
@@ -25,7 +26,7 @@ export function SearchReplaceView() {
   return (
     <div className="qt-page-container qt-text" style={bgStyle}>
       <div className="border-b qt-border-default/60 pb-6">
-        <h1 className="qt-heading-1 leading-tight">Search &amp; Replace</h1>
+        <PageTitle kind="search-replace" className="qt-heading-1 leading-tight" />
         <p className="qt-text-small qt-text-secondary mt-1">
           One term, one substitute, and the whole household set right in a single sweep
         </p>

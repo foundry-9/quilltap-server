@@ -24,6 +24,7 @@ import {
   readDatabaseDocumentIfExists,
   writeDatabaseDocument,
 } from '@/lib/mount-index/database-store';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** Relative path of the general state document inside the mount. */
 export const GENERAL_STATE_JSON_PATH = 'state.json';
@@ -83,7 +84,7 @@ export async function readGeneralState(): Promise<Record<string, unknown>> {
   } catch (error) {
     logger.warn('[GeneralState] state.json unparseable; defaulting to {}', {
       mountPointId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return {};
   }

@@ -20,6 +20,7 @@ import { enqueueConversationRender } from '@/lib/background-jobs/queue-service';
 import { logger } from '@/lib/logger';
 import type { TextMatcher } from './text-matcher';
 import type { MessageReplaceClass, MessageReplaceCounts } from './message-plan';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const log = logger.child({ module: 'search-replace:messages' });
 
@@ -38,7 +39,6 @@ export interface ChatMessageReplaceOutcome {
 export async function replaceInChatMessages(
   chatId: string,
   matcher: TextMatcher,
-  userId: string,
   classes?: readonly MessageReplaceClass[],
 ): Promise<ChatMessageReplaceOutcome> {
   const counts = await getRepositories().chats.replaceInMessages(
@@ -53,7 +53,7 @@ export async function replaceInChatMessages(
   let renderQueued = false;
   try {
     // A bulk rewrite is rebuild work: it must not stand ahead of a live turn.
-    const queued = await enqueueConversationRender(userId, { chatId }, { lane: 'backfill' });
+    const queued = await enqueueConversationRender({ chatId }, { lane: 'backfill' });
     renderQueued = true;
     log.debug('Queued an archive render after replacing message text', {
       chatId,
@@ -65,7 +65,7 @@ export async function replaceInChatMessages(
     // The rows are rewritten either way; the chat's next turn renders it.
     log.warn('Could not queue an archive render after replacing message text', {
       chatId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
   return { counts, messagesUpdated, renderQueued };

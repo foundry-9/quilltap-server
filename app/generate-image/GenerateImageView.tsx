@@ -18,6 +18,8 @@ import { useEntitySearch } from '@/components/chat/useEntitySearch'
 import { insertAtCursor, useGenerateImage, type GeneratedImageFile } from '@/components/images/generate-image'
 import ImageModal from '@/components/chat/ImageModal'
 import { Spinner } from '@/components/ui/Spinner'
+import { PageTitle } from '@/components/layout/PageTitle'
+import { getErrorMessage } from '@/lib/error-utils'
 
 type GeneratedImage = GeneratedImageFile
 
@@ -84,7 +86,7 @@ export function GenerateImageView() {
     try {
       await downloadFetchedFile(image.filepath, image.filename || 'generated-image.png')
     } catch (error) {
-      console.error('Failed to download generated image:', { error: error instanceof Error ? error.message : String(error) })
+      console.error('Failed to download generated image:', { error: getErrorMessage(error) })
       showErrorToast('Failed to download image')
     }
   }, [])
@@ -93,7 +95,7 @@ export function GenerateImageView() {
     <div className="qt-page-container max-w-4xl mx-auto">
       {/* Header */}
       <div className="flex items-center justify-between mb-6">
-        <h1 className="qt-heading-2 qt-text">Generate Image</h1>
+        <PageTitle kind="generate-image" className="qt-heading-2 qt-text" />
         <Link href="/" className="text-sm qt-text-secondary hover:qt-text">
           &larr; Back to Home
         </Link>
@@ -144,22 +146,8 @@ export function GenerateImageView() {
                     placeholder="Search characters to insert..."
                     className="flex-1 px-3 py-2 text-sm border qt-border-default rounded-lg qt-bg-card qt-text focus:outline-none focus:ring-2 qt-focus-ring"
                   />
-                  <button
-                    type="button"
-                    onClick={() => insertPlaceholder('me')}
-                    className="qt-button qt-button-secondary qt-button-sm"
-                    title="Insert {{me}} placeholder"
-                  >
-                    me
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => insertPlaceholder('char')}
-                    className="qt-button qt-button-secondary qt-button-sm"
-                    title="Insert {{char}} placeholder"
-                  >
-                    char
-                  </button>
+                  {/* No {{me}} / {{char}} buttons: this page is not in a chat, so
+                      those placeholders would resolve to nobody (#631). */}
                 </div>
 
                 {/* Dropdown list */}

@@ -14,6 +14,7 @@
  */
 
 import { logger } from '@/lib/logger';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const bodyLogger = logger.child({ module: 'api-request-body' });
 
@@ -68,7 +69,7 @@ export function guardRequestBodyParsers(request: Request): void {
     Object.defineProperty(target, GUARDED, { value: true });
   } catch (error) {
     bodyLogger.debug('Could not guard request body parsers', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 }

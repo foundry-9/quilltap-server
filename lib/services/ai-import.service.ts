@@ -9,6 +9,8 @@
  * assembles the final .qtap structure programmatically (UUIDs, timestamps, manifest).
  */
 
+import { findFileRowForId } from '@/lib/files/stored-file-ref';
+import { truncateText } from '@/lib/utils/truncate-text'
 import { createLLMProvider } from '@/lib/llm';
 import { withReasoningHeadroom } from '@/lib/llm/reasoning-headroom';
 import { profileParams } from '@/lib/llm/cheap-llm';
@@ -50,6 +52,7 @@ import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { QuilltapExport } from '@/lib/export/types';
 import { isCharacterAuthoredMessage } from '@/lib/chat/chat-activity';
 import type { ChatEvent } from '@/lib/schemas/types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 // ============================================================================
 // Types
@@ -402,7 +405,6 @@ async function callLLM(
 async function buildSourceContext(
   sourceFileIds: string[],
   sourceText: string,
-  userId: string,
   repos: RepositoryContainer,
   analysis?: string
 ): Promise<string> {
@@ -410,9 +412,11 @@ async function buildSourceContext(
 
   // Extract content from uploaded files
   for (const fileId of sourceFileIds) {
-    const file = await repos.files.findById(fileId);
-    if (!file || file.userId !== userId) {
-      logger.warn('[AIImport] Source file not found or unauthorized', { fileId, userId });
+    // A stored file's link id (refactor 4.17 Phase 5; the route refuses
+    // anything else); its row is the one that records that link, or whose alias names it.
+    const file = await findFileRowForId(fileId, repos);
+    if (!file) {
+      logger.warn('[AIImport] Source file not found or unauthorized', { fileId });
       continue;
     }
 
@@ -448,7 +452,7 @@ async function buildSourceContext(
  */
 function getSnippet(content: unknown, maxLength: number = 100): string {
   if (typeof content === 'string') {
-    return content.length > maxLength ? content.substring(0, maxLength) + '...' : content;
+    return truncateText(content, maxLength, { ellipsis: '...' });
   }
   if (typeof content === 'object' && content !== null) {
     const obj = content as Record<string, unknown>;
@@ -468,7 +472,7 @@ type GeneratedMemory = NonNullable<AIImportStepResults['memories']>[number];
 /** First sentence of `text`, capped, for a memory that came back without a summary. */
 function summaryFromContent(content: string): string {
   const firstSentence = content.match(/^.*?[.!?](?=\s|$)/)?.[0] ?? content;
-  return firstSentence.length > 200 ? `${firstSentence.slice(0, 197).trimEnd()}...` : firstSentence;
+  return truncateText(firstSentence, 200, { ellipsis: '...', trimEnd: true });
 }
 
 /**
@@ -605,7 +609,6 @@ export function assembleQtapExport(
     defaultImageId: null,
     defaultConnectionProfileId: null,
     defaultPartnerId: null,
-    defaultRoleplayTemplateId: null,
     defaultImageProfileId: null,
     sillyTavernData: null,
     isFavorite: false,
@@ -912,14 +915,14 @@ export async function runAIImportStreaming(
   try {
     // Get connection profile
     const profile = await repos.connections.findById(request.profileId);
-    if (!profile || profile.userId !== userId) {
+    if (!profile) {
       throw new Error('Connection profile not found');
     }
 
     // Get API key
     let apiKey = '';
     if (profile.apiKeyId) {
-      const keyRecord = await repos.connections.findApiKeyByIdAndUserId(profile.apiKeyId, userId);
+      const keyRecord = await repos.connections.findApiKeyById(profile.apiKeyId);
       if (keyRecord) {
         apiKey = keyRecord.key_value;
       }
@@ -957,7 +960,6 @@ export async function runAIImportStreaming(
     const sourceContext = await buildSourceContext(
       request.sourceFileIds,
       request.sourceText,
-      userId,
       repos,
       stepResults.analyzing
     );
@@ -983,7 +985,7 @@ export async function runAIImportStreaming(
           snippet: (analysis.characterName as string) || 'Analysis complete',
         });
       } catch (error) {
-        const msg = error instanceof Error ? error.message : 'Analysis failed';
+        const msg = getErrorMessage(error, 'Analysis failed');
         errors.analyzing = msg;
         onProgress({ type: 'step_error', step: 'analyzing', error: msg });
         logger.warn('[AIImport] Analysis step failed (non-fatal)', { error: msg });
@@ -1012,7 +1014,7 @@ export async function runAIImportStreaming(
           snippet: stepResults.character_basics?.name || 'Basics generated',
         });
       } catch (error) {
-        const msg = error instanceof Error ? error.message : 'Character basics failed';
+        const msg = getErrorMessage(error, 'Character basics failed');
         errors.character_basics = msg;
         onProgress({ type: 'step_error', step: 'character_basics', error: msg });
         logger.error('[AIImport] Character basics step failed', { error: msg });
@@ -1049,7 +1051,7 @@ export async function runAIImportStreaming(
           snippet: getSnippet(stepResults.first_message?.firstMessage || ''),
         });
       } catch (error) {
-        const msg = error instanceof Error ? error.message : 'First message failed';
+        const msg = getErrorMessage(error, 'First message failed');
         errors.first_message = msg;
         onProgress({ type: 'step_error', step: 'first_message', error: msg });
         logger.warn('[AIImport] First message step failed (non-fatal)', { error: msg });
@@ -1073,7 +1075,7 @@ export async function runAIImportStreaming(
           snippet: `${stepResults.system_prompts?.length || 0} prompt(s) generated`,
         });
       } catch (error) {
-        const msg = error instanceof Error ? error.message : 'System prompts failed';
+        const msg = getErrorMessage(error, 'System prompts failed');
         errors.system_prompts = msg;
         onProgress({ type: 'step_error', step: 'system_prompts', error: msg });
         logger.warn('[AIImport] System prompts step failed (non-fatal)', { error: msg });
@@ -1102,7 +1104,7 @@ export async function runAIImportStreaming(
           snippet: getSnippet(stepResults.physical_descriptions?.shortPrompt || ''),
         });
       } catch (error) {
-        const msg = error instanceof Error ? error.message : 'Physical descriptions failed';
+        const msg = getErrorMessage(error, 'Physical descriptions failed');
         errors.physical_descriptions = msg;
         onProgress({ type: 'step_error', step: 'physical_descriptions', error: msg });
         logger.warn('[AIImport] Physical descriptions step failed (non-fatal)', { error: msg });
@@ -1127,7 +1129,7 @@ export async function runAIImportStreaming(
           snippet: `${stepResults.wardrobe_items.length} wardrobe item(s) generated`,
         });
       } catch (error) {
-        const msg = error instanceof Error ? error.message : 'Wardrobe items failed';
+        const msg = getErrorMessage(error, 'Wardrobe items failed');
         errors.wardrobe_items = msg;
         onProgress({ type: 'step_error', step: 'wardrobe_items', error: msg });
         logger.warn('[AIImport] Wardrobe items step failed (non-fatal)', { error: msg });
@@ -1156,7 +1158,7 @@ export async function runAIImportStreaming(
           snippet: describeGeneratedProperties(props, 'pronouns not derivable — left blank'),
         });
       } catch (error) {
-        const msg = error instanceof Error ? error.message : 'Properties extraction failed';
+        const msg = getErrorMessage(error, 'Properties extraction failed');
         errors.pronouns = msg;
         onProgress({ type: 'step_error', step: 'pronouns', error: msg });
         logger.warn('[AIImport] Properties step failed (non-fatal)', { error: msg });
@@ -1180,7 +1182,7 @@ export async function runAIImportStreaming(
           snippet: `${stepResults.memories?.length || 0} memories generated`,
         });
       } catch (error) {
-        const msg = error instanceof Error ? error.message : 'Memories failed';
+        const msg = getErrorMessage(error, 'Memories failed');
         errors.memories = msg;
         onProgress({ type: 'step_error', step: 'memories', error: msg });
         logger.warn('[AIImport] Memories step failed (non-fatal)', { error: msg });
@@ -1204,7 +1206,7 @@ export async function runAIImportStreaming(
           snippet: stepResults.chats?.title || 'Chat generated',
         });
       } catch (error) {
-        const msg = error instanceof Error ? error.message : 'Chat generation failed';
+        const msg = getErrorMessage(error, 'Chat generation failed');
         errors.chats = msg;
         onProgress({ type: 'step_error', step: 'chats', error: msg });
         logger.warn('[AIImport] Chats step failed (non-fatal)', { error: msg });
@@ -1232,7 +1234,7 @@ export async function runAIImportStreaming(
         snippet: `${charName} assembled`,
       });
     } catch (error) {
-      const msg = error instanceof Error ? error.message : 'Assembly failed';
+      const msg = getErrorMessage(error, 'Assembly failed');
       errors.assembly = msg;
       onProgress({ type: 'step_error', step: 'assembly', error: msg });
       logger.error('[AIImport] Assembly step failed', { error: msg });
@@ -1355,7 +1357,7 @@ Return ONLY a JSON object with the same section keys (${Object.keys(sectionsToRe
             });
           }
         } catch (error) {
-          const msg = error instanceof Error ? error.message : 'Repair failed';
+          const msg = getErrorMessage(error, 'Repair failed');
           onProgress({ type: 'step_error', step: 'repair', error: msg });
           logger.warn('[AIImport] Repair attempt error', { attempt: attempt + 1, error: msg });
         }
@@ -1390,7 +1392,7 @@ Return ONLY a JSON object with the same section keys (${Object.keys(sectionsToRe
       errors: Object.keys(errors).length > 0 ? errors : undefined,
     });
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : 'AI import failed';
+    const errorMessage = getErrorMessage(error, 'AI import failed');
     logger.error('[AIImport] Streaming generation failed', { error: errorMessage });
     onProgress({
       type: 'done',

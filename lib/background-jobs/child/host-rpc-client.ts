@@ -23,6 +23,7 @@ import type {
   ChildHostRpcRequestMessage,
   ParentHostRpcResponseMessage,
 } from '../ipc-types';
+import { hasParentChannel } from '@/lib/process/runtime';
 
 const log = logger.child({ module: 'jobs:child:host-rpc' });
 
@@ -37,7 +38,7 @@ export function callHost<T = unknown>(
   method: ChildHostRpcRequestMessage['method'],
   ...args: unknown[]
 ): Promise<T> {
-  if (typeof process.send !== 'function') {
+  if (!hasParentChannel()) {
     return Promise.reject(
       new Error('Host RPC unavailable: child has no IPC channel'),
     );

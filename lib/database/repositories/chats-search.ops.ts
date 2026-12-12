@@ -24,6 +24,7 @@ import {
   type MessageReplaceClass,
   type MessageReplaceCounts,
 } from '@/lib/search-replace/message-plan';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** Maximum allowed search query length to prevent excessive memory usage */
 export const MAX_SEARCH_QUERY_LENGTH = 1000;
@@ -47,6 +48,37 @@ export interface GlobalMessageSearchHit {
   /** The seat that spoke the line (resolve with `loadSpeakerNames`). */
   participantId: string | null;
   createdAt: string;
+}
+
+/**
+ * Narrows {@link ChatSearchReplaceOps.searchMessagesGlobal} in the query
+ * itself, before the limit, so a capped search counts only rows that pass.
+ */
+export interface GlobalMessageSearchFilters {
+  /**
+   * Only messages written inside this window, both ends inclusive. The bounds
+   * are compared with the stored `createdAt` strings (ISO timestamps), so pass
+   * ISO timestamps.
+   */
+  window?: { from: string; to: string };
+  /** Only messages spoken from these seats (`participantId`). An empty list matches nothing. */
+  participantIds?: readonly string[];
+}
+
+/** The filters as `AND …` clauses on the message alias `mm`, with their parameters. */
+function buildFilterSql(filters: GlobalMessageSearchFilters): { sql: string; params: unknown[] } {
+  let sql = '';
+  const params: unknown[] = [];
+  if (filters.window) {
+    sql += ' AND mm."createdAt" >= ? AND mm."createdAt" <= ?';
+    params.push(filters.window.from, filters.window.to);
+  }
+  if (filters.participantIds) {
+    const seats = sqlInList(filters.participantIds);
+    sql += ` AND mm."participantId" IN ${seats.sql}`;
+    params.push(...seats.params);
+  }
+  return { sql, params };
 }
 
 /**
@@ -85,7 +117,7 @@ function deferTextDecode(matchingIdsSql: string): string {
  * a short list, and one JSON parameter for a long one, so a caller's list of
  * every chat in the instance never runs into SQLite's bound-variable cap.
  */
-function buildFtsSearchSql(chatIdList: string): string {
+function buildFtsSearchSql(chatIdList: string, filterSql: string): string {
   return deferTextDecode(`
       SELECT x."messageId" AS mid, mm."createdAt" AS ca
         FROM "chat_messages_fts" f
@@ -93,7 +125,7 @@ function buildFtsSearchSql(chatIdList: string): string {
         JOIN "chat_messages" mm        ON mm."id" = x."messageId"
        WHERE "chat_messages_fts" MATCH ?
          AND ${chatMessageFtsEligibilitySql('mm')}
-         AND mm."chatId" IN ${chatIdList}
+         AND mm."chatId" IN ${chatIdList}${filterSql}
        ORDER BY mm."createdAt" DESC
        LIMIT ?
   `);
@@ -111,16 +143,22 @@ function buildFtsSearchSql(chatIdList: string): string {
  * `$contains` filter because the content column is compressed and must be
  * read through `qt_text()`, which the filter layer does not do.
  */
-function buildLikeSearchSql(chatIdList: string): string {
+function buildLikeSearchSql(chatIdList: string, filterSql: string): string {
   return deferTextDecode(`
       SELECT mm."id" AS mid, mm."createdAt" AS ca
         FROM "chat_messages" mm
        WHERE ${chatMessageFtsEligibilitySql('mm')}
-         AND mm."chatId" IN ${chatIdList}
+         AND mm."chatId" IN ${chatIdList}${filterSql}
          AND qt_text(mm."content") LIKE ? ESCAPE '\\'
        ORDER BY mm."createdAt" DESC
        LIMIT ?
   `);
+}
+
+/** Narrows {@link ChatSearchReplaceOps.findChatIdsWithMessageText}. */
+export interface FindChatIdsWithMessageTextOptions {
+  /** Scan only these chats. Omitted: every chat. */
+  chatIds?: readonly string[];
 }
 
 /** How a replace over a chat's messages matches, and which classes of row it rewrites. */
@@ -178,22 +216,39 @@ export class ChatSearchReplaceOps {
    * folds ASCII letter case only, so hand it a matcher's `prefilterText`,
    * never a raw search term.
    *
+   * `options.chatIds` narrows the scan to those chats (a character's
+   * Conversations tab searches only its own); an empty list answers `[]`
+   * without a query. Omitted, every chat in the instance is scanned.
+   *
    * Rethrows: a failed scan must not look like "no chat holds the term",
    * which would end a replace having silently skipped every message.
    */
-  async findChatIdsWithMessageText(likeText: string): Promise<string[]> {
+  async findChatIdsWithMessageText(
+    likeText: string,
+    options: FindChatIdsWithMessageTextOptions = {}
+  ): Promise<string[]> {
     return safeQuery(async () => {
+      const { chatIds } = options;
+      if (chatIds && chatIds.length === 0) {
+        logger.debug('No chats to scan for message text');
+        return [];
+      }
       const pattern = `%${escapeLikeLiteral(likeText)}%`;
+      const scope = chatIds ? sqlInList(chatIds) : null;
       const rows = await rawQuery<Array<{ chatId: string }>>(
         `SELECT DISTINCT mm."chatId" AS chatId
            FROM "chat_messages" mm
           WHERE mm."type" = 'message'
-            AND mm."role" IN ('USER','ASSISTANT')
+            AND mm."role" IN ('USER','ASSISTANT')${scope ? `
+            AND mm."chatId" IN ${scope.sql}` : ''}
             AND (qt_text(mm."content") LIKE ? ESCAPE '\\'
                  OR qt_text(mm."opaqueContent") LIKE ? ESCAPE '\\')`,
-        [pattern, pattern]
+        [...(scope ? scope.params : []), pattern, pattern]
       );
-      logger.debug('Found chats holding message text', { chats: rows.length });
+      logger.debug('Found chats holding message text', {
+        chats: rows.length,
+        scopedTo: chatIds ? chatIds.length : 'all',
+      });
       return rows.map(row => row.chatId);
     }, 'Failed to find chats holding message text');
   }
@@ -203,12 +258,15 @@ export class ChatSearchReplaceOps {
    * @param chatIds Array of chat IDs to search within
    * @param searchText Text to search for (case-insensitive)
    * @param limit Maximum number of results to return (default 100)
+   * @param filters A time window and a set of seats, applied in the query
+   *   before the limit (#596)
    * @returns Array of matching messages with their metadata
    */
   async searchMessagesGlobal(
     chatIds: string[],
     searchText: string,
-    limit = 100
+    limit = 100,
+    filters: GlobalMessageSearchFilters = {}
   ): Promise<GlobalMessageSearchHit[]> {
     return safeQuery(async () => {
       if (searchText.length > MAX_SEARCH_QUERY_LENGTH) {
@@ -223,12 +281,20 @@ export class ChatSearchReplaceOps {
         return [];
       }
 
+      if (filters.participantIds && filters.participantIds.length === 0) {
+        logger.debug('Global message search given no seats to match; nothing to search');
+        return [];
+      }
+
       const plan = buildFtsMatchExpression(searchText);
       const chatIdList = sqlInList(chatIds);
+      const filter = buildFilterSql(filters);
       logger.debug('Global message search plan', {
         path: plan.kind,
         tokens: plan.tokens.length,
         chatCount: chatIds.length,
+        windowed: !!filters.window,
+        seatCount: filters.participantIds?.length,
         ...(plan.kind === 'fallback' ? { reason: plan.reason } : {}),
       });
 
@@ -236,9 +302,10 @@ export class ChatSearchReplaceOps {
 
       if (plan.kind === 'fts') {
         try {
-          rows = await rawQuery<GlobalSearchRow[]>(buildFtsSearchSql(chatIdList.sql), [
+          rows = await rawQuery<GlobalSearchRow[]>(buildFtsSearchSql(chatIdList.sql, filter.sql), [
             plan.match,
             ...chatIdList.params,
+            ...filter.params,
             limit,
           ]);
         } catch (ftsError) {
@@ -246,7 +313,7 @@ export class ChatSearchReplaceOps {
           // at every boot, so this should not happen — but a search bar that
           // returns nothing is a worse failure than a slow one.
           logger.warn('FTS message search failed; falling back to an exact scan', {
-            error: ftsError instanceof Error ? ftsError.message : String(ftsError),
+            error: getErrorMessage(ftsError),
           });
           rows = null;
         }
@@ -255,8 +322,9 @@ export class ChatSearchReplaceOps {
       if (rows === null) {
         const likePattern =
           plan.kind === 'fallback' ? plan.likePattern : `%${escapeLikeLiteral(searchText)}%`;
-        rows = await rawQuery<GlobalSearchRow[]>(buildLikeSearchSql(chatIdList.sql), [
+        rows = await rawQuery<GlobalSearchRow[]>(buildLikeSearchSql(chatIdList.sql, filter.sql), [
           ...chatIdList.params,
+          ...filter.params,
           likePattern,
           limit,
         ]);

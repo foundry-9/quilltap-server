@@ -213,7 +213,7 @@ export async function recentSpokenLines(input: {
 }
 
 /** A workspace character as the trailing sections read them. */
-export type WorkspacePerson = Awaited<ReturnType<ReturnType<typeof getRepositories>['characters']['findByUserId']>>[number]
+export type WorkspacePerson = Awaited<ReturnType<ReturnType<typeof getRepositories>['characters']['findAll']>>[number]
 
 export async function buildReferentSections(input: {
   chat: ChatMetadataBase
@@ -266,7 +266,7 @@ export async function buildReferentSections(input: {
     // name is a workspace character, so the workspace list is all the cast
     // needs to read.
     const viewer = respondingParticipant ? seatViewer(respondingParticipant.id) : ROOM_VIEWER
-    const workspace = await (input.workspaceCharacters ?? getRepositories().characters.findByUserId(input.userId))
+    const workspace = await (input.workspaceCharacters ?? getRepositories().characters.findAll())
     const cast = await loadOutwardCast({ id: chat.id, participants }, viewer, { characters: workspace, charactersOnly: true })
     const seats = cast.seated()
 

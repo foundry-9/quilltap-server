@@ -51,37 +51,42 @@ const config: Config = {
   // Add more setup options before each test is run
   setupFilesAfterEnv: ['<rootDir>/jest.setup.ts'],
   moduleNameMapper: {
+    // The repository locator → a shim that re-exports it from the factory, so
+    // a test's factory mock drives the document-store and vault modules too
+    // (docs/developer/TESTING_GUIDE.md). Before the catch-all `@/` rule: Jest
+    // takes the first pattern that matches. next/jest's SWC transform rewrites
+    // an `import … from '@/lib/repositories/locator'` to a relative path
+    // (`../repositories/locator`, `../../repositories/locator`) before Jest
+    // resolves it, so those forms are matched too. Not matched, and so the
+    // real module: the factory's own `./locator` and the locator test's
+    // `../../../../lib/repositories/locator`.
+    '^(?:@/lib/|\\./|(?:\\.\\./)+)repositories/locator$': '<rootDir>/__mocks__/repositories-locator.ts',
     '^@/(.*)$': '<rootDir>/$1',
     // The plugin SDK is exercised at its source, not through the published
     // copy in node_modules: `packages/` is where a change lands first, and the
     // publish that installs it necessarily comes later. Without this the suite
     // tests the previous release of the SDK while asserting on this one's
     // plugins.
-    '^@quilltap/plugin-utils$': '<rootDir>/packages/plugin-utils/src/index.ts',
-    '^@quilltap/plugin-utils/(.*)$': '<rootDir>/packages/plugin-utils/src/$1',
-    // plugin-types too, and for a second reason: the host, plugin-utils and the
-    // plugins must all see the *same* copy. Left to node resolution, each
-    // importer finds whichever published copy sits nearest it, so the host
-    // contract in `common/host-services.ts` would be tested against three
-    // different releases at once.
-    '^@quilltap/plugin-types$': '<rootDir>/packages/plugin-types/src/index.ts',
-    '^@quilltap/plugin-types/(.*)$': '<rootDir>/packages/plugin-types/src/$1',
+    // @quilltap/plugin-sdk: the host imports the contract (`.`) and nothing
+    // else; the SDK's own tests reach the other three entries. Each entry maps
+    // to its source, so the contract has one copy in a test process.
+    '^@quilltap/plugin-sdk$': '<rootDir>/packages/plugin-sdk/src/index.ts',
+    '^@quilltap/plugin-sdk/runtime$': '<rootDir>/packages/plugin-sdk/src/runtime/index.ts',
+    '^@quilltap/plugin-sdk/openai-compatible$': '<rootDir>/packages/plugin-sdk/src/openai-compatible.ts',
+    '^@quilltap/plugin-sdk/testing$': '<rootDir>/packages/plugin-sdk/src/testing/index.ts',
     '^openid-client$': '<rootDir>/__mocks__/openid-client.ts',
-    '^@openrouter/sdk$': '<rootDir>/__mocks__/@openrouter/sdk.ts',
     '^better-sqlite3$': '<rootDir>/__mocks__/better-sqlite3.ts',
     '^better-sqlite3-multiple-ciphers$': '<rootDir>/__mocks__/better-sqlite3.ts',
 
     '^openai$': '<rootDir>/__mocks__/openai.ts',
     '^@anthropic-ai/sdk$': '<rootDir>/__mocks__/@anthropic-ai/sdk.ts',
-    '^@google/generative-ai$': '<rootDir>/__mocks__/@google/generative-ai.ts',
-    '^@google/genai$': '<rootDir>/__mocks__/@google/genai.ts',
     '^arctic$': '<rootDir>/__mocks__/arctic.ts',
     '^jose$': '<rootDir>/__mocks__/jose.ts',
   },
   // Lexical went ESM-only in 0.51 and must be transformed; see the export
   // below for the matching change to next/jest's own pattern.
   transformIgnorePatterns: [
-    'node_modules/(?!(@openrouter/sdk|jose|lexical|@lexical/[^/]+|@preact/signals-core)/)',
+    'node_modules/(?!(jose|lexical|@lexical/[^/]+|@preact/signals-core)/)',
   ],
   collectCoverageFrom: [
     'app/**/*.{js,jsx,ts,tsx}',
@@ -107,11 +112,6 @@ const config: Config = {
     // collide in the Haste map — see modulePathIgnorePatterns below).
     // Skipped when jest itself runs inside a worktree (see isAgentWorktree).
     ...(isAgentWorktree ? [] : ['/\\.claude/']),
-    // Native-port differential-harness oracle bridge — an external tool's
-    // mirror of its test cases into this checkout. Its suites drive the Rust
-    // port's harness, not this repo's jest run (they expect harness env/args
-    // and fail without them). Gitignored and eslint-ignored for the same reason.
-    '/\\.qt-oracle-mirror/',
     '/__tests__/integration/',
     '/__tests__/unit/lib/fixtures/',
   ],
@@ -124,9 +124,6 @@ const config: Config = {
     // nested worktrees, so there is nothing to exclude — and the pattern would
     // otherwise ignore the whole rootDir).
     ...(isAgentWorktree ? [] : ['/\\.claude/']),
-    // See testPathIgnorePatterns — the oracle mirror carries its own
-    // package.json, which would otherwise collide in the Haste map.
-    '/\\.qt-oracle-mirror/',
   ],
   coverageThreshold: {
     global: {

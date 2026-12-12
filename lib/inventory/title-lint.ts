@@ -77,6 +77,7 @@ import { loadPoolForLocation, type InventoryPool } from '@/lib/inventory/pool';
 import { resolveInventoryRef, type ResolvedInventoryPool } from '@/lib/inventory/refs';
 import { resolveItem } from '@/lib/inventory/resolve';
 import type { ToolGateKeyCensus, ToolGateKeyUse } from '@/lib/pascal/tool-gate-keys';
+import { getErrorMessage } from '@/lib/error-utils';
 
 type Repos = Pick<RepositoryContainer, 'characters' | 'chats'>;
 
@@ -194,7 +195,7 @@ async function read(repos: Repos, location: InventoryLocation, opts: TitleLintOp
   } catch (error) {
     unread.push({
       pool: `the ${location.scope} inventory "${location.origin.name || location.mountPointId}"`,
-      reason: error instanceof Error ? error.message : String(error),
+      reason: getErrorMessage(error),
     });
   }
   if (pool) {
@@ -218,7 +219,7 @@ async function read(repos: Repos, location: InventoryLocation, opts: TitleLintOp
     census = await takeCensus(opts);
     for (const u of census.unread) unread.push({ pool: `${u.definitionPath} in store "${u.mountName}"`, reason: u.reason });
   } catch (error) {
-    unread.push({ pool: "the custom tools' Tools/ folders", reason: error instanceof Error ? error.message : String(error) });
+    unread.push({ pool: "the custom tools' Tools/ folders", reason: getErrorMessage(error) });
   }
 
   return { pool, census, unread, pools };

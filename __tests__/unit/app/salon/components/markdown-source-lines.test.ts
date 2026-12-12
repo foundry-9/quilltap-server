@@ -6,7 +6,7 @@
 import {
   frontmatterLineCount,
   markdownBlockIndexForLine,
-} from '@/app/salon/[id]/components/markdown-source-lines'
+} from '@/components/chat/markdown-source-lines'
 
 beforeEach(() => {
   jest.spyOn(console, 'debug').mockImplementation(() => {})

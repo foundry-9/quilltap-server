@@ -34,6 +34,9 @@ import { DisguiseSelector, type DisguiseSelection, type PreviousDisguises } from
 import { disguisesAsBefore, useDisguiseLedger } from '@/lib/hooks/use-disguise-ledger'
 import { Icon } from '@/components/ui/icon'
 import { Spinner } from '@/components/ui/Spinner'
+import { compareTitles } from '@/lib/utils/title-sort'
+import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface CharacterOption {
   id: string
@@ -45,7 +48,7 @@ interface CharacterOption {
   defaultImage?: {
     id: string
     filepath: string
-    url?: string
+    url?: string | null
   } | null
 }
 
@@ -163,11 +166,11 @@ export default function AddCharacterDialog({
     // Separate into regular and NPC characters
     const regular = filtered
       .filter(c => c.npc !== true)
-      .sort((a, b) => a.name.localeCompare(b.name))
+      .sort((a, b) => compareTitles(a.name, b.name))
 
     const npcs = filtered
       .filter(c => c.npc === true)
-      .sort((a, b) => a.name.localeCompare(b.name))
+      .sort((a, b) => compareTitles(a.name, b.name))
 
     return { regularCharacters: regular, npcCharacters: npcs }
   }, [characters, existingCharacterIds, searchTerm])
@@ -231,7 +234,7 @@ export default function AddCharacterDialog({
 
       if (!response.ok) {
         const errorData = await response.json()
-        throw new Error(errorData.error || 'Failed to add character')
+        throw new Error(errorSentence(errorData) ?? 'Failed to add character')
       }
 
       showSuccessToast(`${selectedCharacter?.name || 'Character'} has joined the chat`)
@@ -244,9 +247,9 @@ export default function AddCharacterDialog({
       onClose()
     } catch (error) {
       console.error('[AddCharacterDialog] Error adding character', {
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
-      showErrorToast(error instanceof Error ? error.message : 'Failed to add character')
+      showErrorToast(getErrorMessage(error, 'Failed to add character'))
     } finally {
       setIsAdding(false)
     }

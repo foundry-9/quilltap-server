@@ -16,10 +16,12 @@ import type {
   UniversalTool,
   ToolExecutionContext,
   ToolExecutionResult,
-} from './interfaces/tool-plugin';
+} from '@quilltap/plugin-sdk';
 import { getErrorMessage } from '@/lib/error-utils';
 import { toolEffectSpecFromDeclaration, type ToolEffectSpec } from '@/lib/tools/effect-types';
+import { isReservedToolName } from '@/lib/constants/reserved-tool-names';
 import { AbstractMapRegistry } from './abstract-map-registry';
+import { effectivePluginConfig } from './effective-config';
 import type { BaseRegistryState } from './base-registry';
 
 // ============================================================================
@@ -30,6 +32,12 @@ export interface ToolRegistryState extends BaseRegistryState {
   /** All registered tool plugins */
   plugins: Map<string, ToolPlugin>;
   errors: Map<string, string>;
+  /**
+   * The plugin that owns each registered tool plugin, by registry key
+   * (`metadata.toolName`): its manifest name, the name its saved
+   * configuration is stored under. Filled by the loader.
+   */
+  owners: Map<string, string>;
 }
 
 // ============================================================================
@@ -55,6 +63,7 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
       initialized: false,
       plugins: new Map(),
       errors: new Map(),
+      owners: new Map(),
       lastInitTime: null,
     };
   }
@@ -82,14 +91,10 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
       throw new Error(error);
     }
 
-    // Validate that plugin has required methods (new pattern)
-    // or deprecated methods (for backwards compatibility)
-    const hasNewPattern = typeof plugin.getToolDefinitions === 'function' && typeof plugin.executeByName === 'function';
-    const hasLegacyMultiTool = typeof plugin.getMultipleToolDefinitions === 'function' && typeof plugin.executeByName === 'function';
-    const hasLegacySingleTool = typeof plugin.getToolDefinition === 'function' && typeof plugin.execute === 'function';
-
-    if (!hasNewPattern && !hasLegacyMultiTool && !hasLegacySingleTool) {
-      const error = `Plugin '${pluginName}' must implement getToolDefinitions/executeByName or legacy methods`;
+    // Every tool plugin provides its tools through getToolDefinitions and
+    // runs them through executeByName.
+    if (typeof plugin.getToolDefinitions !== 'function' || typeof plugin.executeByName !== 'function') {
+      const error = `Plugin '${pluginName}' must implement getToolDefinitions and executeByName`;
       this.registryLogger.error(error);
       throw new Error(error);
     }
@@ -136,13 +141,70 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
   }
 
   /**
+   * The manifest name of the plugin that registered a tool plugin, which is
+   * the name its saved configuration is stored under (`plugin_configs`), or
+   * null when the registry was filled without one. Never rebuild it from a
+   * tool name: `qtap-plugin-word-count` registers `word_count` (#578).
+   *
+   * @param name The registry key (`metadata.toolName`)
+   */
+  getOwningPluginName(name: string): string | null {
+    // `?.`: a state object made by an older copy of this module (a dev
+    // server's hot reload keeps it on globalThis) has no owners map.
+    return this.state.owners?.get(name) ?? null;
+  }
+
+  /**
+   * The configuration a tool plugin is called with: the defaults its
+   * manifest's `configSchema` declares, overlaid by its own defaults
+   * (`getDefaultConfig`), overlaid by its own saved settings from `configs`
+   * (`effectivePluginConfig`, the same answer the settings form's
+   * `get-config` shows; #602). Never another plugin's: saved settings can
+   * hold tokens and addresses. Every registry path that calls into a plugin
+   * with a configuration resolves it here.
+   *
+   * @param name The registry key (`metadata.toolName`)
+   * @param configs Registry key → saved settings, as `loadSavedToolConfigs`
+   *   (`lib/plugins/tool-configs.ts`) returns it
+   */
+  configFor(name: string, configs: ReadonlyMap<string, Record<string, unknown>>): Record<string, unknown> {
+    let pluginDefaults: Record<string, unknown> = {};
+    try {
+      pluginDefaults = this.getDefaultConfig(name);
+    } catch (error) {
+      this.registryLogger.warn('Tool plugin defaults unavailable; it is called without them', {
+        plugin: name,
+        error: getErrorMessage(error),
+      });
+    }
+    return effectivePluginConfig(this.getOwningPluginName(name), {
+      pluginDefaults,
+      saved: configs.get(name),
+    });
+  }
+
+  /**
+   * The registry keys of the tool plugins a plugin (by manifest name) owns;
+   * the inverse of {@link getOwningPluginName}.
+   */
+  getToolKeysOwnedBy(pluginName: string): string[] {
+    const keys: string[] = [];
+    for (const [key, owner] of this.state.owners ?? new Map<string, string>()) {
+      if (owner === pluginName) keys.push(key);
+    }
+    return keys;
+  }
+
+  /**
    * Every plugin tool's declared effect, keyed by tool name: a plain effect, or
    * one computed from the call's input when the plugin declares a
    * `ToolCallEffect`. A plugin that declares nothing (or whose declaration
    * fails or is malformed) contributes nothing, so its tools count as `write`
    * wherever this map is consulted.
    *
-   * @param configs Plugin name (without the `qtap-plugin-` prefix) → user configuration
+   * @param configs Registry key (`metadata.toolName`) → saved settings, as
+   *   `loadSavedToolConfigs` (`lib/plugins/tool-configs.ts`) returns it; each
+   *   plugin gets only its own (see {@link configFor})
    */
   async getToolEffects(configs: ReadonlyMap<string, Record<string, unknown>>): Promise<Map<string, ToolEffectSpec>> {
     const effects = new Map<string, ToolEffectSpec>();
@@ -150,7 +212,7 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
       if (typeof plugin.getToolEffects !== 'function') continue;
       const pluginName = plugin.metadata.toolName;
       try {
-        const declared = await plugin.getToolEffects(configs.get(pluginName) ?? {});
+        const declared = await plugin.getToolEffects(this.configFor(pluginName, configs));
         for (const [toolName, entry] of Object.entries(declared ?? {})) {
           const spec = toolEffectSpecFromDeclaration(entry);
           if (spec !== undefined) {
@@ -193,67 +255,61 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
   }
 
   /**
-   * Get tool definitions from a plugin
+   * Gather a plugin's tool definitions: the one place the host reads them.
    *
-   * Handles both new pattern (getToolDefinitions) and legacy patterns.
+   * A tool whose name is reserved for one of Quilltap's own tools
+   * (`lib/constants/reserved-tool-names.ts`) is dropped here and recorded as
+   * the plugin's registry error, which its card in Settings shows. The other
+   * tools of the same plugin are kept.
    *
    * @param plugin The plugin
    * @param config User configuration
-   * @returns Promise resolving to array of tool definitions
+   * @returns Promise resolving to the plugin's usable tool definitions
    */
-  private async getPluginToolDefinitions(
+  async gatherToolDefinitions(
     plugin: ToolPlugin,
     config: Record<string, unknown>
   ): Promise<UniversalTool[]> {
-    // New pattern: getToolDefinitions
-    if (typeof plugin.getToolDefinitions === 'function') {
-      return plugin.getToolDefinitions(config);
+    const pluginName = plugin.metadata.toolName;
+    const definitions = await plugin.getToolDefinitions(config);
+    const kept: UniversalTool[] = [];
+    const refused: string[] = [];
+    for (const definition of definitions) {
+      const toolName = definition?.function?.name;
+      if (typeof toolName === 'string' && isReservedToolName(toolName)) {
+        refused.push(toolName);
+        continue;
+      }
+      kept.push(definition);
     }
 
-    // Legacy pattern: getMultipleToolDefinitions
-    if (typeof plugin.getMultipleToolDefinitions === 'function') {
-      return plugin.getMultipleToolDefinitions(config);
+    if (refused.length > 0) {
+      this.registryLogger.debug('Dropped plugin tools whose names are reserved for built-in tools', {
+        plugin: pluginName,
+        tools: refused,
+      });
+      const error = reservedNameError(refused);
+      if (this.state.errors.get(pluginName) !== error) {
+        this.state.errors.set(pluginName, error);
+        this.registryLogger.warn('Plugin offers tools named after built-in tools; they are refused', {
+          plugin: pluginName,
+          tools: refused,
+        });
+      }
     }
 
-    // Legacy pattern: getToolDefinition (single tool)
-    if (typeof plugin.getToolDefinition === 'function') {
-      return [plugin.getToolDefinition()];
-    }
-
-    return [];
+    return kept;
   }
 
   /**
-   * Execute a tool via a plugin
-   *
-   * Handles both new pattern (executeByName) and legacy pattern (execute).
-   *
-   * @param plugin The plugin
-   * @param toolName The tool name
-   * @param input The input arguments
-   * @param context The execution context
-   * @returns Promise resolving to execution result
+   * The registry error recorded for a registered tool plugin (a refused
+   * reserved name), or null. Keyed by the plugin object, so the loader can
+   * put it on the right card.
    */
-  private async executePluginTool(
-    plugin: ToolPlugin,
-    toolName: string,
-    input: Record<string, unknown>,
-    context: ToolExecutionContext
-  ): Promise<ToolExecutionResult> {
-    // New pattern: executeByName
-    if (typeof plugin.executeByName === 'function') {
-      return plugin.executeByName(toolName, input, context);
-    }
-
-    // Legacy pattern: execute (for single-tool plugins)
-    if (typeof plugin.execute === 'function') {
-      return plugin.execute(input, context);
-    }
-
-    return {
-      success: false,
-      error: `Plugin '${plugin.metadata.toolName}' does not implement execution methods`,
-    };
+  getErrorForPlugin(plugin: object): string | null {
+    const pluginName = (plugin as Partial<ToolPlugin>).metadata?.toolName;
+    if (typeof pluginName !== 'string' || this.state.plugins.get(pluginName) !== plugin) return null;
+    return this.state.errors.get(pluginName) ?? null;
   }
 
   /**
@@ -261,16 +317,16 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
    *
    * Filters out tools that require configuration but haven't been configured.
    *
-   * @param toolConfigs Map of plugin name to user configuration
+   * @param toolConfigs Registry key → saved settings; each plugin gets only its own
    * @returns Promise resolving to array of tool definitions for configured tools
    */
   async getConfiguredToolDefinitions(
-    toolConfigs: Map<string, Record<string, unknown>>
+    toolConfigs: ReadonlyMap<string, Record<string, unknown>>
   ): Promise<UniversalTool[]> {
     const tools: UniversalTool[] = [];
 
     for (const [pluginName, plugin] of this.state.plugins) {
-      const config = toolConfigs.get(pluginName) || {};
+      const config = this.configFor(pluginName, toolConfigs);
 
       // Check if plugin is configured (if it requires configuration)
       if (plugin.isConfigured && !plugin.isConfigured(config)) {
@@ -278,7 +334,7 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
       }
 
       try {
-        const pluginTools = await this.getPluginToolDefinitions(plugin, config);
+        const pluginTools = await this.gatherToolDefinitions(plugin, config);
 
         tools.push(...pluginTools);
       } catch (error) {
@@ -296,15 +352,15 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
    * Find which plugin owns a tool by checking tool definitions
    *
    * @param toolName The tool name to find
-   * @param toolConfigs Map of plugin name to user configuration
+   * @param toolConfigs Registry key → saved settings; each plugin is asked with only its own
    * @returns The plugin and its config, or null if not found
    */
   private async findPluginForTool(
     toolName: string,
-    toolConfigs: Map<string, Record<string, unknown>>
+    toolConfigs: ReadonlyMap<string, Record<string, unknown>>
   ): Promise<{ plugin: ToolPlugin; config: Record<string, unknown> } | null> {
     for (const [pluginName, plugin] of this.state.plugins) {
-      const config = toolConfigs.get(pluginName) || {};
+      const config = this.configFor(pluginName, toolConfigs);
 
       // Skip if plugin is not configured
       if (plugin.isConfigured && !plugin.isConfigured(config)) {
@@ -312,7 +368,7 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
       }
 
       try {
-        const pluginTools = await this.getPluginToolDefinitions(plugin, config);
+        const pluginTools = await this.gatherToolDefinitions(plugin, config);
         const ownsTool = pluginTools.some(t => t.function.name === toolName);
 
         if (ownsTool) {
@@ -337,29 +393,20 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
    *
    * @param toolName The name of the tool to execute
    * @param input The input arguments from the LLM
-   * @param context Execution context with user/chat info
+   * @param context Execution context with user/chat info; the plugin's own
+   *   configuration is added as `toolConfig`
+   * @param toolConfigs Registry key → saved settings, as `loadSavedToolConfigs`
+   *   returns it. Each plugin consulted (the owner search included) gets only
+   *   its own settings, or its own defaults; omitted, every plugin gets its
+   *   defaults
    * @returns Promise resolving to the execution result
    */
   async executeTool(
     toolName: string,
     input: Record<string, unknown>,
-    context: ToolExecutionContext
+    context: Omit<ToolExecutionContext, 'toolConfig'>,
+    toolConfigs: ReadonlyMap<string, Record<string, unknown>> = new Map()
   ): Promise<ToolExecutionResult> {
-    // Build tool configs map from context
-    // The context.toolConfig might be a flat config or nested by plugin name
-    const toolConfigs = new Map<string, Record<string, unknown>>();
-
-    // First, add all plugin names with their specific configs if nested
-    for (const pluginName of this.state.plugins.keys()) {
-      const nestedConfig = context.toolConfig[pluginName] as Record<string, unknown> | undefined;
-      if (nestedConfig && typeof nestedConfig === 'object') {
-        toolConfigs.set(pluginName, nestedConfig);
-      } else {
-        // Use the full config if not nested
-        toolConfigs.set(pluginName, context.toolConfig);
-      }
-    }
-
     // Find which plugin owns this tool
     const found = await this.findPluginForTool(toolName, toolConfigs);
 
@@ -373,9 +420,14 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
     }
 
     const { plugin, config } = found;
+    this.registryLogger.debug('Tool plugin found for the call', {
+      toolName,
+      plugin: plugin.metadata.toolName,
+      savedSettings: toolConfigs.has(plugin.metadata.toolName),
+    });
 
-    // Validate input
-    if (!plugin.validateInput(input)) {
+    // Validate input; the tool's name tells a multi-tool plugin which schema applies
+    if (!plugin.validateInput(input, toolName)) {
       const error = `Invalid input for tool '${toolName}'`;
       this.registryLogger.warn(error, { toolName, input });
       return {
@@ -385,12 +437,12 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
     }
 
     try {
-      // Execute with plugin-specific config in context
+      // Execute with the plugin's own configuration, as the one flat object it receives
       const pluginContext = {
         ...context,
         toolConfig: config,
-      };
-      const result = await this.executePluginTool(plugin, toolName, input, pluginContext);
+      } satisfies ToolExecutionContext;
+      const result = await plugin.executeByName(toolName, input, pluginContext);
 
       return result;
     } catch (error) {
@@ -412,13 +464,14 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
    *
    * @param toolName The name of the tool
    * @param result The execution result to format
-   * @param toolConfigs Map of plugin name to user configuration
+   * @param toolConfigs Registry key → saved settings; each plugin is asked with
+   *   only its own (defaults when absent)
    * @returns Formatted string for LLM consumption
    */
   async formatToolResults(
     toolName: string,
     result: ToolExecutionResult,
-    toolConfigs?: Map<string, Record<string, unknown>>
+    toolConfigs?: ReadonlyMap<string, Record<string, unknown>>
   ): Promise<string> {
     // Try to find the plugin that owns this tool
     const configs = toolConfigs || new Map<string, Record<string, unknown>>();
@@ -452,16 +505,27 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
    * Initialize the registry (called by the plugin system)
    *
    * @param plugins Array of tool plugins to register
+   * @param owners Each plugin's manifest name, keyed by the plugin object (the
+   *   loader's map); a plugin missing from it has no saved configuration
    */
-  async initialize(plugins: ToolPlugin[]): Promise<void> {
+  async initialize(plugins: ToolPlugin[], owners?: ReadonlyMap<object, string>): Promise<void> {
     // Clear existing state
     this.state.plugins.clear();
     this.state.errors.clear();
+    this.state.owners = new Map();
 
     // Register all plugins
     for (const plugin of plugins) {
       try {
         this.registerPlugin(plugin);
+        const owner = owners?.get(plugin);
+        if (owner) {
+          this.state.owners.set(plugin.metadata.toolName, owner);
+        } else {
+          this.registryLogger.debug('Tool plugin registered without an owning plugin name; its saved configuration cannot be found', {
+            plugin: plugin.metadata.toolName,
+          });
+        }
       } catch (error) {
         const pluginName = plugin.metadata.toolName;
         const errorMessage = getErrorMessage(error);
@@ -525,7 +589,7 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
         displayName: plugin.metadata.displayName,
         description: plugin.metadata.description,
         category: plugin.metadata.category,
-        hasIcon: !!plugin.renderIcon,
+        hasIcon: !!plugin.icon,
         requiresConfiguration: !!plugin.isConfigured,
       })),
       errors: Array.from(this.state.errors.entries()).map(([plugin, error]) => ({
@@ -536,6 +600,14 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
     };
   }
 
+}
+
+/** The error a plugin's card shows when tools of it were refused for a reserved name. */
+function reservedNameError(toolNames: string[]): string {
+  const quoted = toolNames.map((name) => `'${name}'`).join(', ');
+  return toolNames.length === 1
+    ? `Tool ${quoted} was refused: the name belongs to a built-in Quilltap tool`
+    : `Tools ${quoted} were refused: the names belong to built-in Quilltap tools`;
 }
 
 // ============================================================================
@@ -624,7 +696,7 @@ export function getAllPluginMetadata(): ToolMetadata[] {
  * @returns Promise resolving to array of tool definitions
  */
 export async function getConfiguredToolDefinitions(
-  toolConfigs: Map<string, Record<string, unknown>>
+  toolConfigs: ReadonlyMap<string, Record<string, unknown>>
 ): Promise<UniversalTool[]> {
   return toolRegistry.getConfiguredToolDefinitions(toolConfigs);
 }
@@ -634,15 +706,17 @@ export async function getConfiguredToolDefinitions(
  *
  * @param toolName The tool name
  * @param input The input arguments
- * @param context Execution context
+ * @param context Execution context (the plugin's own configuration is added)
+ * @param toolConfigs Registry key → saved settings
  * @returns Execution result
  */
 export async function executeTool(
   toolName: string,
   input: Record<string, unknown>,
-  context: ToolExecutionContext
+  context: Omit<ToolExecutionContext, 'toolConfig'>,
+  toolConfigs: ReadonlyMap<string, Record<string, unknown>>
 ): Promise<ToolExecutionResult> {
-  return toolRegistry.executeTool(toolName, input, context);
+  return toolRegistry.executeTool(toolName, input, context, toolConfigs);
 }
 
 /**
@@ -673,9 +747,13 @@ export function getDefaultToolConfig(pluginName: string): Record<string, unknown
  * Initialize the tool registry
  *
  * @param plugins Array of tool plugins to register
+ * @param owners Each plugin's manifest name, keyed by the plugin object
  */
-export async function initializeToolRegistry(plugins: ToolPlugin[]): Promise<void> {
-  return toolRegistry.initialize(plugins);
+export async function initializeToolRegistry(
+  plugins: ToolPlugin[],
+  owners?: ReadonlyMap<object, string>
+): Promise<void> {
+  return toolRegistry.initialize(plugins, owners);
 }
 
 /**

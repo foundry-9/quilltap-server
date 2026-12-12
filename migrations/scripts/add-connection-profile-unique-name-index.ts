@@ -10,7 +10,7 @@
  *   1. De-duplicate any existing colliding names — the oldest profile keeps its
  *      name; later ones gain a " (2)", " (3)", … suffix.
  *   2. Create an expression UNIQUE INDEX on (userId, lower(trim(name))), which
- *      mirrors normalizeProfileName() in lib/llm/connection-profile-names.ts.
+ *      mirrors normalizeProfileName() in lib/profiles/names.ts.
  *
  * Migration ID: add-connection-profile-unique-name-index-v1
  */
@@ -23,7 +23,7 @@ import {
   getSQLiteDatabase,
   sqliteTableExists,
 } from '../lib/database-utils';
-import { normalizeProfileName, makeUniqueProfileName } from '@/lib/llm/connection-profile-names';
+import { normalizeProfileName, makeUniqueProfileName } from '@/lib/profiles/names';
 
 const MIGRATION_ID = 'add-connection-profile-unique-name-index-v1';
 const INDEX_NAME = 'idx_connection_profiles_userId_name';

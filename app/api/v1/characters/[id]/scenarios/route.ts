@@ -13,32 +13,19 @@
  * carries the archived entries.
  */
 
-import { z } from 'zod';
+import { createScenarioSchema, updateScenarioSchema } from '@/lib/api/contract/schemas/characters';
 import { createContextParamsHandler, exists } from '@/lib/api/middleware';
-import { withActionDispatch } from '@/lib/api/middleware/actions';
 import { logger } from '@/lib/logger';
 import { successResponse, notFound, serverError, badRequest, created } from '@/lib/api/responses';
+import type { CharacterScenarioResponse } from '@/lib/api/contract/responses/characters';
 import { readIncludeArchived } from '@/lib/api/query-params';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { CharacterArchivedError } from '@/lib/characters/archive-guard';
-
-const createScenarioSchema = z.object({
-  title: z.string().min(1).max(200),
-  content: z.string().min(1),
-  description: z.string().max(500).optional(),
-  archived: z.boolean().optional(),
-});
-
-const updateScenarioSchema = z.object({
-  title: z.string().min(1).max(200).optional(),
-  content: z.string().min(1).optional(),
-  description: z.string().max(500).optional(),
-  archived: z.boolean().optional(),
-});
+import { toError } from '@/lib/error-utils';
 
 // GET /api/v1/characters/[id]/scenarios
 export const GET = createContextParamsHandler<{ id: string }>(
-  async (request, { user, repos }, { id: characterId }) => {
+  async (request, { repos }, { id: characterId }) => {
     try {
       const character = await repos.characters.findById(characterId);
 
@@ -52,7 +39,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
         : all.filter((s) => s.archived !== true);
       return successResponse({ scenarios });
     } catch (error) {
-      logger.error('[Characters v1] Error fetching character scenarios', { characterId }, error instanceof Error ? error : undefined);
+      logger.error('[Characters v1] Error fetching character scenarios', { characterId }, toError(error));
       return serverError('Failed to fetch character scenarios');
     }
   }
@@ -60,7 +47,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
 
 // POST /api/v1/characters/[id]/scenarios
 export const POST = createContextParamsHandler<{ id: string }>(
-  async (request, { user, repos }, { id: characterId }) => {
+  async (request, { repos }, { id: characterId }) => {
     const body = await request.json();
     const validated = createScenarioSchema.parse(body);
 
@@ -80,26 +67,24 @@ export const POST = createContextParamsHandler<{ id: string }>(
     if (!scenario) {
       logger.error('[Characters v1] Failed to add scenario to character', {
         characterId,
-        userId: user.id,
       });
       return serverError('Failed to add scenario');
     }
 
     logger.info('[Characters v1] Scenario added to character', {
       characterId,
-      userId: user.id,
       scenarioId: scenario.id,
       scenarioTitle: validated.title,
     });
 
     publishRealtime('characters', characterId);
-    return created({ scenario });
+    return created<CharacterScenarioResponse>({ scenario });
   }
 );
 
 // PUT /api/v1/characters/[id]/scenarios?scenarioId=xxx
 export const PUT = createContextParamsHandler<{ id: string }>(
-  async (request, { user, repos }, { id: characterId }) => {
+  async (request, { repos }, { id: characterId }) => {
     const url = new URL(request.url);
     const scenarioId = url.searchParams.get('scenarioId');
 
@@ -124,7 +109,6 @@ export const PUT = createContextParamsHandler<{ id: string }>(
 
     logger.info('[Characters v1] Scenario updated on character', {
       characterId,
-      userId: user.id,
       scenarioId,
     });
 
@@ -136,7 +120,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(
 // DELETE /api/v1/characters/[id]/scenarios?scenarioId=xxx
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string }>(
-  withActionDispatch<{ id: string }>({}, async (request, { user, repos }, { id: characterId }) => {
+  async (request, { repos }, { id: characterId }) => {
     try {
       const url = new URL(request.url);
       const scenarioId = url.searchParams.get('scenarioId');
@@ -166,7 +150,6 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
 
       logger.info('[Characters v1] Scenario removed from character', {
         characterId,
-        userId: user.id,
         scenarioId,
       });
 
@@ -174,8 +157,8 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
       return successResponse({ message: 'Scenario removed' });
     } catch (error) {
       if (error instanceof CharacterArchivedError) throw error;
-      logger.error('[Characters v1] Error removing character scenario', {}, error instanceof Error ? error : undefined);
+      logger.error('[Characters v1] Error removing character scenario', {}, toError(error));
       return serverError('Failed to remove character scenario');
     }
-  })
+  }
 );

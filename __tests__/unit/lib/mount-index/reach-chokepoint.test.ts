@@ -20,6 +20,7 @@
 
 import fs from 'fs'
 import path from 'path'
+import { readSourceFiles } from '../../../helpers/source-tree'
 
 const ROOT = process.cwd()
 const SCAN_DIRS = ['lib', 'app']
@@ -92,22 +93,10 @@ function readsOfficialPointer(text: string): boolean {
     .some((line) => !/^\s*(\*|\/\/|\/\*)/.test(line) && /\.officialMountPointId\b/.test(line))
 }
 
-function walk(dir: string, out: string[]): void {
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === 'node_modules' || entry.name === '__tests__') continue
-    const full = path.join(dir, entry.name)
-    if (entry.isDirectory()) walk(full, out)
-    else if (/\.(ts|tsx)$/.test(entry.name)) out.push(full)
-  }
-}
-
 function sourceFiles(): Array<{ rel: string; text: string }> {
-  const files: string[] = []
-  for (const dir of SCAN_DIRS) walk(path.join(ROOT, dir), files)
-  return files
-    .map((file) => path.relative(ROOT, file).split(path.sep).join('/'))
-    .filter((rel) => !rel.startsWith(REACH_DIR))
-    .map((rel) => ({ rel, text: fs.readFileSync(path.join(ROOT, rel), 'utf8') }))
+  return readSourceFiles({ roots: SCAN_DIRS, includeTests: true, exclude: [/(^|\/)__tests__\//] }).filter(
+    ({ rel }) => !rel.startsWith(REACH_DIR),
+  )
 }
 
 describe('reach chokepoint fence', () => {

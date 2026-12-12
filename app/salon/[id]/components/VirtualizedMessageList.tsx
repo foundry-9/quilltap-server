@@ -3,10 +3,10 @@
 import type { Virtualizer } from '@tanstack/react-virtual'
 import type { EditImpactState } from '../hooks/useMessageActions'
 import ToolMessage from '@/components/chat/ToolMessage'
-import type { ParticipantData } from '@/components/chat/ParticipantCard'
+import type { ParticipantData } from '@/lib/chat/turn-manager/types'
 import type { TurnState } from '@/lib/chat/turn-manager'
 import type { RenderingPattern, DialogueDetection } from '@/lib/schemas/template.types'
-import type { Message, CharacterData, ChatSettings } from '../types'
+import type { Message, CharacterData, ChatSettings } from '@/components/chat/types'
 import type { SwipeState } from '../hooks/useChatData'
 import { isCollapsedAnnouncement, type RenderItem } from '../announcement-render-items'
 import { Icon } from '@/components/ui/icon'
@@ -16,7 +16,7 @@ import { GreenRoomPanel } from './GreenRoomPanel'
 import { isOperatorAuthoredAnnouncement } from '../whisper-visibility'
 import { resolveToolRowAttributionMessage } from '../group-tool-messages'
 import { StreamingMessage } from './StreamingMessage'
-import type { StreamingToolBatch } from '../hooks/useSSEStreaming'
+import type { StreamingToolBatch, TurnError } from '../hooks/useSSEStreaming'
 import type { RegenerationState } from '../hooks/useRegeneration'
 import type { ConciergeRetryHandlers } from '../concierge-retry'
 import { useDeferredMeasureRef } from '../hooks/useDeferredMeasureRef'
@@ -72,6 +72,11 @@ interface VirtualizedMessageListProps {
     resendMessage: (message: Message) => Promise<void>
     canResendMessage: (messageId: string) => boolean
   }
+  /**
+   * The last failed send's reason. Drawn on the row that offers Resend (at
+   * most one: the last user line nothing has answered), and nowhere else.
+   */
+  turnError?: TurnError | null
   /**
    * The in-flight regeneration, if any, and the door to starting one. The state
    * reaches exactly the row whose id it names; every other row is untouched.
@@ -159,6 +164,7 @@ export function VirtualizedMessageList({
   waitingForResponse,
   chatId,
   regeneration,
+  turnError = null,
   onRegenerate,
   messageActions,
   setEditContent,
@@ -345,6 +351,7 @@ export function VirtualizedMessageList({
                   onToggleSystemMessageExpanded={onToggleSystemMessageExpanded}
                   swipeState={swipeState}
                   showResendButton={showResendButton}
+                  turnError={showResendButton && turnError ? turnError.message : null}
                   shouldShowAvatars={shouldShowAvatars()}
                   messageAvatar={messageAvatar}
                   renderingPatterns={roleplayRenderingPatterns}

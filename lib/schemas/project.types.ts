@@ -55,13 +55,21 @@ export function normalizeBackgroundDisplayMode(value: unknown): unknown {
 }
 
 /**
+ * The one default for a project's `allowAnyCharacter`: open. A new project
+ * starts open (the repository's create and the create API read this), and a
+ * `properties.json` that lacks the key hydrates open too (the schema below
+ * reads it). Never restate the literal; `roster-default.test.ts` holds it.
+ */
+export const DEFAULT_ALLOW_ANY_CHARACTER = true;
+
+/**
  * The "everything else" bag persisted as `properties.json` in the project's
  * official document store. All fields optional/defaulted so a partial or absent
  * file still parses. Mirrors the settings fields that used to be columns.
  */
 export const ProjectPropertiesSchema = z.object({
   // Character access control
-  allowAnyCharacter: z.boolean().default(false), // When true, any character can participate
+  allowAnyCharacter: z.boolean().default(DEFAULT_ALLOW_ANY_CHARACTER), // When true, any character can participate
   characterRoster: z.array(UUIDSchema).default([]), // Explicit character list (when allowAnyCharacter is false)
 
   // Display customization
@@ -119,8 +127,6 @@ export const ProjectPropertiesSchema = z.object({
   webSearchProviderName: z.string().trim().min(1).max(100).nullable().optional(),
 
   // Story backgrounds
-  /** Whether story backgrounds are enabled for this project (null = inherit from global, true/false = override) */
-  storyBackgroundsEnabled: z.boolean().nullable().optional(),
   /** Static background image file ID (user-selected, not AI-generated) */
   staticBackgroundImageId: UUIDSchema.nullable().optional(),
   /** AI-generated story background image file ID for the project */
@@ -214,7 +220,6 @@ export const PROJECT_STORE_MANAGED_FIELDS: ReadonlySet<keyof Project> = new Set<
   'answerConfirmationOverride',
   'brahmaConnectionProfileId',
   'webSearchProviderName',
-  'storyBackgroundsEnabled',
   'staticBackgroundImageId',
   'storyBackgroundImageId',
   'backgroundDisplayMode',

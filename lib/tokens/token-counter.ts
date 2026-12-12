@@ -11,6 +11,7 @@
  * and backward compatibility.
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { Provider } from '@/lib/schemas/types'
 import { getCharsPerToken as getCharsPerTokenFromRegistry } from '@/lib/plugins/provider-registry'
 
@@ -232,7 +233,7 @@ export function truncateToTokenLimit(
   }
 
   // Try to truncate at a word boundary
-  let truncated = text.slice(0, maxChars)
+  let truncated = truncateText(text, maxChars, { ellipsis: '' })
   const lastSpace = truncated.lastIndexOf(' ')
 
   if (lastSpace > maxChars * 0.8) {

@@ -5,9 +5,9 @@
  * 1. Taking provider name and enabled tool options
  * 2. Getting the plugin from the provider registry
  * 3. Building an array of universal tools based on what's enabled
- * 4. Calling the plugin's formatTools() method to convert to provider-specific format
+ * 4. Calling the plugin's `text.tools.formatTools()` hook to convert to provider-specific format
  *
- * All provider plugins are expected to implement formatTools().
+ * All provider plugins are expected to implement `text.tools.formatTools()`.
  *
  * @module tools/plugin-tool-builder
  */
@@ -117,8 +117,9 @@ import { listMailToolDefinition } from '@/lib/tools/list-mail-tool';
 import { readMailToolDefinition } from '@/lib/tools/read-mail-tool';
 import { readMemoryToolDefinition } from '@/lib/tools/read-memory-tool';
 import { editMemoryToolDefinition } from '@/lib/tools/edit-memory-tool';
-import type { UniversalTool, ImageProviderConstraints } from '@/lib/plugins/interfaces';
+import type { UniversalTool, ImageProviderConstraints } from '@quilltap/plugin-sdk';
 import { enabledInventoryToolDefinitions, pickInventoryToolFlags, type InventoryToolFlags } from '@/lib/tools/inventory-tool-flags';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * Apply image provider constraints to the image generation tool
@@ -759,17 +760,18 @@ function formatUniversalTools(
     return canonicalTools;
   }
 
-  // Step 3 & 4: Check if plugin has formatTools() method
-  if (plugin.formatTools && typeof plugin.formatTools === 'function') {
+  // Step 3 & 4: Check if the plugin's text part has a formatTools() hook
+  const toolHooks = plugin.text?.tools;
+  if (toolHooks && typeof toolHooks.formatTools === 'function') {
     try {
       // Call plugin's formatTools with the entire array of tools
-      const formattedTools = plugin.formatTools(canonicalTools, {
+      const formattedTools = toolHooks.formatTools(canonicalTools, {
         imageProviderType: options.imageProviderType,
       });
       return formattedTools;
     } catch (error) {
       logger_.error('Error formatting tools with plugin, falling back to universal format', {
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
 
       // Step 5: Fallback to old behavior (return tools in OpenAI format)

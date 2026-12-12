@@ -23,7 +23,7 @@ If there is any chance you will want something back, save it first.
 Delete All Data removes:
 
 - All chats and messages, and chat settings.
-- All characters, including their vaults, images and memories.
+- All characters, including their vaults (the document store Quilltap keeps for each character), images and memories.
 - All memories.
 - All uploaded files, images and folders.
 - Projects, tags, groups, and your own prompt templates and roleplay templates.
@@ -50,11 +50,11 @@ This is a data wipe. It does not remove your instance or its folders, and it doe
 3. Click **Delete All Data**. A dialog opens and shows what will be deleted, with counts for characters, chats, projects, tags, files, memories, API keys and backup files, and a total.
 4. If archived-character bundles exist, a checkbox offers to keep them. It is ticked by default.
 5. Click **Continue**. The button is disabled if there is nothing to delete.
-6. Type `DELETE` in the box. Typing is converted to capitals. The **Delete Everything** button stays disabled until the box reads `DELETE`.
-7. Click **Delete Everything**. Keep the browser tab open while Quilltap works. A large instance can take several minutes.
+6. Type `DELETE` in the box. Typing is converted to capitals. The red **Delete everything** button stays disabled until the box reads `DELETE`.
+7. Click **Delete everything**. Keep the browser tab open while Quilltap works. A large instance can take several minutes.
 8. When the dialog says **Deletion Complete**, click **Done**. The page reloads so nothing on screen shows data that is gone.
 
-Click **Cancel** (or **Back** on the second step) to stop. Nothing is deleted until you click **Delete Everything**.
+Click **Cancel** (or **Back** on the second step) to stop. Nothing is deleted until you click **Delete everything**.
 
 ## Keeping archived-character bundles
 
@@ -73,7 +73,7 @@ If you deleted by accident, the only way back is a backup or export file that yo
 **The Continue button is greyed out.**
 Quilltap found nothing to delete, or the preview is still loading. If the preview failed to load, the dialog shows an error. Close it and try again.
 
-**Delete Everything is greyed out.**
+**Delete everything is greyed out.**
 The box must read exactly `DELETE`.
 
 **The deletion failed.**

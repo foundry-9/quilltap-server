@@ -22,20 +22,9 @@ import {
   saveToUserGallery,
   listUserGallery,
 } from '@/lib/photos/user-gallery-service';
-
-const saveSchema = z
-  .object({
-    fileId: z.string().min(1).optional(),
-    // An album picture (doc_mount_file_links.id) has no FileEntry (#260).
-    linkId: z.string().min(1).optional(),
-    caption: z.string().nullable().optional(),
-    tags: z.array(z.string()).optional(),
-    chatId: z.string().nullable().optional(),
-  })
-  .refine(
-    v => (v.fileId ? 1 : 0) + (v.linkId ? 1 : 0) === 1,
-    { message: 'Provide exactly one of fileId or linkId' }
-  );
+import { API } from '@/lib/api/contract';
+import { saveSchema } from '@/lib/api/contract/schemas/photos';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 const listQuerySchema = z.object({
   album: z.string().min(1).optional(),
@@ -79,7 +68,7 @@ async function handleListGallery(req: NextRequest, { user, repos }: RequestConte
     if (error instanceof Error && error.message.startsWith('Album not found')) {
       return notFound('Album');
     }
-    logger.error('[Photos v1] Error listing user gallery', { userId: user.id }, error instanceof Error ? error : undefined);
+    logger.error('[Photos v1] Error listing user gallery', { userId: user.id }, toError(error));
     return serverError('Failed to list gallery');
   }
 }
@@ -92,7 +81,7 @@ async function handleListAlbums(_req: NextRequest, { repos }: RequestContext): P
 }
 
 export const GET = createContextHandler(
-  withCollectionActionDispatch({ albums: handleListAlbums }, handleListGallery)
+  withCollectionActionDispatch(API['/api/v1/photos'].GET, { albums: handleListAlbums }, handleListGallery)
 );
 
 export const POST = createContextHandler(async (req: NextRequest, { user, repos }) => {
@@ -104,7 +93,6 @@ export const POST = createContextHandler(async (req: NextRequest, { user, repos 
     }
 
     const result = await saveToUserGallery({
-      fileId: parsed.data.fileId,
       linkId: parsed.data.linkId,
       caption: parsed.data.caption ?? null,
       tags: parsed.data.tags,
@@ -115,20 +103,19 @@ export const POST = createContextHandler(async (req: NextRequest, { user, repos 
 
     return created(result);
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Failed to save image';
+    const message = getErrorMessage(error, 'Failed to save image');
     // Save guard collisions, "not owned", "not an image" etc. surface as
     // user-correctable 400s so the UI can show a friendly inline error.
     if (
       message.includes('already saved') ||
       message.includes('not an image') ||
-      message.includes('Provide exactly one of') ||
       message.includes('not owned') ||
       message.includes('Image not found') ||
       message.includes('Quilltap Uploads mount has not been provisioned')
     ) {
       return badRequest(message);
     }
-    logger.error('[Photos v1] Error saving to gallery', { userId: user.id }, error instanceof Error ? error : undefined);
+    logger.error('[Photos v1] Error saving to gallery', { userId: user.id }, toError(error));
     return serverError(message);
   }
 });

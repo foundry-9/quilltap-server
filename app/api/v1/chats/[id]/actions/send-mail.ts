@@ -14,7 +14,7 @@ import { logger } from '@/lib/logger';
 import { badRequest, notFound, created } from '@/lib/api/responses';
 import { composeAndDeliverLetter } from '@/lib/post-office/deliver';
 import { disguiseRecipient, postalIdentityFor, type MailRecipient } from '@/lib/post-office/address';
-import { sendMailActionSchema } from '../schemas';
+import { sendMailActionSchema } from '@/lib/api/contract/schemas/chats';
 import { findOperatorPlayedParticipant } from '../participant-auth';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata } from '@/lib/schemas/types';

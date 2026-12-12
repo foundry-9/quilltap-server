@@ -25,6 +25,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { getErrorMessage } from '@/lib/error-utils';
 import { logger } from '@/lib/logger';
 import type { EstablishedFactMemoriesPayload } from '../queue-service';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 /** Importance of an established-fact memory: settled truth the operator vouched for. */
 export const ESTABLISHED_FACT_MEMORY_IMPORTANCE = 0.8;
@@ -119,7 +120,7 @@ export async function handleEstablishedFactMemories(job: BackgroundJob): Promise
         messageId: message.id,
         createdAt: message.createdAt,
       }));
-      const outcome = await admitCandidate(candidate, { occurredAt: null, narrativeTime: null }, { userId: job.userId });
+      const outcome = await admitCandidate(candidate, { occurredAt: null, narrativeTime: null }, { userId: SINGLE_USER_ID });
 
       if (outcome.memory) {
         admitted++;

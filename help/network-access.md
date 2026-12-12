@@ -27,6 +27,10 @@ quilltap --host 0.0.0.0
 
 or set `QUILLTAP_HOST=0.0.0.0` in the environment before starting it. Add `--port` and a number to change the port from the default, 3000.
 
+When Quilltap listens on anything other than this computer, it writes a warning to its log at startup, because everyone who can reach that address can use the whole instance.
+
+`QUILLTAP_HOST` is the setting that chooses the address. Quilltap also reads `HOSTNAME`, but only when it holds an IP address (such as `0.0.0.0` or `192.168.1.20`) or `localhost`. Many systems set `HOSTNAME` to the computer's name; Quilltap ignores that, stays on `127.0.0.1`, and writes a note to its log saying to use `QUILLTAP_HOST`.
+
 **Desktop app** (version 4.2.6 or later of the Quilltap desktop shell). Tick **Open to the network** at the bottom of the start screen, then press **Start**. It is unticked by default, which keeps Quilltap local.
 
 **Docker.** Publish the port without the `127.0.0.1:` prefix.
@@ -73,6 +77,9 @@ Check that Quilltap was started with `--host 0.0.0.0` (or **Open to the network*
 
 **I opened it to the network by mistake.**
 Stop Quilltap and start it again without `--host`, or with the box unticked.
+
+**I set `HOSTNAME` and Quilltap still listens only on this computer.**
+`HOSTNAME` counts only when it is an IP address or `localhost`. Set `QUILLTAP_HOST` instead, for example `QUILLTAP_HOST=0.0.0.0`.
 
 **Does Quilltap work as an app on my phone?**
 You can open it in the phone's browser using the address above. Quilltap's interface adapts to small screens.

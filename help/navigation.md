@@ -39,7 +39,7 @@ Rest the pointer on any button to see its name. The button for the page you are 
 | **Chats** | See every conversation in the Salon (Quilltap's chat screen) |
 | **New Chat…** | Start a new conversation |
 | **Scenarios** | Manage the general scenarios a chat can begin from |
-| **Brahma Console** | Open the Console, a chat with a model that has no character and no memory |
+| **Console** | Open the Brahma Console, a chat with a model that has no character and no memory |
 
 ### Objects
 
@@ -47,15 +47,15 @@ Rest the pointer on any button to see its name. The button for the page you are 
 |---|---|
 | **Wardrobe** | Browse and edit clothing and outfits |
 | **Inventory** | Browse and edit the things characters carry |
-| **The Atlas** | Browse and edit the named places and things of your world |
-| **Pascal's Workbench** | Build and test custom tools |
+| **Atlas** | Browse and edit the Atlas, the named places and things of your world |
+| **Custom Tools** | Build and test custom tools on Pascal's Workbench |
 
 ### Library
 
 | Choose | To |
 |---|---|
 | **Projects** | See every project |
-| **Files** | See every file Quilltap keeps for you |
+| **Files** | Files that belong to no project, in the Quilltap Uploads store |
 | **The Scriptorium** | Manage your document stores |
 | **My Photos** | Open your saved photo gallery |
 | **Open Document…** | Pick a document and open it in Document Mode, without a chat |
@@ -66,18 +66,36 @@ Rest the pointer on any button to see its name. The button for the page you are 
 | Choose | To |
 |---|---|
 | **Generate Image** | Make a picture outside any chat |
-| **The Atelier** | Open Calliope's theme editor |
+| **Theme Editor** | Open Calliope's Atelier, the theme editor |
 | **Theme Gallery** | See a gallery that shows every themed element at once |
 | **Theme…** | Switch theme and color mode right away |
+
+## Names on Tabs and Page Headings
+
+A tab and a page heading start with the same plain name as the row you chose. When the screen is one of Quilltap's named features, its name follows after a dot. For example, **Settings** opens a tab and a page titled "Settings · The Foundry", **Characters** opens "Characters · Aurora", and **Custom Tools** opens "Custom Tools · Pascal's Workbench". A screen that is not a named feature, such as **Files** or **Scenarios**, shows the plain name alone.
+
+The browser's own tab shows the same title, followed by "— Quilltap".
 
 ## Using the Menus
 
 - **Click** a menu button to open it. Click it again, press **Escape**, or click elsewhere to close it. Menus do not open when you only hover over them.
 - Only one menu is open at a time. Opening another closes the first.
 - **With the keyboard:** press **Tab** to reach a menu button, then **Enter**, **Space**, **Right arrow** or **Down arrow** to open it. **Up** and **Down** move through the rows. **Home** and **End** jump to the first and last row. **Left arrow** or **Escape** closes the menu and returns you to its button.
-- A row you cannot use right now stays in the menu, dimmed, with the reason written under it. **Brahma Console** says "Needs a connection profile" until you have one. The **Help** button says it needs a help-enabled character with a tool-capable connection.
+- A row you cannot use right now stays in the menu, dimmed, with the reason written under it. **Console** says "Needs a connection profile" until you have one. The **Help** button says it needs a help-enabled character with a tool-capable connection.
 - Inside the workspace, choosing a row opens the page as a tab, so a chat that is still being written is not interrupted. To open a page row in a new browser tab instead, hold **Cmd** (Mac) or **Ctrl** (Windows and Linux) while you click, or click with the middle mouse button. See [The Tabbed Workspace](tabbed-workspace.md).
 - On a phone-sized screen, a menu rises from the bottom of the screen as a sheet instead of opening beside the rail.
+
+## The Rail on a Phone or Narrow Window
+
+When the window is narrower than 640 pixels (most phones, or a desktop window made very narrow), the rail is hidden to leave the whole width for the page. A **Menu** button appears at the left end of the toolbar at the top of the page.
+
+1. Press **Menu**. The rail slides in from the left as a drawer, and the rest of the page is shaded behind it.
+2. Each button in the drawer shows its name beside its icon, so you do not need to rest the pointer on it.
+3. Press a plain button such as **Home** or **Characters**, or open one of the four menus and choose a row. The menu rises from the bottom of the screen above the drawer. When you make a choice, the page opens and the drawer closes.
+
+To close the drawer without choosing anything, press **Escape**, tap the shaded part of the page, or press **Menu** again. Keyboard focus returns to the **Menu** button. While the drawer is open, **Tab** moves only through the buttons in the drawer.
+
+If you widen the window past 640 pixels, the drawer closes and the rail returns to its usual place.
 
 ## In the Desktop App
 
@@ -97,6 +115,10 @@ Use the search bar at the top of the page to find chats, characters and files. S
 
 Cmd-click or Ctrl-click the row, or middle-click it.
 
+### The rail is gone
+
+The window is narrower than 640 pixels, so the rail is folded away. Press **Menu** at the left end of the toolbar to open it as a drawer, or make the window wider.
+
 ## In-Chat Navigation
 
 Characters with help tools enabled can navigate directly to this page:
@@ -109,4 +131,4 @@ Characters with help tools enabled can navigate directly to this page:
 - [Settings](settings.md) — The Settings page and its groups
 - [Theme Quick-Switcher](theme-quick-switcher.md) — The **Theme…** row in Studio, in detail
 - [Quick-Hide](quick-hide.md) — What the Quick-hide button hides
-- [The Tabbed Workspace](tabbed-workspace.md) — Tabs, panes, and why a choice opens in place
+- [The Tabbed Workspace](tabbed-workspace.md) — Tabs, panes, why a choice opens in place, and one pane at a time on a narrow screen

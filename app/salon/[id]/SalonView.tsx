@@ -13,7 +13,6 @@ import SpeakerSelector from '@/components/chat/SpeakerSelector'
 import { showSuccessToast, showErrorToast, showInfoToast } from '@/lib/toast'
 import { ChatCostSummary } from '@/components/chat/ChatCostSummary'
 import { useAvatarDisplay } from '@/hooks/useAvatarDisplay'
-import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { useStoryBackground } from '@/hooks/useStoryBackground'
 import { ChatActionsProvider, type ChatActions } from '@/components/providers/chat-context'
 import { DisguiseOverlayProvider } from '@/components/disguises/disguise-overlay-context'
@@ -28,8 +27,8 @@ import {
   getConciergeReason,
   getConciergeState,
   shouldShowDangerStyling,
-} from '@/lib/services/dangerous-content/chat-override'
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
+} from '@/lib/concierge/chat-override'
+import { resolveConciergeSettings } from '@/lib/concierge/resolver'
 import {
   CONCIERGE_STATE_PRESENTATION,
   conciergeToneSuffix,
@@ -79,7 +78,7 @@ import {
   useSSEStreaming,
   type SwipeState,
 } from './hooks'
-import type { Chat, Message, PendingToolResult, CharacterData } from './types'
+import type { Chat, Message, PendingToolResult, CharacterData } from '@/components/chat/types'
 import { groupToolMessagesIntoAssistants } from './group-tool-messages'
 import { retryUncensoredTurnUrl, type ConciergeRetryHandlers } from './concierge-retry'
 import { toTurnEvents } from './turn-events'
@@ -94,7 +93,13 @@ import { resolveComposerSubmitText, resolveComposerHasContent } from './composer
 import { useChatSettingsQuery } from '@/hooks/useChatSettingsQuery'
 import { useWorkspaceOptional } from '@/components/providers/workspace-provider'
 import { useWorkspaceTabId } from '@/components/workspace/workspace-tab-context'
-import { salonOwnsKeyboard, isFromDialog } from './salon-keyboard'
+import { useTabTitle } from '@/components/workspace/useTabTitle'
+import { entityTabTitle } from '@/lib/workspace/tab-meta'
+import { salonOwnsKeyboard } from './salon-keyboard'
+import { useShortcut, useMacKeyboard } from '@/lib/keyboard/use-shortcut'
+import { shortcutLabel } from '@/lib/keyboard/shortcuts'
+import { useNarrowLayout } from '@/hooks/useNarrowLayout'
+import { OVERLAY_TOGGLE_ATTRIBUTE } from '@/components/chat/sidebar-overlay-dismiss'
 import type { ComposerEditorHandle } from '@/components/chat/lexical/types'
 import {
   ChatComposer,
@@ -112,15 +117,17 @@ import { WhisperDialog } from '@/components/chat/WhisperDialog'
 import { SalonModePanes } from './components/SalonModePanes'
 import { useReportWorkspaceBackdrop } from '@/components/workspace/workspace-backdrop'
 import { DocumentPaneBinding } from './components/DocumentPaneBinding'
-import DocumentPickerModal from './components/DocumentPickerModal'
-import SaveImageDialog from './components/SaveImageDialog'
+import DocumentPickerModal from '@/components/chat/DocumentPickerModal'
+import SaveImageDialog from '@/components/chat/SaveImageDialog'
 import { TerminalPane } from './components/TerminalPane'
 import TerminalSessionPicker from './components/TerminalSessionPicker'
-import { useDocumentMode, type DocFocusTarget } from './hooks/useDocumentMode'
-import { useTerminalMode, TerminalModeContext } from './hooks/useTerminalMode'
+import { useDocumentMode, type DocFocusTarget } from '@/components/chat/hooks/useDocumentMode'
+import { useTerminalMode, TerminalModeContext } from '@/components/chat/hooks/useTerminalMode'
 import { Icon } from '@/components/ui/icon'
 import { ChatHeaderBreadcrumb } from '@/components/chat/ChatHeaderBreadcrumb'
 import { ReplyAnnouncer } from '@/components/chat/ReplyAnnouncer'
+import { resolveChatSetting } from '@/lib/settings/chat-ladder'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export interface SalonViewProps {
   /** The conversation this Salon tab renders. */
@@ -802,7 +809,19 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
     inputRef as React.RefObject<ComposerEditorHandle>,
     messagesEndRef as React.RefObject<HTMLDivElement>,
     chatSettings,
+    swipeStates,
   )
+  // Resend is the recovery the inline turn error points at; pressing it spends
+  // the error line.
+  const { clearTurnError } = sseStreaming
+  const { resendMessage } = messageActions
+  const listMessageActions = {
+    ...messageActions,
+    resendMessage: async (message: Message) => {
+      clearTurnError()
+      await resendMessage(message)
+    },
+  }
 
   // --- Regeneration ---
   // A re-roll of an already-spoken line. It runs on its own transport, not the
@@ -865,8 +884,8 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
     impersonation.impersonatingParticipantIds,
   )
 
-  // --- Document title ---
-  useDocumentTitle(chat?.title ?? null)
+  // --- Tab title (the browser's title follows the tab in front) ---
+  useTabTitle(chat ? entityTabTitle('salon', chat.title) : null)
 
   // --- Pending tool results ---
   const handleAddPendingToolResult = useCallback((result: Omit<PendingToolResult, 'id' | 'createdAt'>) => {
@@ -1012,100 +1031,64 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
   }, [isGenerating, llmLogs.refreshLogs, documentModeHook.documentActive])
 
   // Only the Salon the focused pane is showing (or one of its child tabs)
-  // answers document-level shortcuts; hidden Salon tabs stay mounted (#263).
-  // Read through a ref so a workspace state change does not re-register them.
+  // answers its shortcuts; hidden Salon tabs stay mounted (#263). The chords
+  // are the registry's (`lib/keyboard/shortcuts.ts`); `useShortcut` skips
+  // dialogs (#304) and, for Escape, text fields.
   const workspaceForKeys = useWorkspaceOptional()
   const salonTabId = useWorkspaceTabId()
   const ownsKeyboard = salonOwnsKeyboard(workspaceForKeys?.state, salonTabId)
-  const ownsKeyboardRef = useRef(true)
-  useEffect(() => {
-    ownsKeyboardRef.current = ownsKeyboard
-  }, [ownsKeyboard])
 
-  // Keyboard shortcut: Cmd+Shift+L / Ctrl+Shift+L to toggle inspector
+  // LLM Inspector, while logging is on.
   const llmLoggingEnabled = chatSettings?.llmLoggingSettings?.enabled !== false
-  useEffect(() => {
-    if (!llmLoggingEnabled) return
+  useShortcut('salon.toggle-inspector', () => {
+    toggleInspector()
+  }, { enabled: ownsKeyboard && llmLoggingEnabled })
 
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (!ownsKeyboardRef.current) return
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key === 'L') {
-        e.preventDefault()
-        toggleInspector()
-      }
-    }
-
-    document.addEventListener('keydown', handleKeyDown)
-    return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [llmLoggingEnabled, toggleInspector])
-
-  // Keyboard shortcuts for Document Mode (Scriptorium Phase 3.5)
-  useEffect(() => {
-    const handleDocKeyDown = (e: KeyboardEvent) => {
-      if (!ownsKeyboardRef.current) return
-      // Cmd+Shift+D / Ctrl+Shift+D: Toggle document mode (normal ↔ split)
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key === 'D') {
-        e.preventDefault()
-        if (documentModeHook.documentMode === 'normal') {
-          if (documentModeHook.activeDocument) {
-            // Re-open existing document in split mode
-            documentModeHook.toggleFocusMode()
-          } else {
-            // No document open — show picker
-            setShowDocumentPicker(true)
-          }
-        } else {
-          documentModeHook.closeDocument()
-        }
-        return
-      }
-
-      // Cmd+Shift+F / Ctrl+Shift+F: Toggle focus mode (split ↔ focus)
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key === 'F') {
-        if (documentModeHook.documentMode !== 'normal' && documentModeHook.activeDocument) {
-          e.preventDefault()
-          documentModeHook.toggleFocusMode()
-        }
-        return
-      }
-
-      // Escape: Exit focus mode to split — unless it was pressed in a
-      // dialog, which takes the Escape for itself (#304).
-      if (e.key === 'Escape' && documentModeHook.documentMode === 'focus' && !isFromDialog(e)) {
-        e.preventDefault()
+  // Document Mode (Scriptorium Phase 3.5): normal ↔ split, or the picker
+  // when no document is open.
+  useShortcut('salon.toggle-document', () => {
+    if (documentModeHook.documentMode === 'normal') {
+      if (documentModeHook.activeDocument) {
+        // Re-open existing document in split mode
         documentModeHook.toggleFocusMode()
+      } else {
+        // No document open — show picker
+        setShowDocumentPicker(true)
       }
+    } else {
+      documentModeHook.closeDocument()
     }
+  }, { enabled: ownsKeyboard })
 
-    document.addEventListener('keydown', handleDocKeyDown)
-    return () => document.removeEventListener('keydown', handleDocKeyDown)
-  }, [documentModeHook])
+  // Split ↔ focus for an open document.
+  useShortcut('salon.toggle-focus', () => {
+    if (documentModeHook.documentMode === 'normal' || !documentModeHook.activeDocument) return false
+    documentModeHook.toggleFocusMode()
+  }, { enabled: ownsKeyboard })
 
-  // Keyboard shortcuts for Terminal Mode (mirrors Document Mode's pattern).
-  useEffect(() => {
-    const handleTerminalKeyDown = (e: KeyboardEvent) => {
-      if (!ownsKeyboardRef.current) return
-      // Cmd+Shift+T / Ctrl+Shift+T: toggle Terminal Mode
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'T' || e.key === 't')) {
-        e.preventDefault()
-        if (terminalModeHook.terminalMode === 'normal') {
-          void terminalModeHook.requestOpen()
-        } else {
-          void terminalModeHook.hidePane()
-        }
-        return
-      }
-
-      // Escape exits terminal focus back to split.
-      if (e.key === 'Escape' && terminalModeHook.terminalMode === 'focus' && !isFromDialog(e)) {
-        e.preventDefault()
-        terminalModeHook.toggleFocusMode()
-      }
+  // Terminal Mode: Ctrl+` (the older Cmd/Ctrl+Shift+T stays bound for the
+  // desktop app; a browser keeps it for reopening a closed tab, #518).
+  useShortcut('salon.toggle-terminal', () => {
+    if (terminalModeHook.terminalMode === 'normal') {
+      void terminalModeHook.requestOpen()
+    } else {
+      void terminalModeHook.hidePane()
     }
+  }, { enabled: ownsKeyboard })
 
-    document.addEventListener('keydown', handleTerminalKeyDown)
-    return () => document.removeEventListener('keydown', handleTerminalKeyDown)
-  }, [terminalModeHook])
+  // Escape leaves a full-width document or terminal for the split view.
+  useShortcut('salon.exit-focus', () => {
+    if (documentModeHook.documentMode === 'focus') {
+      documentModeHook.toggleFocusMode()
+      return
+    }
+    if (terminalModeHook.terminalMode === 'focus') {
+      terminalModeHook.toggleFocusMode()
+      return
+    }
+    return false
+  }, { enabled: ownsKeyboard })
+  const macKeyboard = useMacKeyboard()
 
   // --- Toolbar setup ---
   const { setLeftContent, setRightContent, setConversationSearch } = usePageToolbar()
@@ -1194,14 +1177,43 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- llmCharacterKey is a stable string proxy for the llmCharacters array
   }, [chat?.projectId, chat?.projectName, chat?.title, chat?.conciergeState, chat?.conciergeSetBy, chat?.conciergeReason, chat?.conciergeRefusalCount, chat?.dangerCategories, llmCharacterKey, setLeftContent, visibleStoryBackgroundUrl, hideSalonImages, storyBackgroundFileId, storyBackgroundFilename, setModalImage])
 
-  // Set cost summary and inspector button in toolbar right section
+  // A narrow viewport (below 640 pixels) draws no participant strip: a
+  // Participants button in the toolbar opens the sidebar over the whole pane.
+  // Its open state lives here; widening the window drops it.
+  const narrowViewport = useNarrowLayout()
+  const [participantsOpen, setParticipantsOpen] = useState(false)
+  if (!narrowViewport && participantsOpen) setParticipantsOpen(false)
+  const showParticipantsButton = narrowViewport && modals.showParticipantSidebar
+  const sidebarNarrowViewport = useMemo(
+    () => (narrowViewport ? { open: participantsOpen, onOpenChange: setParticipantsOpen } : undefined),
+    [narrowViewport, participantsOpen],
+  )
+
+  // Set cost summary, inspector button and (narrow) Participants button in toolbar right section
   useEffect(() => {
     const showChatTotals = chatSettings?.tokenDisplaySettings?.showChatTotals
     const showInspectorButton = chatSettings?.llmLoggingSettings?.enabled !== false
 
-    if (showChatTotals || showInspectorButton) {
+    if (showChatTotals || showInspectorButton || showParticipantsButton) {
       setRightContent(
         <div className="flex items-center gap-2">
+          {showParticipantsButton && (
+            <button
+              type="button"
+              onClick={() => setParticipantsOpen((open) => !open)}
+              className={`p-1.5 rounded transition-colors ${
+                participantsOpen
+                  ? 'qt-bg-primary/15 qt-text-brand'
+                  : 'qt-text-secondary hover:qt-text'
+              }`}
+              title="Participants"
+              aria-label="Participants"
+              aria-expanded={participantsOpen}
+              {...{ [OVERLAY_TOGGLE_ATTRIBUTE]: '' }}
+            >
+              <Icon name="users" className="w-4 h-4" />
+            </button>
+          )}
           {showInspectorButton && (
             <button
               type="button"
@@ -1211,7 +1223,7 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
                   ? 'qt-bg-primary/15 qt-text-brand'
                   : 'qt-text-secondary hover:qt-text'
               }`}
-              title="LLM Inspector (Cmd+Shift+L)"
+              title={`LLM Inspector (${shortcutLabel('salon.toggle-inspector', macKeyboard)})`}
               aria-label="Toggle LLM Inspector"
             >
               <Icon name="code" className="w-4 h-4" />
@@ -1230,7 +1242,7 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
       setRightContent(null)
     }
     return () => setRightContent(null)
-  }, [id, chatSettings?.tokenDisplaySettings?.showChatTotals, chatSettings?.llmLoggingSettings?.enabled, setRightContent, toggleInspector, inspectorOpen])
+  }, [id, chatSettings?.tokenDisplaySettings?.showChatTotals, chatSettings?.llmLoggingSettings?.enabled, setRightContent, toggleInspector, inspectorOpen, macKeyboard, showParticipantsButton, participantsOpen])
 
   // The cost summary re-reads whenever the transcript grows or shrinks.
   const transcriptLength = messages.length
@@ -1487,7 +1499,8 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
           chatId={id}
           regeneration={regenerationController.regeneration}
           onRegenerate={handleRegenerate}
-          messageActions={messageActions}
+          messageActions={listMessageActions}
+          turnError={sseStreaming.turnError}
           setEditContent={setEditContent}
           onOverrideDangerFlag={chatControls.handleOverrideDangerFlag}
           conciergeRetry={conciergeRetry}
@@ -1512,7 +1525,7 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
           userParticipantIdSet={userParticipantIdSet}
           isDangerousChat={shouldShowDangerStyling(chat)}
           conciergeDisplay={resolveConciergeSettings(chatSettings, chat).display}
-          showThinking={chat?.showThinking ?? chatSettings?.thinkingDisplay?.defaultVisible ?? true}
+          showThinking={resolveChatSetting('showThinking', { chat, instance: chatSettings }).value}
           thinkingCollapsedByDefault={chatSettings?.thinkingDisplay?.defaultCollapsed ?? true}
           streamingReasoning={sseStreaming.streamingReasoning}
           showScrollToBottom={isSettled && !isAtBottom}
@@ -1595,7 +1608,7 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
                 respondingParticipantId: seat.id,
                 respondingCharacter: seat.character as unknown as Character,
                 summoned: false,
-                turnSkippingEnabled: chat?.turnSkippingEnabled !== false,
+                turnSkippingEnabled: resolveChatSetting('turnSkipping', { chat }).value,
               })
               mustSpeak = eligibility.mustSpeakReason === 'all-others-skipped'
             }
@@ -1754,7 +1767,7 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
                 showSuccessToast('Image pasted and attached')
               }
             } catch (err) {
-              showErrorToast(err instanceof Error ? err.message : 'Failed to upload pasted image')
+              showErrorToast(getErrorMessage(err, 'Failed to upload pasted image'))
             }
           }}
           onLibraryFileClick={modals.openLibraryFilePicker}
@@ -1940,7 +1953,9 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
           chatId={id}
           // Chat section
           agentModeEnabled={chatControls.agentModeEnabled}
+          agentModeChatValue={chat?.agentModeEnabled ?? null}
           onAgentModeToggle={chatControls.handleToggleAgentMode}
+          inheritedSettings={chat?.inheritedSettings}
           roleplayTemplateId={chat?.roleplayTemplateId}
           onChatUpdated={fetchChat}
           projectName={chat?.projectName}
@@ -2001,6 +2016,7 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
           onReextractMemoriesClick={memoryActions.handleReextractMemories}
           onDeleteChatMemoriesClick={memoryActions.handleDeleteChatMemories}
           chatMemoryCount={chatMemoryCount}
+          narrowViewport={sidebarNarrowViewport}
         />
         </ChatActionsProvider>
       )}

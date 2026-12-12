@@ -11,6 +11,7 @@ import { z } from 'zod';
 // Import all functions from responses.ts
 const {
   errorResponse,
+  categoryErrorResponse,
   successResponse,
   messageResponse,
   validationError,
@@ -45,7 +46,7 @@ describe('API Response Helpers', () => {
 
     it('should include details when provided', async () => {
       const details = { field: 'email', issue: 'invalid format' };
-      const response = errorResponse('Validation failed', 400, details);
+      const response = errorResponse('Validation failed', 400, { details });
       expect(response.status).toBe(400);
       
       const body = await response.json();
@@ -56,16 +57,54 @@ describe('API Response Helpers', () => {
     });
 
     it('should omit details when undefined', async () => {
-      const response = errorResponse('Error', 500, undefined);
+      const response = errorResponse('Error', 500, { details: undefined });
       const body = await response.json();
       expect(body).toEqual({ error: 'Error' });
       expect(body).not.toHaveProperty('details');
     });
 
     it('should handle null details', async () => {
-      const response = errorResponse('Error', 500, null);
+      const response = errorResponse('Error', 500, { details: null });
       const body = await response.json();
       expect(body).toHaveProperty('details', null);
+    });
+
+    it('puts code at the top level and the route\'s own keys after the standard ones', async () => {
+      const response = errorResponse('The embedding provider did not answer.', 400, {
+        code: 'EMBEDDING_FAILED',
+        details: { attempt: 2 },
+        extra: { queryDimensions: 768 },
+      });
+      expect(response.status).toBe(400);
+      const text = JSON.stringify(await response.json());
+      expect(text).toBe(
+        '{"error":"The embedding provider did not answer.","code":"EMBEDDING_FAILED","details":{"attempt":2},"queryDimensions":768}',
+      );
+    });
+
+    it('sends headers when asked', async () => {
+      const response = errorResponse('Nope', 405, { headers: { Allow: 'GET' } });
+      expect(response.headers.get('Allow')).toBe('GET');
+    });
+
+    it('never sends an empty error', async () => {
+      const body = await errorResponse('  ', 500).json();
+      expect(body).toEqual({ error: 'Request failed' });
+    });
+  });
+
+  describe('categoryErrorResponse', () => {
+    it('puts the label in error and the sentence in message', async () => {
+      const response = categoryErrorResponse('Not Found', 'No plugin route found for GET /api/x', 404, {
+        extra: { path: '/api/x', method: 'GET' },
+      });
+      expect(response.status).toBe(404);
+      expect(await response.json()).toEqual({
+        error: 'Not Found',
+        message: 'No plugin route found for GET /api/x',
+        path: '/api/x',
+        method: 'GET',
+      });
     });
   });
 

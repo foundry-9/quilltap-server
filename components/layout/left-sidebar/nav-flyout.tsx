@@ -8,8 +8,9 @@
  * would sit under the workspace toolbar. One flyout is open at a time (the
  * rail context holds which). It opens on click, never hover; Escape, an
  * outside click or a choice closes it and focus returns to its rail button.
- * Menus are `role="menu"` with Up/Down/Home/End; Left closes. At phone width
- * the flyout is a sheet along the bottom of the screen.
+ * Menus are `role="menu"` with Up/Down/Home/End; Left closes. At narrow width
+ * (`useNarrowLayout`) the flyout is a sheet along the bottom of the screen,
+ * above the rail's drawer.
  *
  * @module components/layout/left-sidebar/nav-flyout
  */
@@ -20,10 +21,9 @@ import { Icon } from '@/components/ui/icon'
 import { NavUserMenuThemeContent } from '@/components/dashboard/nav-user-menu-theme'
 import { NavUserMenuQuickHideContent } from '@/components/dashboard/nav-user-menu-quick-hide'
 import { NAV_GROUPS, NAV_PROFILE, type NavItem, type NavItemId } from '@/lib/navigation/registry'
+import { useNarrowLayout } from '@/hooks/useNarrowLayout'
 import { railButtonFor, useNavRail, type OpenNavMenu } from './nav-rail-context'
 
-/** Below this width the flyout is a bottom sheet (Tailwind's `sm`). */
-const SHEET_MAX_WIDTH = 639
 /** Gap between the rail button and the flyout, and the viewport margin. */
 const GAP = 6
 const MARGIN = 8
@@ -38,19 +38,6 @@ export function navFlyoutId(id: OpenNavMenu['id']): string {
 function menuFor(id: OpenNavMenu['id']): { label: string; items: readonly NavItem<NavItemId>[] } | null {
   if (id === NAV_PROFILE.id) return NAV_PROFILE
   return NAV_GROUPS.find((group) => group.id === id) ?? null
-}
-
-function useIsSheet(): boolean {
-  const query = `(max-width: ${SHEET_MAX_WIDTH}px)`
-  const [isSheet, setIsSheet] = useState(() => typeof window !== 'undefined' && window.matchMedia?.(query).matches === true)
-  useEffect(() => {
-    const mql = window.matchMedia?.(query)
-    if (!mql) return
-    const onChange = () => setIsSheet(mql.matches)
-    mql.addEventListener('change', onChange)
-    return () => mql.removeEventListener('change', onChange)
-  }, [query])
-  return isSheet
 }
 
 /**
@@ -77,7 +64,8 @@ export function NavFlyout() {
 function FlyoutBody({ menu }: { menu: OpenNavMenu }) {
   const { closeFlyout, activate, availability } = useNavRail()
   const ref = useRef<HTMLDivElement>(null)
-  const isSheet = useIsSheet()
+  // A narrow viewport (`useNarrowLayout`) shows the flyout as a bottom sheet.
+  const isSheet = useNarrowLayout()
   const [style, setStyle] = useState<CSSProperties>({ position: 'fixed', visibility: 'hidden' })
   const group = menuFor(menu.id)
   const headingId = `qt-nav-flyout-${menu.id}-heading`

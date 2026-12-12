@@ -18,7 +18,7 @@ What you are making lives in the Atelier as a **draft**. A draft does not change
 
 ## Step 1: Start a draft
 
-1. Open **Settings**, choose **Appearance**, and click **Design a theme**. (You can also open **Studio** and choose **The Atelier**.)
+1. Open **Settings**, choose **Appearance**, and click **Design a theme**. (You can also open **Studio** and choose **Theme Editor**.)
 2. Click **New theme**.
 3. Enter a name and choose where to start.
 

@@ -1,0 +1,36 @@
+{
+  "contract": 1,
+  "sdkVersion": "1.0.0",
+  "name": "qtap-plugin-gearworks",
+  "title": "Gearworks",
+  "description": "A plugin built against @quilltap/plugin-sdk 1.0.0, for the compatibility tests.",
+  "version": "2.0.0",
+  "author": "Quilltap tests",
+  "main": "index.js",
+  "capabilities": [
+    "LLM_PROVIDER"
+  ],
+  "category": "PROVIDER",
+  "providerConfig": {
+    "providerName": "GEARWORKS",
+    "displayName": "Gearworks",
+    "description": "Chat models from Gearworks.",
+    "abbreviation": "GW",
+    "requiresApiKey": true,
+    "requiresBaseUrl": false,
+    "apiKeyLabel": "Gearworks API Key",
+    "baseUrlDefault": "https://api.gearworks.example/v1",
+    "capabilities": {
+      "chat": true
+    }
+  },
+  "permissions": {
+    "network": [
+      "api.gearworks.example"
+    ],
+    "fileSystem": [],
+    "environment": [],
+    "database": false,
+    "userData": false
+  }
+}

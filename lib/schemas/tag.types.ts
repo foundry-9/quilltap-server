@@ -20,7 +20,6 @@ import {
 
 export const TagSchema = z.object({
   id: UUIDSchema,
-  userId: UUIDSchema,
   name: z.string(),
   nameLower: z.string(),
   quickHide: z.boolean().default(false),

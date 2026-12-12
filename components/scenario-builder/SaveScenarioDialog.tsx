@@ -23,6 +23,9 @@ import { useCharactersList } from '@/lib/hooks/use-characters-list'
 import { useProjectsQuery } from '@/lib/hooks/use-projects'
 import { useGroupsQuery } from '@/lib/hooks/use-groups'
 import { showSuccessToast } from '@/lib/toast'
+import { compareTitles } from '@/lib/utils/title-sort'
+import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export interface ScenarioBuilderCastMember {
   id: string
@@ -64,7 +67,7 @@ interface NamedRow {
   name: string
 }
 
-const byName = (a: NamedRow, b: NamedRow) => a.name.localeCompare(b.name)
+const byName = (a: NamedRow, b: NamedRow) => compareTitles(a.name, b.name)
 
 export function SaveScenarioDialog({
   isOpen,
@@ -177,7 +180,7 @@ export function SaveScenarioDialog({
         scenario?: { id?: string }
       }
       if (!res.ok) {
-        setError(data.error || `The scenario could not be filed (HTTP ${res.status}).`)
+        setError(errorSentence(data) ?? `The scenario could not be filed (HTTP ${res.status}).`)
         return
       }
 
@@ -203,7 +206,7 @@ export function SaveScenarioDialog({
       if (saved) onSaved(saved)
       onClose()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'The scenario could not be filed.')
+      setError(getErrorMessage(err, 'The scenario could not be filed.'))
     } finally {
       setSaving(false)
     }

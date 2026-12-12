@@ -17,6 +17,8 @@ import DeletedImagePlaceholder from './DeletedImagePlaceholder';
 import { activateOnKey } from '@/components/ui/activate-on-key';
 import { UncensoredBadge } from './UncensoredBadge';
 import type { GenerationModeration } from '@/lib/schemas/file.types';
+import { errorSentence } from '@/lib/api/contract/errors';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export interface ImageData {
   id: string;
@@ -41,7 +43,7 @@ interface ImageGalleryProps {
   tagType?: 'CHARACTER' | 'CHAT' | 'THEME';
   tagId?: string;
   onSelectImage?: (image: ImageData) => void;
-  selectedImageId?: string;
+  selectedImageId?: string | null;
   className?: string;
 }
 
@@ -62,16 +64,19 @@ export function ImageGallery({ tagType, tagId, onSelectImage, selectedImageId, c
   });
 
   const images = imageData?.data ?? [];
-  const error = loadError ? (loadError instanceof Error ? loadError.message : 'Failed to load images') : null;
+  const error = loadError ? (getErrorMessage(loadError, 'Failed to load images')) : null;
 
   const loadImages = useCallback(async () => {
     await mutateImages();
   }, [mutateImages]);
 
   async function handleDeleteImage(imageId: string) {
-    if (!(await showConfirmation('Permanently delete this image? This cannot be undone.'))) {
-      return;
-    }
+    const confirmed = await showConfirmation({
+      body: 'Permanently delete this image? This cannot be undone.',
+      confirmLabel: 'Delete image',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
 
     try {
       const response = await fetch(`/api/v1/images/${imageId}`, {
@@ -81,13 +86,13 @@ export function ImageGallery({ tagType, tagId, onSelectImage, selectedImageId, c
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.error || 'Failed to delete image');
+        throw new Error(errorSentence(data) ?? 'Failed to delete image');
       }
 
       // Reload images
       loadImages();
     } catch (err) {
-      showErrorToast(err instanceof Error ? err.message : 'Failed to delete image');
+      showErrorToast(getErrorMessage(err, 'Failed to delete image'));
     }
   }
 
@@ -124,7 +129,7 @@ export function ImageGallery({ tagType, tagId, onSelectImage, selectedImageId, c
     try {
       await downloadFetchedFile(src, image.filename)
     } catch (err) {
-      console.error('Failed to download gallery image:', { error: err instanceof Error ? err.message : String(err) })
+      console.error('Failed to download gallery image:', { error: getErrorMessage(err) })
       showErrorToast('Failed to download image')
     }
   }

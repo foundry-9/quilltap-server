@@ -12,35 +12,27 @@ import { takeBundleCursors, restoreBundleCursors } from '@/lib/memory/extraction
 import fs from 'fs';
 import path from 'path';
 import { logger } from '@/lib/logger';
-import { getUserRepositories } from '@/lib/repositories/user-scoped';
 import { getRepositories } from '@/lib/repositories/factory';
+import { persistPluginEnablement } from '@/lib/plugins/enablement';
+import { reloadPlugins } from '@/lib/plugins/loader';
 import { writeLibraryFileBytes } from '@/lib/file-storage/library-file-writer';
+import { settleRestoredFileReferences, type RestoredFileRowId } from './stored-file-map';
 import { stripScenarioSeededSummary } from '@/lib/chat/scenario-seeded-summary';
-import {
-  getConciergeState,
-  withConciergeModeFromLegacy,
-} from '@/lib/services/dangerous-content/chat-override';
-import {
-  withConciergeSettingsFromLegacy,
-  type SettingsWithLegacyConcierge,
-} from '@/lib/services/dangerous-content/legacy-concierge-settings';
-import {
-  withImpersonationVoiceModeFromLegacy,
-  type SettingsWithLegacyImpersonationVoice,
-} from '@/lib/chat/impersonation-voice-legacy';
+import { withConciergeModeFromLegacy } from '@/lib/concierge/chat-override';
 import { makeCarriedStoreRowsResolver } from './carried-store-rows';
 import { parseMountBlobStorageKey } from '@/lib/file-storage/mount-blob-key';
 import { getThemesDir } from '@/lib/paths';
 import { isLLMLogsDegraded } from '@/lib/database/backends/sqlite/llm-logs-client';
-import { rawQuery } from '@/lib/database/manager';
+import { restoreInstanceSettingRows } from '@/lib/instance-settings/restore-rows';
 import {
   getRawMountIndexDatabase,
   isMountIndexDegraded,
 } from '@/lib/database/backends/sqlite/mount-index-client';
 import { TextReplacementRuleConflictError } from '@/lib/database/repositories';
-import { normalizeProfileName, makeUniqueProfileName } from '@/lib/llm/connection-profile-names';
-import { seedLegacyConnectionProfileFields } from '@/lib/llm/connection-profile-legacy-fields';
-import { withMemoryMaintenanceFromLegacy } from '@/lib/memory/settings-legacy';
+import { PROFILE_KINDS, type ProfileKind } from '@/lib/profiles/kinds';
+import { profileKindBase } from '@/lib/profiles/kind-descriptors';
+import { restoreProfilesOfKind } from '@/lib/profiles/transfer';
+import type { DefaultableProfile } from '@/lib/database/repositories/defaultable-profile.repository';
 import { memoryIndex } from '@/lib/memory/index-store';
 import { reconcileEmbeddingDimensions } from '@/lib/startup/reconcile-embedding-dimensions';
 import { enqueueEmbeddingReindexAll } from '@/lib/background-jobs/queue-service';
@@ -50,7 +42,9 @@ import { UuidRemapper } from '../uuid-remapper';
 import { parseBackupZip, getFileFromExtractedBackup, cleanupDir } from './archive';
 import { readArchiveFile, listNpmPluginsInExtractedBackup } from './archive-guard';
 import { deleteUserData } from './delete-service';
+import { instanceSettingRowsOfArchive } from './archived-settings';
 import {
+  instanceSettingValueRemapper,
   planAtlasImagePointerFixes,
   planInventoryImagePointerFixes,
   planWardrobeImagePointerFixes,
@@ -62,7 +56,9 @@ import { updateMountWardrobeItem } from '@/lib/wardrobe/vault-writes';
 import { updateInventoryManyInMount } from '@/lib/inventory/vault-writes';
 import { updateAtlasManyInMount } from '@/lib/atlas/vault-writes';
 import { coerceDocMountPointRow, coerceDocMountFileLinkRow } from './mount-index-coercion';
-import { isUniqueConstraintError } from '@/lib/database/sqlite-errors';
+import { DocMountLinkAliasSchema } from '@/lib/schemas/mount-index.types';
+import { getErrorMessage, toError } from '@/lib/error-utils';
+import { withoutLegacyOwner } from '@/lib/database/legacy-owner-columns';
 import { insertUnderPolicy, OutcomeTally, type InsertOutcome } from '../insert-policy';
 import { decodeIndexKeyedEmbedding } from './index-keyed-embedding';
 import { makeStoreClaimMap, type StoreClaim, type StoreOwnerKind } from './store-claims';
@@ -70,6 +66,7 @@ import { nextUniqueMountPointName } from '@/lib/mount-index/unique-mount-point-n
 import { reconcileStoreNames } from '@/lib/mount-index/reconcile-store-names';
 import { reconcileChatDocumentStores } from '@/lib/chat-documents/store-ref';
 import type { Character } from '@/lib/schemas/types';
+import { isRetiredChatEventType } from '@/lib/schemas/types';
 
 const moduleLogger = logger.child({ module: 'backup:restore-service' });
 
@@ -112,9 +109,9 @@ export async function restore(
   zipPath: string,
   options: RestoreOptions
 ): Promise<RestoreSummary> {
-  const { mode, targetUserId } = options;
+  const { mode } = options;
 
-  moduleLogger.info('Starting restore operation', { mode, targetUserId });
+  moduleLogger.info('Starting restore operation', { mode });
 
   const warnings: string[] = [];
 
@@ -134,7 +131,7 @@ export async function restore(
     // bundles survive by default (spec §4.7) — the restore replaces the
     // tombstone rows, so what's kept is a loose, importable bundle.
     if (mode === 'replace') {
-      await deleteUserData(targetUserId, {
+      await deleteUserData({
         keepArchivedCharacterBundles: options.keepArchivedCharacterBundles !== false,
       });
     }
@@ -143,17 +140,20 @@ export async function restore(
     let wardrobeImagePointerFixes: WardrobeImagePointerFix[] = [];
     let inventoryImagePointerFixes: ItemImagePointerFix[] = [];
     let atlasImagePointerFixes: ItemImagePointerFix[] = [];
+    // Kept for the instance settings, whose ids are remapped as they are
+    // written (22o), after every row the backup carries has its new id.
+    let remapper: UuidRemapper | null = null;
     if (mode === 'new-account') {
-      const remapper = new UuidRemapper();
+      remapper = new UuidRemapper();
       // Planned against the original data with the same remapper, so each
       // pointer resolves to the id its `files` row is about to receive.
       wardrobeImagePointerFixes = planWardrobeImagePointerFixes(data, remapper);
       inventoryImagePointerFixes = planInventoryImagePointerFixes(data, remapper);
       atlasImagePointerFixes = planAtlasImagePointerFixes(data, remapper);
-      data = remapBackupData(data, targetUserId, remapper);
+      data = remapBackupData(data, remapper);
     }
 
-    const repos = getUserRepositories(targetUserId);
+    const repos = getRepositories();
     const globalRepos = getRepositories();
 
     // Bug 185: a character's vault and a project's or group's official store
@@ -213,63 +213,23 @@ export async function restore(
     // 1. Tags (no dependencies)
     const tagTally = new OutcomeTally();
     for (const tag of data.tags) {
-      const { userId, createdAt, updatedAt, ...tagData } = tag;
+      const { createdAt, updatedAt, ...tagData } = withoutLegacyOwner(tag);
       await restoreRow(tagTally, 'tag', tag.name, tag.id, () =>
         repos.tags.create({ ...tagData, nameLower: tagData.nameLower || tagData.name.toLowerCase() }, { id: tag.id, ...archivedTimestamps(tag) }));
     }
 
-    // 2. Connection profiles (no entity dependencies, but have tag refs).
-    // Names are unique per user (DB index). Pre-migration backups can carry
-    // duplicate names, and merge restores can collide with existing profiles —
-    // rename on collision rather than letting the constraint drop the profile.
-    const existingConnectionProfiles = await repos.connections.findAll();
-    const takenConnectionNames = new Set(existingConnectionProfiles.map((p) => normalizeProfileName(p.name)));
-    const connectionProfileTally = new OutcomeTally();
-    for (const profile of data.connectionProfiles) {
-      await restoreRow(connectionProfileTally, 'connection profile', profile.name, profile.id, async () => {
-        const { userId, createdAt, updatedAt, apiKeyId, ...rawProfileData } = profile;
-        // Note: apiKeyId is not restored as API keys are encrypted and can't be restored
-        // Columns the archive predates would otherwise be decided by the table
-        // DEFAULT rather than by the profile's owner — see the module docs.
-        const profileData = seedLegacyConnectionProfileFields(rawProfileData);
-        if (
-          rawProfileData.multiCharacterPrefill === undefined ||
-          rawProfileData.supportsImageUpload === undefined
-        ) {
-          moduleLogger.debug('Seeded connection-profile columns the archive predates', {
-            profileId: profile.id,
-            provider: profileData.provider,
-            seededMultiCharacterPrefill: rawProfileData.multiCharacterPrefill === undefined,
-            seededSupportsImageUpload: rawProfileData.supportsImageUpload === undefined,
-          });
-        }
-        const uniqueName = makeUniqueProfileName(profileData.name, takenConnectionNames);
-        if (uniqueName !== profileData.name) {
-          moduleLogger.debug('Renamed connection profile on restore to avoid name collision', {
-            profileId: profile.id,
-            from: profileData.name,
-            to: uniqueName,
-          });
-        }
-        takenConnectionNames.add(normalizeProfileName(uniqueName));
-        await repos.connections.create({ ...profileData, name: uniqueName, apiKeyId: null }, { id: profile.id, ...archivedTimestamps(profile) });
+    // 2–4. Connection, image and embedding profiles (no entity dependencies,
+    // but have tag refs): the one profile restore loop, per kind in order.
+    const profileTallies = {} as Record<ProfileKind, OutcomeTally>;
+    for (const kind of PROFILE_KINDS) {
+      const base = profileKindBase(kind);
+      const tally = new OutcomeTally();
+      profileTallies[kind] = tally;
+      await restoreProfilesOfKind(base, data[base.bundleKey] as DefaultableProfile[], mode, {
+        repos,
+        restoreRow: (label, id, create) => restoreRow(tally, base.noun, label, id, create),
+        archivedTimestamps,
       });
-    }
-
-    // 3. Image profiles
-    const imageProfilesTally = new OutcomeTally();
-    for (const profile of data.imageProfiles) {
-      const { userId, createdAt, updatedAt, apiKeyId, ...profileData } = profile;
-      await restoreRow(imageProfilesTally, 'image profile', profile.name, profile.id, () =>
-        repos.imageProfiles.create({ ...profileData, apiKeyId: null }, { id: profile.id, ...archivedTimestamps(profile) }));
-    }
-
-    // 4. Embedding profiles
-    const embeddingProfilesTally = new OutcomeTally();
-    for (const profile of data.embeddingProfiles) {
-      const { userId, createdAt, updatedAt, apiKeyId, ...profileData } = profile;
-      await restoreRow(embeddingProfilesTally, 'embedding profile', profile.name, profile.id, () =>
-        repos.embeddingProfiles.create({ ...profileData, apiKeyId: null }, { id: profile.id, ...archivedTimestamps(profile) }));
     }
 
     // 5. Files — DEFERRED to step 22a-bis (after doc-store mounts exist).
@@ -292,11 +252,11 @@ export async function restore(
     const characterTally = new OutcomeTally();
     for (const character of data.characters) {
       const outcome = await restoreRow(characterTally, 'character', character.name, character.id, async () => {
-        const { userId, createdAt, updatedAt, ...charData } = character;
+        const { createdAt, updatedAt, ...charData } = withoutLegacyOwner(character);
         const claim = storeClaims.claim('character', character.id, character.characterDocumentMountPointId);
         if (claim.bound) {
           const created = await globalRepos.characters.createBoundToStore(
-            { ...charData, userId: targetUserId },
+            charData,
             claim.mountPointId,
             { id: character.id, ...archivedTimestamps(character) }
           );
@@ -316,7 +276,7 @@ export async function restore(
     const chatTally = new OutcomeTally();
     for (const chat of data.chats) {
       await restoreRow(chatTally, 'chat', chat.title, chat.id, async () => {
-        const { userId, createdAt, updatedAt, messages, ...bundledChat } = chat;
+        const { createdAt, updatedAt, messages, ...bundledChat } = withoutLegacyOwner(chat);
         // Cursors travel on the chat under their legacy names; they are written
         // to memory_extraction_cursors once the chat exists.
         const { chat: chatData, cursors } = takeBundleCursors(bundledChat);
@@ -330,13 +290,22 @@ export async function restore(
         const createdChat = await repos.chats.create(withConciergeModeFromLegacy(stripScenarioSeededSummary(chatData)), { id: chat.id, ...archivedTimestamps(chat) });
         await restoreBundleCursors(createdChat.id, cursors);
 
-        // Add messages to the chat
-        for (const message of messages) {
+        // Add messages to the chat. A backup from a version that still wrote
+        // retired event rows (`context-summary`) may carry them; they are
+        // skipped, not failed.
+        const keptMessages = messages.filter((message) => !isRetiredChatEventType(message.type));
+        if (keptMessages.length < messages.length) {
+          moduleLogger.debug('Skipping retired chat event rows in the backup', {
+            chatId: chat.id,
+            skipped: messages.length - keptMessages.length,
+          });
+        }
+        for (const message of keptMessages) {
           try {
             await repos.chats.addMessage(createdChat.id, message);
             messagesRestored++;
           } catch (msgError) {
-            warnings.push(`Failed to restore message in chat "${chat.title}": ${msgError instanceof Error ? msgError.message : String(msgError)}`);
+            warnings.push(`Failed to restore message in chat "${chat.title}": ${getErrorMessage(msgError)}`);
           }
         }
 
@@ -356,7 +325,7 @@ export async function restore(
             ...(archivedUpdatedAt ? { updatedAt: archivedUpdatedAt } : {}),
           });
         } catch (stampError) {
-          warnings.push(`Failed to restore last-activity date for chat "${chat.title}": ${stampError instanceof Error ? stampError.message : String(stampError)}`);
+          warnings.push(`Failed to restore last-activity date for chat "${chat.title}": ${getErrorMessage(stampError)}`);
         }
       });
     }
@@ -366,7 +335,7 @@ export async function restore(
     // to the correct (preserved) character IDs — no remapping needed.
     //
     // Ownership is checked against the characters just restored rather than by
-    // the user-scoped repository's read, which goes through the vault overlay
+    // a hydrated character read, which goes through the vault overlay
     // and would throw for a character bound to a vault not yet restored (22a).
     //
     // The memory's own id is preserved too, and that matters: memories reference
@@ -376,13 +345,13 @@ export async function restore(
     // exists, quietly flattening the Commonplace Book's graph on restore.
     const memoryTally = new OutcomeTally();
     // A character this restore wrote is the target user's; any other must
-    // already belong to them, read raw (no overlay) and remembered.
+    // already exist, read raw (no overlay) and remembered.
     const memoryOwnerChecks = new Map<string, boolean>();
     const memoryOwnerIsTargetUser = async (characterId: string): Promise<boolean> => {
       if (restoredCharacterIds.has(characterId)) return true;
       let owned = memoryOwnerChecks.get(characterId);
       if (owned === undefined) {
-        owned = (await globalRepos.characters.findByIdRaw(characterId))?.userId === targetUserId;
+        owned = (await globalRepos.characters.findByIdRaw(characterId)) !== null;
         memoryOwnerChecks.set(characterId, owned);
       }
       return owned;
@@ -435,16 +404,16 @@ export async function restore(
     // already holding the id is kept and the backup's skipped.
     const promptTemplateTally = new OutcomeTally();
     for (const template of data.promptTemplates) {
-      const { id, userId, createdAt, updatedAt, ...templateData } = template;
+      const { id, createdAt, updatedAt, ...templateData } = withoutLegacyOwner(template);
       await restoreRow(promptTemplateTally, 'prompt template', template.name, template.id,
-        () => globalRepos.promptTemplates.create({ ...templateData, userId: targetUserId }, { id: template.id, ...archivedTimestamps(template) }),
+        () => globalRepos.promptTemplates.create(templateData, { id: template.id, ...archivedTimestamps(template) }),
         () => globalRepos.promptTemplates.findById(template.id));
     }
     const roleplayTemplateTally = new OutcomeTally();
     for (const template of data.roleplayTemplates) {
-      const { id, userId, createdAt, updatedAt, ...templateData } = template;
+      const { id, createdAt, updatedAt, ...templateData } = withoutLegacyOwner(template);
       await restoreRow(roleplayTemplateTally, 'roleplay template', template.name, template.id,
-        () => globalRepos.roleplayTemplates.create({ ...templateData, userId: targetUserId }, { id: template.id, ...archivedTimestamps(template) }),
+        () => globalRepos.roleplayTemplates.create(templateData, { id: template.id, ...archivedTimestamps(template) }),
         () => globalRepos.roleplayTemplates.findById(template.id));
     }
 
@@ -504,25 +473,26 @@ export async function restore(
       warnings.push('LLM logs were not restored because the logs database is in degraded mode');
     } else {
       for (const log of data.llmLogs) {
-        const { id, createdAt, ...logData } = log;
+        const { id, createdAt, ...logData } = withoutLegacyOwner(log);
         await restoreRow(llmLogTally, 'LLM log', log.id, log.id, () => repos.llmLogs.create(logData, { id, createdAt }));
       }
     }
 
     // 15. Plugin Configs
     let pluginConfigsRestored = 0;
+    let pluginChoicesRestored = 0;
     for (const config of data.pluginConfigs || []) {
       try {
         const { id, createdAt, updatedAt, _redactedKeys, ...configData } = config;
+        // The on/off choice goes through its one writer, on as well as off:
+        // without it a plugin the user had switched off silently came back
+        // on after a restore (#609). The plugins are reloaded once below.
+        if (typeof configData.enabled === 'boolean') {
+          await persistPluginEnablement(configData.pluginName, configData.enabled);
+          pluginChoicesRestored++;
+        }
         // Use upsert to merge with existing configs or create new ones.
-        // `enabled` rides along: without it a plugin the user had switched
-        // off silently came back on after a restore.
-        await globalRepos.pluginConfigs.upsertForUserPlugin(
-          targetUserId,
-          configData.pluginName,
-          configData.config as Record<string, unknown>,
-          configData.enabled
-        );
+        await globalRepos.pluginConfigs.upsertForPlugin(configData.pluginName, configData.config as Record<string, unknown>);
         pluginConfigsRestored++;
         const redacted = _redactedKeys ?? [];
         if (redacted.length > 0) {
@@ -534,66 +504,33 @@ export async function restore(
           );
         }
       } catch (error) {
-        warnings.push(`Failed to restore plugin config for "${config.pluginName}": ${error instanceof Error ? error.message : String(error)}`);
+        warnings.push(`Failed to restore plugin config for "${config.pluginName}": ${getErrorMessage(error)}`);
         moduleLogger.warn('Failed to restore plugin config', { pluginName: config.pluginName, error });
       }
     }
 
-    // 16. Chat Settings
-    const chatSettingsTally = new OutcomeTally();
-    // A pre-4.10 backup carries the retired Concierge settings and no
-    // conciergeSettings; translate them before the schema strips the old keys.
-    const backupHasUnmoderatedChats = (data.chats || []).some(
-      (chat) => getConciergeState(withConciergeModeFromLegacy(chat as Parameters<typeof withConciergeModeFromLegacy>[0])) === 'unmoderated',
-    );
-    for (const rawSettings of data.chatSettings || []) {
-      const conciergeTranslated = withConciergeSettingsFromLegacy(
-        rawSettings as SettingsWithLegacyConcierge<typeof rawSettings>,
-        backupHasUnmoderatedChats,
-      ) as typeof rawSettings;
-      if (conciergeTranslated !== rawSettings) {
-        moduleLogger.debug('Translated pre-4.10 Concierge settings for restore', {
-          settingsId: rawSettings.id,
-          backupHasUnmoderatedChats,
+    // 15a. Reload the plugins once, so the restored on/off choices take
+    // effect without a restart, as the switch in Settings does (#609).
+    if (pluginChoicesRestored > 0) {
+      moduleLogger.debug('Reloading plugins after restoring their on/off choices', { pluginChoicesRestored });
+      try {
+        await reloadPlugins();
+      } catch (error) {
+        // The choices are saved; they take effect at the next reload or restart.
+        moduleLogger.warn('Could not reload the plugins after restoring their on/off choices', {
+          error: getErrorMessage(error),
         });
+        warnings.push('Plugin on/off choices were restored but could not be applied at once; they take effect after a restart.');
       }
-      // A 4.10-dev backup carries the retired on/off impersonationVoiceRewrite.
-      const settings = withImpersonationVoiceModeFromLegacy(
-        conciergeTranslated as SettingsWithLegacyImpersonationVoice<typeof conciergeTranslated>,
-      ) as typeof rawSettings;
-      if (settings !== conciergeTranslated) {
-        moduleLogger.debug('Translated the retired impersonated-line voice toggle for restore', {
-          settingsId: rawSettings.id,
-          impersonationVoiceMode: (settings as { impersonationVoiceMode?: string }).impersonationVoiceMode,
-        });
-      }
-      const { id, createdAt, updatedAt, ...settingsData } = settings;
-      await restoreRow(chatSettingsTally, 'chat settings', settings.id, settings.id, () => globalRepos.chatSettings.create(settingsData, { id, ...archivedTimestamps(settings) }));
     }
 
-    // 17. Folders
-    let foldersRestored = 0;
-    for (const folder of data.folders || []) {
-      try {
-        const { id, createdAt, updatedAt, ...folderData } = folder;
-        await globalRepos.folders.create({ ...folderData, userId: targetUserId }, { id: folder.id, ...archivedTimestamps(folder) });
-        foldersRestored++;
-      } catch (error) {
-        // A backup taken before bug 114 was collapsed can carry many rows for
-        // one (userId, projectId, path). The unique index rejects the extras;
-        // the first one restored is the survivor and the rest are noise, so
-        // they're dropped quietly rather than filling the report with warnings.
-        if (isUniqueConstraintError(error)) {
-          moduleLogger.debug('Skipped duplicate folder row during restore', {
-            folderId: folder.id,
-            path: folder.path,
-          });
-          continue;
-        }
-        warnings.push(`Failed to restore folder "${folder.name}": ${error instanceof Error ? error.message : String(error)}`);
-        moduleLogger.warn('Failed to restore folder', { folderId: folder.id, error });
-      }
-    }
+    // 16. Chat settings: the preferences are instance-settings keys now,
+    // restored with the other keys at 22o (an archive of format 1–4 carries
+    // them as a row, folded into keys there).
+
+    // 17. Folders: the legacy folders table was dropped in 4.17. A backup
+    // that carries its rows has them ignored (parseBackupZip no longer reads
+    // data/folders.json).
 
     // 19. Wardrobe Items — DEFERRED to step 22g (after doc-store mounts exist).
     // Wardrobe is vault-only: `wardrobe.create` writes into the character's
@@ -657,7 +594,7 @@ export async function restore(
         restoredMountPointIds.add(mp.id);
         docMountPointsRestored++;
       } catch (error) {
-        warnings.push(`Failed to restore document store "${mp.name}": ${error instanceof Error ? error.message : String(error)}`);
+        warnings.push(`Failed to restore document store "${mp.name}": ${getErrorMessage(error)}`);
         moduleLogger.warn('Failed to restore doc mount point', { mountPointId: mp.id, error });
       }
     }
@@ -681,8 +618,8 @@ export async function restore(
         warnings.push(`The character "${character.name}" was given a fresh vault because its own could not be restored`);
         moduleLogger.warn('Re-provisioned a character vault whose archived store failed to restore', { characterId: character.id, mountPointId });
       } catch (error) {
-        warnings.push(`Failed to give the character "${character.name}" a vault: ${error instanceof Error ? error.message : String(error)}`);
-        moduleLogger.error('Failed to re-provision character vault after restore', { characterId: character.id, mountPointId }, error instanceof Error ? error : undefined);
+        warnings.push(`Failed to give the character "${character.name}" a vault: ${getErrorMessage(error)}`);
+        moduleLogger.error('Failed to re-provision character vault after restore', { characterId: character.id, mountPointId }, toError(error));
       }
     }
     const reprovisionStores = [
@@ -696,8 +633,8 @@ export async function restore(
         warnings.push(`The ${kind} "${entity.name}" was given a fresh store because its own could not be restored`);
         moduleLogger.warn('Re-provisioned an official store whose archived store failed to restore', { kind, id: entity.id, mountPointId });
       } catch (error) {
-        warnings.push(`Failed to give the ${kind} "${entity.name}" a store: ${error instanceof Error ? error.message : String(error)}`);
-        moduleLogger.error('Failed to re-provision official store after restore', { kind, id: entity.id, mountPointId }, error instanceof Error ? error : undefined);
+        warnings.push(`Failed to give the ${kind} "${entity.name}" a store: ${getErrorMessage(error)}`);
+        moduleLogger.error('Failed to re-provision official store after restore', { kind, id: entity.id, mountPointId }, toError(error));
       }
     }
     moduleLogger.info('Restored entities bound to their archived stores', {
@@ -745,6 +682,9 @@ export async function restore(
       (data.docMountBlobs || []).map(b => [b.id, b.sha256] as const)
     );
 
+    // The `files` rows this restore wrote, for the reference re-address at 22p.
+    const restoredFileRows: RestoredFileRowId[] = [];
+
     // Re-ingest one user file's bytes through the bridges and record its row.
     // The bridges may transcode bytes (bitmaps → WebP), so the row takes the
     // post-bridge mime/size/sha256 rather than what the backup row claimed — a
@@ -789,6 +729,7 @@ export async function restore(
         { id: file.id, ...archivedTimestamps(file) }
       );
       filesRestored++;
+      restoredFileRows.push({ id: file.id, archivedId: originalFile.id });
     };
 
     // A project bound to its archived store (13) has no link to it until 22h,
@@ -821,6 +762,7 @@ export async function restore(
             { id: file.id, ...archivedTimestamps(file) }
           );
           filesRestored++;
+          restoredFileRows.push({ id: file.id, archivedId: originalFile.id });
           continue;
         }
 
@@ -831,7 +773,7 @@ export async function restore(
 
         await replayFile(file, originalFile);
       } catch (error) {
-        warnings.push(`Failed to restore file "${file.originalFilename}": ${error instanceof Error ? error.message : String(error)}`);
+        warnings.push(`Failed to restore file "${file.originalFilename}": ${getErrorMessage(error)}`);
         moduleLogger.warn('Failed to restore file', { fileId: file.id, error });
       }
     }
@@ -865,6 +807,32 @@ export async function restore(
         const { id, createdAt, updatedAt, ...linkData } = coerceDocMountFileLinkRow(link);
         await globalRepos.docMountFileLinks.create(linkData, { id: link.id, ...archivedTimestamps(link) });
       });
+    }
+
+    // 22d-bis. Link aliases: each retired files.id the 4.17 reference rewrite
+    // re-addressed, and its link (refactor 4.17 file identity §5.4). Put back
+    // as they were (`INSERT OR IGNORE`: an alias already here is kept); restore
+    // never translates ids through them. In new-account mode the link follows
+    // its remap and the retired id stays verbatim, since the text that quotes
+    // it is not rewritten.
+    let docMountLinkAliasesRestored = 0;
+    const carriedAliases = data.docMountLinkAliases || [];
+    if (carriedAliases.length > 0) {
+      try {
+        const validAliases = carriedAliases.filter(alias => DocMountLinkAliasSchema.safeParse(alias).success);
+        if (validAliases.length < carriedAliases.length) {
+          warnings.push(`${carriedAliases.length - validAliases.length} link alias(es) in the backup were malformed and were skipped`);
+        }
+        docMountLinkAliasesRestored = await globalRepos.docMountLinkAliases.addAliases(validAliases);
+        moduleLogger.debug('Restored link aliases', {
+          carried: carriedAliases.length,
+          valid: validAliases.length,
+          restored: docMountLinkAliasesRestored,
+        });
+      } catch (error) {
+        warnings.push(`Failed to restore link aliases: ${getErrorMessage(error)}`);
+        moduleLogger.warn('Failed to restore link aliases', { error });
+      }
     }
 
     // 22e. Document store text documents (database-backed text content).
@@ -914,7 +882,7 @@ export async function restore(
             );
             docMountBlobsRestored++;
           } catch (error) {
-            warnings.push(`Failed to restore doc-store blob ${blob.id}: ${error instanceof Error ? error.message : String(error)}`);
+            warnings.push(`Failed to restore doc-store blob ${blob.id}: ${getErrorMessage(error)}`);
             moduleLogger.warn('Failed to restore doc mount blob', { blobId: blob.id, error });
           }
         }
@@ -956,7 +924,7 @@ export async function restore(
           wardrobeImagePointersFixed++;
         }
       } catch (error) {
-        warnings.push(`Failed to repoint a wardrobe item's picture (${fix.itemId}): ${error instanceof Error ? error.message : String(error)}`);
+        warnings.push(`Failed to repoint a wardrobe item's picture (${fix.itemId}): ${getErrorMessage(error)}`);
         moduleLogger.warn('Failed to repoint wardrobe item picture after restore', { ...fix, error });
       }
     }
@@ -1005,7 +973,7 @@ export async function restore(
         try {
           fixed += (await kind.write(mountPointId, fixes)).length;
         } catch (error) {
-          warnings.push(`Failed to repoint ${kind.noun} pictures in a restored store (${mountPointId}): ${error instanceof Error ? error.message : String(error)}`);
+          warnings.push(`Failed to repoint ${kind.noun} pictures in a restored store (${mountPointId}): ${getErrorMessage(error)}`);
           moduleLogger.warn(`Failed to repoint ${kind.noun} pictures after restore`, { mountPointId, count: fixes.length, error });
         }
       }
@@ -1044,7 +1012,7 @@ export async function restore(
       try {
         await replayFile(file, parsedData.files[i]);
       } catch (error) {
-        warnings.push(`Failed to restore file "${file.originalFilename}": ${error instanceof Error ? error.message : String(error)}`);
+        warnings.push(`Failed to restore file "${file.originalFilename}": ${getErrorMessage(error)}`);
         moduleLogger.warn('Failed to restore deferred project file', { fileId: file.id, projectId: file.projectId, error });
       }
     }
@@ -1116,9 +1084,9 @@ export async function restore(
     const tfidfVocabulariesTally = new OutcomeTally();
     for (const voc of data.tfidfVocabularies || []) {
       await restoreRow(tfidfVocabulariesTally, 'TF-IDF vocabulary', String(voc.id), voc.id, async () => {
-        const { id, createdAt, updatedAt, ...vocData } = voc;
+        const { id, createdAt, updatedAt, ...vocData } = withoutLegacyOwner(voc);
         await globalRepos.tfidfVocabularies.create(
-          { ...vocData, userId: targetUserId },
+          vocData,
           { id: voc.id, ...archivedTimestamps(voc) }
         );
       });
@@ -1128,9 +1096,9 @@ export async function restore(
     const embeddingStatusTally = new OutcomeTally();
     for (const es of data.embeddingStatus || []) {
       await restoreRow(embeddingStatusTally, 'embedding status', String(es.id), es.id, async () => {
-        const { id, createdAt, updatedAt, ...esData } = es;
+        const { id, createdAt, updatedAt, ...esData } = withoutLegacyOwner(es);
         await globalRepos.embeddingStatus.create(
-          { ...esData, userId: targetUserId },
+          esData,
           { id: es.id, ...archivedTimestamps(es) }
         );
       });
@@ -1155,7 +1123,7 @@ export async function restore(
           });
           continue;
         }
-        warnings.push(`Failed to restore text replacement rule: ${error instanceof Error ? error.message : String(error)}`);
+        warnings.push(`Failed to restore text replacement rule: ${getErrorMessage(error)}`);
         moduleLogger.warn('Failed to restore text replacement rule', { ruleId: rule.id, error });
       }
     }
@@ -1175,7 +1143,7 @@ export async function restore(
         await globalRepos.wardrobeWear.upsertRows(wardrobeWearRows);
         wardrobeWearRestored = wardrobeWearRows.length;
       } catch (error) {
-        warnings.push(`Failed to restore the wardrobe wear ledger: ${error instanceof Error ? error.message : String(error)}`);
+        warnings.push(`Failed to restore the wardrobe wear ledger: ${getErrorMessage(error)}`);
         moduleLogger.warn('Failed to restore wardrobe wear ledger', { rowCount: wardrobeWearRows.length, error });
       }
     }
@@ -1194,7 +1162,7 @@ export async function restore(
       try {
         wardrobeHistoryRestored = await globalRepos.wardrobeHistory.upsertRows(wardrobeHistoryRows);
       } catch (error) {
-        warnings.push(`Failed to restore the outfit history: ${error instanceof Error ? error.message : String(error)}`);
+        warnings.push(`Failed to restore the outfit history: ${getErrorMessage(error)}`);
         moduleLogger.warn('Failed to restore outfit history', { rowCount: wardrobeHistoryRows.length, error });
       }
     }
@@ -1211,7 +1179,7 @@ export async function restore(
       try {
         avatarTimelineRestored = await globalRepos.avatarTimeline.upsertRows(avatarTimelineRows);
       } catch (error) {
-        warnings.push(`Failed to restore the avatar timeline: ${error instanceof Error ? error.message : String(error)}`);
+        warnings.push(`Failed to restore the avatar timeline: ${getErrorMessage(error)}`);
         moduleLogger.warn('Failed to restore avatar timeline', { rowCount: avatarTimelineRows.length, error });
       }
     }
@@ -1228,7 +1196,7 @@ export async function restore(
       try {
         disguiseTimelineRestored = await globalRepos.disguiseTimeline.upsertRows(disguiseTimelineRows);
       } catch (error) {
-        warnings.push(`Failed to restore the disguise ledger: ${error instanceof Error ? error.message : String(error)}`);
+        warnings.push(`Failed to restore the disguise ledger: ${getErrorMessage(error)}`);
         moduleLogger.warn('Failed to restore disguise ledger', { rowCount: disguiseTimelineRows.length, error });
       }
     }
@@ -1245,7 +1213,7 @@ export async function restore(
       try {
         heldMailRestored = await globalRepos.heldMail.upsertRows(heldMailRows);
       } catch (error) {
-        warnings.push(`Failed to restore held mail: ${error instanceof Error ? error.message : String(error)}`);
+        warnings.push(`Failed to restore held mail: ${getErrorMessage(error)}`);
         moduleLogger.warn('Failed to restore held mail', { rowCount: heldMailRows.length, error });
       }
     }
@@ -1276,23 +1244,59 @@ export async function restore(
     });
 
     // 22o. Instance settings — applied last because the mount-point keys
-    // reference doc_mount_points that we just restored above. Upsert by key
-    // so a fresh instance's auto-provisioned defaults get overwritten by the
-    // backup's values.
+    // reference doc_mount_points that we just restored above. The archive's
+    // preferences come as keys, or from a format-1–4 archive's settings row;
+    // under the key classes, a replace restore writes them all (the delete
+    // service cleared the preferences), and a new-account restore keeps the
+    // instance's own preferences and upserts the rest.
     let instanceSettingsRestored = 0;
-    const instanceSettingRows = withMemoryMaintenanceFromLegacy(data.instanceSettings || [], data.chatSettings || []);
-    for (const row of instanceSettingRows) {
-      try {
-        await rawQuery(
-          'INSERT INTO "instance_settings" ("key", "value") VALUES (?, ?) ' +
-            'ON CONFLICT("key") DO UPDATE SET "value" = excluded."value"',
-          [row.key, row.value]
-        );
-        instanceSettingsRestored++;
-      } catch (error) {
-        warnings.push(`Failed to restore instance setting "${row.key}": ${error instanceof Error ? error.message : String(error)}`);
-        moduleLogger.warn('Failed to restore instance setting', { key: row.key, error });
+    const instanceSettingRows = instanceSettingRowsOfArchive(data);
+    try {
+      const restored = await restoreInstanceSettingRows(instanceSettingRows, {
+        mode,
+        remapper: remapper ? instanceSettingValueRemapper(remapper) : undefined,
+      });
+      instanceSettingsRestored = restored.written;
+      for (const failure of restored.failed) {
+        warnings.push(`Failed to restore instance setting "${failure.key}": ${failure.error}`);
       }
+      moduleLogger.debug('Restored instance settings', {
+        rows: instanceSettingRows.length,
+        written: restored.written,
+        keptExisting: restored.kept,
+        failed: restored.failed.length,
+      });
+    } catch (error) {
+      warnings.push(`Failed to restore the instance settings: ${getErrorMessage(error)}`);
+      moduleLogger.warn('Failed to restore the instance settings', { rows: instanceSettingRows.length, error });
+    }
+
+    // 22p. Stored-file references (refactor 4.17 Phase 5). A backup made
+    // before the 4.17 reference rewrite holds `files.id`s where references
+    // now hold link ids, and no migration will re-address them here: map each
+    // restored row to its link by the migration's rule, record its alias, and
+    // rewrite every holder (main database, project backgrounds, item
+    // pictures). A newer backup holds link ids already and is unchanged.
+    try {
+      const settled = await settleRestoredFileReferences(
+        restoredFileRows,
+        // The backup's own aliases (as restored), never the instance's table.
+        (data.docMountLinkAliases || []).filter(alias => DocMountLinkAliasSchema.safeParse(alias).success),
+      );
+      warnings.push(...settled.warnings);
+      moduleLogger.debug('Re-addressed restored stored-file references', {
+        restoredFiles: restoredFileRows.length,
+        mapped: settled.mapped,
+        viaCarriedAlias: settled.viaCarriedAlias,
+        unmapped: settled.unmapped,
+        aliasesWritten: settled.aliasesWritten,
+        rowsRewritten: settled.rowsRewritten,
+        projectsUpdated: settled.projectsUpdated,
+        itemsUpdated: settled.itemsUpdated,
+      });
+    } catch (error) {
+      warnings.push(`Failed to re-address restored file references: ${getErrorMessage(error)}`);
+      moduleLogger.warn('Failed to re-address restored file references', { error });
     }
 
     // 23. NPM plugins. A restore never installs plugin code: the backup's
@@ -1330,7 +1334,7 @@ export async function restore(
             userInstalledThemesRestored++;
             moduleLogger.debug('Restored theme bundle', { themeId: entry.name });
           } catch (error) {
-            warnings.push(`Failed to restore theme bundle "${entry.name}": ${error instanceof Error ? error.message : String(error)}`);
+            warnings.push(`Failed to restore theme bundle "${entry.name}": ${getErrorMessage(error)}`);
             moduleLogger.warn('Failed to restore theme bundle', { themeId: entry.name, error });
           }
         } else if (entry.isFile() && entry.name === 'themes-index.json') {
@@ -1365,7 +1369,7 @@ export async function restore(
         skippedReason: nameResult.skippedReason,
       });
     } catch (error) {
-      warnings.push(`Failed to tidy document-store names after restore: ${error instanceof Error ? error.message : String(error)}`);
+      warnings.push(`Failed to tidy document-store names after restore: ${getErrorMessage(error)}`);
       moduleLogger.warn('Post-restore store-name reconcile failed', { error });
     }
 
@@ -1376,7 +1380,7 @@ export async function restore(
       const docResult = await reconcileChatDocumentStores('restore');
       moduleLogger.debug('Post-restore chat-document store reconcile complete', { ...docResult });
     } catch (error) {
-      warnings.push(`Failed to point open documents at their stores after restore: ${error instanceof Error ? error.message : String(error)}`);
+      warnings.push(`Failed to point open documents at their stores after restore: ${getErrorMessage(error)}`);
       moduleLogger.warn('Post-restore chat-document store reconcile failed', { error });
     }
 
@@ -1389,11 +1393,10 @@ export async function restore(
     // reconcile's own dedup sees this job and doesn't stack a second one.
     if (parsedData.manifest?.compact) {
       try {
-        const profile = await getDefaultEmbeddingProfile(targetUserId);
+        const profile = await getDefaultEmbeddingProfile();
         if (profile) {
-          await enqueueEmbeddingReindexAll(targetUserId, { profileId: profile.id, scope: 'all' });
+          await enqueueEmbeddingReindexAll({ profileId: profile.id, scope: 'all' });
           moduleLogger.debug('Queued full re-index for compact backup restore', {
-            targetUserId,
             profileId: profile.id,
           });
           warnings.push(
@@ -1410,7 +1413,7 @@ export async function restore(
       } catch (error) {
         warnings.push(
           `Failed to queue re-indexing after compact restore: ${
-            error instanceof Error ? error.message : String(error)
+            getErrorMessage(error)
           }`
         );
         moduleLogger.warn('Failed to enqueue reindex after compact restore', { error });
@@ -1455,9 +1458,9 @@ export async function restore(
       files: filesRestored,
       memories: memoryTally.written,
       profiles: {
-        connection: connectionProfileTally.written,
-        image: imageProfilesTally.written,
-        embedding: embeddingProfilesTally.written,
+        connection: profileTallies.connection.written,
+        image: profileTallies.image.written,
+        embedding: profileTallies.embedding.written,
       },
       templates: {
         prompt: promptTemplateTally.written,
@@ -1468,8 +1471,6 @@ export async function restore(
       groups: groupTally.written,
       llmLogs: llmLogTally.written,
       pluginConfigs: pluginConfigsRestored,
-      chatSettings: chatSettingsTally.written,
-      folders: foldersRestored,
       wardrobeItems: wardrobeItemTally.written,
       npmPlugins: 0,
       npmPluginNames: npmPluginsInBackup,
@@ -1493,6 +1494,7 @@ export async function restore(
       projectDocMountLinks: projectDocMountLinksTally.written,
       groupDocMountLinks: groupDocMountLinksTally.written,
       groupCharacterMembers: groupCharacterMembersTally.written,
+      docMountLinkAliases: docMountLinkAliasesRestored,
       textReplacementRules: textReplacementRulesRestored,
       wardrobeWear: wardrobeWearRestored,
       wardrobeHistory: wardrobeHistoryRestored,
@@ -1509,7 +1511,6 @@ export async function restore(
     };
 
     moduleLogger.info('Restore operation completed', {
-      targetUserId,
       mode,
       summary,
       warningCount: warnings.length,

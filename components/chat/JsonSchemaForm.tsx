@@ -21,6 +21,7 @@
  * @module components/chat/JsonSchemaForm
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { useEffect, useId, useMemo, useState, type KeyboardEvent } from 'react'
 import { ChoiceField } from '@/components/chat/run-tool/ChoiceField'
 import {
@@ -190,7 +191,7 @@ function Field({ id, name, path, prop, required, value, onChange, choices, pendi
 function Description({ text }: { text: string }) {
   const [open, setOpen] = useState(false)
   const long = text.length > DESCRIPTION_CLAMP
-  const shown = long && !open ? `${text.slice(0, DESCRIPTION_CLAMP).trimEnd()}…` : text
+  const shown = long && !open ? truncateText(text, DESCRIPTION_CLAMP, { trimEnd: true }) : text
   return (
     <p className="text-xs qt-text-secondary mb-1.5 whitespace-pre-line">
       {shown}

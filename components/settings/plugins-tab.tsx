@@ -2,22 +2,20 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher'
+import { ApiFetchError, apiErrorMessage, apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
-import { usePluginsQuery } from '@/lib/hooks/use-plugins'
-import { showErrorToast, showSuccessToast } from '@/lib/toast'
+import { pluginLoadErrors, pluginProblemCount, usePluginsQuery } from '@/lib/hooks/use-plugins'
+import { showErrorToast, showInfoToast, showSuccessToast } from '@/lib/toast'
+import { showConfirmation } from '@/lib/alert'
 import { BrandName } from '@/components/ui/brand-name'
 import { PluginConfigModal } from './plugins/PluginConfigModal'
 import { UpgradeConfirmModal, type PluginUpgrade } from './plugins/UpgradeConfirmModal'
 import { SettingsCard, SettingsCardBadge } from '@/components/ui/SettingsCard'
 import { Icon } from '@/components/ui/icon'
+import { compareTitles } from '@/lib/utils/title-sort'
 
-type PluginSource = 'included' | 'npm' | 'git' | 'manual' | 'bundled' | 'site'
+type PluginSource = 'included' | 'npm' | 'linked' | 'bundled' | 'site'
 type ActiveTab = 'installed' | 'upgrades' | 'browse'
-
-interface DeploymentInfo {
-  isHosted: boolean
-}
 
 interface Plugin {
   name: string
@@ -29,6 +27,65 @@ interface Plugin {
   source: PluginSource
   packageName?: string
   hasConfigSchema?: boolean
+  /** What a capability registry refused of this plugin (a tool named after a built-in one) */
+  registryErrors?: string[]
+  /** Why this switched-on plugin's module did not load (it provides nothing) */
+  loadErrors?: string[]
+}
+
+/** A plugin found on disk that did not load: the scan refused it (an unstamped or incompatible build). */
+interface PluginLoadFailure {
+  name: string
+  error: string
+  source?: PluginSource
+  packageName?: string
+}
+
+/** A plugin the update check could not ask npm about (#587). */
+interface PluginUpdateCheckFailure {
+  packageName: string
+  pluginTitle: string
+  currentVersion: string
+  error: string
+}
+
+/** What `GET /api/v1/plugins?action=check-upgrades` answers. */
+interface UpdateCheckResponse {
+  upgrades?: PluginUpgrade[]
+  failed?: PluginUpdateCheckFailure[]
+  lastChecked?: string
+}
+
+/**
+ * Whether this Quilltap can install an offered version: not one that needs a
+ * newer Quilltap, nor one built for (or missing) a contract stamp it refuses.
+ * The tab's count, the stats and the Upgrade button all ask this (#577).
+ */
+function isInstallableUpgrade(upgrade: PluginUpgrade): boolean {
+  return !upgrade.needsQuilltapVersion && !upgrade.builtForOlderContract
+}
+
+/** What `POST /api/v1/plugins?action=install` (and `uninstall`) answers on success. */
+interface PackageActionResponse {
+  message?: string
+  /** An install with no version found the installed version already the newest (#576). */
+  unchanged?: boolean
+  plugin?: { version?: string }
+}
+
+/**
+ * The House's word on a plain install the server declined because the newest
+ * version it could install is older than the one already installed (409,
+ * `WOULD_DOWNGRADE`, #576); null for any other failure.
+ */
+function downgradeRefusalMessage(err: unknown, packageName: string): string | null {
+  if (!(err instanceof ApiFetchError) || err.status !== 409) return null
+  const details = (err.info as { details?: { code?: unknown; installedVersion?: unknown; newestVersion?: unknown } } | undefined)?.details
+  if (!details || details.code !== 'WOULD_DOWNGRADE') return null
+  return (
+    `${packageName} ${String(details.installedVersion)} already graces the shelf, a newer edition than ${String(details.newestVersion)}, ` +
+    'the finest this establishment can run. The House declines to step backwards unbidden, and not a cog was disturbed.'
+  )
 }
 
 interface NpmPlugin {
@@ -50,10 +107,8 @@ const getSourceBadge = (source: PluginSource): SettingsCardBadge => {
       return { text: 'NPM', variant: 'warning' }
     case 'site':
       return { text: 'Installed', variant: 'success' }
-    case 'git':
-      return { text: 'Git', variant: 'warning' }
-    case 'manual':
-      return { text: 'Manual', variant: 'muted' }
+    case 'linked':
+      return { text: 'Development', variant: 'muted' }
     default:
       return { text: 'Unknown', variant: 'muted' }
   }
@@ -148,7 +203,9 @@ function KeywordBadges({ keywords }: { keywords?: string[] }) {
 }
 
 const EMPTY_PLUGINS: Plugin[] = []
+const EMPTY_FAILURES: PluginLoadFailure[] = []
 const EMPTY_UPGRADES: PluginUpgrade[] = []
+const EMPTY_CHECK_FAILURES: PluginUpdateCheckFailure[] = []
 
 export default function PluginsTab() {
   const queryClient = useQueryClient()
@@ -160,29 +217,29 @@ export default function PluginsTab() {
   // re-reads only the registry (`queryKeys.plugins.list()`).
   const pluginsQuery = usePluginsQuery<Plugin>()
   const plugins = pluginsQuery.data?.plugins ?? EMPTY_PLUGINS
+  // Plugins that were found but refused at load (each gets a card with its reason).
+  const loadFailures = (pluginsQuery.data?.errors as PluginLoadFailure[] | undefined) ?? EMPTY_FAILURES
   const stats = pluginsQuery.data?.stats ?? null
+  // Refused by the scan, plus switched on and failed to load (#586).
+  const errorCount = pluginProblemCount(pluginsQuery.data)
   useEffect(() => {
     if (pluginsQuery.error) showErrorToast(apiErrorMessage(pluginsQuery.error, 'Failed to load plugins'))
   }, [pluginsQuery.error])
 
-  // Unreadable: assume user-managed (not hosted).
-  const { data: deploymentInfo = null, isPending: deploymentPending } = useQuery({
-    queryKey: queryKeys.system.deployment,
-    queryFn: ({ signal }) =>
-      apiFetch<DeploymentInfo>('/api/v1/system/deployment', { signal }).catch(
-        (): DeploymentInfo => ({ isHosted: false }),
-      ),
-    staleTime: Infinity,
-  })
-
   const upgradesQuery = useQuery({
     queryKey: queryKeys.plugins.upgrades(),
     queryFn: ({ signal }) =>
-      apiFetch<{ upgrades?: PluginUpgrade[]; lastChecked?: string }>('/api/v1/plugins?action=check-upgrades', { signal }),
+      apiFetch<UpdateCheckResponse>('/api/v1/plugins?action=check-upgrades', { signal }),
     // The check reaches npm; it runs once the list is on screen.
     enabled: !pluginsQuery.isPending,
   })
   const availableUpgrades = upgradesQuery.data?.upgrades ?? EMPTY_UPGRADES
+  // Only versions this Quilltap can install are counted; the rest are listed, not offered (#577).
+  const installableUpgradeCount = availableUpgrades.filter(isInstallableUpgrade).length
+  // Plugins npm could not be asked about: never "up to date" (#587).
+  const checkFailures = upgradesQuery.data?.failed ?? EMPTY_CHECK_FAILURES
+  // The check itself failed and there is no earlier answer to show.
+  const upgradesCheckFailed = upgradesQuery.isError && !upgradesQuery.data
   const upgradesLastChecked = upgradesQuery.data ? upgradesQuery.data.lastChecked ?? null : null
   // The button shows any check in flight; the list waits only for the first one and keeps
   // its rows through a refetch (#283).
@@ -196,7 +253,7 @@ export default function PluginsTab() {
     void refetchUpgrades()
   }, [refetchUpgrades])
 
-  const loading = pluginsQuery.isPending || deploymentPending
+  const loading = pluginsQuery.isPending
 
   /** Re-read every plugin list (the registry, installed, upgrades, the attention strip). */
   const refreshPlugins = useCallback(
@@ -226,9 +283,11 @@ export default function PluginsTab() {
   const [upgradeInProgress, setUpgradeInProgress] = useState<string | null>(null)
   const [confirmingUpgrade, setConfirmingUpgrade] = useState<PluginUpgrade | null>(null)
 
+  // The switch answers `{ pending: true, message }` (202) when the choice was
+  // saved but the server could not reload the plugins yet.
   const toggleMutation = useMutation({
     mutationFn: ({ pluginName, enabled }: { pluginName: string; enabled: boolean }) =>
-      apiFetch(`/api/v1/plugins/${encodeURIComponent(pluginName)}`, {
+      apiFetch<{ pending?: boolean; message?: string }>(`/api/v1/plugins/${encodeURIComponent(pluginName)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ enabled }),
@@ -242,26 +301,30 @@ export default function PluginsTab() {
         body: JSON.stringify({ query, type: 'all' }),
       }),
   })
-  // Install, upgrade and uninstall all answer `{ message? }`.
+  // Install, upgrade and uninstall all answer `{ message? }`. An upgrade names the version it offered.
   const packageMutation = useMutation({
-    mutationFn: ({ action, packageName }: { action: 'install' | 'uninstall'; packageName: string }) =>
-      apiFetch<{ message?: string }>(`/api/v1/plugins?action=${action}`, {
+    mutationFn: ({ action, packageName, version }: { action: 'install' | 'uninstall'; packageName: string; version?: string }) =>
+      apiFetch<PackageActionResponse>(`/api/v1/plugins?action=${action}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ packageName }),
+        body: JSON.stringify({ packageName, version }),
       }),
   })
 
   const handleTogglePlugin = async (pluginName: string, currentEnabled: boolean) => {
     setToggling(prev => new Set(prev).add(pluginName))
     try {
-      await toggleMutation.mutateAsync({ pluginName, enabled: !currentEnabled })
+      const answer = await toggleMutation.mutateAsync({ pluginName, enabled: !currentEnabled })
 
       await refreshPluginList()
 
-      showSuccessToast(
-        !currentEnabled ? 'Plugin enabled successfully' : 'Plugin disabled successfully'
-      )
+      if (answer?.pending) {
+        showInfoToast(answer.message || 'Your choice is saved. It takes effect when the plugins next load.')
+      } else {
+        showSuccessToast(
+          !currentEnabled ? 'Plugin enabled successfully' : 'Plugin disabled successfully'
+        )
+      }
     } catch (err) {
       showErrorToast(apiErrorMessage(err, 'Failed to update plugin'))
     } finally {
@@ -292,24 +355,38 @@ export default function PluginsTab() {
     setActionInProgress(packageName)
     try {
       const data = await packageMutation.mutateAsync({ action: 'install', packageName })
-      showSuccessToast(data.message || 'Plugin installed successfully!')
+      if (data.unchanged) {
+        const installed = data.plugin?.version ? `${packageName} ${data.plugin.version}` : packageName
+        showInfoToast(`${installed} is already on the shelf, and no fresher edition fit for this establishment exists. Not a cog was turned.`)
+      } else {
+        showSuccessToast(data.message || 'Plugin installed successfully!')
+      }
 
       // Refresh the lists and switch to the installed tab
       await refreshPlugins()
       setActiveTab('installed')
 
     } catch (err) {
-      showErrorToast(apiErrorMessage(err, 'Installation failed'))
+      showErrorToast(downgradeRefusalMessage(err, packageName) ?? apiErrorMessage(err, 'Installation failed'))
     } finally {
       setActionInProgress(null)
     }
   }
 
-  const uninstallPlugin = async (packageName: string, source: string) => {
+  const uninstallPlugin = async (packageName: string, source: string, title: string) => {
     if (source === 'bundled' || source === 'included') {
       showErrorToast('Cannot uninstall bundled plugins')
       return
     }
+
+    // Destructive: ask first (#613). A reinstall fetches the plugin anew, but
+    // a development link or a version no longer published does not come back.
+    const confirmed = await showConfirmation({
+      body: `Send ${title} packing? Its saved settings stay behind, but the plugin itself must be installed afresh should you want it again — and a version no longer published cannot be fetched back.`,
+      confirmLabel: 'Uninstall plugin',
+      tone: 'danger',
+    })
+    if (!confirmed) return
 
     setActionInProgress(packageName)
     try {
@@ -330,12 +407,12 @@ export default function PluginsTab() {
   const upgradePlugin = async (upgrade: PluginUpgrade) => {
     setUpgradeInProgress(upgrade.packageName)
     try {
-      await packageMutation.mutateAsync({ action: 'install', packageName: upgrade.packageName })
+      await packageMutation.mutateAsync({ action: 'install', packageName: upgrade.packageName, version: upgrade.latestVersion })
 
       showSuccessToast(`${upgrade.pluginTitle} upgraded to v${upgrade.latestVersion}`)
 
       // Drop it from the cached upgrade list at once, then re-read everything.
-      queryClient.setQueryData<{ upgrades?: PluginUpgrade[]; lastChecked?: string }>(
+      queryClient.setQueryData<UpdateCheckResponse>(
         queryKeys.plugins.upgrades(),
         (prev) => prev && { ...prev, upgrades: (prev.upgrades ?? []).filter(u => u.packageName !== upgrade.packageName) },
       )
@@ -396,8 +473,8 @@ export default function PluginsTab() {
             </div>
             <div>
               <p className="qt-text-label">Upgrades</p>
-              <p className={`qt-heading-2 ${availableUpgrades.length > 0 ? 'qt-text-warning' : 'qt-text-secondary'}`}>
-                {availableUpgrades.length}
+              <p className={`qt-heading-2 ${installableUpgradeCount > 0 ? 'qt-text-warning' : 'qt-text-secondary'}`}>
+                {installableUpgradeCount}
               </p>
             </div>
             <div>
@@ -406,8 +483,8 @@ export default function PluginsTab() {
             </div>
             <div>
               <p className="qt-text-label">Errors</p>
-              <p className={`qt-heading-2 ${stats.errors > 0 ? 'qt-text-destructive' : 'qt-text-secondary'}`}>
-                {stats.errors}
+              <p className={`qt-heading-2 ${errorCount > 0 ? 'qt-text-destructive' : 'qt-text-secondary'}`}>
+                {errorCount}
               </p>
             </div>
           </div>
@@ -442,7 +519,7 @@ export default function PluginsTab() {
                 : 'qt-text-secondary hover:qt-text'
             }`}
           >
-            Upgrades{availableUpgrades.length > 0 && ` (${availableUpgrades.length})`}
+            Upgrades{installableUpgradeCount > 0 && ` (${installableUpgradeCount})`}
             {activeTab === 'upgrades' && (
               <span className="absolute bottom-0 left-0 right-0 h-0.5 qt-bg-primary" />
             )}
@@ -478,7 +555,7 @@ export default function PluginsTab() {
             </p>
           </div>
 
-          {plugins.length === 0 ? (
+          {plugins.length === 0 && loadFailures.length === 0 ? (
             <div className="qt-card p-8 text-center">
               <Icon name="files" className="mx-auto h-12 w-12 qt-text-secondary/50" />
               <h3 className="mt-4 text-lg qt-text-brand">
@@ -496,17 +573,22 @@ export default function PluginsTab() {
             </div>
           ) : (
             <div className="qt-card-grid-auto">
-              {plugins.toSorted((a, b) => a.title.localeCompare(b.title)).map((plugin) => {
+              {plugins.toSorted((a, b) => compareTitles(a.title, b.title)).map((plugin) => {
                 const isToggling = toggling.has(plugin.name)
                 const isUninstalling = actionInProgress === plugin.name
+                // Switched on, but its module did not load: it provides nothing (#586).
+                const loadErrors = pluginLoadErrors(plugin)
+                const failedToLoad = plugin.enabled && loadErrors.length > 0
 
                 // Build badges array
                 const badges: SettingsCardBadge[] = [
                   { text: `v${plugin.version}`, variant: 'muted' },
                   getSourceBadge(plugin.source),
-                  plugin.enabled
-                    ? { text: 'Enabled', variant: 'success' }
-                    : { text: 'Disabled', variant: 'muted' },
+                  failedToLoad
+                    ? { text: 'Failed to load', variant: 'destructive' }
+                    : plugin.enabled
+                      ? { text: 'Enabled', variant: 'success' }
+                      : { text: 'Disabled', variant: 'muted' },
                 ]
 
                 return (
@@ -533,9 +615,9 @@ export default function PluginsTab() {
                       )}
                       {canUninstall(plugin.source) && (
                         <button
-                          onClick={() => uninstallPlugin(plugin.packageName || plugin.name, plugin.source)}
+                          onClick={() => uninstallPlugin(plugin.packageName || plugin.name, plugin.source, plugin.title)}
                           disabled={isUninstalling}
-                          className="qt-button-destructive qt-button-sm"
+                          className="qt-button-secondary qt-button-sm hover:qt-text-destructive"
                         >
                           {isUninstalling ? 'Removing...' : 'Uninstall'}
                         </button>
@@ -544,6 +626,58 @@ export default function PluginsTab() {
 
                     {/* Capability badges */}
                     <CapabilityBadges capabilities={plugin.capabilities} />
+
+                    {/* Why a switched-on plugin did not load */}
+                    {failedToLoad && (
+                      <div className="mt-2">
+                        <p className="qt-text-small qt-text-destructive">
+                          Switched on, but it failed to report for duty:
+                        </p>
+                        {loadErrors.map((message) => (
+                          <p key={message} className="qt-text-small qt-text-destructive mt-1">
+                            {message}
+                          </p>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* What a registry refused of this plugin */}
+                    {plugin.registryErrors?.map((message) => (
+                      <p key={message} className="qt-text-small qt-text-destructive mt-2">
+                        {message}
+                      </p>
+                    ))}
+                  </SettingsCard>
+                )
+              })}
+              {loadFailures.map((failure) => {
+                const packageName = failure.packageName || failure.name
+                const isUninstalling = actionInProgress === packageName
+                const badges: SettingsCardBadge[] = [
+                  ...(failure.source ? [getSourceBadge(failure.source)] : []),
+                  { text: 'Not loaded', variant: 'destructive' },
+                ]
+
+                return (
+                  <SettingsCard
+                    key={`failed:${failure.name}`}
+                    title={packageName}
+                    subtitle={failure.name === packageName ? undefined : failure.name}
+                    badges={badges}
+                  >
+                    {/* Why the plugin was refused at load */}
+                    <p className="qt-text-small qt-text-destructive mt-2">{failure.error}</p>
+                    {failure.source && canUninstall(failure.source) && (
+                      <div className="flex items-center gap-2 mt-2">
+                        <button
+                          onClick={() => uninstallPlugin(packageName, failure.source as string, packageName)}
+                          disabled={isUninstalling}
+                          className="qt-button-secondary qt-button-sm hover:qt-text-destructive"
+                        >
+                          {isUninstalling ? 'Removing...' : 'Uninstall'}
+                        </button>
+                      </div>
+                    )}
                   </SettingsCard>
                 )
               })}
@@ -592,7 +726,7 @@ export default function PluginsTab() {
           )}
 
           {/* Breaking changes warning banner */}
-          {availableUpgrades.some(u => !u.isNonBreaking) && (
+          {availableUpgrades.some(u => isInstallableUpgrade(u) && !u.isNonBreaking) && (
             <div className="qt-alert-warning flex items-start gap-3">
               <Icon name="alert-triangle" className="w-5 h-5 flex-shrink-0 mt-0.5" />
               <div>
@@ -607,6 +741,29 @@ export default function PluginsTab() {
             </div>
           )}
 
+          {/* Plugins npm could not be asked about (#587) */}
+          {checkFailures.length > 0 && (
+            <div className="qt-alert-warning flex items-start gap-3">
+              <Icon name="alert-triangle" className="w-5 h-5 flex-shrink-0 mt-0.5" />
+              <div>
+                <h4 className="qt-text-label">
+                  Some Plugins Could Not Be Checked
+                </h4>
+                <p className="qt-text-small mt-1">
+                  npm would not answer for these, so whether a newer version waits for them is anyone&apos;s guess.
+                  Try Check for Updates again presently.
+                </p>
+                <ul className="mt-1">
+                  {checkFailures.map((failure) => (
+                    <li key={failure.packageName} className="qt-text-small mt-1">
+                      <strong>{failure.pluginTitle}</strong> (v{failure.currentVersion}): {failure.error}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          )}
+
           {upgradesLoading ? (
             <div className="qt-loading-state py-12">
               <div className="flex items-center gap-3">
@@ -614,7 +771,18 @@ export default function PluginsTab() {
                 <p className="qt-text-secondary">Checking for updates...</p>
               </div>
             </div>
-          ) : availableUpgrades.length === 0 ? (
+          ) : upgradesCheckFailed ? (
+            <div className="qt-card p-8 text-center">
+              <Icon name="alert-triangle" className="mx-auto h-12 w-12 qt-text-warning" />
+              <h3 className="mt-4 text-lg qt-text-brand">
+                The Update Check Went Astray
+              </h3>
+              <p className="mt-2 qt-text-small">
+                The check could not be completed, so nothing can be said of newer versions just now.
+                Try Check for Updates again presently.
+              </p>
+            </div>
+          ) : availableUpgrades.length === 0 && checkFailures.length > 0 ? null : availableUpgrades.length === 0 ? (
             <div className="qt-card p-8 text-center">
               <Icon name="check-circle" className="mx-auto h-12 w-12 qt-text-success" />
               <h3 className="mt-4 text-lg qt-text-brand">
@@ -628,6 +796,9 @@ export default function PluginsTab() {
             <div className="qt-card-grid-auto">
               {availableUpgrades.map((upgrade) => {
                 const isUpgrading = upgradeInProgress === upgrade.packageName
+                // A version this Quilltap cannot run is shown, not offered.
+                const needsNewerQuilltap = !!upgrade.needsQuilltapVersion
+                const cannotInstall = !isInstallableUpgrade(upgrade)
 
                 // Build badges array
                 const badges: SettingsCardBadge[] = [
@@ -645,7 +816,7 @@ export default function PluginsTab() {
                     headerExtra={
                       <button
                         onClick={() => handleUpgradeClick(upgrade)}
-                        disabled={isUpgrading || upgradeInProgress !== null}
+                        disabled={cannotInstall || isUpgrading || upgradeInProgress !== null}
                         className={`qt-button-sm ${upgrade.isNonBreaking ? 'qt-button-primary' : 'qt-button-warning'}`}
                       >
                         {isUpgrading ? 'Upgrading...' : 'Upgrade'}
@@ -660,6 +831,24 @@ export default function PluginsTab() {
                         v{upgrade.latestVersion}
                       </span>
                     </div>
+
+                    {needsNewerQuilltap && (
+                      <p className="qt-text-small qt-text-warning mt-2">
+                        Needs a newer Quilltap ({upgrade.needsQuilltapVersion}); it waits in the vestibule until then.
+                      </p>
+                    )}
+
+                    {upgrade.builtForOlderContract && (
+                      <p className="qt-text-small qt-text-warning mt-2">
+                        {upgrade.builtForOlderContract} Until its author does, it cannot be installed.
+                      </p>
+                    )}
+
+                    {upgrade.newerNeedsQuilltap && (
+                      <p className="qt-text-small qt-text-secondary mt-2">
+                        Version {upgrade.newerNeedsQuilltap.version} needs a newer Quilltap ({upgrade.newerNeedsQuilltap.needsQuilltapVersion}).
+                      </p>
+                    )}
 
                     {/* Description */}
                     {upgrade.pluginDescription && (
@@ -818,8 +1007,8 @@ export default function PluginsTab() {
         </div>
       )}
 
-      {/* Refresh Note */}
-      <div className="qt-alert-warning">
+      {/* Refresh Note (#573): every plugin loads on install, since the one loader (S1.P4) */}
+      <div className="qt-alert-info">
         <div className="flex items-start gap-3">
           <Icon name="info" className="w-5 h-5 flex-shrink-0 mt-0.5" />
           <div>
@@ -827,16 +1016,10 @@ export default function PluginsTab() {
               Note about plugin changes
             </h4>
             <p className="qt-text-small mt-1">
-              Newly installed plugins require an application restart to activate.
-              Enabling or disabling existing plugins takes effect immediately,
-              but some features may require a page refresh.
+              A plugin goes to work the moment it is installed, and switching one on or off takes
+              effect at once; there is no need to stop the presses. A page already open in another
+              tab may want a refresh before it notices the change.
             </p>
-            {deploymentInfo?.isHosted && (
-              <p className="qt-text-small mt-2">
-                <strong>Hosted deployment:</strong> Some plugins (such as authentication or database backends)
-                require site-wide installation and will trigger an automatic server restart.
-              </p>
-            )}
           </div>
         </div>
       </div>

@@ -16,7 +16,7 @@
 
 import path from 'path';
 import { logger } from '@/lib/logger';
-import { getRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/locator';
 import { writeDatabaseDocument } from '@/lib/mount-index/database-store';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
 import { foldStorePath } from '@/lib/mount-index/store-path-fold';

@@ -37,6 +37,8 @@ import {
   renderCommonplaceFile,
   type CommonplaceDigestEntry,
 } from '@/lib/memory/commonplace-file';
+import { isJobChild } from '@/lib/process/runtime';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** One subject bucket's mirror. */
 export interface CommonplaceMirrorFile {
@@ -76,7 +78,7 @@ export async function writeCommonplaceDigestsToVault(
   const result: WriteCommonplaceDigestsResult = { written: 0, unchanged: 0, skipped: 0 };
   const context = 'file-storage.commonplace-digest-vault-bridge';
 
-  if (process.env.QUILLTAP_JOB_CHILD === '1') {
+  if (isJobChild()) {
     logger.warn('Commonplace mirror refused in the job child; the parent writes it after commit', {
       context,
       characterId: input.holderCharacterId,
@@ -141,7 +143,7 @@ export async function writeCommonplaceDigestsToVault(
           context,
           characterId: input.holderCharacterId,
           path,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
       }
     }
@@ -181,7 +183,7 @@ export async function writeCommonplaceDigestsToVault(
           context,
           characterId: input.holderCharacterId,
           path,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
       }
     }
@@ -189,7 +191,7 @@ export async function writeCommonplaceDigestsToVault(
     logger.warn('Commonplace mirror failed', {
       context,
       characterId: input.holderCharacterId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 

@@ -11,6 +11,7 @@ import {
   HelpNavigateToolOutput,
   validateHelpNavigateInput,
 } from '../help-navigate-tool'
+import { getErrorMessage, toError } from '@/lib/error-utils'
 
 const logger_ = logger.child({ module: 'help-navigate-handler' })
 
@@ -65,14 +66,14 @@ export async function executeHelpNavigateTool(
   } catch (error) {
     logger_.error('Help navigate tool execution failed', {
       userId: context.userId,
-    }, error instanceof Error ? error : undefined)
+    }, toError(error))
 
     return {
       success: false,
       url: typeof input === 'object' && input !== null && 'url' in input
         ? String((input as Record<string, unknown>).url)
         : '',
-      error: error instanceof Error ? error.message : 'Unknown error during navigation',
+      error: getErrorMessage(error, 'Unknown error during navigation'),
     }
   }
 }

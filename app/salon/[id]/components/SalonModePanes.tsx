@@ -15,6 +15,10 @@
  * pane follows the same single-pane pattern. See
  * `docs/developer/features/complete/tabbed-workspace.md`.
  *
+ * This view is not the view of its child tabs, so it names them itself
+ * (`setTabTitle` with {@link entityTabTitle}) and renames them when the chat's
+ * title or a document's title changes.
+ *
  * The legacy branch is single-document: it shows the focused document only,
  * matching the previous behavior so the old route is unaffected.
  *
@@ -30,6 +34,9 @@ import {
   useWorkspacePortalRegistry,
   portalKey,
 } from '@/components/workspace/workspace-tab-context'
+import { entityTabTitle } from '@/lib/workspace/tab-meta'
+import { tabIdentity } from '@/lib/workspace/workspace-reducer'
+import type { TabKind, WorkspaceTab } from '@/lib/workspace/types'
 
 /** One open document's editor pane, ready to portal into its tab. */
 export interface DocumentPaneDescriptor {
@@ -58,6 +65,12 @@ export interface SalonModePanesProps {
   /** Close a specific document (called when its child tab is closed). */
   onCloseDocument: (docId: string) => void
   onCloseTerminal: () => void
+}
+
+/** The id of an open tab with the same identity as `kind` + `payload`, or null. */
+function findTabByIdentity(tabs: Record<string, WorkspaceTab>, kind: TabKind, payload: unknown): string | null {
+  const identity = tabIdentity({ kind, payload })
+  return Object.values(tabs).find((t) => tabIdentity(t) === identity)?.id ?? null
 }
 
 export function SalonModePanes(props: SalonModePanesProps) {
@@ -103,18 +116,17 @@ export function SalonModePanes(props: SalonModePanesProps) {
       }
     }
 
-    // 2. Open a tab for any document that doesn't have a live one.
+    // 2. Open a tab for any document that doesn't have a live one. A tab the
+    //    workspace already holds (a restored layout, before this view tracked
+    //    it) is adopted in place: opening it again would bring it to the front
+    //    on every load. A document the user has just opened has no tab yet, so
+    //    its new tab comes to the front as before.
     for (const pane of documentPanes) {
       const existingTabId = map.get(pane.docId)
       if (existingTabId && tabs[existingTabId]) continue
-      const tabId = ws.openTab(
-        'document',
-        { chatId: parentChatId, chatDocumentId: pane.docId, displayTitle: pane.displayTitle },
-        {
-          parentTabId,
-          title: pane.displayTitle || (chatTitle ? `Document: ${chatTitle}` : 'Document'),
-        }
-      )
+      const payload = { chatId: parentChatId, chatDocumentId: pane.docId, displayTitle: pane.displayTitle }
+      const held = findTabByIdentity(tabs, 'document', payload)
+      const tabId = held ?? ws.openTab('document', payload, { parentTabId })
       map.set(pane.docId, tabId)
     }
 
@@ -125,7 +137,7 @@ export function SalonModePanes(props: SalonModePanesProps) {
         map.delete(docId)
       }
     }
-  }, [inWorkspace, ws, parentTabId, parentChatId, chatTitle, documentPanes, onCloseDocument])
+  }, [inWorkspace, ws, parentTabId, parentChatId, documentPanes, onCloseDocument])
 
   // Reconcile the Terminal child tab with terminal-mode state.
   useEffect(() => {
@@ -138,18 +150,33 @@ export function SalonModePanes(props: SalonModePanesProps) {
           termTabRef.current = null
           onCloseTerminal()
         } else {
-          termTabRef.current = ws.openTab(
-            'terminal',
-            { chatId: parentChatId },
-            { parentTabId, title: chatTitle ? `Terminal: ${chatTitle}` : 'Terminal' }
-          )
+          // Adopt a terminal tab the restored layout already holds, without
+          // bringing it to the front; open (and focus) one otherwise.
+          const payload = { chatId: parentChatId }
+          termTabRef.current =
+            findTabByIdentity(tabs, 'terminal', payload) ?? ws.openTab('terminal', payload, { parentTabId })
         }
       }
     } else if (termTabRef.current) {
       if (tabs[termTabRef.current]) ws.closeTab(termTabRef.current)
       termTabRef.current = null
     }
-  }, [inWorkspace, ws, parentTabId, parentChatId, chatTitle, terminalActive, onCloseTerminal])
+  }, [inWorkspace, ws, parentTabId, parentChatId, terminalActive, onCloseTerminal])
+
+  // Name the child tabs after what they show, and follow a rename of the chat
+  // or of a document. Runs after the reconcilers above, so a tab they just
+  // opened is renamed in the same batch; the reducer ignores an unchanged
+  // title or a tab that is gone.
+  const setTabTitle = ws?.setTabTitle
+  useEffect(() => {
+    if (!inWorkspace || !setTabTitle) return
+    for (const pane of documentPanes) {
+      const tabId = docTabsRef.current.get(pane.docId)
+      if (tabId) setTabTitle(tabId, entityTabTitle('document', pane.displayTitle))
+    }
+    const termTabId = termTabRef.current
+    if (termTabId) setTabTitle(termTabId, entityTabTitle('terminal', chatTitle))
+  }, [inWorkspace, setTabTitle, chatTitle, documentPanes, terminalActive])
 
   if (!inWorkspace || !registry) {
     // Legacy single-pane route: show the focused document only.

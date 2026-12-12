@@ -6,13 +6,14 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/locator';
 import {
   writeDatabaseDocument,
   deleteDatabaseDocument,
 } from '@/lib/mount-index/database-store';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
 import { foldStorePath } from '@/lib/mount-index/store-path-fold';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** Options for {@link projectArrayIntoVaultFolder}. */
 export interface ProjectArrayOptions {
@@ -172,7 +173,7 @@ export async function projectArrayIntoVaultFolder<T>(
         mountPointId,
         relativePath: relPath,
         docId: doc.id,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
     }
   }

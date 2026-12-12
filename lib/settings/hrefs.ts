@@ -15,6 +15,17 @@ export function settingsCardHref(cardId: string): string {
   return `/settings?section=${cardId}`
 }
 
+/**
+ * The Tasks Queue card, where queued background work can be watched; with a
+ * `kind` (an `ActivityKind`, `lib/background-jobs/activity-kinds.ts`, which
+ * this layer may not import), its list opens filtered to that kind
+ * (`&kind=<kind>`). The card reads anything else as All.
+ */
+export function tasksQueueHref(kind?: string): string {
+  const href = settingsCardHref('tasks-queue')
+  return kind ? `${href}&kind=${kind}` : href
+}
+
 /** `/settings?persona=<subsystemId>` — the page through one persona's lens. */
 export function settingsPersonaHref(persona: string): string {
   return `/settings?persona=${persona}`

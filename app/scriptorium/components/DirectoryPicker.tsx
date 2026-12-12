@@ -10,6 +10,8 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { Icon } from '@/components/ui/icon'
+import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface DirectoryEntry {
   name: string
@@ -48,13 +50,13 @@ export function DirectoryPicker({ value, onChange, name, placeholder, required }
       const res = await fetch(url)
       if (!res.ok) {
         const data = await res.json()
-        throw new Error(data.error || 'Failed to browse directory')
+        throw new Error(errorSentence(data) ?? 'Failed to browse directory')
       }
       const data = await res.json()
       setBrowseResult(data)
       setBrowsePath(data.path)
     } catch (err) {
-      setBrowseError(err instanceof Error ? err.message : 'Failed to browse')
+      setBrowseError(getErrorMessage(err, 'Failed to browse'))
     } finally {
       setBrowseLoading(false)
     }

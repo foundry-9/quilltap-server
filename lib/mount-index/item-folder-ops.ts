@@ -17,8 +17,8 @@
  */
 
 import { logger } from '@/lib/logger';
-import { createKeyedWriteChain } from '@/lib/database/repositories/keyed-write-chain';
-import { getRepositories } from '@/lib/repositories/factory';
+import { createKeyedLock } from '@/lib/utils/keyed-lock';
+import { getRepositories } from '@/lib/repositories/locator';
 import { getGeneralMountPointId } from '@/lib/instance-settings';
 import { CharacterArchivedError } from '@/lib/characters/archive-guard';
 import {
@@ -95,7 +95,7 @@ export interface ItemFolderTree<T extends FiledItem> {
  * inside `fn` — that would wait on itself. The chain is a process singleton,
  * so every bundle's copy of this module shares it (bug 235).
  */
-export const runSerialized = createKeyedWriteChain('item-folder-ops.writeChains');
+export const runSerialized = createKeyedLock('item-folder-ops.writeChains');
 
 /** The write-chain key for one tier folder. */
 export function chainKey(rules: ItemFolderRules, mountPointId: string): string {

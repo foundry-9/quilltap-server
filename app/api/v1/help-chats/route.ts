@@ -10,26 +10,18 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { createServiceLogger } from '@/lib/logging/create-logger';
-import { z } from 'zod';
 import type { ChatParticipantBaseInput, ChatEvent } from '@/lib/schemas/types';
 import { notFound, badRequest, created, successResponse } from '@/lib/api/responses';
 import { enrichParticipantSummary } from '@/lib/services/chat-enrichment.service';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { profileAllowsTools } from '@/lib/llm/profile-tools';
+import { API } from '@/lib/api/contract';
+import { createHelpChatSchema } from '@/lib/api/contract/schemas/help-chats';
 
 const logger = createServiceLogger('HelpChatsRoute');
 
 type Repos = RepositoryContainer;
 
-
-// ============================================================================
-// Schemas
-// ============================================================================
-
-const createHelpChatSchema = z.object({
-  characterIds: z.array(z.string().uuid()).min(1, 'At least one character is required'),
-  pageUrl: z.string(),
-});
 
 // ============================================================================
 // Handler Functions
@@ -41,7 +33,7 @@ const createHelpChatSchema = z.object({
 async function handleList(_req: NextRequest, context: RequestContext) {
   const { user, repos } = context;
 
-  const allChats = await repos.chats.findByUserId(user.id);
+  const allChats = await repos.chats.findAll();
   const helpChats = allChats
     .filter((c: any) => c.chatType === 'help')
     .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
@@ -76,11 +68,11 @@ async function handleList(_req: NextRequest, context: RequestContext) {
 async function handleEligibility(_req: NextRequest, context: RequestContext) {
   const { user, repos } = context;
 
-  const characters = await repos.characters.findByUserId(user.id);
+  const characters = await repos.characters.findAll();
   const helpCharacters = characters.filter((c: any) => c.defaultHelpToolsEnabled === true);
 
   // Get all connection profiles for tool-use check
-  const profiles = await repos.connections.findByUserId(user.id);
+  const profiles = await repos.connections.findAll();
   const toolCapableProfiles = profiles.filter(profileAllowsTools);
 
   const eligibleCharacters = [];
@@ -167,7 +159,6 @@ async function handleCreate(req: NextRequest, context: RequestContext) {
   // Create the chat
   const firstChar = characters[0] as any;
   const chat = await repos.chats.create({
-    userId: user.id,
     participants,
     title: `Help: ${firstChar.name}`,
     chatType: 'help',
@@ -211,6 +202,7 @@ async function handleCreate(req: NextRequest, context: RequestContext) {
 export const GET = createContextHandler(async (req, context) =>
   dispatchAction(
     req,
+    API['/api/v1/help-chats'].GET,
     { eligibility: () => handleEligibility(req, context) },
     () => handleList(req, context)
   )

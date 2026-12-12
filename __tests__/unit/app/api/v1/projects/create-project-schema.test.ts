@@ -10,7 +10,7 @@
  */
 
 import { describe, it, expect } from '@jest/globals';
-import { createProjectSchema } from '@/app/api/v1/projects/schemas';
+import { createProjectSchema } from '@/lib/api/contract/schemas/projects';
 
 describe('createProjectSchema (bug 98)', () => {
   it('accepts null description — what the dialogs send for a blank field', () => {

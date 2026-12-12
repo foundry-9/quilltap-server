@@ -80,7 +80,7 @@ describe('executeSendMailTool', () => {
 
   it('resolves the recipient by the given token (id or name)', async () => {
     await executeSendMailTool({ character: 'r1', message: 'hi' }, ctx);
-    expect(resolveCharacterByNameOrId).toHaveBeenCalledWith('u1', 'r1');
+    expect(resolveCharacterByNameOrId).toHaveBeenCalledWith('r1');
   });
 
   it('prefaces a reply with the quoted original body only (no frontmatter)', async () => {

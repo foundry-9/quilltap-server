@@ -30,7 +30,8 @@ import {
   parseMountIndexBackupFilename,
 } from '@/lib/database/backends/sqlite/physical-backup';
 import { getErrorMessage } from '@/lib/error-utils';
-import { mainRow, mainRows } from './db';
+import { mainRows } from './db';
+import { getHighestAppVersion } from '@/lib/instance-settings';
 import type {
   BackupInfo,
   DatabaseSecurityInfo,
@@ -110,16 +111,12 @@ export async function collectDatabaseSecurity(): Promise<DatabaseSecurityInfo> {
 
   // The version guard's tripwire, stored in instance_settings. The old report
   // declared this field and then always rendered null.
-  const versionRow = await mainRow<{ value: string }>(
-    `SELECT "value" FROM "instance_settings" WHERE "key" = 'highest_app_version'`,
-    [],
-    'premises.highestAppVersion',
-  );
+  const highestAppVersion = await getHighestAppVersion();
 
   return {
     passphraseProtected,
     databases,
-    highestAppVersion: versionRow?.value ?? null,
+    highestAppVersion,
   };
 }
 

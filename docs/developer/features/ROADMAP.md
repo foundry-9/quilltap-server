@@ -12,12 +12,13 @@ This document tracks planned features and improvements for Quilltap.
 ### Plugin architecture (The Foundry)
 
 - [ ] Ability to have simplified architecture for:
-  - [ ] connection profiles/images/embedding
+  - [x] connection profiles/images/embedding (design: [refactor-4-17-profile-kernel.md](refactor-4-17-profile-kernel.md)) — complete 2026-12-11
   - [ ] API
 
 ### Chat & Conversation (The Salon)
 
 - [ ] Character checkpointing (backups of a character at a certain point in time)
+- [ ] Scene closing and the running history — close a stretch of a chat at any time; a model drafts what happened as items and the operator says how far each one reaches (present only, a group, the project, Quilltap General); wider items are filed to a `Knowledge/History/` folder, and a world change's bare fact goes to standing facts that every character in scope carries (design: [scene-closing-and-history.md](scene-closing-and-history.md))
 - [x] Disguises — a "virtual character" kept in a tiered `Disguises/` folder that the operator puts on a seated character for one chat: the room meets another name, identity, description, appearance and portrait, announced by the Host as a departure and an arrival or as a reveal; offered in the Salon and in New Chat, Add Character and Merge From; with an optional outfit, a redrawn avatar and its own post. Begins with one door for a character's outward facts, a refactor that stands alone (design: [disguises.md](disguises.md)) — designed and implemented 2026-12-02
 - [ ] "Visual Novel" options
 - [X] Almost everything needs a way to handle "dangerous" (largely uncensored) content
@@ -64,9 +65,25 @@ This document tracks planned features and improvements for Quilltap.
 - [X] Retired `@quilltap/theme-storybook` and `create-quilltap-theme`: the Atelier and its specimen gallery replace the Storybook preset; `quilltap themes create` writes the Atelier's blank bundle itself; the qt-* layer is compiled in memory for the styled-by table only. Both packages deprecated on npm, nothing unpublished
 - [X] **The theme author's guide** — [help/making-a-theme.md](../../../help/making-a-theme.md) (2026-11-16). Written from the Atelier's reference page and the code; not yet walked through against a running instance
 - [ ] Layout variants — themes that change layout, not only appearance (no design yet)
+- [ ] Emoji fields and SVG glyphs — `:smile:` shortcodes, with the composer's suggestion menu, in every plain field that expects an emoji; and an optional SVG that stands in for the emoji on tags, groups, projects, Atlas entries and Inventory objects, through one sanitiser, one renderer and one editor. To be built after the 4.17 refactor (design: [emoji-fields-and-svg-glyphs.md](emoji-fields-and-svg-glyphs.md))
 
 ### Refactor programmes
 
+- [ ] Refactor 4.17 — fourteen specs from the deep-refactor audit of 2026-12-07, with the owner's sixteen decisions, a suggested order, the 61 bugs filed (#470–#530) and what was examined and left alone (index: [refactor-4-17.md](refactor-4-17.md); order and ledger: [refactor-4-17-runbook.md](refactor-4-17-runbook.md), run with `/refactor-4-17`) — proposed 2026-12-07
+  - [x] one plugin SDK, one contract, one loader — complete 2026-12-09
+  - [x] first-party plugins built in-tree; the provider kit — complete 2026-12-08
+  - [x] one instance core for the server and the CLI — complete 2026-12-08
+  - [x] the CLI as a tool for agents and people — complete 2026-12-09
+  - [ ] profiles: three tables, one code path
+  - [ ] one instance-settings store; one inheritance rule
+  - [ ] one identity for a stored file; one Library browser
+  - [x] data-model leftovers — complete 2026-12-09
+  - [x] the API's contract as data — complete 2026-12-11
+  - [x] server layering and process state — complete 2026-12-11
+  - [x] shared utilities — complete 2026-12-11
+  - [x] workspace navigation: titles, address bar, search, narrow screens, shortcuts — complete 2026-12-10
+  - [x] dialogs, feedback and wording — complete 2026-12-10
+  - [ ] gates and tooling
 - [x] Refactor 4.12 — seven deep-refactor specs for what the 4.12-dev cycle touched, ranked and with the things examined and left alone — complete 2026-11-29
   - [x] one document core for the operator routes and the `doc_*` tools
   - [X] one image transport budget on the way to a provider

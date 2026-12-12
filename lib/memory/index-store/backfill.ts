@@ -53,7 +53,6 @@ export async function generateMissingEmbeddings(
 
       const embeddingResult = await generateEmbeddingForUser(
         embeddingTextFor(memory, memoryTimeZone),
-        options.userId,
         options.embeddingProfileId,
         { priority: 'background', lexicalText: lexicalEmbeddingTextFor(memory) }
       )
@@ -121,7 +120,7 @@ export async function enqueueMissingEmbeddings(options: {
   const missing = await repos.memories.findIdsWithoutEmbedding({ characterId: options.characterId, limit: options.limit })
   if (missing.length === 0) return { status: 'ok', enqueued: 0, remaining: 0 }
 
-  const profile = await getDefaultEmbeddingProfile(options.userId)
+  const profile = await getDefaultEmbeddingProfile()
   if (!profile) {
     return { status: 'no-profile', remaining: await repos.memories.countWithoutEmbedding(options.characterId) }
   }
@@ -131,7 +130,6 @@ export async function enqueueMissingEmbeddings(options: {
   // a row that already has a job is not queued twice and not counted.
   const { enqueueEmbeddingGenerateMany } = await import('@/lib/background-jobs/queue-service')
   const jobIds = await enqueueEmbeddingGenerateMany(
-    options.userId,
     missing.map((memory) => ({
       entityType: 'MEMORY' as const,
       entityId: memory.id,

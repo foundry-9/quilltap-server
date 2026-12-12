@@ -1,9 +1,11 @@
 /**
  * Unit tests for lib/error-utils.ts
- * Tests client-safe error handling utilities
+ * Tests client-safe error handling utilities: the error door
+ * (`getErrorMessage`) and its logger companion (`toError`), refactor 4.17
+ * shared-utilities spec §5.3, Phase 10.
  */
 
-import { getErrorMessage } from '@/lib/error-utils';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 describe('getErrorMessage', () => {
   describe('Error instances', () => {
@@ -150,5 +152,105 @@ describe('getErrorMessage', () => {
       const result = getErrorMessage(regex);
       expect(result).toBe('/test/g');
     });
+  });
+
+  describe('plain objects with a message', () => {
+    it('reads the string message of a plain object', () => {
+      expect(getErrorMessage({ message: 'Rate limit reached' })).toBe('Rate limit reached');
+    });
+
+    it('prefers the message over the fallback', () => {
+      expect(getErrorMessage({ message: 'Body too large', code: 413 }, 'Failed to save')).toBe('Body too large');
+    });
+
+    it('returns an empty message as it is, like an Error with an empty message', () => {
+      expect(getErrorMessage({ message: '' }, 'Fallback')).toBe('');
+    });
+
+    it('prefers the message over a custom toString', () => {
+      expect(getErrorMessage({ message: 'From message', toString: () => 'From toString' })).toBe('From message');
+    });
+
+    it('reads an Error-shaped object from another realm', () => {
+      const foreign = { name: 'TypeError', message: 'x is not a function', stack: 'TypeError: …' };
+      expect(getErrorMessage(foreign)).toBe('x is not a function');
+    });
+
+    it('ignores a message that is not a string', () => {
+      expect(getErrorMessage({ message: 42 })).toBe('Unknown error');
+      expect(getErrorMessage({ message: { text: 'nested' } }, 'Fallback')).toBe('Fallback');
+    });
+  });
+
+  describe('plain objects without a message', () => {
+    it('uses the default fallback', () => {
+      expect(getErrorMessage({ status: 500 })).toBe('Unknown error');
+    });
+
+    it('uses a custom fallback, an empty one included', () => {
+      expect(getErrorMessage({ status: 500 }, 'Failed to load')).toBe('Failed to load');
+      expect(getErrorMessage({ status: 500 }, '')).toBe('');
+    });
+
+    it('uses the fallback for an object with no prototype instead of throwing', () => {
+      expect(getErrorMessage(Object.create(null), 'Fallback')).toBe('Fallback');
+    });
+  });
+
+  describe('null, undefined and a thrown string, as a caught value', () => {
+    const caught = (thrown: unknown): unknown => {
+      try {
+        throw thrown;
+      } catch (e) {
+        return e;
+      }
+    };
+
+    it('reads a thrown null as the fallback, not "null"', () => {
+      expect(getErrorMessage(caught(null))).toBe('Unknown error');
+      expect(getErrorMessage(caught(null), '')).toBe('');
+    });
+
+    it('reads a thrown undefined as the fallback, not "undefined"', () => {
+      expect(getErrorMessage(caught(undefined))).toBe('Unknown error');
+      expect(getErrorMessage(caught(undefined), 'Failed to save')).toBe('Failed to save');
+    });
+
+    it('reads a thrown string as itself, never the fallback', () => {
+      expect(getErrorMessage(caught('disk full'))).toBe('disk full');
+      expect(getErrorMessage(caught('disk full'), 'Failed to save')).toBe('disk full');
+    });
+  });
+});
+
+describe('toError', () => {
+  it('returns an Error as it is', () => {
+    const error = new RangeError('Value out of range');
+    expect(toError(error)).toBe(error);
+  });
+
+  it('wraps a thrown string', () => {
+    const result = toError('disk full');
+    expect(result).toBeInstanceOf(Error);
+    expect(result.message).toBe('disk full');
+  });
+
+  it('wraps a plain object with a message', () => {
+    const result = toError({ message: 'Rate limit reached', status: 429 });
+    expect(result).toBeInstanceOf(Error);
+    expect(result.message).toBe('Rate limit reached');
+  });
+
+  it('wraps a plain object without a message as "Unknown error"', () => {
+    expect(toError({ status: 500 }).message).toBe('Unknown error');
+  });
+
+  it('wraps null and undefined as "Unknown error"', () => {
+    expect(toError(null).message).toBe('Unknown error');
+    expect(toError(undefined).message).toBe('Unknown error');
+  });
+
+  it('wraps a number as its text', () => {
+    expect(toError(404).message).toBe('404');
   });
 });

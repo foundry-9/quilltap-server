@@ -118,12 +118,20 @@ beforeEach(() => {
       update: jest.fn(async () => null),
       delete: jest.fn(async () => true),
     },
+    // No row here has an alias (see item-pictures-alias-links.test.ts for those).
+    docMountLinkAliases: { findLinkIdsByLegacyFileIds: jest.fn(async () => new Map()), findLegacyFileIdsByLinkId: jest.fn(async () => []) },
+    // Links this instance holds: every `link-*` id.
+    docMountFileLinks: {
+      findByIdWithContent: jest.fn(async (id: string) => (id.startsWith('link-') ? { id } : null)),
+      findByIdsWithContent: jest.fn(async (ids: string[]) => ids.filter((id) => id.startsWith('link-')).map((id) => ({ id }))),
+    },
   }
   mockDeleteLink.mockResolvedValue(true)
   mockReadMountBlob.mockImplementation(async (key: string) => Buffer.from(`bytes:${key}`))
   mockWriteImage.mockImplementation(async (input: any) => ({
     storageKey: `mount-blob:${input.mountPointId}:blob-dest-${input.leafName ?? 'new'}`,
-    linkId: 'link-x',
+    // Each write mints its own link.
+    linkId: `link-${input.leafName ?? 'new'}`,
     blobId: `blob-dest-${input.leafName ?? 'new'}`,
     relativePath: `Wardrobe/images/${input.itemId}/${input.leafName ?? 'new.webp'}`,
     leafName: input.leafName ?? '20261007-120000-generated.webp',
@@ -139,8 +147,10 @@ describe('history', () => {
     expect(images.map((f) => f.id)).toEqual(['file-c', 'file-b', 'file-a'])
   })
 
-  it('assertItemImageChoice accepts own pictures and null, refuses a foreign file', async () => {
-    await expect(assertItemImageChoice(repos, ITEM_ID, 'file-b')).resolves.toBeUndefined()
+  it('assertItemImageChoice accepts null, refuses a foreign file and a row id that is not a link (Phase 5)', async () => {
+    // `file-b` is one of the item's pictures, but its row records no link:
+    // the choice would store a `files.id`, which a stored reference never is.
+    await expect(assertItemImageChoice(repos, ITEM_ID, 'file-b')).rejects.toBeInstanceOf(ForeignWardrobeImageError)
     await expect(assertItemImageChoice(repos, ITEM_ID, null)).resolves.toBeUndefined()
     await expect(assertItemImageChoice(repos, ITEM_ID, undefined)).resolves.toBeUndefined()
     await expect(assertItemImageChoice(repos, ITEM_ID, 'file-elsewhere')).rejects.toBeInstanceOf(ForeignWardrobeImageError)
@@ -173,10 +183,58 @@ describe('addWardrobeItemImage', () => {
         generationModel: 'gpt-image-1',
         originalFilename: '20261007-120000-generated.webp',
         storageKey: 'mount-blob:vault-src:blob-dest-new',
+        // The row records the link the bridge wrote (#401).
+        mountLinkId: 'link-new',
       }),
       expect.objectContaining({ id: expect.any(String) }),
     )
-    expect(home.update).toHaveBeenCalledWith({ imageFileId: stored.id })
+    // The item binds the bridge's link id, never the `files` row's id
+    // (refactor 4.17, Phase 3: the traced claim that `imageFileId` held a
+    // `files.id`).
+    expect(home.update).toHaveBeenCalledWith({ imageFileId: 'link-new' })
+    expect(home.update).not.toHaveBeenCalledWith({ imageFileId: stored.id })
+  })
+})
+
+describe('pictures named by either id (refactor 4.17, Phase 3)', () => {
+  // Rows that record their link: the item names them by it from 4.17, and an
+  // item written before then still names them by the row id.
+  const linkedOld = file('file-a', '2026-01-01T00:00:00.000Z', { mountLinkId: 'link-a' } as Partial<FileEntry>)
+  const linkedNew = file('file-b', '2026-02-01T00:00:00.000Z', { mountLinkId: 'link-b' } as Partial<FileEntry>)
+
+  beforeEach(() => {
+    repos.files.findByLinkedTo.mockResolvedValue([linkedOld, linkedNew])
+  })
+
+  it('accepts a hand-set choice by link id only (Phase 5); a row id is refused', async () => {
+    await expect(assertItemImageChoice(repos, ITEM_ID, 'link-a')).resolves.toBeUndefined()
+    await expect(assertItemImageChoice(repos, ITEM_ID, 'file-a')).rejects.toBeInstanceOf(ForeignWardrobeImageError)
+    await expect(assertItemImageChoice(repos, ITEM_ID, 'link-elsewhere')).rejects.toBeInstanceOf(ForeignWardrobeImageError)
+  })
+
+  it('records the link id whichever id the picture was chosen by', async () => {
+    const home = makeHome(null)
+    expect(await setCurrentWardrobeItemImage(repos, home as any, 'file-a')).toBe('link-a')
+    expect(home.update).toHaveBeenCalledWith({ imageFileId: 'link-a' })
+  })
+
+  it('deleting the current picture named by its old row id promotes the next by its link id', async () => {
+    const home = makeHome('file-b')
+    expect(await deleteWardrobeItemImage(repos, home as any, 'link-b')).toBe('link-a')
+    expect(repos.files.delete).toHaveBeenCalledWith('file-b')
+    expect(home.update).toHaveBeenCalledWith({ imageFileId: 'link-a' })
+  })
+
+  it('a transfer maps both of a picture\'s ids to its new link', async () => {
+    const { fileIdMap } = await carryItemImages(repos, {
+      mode: 'move',
+      sourceItemId: ITEM_ID,
+      destinationItemId: ITEM_ID,
+      destinationMountPointId: 'vault-dest',
+      userId: 'user-1',
+    })
+    expect(fileIdMap.get('file-a')).toBe('link-file-a.webp')
+    expect(fileIdMap.get('link-a')).toBe('link-file-a.webp')
   })
 })
 
@@ -187,22 +245,34 @@ describe('setCurrentWardrobeItemImage', () => {
     expect(home.update).not.toHaveBeenCalled()
   })
 
-  it('points the item at one of its own pictures', async () => {
+  it('points the item at one of its own pictures, by its link', async () => {
+    repos.files.findByLinkedTo.mockResolvedValue([{ ...middle, mountLinkId: 'link-b' }, oldest])
     const home = makeHome('file-a')
-    expect(await setCurrentWardrobeItemImage(repos, home as any, 'file-b')).toBe('file-b')
-    expect(home.update).toHaveBeenCalledWith({ imageFileId: 'file-b' })
+    expect(await setCurrentWardrobeItemImage(repos, home as any, 'file-b')).toBe('link-b')
+    expect(home.update).toHaveBeenCalledWith({ imageFileId: 'link-b' })
+  })
+
+  it('refuses a picture no link holds (refactor 4.17 Phase 5)', async () => {
+    const home = makeHome(null)
+    await expect(setCurrentWardrobeItemImage(repos, home as any, 'file-a')).rejects.toBeInstanceOf(ForeignWardrobeImageError)
+    expect(home.update).not.toHaveBeenCalled()
   })
 })
 
 describe('deleteWardrobeItemImage', () => {
-  it('deleting the current picture promotes the next-newest', async () => {
-    const home = makeHome('file-c')
-    const current = await deleteWardrobeItemImage(repos, home as any, 'file-c')
+  it('deleting the current picture promotes the next-newest, by its link', async () => {
+    repos.files.findByLinkedTo.mockResolvedValue([
+      { ...newest, mountLinkId: 'link-c' },
+      { ...middle, mountLinkId: 'link-b' },
+      { ...oldest, mountLinkId: 'link-a' },
+    ])
+    const home = makeHome('link-c')
+    const current = await deleteWardrobeItemImage(repos, home as any, 'link-c')
 
-    expect(current).toBe('file-b')
+    expect(current).toBe('link-b')
     expect(mockDeleteLink).toHaveBeenCalledWith('vault-src', ITEM_ID, 'file-c.webp')
     expect(repos.files.delete).toHaveBeenCalledWith('file-c')
-    expect(home.update).toHaveBeenCalledWith({ imageFileId: 'file-b' })
+    expect(home.update).toHaveBeenCalledWith({ imageFileId: 'link-b' })
   })
 
   it('deleting a non-current picture leaves the current one alone', async () => {
@@ -285,15 +355,16 @@ describe('carryItemImages', () => {
     expect(repos.files.update).not.toHaveBeenCalled()
     expect(mockDeleteLink).not.toHaveBeenCalled()
     expect(repos.files.create).not.toHaveBeenCalled()
+    // The landed item names each picture by its destination link (4.17).
     expect([...fileIdMap.entries()]).toEqual(
-      expect.arrayContaining([['file-a', 'file-a'], ['file-b', 'file-b'], ['file-c', 'file-c']]),
+      expect.arrayContaining([['file-a', 'link-file-a.webp'], ['file-b', 'link-file-b.webp'], ['file-c', 'link-file-c.webp']]),
     )
     expect(pendingMove.repoints).toEqual(expect.arrayContaining([
       {
         fileId: 'file-a',
         storageKey: 'mount-blob:vault-dest:blob-dest-file-a.webp',
         // The destination link the row will own once it is repointed (#401).
-        linkId: 'link-x',
+        linkId: 'link-file-a.webp',
         // Where that link is, so an unfinished move can drop it.
         destinationLink: { mountPointId: 'vault-dest', leafName: 'file-a.webp' },
         sourceLink: { mountPointId: 'vault-src', leafName: 'file-a.webp' },
@@ -331,14 +402,15 @@ describe('carryItemImages', () => {
       expect(data.tags).toEqual(['item-copy'])
       expect(String(data.storageKey)).toMatch(/^mount-blob:vault-dest:/)
       // The copy's own link, never the source row's (#401).
-      expect(data.mountLinkId).toBe('link-x')
+      expect(data.mountLinkId).toBe(`link-${data.originalFilename}`)
       expect(data.category).toBe('IMAGE')
       expect(data.id).toBeUndefined()
     }
     expect(fileIdMap.size).toBe(3)
+    // The copy's item names each picture by the copy's own link (4.17).
     for (const [from, to] of fileIdMap) {
       expect(['file-a', 'file-b', 'file-c']).toContain(from)
-      expect(to).toMatch(/^copy-\d$/)
+      expect(to).toBe(`link-${from}.webp`)
     }
     expect(pendingMove.repoints).toEqual([])
   })
@@ -441,7 +513,7 @@ describe('resolveWardrobeItemHome', () => {
   it('finds an item its tier holds, reading archived items too', async () => {
     const loc = location([{ id: 'own', characterId: 'char-1' }])
     resolveWardrobeLocation.mockResolvedValue(loc)
-    const home = await resolveWardrobeItemHome(repos, 'user-1', 'character', 'char-1', 'own')
+    const home = await resolveWardrobeItemHome(repos, 'character', 'char-1', 'own')
     expect(home?.item.id).toBe('own')
     expect(home?.characterId).toBe('char-1')
     expect(home?.location).toBe(loc)
@@ -450,24 +522,24 @@ describe('resolveWardrobeItemHome', () => {
 
   it('resolves the location as a read — never provisioning a store', async () => {
     resolveWardrobeLocation.mockResolvedValue(null)
-    await resolveWardrobeItemHome(repos, 'user-1', 'project', 'proj-x', 'own')
-    expect(resolveWardrobeLocation).toHaveBeenCalledWith('project', 'proj-x', repos, 'user-1')
+    await resolveWardrobeItemHome(repos, 'project', 'proj-x', 'own')
+    expect(resolveWardrobeLocation).toHaveBeenCalledWith('project', 'proj-x', repos)
   })
 
   it("does not find a General item through a character's tier (the folder holds only the vault's own)", async () => {
     resolveWardrobeLocation.mockResolvedValue(location([{ id: 'own', characterId: 'char-1' }]))
-    expect(await resolveWardrobeItemHome(repos, 'user-1', 'character', 'char-1', 'arche')).toBeNull()
+    expect(await resolveWardrobeItemHome(repos, 'character', 'char-1', 'arche')).toBeNull()
   })
 
   it('returns null when the tier does not resolve', async () => {
     resolveWardrobeLocation.mockResolvedValue(null)
-    expect(await resolveWardrobeItemHome(repos, 'user-1', 'project', 'proj-x', 'own')).toBeNull()
+    expect(await resolveWardrobeItemHome(repos, 'project', 'proj-x', 'own')).toBeNull()
   })
 
   it('writes and resolves its mount through the location (so the tombstone check applies)', async () => {
     const loc = location([{ id: 'own', characterId: 'char-1' }])
     resolveWardrobeLocation.mockResolvedValue(loc)
-    const home = await resolveWardrobeItemHome(repos, 'user-1', 'character', 'char-1', 'own')
+    const home = await resolveWardrobeItemHome(repos, 'character', 'char-1', 'own')
     await home!.update({ imageFileId: 'file-z' })
     expect(loc.update).toHaveBeenCalledWith('own', { imageFileId: 'file-z' })
     expect(await home!.resolveMount()).toBe('vault-src')

@@ -11,23 +11,11 @@ import { NextRequest } from 'next/server';
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { handleGroupScenarios } from './actions/scenarios';
-import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { created, successResponse } from '@/lib/api/responses';
-
-// ============================================================================
-// Schemas
-// ============================================================================
-
-const createGroupSchema = z.object({
-  name: z.string().min(1, 'Name is required').max(100),
-  description: z.string().max(2000).nullable().optional(),
-  // Standing instructions ("the group prompt") — injected into the system
-  // prompt of every member character's turns. Max mirrors GroupSchema.
-  instructions: z.string().max(10000).nullable().optional(),
-  color: z.string().regex(/^#(?:[0-9a-fA-F]{3}){1,2}$/).nullable().optional(),
-  icon: z.string().max(50).nullable().optional(),
-});
+import { API } from '@/lib/api/contract';
+import { createGroupSchema } from '@/lib/api/contract/schemas/groups';
+import { getErrorMessage } from '@/lib/error-utils';
 
 // ============================================================================
 // GET Handler
@@ -39,14 +27,14 @@ const createGroupSchema = z.object({
  *   characters' groups (formerly `/api/v1/groups/scenarios`, removed in 4.14)
  */
 export const GET = createContextHandler((req: NextRequest, ctx: RequestContext) =>
-  dispatchAction(req, { scenarios: () => handleGroupScenarios(req, ctx) }, () => handleListGroups(req, ctx))
+  dispatchAction(req, API['/api/v1/groups'].GET, { scenarios: () => handleGroupScenarios(req, ctx) }, () => handleListGroups(req, ctx))
 );
 
-async function handleListGroups(req: NextRequest, { user, repos }: RequestContext) {
+async function handleListGroups(req: NextRequest, { repos }: RequestContext) {
   let groups = await repos.groups.findAll();
 
-  // Optional membership filter. Only character ids this user can read are
-  // trusted (`repos.characters` is user-scoped), mirroring `?action=scenarios`.
+  // Optional membership filter. Only ids that name an existing character are
+  // trusted, mirroring `?action=scenarios`.
   const rawCharacterIds = req.nextUrl.searchParams.get('characterIds');
   if (rawCharacterIds !== null) {
     const requested = rawCharacterIds.split(',').map((s) => s.trim()).filter(Boolean);
@@ -59,7 +47,6 @@ async function handleListGroups(req: NextRequest, { user, repos }: RequestContex
     }
     groups = groups.filter((g) => memberGroupIds.has(g.id));
     logger.debug('[Groups v1] Filtered groups by character membership', {
-      userId: user.id,
       requested: requested.length,
       matched: groups.length,
     });
@@ -88,7 +75,7 @@ async function handleListGroups(req: NextRequest, { user, repos }: RequestContex
 // POST Handler
 // ============================================================================
 
-async function handleCreateGroup(req: NextRequest, { user, repos }: RequestContext) {
+async function handleCreateGroup(req: NextRequest, { repos }: RequestContext) {
   const body = await req.json();
   const validatedData = createGroupSchema.parse(body);
 
@@ -115,20 +102,20 @@ async function handleCreateGroup(req: NextRequest, { user, repos }: RequestConte
     if (group.officialMountPointId) {
       const { resolveScenarioLocation } = await import('@/lib/scenarios/location');
       const { ensureGroupKnowledgeFolder } = await import('@/lib/mount-index/group-knowledge');
-      await resolveScenarioLocation('group', group.id, repos, user.id, { ensure: true });
+      await resolveScenarioLocation('group', group.id, repos, { ensure: true });
       await ensureGroupKnowledgeFolder(group.officialMountPointId);
     }
   } catch (ensureError) {
     logger.warn('[Groups v1] Failed to ensure group Scenarios/Knowledge folders on create', {
       groupId: group.id,
-      error: ensureError instanceof Error ? ensureError.message : String(ensureError),
+      error: getErrorMessage(ensureError),
     });
   }
 
   return created({ group });
 }
 
-// An unknown ?action= is a 400 from the dispatcher, never a create (#219).
+// An undeclared ?action= is the request wrapper's 400, never a create (#219, #521).
 export const POST = createContextHandler((req: NextRequest, ctx: RequestContext) =>
-  dispatchAction(req, {}, () => handleCreateGroup(req, ctx))
+  handleCreateGroup(req, ctx)
 );

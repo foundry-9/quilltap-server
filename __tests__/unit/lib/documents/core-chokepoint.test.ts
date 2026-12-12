@@ -8,19 +8,17 @@
  * beneath, which is how the two copies of every job drifted (#133, #134).
  */
 
-import fs from 'fs'
-import path from 'path'
-
-const ROOT = process.cwd()
+import { readSourceFiles, stripComments as code } from '../../../helpers/source-tree'
 
 /** The core's callers: every file under these is held to the fence. */
-const CALLER_DIRS = [path.join('lib', 'tools', 'handlers', 'doc-edit')]
-const CALLER_FILES = [
-  path.join('lib', 'documents', 'operator-doc-actions.ts'),
-  path.join('lib', 'documents', 'operator-doc-http.ts'),
-]
+const CALLER_DIRS = ['lib/tools/handlers/doc-edit']
+const CALLER_FILES = ['lib/documents/operator-doc-actions.ts', 'lib/documents/operator-doc-http.ts']
 /** `app/api/v1/**\/documents*` — the Document Mode routes. */
-const ROUTE_ROOT = path.join('app', 'api', 'v1')
+const ROUTE_ROOT = 'app/api/v1'
+
+// Colocated tests are scanned too, as they always were; only `__tests__` folders are skipped.
+const scan = (roots: string[]) =>
+  readSourceFiles({ roots, includeTests: true, exclude: [/(^|\/)__tests__\//] })
 
 const PRIMITIVES = [
   'readFileWithMtime',
@@ -38,66 +36,47 @@ const FORBIDDEN = [
   /\bfs\.unlink\b/,
 ]
 
-function walk(dir: string, out: string[], filter: (rel: string) => boolean = () => true): void {
-  let entries: fs.Dirent[]
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true })
-  } catch {
-    return
-  }
-  for (const entry of entries) {
-    if (entry.name === 'node_modules' || entry.name === '__tests__') continue
-    const full = path.join(dir, entry.name)
-    if (entry.isDirectory()) walk(full, out, filter)
-    else if (/\.tsx?$/.test(entry.name) && filter(path.relative(ROOT, full))) out.push(full)
-  }
-}
-
-/** Source with comments removed, so a docstring may name what it replaced. */
-function code(text: string): string {
-  return text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
-}
-
-function callerFiles(): string[] {
-  const files: string[] = []
-  for (const dir of CALLER_DIRS) walk(path.join(ROOT, dir), files)
-  for (const file of CALLER_FILES) files.push(path.join(ROOT, file))
-  walk(path.join(ROOT, ROUTE_ROOT), files, rel => /^documents/.test(path.basename(rel)) || rel.split(path.sep).includes('documents'))
-  return files
+// Comments are stripped (`code`), so a docstring may name what it replaced.
+function callerFiles() {
+  return [
+    ...scan([...CALLER_DIRS, ...CALLER_FILES]),
+    ...scan([ROUTE_ROOT]).filter(
+      ({ rel }) => /^documents/.test(rel.split('/').pop()!) || rel.split('/').includes('documents'),
+    ),
+  ]
 }
 
 describe('document core chokepoint', () => {
   it('finds the callers it fences', () => {
-    const rels = callerFiles().map(f => path.relative(ROOT, f))
+    const rels = callerFiles().map(({ rel }) => rel)
     expect(rels).toEqual(expect.arrayContaining([
-      path.join('lib', 'tools', 'handlers', 'doc-edit', 'text-handlers.ts'),
-      path.join('lib', 'tools', 'handlers', 'doc-edit', 'file-management-handlers.ts'),
-      path.join('lib', 'tools', 'handlers', 'doc-edit', 'document-ui-handlers.ts'),
-      path.join('lib', 'tools', 'handlers', 'doc-edit', 'markdown-handlers.ts'),
-      path.join('lib', 'documents', 'operator-doc-actions.ts'),
-      path.join('app', 'api', 'v1', 'documents', 'route.ts'),
-      path.join('app', 'api', 'v1', 'chats', '[id]', 'actions', 'documents.ts'),
+      'lib/tools/handlers/doc-edit/text-handlers.ts',
+      'lib/tools/handlers/doc-edit/file-management-handlers.ts',
+      'lib/tools/handlers/doc-edit/document-ui-handlers.ts',
+      'lib/tools/handlers/doc-edit/markdown-handlers.ts',
+      'lib/documents/operator-doc-actions.ts',
+      'app/api/v1/documents/route.ts',
+      'app/api/v1/chats/[id]/actions/documents.ts',
     ]))
   })
 
   it('no caller reads, writes, moves, deletes or re-indexes a document past the core', () => {
     const offenders: string[] = []
-    for (const file of callerFiles()) {
-      const text = code(fs.readFileSync(file, 'utf8'))
+    for (const { rel, text } of callerFiles()) {
+      const body = code(text)
       for (const pattern of FORBIDDEN) {
-        if (pattern.test(text)) offenders.push(`${path.relative(ROOT, file)}: ${pattern}`)
+        if (pattern.test(body)) offenders.push(`${rel}: ${pattern}`)
       }
     }
     expect(offenders).toEqual([])
   })
 
   it('the core itself never touches the filesystem; disk goes through the doc-edit backend', () => {
-    const files: string[] = []
-    walk(path.join(ROOT, 'lib', 'documents', 'core'), files)
+    const files = scan(['lib/documents/core'])
     expect(files.length).toBeGreaterThan(0)
     const offenders = files
-      .filter(file => /from ['"](node:)?fs(\/promises)?['"]|require\(['"](node:)?fs/.test(code(fs.readFileSync(file, 'utf8'))))
-      .map(file => path.relative(ROOT, file))
+      .filter(({ text }) => /from ['"](node:)?fs(\/promises)?['"]|require\(['"](node:)?fs/.test(code(text)))
+      .map(({ rel }) => rel)
     expect(offenders).toEqual([])
   })
 })

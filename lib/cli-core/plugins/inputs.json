@@ -1,0 +1,10 @@
+[
+  "lib/cli-core/plugins/check.ts",
+  "lib/cli-core/plugins/index.ts",
+  "lib/cli-core/plugins/load-module.ts",
+  "lib/cli-core/plugins/templates/index.ts",
+  "lib/cli-core/plugins/templates/names.ts",
+  "lib/cli-core/plugins/templates/sources.ts",
+  "lib/constants/reserved-tool-names.ts",
+  "lib/error-utils.ts"
+]

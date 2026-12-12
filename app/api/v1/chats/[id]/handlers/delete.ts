@@ -13,6 +13,8 @@ import { notFound, serverError, successResponse } from '@/lib/api/responses';
 import { handleResetState, handleStopImpersonate } from '../actions';
 import type { RequestContext } from '@/lib/api/middleware';
 import { cancelHeldAvatarRefreshes } from '@/lib/background-jobs/queue-service';
+import { API } from '@/lib/api/contract';
+import { toError } from '@/lib/error-utils';
 
 /**
  * DELETE handler for removing a chat
@@ -28,6 +30,7 @@ export async function handleDelete(
   // rather than falling through to it — `dispatchAction` guarantees that.
   return dispatchAction(
     req,
+    API['/api/v1/chats/[id]'].DELETE,
     {
       'reset-state': () => handleResetState(chatId, ctx),
       // DELETE is the semantically correct verb (the client already sends
@@ -59,7 +62,7 @@ async function handleDeleteChat(chatId: string, { repos }: RequestContext): Prom
 
     return successResponse({ success: true });
   } catch (error) {
-    logger.error('[Chats v1] Error deleting chat', { chatId }, error instanceof Error ? error : undefined);
+    logger.error('[Chats v1] Error deleting chat', { chatId }, toError(error));
     return serverError('Failed to delete chat');
   }
 }

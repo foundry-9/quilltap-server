@@ -9,6 +9,7 @@
 
 import { ApiFetchError } from '@/lib/query/fetcher'
 import { getErrorMessage } from '@/lib/error-utils'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 /**
  * For a read: any HTTP failure reads as `fallback` (the body is not consulted);
@@ -20,14 +21,13 @@ export function readErrorText(err: unknown, fallback: string): string {
 }
 
 /**
- * For a write: an HTTP failure shows the server's `{ error }` sentence when
- * the body carries one, otherwise `fallback`; a network or other error keeps
+ * For a write: an HTTP failure shows the body's sentence (`errorSentence`:
+ * `message`, else `error`) when it carries one, otherwise `fallback`; a network or other error keeps
  * its own message.
  */
 export function writeErrorText(err: unknown, fallback: string): string {
   if (err instanceof ApiFetchError) {
-    const info = err.info as { error?: unknown } | undefined
-    return typeof info?.error === 'string' && info.error ? info.error : fallback
+    return errorSentence(err.info) ?? fallback
   }
   return getErrorMessage(err, fallback)
 }

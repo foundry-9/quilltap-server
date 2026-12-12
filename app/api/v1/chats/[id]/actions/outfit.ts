@@ -21,7 +21,8 @@ import { logger } from '@/lib/logger';
 import { serverError, notFound, badRequest } from '@/lib/api/responses';
 import type { RequestContext } from '@/lib/api/middleware';
 import { applyDisplacement } from '@/lib/wardrobe/outfit-displacement';
-import { isComposite, WARDROBE_SLOT_TYPES, EquippedSlotsSchema, WardrobeItemTypeEnum } from '@/lib/schemas/wardrobe.types';
+import { isComposite, WARDROBE_SLOT_TYPES } from '@/lib/schemas/wardrobe.types';
+import { equipBodySchema, rollbackBodySchema } from '@/lib/api/contract/schemas/chats';
 import type { EquippedSlots, WardrobeItemType } from '@/lib/schemas/wardrobe.types';
 import { loadWearablePool, type WearablePool } from '@/lib/wardrobe/pool';
 import { buildOutfitSummary } from '@/lib/wardrobe/outfit-summary';
@@ -31,60 +32,7 @@ import { resolveWearable, wearItem, type PutOnMode } from '@/lib/wardrobe/wear-o
 import { rollbackWardrobe } from '@/lib/wardrobe/history/rollback';
 import { changedByLabel, resolveHistorySlots, summarizeHistorySlots } from '@/lib/wardrobe/history/describe-entry';
 import { operatorWardrobeProvenance } from '@/lib/wardrobe/history/operator-provenance';
-
-const equipBodySchema = z
-  .object({
-    characterId: z.string().min(1, 'characterId is required'),
-    // `wear` honors the item's `replace` flag; `replace` force-swaps the slots
-    // it covers. `equip` is a deprecated alias for `wear`.
-    mode: z.enum(['wear', 'replace', 'equip', 'add_to_slot', 'remove_from_slot', 'clear_slot', 'set_all']),
-    slot: WardrobeItemTypeEnum.optional(),
-    itemId: z.string().nullable().optional(),
-    /** Required when mode === 'set_all'. Replaces every slot atomically. */
-    slots: EquippedSlotsSchema.optional(),
-    /**
-     * `set_all` only: bundles the client dissolved into `slots` (the dialog
-     * stages bundles as their leaves). A claim, not a fact — the server
-     * validates each against the character's reachable tiers, expands it to
-     * its leaves, and the wear ledger credits it only if one of those leaves
-     * was newly put on.
-     */
-    wornBundleIds: z.array(z.string().min(1)).optional(),
-  })
-  .superRefine((value, ctx) => {
-    if (
-      (value.mode === 'add_to_slot' ||
-        value.mode === 'remove_from_slot' ||
-        value.mode === 'clear_slot') &&
-      !value.slot
-    ) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['slot'],
-        message: `slot is required for mode "${value.mode}"`,
-      });
-    }
-    if (
-      (value.mode === 'wear' ||
-        value.mode === 'replace' ||
-        value.mode === 'equip' ||
-        value.mode === 'add_to_slot') &&
-      !value.itemId
-    ) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['itemId'],
-        message: `itemId is required for mode "${value.mode}"`,
-      });
-    }
-    if (value.mode === 'set_all' && !value.slots) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['slots'],
-        message: 'slots is required for mode "set_all"',
-      });
-    }
-  });
+import { toError } from '@/lib/error-utils';
 
 /**
  * GET ?action=outfit — Return the full equipped outfit state for this chat
@@ -99,7 +47,7 @@ export async function handleGetOutfit(
 
     return NextResponse.json({ equippedOutfit: equippedOutfit ?? {} });
   } catch (error) {
-    logger.error('[Chats v1] Error fetching equipped outfit', { chatId }, error instanceof Error ? error : undefined);
+    logger.error('[Chats v1] Error fetching equipped outfit', { chatId }, toError(error));
     return serverError('Failed to fetch equipped outfit');
   }
 }
@@ -124,7 +72,7 @@ export async function handleGetOutfitSummary(
     }
     return NextResponse.json({ summary });
   } catch (error) {
-    logger.error('[Chats v1] Error fetching equipped outfit summary', { chatId }, error instanceof Error ? error : undefined);
+    logger.error('[Chats v1] Error fetching equipped outfit summary', { chatId }, toError(error));
     return serverError('Failed to fetch equipped outfit summary');
   }
 }
@@ -211,15 +159,10 @@ export async function handleEquipSlot(
     if (error instanceof z.ZodError) {
       return badRequest(error.issues.map((e: { message: string }) => e.message).join(', '));
     }
-    logger.error('[Chats v1] Error equipping wardrobe slot', { chatId }, error instanceof Error ? error : undefined);
+    logger.error('[Chats v1] Error equipping wardrobe slot', { chatId }, toError(error));
     return serverError('Failed to equip wardrobe slot');
   }
 }
-
-const rollbackBodySchema = z.object({
-  characterId: z.string().min(1, 'characterId is required'),
-  index: z.number().int().nonnegative(),
-});
 
 /**
  * GET ?action=wardrobe-history&characterId=… — One character's outfit timeline
@@ -281,7 +224,7 @@ export async function handleGetWardrobeHistory(
       entries,
     });
   } catch (error) {
-    logger.error('[Chats v1] Error reading wardrobe history', { chatId, characterId }, error instanceof Error ? error : undefined);
+    logger.error('[Chats v1] Error reading wardrobe history', { chatId, characterId }, toError(error));
     return serverError('Failed to read wardrobe history');
   }
 }
@@ -333,7 +276,7 @@ export async function handleWardrobeRollback(
     if (error instanceof z.ZodError) {
       return badRequest(error.issues.map((e: { message: string }) => e.message).join(', '));
     }
-    logger.error('[Chats v1] Error rolling back wardrobe', { chatId }, error instanceof Error ? error : undefined);
+    logger.error('[Chats v1] Error rolling back wardrobe', { chatId }, toError(error));
     return serverError('Failed to roll back the outfit');
   }
 }

@@ -8,6 +8,7 @@
 
 import { useId, useState } from 'react'
 import { BaseModal, ModalTitle } from '@/components/ui/BaseModal'
+import { DestructiveActions } from '@/components/ui/DestructiveActions'
 import { apiErrorMessage } from '@/lib/query/fetcher'
 import { useTheme } from '@/components/providers/theme-provider'
 import { useCreateThemeDraft, useDeleteThemeDraft, type DraftDetail } from './use-theme-drafts'
@@ -157,14 +158,13 @@ export function DeleteDraftDialog({ draft, onClose, onDeleted }: DeleteDraftDial
         </p>
         {error && <p role="alert" className="qt-text-small qt-text-destructive">{error}</p>}
       </div>
-      <div className="flex gap-2 justify-end">
-        <button type="button" className="qt-button qt-button-secondary" onClick={close} disabled={remove.isPending}>
-          Keep it
-        </button>
-        <button type="button" className="qt-button qt-button-destructive" onClick={confirm} disabled={remove.isPending}>
-          {remove.isPending ? 'Sweeping…' : 'Delete the draft'}
-        </button>
-      </div>
+      <DestructiveActions
+        confirmLabel="Delete draft"
+        onConfirm={() => void confirm()}
+        onCancel={close}
+        busy={remove.isPending}
+        busyLabel="Sweeping…"
+      />
     </BaseModal>
   )
 }

@@ -15,11 +15,13 @@ import {
   sortableKeyboardCoordinates,
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable'
+import { attachmentMimeTypes } from '@/lib/llm/attachment-support'
 import { ProfileCard } from './ProfileCard'
 import { providerRequiresApiKey } from '@/lib/llm/api-key-support'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { SectionHeader } from '@/components/ui/SectionHeader'
 import type { ConnectionProfile, ProviderConfig } from './types'
+import { compareTitles } from '@/lib/utils/title-sort'
 
 interface ProfileListProps {
   profiles: ConnectionProfile[]
@@ -61,6 +63,10 @@ export function ProfileList({
   const requiresApiKey = (providerName: string): boolean =>
     providerRequiresApiKey(providers.find((p) => p.name === providerName)?.configRequirements)
 
+  // What attachments the provider's plugin can send; none for an unknown provider
+  const providerMimeTypes = (providerName: string): string[] =>
+    attachmentMimeTypes(providers.find((p) => p.name === providerName)?.attachmentSupport)
+
   // Whether a provider takes temperature / top_p; unknown providers show them
   const providerTakesSamplingParameters = (providerName: string): boolean => {
     const provider = providers.find((p) => p.name === providerName)
@@ -72,7 +78,7 @@ export function ProfileList({
     const aIndex = a.sortIndex ?? 0
     const bIndex = b.sortIndex ?? 0
     if (aIndex !== bIndex) return aIndex - bIndex
-    return a.name.localeCompare(b.name)
+    return compareTitles(a.name, b.name)
   })
 
   const sensors = useSensors(
@@ -160,6 +166,7 @@ export function ProfileList({
                   cheapDefaultProfileId={cheapDefaultProfileId}
                   providerRequiresApiKey={requiresApiKey(profile.provider)}
                   providerTakesSamplingParameters={providerTakesSamplingParameters(profile.provider)}
+                  providerAttachmentMimeTypes={providerMimeTypes(profile.provider)}
                   onEdit={onEdit}
                   onDelete={onDelete}
                   deleteConfirming={deleteConfirming}

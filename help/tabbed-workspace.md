@@ -21,6 +21,20 @@ The Tabbed Workspace lets you keep several parts of Quilltap open at once as tab
 - **Open a conversation.** Starting or opening a chat puts it in its own tab. It keeps streaming while you look at other tabs. Your draft text and your scroll position are kept.
 - **Open a character's page.** Click the character's name in a chat's header. The character's page opens in its own tab (each character has one) and your chat stays where it is.
 
+## Tab names and the browser's title
+
+Each tab is named after what it shows, so you can tell open chats apart at a glance:
+
+- A chat tab shows the chat's title. A character's tab shows the character's name. A document tab shows the document's title, and a chat's terminal tab shows **Terminal:** and the chat's title.
+- When you rename a chat or a character, or Quilltap gives a new chat its automatic title, the tab's name changes to match. Renaming a document changes its tab too.
+- A tab opens with a general name, such as **Conversation** or **Character**, and switches to the real name as soon as the chat or character has loaded.
+- Other screens are named like the menu row that opens them, with the feature's name after a dot where it has one: **Chats · The Salon**, **Projects · Prospero**, **Settings · The Foundry**, **Files**. See [The Rail and Its Menus](navigation.md).
+- Long names are cut short on the tab. Point at a tab to see its full name.
+
+Tab names are saved with your layout. After a reload, a chat, character or document tab shows the name it had, and a tab you have not opened since the reload keeps that saved name until you click it, and then it is brought up to date. Other screens, such as Settings or the Inventory, always show their current name.
+
+The browser's own title (shown on the browser tab, in the window list and in your history) follows the tab in front: the tab's name followed by **— Quilltap**, for example "Tea at the Observatory — Quilltap". On the Home tab it is just **Quilltap**. When the workspace is split, the title follows the tab in front in the pane you used last. A chat that keeps running in a hidden tab does not change it.
+
 ## Moving, splitting and closing tabs
 
 - **Reorder tabs** by dragging them along the strip.
@@ -28,22 +42,26 @@ The Tabbed Workspace lets you keep several parts of Quilltap open at once as tab
 - **Split the workspace** by dragging a tab while the workspace is a single pane. A drop area appears, labelled **Release here to split the workspace**. Drop the tab there, and it moves to a new right pane.
 - **Resize the panes** by dragging the divider between them. Double-click the divider to return to an even split.
 - **Rejoin the panes** by moving all the tabs back into one pane.
-- **Close a tab** with the small X on its right. A document tab with unsaved changes saves them first. If the save is refused, the tab stays open with your changes still in it. This applies to the X, the **Delete** key and the keyboard shortcut.
+- **Close a tab** with the small X on its right. A document tab with unsaved changes saves them first. If the save is refused, the tab stays open with your changes still in it. This applies to the X, the **Delete** key (the **delete** key on a Mac) and the keyboard shortcut.
 
 Your arrangement (which tabs are open, which pane they are in, their order and the split position) is remembered. It is saved in your browser for this instance, so a different browser or a different device starts with its own layout.
 
 ## Keyboard shortcuts
 
-Shortcuts use **Ctrl+Alt** on Windows and Linux, and **Cmd+Alt** on a Mac. They do not work while you are typing in a text field, so they never interfere with the message box.
+Shortcuts use **Ctrl+Alt** on Windows and Linux, and **Cmd+Option** on a Mac (Option is the key some Mac keyboards also label Alt). They do not work while you are typing in a text field, so they never interfere with the message box, and they wait while a dialog is open.
+
+The letter, number, bracket and backslash shortcuts go by the key's position, not the character it types. That is why they work on a Mac, where holding Option changes the character a key types, and with keyboard layouts other than US English: press the key in the place where W, 1 to 9, [, ] or \\ sits on a US keyboard.
 
 | Keys | What it does |
 |---|---|
-| Ctrl/Cmd + Alt + Right or Left arrow | Go to the next or previous tab in the pane you last used. It wraps around at the ends. |
-| Ctrl/Cmd + Alt + 1 to 9 | Go to the first through ninth tab in that pane. |
-| Ctrl/Cmd + Alt + W | Close the current tab (with the same save-first safety as the X). |
-| Ctrl/Cmd + Alt + \\ | Split the workspace by moving the current tab to a new right pane, or rejoin the panes if already split. Splitting needs at least two tabs in the pane, so one is left behind. |
+| Ctrl + Alt (Cmd + Option on a Mac) + ] or [ | Go to the next or previous tab in the pane you last used. It wraps around at the ends. |
+| Ctrl + Alt (Cmd + Option) + 1 to 9 | Go to the first through ninth tab in that pane. |
+| Ctrl + Alt (Cmd + Option) + W | Close the current tab (with the same save-first safety as the X). |
+| Ctrl + Alt (Cmd + Option) + \\ | Split the workspace by moving the current tab to a new right pane, or rejoin the panes if already split. Splitting needs at least two tabs in the pane, so one is left behind. |
 
-The tab strip also works from the keyboard. Press **Tab** to focus the strip, which puts the focus on the current tab. Then use **Left** and **Right** arrows to move along the tabs (they wrap around), **Home** and **End** to jump to the first and last tab, and **Delete** to close the focused tab. The X button is for mouse use only. If many tabs fill a strip, it scrolls to keep the current tab visible.
+Earlier versions used the Right and Left arrows instead of ] and [ to step through tabs. The arrows still work in the Quilltap desktop app, but in a web browser Cmd + Option + arrows (Mac) switch the browser's own tabs, and on many Linux desktops Ctrl + Alt + arrows switch workspaces. The full list of shortcuts, including the older ones, is in [Keyboard Shortcuts](keyboard-shortcuts.md). Press **?** outside a text field to see it inside Quilltap.
+
+The tab strip also works from the keyboard. Press **Tab** to focus the strip, which puts the focus on the current tab. Then use **Left** and **Right** arrows to move along the tabs (they wrap around), **Home** and **End** to jump to the first and last tab, and **Delete** or **Backspace** to close the focused tab. On a Mac, the key labelled **delete** closes the tab. The X button is for mouse use only. If many tabs fill a strip, it scrolls to keep the current tab visible.
 
 ## Tabs refresh when you return to them
 
@@ -58,7 +76,7 @@ A chat can have companion tabs that are linked to it:
 - **The terminal** (see [Ariel](ariel.md)). A live command line for the chat.
 - **Documents** (Document Mode). A full editor for a working document. You can have several documents open at once, each in its own tab. The **Open Document** button in the chat's message toolbar is always available, so you can open another whenever you need to. Each document keeps its own place and unsaved changes, and saves independently. Closing a document's tab closes only that document.
 
-Drag a companion tab to the other pane to put it beside its chat. Closing the chat's tab also closes its companions. When you reopen a chat, every document you had open returns to its own tab, except any whose file has since been deleted.
+Drag a companion tab to the other pane to put it beside its chat. Closing the chat's tab also closes its companions. When you close a companion tab that is in front, its chat comes to the front if it is in the same pane; otherwise the tab next to it does. When you reopen a chat, every document you had open returns to its own tab, except any whose file has since been deleted.
 
 When a character uses `doc_focus` to point out a passage, it knows which of your open documents to use. If it names a line number, that is the line in the file as written, counted from 1 and including any frontmatter (the block of settings at the top of a Markdown file). The pane goes to the same place whether the document is open as formatted Markdown, or as JSON or CSS in the code editor. If the character names both a passage and a line number, the passage wins and the line number is only a fallback.
 
@@ -66,7 +84,7 @@ When a character uses `doc_focus` to point out a passage, it knows which of your
 
 You can edit a document with no chat attached.
 
-1. Open **Library** and choose **Open Document…**. The same **Open Document** dialog as in the chat toolbar appears. With no chat to limit it, it searches everywhere: every character vault, every document store, Quilltap General, and your recent documents from all chats.
+1. Open **Library** and choose **Open Document…**. The same **Open Document** dialog as in the chat toolbar appears. With no chat to limit it, it searches everywhere: every character vault (the document store Quilltap keeps for each character), every document store, Quilltap General, and your recent documents from all chats.
 2. Choose a document, or start a new blank one.
 3. It opens as a standalone document tab.
 
@@ -74,9 +92,44 @@ The editor is the same as in a chat: formatted or source Markdown, autosave, ren
 
 If you pick a file that is already open, its existing tab comes to the front rather than opening a copy. Standalone document tabs are remembered between visits and reopen their files. Each document you open this way is added to the recent documents list used by the dialog.
 
+## One pane at a time on a narrow screen
+
+When the window is narrower than 640 pixels (most phones, or a desktop window made very narrow), there is no room for two panes side by side. If the workspace is split, Quilltap shows one pane at a time: the pane you used last, with its tab strip.
+
+- The end of the tab strip has a button that reads **Other pane** and how many tabs that pane holds, for example **Other pane · 3 tabs**. Press it to show the other pane instead. The browser's title and address follow the pane you switch to.
+- The hidden pane is not closed. Its tabs stay open, and a chat that is replying there keeps replying.
+- Your split is not changed. Widen the window past 640 pixels and both panes come back side by side, as they were.
+- You cannot drag a tab to the other pane while only one pane shows. Widen the window to move tabs between panes.
+
+On a narrow screen the rail is folded into a drawer behind the **Menu** button. See [The Rail and Its Menus](navigation.md).
+
 ## Chat sidebar in a narrow pane
 
 When a chat is squeezed into a narrow pane (under about 640 pixels wide), its sidebar shrinks to a thin strip of avatars. Open it and the sidebar floats over the chat as an overlay. Click anywhere outside it, or press **Escape**, to return it to a strip. Give the pane more room and the sidebar goes back to its normal fixed place.
+
+A narrow pane also gets the chat's narrow layout: each message's portrait and name sit above the message, and the composer's tool buttons move behind one **Tools** button. When the whole window is narrower than 640 pixels, as on a phone, the strip is replaced by a **Participants** button in the toolbar. See [Chats Overview](chats.md) and [Chat Sidebar](chat-participants.md).
+
+## The address bar
+
+The browser's address bar shows a link to the tab in front. It changes as you switch tabs, without reloading anything, so a chat that is replying keeps replying. For example:
+
+- a chat: `/workspace?open=salon&chatId=…`
+- a Settings card: `/workspace?open=settings&section=…`
+- a character's page, open at one section: `/workspace?open=character&characterId=…&section=…`
+- a document opened without a chat: `/workspace?open=document-standalone&scope=…&filePath=…`
+- the Home tab: `/workspace?open=home`
+
+When the workspace is split, the address follows the tab in front in the pane you used last.
+
+The address names the tab and the place it was opened at. Moving around inside the tab does not change it: if you open a character's page at one section and then click another section, or open Settings at one card and then go to another card, the address still names the section or card you opened it at.
+
+What you can do with it:
+
+- **Reload.** Your tabs come back as they were, and the tab the address names is brought to the front.
+- **Copy the address** into a bookmark, another browser window or another browser. Opening it brings up that tab. In another browser, the tab opens beside that browser's own saved tabs.
+- **Back and Forward** do not switch tabs. Switching tabs adds no step to the browser's history. If Back lands on an earlier step inside the workspace, or brings you back to Quilltap from another site, the tab in front stays where it is and the address goes back to naming it.
+
+A new blank document that has not been saved yet has no address of its own, so the address bar shows just `/workspace` while it is in front.
 
 ## Old links and bookmarks
 
@@ -94,15 +147,21 @@ The workspace follows your theme. Tabs, dividers and drop areas use the active t
 
 **A tab I opened is not visible.** It may be in the other pane. Look at both tab strips. Opening a screen from the rail uses the pane you used last.
 
-**The workspace is all one pane and I want two.** Drag a tab to start a split, or press Ctrl/Cmd + Alt + \\ with at least two tabs open.
+**The workspace is all one pane and I want two.** Drag a tab to start a split, or press Ctrl + Alt + \\ (Cmd + Option + \\ on a Mac) with at least two tabs open.
 
 **The other pane is empty.** Drag a tab across, or open something from the rail. Moving all tabs out of a pane rejoins the panes.
+
+**On a phone I only see one pane.** The window is narrower than 640 pixels, so only one pane of a split shows. Press **Other pane** at the end of the tab strip to switch, or widen the window to see both.
 
 **My tabs are different on another computer or browser.** The layout is stored per browser, not in your instance.
 
 **A tab will not close.** It is a document with changes that could not be saved. Fix the problem (such as a file you no longer have access to) and close it again. Your text stays in the tab until it is saved.
 
-**A keyboard shortcut does nothing.** Shortcuts are turned off while the cursor is in a text field. Click outside the field first. Also check that you are holding Ctrl or Cmd together with Alt.
+**A keyboard shortcut does nothing.** Shortcuts are turned off while the cursor is in a text field or a dialog is open. Click outside the field first. Also check that you are holding Ctrl and Alt together (Cmd and Option on a Mac). To step through tabs, use ] and [, not the arrow keys, in a web browser. See [Keyboard Shortcuts](keyboard-shortcuts.md).
+
+**Every chat tab says "Conversation".** The tab takes the chat's title when the chat loads. A tab restored after a reload keeps its saved name until you click it. If a chat has no title yet, its tab stays **Conversation** until Quilltap or you give it one.
+
+**The browser's title or address names the wrong page.** Both follow the tab in front of the pane you used last. Click in the other pane to make it the one in front.
 
 **A chat tab seems stuck behind another.** Each tab stays running while hidden. Switch back to it to see its latest state. Chat tabs update continuously.
 
@@ -118,3 +177,4 @@ Characters with help tools enabled can navigate directly to this page:
 - [Ariel](ariel.md) — Terminals in a chat, including Terminal Mode
 - [Brahma Console](brahma-console.md) — The Console as a tab or a floating window
 - [Chats](chats.md) — How a chat keeps itself current in a background tab
+- [Keyboard Shortcuts](keyboard-shortcuts.md) — Every shortcut in one list

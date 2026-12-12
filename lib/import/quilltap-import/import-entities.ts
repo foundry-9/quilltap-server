@@ -10,7 +10,7 @@
 import { takeBundleCursors, restoreBundleCursors } from '@/lib/memory/extraction/cursor-bundle';
 import { randomUUID } from 'crypto';
 import { logger } from '@/lib/logger';
-import { getUserRepositories, getRepositories } from '@/lib/repositories/factory';
+import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import type {
   Tag,
   ChatMetadata,
@@ -20,29 +20,31 @@ import type {
   Project,
   Group,
 } from '@/lib/schemas/types';
+import { isRetiredChatEventType } from '@/lib/schemas/types';
 import { stripScenarioSeededSummary } from '@/lib/chat/scenario-seeded-summary';
-import { withConciergeModeFromLegacy } from '@/lib/services/dangerous-content/chat-override';
+import { withConciergeModeFromLegacy } from '@/lib/concierge/chat-override';
 import { type ImportOptions, type IdMappingState, type ImportCounts, countsFrom, noteWritten } from './types';
 import { insertUnderPolicy, OutcomeTally } from '@/lib/backup/insert-policy';
 import { remintChatMessageIds, remapImportedMessageId, type RemintedChatMessages } from './message-id-remap';
 import { importResolver } from './reconcile';
 import { remapEntity, type IdTarget } from '@/lib/backup/id-fields';
+import { withoutLegacyOwner } from '@/lib/database/legacy-owner-columns';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const CHARACTER_TARGETS = { side: 'import' as const, targets: new Set<IdTarget>(['character']) };
 
 const moduleLogger = logger.child({ module: 'import:quilltap-import-service' });
 
 export async function importTags(
-  userId: string,
   tags: Tag[],
   options: ImportOptions,
   idMaps: IdMappingState,
-  repos: ReturnType<typeof getUserRepositories>,
+  repos: RepositoryContainer,
   warnings: string[]
 ): Promise<ImportCounts> {
   const tally = new OutcomeTally();
   for (const tag of tags) {
-    const { id: _, userId: __, createdAt, updatedAt, ...tagData } = tag;
+    const { id: _, createdAt, updatedAt, ...tagData } = withoutLegacyOwner(tag);
     noteWritten(idMaps, tally.add(await insertUnderPolicy<Tag>({
       kind: 'tag',
       label: tag.name,
@@ -106,7 +108,6 @@ function migrateLegacyTemplateFields(template: RoleplayTemplate): void {
 }
 
 export async function importRoleplayTemplates(
-  userId: string,
   templates: RoleplayTemplate[],
   options: ImportOptions,
   idMaps: IdMappingState,
@@ -116,7 +117,7 @@ export async function importRoleplayTemplates(
   const tally = new OutcomeTally();
   for (const template of templates) {
     migrateLegacyTemplateFields(template);
-    const { id: _, createdAt, updatedAt, isBuiltIn: _builtIn, ...templateData } = template;
+    const { id: _, createdAt, updatedAt, isBuiltIn: _builtIn, ...templateData } = withoutLegacyOwner(template);
     noteWritten(idMaps, tally.add(await insertUnderPolicy<RoleplayTemplate>({
       kind: 'roleplay template',
       label: template.name,
@@ -127,14 +128,13 @@ export async function importRoleplayTemplates(
       create: ({ id, duplicate }) => globalRepos.roleplayTemplates.create(
         {
           ...templateData,
-          userId,
           // A bundle never brings a built-in; those come from code.
           isBuiltIn: false,
           ...(duplicate ? { name: `${templateData.name} (imported)` } : {}),
         },
         id ? { id } : undefined
       ),
-      update: (existing) => globalRepos.roleplayTemplates.update(existing.id, { ...templateData, userId }),
+      update: (existing) => globalRepos.roleplayTemplates.update(existing.id, templateData),
       // Built-ins are read-only and come from code, never from a bundle.
       refuseOverwrite: (existing) => (existing.isBuiltIn ? 'it is a built-in template' : null),
       idMap: idMaps.roleplayTemplates,
@@ -145,11 +145,10 @@ export async function importRoleplayTemplates(
 }
 
 export async function importProjects(
-  userId: string,
   projects: Project[],
   options: ImportOptions,
   idMaps: IdMappingState,
-  repos: ReturnType<typeof getUserRepositories>,
+  repos: RepositoryContainer,
   warnings: string[]
 ): Promise<ImportCounts> {
   const tally = new OutcomeTally();
@@ -179,11 +178,10 @@ export async function importProjects(
 }
 
 export async function importGroups(
-  userId: string,
   groups: Group[],
   options: ImportOptions,
   idMaps: IdMappingState,
-  repos: ReturnType<typeof getUserRepositories>,
+  repos: RepositoryContainer,
   warnings: string[]
 ): Promise<ImportCounts> {
   const tally = new OutcomeTally();
@@ -232,14 +230,25 @@ async function addImportedMessages(
   chat: ChatMetadata & { messages: MessageEvent[] },
   reminted: RemintedChatMessages | null,
   idMaps: IdMappingState,
-  repos: ReturnType<typeof getUserRepositories>,
+  repos: RepositoryContainer,
   warnings: string[]
 ): Promise<number> {
   // Character ids inside message payloads (a Carina answerer, a Host
   // introduction, a custom announcer) follow their characters through the
   // id-field table; one the bundle did not carry keeps its id.
   const resolveCharacters = importResolver(idMaps);
-  const toInsert = (reminted ? reminted.messages : chat.messages).map(
+  // A bundle from a version that still wrote `context-summary` rows may carry
+  // them; they are skipped, not failed. `remintChatMessageIds` skips the same
+  // rows, so its messages line up index for index with `sourceMessages`.
+  const sourceMessages = chat.messages.filter((message) => !isRetiredChatEventType(message.type));
+  const retiredSkipped = chat.messages.length - sourceMessages.length;
+  if (retiredSkipped > 0) {
+    moduleLogger.debug('Skipping retired chat event rows in the bundle', {
+      sourceChatId: chat.id,
+      skipped: retiredSkipped,
+    });
+  }
+  const toInsert = (reminted ? reminted.messages : sourceMessages).map(
     (message) => remapEntity('message', message, resolveCharacters, CHARACTER_TARGETS).row as MessageEvent
   );
   const landed = reminted ? new Map<string, string>() : null;
@@ -257,18 +266,18 @@ async function addImportedMessages(
     try {
       await repos.chats.addMessage(newChatId, message);
       added++;
-      const sourceId = chat.messages[index]?.id;
+      const sourceId = sourceMessages[index]?.id;
       if (landed && sourceId && !landed.has(sourceId)) landed.set(sourceId, message.id);
     } catch (msgError) {
       warnings.push(
         `Failed to import message in chat "${chat.title}": ${
-          msgError instanceof Error ? msgError.message : String(msgError)
+          getErrorMessage(msgError)
         }`
       );
       moduleLogger.warn('Failed to import chat message', {
         newChatId,
         messageId: message.id,
-        error: msgError instanceof Error ? msgError.message : String(msgError),
+        error: getErrorMessage(msgError),
       });
     }
   }
@@ -276,18 +285,17 @@ async function addImportedMessages(
 }
 
 export async function importChats(
-  userId: string,
   chats: (ChatMetadata & { messages: MessageEvent[] })[],
   options: ImportOptions,
   idMaps: IdMappingState,
-  repos: ReturnType<typeof getUserRepositories>,
+  repos: RepositoryContainer,
   warnings: string[]
 ): Promise<ImportCounts> {
   const tally = new OutcomeTally();
   let messages = 0;
 
   for (const chat of chats) {
-    const { id: _, userId: __, messages: _msgs, createdAt, updatedAt, ...chatData } = chat;
+    const { id: _, messages: _msgs, createdAt, updatedAt, ...chatData } = withoutLegacyOwner(chat);
 
     const outcome = await insertUnderPolicy<ChatMetadata>({
       kind: 'chat',
@@ -358,11 +366,10 @@ export async function importChats(
  * embedding by design (see below).
  */
 export async function importMemories(
-  userId: string,
   memories: Memory[],
   options: ImportOptions,
   idMaps: IdMappingState,
-  repos: ReturnType<typeof getUserRepositories>,
+  repos: RepositoryContainer,
   warnings: string[]
 ): Promise<ImportCounts & { createdIds: Array<{ id: string; characterId: string }> }> {
   let imported = 0;
@@ -488,12 +495,12 @@ export async function importMemories(
     } catch (error) {
       warnings.push(
         `Failed to import memory: ${
-          error instanceof Error ? error.message : String(error)
+          getErrorMessage(error)
         }`
       );
       moduleLogger.warn('Failed to import memory', {
         memoryId: memory.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       skipped++;
     }

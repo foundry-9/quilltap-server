@@ -24,7 +24,9 @@ What this means for you:
 
 ## The key file and the key
 
-The encryption key (called the "pepper" on the setup screen) is a 44-character string. Quilltap generates it the first time you run it and shows it to you exactly once, on the **Setup Complete** screen, with a **Copy** button. Write it down and keep it somewhere that is not this computer.
+The encryption key, which the setup screen calls your recovery key, is a 44-character string. Quilltap generates it the first time you run it and shows it to you exactly once, on the **Save your recovery key** screen (**Step 1 of 3** of first-run setup). The screen has a **Copy** button and a **Download as file** button, which saves the key in a text file named `quilltap-recovery-key.txt`, built in your browser. **Continue to Quilltap** stays greyed out until you tick **I've saved it**. Write the key down or keep the file somewhere that is not this computer, such as a password manager.
+
+Treat the key and the downloaded file like a password. Anyone who has the key and a copy of your data can open the databases.
 
 The key is also stored on disk in a file named `quilltap.dbkey`, in the `data/` folder of your data directory. For example, on macOS it is `~/Library/Application Support/Quilltap/data/quilltap.dbkey`. Things to know:
 
@@ -32,6 +34,10 @@ The key is also stored on disk in a file named `quilltap.dbkey`, in the `data/` 
 - If you move or copy your data to another computer, copy `quilltap.dbkey` with it. Without the key file (or the key itself), the databases cannot be opened.
 - The file sits in `data/`, next to the databases, not in the folder above. A copy command aimed one level too high can appear to succeed while copying nothing useful.
 - If you find a `quilltap-llm-logs.dbkey` next to it, that is a leftover from an older version. Nothing reads it, and it is safe to delete.
+- Quilltap replaces the key file whole whenever it writes it, so a crash or a full disk during the write leaves the old file as it was. A hidden file named like `.quilltap.dbkey.<long id>.qtwrite` next to it is left over from a write that was cut off. Nothing reads it, and it is safe to delete.
+- After a write, the key file can be read and written only by its owner (permissions 0600 on macOS and Linux), and it keeps the owner it had. A key file you have made read-only is not changed: the write fails, as it always has.
+- Where the key file cannot be replaced (for example a key file mounted into a Docker container on its own, or a `data/` folder Quilltap cannot write to), Quilltap writes it in place as before, keeps its permissions, and logs a warning that the write was not protected against a crash. The command-line tool prints the same warning.
+- If `quilltap.dbkey` is a symbolic link, Quilltap writes to the file it points to and leaves the link in place. Hard links, extended attributes and access-control lists on the key file are not kept when it is replaced.
 - Backups made with Backup & Restore do not include the key file. See the Backup & Restore page.
 - If you start Quilltap with the `ENCRYPTION_MASTER_PEPPER` environment variable set to the key (common with Docker), Quilltap checks it against the key file and uses it. A value that does not match the key file stops startup.
 
@@ -48,13 +54,13 @@ You can choose a passphrase during first-run setup (optional; 8 characters or mo
    - **Confirm New Passphrase**: type the new one again. The button stays disabled until the two match.
 3. Click **Change Passphrase**.
 
-Changing the passphrase rewraps the key inside a new `.dbkey` file. It does not re-encrypt the databases, so it is quick. The new passphrase is required the next time Quilltap starts.
+Changing the passphrase rewraps the key inside a new `.dbkey` file. It does not re-encrypt the databases, so it is quick. Anything else the file records, such as the newest Quilltap version that has opened the instance, is kept. The new passphrase is required the next time Quilltap starts.
 
 If you have archived characters (characters packed into encrypted bundles), their bundles are sealed with your passphrase. The card tells you how many there are and rewrites each one to open with the new passphrase. If one cannot be rewritten, the card names it and says it still expects the old passphrase.
 
 ## If you lose the key file or forget the passphrase
 
-If you kept the key from setup, you lose nothing. The `.dbkey` file only holds the key inside a passphrase-protected wrapper, so a new one can be built from the key itself.
+If you kept the recovery key from setup, you lose nothing. The `.dbkey` file only holds the key inside a passphrase-protected wrapper, so a new one can be built from the key itself.
 
 1. Stop Quilltap. The command refuses to run while the server is running.
 2. In a terminal, run the command below (replace `Friday` with your instance name):
@@ -63,10 +69,10 @@ If you kept the key from setup, you lose nothing. The `.dbkey` file only holds t
    npx quilltap instances restore-key Friday
    ```
 
-3. Paste the key at the hidden prompt. You can also set the `ENCRYPTION_MASTER_PEPPER` environment variable first.
+3. Paste the recovery key at the hidden prompt. You can also set the `ENCRYPTION_MASTER_PEPPER` environment variable first.
 4. Enter a new passphrase to protect the rebuilt file, or leave it blank for none.
 
-Before it writes anything, the command tries your key on every encrypted database it finds and lists which ones open. If a database does not open, the command stops. This is deliberate: a key file holding the wrong key is worse than none, because Quilltap would report your healthy database as corrupt. An existing key file is set aside as `quilltap.dbkey.bak-<timestamp>`.
+Before it writes anything, the command tries your key on every encrypted database it finds and lists which ones open. If a database does not open, the command stops. This is deliberate: a key file holding the wrong key is worse than none, because Quilltap would report your healthy database as corrupt. An existing key file is set aside as `quilltap.dbkey.bak-<timestamp>`, even one that is damaged and cannot be read.
 
 One limit: archived-character bundles are tied to the passphrase, not to the key. If you rebuild with a different passphrase than the one in force when a character was archived, that bundle still needs the old one. If you still remember your passphrase, change it from the **Encryption Passphrase** card instead, which rewrites every bundle.
 
@@ -144,6 +150,10 @@ A crash or power loss at the wrong moment can leave the lock file empty or damag
 
 Quilltap records the highest version that has ever opened your database. If an older version later tries to open it, it refuses and shows a page titled "A Most Regrettable Anachronism", naming both versions. The fix is to install the newer version. Normal upgrades need nothing from you.
 
+### When startup stops
+
+When startup stops for good (the version floor above, another copy holding the lock, or an error during startup), Quilltap keeps running so it can show you why, but it answers no requests for your data. The startup screen stays up with the reason. Anything else that asks Quilltap for data, such as a script or the `quilltap` command, gets an immediate "Start-up stopped" answer that names the reason. Fix the cause and restart Quilltap.
+
 ### New instances are filled only when empty
 
 On a brand-new instance, Quilltap adds a starter character or two, a default embedding profile and the built-in roleplay templates. It does this only when it can positively see the database is empty. If it cannot read the database (a lock held elsewhere, or a file a cloud-sync service has not finished downloading), it adds nothing and logs why.
@@ -213,22 +223,28 @@ These commands use the `quilltap` command-line tool. Add `--instance <name>` or 
 
 ### Look inside a database
 
-The `sqlite3` tool cannot open these files, so use Quilltap's own command. It is read-only unless you add `--write`.
+The `sqlite3` tool cannot open these files, so use Quilltap's own command. A statement that only reads runs at once and is safe while Quilltap runs.
 
 ```bash
-npx quilltap db --tables                 # list tables
-npx quilltap db "SELECT COUNT(*) FROM characters;"
-npx quilltap db --repl                   # interactive prompt
-npx quilltap db --llm-logs --tables      # the LLM logs database
+npx quilltap db tables                 # list tables
+npx quilltap db sql "SELECT COUNT(*) FROM characters;"
+npx quilltap db repl                   # interactive prompt
+npx quilltap db tables --database logs      # the LLM logs database
 ```
 
 Messages of 512 bytes or more are stored compressed. When a query returns such a column, the command expands it for you. To search inside the text in a `WHERE`, `substr` or `json_extract`, wrap the column in `qt_text()`:
 
 ```bash
-npx quilltap db "SELECT id FROM chat_messages WHERE qt_text(content) LIKE '%pie%'"
+npx quilltap db sql "SELECT id FROM chat_messages WHERE qt_text(content) LIKE '%pie%'"
 ```
 
-Commands that write need `--write`, and they refuse while Quilltap is running.
+In the LLM logs database, `REGEXP` matches a regular expression (a text-matching pattern, written in JavaScript syntax), as the `log_grep` tool does for [The Log](the-log.md). Use `regexp(pattern, column, 'i')` to ignore case:
+
+```bash
+npx quilltap db sql "SELECT count(*) FROM log_entries WHERE message REGEXP 'lock(pick|smith)'" --database logs
+```
+
+A statement that changes data needs `--write`, and it refuses while Quilltap is running. Without `--write`, the command tries the statement inside a transaction that is undone, tells you how many rows it would change, and changes nothing. In a terminal it then asks `Apply? [y/N]`; in a script it exits with status 2. Add `--dry-run` to see the preview and exit with status 0. With `--read-only` (or the `QUILLTAP_READONLY` environment variable) such a statement is refused.
 
 ### Take a snapshot without stopping Quilltap
 
@@ -246,16 +262,17 @@ npx quilltap db integrity                    # all three
 npx quilltap db integrity mount-points       # one
 ```
 
-The check is read-only and safe while Quilltap runs. Because every page is decrypted to read it, it also catches encryption-level damage. Exit code 0 means clean, 1 means problems were found, and 2 means a database could not be opened.
+The check is read-only and safe while Quilltap runs. Because every page is decrypted to read it, it also catches encryption-level damage. Exit code 0 means clean, 8 means problems were found, and 1 means a database could not be opened.
 
 ### Tidy on demand
 
 ```bash
-npx quilltap db optimize                     # all three
-npx quilltap db optimize main                # one: main, llm-logs or mount-points
+npx quilltap db optimize --dry-run           # what it would rewrite, and the file sizes
+npx quilltap db optimize --write             # all three
+npx quilltap db optimize main --write        # one: main, llm-logs or mount-points
 ```
 
-This does the same work as the daily tidy. It refuses to run while Quilltap has the database open, because `VACUUM` rewrites the whole file. Stop Quilltap first. While it runs, it holds the instance lock, so Quilltap cannot start until it finishes.
+This does the same work as the daily tidy. It rewrites the database files, so it needs `--write`; without it, the command lists the databases and their sizes and changes nothing. It refuses to run while Quilltap has the database open, because `VACUUM` rewrites the whole file. Stop Quilltap first. While it runs, it holds the instance lock, so Quilltap cannot start until it finishes.
 
 ## Restoring from a physical backup
 
@@ -278,24 +295,24 @@ The restored file must be opened with the key your instance uses, because backup
 ## If something goes wrong
 
 **Quilltap says another instance is running, but nothing is.**
-First run `npx quilltap db --lock-status`. It shows who holds the lock, how old the heartbeat is, and what Quilltap makes of it:
+First run `npx quilltap lock status`. It shows who holds the lock, how old the heartbeat is, and what Quilltap makes of it:
 
 - **ACTIVE** with a fresh heartbeat, under a different computer name (a Docker container, or another computer sharing the folder): the lock counts as held until its heartbeat is five minutes old. Wait a few minutes and start again.
 - **ACTIVE** naming a process on this computer that is still running: something is using the instance. Look for another Quilltap window, a desktop app, or a `npm run dev` left running, and stop it.
 - **SUSPECT**: the process number in the lock now belongs to some other program, probably after a crash. Quilltap claims the lock by itself once the heartbeat is five minutes old, so waiting is enough.
 
-`npx quilltap db --lock-override` removes the lock whatever its state. It warns first when the lock still looks held. Use it only when you are certain no copy of Quilltap is using the folder, because two copies writing at once is the collision the lock prevents.
+`npx quilltap lock override --write` removes the lock whatever its state. It warns first when the lock still looks held. Without `--write` it shows the lock and what it would remove, and changes nothing. Use it only when you are certain no copy of Quilltap is using the folder, because two copies writing at once is the collision the lock prevents.
 
-`--lock-clean` and `--lock-override` leave the lock alone, and say so, if another Quilltap process is claiming it at that moment or the lock changes while they work. Run `npx quilltap db --lock-status` and try again.
+`lock clean` and `lock override` leave the lock alone, and say so, if another Quilltap process is claiming it at that moment or the lock changes while they work. Run `npx quilltap lock status` and try again.
 
 **Quilltap says the lock file could not be read.**
 Something is at `data/quilltap.lock` that Quilltap cannot open, most often because of file permissions. The startup screen shows the error Quilltap got when it tried, instead of naming a holder. Make the file readable by your user account and start again. If you are sure no copy of Quilltap is running, you can delete the file.
 
 **Quilltap says the lock file is incomplete and was written moments ago.**
-Another Quilltap process may be creating the lock right now. Start again in a few seconds. If the file is a leftover from a crash, Quilltap claims it on that next start. `npx quilltap db --lock-clean` also removes a damaged lock file once it is more than five seconds old.
+Another Quilltap process may be creating the lock right now. Start again in a few seconds. If the file is a leftover from a crash, Quilltap claims it on that next start. `npx quilltap lock clean` also removes a damaged lock file once it is more than five seconds old.
 
 **I see "A Most Regrettable Anachronism".**
-You are running an older Quilltap than the one that last opened this data. Install the newer version. If you are certain you need to go back and you have a backup, stop Quilltap, run the `npx quilltap db --write "UPDATE instance_settings …"` command the page shows, and start again.
+You are running an older Quilltap than the one that last opened this data. Install the newer version. If you are certain you need to go back and you have a backup, stop Quilltap, run the `npx quilltap db sql "UPDATE instance_settings …" --write` command the page shows, and start again.
 
 **The unlock screen says to wait.**
 You entered the wrong passphrase several times. Wait for the time shown and try again.

@@ -18,7 +18,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { z } from 'zod';
+import { retryImageSchema } from '@/lib/api/contract/schemas/chats';
 import { logger } from '@/lib/logger';
 import { badRequest, conflict, errorResponse, notFound, successResponse } from '@/lib/api/responses';
 import { executeImageGenerationTool } from '@/lib/tools/handlers/image-generation-handler';
@@ -35,11 +35,7 @@ import type { RouteAttempt } from '@/lib/schemas/chat.types';
 import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types';
 import type { RequestContext } from '@/lib/api/middleware';
 import { handleRegenerateBackground } from './story-background';
-
-const retryImageSchema = z.union([
-  z.object({ toolMessageId: z.string().min(1) }),
-  z.object({ kind: z.literal('background'), refusalMessageId: z.string().min(1).optional() }),
-]);
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 interface StoredToolContent {
   toolName?: string;
@@ -74,11 +70,11 @@ export async function handleRetryImageUncensored(
   if (!parsed.success) {
     return badRequest('Expected { toolMessageId } or { kind: "background" }');
   }
-  const chatSettings = await repos.chatSettings.findByUserId(user.id);
+  const chatSettings = await getInstanceSettings();
 
   // --- The Lantern's backdrop -------------------------------------------------
   if ('kind' in parsed.data) {
-    const imageProfileId = await resolveImageProfileForChat(user.id, chat, chatSettings, repos);
+    const imageProfileId = await resolveImageProfileForChat(chat, chatSettings, repos);
     let refusalTrail: RouteAttempt[] | null = null;
     if (parsed.data.refusalMessageId) {
       const { refusalMessageId } = parsed.data;
@@ -170,12 +166,11 @@ export async function handleRetryImageUncensored(
     logger.warn('[DangerousContent] Uncensored picture retry did not produce an image', {
       chatId,
       toolMessageId,
+      code: result.code,
       error: result.error,
       message: result.message,
     });
-    return errorResponse(result.message || 'The uncensored desk could not produce the picture', 502, {
-      code: result.error,
-    });
+    return errorResponse(result.message || 'The uncensored desk could not produce the picture', 502, { code: result.code });
   }
 
   // The original's refusals, then whatever the understudy's own call sheet
@@ -217,7 +212,6 @@ export async function handleRetryImageUncensored(
   const { firstToolMessageId } = await saveToolMessages(
     repos,
     chatId,
-    user.id,
     [retryToolMessage],
     generatedImages,
     participant?.characterId ?? undefined,

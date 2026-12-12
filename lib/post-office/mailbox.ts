@@ -35,6 +35,8 @@ import {
   updateFrontmatterInContent,
 } from '@/lib/doc-edit/markdown-parser';
 import { formatDateTime } from '@/lib/format-time';
+import { slugify } from '@/lib/utils/slug';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('PostOffice:Mailbox');
 
@@ -137,17 +139,12 @@ export function resolveMailPath(ref: string): string | null {
 }
 
 /**
- * Slugify a sender's name for the filename: lowercase, runs of
+ * Slugify a sender's name for the filename: accents folded, lowercase, runs of
  * non-alphanumerics collapse to a single hyphen, no leading/trailing hyphen.
- * Mirrors `slugifyWardrobeTitle` in mount-index/character-vault.
+ * Made once per new letter; a delivered letter keeps its file name.
  */
 export function slugifySenderName(name: string): string {
-  const slug = name
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/(^-|-$)/g, '');
-  return slug || 'someone';
+  return slugify(name, { fallback: 'someone' });
 }
 
 /** Compose the on-disk letter content: frontmatter + a blank line + body. */
@@ -354,7 +351,7 @@ export async function markMailAlertsDelivered(
         chatId: context.chatId,
         vaultId: owed.vaultId,
         path,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
     }
   }

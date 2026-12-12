@@ -8,6 +8,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { handlePutDefault, handleSetState } from '../actions';
 import type { RequestContext } from '@/lib/api/middleware';
+import { API } from '@/lib/api/contract';
 
 /**
  * PUT handler for individual group
@@ -22,6 +23,7 @@ export async function handlePut(
 ): Promise<NextResponse> {
   return dispatchAction(
     req,
+    API['/api/v1/groups/[id]'].PUT,
     { 'set-state': () => handleSetState(req, groupId, ctx) },
     () => handlePutDefault(req, groupId, ctx)
   );

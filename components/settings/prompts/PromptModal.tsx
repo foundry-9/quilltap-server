@@ -12,6 +12,8 @@ interface PromptModalProps {
   editingTemplate: PromptTemplate | null
   formData: TemplateFormData
   isSaving: boolean
+  /** The form differs from what it opened with: a stray click must not lose it (#516). */
+  dirty: boolean
   /** A refused save, shown inside the dialog where it can be seen (#252). */
   error?: string | null
   onClose: () => void
@@ -27,6 +29,7 @@ export function PromptModal({
   editingTemplate,
   formData,
   isSaving,
+  dirty,
   error,
   onClose,
   onSave,
@@ -47,6 +50,7 @@ export function PromptModal({
       onClose={onClose}
       title={editingTemplate ? 'Edit Prompt' : 'Create Prompt'}
       maxWidth="4xl"
+      dirty={dirty}
       footer={
         <FormActions
           onCancel={onClose}

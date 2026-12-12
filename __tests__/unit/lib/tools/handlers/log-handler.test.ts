@@ -141,7 +141,7 @@ describe('log tool handlers', () => {
         CONTEXT
       );
 
-      expect(resolveCharacterByNameOrId).toHaveBeenCalledWith('user-1', 'bob');
+      expect(resolveCharacterByNameOrId).toHaveBeenCalledWith('bob');
       expect(logEntries.findEntries).toHaveBeenCalledWith({
         chatId: 'chat-here',
         characterId: 'char-bob',

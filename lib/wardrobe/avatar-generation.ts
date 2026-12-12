@@ -13,6 +13,7 @@ import { enqueueCharacterAvatarGeneration } from '@/lib/background-jobs/queue-se
 import { resolveAvatarImageProfile } from '@/lib/image-gen/profile-resolution';
 import type { EquippedSlots } from '@/lib/schemas/wardrobe.types';
 import type { getRepositories } from '@/lib/repositories/factory';
+import { getErrorMessage } from '@/lib/error-utils';
 
 interface AvatarGenerationParams {
   userId: string;
@@ -61,7 +62,6 @@ export async function triggerAvatarGeneration(
   params: AvatarGenerationParams
 ): Promise<AvatarGenerationResult> {
   const {
-    userId,
     chatId,
     characterId,
     callerContext,
@@ -78,7 +78,7 @@ export async function triggerAvatarGeneration(
     }
 
     // Override → chat-level → the user's default, each checked for an API key.
-    const profile = await resolveAvatarImageProfile(userId, repos, {
+    const profile = await resolveAvatarImageProfile(repos, {
       override: imageProfileIdOverride,
       chat,
     });
@@ -100,7 +100,7 @@ export async function triggerAvatarGeneration(
       };
     }
 
-    await enqueueCharacterAvatarGeneration(userId, {
+    await enqueueCharacterAvatarGeneration({
       chatId,
       characterId,
       imageProfileId,
@@ -115,12 +115,12 @@ export async function triggerAvatarGeneration(
       context: callerContext,
       chatId,
       characterId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return {
       queued: false,
       reason: 'error',
-      message: error instanceof Error ? error.message : 'Failed to queue avatar generation.',
+      message: getErrorMessage(error, 'Failed to queue avatar generation.'),
     };
   }
 }
@@ -156,7 +156,7 @@ export async function triggerAvatarGenerationIfEnabled(
       context: params.callerContext,
       chatId: params.chatId,
       characterId: params.characterId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 }

@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useState } from 'react'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /**
  * "Click → copied!" state machine. Calls `navigator.clipboard.writeText` and
@@ -40,7 +41,7 @@ export function useCopyToClipboard(revertAfterMs: number = 2000): {
         document.body.removeChild(textarea)
         return ok ? succeed() : false
       } catch (err) {
-        console.error('Failed to copy to clipboard', { error: err instanceof Error ? err.message : String(err) })
+        console.error('Failed to copy to clipboard', { error: getErrorMessage(err) })
         return false
       }
     }

@@ -1,12 +1,12 @@
 # Release checklist: Published Packages & Consistent Installs
 
-A step brief for [/release-checklist](../commands/release-checklist.md). The coordinator's rules on scope, testing and commits apply. Runs in the coordinator's own session, not a subagent: it may have to stop and wait for the human to publish.
+A step brief for [/release-checklist](../commands/release-checklist.md). The coordinator's rules on scope, testing and commits apply. Runs in the coordinator's own session.
 
-**Goal:** If any `packages/` changed, make sure they're published to npmjs and correctly installed everywhere they're consumed — other packages, plugins, and the root `package.json`.
+**Goal:** If any `packages/` changed, make sure its version was bumped so the release publishes it.
 
-> **Hard stop (CLAUDE.md):** For `packages/` changes, bump the version, then **stop and ask the human to `npm publish`** — never hand-copy package contents into place. **Exception:** `packages/quilltap` (the CLI) still gets its version bumped but publishes automatically at release, so no manual publish request.
+> **Hard stop (CLAUDE.md):** For `packages/` changes, bump the version; both packages publish at release (`release.yml`), so **never `npm publish` by hand**. `packages/plugin-sdk` is bumped by semver; `packages/quilltap` (the CLI) is synced by `scripts/update_version.sh`.
 >
-> **A package has changed only if what it publishes has changed** — its built `dist/`, or the `package.json` fields a consumer acts on. A dev-dependency, `scripts` or lockfile update is not a package change: no bump, no publish. [What counts](../../docs/developer/rules/workflow.md#packages-changes).
+> **A package has changed only if what it publishes has changed** — its built `dist/`, or the `package.json` fields a consumer acts on. A dev-dependency, `scripts` or lockfile update is not a package change: no bump. [What counts](../../docs/developer/rules/workflow.md#packages-changes).
 
 ## Steps
 
@@ -16,22 +16,13 @@ A step brief for [/release-checklist](../commands/release-checklist.md). The coo
    git diff --name-only "${LAST_TAG}"..HEAD -- 'packages/**' ':(exclude)packages/*/package-lock.json' | sed -E 's#(packages/[^/]+)/.*#\1#' | sort -u
    ```
    A package listed only for its `package.json` has changed only if that diff reaches beyond `devDependencies` and `scripts` — read it (`git diff "${LAST_TAG}"..HEAD -- packages/<name>/package.json`). If it does not, drop the package from the list.
-2. For each changed package (except `packages/quilltap`):
-   - Confirm its `version` in `package.json` was bumped.
-   - Check whether that version is on npm:
-     ```bash
-     npm view <package-name> version
-     ```
-   - If not published, **ask the human to `npm publish`** it. Do not work around a publish failure — fix the npm problem.
-3. Once published, verify every consumer references the new version. Find dependents:
-   ```bash
-   grep -rn "\"<package-name>\"" --include='package.json' . | grep -v node_modules
-   ```
-   - **Root and plugins:** update the version range and run `npm install`, so the new version is what is installed and, for a plugin, bundled.
-   - **Another package** (plugin-utils depends on plugin-types): leave a caret range that already admits the new version alone, and run plain `npm update <package-name>` there so its lockfile picks it up. Raising the floor would change that package's `dependencies` and force a publish of it for nothing. Raise it only when that package's source needs the newer version, or for a new major.
-4. For `packages/quilltap`: confirm the version bump only; it auto-publishes at release.
-5. Run `npx tsc`. The **verify** step, which runs after this one, runs the full suite against the updated dependencies.
+2. For `packages/plugin-sdk`, if it changed:
+   - Confirm its `version` in `package.json` was bumped by semver, a new major only with a new `CONTRACT_VERSION` (`sdk-version-major.test.ts`).
+   - Check what npm has (`npm view @quilltap/plugin-sdk version`): the release's `publish-plugin-sdk` job publishes the version when it is not there yet. A version already on npm with different contents is a finding: bump again.
+   - Confirm the host's lent copy is current (`node scripts/build-plugin-sdk-host-copy.mjs --check`).
+3. For `packages/quilltap`: confirm the version bump only; it publishes at release.
+4. Run `npx tsc`. The **verify** step, which runs after this one, runs the full suite against the updated dependencies.
 
 ## Report
 
-List changed packages, their new versions, published-status, and the consumers you updated. Flag anything awaiting a human `npm publish`.
+List changed packages, their new versions and whether npm already has them.

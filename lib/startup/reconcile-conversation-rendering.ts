@@ -56,6 +56,7 @@ import { enqueueConversationRender } from '@/lib/background-jobs/queue-service';
 import { EMBEDDING_MAX_CHARS } from '@/lib/embedding/embedding-service';
 import { CHUNK_CHAR_BUDGET } from '@/lib/scriptorium/markdown-renderer';
 import { getRepositories } from '@/lib/repositories/factory';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('Startup:ConversationRenderReconcile');
 
@@ -176,7 +177,7 @@ export async function reconcileConversationRendering(): Promise<ConversationRend
     defaultProfileId = profiles.find(p => p.isDefault)?.id ?? '';
   } catch (err) {
     logger.warn('Failed to resolve default embedding profile; FAILED-status exclusion disabled', {
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
   }
 
@@ -192,7 +193,7 @@ export async function reconcileConversationRendering(): Promise<ConversationRend
       ) as IncompleteChatRow[];
   } catch (err) {
     logger.warn('Failed to scan for incomplete conversations; skipping reconciliation', {
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
     return result;
   }
@@ -208,7 +209,7 @@ export async function reconcileConversationRendering(): Promise<ConversationRend
 
   for (const row of rows) {
     try {
-      const { isNew } = await enqueueConversationRender(row.userId, { chatId: row.chatId }, { lane: 'backfill' });
+      const { isNew } = await enqueueConversationRender({ chatId: row.chatId }, { lane: 'backfill' });
       if (isNew) {
         result.enqueued++;
       } else {
@@ -218,7 +219,7 @@ export async function reconcileConversationRendering(): Promise<ConversationRend
       result.failed++;
       logger.warn('Failed to enqueue conversation render during reconciliation', {
         chatId: row.chatId,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
     }
 

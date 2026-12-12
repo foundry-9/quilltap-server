@@ -1,7 +1,7 @@
 'use client'
 
-import { readErrorMessage } from '@/lib/fetch-helpers'
 import { useCallback, useMemo } from 'react'
+import { errorSentence } from '@/lib/api/contract/errors'
 import { getErrorMessage } from '@/lib/error-utils'
 import { useDialogStateWithFileInput } from '@/hooks/useDialogState'
 import { useWizardState } from '@/hooks/useWizardState'
@@ -137,7 +137,7 @@ export function useImportKeys({
       const data: PreviewResponse = await response.json()
 
       if (!data.valid) {
-        throw new Error(readErrorMessage(data) || 'Invalid passphrase or corrupted file')
+        throw new Error(errorSentence(data) || 'Invalid passphrase or corrupted file')
       }
 
 
@@ -184,7 +184,7 @@ export function useImportKeys({
 
       if (!response.ok) {
         const data = await response.json()
-        throw new Error(readErrorMessage(data) || 'Failed to import API keys')
+        throw new Error(errorSentence(data) || 'Failed to import API keys')
       }
 
       const result: ImportResult = await response.json()

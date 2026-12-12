@@ -58,7 +58,7 @@ describe.each(['other-fold', 'episode-fold'] as const)('enqueueFoldCatchups(%s)'
     find.mockResolvedValue({ candidates: [cand(1), cand(2)], deferred: 0 })
     expect(await enqueueFoldCatchups(pass)).toEqual({ enqueued: 2, deferred: 0 })
     expect(enqueue).toHaveBeenCalledTimes(2)
-    expect(enqueue).toHaveBeenNthCalledWith(1, 'u1', {
+    expect(enqueue).toHaveBeenNthCalledWith(1, {
       chatId: 'chat1',
       turnOpenerMessageId: null,
       extractionAnchorMessageId: 'm1',
@@ -108,7 +108,7 @@ describe('enqueueFoldCatchups — one chain per chat and pass (bug 232)', () => 
     find.mockResolvedValue({ candidates: [cand(1, 'u1')], deferred: 0 })
     const findAbsorbers = jobsInFlight([])
     await enqueueFoldCatchups('episode-fold')
-    expect(findAbsorbers).toHaveBeenCalledWith('MEMORY_EXTRACTION', ['PENDING', 'PROCESSING'], { userId: 'u1' })
+    expect(findAbsorbers).toHaveBeenCalledWith('MEMORY_EXTRACTION', ['PENDING', 'PROCESSING'])
   })
 
   it('skips a chat whose chain of the same pass is still queued or running', async () => {
@@ -132,7 +132,7 @@ describe('enqueueFoldCatchups — one chain per chat and pass (bug 232)', () => 
 
     expect(await enqueueFoldCatchups('episode-fold')).toEqual({ enqueued: 1, deferred: 0 })
     expect(enqueue).toHaveBeenCalledTimes(1)
-    expect(enqueue).toHaveBeenCalledWith('u1', {
+    expect(enqueue).toHaveBeenCalledWith({
       chatId: 'chat3',
       turnOpenerMessageId: null,
       extractionAnchorMessageId: 'm3',

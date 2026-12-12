@@ -12,6 +12,10 @@
  */
 
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}))
 jest.mock('@/lib/llm/plugin-factory', () => ({ createImageProvider: jest.fn() }))
 jest.mock('@/lib/plugins/provider-registry', () => ({ getImageProviderConstraints: jest.fn(() => null) }))
 jest.mock('@/lib/background-jobs/activity-registry', () => ({
@@ -47,7 +51,7 @@ jest.mock('@/lib/memory/cheap-llm-tasks', () => ({ craftImagePrompt: jest.fn() }
 jest.mock('@/lib/file-storage/lantern-store-bridge', () => ({
   getLanternBackgroundsStore: jest.fn(async () => ({ mountPointId: 'lantern' })),
   writeLanternBackgroundToMountStore: jest.fn(async () => ({
-    storageKey: 'mount-blob:lantern:b1', storedMimeType: 'image/webp', sizeBytes: 4,
+    storageKey: 'mount-blob:lantern:b1', storedMimeType: 'image/webp', sizeBytes: 4, linkId: 'link-b1',
   })),
 }))
 jest.mock('@/lib/files/webp-conversion', () => ({
@@ -66,6 +70,7 @@ jest.mock('@/lib/services/concierge-notifications/writer', () => ({
 
 import { executeImageGenerationTool } from '@/lib/tools/handlers/image-generation-handler'
 import { getRepositories } from '@/lib/repositories/factory'
+import { getInstanceSettings } from '@/lib/instance-settings'
 import { createImageProvider } from '@/lib/llm/plugin-factory'
 import { postConciergeRefusalAnnouncement } from '@/lib/services/concierge-notifications/writer'
 import { postLanternImageNotification } from '@/lib/services/lantern-notifications/writer'
@@ -88,29 +93,27 @@ function wire(
   conciergeMode: 'moderated' | 'unmoderated' | null = null,
 ) {
   const files = { create: jest.fn(async (entry: Record<string, unknown>, opts: { id: string }) => ({ ...entry, id: opts.id })) }
+  jest.mocked(getInstanceSettings).mockResolvedValue({
+    conciergeSettings: {
+      enabled: duty === 'on-duty',
+      uncensoredImageProfileId: null, // "Auto-detect": no explicit pick
+      autoSwitchAfterRefusals: 2,
+      newChatsStartAs: 'moderated',
+      display: { mode: 'SHOW', showWarningBadges: true },
+      preScreen: {
+        enabled: true, threshold: 0.7, scanTextChat: true, scanImagePrompts: true,
+        scanImageGeneration: false, summaryClassification: false,
+      },
+    },
+  } as never)
   ;(getRepositories as jest.Mock).mockReturnValue({
     imageProfiles: {
       findById: jest.fn(async (id: string) => [HOUSE, KESTREL].find(p => p.id === id) ?? null),
       findAll: jest.fn(async () => [HOUSE, KESTREL]),
     },
     connections: {
-      findApiKeyByIdAndUserId: jest.fn(async (id: string) => ({ id, key_value: `sk-${id}` })),
-      findByUserId: jest.fn(async () => []),
-    },
-    chatSettings: {
-      findByUserId: jest.fn(async () => ({
-        conciergeSettings: {
-          enabled: duty === 'on-duty',
-          uncensoredImageProfileId: null, // "Auto-detect": no explicit pick
-          autoSwitchAfterRefusals: 2,
-          newChatsStartAs: 'moderated',
-          display: { mode: 'SHOW', showWarningBadges: true },
-          preScreen: {
-            enabled: true, threshold: 0.7, scanTextChat: true, scanImagePrompts: true,
-            scanImageGeneration: false, summaryClassification: false,
-          },
-        },
-      })),
+      findApiKeyById: jest.fn(async (id: string) => ({ id, key_value: `sk-${id}` })),
+      findAll: jest.fn(async () => []),
     },
     chats: {
       // Moderated unless told otherwise, not flagged.
@@ -177,6 +180,16 @@ describe('generate_image — the bikini case', () => {
     }))
     // The Lantern's bubble for the picture carries the call sheet as well.
     expect((postLanternImageNotification as jest.Mock).mock.calls[0][0].routeTrail).toHaveLength(2)
+
+    // The result, its URLs and the notice name the picture by the link the
+    // Lantern write created; the row records it (refactor 4.17, Phase 3).
+    expect((files.create.mock.calls[0][0] as { mountLinkId: string }).mountLinkId).toBe('link-b1')
+    expect(result.images?.[0]).toMatchObject({
+      id: 'link-b1',
+      url: '/api/v1/images/link-b1',
+      filepath: '/api/v1/files/link-b1',
+    })
+    expect((postLanternImageNotification as jest.Mock).mock.calls[0][0].linkId).toBe('link-b1')
   })
 
   it('with the Concierge off duty, fails with the trail and announces nothing', async () => {

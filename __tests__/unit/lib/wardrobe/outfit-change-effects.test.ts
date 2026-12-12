@@ -99,7 +99,7 @@ describe('outfit-change-effects', () => {
         { userId: 'user-1', chatId: 'chat-1', characterId: 'char-1', provenance: OPERATOR },
         'wardrobe-test',
       )
-      expect(enqueueWardrobeOutfitAnnouncement).toHaveBeenCalledWith('user-1', {
+      expect(enqueueWardrobeOutfitAnnouncement).toHaveBeenCalledWith({
         chatId: 'chat-1',
         characterId: 'char-1',
       })
@@ -194,7 +194,7 @@ describe('outfit-change-effects', () => {
         'wardrobe-test',
       )
       expect(triggerAvatarGenerationIfEnabled).toHaveBeenCalledTimes(1)
-      expect(enqueueWardrobeOutfitAnnouncement).toHaveBeenCalledWith('user-1', {
+      expect(enqueueWardrobeOutfitAnnouncement).toHaveBeenCalledWith({
         chatId: 'chat-1',
         characterId: 'char-1',
       })

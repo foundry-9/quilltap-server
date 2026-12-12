@@ -8,7 +8,7 @@
 import { fireEvent, render, screen, act } from '@testing-library/react'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { ConfirmationBadge } from '@/app/salon/[id]/components/message-row/ConfirmationBadge'
-import type { Message } from '@/app/salon/[id]/types'
+import type { Message } from '@/components/chat/types'
 
 function makeMessage(overrides: Partial<Message> = {}): Message {
   return {

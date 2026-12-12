@@ -45,6 +45,7 @@ import type { AtlasEntryActions } from './hooks/useAtlasEntryActions'
 import { describeAtlasRefusal } from './hooks/useAtlasEntryActions'
 import { AtlasAliasInput } from './atlas-alias-input'
 import type { AtlasLoreDraft } from '@/lib/atlas/lore-draft/request-schema'
+import { foldName as fold } from '@/lib/utils/fold-name'
 
 interface AtlasEntryEditorProps {
   /** The tier a new entry is created in; an edited one's own tier. */
@@ -80,7 +81,6 @@ function draftOf(entry: AtlasEntryWithOrigin | null, folder: string, prefill?: A
 }
 
 const orNull = (value: string): string | null => (value.trim() ? value : null)
-const fold = (term: string): string => term.trim().toLocaleLowerCase()
 
 /** The graphic prompt's count line and, past the soft limit, its warning. Never blocks. */
 export function GraphicPromptCount({ length, id }: { length: number; id?: string }) {

@@ -4,7 +4,7 @@
  * based on the log level
  */
 
-import { LogLevel } from '@/lib/logger';
+import { LogLevel } from '@/lib/logging/level';
 import { LogTransport, LogData } from './base';
 
 /**

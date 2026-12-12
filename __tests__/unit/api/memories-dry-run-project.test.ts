@@ -17,6 +17,7 @@
 import { NextRequest } from 'next/server';
 import { handleExtractMemoriesDryRun } from '@/app/api/v1/chats/[id]/actions/memories';
 import { getRepositories } from '@/lib/repositories/factory';
+import { getInstanceSettings } from '@/lib/instance-settings';
 import { executeCheapLLMTask } from '@/lib/memory/cheap-llm-tasks/core-execution';
 import { admitCandidate } from '@/lib/memory/admission';
 import { resolveMemorySettings } from '@/lib/memory/settings';
@@ -33,6 +34,10 @@ jest.mock('@/lib/logger', () => {
   return { logger: makeLogger() };
 });
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }));
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}));
 jest.mock('@/lib/background-jobs', () => ({
   enqueueMemoryExtractionBatch: jest.fn(),
   ensureProcessorRunning: jest.fn(),
@@ -57,7 +62,7 @@ jest.mock('@/lib/memory/cheap-llm-tasks/canon', () => ({
   renderSelfCanonBlock: jest.fn(() => 'SELF CANON'),
   renderOtherCanonBlock: jest.fn(() => 'OTHER CANON'),
 }));
-jest.mock('@/lib/services/dangerous-content/resolver.service', () => ({
+jest.mock('@/lib/concierge/resolver', () => ({
   resolveConciergeSettings: jest.fn(() => ({ failoverAllowed: false, routeDirect: false, source: 'off-duty' })),
 }));
 
@@ -80,18 +85,16 @@ const MESSAGES = [
 ];
 
 function profile(id: string) {
-  return { id, userId: 'u1', provider: 'OPENAI', modelName: 'm' };
+  return { id, provider: 'OPENAI', modelName: 'm' };
 }
 
 function buildCtx(project: Record<string, unknown> | null) {
   const projectsFindById = jest.fn(async () => project);
+  jest.mocked(getInstanceSettings).mockResolvedValue({ cheapLLMSettings: { defaultCheapProfileId: 'prof-cheap' } } as never);
   const repos = {
-    chatSettings: {
-      findByUserId: jest.fn(async () => ({ cheapLLMSettings: { defaultCheapProfileId: 'prof-cheap' } })),
-    },
     connections: {
       findById: jest.fn(async (id: string) => profile(id)),
-      findByUserId: jest.fn(async () => []),
+      findAll: jest.fn(async () => []),
     },
     chats: {
       findById: jest.fn(),
@@ -214,8 +217,8 @@ describe('handleExtractMemoriesDryRun — profile and stream', () => {
   });
 
   it('refuses when neither a seat nor the cheap settings name a profile', async () => {
-    const { ctx, repos } = buildCtx(null);
-    repos.chatSettings.findByUserId.mockResolvedValue({ cheapLLMSettings: {} } as never);
+    const { ctx } = buildCtx(null);
+    jest.mocked(getInstanceSettings).mockResolvedValue({ cheapLLMSettings: {} } as never);
     const chat = { id: 'chat-1', participants: [SEAT] };
 
     const response = await handleExtractMemoriesDryRun(req, 'chat-1', chat as never, ctx);

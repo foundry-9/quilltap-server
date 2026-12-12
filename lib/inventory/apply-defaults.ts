@@ -43,6 +43,7 @@ import {
 import { equippedIdsOf, hasEquippedEntry } from '@/lib/inventory/equipped-set';
 import { loadInventoryPool } from '@/lib/inventory/pool';
 import { chooseArrivalInventory, type InventoryGreenRoomOptions } from '@/lib/chat/opening/green-room/inventory';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export type InventoryArrivalSource = 'chat-start' | 'participant-added' | 'merge';
 
@@ -117,7 +118,7 @@ async function equipGreenRoomPicks(
       characterId,
       source: opts.source,
       context: 'inventory',
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return false;
   }
@@ -137,7 +138,7 @@ export async function applyInventoryDefaults(
       chatId,
       source: opts.source,
       context: 'inventory',
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 }
@@ -185,7 +186,7 @@ async function applyDefaultsUnguarded(
         characterId,
         source: opts.source,
         context: 'inventory',
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }

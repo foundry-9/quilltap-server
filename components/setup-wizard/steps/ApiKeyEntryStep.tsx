@@ -5,6 +5,8 @@ import { Icon } from '@/components/ui/icon'
 import type { WizardState, WizardAction, ProviderInfo } from '../useProviderWizardState'
 import { createApiKey, testConnection, updateApiKeyValue } from '../wizard-api'
 import { planKeyValidation } from '../key-validation'
+import { ProviderTile } from '../ProviderTile'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface ApiKeyEntryStepProps {
   state: WizardState
@@ -145,7 +147,7 @@ export function ApiKeyEntryStep({ state, dispatch }: ApiKeyEntryStepProps) {
         updateFormState(provider.id, {
           validating: false,
           validated: false,
-          error: err instanceof Error ? err.message : 'Validation failed',
+          error: getErrorMessage(err, 'Validation failed'),
         })
       }
     },
@@ -174,11 +176,7 @@ export function ApiKeyEntryStep({ state, dispatch }: ApiKeyEntryStepProps) {
           return (
             <div key={provider.id} className="qt-card p-5">
               <div className="flex items-center gap-3 mb-4">
-                <span
-                  className={`qt-badge-provider-${provider.id.toLowerCase()} inline-flex items-center justify-center w-8 h-8 rounded-lg text-xs font-bold`}
-                >
-                  {provider.abbreviation}
-                </span>
+                <ProviderTile provider={provider} />
                 <h3 className="font-semibold text-lg">{provider.displayName}</h3>
                 {form.validated && (
                   <Icon name="check" className="w-5 h-5 qt-text-success ml-auto" />

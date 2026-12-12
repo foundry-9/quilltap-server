@@ -16,6 +16,12 @@ jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(),
 }))
 
+// The settings are read through getInstanceSettings(); it answers what the
+// settings row answered here before.
+jest.mock('@/lib/instance-settings', () => ({
+  getInstanceSettings: jest.fn(async () => ({ id: 'cs-1' })),
+}))
+
 jest.mock('@/lib/llm/cheap-llm', () => ({
   getCheapLLMProvider: jest.fn(),
   resolveUncensoredCheapLLMSelection: jest.fn(),
@@ -26,11 +32,11 @@ jest.mock('@/lib/memory/cheap-llm-tasks/core-execution', () => ({
   executeCheapLLMTask: jest.fn(),
 }))
 
-jest.mock('@/lib/services/dangerous-content/resolver.service', () => ({
+jest.mock('@/lib/concierge/resolver', () => ({
   resolveConciergeSettings: jest.fn(() => ({ routeDirect: true, source: 'global' })),
 }))
 
-jest.mock('@/lib/services/dangerous-content/chat-override', () => ({
+jest.mock('@/lib/concierge/chat-override', () => ({
   shouldUseUncensoredRoute: jest.fn(() => false),
 }))
 
@@ -44,8 +50,8 @@ import { buildCustomToolLlmInvoker, CONSULT_TIMEOUT_MS } from '@/lib/pascal/llm-
 import { getRepositories } from '@/lib/repositories/factory'
 import { getCheapLLMProvider, resolveUncensoredCheapLLMSelection } from '@/lib/llm/cheap-llm'
 import { executeCheapLLMTask } from '@/lib/memory/cheap-llm-tasks/core-execution'
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
-import { shouldUseUncensoredRoute } from '@/lib/services/dangerous-content/chat-override'
+import { resolveConciergeSettings } from '@/lib/concierge/resolver'
+import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override'
 import { researchConsult } from '@/lib/pascal/llm-research'
 
 const mockRepos = getRepositories as jest.Mock
@@ -69,7 +75,7 @@ function primeRepos(over: { profiles?: AnyRecord[]; chat?: AnyRecord | null } = 
   findChatById = jest.fn(async () => (over.chat === undefined ? { id: 'chat-1' } : over.chat))
   mockRepos.mockReturnValue({
     chatSettings: { findByUserId: jest.fn(async () => ({ id: 'cs-1' })) },
-    connections: { findByUserId: jest.fn(async () => over.profiles ?? PROFILES) },
+    connections: { findAll: jest.fn(async () => over.profiles ?? PROFILES) },
     chats: { findById: findChatById },
   })
 }

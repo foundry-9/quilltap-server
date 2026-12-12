@@ -1,3 +1,5 @@
+import { getErrorMessage } from '@/lib/error-utils';
+
 // LLM Provider Error Handling
 // Phase 0.7: Multi-Provider Support
 
@@ -9,45 +11,6 @@ export class LLMProviderError extends Error {
   ) {
     super(message)
     this.name = 'LLMProviderError'
-  }
-}
-
-export class APIKeyError extends LLMProviderError {
-  constructor(provider: string, message: string = 'Invalid or missing API key') {
-    super(provider, message)
-    this.name = 'APIKeyError'
-  }
-}
-
-export class RateLimitError extends LLMProviderError {
-  constructor(
-    provider: string,
-    public retryAfter?: number,
-    message: string = 'Rate limit exceeded'
-  ) {
-    super(provider, message)
-    this.name = 'RateLimitError'
-  }
-}
-
-export class NetworkError extends LLMProviderError {
-  constructor(provider: string, message: string = 'Network error occurred') {
-    super(provider, message)
-    this.name = 'NetworkError'
-  }
-}
-
-export class ModelNotFoundError extends LLMProviderError {
-  constructor(provider: string, model: string) {
-    super(provider, `Model "${model}" not found or not available`)
-    this.name = 'ModelNotFoundError'
-  }
-}
-
-export class InvalidRequestError extends LLMProviderError {
-  constructor(provider: string, message: string) {
-    super(provider, message)
-    this.name = 'InvalidRequestError'
   }
 }
 
@@ -151,7 +114,7 @@ export function isTokenLimitError(error: unknown): boolean {
     return true
   }
 
-  const message = error instanceof Error ? error.message : String(error)
+  const message = getErrorMessage(error)
   return TOKEN_LIMIT_ERROR_PATTERNS.some(pattern => pattern.test(message))
 }
 
@@ -164,7 +127,7 @@ export function parseTokenLimitError(error: unknown): {
   requestedTokens?: number
   maxTokens?: number
 } {
-  const message = error instanceof Error ? error.message : String(error)
+  const message = getErrorMessage(error)
 
   // Match patterns like "210311 tokens > 200000 maximum"
   const tokensPattern = /(\d+)\s*tokens?\s*[>]\s*(\d+)\s*maximum/i
@@ -220,7 +183,7 @@ export function isContentLimitError(error: unknown): boolean {
     return true
   }
 
-  const message = error instanceof Error ? error.message : String(error)
+  const message = getErrorMessage(error)
   return CONTENT_LIMIT_ERROR_PATTERNS.some(({ pattern }) => pattern.test(message))
 }
 
@@ -234,7 +197,7 @@ export function parseContentLimitError(error: unknown): {
   maxValue?: number
   description?: string
 } {
-  const message = error instanceof Error ? error.message : String(error)
+  const message = getErrorMessage(error)
 
   // Check PDF page limit patterns
   const pdfMaxPattern = /maximum of (\d+) PDF pages?/i
@@ -275,7 +238,7 @@ const TOOL_UNSUPPORTED_ERROR_PATTERNS = [
  * @returns True if the error is about unsupported tool calling
  */
 export function isToolUnsupportedError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error)
+  const message = getErrorMessage(error)
   return TOOL_UNSUPPORTED_ERROR_PATTERNS.some(pattern => pattern.test(message))
 }
 

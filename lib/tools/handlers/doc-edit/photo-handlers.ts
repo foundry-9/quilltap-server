@@ -12,6 +12,7 @@
  * @module tools/handlers/doc-edit/photo-handlers
  */
 
+import { truncateText } from '@/lib/utils/truncate-text';
 import type { KeepImageInput, KeepImageOutput } from '../../keep-image-tool';
 import type { ListImagesInput, ListImagesOutput, ListedImage } from '../../list-images-tool';
 import type { ShowImageInput, AttachedImageDescriptor } from '../../show-image-tool';
@@ -25,6 +26,8 @@ import {
 } from '@/lib/photos/keep-image-markdown';
 import { isPhotosRelativePath, PHOTOS_FOLDER } from '@/lib/photos/photos-paths';
 import { saveImageToAlbum, SaveImageToAlbumError } from '@/lib/photos/save-image-to-album';
+import { findFileRowForId, resolveStoredFile } from '@/lib/files/stored-file-ref';
+import type { FileEntry } from '@/lib/schemas/file.types';
 import { generateEmbeddingForUser } from '@/lib/embedding/embedding-service';
 import { searchDocumentChunks } from '@/lib/mount-index/document-search';
 import {
@@ -33,6 +36,7 @@ import {
   collectPeerCharacterIdsForReads,
   actingCharacterIsOpaqueToVaults,
 } from './shared';
+import { getErrorMessage } from '@/lib/error-utils';
 
 interface ResolvedCharacterVault {
   characterId: string;
@@ -114,6 +118,7 @@ export async function handleKeepImage(
     const saved = await saveImageToAlbum({
       mountPointId: vault.mountPointId,
       fileId: input.uuid,
+      idFromText: true,
       caption: input.caption ?? null,
       tags: input.tags ?? [],
       chatId: context.chatId ?? null,
@@ -256,7 +261,7 @@ function extractPromptExcerpt(extractedText: string | null | undefined): string 
   const match = extractedText.match(/##\s+Original prompt\s*\n+([^\n][^\n]*(?:\n[^\n#][^\n]*)*)/);
   if (!match) return '';
   const para = match[1].trim();
-  return para.length > 200 ? `${para.slice(0, 200).trimEnd()}…` : para;
+  return truncateText(para, 200, { trimEnd: true });
 }
 
 export async function handleListImages(
@@ -284,7 +289,7 @@ export async function handleListImages(
   // Branch 1: semantic search across the visible vaults' photos/ folders.
   if (trimmedQuery.length > 0) {
     try {
-      const embeddingResult = await generateEmbeddingForUser(trimmedQuery, context.userId);
+      const embeddingResult = await generateEmbeddingForUser(trimmedQuery);
       const overscan = Math.max(limit * 3, 30);
       const hits = await searchDocumentChunks(embeddingResult.embedding, {
         mountPointIds,
@@ -335,7 +340,7 @@ export async function handleListImages(
         : page.map(img => formatListedImageLine(img)).join('\n');
       return { success: true, result, formattedText: formatted };
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = getErrorMessage(err);
       logger.warn('list_images semantic branch failed; falling back to listing', {
         error: msg,
         characterId: context.characterId,
@@ -400,19 +405,20 @@ export async function handleShowImage(
 
   const repos = getRepositories();
 
-  // Try the uuid as a link id first; fall back to an image-v2 file uuid that
-  // resolves to a link in *this* character's vault by sha256.
-  let link = await repos.docMountFileLinks.findByIdWithContent(input.uuid);
-
-  if (!link) {
-    const { getImageById } = await import('@/lib/images-v2');
-    const fallbackFileEntry = await getImageById(input.uuid);
-    if (fallbackFileEntry && fallbackFileEntry.category === 'IMAGE') {
-      const collision = await findExistingPhotosLinkBySha(vault.mountPointId, fallbackFileEntry.sha256);
-      if (collision) {
-        link = await repos.docMountFileLinks.findByIdWithContent(collision.id);
-      }
-    }
+  // The uuid names a stored file (`resolveStoredFile`, from the model's text).
+  // An album picture is shown as itself. Anything else — a generate_image
+  // result, an upload, an older `files.id` — is shown through the copy kept
+  // in *this* character's album, found by its bytes.
+  const named = await resolveStoredFile(input.uuid, repos, { fromText: true });
+  let link: DocMountFileLinkWithContent | null = named?.link ?? null;
+  if (named && !isPhotosRelativePath(named.link.relativePath)) {
+    const collision = await findExistingPhotosLinkBySha(vault.mountPointId, named.link.sha256);
+    link = collision ? await repos.docMountFileLinks.findByIdWithContent(collision.id) : null;
+    logger.debug('show_image looked for a kept copy of a picture outside the album', {
+      uuid: input.uuid,
+      via: named.via,
+      keptLinkId: link?.id ?? null,
+    });
   }
 
   if (!link) {
@@ -428,12 +434,6 @@ export async function handleShowImage(
     return {
       success: false,
       error: `Image ${link.id} is in another character's album. Call keep_image with this uuid to save it to your own, then show it.`,
-    };
-  }
-  if (!isPhotosRelativePath(link.relativePath)) {
-    return {
-      success: false,
-      error: `Link ${link.id} is not a kept image (path: ${link.relativePath})`,
     };
   }
 
@@ -494,24 +494,31 @@ export async function handleShowImage(
 // ============================================================================
 
 /**
- * Resolve a describe_image uuid to its image-v2 FileEntry. Accepts a file
- * uuid directly, or a doc_mount_file_links id whose sha256 identifies the
- * bytes. Album membership is deliberately NOT required — a character may want
- * to look at an image they have not filed, which was the whole trap.
+ * Resolve a describe_image uuid to the stored file it names
+ * (`resolveStoredFile`, from the model's text) and the `files` row that
+ * describes it: the row recording that link (or, for a retired `files.id`
+ * read through its alias, the row itself), else a row for the same bytes by
+ * sha256. Album membership is
+ * deliberately NOT required — a character may want to look at an image they
+ * have not filed, which was the whole trap.
  */
-async function resolveDescribableFileEntry(uuid: string) {
+async function resolveDescribableFileEntry(uuid: string): Promise<{ entry: FileEntry; linkId: string } | null> {
   const repos = getRepositories();
-  const { getImageById } = await import('@/lib/images-v2');
-
-  const direct = await getImageById(uuid);
-  if (direct && direct.category === 'IMAGE') return direct;
-
-  const link = await repos.docMountFileLinks.findByIdWithContent(uuid);
-  if (link?.sha256) {
-    const sisters = await repos.files.findBySha256(link.sha256);
-    const sister = sisters.find(f => f.category === 'IMAGE') ?? sisters[0];
-    if (sister) return sister;
+  const resolved = await resolveStoredFile(uuid, repos, { fromText: true });
+  if (!resolved) {
+    logger.debug('describe_image uuid names no stored file', { uuid });
+    return null;
   }
+
+  const own = await findFileRowForId(uuid, repos);
+  if (own && own.category === 'IMAGE') return { entry: own, linkId: resolved.linkId };
+
+  if (resolved.link.sha256) {
+    const sisters = await repos.files.findBySha256(resolved.link.sha256);
+    const sister = sisters.find(f => f.category === 'IMAGE') ?? sisters[0];
+    if (sister) return { entry: sister, linkId: resolved.linkId };
+  }
+  logger.debug('describe_image found the picture but no row describing it', { uuid, linkId: resolved.linkId });
   return null;
 }
 
@@ -524,8 +531,9 @@ export async function handleDescribeImage(
   error?: string;
   formattedText?: string;
 }> {
-  const entry = await resolveDescribableFileEntry(input.uuid);
-  if (!entry) {
+  const found = await resolveDescribableFileEntry(input.uuid);
+  const entry = found?.entry ?? null;
+  if (!found || !entry) {
     return {
       success: false,
       error: `No image found for uuid ${input.uuid}. Use the uuid from the Librarian's upload announcement, the id generate_image returned, or a uuid from list_images.`,
@@ -538,8 +546,9 @@ export async function handleDescribeImage(
     };
   }
 
+  // The picture's id is its link's (refactor 4.17, Phase 3).
   const base = {
-    file_id: entry.id,
+    file_id: found.linkId ?? entry.id,
     filename: entry.originalFilename,
     mime_type: entry.mimeType,
     width: entry.width ?? undefined,

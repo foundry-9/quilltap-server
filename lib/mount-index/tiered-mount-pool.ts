@@ -33,9 +33,10 @@ import { getGeneralMountPointId } from '@/lib/instance-settings';
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import { rosterGatedProjectId } from '@/lib/projects/roster-access';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const errMsg = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
+  getErrorMessage(error);
 
 /** Which tier a given mount point belongs to within a resolved pool. */
 export type MountTier = 'character' | 'participant' | 'group' | 'project' | 'global';
@@ -353,7 +354,7 @@ export async function resolveTieredMountPool(
     if (ctx.characterId) {
       try {
         const character = await repos.characters.findByIdRaw(ctx.characterId);
-        if (character && character.userId === ctx.userId) {
+        if (character) {
           characterMountPointId = character.characterDocumentMountPointId ?? null;
         }
       } catch (error) {

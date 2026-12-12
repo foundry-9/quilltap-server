@@ -1,0 +1,321 @@
+{
+  "provider": "google",
+  "case": "merged-user-attachments",
+  "model": "gemini-2.0-flash",
+  "stream": {
+    "requests": [
+      {
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:streamGenerateContent?alt=sse",
+        "method": "POST",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "Quilltap/<version>",
+          "x-goog-api-key": "test-google-key"
+        },
+        "body": {
+          "contents": [
+            {
+              "parts": [
+                {
+                  "text": "Here is the chart.\n\nAnd the logbook pages.\n\nWhat do you make of them?"
+                },
+                {
+                  "inlineData": {
+                    "mimeType": "image/png",
+                    "data": "iVBORw0KGgo="
+                  }
+                },
+                {
+                  "inlineData": {
+                    "mimeType": "image/webp",
+                    "data": "UklGRg=="
+                  }
+                }
+              ],
+              "role": "user"
+            },
+            {
+              "parts": [
+                {
+                  "text": "A fine chart."
+                }
+              ],
+              "role": "model"
+            },
+            {
+              "parts": [
+                {
+                  "inlineData": {
+                    "mimeType": "image/gif",
+                    "data": "R0lGOA=="
+                  }
+                }
+              ],
+              "role": "user"
+            }
+          ],
+          "systemInstruction": {
+            "parts": [
+              {
+                "text": "You are a patient lighthouse keeper."
+              }
+            ],
+            "role": "user"
+          },
+          "safetySettings": [
+            {
+              "category": "HARM_CATEGORY_HATE_SPEECH",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_HARASSMENT",
+              "threshold": "BLOCK_NONE"
+            }
+          ],
+          "generationConfig": {
+            "temperature": 0.7,
+            "topP": 1,
+            "maxOutputTokens": 4096
+          }
+        },
+        "hasSignal": false
+      }
+    ],
+    "chunks": [
+      {
+        "content": "A moon over the rocks.",
+        "done": false
+      },
+      {
+        "content": "",
+        "done": true,
+        "usage": {
+          "promptTokens": 1400,
+          "completionTokens": 6,
+          "totalTokens": 1406
+        },
+        "attachmentResults": {
+          "sent": [
+            "att-1",
+            "att-4",
+            "att-5"
+          ],
+          "failed": [
+            {
+              "id": "att-2",
+              "error": "Unsupported file type: application/pdf. Google supports: image/jpeg, image/png, image/gif, image/webp"
+            },
+            {
+              "id": "att-3",
+              "error": "File data not loaded"
+            }
+          ]
+        },
+        "rawResponse": {
+          "candidates": [
+            {
+              "content": {
+                "parts": [
+                  {
+                    "text": "A moon over the rocks."
+                  }
+                ],
+                "role": "model"
+              },
+              "finishReason": "STOP",
+              "index": 0
+            }
+          ],
+          "modelVersion": "scripted",
+          "responseId": "resp-stream-1",
+          "usageMetadata": {
+            "promptTokenCount": 1400,
+            "candidatesTokenCount": 6,
+            "totalTokenCount": 1406,
+            "promptTokensDetails": [
+              {
+                "modality": "TEXT",
+                "tokenCount": 1400
+              }
+            ]
+          },
+          "sdkHttpResponse": {
+            "headers": {
+              "content-type": "text/event-stream",
+              "x-scripted": "stream"
+            }
+          }
+        },
+        "rawProviderUsage": {
+          "promptTokenCount": 1400,
+          "candidatesTokenCount": 6,
+          "totalTokenCount": 1406,
+          "promptTokensDetails": [
+            {
+              "modality": "TEXT",
+              "tokenCount": 1400
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "send": {
+    "requests": [
+      {
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent",
+        "method": "POST",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "Quilltap/<version>",
+          "x-goog-api-key": "test-google-key",
+          "x-server-timeout": "300"
+        },
+        "body": {
+          "contents": [
+            {
+              "parts": [
+                {
+                  "text": "Here is the chart.\n\nAnd the logbook pages.\n\nWhat do you make of them?"
+                },
+                {
+                  "inlineData": {
+                    "mimeType": "image/png",
+                    "data": "iVBORw0KGgo="
+                  }
+                },
+                {
+                  "inlineData": {
+                    "mimeType": "image/webp",
+                    "data": "UklGRg=="
+                  }
+                }
+              ],
+              "role": "user"
+            },
+            {
+              "parts": [
+                {
+                  "text": "A fine chart."
+                }
+              ],
+              "role": "model"
+            },
+            {
+              "parts": [
+                {
+                  "inlineData": {
+                    "mimeType": "image/gif",
+                    "data": "R0lGOA=="
+                  }
+                }
+              ],
+              "role": "user"
+            }
+          ],
+          "systemInstruction": {
+            "parts": [
+              {
+                "text": "You are a patient lighthouse keeper."
+              }
+            ],
+            "role": "user"
+          },
+          "safetySettings": [
+            {
+              "category": "HARM_CATEGORY_HATE_SPEECH",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_HARASSMENT",
+              "threshold": "BLOCK_NONE"
+            }
+          ],
+          "generationConfig": {
+            "temperature": 0.7,
+            "topP": 1,
+            "maxOutputTokens": 4096
+          }
+        },
+        "hasSignal": true
+      }
+    ],
+    "response": {
+      "content": "A moon over the rocks.",
+      "finishReason": "STOP",
+      "usage": {
+        "promptTokens": 1400,
+        "completionTokens": 6,
+        "totalTokens": 1406
+      },
+      "raw": {
+        "sdkHttpResponse": {
+          "headers": {
+            "content-type": "application/json; charset=UTF-8",
+            "x-scripted": "send"
+          }
+        },
+        "candidates": [
+          {
+            "content": {
+              "parts": [
+                {
+                  "text": "A moon over the rocks."
+                }
+              ],
+              "role": "model"
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "modelVersion": "scripted",
+        "responseId": "resp-send-1",
+        "usageMetadata": {
+          "promptTokenCount": 1400,
+          "candidatesTokenCount": 6,
+          "totalTokenCount": 1406,
+          "promptTokensDetails": [
+            {
+              "modality": "TEXT",
+              "tokenCount": 1400
+            }
+          ]
+        }
+      },
+      "attachmentResults": {
+        "sent": [
+          "att-1",
+          "att-4",
+          "att-5"
+        ],
+        "failed": [
+          {
+            "id": "att-2",
+            "error": "Unsupported file type: application/pdf. Google supports: image/jpeg, image/png, image/gif, image/webp"
+          },
+          {
+            "id": "att-3",
+            "error": "File data not loaded"
+          }
+        ]
+      }
+    }
+  }
+}

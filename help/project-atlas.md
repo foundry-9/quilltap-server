@@ -16,7 +16,7 @@ Open a project in Prospero (the projects screen) and expand the card titled **Th
 
 - **The world of the chat.** An entry here is told to every character in the project's chats when it is named. It is also used as a reference when story backgrounds and `generate_image` pictures are drawn.
 - **One shared truth.** Write the Convertible's appearance once, here, and every background and every `generate_image` call in the project uses the same description.
-- **A default that a character can improve on.** A character with an entry of the same name in their own vault is told theirs instead. For example, a mechanic's notes on the engine can override what the rest of the cast knows.
+- **A default that a character can improve on.** A character with an entry of the same name in their own vault (the document store Quilltap keeps for that character) is told theirs instead. For example, a mechanic's notes on the engine can override what the rest of the cast knows.
 
 ## Rules for the project's Atlas
 

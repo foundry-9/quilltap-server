@@ -48,11 +48,11 @@ export interface AnyExportData {
   // Document store export payload (Scriptorium)
   mountPoints?: ExportedDocumentStore[];
   /**
-   * Folder rows. Shared between two export types on purpose: a
-   * `document-stores` archive puts `ExportedDocumentStoreFolder` here, a
-   * `files` archive puts `ExportedFolder`. A `.qtap` carries exactly one
-   * export type, and each importer is gated on its own primary array
-   * (`mountPoints` vs `files`), so the two never meet.
+   * Folder rows. A `document-stores` (or `characters`) archive puts
+   * `ExportedDocumentStoreFolder` here. A `files` archive written before 4.17
+   * put `ExportedFolder` here (rows of the legacy folders table); the files
+   * importer ignores them, and the store importer is gated on `mountPoints`,
+   * so the two never meet.
    */
   folders?: any[];
   documents?: ExportedDocumentStoreDocument[];
@@ -73,7 +73,7 @@ export interface AnyExportData {
   // Wear-ledger rows for the bundle's wardrobe items (characters and
   // document-stores exports)
   wardrobeWear?: import('@/lib/schemas/wardrobe-wear.types').WardrobeWearStatsRow[];
-  // General file library (files + folders; folders share the field above)
+  // General file library
   files?: ExportedFileWithBytes[];
   // Configuration / catalogue export types
   promptTemplates?: import('@/lib/schemas/types').PromptTemplate[];
@@ -214,7 +214,17 @@ export interface IdMappingState {
   projects: Map<string, string>;
   groups: Map<string, string>;
   mountPoints: Map<string, string>;
-  docMountFileLinks: Map<string, string>;
+  /**
+   * `idMaps.storedFiles` (refactor 4.17 file identity spec §5.9): a stored
+   * file's id in the bundle → the link id this import gave it. Keys are the
+   * bundle's link ids (a document-store link the store phase wrote) and, for
+   * a bundle from before 4.17, its `files.id`s (a `file` record the file
+   * library phase wrote, a wardrobe picture's `_imageFiles` entry). Every
+   * stored-file reference the import writes is translated through it, so a
+   * reference lands as a link id; an id it does not hold is kept only when it
+   * is a link here already.
+   */
+  storedFiles: Map<string, string>;
   /**
    * New character id → the vault mount-point id the bundle claimed in the
    * *source* instance. Populated only for characters the importer actually
@@ -295,7 +305,7 @@ export function createIdMappingState(): IdMappingState {
     projects: new Map(),
     groups: new Map(),
     mountPoints: new Map(),
-    docMountFileLinks: new Map(),
+    storedFiles: new Map(),
     characterVaultMounts: new Map(),
     skippedCharacterVaults: new Set(),
     preserveIdsSkips: new Set(),

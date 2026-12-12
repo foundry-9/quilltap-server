@@ -9,6 +9,8 @@ import { useCallback, useState } from 'react'
 import { render, screen, fireEvent, within } from '@testing-library/react'
 import { SalonModePanes, type DocumentPaneDescriptor } from '@/app/salon/[id]/components/SalonModePanes'
 import { WorkspaceProvider, useWorkspace } from '@/components/providers/workspace-provider'
+import { createInitialState, focusedActiveTab, workspaceReducer } from '@/lib/workspace/workspace-reducer'
+import { serializeWorkspaceState, workspaceStorageKey } from '@/lib/workspace/workspace-persistence'
 import {
   WorkspaceTabProvider,
   WorkspacePortalRegistryProvider,
@@ -143,3 +145,101 @@ describe('SalonModePanes — workspace branch', () => {
     expect(within(screen.getByTestId('host-document-d2')).getByText('DOC-d2')).toBeInTheDocument()
   })
 })
+
+describe('SalonModePanes — a restored layout', () => {
+  /**
+   * The saved layout has the chat, its document and terminal child tabs, and
+   * Home in front. On load the Salon view mounts and re-adopts its child tabs;
+   * that must not bring one of them to the front.
+   */
+  function saveLayout() {
+    let s = createInitialState('home')
+    s = workspaceReducer(s, { type: 'OPEN_TAB', id: 'salon-tab', kind: 'salon', payload: { chatId: 'c1' } })
+    s = workspaceReducer(s, {
+      type: 'OPEN_TAB',
+      id: 'doc-tab',
+      kind: 'document',
+      payload: { chatId: 'c1', chatDocumentId: 'd1', displayTitle: 'D1' },
+      parentTabId: 'salon-tab',
+    })
+    s = workspaceReducer(s, {
+      type: 'OPEN_TAB',
+      id: 'term-tab',
+      kind: 'terminal',
+      payload: { chatId: 'c1' },
+      parentTabId: 'salon-tab',
+    })
+    s = workspaceReducer(s, { type: 'SET_ACTIVE', pane: 'left', id: 'home' })
+    window.localStorage.setItem(workspaceStorageKey(), serializeWorkspaceState(s))
+  }
+
+  function Front() {
+    const { state } = useWorkspace()
+    const tabs = Object.values(state.tabs)
+    return (
+      <div>
+        <div data-testid="front">{focusedActiveTab(state)?.id ?? ''}</div>
+        <div data-testid="kinds">{tabs.map((t) => t.kind).sort().join(',')}</div>
+      </div>
+    )
+  }
+
+  /** Mounts the Salon only once the layout is restored, as TabView does. */
+  function RestoredSalon({ terminalActive, docs }: { terminalActive: boolean; docs: DocumentPaneDescriptor[] }) {
+    const { hydrated } = useWorkspace()
+    const [extra, setExtra] = useState<DocumentPaneDescriptor[]>([])
+    if (!hydrated) return null
+    const panes = [...docs, ...extra]
+    return (
+      <WorkspaceTabProvider tabId="salon-tab">
+        <SalonModePanes
+          {...baseProps}
+          terminalActive={terminalActive}
+          chatContent={<div>CHAT-BODY</div>}
+          documentPanes={panes}
+          focusedDocId={panes[panes.length - 1]?.docId ?? null}
+          onCloseDocument={() => {}}
+        />
+        <button onClick={() => setExtra([{ docId: 'd2', displayTitle: 'D2', content: <div>DOC-d2</div> }])}>
+          open-d2
+        </button>
+      </WorkspaceTabProvider>
+    )
+  }
+
+  function renderRestored(props: { terminalActive: boolean; docs: DocumentPaneDescriptor[] }) {
+    return render(
+      <WorkspaceProvider>
+        <WorkspacePortalRegistryProvider>
+          <RestoredSalon {...props} />
+          <Front />
+        </WorkspacePortalRegistryProvider>
+      </WorkspaceProvider>
+    )
+  }
+
+  beforeEach(() => {
+    window.localStorage.clear()
+    saveLayout()
+  })
+
+  it('re-adopts an existing document tab without bringing it to the front', () => {
+    renderRestored({ terminalActive: false, docs: [{ docId: 'd1', displayTitle: 'D1', content: <div>DOC-d1</div> }] })
+    expect(screen.getByTestId('front').textContent).toBe('home')
+    expect(screen.getByTestId('kinds').textContent).toBe('document,home,salon,terminal')
+  })
+
+  it('re-adopts an existing terminal tab without bringing it to the front', () => {
+    renderRestored({ terminalActive: true, docs: [] })
+    expect(screen.getByTestId('front').textContent).toBe('home')
+    expect(screen.getByTestId('kinds').textContent).toBe('document,home,salon,terminal')
+  })
+
+  it('still brings a document the user opens to the front', () => {
+    renderRestored({ terminalActive: false, docs: [{ docId: 'd1', displayTitle: 'D1', content: <div>DOC-d1</div> }] })
+    fireEvent.click(screen.getByText('open-d2'))
+    expect(screen.getByTestId('kinds').textContent).toBe('document,document,home,salon,terminal')
+    expect(screen.getByTestId('front').textContent).not.toBe('home')
+  })
+})
+

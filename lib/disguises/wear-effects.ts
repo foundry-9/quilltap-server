@@ -21,6 +21,7 @@ import { releaseHeldMail } from '@/lib/post-office/held-mail'
 import type { DisguiseLedger, Wearing } from './ledger'
 import { admitRevealMemories } from './reveal-memories'
 import type { WearRoom } from './wear-room'
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 
 const CONTEXT = 'disguises'
 
@@ -85,7 +86,7 @@ export async function afterChange(room: WearRoom, input: {
   const learnedOf = input.change === 'take-off' ? input.previous : input.wearing
   if (learnedOf && input.newlyKnowing.length > 0) {
     await admitRevealMemories(room.repos, {
-      userId: chat.userId,
+      userId: SINGLE_USER_ID,
       chatId: chat.id,
       projectId: chat.projectId ?? null,
       wearerId: wearer.id,

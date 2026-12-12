@@ -3,14 +3,15 @@
  *
  * GET /api/v1/images - List images with optional filtering
  * POST /api/v1/images - Upload or import image
- * POST /api/v1/images?action=generate - Generate images using LLM providers
+ * POST /api/v1/images?action=generate - Generate images with an image profile
+ *   (`profileId` names an image profile; a connection profile id is refused)
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextHandler } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
-import { uploadImage, importImageFromUrl } from '@/lib/images-v2';
-import { createImageProvider } from '@/lib/llm';
+import { uploadImage, importImageFromUrl } from '@/lib/images';
+import { createImageProvider } from '@/lib/llm/plugin-factory';
 import { trackActivity } from '@/lib/background-jobs/activity-registry';
 import { logger } from '@/lib/logger';
 import {
@@ -20,24 +21,29 @@ import {
 import { getInheritedTags } from '@/lib/files/tag-inheritance';
 import { z } from 'zod';
 import { imageQualitySchema } from '@/lib/image-gen/quality';
-import { successResponse, badRequest, serverError } from '@/lib/api/responses';
+import { successResponse, badRequest, errorResponse, serverError } from '@/lib/api/responses';
+import type { CreatedImage, ImageCreatedResponse } from '@/lib/api/contract/responses/images';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import type { FileCategory, FileSource } from '@/lib/schemas/types';
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service';
+import { resolveConciergeSettings } from '@/lib/concierge/resolver';
 import { classifyContent as classifyDangerousContent } from '@/lib/services/dangerous-content/gatekeeper.service';
 import { getCheapLLMProvider, DEFAULT_CHEAP_LLM_CONFIG, type CheapLLMConfig } from '@/lib/llm/cheap-llm';
-import { getErrorMessage } from '@/lib/error-utils';
-import { logLLMCall } from '@/lib/services/llm-logging.service';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 import { convertToWebP } from '@/lib/files/webp-conversion';
-import { buildImageGenParams } from '@/lib/image-gen/params-builder';
+import { makeLoggedImageAttempt } from '@/lib/image-gen/image-attempt';
 import { findUncensoredImages } from '@/lib/photos/uncensored-images';
 import { generateImageWithConciergeFailover } from '@/lib/services/dangerous-content/image-failover';
-import { resolveUncensoredTextUnderstudy } from '@/lib/services/dangerous-content/understudy';
-import { supportsImageGeneration } from '@/lib/llm/image-capable';
-import type { ConnectionProfile } from '@/lib/schemas/types';
+import { resolveImageProviderForDangerousContent } from '@/lib/services/dangerous-content/provider-routing.service';
+import { resolveProfileApiKey } from '@/lib/profiles/resolve-api-key';
+import { imageProfileBase } from '@/lib/profiles/kind-descriptors';
+import type { ConnectionProfile, ImageProfile } from '@/lib/schemas/types';
 import { appendKnownThings, loadImageAtlasView, resolveAtlasImageReferences } from '@/lib/atlas/image-reference';
 import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
 import type { Character } from '@/lib/schemas/character.types';
+import { API } from '@/lib/api/contract';
+import { linkIdsForFileRows, storedFileUrl } from '@/lib/files/stored-file-ref';
+import { getInstanceSettings } from '@/lib/instance-settings';
+import { pickProfile } from '@/lib/profiles/pick';
 
 const importFromUrlSchema = z.object({
   url: z.url(),
@@ -53,6 +59,10 @@ const importFromUrlSchema = z.object({
 
 const generateImageSchema = z.object({
   prompt: z.string().min(1).max(4000),
+  /**
+   * An IMAGE profile's id. A connection profile names a text model, which no
+   * image provider draws with, so its id is refused with a 400 (#634).
+   */
   profileId: z.uuid(),
   /**
    * The chat that asked for the image, when one did. Folded into the new
@@ -100,7 +110,7 @@ export const GET = createContextHandler(async (request, { user, repos }) => {
 
     // Get all image files for this user from the repository
     const allImages = await repos.files.findByCategory('IMAGE');
-    let images = allImages.filter(img => img.userId === user.id);
+    let images = allImages;
 
     // Filter by tag if provided
     if (tagId) {
@@ -111,7 +121,7 @@ export const GET = createContextHandler(async (request, { user, repos }) => {
     images.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
     // Transform to match expected API response format
-    const allCharacters = await repos.characters.findByUserId(user.id);
+    const allCharacters = await repos.characters.findAll();
 
     // Build tag type lookup maps
     const characterIds = new Set(allCharacters.map(c => c.id));
@@ -119,10 +129,24 @@ export const GET = createContextHandler(async (request, { user, repos }) => {
     // The gallery's Uncensored badge: asked by content hash, like every gallery.
     const uncensored = await findUncensoredImages(repos, images.map(img => img.sha256));
 
+    // Each picture is addressed by its link: the one its row records while
+    // that exists, else its row's alias link (most rows written before 4.17,
+    // whose references Phase 4 rewrote to that link). A row in hand, read by
+    // its row id (`linkIdsForFileRows`), never as a stored reference.
+    const linkIds = await linkIdsForFileRows(images, repos);
+    logger.debug('[Images v1] Listing images by their links', {
+      images: images.length,
+      linked: linkIds.size,
+    });
+
     const data = images.map(img => {
+      const linkId = linkIds.get(img.id) ?? null;
+      // A reference to this picture holds its link id or (not yet rewritten) its row id.
+      const refIds = linkId ? [img.id, linkId] : [img.id];
+
       // Count characters using this image as default
       const charactersUsingAsDefault = allCharacters.filter(
-        c => c.defaultImageId === img.id
+        c => !!c.defaultImageId && refIds.includes(c.defaultImageId)
       ).length;
 
       // Count chat avatar overrides
@@ -130,7 +154,7 @@ export const GET = createContextHandler(async (request, { user, repos }) => {
       for (const char of allCharacters) {
         if (char.avatarOverrides) {
           chatAvatarOverrides += char.avatarOverrides.filter(
-            override => override.imageId === img.id
+            override => refIds.includes(override.imageId)
           ).length;
         }
       }
@@ -150,10 +174,12 @@ export const GET = createContextHandler(async (request, { user, repos }) => {
                      img.source === 'GENERATED' ? 'generated' : 'upload';
 
       // Use API route for file path
-      const filepath = img.storageKey ? `/api/v1/files/${img.id}` : img.originalFilename;
+      const id = linkId ?? img.id;
+      const filepath = img.storageKey ? storedFileUrl(id) : img.originalFilename;
 
       return {
-        id: img.id,
+        id,
+        fileId: img.id,
         userId: user.id,
         filename: img.originalFilename,
         filepath,
@@ -178,7 +204,7 @@ export const GET = createContextHandler(async (request, { user, repos }) => {
 
     return successResponse({ data });
   } catch (error) {
-    logger.error('[Images v1] Error fetching images', {}, error instanceof Error ? error : undefined);
+    logger.error('[Images v1] Error fetching images', {}, toError(error));
     return serverError('Failed to fetch images');
   }
 });
@@ -190,6 +216,7 @@ export const GET = createContextHandler(async (request, { user, repos }) => {
 export const POST = createContextHandler(async (request, { user, repos }) =>
   dispatchAction(
     request,
+    API['/api/v1/images'].POST,
     {
       // Generation is synchronous here rather than queued, so it registers
       // with the activity registry to keep the "Img" chip honest (the
@@ -209,12 +236,30 @@ async function handleGenerateImage(request: NextRequest, user: { id: string }, r
   const body = await request.json();
   const { prompt: typedPrompt, profileId, chatId, tags, options = {} } = generateImageSchema.parse(body);
 
-  // Load and validate connection profile
-  let profile = await repos.connections.findById(profileId);
-
+  // The image profile the dialog chose. A connection profile's model is a
+  // text model, so its id is refused by name rather than sent to the painter.
+  let profile: ImageProfile | null = await repos.imageProfiles.findById(profileId);
   if (!profile) {
-    return badRequest('Connection profile not found');
+    const connection = await repos.connections.findById(profileId);
+    logger.debug('[Images v1] Generate: no image profile by that id', {
+      profileId,
+      isConnectionProfile: !!connection,
+    });
+    return badRequest(connection
+      ? `Profile "${connection.name}" is a connection profile, not an image profile; choose an image profile to generate images.`
+      : 'Image profile not found');
   }
+
+  // The key it sends: its stored key, or '' when its provider needs none.
+  const key = await resolveProfileApiKey(repos, profile, imageProfileBase);
+  if (!key.ok) {
+    logger.debug('[Images v1] Generate: the image profile has no usable API key', {
+      profileId,
+      reason: key.reason,
+    });
+    return badRequest(`Image profile "${profile.name}" does not have a valid API key configured`);
+  }
+  let apiKey = key.apiKey;
 
   // Concierge settings, resolved WITH the chat when one asked, so a chat's own
   // Concierge state (Locked, Unmoderated) governs its pictures too.
@@ -223,7 +268,7 @@ async function handleGenerateImage(request: NextRequest, user: { id: string }, r
   let chatSettings = null;
   let chatForConcierge = null;
   try {
-    chatSettings = await repos.chatSettings.findByUserId(user.id);
+    chatSettings = await getInstanceSettings();
     if (chatId) {
       chatForConcierge = await repos.chats.findById(chatId);
     }
@@ -233,7 +278,7 @@ async function handleGenerateImage(request: NextRequest, user: { id: string }, r
       error: getErrorMessage(error),
     });
   }
-  const conciergePolicy = resolveConciergeSettings(chatSettings ?? null, chatForConcierge);
+  const conciergePolicy = resolveConciergeSettings(chatSettings, chatForConcierge);
 
   // The Atlas: the operator typed this prompt and no crafter runs, so a thing
   // it names is in the picture by their own word — its look is appended.
@@ -242,7 +287,7 @@ async function handleGenerateImage(request: NextRequest, user: { id: string }, r
   try {
     const view = await loadImageAtlasView(repos, { projectId: chatForConcierge?.projectId ?? null, path: 'image-dialog' });
     if (view.entries.length > 0) {
-      const workspace = (await repos.characters.findByUserId(user.id)) as Character[];
+      const workspace = (await repos.characters.findAll()) as Character[];
       // With a chat, every seat's outward names are people's too.
       const roomCast = chatForConcierge
         ? await loadOutwardCast(chatForConcierge, ROOM_VIEWER, { characters: workspace, charactersOnly: true })
@@ -271,29 +316,27 @@ async function handleGenerateImage(request: NextRequest, user: { id: string }, r
   });
 
   // the Concierge integration: route an Unmoderated chat direct, or classify
-  // the prompt and potentially reroute the provider
+  // the prompt and potentially reroute — to the uncensored IMAGE desk, as the
+  // other image-profile paths do.
   try {
       if (conciergePolicy.routeDirect) {
         // The verdict is already in — no pre-screen to wait on.
-        const direct = await resolveUncensoredTextUnderstudy({
-          userId: user.id,
-          conciergePolicy,
-          exclude: [profile.id],
-          filter: (candidate) => supportsImageGeneration(candidate.provider),
-        });
-        if (direct) {
-          logger.info('[Images v1] Unmoderated chat routed direct to uncensored connection profile', {
+        const direct = await resolveImageProviderForDangerousContent(profile, apiKey, conciergePolicy, user.id);
+        if (direct.rerouted) {
+          logger.info('[Images v1] Unmoderated chat routed direct to uncensored image profile', {
             userId: user.id,
             chatId: chatId ?? null,
             originalProfileId: profileId,
-            uncensoredProfileId: direct.profile.id,
-            uncensoredProfileName: direct.profile.name,
+            uncensoredProfileId: direct.imageProfile.id,
+            uncensoredProfileName: direct.imageProfile.name,
           });
-          profile = direct.profile;
+          profile = direct.imageProfile;
+          apiKey = direct.apiKey;
         } else {
-          logger.debug('[Images v1] Unmoderated chat has no uncensored image-capable profile; using original', {
+          logger.debug('[Images v1] Unmoderated chat stays on its image profile', {
             userId: user.id,
             chatId: chatId ?? null,
+            reason: direct.reason,
           });
         }
       }
@@ -301,7 +344,7 @@ async function handleGenerateImage(request: NextRequest, user: { id: string }, r
 
       if (conciergePolicy.preScreen.enabled && conciergePolicy.preScreen.scanImagePrompts) {
         // Build cheap LLM selection for classification
-        const allProfiles = await repos.connections.findByUserId(user.id);
+        const allProfiles = await repos.connections.findAll();
         const cheapLLMConfig: CheapLLMConfig = chatSettings?.cheapLLMSettings ? {
           strategy: chatSettings.cheapLLMSettings.strategy,
           userDefinedProfileId: chatSettings.cheapLLMSettings.userDefinedProfileId ?? undefined,
@@ -309,7 +352,7 @@ async function handleGenerateImage(request: NextRequest, user: { id: string }, r
           fallbackToLocal: chatSettings.cheapLLMSettings.fallbackToLocal,
         } : DEFAULT_CHEAP_LLM_CONFIG;
 
-        const defaultProfile = allProfiles.find((p: any) => p.isDefault) || allProfiles[0];
+        const defaultProfile = pickProfile<ConnectionProfile>(allProfiles, { lastResort: 'first' });
         if (defaultProfile) {
           const cheapLLMSelection = getCheapLLMProvider(
             defaultProfile,
@@ -332,23 +375,22 @@ async function handleGenerateImage(request: NextRequest, user: { id: string }, r
               conciergeSource: conciergePolicy.source,
             });
 
-            // Where failover is allowed, try to find an uncensored provider
+            // Where failover is allowed, try to find an uncensored image profile
             if (conciergePolicy.failoverAllowed) {
-              const uncensoredProfile = allProfiles.find(
-                (p: any) => p.isDangerousCompatible === true && p.id !== profile.id
-              );
-
-              if (uncensoredProfile) {
-                profile = uncensoredProfile;
-                logger.info('[Images v1] Rerouted to uncensored connection profile', {
+              const routed = await resolveImageProviderForDangerousContent(profile, apiKey, conciergePolicy, user.id);
+              if (routed.rerouted) {
+                logger.info('[Images v1] Rerouted to uncensored image profile', {
                   userId: user.id,
                   originalProfileId: profileId,
-                  uncensoredProfileId: uncensoredProfile.id,
-                  uncensoredProfileName: uncensoredProfile.name,
+                  uncensoredProfileId: routed.imageProfile.id,
+                  uncensoredProfileName: routed.imageProfile.name,
                 });
+                profile = routed.imageProfile;
+                apiKey = routed.apiKey;
               } else {
-                logger.warn('[Images v1] No uncensored connection profile available, using original', {
+                logger.warn('[Images v1] No uncensored image profile to reroute to, using original', {
                   userId: user.id,
+                  reason: routed.reason,
                 });
               }
             }
@@ -363,36 +405,28 @@ async function handleGenerateImage(request: NextRequest, user: { id: string }, r
       });
     }
 
-  // Get API key if profile has one
-  let decryptedKey = '';
-  if (profile.apiKeyId) {
-    const apiKey = await repos.connections.findApiKeyById(profile.apiKeyId);
-    if (apiKey) {
-      decryptedKey = apiKey.key_value;
-    }
-  }
-
-  // Fail fast when the chosen profile cannot draw at all.
-  let primaryProvider;
+  // Fail fast when the chosen profile's provider cannot draw at all (a plugin
+  // since removed).
   try {
-    primaryProvider = createImageProvider(profile.provider as any, profile.baseUrl ?? undefined);
+    createImageProvider(profile.provider);
   } catch {
     return badRequest(`${profile.provider} provider does not support image generation`);
   }
-  const primaryProfileId = profile.id;
 
-  // One call against one connection profile. The shared builder gives this
+  // One call against one image profile, logged: the shared builder gives this
   // route the profile's stored defaults, LoRAs and residual options the same
   // way the Salon's `generate_image` does. An explicit size is honoured as
   // given unless the caller asked for a shape (`options.orientation`), which
-  // the builder resolves per provider and lets outrank the size.
-  const attempt = async (candidate: ConnectionProfile, key: string) => {
-    const provider = candidate.id === primaryProfileId
-      ? primaryProvider
-      : createImageProvider(candidate.provider as any, candidate.baseUrl ?? undefined);
-    const { params } = buildImageGenParams({
-      profile: candidate,
-      prompt,
+  // the builder resolves per provider and lets outrank the size. One LLM log
+  // row per profile tried, so the call (and any Concierge reroute) shows in
+  // the chat's Inspector when a chat asked for it.
+  const attempt = makeLoggedImageAttempt({
+    userId: user.id,
+    logType: 'IMAGE_GENERATION',
+    prompt,
+    primaryProfileId: profile.id,
+    chatId: chatId ?? null,
+    params: {
       overrides: {
         n: options.n,
         size: options.size,
@@ -401,64 +435,33 @@ async function handleGenerateImage(request: NextRequest, user: { id: string }, r
         aspectRatio: options.aspectRatio,
       },
       orientation: options.orientation,
-      logContext: { context: 'api.v1.images.generate', profileId: candidate.id },
-    });
-    // One LLM log row per profile tried, so the call (and any Concierge
-    // reroute) shows in the chat's Inspector when a chat asked for it.
-    const rerouted = candidate.id !== primaryProfileId;
-    const startedAt = Date.now();
-    const record = (response: { content: string; error?: string }) =>
-      logLLMCall({
-        userId: user.id,
-        type: 'IMAGE_GENERATION',
-        chatId: chatId ?? undefined,
-        provider: candidate.provider,
-        modelName: candidate.modelName,
-        connectionProfileId: candidate.id,
-        request: { messages: [{ role: 'user', content: prompt }] },
-        response,
-        durationMs: Date.now() - startedAt,
-      }).catch(error => {
-        logger.warn('[Images v1] Failed to record the image call in llm_logs', {
-          profileId: candidate.id,
-          error: getErrorMessage(error),
-        });
-      });
-    try {
-      const response = await provider.generateImage(params, key);
-      await record({
-        content: response.images?.[0]?.revisedPrompt
-          || `Generated ${response.images?.length ?? 0} image(s)${rerouted ? ' (Concierge reroute)' : ''}`,
-      });
-      return response;
-    } catch (error) {
-      await record({ content: '', error: getErrorMessage(error) });
-      throw error;
-    }
-  };
-
-  // Generate through the Concierge's failover chokepoint. This route still
-  // draws from CONNECTION profiles, so its understudy is an uncensored
-  // connection profile whose provider can generate images.
-  const failover = await generateImageWithConciergeFailover<Awaited<ReturnType<typeof attempt>>, ConnectionProfile>(
-    { profile, apiKey: decryptedKey },
-    attempt,
-    {
-      userId: user.id,
-      chatId: chatId ?? null,
-      purpose: 'dialog',
-      conciergePolicy,
-      chat: chatForConcierge,
-      profileKind: 'connection',
-      primaryVia: profile.id !== profileId ? 'concierge' : 'primary',
-      resolveUnderstudy: (exclude) => resolveUncensoredTextUnderstudy({
-        userId: user.id,
-        conciergePolicy,
-        exclude,
-        filter: (candidate) => supportsImageGeneration(candidate.provider),
-      }),
+      logContext: { context: 'api.v1.images.generate' },
     },
-  );
+  });
+
+  // Generate through the Concierge's failover chokepoint; a refusal is
+  // retried on the uncensored image understudy where the chat allows it.
+  let failover;
+  try {
+    failover = await generateImageWithConciergeFailover(
+      { profile, apiKey },
+      attempt,
+      {
+        userId: user.id,
+        chatId: chatId ?? null,
+        purpose: 'dialog',
+        conciergePolicy,
+        chat: chatForConcierge,
+        primaryVia: profile.id !== profileId ? 'concierge' : 'primary',
+      },
+    );
+  } catch (error) {
+    // The provider failed or refused and nobody painted it instead: answer
+    // its own sentence, not a bare 500 (#630).
+    const reason = getErrorMessage(error);
+    logger.warn('[Images v1] Image generation failed', { profileId: profile.id, provider: profile.provider, error: reason });
+    return errorResponse(`Image generation failed: ${reason}`, 502);
+  }
   const imageGenResponse = failover.result;
   if (failover.rerouted) {
     logger.info('[Images v1] Concierge rerouted a refused image request', {
@@ -534,7 +537,7 @@ async function handleGenerateImage(request: NextRequest, user: { id: string }, r
 
 
       // Inherit tags from linked entities
-      const inheritedTags = await getInheritedTags(linkedTo, user.id);
+      const inheritedTags = await getInheritedTags(linkedTo);
 
       // Create database record. The Lantern bridge transcodes bitmaps to
       // WebP; record the stored mime/size so vision providers don't reject
@@ -558,11 +561,13 @@ async function handleGenerateImage(request: NextRequest, user: { id: string }, r
         mountLinkId: written.linkId,
       }, { id: fileId });
 
-      // Use API route for file path
-      const filepath = `/api/v1/files/${file.id}`;
+      // The picture is addressed by its link (refactor 4.17, Phase 3); the
+      // row records it as `mountLinkId`.
+      const filepath = storedFileUrl(written.linkId);
+      logger.debug('[Images v1] Generated image stored', { fileId: file.id, linkId: written.linkId });
 
       return {
-        id: file.id,
+        id: written.linkId,
         filename: file.originalFilename,
         filepath,
         url: filepath,
@@ -619,7 +624,7 @@ async function handleUploadOrImport(request: NextRequest, user: { id: string }, 
     logger.info('[Images v1] Image imported from URL', { imageId: imageData.id, userId: user.id });
 
     // Transform response - use filepath from ImageUploadResult
-    const responseData = {
+    const responseData: CreatedImage = {
       id: imageData.id,
       userId: user.id,
       filename: imageData.filename,
@@ -635,7 +640,7 @@ async function handleUploadOrImport(request: NextRequest, user: { id: string }, 
       tags: tags || [],
     };
 
-    return successResponse({ data: responseData }, 201);
+    return successResponse<ImageCreatedResponse>({ data: responseData }, 201);
   }
 
   // Handle file upload (multipart/form-data)
@@ -675,7 +680,7 @@ async function handleUploadOrImport(request: NextRequest, user: { id: string }, 
     logger.info('[Images v1] Image uploaded', { imageId: imageData.id, userId: user.id });
 
     // Transform response - use filepath from ImageUploadResult
-    const responseData = {
+    const responseData: CreatedImage = {
       id: imageData.id,
       userId: user.id,
       filename: imageData.filename,
@@ -691,7 +696,7 @@ async function handleUploadOrImport(request: NextRequest, user: { id: string }, 
       tags: tags || [],
     };
 
-    return successResponse({ data: responseData }, 201);
+    return successResponse<ImageCreatedResponse>({ data: responseData }, 201);
   }
 
   return badRequest('Invalid content type');

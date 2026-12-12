@@ -10,7 +10,7 @@
 import Link from 'next/link'
 import AvatarStack from '@/components/ui/AvatarStack'
 import { formatMessageTime } from '@/lib/format-time'
-import type { RecentChat } from './types'
+import type { RecentChat } from '@/lib/services/home-data.types'
 import { chatActivityAt } from '@/lib/chat/chat-activity'
 import { ConciergeMark } from '@/components/chat/ConciergeMark'
 import { activeCast, castNames } from './chat-cast'

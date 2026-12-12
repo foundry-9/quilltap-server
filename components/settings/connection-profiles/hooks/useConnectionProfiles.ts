@@ -86,14 +86,6 @@ export function useConnectionProfiles() {
     )
   }, [write])
 
-  /** Re-read the profiles and keys (after the modal saves). */
-  const refreshAfterSave = useCallback(async () => {
-    await Promise.all([
-      refreshProfiles(),
-      queryClient.invalidateQueries({ queryKey: queryKeys.apiKeys.all }),
-    ])
-  }, [refreshProfiles, queryClient])
-
   return {
     profiles: profilesQuery.data ?? EMPTY_PROFILES,
     apiKeys,
@@ -104,7 +96,6 @@ export function useConnectionProfiles() {
     deleting,
     /** Re-read the profile list everywhere it is shown. */
     refreshProfiles,
-    refreshAfterSave,
     handleDelete,
     triggerAutoAssociate,
     reorderProfiles,

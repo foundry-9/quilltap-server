@@ -17,14 +17,9 @@ import { useCallback, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { queryKeys } from '@/lib/query/keys'
 import { apiFetch } from '@/lib/query/fetcher'
-import type { Pronouns } from '@/lib/schemas/character.types'
+import type { CharacterResponse } from '@/lib/api/contract/responses/characters'
 import { standardPronounSubjectOf } from '@/lib/characters/pronoun-presets'
 import { fitsPronounGuidance } from '@/lib/wardrobe/pronoun-guidance'
-
-/** The character GET's envelope — only the field this hook reads. */
-interface CharacterPronounsResponse {
-  character?: { pronouns?: Pronouns | null }
-}
 
 type GuidedItem = { pronounGuidance?: readonly string[] | null }
 
@@ -46,7 +41,7 @@ export function usePronounGuidanceFilter(characterId: string | null): PronounGui
   const query = useQuery({
     queryKey: queryKeys.characters.detail(characterId ?? 'none'),
     queryFn: ({ signal }) =>
-      apiFetch<CharacterPronounsResponse>(`/api/v1/characters/${characterId}`, { signal }),
+      apiFetch<CharacterResponse>(`/api/v1/characters/${characterId}`, { signal }),
     enabled: Boolean(characterId),
   })
   const pronouns = characterId ? (query.data?.character?.pronouns ?? null) : null

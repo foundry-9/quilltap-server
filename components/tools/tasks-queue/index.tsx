@@ -1,5 +1,6 @@
 'use client'
 
+import { useState } from 'react'
 import { TaskFilters } from './TaskFilters'
 import { TaskItem } from './TaskItem'
 import { TaskDetails } from './TaskDetails'
@@ -10,12 +11,32 @@ import { useCommittedRange } from '@/hooks/useCommittedRange'
 import { Icon } from '@/components/ui/icon'
 import { formatTokenCount } from '@/lib/utils/format-tokens'
 import { Spinner } from '@/components/ui/Spinner'
+import { TaskKindFilter, kindFilterFrom, type KindFilter } from './TaskKindFilter'
+import { activityKindForJobType } from '@/lib/background-jobs/activity-kinds'
 
 const DEFAULT_CONCURRENCY = 4
 const MIN_CONCURRENCY = 1
 const MAX_CONCURRENCY = 32
 
-export function TasksQueueCard() {
+export interface TasksQueueCardProps {
+  /**
+   * An activity kind the list opens filtered to (a settings deep link's
+   * `&kind=`, from a toolbar chip or a "queued" toast). Anything that is not a
+   * kind opens the list unfiltered.
+   */
+  focusKind?: string | null
+}
+
+export function TasksQueueCard({ focusKind = null }: TasksQueueCardProps = {}) {
+  // The filter follows the link that opened the card: a new `focusKind` resets
+  // it (adjusted during render, not in an effect); the select changes it after.
+  const [seenFocusKind, setSeenFocusKind] = useState(focusKind)
+  const [kindFilter, setKindFilter] = useState<KindFilter>(() => kindFilterFrom(focusKind))
+  if (focusKind !== seenFocusKind) {
+    setSeenFocusKind(focusKind)
+    setKindFilter(kindFilterFrom(focusKind))
+  }
+
   const {
     data,
     loading,
@@ -51,6 +72,13 @@ export function TasksQueueCard() {
   const nowMs = useNow(60_000)
   const formatDate = (dateString: string | null | undefined) =>
     formatRelativeDate(dateString, nowMs)
+
+  // A job type no chip counts (`JOB_TYPE_ACTIVITY` null) shows only under All.
+  const shownJobs = data
+    ? kindFilter === 'all'
+      ? data.jobs
+      : data.jobs.filter((job) => activityKindForJobType(job.type) === kindFilter)
+    : []
 
   return (
     <div className="qt-card p-6">
@@ -171,7 +199,10 @@ export function TasksQueueCard() {
 
       {/* Jobs List */}
       <div>
-        <h3 className="qt-heading-4 qt-text mb-3">Queue Items</h3>
+        <div className="flex items-center justify-between gap-3 flex-wrap mb-3">
+          <h3 className="qt-heading-4 qt-text">Queue Items</h3>
+          <TaskKindFilter value={kindFilter} onChange={setKindFilter} />
+        </div>
 
         {loading && !data ? (
           <div className="text-center py-6 qt-text-secondary">
@@ -195,9 +226,16 @@ export function TasksQueueCard() {
             </svg>
             <p className="qt-text-secondary">Queue is empty. All tasks completed!</p>
           </div>
+        ) : shownJobs.length === 0 ? (
+          <div className="qt-card p-6 text-center">
+            <p className="qt-text-secondary">
+              Nothing of that kind waits in the queue. Choose All to see the other {data.jobs.length}{' '}
+              {data.jobs.length === 1 ? 'task' : 'tasks'}.
+            </p>
+          </div>
         ) : (
           <div className="space-y-2 max-h-[300px] overflow-y-auto">
-            {data.jobs.map((job) => (
+            {shownJobs.map((job) => (
               <TaskItem
                 key={job.id}
                 job={job}

@@ -83,7 +83,6 @@ function buildRepos() {
       findByIdRaw: jest.fn().mockResolvedValue({
         id: CHAR_ID,
         name: 'Vivienne',
-        userId: OWNER_ID,
         characterDocumentMountPointId: 'vault-1',
       }),
     },
@@ -146,16 +145,4 @@ it('404s Character when the character does not exist (and never reaches the vaul
   expect(res.__kind).toBe('notFound')
   expect(res.what).toBe('Character')
   expect(readMountItems).not.toHaveBeenCalled()
-})
-
-it("404s Character for another user's character (and never reaches the vault)", async () => {
-  const repos = buildRepos()
-  mockCtx = { user: { id: 'someone-else' }, repos }
-
-  const res: any = await DELETE(req, params)
-
-  expect(res.__kind).toBe('notFound')
-  expect(res.what).toBe('Character')
-  expect(readMountItems).not.toHaveBeenCalled()
-  expect(deleteInMount).not.toHaveBeenCalled()
 })

@@ -11,7 +11,11 @@
  * destinations (a grep-test holds it).
  *
  * Adding a destination is one entry here (and, for an action, one activator).
- * An item id is written as `data-nav`; it is stable and never reused.
+ * An item id is written as `data-nav`; it is stable and never reused. A
+ * destination's text is not written here: it is the `label` of its tab kind in
+ * the label table (`DEFAULT_TAB_META`, `lib/workspace/tab-meta.ts`), so the
+ * rail row, the tab and the page heading say the same thing. Actions, groups
+ * and the profile button name themselves.
  *
  * Design of record: docs/developer/features/complete/navigation-menus.md.
  *
@@ -19,7 +23,8 @@
  */
 
 import type { TabKind } from '@/lib/workspace/types'
-import type { IconName } from '@/components/ui/icons/icon-registry'
+import { DEFAULT_TAB_META } from '@/lib/workspace/tab-meta'
+import type { IconName } from '@/lib/icons/registry'
 
 /** Things a rail item does that are not a tab. Each has an activator. */
 export const NAV_ACTION_IDS = ['help', 'new-chat', 'open-document', 'themes', 'quick-hide'] as const
@@ -52,16 +57,27 @@ export type NavDestination = Extract<NavTarget, { type: 'destination' }>
 const destination = (href: string, tabKind: TabKind): NavDestination => ({ type: 'destination', href, tabKind })
 const action = (id: NavActionId): NavTarget => ({ type: 'action', action: id })
 
+/** A destination row, its text read from the label table for `tabKind`. */
+function destinationItem<const Id extends string>(
+  id: Id,
+  icon: IconName,
+  href: string,
+  tabKind: TabKind,
+  tabKinds?: readonly TabKind[],
+): NavItem<Id> & { target: NavDestination } {
+  return {
+    id,
+    label: DEFAULT_TAB_META[tabKind].label,
+    icon,
+    target: destination(href, tabKind),
+    ...(tabKinds ? { tabKinds } : {}),
+  }
+}
+
 /** The plain buttons at the top of the rail. */
 export const NAV_TOP = [
-  { id: 'home', label: 'Home', icon: 'brand', target: destination('/', 'home') },
-  {
-    id: 'characters',
-    label: 'Characters',
-    icon: 'characters',
-    target: destination('/aurora', 'aurora'),
-    tabKinds: ['aurora', 'character', 'character-new'],
-  },
+  destinationItem('home', 'brand', '/', 'home'),
+  destinationItem('characters', 'characters', '/aurora', 'aurora', ['aurora', 'character', 'character-new']),
 ] as const satisfies readonly NavItem[]
 
 /** The four menus, in rail (and menu bar) order. */
@@ -71,10 +87,10 @@ export const NAV_GROUPS = [
     label: 'Conversations',
     icon: 'chat',
     items: [
-      { id: 'chats', label: 'Chats', icon: 'chat', target: destination('/salon', 'salon-list'), tabKinds: ['salon-list', 'salon'] },
+      destinationItem('chats', 'chat', '/salon', 'salon-list', ['salon-list', 'salon']),
       { id: 'new-chat', label: 'New Chat…', icon: 'plus', target: action('new-chat') },
-      { id: 'scenarios', label: 'Scenarios', icon: 'scenarios', target: destination('/scenarios', 'scenarios') },
-      { id: 'brahma', label: 'Brahma Console', icon: 'brahma-console', target: destination('/workspace?open=brahma', 'brahma') },
+      destinationItem('scenarios', 'scenarios', '/scenarios', 'scenarios'),
+      destinationItem('brahma', 'brahma-console', '/workspace?open=brahma', 'brahma'),
     ],
   },
   {
@@ -82,10 +98,10 @@ export const NAV_GROUPS = [
     label: 'Objects',
     icon: 'inventory',
     items: [
-      { id: 'wardrobe', label: 'Wardrobe', icon: 'wardrobe', target: destination('/workspace?open=wardrobe', 'wardrobe') },
-      { id: 'inventory', label: 'Inventory', icon: 'inventory', target: destination('/workspace?open=inventory', 'inventory') },
-      { id: 'atlas', label: 'The Atlas', icon: 'atlas', target: destination('/workspace?open=atlas', 'atlas') },
-      { id: 'custom-tools', label: "Pascal's Workbench", icon: 'wrench', target: destination('/custom-tools', 'custom-tools') },
+      destinationItem('wardrobe', 'wardrobe', '/workspace?open=wardrobe', 'wardrobe'),
+      destinationItem('inventory', 'inventory', '/workspace?open=inventory', 'inventory'),
+      destinationItem('atlas', 'atlas', '/workspace?open=atlas', 'atlas'),
+      destinationItem('custom-tools', 'wrench', '/custom-tools', 'custom-tools'),
     ],
   },
   {
@@ -93,12 +109,12 @@ export const NAV_GROUPS = [
     label: 'Library',
     icon: 'scriptorium',
     items: [
-      { id: 'projects', label: 'Projects', icon: 'projects', target: destination('/prospero', 'prospero') },
-      { id: 'files', label: 'Files', icon: 'files', target: destination('/files', 'files') },
-      { id: 'scriptorium', label: 'The Scriptorium', icon: 'scriptorium', target: destination('/scriptorium', 'scriptorium') },
-      { id: 'photos', label: 'My Photos', icon: 'photos', target: destination('/photos', 'photos') },
+      destinationItem('projects', 'projects', '/prospero', 'prospero'),
+      destinationItem('files', 'files', '/files', 'files'),
+      destinationItem('scriptorium', 'scriptorium', '/scriptorium', 'scriptorium'),
+      destinationItem('photos', 'photos', '/photos', 'photos'),
       { id: 'document-mode', label: 'Open Document…', icon: 'file-plus', target: action('open-document'), tabKinds: ['document-standalone'] },
-      { id: 'search-replace', label: 'Search & Replace', icon: 'search', target: destination('/search-replace', 'search-replace') },
+      destinationItem('search-replace', 'search', '/search-replace', 'search-replace'),
     ],
   },
   {
@@ -106,9 +122,9 @@ export const NAV_GROUPS = [
     label: 'Studio',
     icon: 'themes',
     items: [
-      { id: 'generate-image', label: 'Generate Image', icon: 'image', target: destination('/generate-image', 'generate-image') },
-      { id: 'atelier', label: 'The Atelier', icon: 'pencil', target: destination('/calliope', 'theme-editor') },
-      { id: 'theme-gallery', label: 'Theme Gallery', icon: 'layers', target: destination('/calliope/specimens', 'theme-specimens') },
+      destinationItem('generate-image', 'image', '/generate-image', 'generate-image'),
+      destinationItem('atelier', 'pencil', '/calliope', 'theme-editor'),
+      destinationItem('theme-gallery', 'layers', '/calliope/specimens', 'theme-specimens'),
       { id: 'themes', label: 'Theme…', icon: 'themes', target: action('themes') },
     ],
   },
@@ -118,7 +134,7 @@ export const NAV_GROUPS = [
 export const NAV_PINNED = [
   { id: 'help', label: 'Help', icon: 'help', target: action('help') },
   { id: 'quick-hide', label: 'Quick-hide', icon: 'eye-off', target: action('quick-hide') },
-  { id: 'settings', label: 'Settings', icon: 'settings', target: destination('/settings', 'settings'), tabKinds: ['settings', 'settings-wizard'] },
+  destinationItem('settings', 'settings', '/settings', 'settings', ['settings', 'settings-wizard']),
 ] as const satisfies readonly NavItem[]
 
 /** The profile button's menu, the last thing on the rail. */
@@ -127,8 +143,8 @@ export const NAV_PROFILE = {
   label: 'Profile',
   icon: 'profile',
   items: [
-    { id: 'profile', label: 'Profile', icon: 'profile', target: destination('/profile', 'profile') },
-    { id: 'about', label: 'About', icon: 'info', target: destination('/about', 'about') },
+    destinationItem('profile', 'profile', '/profile', 'profile'),
+    destinationItem('about', 'info', '/about', 'about'),
   ],
 } as const satisfies NavGroup
 

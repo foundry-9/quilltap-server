@@ -25,6 +25,7 @@ import {
   CORRUPT_LOCK_SETTLE_MS,
   InstanceLockError,
 } from '@/lib/database/backends/sqlite/instance-lock';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const log = logger.child({ module: 'instance-lock-conflict' });
 
@@ -66,7 +67,7 @@ export function reportInstanceLockConflict(error: InstanceLockError, refused: st
   } catch (stateError) {
     // The startup state is a plain in-process object; this is belt and braces.
     log.debug('Could not record the instance-lock conflict in the startup state', {
-      error: stateError instanceof Error ? stateError.message : String(stateError),
+      error: getErrorMessage(stateError),
     });
   }
 }
@@ -90,7 +91,7 @@ export function acquireInstanceLockOrReport(lockPath: string, refused: string): 
       log.debug('Instance lock acquisition failed for a reason other than a refusal', {
         lockPath,
         refused,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
     throw error;

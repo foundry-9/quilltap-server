@@ -29,7 +29,7 @@ import type { ChatMetadata } from '@/lib/schemas/types';
 export async function handleRebuildSummary(
   chatId: string,
   chat: ChatMetadata,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   try {
     // An autonomous room in flight owns its own summary cadence; pulling the
@@ -39,7 +39,7 @@ export async function handleRebuildSummary(
       return conflict('Pause the room before rebuilding its summary.');
     }
 
-    const availableProfiles = await repos.connections.findByUserId(user.id);
+    const availableProfiles = await repos.connections.findAll();
     if (availableProfiles.length === 0) {
       return badRequest('No connection profiles available');
     }
@@ -68,7 +68,7 @@ export async function handleRebuildSummary(
       updatedAt: new Date().toISOString(),
     });
 
-    const jobId = await enqueueContextSummary(user.id, {
+    const jobId = await enqueueContextSummary({
       chatId,
       connectionProfileId: connectionProfile.id,
       forceRegenerate: false,

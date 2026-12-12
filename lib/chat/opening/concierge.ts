@@ -16,8 +16,8 @@
 import { logger } from '@/lib/logger'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
 import type { ChatMetadata } from '@/lib/schemas/types'
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
-import type { ConciergeState } from '@/lib/services/dangerous-content/chat-override'
+import { resolveConciergeSettings } from '@/lib/concierge/resolver'
+import type { ConciergeState } from '@/lib/concierge/chat-override'
 import { applyConciergeFlip } from '@/lib/services/dangerous-content/manual-flip'
 
 /** The chat's stored Concierge columns, as the create response carries them. */

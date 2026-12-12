@@ -49,6 +49,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { logEmbeddingSearchDegraded } from '@/lib/embedding/search-degradation-log';
 import { ATLAS_RECALL_MIN_SCORE, ATLAS_RECALL_PATH_PREFIX, type AtlasRecallSource } from '@/lib/atlas/prompt-section';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('KnowledgeInjector');
 
@@ -171,13 +172,12 @@ export async function retrieveKnowledgeForTurn(
   try {
     embeddingResult = await generateEmbeddingForUser(
       params.query,
-      params.userId,
       params.embeddingProfileId,
     );
   } catch (error) {
     logger.warn('Failed to generate embedding for knowledge retrieval', {
       characterId: params.characterId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return empty;
   }

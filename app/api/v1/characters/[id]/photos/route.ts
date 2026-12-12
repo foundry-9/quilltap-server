@@ -2,7 +2,8 @@
  * Character photo gallery API v1 — Collection endpoint
  *
  * GET  /api/v1/characters/[id]/photos     List photos in the character's vault `photos/` folder
- * POST /api/v1/characters/[id]/photos     Upload a new photo (multipart/form-data: file, caption?, tags?)
+ * POST /api/v1/characters/[id]/photos     Upload a new photo (multipart/form-data: file, caption?, tags?),
+ *                                          or save a stored file by link (JSON: { linkId, caption?, tags? })
  *
  * Phase 3 of the photo-albums work — Aurora's `EmbeddedPhotoGallery` reads
  * this endpoint instead of the legacy `/api/v1/images` + CHARACTER-tag
@@ -14,27 +15,26 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { createContextParamsHandler } from '@/lib/api/middleware';
+import { photosListQuerySchema } from '@/lib/api/contract/schemas/characters';
 import { logger } from '@/lib/logger';
 import { successResponse, created, badRequest, notFound, serverError } from '@/lib/api/responses';
+import type { CharacterPhotoSavedResponse } from '@/lib/api/contract/responses/characters';
 import {
   saveToCharacterGallery,
-  saveFileToCharacterGallery,
   saveLinkToCharacterGallery,
   listCharacterGallery,
 } from '@/lib/photos/character-gallery-service';
-
-const listQuerySchema = z.object({
-  limit: z.number().int().min(1).max(200).optional(),
-  offset: z.number().int().min(0).optional(),
-});
+import { resolveStoredFile } from '@/lib/files/stored-file-ref';
+import { linkIdField, refusedFileIdField } from '@/lib/schemas/stored-file-fields';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 export const GET = createContextParamsHandler<{ id: string }>(
-  async (req: NextRequest, { user, repos }, { id }) => {
+  async (req: NextRequest, { repos }, { id }) => {
     try {
       if (!id) return badRequest('Missing character id');
 
       const url = new URL(req.url);
-      const parsed = listQuerySchema.safeParse({
+      const parsed = photosListQuerySchema.safeParse({
         limit: url.searchParams.has('limit')
           ? Number(url.searchParams.get('limit'))
           : undefined,
@@ -55,30 +55,26 @@ export const GET = createContextParamsHandler<{ id: string }>(
 
       return successResponse(result);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to list character gallery';
+      const message = getErrorMessage(error, 'Failed to list character gallery');
       if (message.startsWith('Character not found')) {
         return notFound('Character');
       }
-      logger.error('[Characters/Photos v1] Error listing character gallery', { userId: user.id, characterId: id }, error instanceof Error ? error : undefined);
+      logger.error('[Characters/Photos v1] Error listing character gallery', { characterId: id }, toError(error));
       return serverError(message);
     }
   }
 );
 
-const saveByIdSchema = z
-  .object({
-    fileId: z.string().min(1).optional(),
-    linkId: z.string().min(1).optional(),
-    caption: z.string().nullable().optional(),
-    tags: z.array(z.string()).optional(),
-  })
-  .refine(
-    v => (v.fileId ? 1 : 0) + (v.linkId ? 1 : 0) === 1,
-    { message: 'Provide exactly one of fileId or linkId' }
-  );
+// A stored file is named by its link id; `fileId` is refused (refactor 4.17 Phase 5).
+const saveByIdSchema = z.object({
+  linkId: linkIdField(),
+  ...refusedFileIdField,
+  caption: z.string().nullable().optional(),
+  tags: z.array(z.string()).optional(),
+});
 
 export const POST = createContextParamsHandler<{ id: string }>(
-  async (req: NextRequest, { user, repos }, { id }) => {
+  async (req: NextRequest, { repos }, { id }) => {
     try {
       if (!id) return badRequest('Missing character id');
 
@@ -91,23 +87,28 @@ export const POST = createContextParamsHandler<{ id: string }>(
           return badRequest(parsed.error.issues.map(i => i.message).join('; '));
         }
 
-        const result = parsed.data.linkId
-          ? await saveLinkToCharacterGallery({
-              characterId: id,
-              sourceLinkId: parsed.data.linkId,
-              caption: parsed.data.caption ?? null,
-              tags: parsed.data.tags,
-              repos,
-            })
-          : await saveFileToCharacterGallery({
-              characterId: id,
-              fileId: parsed.data.fileId!,
-              caption: parsed.data.caption ?? null,
-              tags: parsed.data.tags,
-              repos,
-            });
+        // The link that holds the picture is what is saved.
+        const requestedId = parsed.data.linkId;
+        const resolved = await resolveStoredFile(requestedId, repos);
+        if (!resolved) {
+          logger.debug('[Characters/Photos v1] Save refused: linkId names no stored file', { characterId: id, requestedId });
+          return badRequest(`linkId must be a stored file's link id; ${requestedId} is not one`);
+        }
+        logger.debug('[Characters/Photos v1] Saving a stored file to the album', {
+          characterId: id,
+          requestedId,
+          linkId: resolved.linkId,
+          via: resolved.via,
+        });
+        const result = await saveLinkToCharacterGallery({
+          characterId: id,
+          sourceLinkId: resolved.linkId,
+          caption: parsed.data.caption ?? null,
+          tags: parsed.data.tags,
+          repos,
+        });
 
-        return created(result);
+        return created<CharacterPhotoSavedResponse>(result);
       }
 
       const formData = await req.formData().catch(() => null);
@@ -135,9 +136,9 @@ export const POST = createContextParamsHandler<{ id: string }>(
         repos,
       });
 
-      return created(result);
+      return created<CharacterPhotoSavedResponse>(result);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to save photo';
+      const message = getErrorMessage(error, 'Failed to save photo');
       if (message.startsWith('Character not found')) {
         return notFound('Character');
       }
@@ -152,7 +153,7 @@ export const POST = createContextParamsHandler<{ id: string }>(
       ) {
         return badRequest(message);
       }
-      logger.error('[Characters/Photos v1] Error saving photo', { userId: user.id, characterId: id }, error instanceof Error ? error : undefined);
+      logger.error('[Characters/Photos v1] Error saving photo', { characterId: id }, toError(error));
       return serverError(message);
     }
   }

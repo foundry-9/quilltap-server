@@ -6,6 +6,7 @@
 
 import type { ConnectionProfile } from '@/lib/schemas/types'
 import { PROMPT_FIELD_HINTS } from '@/components/prompt-fields/field-hints'
+import { parseLLMJson } from '@/lib/llm/llm-json'
 
 // ============================================================================
 // WIZARD STATE
@@ -94,8 +95,7 @@ export function normalizeGeneratedScenarios(
   if (Array.isArray(scenarios)) return scenarios
   // Try to parse raw string
   try {
-    const stripped = scenarios.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim()
-    const parsed = JSON.parse(stripped)
+    const parsed = parseLLMJson<unknown>(scenarios)
     if (Array.isArray(parsed)) return parsed
   } catch {
     // Return as a single "Generated" scenario with the raw text as content

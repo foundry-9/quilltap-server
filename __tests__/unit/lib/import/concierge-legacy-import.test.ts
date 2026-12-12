@@ -10,7 +10,6 @@
 import { createMockExportManifest, generateId } from '../fixtures/test-factories'
 
 jest.mock('@/lib/repositories/factory', () => ({
-  getUserRepositories: jest.fn(),
   getRepositories: jest.fn(),
 }))
 
@@ -21,7 +20,8 @@ jest.mock('@/lib/logger', () => ({
 }))
 
 import { executeImport } from '@/lib/import/quilltap-import-service'
-import { getUserRepositories, getRepositories } from '@/lib/repositories/factory'
+import { getRepositories } from '@/lib/repositories/factory'
+import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks'
 import { ChatMetadataSchema } from '@/lib/schemas/chat.types'
 
 function repoStub(overrides: Record<string, unknown> = {}) {
@@ -56,8 +56,9 @@ describe('executeImport — legacy conciergeOverride', () => {
         return prop === 'chats' ? chatsRepo : repoStub()
       },
     })
-    ;(getUserRepositories as jest.Mock).mockReturnValue(userRepos)
-    ;(getRepositories as jest.Mock).mockReturnValue(new Proxy({}, { get: () => repoStub() }))
+    ;(getRepositories as jest.Mock).mockReturnValue(
+      plainRepositoryMocks(new Proxy({}, { get: () => repoStub() }), userRepos)
+    )
   })
 
   function bundle(conciergeOverride: string | null, isDangerousChat = false) {

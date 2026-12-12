@@ -38,11 +38,12 @@ import { isModerationFinishReason } from '@/lib/llm/moderation-finish-reason'
 import type { ToolExecutionContext } from '@/lib/chat/tool-executor'
 import type { getRepositories } from '@/lib/repositories/factory'
 import type { ChatMetadataBase } from '@/lib/schemas/types'
-import type { ResolvedConciergePolicy } from '@/lib/services/dangerous-content/resolver.service'
+import type { ResolvedConciergePolicy } from '@/lib/concierge/resolver'
 import { getEmptyResponseReason, type EmptyResponseRecoveryFlags } from './provider-failover.service'
 import { encodeHandAnsweredEvent, encodeHostAnnouncementEvent, encodeTurnDoneEvent, safeEnqueue } from './streaming.service'
 import { saveToolMessages } from './tool-execution.service'
 import type { GeneratedImage, ProcessMessageResult, StreamingState, ToolMessage } from './types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('TurnOutcome')
 
@@ -433,7 +434,7 @@ async function spendTurnInCycle(
       chatId,
       participantId: characterParticipant.id,
       via,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
   return { isPaused, closedCycle }
@@ -445,7 +446,6 @@ async function closeToolsOnly(params: SettleTurnParams): Promise<ProcessMessageR
   const toolSaveResult = await saveToolMessages(
     repos,
     chatId,
-    params.userId,
     params.toolMessages,
     params.generatedImagePaths,
     params.character.id,

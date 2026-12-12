@@ -18,7 +18,8 @@ import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
 import type { ResolvedInventoryItem } from '@/lib/schemas/inventory.types'
 import type { SubpromptForPrompt } from '@/lib/subprompts/subprompts'
 import { inventoryDisplayName, inventoryLabel } from '@/lib/inventory/resolve'
-import { stripCodeFences } from '@/lib/llm/llm-json'
+import { parseLLMJson } from '@/lib/llm/llm-json'
+import { llmJsonDebug } from '@/lib/llm/llm-json-log'
 import { executeCheapLLMTask } from './core-execution'
 import type { CheapLLMTaskResult } from './types'
 import { logger } from '@/lib/logger'
@@ -142,7 +143,7 @@ export async function chooseLLMInventory(
     messages,
     params.userId,
     (content: string): LLMInventoryChoice => {
-      const parsed = JSON.parse(stripCodeFences(content))
+      const parsed = parseLLMJson<any>(content, llmJsonDebug('inventory-selection'))
       const raw = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed.carry : undefined
       if (!Array.isArray(raw)) {
         // Unreadable is a failure, not "carry nothing": the caller falls back

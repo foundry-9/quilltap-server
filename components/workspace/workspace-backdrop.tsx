@@ -31,6 +31,7 @@ import {
 } from 'react'
 import { useWorkspace } from '@/components/providers/workspace-provider'
 import { useWorkspaceTabId } from '@/components/workspace/workspace-tab-context'
+import { useNarrowLayout } from '@/hooks/useNarrowLayout'
 
 interface BackdropEntry {
   url: string
@@ -103,8 +104,10 @@ export function WorkspaceBackdrop() {
   const { state } = useWorkspace()
   const reg = useBackdropRegistry()
   const entries = reg?.entries ?? {}
+  const narrow = useNarrowLayout()
 
-  const split = state.panes.right != null
+  // Narrow, a split shows one pane at a time, so the backdrop is unsplit.
+  const split = state.panes.right != null && !narrow
   const leftActive = state.panes.left.activeTabId
   const rightActive = state.panes.right?.activeTabId ?? null
   const leftBg = leftActive ? entries[leftActive] : undefined
@@ -122,7 +125,7 @@ export function WorkspaceBackdrop() {
   if (salonWin) {
     fullUrl = salonWin.url
   } else if (!split) {
-    fullUrl = leftBg?.url ?? null
+    fullUrl = (state.panes.right && state.focusedPane === 'right' ? rightBg : leftBg)?.url ?? null
   } else {
     leftUrl = leftBg?.url ?? null
     rightUrl = rightBg?.url ?? null

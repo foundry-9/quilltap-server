@@ -36,6 +36,8 @@ import {
 } from '@/lib/mount-index/database-store';
 import { parseFrontmatter, serializeFrontmatter } from '@/lib/doc-edit/markdown-parser';
 import type { ChatEvent, MessageEvent } from '@/lib/schemas/types';
+import { isJobChild } from '@/lib/process/runtime';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** Folder, inside each character vault, that holds conversation summaries. */
 export const SUMMARIES_FOLDER = 'Conversation Summaries';
@@ -125,7 +127,7 @@ async function resolveCast(
       logger.debug('Skipping character during summary cast resolution', {
         context: 'file-storage.conversation-summary-vault-bridge',
         characterId: id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -202,7 +204,7 @@ async function findExistingSummaryPaths(
 export async function writeConversationSummaryToVaults(
   input: WriteConversationSummaryInput
 ): Promise<void> {
-  if (process.env.QUILLTAP_JOB_CHILD === '1') {
+  if (isJobChild()) {
     const { callHost } = await import('@/lib/background-jobs/child/host-rpc-client');
     await callHost<void>('writeConversationSummaryToVaults', input);
     return;
@@ -255,7 +257,7 @@ export async function writeConversationSummaryToVaults(
         context: 'file-storage.conversation-summary-vault-bridge',
         chatId: input.chatId,
         characterId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -269,7 +271,7 @@ export async function writeConversationSummaryToVaults(
 export async function removeConversationSummariesFromVaults(
   input: RemoveConversationSummaryInput
 ): Promise<void> {
-  if (process.env.QUILLTAP_JOB_CHILD === '1') {
+  if (isJobChild()) {
     const { callHost } = await import('@/lib/background-jobs/child/host-rpc-client');
     await callHost<void>('removeConversationSummariesFromVaults', input);
     return;
@@ -299,7 +301,7 @@ export async function removeConversationSummariesFromVaults(
         context: 'file-storage.conversation-summary-vault-bridge',
         chatId: input.chatId,
         characterId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }

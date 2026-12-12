@@ -16,6 +16,12 @@ const { execSync } = require('child_process');
 
 const PACKAGE_DIR = path.resolve(__dirname, '..');
 
+// The CLI's output door (lib/cli/output.js). Under the dispatcher it is the
+// run's sink; run as the postinstall script it is a plain text sink.
+function out() {
+  return require('./cli/output').out();
+}
+
 // Resolve a native module's directory, handling npm hoisting.
 // Returns the directory containing package.json, or null if not found.
 function resolveModuleDir(moduleName) {
@@ -88,21 +94,23 @@ function classifyDriverLoadFailure({ platform, arch, prebuildPath, error }) {
 // friendly notice rather than throwing; returns true on success, false on
 // failure. Backfills node-pty's spawn-helper afterward.
 function rebuildModules(moduleNames) {
-  console.log(`  Rebuilding native modules for Node.js ${process.version}...`);
+  out().line(`  Rebuilding native modules for Node.js ${process.version}...`);
   try {
     execSync(`npm rebuild ${moduleNames.join(' ')}`, {
       cwd: PACKAGE_DIR,
+      // npm and the packages' build scripts need none of the variables no
+      // child inherits (the database pepper and passphrase).
+      env: require('./cli-core.generated').withoutWithheldEnv(process.env),
       stdio: 'inherit',
     });
-    console.log('  Done.');
-    console.log('');
+    out().line('  Done.');
+    out().line('');
     reconcileNodePtySpawnHelper();
     return true;
   } catch (err) {
-    console.error('');
-    console.error(`  Warning: Failed to rebuild native modules: ${err.message}`);
-    console.error('  Try running: npm rebuild --prefix ' + PACKAGE_DIR);
-    console.error('');
+    out().warn('NATIVE_REBUILD_FAILED', `Failed to rebuild native modules: ${err.message}`, {
+      text: `\n  Warning: Failed to rebuild native modules: ${err.message}\n  Try running: npm rebuild --prefix ${PACKAGE_DIR}\n`,
+    });
     return false;
   }
 }
@@ -112,6 +120,22 @@ function rebuildModules(moduleNames) {
 // Prints nothing when healthy, never rebuilds, never throws. Returns true when
 // the binding loads, false otherwise.
 function ensureDatabaseNativeModule() {
+  const check = checkDatabaseNativeModule();
+  if (check.ok) return true;
+  const { message, hint } = check;
+  out().warn('NATIVE_DRIVER', `${message.charAt(0).toUpperCase()}${message.slice(1)} ${hint}`, {
+    text: `\n  Warning: ${message}\n  Try: ${hint}\n`,
+  });
+  return false;
+}
+
+/**
+ * Whether the SQLite driver's prebuilt binary loads here, without saying
+ * anything: `{ ok: true, path }`, or `{ ok: false, message, hint }` in
+ * classifyDriverLoadFailure's words. ensureDatabaseNativeModule warns from
+ * it; `quilltap doctor` reports it as a check.
+ */
+function checkDatabaseNativeModule() {
   let prebuildPath = null;
   let error = null;
   try {
@@ -120,19 +144,14 @@ function ensureDatabaseNativeModule() {
   } catch (err) {
     error = err;
   }
-  if (prebuildPath && !error) return true;
-
+  if (prebuildPath && !error) return { ok: true, path: prebuildPath };
   const { message, hint } = classifyDriverLoadFailure({
     platform: process.platform,
     arch: process.arch,
     prebuildPath,
     error,
   });
-  console.error('');
-  console.error(`  Warning: ${message}`);
-  console.error(`  Try: ${hint}`);
-  console.error('');
-  return false;
+  return { ok: false, message, hint };
 }
 
 // node-pty needs a `spawn-helper` executable beside the pty.node it loads, or
@@ -169,7 +188,7 @@ function reconcileNodePtySpawnHelper() {
       } else if (fs.existsSync(builtAddon) && fs.existsSync(prebuiltHelper)) {
         fs.copyFileSync(prebuiltHelper, builtHelper);
         fs.chmodSync(builtHelper, 0o755);
-        console.log(`  node-pty: backfilled build/${buildType}/spawn-helper from prebuilds`);
+        out().line(`  node-pty: backfilled build/${buildType}/spawn-helper from prebuilds`);
       }
     }
   } catch {
@@ -225,6 +244,7 @@ module.exports = {
   betterSqlite3BindingPath,
   classifyDriverLoadFailure,
   ensureDatabaseNativeModule,
+  checkDatabaseNativeModule,
   ensureNativeModules,
   reconcileNodePtySpawnHelper,
   PACKAGE_DIR,
@@ -233,7 +253,9 @@ module.exports = {
 // Allow this file to be invoked directly as a postinstall script:
 //   node lib/native-modules.js
 // Exits 0 on success or graceful warning; never blocks npm install on failure.
+// ensureNativeModules() never throws and reports trouble as warnings, and
+// nothing it loads keeps the event loop alive, so the script ends by itself
+// with status 0 (the explicit exit it once had was not needed).
 if (require.main === module) {
   ensureNativeModules();
-  process.exit(0);
 }

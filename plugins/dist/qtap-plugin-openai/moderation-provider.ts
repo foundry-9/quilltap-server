@@ -9,16 +9,12 @@
  * @see https://platform.openai.com/docs/api-reference/moderations
  */
 
-import {
-  createPluginLogger,
-  getQuilltapUserAgent,
-} from '@quilltap/plugin-utils';
-
 import type {
   ModerationProviderPlugin,
   ModerationResult,
   ModerationCategoryResult,
-} from '@quilltap/plugin-types';
+} from '@quilltap/plugin-sdk';
+import { createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-sdk/runtime';
 
 const logger = createPluginLogger('qtap-plugin-openai:moderation');
 
@@ -40,6 +36,9 @@ async function postModeration(input: string, apiKey: string, baseUrl?: string): 
     ? `${baseUrl.replace(/\/$/, '')}/v1/moderations`
     : 'https://api.openai.com/v1/moderations';
   logger.debug('OpenAI moderation request', { context: 'postModeration', url, chars: input.length });
+  // The call-budget table has no moderation kind, so moderation keeps its own
+  // 15 s deadline, made before the call and covering the body too.
+  const deadline = AbortSignal.timeout(OPENAI_MODERATION_TIMEOUT_MS);
   try {
     return await fetch(url, {
       method: 'POST',
@@ -49,7 +48,7 @@ async function postModeration(input: string, apiKey: string, baseUrl?: string): 
         'User-Agent': getQuilltapUserAgent(),
       },
       body: JSON.stringify({ input }),
-      signal: AbortSignal.timeout(OPENAI_MODERATION_TIMEOUT_MS),
+      signal: deadline,
     });
   } catch (error) {
     throw describeTimeout(error);
@@ -88,11 +87,6 @@ export const moderationPlugin: ModerationProviderPlugin = {
     displayName: 'OpenAI Moderation',
     description: 'Free content moderation via the OpenAI moderation endpoint',
     abbreviation: 'OAI',
-    colors: {
-      bg: 'bg-green-100',
-      text: 'text-green-800',
-      icon: 'text-green-600',
-    },
   },
 
   config: {

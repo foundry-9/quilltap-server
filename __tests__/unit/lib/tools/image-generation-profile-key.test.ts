@@ -1,0 +1,174 @@
+/**
+ * The `generate_image` tool and the profile's API key (profile-kernel spec §5.8).
+ *
+ * For a provider that needs a key — every bundled image provider — the tool
+ * answers as it always has: no key on the profile, or a key whose row is gone
+ * or empty, is "No API key configured"; a provider no installed plugin
+ * answers to gets past the key and stops at "Unknown provider". A plugin
+ * whose image provider needs no key draws without one and is handed `''`.
+ */
+
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}))
+jest.mock('@/lib/background-jobs/activity-registry', () => ({
+  trackActivity: (_kind: string, fn: () => unknown) => fn(),
+}))
+jest.mock('@/lib/llm/cheap-llm-user-selection', () => ({
+  resolveCheapLLMSelectionForUser: jest.fn(async () => ({ selection: null })),
+  selectCheapLLMFromProfiles: jest.fn(() => null),
+}))
+jest.mock('@/lib/image-gen/params-builder', () => ({
+  buildImageGenParams: jest.fn(({ prompt }: { prompt: string }) => ({ params: { prompt, n: 1 } })),
+  resolveProfileLoras: jest.fn(() => ({ triggerPhrase: null })),
+}))
+jest.mock('@/lib/image-gen/appearance-resolution', () => ({
+  equippedWardrobeItemsForAppearance: jest.fn(async () => undefined),
+  resolveCharacterAppearances: jest.fn(async () => ({ appearances: [], llmResolved: false })),
+  sanitizeAppearancesIfNeeded: jest.fn(async (a: unknown) => a),
+}))
+jest.mock('@/lib/image-gen/aesthetic', () => ({
+  resolveAesthetic: jest.fn(async () => null),
+  resolveDepictionGuidelines: jest.fn(async () => []),
+  getProjectOfficialMountPointId: jest.fn(async () => null),
+}))
+jest.mock('@/lib/mount-index/tiered-mount-pool', () => ({
+  resolveProjectMountPointIdsForChat: jest.fn(async () => []),
+}))
+jest.mock('@/lib/memory/cheap-llm-tasks', () => ({ craftImagePrompt: jest.fn() }))
+jest.mock('@/lib/file-storage/lantern-store-bridge', () => ({
+  getLanternBackgroundsStore: jest.fn(async () => ({ mountPointId: 'lantern' })),
+  writeLanternBackgroundToMountStore: jest.fn(async () => ({
+    storageKey: 'mount-blob:lantern:b1', storedMimeType: 'image/webp', sizeBytes: 4, linkId: 'link-b1',
+  })),
+}))
+jest.mock('@/lib/files/webp-conversion', () => ({
+  convertToWebP: jest.fn(async () => ({
+    buffer: Buffer.from('webp'), mimeType: 'image/webp', filename: 'generated.webp', width: 512, height: 512,
+  })),
+}))
+jest.mock('@/lib/files/tag-inheritance', () => ({ getInheritedTags: jest.fn(async () => []) }))
+jest.mock('@/lib/services/llm-logging.service', () => ({ logLLMCall: jest.fn(async () => undefined) }))
+jest.mock('@/lib/services/lantern-notifications/writer', () => ({
+  postLanternImageNotification: jest.fn(async () => undefined),
+}))
+jest.mock('@/lib/services/concierge-notifications/writer', () => ({
+  postConciergeRefusalAnnouncement: jest.fn(async () => null),
+}))
+
+import { executeImageGenerationTool } from '@/lib/tools/handlers/image-generation-handler'
+import { getRepositories } from '@/lib/repositories/factory'
+import { getInstanceSettings } from '@/lib/instance-settings'
+import { createImageProvider } from '@/lib/llm/plugin-factory'
+// The real registry, filled with made-up plugins below.
+import { providerRegistry } from '@/lib/plugins/provider-registry'
+
+const USER = 'user-1'
+const PROFILE_ID = '33333333-3333-4333-8333-333333333333'
+
+function imagePlugin(providerName: string, requiresApiKey: boolean) {
+  return {
+    metadata: { providerName, displayName: providerName },
+    config: { requiresApiKey, requiresBaseUrl: false },
+    image: { createProvider: () => ({ supportedModels: [] }) },
+  } as any
+}
+
+function wire(profile: Record<string, unknown>, keyRow: { key_value: string } | null) {
+  const files = { create: jest.fn(async (entry: Record<string, unknown>, opts: { id: string }) => ({ ...entry, id: opts.id })) }
+  const findApiKeyById = jest.fn(async () => keyRow)
+  jest.mocked(getInstanceSettings).mockResolvedValue({
+    conciergeSettings: { enabled: false, preScreen: { enabled: false } },
+  } as never)
+  jest.mocked(getRepositories).mockReturnValue({
+    imageProfiles: {
+      findById: jest.fn(async (id: string) => (id === PROFILE_ID ? profile : null)),
+      findAll: jest.fn(async () => [profile]),
+    },
+    connections: { findApiKeyById, findAll: jest.fn(async () => []) },
+    chats: { findById: jest.fn(async () => null), getMessages: jest.fn(async () => []) },
+    characters: { findById: jest.fn(async () => null) },
+    files,
+  } as never)
+  const painter = {
+    generateImage: jest.fn(async (_params: unknown, _apiKey: string) => ({
+      images: [{ b64Json: Buffer.from('png').toString('base64'), mimeType: 'image/png' }],
+    })),
+  }
+  jest.mocked(createImageProvider).mockImplementation(((provider: string) => {
+    if (provider === 'GONE_PAINT') throw new Error(`Image provider ${provider} not found`)
+    return painter
+  }) as never)
+  return { painter, findApiKeyById }
+}
+
+function profileFor(provider: string, apiKeyId: string | null) {
+  return {
+    id: PROFILE_ID, userId: USER, name: 'Studio', provider, modelName: 'paint-1',
+    apiKeyId, isDangerousCompatible: false, parameters: {},
+  }
+}
+
+const run = () => executeImageGenerationTool({ prompt: 'a lighthouse at dusk' }, { userId: USER, profileId: PROFILE_ID })
+
+beforeEach(async () => {
+  jest.clearAllMocks()
+  await providerRegistry.initialize([imagePlugin('ACME_PAINT', true), imagePlugin('EASEL', false)])
+})
+
+describe('a provider that needs a key', () => {
+  it('answers "No API key configured" for a profile without a key', async () => {
+    const { painter, findApiKeyById } = wire(profileFor('ACME_PAINT', null), null)
+    const result = await run()
+    expect(result).toMatchObject({
+      success: false,
+      error: 'No API key configured',
+      message: 'Image profile "Studio" does not have a valid API key configured',
+    })
+    expect(findApiKeyById).not.toHaveBeenCalled()
+    expect(painter.generateImage).not.toHaveBeenCalled()
+  })
+
+  it('answers the same for a key whose row is gone or empty', async () => {
+    for (const row of [null, { key_value: '' }]) {
+      const { painter } = wire(profileFor('ACME_PAINT', 'key-1'), row)
+      const result = await run()
+      expect(result).toMatchObject({ success: false, error: 'No API key configured' })
+      expect(painter.generateImage).not.toHaveBeenCalled()
+    }
+  })
+
+  it('draws with the stored key', async () => {
+    const { painter } = wire(profileFor('ACME_PAINT', 'key-1'), { key_value: 'sk-invented-1' })
+    const result = await run()
+    expect(result.success).toBe(true)
+    expect(painter.generateImage).toHaveBeenCalledWith(expect.anything(), 'sk-invented-1')
+  })
+})
+
+describe('a provider no installed plugin answers to', () => {
+  it('without a key: "No API key configured", as before', async () => {
+    wire(profileFor('GONE_PAINT', null), null)
+    await expect(run()).resolves.toMatchObject({ success: false, error: 'No API key configured' })
+  })
+
+  it('with a key: gets past the key and stops at "Unknown provider"', async () => {
+    wire(profileFor('GONE_PAINT', 'key-1'), { key_value: 'sk-invented-2' })
+    await expect(run()).resolves.toMatchObject({
+      success: false,
+      error: 'Unknown provider',
+      message: 'Image provider "GONE_PAINT" is not supported',
+    })
+  })
+})
+
+describe('a plugin whose image provider needs no key', () => {
+  it('draws without a key and is handed an empty key', async () => {
+    const { painter, findApiKeyById } = wire(profileFor('EASEL', null), null)
+    const result = await run()
+    expect(result.success).toBe(true)
+    expect(findApiKeyById).not.toHaveBeenCalled()
+    expect(painter.generateImage).toHaveBeenCalledWith(expect.anything(), '')
+  })
+})

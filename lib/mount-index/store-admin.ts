@@ -35,6 +35,7 @@ import { deleteStoreCascade, StoreBusyError, type StoreCascadeDeleteCounts } fro
 import { enqueueEmbeddingJobsForMountPoint } from './embedding-scheduler';
 import { scanMountPoint, type ScanResult } from './scanner';
 import { attachMountPoint, detachMountPoint, refreshMountPoint } from './watcher';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('MountIndex:StoreAdmin');
 
@@ -82,7 +83,7 @@ function settleWatcher(mountPoint: DocMountPoint, why: string): void {
     logger.warn('Failed to refresh watcher', {
       mountPointId: mountPoint.id,
       why,
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
   });
 }
@@ -173,7 +174,7 @@ export async function createStore(
     await scaffoldCharacterMount(mountPoint.id).catch((err) => {
       logger.warn('Character scaffold failed', {
         mountPointId: mountPoint.id,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
     });
   }
@@ -181,7 +182,7 @@ export async function createStore(
   attachMountPoint(mountPoint).catch((err) => {
     logger.warn('Failed to attach watcher for new mount point', {
       mountPointId: mountPoint.id,
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
   });
 
@@ -303,7 +304,7 @@ export async function updateStore(id: string, patch: StoreUpdate): Promise<DocMo
     await scaffoldCharacterMount(id).catch((err) => {
       logger.warn('Character scaffold failed after flip', {
         mountPointId: id,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
     });
   }
@@ -350,7 +351,7 @@ export async function deleteStore(id: string): Promise<{ name: string; deleted: 
   await detachMountPoint(id).catch((err) => {
     logger.warn('Failed to detach watcher before delete', {
       mountPointId: id,
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
   });
 
@@ -421,7 +422,7 @@ export async function scanStore(
   try {
     scanResult = await scanMountPoint(mountPoint, { claimed: true });
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    const message = getErrorMessage(err);
     logger.warn('Scan threw after claiming the store; releasing the claim', { mountPointId: id, error: message });
     await getRepositories().docMountPoints.updateScanStatus(id, 'error', message);
     throw err;
@@ -527,7 +528,7 @@ export async function convertStoreToDatabase(
     await detachMountPoint(id).catch((err) => {
       logger.warn('Failed to detach watcher before convert', {
         mountPointId: id,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
     });
 
@@ -551,7 +552,7 @@ export async function convertStoreToDatabase(
       previousBasePath: mountPoint.basePath,
     };
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    const message = getErrorMessage(err);
     await repos.docMountPoints.updateConversionStatus(id, 'error', message);
     // Best-effort: re-attach the watcher so a partially-converted store still
     // picks up on-disk changes until the operator retries.
@@ -597,7 +598,7 @@ export async function deconvertStoreToFilesystem(
   try {
     await validateDeconvertTarget(targetPath);
   } catch (err) {
-    throw new StoreAdminError(err instanceof Error ? err.message : String(err), 'INVALID');
+    throw new StoreAdminError(getErrorMessage(err), 'INVALID');
   }
 
   await claimForConversion(id, 'deconverting');
@@ -636,7 +637,7 @@ export async function deconvertStoreToFilesystem(
       scanResult,
     };
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    const message = getErrorMessage(err);
     await repos.docMountPoints.updateConversionStatus(id, 'error', message);
     if (err instanceof DeconvertIncompleteError) {
       throw new StoreAdminError(message, 'INCOMPLETE');

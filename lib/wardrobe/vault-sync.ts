@@ -10,7 +10,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/locator';
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
 import {
   deleteDatabaseDocument,
@@ -28,6 +28,7 @@ import { hasLinkedVault } from '@/lib/characters/vault/parsers';
 import { isWardrobeItemDocument, wardrobeItemFileName } from '@/lib/wardrobe/vault-parsers';
 import { readCharacterVaultWardrobe } from '@/lib/wardrobe/vault-readers';
 import { projectArrayIntoVaultFolder } from '@/lib/mount-index/vault-projection';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export interface WardrobeOverlayOptions {
   /** Include items whose archivedAt is non-null. Default false. */
@@ -177,7 +178,7 @@ export async function projectVaultWardrobe(
       logger.warn('Failed to delete legacy wardrobe.json after folder projection', {
         characterId,
         mountPointId,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
     }
   }

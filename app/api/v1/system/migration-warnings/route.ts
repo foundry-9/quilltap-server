@@ -13,6 +13,7 @@
 import { startupState } from '@/lib/startup/startup-state';
 import { logger } from '@/lib/logger';
 import { successResponse, serverError, messageResponse } from '@/lib/api/responses';
+import { createContextFreeHandler } from '@/lib/api/middleware';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,7 +23,7 @@ export const dynamic = 'force-dynamic';
  * Returns migration warnings if there are un-notified ones.
  * Returns empty warnings array if already notified or none occurred.
  */
-export async function GET() {
+export const GET = createContextFreeHandler(async () => {
   try {
     // Check if server is ready
     if (!startupState.isReady()) {
@@ -61,7 +62,7 @@ export async function GET() {
     );
     return serverError('Failed to get migration warning notifications');
   }
-}
+});
 
 /**
  * POST /api/v1/system/migration-warnings
@@ -69,7 +70,7 @@ export async function GET() {
  * Marks migration warning notifications as acknowledged by the client.
  * Call this after showing toast notifications to prevent re-notification.
  */
-export async function POST() {
+export const POST = createContextFreeHandler(async () => {
   try {
     startupState.markMigrationWarningsNotified();
 
@@ -86,4 +87,4 @@ export async function POST() {
     );
     return serverError('Failed to mark migration warnings as notified');
   }
-}
+});

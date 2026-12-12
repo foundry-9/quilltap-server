@@ -24,6 +24,7 @@ import { BaseModal } from '@/components/ui/BaseModal'
 import { Icon } from '@/components/ui/icon'
 import { folderName, folderSegments, isSameFolder, joinFolder } from '@/lib/mount-index/item-folders'
 import { showErrorToast } from '@/lib/toast'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** `save` writes something new (a Console output) into the chosen folder. */
 export type DestinationMode = 'move' | 'copy' | 'link' | 'save'
@@ -114,7 +115,7 @@ export function DestinationPickerDialog({
       setNewFolderOpen(false)
       setNewFolderName('')
     } catch (error) {
-      showErrorToast(error instanceof Error ? error.message : 'The folder would not be made')
+      showErrorToast(getErrorMessage(error, 'The folder would not be made'))
     }
   }
 

@@ -22,7 +22,6 @@ export {
 
 export {
   executeImageGenerationTool,
-  validateImageProfile,
   getDefaultImageProfile,
   ImageGenerationError,
   type ImageToolExecutionContext,

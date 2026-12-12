@@ -36,6 +36,8 @@ export interface WizardModalProps {
    * nothing, and Back and Cancel are disabled.
    */
   busy?: boolean
+  /** Typed work to guard, as BaseModal's `dirty` */
+  dirty?: boolean
   maxWidth?: ModalSize
   children: ReactNode
   /**
@@ -73,6 +75,7 @@ export function WizardModal({
   description,
   step,
   busy = false,
+  dirty,
   maxWidth = '2xl',
   children,
   done = false,
@@ -121,6 +124,7 @@ export function WizardModal({
       title={title}
       subtitle={subtitle}
       busy={busy}
+      dirty={dirty}
       showCloseButton
       maxWidth={maxWidth}
       className="w-[90vw]"

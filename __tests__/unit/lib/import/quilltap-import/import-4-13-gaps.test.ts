@@ -11,7 +11,6 @@
 import { describe, it, expect, jest, beforeEach } from '@jest/globals'
 
 jest.mock('@/lib/repositories/factory', () => ({
-  getUserRepositories: jest.fn(),
   getRepositories: jest.fn(),
 }))
 jest.mock('@/lib/logger', () => ({
@@ -20,7 +19,8 @@ jest.mock('@/lib/logger', () => ({
 
 import { executeImport } from '@/lib/import/quilltap-import-service'
 import { assembleExportFromStream } from '@/lib/import/quilltap-import-stream'
-import { getUserRepositories, getRepositories } from '@/lib/repositories/factory'
+import { getRepositories } from '@/lib/repositories/factory'
+import { plainRepositoryMocks } from '../../../../helpers/plain-repository-mocks'
 import { createMockExportManifest } from '../../fixtures/test-factories'
 
 function repoStub(overrides: Record<string, unknown> = {}) {
@@ -58,8 +58,7 @@ describe('groups-only bundle', () => {
         return repoStub({ findAll: jest.fn(async () => []) })
       },
     })
-    ;(getUserRepositories as jest.Mock).mockReturnValue(userRepos)
-    ;(getRepositories as jest.Mock).mockReturnValue(globalRepos)
+    ;(getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks(globalRepos, userRepos))
   })
 
   it('restores membership and linked stores against rows the instance already has, and names the rest', async () => {

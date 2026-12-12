@@ -33,10 +33,11 @@ import { lookupScenarioRef } from '@/lib/scenarios/location';
 import { combineScenarioText, recoverPresetBody } from '@/lib/chat/scenario-text';
 import { postHostScenarioRevisionAnnouncement } from '@/lib/services/host-notifications/writer';
 import { compileAllIdentityStacks } from '@/lib/services/system-prompt-compiler/compiler';
-import { setScenarioSchema } from '../schemas';
+import { setScenarioSchema } from '@/lib/api/contract/schemas/chats';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { ChatMetadata } from '@/lib/schemas/chat.types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * Find which of the room's characters owns a given character-scenario id.
@@ -64,7 +65,7 @@ async function findCharacterOwningScenario(
       logger.debug('[Chats v1] Skipping character while resolving scenarioId', {
         chatId: chat.id,
         characterId: participant.characterId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -180,7 +181,7 @@ export async function handleSetScenario(
     } catch (error) {
       logger.warn('[Chats v1] Failed to recompile identity stacks after scenario change', {
         chatId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
 
@@ -225,7 +226,7 @@ export async function handleSetScenario(
  */
 export async function handleGetScenarioSource(
   chatId: string,
-  { user, repos }: RequestContext,
+  { repos }: RequestContext,
 ): Promise<NextResponse> {
   const chat = await repos.chats.findById(chatId);
   if (!chat) {
@@ -238,7 +239,7 @@ export async function handleGetScenarioSource(
     return successResponse({ source: null, owner: null, scenarioName: null, scenarioId: null, exists: false, changed: false, notes });
   }
 
-  const lookup = await lookupScenarioRef(source, repos, user.id);
+  const lookup = await lookupScenarioRef(source, repos);
   const location = lookup.status === 'refused' ? null : lookup.location;
   const owner = location ? { scope: location.scope, id: location.id, name: location.ownerName } : null;
   const exists = lookup.status === 'ok';

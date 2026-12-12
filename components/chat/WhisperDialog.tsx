@@ -94,6 +94,8 @@ export function WhisperDialog({
       onClose={onClose}
       title={`Whisper to ${targetName}`}
       maxWidth="md"
+      // A stray click must not throw away the whisper being written (#516).
+      dirty={message !== ''}
       className="mx-4"
       bodyClassName="qt-dialog-body-default"
       footer={

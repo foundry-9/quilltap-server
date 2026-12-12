@@ -15,6 +15,7 @@
 import fs from 'fs';
 import { sleepSync } from '../utils/sleep';
 import { logger as migrationLogger } from '../../migrations/lib/logger';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const log = migrationLogger.child({ context: 'db-encryption-state' });
 
@@ -71,7 +72,7 @@ function readHeaderWithRetry(dbPath: string): Buffer {
         attempt: attempt + 1,
         maxAttempts: HEADER_READ_MAX_ATTEMPTS,
         backoffMs: backoff,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
       sleepSync(backoff);
     } finally {
@@ -110,7 +111,7 @@ export function getDatabaseEncryptionState(dbPath: string): DatabaseEncryptionSt
   } catch (error) {
     log.error('Failed to check database encryption state', {
       path: dbPath,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return 'unknown';
   }

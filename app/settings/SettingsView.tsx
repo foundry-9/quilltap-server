@@ -25,6 +25,7 @@ import { PersonaBadge } from '@/components/settings/PersonaBadge'
 import { SETTINGS_CARD_COMPONENTS } from '@/components/settings/cards'
 import { CollapsibleCard } from '@/components/ui/CollapsibleCard'
 import { Icon } from '@/components/ui/icon'
+import { useShortcut } from '@/lib/keyboard/use-shortcut'
 import {
   useAllSubsystemInfo,
   useSubsystemBackgroundStyle,
@@ -45,6 +46,7 @@ import {
   type SettingsPersona,
 } from '@/lib/settings/registry'
 import { DEFAULT_SUBSYSTEM_DEFINITIONS, type SubsystemId } from '@/lib/foundry/subsystem-defaults'
+import { PageTitle } from '@/components/layout/PageTitle'
 
 export interface SettingsViewProps {
   /** Group to open (`?group=`). */
@@ -59,6 +61,8 @@ export interface SettingsViewProps {
   q?: string
   /** Provider card to open inside Connections → Providers (`&provider=`). */
   provider?: string
+  /** Activity kind the Tasks Queue card's list opens filtered to (`&kind=`). */
+  kind?: string
 }
 
 interface AddressParams {
@@ -68,21 +72,11 @@ interface AddressParams {
   persona: string | null
   q: string | null
   provider: string | null
+  kind: string | null
 }
 
 function paramsKey(p: AddressParams): string {
-  return [p.group, p.tab, p.section, p.persona, p.q, p.provider].map((v) => v ?? '').join('|')
-}
-
-function isEditable(el: Element | null): boolean {
-  if (!el) return false
-  const tag = el.tagName
-  return (
-    tag === 'INPUT' ||
-    tag === 'TEXTAREA' ||
-    tag === 'SELECT' ||
-    (el as HTMLElement).isContentEditable
-  )
+  return [p.group, p.tab, p.section, p.persona, p.q, p.provider, p.kind].map((v) => v ?? '').join('|')
 }
 
 /** Cards that pass the active filters, flattened: a hosted card stands alone unless its host also passes. */
@@ -109,6 +103,7 @@ function SettingsPage({ address }: { address: AddressParams }) {
   const [chosenGroup, setChosenGroup] = useState<SettingsGroupId | null>(link?.group ?? null)
   const [focusCard, setFocusCard] = useState<string | null>(link?.card ?? null)
   const [focusProvider, setFocusProvider] = useState<string | null>(address.provider)
+  const [focusKind, setFocusKind] = useState<string | null>(address.kind)
   const [lens, setLens] = useState<SettingsPersona | null>(addressLens)
   const [query, setQuery] = useState(address.q ?? '')
   const [searchGroup, setSearchGroup] = useState<SettingsGroupId | null>(null)
@@ -121,6 +116,7 @@ function SettingsPage({ address }: { address: AddressParams }) {
     setChosenGroup(link?.group ?? null)
     setFocusCard(link?.card ?? null)
     setFocusProvider(address.provider)
+    setFocusKind(address.kind)
     setLens(addressLens)
     setQuery(address.q ?? '')
     setSearchGroup(null)
@@ -194,23 +190,20 @@ function SettingsPage({ address }: { address: AddressParams }) {
     setChosenGroup(chip.group)
     setFocusCard(chip.card)
     setFocusProvider(chip.provider ?? null)
+    setFocusKind(null)
     setOpenCards((prev) => withFocus(prev, chip.card))
   }, [])
 
-  // --- `/` focuses the search; Escape in it clears ---------------------------
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return
-      if (isEditable(document.activeElement)) return
-      // A kept-alive workspace tab stays mounted while hidden; only the visible page answers.
+  // --- `/` focuses the search (`settings.search`); Escape in it clears ----
+  // A kept-alive workspace tab stays mounted while hidden; only the visible page answers.
+  useShortcut('settings.search', () => {
+    searchInputRef.current?.focus()
+  }, {
+    enabled: () => {
       const root = rootRef.current
-      if (!root || (typeof root.checkVisibility === 'function' && !root.checkVisibility())) return
-      e.preventDefault()
-      searchInputRef.current?.focus()
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [])
+      return !!root && (typeof root.checkVisibility !== 'function' || root.checkVisibility())
+    },
+  })
 
   // --- Open state: page-level, so it survives group switches and a search ---
   const isCardOpen = (id: string) => (searching ? !closedInSearch.has(id) : openCards.has(id))
@@ -244,6 +237,7 @@ function SettingsPage({ address }: { address: AddressParams }) {
         title={card.title}
         description={card.description}
         sectionId={card.id}
+        helpSlug={card.help}
         badge={<PersonaBadge persona={card.persona} />}
         highlight={terms}
         forceOpen={forced}
@@ -253,6 +247,7 @@ function SettingsPage({ address }: { address: AddressParams }) {
         {Body ? <Body
             focusCard={hostsFocus ? focusCard : null}
             focusProvider={focusCard === card.id ? focusProvider : null}
+            focusKind={focusCard === card.id ? focusKind : null}
             highlight={terms}
           /> : null}
       </CollapsibleCard>
@@ -262,7 +257,7 @@ function SettingsPage({ address }: { address: AddressParams }) {
   return (
     <div className="qt-page-container" style={containerStyle} ref={rootRef}>
       <div className="qt-settings-header mb-6">
-        <h1 className="qt-heading-1">The Foundry</h1>
+        <PageTitle kind="settings" className="qt-heading-1" />
         <p className="qt-text-muted mt-2">
           Settings — configure and manage every aspect of your <BrandName /> workspace
         </p>
@@ -428,8 +423,9 @@ export function SettingsView(props: SettingsViewProps = {}) {
       persona: props.persona ?? null,
       q: props.q ?? null,
       provider: props.provider ?? null,
+      kind: props.kind ?? null,
     }),
-    [props.group, props.tab, props.section, props.persona, props.q, props.provider],
+    [props.group, props.tab, props.section, props.persona, props.q, props.provider, props.kind],
   )
   return (
     <ChatSettingsProvider>

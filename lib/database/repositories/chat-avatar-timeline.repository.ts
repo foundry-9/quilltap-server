@@ -45,6 +45,7 @@ import {
   type AvatarTimelineSource,
   type ChatAvatarTimelineRow,
 } from '@/lib/schemas/chat-avatar-timeline.types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const log = ledgerLog('avatar-timeline');
 
@@ -174,7 +175,7 @@ export class ChatAvatarTimelineRepository {
         characterId,
         imageId,
         source,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       return { kind: 'skipped', reason: 'error' };
     }

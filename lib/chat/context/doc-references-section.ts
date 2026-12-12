@@ -13,7 +13,7 @@
  *   grant.
  * - **The seat has no such tool:** the documents are handed back in
  *   `toAttach`, and the caller loads each through the file-attachment path
- *   (`lib/chat-files-v2.ts`), as the Library File button's pick would arrive.
+ *   (`lib/chat-files.ts`), as the Library File button's pick would arrive.
  *   Nothing goes in the trailing section. A document marked
  *   `character_read: false` is not handed over.
  *

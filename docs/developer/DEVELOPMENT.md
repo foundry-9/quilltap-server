@@ -45,20 +45,21 @@ quilltap/
 │   ├── code-editor/          # Prism-tokenized code editor
 │   ├── custom-tools/         # Pascal's Workbench pieces
 │   ├── dashboard/            # Dashboard cards
-│   ├── document-browser/     # The shared folder browser for stores
 │   ├── files/                # File pickers / file UI
 │   ├── help-chat/            # In-app help chat
 │   ├── homepage/             # Marketing / homepage components
-│   ├── image-profiles/       # Image-generation profile editors
+│   ├── image-profiles/       # Image-profile pieces (options panel, LoRAs, picker)
 │   ├── images/               # Image gallery and tile components
 │   ├── import/               # Import wizard pieces
 │   ├── inventory/            # Pascal's Inventory UI
 │   ├── item-browser/         # Browser shared by Wardrobe, Inventory and Atlas
 │   ├── layout/               # Layout shells, sidebars
+│   ├── library/              # The Library browser: one store browser, a view per screen
 │   ├── markdown-editor/      # Lexical-based editor wrapper
 │   ├── memory/               # Commonplace Book UI
 │   ├── new-chat/             # New-chat dialog and dropdowns
 │   ├── profile/              # User profile pieces
+│   ├── profiles/             # The one profile editor: shell, host, kind bodies
 │   ├── providers/            # React context providers
 │   ├── quick-hide/           # Concierge quick-hide UI
 │   ├── search/               # Search surface
@@ -129,8 +130,7 @@ quilltap/
 ├── plugins/                  # Plugin source code
 │   └── dist/                 # Each plugin: its source, manifest and built index.js (loaded at runtime)
 ├── packages/                 # Published npm packages (plugin development, the CLI)
-│   ├── plugin-types/         # TypeScript types (@quilltap/plugin-types)
-│   ├── plugin-utils/         # Plugin utilities (@quilltap/plugin-utils)
+│   ├── plugin-sdk/           # The plugin SDK (@quilltap/plugin-sdk)
 │   └── quilltap/             # The quilltap CLI (npx quilltap)
 ├── themes/                   # Bundled and built themes
 │   └── bundled/              # 6 .qtap-theme bundles (art-deco, earl-grey, great-estate, madmans-box, old-school, rains)
@@ -186,7 +186,7 @@ npm run dev
 
 The application will be available at [http://localhost:3000](http://localhost:3000)
 
-The server binds `127.0.0.1` unless `QUILLTAP_HOST` / `--host` says otherwise (Docker sets `HOSTNAME=0.0.0.0` inside the container). Every API request and WebSocket upgrade passes one origin gate (`checkRequestOrigin`, `lib/api/request-origin.ts`): an unknown `Host` is refused, so testing from another device or a custom host name means adding it to `QUILLTAP_ALLOWED_HOSTS` (or `BASE_URL`). There are no CORS headers. See [help/network-access.md](../../help/network-access.md).
+The server binds `127.0.0.1` unless `QUILLTAP_HOST` / `--host` says otherwise (the Docker image sets `QUILLTAP_HOST=0.0.0.0`, and `HOSTNAME` beside it). `HOSTNAME` alone counts only when it holds an IP address or `localhost`, so a shell that exports the machine's name does not move the bind (`lib/net/bind-address.ts`). Every API request and WebSocket upgrade passes one origin gate (`checkRequestOrigin`, `lib/api/request-origin.ts`): an unknown `Host` is refused, so testing from another device or a custom host name means adding it to `QUILLTAP_ALLOWED_HOSTS` (or `BASE_URL`). There are no CORS headers. See [help/network-access.md](../../help/network-access.md).
 
 ### Running with Docker
 
@@ -210,7 +210,7 @@ container (binds are fixed at creation, so this is the only way to change them),
 and `--no-store-mounts` opts out. To inspect or hand-assemble the plan:
 
 ```bash
-npx quilltap docs docker-mounts --format args
+npx quilltap stores docker-mounts --format args
 ```
 
 See [CLI.md](CLI.md#the-bind-planner) for the planner's rules (collapsed duplicates,
@@ -244,6 +244,12 @@ npm run test:coverage
 ```bash
 # Check for TypeScript errors (faster than full build)
 npx tsc
+
+# Type-check __tests__/ and scripts/ against a baseline that may only shrink
+npm run typecheck:tests
+
+# After fixing test type errors, lower the baseline and commit it
+npm run typecheck:tests -- --update
 
 # Full build including plugins
 npm run build
@@ -293,12 +299,9 @@ Plugins must be built before running the application:
 npm run build:plugins
 ```
 
-When making changes to a plugin, bump the patch version in its `package.json` (and `manifest.json`, which must match) and rebuild.
+When you change a plugin, run `npm run build:plugins` and commit the rebuilt bundle with the source. Bundled plugins have no version of their own: the build stamps every `manifest.json` with the host's version (`4.17.0` for all of 4.17-dev), so there is nothing to bump. `npm run lint` runs `tsx scripts/build-plugins.ts --check` and fails, naming the files, when a committed bundle or manifest is stale.
 
-`npm run build:plugins` typechecks each plugin before bundling it (`tsc -p tsconfig.json`, extending
-[`plugins/tsconfig.base.json`](../../plugins/tsconfig.base.json)) and fails on any error. The root
-`npx tsc` excludes `plugins/`, so this build is the only thing that checks plugin types. A new plugin
-needs its own `tsconfig.json` extending that base, plus a `typecheck` script.
+`npm run build:plugins` (`scripts/build-plugins.ts`, with the work in `scripts/lib/plugin-build.ts`) type-checks every plugin once with `tsc -p plugins/tsconfig.json` and fails on any error; the root `npx tsc` excludes `plugins/`, so this is the only check of plugin types. It then bundles every plugin in one esbuild call from the root `node_modules`: a third-party package a plugin imports is a root `devDependencies` entry, listed for that plugin in `VENDOR_PACKAGES`, and the build refuses any other import. `--only <dir>…` bundles only the named plugins. The build refuses to run while any `plugins/dist/*/node_modules` exists; remove them with `rm -rf plugins/dist/*/node_modules`. A new plugin needs only `manifest.json` and `index.ts` (with its other sources beside it) in a `plugins/dist/qtap-plugin-<name>/` directory.
 
 ## Data Storage
 
@@ -308,19 +311,19 @@ All application data is stored in SQLite, encrypted at rest using **ChaCha20-Pol
 
 ```bash
 # List tables
-npx quilltap db --tables
+npx quilltap db tables
 
 # Run a SQL query
-npx quilltap db "SELECT COUNT(*) FROM characters;"
+npx quilltap db sql "SELECT COUNT(*) FROM characters;"
 
 # Interactive REPL
-npx quilltap db --repl
+npx quilltap db repl
 
 # Query the LLM logs database
-npx quilltap db --llm-logs --tables
+npx quilltap db tables --database logs
 
 # Use a custom data directory
-npx quilltap db --data-dir /path/to/data --tables
+npx quilltap db tables --data-dir /path/to/data
 ```
 
 The encryption key is stored in a `.dbkey` file in the `data/` subdirectory alongside the database files. **Back up the `.dbkey` file alongside your database** — without it, the database cannot be decrypted. An optional passphrase (locked mode) can be set via environment variable to further protect the key file.
@@ -423,19 +426,19 @@ Walk this before every release. In Claude Code, `/release-checklist` walks it: a
 
 0. **bug-hunt** (optional) — Hunt for unreported bugs across the whole codebase, area by area, and verify each finding. It finds only; the next step decides.
 1. **bugs** — Look at every open bug, work out which can be fixed now, and decide what to do with each: fix it in this release, defer it or close it.
-2. **deps** — Update every dependency to the latest version its range allows (`/npm-update-deps`), across the root project, the packages, the CLI and the plugins, and prove nothing broke, so that everything after this is tested on the versions that ship.
+2. **deps** — Update every dependency to the latest version its range allows (`/npm-update-deps`), across the root project, the packages and the CLI (bundled plugins take their dependencies from the root), and prove nothing broke, so that everything after this is tested on the versions that ship.
 3. **file-provider** — Unless we're implementing an interface or an instance of a generic provider of some kind, we should never directly access the filesystem in this app; we should be using our generic file provider for that
 4. **api-standard** — Ensure that API endpoints adhere to the `/api/v{version}/{entityname}` standard (currently `/api/v1/{entityname}`), with only these non-versioned exceptions: `/api/health`, `/api/plugin-routes/[...path]`, and `/api/themes/*`.
 5. **dead-code** — Run a test for dead code and remove it, and find stubs and `TODO` code left behind. Use `npx knip` if it's helpful. We have a [dead code report](DEAD_CODE_REPORT.md) (in the same directory) and that should be updated.
 6. **debug-logging** — Ensure that the debug logging we always create for new work has been removed unless we still need it.
 7. **qt-classes** — Verify that new UI components that were created adhere to the standard of using `qt-*` theme utility classes
-8. **plugins** — As much as possible, plugins should be self-contained or use `plugin-types` and `plugin-utils` to access Quilltap internals; even distributed plugins in `plugins/dist/` should use these, since these plugins are models to independent plugin developers
+8. **plugins** — As much as possible, plugins should be self-contained or use `@quilltap/plugin-sdk` to access Quilltap internals; even distributed plugins in `plugins/dist/` should use these, since these plugins are models to independent plugin developers
 9. **backup-restore** — Verify that the backup/restore system includes everything that can be backed up (usually everything but things that are so secret they need to be encrypted, like API keys)
 10. **cli** — Verify that documentation, completions, and tooling for the [Quilltap CLI](../../packages/quilltap/) are up-to-date
 11. **tests** — Create unit tests to expand coverage for any new functionality, and test specifically for the bugs that were fixed when we apply bugfixes (to ensure there are no regression issues going forward). This comes after the steps above so that it covers what they changed.
-12. **packages** — If we updated any packages (in `packages/`), make sure that those are published to npmjs and properly installed in any NPM package.json files that exist throughout the application, including other packages, plugins, and the primary one at the root level
+12. **packages** — If we updated any packages (in `packages/`), make sure that those are published to npmjs and properly installed in any NPM package.json files that exist throughout the application, including other packages and the primary one at the root level
 13. **ui** — Take a fresh look at the whole UI and its look-and-feel under every bundled theme, in light and dark mode, and verify it meets WCAG 2.2 Level AA (contrast, keyboard and focus, accessible names, reflow, colour-only cues)
-14. **verify** — Run lint, the type-check and the full unit suite on the result of everything above, and make sure that lint/test/build in Github Actions are working
+14. **verify** — Run lint, both type-checks, the full unit suite and the integration suites on the result of everything above, and make sure that lint/test/build in Github Actions are working
 15. **startup** — Start a brand-new instance and use it end to end in the browser — first-run setup, the setup wizard with real API keys, a first chat, memory, character creation, tools, projects, images, backup/restore and a restart — and fix whatever a new user would trip over
 16. **docs** — Check the following files to be sure they are up-to-date:
     - [README](../../README.md)
@@ -449,117 +452,16 @@ Walk this before every release. In Claude Code, `/release-checklist` walks it: a
 
 ## Git and Github release instructions
 
-### For dev changes moving to release
+Releases are cut with [`/tag-for-release`](../../.claude/commands/tag-for-release.md), in the owner's local checkout on `main` or `bugfix`, after the [checklist above](#checklist-before-release) has been walked (`/release-checklist`). It covers both the dev-to-release and the bugfix-to-release paths: the tree-copy onto `release`, the signed tag, the merge back into `main` and `bugfix`, the `rel/` anchor tag and the next dev and bugfix versions.
 
-**Do NOT just run this script; run the commands one at a time.**
+Version fields (root `package.json`, `packages/quilltap/package.json` and the README badge) are written only by `scripts/update_version.sh`: with no argument on every commit, and with `--set <version>` in the release steps. Never edit them by hand or with `sed`; a second writer is how the CLI's version drifted from the app's (#527). `.github/workflows/release.yml` refuses a tag whose three fields disagree with it.
 
-```bash
-# Don't just run this script; run the commands one at a time.
-git checkout release
-# This brings in all the changes without the history
-git merge --squash --strategy-option=theirs main
-# Remove the detritus after the release
-sed -i '' -E 's/("version": "[^"]*)-[^"]*"/\1"/' package.json
-# Update package-lock.json to be up-to-date
-npm install
-# Get new release version for tags
-NEWRELEASE=$(sed -n -E 's/.*"version": "([^"]*)".*/\1/p' package.json)
-# Change the badge to release version standards
-sed -i '' -E 's/(badge\/version-)[^)]+\.svg/\1'"$NEWRELEASE"'-green.svg/' README.md
-# Presumably we ran tests and bumped prerelease versions when we committed last time
-git add package.json package-lock.json README.md
-git commit --no-verify -m "release: $NEWRELEASE"
-# We'll tag it so we can handle the release
-git tag -s -m "$NEWRELEASE" $NEWRELEASE
-
-# Now we'll start the new dev branch
-NEWDEVVERSION=$(echo "$NEWRELEASE" | awk -F. '{print $1"."$2+1".0"}')
-git checkout main
-# Should just bring over the one updated commit for the release itself
-git merge --strategy-option=theirs release
-# Make this the new first dev version
-sed -i '' -E 's/("version": ")[^"]*"/\1'"$NEWDEVVERSION"'-dev.0"/' package.json
-# Update package-lock.json again
-npm install
-# Let's fix that badge in the README file too
-sed -i '' -E 's/(badge\/version-)[^-]*-[a-z]+/\1'"$NEWDEVVERSION"'--dev.0-yellow/' README.md
-# Again, we haven't changed anything substantial, so no pre-commits
-git add package.json package-lock.json README.md
-git commit --no-verify -m "dev: started $NEWDEVVERSION development"
-# We'll tag this one too
-git tag -s -m "$NEWDEVVERSION-dev" $NEWDEVVERSION-dev
-
-# Let's set up the bugfix version too
-git checkout bugfix
-# Merge everything that release has
-git merge --strategy-option=theirs release
-# make this the new first bugfix version
-sed -i '' -E 's/("version": ")[^"]*"/\1'"$NEWRELEASE"'-bugfix.0"/' package.json
-# Update package-lock.json again
-npm install
-# Let's fix that badge in the README file too
-sed -i '' -E 's/(badge\/version-)[^-]*-[a-z]+/\1'"$NEWRELEASE"'--bugfix.0-yellow/' README.md
-# Again, we haven't changed anything substantial, so no pre-commits
-git add package.json package-lock.json README.md
-git commit --no-verify -m "bugfix: started $NEWRELEASE bug branch"
-
-# Finally, the pushes to Github
-git push
-git checkout main
-git push
-git checkout release
-git push
-git push --tags
-
-# Time to push to Docker
-npm run build:docker
-
-# Now let's get back to work!
-git checkout main
-```
-
-### for bugfix changes moving to release
-
-```bash
-# Don't just run this script; run the commands one at a time.
-git checkout release
-# This brings in all the changes without the history
-git merge --squash --strategy-option=theirs bugfix
-# Remove the detritus after the release
-node -e "const p=require('./package.json');const v=p.version.split('-')[0].split('.');v[2]++;p.version=v.join('.');require('fs').writeFileSync('package.json',JSON.stringify(p,null,2)+'\n')"
-# Update package-lock.json to be up-to-date
-npm install
-# Get new release version for tags
-NEWRELEASE=$(sed -n -E 's/.*"version": "([^"]*)".*/\1/p' package.json)
-# Change the badge to release version standards
-sed -i '' -E 's/(badge\/version-)[^)]+\.svg/\1'"$NEWRELEASE"'-green.svg/' README.md
-# Presumably we ran tests and bumped prerelease versions when we committed last time
-git add package.json package-lock.json README.md
-git commit --no-verify -m "release: $NEWRELEASE"
-# We'll tag it so we can handle the release
-git tag -s -m "$NEWRELEASE" $NEWRELEASE
-
-# Let's set up the bugfix version again
-git checkout bugfix
-# Merge everything that release has
-git merge --strategy-option=theirs release
-# make this the new first bugfix version
-sed -i '' -E 's/("version": ")[^"]*"/\1'"$NEWRELEASE"'-bugfix.0"/' package.json
-# Update package-lock.json again
-npm install
-# Let's fix that badge in the README file too
-sed -i '' -E 's/(badge\/version-)[^-]*-[a-z]+/\1'"$NEWRELEASE"'--bugfix.0-yellow/' README.md
-# Again, we haven't changed anything substantial, so no pre-commits
-git add package.json package-lock.json README.md
-git commit --no-verify -m "bugfix: started $NEWRELEASE bug branch"
-
-# Now let's pull this into dev
-```
+`scripts/tag-release.sh` tags the current commit with its version and pushes the tag; it is how a dev build is sent to the release workflow.
 
 ## Testing Your Changes
 
-1. Check for TypeScript errors: `npx tsc`
-2. Run relevant tests: `npm run test:unit`
+1. Check for TypeScript errors: `npx tsc` and `npm run typecheck:tests`
+2. Run relevant tests: `npm run test:unit` and `npm run test:integration`
 3. Test the UI manually at `http://localhost:3000`
 4. Check application logs in `logs/combined.log`
 
@@ -569,7 +471,7 @@ git commit --no-verify -m "bugfix: started $NEWRELEASE bug branch"
 2. Fork the repository
 3. Create a feature branch
 4. Make your changes, recording them in [docs/CHANGELOG.md](../CHANGELOG.md) (plain English) and documenting anything user-visible in `help/*.md`
-5. Run `npx tsc`, `npm run lint` and `npm run test:unit`
+5. Run `npx tsc`, `npm run typecheck:tests`, `npm run lint`, `npm run test:unit` and `npm run test:integration`
 6. Submit a [pull request](https://github.com/foundry-9/quilltap-server/pulls) against `main`
 
 ### Reporting bugs

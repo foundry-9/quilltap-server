@@ -13,7 +13,10 @@ jest.mock('@/lib/logger', () => {
   return { logger }
 })
 
-const mockUpdateForUser = jest.fn(async (_userId: string, data: Record<string, unknown>) => ({ userId: 'user-1', ...data }))
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  updateInstanceSettings: jest.fn(),
+}))
 
 jest.mock('@/lib/api/middleware', () => ({
   createContextHandler:
@@ -21,7 +24,7 @@ jest.mock('@/lib/api/middleware', () => ({
     async (req: any) => {
       // The real middleware answers a thrown ZodError with a 400 (#166).
       try {
-        return await handler(req, { user: { id: 'user-1' }, repos: { chatSettings: { updateForUser: mockUpdateForUser } } })
+        return await handler(req, { user: { id: 'user-1' }, repos: {} })
       } catch (error) {
         const { z } = jest.requireActual('zod')
         if (error instanceof z.ZodError) return jest.requireActual('@/lib/api/responses').validationError(error)
@@ -31,6 +34,12 @@ jest.mock('@/lib/api/middleware', () => ({
 }))
 
 import { PUT } from '@/app/api/v1/settings/chat/route'
+import { updateInstanceSettings, defaultInstanceSettings } from '@/lib/instance-settings'
+
+beforeEach(() => {
+  jest.mocked(updateInstanceSettings).mockReset()
+  jest.mocked(updateInstanceSettings).mockImplementation(async (patch) => ({ ...defaultInstanceSettings(), ...patch }) as never)
+})
 
 function req(body: unknown) {
   return { json: async () => body } as never
@@ -44,13 +53,12 @@ const FULL = {
   fireOnContextTransition: true,
 }
 
-beforeEach(() => mockUpdateForUser.mockClear())
 
 describe('PUT /api/v1/settings/chat — coreWhisper', () => {
   it('writes and returns the master switch turned off', async () => {
     const res = await PUT(req({ coreWhisper: FULL }))
     expect(res.status).toBe(200)
-    expect(mockUpdateForUser.mock.calls[0][1]).toEqual({ coreWhisper: FULL })
+    expect(jest.mocked(updateInstanceSettings).mock.calls[0][0]).toEqual({ coreWhisper: FULL })
     const body = await res.json()
     expect(body.coreWhisper.enabled).toBe(false)
   })
@@ -58,13 +66,13 @@ describe('PUT /api/v1/settings/chat — coreWhisper', () => {
   it('fills defaults for a partial bag', async () => {
     const res = await PUT(req({ coreWhisper: { enabled: false } }))
     expect(res.status).toBe(200)
-    expect(mockUpdateForUser.mock.calls[0][1]).toEqual({ coreWhisper: FULL })
+    expect(jest.mocked(updateInstanceSettings).mock.calls[0][0]).toEqual({ coreWhisper: FULL })
   })
 
   it('rejects an out-of-range interval and writes nothing', async () => {
     const res = await PUT(req({ coreWhisper: { ...FULL, interval: 1 } }))
     expect(res.status).toBeGreaterThanOrEqual(400)
-    expect(mockUpdateForUser).not.toHaveBeenCalled()
+    expect(updateInstanceSettings).not.toHaveBeenCalled()
   })
 })
 
@@ -72,7 +80,7 @@ describe('PUT /api/v1/settings/chat — unknown keys', () => {
   it('refuses a key the route does not write, rather than dropping it', async () => {
     const res = await PUT(req({ notASetting: true, customTools: true }))
     expect(res.status).toBe(400)
-    expect(mockUpdateForUser).not.toHaveBeenCalled()
+    expect(updateInstanceSettings).not.toHaveBeenCalled()
     const body = await res.json()
     expect(JSON.stringify(body)).toContain('notASetting')
   })

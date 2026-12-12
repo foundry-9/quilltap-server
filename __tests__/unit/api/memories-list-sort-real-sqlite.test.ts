@@ -47,10 +47,10 @@ let mockCtx: unknown;
 
 jest.mock('@/lib/api/middleware', () => ({
   createContextHandler: (handler: (req: unknown, ctx: unknown) => Promise<unknown>) => async (req: unknown) => handler(req, mockCtx),
-  dispatchAction: (_req: unknown, _handlers: unknown, fallback?: () => Promise<unknown>) => (fallback ? fallback() : { status: 400 }),
+  dispatchAction: (_req: unknown, _spec: unknown, _handlers: unknown, fallback?: () => Promise<unknown>) => (fallback ? fallback() : { status: 400 }),
 }));
 jest.mock('@/lib/api/middleware/actions', () => ({
-  withCollectionActionDispatch: (_handlers: unknown, fallback: unknown) => fallback,
+  withCollectionActionDispatch: (_spec: unknown, _handlers: unknown, fallback: unknown) => fallback,
 }));
 
 jest.mock('@/lib/memory/recall/search', () => ({}));
@@ -65,7 +65,7 @@ jest.mock('@/lib/embedding/embedding-service', () => ({}));
 jest.mock('@/lib/background-jobs/processor', () => ({}));
 jest.mock('@/lib/background-jobs/queue-service', () => ({}));
 jest.mock('@/lib/instance-settings', () => ({}));
-jest.mock('@/lib/services/dangerous-content/resolver.service', () => ({}));
+jest.mock('@/lib/concierge/resolver', () => ({}));
 
 import { GET } from '@/app/api/v1/memories/route';
 import { MemoriesRepository } from '@/lib/database/repositories/memories.repository';

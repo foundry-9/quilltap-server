@@ -7,6 +7,7 @@
  */
 
 import { CompositionModeDefaultSettings } from '@/components/settings/chat-settings/CompositionModeDefaultSettings'
+import { TouchReturnSettings } from '@/components/settings/chat-settings/TouchReturnSettings'
 import { ComposerSpellcheckSettings } from '@/components/settings/chat-settings/ComposerSpellcheckSettings'
 import { ComposerEmojiSettings } from '@/components/settings/chat-settings/ComposerEmojiSettings'
 import { ComposerUnicodeSettings } from '@/components/settings/chat-settings/ComposerUnicodeSettings'
@@ -25,7 +26,11 @@ export function CompositionModeCard() {
   return (
     <WithChatSettings>
       {({ settings, saving, handleCompositionModeDefaultChange }) => (
-        <CompositionModeDefaultSettings settings={settings} saving={saving} onChange={handleCompositionModeDefaultChange} />
+        <>
+          <CompositionModeDefaultSettings settings={settings} saving={saving} onChange={handleCompositionModeDefaultChange} />
+          {/* A device setting, kept in this browser rather than the chat settings. */}
+          <TouchReturnSettings />
+        </>
       )}
     </WithChatSettings>
   )

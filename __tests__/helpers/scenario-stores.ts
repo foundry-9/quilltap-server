@@ -20,7 +20,6 @@ export interface FakeOwner {
 export interface FakeCharacter {
   id: string
   name: string
-  userId: string
   characterDocumentMountPointId: string | null
   archivedAt?: string | null
   defaultScenarioId?: string | null

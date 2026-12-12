@@ -26,6 +26,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, withActionDispatch } from '@/lib/api/middleware';
+import type { AtlasCollectionRoute } from '@/lib/api/contract/families/atlas';
 import type { RequestContext } from '@/lib/api/middleware/context';
 import { logger } from '@/lib/logger';
 import { created, notFound, successResponse } from '@/lib/api/responses';
@@ -41,7 +42,13 @@ import {
   type AtlasRecord,
   type AtlasScope,
 } from '@/lib/schemas/atlas.types';
-import { itemRoutePreamble, type ItemRouteConfig, type ItemRouteKind } from '@/lib/mount-index/item-folder-routes';
+import {
+  itemRoutePreamble,
+  type ItemCollectionRouteConfig,
+  type ItemRouteActionHandler,
+  type ItemRouteConfig,
+  type ItemRouteKind,
+} from '@/lib/mount-index/item-folder-routes';
 import {
   ATLAS_FOLDER_KIND,
   copyAtlasEntriesToFolder,
@@ -61,6 +68,15 @@ type Params = Record<string, string>;
 
 /** An Atlas route file's config: the shared item-route shape. */
 export type AtlasRouteConfig<P extends Params> = ItemRouteConfig<P, AtlasScope>;
+
+/** A collection route's config: `contract` is its registry entry, built by `atlasCollectionRoute`. */
+export type AtlasCollectionRouteConfig<P extends Params, G extends string, Po extends string> = ItemCollectionRouteConfig<
+  P,
+  AtlasScope,
+  AtlasCollectionRoute<G, Po>,
+  G,
+  Po
+>;
 
 const ATLAS_ROUTE_KIND: ItemRouteKind<AtlasLocation> = {
   folderKind: ATLAS_FOLDER_KIND,
@@ -117,7 +133,11 @@ export function computeAtlasOverlaps(
 // Collection
 // ============================================================================
 
-export function createAtlasCollectionHandlers<P extends Params>(config: AtlasRouteConfig<P>) {
+export function createAtlasCollectionHandlers<
+  P extends Params = Record<string, never>,
+  G extends string = never,
+  Po extends string = never,
+>(config: AtlasCollectionRouteConfig<P, G, Po>) {
   const { logTag, logIdKey } = config;
   const preamble = itemRoutePreamble(ATLAS_ROUTE_KIND, config);
   const { labels, resolveLocation, probe, withErrors, folderActions } = preamble;
@@ -147,7 +167,7 @@ export function createAtlasCollectionHandlers<P extends Params>(config: AtlasRou
     const [own, reachable, people] = await Promise.all([
       location.readEntries(false),
       loadAtlasPoolForLocation(ctx.repos, location),
-      ctx.repos.characters.findByUserId(ctx.user.id),
+      ctx.repos.characters.findAll(),
     ]);
     const overlaps = computeAtlasOverlaps(own, reachable, people.map((c) => ({ name: c.name, aliases: c.aliases ?? [] })));
     logger.debug(`${logTag} Computed atlas overlaps`, {
@@ -207,18 +227,22 @@ export function createAtlasCollectionHandlers<P extends Params>(config: AtlasRou
     return created({ entry: withOrigin(location, record) });
   }
 
+  const extraGet = (config.extraGetActions ?? {}) as Record<G, ItemRouteActionHandler<P>>;
+  const extraPost = (config.extraPostActions ?? {}) as Record<Po, ItemRouteActionHandler<P>>;
+
   const GET = createContextParamsHandler<P>(
-    withActionDispatch<P>({ folders: preamble.getFolders, overlaps: handleOverlaps, ...config.extraGetActions }, handleList),
+    withActionDispatch(config.contract.GET, { folders: preamble.getFolders, overlaps: handleOverlaps, ...extraGet }, handleList),
   );
 
   const POST = createContextParamsHandler<P>(
-    withActionDispatch<P>(
+    withActionDispatch(
+      config.contract.POST,
       {
         ...folderActions,
         'move-items': withErrors((req: NextRequest, ctx: RequestContext, params: P) => handleFileEntries('move', req, ctx, params)),
         'copy-items': withErrors((req: NextRequest, ctx: RequestContext, params: P) => handleFileEntries('copy', req, ctx, params)),
         duplicate: withErrors(handleDuplicate),
-        ...config.extraPostActions,
+        ...extraPost,
       },
       withErrors(handleCreate),
     ),
@@ -246,20 +270,18 @@ export function createAtlasItemHandlers<P extends Params & { entryId: string }>(
     return { ok: true, location: resolved.location, record };
   }
 
-  const GET = createContextParamsHandler<P>(
-    withActionDispatch<P>({}, async (_req: NextRequest, ctx: RequestContext, params: P) => {
-      const found = await findRecord(ctx, params);
-      if (!found.ok) return found.response;
-      return successResponse({ entry: withOrigin(found.location, found.record) });
-    }),
-  );
+  const GET = createContextParamsHandler<P>(async (_req: NextRequest, ctx: RequestContext, params: P) => {
+    const found = await findRecord(ctx, params);
+    if (!found.ok) return found.response;
+    return successResponse({ entry: withOrigin(found.location, found.record) });
+  });
 
   const PUT = createContextParamsHandler<P>(
-    withActionDispatch<P>({}, withErrors(async (req: NextRequest, ctx: RequestContext, params: P) => {
+    withErrors(async (req: NextRequest, ctx: RequestContext, params: P) => {
       const found = await findRecord(ctx, params);
       if (!found.ok) return found.response;
       const body = updateAtlasEntrySchema.parse(await req.json());
-      if (body.imageFileId !== undefined) await assertAtlasImageChoice(ctx.repos, found.record.id, body.imageFileId);
+      if (body.imageFileId !== undefined) await assertAtlasImageChoice(ctx.repos, found.record.id, body.imageFileId, found.record.imageFileId ?? null);
       const record = await updateAtlasEntry(found.location, found.record, body);
       if (!record) return notFound(labels.item);
       logger.info(`${logTag} Updated atlas entry`, {
@@ -269,11 +291,11 @@ export function createAtlasItemHandlers<P extends Params & { entryId: string }>(
         context: 'atlas',
       });
       return successResponse({ entry: withOrigin(found.location, record) });
-    })),
+    }),
   );
 
   const DELETE = createContextParamsHandler<P>(
-    withActionDispatch<P>({}, withErrors(async (_req: NextRequest, ctx: RequestContext, params: P) => {
+    withErrors(async (_req: NextRequest, ctx: RequestContext, params: P) => {
       const found = await findRecord(ctx, params);
       if (!found.ok) return found.response;
       const result = await deleteAtlasEntry(ctx.repos, found.location, found.record);
@@ -285,7 +307,7 @@ export function createAtlasItemHandlers<P extends Params & { entryId: string }>(
         context: 'atlas',
       });
       return successResponse({ success: true });
-    })),
+    }),
   );
 
   return { GET, PUT, DELETE };

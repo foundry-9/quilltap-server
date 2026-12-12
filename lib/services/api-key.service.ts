@@ -22,12 +22,11 @@ import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
  */
 export async function getApiKeyForConnectionProfile(
   profileId: string,
-  userId: string,
 ): Promise<string | null> {
   const repos = getRepositories()
   const profile = await repos.connections.findById(profileId)
   if (!profile?.apiKeyId) return null
-  const apiKey = await repos.connections.findApiKeyByIdAndUserId(profile.apiKeyId, userId)
+  const apiKey = await repos.connections.findApiKeyById(profile.apiKeyId)
   return apiKey?.key_value ?? null
 }
 
@@ -42,11 +41,10 @@ export async function getApiKeyForConnectionProfile(
  */
 export async function getApiKeyForCheapLLMSelection(
   selection: CheapLLMSelection,
-  userId: string,
 ): Promise<string | null> {
   const missing = selection.isLocal ? '' : null
   if (!selection.connectionProfileId) return missing
-  return (await getApiKeyForConnectionProfile(selection.connectionProfileId, userId)) ?? missing
+  return (await getApiKeyForConnectionProfile(selection.connectionProfileId)) ?? missing
 }
 
 /**

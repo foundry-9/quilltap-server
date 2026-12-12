@@ -17,7 +17,7 @@ import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { notifyQueueChange } from '@/components/layout/queue-status-badges'
 import { queryKeys } from '@/lib/query/keys'
 import { apiErrorMessage } from '@/lib/query/fetcher'
-import { fetchDocumentStore, type DocumentStoreRecord } from '@/components/document-browser/useDocumentStoreSource'
+import { fetchDocumentStore, type DocumentStoreRecord } from '@/components/library/useLibrarySource'
 import type { UpdateDocumentStoreData } from '../../types'
 import { scanCompleteMessage, scanDocumentStore, updateDocumentStore, type ScanResponse } from '../../document-store-requests'
 

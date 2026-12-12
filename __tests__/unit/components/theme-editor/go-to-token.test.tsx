@@ -8,7 +8,7 @@
 import { act, screen, waitFor } from '@testing-library/react'
 import React from 'react'
 import { DraftEditor, type EditorNavigator } from '@/components/theme-editor/DraftEditor'
-import { EDITOR_GROUPS, tokenLocation, tokenRowDomId } from '@/components/theme-editor/model'
+import { EDITOR_GROUPS, tokenLocation, tokenRowDomId } from '@/lib/themes/editor-model'
 import type { DraftDetail } from '@/lib/themes/drafts/service'
 import { THEME_TOKENS } from '@/lib/themes/engine/client'
 import { renderWithQuery } from '../../../helpers/renderWithQuery'

@@ -16,8 +16,8 @@
  * absent field as unknown and a present one as authoritative.
  */
 
-import { createPluginLogger } from '@quilltap/plugin-utils';
-import type { ModelInfo } from './types';
+import { createPluginLogger } from '@quilltap/plugin-sdk/runtime';
+import type { ModelInfo } from '@quilltap/plugin-sdk';
 import {
   fetchModelEntries,
   fetchProps,

@@ -37,19 +37,24 @@ const mockCharactersFindAllRaw = jest.fn();
 const mockCharactersDelete = jest.fn();
 const mockProjectsFindAllRaw = jest.fn();
 const mockProjectsDelete = jest.fn();
-const mockLlmLogsDeleteByUserId = jest.fn();
+const mockLlmLogsDeleteAll = jest.fn();
 const mockFilesDelete = jest.fn();
 const mockCharactersFindAll = jest.fn();
 const mockMemoriesFindByCharacterId = jest.fn();
 const mockMemoriesDelete = jest.fn();
+
+// The instance-wide preferences are keys now; a replace clears them (refactor 4.17 spec 6, §5.4).
+const mockDeleteInstancePreferences = jest.fn().mockResolvedValue(25);
+jest.mock('@/lib/instance-settings/restore-rows', () => ({
+  deleteInstancePreferences: (...args: unknown[]) => mockDeleteInstancePreferences(...args),
+}));
 
 const mockRetireMemories = jest.fn();
 jest.mock('@/lib/memory/retire', () => ({
   retireMemories: (...args: unknown[]) => mockRetireMemories(...args),
 }));
 
-jest.mock('@/lib/repositories/user-scoped', () => ({
-  getUserRepositories: () => ({
+const mockScopedRepos = () => ({
     characters: {
       findAll: (...args: unknown[]) => mockCharactersFindAll(...args),
       delete: (...args: unknown[]) => mockCharactersDelete(...args),
@@ -70,30 +75,27 @@ jest.mock('@/lib/repositories/user-scoped', () => ({
     embeddingProfiles: { findAll: jest.fn().mockResolvedValue([]), delete: jest.fn() },
     projects: { findAll: jest.fn().mockResolvedValue([]), delete: (...args: unknown[]) => mockProjectsDelete(...args) },
     groups: { findAll: jest.fn().mockResolvedValue([]), delete: jest.fn() },
-    llmLogs: { findAll: jest.fn().mockResolvedValue([]), delete: jest.fn() },
     memories: {
       findByCharacterId: (...args: unknown[]) => mockMemoriesFindByCharacterId(...args),
       delete: (...args: unknown[]) => mockMemoriesDelete(...args),
     },
-  }),
-}));
+});
 
 jest.mock('@/lib/repositories/factory', () => ({
-  getRepositories: () => ({
-    promptTemplates: { findByUserId: jest.fn().mockResolvedValue([]), delete: jest.fn() },
-    roleplayTemplates: { findByUserId: jest.fn().mockResolvedValue([]), delete: jest.fn() },
-    chatSettings: { findByUserId: jest.fn().mockResolvedValue(null), delete: jest.fn() },
-    folders: { findByUserId: jest.fn().mockResolvedValue([]), delete: jest.fn() },
+  getRepositories: () => require('../../../helpers/plain-repository-mocks').plainRepositoryMocks({
+    promptTemplates: { findUserCreated: jest.fn().mockResolvedValue([]), delete: jest.fn() },
+    roleplayTemplates: { findUserCreated: jest.fn().mockResolvedValue([]), delete: jest.fn() },
+    folders: { findAll: jest.fn().mockResolvedValue([]), delete: jest.fn() },
     wardrobe: { findAll: jest.fn().mockResolvedValue([]), delete: jest.fn() },
     logEntries: { deleteAll: (...args: unknown[]) => mockLogEntriesDeleteAll(...args) },
     characters: { findAllRaw: (...args: unknown[]) => mockCharactersFindAllRaw(...args) },
     projects: { findAllRaw: (...args: unknown[]) => mockProjectsFindAllRaw(...args) },
     groups: { findAllRaw: jest.fn().mockResolvedValue([]) },
     llmLogs: {
-      findByUserId: jest.fn().mockResolvedValue([]),
-      deleteByUserId: (...args: unknown[]) => mockLlmLogsDeleteByUserId(...args),
+      findRecent: jest.fn().mockResolvedValue([]),
+      deleteAll: (...args: unknown[]) => mockLlmLogsDeleteAll(...args),
     },
-  }),
+  }, mockScopedRepos()),
 }));
 
 import {
@@ -132,39 +134,43 @@ describe('delete-service keepArchivedCharacterBundles', () => {
     mockLogEntriesDeleteAll.mockResolvedValue(0);
     mockCharactersFindAllRaw.mockResolvedValue([]);
     mockProjectsFindAllRaw.mockResolvedValue([]);
-    mockLlmLogsDeleteByUserId.mockResolvedValue(0);
+    mockLlmLogsDeleteAll.mockResolvedValue(0);
   });
 
   it('deletes a character, project and its memories even when their store cannot be read', async () => {
     // The hydrated reads drop a row whose store is unreadable; the raw rows do not.
     mockCharactersFindAll.mockResolvedValue([]);
     mockCharactersFindAllRaw.mockResolvedValue([
-      { id: 'char-broken', userId: USER },
-      { id: 'char-someone-else', userId: 'user-2' },
+      { id: 'char-broken' },
     ]);
     mockProjectsFindAllRaw.mockResolvedValue([{ id: 'proj-broken' }]);
     mockMemoriesFindByCharacterId.mockResolvedValue([{ id: 'mem-of-broken' }]);
 
-    await deleteUserData(USER);
+    await deleteUserData();
 
     expect(mockCharactersDelete).toHaveBeenCalledWith('char-broken');
-    expect(mockCharactersDelete).not.toHaveBeenCalledWith('char-someone-else');
     expect(mockProjectsDelete).toHaveBeenCalledWith('proj-broken');
     expect(mockRetireMemories).toHaveBeenCalledWith(['mem-of-broken'], { reason: 'restore-replace' });
   });
 
   it('deletes every LLM log, not only the newest 10,000', async () => {
-    mockLlmLogsDeleteByUserId.mockResolvedValue(12_345);
+    mockLlmLogsDeleteAll.mockResolvedValue(12_345);
 
-    await deleteUserData(USER);
+    await deleteUserData();
 
-    expect(mockLlmLogsDeleteByUserId).toHaveBeenCalledWith(USER);
+    expect(mockLlmLogsDeleteAll).toHaveBeenCalledWith();
   });
 
   it('clears the Log, which the per-user deletes never reach', async () => {
-    await deleteUserData(USER);
+    await deleteUserData();
 
     expect(mockLogEntriesDeleteAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears the instance-wide preferences, which a replace restore writes afresh', async () => {
+    await deleteUserData();
+
+    expect(mockDeleteInstancePreferences).toHaveBeenCalledTimes(1);
   });
 
   it('routes memory deletion through the retireMemories chokepoint', async () => {
@@ -173,7 +179,7 @@ describe('delete-service keepArchivedCharacterBundles', () => {
       .mockResolvedValueOnce([{ id: 'mem-1' }, { id: 'mem-2' }])
       .mockResolvedValueOnce([{ id: 'mem-3' }]);
 
-    await deleteUserData(USER);
+    await deleteUserData();
 
     expect(mockRetireMemories).toHaveBeenCalledTimes(1);
     expect(mockRetireMemories).toHaveBeenCalledWith(['mem-1', 'mem-2', 'mem-3'], { reason: 'restore-replace' });
@@ -185,7 +191,7 @@ describe('delete-service keepArchivedCharacterBundles', () => {
   });
 
   it('spares ARCHIVE bundles (row and bytes) by default', async () => {
-    await deleteUserData(USER);
+    await deleteUserData();
 
     const deletedIds = mockFilesDelete.mock.calls.map((c) => c[0]);
     expect(deletedIds).toEqual(['file-plain']);
@@ -194,7 +200,7 @@ describe('delete-service keepArchivedCharacterBundles', () => {
   });
 
   it('wipes ARCHIVE bundles when keepArchivedCharacterBundles is false', async () => {
-    await deleteUserData(USER, { keepArchivedCharacterBundles: false });
+    await deleteUserData({ keepArchivedCharacterBundles: false });
 
     const deletedIds = mockFilesDelete.mock.calls.map((c) => c[0]);
     expect(deletedIds).toEqual(expect.arrayContaining(['file-archive', 'file-plain']));
@@ -202,7 +208,7 @@ describe('delete-service keepArchivedCharacterBundles', () => {
   });
 
   it('deleteAllUserData reports kept bundles and excludes them from the files count', async () => {
-    const summary = await deleteAllUserData(USER);
+    const summary = await deleteAllUserData();
 
     expect(summary.archiveBundles).toBe(1);
     expect(summary.archiveBundlesKept).toBe(true);
@@ -211,7 +217,7 @@ describe('delete-service keepArchivedCharacterBundles', () => {
   });
 
   it('deleteAllUserData with keep=false counts every file as wiped', async () => {
-    const summary = await deleteAllUserData(USER, { keepArchivedCharacterBundles: false });
+    const summary = await deleteAllUserData({ keepArchivedCharacterBundles: false });
 
     expect(summary.archiveBundles).toBe(1);
     expect(summary.archiveBundlesKept).toBe(false);
@@ -219,7 +225,7 @@ describe('delete-service keepArchivedCharacterBundles', () => {
   });
 
   it('previewDeleteAllUserData counts bundles without deleting anything', async () => {
-    const summary = await previewDeleteAllUserData(USER);
+    const summary = await previewDeleteAllUserData();
 
     expect(summary.archiveBundles).toBe(1);
     expect(summary.files).toBe(2);

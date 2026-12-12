@@ -9,25 +9,25 @@
  */
 
 import { createContextParamsHandler } from '@/lib/api/middleware';
-import { withActionDispatch } from '@/lib/api/middleware/actions';
 import { logger } from '@/lib/logger';
 import { successResponse, notFound, badRequest, serverError } from '@/lib/api/responses';
 import {
   getUserGalleryEntry,
   removeFromUserGallery,
 } from '@/lib/photos/user-gallery-service';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 export const GET = createContextParamsHandler<{ id: string }>(
-  async (_req, { user, repos }, { id }) => {
+  async (_req, { repos }, { id }) => {
     try {
       if (!id) return badRequest('Missing gallery entry id');
 
-      const entry = await getUserGalleryEntry(id, user.id, repos);
+      const entry = await getUserGalleryEntry(id, repos);
       if (!entry) return notFound('Gallery entry');
 
       return successResponse(entry);
     } catch (error) {
-      logger.error('[Photos v1] Error getting gallery entry', { userId: user.id }, error instanceof Error ? error : undefined);
+      logger.error('[Photos v1] Error getting gallery entry', toError(error));
       return serverError('Failed to get gallery entry');
     }
   }
@@ -35,7 +35,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
 
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string }>(
-  withActionDispatch<{ id: string }>({}, async (_req, { user, repos }, { id }) => {
+  async (_req, { user, repos }, { id }) => {
     try {
       if (!id) return badRequest('Missing gallery entry id');
 
@@ -44,12 +44,12 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
 
       return successResponse({ deleted: true, fileGC: result.fileGC });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to delete gallery entry';
+      const message = getErrorMessage(error, 'Failed to delete gallery entry');
       if (message.includes('not in the user gallery') || message.includes('not a gallery entry')) {
         return badRequest(message);
       }
-      logger.error('[Photos v1] Error deleting gallery entry', { userId: user.id }, error instanceof Error ? error : undefined);
+      logger.error('[Photos v1] Error deleting gallery entry', { userId: user.id }, toError(error));
       return serverError(message);
     }
-  })
+  }
 );

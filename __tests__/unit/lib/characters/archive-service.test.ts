@@ -7,6 +7,7 @@
  */
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { createHash } from 'crypto';
+import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks';
 
 if (typeof globalThis.ReadableStream === 'undefined') {
   const { ReadableStream } = require('stream/web');
@@ -14,33 +15,26 @@ if (typeof globalThis.ReadableStream === 'undefined') {
 }
 
 /**
- * Load the *real* user-scoped chats wrapper with a stub base-repository
- * container, so the mock below can key off method names that actually exist.
- * Constructing the wrappers only stores references — no database is touched.
+ * Load the *real* chats repository class, so the mock below can key off
+ * method names that actually exist. Only the prototype is read — no database
+ * is touched.
  */
-function loadRealUserScopedChats(): Record<string, unknown> {
+function loadRealChatsRepository(): Record<string, unknown> {
   jest.resetModules();
-  const stubBaseRepos = new Proxy({}, { get: () => ({}) });
-  jest.doMock('@/lib/repositories/factory', () => ({
-    __esModule: true,
-    getRepositories: () => stubBaseRepos,
-    getRepositoriesSafe: () => stubBaseRepos,
-  }));
-  const { getUserRepositories, clearUserRepositoryCache } = require('@/lib/repositories/user-scoped');
-  clearUserRepositoryCache();
-  return getUserRepositories('surface-probe-user').chats as Record<string, unknown>;
+  const { ChatsRepository } = require('@/lib/database/repositories/chats.repository');
+  return ChatsRepository.prototype as Record<string, unknown>;
 }
 
 function realChatsMethod(chats: Record<string, unknown>, name: string): string {
   if (typeof chats[name] !== 'function') {
     throw new Error(
-      `The user-scoped chats repository has no ${name}() — the archive-service mock is out of date`
+      `The chats repository has no ${name}() — the archive-service mock is out of date`
     );
   }
   return name;
 }
 
-const realChats = loadRealUserScopedChats();
+const realChats = loadRealChatsRepository();
 const CHATS_FIND_BY_CHARACTER_ID = realChatsMethod(realChats, 'findByCharacterId');
 const CHATS_SET_PARTICIPANT_STATUS = realChatsMethod(realChats, 'setParticipantStatus');
 
@@ -124,7 +118,6 @@ function installMocks() {
 
   jest.doMock('@/lib/repositories/factory', () => ({
     __esModule: true,
-    getUserRepositories: jest.fn(),
     getRepositories: jest.fn(),
   }));
 
@@ -236,7 +229,6 @@ function loadArchiveService() {
     archiveCharacter: service.archiveCharacter as typeof import('@/lib/characters/archive-service').archiveCharacter,
     rehydrateCharacter: service.rehydrateCharacter as typeof import('@/lib/characters/archive-service').rehydrateCharacter,
     CharacterRehydrationError: service.CharacterRehydrationError,
-    mockGetUserRepositories: factory.getUserRepositories as jest.Mock,
     mockGetRepositories: factory.getRepositories as jest.Mock,
   };
 }
@@ -288,8 +280,8 @@ function setCharacter(overrides: Record<string, unknown> = {}) {
   mockFindByIdRaw.mockResolvedValue(row as never);
 }
 
-function createDefaultMocks(mockGetUserRepositories: jest.Mock, mockGetRepositories: jest.Mock) {
-  mockGetUserRepositories.mockReturnValue({
+function createDefaultMocks(mockGetRepositories: jest.Mock) {
+  const userRepos = {
     characters: { findById: mockFindById, update: mockUpdate },
     files: {
       create: mockFilesCreate,
@@ -304,9 +296,9 @@ function createDefaultMocks(mockGetUserRepositories: jest.Mock, mockGetRepositor
       [CHATS_FIND_BY_CHARACTER_ID]: mockFindChatsByCharacterId,
       [CHATS_SET_PARTICIPANT_STATUS]: mockSetParticipantStatus,
     },
-  } as never);
+  };
 
-  mockGetRepositories.mockReturnValue({
+  const globalRepos = {
     characters: { findByIdRaw: mockFindByIdRaw },
     docMountDocuments: { findByMountPointId: mockDocsByMountPoint },
     docMountBlobs: { listByMountPoint: mockBlobsByMountPoint },
@@ -320,7 +312,8 @@ function createDefaultMocks(mockGetUserRepositories: jest.Mock, mockGetRepositor
     docMountPoints: { findById: mockMountPointFindById, refreshStats: mockRefreshStats },
     avatarTimeline: { findImageIdsForCharacter: mockTimelineImageIds },
     disguiseTimeline: { findPortraitImageIdsFor: mockDisguisePortraitIds },
-  } as never);
+  };
+  mockGetRepositories.mockReturnValue(plainRepositoryMocks(globalRepos, userRepos));
   mockTimelineImageIds.mockResolvedValue([] as never);
   mockDisguisePortraitIds.mockResolvedValue([] as never);
 
@@ -402,7 +395,7 @@ function createDefaultMocks(mockGetUserRepositories: jest.Mock, mockGetRepositor
 /** Load the service with the default fixture already installed. */
 function setup() {
   const loaded = loadArchiveService();
-  createDefaultMocks(loaded.mockGetUserRepositories, loaded.mockGetRepositories);
+  createDefaultMocks(loaded.mockGetRepositories);
   return loaded;
 }
 
@@ -547,8 +540,9 @@ describe('archiveCharacter — the commit', () => {
       defaultPartnerId: null,
       defaultConnectionProfileId: null,
       defaultImageProfileId: null,
-      defaultRoleplayTemplateId: null,
     });
+    // The character's template preference is no longer a column (4.17).
+    expect(commit).not.toHaveProperty('defaultRoleplayTemplateId');
     // The vault survives archiving (§4.2a); nulling the pointer is what used
     // to strand it. And the avatar ids point at blobs the prune keeps —
     // nulling them is what took the face off old messages.
@@ -598,7 +592,7 @@ describe('archiveCharacter — the commit', () => {
   });
 
   it('mirrors the real chats repository surface', () => {
-    const chats = loadRealUserScopedChats();
+    const chats = loadRealChatsRepository();
 
     expect(typeof chats[CHATS_FIND_BY_CHARACTER_ID]).toBe('function');
     expect(typeof chats[CHATS_SET_PARTICIPANT_STATUS]).toBe('function');

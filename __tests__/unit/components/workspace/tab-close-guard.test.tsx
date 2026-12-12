@@ -11,14 +11,14 @@ import { render, screen, act, fireEvent, waitFor } from '@testing-library/react'
 type PaneProps = { onContentChange: (content: string) => void }
 let pane: PaneProps | null = null
 
-jest.mock('@/app/salon/[id]/components/DocumentPane', () => ({
+jest.mock('@/components/chat/DocumentPane', () => ({
   __esModule: true,
   default: (props: PaneProps) => {
     pane = props
     return null
   },
 }))
-jest.mock('@/app/salon/[id]/components/DocumentViewerPane', () => ({ DocumentViewerPane: () => null }))
+jest.mock('@/components/chat/DocumentViewerPane', () => ({ DocumentViewerPane: () => null }))
 jest.mock('@/lib/toast', () => ({ showErrorToast: jest.fn() }))
 
 import {
@@ -127,7 +127,7 @@ describe('requestCloseTab', () => {
     act(() => { api.registerCloseGuard(id, guard) })
 
     await act(async () => {
-      fireEvent.keyDown(document.body, { key: 'w', ctrlKey: true, altKey: true, bubbles: true })
+      fireEvent.keyDown(document.body, { key: 'w', code: 'KeyW', ctrlKey: true, altKey: true, bubbles: true })
     })
     expect(guard).toHaveBeenCalled()
     expect(api.state.tabs[id]).toBeDefined()

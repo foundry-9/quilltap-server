@@ -18,7 +18,6 @@ import type { RosterContext as CustomToolRosterContext } from '@/lib/pascal/cust
 import type { ToolExecutionContext } from '@/lib/chat/tool-executor'
 import type { getRepositories } from '@/lib/repositories/factory'
 import type { Character, ChatMetadataBase, ChatParticipantBase, ConnectionProfile, ImageProfile, MessageEvent } from '@/lib/schemas/types'
-import type { ChatSettings } from '@/lib/schemas/settings.types'
 import type { BuiltContext } from '@/lib/chat/context-manager'
 import {
   buildNativeToolSystemInstructions,
@@ -44,6 +43,8 @@ import { getProvider } from '@/lib/plugins/provider-registry'
 import { hasTextBlockMarkers } from '@/lib/tools'
 import { characterKindPolicy } from '@/lib/characters/kind'
 import type { FormatToolsFor, ProfileToolFormat } from './types'
+import type { InstanceSettings } from '@/lib/instance-settings'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('TurnTools')
 
@@ -80,7 +81,7 @@ export interface TurnToolSlateParams {
   repos: ReturnType<typeof getRepositories>
   chat: ChatMetadataBase
   userId: string
-  chatSettings: ChatSettings | null
+  chatSettings: InstanceSettings | null
   character: Character
   /** The profile the turn will actually be sent on (after any Concierge reroute). */
   profile: ConnectionProfile
@@ -95,6 +96,18 @@ export interface TurnToolSlateParams {
   isMultiCharacter: boolean
   /** A storyteller turn starts at its bid's tier. */
   storytellerCeiling?: ToolEffect
+  /**
+   * Decrypted key for `profile` (`StreamingState.effectiveApiKey`), so the
+   * native-tool decision can read the provider's live catalog.
+   */
+  apiKey?: string
+  /**
+   * The provider has just refused this turn's native tools: resolve the slate
+   * as for a model without native tool calling, so the retry carries text
+   * tools (Simple JSON, or Text-block when the profile asks for it) and their
+   * instructions.
+   */
+  nativeToolsUnavailable?: boolean
 }
 
 /**
@@ -175,7 +188,17 @@ export async function resolveTurnToolSlate(params: TurnToolSlateParams): Promise
     customToolContext: customToolRosterFor(chat, userId, character, chatSettings),
     effectCeiling,
   }
-  const built = await buildTools({ ...buildOptions, connectionProfile: profile })
+  const builtForProfile = await buildTools({ ...buildOptions, connectionProfile: profile, apiKey: params.apiKey })
+  const built = params.nativeToolsUnavailable
+    ? { ...builtForProfile, modelSupportsNativeTools: false }
+    : builtForProfile
+  if (params.nativeToolsUnavailable) {
+    logger.debug('[TurnTools] Native tools refused this turn; resolving the slate for text tools', {
+      chatId,
+      provider: profile.provider,
+      modelName: profile.modelName,
+    })
+  }
 
   const primaryFormat = profileToolFormat(built, profile)
   const { resolvedToolMode, actualTools } = primaryFormat
@@ -284,7 +307,7 @@ function profileToolFormat(
  */
 export function resolveTurnEffectCeiling(
   chat: Pick<ChatMetadataBase, 'id' | 'chatType'>,
-  chatSettings: Pick<ChatSettings, 'autonomousRoomSettings'> | null,
+  chatSettings: Pick<InstanceSettings, 'autonomousRoomSettings'> | null,
   storytellerCeiling: ToolEffect | undefined
 ): ToolEffect | undefined {
   if (chat.chatType !== 'autonomous') return storytellerCeiling
@@ -314,7 +337,7 @@ async function projectHasLinkedStores(
     logger.warn('Failed to read project store links; doc tools withheld', {
       chatId: chat.id,
       projectId: chat.projectId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return false
   }
@@ -339,7 +362,7 @@ async function isAskCarinaOffered(
   } catch (error) {
     logger.warn('Failed to probe for Carina answerers; ask_carina tool withheld', {
       chatId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return false
   }
@@ -358,7 +381,7 @@ function customToolRosterFor(
   chat: Pick<ChatMetadataBase, 'id' | 'projectId'>,
   userId: string,
   character: Character,
-  chatSettings: Pick<ChatSettings, 'customTools'> | null
+  chatSettings: Pick<InstanceSettings, 'customTools'> | null
 ): CustomToolRosterContext | null {
   if (chatSettings?.customTools === false) return null
   return {
@@ -461,15 +484,15 @@ export async function runTurnTextToolPasses(opts: TurnTextToolPassesOptions): Pr
   const { actualTools, useNativeWebSearch, formattedMessages, modelParams } = effectiveToolLoopCall(opts)
   const shared = { ...rest, formattedMessages, modelParams }
 
-  const plugin = getProvider(opts.streaming.effectiveProfile.provider)
-  if (plugin?.hasTextToolMarkers && plugin.parseTextToolCalls && plugin.stripTextToolMarkers) {
+  const toolHooks = getProvider(opts.streaming.effectiveProfile.provider)?.text?.tools
+  if (toolHooks?.hasTextToolMarkers && toolHooks.parseTextToolCalls && toolHooks.stripTextToolMarkers) {
     await runTextToolPass({
       ...shared,
       strategy: {
         name: 'provider-text-markers',
-        hasMarkers: plugin.hasTextToolMarkers,
-        parse: plugin.parseTextToolCalls,
-        strip: plugin.stripTextToolMarkers,
+        hasMarkers: toolHooks.hasTextToolMarkers,
+        parse: toolHooks.parseTextToolCalls,
+        strip: toolHooks.stripTextToolMarkers,
         formatToolResult: formatBracketedToolResult,
       },
       continuationTools: actualTools,

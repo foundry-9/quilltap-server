@@ -73,7 +73,6 @@ describe('handleParticipantUpdate — controlledBy patch (Bug 23)', () => {
     const result: any = await handleParticipantUpdate(
       chatId,
       { participantId, controlledBy: 'user' } as any,
-      'user-1',
       repos,
     )
 

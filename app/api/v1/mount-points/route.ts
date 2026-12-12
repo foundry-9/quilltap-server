@@ -14,7 +14,7 @@ import { createContextHandler, type RequestContext } from '@/lib/api/middleware'
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
-import { created, serverError, badRequest, successResponse } from '@/lib/api/responses';
+import { created, serverError, badRequest, errorResponse, successResponse } from '@/lib/api/responses';
 import { storeAdminFailure } from '@/lib/api/store-admin-failure';
 import { createStore } from '@/lib/mount-index/store-admin';
 import { searchDocumentChunks } from '@/lib/mount-index/document-search';
@@ -30,26 +30,13 @@ import {
   EmbeddingDimensionMismatchError,
   EmbeddingError,
 } from '@/lib/embedding/embedding-service';
-
-// ============================================================================
-// Schemas
-// ============================================================================
-
-const createMountPointSchema = z.object({
-  name: z.string().min(1, 'Name is required').max(200),
-  // basePath is only meaningful for filesystem/obsidian mounts. Database-backed
-  // stores (mountType === 'database') persist everything inside
-  // quilltap-mount-index.db and ignore this value.
-  basePath: z.string().optional().default(''),
-  mountType: z.enum(['filesystem', 'obsidian', 'database']).optional().default('filesystem'),
-  storeType: z.enum(['documents', 'character']).optional().default('documents'),
-  includePatterns: z.array(z.string()).optional(),
-  excludePatterns: z.array(z.string()).optional(),
-  enabled: z.boolean().optional().default(true),
-}).refine(
-  (data) => data.mountType === 'database' || (data.basePath && data.basePath.length > 0),
-  { message: 'Base path is required for filesystem and obsidian mount types', path: ['basePath'] }
-);
+import { API } from '@/lib/api/contract';
+import {
+  createMountPointSchema,
+  semanticSearchSchema,
+  settleStrayFilesSchema,
+} from '@/lib/api/contract/schemas/mount-points';
+import { toError } from '@/lib/error-utils';
 
 // ============================================================================
 // GET Handler
@@ -58,6 +45,7 @@ const createMountPointSchema = z.object({
 export const GET = createContextHandler(async (req: NextRequest, ctx) =>
   dispatchAction(
     req,
+    API['/api/v1/mount-points'].GET,
     {
       'stray-files': () => handleStrayFilesSurvey(ctx),
       'search-files': () => handleSearchFiles(req),
@@ -100,7 +88,7 @@ async function handleListMountPoints({ repos }: RequestContext): Promise<NextRes
 
     return successResponse({ mountPoints: enriched });
   } catch (error) {
-    logger.error('[Mount Points v1] Error fetching mount points', {}, error instanceof Error ? error : undefined);
+    logger.error('[Mount Points v1] Error fetching mount points', {}, toError(error));
     return serverError('Failed to fetch mount points');
   }
 }
@@ -146,7 +134,7 @@ async function handleSearchFiles(req: NextRequest): Promise<NextResponse> {
     });
     return successResponse({ results });
   } catch (error) {
-    logger.error('[Mount Points v1] Error searching files by name', {}, error instanceof Error ? error : undefined);
+    logger.error('[Mount Points v1] Error searching files by name', {}, toError(error));
     return serverError('Failed to search files');
   }
 }
@@ -155,25 +143,21 @@ async function handleSearchFiles(req: NextRequest): Promise<NextResponse> {
 // Stray files (loose in the files directory, in no store)
 // ============================================================================
 
-const settleStrayFilesSchema = z.object({
-  mode: z.enum(['file', 'discard']),
-}).strict();
-
-async function handleStrayFilesSurvey({ user, repos }: RequestContext): Promise<NextResponse> {
+async function handleStrayFilesSurvey({ repos }: RequestContext): Promise<NextResponse> {
   try {
-    return successResponse(await surveyStrayFiles(repos, user.id));
+    return successResponse(await surveyStrayFiles(repos));
   } catch (error) {
-    logger.error('[Mount Points v1] Error surveying stray files', {}, error instanceof Error ? error : undefined);
+    logger.error('[Mount Points v1] Error surveying stray files', {}, toError(error));
     return serverError('Failed to survey stray files');
   }
 }
 
-async function handleSettleStrayFiles(req: NextRequest, { user, repos }: RequestContext): Promise<NextResponse> {
+async function handleSettleStrayFiles(req: NextRequest, { repos }: RequestContext): Promise<NextResponse> {
   const { mode } = settleStrayFilesSchema.parse(await req.json());
   try {
-    return successResponse(await settleStrayFiles(repos, user.id, mode));
+    return successResponse(await settleStrayFiles(repos, mode));
   } catch (error) {
-    logger.error('[Mount Points v1] Error settling stray files', { mode }, error instanceof Error ? error : undefined);
+    logger.error('[Mount Points v1] Error settling stray files', { mode }, toError(error));
     return serverError('Failed to settle stray files');
   }
 }
@@ -182,16 +166,7 @@ async function handleSettleStrayFiles(req: NextRequest, { user, repos }: Request
 // POST Handler
 // ============================================================================
 
-const semanticSearchSchema = z.object({
-  query: z.string().min(1, 'Query is required'),
-  mountPointIds: z.array(z.string()).optional(),
-  projectId: z.string().optional(),
-  pathPrefix: z.string().optional(),
-  top: z.number().int().positive().max(500).optional().default(20),
-  threshold: z.number().min(0).max(1).optional().default(0.5),
-});
-
-async function handleSemanticSearch(req: NextRequest, userId: string) {
+async function handleSemanticSearch(req: NextRequest) {
   let body: unknown;
   try {
     body = await req.json();
@@ -206,14 +181,11 @@ async function handleSemanticSearch(req: NextRequest, userId: string) {
 
   let embedding;
   try {
-    embedding = await generateEmbeddingForUser(query, userId, undefined, { priority: 'interactive' });
+    embedding = await generateEmbeddingForUser(query, undefined, { priority: 'interactive' });
   } catch (err) {
     if (err instanceof EmbeddingError) {
-      logger.warn('[Mount Points v1] Embedding failed for semantic search', { userId, message: err.message });
-      return NextResponse.json(
-        { error: err.message, code: 'EMBEDDING_FAILED' },
-        { status: 400 },
-      );
+      logger.warn('[Mount Points v1] Embedding failed for semantic search', { message: err.message });
+      return errorResponse(err.message, 400, { code: 'EMBEDDING_FAILED' });
     }
     throw err;
   }
@@ -240,15 +212,10 @@ async function handleSemanticSearch(req: NextRequest, userId: string) {
     });
   } catch (err) {
     if (err instanceof EmbeddingDimensionMismatchError) {
-      return NextResponse.json(
-        {
-          error: err.message,
-          code: 'EMBEDDING_DIMENSION_MISMATCH',
-          queryDimensions: err.queryLength,
-          storedDimensions: err.storedLength,
-        },
-        { status: 400 },
-      );
+      return errorResponse(err.message, 400, {
+        code: 'EMBEDDING_DIMENSION_MISMATCH',
+        extra: { queryDimensions: err.queryLength, storedDimensions: err.storedLength },
+      });
     }
     throw err;
   }
@@ -257,8 +224,9 @@ async function handleSemanticSearch(req: NextRequest, userId: string) {
 export const POST = createContextHandler(async (req: NextRequest, ctx) =>
   dispatchAction(
     req,
+    API['/api/v1/mount-points'].POST,
     {
-      'semantic-search': () => handleSemanticSearch(req, ctx.user.id),
+      'semantic-search': () => handleSemanticSearch(req),
       'settle-stray-files': () => handleSettleStrayFiles(req, ctx),
     },
     () => handleCreateMountPoint(req)

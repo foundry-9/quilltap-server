@@ -15,6 +15,7 @@ import type { RouteAttempt } from '@/lib/schemas/chat.types'
 import type { FileSource } from '@/lib/schemas/file.types'
 import type { WardrobeContainer } from '@/lib/wardrobe/wardrobe-container'
 import { encodeWardrobeContainer } from '@/lib/wardrobe/wardrobe-container'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 /** One picture in an item's history. */
 export interface WardrobeItemImageSummary {
@@ -99,7 +100,7 @@ export class WardrobeImageRequestError extends Error {
 async function readJsonOrThrow<T>(res: Response): Promise<T> {
   const body = await res.json().catch(() => null)
   if (!res.ok) {
-    const message = (body && typeof body.error === 'string' && body.error) || `Request failed (${res.status})`
+    const message = errorSentence(body) ?? `Request failed (${res.status})`
     const details = body?.details
     const refusal = details && typeof details === 'object' && 'trail' in details
       ? (details as WardrobeItemImageRefusal)
@@ -141,47 +142,47 @@ export async function uploadWardrobeItemImage(
 }
 
 /**
- * Give the item a picture another item already has (by that picture's file
+ * Give the item a picture another item already has (by that picture's link
  * id). The bytes stay server-side: Import from image uploads its photograph
  * once and links it to every other piece.
  */
 export async function linkWardrobeItemImage(
   itemId: string,
   container: WardrobeContainer,
-  sourceFileId: string,
+  sourceLinkId: string,
 ): Promise<{ image: WardrobeItemImageSummary; current: string }> {
   const res = await fetch(wardrobeItemImagesUrl(itemId, container, 'link-image'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ fileId: sourceFileId }),
+    body: JSON.stringify({ linkId: sourceLinkId }),
   })
   return readJsonOrThrow(res)
 }
 
-/** Make one of the item's pictures current. */
+/** Make one of the item's pictures current, by its link id. */
 export async function setCurrentWardrobeItemImage(
   itemId: string,
   container: WardrobeContainer,
-  fileId: string,
+  linkId: string,
 ): Promise<{ current: string | null }> {
   const res = await fetch(wardrobeItemImagesUrl(itemId, container, 'set-current'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ fileId }),
+    body: JSON.stringify({ linkId }),
   })
   return readJsonOrThrow(res)
 }
 
-/** Delete one of the item's pictures; the next-newest becomes current. */
+/** Delete one of the item's pictures, by its link id; the next-newest becomes current. */
 export async function deleteWardrobeItemImage(
   itemId: string,
   container: WardrobeContainer,
-  fileId: string,
+  linkId: string,
 ): Promise<{ current: string | null }> {
   const res = await fetch(wardrobeItemImagesUrl(itemId, container, 'delete-image'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ fileId }),
+    body: JSON.stringify({ linkId }),
   })
   return readJsonOrThrow(res)
 }

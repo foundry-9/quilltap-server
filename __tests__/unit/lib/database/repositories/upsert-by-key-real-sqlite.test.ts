@@ -74,7 +74,6 @@ import { GroupCharacterMembersRepository } from '@/lib/database/repositories/gro
 // binding by absolute path so this suite runs actual SQL.
 const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'));
 
-const USER = '11111111-1111-4111-8111-111111111111';
 const CHAT = '22222222-2222-4222-8222-222222222222';
 const CHARACTER = '33333333-3333-4333-8333-333333333333';
 const PROFILE = '44444444-4444-4444-8444-444444444444';
@@ -306,27 +305,29 @@ describe('chat documents (#414)', () => {
 // ============================================================================
 
 describe('plugin configs (#414)', () => {
+  // The real index is ("userId", "pluginName"); every row's legacy owner is the
+  // single user's, and this table, built from the schema, has no owner column.
   const indexKey = () =>
-    mockDb.exec('CREATE UNIQUE INDEX "ux_plugin_configs" ON "plugin_configs" ("userId", "pluginName")');
+    mockDb.exec('CREATE UNIQUE INDEX "ux_plugin_configs" ON "plugin_configs" ("pluginName")');
 
   it('concurrent saves leave one row with every key merged', async () => {
     const repo = new PluginConfigRepository();
     await Promise.all([
-      repo.upsertForUserPlugin(USER, 'qtap-plugin-curl', { a: 1 }),
-      repo.upsertForUserPlugin(USER, 'qtap-plugin-curl', { b: 2 }),
+      repo.upsertForPlugin('qtap-plugin-curl', { a: 1 }),
+      repo.upsertForPlugin('qtap-plugin-curl', { b: 2 }),
     ]);
 
     expect(rowCount('plugin_configs')).toBe(1);
-    expect((await repo.findByUserAndPlugin(USER, 'qtap-plugin-curl'))?.config).toEqual({ a: 1, b: 2 });
+    expect((await repo.findByPlugin('qtap-plugin-curl'))?.config).toEqual({ a: 1, b: 2 });
   });
 
   it('a lost race resolves to the winning row and merges into it', async () => {
     const repo = new PluginConfigRepository();
-    const winner = await repo.upsertForUserPlugin(USER, 'qtap-plugin-curl', { a: 1 });
+    const winner = await repo.upsertForPlugin('qtap-plugin-curl', { a: 1 });
     indexKey();
     missOneRead(repo, 'findOneByFilterOrThrow');
 
-    const result = await repo.upsertForUserPlugin(USER, 'qtap-plugin-curl', { b: 2 }, false);
+    const result = await repo.upsertForPlugin('qtap-plugin-curl', { b: 2 }, false);
 
     expect(result.id).toBe(winner.id);
     expect(result.config).toEqual({ a: 1, b: 2 });
@@ -374,7 +375,6 @@ describe('conversation annotations (#414)', () => {
 describe('TF-IDF vocabularies (#414)', () => {
   const vocabulary = (size: number) => ({
     profileId: PROFILE,
-    userId: USER,
     vocabulary: '[]',
     idf: '[]',
     avgDocLength: 12,

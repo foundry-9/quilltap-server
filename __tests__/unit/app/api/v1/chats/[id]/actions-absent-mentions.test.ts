@@ -1,7 +1,7 @@
 /**
  * `GET ?action=absent-mentions` adds each mentioned character's portrait URL
  * (`avatarUrl`) for the chat sidebar's Concepts Named card, resolved through
- * `resolveCharacterAvatar`; a missing or unresolvable portrait is null and
+ * `resolveStoredFileImage`; a missing or unresolvable portrait is null and
  * never fails the read.
  */
 
@@ -16,8 +16,8 @@ jest.mock('@/lib/chat/absent-mentions', () => ({
 jest.mock('@/lib/services/chat-message/user-identity-resolver.service', () => ({
   resolveUserIdentity: async () => ({ name: 'Charlie' }),
 }))
-jest.mock('@/lib/photos/resolve-character-avatar', () => ({
-  resolveCharacterAvatar: (...a: unknown[]) => mockResolveAvatar(...a),
+jest.mock('@/lib/files/stored-file-ref', () => ({
+  resolveStoredFileImage: (...a: unknown[]) => mockResolveAvatar(...a),
 }))
 
 import { handleGetAbsentMentions } from '@/app/api/v1/chats/[id]/actions/absent-mentions'
@@ -31,7 +31,7 @@ function ctx() {
         getMessages: async () => [],
       },
       characters: {
-        findByUserId: async () => [
+        findAll: async () => [
           { id: 'riya', name: 'Riya', defaultImageId: 'link-riya' },
           { id: 'lorian', name: 'Lorian', defaultImageId: null },
           { id: 'sam', name: 'Sam', defaultImageId: 'link-gone' },

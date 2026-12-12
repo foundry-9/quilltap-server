@@ -1,0 +1,99 @@
+/**
+ * The `/api/v1/mount-points` routes: every verb and the `?action=` names it answers.
+ * Part of the API contract (`lib/api/contract/`); see `../define.ts`.
+ */
+import { defineResource, destructive, read, write } from '../define';
+import {
+  copyFileSchema,
+  createFolderSchema,
+  createMountPointSchema,
+  deconvertSchema,
+  deleteFolderSchema,
+  filePathSchema,
+  listBlobsQuery,
+  moveFileSchema,
+  moveFolderSchema,
+  readBlobQuery,
+  readFileQuery,
+  scopedWorkSchema,
+  searchFilesQuery,
+  semanticSearchSchema,
+  settleStrayFilesSchema,
+  syncSchema,
+  updateMountPointSchema,
+} from '../schemas/mount-points';
+
+export const mountPoints = defineResource({
+  name: 'mount-points',
+  houseName: 'The Scriptorium',
+  summary: 'Document stores: folders on disk or in the database, with their files, folders, blobs and search index',
+  routes: {
+    '/api/v1/mount-points': {
+      GET: {
+        default: read('List every document store with its embedded chunk count, marking the Uploads store'),
+        actions: {
+          'stray-files': read('Count the files lying loose in the files directory, in no store'),
+          'search-files': read('Find documents by file name or path (the composer\'s # menu)', { query: searchFilesQuery }),
+        },
+      },
+      POST: {
+        default: write('Create a document store', { input: createMountPointSchema }),
+        actions: {
+          'semantic-search': read('Search document chunks by meaning; calls the embedding provider', { input: semanticSearchSchema }),
+          'settle-stray-files': destructive('File the loose files into the Uploads store, or discard them', { input: settleStrayFilesSchema }),
+        },
+      },
+    },
+    '/api/v1/mount-points/[id]': {
+      GET: { default: read('Get one store with its embedded chunk count and capability flags') },
+      POST: {
+        actions: {
+          scan: write('Scan the store for new and changed files and queue their embedding'),
+          convert: write('Move a folder-backed store\'s documents into the database'),
+          deconvert: write('Move a database store\'s documents out to a server-local folder', { input: deconvertSchema }),
+          sync: destructive('Mirror a database store to a server-local directory; can propagate deletes either way', { input: syncSchema }),
+          'move-file': write('Move a file to a path in this or another store', { input: moveFileSchema }),
+          'copy-file': write('Copy a file into this or another store; `force` replaces a file already there', { input: copyFileSchema }),
+          'link-file': write('Hard-link a file into this or another store', { input: moveFileSchema }),
+          'unlink-file': write('Take a file out of its hard-link group; it keeps its content', { input: filePathSchema }),
+          'write-file': write('Write a file from a multipart upload; `force` replaces a file already there'),
+          'delete-file': destructive('Delete a file', { input: filePathSchema }),
+          'delete-folder': destructive('Delete a folder; `recursive` deletes everything inside it too', { input: deleteFolderSchema }),
+          'move-folder': write('Move a folder within this store or into another', { input: moveFolderSchema }),
+          'copy-folder': write('Copy a folder within this store or into another', { input: moveFolderSchema }),
+          reindex: write('Re-extract and re-chunk the store\'s files, optionally under one path; `force` redoes files already current', { input: scopedWorkSchema }),
+          embed: write('Queue embedding jobs for the store\'s files, optionally under one path; the jobs call the embedding provider', { input: scopedWorkSchema }),
+        },
+      },
+      PATCH: { default: write('Update a store\'s name, base path, type, patterns or enabled flag', { input: updateMountPointSchema }) },
+      DELETE: { default: destructive('Delete a store and its indexed data') },
+    },
+    '/api/v1/mount-points/[id]/blobs': {
+      GET: { default: read('List the store\'s blob metadata, optionally in one folder', { query: listBlobsQuery }) },
+      POST: { default: write('Upload a file (multipart) through the store\'s ingest; replaces a file at the same path') },
+    },
+    '/api/v1/mount-points/[id]/blobs/[...path]': {
+      GET: { default: read('Serve the bytes of the blob or text document at a path', { returns: 'bytes', query: readBlobQuery }) },
+      PATCH: { default: write('Set the description of the blob at a path') },
+      DELETE: { default: destructive('Delete the blob or text document at a path') },
+    },
+    '/api/v1/mount-points/[id]/files': {
+      GET: { default: read('List the store\'s files and folders for the file browser') },
+    },
+    '/api/v1/mount-points/[id]/files/[...path]': {
+      GET: {
+        default: read('Read a file as UTF-8 or base64 in a JSON envelope, with an optional line window; `raw=1` answers its bytes', { query: readFileQuery }),
+        actions: {
+          links: read('List every place the file\'s content appears and which are hard-linked to it'),
+          'render-html': read('Render a .docx file as HTML for the read-only viewer'),
+        },
+      },
+      PUT: { default: write('Write a file from JSON or multipart; a file already there needs `force`', { response: 'MountFileWrittenResponse' }) },
+      PATCH: { default: write('Rename a file, set its description, or both') },
+      DELETE: { default: destructive('Delete the file at a path') },
+    },
+    '/api/v1/mount-points/[id]/folders': {
+      POST: { default: write('Create a folder in a store', { input: createFolderSchema, response: 'MountFolderCreatedResponse' }) },
+    },
+  },
+});

@@ -14,7 +14,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/locator';
 import type { Character, CharacterRow } from '@/lib/schemas/character.types';
 import { writeDatabaseDocument } from '@/lib/mount-index/database-store';
 import { ensureCharacterVault } from '@/lib/mount-index/character-vault';

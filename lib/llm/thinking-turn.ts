@@ -37,7 +37,7 @@
  * @module lib/llm/thinking-turn
  */
 
-import type { ThinkingTurnRule } from '@quilltap/plugin-types'
+import type { ThinkingTurnRule } from '@quilltap/plugin-sdk'
 
 export type { ThinkingTurnRule }
 

@@ -3,6 +3,11 @@
  *
  * A dangling avatar (mount point deleted, blob gone) is permanent: 500 invites
  * a retry that can never succeed and reads as a server fault in the logs.
+ *
+ * From 4.17 the route first asks the stored-file door (`resolveStoredFile`):
+ * a link id, or a `files.id` whose bytes a link holds, is served from the
+ * link. The cases below that mock it to find nothing exercise the row path
+ * that remains for bytes outside every store.
  */
 import { NextRequest } from 'next/server';
 import { FileContentMissingError } from '@/lib/file-storage/errors';
@@ -25,6 +30,11 @@ jest.mock('@/lib/file-storage/manager', () => ({
   },
 }));
 
+jest.mock('@/lib/files/stored-file-ref', () => ({
+  resolveStoredFile: jest.fn(async () => null),
+  readStoredFileBytes: jest.fn(),
+}));
+
 describe('files item download action', () => {
   let handleDownloadFile: typeof import('@/app/api/v1/files/[id]/actions/download').handleDownloadFile;
   let fileStorageManager: { downloadFile: jest.Mock };
@@ -42,7 +52,7 @@ describe('files item download action', () => {
     ({ handleDownloadFile } = require('@/app/api/v1/files/[id]/actions/download'));
     ({ fileStorageManager } = require('@/lib/file-storage/manager'));
     ctx = {
-      repos: { files: { findById: jest.fn().mockResolvedValue(fileEntry) } },
+      repos: { files: { findByIdOrMountLinkId: jest.fn().mockResolvedValue(fileEntry) } },
       request: { nextUrl: new URL('https://localhost:3000/api/v1/files/file-1') } as NextRequest,
     };
   });
@@ -66,7 +76,7 @@ describe('files item download action', () => {
   });
 
   it('returns 404 when the file row itself is absent', async () => {
-    ctx.repos.files.findById.mockResolvedValue(null);
+    ctx.repos.files.findByIdOrMountLinkId.mockResolvedValue(null);
 
     const response = await handleDownloadFile(ctx, 'file-1');
 
@@ -81,5 +91,23 @@ describe('files item download action', () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get('Content-Type')).toBe('image/webp');
+  });
+
+  it('serves a stored file by its link, never touching the files row', async () => {
+    const { resolveStoredFile, readStoredFileBytes } = require('@/lib/files/stored-file-ref');
+    resolveStoredFile.mockResolvedValueOnce({
+      linkId: 'link-1',
+      via: 'link',
+      link: { id: 'link-1', mountPointId: 'mp', relativePath: 'chat/picture.webp', fileName: 'picture.webp', sha256: 'abc', fileSizeBytes: 10 },
+    });
+    readStoredFileBytes.mockResolvedValueOnce({ bytes: Buffer.from('webp-bytes'), mimeType: 'image/webp', sha256: 'abc', sizeBytes: 10 });
+
+    const response = await handleDownloadFile(ctx, 'link-1');
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Content-Type')).toBe('image/webp');
+    expect(resolveStoredFile).toHaveBeenCalledWith('link-1', ctx.repos, { fromText: true });
+    expect(ctx.repos.files.findByIdOrMountLinkId).not.toHaveBeenCalled();
+    expect(fileStorageManager.downloadFile).not.toHaveBeenCalled();
   });
 });

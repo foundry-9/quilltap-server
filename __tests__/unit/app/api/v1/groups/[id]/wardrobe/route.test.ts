@@ -29,7 +29,7 @@ jest.mock('@/lib/api/middleware', () => ({
   },
   // Minimal dispatch mirror: route on ?action= when the fake request carries
   // one, else fall through to the default handler (as the real middleware does).
-  withActionDispatch: (actions: Record<string, any>, defaultHandler: any) => {
+  withActionDispatch: (_spec: unknown, actions: Record<string, any>, defaultHandler: any) => {
     return async (req: any, ctx: any, params: any) => {
       const action = req?.nextUrl?.searchParams?.get?.('action') ?? null
       if (action && actions[action]) return actions[action](req, ctx, params)

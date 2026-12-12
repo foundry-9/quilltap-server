@@ -20,7 +20,6 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { createServiceLogger } from '@/lib/logging/create-logger';
-import { z } from 'zod';
 import type { ChatEvent, ChatMetadata } from '@/lib/schemas/types';
 import { badRequest, conflict, notFound, serverError, successResponse } from '@/lib/api/responses';
 import { deleteConsoleAttachmentsForChat } from '@/lib/console-engine/attachments';
@@ -30,20 +29,10 @@ import { readStoredProposal, recordProposalDecision, viewProposal, type StoredPr
 import { previewProposal } from '@/lib/themes/assist';
 import { readDraft, ThemeDraftNotFoundError } from '@/lib/themes/drafts';
 import { verifyCalliopeChat } from '../_shared';
+import { API } from '@/lib/api/contract';
+import { decisionSchema, renameSchema, setModelSchema } from '@/lib/api/contract/schemas/calliope';
 
 const logger = createServiceLogger('CalliopeItemRoute');
-
-// ============================================================================
-// Schemas
-// ============================================================================
-
-const renameSchema = z.object({ title: z.string().trim().min(1, 'Title is required').max(200) }).strict();
-
-const setModelSchema = z
-  .object({ connectionProfileId: z.string().uuid('A connection profile id is required') })
-  .strict();
-
-const decisionSchema = z.object({ proposalId: z.string().min(1) }).strict();
 
 // ============================================================================
 // Handler Functions
@@ -86,12 +75,12 @@ async function handleRename(req: NextRequest, context: RequestContext, id: strin
 
 /** Switch the model; the same conversation continues from the next turn. */
 async function handleSetModel(req: NextRequest, context: RequestContext, id: string): Promise<NextResponse> {
-  const { user, repos } = context;
+  const { repos } = context;
   const result = await verifyCalliopeChat(id, context);
   if (result instanceof NextResponse) return result;
 
   const { connectionProfileId } = setModelSchema.parse(await req.json());
-  const pinned = await resolveConsolePinnedProfile(CALLIOPE_PERSONA, repos, user.id, connectionProfileId);
+  const pinned = await resolveConsolePinnedProfile(CALLIOPE_PERSONA, repos, connectionProfileId);
   if (!pinned.ok) {
     logger.debug('Calliope model switch refused', { chatId: id, connectionProfileId, reason: pinned.message });
     return badRequest(pinned.message);
@@ -216,15 +205,15 @@ async function handleDelete(_req: NextRequest, context: RequestContext, id: stri
 // ============================================================================
 
 export const GET = createContextParamsHandler<{ id: string }>(async (req, context, { id }) =>
-  dispatchAction(req, {}, () => handleGet(req, context, id))
+  handleGet(req, context, id)
 );
 
 export const PATCH = createContextParamsHandler<{ id: string }>(async (req, context, { id }) =>
-  dispatchAction(req, { 'set-model': () => handleSetModel(req, context, id) }, () => handleRename(req, context, id))
+  dispatchAction(req, API['/api/v1/calliope/[id]'].PATCH, { 'set-model': () => handleSetModel(req, context, id) }, () => handleRename(req, context, id))
 );
 
 export const POST = createContextParamsHandler<{ id: string }>(async (req, context, { id }) =>
-  dispatchAction(req, {
+  dispatchAction(req, API['/api/v1/calliope/[id]'].POST, {
     keep: () => handleKeep(req, context, id),
     try: () => handleTry(req, context, id),
     discard: () => handleDiscard(req, context, id),
@@ -233,5 +222,5 @@ export const POST = createContextParamsHandler<{ id: string }>(async (req, conte
 
 // No actions on DELETE: an unknown `?action=` is a 400, never a deleted conversation.
 export const DELETE = createContextParamsHandler<{ id: string }>(async (req, context, { id }) =>
-  dispatchAction(req, {}, () => handleDelete(req, context, id))
+  handleDelete(req, context, id)
 );

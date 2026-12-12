@@ -301,6 +301,29 @@ describe('listCustomToolDestinations', () => {
     ])
   })
 
+  it('orders projects, groups and characters by title, ignoring a leading "The"', async () => {
+    primeWorld({
+      mounts: { 'mount-1': {}, 'mount-2': {}, 'mount-3': {}, 'mount-4': {}, 'mount-5': {}, 'mount-6': {} },
+      projects: [
+        { id: 'p1', name: 'Zenith', mountPointIds: ['mount-1'] },
+        { id: 'p2', name: 'The Boathouse', mountPointIds: ['mount-2'] },
+        { id: 'p3', name: 'Almanac', mountPointIds: ['mount-3'] },
+      ],
+      groups: [
+        { id: 'g1', name: 'Zealots', officialMountPointId: 'mount-4' },
+        { id: 'g2', name: 'The Brass Club', officialMountPointId: 'mount-5' },
+      ],
+      characters: [
+        { id: 'c1', name: 'Zed', characterDocumentMountPointId: 'mount-6' },
+      ],
+    })
+
+    const destinations = await listCustomToolDestinations()
+
+    expect(destinations.projects.map((p) => p.projectName)).toEqual(['Almanac', 'The Boathouse', 'Zenith'])
+    expect(destinations.groups.map((g) => g.groupName)).toEqual(['The Brass Club', 'Zealots'])
+  })
+
   it('returns a null general store when unprovisioned', async () => {
     primeWorld({ mounts: { 'mount-loose': {} } })
 

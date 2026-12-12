@@ -33,13 +33,8 @@ jest.mock('@/lib/logger', () => ({
   },
 }));
 
-jest.mock('@/lib/repositories/user-scoped', () => ({
-  getUserRepositories: jest.fn(),
-}));
-
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(),
-  getUserRepositories: jest.fn(),
 }));
 
 jest.mock('@/lib/memory/index-store', () => ({
@@ -94,7 +89,7 @@ jest.mock('@/lib/database/manager', () => ({
   rawQuery: jest.fn(),
 }));
 
-jest.mock('@/lib/llm/connection-profile-names', () => ({
+jest.mock('@/lib/profiles/names', () => ({
   normalizeProfileName: jest.fn((n: string) => n),
   makeUniqueProfileName: jest.fn((n: string) => n),
 }));
@@ -125,8 +120,8 @@ import { restore } from '@/lib/backup/restore/restore';
 import { remapBackupData } from '@/lib/backup/restore/uuid-remap';
 import { UuidRemapper } from '@/lib/backup/uuid-remapper';
 import { parseBackupZip } from '@/lib/backup/restore/archive';
-import { getUserRepositories } from '@/lib/repositories/user-scoped';
 import { getRepositories } from '@/lib/repositories/factory';
+import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks';
 import type { BackupData } from '@/lib/backup/types';
 
 const CHAT_ID = '11111111-1111-4111-8111-111111111111';
@@ -203,13 +198,11 @@ describe('createBackup — avatar timeline', () => {
       llmLogs: methodStub({ findAll: jest.fn().mockResolvedValue([]) }),
     });
     const globalRepos = repoStub({
-      chatSettings: methodStub({ findByUserId: jest.fn().mockResolvedValue(null) }),
       avatarTimeline: methodStub({ findAll: findAllTimeline }),
       textReplacementRules: methodStub({ list: jest.fn().mockResolvedValue([]) }),
     });
 
-    (getUserRepositories as jest.Mock).mockReturnValue(userRepos);
-    (getRepositories as jest.Mock).mockReturnValue(globalRepos);
+    (getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks(globalRepos, userRepos));
   });
 
   async function runBackup() {
@@ -266,9 +259,8 @@ describe('restore — avatar timeline', () => {
 
     upsertRows = jest.fn(async (rows: unknown[]) => rows.length);
 
-    (getUserRepositories as jest.Mock).mockReturnValue(repoStub({}));
     (getRepositories as jest.Mock).mockReturnValue(
-      repoStub({ avatarTimeline: methodStub({ upsertRows }) })
+      plainRepositoryMocks(repoStub({ avatarTimeline: methodStub({ upsertRows }) }), repoStub({}))
     );
   });
 
@@ -338,7 +330,7 @@ describe('remapBackupData — avatar timeline in a new-account restore', () => {
 
   it('renames each row with its chat and character, and follows imageId through the same remap', () => {
     const remapper = new UuidRemapper();
-    const result = remapBackupData(backup(), 'target-user', remapper);
+    const result = remapBackupData(backup(), remapper);
     const mapping = remapper.getMapping();
     const rows = result.avatarTimeline ?? [];
 
@@ -355,12 +347,12 @@ describe('remapBackupData — avatar timeline in a new-account restore', () => {
   });
 
   it("keeps a null imageId (the character's own avatar) null", () => {
-    const result = remapBackupData(backup(), 'target-user', new UuidRemapper());
+    const result = remapBackupData(backup(), new UuidRemapper());
     expect(result.avatarTimeline?.[0].imageId).toBeNull();
   });
 
   it('keeps dates and source as they were', () => {
-    const result = remapBackupData(backup(), 'target-user', new UuidRemapper());
+    const result = remapBackupData(backup(), new UuidRemapper());
     expect(result.avatarTimeline?.[1]).toMatchObject({
       effectiveAt: GENERATED_ROW.effectiveAt,
       source: 'generated',
@@ -369,7 +361,7 @@ describe('remapBackupData — avatar timeline in a new-account restore', () => {
   });
 
   it('drops a row for a character the backup does not carry', () => {
-    const result = remapBackupData(backup(), 'target-user', new UuidRemapper());
+    const result = remapBackupData(backup(), new UuidRemapper());
     expect(result.avatarTimeline?.some((r) => r.id === STRANGER_ROW.id)).toBe(false);
     expect(result.avatarTimeline).toHaveLength(2);
   });

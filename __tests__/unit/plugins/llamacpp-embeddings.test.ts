@@ -176,10 +176,11 @@ describe('llama.cpp embedding provider', () => {
 
   it('is declared by the plugin and its manifest', () => {
     const manifest = require('../../../plugins/dist/qtap-plugin-llamacpp/manifest.json')
-    expect(plugin.capabilities.embeddings).toBe(true)
+    // Contract 1: the embedding part is present exactly when the plugin offers embeddings.
+    expect(plugin.embedding).toBeDefined()
     expect(manifest.providerConfig.capabilities.embeddings).toBe(true)
     expect(manifest.capabilities).toContain('EMBEDDING_PROVIDER')
-    expect(plugin.createEmbeddingProvider('http://localhost:9932')).toBeInstanceOf(Object)
-    expect(plugin.getEmbeddingModels()).toEqual([])
+    expect(plugin.embedding.createProvider('http://localhost:9932')).toBeInstanceOf(Object)
+    expect(plugin.embedding.getModels()).toEqual([])
   })
 })

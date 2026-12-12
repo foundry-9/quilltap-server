@@ -5,34 +5,36 @@
  * including attachment support information.
  *
  * Image support is resolved from the profile's own `supportsImageUpload`
- * flag; non-image MIME types (PDF, text) still consult the per-provider
- * capability map, since those vary little within a provider.
+ * flag; non-image MIME types (PDF, text) come from the provider plugin's
+ * declaration, read through the provider catalogue, since those vary little
+ * within a provider. **Server-only:** the catalogue reads the plugin registry,
+ * so no browser file may import this module. Browser code uses the pure
+ * versions in `lib/llm/attachment-support.ts` (`profileAcceptsMimeType`,
+ * `describeProfileAttachmentSupport`), handing them the provider's MIME types
+ * from the `GET /api/v1/providers` payload, and the profile limits from
+ * `lib/llm/profile-limits.ts`.
  */
 
 import { ConnectionProfile } from '@/lib/schemas/types'
-import {
-  DEFAULT_MAX_IMAGES_PER_REQUEST,
-  DEFAULT_TOOL_RESULT_VERBATIM_TURNS,
-  MAX_IMAGES_PER_REQUEST_CEILING,
-  TOOL_RESULT_VERBATIM_TURNS_CEILING,
-} from '@/lib/schemas/profile.types'
-import {
-  getSupportedMimeTypes,
-  supportsMimeType,
-} from './attachment-support'
+import { describeMimeTypes, profileAcceptsMimeType, profileMimeTypes } from './attachment-support'
+import { providerAttachmentMimeTypes } from '@/lib/plugins/provider-catalogue'
+
+// The profile limits are pure and client-safe; server readers keep importing
+// them from here.
+export {
+  parseMaxImagesPerRequest,
+  parseToolResultVerbatimTurns,
+  resolveMaxImagesPerRequest,
+  resolveToolResultVerbatimTurns,
+} from './profile-limits'
 
 /**
  * Effective supported MIME types for a profile.
  * Images come from the per-profile flag; non-image types come from the
- * provider capability map.
+ * provider plugin's attachment declaration.
  */
 function getProfileSupportedMimeTypes(profile: ConnectionProfile): string[] {
-  const providerTypes = getSupportedMimeTypes(profile.provider, profile.baseUrl ?? undefined)
-  const nonImageTypes = providerTypes.filter((t) => !t.startsWith('image/'))
-  const imageTypes = profile.supportsImageUpload
-    ? ['image/jpeg', 'image/png', 'image/gif', 'image/webp']
-    : []
-  return [...imageTypes, ...nonImageTypes]
+  return profileMimeTypes(profile.supportsImageUpload, providerAttachmentMimeTypes(profile.provider))
 }
 
 /**
@@ -40,25 +42,7 @@ function getProfileSupportedMimeTypes(profile: ConnectionProfile): string[] {
  * for the per-profile image-upload flag in addition to provider capabilities.
  */
 export function getProfileAttachmentSupportDescription(profile: ConnectionProfile): string {
-  const types = getProfileSupportedMimeTypes(profile)
-  if (types.length === 0) return 'No file attachments supported'
-
-  const parts: string[] = []
-  const images = types.filter((t) => t.startsWith('image/'))
-  if (images.length > 0) {
-    const formats = images.map((t) => t.replace('image/', '').toUpperCase())
-    parts.push(`Images (${formats.join(', ')})`)
-  }
-  if (types.includes('application/pdf')) parts.push('PDF documents')
-  const text = types.filter((t) => t.startsWith('text/'))
-  if (text.length > 0) {
-    const formats = text.map((t) => {
-      const f = t.replace('text/', '')
-      return f === 'plain' ? 'TXT' : f.toUpperCase()
-    })
-    parts.push(`Text files (${formats.join(', ')})`)
-  }
-  return parts.join(', ')
+  return describeMimeTypes(getProfileSupportedMimeTypes(profile))
 }
 
 /**
@@ -139,70 +123,7 @@ export function profileSupportsMimeType(
   profile: ConnectionProfile,
   mimeType: string
 ): boolean {
-  if (mimeType.startsWith('image/')) {
-    return profile.supportsImageUpload === true
-  }
-  return supportsMimeType(profile.provider, mimeType, profile.baseUrl ?? undefined)
-}
-
-/**
- * The most images a profile may be sent in one request.
- *
- * The one reader of `maxImagesPerRequest`: a missing, non-integer or
- * out-of-range value (a row or bundle older than the column, a hand-edited
- * archive) resolves to `DEFAULT_MAX_IMAGES_PER_REQUEST` rather than to "no
- * cap", since an uncapped request is what some models refuse.
- */
-export function resolveMaxImagesPerRequest(
-  profile: { maxImagesPerRequest?: number | null } | null | undefined
-): number {
-  const raw = profile?.maxImagesPerRequest
-  if (typeof raw === 'number' && Number.isInteger(raw) && raw >= 1 && raw <= MAX_IMAGES_PER_REQUEST_CEILING) {
-    return raw
-  }
-  return DEFAULT_MAX_IMAGES_PER_REQUEST
-}
-
-/**
- * Validate a `maxImagesPerRequest` value from a request body. Accepts an
- * integer or a numeric string; returns null for anything that isn't a whole
- * number between 1 and `MAX_IMAGES_PER_REQUEST_CEILING`.
- */
-export function parseMaxImagesPerRequest(value: unknown): number | null {
-  const parsed = typeof value === 'string' && value.trim() !== '' ? Number(value) : value
-  if (typeof parsed !== 'number' || !Number.isInteger(parsed)) return null
-  if (parsed < 1 || parsed > MAX_IMAGES_PER_REQUEST_CEILING) return null
-  return parsed
-}
-
-/**
- * How many turns a tool result stays verbatim in the history sent to a
- * profile before it is elided to a stub. `0` means never elide.
- *
- * The one reader of `toolResultVerbatimTurns`: a missing, non-integer or
- * out-of-range value (a row or bundle older than the column, a hand-edited
- * archive) resolves to `DEFAULT_TOOL_RESULT_VERBATIM_TURNS`.
- */
-export function resolveToolResultVerbatimTurns(
-  profile: { toolResultVerbatimTurns?: number | null } | null | undefined
-): number {
-  const raw = profile?.toolResultVerbatimTurns
-  if (typeof raw === 'number' && Number.isInteger(raw) && raw >= 0 && raw <= TOOL_RESULT_VERBATIM_TURNS_CEILING) {
-    return raw
-  }
-  return DEFAULT_TOOL_RESULT_VERBATIM_TURNS
-}
-
-/**
- * Validate a `toolResultVerbatimTurns` value from a request body. Accepts an
- * integer or a numeric string; returns null for anything that isn't a whole
- * number between 0 and `TOOL_RESULT_VERBATIM_TURNS_CEILING`.
- */
-export function parseToolResultVerbatimTurns(value: unknown): number | null {
-  const parsed = typeof value === 'string' && value.trim() !== '' ? Number(value) : value
-  if (typeof parsed !== 'number' || !Number.isInteger(parsed)) return null
-  if (parsed < 0 || parsed > TOOL_RESULT_VERBATIM_TURNS_CEILING) return null
-  return parsed
+  return profileAcceptsMimeType(profile, mimeType, providerAttachmentMimeTypes(profile.provider))
 }
 
 /**

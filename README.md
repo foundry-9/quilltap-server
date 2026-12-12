@@ -8,7 +8,7 @@ No subscriptions. No data harvested. No forgetting between sessions. No landlord
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Latest Stable](https://img.shields.io/github/v/release/foundry-9/quilltap-server?logo=github&label=stable&sort=semver&filter=!*dev*)](https://github.com/foundry-9/quilltap-server/releases/latest)
-[![This Version](https://img.shields.io/badge/version-4.16.0-green.svg?logo=github)](package.json)
+[![This Version](https://img.shields.io/badge/version-4.17.0-green.svg?logo=github)](package.json)
 [![Docker Hub](https://img.shields.io/docker/v/foundry9/quilltap?logo=docker&label=docker&sort=semver)](https://hub.docker.com/r/foundry9/quilltap)
 [![npm](https://img.shields.io/npm/v/quilltap?logo=npm)](https://www.npmjs.com/package/quilltap)
 [![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/fnTPEZDE4)
@@ -158,7 +158,7 @@ Quilltap's subsystems are personified as the Staff of an Estate, and they speak 
 
 **The Commonplace Book** is memory. It is deliberately not a transcript: a background model distills what characters *learn* — facts, preferences, relationship dynamics, the occasional memorable quote — the way a friend's memory works, by impression rather than recording. Memories that are used stay protected; memories merely admired fade to an archive shelf, where they remain searchable but are never whispered unbidden. Hand-written memories are never removed. Characters also remember each other, and keep a summary of every conversation they've taken part in. (When you need verbatim recall, the search bar at the top of every screen is your eidetic index — full-text search across every chat, memory, character, and document store.)
 
-**The Scriptorium** holds the documents. Projects organize work with custom instructions, folders, files, and scenarios. Document stores come in three flavors — **filesystem** (your files, under their own names, watched for outside edits), **Obsidian** (your vault, indexed without being taken over), and **database-backed** (files and binaries inside the encrypted index, with text extracted from PDFs and DOCX). Every store, Document Mode's picker, the Wardrobe and the Inventory browse with one **folder browser** — breadcrumbs, search, select mode, moves, copies and hard links — and pictures, PDFs and Word files open in a read-only viewer. Convert between store types without re-embedding, or keep a store and a folder in step both ways with `npx quilltap sync`. **Search & Replace**, from the Library menu, finds a term across the whole instance — chats, memories, characters, projects and documents — previews every hit, and rewrites them with embeddings kept in step. Markdown rendering handles wikilinks, code, LaTeX, and PDF preview; semantic search spans the whole project.
+**The Scriptorium** holds the documents. Projects organize work with custom instructions, folders, files, and scenarios. Document stores come in three flavors — **filesystem** (your files, under their own names, watched for outside edits), **Obsidian** (your vault, indexed without being taken over), and **database-backed** (files and binaries inside the encrypted index, with text extracted from PDFs and DOCX). Every store, Document Mode's picker, the Wardrobe and the Inventory browse with one **folder browser** — breadcrumbs, search, select mode, moves, copies and hard links — and pictures, PDFs and Word files open in a read-only viewer. Convert between store types without re-embedding, or keep a store and a folder in step both ways with `npx quilltap stores sync`. **Search & Replace**, from the Library menu, finds a term across the whole instance — chats, memories, characters, projects and documents — previews every hit, and rewrites them with embeddings kept in step. Markdown rendering handles wikilinks, code, LaTeX, and PDF preview; semantic search spans the whole project.
 
 **Prospero** is the tool-user. In Agent Mode the AI uses tools iteratively — web search (through a provider's own search or the Serper and Brave plugins, chosen for the instance, a project or a single chat), image generation, file management, memory search, and any MCP server you connect — and you can invoke any tool yourself from the chat toolbar. Every connection profile can name an **understudy** to step in when a provider rejects a key, throttles, or times out; chains are short, never recurse, and never stick, so an outage heals itself.
 
@@ -182,7 +182,7 @@ Connect to any major AI provider — or several at once. Quilltap uses a three-m
 | -------- | ----- |
 | **Anthropic** | Claude families. Image understanding, tool use. |
 | **OpenAI** | GPT families. Tool calling, image generation (GPT-Image, DALL-E). |
-| **Google** | Gemini families. Multimodal, Imagen image generation, tool use. |
+| **Google** | Gemini families. Multimodal, Gemini image generation, tool use. |
 | **xAI** | Grok families. Native image generation, web search. |
 | **DeepSeek** | DeepSeek chat and reasoning models. Tool use, chain-of-thought reasoning. |
 | **Z.AI** | GLM families. Reasoning, web search, CogView image generation. |
@@ -237,14 +237,14 @@ Themes are `.qtap-theme` bundles — JSON design tokens, CSS, fonts, and images;
 
 ## For Developers
 
-Quilltap was built to be extended. The plugin system supports eight extension points, all delivered as npm packages: **LLM providers**, **image providers**, **embedding providers**, **themes** (legacy format; new themes are bundles), **roleplay templates**, **tools** the AI can use mid-conversation, **search providers**, and **system prompt templates**.
+Quilltap was built to be extended. Plugins are npm packages built against [`@quilltap/plugin-sdk`](packages/plugin-sdk/README.md) (plugin contract 1), and they can provide **LLM providers**, **image providers**, **embedding providers**, **moderation providers**, **tools** the AI can use mid-conversation, **search providers**, **system prompt templates** and **API routes**. The `quilltap plugins create`, `validate` and `link` commands scaffold, check and load one while you work on it. (Themes are bundles, not plugins.)
 
 Quilltap is a single Next.js 16 application (App Router) serving both the UI and the API: React 19, TypeScript, Tailwind CSS 4 with a semantic `qt-*` class system for full theme overrideability, TanStack Query, Lexical, and the SVAR file manager on the front; Next.js API routes, encrypted SQLite (`better-sqlite3-multiple-ciphers`), and Zod on the back; GitHub Actions building multi-arch Docker images and the npm package from a single tag push.
 
 - [Development Guide](docs/developer/DEVELOPMENT.md) — local setup, testing, building
 - [API Reference](docs/developer/API.md)
 - Theme guide: [THEME_DEVELOPMENT.md](docs/developer/THEME_DEVELOPMENT.md) (tokens: [THEME_TOKENS.md](docs/developer/THEME_TOKENS.md), hooks: [THEME_HOOKS.md](docs/developer/THEME_HOOKS.md))
-- Plugin guides: [Providers](docs/developer/PROVIDER_PLUGIN_DEVELOPMENT.md) · [Templates](docs/developer/TEMPLATE_PLUGIN_DEVELOPMENT.md) · [Tools](docs/developer/TOOL_PLUGIN_DEVELOPMENT.md) · [Search](docs/developer/SEARCH_PLUGIN_DEVELOPMENT.md)
+- Plugin guides ([`@quilltap/plugin-sdk`](packages/plugin-sdk/README.md), contract 1): [Providers](docs/developer/PROVIDER_PLUGIN_DEVELOPMENT.md) · [Tools](docs/developer/TOOL_PLUGIN_DEVELOPMENT.md) · [Search](docs/developer/SEARCH_PLUGIN_DEVELOPMENT.md) · [System prompts](docs/developer/SYSTEM_PROMPT_PLUGIN_DEVELOPMENT.md) · [Manifest](docs/developer/PLUGIN_MANIFEST.md)
 - [Prompt Architecture](docs/developer/PROMPT_ARCHITECTURE.md) · [Database Architecture](docs/developer/DATABASE_ABSTRACTION.md) · [Image Generation](docs/developer/IMAGE_GENERATION.md)
 - [Deployment Guide](docs/DEPLOYMENT.md) — production setup with SSL and reverse proxies
 - [Changelog](docs/CHANGELOG.md) · [Roadmap](docs/developer/features/ROADMAP.md)
@@ -262,7 +262,7 @@ Quilltap's file formats are described by JSON Schemas you can validate against b
 | [`qtap-disguise.schema.json`](public/schemas/qtap-disguise.schema.json) | One disguise: a Markdown file under a store's `Disguises/` folder (frontmatter plus fixed body headings) | Writing or checking a disguise file by hand |
 | [`qtap-theme.schema.json`](public/schemas/qtap-theme.schema.json) | `theme.json` in a `.qtap-theme` bundle | Building a theme bundle |
 | [`qtap-theme-tokens.schema.json`](public/schemas/qtap-theme-tokens.schema.json) | `tokens.json` in a `.qtap-theme` bundle | Building a theme bundle |
-| [`plugin-manifest.schema.json`](public/schemas/plugin-manifest.schema.json) | A plugin's `manifest.json` | Writing a provider, tool, template or search plugin |
+| [`plugin-manifest.schema.json`](public/schemas/plugin-manifest.schema.json) | A plugin's `manifest.json` | Writing a provider, tool, search or system prompt plugin |
 
 Contributions are welcome. Please open an issue to discuss major changes before submitting a PR — it is far better to align on direction before building the bridge, as anyone who has ever built a bridge in the wrong direction can attest.
 
@@ -294,9 +294,9 @@ Quilltap stands on the shoulders of these excellent open source projects, and is
 
 **Core:** React, Next.js, TypeScript, better-sqlite3-multiple-ciphers, Zod
 
-**AI & LLM:** OpenAI SDK, Anthropic SDK, Google Generative AI SDK, xAI/Grok SDK, Model Context Protocol SDK
+**AI & LLM:** OpenAI SDK, Anthropic SDK, Model Context Protocol SDK
 
-**UI:** Tailwind CSS, TanStack Query, Lexical, React Markdown, React Syntax Highlighter, KaTeX, PDF.js, sharp, Lucide Icons
+**UI:** Tailwind CSS, TanStack Query, Lexical, React Markdown, React Syntax Highlighter, KaTeX, PDF.js, sharp
 
 **Infrastructure:** Docker
 

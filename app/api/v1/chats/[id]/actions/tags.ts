@@ -7,7 +7,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
 import { notFound } from '@/lib/api/responses';
-import { addTagSchema, removeTagSchema } from '../schemas';
+import { addTagSchema, removeTagSchema } from '@/lib/api/contract/schemas/chats';
 import type { RequestContext } from '@/lib/api/middleware';
 
 /**
@@ -16,7 +16,7 @@ import type { RequestContext } from '@/lib/api/middleware';
 export async function handleAddTag(
   req: NextRequest,
   chatId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   const body = await req.json();
   const validatedData = addTagSchema.parse(body);

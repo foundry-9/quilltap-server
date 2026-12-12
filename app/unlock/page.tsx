@@ -3,6 +3,8 @@
 import { useId, useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import type { DbKeyState as ServerDbKeyState } from '@/lib/startup/dbkey';
+import { errorSentence } from '@/lib/api/contract/errors';
+import type { UnlockStateResponse } from '@/lib/api/contract/responses/system';
 
 type DbKeyState = ServerDbKeyState | 'loading';
 
@@ -48,7 +50,7 @@ export default function UnlockPage() {
       try {
         const res = await fetch('/api/v1/system/unlock', { cache: 'no-store' });
         if (!res.ok) throw new Error(`status ${res.status}`);
-        const data = await res.json();
+        const data = (await res.json()) as UnlockStateResponse;
         if (cancelled) return;
         if (typeof data?.state !== 'string') throw new Error('no state in response');
 
@@ -100,7 +102,7 @@ export default function UnlockPage() {
         if (newAttempts >= 3) {
           setError('Three attempts exhausted. You may set ENCRYPTION_MASTER_PEPPER as an environment variable and restart.');
         } else {
-          setError(data.error || 'That passphrase did not work. Do try again.');
+          setError(errorSentence(data) ?? 'That passphrase did not work. Do try again.');
         }
         return;
       }

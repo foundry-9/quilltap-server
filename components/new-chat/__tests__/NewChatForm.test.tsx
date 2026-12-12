@@ -7,6 +7,11 @@
  *   "added beneath the scenario above" hint.
  * - Selecting a preset no longer clears the typed free text (`scenario`).
  *
+ * Also the rest of the form: Play As, the autonomous toggle, the roleplay
+ * template, the Concierge, the Host's scene, and the **More options** fold
+ * (four fields shown, the rest folded, the open state remembered, forced open
+ * by the autonomous box).
+ *
  * Uses global jest (not @jest/globals) so the bare jest.mock factories hoist
  * cleanly. Heavy child components are stubbed; MarkdownLexicalEditor is replaced
  * with a plain textarea that surfaces its aria-label.
@@ -112,7 +117,7 @@ jest.mock('@/components/wardrobe', () => ({
 }))
 
 jest.mock('@/components/new-chat/AutonomousRoomCard', () => ({
-  AutonomousRoomCard: () => null,
+  AutonomousRoomCard: () => <div data-testid="autonomous-room-card">Invalid cron: five fields wanted</div>,
 }))
 
 jest.mock('@/hooks/usePersonaDisplayName', () => ({
@@ -120,6 +125,18 @@ jest.mock('@/hooks/usePersonaDisplayName', () => ({
     formatCharacterName: (c: { name?: string } | null | undefined) => c?.name ?? '',
   }),
 }))
+
+// --- More options ------------------------------------------------------------
+
+/** Where the form remembers whether **More options** was left open. */
+const MORE_OPTIONS_KEY = 'quilltap:new-chat:more-options-open'
+
+// Most suites below exercise fields that live inside **More options** and
+// reach them by role, which skips a closed (hidden) fold: start them open.
+// The fold's own suite clears this.
+beforeEach(() => {
+  window.localStorage.setItem(MORE_OPTIONS_KEY, 'true')
+})
 
 // --- Fixtures --------------------------------------------------------------
 
@@ -201,19 +218,24 @@ function makeContext(
     setOverrides: jest.fn(),
     setAutonomousEnabled: jest.fn(),
     handleCastChanged: jest.fn(),
+    hasTypedWork: false,
     handleCreateChat: jest.fn(),
     ...fields,
   }
 }
 
-function renderForm(stateOverrides: Partial<NewChatFormState> = {}, fields: Partial<NewChatFormContextValue> = {}) {
+function renderForm(
+  stateOverrides: Partial<NewChatFormState> = {},
+  fields: Partial<NewChatFormContextValue> = {},
+  props: { showSingleCharacterControls?: boolean } = {},
+) {
   const value = makeContext(stateOverrides, fields)
-  renderWithQuery(
+  const view = renderWithQuery(
     <NewChatFormContext.Provider value={value}>
-      <NewChatForm />
+      <NewChatForm {...props} />
     </NewChatFormContext.Provider>
   )
-  return { setOverrides: value.setOverrides as jest.Mock, value }
+  return { setOverrides: value.setOverrides as jest.Mock, value, view }
 }
 
 /** Apply every override updater the form handed out, starting from `start`. */
@@ -750,5 +772,164 @@ describe('NewChatForm — the scenario selection drives the display', () => {
     expect(readCall[0]).toBe(
       '/api/v1/scenarios?action=read&mountPointId=mp-9&path=Scenarios%2Fborrowed.md',
     )
+  })
+})
+
+// --- More options: four fields shown, the rest folded ----------------------
+
+describe('NewChatForm — More options', () => {
+  beforeEach(() => {
+    window.localStorage.removeItem(MORE_OPTIONS_KEY)
+  })
+
+  const alice = makeChar('a', 'Alice', {
+    systemPrompts: [
+      { id: 'sp-1', name: 'Plain', content: '', isDefault: true },
+      { id: 'sp-2', name: 'Florid', content: '', isDefault: false },
+    ],
+  } as Partial<Character>)
+  const bob = makeChar('b', 'Bob', { controlledBy: 'user' })
+  const PROJECTS = [{ id: 'proj-1', name: 'The Lighthouse', color: null }]
+
+  /** A single-character start (picker collapsed), with a project list. */
+  function renderSingle(
+    stateOverrides: Partial<NewChatFormState> = {},
+    fields: Partial<NewChatFormContextValue> = {},
+  ) {
+    return renderForm(
+      stateOverrides,
+      {
+        profiles: [connectionProfile()],
+        selectedCharacters: [{ ...llm(alice), selectedSystemPromptId: 'sp-1' }, user(bob)],
+        availableProjects: PROJECTS,
+        roleplayTemplates: TEMPLATES,
+        ...fields,
+      },
+      { showSingleCharacterControls: true },
+    )
+  }
+
+  const toggle = () => screen.getByRole('button', { name: 'More options' })
+  const region = () => document.getElementById(toggle().getAttribute('aria-controls')!)!
+
+  it('shows the connection profile, Play As and the project picker, and folds the rest', () => {
+    renderSingle()
+
+    expect(screen.getByLabelText('Connection Profile *')).toBeVisible()
+    expect(screen.getByLabelText('Play As (Optional)')).toBeVisible()
+    expect(screen.getByLabelText('File this chat under a project')).toBeVisible()
+
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false')
+    expect(region()).not.toBeVisible()
+    // Out of the accessibility tree while closed …
+    expect(screen.queryByRole('checkbox', { name: /Make this an autonomous room/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: /The Concierge/i })).not.toBeInTheDocument()
+    // … but still mounted, so nothing typed in it is lost.
+    for (const label of ['System Prompt', 'Roleplay Template', 'Starting scenario']) {
+      expect(within(region()).getByLabelText(label)).not.toBeVisible()
+    }
+    expect(within(region()).getByText('Date and time')).not.toBeVisible()
+  })
+
+  it('holds the folded fields in the order the spec gives', () => {
+    renderSingle()
+    fireEvent.click(toggle())
+
+    const text = region().textContent ?? ''
+    const order = [
+      'Make this an autonomous room',
+      'System Prompt',
+      'Subprompts',
+      'Roleplay Template',
+      'Image Generation Profile',
+      'The Concierge',
+      'Starting Scenario',
+      'Auto-generate character avatars',
+      'Date and time',
+    ].map((label) => text.indexOf(label))
+    expect(order.every((at) => at >= 0)).toBe(true)
+    expect([...order].sort((x, y) => x - y)).toEqual(order)
+  })
+
+  it('opens on a click and remembers it for the next dialog', () => {
+    const { view } = renderSingle()
+    fireEvent.click(toggle())
+
+    expect(toggle()).toHaveAttribute('aria-expanded', 'true')
+    expect(region()).toBeVisible()
+    expect(screen.getByRole('combobox', { name: /The Concierge/i })).toBeVisible()
+    expect(window.localStorage.getItem(MORE_OPTIONS_KEY)).toBe('true')
+
+    view.unmount()
+    renderSingle()
+    expect(toggle()).toHaveAttribute('aria-expanded', 'true')
+    expect(region()).toBeVisible()
+
+    fireEvent.click(toggle())
+    expect(region()).not.toBeVisible()
+    expect(window.localStorage.getItem(MORE_OPTIONS_KEY)).toBe('false')
+  })
+
+  it('is forced open while the autonomous box is ticked, without writing the stored choice', () => {
+    const autonomousOn = { autonomous: { ...makeState().autonomous, enabled: true } }
+    const fields = {
+      profiles: [connectionProfile()],
+      selectedCharacters: [llm(alice), llm(makeChar('c', 'Carol'))],
+    }
+    const value = makeContext(autonomousOn, fields)
+    const { rerender } = renderWithQuery(
+      <NewChatFormContext.Provider value={value}>
+        <NewChatForm />
+      </NewChatFormContext.Provider>,
+    )
+
+    // A link with autonomous=1 opens the dialog with the box ticked: the fold
+    // is open on arrival, and the room's own card (where its one validation
+    // error, a bad schedule, is drawn) shows.
+    expect(toggle()).toHaveAttribute('aria-expanded', 'true')
+    expect(toggle()).toBeDisabled()
+    expect(region()).toBeVisible()
+    expect(screen.getByTestId('autonomous-room-card')).toBeVisible()
+    expect(screen.getByText(/Invalid cron/)).toBeVisible()
+    expect(window.localStorage.getItem(MORE_OPTIONS_KEY)).not.toBe('true')
+
+    // Untick: the fold returns to what the user last chose (closed).
+    rerender(
+      <NewChatFormContext.Provider value={makeContext({}, fields)}>
+        <NewChatForm />
+      </NewChatFormContext.Provider>,
+    )
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false')
+    expect(toggle()).not.toBeDisabled()
+    expect(region()).not.toBeVisible()
+  })
+
+  it('names the folded fields that hold a value while closed', () => {
+    renderSingle(
+      {
+        roleplayTemplateId: 'tpl-house',
+        conciergeState: 'unmoderated',
+        scenarioSelection: { kind: 'general', path: GENERAL_SCENARIO.path },
+        timestampConfig: { mode: 'START_ONLY' } as NewChatFormState['timestampConfig'],
+      },
+      {
+        generalScenarios: [GENERAL_SCENARIO],
+        defaultRoleplayTemplateId: 'tpl-house',
+        selectedCharacters: [{ ...llm(alice), selectedSystemPromptId: 'sp-2' }, user(bob)],
+      },
+    )
+
+    expect(screen.getByTestId('new-chat-more-options-in-use')).toHaveTextContent(
+      'Set inside: System Prompt, Roleplay Template, The Concierge, Starting Scenario, Date and time',
+    )
+
+    // Open, the fields speak for themselves.
+    fireEvent.click(toggle())
+    expect(screen.queryByTestId('new-chat-more-options-in-use')).not.toBeInTheDocument()
+  })
+
+  it('says nothing under the closed fold when every folded field is at rest', () => {
+    renderSingle()
+    expect(screen.queryByTestId('new-chat-more-options-in-use')).not.toBeInTheDocument()
   })
 })

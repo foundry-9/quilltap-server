@@ -92,6 +92,7 @@ export function SystemPromptsEditor({
         editingPrompt={editor.editingPrompt}
         formData={editor.formData}
         saving={editor.saving}
+        dirty={editor.isDirty}
         onClose={editor.closeModal}
         onSave={editor.handleSave}
         onFormChange={handleFormChange}

@@ -35,6 +35,7 @@ import {
   type WardrobeItemWithOrigin,
   type WardrobeOrigin,
 } from '@/lib/wardrobe/wardrobe-container';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** The shared mounts in scope for one character. */
 export interface WardrobeTierMounts {
@@ -157,7 +158,7 @@ export function createSharedTierLoader(
         logger.warn('[WearablePool] Failed to read shared wardrobe tiers; continuing without them', {
           projectMountCount: projectMountPointIds.length,
           context: 'wardrobe',
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
         return { general: [], project: [], unread: [] };
       });
@@ -178,7 +179,7 @@ async function projectIdOfChat(
     logger.warn('[WearablePool] Project lookup for chat failed', {
       chatId,
       context: 'wardrobe',
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return null;
   }
@@ -242,7 +243,7 @@ export async function resolveOperatorProjectTier(
       logger.warn('[WearablePool] Project name lookup failed', {
         projectId,
         context: 'wardrobe',
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       return 'Project';
     }

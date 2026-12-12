@@ -3,7 +3,8 @@
  * Tests HTTP utilities for safe JSON fetching and parsing
  */
 
-import { safeJsonParse, fetchJson, readErrorMessage } from '@/lib/fetch-helpers';
+import { safeJsonParse, fetchJson } from '@/lib/fetch-helpers';
+import errorBodyCases from './api/error-body-cases.fixture.json';
 
 // Mock fetch globally
 global.fetch = jest.fn();
@@ -307,8 +308,20 @@ describe('fetchJson', () => {
       });
     });
 
-    it('should handle generic errors', async () => {
+    it('should report a thrown string as its own message', async () => {
       (global.fetch as jest.Mock).mockRejectedValue('Unknown error');
+
+      const result = await fetchJson('https://api.example.com/error');
+
+      expect(result).toEqual({
+        ok: false,
+        status: 0,
+        error: 'Unknown error',
+      });
+    });
+
+    it('should fall back to "Network error" for a thrown value with no message', async () => {
+      (global.fetch as jest.Mock).mockRejectedValue(undefined);
 
       const result = await fetchJson('https://api.example.com/error');
 
@@ -345,24 +358,27 @@ describe('fetchJson', () => {
   });
 });
 
-describe('readErrorMessage', () => {
-  it('shows what a validation failure was about, not its category', () => {
-    expect(readErrorMessage({ error: 'Validation error', message: 'name: Name is required' })).toBe('name: Name is required')
-  })
-
-  it('falls back to error otherwise', () => {
-    expect(readErrorMessage({ error: 'Validation error' })).toBe('Validation error')
-    expect(readErrorMessage({ error: 'Not found', message: 'ignored' })).toBe('Not found')
-    expect(readErrorMessage(null)).toBeUndefined()
-  })
-
-  it('is what fetchJson reports', async () => {
+describe('fetchJson reads an error body by the one rule (errorSentence)', () => {
+  const failWith = (body: unknown) => {
     ;(global.fetch as jest.Mock).mockResolvedValueOnce({
       ok: false,
       status: 400,
-      text: async () => JSON.stringify({ error: 'Validation error', message: 'modelName: Model name is required' }),
+      text: async () => JSON.stringify(body),
     })
+  }
+
+  it('shows what a validation failure was about, not its category', async () => {
+    failWith({ error: 'Validation error', message: 'modelName: Model name is required' })
     const result = await fetchJson('/x')
     expect(result.error).toBe('modelName: Model name is required')
   })
+
+  it.each(errorBodyCases.cases.map((c) => [c.name, c.body, c.sentence] as const))(
+    '%s',
+    async (_name, body, sentence) => {
+      failWith(body)
+      const result = await fetchJson('/x')
+      expect(result.error).toBe(sentence ?? 'Request failed with status 400')
+    },
+  )
 })

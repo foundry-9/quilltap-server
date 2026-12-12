@@ -35,6 +35,7 @@
 
 import { randomUUID } from 'crypto';
 import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types';
+import { isRetiredChatEventType } from '@/lib/schemas/types';
 import type { IdMappingState } from './types';
 import { BUNDLE_CURSOR_FIELDS, type BundleCursorFields } from '@/lib/memory/extraction/cursor-bundle';
 import { remapEntity, type IdResolver, type IdTarget } from '@/lib/backup/id-fields';
@@ -86,12 +87,17 @@ function readJsonObject(value: unknown): Record<string, unknown> | null {
  * Remint a chat's message ids and rewrite the chat's own message references.
  * Pure: mints ids with `mintId` (default `randomUUID`) and never touches the
  * database.
+ *
+ * A row of a retired event type (`isRetiredChatEventType`, e.g. an old
+ * `context-summary` row) is skipped: it gets no id, is not in `messages`, and
+ * a reference to it counts as dropped. The importer skips the same rows.
  */
 export function remintChatMessageIds(
   chat: Partial<Pick<ChatMetadata, MessageRefFields>> & BundleCursorFields,
-  messages: MessageEvent[],
+  bundleMessages: MessageEvent[],
   mintId: () => string = randomUUID
 ): RemintedChatMessages {
+  const messages = bundleMessages.filter((message) => !isRetiredChatEventType(message.type));
   const idMap = new Map<string, string>();
   const newIds = messages.map((message) => {
     const newId = mintId();

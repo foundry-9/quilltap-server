@@ -8,19 +8,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
 import { createServiceLogger } from '@/lib/logging/create-logger';
-import { z } from 'zod';
 import { handleHelpChatMessage } from '@/lib/services/help-chat/orchestrator.service';
 import { notFound, successResponse } from '@/lib/api/responses';
+import { sendMessageSchema } from '@/lib/api/contract/schemas/help-chats';
 
 const logger = createServiceLogger('HelpChatMessagesRoute');
-
-// ============================================================================
-// Schemas
-// ============================================================================
-
-const sendMessageSchema = z.object({
-  content: z.string().min(1, 'Message content is required'),
-});
 
 // ============================================================================
 // Helper Functions

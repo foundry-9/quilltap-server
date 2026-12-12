@@ -7,20 +7,27 @@
  * Extends AbstractRegistry for HMR-safe global state persistence.
  */
 
-import path from 'path';
 import { logger } from '@/lib/logger';
 import { AbstractRegistry } from './base-registry';
 import type { BaseRegistryState } from './base-registry';
-import type { LoadedPlugin, PluginScanResult } from './manifest-loader';
-import type { PluginCapability } from './index';
+import type { LoadedPlugin, PluginScanResult, PluginSource } from './manifest-loader';
+import type { PluginCapability } from '@/lib/schemas/plugin-manifest';
+import { listLocalProviders, setLocalProviders } from './provider-locality';
 
 // ============================================================================
 // TYPES
 // ============================================================================
 
+/** A plugin the scan refused: why, and where it was found. */
+export interface PluginRegistryError {
+  error: string;
+  source?: PluginSource;
+  packageName?: string;
+}
+
 export interface PluginRegistryState extends BaseRegistryState {
   plugins: Map<string, LoadedPlugin>;
-  errors: Map<string, string>;
+  errors: Map<string, PluginRegistryError>;
   capabilities: Map<PluginCapability, string[]>;
   lastScanTime: Date | null;
 }
@@ -70,12 +77,41 @@ class PluginRegistry extends AbstractRegistry<PluginRegistryState> {
 
     // Store errors
     for (const error of scanResult.errors) {
-      this.state.errors.set(error.pluginName, error.error);
+      this.state.errors.set(error.pluginName, {
+        error: error.error,
+        source: error.source,
+        packageName: error.packageName,
+      });
     }
+
+    // Which providers run locally is read from the manifests the scan read,
+    // whatever became of each plugin (on, off, left out by the site
+    // configuration, refused by its stamp, or failing to load later). The
+    // on/off switch never changes it; the next scan does.
+    setLocalProviders(
+      scanResult.localProviderNames ??
+        scanResult.plugins
+          .map((plugin) => plugin.manifest.providerConfig)
+          .filter((config) => config?.runsLocally === true && !!config.providerName)
+          .map((config) => config!.providerName),
+    );
+    logger.debug('Local providers read from the scanned plugin manifests', {
+      context: this.registryName,
+      providers: listLocalProviders(),
+    });
 
     this.state.initialized = true;
     this.state.lastScanTime = new Date();
     this.state.lastInitTime = this.state.lastScanTime;
+  }
+
+  /**
+   * Forget every plugin, and with them every provider their manifests
+   * declared local.
+   */
+  override reset(): void {
+    super.reset();
+    setLocalProviders([]);
   }
 
   /**
@@ -200,9 +236,9 @@ class PluginRegistry extends AbstractRegistry<PluginRegistryState> {
    * Get all errors
    */
   getErrors(): Array<{ plugin: string; error: string }> {
-    return Array.from(this.state.errors.entries()).map(([plugin, error]) => ({
+    return Array.from(this.state.errors.entries()).map(([plugin, entry]) => ({
       plugin,
-      error,
+      error: entry.error,
     }));
   }
 
@@ -214,9 +250,6 @@ class PluginRegistry extends AbstractRegistry<PluginRegistryState> {
       initialized: this.state.initialized,
       lastScanTime: this.state.lastScanTime?.toISOString() || null,
       plugins: Array.from(this.state.plugins.entries()).map(([name, plugin]) => {
-        // Determine scope from plugin path (site-installed vs bundled)
-        const scope = plugin.pluginPath.includes(path.join('plugins', 'site')) ? 'site' : undefined;
-
         return {
           name,
           title: plugin.manifest.title,
@@ -225,14 +258,20 @@ class PluginRegistry extends AbstractRegistry<PluginRegistryState> {
           capabilities: plugin.capabilities,
           path: plugin.pluginPath,
           source: plugin.source,
-          scope,
           packageName: plugin.packageName,
+          // The contract stamp the plugin was built for (`quilltap plugins ls`).
+          contract: plugin.manifest.contract ?? null,
+          sdkVersion: plugin.manifest.sdkVersion ?? null,
           hasConfigSchema: Array.isArray(plugin.manifest.configSchema) && plugin.manifest.configSchema.length > 0,
         };
       }),
-      errors: Array.from(this.state.errors.entries()).map(([name, error]) => ({
+      // A plugin the scan refused has no card of its own; the Plugins tab
+      // draws one from this entry (its name, where it was found, the reason).
+      errors: Array.from(this.state.errors.entries()).map(([name, entry]) => ({
         name,
-        error,
+        error: entry.error,
+        source: entry.source,
+        packageName: entry.packageName,
       })),
       capabilities: Array.from(this.state.capabilities.entries()).map(([cap, plugins]) => ({
         capability: cap,

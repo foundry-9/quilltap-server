@@ -1,0 +1,71 @@
+/**
+ * The `/api/v1/groups` routes: every verb and the `?action=` names it answers.
+ * Part of the API contract (`lib/api/contract/`); see `../define.ts`.
+ */
+import { defineResource, destructive, read, write } from '../define';
+import { atlasCollectionRoute, atlasItemRoute } from '../families/atlas';
+import { disguiseCollectionRoute, disguiseItemRoute } from '../families/disguises';
+import { inventoryCollectionRoute, inventoryItemRoute } from '../families/inventory';
+import { ownerMountLinkRoutes } from '../families/mount-links';
+import { scenarioItemRoute } from '../families/scenarios';
+import { wardrobeCollectionRoute, wardrobeItemRoute } from '../families/wardrobe';
+import {
+  addMemberSchema,
+  createGroupSchema,
+  groupScenariosQuery,
+  listGroupScenariosQuery,
+  listGroupsQuery,
+  removeMemberSchema,
+  updateGroupSchema,
+} from '../schemas/groups';
+
+export const groups = defineResource({
+  name: 'groups',
+  summary: 'Character groups: members, standing instructions, state, and a document store with Scenarios and Knowledge folders',
+  routes: {
+    '/api/v1/groups': {
+      GET: {
+        default: read('List groups, newest first, with member counts; optionally only those any of the given characters belongs to', { query: listGroupsQuery }),
+        actions: {
+          scenarios: read("List the scenarios of every group any of the given characters belongs to, by group name", { query: groupScenariosQuery }),
+        },
+      },
+      POST: { default: write('Create a group with its document store and Scenarios and Knowledge folders', { input: createGroupSchema }) },
+    },
+    '/api/v1/groups/[id]': {
+      GET: {
+        default: read('Get one group with its member count'),
+        actions: {
+          members: read("List the group's member characters, archived ones flagged"),
+          'get-state': read("Get the group's own state"),
+        },
+      },
+      POST: { actions: { addMember: write('Add a character to the group; archived characters are refused', { input: addMemberSchema }) } },
+      PUT: {
+        default: write("Update a group's name, description, instructions, color or icon", { input: updateGroupSchema }),
+        actions: { 'set-state': write("Replace the group's state") },
+      },
+      DELETE: {
+        default: destructive('Delete a group, its memberships and its store links; its own store is left orphaned'),
+        actions: {
+          removeMember: write('Remove a character from the group', { input: removeMemberSchema }),
+          'reset-state': destructive("Clear the group's state, returning the previous state"),
+        },
+      },
+    },
+    '/api/v1/groups/[id]/atlas': atlasCollectionRoute(),
+    '/api/v1/groups/[id]/atlas/[entryId]': atlasItemRoute(),
+    '/api/v1/groups/[id]/disguises': disguiseCollectionRoute(),
+    '/api/v1/groups/[id]/disguises/[disguiseId]': disguiseItemRoute(),
+    '/api/v1/groups/[id]/inventory': inventoryCollectionRoute(),
+    '/api/v1/groups/[id]/inventory/[itemId]': inventoryItemRoute(),
+    '/api/v1/groups/[id]/mount-points': ownerMountLinkRoutes(),
+    '/api/v1/groups/[id]/scenarios': {
+      GET: { default: read("List the group's scenarios with frontmatter parsed; archived ones only with includeArchived", { query: listGroupScenariosQuery }) },
+      POST: { default: write("Create a scenario file in the group's Scenarios folder, provisioning its store and Knowledge folder first") },
+    },
+    '/api/v1/groups/[id]/scenarios/[scenarioPath]': scenarioItemRoute(),
+    '/api/v1/groups/[id]/wardrobe': wardrobeCollectionRoute(),
+    '/api/v1/groups/[id]/wardrobe/[itemId]': wardrobeItemRoute(),
+  },
+});

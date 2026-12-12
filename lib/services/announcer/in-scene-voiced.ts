@@ -196,8 +196,6 @@ export async function generateInSceneVoicedLine(
     // settings (e.g. DeepSeek thinking mode) take effect for this call too.
     const selection = selectionFromProfile(profile)
 
-    const chatSettings = await repos.chatSettings.findByUserId(userId)
-
     // `{{user}}` is the OWNER persona, not the seat being impersonated — the
     // seat's compiled stack was built that way and the overlay does not change
     // it. Passing no active-speaker id is what makes the resolver fall back to

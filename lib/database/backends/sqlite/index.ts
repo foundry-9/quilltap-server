@@ -57,7 +57,6 @@ export {
 // JSON column utilities
 export {
   toJson,
-  fromJsonSafe,
   shouldStoreAsJson,
   prepareForStorage,
   documentToRow,

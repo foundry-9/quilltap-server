@@ -7,7 +7,8 @@
  * The startup sequence is:
  * 1. 'pending' - Server just started
  * 2. 'migrations' - Running startup migrations (CRITICAL - must complete)
- * 3. 'plugin-updates' - Auto-upgrading npm-installed plugins (non-blocking)
+ * 3. 'plugin-updates' - Scheduling the update check for npm-installed plugins
+ *    (it runs after plugin init, in the background, and installs nothing)
  * 4. 'plugins' - Plugin initialization in progress
  * 5. 'file-storage' - File storage initialization in progress
  * 6. 'seeding' - Seeding initial data (first startup only, non-blocking;
@@ -22,7 +23,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import type { UpgradeResults } from '@/lib/plugins/upgrader';
+import type { PluginUpdateCheck } from '@/lib/plugins/version-checker';
 import type { DbKeyState } from './dbkey';
 import type { InstanceLockErrorKind } from '@/lib/database/backends/sqlite/instance-lock';
 
@@ -67,9 +68,36 @@ export interface InstanceLockConflict {
   lockPath: string;
 }
 
+/** Why start-up stopped for good: the names `/api/health` reports. */
+export type StartupStopReason = 'lock-conflict' | 'version-blocked' | 'failed';
+
+/**
+ * A start-up that stopped and will not finish in this process: an instance
+ * lock conflict, a version guard block, or the `failed` phase. The details are
+ * the ones the start-up screen already reads from the start-up status route.
+ */
+export interface StartupStop {
+  reason: StartupStopReason;
+  /** The server's account of why (the start-up error message), if it has one. */
+  errorMessage: string | null;
+  instanceLockConflict?: InstanceLockConflict;
+  versionGuardBlock?: VersionGuardBlock;
+}
+
 interface StartupStateData {
   phase: StartupPhase;
   migrationsComplete: boolean;
+  /**
+   * True from the start of this process's start-up (`register()` in
+   * `instrumentation.ts`, run again after an unlock) until its database
+   * migrations and the embedding repair have run. A start-up that stops
+   * before then (the version guard, an instance lock conflict, an error
+   * thrown before the migrations finish) leaves it set. A process that never runs start-up (the job
+   * child, the CLI's core, tests) never sets it. While it is set no plugin
+   * module is loaded: the saved on/off choices are read only from a migrated
+   * database.
+   */
+  startupMigrationsPending?: boolean;
   isReady: boolean;
   /**
    * True once the fire-and-forget post-startup backfills (character vault
@@ -85,9 +113,11 @@ interface StartupStateData {
   startTime: number;
   readyTime: number | null;
   error: string | null;
-  /** Plugin upgrade results from startup */
-  pluginUpgrades: UpgradeResults | null;
-  /** Whether upgrade notifications have been sent to the client */
+  /** What the startup plugin update check found (null until it finishes) */
+  pluginUpdateCheck: PluginUpdateCheck | null;
+  /** True while the startup plugin update check is running */
+  pluginUpdateCheckPending: boolean;
+  /** Whether the update notice has been shown to the client */
   upgradesNotified: boolean;
   /** Database key state */
   pepperState: DbKeyState;
@@ -128,12 +158,14 @@ function getGlobalState(): StartupStateData {
     global.__quilltapStartupState = {
       phase: 'pending',
       migrationsComplete: false,
+      startupMigrationsPending: false,
       isReady: false,
       backgroundSettled: false,
       startTime: Date.now(),
       readyTime: null,
       error: null,
-      pluginUpgrades: null,
+      pluginUpdateCheck: null,
+      pluginUpdateCheckPending: false,
       upgradesNotified: false,
       pepperState: isTest ? 'resolved' : 'needs-setup',
       isLockedMode: false,
@@ -226,6 +258,32 @@ export const startupState = {
   },
 
   /**
+   * Mark that this process's start-up has begun and its database migrations
+   * have not run yet. Called at the top of start-up, every time it runs.
+   */
+  markStartupMigrationsPending(): void {
+    getGlobalState().startupMigrationsPending = true;
+    logger.debug('Start-up migrations pending: plugin modules wait for them', { context: 'startup-state' });
+  },
+
+  /**
+   * Mark that this process's start-up has run its database migrations (and
+   * the embedding repair after them).
+   */
+  markStartupMigrationsSettled(): void {
+    getGlobalState().startupMigrationsPending = false;
+    logger.debug('Start-up migrations settled: plugin modules may load', { context: 'startup-state' });
+  },
+
+  /**
+   * Whether this process's start-up has begun and not yet run its database
+   * migrations. False in a process that never runs start-up.
+   */
+  areStartupMigrationsPending(): boolean {
+    return getGlobalState().startupMigrationsPending === true;
+  },
+
+  /**
    * Mark the server as ready
    */
   markReady(): void {
@@ -291,22 +349,52 @@ export const startupState = {
   },
 
   /**
-   * Store plugin upgrade results
+   * Note that the startup plugin update check ended without a result (it
+   * failed, or there was no npm-installed plugin to check)
    */
-  setPluginUpgrades(results: UpgradeResults): void {
+  clearPluginUpdateCheckPending(): void {
+    getGlobalState().pluginUpdateCheckPending = false;
+  },
+
+  /**
+   * Note that the startup plugin update check has begun (it runs in the
+   * background, so the notice knows to look again)
+   */
+  markPluginUpdateCheckStarted(): void {
+    getGlobalState().pluginUpdateCheckPending = true;
+  },
+
+  /**
+   * Whether the startup plugin update check is still running
+   */
+  isPluginUpdateCheckPending(): boolean {
+    return getGlobalState().pluginUpdateCheckPending;
+  },
+
+  /**
+   * Store what the startup plugin update check found
+   */
+  setPluginUpdateCheck(check: PluginUpdateCheck): void {
     const state = getGlobalState();
-    state.pluginUpgrades = results;
+    state.pluginUpdateCheck = check;
+    state.pluginUpdateCheckPending = false;
+    logger.debug('Plugin update check recorded', {
+      context: 'startup-state.setPluginUpdateCheck',
+      checkedAt: check.checkedAt,
+      available: check.available.length,
+      needsNewerQuilltap: check.needsNewerQuilltap.length,
+    });
   },
 
   /**
-   * Get plugin upgrade results
+   * Get what the startup plugin update check found (null until it finishes)
    */
-  getPluginUpgrades(): UpgradeResults | null {
-    return getGlobalState().pluginUpgrades;
+  getPluginUpdateCheck(): PluginUpdateCheck | null {
+    return getGlobalState().pluginUpdateCheck;
   },
 
   /**
-   * Mark that upgrade notifications have been sent to the client
+   * Mark that the update notice has been shown to the client
    */
   markUpgradesNotified(): void {
     const state = getGlobalState();
@@ -314,19 +402,15 @@ export const startupState = {
   },
 
   /**
-   * Check if there are un-notified upgrades
+   * Whether the startup check found updates this Quilltap can install that
+   * the client has not been told about yet
    */
-  hasUnnotifiedUpgrades(): boolean {
+  hasUnnotifiedPluginUpdates(): boolean {
     const state = getGlobalState();
     if (state.upgradesNotified) {
       return false;
     }
-    const upgrades = state.pluginUpgrades;
-    if (!upgrades) {
-      return false;
-    }
-    // Has un-notified upgrades if there are any upgraded or failed plugins
-    return upgrades.upgraded.length > 0 || upgrades.failed.length > 0;
+    return (state.pluginUpdateCheck?.available.length ?? 0) > 0;
   },
 
   /**
@@ -462,6 +546,28 @@ export const startupState = {
   },
 
   /**
+   * Whether start-up has stopped for good, and why: the server is not ready
+   * and an instance lock conflict, a version guard block or the `failed`
+   * phase is recorded. Null while start-up is still running (or locked, or
+   * waiting for setup) and once it is ready. The readiness gate refuses API
+   * requests at once while this answers.
+   */
+  getStartupStop(): StartupStop | null {
+    const state = getGlobalState();
+    if (state.isReady) return null;
+    if (state.instanceLockConflict) {
+      return { reason: 'lock-conflict', errorMessage: state.error, instanceLockConflict: state.instanceLockConflict };
+    }
+    if (state.versionGuardBlock) {
+      return { reason: 'version-blocked', errorMessage: state.error, versionGuardBlock: state.versionGuardBlock };
+    }
+    if (state.phase === 'failed') {
+      return { reason: 'failed', errorMessage: state.error };
+    }
+    return null;
+  },
+
+  /**
    * Wait for the server to be ready
    * Returns immediately if already ready
    * Times out after maxWaitMs (default 30 seconds)
@@ -540,12 +646,14 @@ export const startupState = {
     global.__quilltapStartupState = {
       phase: 'pending',
       migrationsComplete: false,
+      startupMigrationsPending: false,
       isReady: false,
       backgroundSettled: false,
       startTime: Date.now(),
       readyTime: null,
       error: null,
-      pluginUpgrades: null,
+      pluginUpdateCheck: null,
+      pluginUpdateCheckPending: false,
       upgradesNotified: false,
       pepperState: 'needs-setup',
       isLockedMode: false,

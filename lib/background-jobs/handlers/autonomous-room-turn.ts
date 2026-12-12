@@ -46,6 +46,9 @@ import {
   postRunStartAnnouncement,
   type AutonomousRoomKind,
 } from './autonomous-room-announce';
+import { getInstanceSettings } from '@/lib/instance-settings';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const HANDLER = 'background-jobs.autonomous-room-turn';
 
@@ -416,7 +419,6 @@ function recomputeNextRun(cronExpr: string | null | undefined, anchor: Date): st
 async function grantGraceTurn(
   repos: ReturnType<typeof getRepositories>,
   chatId: string,
-  userId: string,
   runId: string,
   currentMask: number,
 ): Promise<void> {
@@ -427,13 +429,13 @@ async function grantGraceTurn(
     runMilestonesAnnounced: currentMask | MILESTONE_GRACE,
   } as unknown as Partial<ChatMetadataBase>);
   await postAutonomousRoomAnnouncement(chatId, 'autonomous-room-grace', GRACE_CONTENT, GRACE_OPAQUE);
-  await enqueueAutonomousRoomTurn(userId, { chatId, runId });
+  await enqueueAutonomousRoomTurn({ chatId, runId });
 }
 
 export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void> {
   const payload = job.payload as unknown as AutonomousRoomTurnPayload;
   const { chatId, runId } = payload;
-  const userId = job.userId;
+  const userId = SINGLE_USER_ID;
   const repos = getRepositories();
 
   // 1. Resolve chat
@@ -542,12 +544,12 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
   }
 
   // 4. Pre-turn budget check
-  const chatSettings = await repos.chatSettings.findByUserId(userId);
+  const chatSettings = await getInstanceSettings();
   const dailyTokenBudget = chatSettings?.autonomousRoomSettings?.dailyTokenBudget ?? null;
   let dailyTokensSpent = 0;
   if (dailyTokenBudget != null) {
     const since = lastLocalMidnightIso(now);
-    const usage = await repos.llmLogs.getAutonomousTokenUsageSince(userId, since);
+    const usage = await repos.llmLogs.getAutonomousTokenUsageSince(since);
     dailyTokensSpent = usage.totalTokens;
   }
 
@@ -586,7 +588,7 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
     } else {
       // Budget reached without a near-end warning ever firing — grant one
       // grace turn so the company gets a final word before the run closes.
-      await grantGraceTurn(repos, chatId, userId, runId, mask);
+      await grantGraceTurn(repos, chatId, runId, mask);
       return;
     }
   }
@@ -665,7 +667,7 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
     });
     turnSucceeded = true;
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : String(error);
+    const errorMessage = getErrorMessage(error);
     logger.error('Autonomous-room turn: handleSendMessage failed', {
       context: HANDLER, chatId, runId, respondingParticipantId, error: errorMessage,
     });
@@ -750,7 +752,7 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
   let newSpendUSD = chat.runSpendUSD ?? 0;
   if (chat.budgetEstimatedSpendCapUSD != null) {
     const usageByModel = await repos.llmLogs.getUsageByModelForRun(runId);
-    const { spendUSD, unpricedModels } = await estimateRunSpendUSD(usageByModel, userId);
+    const { spendUSD, unpricedModels } = await estimateRunSpendUSD(usageByModel);
     newSpendUSD = Math.max(spendUSD, chat.runSpendUSD ?? 0);
     if (unpricedModels.length > 0) {
       logger.warn('Autonomous-room turn: spend cap set, but some models have no price data and count as $0', {
@@ -776,7 +778,7 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
   let postDailySpent = 0;
   if (dailyTokenBudget != null) {
     const since = lastLocalMidnightIso(Date.now());
-    const usage = await repos.llmLogs.getAutonomousTokenUsageSince(userId, since);
+    const usage = await repos.llmLogs.getAutonomousTokenUsageSince(since);
     postDailySpent = usage.totalTokens;
   }
   // Pass the freshly-computed counter values into the budget check rather
@@ -811,7 +813,7 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
       // single turn vaulted the [90%, 100%) band). Grant one grace turn so the
       // company gets a final word; this turn's own post-turn check will end the
       // run once the grace bit is set.
-      await grantGraceTurn(repos, chatId, userId, runId, mask);
+      await grantGraceTurn(repos, chatId, runId, mask);
       return;
     }
     // Either the grace turn just completed (grace bit set), or the near-end
@@ -896,7 +898,7 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
   //     Best-effort: a fold failure must never wedge the run, so it's caught.
   if (chatSettings?.cheapLLMSettings) {
     try {
-      const availableProfiles = await repos.connections.findByUserId(userId);
+      const availableProfiles = await repos.connections.findAll();
       const respondingParticipant = chat.participants.find((p) => p.id === respondingParticipantId);
       const foldProfile =
         availableProfiles.find((p) => p.id === respondingParticipant?.connectionProfileId)
@@ -917,11 +919,11 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
     } catch (error) {
       logger.warn('Autonomous-room turn: context-summary fold failed (continuing)', {
         context: HANDLER, chatId, runId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
 
   // Loop continues — enqueue the next turn.
-  await enqueueAutonomousRoomTurn(userId, { chatId, runId });
+  await enqueueAutonomousRoomTurn({ chatId, runId });
 }

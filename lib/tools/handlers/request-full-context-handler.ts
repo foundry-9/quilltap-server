@@ -12,6 +12,7 @@ import {
   RequestFullContextToolOutput,
   validateRequestFullContextInput,
 } from '../request-full-context-tool'
+import { getErrorMessage, toError } from '@/lib/error-utils'
 
 /**
  * Context required for request full context execution
@@ -66,14 +67,12 @@ export async function executeRequestFullContextTool(
     logger.error(
       '[RequestFullContext] Tool execution error',
       { chatId: context.chatId },
-      error instanceof Error ? error : undefined
+      toError(error)
     )
     return {
       success: false,
       message:
-        error instanceof Error
-          ? error.message
-          : 'Unknown error requesting full context',
+        getErrorMessage(error, 'Unknown error requesting full context'),
     }
   }
 }

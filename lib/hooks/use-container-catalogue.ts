@@ -14,6 +14,7 @@ import { useMemo } from 'react'
 import { useCharactersList } from '@/lib/hooks/use-characters-list'
 import { useProjectsQuery } from '@/lib/hooks/use-projects'
 import { useGroupsQuery } from '@/lib/hooks/use-groups'
+import { compareTitles } from '@/lib/utils/title-sort'
 
 export interface CatalogueEntry {
   id: string
@@ -34,7 +35,7 @@ export interface ContainerCatalogue {
   loading: boolean
 }
 
-const byName = (a: { name: string }, b: { name: string }): number => a.name.localeCompare(b.name)
+const byName = (a: { name: string }, b: { name: string }): number => compareTitles(a.name, b.name)
 
 export function useContainerCatalogue(): ContainerCatalogue {
   const characters = useCharactersList<CatalogueCharacter>()

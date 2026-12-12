@@ -41,6 +41,7 @@ export function TaskItem({
           <Spinner className="w-4 h-4" />
         )
       case 'PENDING':
+      case 'HELD':
         return <Icon name="clock" className="w-4 h-4" />
       case 'FAILED':
         return <Icon name="alert-triangle" className="w-4 h-4" />

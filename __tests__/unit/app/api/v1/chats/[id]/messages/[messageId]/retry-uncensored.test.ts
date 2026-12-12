@@ -80,7 +80,6 @@ beforeEach(() => {
       update: jest.fn(),
       setConciergeMode: jest.fn(),
     },
-    chatSettings: { findByUserId: jest.fn().mockResolvedValue(null) },
   }
 })
 

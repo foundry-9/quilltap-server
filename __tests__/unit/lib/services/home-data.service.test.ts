@@ -82,9 +82,9 @@ function makeRepos(data: {
 }) {
   return {
     users: { findById: jest.fn(async () => data.user ?? null) },
-    chats: { findByUserId: jest.fn(async () => data.chats ?? []) },
+    chats: { findAll: jest.fn(async () => data.chats ?? []) },
     projects: { findAll: jest.fn(async () => data.projects ?? []) },
-    characters: { findByUserId: jest.fn(async () => data.characters ?? []) },
+    characters: { findAll: jest.fn(async () => data.characters ?? []) },
     files: { findAll: jest.fn(async () => data.files ?? []) },
   } as never
 }
@@ -133,9 +133,9 @@ describe('getHomeData — greeting', () => {
     expect(data).not.toHaveProperty('lastChatId')
     const spies = repos as never as Record<string, Record<string, jest.Mock>>
     expect(spies.users.findById).not.toHaveBeenCalled()
-    expect(spies.chats.findByUserId).not.toHaveBeenCalled()
+    expect(spies.chats.findAll).not.toHaveBeenCalled()
     expect(spies.projects.findAll).not.toHaveBeenCalled()
-    expect(spies.characters.findByUserId).not.toHaveBeenCalled()
+    expect(spies.characters.findAll).not.toHaveBeenCalled()
     expect(spies.files.findAll).not.toHaveBeenCalled()
   })
 })
@@ -377,6 +377,21 @@ describe('getHomeData — characters', () => {
     const data = await getHomeData(repos, { userId: 'u1' })
 
     expect(data.characters.map((c) => c.id)).toEqual(['ai'])
+  })
+
+  it('orders the tail of the wall by title, ignoring a leading "The"', async () => {
+    const repos = makeRepos({
+      characters: [
+        character({ id: 'zed', name: 'Zed' }),
+        character({ id: 'doctor', name: 'The Doctor' }),
+        character({ id: 'abel', name: 'Abel' }),
+        character({ id: 'ember', name: 'Ember' }),
+      ],
+    })
+
+    const data = await getHomeData(repos, { userId: 'u1' })
+
+    expect(data.characters.map((c) => c.id)).toEqual(['abel', 'doctor', 'ember', 'zed'])
   })
 
   it('sorts favourites first, then by chat count, then by name', async () => {

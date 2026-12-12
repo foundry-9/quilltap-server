@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import type { LLMLog } from '@/lib/schemas/types'
+import type { LLMLogListResponse } from '@/lib/api/contract/responses/llm-logs'
 import LLMLogViewerModal from '@/components/chat/LLMLogViewerModal'
 import { formatDateTime } from '@/lib/format-time'
 import { Spinner } from '@/components/ui/Spinner'
@@ -21,7 +22,7 @@ export default function LLMLogsSection({ characterId }: LLMLogsSectionProps) {
 
   const { data, isLoading } = useQuery({
     queryKey: queryKeys.llmLogs.byCharacter(characterId, 10),
-    queryFn: ({ signal }) => apiFetch<{ logs: LLMLog[] }>(`/api/v1/llm-logs?characterId=${characterId}&limit=10`, { signal }),
+    queryFn: ({ signal }) => apiFetch<LLMLogListResponse>(`/api/v1/llm-logs?characterId=${characterId}&limit=10`, { signal }),
     enabled: isExpanded,
   })
   const logs = data?.logs ?? []

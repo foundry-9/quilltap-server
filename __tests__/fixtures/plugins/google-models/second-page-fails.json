@@ -1,0 +1,57 @@
+{
+  "provider": "google",
+  "case": "second-page-fails",
+  "keyCheck": {
+    "requests": [
+      {
+        "url": "https://generativelanguage.googleapis.com/v1beta/models",
+        "method": "GET",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "Quilltap/<version>",
+          "x-goog-api-key": "test-google-key",
+          "x-server-timeout": "15"
+        },
+        "body": null,
+        "hasSignal": true
+      }
+    ],
+    "result": true
+  },
+  "modelList": {
+    "requests": [
+      {
+        "url": "https://generativelanguage.googleapis.com/v1beta/models",
+        "method": "GET",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "Quilltap/<version>",
+          "x-goog-api-key": "test-google-key",
+          "x-server-timeout": "15"
+        },
+        "body": null,
+        "hasSignal": true
+      },
+      {
+        "url": "https://generativelanguage.googleapis.com/v1beta/models?pageToken=cGFnZS0y",
+        "method": "GET",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "Quilltap/<version>",
+          "x-goog-api-key": "test-google-key",
+          "x-server-timeout": "15"
+        },
+        "body": null,
+        "hasSignal": true
+      }
+    ],
+    "result": [
+      "gemini-3-flash-preview",
+      "gemini-3-pro-preview",
+      "gemini-3-pro-image-preview",
+      "gemini-2.5-flash",
+      "gemini-2.5-pro",
+      "gemini-2.5-flash-image"
+    ]
+  }
+}

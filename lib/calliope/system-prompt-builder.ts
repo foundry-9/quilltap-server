@@ -14,6 +14,8 @@
  * @module calliope/system-prompt-builder
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
+
 export interface CalliopeSystemPromptOptions {
   /** The draft the conversation is about. */
   draft: { id: string; name: string }
@@ -69,7 +71,7 @@ export function calliopeSightBrief(readsImages: boolean): string {
 /** The draft's name as the prompt quotes it: one line, bounded (the author typed it). */
 function quotedName(name: string): string {
   const line = name.replace(/\s+/g, ' ').replace(/"/g, "'").trim()
-  return line.length > 80 ? `${line.slice(0, 79)}…` : line
+  return truncateText(line, 80)
 }
 
 /** Build Calliope's system prompt for a conversation about `draft`. */

@@ -278,7 +278,7 @@ export function CharacterHeader(props: CharacterHeaderProps) {
                 ))}
               <Badge title="Kind of character (Details)">{isAssistantCharacter(character) ? 'Assistant' : 'Roleplay'}</Badge>
               {character.npc && <Badge title="A non-player character (Abilities)">NPC</Badge>}
-              {character.controlledBy === 'user' && <Badge title="You play this character (Abilities)">User-controlled</Badge>}
+              {character.controlledBy === 'user' && <Badge title="You play this character (Abilities)">Played by you</Badge>}
               {character.canBeCarina && <Badge title="Answers @-queries (Abilities)">Carina</Badge>}
               {archived && (
                 <Badge title={`Resting in the archive since ${new Date(character.archivedAt!).toLocaleDateString()}`}>

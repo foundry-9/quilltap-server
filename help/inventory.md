@@ -23,9 +23,9 @@ The lists update on their own. If a shelf changes while you have it open, whethe
 
 ## Where items are kept
 
-An item lives on one of four shelves. Each shelf is an `Inventory/` folder in a document store, with one `.json` file per item. You can also read and edit these files in [the Scriptorium](scriptorium.md).
+An item lives on one of four shelves. Each shelf is an `Inventory/` folder in a document store, with one `.json` file per item. You can also read and edit these files in [the Scriptorium](mount-points.md).
 
-1. **A character's own inventory.** It is kept in their character vault, and only that character can carry from it.
+1. **A character's own inventory.** It is kept in their character vault (the document store Quilltap keeps for that character), and only that character can carry from it.
 2. **A group's inventory.** It is kept in the group's store, and every member of the group can reach it.
 3. **A project's inventory.** It is kept in the project's store, and every character in that project's chats can reach it. If the project keeps a roster that leaves a character off, that character's own tools cannot use the shelf. You can still hand them its objects yourself. See [Project Characters](project-characters.md).
 4. **Quilltap General.** This shelf is available to every character in every chat.
@@ -232,4 +232,4 @@ Characters with help tools enabled can navigate directly to this page:
 - [The Wardrobe](wardrobe.md) — what characters wear, as opposed to what they carry
 - [Pascal's Workbench](pascals-workbench.md) — building custom tools
 - [Custom Tools](custom-tools.md) — tools that read and change what a character carries
-- [The Scriptorium](scriptorium.md) — where the `Inventory/` folders live as files
+- [The Scriptorium](mount-points.md) — where the `Inventory/` folders live as files

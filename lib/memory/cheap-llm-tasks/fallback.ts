@@ -29,6 +29,7 @@ import { selectionFromProfile, type CheapLLMSelection } from '@/lib/llm/cheap-ll
 import { getRepositories } from '@/lib/repositories/factory'
 import { logger } from '@/lib/logger'
 import type { ConnectionProfile } from '@/lib/schemas/types'
+import { getInstanceSettings } from '@/lib/instance-settings'
 
 /**
  * Build the ordered list of stand-in selections for a failed cheap-LLM call.
@@ -85,7 +86,7 @@ export async function buildCheapFallbackSelections(opts: {
   // Read the switch here rather than threading it down through every cheap-task
   // caller: it is a single instance setting, this is the only place that wants
   // it, and `chatSettings` is a plain read the job child can make.
-  const chatSettings = await repos.chatSettings.findByUserId(userId)
+  const chatSettings = await getInstanceSettings()
   const allowCheapFallback = chatSettings?.cheapLLMSettings?.allowCheapFallback === true
 
   if (!allowCheapFallback) {
@@ -97,7 +98,7 @@ export async function buildCheapFallbackSelections(opts: {
     return []
   }
 
-  const allProfiles = await repos.connections.findByUserId(userId)
+  const allProfiles = await repos.connections.findAll()
   const cheapProfiles = allProfiles.filter((p) => p.isCheap)
 
   if (cheapProfiles.length === 0) {

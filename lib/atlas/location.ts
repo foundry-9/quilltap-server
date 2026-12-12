@@ -121,11 +121,10 @@ export async function resolveAtlasLocation(
   scope: AtlasScope,
   id: string | null | undefined,
   repos: RepositoryContainer,
-  userId: string,
   opts: ResolveAtlasLocationOptions = {},
 ): Promise<AtlasLocation | null> {
   const ensure = opts.ensure === true;
-  const store = await resolveOwnerStore(scope, id ?? null, repos, userId, {
+  const store = await resolveOwnerStore(scope, id ?? null, repos, {
     ensure: ensure ? { folder: ATLAS_FOLDER, onFolderFailure: 'swallow' } : undefined,
     archived: 'allow',
     context: 'atlas',

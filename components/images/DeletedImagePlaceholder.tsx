@@ -3,6 +3,8 @@
 import { showConfirmation } from '@/lib/alert'
 import { showErrorToast } from '@/lib/toast'
 import { Icon } from '@/components/ui/icon'
+import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface DeletedImagePlaceholderProps {
   imageId: string
@@ -30,13 +32,12 @@ export default function DeletedImagePlaceholder({
   className = '',
 }: DeletedImagePlaceholderProps) {
   const handleCleanup = async () => {
-    if (
-      !(await showConfirmation(
-        'This image file has been deleted. Remove this reference from the database?'
-      ))
-    ) {
-      return
-    }
+    const confirmed = await showConfirmation({
+      body: 'This image file has been deleted. Remove this reference from the database? It cannot be undone.',
+      confirmLabel: 'Remove reference',
+      tone: 'danger',
+    })
+    if (!confirmed) return
 
     try {
       if (onRemove) {
@@ -48,13 +49,13 @@ export default function DeletedImagePlaceholder({
 
         if (!response.ok) {
           const data = await response.json()
-          throw new Error(data.error || 'Failed to remove image reference')
+          throw new Error(errorSentence(data) ?? 'Failed to remove image reference')
         }
       }
 
       onCleanup?.()
     } catch (error) {
-      showErrorToast(error instanceof Error ? error.message : 'Failed to remove image reference')
+      showErrorToast(getErrorMessage(error, 'Failed to remove image reference'))
     }
   }
 

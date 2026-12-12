@@ -17,6 +17,7 @@ import { logger } from '@/lib/logger';
 import { authenticateUpgrade, WS_CLOSE_POLICY_VIOLATION } from '@/lib/realtime/upgrade-auth';
 import { ptyManager } from './pty-manager';
 import type { WsClientMsg } from './types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const wsLogger = logger.child({ module: 'terminal-ws' });
 
@@ -112,7 +113,7 @@ export async function handleTerminalUpgrade(
     } catch (err) {
       wsLogger.debug('[Terminal WS] Failed to parse/dispatch message', {
         sessionId,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
     }
   });

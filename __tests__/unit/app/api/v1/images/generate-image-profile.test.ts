@@ -1,0 +1,304 @@
+/**
+ * POST /api/v1/images?action=generate draws from an IMAGE profile (#634).
+ *
+ * The Generate with AI dialog's route takes `profileId` as an image profile:
+ * it loads it from the image profile repository, resolves its key through the
+ * one key door with the image kind's rule, and sends it through the
+ * Concierge's image failover with the image understudy — never a connection
+ * profile, whose model is a text model. A connection profile id is refused
+ * with a 400 that says so. The pre-flight Concierge reroutes (an Unmoderated
+ * chat, a prompt the pre-screen flags) go to the uncensored image desk, as the
+ * other image-profile paths do.
+ */
+
+import { POST } from '@/app/api/v1/images/route'
+import { getServerSession } from '@/lib/auth/session'
+import { getRepositories, getRepositoriesSafe } from '@/lib/repositories/factory'
+import { createImageProvider } from '@/lib/llm/plugin-factory'
+import { resolveProfileApiKey } from '@/lib/profiles/resolve-api-key'
+import { imageProfileBase } from '@/lib/profiles/kind-descriptors'
+import { resolveConciergeSettings } from '@/lib/concierge/resolver'
+import { resolveImageProviderForDangerousContent } from '@/lib/services/dangerous-content/provider-routing.service'
+import { classifyContent } from '@/lib/services/dangerous-content/gatekeeper.service'
+import { generateImageWithConciergeFailover } from '@/lib/services/dangerous-content/image-failover'
+import { getInstanceSettings } from '@/lib/instance-settings'
+import { createMockRepositoryContainer, setupAuthMocks } from '@/__tests__/unit/lib/fixtures/mock-repositories'
+import { NextRequest } from 'next/server'
+
+jest.mock('@/lib/profiles/resolve-api-key', () => ({
+  resolveProfileApiKey: jest.fn(),
+}))
+jest.mock('@/lib/concierge/resolver', () => ({
+  resolveConciergeSettings: jest.fn(),
+}))
+jest.mock('@/lib/services/dangerous-content/provider-routing.service', () => ({
+  resolveImageProviderForDangerousContent: jest.fn(),
+}))
+jest.mock('@/lib/services/dangerous-content/gatekeeper.service', () => ({
+  classifyContent: jest.fn(),
+}))
+jest.mock('@/lib/services/dangerous-content/image-failover', () => ({
+  generateImageWithConciergeFailover: jest.fn(),
+}))
+jest.mock('@/lib/instance-settings', () => ({
+  getInstanceSettings: jest.fn(),
+}))
+jest.mock('@/lib/llm/cheap-llm', () => ({
+  getCheapLLMProvider: jest.fn(() => ({ provider: 'OPENAI', modelName: 'gpt-4o-mini' })),
+  DEFAULT_CHEAP_LLM_CONFIG: { strategy: 'PROVIDER_CHEAPEST', fallbackToLocal: false },
+}))
+jest.mock('@/lib/atlas/image-reference', () => ({
+  loadImageAtlasView: jest.fn(async () => ({ entries: [] })),
+  resolveAtlasImageReferences: jest.fn(() => []),
+  appendKnownThings: jest.fn((prompt: string) => prompt),
+}))
+
+const mockRepos = createMockRepositoryContainer()
+
+const PROFILE_ID = '550e8400-e29b-41d4-a716-446655440000'
+const CHAT_ID = '11111111-2222-4333-8444-555555555555'
+
+const imageProfile = {
+  id: PROFILE_ID,
+  name: 'Brass Easel',
+  provider: 'OPENAI',
+  modelName: 'gpt-image-1',
+  apiKeyId: 'key-1',
+  baseUrl: null,
+  parameters: {},
+  isDefault: true,
+  isDangerousCompatible: false,
+}
+
+const understudy = {
+  id: '66666666-7777-4888-8999-000000000000',
+  name: 'Night Shift Painter',
+  provider: 'GROK',
+  modelName: 'grok-2-image',
+  apiKeyId: 'key-2',
+  baseUrl: null,
+  parameters: {},
+  isDefault: false,
+  isDangerousCompatible: true,
+}
+
+const textConnectionProfile = {
+  id: PROFILE_ID,
+  name: 'Parlour Chat',
+  provider: 'OPENAI',
+  modelName: 'gpt-4o',
+  apiKeyId: 'key-1',
+  baseUrl: null,
+  parameters: {},
+}
+
+function policy(overrides: Record<string, unknown> = {}) {
+  return {
+    onDuty: true,
+    state: 'moderated',
+    failoverAllowed: true,
+    routeDirect: false,
+    preScreen: { enabled: false, scanImagePrompts: false, scanImageGeneration: false },
+    desk: { textProfileId: null, imageProfileId: null },
+    source: 'global',
+    ...overrides,
+  }
+}
+
+const ONE_PICTURE = {
+  images: [{
+    data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    mimeType: 'image/png',
+  }],
+  raw: {},
+}
+
+function request(body: Record<string, unknown>) {
+  const url = new URL('http://localhost:3000/api/v1/images?action=generate')
+  return {
+    method: 'POST',
+    json: jest.fn().mockResolvedValue(body),
+    nextUrl: url,
+    url: url.toString(),
+    headers: new Headers({ 'Content-Type': 'application/json' }),
+  } as unknown as NextRequest
+}
+
+/** What the failover chokepoint was handed, the first time it was called. */
+function failoverCall() {
+  const call = jest.mocked(generateImageWithConciergeFailover).mock.calls[0]
+  return call ? { primary: call[0], options: call[2] as unknown as Record<string, unknown> } : null
+}
+
+describe('POST /api/v1/images?action=generate — image profiles (#634)', () => {
+  let imageProfilesRepo: { findById: jest.Mock; findAll: jest.Mock }
+  let connectionsRepo: { findById: jest.Mock; findAll: jest.Mock; findApiKeyById: jest.Mock }
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    jest.mocked(getRepositories).mockReturnValue(mockRepos as never)
+    jest.mocked(getRepositoriesSafe).mockResolvedValue(mockRepos as never)
+    setupAuthMocks(jest.mocked(getServerSession) as never, mockRepos, { id: 'user-1', email: 'a@example.com', name: 'Ada' })
+
+    imageProfilesRepo = {
+      findById: jest.fn(async (id: string) => (id === imageProfile.id ? imageProfile : id === understudy.id ? understudy : null)),
+      findAll: jest.fn(async () => [imageProfile, understudy]),
+    }
+    connectionsRepo = {
+      findById: jest.fn(async () => null),
+      findAll: jest.fn(async () => [{ ...textConnectionProfile, id: 'cheap-1', isDefault: true }]),
+      findApiKeyById: jest.fn(async () => ({ key_value: 'sk-test' })),
+    }
+    ;(mockRepos as any).imageProfiles = imageProfilesRepo
+    ;(mockRepos as any).connections = connectionsRepo
+    ;(mockRepos as any).chats = { findById: jest.fn(async () => ({ id: CHAT_ID, conciergeMode: 'unmoderated', projectId: null })) }
+    ;(mockRepos as any).characters = { findAll: jest.fn(async () => []) }
+    ;(mockRepos as any).files = { create: jest.fn(async (row: Record<string, unknown>) => ({ id: 'file-1', ...row })) }
+
+    jest.mocked(getInstanceSettings).mockResolvedValue({} as never)
+    jest.mocked(resolveConciergeSettings).mockReturnValue(policy() as never)
+    jest.mocked(resolveProfileApiKey).mockResolvedValue({ ok: true, apiKey: 'sk-test' })
+    jest.mocked(createImageProvider).mockReturnValue({ generateImage: jest.fn(async () => ONE_PICTURE) } as never)
+    jest.mocked(generateImageWithConciergeFailover).mockImplementation(async (primary: any) => ({
+      result: ONE_PICTURE,
+      profile: primary.profile,
+      apiKey: primary.apiKey,
+      rerouted: false,
+      trail: [],
+      moderation: 'moderated',
+    }) as never)
+  })
+
+  it('refuses a connection profile id with a 400 that says it is not an image profile', async () => {
+    imageProfilesRepo.findById.mockResolvedValue(null)
+    connectionsRepo.findById.mockResolvedValue(textConnectionProfile)
+
+    const response = await POST(request({ prompt: 'a lighthouse at dusk', profileId: PROFILE_ID }))
+
+    expect(response.status).toBe(400)
+    expect((await response.json()).error).toMatch(/not an image profile/i)
+    expect(generateImageWithConciergeFailover).not.toHaveBeenCalled()
+  })
+
+  it('refuses an id that names no profile at all with a 400', async () => {
+    imageProfilesRepo.findById.mockResolvedValue(null)
+
+    const response = await POST(request({ prompt: 'a lighthouse at dusk', profileId: PROFILE_ID }))
+
+    expect(response.status).toBe(400)
+    expect((await response.json()).error).toMatch(/image profile/i)
+    expect(generateImageWithConciergeFailover).not.toHaveBeenCalled()
+  })
+
+  it('draws with the image profile, its key from the key door under the image rule, through the image failover', async () => {
+    const response = await POST(request({ prompt: 'a lighthouse at dusk', profileId: PROFILE_ID }))
+
+    expect(response.status).toBe(201)
+    expect(resolveProfileApiKey).toHaveBeenCalledWith(mockRepos, imageProfile, imageProfileBase)
+    const call = failoverCall()
+    expect(call?.primary).toEqual({ profile: imageProfile, apiKey: 'sk-test' })
+    // The image understudy is the chokepoint's default: no connection-profile resolver, no connection labels.
+    expect(call?.options.resolveUnderstudy).toBeUndefined()
+    expect(call?.options.profileKind).toBeUndefined()
+    expect(call?.options.purpose).toBe('dialog')
+    expect(call?.options.primaryVia).toBe('primary')
+    const body = await response.json()
+    expect(body.metadata).toEqual(expect.objectContaining({ provider: 'OPENAI', model: 'gpt-image-1' }))
+  })
+
+  it('sends a keyless image provider through with an empty key', async () => {
+    jest.mocked(resolveProfileApiKey).mockResolvedValue({ ok: true, apiKey: '' })
+
+    const response = await POST(request({ prompt: 'a lighthouse at dusk', profileId: PROFILE_ID }))
+
+    expect(response.status).toBe(201)
+    expect(failoverCall()?.primary).toEqual({ profile: imageProfile, apiKey: '' })
+  })
+
+  it('refuses an image profile that needs a key and has none, before any provider call', async () => {
+    jest.mocked(resolveProfileApiKey).mockResolvedValue({ ok: false, reason: 'no-key' })
+
+    const response = await POST(request({ prompt: 'a lighthouse at dusk', profileId: PROFILE_ID }))
+
+    expect(response.status).toBe(400)
+    expect((await response.json()).error).toMatch(/API key/)
+    expect(generateImageWithConciergeFailover).not.toHaveBeenCalled()
+  })
+
+  it('routes an Unmoderated chat direct to the uncensored image desk', async () => {
+    jest.mocked(resolveConciergeSettings).mockReturnValue(policy({ state: 'unmoderated', routeDirect: true }) as never)
+    jest.mocked(resolveImageProviderForDangerousContent).mockResolvedValue({
+      rerouted: true,
+      imageProfile: understudy as never,
+      apiKey: 'sk-night',
+      reason: 'Rerouted',
+    })
+
+    const response = await POST(request({ prompt: 'a lighthouse at dusk', profileId: PROFILE_ID, chatId: CHAT_ID }))
+
+    expect(response.status).toBe(201)
+    expect(resolveImageProviderForDangerousContent).toHaveBeenCalledWith(
+      imageProfile, 'sk-test', expect.objectContaining({ routeDirect: true }), 'user-1',
+    )
+    const call = failoverCall()
+    expect(call?.primary).toEqual({ profile: understudy, apiKey: 'sk-night' })
+    expect(call?.options.primaryVia).toBe('concierge')
+    expect(call?.options.chatId).toBe(CHAT_ID)
+    expect((await response.json()).metadata.model).toBe('grok-2-image')
+  })
+
+  it('reroutes a prompt the pre-screen flags to the uncensored image desk', async () => {
+    jest.mocked(resolveConciergeSettings).mockReturnValue(policy({
+      preScreen: { enabled: true, scanImagePrompts: true, scanImageGeneration: false },
+    }) as never)
+    jest.mocked(classifyContent).mockResolvedValue({ isDangerous: true, score: 0.9, categories: [] } as never)
+    jest.mocked(resolveImageProviderForDangerousContent).mockResolvedValue({
+      rerouted: true,
+      imageProfile: understudy as never,
+      apiKey: 'sk-night',
+      reason: 'Rerouted',
+    })
+
+    const response = await POST(request({ prompt: 'a lighthouse at dusk', profileId: PROFILE_ID }))
+
+    expect(response.status).toBe(201)
+    expect(resolveImageProviderForDangerousContent).toHaveBeenCalledWith(imageProfile, 'sk-test', expect.anything(), 'user-1')
+    expect(failoverCall()?.primary).toEqual({ profile: understudy, apiKey: 'sk-night' })
+    expect(failoverCall()?.options.primaryVia).toBe('concierge')
+  })
+
+  it('leaves a flagged prompt on its own profile when failover is not allowed', async () => {
+    jest.mocked(resolveConciergeSettings).mockReturnValue(policy({
+      failoverAllowed: false,
+      preScreen: { enabled: true, scanImagePrompts: true, scanImageGeneration: false },
+    }) as never)
+    jest.mocked(classifyContent).mockResolvedValue({ isDangerous: true, score: 0.9, categories: [] } as never)
+
+    const response = await POST(request({ prompt: 'a lighthouse at dusk', profileId: PROFILE_ID }))
+
+    expect(response.status).toBe(201)
+    expect(resolveImageProviderForDangerousContent).not.toHaveBeenCalled()
+    expect(failoverCall()?.primary).toEqual({ profile: imageProfile, apiKey: 'sk-test' })
+    expect(failoverCall()?.options.primaryVia).toBe('primary')
+  })
+
+  it('records the picture under the profile that answered after a post-hoc reroute', async () => {
+    jest.mocked(generateImageWithConciergeFailover).mockResolvedValue({
+      result: ONE_PICTURE,
+      profile: understudy,
+      apiKey: 'sk-night',
+      rerouted: true,
+      trail: [],
+      moderation: 'uncensored-failover',
+    } as never)
+
+    const response = await POST(request({ prompt: 'a lighthouse at dusk', profileId: PROFILE_ID }))
+
+    expect(response.status).toBe(201)
+    expect((mockRepos as any).files.create).toHaveBeenCalledWith(
+      expect.objectContaining({ generationModel: 'grok-2-image', generationModeration: 'uncensored-failover' }),
+      expect.anything(),
+    )
+    expect((await response.json()).metadata).toEqual(expect.objectContaining({ provider: 'GROK', model: 'grok-2-image' }))
+  })
+})

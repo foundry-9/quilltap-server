@@ -105,7 +105,7 @@ A character that does not have System Transparency has a smaller reach into its 
 
 ## One Address for Any File: the `qtap://` URI
 
-Instead of giving a scope, a mount point and a path separately, every `doc_*` tool accepts a single `uri`. If you give one, it replaces those three.
+Instead of giving a scope, a store (`mount_point`) and a path separately, every `doc_*` tool accepts a single `uri`. If you give one, it replaces those three.
 
 ```
 qtap://<store>/<path within the store>

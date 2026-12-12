@@ -46,6 +46,7 @@ import {
   type ReviewItem,
 } from './proposal-review/ProposalReview'
 import { useProposalImport } from './proposal-review/useProposalImport'
+import { getErrorMessage } from '@/lib/error-utils'
 
 // ============================================================================
 // TYPES
@@ -205,7 +206,7 @@ export function ImportFromImageModal({
       setOutfit(toOutfitDraft(result.data.proposedOutfit, items.length))
       setState('review')
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Analysis failed'
+      const message = getErrorMessage(err, 'Analysis failed')
       setError(message)
       setState('upload')
     }
@@ -244,7 +245,7 @@ export function ImportFromImageModal({
         console.warn(
           '[ImportFromImageModal] Failed to attach the photograph to item:',
           title,
-          err instanceof Error ? err.message : err,
+          getErrorMessage(err),
         )
       }
     }

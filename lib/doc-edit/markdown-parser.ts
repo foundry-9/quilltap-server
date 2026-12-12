@@ -12,6 +12,7 @@
 
 import YAML from 'yaml';
 import { createServiceLogger } from '@/lib/logging/create-logger';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('DocEdit:MarkdownParser');
 
@@ -78,7 +79,7 @@ export function parseFrontmatter(content: string): ParsedFrontmatter {
       parsedData = null;
     }
   } catch (err) {
-    logger.warn(`Failed to parse frontmatter YAML: ${err instanceof Error ? err.message : String(err)}`);
+    logger.warn(`Failed to parse frontmatter YAML: ${getErrorMessage(err)}`);
     parsedData = null;
   }
 

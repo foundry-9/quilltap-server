@@ -23,7 +23,7 @@ Long runs stay affordable. As a run goes on, Quilltap folds older exchanges into
 ## Create a room
 
 1. Open the Salon list and click **New Autonomous Room**, next to **New Chat**. Or, on the home page, click **Start Autonomous Room** in the quick-actions row.
-2. The ordinary new-chat form opens with **Make this an autonomous room** already ticked.
+2. The ordinary new-chat form opens with **Make this an autonomous room** already ticked. The box sits under **More options**, which stays open while it is ticked. You can also tick it there in an ordinary New Chat dialog.
 3. Choose the characters. You need at least two characters controlled by an LLM (a large language model, the AI that writes a character's replies), and each one needs a connection profile (the saved link between a character and an AI provider).
 4. Fill in the **Autonomous Room** card on the right (described in the next sections).
 5. Submit the form.
@@ -33,7 +33,7 @@ What happens next depends on the schedule:
 - **No schedule (an ad-hoc room).** The first run starts at once.
 - **A schedule (cron expression).** The room sits idle until the first scheduled time.
 
-The **Play As** choice disappears on this form, because an autonomous room has no user character. The reverse also holds: if you set a character to **Play As** on an ordinary new-chat form, **Make this an autonomous room** is greyed out until you set that character back to "Chat as yourself". The form will not submit with fewer than two LLM characters or with a user-controlled character.
+The **Play As** choice disappears on this form, because an autonomous room has no character you play (some apps call this a persona). The reverse also holds: if you set a character to **Play As** on an ordinary new-chat form, **Make this an autonomous room** is greyed out until you set that character back to "Chat as yourself". The form will not submit with fewer than two LLM characters or with a character you play.
 
 Every turn is a paid call to your AI provider (unless you use a free or local model), and nobody is watching it happen. Set at least one limit before you start. A room with no limits has no built-in stopping point.
 

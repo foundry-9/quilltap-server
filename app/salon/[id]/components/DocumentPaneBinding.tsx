@@ -14,10 +14,10 @@
  */
 
 import { useCallback } from 'react'
-import DocumentPane from './DocumentPane'
-import { DocumentViewerPane } from './DocumentViewerPane'
-import type { OpenDocEntry, DocumentMode, UseDocumentModeReturn } from '../hooks/useDocumentMode'
-import type { DocumentChangeOrigin } from '../hooks/document-saver'
+import DocumentPane from '@/components/chat/DocumentPane'
+import { DocumentViewerPane } from '@/components/chat/DocumentViewerPane'
+import type { OpenDocEntry, DocumentMode, UseDocumentModeReturn } from '@/components/chat/hooks/useDocumentMode'
+import type { DocumentChangeOrigin } from '@/components/chat/hooks/document-saver'
 
 interface DocumentPaneBindingProps {
   entry: OpenDocEntry

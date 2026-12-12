@@ -27,6 +27,7 @@
 
 import fs from 'fs'
 import path from 'path'
+import { listSourceFiles } from '../../../helpers/source-tree'
 
 const ROOT = process.cwd()
 
@@ -40,7 +41,7 @@ const ALLOWED = new Set([
 ])
 
 const SCANNED_ROOTS = ['lib', 'app', 'scripts', 'migrations', 'plugins']
-const EXEMPT_DIRS = [path.join('migrations', 'scripts')]
+const EXEMPT_DIRS = ['migrations/scripts']
 
 const RAW_DELETE = /DELETE\s+FROM\s+["'`]?doc_mount_/i
 /** A delete from the link table itself: the links repository's alone. */
@@ -48,21 +49,14 @@ const RAW_LINK_DELETE = /DELETE\s+FROM\s+["'`]?doc_mount_file_links\b/i
 /** A doc-mount repository deleting from its own table by a constant name. */
 const RAW_DELETE_ANY = /DELETE\s+FROM\s/i
 
-function walk(dir: string, out: string[]): void {
-  let entries: fs.Dirent[]
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true })
-  } catch {
-    return
-  }
-  for (const entry of entries) {
-    if (entry.name === 'node_modules' || entry.name === '__tests__' || entry.name === 'dist') continue
-    const full = path.join(dir, entry.name)
-    const rel = path.relative(ROOT, full)
-    if (EXEMPT_DIRS.some(d => rel === d || rel.startsWith(d + path.sep))) continue
-    if (entry.isDirectory()) walk(full, out)
-    else if (/\.(ts|tsx|js|mjs|cjs)$/.test(entry.name)) out.push(full)
-  }
+/** Every scanned source file, as an absolute path. */
+function scannedFiles(): string[] {
+  return listSourceFiles({
+    roots: SCANNED_ROOTS,
+    extensions: ['.ts', '.tsx', '.js', '.mjs', '.cjs'],
+    includeTests: true,
+    exclude: [...EXEMPT_DIRS, /(^|\/)(__tests__|dist)\//],
+  }).map((rel) => path.join(ROOT, rel))
 }
 
 /** The argument object of every `docMountFileLinks.update(` call in `text`. */
@@ -86,7 +80,7 @@ function code(text: string): string {
 describe('mount-index delete chokepoint', () => {
   const files: string[] = []
   beforeAll(() => {
-    for (const root of SCANNED_ROOTS) walk(path.join(ROOT, root), files)
+    files.push(...scannedFiles())
   })
 
   it('scans the files it fences', () => {

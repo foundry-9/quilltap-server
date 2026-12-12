@@ -14,7 +14,7 @@ You can trigger it four ways: by writing dice notation or a phrase in a message 
 
 - **Dice**: a die with 2 to 1,000 sides, rolled 1 to 100 times, with an optional flat modifier from -1,000 to +1,000 added to the total.
 - **Coin flips**: heads or tails, 1 to 100 flips at a time.
-- **Spin the bottle**: picks a random active character in the chat, 1 to 100 times. This includes your own persona (the character you play as), since you are a participant too. If only one character is in the chat, that character is picked every time. If nobody is active, the result is an error.
+- **Spin the bottle**: picks a random active character in the chat, 1 to 100 times. This includes a character you play (some apps call this a persona), since you are a participant too. If only one character is in the chat, that character is picked every time. If nobody is active, the result is an error.
 
 The numbers come from the operating system's secure random generator, so rolls are fair and cannot be predicted.
 

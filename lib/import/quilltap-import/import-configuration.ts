@@ -3,18 +3,27 @@
  * the provider model catalogue, plugin configuration, and instance settings.
  *
  * These carry setup rather than content, so they behave a little differently
- * from the entity importers: nothing is id-remapped (nothing references them
- * by id), and the last three upsert by natural key instead of minting rows.
+ * from the entity importers: nothing references them by id, and the last three
+ * upsert by natural key instead of minting rows. Instance settings name other
+ * rows themselves, and are matched to this instance's by name.
  *
  * @module import/quilltap-import/import-configuration
  */
 
+import { isDeepStrictEqual } from 'node:util';
 import { logger } from '@/lib/logger';
+import { getErrorMessage } from '@/lib/error-utils';
 import { getRepositories } from '@/lib/repositories/factory';
-import { writeInstanceSetting } from '@/lib/instance-settings';
+import { persistPluginEnablement } from '@/lib/plugins/enablement';
+import { pluginRegistry } from '@/lib/plugins/registry';
+import { reloadPlugins } from '@/lib/plugins/loader';
+import { writeImportedInstanceSetting } from '@/lib/instance-settings';
+import { createInstanceSettingNameIndex } from '@/lib/export/instance-setting-names';
 import type { PromptTemplate, ProviderModel } from '@/lib/schemas/types';
 import type { ExportedPluginConfig, ExportedInstanceSetting } from '@/lib/export/types';
 import type { ImportOptions, ImportCounts } from './types';
+import { planInstanceSettingImport } from './instance-setting-plan';
+import { withoutLegacyOwner } from '@/lib/database/legacy-owner-columns';
 
 const moduleLogger = logger.child({ module: 'import:quilltap-import-service' });
 
@@ -24,7 +33,6 @@ const moduleLogger = logger.child({ module: 'import:quilltap-import-service' });
  * user-created. Dedup is by name, which is what a user recognises.
  */
 export async function importPromptTemplates(
-  userId: string,
   templates: PromptTemplate[],
   options: ImportOptions,
   warnings: string[]
@@ -34,14 +42,13 @@ export async function importPromptTemplates(
   let skipped = 0;
 
   moduleLogger.debug('Importing prompt templates', {
-    userId,
     count: templates.length,
     conflictStrategy: options.conflictStrategy,
   });
 
   for (const template of templates) {
     try {
-      const existing = await globalRepos.promptTemplates.findByName(userId, template.name);
+      const existing = await globalRepos.promptTemplates.findUserCreatedByName(template.name);
 
       if (existing) {
         if (options.conflictStrategy === 'skip') {
@@ -55,15 +62,13 @@ export async function importPromptTemplates(
 
       const {
         id: _id,
-        userId: _userId,
         createdAt: _createdAt,
         updatedAt: _updatedAt,
         ...templateData
-      } = template;
+      } = withoutLegacyOwner(template);
 
       await globalRepos.promptTemplates.create({
         ...templateData,
-        userId,
         ...(existing && options.conflictStrategy === 'duplicate' && {
           name: `${template.name} (imported)`,
         }),
@@ -72,17 +77,17 @@ export async function importPromptTemplates(
     } catch (error) {
       warnings.push(
         `Failed to import prompt template "${template.name}": ${
-          error instanceof Error ? error.message : String(error)
+          getErrorMessage(error)
         }`
       );
       moduleLogger.warn('Failed to import prompt template', {
         templateId: template.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
 
-  moduleLogger.debug('Prompt template import complete', { userId, imported, skipped });
+  moduleLogger.debug('Prompt template import complete', { imported, skipped });
   return { imported, skipped };
 }
 
@@ -113,12 +118,12 @@ export async function importProviderModels(
     } catch (error) {
       warnings.push(
         `Failed to import provider model "${model.modelId}": ${
-          error instanceof Error ? error.message : String(error)
+          getErrorMessage(error)
         }`
       );
       moduleLogger.warn('Failed to import provider model', {
         modelId: model.modelId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       skipped++;
     }
@@ -129,17 +134,53 @@ export async function importProviderModels(
 }
 
 /**
+ * Whether a plugin provides tools to the models: its manifest declares
+ * `TOOL_PROVIDER`. A plugin not installed here counts as one, since its
+ * capabilities cannot be known.
+ */
+function providesTools(pluginName: string): boolean {
+  const plugin = pluginRegistry.get(pluginName);
+  if (!plugin) return true;
+  return plugin.capabilities.includes('TOOL_PROVIDER');
+}
+
+/** What an import will do with one plugin's archived config. */
+interface PluginConfigPlan {
+  config: ExportedPluginConfig;
+  incoming: Record<string, unknown>;
+  /** Switch the plugin off (the archive's "off", or a tool plugin's settings change). */
+  switchOff: boolean;
+  /** Switched off because a tool plugin's settings change: warn the user to review them. */
+  forReview: boolean;
+}
+
+/**
  * Plugin configuration.
  *
- * `upsertForUserPlugin` **merges** into any existing config, which is exactly
+ * `upsertForPlugin` **merges** into any existing config, which is exactly
  * what we want: the exporter redacts password-typed keys, so a redacted key
  * simply doesn't overwrite whatever secret this instance already holds.
  *
  * `_redactedKeys` is surfaced as an import warning so the user knows which
  * secrets they have to re-enter by hand.
+ *
+ * The on/off choice is written only through the enablement door
+ * (`persistPluginEnablement`), and only to switch a plugin off:
+ *
+ * - an archive's "off" is applied; its "on" never is;
+ * - when the merge changes the stored settings of a plugin that provides
+ *   tools (or of one not installed here), that plugin is switched off and a
+ *   warning names it, so the user reviews the settings and switches it on.
+ *
+ * In three passes, so a plugin never runs with imported settings it was to
+ * be switched off for: first every config is planned (read, compared,
+ * classified); then every switch-off is written and, when a plugin that is
+ * on was switched off, the plugins are reloaded once, as the switch in
+ * Settings does; only then are the settings written. A config whose
+ * switch-off failed keeps its stored settings, is counted as skipped, and
+ * gets a warning.
  */
 export async function importPluginConfigs(
-  userId: string,
   configs: ExportedPluginConfig[],
   warnings: string[]
 ): Promise<ImportCounts> {
@@ -147,17 +188,87 @@ export async function importPluginConfigs(
   let imported = 0;
   let skipped = 0;
 
-  moduleLogger.debug('Importing plugin configs', { userId, count: configs.length });
+  moduleLogger.debug('Importing plugin configs', { count: configs.length });
 
+  const failMessage = (pluginName: string, error: unknown) => {
+    warnings.push(`Failed to import plugin config for "${pluginName}": ${getErrorMessage(error)}`);
+    moduleLogger.warn('Failed to import plugin config', { pluginName, error: getErrorMessage(error) });
+    skipped++;
+  };
+
+  // 1. Plan: read each stored config and decide what happens to it.
+  const plans: PluginConfigPlan[] = [];
   for (const config of configs) {
     try {
-      await globalRepos.pluginConfigs.upsertForUserPlugin(
-        userId,
-        config.pluginName,
-        config.config as Record<string, unknown>,
-        config.enabled
+      const incoming = (config.config ?? {}) as Record<string, unknown>;
+      const existing = await globalRepos.pluginConfigs.findByPlugin(config.pluginName);
+      const before = (existing?.config ?? {}) as Record<string, unknown>;
+      const settingsChanged = !isDeepStrictEqual({ ...before, ...incoming }, before);
+      const toolPlugin = providesTools(config.pluginName);
+      const forReview = settingsChanged && toolPlugin;
+      const switchOff = forReview || config.enabled === false;
+      moduleLogger.debug('Planned plugin config import', {
+        pluginName: config.pluginName,
+        settingsChanged,
+        toolPlugin,
+        archivedEnabled: config.enabled ?? null,
+        switchOff,
+      });
+      plans.push({ config, incoming, switchOff, forReview });
+    } catch (error) {
+      failMessage(config.pluginName, error);
+    }
+  }
+
+  // 2. Switch off, then reload once, before any settings are written.
+  const toWrite: PluginConfigPlan[] = [];
+  let reloadNeeded = false;
+  for (const plan of plans) {
+    if (!plan.switchOff) {
+      toWrite.push(plan);
+      continue;
+    }
+    const pluginName = plan.config.pluginName;
+    try {
+      await persistPluginEnablement(pluginName, false);
+      if (pluginRegistry.get(pluginName)?.enabled) reloadNeeded = true;
+      toWrite.push(plan);
+    } catch (error) {
+      warnings.push(
+        `Plugin "${pluginName}" could not be switched off, so its settings were not imported: ${getErrorMessage(error)}`
       );
+      moduleLogger.warn('Could not switch an imported plugin off; its settings are not imported', {
+        pluginName,
+        error: getErrorMessage(error),
+      });
+      skipped++;
+    }
+  }
+
+  if (reloadNeeded) {
+    moduleLogger.debug('The import switched a plugin off; reloading the plugins before writing settings');
+    try {
+      await reloadPlugins();
+    } catch (error) {
+      // The choice is saved; it takes effect at the next reload or restart.
+      moduleLogger.warn('Could not reload the plugins after the import switched one off', {
+        error: getErrorMessage(error),
+      });
+    }
+  }
+
+  // 3. Write the settings.
+  for (const { config, incoming, forReview } of toWrite) {
+    try {
+      await globalRepos.pluginConfigs.upsertForPlugin(config.pluginName, incoming);
       imported++;
+
+      if (forReview) {
+        warnings.push(
+          `Plugin "${config.pluginName}" provides tools and its settings were imported, so it is switched off. ` +
+            'Review its settings in Settings → Plugins, then switch it on.'
+        );
+      }
 
       const redacted = config._redactedKeys ?? [];
       if (redacted.length > 0) {
@@ -170,31 +281,23 @@ export async function importPluginConfigs(
         );
       }
     } catch (error) {
-      warnings.push(
-        `Failed to import plugin config for "${config.pluginName}": ${
-          error instanceof Error ? error.message : String(error)
-        }`
-      );
-      moduleLogger.warn('Failed to import plugin config', {
-        pluginName: config.pluginName,
-        error: error instanceof Error ? error.message : String(error),
-      });
-      skipped++;
+      failMessage(config.pluginName, error);
     }
   }
 
-  moduleLogger.debug('Plugin config import complete', { userId, imported, skipped });
+  moduleLogger.debug('Plugin config import complete', { imported, skipped, reloaded: reloadNeeded });
   return { imported, skipped };
 }
 
 /**
- * Instance settings — the "move my setup" import.
- *
- * Values overwrite the receiving instance's own, unconditionally: that *is*
- * the point of the type, so the conflict strategy does not apply. Keys that
- * only make sense inside the exporting instance (mount-point pointers, sweep
- * timing, the version guard) never make it into an archive in the first place;
- * see `NON_PORTABLE_INSTANCE_SETTING_KEYS`.
+ * Instance settings — the "move my setup" import (refactor 4.17 spec 6,
+ * §5.5). Each archived setting goes through `planInstanceSettingImport`: a
+ * key that does not move between instances is skipped, a value its schema
+ * refuses is skipped with a warning, and the ids inside a value are swapped
+ * for the receiving instance's rows of the same name, or cleared with a
+ * warning to import profiles first. The value then overwrites the receiving
+ * instance's own: that is the point of the type, so the conflict strategy
+ * does not apply.
  */
 export async function importInstanceSettings(
   settings: ExportedInstanceSetting[],
@@ -202,23 +305,35 @@ export async function importInstanceSettings(
 ): Promise<ImportCounts> {
   let imported = 0;
   let skipped = 0;
+  const names = createInstanceSettingNameIndex();
 
   moduleLogger.debug('Importing instance settings', { count: settings.length });
 
   for (const setting of settings) {
     try {
-      await writeInstanceSetting(setting.key, setting.value);
+      const plan = await planInstanceSettingImport(setting, names);
+      if (plan.action === 'skip') {
+        skipped++;
+        continue;
+      }
+      if (plan.action === 'invalid') {
+        warnings.push(plan.warning);
+        skipped++;
+        continue;
+      }
+      await writeImportedInstanceSetting(plan.key, plan.value);
+      warnings.push(...plan.warnings);
       imported++;
-      moduleLogger.debug('Imported instance setting', { key: setting.key });
+      moduleLogger.debug('Imported instance setting', { key: setting.key, warnings: plan.warnings.length });
     } catch (error) {
       warnings.push(
         `Failed to import instance setting "${setting.key}": ${
-          error instanceof Error ? error.message : String(error)
+          getErrorMessage(error)
         }`
       );
       moduleLogger.warn('Failed to import instance setting', {
         key: setting.key,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       skipped++;
     }

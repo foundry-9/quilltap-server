@@ -47,7 +47,6 @@ export interface ItemTransferRouteConfig<S extends string, K extends string, R, 
     scope: S,
     id: string | null | undefined,
     repos: RepositoryContainer,
-    userId: string,
     opts?: { ensure?: boolean },
   ): Promise<L | null>;
   find(location: L, id: string): Promise<R | null>;
@@ -65,11 +64,11 @@ export function createItemTransferRoute<S extends string, K extends string, R, L
       const raw = (await req.json()) as Record<string, unknown>;
       const body = config.schema.parse({ ...raw, action: mode });
       const itemId = body[config.idKey];
-      const source = await config.resolveLocation(body.from.scope, body.from.id, repos, user.id);
+      const source = await config.resolveLocation(body.from.scope, body.from.id, repos);
       const record = source ? await config.find(source, itemId) : null;
       if (!source || !record) return notFound(config.notFoundLabel);
 
-      const destination = await config.resolveLocation(body.to.scope, body.to.id, repos, user.id, { ensure: true });
+      const destination = await config.resolveLocation(body.to.scope, body.to.id, repos, { ensure: true });
       if (!destination) return badRequest('Invalid destination');
 
       const { landed } = await config.transfer(repos, { action: body.action, source, destination, record, userId: user.id });

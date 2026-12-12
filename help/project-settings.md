@@ -58,11 +58,11 @@ The instructions are cached by the model provider between replies when the provi
 
 ## Project State
 
-The **Project Settings** card also has a **Project State** row with a **View/Edit** button. The state is a block of JSON (structured data) that characters and custom tools can read and write: counters, flags, a score, an inventory list, anything a game or story needs to remember. The **Project State** dialog lets you edit the JSON by hand and click **Save**. **Reset State** clears it, after a **Confirm Reset** click.
+The **Project Settings** card also has a **Project State** row with a **View/Edit** button. The state is a block of JSON (structured data) that characters and custom tools can read and write: counters, flags, a score, an inventory list, anything a game or story needs to remember. The **Project State** dialog lets you edit the JSON by hand and click **Save**. **Reset State** clears it, after you press **Reset state** in the confirmation.
 
 ## Model Behavior Card
 
-This card holds defaults for the project's chats. Each dropdown has an inherit option. Inherit means the project says nothing, so the usual setting applies. A single chat can usually override a project default in its own Chat Sidebar.
+This card holds defaults for the project's chats. Each dropdown has an inherit option. Inherit means the project says nothing, so the usual setting applies. A single chat can usually override a project default in its own Chat Sidebar. There, an **Inherit** option shows what it currently gives and where that comes from, for example **Inherit (on, from project Harbour Lights)**.
 
 ### Agent Mode
 
@@ -74,7 +74,7 @@ When it is on, Quilltap checks answers a character looked up against what the ch
 
 ### Default Roleplay Template
 
-A roleplay template sets the formatting rules for a chat, such as how actions and speech are marked. Choose one from **Default Roleplay Template**, or leave it on **Inherit from global default**. New chats in the project use the project's template first, then your global default (open **Settings**, go to the **Characters & Prompts** group and find the **Roleplay Templates** card), then none. A chat that was made before you set the project's default and has no template takes the project's default the next time a character speaks. See Roleplay Templates.
+A roleplay template sets the formatting rules for a chat, such as how actions and speech are marked. Choose one from **Default Roleplay Template**, or leave it on **Inherit from global default**. New chats in the project use the project's template first, then your global default (open **Settings**, go to the **Characters & Prompts** group and find the **Roleplay Templates** card), then none. See Roleplay Templates.
 
 ### Inline Brahma Engine
 
@@ -94,9 +94,9 @@ These defaults apply to new chats in the project. People turn tools off to keep 
 
 This card holds image defaults for the project. See Lantern for background on image generation.
 
-- **Avatar Generation.** Whether character avatars are regenerated when an outfit changes in new chats. The options are **Inherit from global**, **Enabled by default** and **Disabled by default**.
-- **Default Image Profile.** The image profile new chats use. The order is the project's profile, then the character's own default, then your global default. Choose **Inherit from global default** to leave it unset. The option names include the provider and model so you can tell profiles apart.
-- **Announce Lantern Images to Characters.** When on, each generated background or picture is announced in the chat so the characters can see it on their next turn. The options are **Inherit from global**, **Announce to characters** and **Keep silent**.
+- **Avatar Generation.** Whether character avatars are regenerated when an outfit changes in new chats. The options are **Not set (off)**, **Enabled by default** and **Disabled by default**. There is no global setting for this, so **Not set** means off.
+- **Default Image Profile.** The image profile new chats use. The order is the project's profile, then the character's own default, then your global default. It also paints the story backgrounds of any chat in the project that has no image profile of its own, ahead of the profile chosen on the Story Backgrounds card in Settings; existing chats follow a change at once. Choose **Inherit from global default** to leave it unset. The option names include the provider and model so you can tell profiles apart.
+- **Announce Lantern Images to Characters.** When on, each generated background or picture is announced in the chat so the characters can see it on their next turn. The options are **Not set (off)**, **Announce to characters** and **Keep silent**. There is no global setting for this, so **Not set** means off. A chat's own choice in its sidebar overrides the project.
 - **Story Backgrounds.** Choose **Use theme background (no image)** or **Latest chat background**. The second shows the most recent background from any chat in the project. See Story Backgrounds.
 - **Default Aesthetics.** Two Markdown editors, **Default Image Aesthetic** for the look of scenes and backgrounds and **Default Character Aesthetic** for how people and outfits are drawn. Leave a field empty to use your global style. Each editor has its own **Save** button. See Image Aesthetics.
 
@@ -122,7 +122,7 @@ The **Save** button is greyed out when the text matches what is already saved. I
 
 ### The default roleplay template or image profile did not apply
 
-These defaults are copied into a chat when it is created. Existing chats keep what they have. Change an existing chat's settings in its Chat Sidebar.
+These defaults are copied into a chat when it is created. Existing chats keep what they have. Change an existing chat's settings in its Chat Sidebar. The one exception is story backgrounds: a chat with no image profile of its own paints them with the project's default image profile, and follows a change to it at once.
 
 ### The Inline Brahma Engine dropdown is empty
 

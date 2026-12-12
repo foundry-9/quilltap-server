@@ -8,6 +8,7 @@
  * The POST endpoint returns Server-Sent Events for real-time streaming.
  */
 
+import { requireLinkIdsField } from '@/lib/api/stored-file-field';
 import type { NextRequest, NextResponse } from 'next/server';
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
 import { withCollectionActionDispatch } from '@/lib/api/middleware/actions';
@@ -23,6 +24,8 @@ import {
 import { logger } from '@/lib/logger';
 import { notFound, badRequest, serverError, successResponse } from '@/lib/api/responses';
 import { scrubUserAgent } from '@/lib/utils/user-agent';
+import { API } from '@/lib/api/contract';
+import { toError } from '@/lib/error-utils';
 
 /**
  * GET /api/v1/messages?chatId= - List raw message events for a chat.
@@ -30,7 +33,7 @@ import { scrubUserAgent } from '@/lib/utils/user-agent';
  * The lightweight listing: stored `type === 'message'` events, unprojected.
  * The Salon's own read is `?action=transcript` below.
  */
-async function handleListMessages(req: NextRequest, { user, repos }: RequestContext): Promise<NextResponse> {
+async function handleListMessages(req: NextRequest, { repos }: RequestContext): Promise<NextResponse> {
   const { searchParams } = req.nextUrl;
   const chatId = searchParams.get('chatId');
 
@@ -40,7 +43,7 @@ async function handleListMessages(req: NextRequest, { user, repos }: RequestCont
 
   try {// Verify chat ownership
     const chat = await repos.chats.findById(chatId);
-    if (!chat || chat.userId !== user.id) {
+    if (!chat) {
       // `notFound` rather than `forbidden`, matching the per-message endpoints:
       // a chat this account does not own should not be distinguishable from one
       // that does not exist.
@@ -58,7 +61,7 @@ async function handleListMessages(req: NextRequest, { user, repos }: RequestCont
       count: messageEvents.length,
     });
   } catch (error) {
-    logger.error('[Messages API v1] Error listing messages', {}, error instanceof Error ? error : undefined);
+    logger.error('[Messages API v1] Error listing messages', {}, toError(error));
     return serverError('Failed to list messages');
   }
 }
@@ -81,7 +84,7 @@ async function handleListMessages(req: NextRequest, { user, repos }: RequestCont
  * projection back, identical to the transcript embedded in
  * `GET /api/v1/chats/[id]` because both come from `projectChatTranscript`.
  */
-async function handleTranscript(req: NextRequest, { user, repos }: RequestContext): Promise<NextResponse> {
+async function handleTranscript(req: NextRequest, { repos }: RequestContext): Promise<NextResponse> {
   const { searchParams } = req.nextUrl;
   const chatId = searchParams.get('chatId');
 
@@ -91,7 +94,7 @@ async function handleTranscript(req: NextRequest, { user, repos }: RequestContex
 
   try {
     const chat = await repos.chats.findById(chatId);
-    if (!chat || chat.userId !== user.id) {
+    if (!chat) {
       return notFound('Chat');
     }
 
@@ -113,7 +116,6 @@ async function handleTranscript(req: NextRequest, { user, repos }: RequestContex
       chatId,
       chat,
       repos,
-      user.id,
     );
 
     logger.debug('[Messages API v1] Transcript read', {
@@ -131,13 +133,13 @@ async function handleTranscript(req: NextRequest, { user, repos }: RequestContex
       count: messages.length,
     });
   } catch (error) {
-    logger.error('[Messages API v1] Error reading transcript', { chatId }, error instanceof Error ? error : undefined);
+    logger.error('[Messages API v1] Error reading transcript', { chatId }, toError(error));
     return serverError('Failed to read transcript');
   }
 }
 
 export const GET = createContextHandler(
-  withCollectionActionDispatch({ transcript: handleTranscript }, handleListMessages),
+  withCollectionActionDispatch(API['/api/v1/messages'].GET, { transcript: handleTranscript }, handleListMessages),
 );
 
 /**
@@ -179,6 +181,13 @@ export const POST = createContextHandler(async (req, { user, repos }) => {
   const options = isContinueMode
     ? buildContinueMessageOptions(continueMessageSchema.parse(body), { browserUserAgent })
     : buildSendMessageOptions(sendMessageSchema.parse(body), { browserUserAgent });
+
+  // Attachments are stored references: link ids and nothing else (refactor
+  // 4.17 Phase 5). A retired `files.id` is a 400 naming the field.
+  if (options.fileIds && options.fileIds.length > 0) {
+    const check = await requireLinkIdsField(options.fileIds, 'linkIds', repos);
+    if (!check.ok) return check.response;
+  }
 
   const stream = await handleSendMessage(repos, chatId, user.id, options);
   return sseStreamResponse(stream);

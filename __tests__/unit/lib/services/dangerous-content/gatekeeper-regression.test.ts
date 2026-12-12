@@ -16,9 +16,9 @@ import { createLLMProvider } from '@/lib/llm'
 import { getRepositories } from '@/lib/repositories/factory'
 import { logLLMCall } from '@/lib/services/llm-logging.service'
 import { moderationProviderRegistry } from '@/lib/plugins/moderation-provider-registry'
-import { resolveConciergeSettings, type ResolvedConciergePolicy } from '@/lib/services/dangerous-content/resolver.service'
+import { resolveConciergeSettings, type ResolvedConciergePolicy } from '@/lib/concierge/resolver'
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
-import type { ModerationResult } from '@/lib/plugins/interfaces/moderation-provider-plugin'
+import type { ModerationResult } from '@quilltap/plugin-sdk'
 
 jest.mock('@/lib/logging/create-logger', () => ({
   createServiceLogger: () => ({
@@ -96,6 +96,8 @@ describe('DETECT_ONLY empty response regression', () => {
     })
 
     it('returns safe result for malformed JSON (truncated)', () => {
+      // The model-JSON door can mend a cut-off reply, but a cut-off verdict
+      // still fails safe: the gatekeeper reads only a complete reply.
       const result = parseClassificationResponse('{"isDangerous": true, "sco', 0.7)
 
       expect(result.isDangerous).toBe(false)
@@ -173,7 +175,7 @@ describe('DETECT_ONLY empty response regression', () => {
       const mockRepos = {
         connections: {
           findById: jest.fn().mockResolvedValue({ id: 'profile-1', apiKeyId: 'key-1' }),
-          findApiKeyByIdAndUserId: jest.fn().mockResolvedValue({ key_value: 'test-key' }),
+          findApiKeyById: jest.fn().mockResolvedValue({ key_value: 'test-key' }),
         },
       }
 
@@ -209,7 +211,7 @@ describe('DETECT_ONLY empty response regression', () => {
       const mockRepos = {
         connections: {
           findById: jest.fn().mockResolvedValue({ id: 'profile-1', apiKeyId: 'key-1' }),
-          findApiKeyByIdAndUserId: jest.fn().mockResolvedValue({ key_value: 'test-key' }),
+          findApiKeyById: jest.fn().mockResolvedValue({ key_value: 'test-key' }),
         },
       }
 
@@ -351,8 +353,8 @@ describe('classification caching regression', () => {
     const mockRepos = {
       connections: {
         findById: jest.fn().mockResolvedValue({ id: 'profile-1', apiKeyId: 'key-1' }),
-        findApiKeyByIdAndUserId: jest.fn().mockResolvedValue({ key_value: 'test-key' }),
-        findByUserId: jest.fn().mockResolvedValue([]),
+        findApiKeyById: jest.fn().mockResolvedValue({ key_value: 'test-key' }),
+        findAll: jest.fn().mockResolvedValue([]),
       },
     }
 
@@ -410,8 +412,8 @@ describe('classification caching regression', () => {
     const mockRepos = {
       connections: {
         findById: jest.fn().mockResolvedValue({ id: 'profile-1', apiKeyId: 'key-1' }),
-        findApiKeyByIdAndUserId: jest.fn().mockResolvedValue({ key_value: 'test-key' }),
-        findByUserId: jest.fn().mockResolvedValue([]),
+        findApiKeyById: jest.fn().mockResolvedValue({ key_value: 'test-key' }),
+        findAll: jest.fn().mockResolvedValue([]),
       },
     }
 
@@ -471,10 +473,10 @@ describe('moderation provider fallback regression', () => {
     const mockRepos = {
       connections: {
         // No matching OPENAI profile for moderation provider
-        findByUserId: jest.fn().mockResolvedValue([]),
+        findAll: jest.fn().mockResolvedValue([]),
         // But cheap LLM profile exists
         findById: jest.fn().mockResolvedValue({ id: 'profile-1', apiKeyId: 'key-1' }),
-        findApiKeyByIdAndUserId: jest.fn().mockResolvedValue({ key_value: 'test-key' }),
+        findApiKeyById: jest.fn().mockResolvedValue({ key_value: 'test-key' }),
       },
     }
 
@@ -511,7 +513,7 @@ describe('moderation provider fallback regression', () => {
     const mockRepos = {
       connections: {
         findById: jest.fn().mockResolvedValue({ id: 'profile-1', apiKeyId: 'key-1' }),
-        findApiKeyByIdAndUserId: jest.fn().mockResolvedValue({ key_value: 'test-key' }),
+        findApiKeyById: jest.fn().mockResolvedValue({ key_value: 'test-key' }),
       },
     }
 
@@ -542,10 +544,10 @@ describe('moderation provider fallback regression', () => {
 
     const mockRepos = {
       connections: {
-        findByUserId: jest.fn().mockResolvedValue([
+        findAll: jest.fn().mockResolvedValue([
           { id: 'c1', provider: 'OPENAI', apiKeyId: 'key-1' },
         ]),
-        findApiKeyByIdAndUserId: jest.fn().mockResolvedValue({ key_value: 'sk-test' }),
+        findApiKeyById: jest.fn().mockResolvedValue({ key_value: 'sk-test' }),
       },
     }
 

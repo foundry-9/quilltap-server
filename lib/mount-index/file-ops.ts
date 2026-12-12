@@ -38,12 +38,12 @@
  */
 
 import path from 'path';
-import { randomUUID } from 'crypto';
 import { isAnotherFileOnDisk } from './same-disk-file';
 import { constants as fsConstants, promises as fs } from 'fs';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
+import { AtomicWriteChecksumError, writeFileAtomic } from '@/lib/files/atomic-write';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { ensureFolderPath } from './folder-paths';
 import { processMountFile } from './scanner';
@@ -55,6 +55,8 @@ import { copyDatabaseFile, deleteDatabaseDocument, moveDatabaseFile } from './da
 import { assertBasePathAvailable, BasePathUnavailableError } from './base-path-availability';
 import { PathOutsideBaseError, resolveInsideSync } from '@/lib/paths/resolve-inside';
 import { guardStoreWrite } from './store-write-guard';
+import { isJobChild } from '@/lib/process/runtime';
+import { getErrorMessage } from '@/lib/error-utils';
 
 // Re-exported so existing `import { FileOpError } from '@/lib/mount-index/file-ops'`
 // call sites keep working after the class moved to its own leaf module.
@@ -200,7 +202,7 @@ async function indexFsDestination(mp: DocMountPoint, abs: string, relativePath: 
     logger.warn(`Indexing after ${after} failed`, {
       mountPointId: mp.id,
       relativePath,
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
   }
 }
@@ -605,13 +607,13 @@ async function moveFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
         sourcePath: sourceRel,
         destMountPointId: destMount.id,
         destPath: written.relativePath,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
       await deleteAtDest(destMount, written.relativePath).catch((cleanupErr: unknown) => {
         logger.error('Could not remove the copy a failed move left behind', {
           destMountPointId: destMount.id,
           destPath: written.relativePath,
-          error: cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr),
+          error: getErrorMessage(cleanupErr),
         });
       });
       throw err;
@@ -794,24 +796,20 @@ export async function writeFsFileBytes(
   const abs = await prepareFsDestination(mp, relativePath);
   const expected = sha256OfBuffer(bytes);
   if (opts.replace) {
-    const temp = path.join(path.dirname(abs), `.${path.basename(abs)}.${randomUUID()}.qtwrite`);
     try {
-      await fs.writeFile(temp, bytes, { flag: 'wx' });
-      const staged = sha256OfBuffer(await fs.readFile(temp));
-      if (staged !== expected) {
-        throw new FileOpError(
-          `Checksum mismatch after write: wrote ${expected}, found ${staged} at ${relativePath}`,
-          'VERIFY_FAILED'
-        );
-      }
-      await fs.rename(temp, abs);
+      await writeFileAtomic(abs, bytes, { fsync: false, expectSha256: expected });
     } catch (err) {
-      await fs.rm(temp, { force: true }).catch(() => undefined);
       logger.warn('Replacing a file failed; the file already there is untouched', {
         mountPointId: mp.id,
         relativePath,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
+      if (err instanceof AtomicWriteChecksumError) {
+        throw new FileOpError(
+          `Checksum mismatch after write: wrote ${expected}, found ${err.found} at ${relativePath}`,
+          'VERIFY_FAILED'
+        );
+      }
       throw err;
     }
     logger.debug('Replaced a file in a folder-backed store', { mountPointId: mp.id, relativePath });
@@ -931,11 +929,11 @@ export async function deleteAtDest(mp: DocMountPoint, relativePath: string): Pro
   // store with no watcher running never would. Coalesced per store, so the
   // watcher's own refresh costs nothing extra. Not in the job child, whose
   // writes are buffered to the parent: a count read there would not see them.
-  if (link && process.env.QUILLTAP_JOB_CHILD !== '1') {
+  if (link && !isJobChild()) {
     repos.docMountPoints.refreshStats(mp.id).catch((err) => {
       logger.warn('Failed to refresh store stats after a delete', {
         mountPointId: mp.id,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
     });
   }

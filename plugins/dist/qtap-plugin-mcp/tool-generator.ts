@@ -2,10 +2,12 @@
  * Tool Generator
  *
  * Converts MCP tool definitions to Quilltap's UniversalTool format.
- * Uses original tool names by default, only prefixes with server name on collision.
+ * Uses original tool names by default, only prefixes with server name on
+ * collision: with another server's tool, or with a name Quilltap reserves for
+ * its own tools (the host's `isReservedToolName`).
  */
 
-import type { UniversalTool } from '@quilltap/plugin-types';
+import type { UniversalTool } from '@quilltap/plugin-sdk';
 import type { MCPToolDefinition, ToolMapping } from './types';
 
 /**
@@ -38,19 +40,23 @@ interface PendingTool {
  *
  * Rules:
  * - Use original tool name by default
- * - If multiple servers have the same tool name, prefix with server name
+ * - If multiple servers have the same tool name, or the name is reserved for
+ *   one of Quilltap's own tools, prefix with server name
  * - Only prefix the colliding tools, not all tools from that server
+ * - A tool whose prefixed name is reserved too is left out (the host would
+ *   refuse it) and reported in `skipped`
  *
  * @param serverTools - Map of serverId to { displayName, tools }
- * @param existingToolNames - Set of tool names already in use (e.g., built-in Quilltap tools)
- * @returns Object with tools array and mappings for lookup
+ * @param isReserved - Whether a name is reserved for one of Quilltap's own tools
+ * @returns Object with tools array, mappings for lookup, and the tools left out
  */
 export function convertToolsWithCollisionHandling(
   serverTools: Map<string, { displayName: string; tools: MCPToolDefinition[] }>,
-  existingToolNames: Set<string> = new Set()
+  isReserved: (name: string) => boolean = () => false
 ): {
   tools: UniversalTool[];
   mappings: ToolMapping[];
+  skipped: Array<{ serverId: string; mcpName: string; quilltapName: string }>;
 } {
   // Step 1: Collect all pending tools and track name usage
   const pendingTools: PendingTool[] = [];
@@ -80,15 +86,21 @@ export function convertToolsWithCollisionHandling(
   // Step 2: Determine final names - prefix only on collision
   const tools: UniversalTool[] = [];
   const mappings: ToolMapping[] = [];
+  const skipped: Array<{ serverId: string; mcpName: string; quilltapName: string }> = [];
 
   for (const pending of pendingTools) {
     const usageList = nameUsage.get(pending.sanitizedName)!;
-    const hasCollision = usageList.length > 1 || existingToolNames.has(pending.sanitizedName);
+    const hasCollision = usageList.length > 1 || isReserved(pending.sanitizedName);
 
     // Use original name if no collision, otherwise prefix with server name
     const quilltapName = hasCollision
       ? `${sanitizeToolName(pending.serverId)}_${pending.sanitizedName}`
       : pending.sanitizedName;
+
+    if (isReserved(quilltapName)) {
+      skipped.push({ serverId: pending.serverId, mcpName: pending.mcpTool.name, quilltapName });
+      continue;
+    }
 
     // Build description with server attribution (always helpful to know source)
     const description = pending.mcpTool.description
@@ -121,7 +133,7 @@ export function convertToolsWithCollisionHandling(
     });
   }
 
-  return { tools, mappings };
+  return { tools, mappings, skipped };
 }
 
 /**
@@ -137,6 +149,7 @@ export function convertTools(
 ): {
   tools: UniversalTool[];
   mappings: ToolMapping[];
+  skipped: Array<{ serverId: string; mcpName: string; quilltapName: string }>;
 } {
   const serverTools = new Map<string, { displayName: string; tools: MCPToolDefinition[] }>();
   serverTools.set(serverId, { displayName: serverDisplayName, tools: mcpTools });

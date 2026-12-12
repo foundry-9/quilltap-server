@@ -30,7 +30,6 @@ function createParams(id: string) {
 
 const baseLog = {
   id: 'log-1',
-  userId: 'user-123',
   type: 'chat',
   messageId: 'msg-1',
   chatId: 'chat-1',
@@ -61,8 +60,8 @@ beforeEach(() => {
   mockRepos.llmLogs.findRecent.mockResolvedValue([baseLog])
   mockRepos.llmLogs.findById.mockResolvedValue(baseLog)
   mockRepos.llmLogs.delete.mockResolvedValue(true)
-  mockRepos.chats.findById.mockResolvedValue({ id: 'chat-1', userId: 'user-123', participants: [] })
-  mockRepos.characters.findById.mockResolvedValue({ id: 'char-1', userId: 'user-123' })
+  mockRepos.chats.findById.mockResolvedValue({ id: 'chat-1', participants: [] })
+  mockRepos.characters.findById.mockResolvedValue({ id: 'char-1' })
 })
 
 describe('GET /api/v1/llm-logs', () => {
@@ -81,7 +80,7 @@ describe('GET /api/v1/llm-logs', () => {
 
     expect(res.status).toBe(200)
     expect(mockRepos.llmLogs.findPage).toHaveBeenCalledWith(
-      'user-123', { kind: 'character', characterId: 'char-1' }, 50, 0,
+      { kind: 'character', characterId: 'char-1' }, 50, 0,
     )
     expect(data.count).toBe(1)
   })
@@ -91,7 +90,7 @@ describe('GET /api/v1/llm-logs', () => {
     const data = await res.json()
 
     expect(res.status).toBe(200)
-    expect(mockRepos.llmLogs.findStandalone).toHaveBeenCalledWith('user-123', 10, 0)
+    expect(mockRepos.llmLogs.findStandalone).toHaveBeenCalledWith(10, 0)
     expect(data.count).toBe(1)
   })
 
@@ -100,7 +99,7 @@ describe('GET /api/v1/llm-logs', () => {
     const data = await res.json()
 
     expect(res.status).toBe(200)
-    expect(mockRepos.llmLogs.findByType).toHaveBeenCalledWith('user-123', 'tool', 50, 0)
+    expect(mockRepos.llmLogs.findByType).toHaveBeenCalledWith('tool', 50, 0)
     expect(data.count).toBe(1)
   })
 
@@ -114,8 +113,8 @@ describe('GET /api/v1/llm-logs', () => {
     const data = await res.json()
 
     expect(res.status).toBe(200)
-    expect(mockRepos.llmLogs.findRecent).toHaveBeenCalledWith('user-123', 1, 1)
-    expect(mockRepos.llmLogs.countByScope).toHaveBeenCalledWith('user-123', { kind: 'recent' })
+    expect(mockRepos.llmLogs.findRecent).toHaveBeenCalledWith(1, 1)
+    expect(mockRepos.llmLogs.countByScope).toHaveBeenCalledWith({ kind: 'recent' })
     expect(data.count).toBe(1)
     expect(data.total).toBe(3)
     expect(data.offset).toBe(1)
@@ -124,11 +123,11 @@ describe('GET /api/v1/llm-logs', () => {
 
   it('counts the same scope it pages for type and standalone', async () => {
     await listLLMLogs(createMockRequest('http://localhost/api/v1/llm-logs?type=tool&offset=50'))
-    expect(mockRepos.llmLogs.findByType).toHaveBeenCalledWith('user-123', 'tool', 50, 50)
-    expect(mockRepos.llmLogs.countByScope).toHaveBeenCalledWith('user-123', { kind: 'type', type: 'tool' })
+    expect(mockRepos.llmLogs.findByType).toHaveBeenCalledWith('tool', 50, 50)
+    expect(mockRepos.llmLogs.countByScope).toHaveBeenCalledWith({ kind: 'type', type: 'tool' })
 
     await listLLMLogs(createMockRequest('http://localhost/api/v1/llm-logs?standalone=true'))
-    expect(mockRepos.llmLogs.countByScope).toHaveBeenCalledWith('user-123', { kind: 'standalone' })
+    expect(mockRepos.llmLogs.countByScope).toHaveBeenCalledWith({ kind: 'standalone' })
   })
 
   it('clamps a negative or non-numeric limit to the default rather than reading every row', async () => {
@@ -136,13 +135,13 @@ describe('GET /api/v1/llm-logs', () => {
       mockRepos.llmLogs.findRecent.mockClear()
       const res = await listLLMLogs(createMockRequest(`http://localhost/api/v1/llm-logs?limit=${bad}&offset=-5`))
       expect(res.status).toBe(200)
-      expect(mockRepos.llmLogs.findRecent).toHaveBeenCalledWith('user-123', 50, 0)
+      expect(mockRepos.llmLogs.findRecent).toHaveBeenCalledWith(50, 0)
     }
   })
 
   it('caps the limit at 100', async () => {
     await listLLMLogs(createMockRequest('http://localhost/api/v1/llm-logs?limit=5000'))
-    expect(mockRepos.llmLogs.findRecent).toHaveBeenCalledWith('user-123', 100, 0)
+    expect(mockRepos.llmLogs.findRecent).toHaveBeenCalledWith(100, 0)
   })
 
   // A chat's or character's logs page and count in SQL too, rather than
@@ -153,9 +152,9 @@ describe('GET /api/v1/llm-logs', () => {
     const res = await listLLMLogs(createMockRequest('http://localhost/api/v1/llm-logs?chatId=chat-1&limit=1&offset=1'))
     const data = await res.json()
     expect(mockRepos.llmLogs.findPage).toHaveBeenCalledWith(
-      'user-123', { kind: 'chat', chatId: 'chat-1' }, 1, 1,
+      { kind: 'chat', chatId: 'chat-1' }, 1, 1,
     )
-    expect(mockRepos.llmLogs.countByScope).toHaveBeenCalledWith('user-123', { kind: 'chat', chatId: 'chat-1' })
+    expect(mockRepos.llmLogs.countByScope).toHaveBeenCalledWith({ kind: 'chat', chatId: 'chat-1' })
     expect(data.total).toBe(3)
     expect(data.logs.map((l: { id: string }) => l.id)).toEqual(['log-2'])
   })

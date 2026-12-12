@@ -32,6 +32,7 @@ import {
 } from '@/lib/folder-browser/view'
 import { folderName, isSameFolder, isUnderFolder, joinFolder, parentFolder } from '@/lib/mount-index/item-folders'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
+import type { ConfirmFn } from '@/lib/alert'
 
 type Item = BrowserViewItem & { id: string }
 
@@ -232,7 +233,8 @@ export interface ItemFolderHandlersOptions<T extends Item> {
   /** Null while no container is chosen — every handler is then a no-op. */
   ops: ItemFolderOps | null
   wording: ItemFolderWording
-  confirm: (message: string) => Promise<boolean>
+  /** Asks before a folder goes; the button reads "Remove folder". */
+  confirm: ConfirmFn
   /** A refusal's message for a toast. */
   describeError: (error: unknown, fallback: string) => string
 }
@@ -282,7 +284,7 @@ export function useItemFolderHandlers<T extends Item>({
       : count > 0
         ? `Send its ${pluralize(count, wording.noun)} up to ${parentLabel}? Only the folder itself goes.`
         : `Remove the folder "${folderName(path)}"?`
-    if (!(await confirm(message))) return
+    if (!(await confirm({ body: message, confirmLabel: 'Remove folder', tone: 'danger' }))) return
     try {
       const result = await ops.remove(path)
       showSuccessToast(

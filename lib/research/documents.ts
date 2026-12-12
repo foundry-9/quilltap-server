@@ -42,6 +42,7 @@ import {
 } from './text'
 import { resolveStoreArg, storesInScope, withOwners, type ResearchScope } from './scope'
 import { inFolder, outlineRows, storeAddress } from './outline'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export { COLLAPSE_FOLDER_OVER, BINARY_FOLDERS, outlineRows, storeOutline } from './outline'
 
@@ -92,10 +93,9 @@ function formatSize(bytes: number): string {
 async function targetStores(
   scope: ResearchScope,
   storeRef: string | undefined,
-  userId: string,
 ): Promise<{ ok: true; stores: AccessibleMountPoint[] } | { ok: false; error: string }> {
   if (storeRef && storeRef.trim()) {
-    const resolved = await resolveStoreArg(scope, storeRef, userId)
+    const resolved = await resolveStoreArg(scope, storeRef)
     return resolved.ok ? { ok: true, stores: [resolved.store] } : resolved
   }
   return { ok: true, stores: await storesInScope(scope) }
@@ -133,7 +133,7 @@ async function readFromDisk(scope: ResearchScope, store: AccessibleMountPoint, r
     logger.debug('find_documents: could not read a filesystem-backed file', {
       mountPointId: store.id,
       relativePath,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return null
   }
@@ -193,7 +193,7 @@ export async function findDocuments(
   const limit = Math.min(Math.max(query.limit ?? 10, 1), 30)
   const folder = normalizeFolder(query.folder)
 
-  const target = await targetStores(scope, query.store, ctx.userId)
+  const target = await targetStores(scope, query.store)
   if (!target.ok) return target
   const stores = target.stores
   const storeById = new Map(stores.map((s) => [s.id, s]))
@@ -380,7 +380,7 @@ export async function listDocuments(
     }
   }
 
-  const resolved = await resolveStoreArg(scope, query.store, ctx.userId)
+  const resolved = await resolveStoreArg(scope, query.store)
   if (!resolved.ok) return resolved
   const store = resolved.store
   const folder = normalizeFolder(query.folder)

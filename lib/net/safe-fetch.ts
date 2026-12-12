@@ -7,10 +7,16 @@
  *   unicast address (unless `allowPrivate`), and the connection is pinned to
  *   the addresses that were checked.
  * - Redirects are followed manually, up to a fixed number of hops, and each
- *   hop is validated the same way.
+ *   hop is validated the same way (or, with `redirect: 'manual'`, a 3xx is
+ *   returned unfollowed). A caller's `allowUrl` is asked about every hop too.
  * - The body is read as a stream and the request aborted at `maxBytes`,
- *   whether or not Content-Length is present or honest.
+ *   whether or not Content-Length is present or honest (or, with
+ *   `overflow: 'truncate'`, the bytes read so far are returned).
  * - A total timeout covers the whole exchange, redirects included.
+ *
+ * Plugins reach this through the `safeFetch` host service
+ * (`lib/plugins/host-services.ts`, `hostFetch` in the SDK's `/runtime`),
+ * never with an address check of their own.
  *
  * Provider API calls (including local model servers) do not go through here.
  */
@@ -36,7 +42,9 @@ export type SafeFetchErrorCode =
   | 'TOO_MANY_REDIRECTS'
   | 'TOO_LARGE'
   | 'TIMEOUT'
-  | 'NETWORK';
+  | 'NETWORK'
+  /** The caller's `allowUrl` refused a hop; the message is its answer. */
+  | 'REFUSED';
 
 export class SafeFetchError extends Error {
   constructor(
@@ -59,8 +67,20 @@ export interface SafeFetchOptions {
   maxRedirects?: number;
   method?: string;
   headers?: Record<string, string> | Headers;
-  body?: string | Buffer;
+  body?: string | Uint8Array;
   signal?: AbortSignal;
+  /** `follow` (default) follows redirects, checking each hop; `manual` returns a 3xx as it is. */
+  redirect?: 'follow' | 'manual';
+  /**
+   * Asked before every request, the first and each redirect hop, with that
+   * hop's URL (after the scheme and credential checks, before DNS). A string
+   * refuses the hop with code `REFUSED` and that message.
+   */
+  allowUrl?: (url: string) => string | null;
+  /** At `maxBytes`: `error` (default) throws `TOO_LARGE`; `truncate` returns what was read. */
+  overflow?: 'error' | 'truncate';
+  /** The schemes allowed (default http and https). */
+  schemes?: ReadonlyArray<'http:' | 'https:'>;
 }
 
 export interface SafeFetchResponse {
@@ -71,6 +91,8 @@ export interface SafeFetchResponse {
   ok: boolean;
   headers: Headers;
   body: Buffer;
+  /** The body stopped at `maxBytes` (only with `overflow: 'truncate'`). */
+  truncated: boolean;
   redirected: boolean;
   text(): string;
   json<T = unknown>(): T;
@@ -81,8 +103,15 @@ interface ResolvedTarget {
   addresses: LookupAddress[];
 }
 
+interface TargetRules {
+  allowPrivate: boolean;
+  schemes: ReadonlyArray<'http:' | 'https:'>;
+  allowUrl?: (url: string) => string | null;
+}
+
 /** Validate a URL and resolve its host to checked addresses. */
-async function resolveTarget(rawUrl: string, allowPrivate: boolean): Promise<ResolvedTarget> {
+async function resolveTarget(rawUrl: string, rules: TargetRules): Promise<ResolvedTarget> {
+  const { allowPrivate } = rules;
   let url: URL;
   try {
     url = new URL(rawUrl);
@@ -92,8 +121,18 @@ async function resolveTarget(rawUrl: string, allowPrivate: boolean): Promise<Res
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
     throw new SafeFetchError('BAD_SCHEME', `Unsupported URL scheme: ${url.protocol}`);
   }
+  if (!rules.schemes.includes(url.protocol)) {
+    throw new SafeFetchError('BAD_SCHEME', `URL scheme not allowed here: ${url.protocol}`);
+  }
   if (url.username || url.password) {
     throw new SafeFetchError('BAD_URL', 'URLs with embedded credentials are not allowed');
+  }
+  if (rules.allowUrl) {
+    const refusal = rules.allowUrl(url.toString());
+    if (refusal !== null) {
+      log.debug('Caller refused destination', { host: url.host });
+      throw new SafeFetchError('REFUSED', refusal);
+    }
   }
 
   const host = normalizeHost(url.hostname);
@@ -142,14 +181,25 @@ interface RawResponse {
   statusText: string;
   headers: Headers;
   body: Buffer;
+  truncated: boolean;
+}
+
+function toHeaders(raw: http.IncomingHttpHeaders): Headers {
+  const h = new Headers();
+  for (const [k, v] of Object.entries(raw)) {
+    if (Array.isArray(v)) v.forEach((x) => h.append(k, x));
+    else if (v !== undefined) h.set(k, v);
+  }
+  return h;
 }
 
 function requestOnce(
   target: ResolvedTarget,
   method: string,
   headers: Record<string, string>,
-  body: string | Buffer | undefined,
+  body: string | Uint8Array | undefined,
   maxBytes: number,
+  overflow: 'error' | 'truncate',
   signal: AbortSignal,
 ): Promise<RawResponse> {
   return new Promise((resolve, reject) => {
@@ -179,17 +229,36 @@ function requestOnce(
         signal,
       },
       (res) => {
+        const finish = (truncated: boolean) => {
+          resolve({
+            status: res.statusCode ?? 0,
+            statusText: res.statusMessage ?? '',
+            headers: toHeaders(res.headers),
+            body: Buffer.concat(chunks),
+            truncated,
+          });
+        };
         const declared = Number(res.headers['content-length']);
-        if (Number.isFinite(declared) && declared > maxBytes) {
+        if (overflow === 'error' && Number.isFinite(declared) && declared > maxBytes) {
           res.destroy();
           reject(new SafeFetchError('TOO_LARGE', `Response exceeds ${maxBytes} bytes`));
           return;
         }
         const chunks: Buffer[] = [];
         let total = 0;
+        let settled = false;
         res.on('data', (chunk: Buffer) => {
+          if (settled) return;
           total += chunk.length;
           if (total > maxBytes) {
+            settled = true;
+            if (overflow === 'truncate') {
+              chunks.push(chunk.subarray(0, chunk.length - (total - maxBytes)));
+              finish(true);
+              res.destroy();
+              req.destroy();
+              return;
+            }
             res.destroy();
             req.destroy();
             reject(new SafeFetchError('TOO_LARGE', `Response exceeds ${maxBytes} bytes`));
@@ -198,23 +267,15 @@ function requestOnce(
           chunks.push(chunk);
         });
         res.on('end', () => {
-          const h = new Headers();
-          for (const [k, v] of Object.entries(res.headers)) {
-            if (Array.isArray(v)) v.forEach((x) => h.append(k, x));
-            else if (v !== undefined) h.set(k, v);
-          }
-          resolve({
-            status: res.statusCode ?? 0,
-            statusText: res.statusMessage ?? '',
-            headers: h,
-            body: Buffer.concat(chunks),
-          });
+          if (settled) return;
+          settled = true;
+          finish(false);
         });
         res.on('error', (e) => reject(e));
       },
     );
     req.on('error', (e) => reject(e));
-    if (body !== undefined) req.write(body);
+    if (body !== undefined) req.write(typeof body === 'string' ? body : Buffer.from(body.buffer, body.byteOffset, body.byteLength));
     req.end();
   });
 }
@@ -232,7 +293,14 @@ export async function safeFetch(url: string, options: SafeFetchOptions): Promise
     allowPrivate = false,
     timeoutMs = DEFAULT_TIMEOUT_MS,
     maxRedirects = MAX_REDIRECTS,
+    redirect = 'follow',
+    overflow = 'error',
   } = options;
+  const rules: TargetRules = {
+    allowPrivate,
+    schemes: options.schemes ?? ['http:', 'https:'],
+    allowUrl: options.allowUrl,
+  };
   if (!Number.isFinite(maxBytes) || maxBytes <= 0) {
     throw new SafeFetchError('BAD_URL', 'maxBytes must be a positive number');
   }
@@ -241,23 +309,27 @@ export async function safeFetch(url: string, options: SafeFetchOptions): Promise
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const onExternalAbort = () => controller.abort();
   options.signal?.addEventListener('abort', onExternalAbort, { once: true });
+  if (options.signal?.aborted) controller.abort();
 
   let method = (options.method || 'GET').toUpperCase();
   let body = options.body;
   let headers = headersToRecord(options.headers);
   if (!headers['accept-encoding']) headers['accept-encoding'] = 'identity';
+  if (body !== undefined && !headers['content-length']) {
+    headers['content-length'] = String(typeof body === 'string' ? Buffer.byteLength(body) : body.byteLength);
+  }
 
   let currentUrl = url;
   let redirected = false;
 
   try {
     for (let hop = 0; hop <= maxRedirects; hop++) {
-      const target = await resolveTarget(currentUrl, allowPrivate);
-      log.debug('safeFetch request', { host: target.url.host, hop, method });
+      const target = await resolveTarget(currentUrl, rules);
+      log.debug('safeFetch request', { host: target.url.host, hop, method, redirect, overflow });
 
       let raw: RawResponse;
       try {
-        raw = await requestOnce(target, method, headers, body, maxBytes, controller.signal);
+        raw = await requestOnce(target, method, headers, body, maxBytes, overflow, controller.signal);
       } catch (err) {
         if (err instanceof SafeFetchError) throw err;
         if (controller.signal.aborted) throw new SafeFetchError('TIMEOUT', `Request timed out or was aborted (${target.url.host})`);
@@ -265,7 +337,7 @@ export async function safeFetch(url: string, options: SafeFetchOptions): Promise
       }
 
       const location = raw.headers.get('location');
-      if (REDIRECT_STATUSES.has(raw.status) && location) {
+      if (redirect === 'follow' && REDIRECT_STATUSES.has(raw.status) && location) {
         if (hop === maxRedirects) throw new SafeFetchError('TOO_MANY_REDIRECTS', 'Too many redirects');
         const next = new URL(location, target.url);
         if (next.origin !== target.url.origin) {
@@ -292,6 +364,7 @@ export async function safeFetch(url: string, options: SafeFetchOptions): Promise
         ok: raw.status >= 200 && raw.status < 300,
         headers: raw.headers,
         body: bodyBuf,
+        truncated: raw.truncated,
         redirected,
         text: () => bodyBuf.toString('utf8'),
         json: <T = unknown>() => JSON.parse(bodyBuf.toString('utf8')) as T,

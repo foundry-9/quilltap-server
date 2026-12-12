@@ -20,8 +20,9 @@
 
 import { useCallback } from 'react'
 import { useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query'
-import { apiFetch } from '@/lib/query/fetcher'
+import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
+import type { ApiKeyListResponse, ApiKeyListRow } from '@/lib/api/contract/responses/api-keys'
 
 /** The fields every list row carries; callers name the rest. */
 export interface EntityRow {
@@ -84,7 +85,12 @@ export function useEnvelopeListQuery<E, P, R>(spec: {
 }
 
 const unwrapProfiles = <P,>(data: { profiles?: P[] }) => data.profiles
-const unwrapApiKeys = <K,>(data: { apiKeys?: K[] }) => data.apiKeys
+/**
+ * A row type a caller may read the key list as: one the server's row
+ * (`ApiKeyListRow`) satisfies, so a caller narrows but never needs a field the
+ * list does not send (the secret above all).
+ */
+type ApiKeyListedAs<K> = [ApiKeyListRow] extends [K] ? unknown : 'requires a field GET /api/v1/api-keys does not send'
 const unwrapArray = <T,>(data: T[]) => data
 const unwrapTemplates = <T,>(data: { templates?: T[] }) => data.templates
 
@@ -119,10 +125,12 @@ export function useEmbeddingProfilesQuery<P = EntityRow, R = P[]>(options?: Enti
 }
 
 /** `GET /api/v1/api-keys` → `apiKeys`. Rows carry a label and provider, never the secret. */
-export function useApiKeysQuery<K = { id: string; label: string; provider: string }, R = K[]>(
+export function useApiKeysQuery<K extends ApiKeyListedAs<K> = ApiKeyListRow, R = K[]>(
   options?: EntityListOptions<K, R>,
 ) {
-  return useEnvelopeListQuery<{ apiKeys?: K[] }, K, R>({
+  // `ApiKeyListedAs` has already held K to what the server sends.
+  const unwrapApiKeys = (data: ApiKeyListResponse) => data.apiKeys as unknown as K[]
+  return useEnvelopeListQuery<ApiKeyListResponse, K, R>({
     queryKey: queryKeys.apiKeys.all,
     url: '/api/v1/api-keys',
     unwrap: unwrapApiKeys,
@@ -153,8 +161,10 @@ export function usePromptTemplatesQuery<T = EntityRow, R = T[]>(options?: Entity
 const unwrapProviders = <P,>(data: { providers?: P[] }) => data.providers
 
 /**
- * `GET /api/v1/providers` → `providers` (LLM, image, embedding and search
- * plugins alike). Callers type the fields they read and narrow with `select`.
+ * `GET /api/v1/providers` → `providers`: the provider catalogue (LLM, image,
+ * embedding and search plugins alike, each with the `kinds` it serves). The
+ * one client door to provider facts; callers type the fields they read and
+ * narrow with `select` (an editor's providers are a `kinds` filter).
  */
 export function useProvidersQuery<P = { name: string }, R = P[]>(options?: EntityListOptions<P, R>) {
   return useEnvelopeListQuery<{ providers?: P[] }, P, R>({
@@ -165,14 +175,14 @@ export function useProvidersQuery<P = { name: string }, R = P[]>(options?: Entit
   })
 }
 
-/** `GET /api/v1/embedding-profiles?action=list-providers` → `providers`: the embedding provider names. */
-export function useEmbeddingProviderNamesQuery<R = string[]>(options?: EntityListOptions<string, R>) {
-  return useEnvelopeListQuery<{ providers?: string[] }, string, R>({
-    queryKey: queryKeys.embeddingProfiles.providerNames,
-    url: '/api/v1/embedding-profiles?action=list-providers',
-    unwrap: unwrapProviders,
-    options,
-  })
+/**
+ * What an editor says, beside its Retry, when the providers list could not be
+ * read; or null while it reads fine. The editors keep no stale list to fall
+ * back on.
+ */
+export function providersLoadErrorMessage(error: unknown): string | null {
+  if (!error) return null
+  return `The roster of providers could not be fetched (${apiErrorMessage(error, 'the server did not answer')}).`
 }
 
 /** An API key as `GET /api/v1/api-keys` lists it (never the secret). */

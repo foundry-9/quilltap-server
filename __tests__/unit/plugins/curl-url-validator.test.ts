@@ -2,35 +2,11 @@
  * @jest-environment node
  */
 import {
-  isPrivateHost,
   parseUrlPatterns,
   urlMatchesPatterns,
-  validateUrl,
-  validateUrlResolved,
 } from '@/plugins/dist/qtap-plugin-curl/url-validator';
 
 const allow = (p: string) => parseUrlPatterns(p);
-
-describe('curl plugin: private host detection', () => {
-  it.each([
-    'localhost', 'app.localhost', '127.0.0.1', '[::1]', '::1', '[fe80::1]', '[fc00::1]', '[fd00::1]',
-    '[::ffff:127.0.0.1]', '[::ffff:7f00:1]', '10.0.0.1', '169.254.169.254', '100.64.0.1', '0.0.0.0', '[::]',
-  ])('blocks %s', (h) => {
-    expect(isPrivateHost(h)).toBe(true);
-  });
-
-  it('blocks URLs with bracketed private literals', () => {
-    const patterns = allow('*');
-    for (const u of ['http://[::1]/', 'http://[::ffff:127.0.0.1]/', 'http://[fe80::1]/', 'http://0x7f.1/']) {
-      expect(validateUrl(u, patterns).valid).toBe(false);
-    }
-  });
-
-  it('allows public hosts', () => {
-    expect(isPrivateHost('example.com')).toBe(false);
-    expect(isPrivateHost('8.8.8.8')).toBe(false);
-  });
-});
 
 describe('curl plugin: allowlist matching', () => {
   it('does not let a wildcard host match across the URL', () => {
@@ -61,27 +37,5 @@ describe('curl plugin: allowlist matching', () => {
 
   it('allows nothing when there are no patterns', () => {
     expect(urlMatchesPatterns('https://example.com/', [])).toBe(false);
-  });
-});
-
-describe('curl plugin: resolved validation', () => {
-  const patterns = allow('*.example.com\nexample.com');
-
-  it('refuses a name that resolves to a private address', async () => {
-    const r = await validateUrlResolved('https://a.example.com/', patterns, async () => [{ address: '10.0.0.5' }]);
-    expect(r.valid).toBe(false);
-  });
-
-  it('refuses when any result is private', async () => {
-    const r = await validateUrlResolved('https://a.example.com/', patterns, async () => [
-      { address: '93.184.216.34' }, { address: '::ffff:7f00:1' },
-    ]);
-    expect(r.valid).toBe(false);
-  });
-
-  it('accepts public results and reports lookup failure', async () => {
-    expect((await validateUrlResolved('https://a.example.com/', patterns, async () => [{ address: '93.184.216.34' }])).valid).toBe(true);
-    const failed = await validateUrlResolved('https://a.example.com/', patterns, async () => { throw new Error('ENOTFOUND'); });
-    expect(failed.valid).toBe(false);
   });
 });

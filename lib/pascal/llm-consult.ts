@@ -31,11 +31,12 @@ import { withTimeout } from '@/lib/promise-timeout';
 import { getRepositories } from '@/lib/repositories/factory';
 import { buildCheapLLMConfig, getCheapLLMProvider, resolveUncensoredCheapLLMSelection } from '@/lib/llm/cheap-llm';
 import { executeCheapLLMTask } from '@/lib/memory/cheap-llm-tasks/core-execution';
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service';
-import { shouldUseUncensoredRoute } from '@/lib/services/dangerous-content/chat-override';
+import { resolveConciergeSettings } from '@/lib/concierge/resolver';
+import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override';
 import { logger } from '@/lib/logger';
 import { MAX_LLM_OUTPUT_LENGTH } from './custom-tool.types';
 import type { LlmInvokeOptions, LlmInvoker, LlmInvokeResult } from './custom-tools';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 const CONTEXT = 'pascal.llm-consult';
 
@@ -89,8 +90,8 @@ async function consult(
   const repos = getRepositories();
 
   const [chatSettings, profiles] = await Promise.all([
-    repos.chatSettings.findByUserId(userId),
-    repos.connections.findByUserId(userId),
+    getInstanceSettings(),
+    repos.connections.findAll(),
   ]);
 
   if (profiles.length === 0) {

@@ -12,6 +12,7 @@ import { SubpromptPicker } from '@/components/subprompts'
 import { resolveDefaultSystemPromptId } from '@/lib/characters/default-system-prompt'
 import { seat } from './hooks/useNewChat'
 import { characterAvatarSrc } from '@/lib/characters/avatar-src'
+import { compareTitles } from '@/lib/utils/title-sort'
 
 interface CharacterPickerPanelProps {
   /** Layout only: focus the search box on mount (the full-page form). */
@@ -74,7 +75,7 @@ export function CharacterPickerPanel({ autoFocusSearch }: CharacterPickerPanelPr
       const aCount = a._count?.chats ?? 0
       const bCount = b._count?.chats ?? 0
       if (bCount !== aCount) return bCount - aCount
-      const nameCmp = a.name.toLowerCase().localeCompare(b.name.toLowerCase())
+      const nameCmp = compareTitles(a.name, b.name)
       if (nameCmp !== 0) return nameCmp
       const aTitle = a.title?.toLowerCase() ?? ''
       const bTitle = b.title?.toLowerCase() ?? ''

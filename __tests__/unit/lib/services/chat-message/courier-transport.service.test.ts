@@ -47,6 +47,9 @@ function makeRepos(opts: MakeReposOptions = {}) {
     repos: {
       chats: { addMessage, update, getMessages },
       files: { findById },
+      // No store holds these fixtures' bytes: every row is disk-keyed.
+      docMountFileLinks: { findByIdWithContent: jest.fn(async () => null) },
+      docMountBlobs: { findById: jest.fn(async () => null) },
     } as any,
     spies: { addMessage, update, getMessages, findById },
   }
@@ -197,6 +200,47 @@ describe('courier-transport.service', () => {
     const deltaCallArgs = mockRenderCourierDeltaAsMarkdown.mock.calls[0]?.[0] as { events: Array<{ content: string }> } | undefined
     expect(deltaCallArgs?.events).toHaveLength(1)
     expect(deltaCallArgs?.events[0]?.content).toBe('fresh')
+  })
+
+  it('leaves out a delta attachment that names no stored file (Phase 5: no row fallback), without failing', async () => {
+    const chat = makeChat({
+      courierCheckpoints: { 'char-1': { lastResolvedMessageId: 'msg-prior', resolvedAt: '2026-05-01T00:00:00.000Z' } },
+    })
+    const { repos } = makeRepos({
+      messages: [
+        { id: 'msg-prior', type: 'message', role: 'ASSISTANT', participantId: 'p-char', createdAt: '2026-04-30T00:00:00.000Z', content: 'old', attachments: [] },
+        { id: 'msg-new', type: 'message', role: 'USER', participantId: 'p-user', createdAt: '2026-05-02T00:00:00.000Z', content: 'see this', attachments: ['disk-file-1'], targetParticipantIds: null },
+      ],
+      files: {
+        'disk-file-1': {
+          id: 'disk-file-1',
+          category: 'IMAGE',
+          storageKey: 'disk-file-1/harbor.png',
+          originalFilename: 'harbor.png',
+          mimeType: 'image/png',
+          size: 42,
+        },
+      },
+    })
+
+    await dispatchCourierTransport({
+      repos,
+      chatId: 'chat-1',
+      chat: chat as any,
+      character: baseCharacter,
+      characterParticipant: { id: 'p-char' },
+      userParticipantId: 'p-user',
+      isMultiCharacter: false,
+      participantCharacters: new Map(),
+      resolvedIdentity: { name: 'Captain', description: '', characterId: null },
+      formattedMessages: [{ role: 'user', content: 'Hi' }],
+      streaming: baseStreaming,
+      controller: controller as any,
+      encoder,
+    })
+
+    const deltaArgs = mockRenderCourierDeltaAsMarkdown.mock.calls[0]?.[0] as { events: Array<{ attachments?: unknown[] }> }
+    expect(deltaArgs.events[0].attachments ?? []).toEqual([])
   })
 
   it('skips the delta path when the profile disables courierDeltaMode, even with a checkpoint present', async () => {

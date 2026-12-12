@@ -8,13 +8,13 @@
 
 import { NextResponse } from 'next/server';
 import { createContextParamsHandler, exists } from '@/lib/api/middleware';
-import { withActionDispatch } from '@/lib/api/middleware/actions';
 import { logger } from '@/lib/logger';
 import { notFound, serverError, badRequest } from '@/lib/api/responses';
+import { toError } from '@/lib/error-utils';
 
 // GET /api/v1/characters/[id]/plugin-data/[pluginName]
 export const GET = createContextParamsHandler<{ id: string; pluginName: string }>(
-  async (req, { user, repos }, { id, pluginName }) => {
+  async (req, { repos }, { id, pluginName }) => {
     try {
       const character = await repos.characters.findById(id);
 
@@ -30,7 +30,7 @@ export const GET = createContextParamsHandler<{ id: string; pluginName: string }
 
       return NextResponse.json({ pluginData: entry });
     } catch (error) {
-      logger.error('[PluginData v1] Error fetching plugin data', { characterId: id, pluginName }, error instanceof Error ? error : undefined);
+      logger.error('[PluginData v1] Error fetching plugin data', { characterId: id, pluginName }, toError(error));
       return serverError('Failed to fetch plugin data');
     }
   }
@@ -38,7 +38,7 @@ export const GET = createContextParamsHandler<{ id: string; pluginName: string }
 
 // PUT /api/v1/characters/[id]/plugin-data/[pluginName]
 export const PUT = createContextParamsHandler<{ id: string; pluginName: string }>(
-  async (req, { user, repos }, { id, pluginName }) => {
+  async (req, { repos }, { id, pluginName }) => {
     const character = await repos.characters.findById(id);
 
     if (!exists(character)) {
@@ -74,7 +74,7 @@ export const PUT = createContextParamsHandler<{ id: string; pluginName: string }
       logger.error('[PluginData v1] Error replacing plugin data', {
         characterId: id,
         pluginName,
-      }, error instanceof Error ? error : undefined);
+      }, toError(error));
       return serverError('Failed to replace plugin data');
     }
   }
@@ -83,7 +83,7 @@ export const PUT = createContextParamsHandler<{ id: string; pluginName: string }
 // DELETE /api/v1/characters/[id]/plugin-data/[pluginName]
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string; pluginName: string }>(
-  withActionDispatch<{ id: string; pluginName: string }>({}, async (req, { user, repos }, { id, pluginName }) => {
+  async (req, { repos }, { id, pluginName }) => {
     const character = await repos.characters.findById(id);
 
     if (!exists(character)) {
@@ -107,8 +107,8 @@ export const DELETE = createContextParamsHandler<{ id: string; pluginName: strin
       logger.error('[PluginData v1] Error deleting plugin data', {
         characterId: id,
         pluginName,
-      }, error instanceof Error ? error : undefined);
+      }, toError(error));
       return serverError('Failed to delete plugin data');
     }
-  })
+  }
 );

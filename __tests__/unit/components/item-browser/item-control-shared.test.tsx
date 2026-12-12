@@ -56,9 +56,10 @@ describe.each(KINDS)('useItemControlState (%s)', (kind) => {
     const { result } = renderHook(() => useItemControlState(kind, null))
     let pending: Promise<boolean> = Promise.resolve(false)
     act(() => {
-      pending = result.current.requestConfirmation('Sure?')
+      pending = result.current.requestConfirmation({ body: 'Sure?', confirmLabel: 'Delete item', tone: 'danger' })
     })
     expect(result.current.confirming).toBe(true)
+    expect(showConfirmation).toHaveBeenCalledWith({ body: 'Sure?', confirmLabel: 'Delete item', tone: 'danger' })
     await act(async () => {
       answer(true)
       await pending

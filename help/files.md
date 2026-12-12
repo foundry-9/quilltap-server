@@ -28,7 +28,7 @@ Quilltap files things into this store by itself, each in a folder named for wher
 | `photos/` | The general photo gallery (see [My Photos](photo-gallery.md)) |
 | `diagnostics/` | System capabilities reports (see [The Almanack](the-almanack.md)) |
 | `restored/` and `imported/` | Project-less files that came back with a backup restore or a file import |
-| `recovered/` | Stray files you chose to keep (see "Stray Files" below) |
+| `recovered/` | Stray files you chose to keep (see "Stray Files" below), and older files Quilltap moved in when it updated to 4.17 (see below) |
 
 Quilltap keeps using these names. If you rename or delete one, Quilltap makes it again the next time something needs it. You can add your own folders beside them and move files around freely.
 
@@ -56,19 +56,19 @@ Deleting is permanent. There is no trash. Deleting a folder deletes every file i
 
 ## Moving a File to a Project
 
-To give a project a file from the general shelves:
+To give a project a file from Quilltap Uploads:
 
 1. Open the file's **⋮** menu.
 2. Choose **Move to…**, or **Copy to…** if you want to keep a copy here too.
 3. In the dialog, choose the project's store, then a folder inside it.
 4. Confirm.
 
-Characters in a project's chats can reach files in that project's store without being handed them. They do not automatically reach files on the general shelves. See [Using Files with AI](files-with-ai.md).
+Characters in a project's chats can reach files in that project's store without being handed them. They do not automatically reach files in Quilltap Uploads. See [Using Files with AI](files-with-ai.md).
 
-## Showing a General File to Characters in a Chat
+## Showing a File From Quilltap Uploads to Characters in a Chat
 
 1. In the Salon (the chat screen), click **Attach file from library** in the composer's button column (the tooltip says the same).
-2. Choose **General** (its subtitle reads "Files not assigned to any project").
+2. Choose **Quilltap Uploads** (its subtitle reads "Files not assigned to any project").
 3. Pick the file.
 
 The Librarian (the part of Quilltap that reports document activity) posts a note in the chat and attaches the file, so the characters present can read it.
@@ -80,11 +80,19 @@ Quilltap watches the `files/` folder inside your [data directory](data-directory
 When strays exist, a notice at the top of the Files page says how many there are and how big they are. It offers two choices:
 
 - **File them** copies each stray that exists nowhere else into this store under `recovered/`, then removes the loose original.
-- **Discard them** deletes the strays after a confirmation. The confirmation tells you how many exist nowhere else and will be gone for good.
+- **Discard them** deletes the strays after a confirmation whose button reads **Discard files**. The confirmation tells you how many exist nowhere else and will be gone for good.
 
 Two rules apply either way. A stray that is only a copy of a file Quilltap already tracks is removed. A stray that something still uses, such as a character's portrait, is never removed.
 
 If your data directory is on a network share and Quilltap does not notice changes, set the environment variable `QUILLTAP_WATCHER_POLLING=1`. Quilltap then checks the directory every couple of seconds instead of waiting for change events.
+
+### Older files moved in by the 4.17 update
+
+Before Quilltap 4.17, some uploads and generated pictures were kept as loose files in the `files/` folder instead of in a store. The first time Quilltap 4.17 starts, it copies each of those files into a store: the file's project store if it belonged to a project and that store can take uploads, and otherwise this store under `recovered/`. If the store already holds the same file, Quilltap uses that one instead of making a copy. Portraits, chat attachments, story backgrounds and item pictures that used one of those files now use the copy, so they keep showing the same picture. Loose files that you dropped into the folder yourself, and that nothing uses, are left for you to file or discard as strays.
+
+The loose original stays in the `files/` folder. The next time Quilltap starts, it is listed as a stray on this page (see "Stray Files" above). The store already has a copy, so discarding it is the usual choice. For a picture, choosing **File them** makes a second copy: the store's copy was saved as WebP, so the original no longer matches it and counts as a different file. If you want to keep the original image file, copy it out of the folder before you discard it.
+
+If you delete one of these copies, anything that used it shows a missing picture, as with any other deleted file.
 
 ## Common Questions
 
@@ -96,7 +104,7 @@ It is in the folder you were looking at when you clicked **Upload here**. Use **
 
 Quilltap converts bitmap images (PNG, JPEG, GIF, HEIC, TIFF and AVIF) to WebP when it stores them. This saves space. The conversion is lossy (quality 85), so the stored picture is not byte-for-byte the original, though it looks the same at normal sizes. The file name ends in `.webp`. SVG and BMP files are kept as they are, and a WebP that is already compressed is left alone.
 
-### The page says the general shelves have not been built
+### The page says Quilltap Uploads has not been built
 
 Quilltap creates the store the first time it starts. Restart Quilltap. If the message stays, check the logs.
 

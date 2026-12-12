@@ -15,13 +15,13 @@ import RunToolModal from '@/components/chat/RunToolModal'
 import CustomToolRunDialog from '@/components/chat/CustomToolRunDialog'
 import CustomToolInterventionDialog from '@/components/chat/CustomToolInterventionDialog'
 import { SearchReplaceModal } from '@/components/tools/search-replace'
-import type { SearchReplaceResult } from '@/components/tools/search-replace/types'
+import type { SearchReplaceResult } from '@/lib/search-replace/types'
 import AllLLMPauseModal from '@/components/chat/AllLLMPauseModal'
 import FileConflictDialog from '@/components/chat/FileConflictDialog'
 import SelectLLMProfileDialog from '@/components/chat/SelectLLMProfileDialog'
 import { MemoryCascadeDialog } from '@/components/ui/MemoryCascadeDialog'
 import { getNextPauseThreshold } from '@/lib/chat/turn-manager'
-import type { Chat, Message } from '../types'
+import type { Chat, Message } from '@/components/chat/types'
 import LibraryFilePickerModal from '@/components/chat/LibraryFilePickerModal'
 import StandaloneGenerateImageDialog from '@/components/chat/StandaloneGenerateImageDialog'
 import InsertAnnouncementDialog from '@/components/chat/InsertAnnouncementDialog'
@@ -31,6 +31,7 @@ import ImpersonationVoiceDialog from '@/components/chat/ImpersonationVoiceDialog
 import { apiFetch } from '@/lib/query/fetcher'
 import { showErrorToast } from '@/lib/toast'
 import type { ModalState } from '../hooks/useModalState'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface ChatModalsProps {
   chatId: string
@@ -64,7 +65,7 @@ interface ChatModalsProps {
   // Memory cascade
   memoryCascadeConfirmation: { memoryCount: number; isSwipeGroup: boolean; swipeCount?: number } | null
   cancelMemoryCascadeConfirmation: () => void
-  handleMemoryCascadeConfirm: (action: import('../types').MemoryCascadeAction, rememberChoice: boolean) => Promise<void>
+  handleMemoryCascadeConfirm: (action: import('@/components/chat/types').MemoryCascadeAction, rememberChoice: boolean) => Promise<void>
   // All-LLM pause
   allLLMPauseTurnCount: number
   llmParticipants: Array<{ id: string; characterId: string; characterName: string; character: any }>
@@ -164,7 +165,7 @@ export function ChatModals({
           fetchChat()
         })
         .catch((err) => {
-          console.error('Failed to save tool result:', err instanceof Error ? err.message : String(err))
+          console.error('Failed to save tool result:', getErrorMessage(err))
           showErrorToast('The pictures are painted, but the Lantern could not enter them in the transcript.')
         })
 
@@ -262,6 +263,7 @@ export function ChatModals({
         onClose={closeStandaloneGenerateImage}
         chatId={chatId}
         participants={chat?.participants || []}
+        impersonatingParticipantIds={chat?.impersonatingParticipantIds}
         onImagesGenerated={handleImagesGenerated}
       />
 

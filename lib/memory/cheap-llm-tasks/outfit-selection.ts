@@ -12,7 +12,8 @@ import type { LLMMessage } from '@/lib/llm/base'
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
 import type { WardrobeItem, EquippedSlots } from '@/lib/schemas/wardrobe.types'
 import { WARDROBE_SLOT_TYPES, makeEmptyEquippedSlots } from '@/lib/schemas/wardrobe.types'
-import { stripCodeFences } from '@/lib/llm/llm-json'
+import { parseLLMJson } from '@/lib/llm/llm-json'
+import { llmJsonDebug } from '@/lib/llm/llm-json-log'
 import { executeCheapLLMTask } from './core-execution'
 import type { CheapLLMTaskResult } from './types'
 import type { SubpromptForPrompt } from '@/lib/subprompts/subprompts'
@@ -209,13 +210,12 @@ Choose what ${characterName} should wear for this scene:`,
     messages,
     userId,
     (content: string): LLMOutfitChoice => {
-      const cleanContent = stripCodeFences(content)
-      const parsed = JSON.parse(cleanContent)
+      const parsed = parseLLMJson<any>(content, llmJsonDebug('outfit-selection'))
 
       if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
         logger.warn('[OutfitSelection] LLM returned non-object response, using empty slots', {
           chatId,
-          responsePreview: cleanContent.substring(0, 200),
+          responsePreview: content.trim().substring(0, 200),
         })
         return {
           slots: makeEmptyEquippedSlots(),

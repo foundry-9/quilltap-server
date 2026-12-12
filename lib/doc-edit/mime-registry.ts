@@ -10,6 +10,7 @@
 
 import path from 'path';
 import { createServiceLogger } from '@/lib/logging/create-logger';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('DocEdit:MimeRegistry');
 
@@ -194,7 +195,7 @@ export function serializeContent(
 
     return { ok: false, error: `MIME type ${mime} is not supported for serialization` };
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = getErrorMessage(error);
     return { ok: false, error: `Cannot serialize content: ${message}` };
   }
 }

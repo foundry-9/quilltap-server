@@ -4,18 +4,32 @@
  * ImageGenerationDialog Component
  * Phase 5: UI Integration for Image Generation
  *
- * Dialog for generating images using configured LLM providers
- * Supports different generation options based on selected provider
+ * Dialog for generating images with one of the user's image profiles (the
+ * shared `useImageProfilesQuery` list), starting on the default one. The
+ * route (`POST /api/v1/images?action=generate`) takes that image profile's
+ * id; a connection profile names a text model and is refused (#634).
+ * Which per-picture choices it offers (size list, quality, style, aspect
+ * ratio) is the provider plugin's answer for the profile's model, read from
+ * its image options schema (`useImageOptionsSchema`); the dialog never asks a
+ * provider's name what it supports.
  */
 
-import { useState, useEffect, useId, FormEvent } from 'react';
+import { useState, useId, FormEvent } from 'react';
+import type { ProviderOptionField } from '@quilltap/plugin-sdk';
 import { BaseModal } from '@/components/ui/BaseModal';
+import { ProfileOption } from '@/components/ui/ProfileOption';
+import { findOptionField, useImageOptionsSchema } from '@/lib/hooks/use-image-options-schema';
+import { useImageProfilesQuery, type ImageProfileRow } from '@/lib/hooks/use-profiles';
+import { pickProfileId } from '@/lib/profiles/pick';
+import { errorSentence } from '@/lib/api/contract/errors';
+import { getErrorMessage } from '@/lib/error-utils';
 
 interface GenerationOption {
   n?: number;
   size?: string;
-  quality?: 'auto' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'standard' | 'hd' | '';
-  style?: 'vivid' | 'natural';
+  /** '' sends nothing, so the image profile's own setting stands. */
+  quality?: string;
+  style?: string;
   aspectRatio?: string;
 }
 
@@ -33,12 +47,7 @@ interface ImageGenerationDialogProps {
   orientation?: 'portrait' | 'landscape' | 'square';
 }
 
-interface ConnectionProfile {
-  id: string;
-  name: string;
-  provider: string;
-  modelName: string;
-}
+const NO_PROFILES: ImageProfileRow[] = [];
 
 type PreviewImage = {
   id: string;
@@ -47,38 +56,28 @@ type PreviewImage = {
   revisedPrompt?: string;
 };
 
-// Sizes across the OpenAI families. The dialog knows the profile's provider but not
-// its model, so this is the union; the provider drops a size the selected model does
-// not accept (falling back to 1024x1024) rather than sending it into a 400.
-const OPENAI_SIZES = [
-  'auto',
-  '256x256',
-  '512x512',
-  '1024x1024',
-  '1536x1024',
-  '1024x1536',
-  '1792x1024',
-  '1024x1792',
-  '2560x1440',
-  '1440x2560',
-  '3840x2160',
-  '2160x3840',
+/** The size list for a provider whose plugin offers no size option for the model. */
+const DEFAULT_SIZES: Array<{ value: string; label: string }> = [
+  { value: '1024x1024', label: '1024x1024' },
+  { value: '512x512', label: '512x512' },
 ];
+const PREFERRED_SIZE = '1024x1024';
 
-// Quality tiers across the OpenAI families, likewise a union. '' means "send nothing
-// and let the image profile's own setting stand".
-const OPENAI_QUALITIES: Array<{ value: string; label: string }> = [
-  { value: '', label: '(model default)' },
-  { value: 'auto', label: 'Auto' },
-  { value: 'low', label: 'Low (GPT Image)' },
-  { value: 'medium', label: 'Medium (GPT Image)' },
-  { value: 'high', label: 'High (GPT Image)' },
-  { value: 'xhigh', label: 'Extra High (GPT Image 2.5)' },
-  { value: 'max', label: 'Max (GPT Image 2.5)' },
-  { value: 'standard', label: 'Standard (DALL-E)' },
-  { value: 'hd', label: 'HD (DALL-E 3)' },
-];
-const DEFAULT_SIZES = ['1024x1024', '512x512'];
+/** An enum option's choices, or none for a field that is not an enum. */
+function choicesOf(field: ProviderOptionField | undefined): Array<{ value: string; label: string }> {
+  if (!field || field.type !== 'enum') return [];
+  return (field.enumValues ?? []).map((option) => ({ value: option.value, label: option.label }));
+}
+
+/** The choice to show: the one picked if the list still offers it, else the fallback. */
+function pickChoice(picked: string | undefined, choices: Array<{ value: string }>, fallback: string): string {
+  return picked !== undefined && choices.some((choice) => choice.value === picked) ? picked : fallback;
+}
+
+/** An enum's choices with a leading "send nothing" entry, unless the plugin lists one. */
+function withDefaultChoice(choices: Array<{ value: string; label: string }>): Array<{ value: string; label: string }> {
+  return choices.some((choice) => choice.value === '') ? choices : [{ value: '', label: 'Default' }, ...choices];
+}
 
 export function ImageGenerationDialog({
   isOpen,
@@ -90,9 +89,8 @@ export function ImageGenerationDialog({
 }: ImageGenerationDialogProps) {
   const id = useId();
   const [prompt, setPrompt] = useState('');
-  const [selectedProfileId, setSelectedProfileId] = useState('');
-  const [profiles, setProfiles] = useState<ConnectionProfile[]>([]);
-  const [loadingProfiles, setLoadingProfiles] = useState(true);
+  // Null until the user picks one: the default image profile, else the first.
+  const [pickedProfileId, setPickedProfileId] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [previewImages, setPreviewImages] = useState<PreviewImage[]>([]);
@@ -100,42 +98,42 @@ export function ImageGenerationDialog({
   // Generation options
   const [options, setOptions] = useState<GenerationOption>({
     n: 1,
-    size: '1024x1024',
+    size: PREFERRED_SIZE,
     quality: '',
-    style: 'vivid',
+    style: '',
+    aspectRatio: '',
   });
 
-  // Load image-capable profiles on open
-  useEffect(() => {
-    if (isOpen) {
-      loadProfiles();
-    }
-  }, [isOpen]);
-
-  async function loadProfiles() {
-    setLoadingProfiles(true);
-    setError(null);
-    try {
-      const response = await fetch('/api/v1/connection-profiles?imageCapable=true');
-      if (!response.ok) {
-        throw new Error('Failed to load profiles');
-      }
-      const data = await response.json();
-      setProfiles(data.profiles || []);
-      if (data.profiles && data.profiles.length > 0) {
-        setSelectedProfileId(data.profiles[0].id);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load profiles');
-      setProfiles([]);
-    } finally {
-      setLoadingProfiles(false);
-    }
-  }
+  // The user's image profiles, read only while the dialog is open.
+  const profilesQuery = useImageProfilesQuery<ImageProfileRow>({ enabled: isOpen });
+  const profiles = profilesQuery.data ?? NO_PROFILES;
+  const loadingProfiles = profilesQuery.isLoading;
+  const profilesError = profilesQuery.error
+    ? profilesQuery.error.message || 'Failed to load image profiles'
+    : null;
+  const selectedProfileId = pickedProfileId ?? pickProfileId(profiles, { lastResort: 'first' }) ?? '';
 
   const selectedProfile = profiles.find(p => p.id === selectedProfileId);
-  const isOpenAI = selectedProfile?.provider === 'OPENAI';
-  const isGemini = selectedProfile?.provider === 'GOOGLE';
+
+  // What the provider's plugin offers for this profile's model. A choice is
+  // shown, and sent, only when the plugin's schema has the option; a value
+  // left over from another profile that this one does not list is not sent.
+  const optionsSchemaQuery = useImageOptionsSchema(selectedProfile?.provider, selectedProfile?.modelName);
+  const optionsSchema = optionsSchemaQuery.data?.optionsSchema ?? null;
+  const modelName = selectedProfile?.modelName;
+  const schemaSizes = choicesOf(findOptionField(optionsSchema, 'size', modelName));
+  const sizeChoices = schemaSizes.length > 0 ? schemaSizes : DEFAULT_SIZES;
+  const sizeFallback = sizeChoices.some((choice) => choice.value === PREFERRED_SIZE) ? PREFERRED_SIZE : sizeChoices[0]?.value ?? '';
+  const size = pickChoice(options.size, sizeChoices, sizeFallback);
+  const qualityChoices = withDefaultChoice(choicesOf(findOptionField(optionsSchema, 'quality', modelName)));
+  const quality = pickChoice(options.quality, qualityChoices, '');
+  const styleChoices = withDefaultChoice(choicesOf(findOptionField(optionsSchema, 'style', modelName)));
+  const style = pickChoice(options.style, styleChoices, '');
+  const aspectChoices = withDefaultChoice(choicesOf(findOptionField(optionsSchema, 'aspectRatio', modelName)));
+  const aspectRatio = pickChoice(options.aspectRatio, aspectChoices, '');
+  const offersQuality = qualityChoices.length > 1;
+  const offersStyle = styleChoices.length > 1;
+  const offersAspectRatio = aspectChoices.length > 1 && !orientation;
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -149,7 +147,7 @@ export function ImageGenerationDialog({
       }
 
       if (!selectedProfileId) {
-        throw new Error('Please select a provider');
+        throw new Error('Please select an image profile');
       }
 
       const requestBody: any = {
@@ -169,17 +167,17 @@ export function ImageGenerationDialog({
       }
       if (orientation) {
         requestBody.options.orientation = orientation;
-      } else if (options.size) {
-        requestBody.options.size = options.size;
+      } else if (size) {
+        requestBody.options.size = size;
       }
-      if (isOpenAI && options.quality) {
-        requestBody.options.quality = options.quality;
+      if (offersQuality && quality) {
+        requestBody.options.quality = quality;
       }
-      if (isOpenAI && options.style) {
-        requestBody.options.style = options.style;
+      if (offersStyle && style) {
+        requestBody.options.style = style;
       }
-      if (!orientation && isGemini && options.aspectRatio) {
-        requestBody.options.aspectRatio = options.aspectRatio;
+      if (offersAspectRatio && aspectRatio) {
+        requestBody.options.aspectRatio = aspectRatio;
       }
 
       const response = await fetch('/api/v1/images?action=generate', {
@@ -193,7 +191,7 @@ export function ImageGenerationDialog({
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.error || 'Failed to generate images');
+        throw new Error(errorSentence(data) ?? 'Failed to generate images');
       }
 
       // Show preview of generated images
@@ -206,7 +204,7 @@ export function ImageGenerationDialog({
 
       setPreviewImages(previews);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to generate images');
+      setError(getErrorMessage(err, 'Failed to generate images'));
     } finally {
       setGenerating(false);
     }
@@ -219,14 +217,15 @@ export function ImageGenerationDialog({
 
   function handleClose() {
     setPrompt('');
-    setSelectedProfileId('');
+    setPickedProfileId(null);
     setError(null);
     setPreviewImages([]);
     setOptions({
       n: 1,
-      size: '1024x1024',
+      size: PREFERRED_SIZE,
       quality: '',
-      style: 'vivid',
+      style: '',
+      aspectRatio: '',
     });
     onClose();
   }
@@ -243,30 +242,38 @@ export function ImageGenerationDialog({
     >
       <form onSubmit={handleSubmit}>
         <div className="px-6 py-4 space-y-6">
-          {/* Provider Selection */}
+          {/* Image Profile Selection */}
           <div>
             <label htmlFor={`${id}-profile`} className="qt-label mb-2">
-              Provider
+              Image Profile
             </label>
             {loadingProfiles ? (
-              <div className="qt-text-small">Loading providers...</div>
+              <div className="qt-text-small">Loading image profiles...</div>
+            ) : profilesError ? (
+              <div className="qt-alert-error">
+                <p className="qt-text-small">{profilesError}</p>
+              </div>
             ) : profiles.length === 0 ? (
               <div className="qt-alert-warning">
                 <p className="text-sm">
-                  No image-capable providers configured. Please set up OpenAI, Google, Grok, or OpenRouter in your connection profiles.
+                  The easel stands bare: no image profile has yet been engaged to paint. Commission one
+                  under Settings, in the Connections group&apos;s Providers card, and the brushes will be
+                  at your disposal.
                 </p>
               </div>
             ) : (
               <select
                 id={`${id}-profile`}
                 value={selectedProfileId}
-                onChange={(e) => setSelectedProfileId(e.target.value)}
+                onChange={(e) => setPickedProfileId(e.target.value)}
                 className="qt-select"
               >
                 {profiles.map((profile) => (
-                  <option key={profile.id} value={profile.id}>
-                    {profile.name} ({profile.modelName})
-                  </option>
+                  <ProfileOption
+                    key={profile.id}
+                    profile={profile}
+                    label={`${profile.name} (${profile.modelName})${profile.isDefault ? ' [Default]' : ''}`}
+                  />
                 ))}
               </select>
             )}
@@ -337,13 +344,13 @@ export function ImageGenerationDialog({
                     </label>
                     <select
                       id={`${id}-size`}
-                      value={options.size || '1024x1024'}
+                      value={size}
                       onChange={(e) => setOptions({ ...options, size: e.target.value })}
                       className="qt-select"
                     >
-                      {(isOpenAI ? OPENAI_SIZES : DEFAULT_SIZES).map((size) => (
-                        <option key={size} value={size}>
-                          {size}
+                      {sizeChoices.map((choice) => (
+                        <option key={choice.value} value={choice.value}>
+                          {choice.label}
                         </option>
                       ))}
                     </select>
@@ -351,62 +358,68 @@ export function ImageGenerationDialog({
                 )}
               </div>
 
-              {/* OpenAI Specific Options */}
-              {isOpenAI && (
+              {/* The plugin's quality and style choices for this model */}
+              {(offersQuality || offersStyle) && (
                 <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label htmlFor={`${id}-quality`} className="block qt-text-xs qt-text-primary mb-1">
-                      Quality
-                    </label>
-                    <select
-                      id={`${id}-quality`}
-                      value={options.quality ?? ''}
-                      onChange={(e) => setOptions({ ...options, quality: e.target.value as GenerationOption['quality'] })}
-                      className="qt-select"
-                    >
-                      {OPENAI_QUALITIES.map((q) => (
-                        <option key={q.value} value={q.value}>
-                          {q.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  {offersQuality && (
+                    <div>
+                      <label htmlFor={`${id}-quality`} className="block qt-text-xs qt-text-primary mb-1">
+                        Quality
+                      </label>
+                      <select
+                        id={`${id}-quality`}
+                        value={quality}
+                        onChange={(e) => setOptions({ ...options, quality: e.target.value })}
+                        className="qt-select"
+                      >
+                        {qualityChoices.map((choice) => (
+                          <option key={choice.value} value={choice.value}>
+                            {choice.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
 
-                  <div>
-                    <label htmlFor={`${id}-style`} className="block qt-text-xs qt-text-primary mb-1">
-                      Style
-                    </label>
-                    <select
-                      id={`${id}-style`}
-                      value={options.style || 'vivid'}
-                      onChange={(e) => setOptions({ ...options, style: e.target.value as any })}
-                      className="qt-select"
-                    >
-                      <option value="vivid">Vivid</option>
-                      <option value="natural">Natural</option>
-                    </select>
-                  </div>
+                  {offersStyle && (
+                    <div>
+                      <label htmlFor={`${id}-style`} className="block qt-text-xs qt-text-primary mb-1">
+                        Style
+                      </label>
+                      <select
+                        id={`${id}-style`}
+                        value={style}
+                        onChange={(e) => setOptions({ ...options, style: e.target.value })}
+                        className="qt-select"
+                      >
+                        {styleChoices.map((choice) => (
+                          <option key={choice.value} value={choice.value}>
+                            {choice.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                 </div>
               )}
 
-              {/* Gemini Specific Options */}
-              {isGemini && !orientation && (
+              {/* The plugin's aspect ratios, when it takes one and no shape is fixed */}
+              {offersAspectRatio && (
                 <div>
                   <label htmlFor={`${id}-aspect`} className="block qt-text-xs qt-text-primary mb-1">
                     Aspect Ratio
                   </label>
                   <select
                     id={`${id}-aspect`}
-                    value={options.aspectRatio || ''}
-                    onChange={(e) => setOptions({ ...options, aspectRatio: e.target.value || undefined })}
+                    value={aspectRatio}
+                    onChange={(e) => setOptions({ ...options, aspectRatio: e.target.value })}
                     className="qt-select"
                   >
-                    <option value="">Default</option>
-                    <option value="16:9">16:9 (Landscape)</option>
-                    <option value="4:3">4:3 (Landscape)</option>
-                    <option value="1:1">1:1 (Square)</option>
-                    <option value="3:4">3:4 (Portrait)</option>
-                    <option value="9:16">9:16 (Portrait)</option>
+                    {aspectChoices.map((choice) => (
+                      <option key={choice.value} value={choice.value}>
+                        {choice.label}
+                      </option>
+                    ))}
                   </select>
                 </div>
               )}

@@ -47,6 +47,19 @@ import {
 import { syncMountPoint, SyncRefusedError } from '@/lib/mount-index/sync';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { ManifestMismatchError } from '@/lib/mount-index/sync/manifest';
+import { API } from '@/lib/api/contract';
+import {
+  copyFileSchema,
+  deconvertSchema,
+  deleteFolderSchema,
+  filePathSchema,
+  moveFileSchema,
+  moveFolderSchema,
+  scopedWorkSchema,
+  syncSchema,
+  updateMountPointSchema,
+} from '@/lib/api/contract/schemas/mount-points';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 type IdParams = { id: string };
 
@@ -73,69 +86,6 @@ async function parseActionBody<S extends z.ZodType>(
   };
 }
 
-const updateMountPointSchema = z.object({
-  name: z.string().min(1).max(200).optional(),
-  // basePath may be empty for a database-backed store.
-  basePath: z.string().optional(),
-  mountType: z.enum(['filesystem', 'obsidian', 'database']).optional(),
-  storeType: z.enum(['documents', 'character']).optional(),
-  includePatterns: z.array(z.string()).optional(),
-  excludePatterns: z.array(z.string()).optional(),
-  enabled: z.boolean().optional(),
-});
-
-const deconvertSchema = z.object({
-  targetPath: z.string().min(1),
-});
-
-/**
- * The single source of truth for the sync's inputs. The CLI is a thin client
- * and does not re-validate — whatever it sends is judged here, as with every
- * other action on this route.
- */
-const syncSchema = z.object({
-  targetPath: z.string().min(1),
-  dryRun: z.boolean().optional().default(false),
-  direction: z.enum(['both', 'to-disk', 'to-store']).optional().default('both'),
-  prefer: z.enum(['newer', 'store', 'disk']).optional().default('newer'),
-  propagateDeletes: z.boolean().optional().default(true),
-  useManifest: z.boolean().optional().default(true),
-});
-
-const moveFileSchema = z.object({
-  sourcePath: z.string().min(1),
-  destMountPointId: z.string().min(1),
-  destPath: z.string().min(1),
-});
-
-const copyFileSchema = moveFileSchema.extend({
-  force: z.boolean().optional(),
-});
-
-const deleteFolderSchema = z.object({
-  path: z.string().min(1),
-  /** Delete everything inside too (each file through the per-file delete). */
-  recursive: z.boolean().optional(),
-});
-
-const moveFolderSchema = z.object({
-  fromPath: z.string().min(1),
-  toPath: z.string().min(1),
-  /** Another store to move (or copy) the folder into; omitted, this one. */
-  destMountPointId: z.string().min(1).optional(),
-});
-
-/** `{ path }`: one store-relative file path. */
-const filePathSchema = z.object({
-  path: z.string().trim().min(1),
-});
-
-/** `reindex` / `embed`: an optional path scope, and whether to redo finished work. */
-const scopedWorkSchema = z.object({
-  path: z.string().optional(),
-  force: z.boolean().optional(),
-});
-
 // ============================================================================
 // GET Handler
 // ============================================================================
@@ -160,7 +110,7 @@ export const GET = createContextParamsHandler<IdParams>(
         mountPoint: { ...mountPoint, embeddedChunkCount, capabilities },
       });
     } catch (error) {
-      logger.error('[Mount Points v1] Error fetching mount point', { mountPointId: id }, error instanceof Error ? error : undefined);
+      logger.error('[Mount Points v1] Error fetching mount point', { mountPointId: id }, toError(error));
       return serverError('Failed to fetch mount point');
     }
   }
@@ -172,7 +122,7 @@ export const GET = createContextParamsHandler<IdParams>(
 
 // No actions on PATCH: an unknown `?action=` is a 400, never an update.
 export const PATCH = createContextParamsHandler<IdParams>(
-  withActionDispatch<IdParams>({}, async (req: NextRequest, _ctx: RequestContext, { id }) => {
+  async (req: NextRequest, _ctx: RequestContext, { id }) => {
     // A validation failure is the middleware's 400, not a 500 (#166).
     const patch = updateMountPointSchema.parse(await req.json());
     try {
@@ -180,7 +130,7 @@ export const PATCH = createContextParamsHandler<IdParams>(
     } catch (error) {
       return storeAdminFailure(error, 'update mount point', { mountPointId: id });
     }
-  })
+  }
 );
 
 // ============================================================================
@@ -189,14 +139,14 @@ export const PATCH = createContextParamsHandler<IdParams>(
 
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<IdParams>(
-  withActionDispatch<IdParams>({}, async (_req: NextRequest, _ctx: RequestContext, { id }) => {
+  async (_req: NextRequest, _ctx: RequestContext, { id }) => {
     try {
       await deleteStore(id);
       return successResponse({ message: 'Mount point deleted successfully' });
     } catch (error) {
       return storeAdminFailure(error, 'delete mount point', { mountPointId: id });
     }
-  })
+  }
 );
 
 // ============================================================================
@@ -229,7 +179,7 @@ const handleDeconvert: ActionHandler<IdParams> = async (req, _ctx, { id }) => {
   }
 };
 
-const handleSync: ActionHandler<IdParams> = async (req, { user, repos }, { id }) => {
+const handleSync: ActionHandler<IdParams> = async (req, { repos }, { id }) => {
   const body = await parseActionBody(
     req,
     syncSchema,
@@ -250,7 +200,6 @@ const handleSync: ActionHandler<IdParams> = async (req, { user, repos }, { id })
       dryRun: body.data.dryRun,
       direction: body.data.direction,
       prefer: body.data.prefer,
-      userId: user.id,
     });
 
     const report = await syncMountPoint(mountPoint, body.data);
@@ -276,17 +225,17 @@ const handleSync: ActionHandler<IdParams> = async (req, { user, repos }, { id })
     if (error instanceof ManifestMismatchError) {
       return conflict(error.message);
     }
-    const message = error instanceof Error ? error.message : String(error);
+    const message = getErrorMessage(error);
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
       return badRequest(
         `${message}. The path is resolved on the server: under Docker it must sit inside a bind mount ` +
-        `(see 'quilltap docs docker-mounts').`
+        `(see 'quilltap stores docker-mounts').`
       );
     }
     logger.error(
       '[Mount Points v1] Error syncing mount point',
       { mountPointId: id },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError(`Failed to sync mount point: ${message}`);
   }
@@ -310,7 +259,7 @@ function fileOpAction<S extends z.ZodType, R extends object | null>(spec: {
   missing?: (result: R) => boolean;
   missingLabel?: string;
 }): ActionHandler<IdParams> {
-  return async (req, { user }, { id }) => {
+  return async (req, _ctx, { id }) => {
     const body = await parseActionBody(req, spec.schema, spec.invalid);
     if (!body.ok) return body.response;
     try {
@@ -325,7 +274,6 @@ function fileOpAction<S extends z.ZodType, R extends object | null>(spec: {
       logger.info('[Mount Points v1] File operation completed', {
         operation: spec.label,
         ...(result ?? {}),
-        userId: user.id,
       });
       return successResponse(result);
     } catch (err) {
@@ -399,7 +347,7 @@ const handleUnlinkFile = fileOpAction({
   missingLabel: 'File',
 });
 
-const handleWriteFile: ActionHandler<IdParams> = async (req, { user }, { id }) => {
+const handleWriteFile: ActionHandler<IdParams> = async (req, _ctx, { id }) => {
   try {
     const contentType = req.headers.get('content-type') || '';
     if (!contentType.includes('multipart/form-data')) {
@@ -424,7 +372,6 @@ const handleWriteFile: ActionHandler<IdParams> = async (req, { user }, { id }) =
     });
     logger.info('[Mount Points v1] Wrote file', {
       ...result,
-      userId: user.id,
     });
     return successResponse(result);
   } catch (err) {
@@ -467,9 +414,9 @@ function scopedWorkAction(
       logger.error(
         `[Mount Points v1] ${verb} failed`,
         { mountPointId: id },
-        error instanceof Error ? error : undefined,
+        toError(error),
       );
-      return serverError(`${verb} failed: ${error instanceof Error ? error.message : String(error)}`);
+      return serverError(`${verb} failed: ${getErrorMessage(error)}`);
     }
   };
 }
@@ -482,7 +429,7 @@ const handleEmbed = scopedWorkAction('Embed', enqueueEmbeddingJobsScoped);
 // ============================================================================
 
 export const POST = createContextParamsHandler<IdParams>(
-  withActionDispatch<IdParams>({
+  withActionDispatch(API['/api/v1/mount-points/[id]'].POST, {
     scan: handleScan,
     convert: handleConvert,
     deconvert: handleDeconvert,

@@ -15,6 +15,7 @@ import Database, { Database as DatabaseType } from 'better-sqlite3';
 import { logger } from '@/lib/logger';
 import { MAIN_DATABASE_CONNECTION, prepareConnection } from './prepare-connection';
 import { siblingSpecForHandle } from './sibling-database';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const log = logger.child({ module: 'database:readonly-query-client' });
 
@@ -84,7 +85,7 @@ export function getReadonlyQueryClient(
         } catch (error) {
           log.warn('Read-only query connection preparation failed; continuing without it', {
             path,
-            error: error instanceof Error ? error.message : String(error),
+            error: getErrorMessage(error),
           });
         }
       }
@@ -99,7 +100,7 @@ export function getReadonlyQueryClient(
   } catch (error) {
     log.warn('Could not open read-only query connection', {
       path,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return null;
   }
@@ -116,7 +117,7 @@ export function closeReadonlyQueryClients(): void {
     } catch (error) {
       log.debug('Error closing read-only query connection', {
         path,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }

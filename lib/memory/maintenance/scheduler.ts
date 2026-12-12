@@ -14,6 +14,8 @@ import { getRepositories } from '@/lib/repositories/factory'
 import { logger } from '@/lib/logger'
 import { createIntervalScheduler } from '@/lib/background-jobs/interval-scheduler'
 import { resolveMemorySettings } from '../settings'
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const log = logger.child({ module: 'memory:maintenance:scheduler' })
 
@@ -71,7 +73,7 @@ export async function runStartupTick(nowMs: number = Date.now()): Promise<void> 
     }
   } catch (error) {
     log.warn('Recent-run check failed; running the startup maintenance tick anyway', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
   await runScheduledMemoryMaintenance()
@@ -98,25 +100,25 @@ export async function runScheduledMemoryMaintenance(): Promise<{ charactersScann
     try {
       const character = await repos.characters.findByIdRaw(characterId)
       if (!character || character.archivedAt) continue
-      const list = byUser.get(character.userId) ?? []
+      const list = byUser.get(SINGLE_USER_ID) ?? []
       list.push(characterId)
-      byUser.set(character.userId, list)
+      byUser.set(SINGLE_USER_ID, list)
     } catch (error) {
       log.warn('Failed to read a character for scheduled maintenance', {
         characterId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }
   for (const [userId, characterIds] of byUser) {
     try {
-      const ids = await enqueueMemoryMaintenanceMany(userId, characterIds, { reason: 'scheduled' })
+      const ids = await enqueueMemoryMaintenanceMany(characterIds, { reason: 'scheduled' })
       result.jobsEnqueued += ids.length
     } catch (error) {
       log.warn('Failed to enqueue scheduled maintenance for a user', {
         userId,
         characters: characterIds.length,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }

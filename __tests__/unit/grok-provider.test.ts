@@ -19,7 +19,7 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals'
 
 import OpenAI from 'openai'
 import { GrokProvider } from '@/plugins/dist/qtap-plugin-grok/provider'
-import type { LLMParams } from '@/plugins/dist/qtap-plugin-grok/types'
+import type { LLMParams } from '@quilltap/plugin-sdk'
 
 /** Install a fresh mock client and return its `responses.create` mock. */
 function primeClient(): jest.Mock {

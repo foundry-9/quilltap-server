@@ -24,6 +24,7 @@ import {
   type ReadMemoryToolOutput,
 } from '../read-memory-tool'
 import { editMemoryToolInputSchema, type EditMemoryToolInput, type EditMemoryToolOutput } from '../edit-memory-tool'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const log = logger.child({ module: 'tools:memory-edit' })
 
@@ -53,7 +54,7 @@ async function characterName(id: string | null | undefined): Promise<string | nu
   } catch (error) {
     log.warn('Could not read the subject character of a memory', {
       aboutCharacterId: id,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return null
   }

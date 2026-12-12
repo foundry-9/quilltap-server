@@ -7,14 +7,18 @@
  *
  * Quilltap plugins bundle their own dependencies, so this client only
  * downloads and extracts the single package tarball — no dependency
- * resolution is performed.
+ * resolution is performed. The downloaded bytes are checked against the
+ * registry's integrity value for that version before anything is extracted.
  */
 
+import crypto from 'crypto';
 import path from 'path';
 import fs from 'fs/promises';
 import * as tar from 'tar';
 import { logger } from '@/lib/logger';
 import { safeFetch } from '@/lib/net/safe-fetch';
+import type { PublishedVersion } from './published-versions';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const log = logger.child({ module: 'RegistryClient' });
 
@@ -55,6 +59,8 @@ interface NpmVersionDist {
 interface NpmVersionInfo {
   version: string;
   dist: NpmVersionDist;
+  /** The plugin's contract stamp, as its `package.json` was published (`stampPackageJson`). */
+  quilltap?: unknown;
 }
 
 interface NpmPackageMetadata {
@@ -178,52 +184,209 @@ export async function getLatestVersion(
 }
 
 /**
+ * Fetch a package's packument (full registry metadata).
+ */
+async function fetchPackument(packageName: string, registryUrl: string): Promise<NpmPackageMetadata> {
+  const url = `${registryUrl}/${encodePackageName(packageName)}`;
+  log.debug('Fetching packument', { packageName, url });
+  return fetchRegistryJson<NpmPackageMetadata>(url, VERSION_CHECK_TIMEOUT, isCustomRegistry(registryUrl));
+}
+
+/** The SRI algorithms a download can be checked with, strongest first. */
+const INTEGRITY_ALGORITHMS = ['sha512', 'sha384', 'sha256'] as const;
+
+/**
+ * The check a downloaded tarball must pass: every entry of the strongest
+ * algorithm (sha512, then sha384, then sha256) in `dist.integrity` (SRI,
+ * space-separated entries), of which the bytes must match one; or, when
+ * `integrity` is absent or holds none of those, `dist.shasum` (sha1, hex).
+ * Null when the registry gives no value this can check.
+ */
+function expectedDigests(
+  dist: NpmVersionDist,
+): { algorithm: string; encoding: 'base64' | 'hex'; digests: string[] } | null {
+  const integrity = typeof dist.integrity === 'string' ? dist.integrity.trim() : '';
+  if (integrity) {
+    const entries = new Map<string, string[]>();
+    for (const entry of integrity.split(/\s+/)) {
+      const dash = entry.indexOf('-');
+      if (dash <= 0) continue;
+      const algorithm = entry.slice(0, dash).toLowerCase();
+      // An SRI entry may carry `?options` after the digest.
+      const digest = entry.slice(dash + 1).split('?')[0];
+      if (digest) entries.set(algorithm, [...(entries.get(algorithm) ?? []), digest]);
+    }
+    for (const algorithm of INTEGRITY_ALGORITHMS) {
+      const digests = entries.get(algorithm);
+      if (digests) return { algorithm, encoding: 'base64', digests };
+    }
+    log.debug('Registry integrity value holds no sha512, sha384 or sha256 entry; trying shasum', {
+      algorithms: [...entries.keys()],
+    });
+  }
+  const shasum = typeof dist.shasum === 'string' ? dist.shasum.trim().toLowerCase() : '';
+  if (/^[0-9a-f]{40}$/.test(shasum)) return { algorithm: 'sha1', encoding: 'hex', digests: [shasum] };
+  return null;
+}
+
+/**
+ * Check downloaded bytes against the registry's integrity value for that
+ * version. Returns an error message to refuse the install with, or null when
+ * the bytes match.
+ */
+function checkTarballIntegrity(
+  packageName: string,
+  version: string,
+  dist: NpmVersionDist,
+  bytes: Buffer,
+): string | null {
+  const expected = expectedDigests(dist);
+  if (!expected) {
+    log.warn('Refused a plugin download: the registry gave no integrity value to check it against', {
+      packageName,
+      version,
+      hasIntegrity: !!dist.integrity,
+      hasShasum: !!dist.shasum,
+    });
+    return `The registry gave no integrity value for ${packageName}@${version} that Quilltap can check, so it was not installed.`;
+  }
+  const actual = crypto.createHash(expected.algorithm).update(bytes).digest(expected.encoding);
+  if (!expected.digests.includes(actual)) {
+    log.warn('Refused a plugin download: its bytes do not match the registry integrity value', {
+      packageName,
+      version,
+      algorithm: expected.algorithm,
+      entries: expected.digests.length,
+    });
+    return `The download of ${packageName}@${version} does not match the registry's integrity value (${expected.algorithm}), so it was not installed. Try again later.`;
+  }
+  log.debug('Plugin download matches the registry integrity value', {
+    packageName,
+    version,
+    algorithm: expected.algorithm,
+    bytes: bytes.byteLength,
+  });
+  return null;
+}
+
+/**
+ * Pick the version to install: the explicit one when given, else the
+ * `latest` dist-tag. Returns the version, its tarball URL and its `dist`
+ * (for the integrity check), or an error.
+ */
+function resolveVersion(
+  metadata: NpmPackageMetadata,
+  packageName: string,
+  requested: string | undefined,
+): { version: string; tarballUrl: string; dist: NpmVersionDist } | { error: string } {
+  const version = requested ?? metadata['dist-tags']?.latest;
+  if (!version) {
+    return { error: 'No latest version found in registry' };
+  }
+
+  const versionInfo = metadata.versions?.[version];
+  if (!versionInfo) {
+    return {
+      error: requested
+        ? `Version ${requested} of ${packageName} is not in the registry`
+        : `Version ${version} not found in registry metadata`,
+    };
+  }
+
+  const tarballUrl = versionInfo.dist?.tarball;
+  if (!tarballUrl) {
+    return { error: `No tarball URL found for version ${version}` };
+  }
+
+  log.debug('Resolved package version', { packageName, requested: requested ?? null, version });
+  return { version, tarballUrl, dist: versionInfo.dist };
+}
+
+export interface RegistryInstallOptions {
+  /** The version to install; the `latest` dist-tag when omitted (the installer always names one). */
+  version?: string;
+  /** Base registry URL (defaults to https://registry.npmjs.org) */
+  registryUrl?: string;
+}
+
+/** Every published version of a package with its contract stamp, and its `latest` dist-tag. */
+export interface PublishedVersions {
+  latest?: string;
+  versions: PublishedVersion[];
+}
+
+/**
+ * Read every published version of a package and the `quilltap` contract
+ * stamp of each from the full packument, which carries each version's
+ * `package.json` fields (custom ones included). Nothing is downloaded beyond
+ * the packument.
+ *
+ * @returns The versions and the `latest` tag, or null when the packument cannot be read
+ */
+export async function getPublishedVersions(
+  packageName: string,
+  registryUrl: string = DEFAULT_REGISTRY_URL,
+): Promise<PublishedVersions | null> {
+  try {
+    const metadata = await fetchPackument(packageName, registryUrl);
+    const versions = Object.values(metadata.versions ?? {})
+      .filter((info): info is NpmVersionInfo => !!info && typeof info.version === 'string')
+      .map((info) => ({ version: info.version, quilltap: info.quilltap }));
+    const latest = metadata['dist-tags']?.latest;
+    log.debug('Read published versions', {
+      packageName,
+      latest: latest ?? null,
+      versions: versions.length,
+      stamped: versions.filter((v) => v.quilltap !== undefined).length,
+    });
+    return { latest, versions };
+  } catch (error) {
+    log.warn('Error reading published versions', {
+      packageName,
+      error: getErrorMessage(error),
+    });
+    return null;
+  }
+}
+
+/**
  * Install a package from the npm registry by downloading and extracting
  * its tarball directly — no npm CLI or dependency resolution required.
+ * The download is refused, before anything is extracted, unless it matches
+ * the registry's integrity value for the version (see {@link expectedDigests}).
  *
  * The tarball is extracted to `targetDir/node_modules/{packageName}/`.
  * For scoped packages the scope directory (e.g. `node_modules/@org/`) is
- * created automatically.
+ * created automatically. The installer passes a staging folder here, never
+ * the working install.
  *
  * @param packageName - npm package name (scoped or unscoped)
  * @param targetDir   - Directory in which to create node_modules/
- * @param registryUrl - Base registry URL (defaults to https://registry.npmjs.org)
+ * @param options     - The version to install (else `latest`) and the registry URL
  * @returns Result object with success flag, optional error, and installed version
  */
 export async function installPackageFromRegistry(
   packageName: string,
   targetDir: string,
-  registryUrl: string = DEFAULT_REGISTRY_URL,
+  options: RegistryInstallOptions = {},
 ): Promise<RegistryInstallResult> {
+  const registryUrl = options.registryUrl ?? DEFAULT_REGISTRY_URL;
   try {
-    // 1. Fetch package metadata
-
-    const encoded = encodePackageName(packageName);
-    const url = `${registryUrl}/${encoded}`;
-
-    const metadata = await fetchRegistryJson<NpmPackageMetadata>(
-      url,
-      VERSION_CHECK_TIMEOUT,
-      isCustomRegistry(registryUrl),
-    );
-
-    const latestTag = metadata['dist-tags']?.latest;
-    if (!latestTag) {
-      return { success: false, error: 'No latest version found in registry' };
+    // 1. Fetch package metadata and pick the version
+    const metadata = await fetchPackument(packageName, registryUrl);
+    const resolved = resolveVersion(metadata, packageName, options.version);
+    if ('error' in resolved) {
+      return { success: false, error: resolved.error };
     }
+    const { version, tarballUrl, dist } = resolved;
 
-    const versionInfo = metadata.versions?.[latestTag];
-    if (!versionInfo) {
-      return { success: false, error: `Version ${latestTag} not found in registry metadata` };
-    }
-
-    const tarballUrl = versionInfo.dist?.tarball;
-    if (!tarballUrl) {
-      return { success: false, error: `No tarball URL found for version ${latestTag}` };
-    }
-
-    // 2. Download the tarball
+    // 2. Download the tarball and check it against the registry's integrity
+    //    value before anything touches the disk.
     const tarballBuffer = await downloadBuffer(tarballUrl, DOWNLOAD_TIMEOUT, isCustomRegistry(registryUrl));
+    const integrityError = checkTarballIntegrity(packageName, version, dist, tarballBuffer);
+    if (integrityError) {
+      return { success: false, error: integrityError };
+    }
 
     // 3. Prepare the extraction target
     const extractDir = path.join(targetDir, 'node_modules', packageName);
@@ -252,14 +415,14 @@ export async function installPackageFromRegistry(
 
     log.info('Package installed from registry', {
       packageName,
-      version: latestTag,
+      version,
       targetDir,
       fileCount: entries.length,
     });
 
-    return { success: true, version: latestTag };
+    return { success: true, version };
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = getErrorMessage(error);
 
     if (error instanceof Error) {
       if (error.name === 'AbortError' || message.includes('abort')) {

@@ -27,11 +27,7 @@ describe('Plugin Dynamic Route Loading/Unloading', () => {
       author: 'Test',
       license: 'MIT',
       main: 'index.js',
-      compatibility: {
-        quilltapVersion: '>=1.7.0',
-      },
       capabilities: ['API_ROUTES'],
-      sandboxed: true,
       apiRoutes: [
         {
           path: '/api/dynamic-test/status',
@@ -53,7 +49,7 @@ describe('Plugin Dynamic Route Loading/Unloading', () => {
     manifestPath: '/test/dynamic-plugin/manifest.json',
     enabled: true,
     capabilities: ['API_ROUTES'],
-    source: 'manual',
+    source: 'linked',
   };
 
   // Another mock plugin with API routes
@@ -66,11 +62,7 @@ describe('Plugin Dynamic Route Loading/Unloading', () => {
       author: 'Test',
       license: 'MIT',
       main: 'index.js',
-      compatibility: {
-        quilltapVersion: '>=1.7.0',
-      },
       capabilities: ['API_ROUTES'],
-      sandboxed: true,
       apiRoutes: [
         {
           path: '/api/dynamic-test-2/info',
@@ -85,7 +77,7 @@ describe('Plugin Dynamic Route Loading/Unloading', () => {
     manifestPath: '/test/dynamic-plugin-2/manifest.json',
     enabled: true,
     capabilities: ['API_ROUTES'],
-    source: 'manual',
+    source: 'linked',
   };
 
   beforeEach(async () => {

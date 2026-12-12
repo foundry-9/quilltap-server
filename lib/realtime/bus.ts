@@ -33,6 +33,8 @@ import {
   type RealtimeEvent,
   type RealtimeTopic,
 } from '@/lib/schemas/realtime.types';
+import { isJobChild } from '@/lib/process/runtime';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const log = logger.child({ module: 'realtime-bus' });
 
@@ -43,7 +45,7 @@ const log = logger.child({ module: 'realtime-bus' });
 const COALESCE_WINDOW_MS = 250;
 
 /** Running in the forked job child, where publishing is a no-op. */
-const IS_JOB_CHILD = process.env.QUILLTAP_JOB_CHILD === '1';
+const IS_JOB_CHILD = isJobChild();
 
 interface PendingEvent {
   topic: string;
@@ -94,7 +96,7 @@ function fanOut(event: RealtimeEvent): void {
       s.sockets.delete(ws);
       log.debug('Realtime send failed; dropping socket', {
         topic: event.topic,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
     }
   }

@@ -21,11 +21,11 @@ import { pipeline } from 'stream/promises';
 import { logger } from '@/lib/logger';
 import { redactPluginConfigSecrets } from '@/lib/plugins/config-secrets';
 import { blobToFloat32 } from '@/lib/embedding/float32-conversion';
-import { getUserRepositories } from '@/lib/repositories/user-scoped';
 import { getRepositories } from '@/lib/repositories/factory';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import { getNpmPluginsDir, getThemesDir } from '@/lib/paths';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
+import { dumpInstanceSettingRowsSync } from '@/lib/instance-settings/raw-sync';
 import { runBackupCheckpoint } from '@/lib/database/backends/sqlite/protection';
 import { getRawLLMLogsDatabase } from '@/lib/database/backends/sqlite/llm-logs-client';
 import { runLLMLogsBackupCheckpoint } from '@/lib/database/backends/sqlite/llm-logs-protection';
@@ -41,6 +41,7 @@ import type {
 } from './types';
 import type { ChatEvent } from '@/lib/schemas/types';
 import type { DocMountBlobMetadata } from '@/lib/schemas/mount-index.types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const execFileAsync = promisify(execFile);
 
@@ -82,7 +83,7 @@ function dumpMountIndexTable<T = Record<string, unknown>>(table: string): T[] {
   } catch (error) {
     moduleLogger.debug('Mount-index table missing or unreadable; skipping', {
       table,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return [];
   }
@@ -94,14 +95,11 @@ function dumpMountIndexTable<T = Record<string, unknown>>(table: string): T[] {
  * instance_settings provisioning migration).
  */
 function dumpInstanceSettings(): InstanceSettingRow[] {
-  const db = getRawDatabase();
-  if (!db) return [];
   try {
-    const rows = db.prepare('SELECT "key", "value" FROM "instance_settings"').all() as InstanceSettingRow[];
-    return rows;
+    return dumpInstanceSettingRowsSync() ?? [];
   } catch (error) {
     moduleLogger.debug('instance_settings table missing or unreadable; skipping', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return [];
   }
@@ -136,8 +134,8 @@ function* streamDocMountBlobsWithData(): Generator<{ meta: DocMountBlobMetadata;
 /**
  * Collects all user data from database repositories
  */
-async function collectUserData(userId: string): Promise<{ data: Omit<BackupData, 'manifest'>; warnings: string[] }> {
-  const repos = getUserRepositories(userId);
+async function collectUserData(): Promise<{ data: Omit<BackupData, 'manifest'>; warnings: string[] }> {
+  const repos = getRepositories();
   const globalRepos = getRepositories();
 
   // Collect all entities in parallel
@@ -156,13 +154,11 @@ async function collectUserData(userId: string): Promise<{ data: Omit<BackupData,
     ownedGroups,
     llmLogs,
     pluginConfigs,
-    chatSettingsResult,
-    folders,
   ] = await Promise.all([
     // Raw rows laid under the hydrated ones: a character, project or group
     // whose store cannot be read is still backed up, as its bare row, with
     // its memories (#202).
-    readOwnedCharacters(userId),
+    readOwnedCharacters(),
     repos.chats.findAll(),
     repos.tags.findAll(),
     repos.connections.findAll(),
@@ -170,22 +166,18 @@ async function collectUserData(userId: string): Promise<{ data: Omit<BackupData,
     repos.embeddingProfiles.findAll(),
     repos.files.findAll(),
     // Get user-created templates (excludes built-in templates)
-    globalRepos.promptTemplates.findByUserId(userId),
-    globalRepos.roleplayTemplates.findByUserId(userId),
+    globalRepos.promptTemplates.findUserCreated(),
+    globalRepos.roleplayTemplates.findUserCreated(),
     // Get provider models
     globalRepos.providerModels.findAll(),
     // Get projects
-    readOwnedProjects(userId),
+    readOwnedProjects(),
     // Groups (hydrated from each group's official document store, like projects)
-    readOwnedGroups(userId),
+    readOwnedGroups(),
     // Every LLM log, a page at a time — not the newest 10,000 (#202)
-    readAllLlmLogs(userId),
+    readAllLlmLogs(),
     // Get plugin configurations
-    globalRepos.pluginConfigs.findByUserId(userId),
-    // Get chat settings (returns single object or null)
-    globalRepos.chatSettings.findByUserId(userId),
-    // Get folders
-    globalRepos.folders.findByUserId(userId),
+    globalRepos.pluginConfigs.findAll(),
   ]);
   const characters = ownedCharacters.rows;
   const projects = ownedProjects.rows;
@@ -346,6 +338,9 @@ async function collectUserData(userId: string): Promise<{ data: Omit<BackupData,
   // group_character_members is the group↔character membership.
   const groupDocMountLinks = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').GroupDocMountLink>('group_doc_mount_links');
   const groupCharacterMembers = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').GroupCharacterMember>('group_character_members');
+  // Retired files.id → link (refactor 4.17 Phase 4). Permanent, so it travels
+  // with the store's links; restore puts it back as it was.
+  const docMountLinkAliases = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').DocMountLinkAlias>('doc_mount_link_aliases');
   // Chunk embeddings are BLOBs in SQLite; the raw rows come back with Buffer
   // values for the embedding column. Normalise into number[] so JSON can hold
   // them without base64 plumbing.
@@ -381,10 +376,11 @@ async function collectUserData(userId: string): Promise<{ data: Omit<BackupData,
     docMountBlobs.push(meta);
   }
 
-  // Snapshot instance_settings so mount-point routing keys (Lantern
-  // backgrounds, Quilltap Uploads, General) survive restore. Without these
-  // the restored instance would re-provision new mount points and break
-  // every reference held by chats/projects.
+  // Snapshot instance_settings: the instance-wide preferences (folded from
+  // the chat_settings row in 4.17, so no chat-settings.json is written), the
+  // settings, and the mount-point routing keys (Lantern backgrounds, Quilltap
+  // Uploads, General) without which the restored instance would re-provision
+  // new mount points and break every reference held by chats/projects.
   const instanceSettings = dumpInstanceSettings();
 
   // Strip encrypted API key data from connection profiles for security
@@ -406,9 +402,6 @@ async function collectUserData(userId: string): Promise<{ data: Omit<BackupData,
     };
   });
 
-  // Wrap chatSettings in an array for backup (it's a single record per user)
-  const chatSettings = chatSettingsResult ? [chatSettingsResult] : [];
-
   const data = {
     characters,
     chats,
@@ -425,8 +418,6 @@ async function collectUserData(userId: string): Promise<{ data: Omit<BackupData,
     groups,
     llmLogs,
     pluginConfigs: sanitizedPluginConfigs,
-    chatSettings,
-    folders,
     wardrobeItems,
     characterPluginData,
     conversationAnnotations,
@@ -446,6 +437,7 @@ async function collectUserData(userId: string): Promise<{ data: Omit<BackupData,
     projectDocMountLinks,
     groupDocMountLinks,
     groupCharacterMembers,
+    docMountLinkAliases,
     textReplacementRules,
     wardrobeWear,
     wardrobeHistory,
@@ -471,7 +463,7 @@ function countNpmPlugins(): number {
     return entries.filter(entry => entry.isDirectory()).length;
   } catch (error) {
     moduleLogger.warn('Failed to count npm plugins', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return 0;
   }
@@ -491,7 +483,7 @@ function countUserInstalledThemes(): number {
     return entries.filter(entry => entry.isDirectory() && entry.name !== '.cache').length;
   } catch (error) {
     moduleLogger.warn('Failed to count user-installed themes', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return 0;
   }
@@ -509,7 +501,7 @@ function createManifest(
 
   return {
     version: '1.0',
-    backupFormat: 4,
+    backupFormat: 5,
     createdAt: new Date().toISOString(),
     userId,
     appVersion: APP_VERSION,
@@ -532,8 +524,6 @@ function createManifest(
       groups: data.groups?.length || 0,
       llmLogs: data.llmLogs.length,
       pluginConfigs: data.pluginConfigs?.length || 0,
-      chatSettings: data.chatSettings?.length || 0,
-      folders: data.folders?.length || 0,
       wardrobeItems: data.wardrobeItems?.length || 0,
       npmPlugins: countNpmPlugins(),
       characterPluginData: data.characterPluginData?.length || 0,
@@ -555,6 +545,7 @@ function createManifest(
       projectDocMountLinks: data.projectDocMountLinks?.length || 0,
       groupDocMountLinks: data.groupDocMountLinks?.length || 0,
       groupCharacterMembers: data.groupCharacterMembers?.length || 0,
+      docMountLinkAliases: data.docMountLinkAliases?.length || 0,
       textReplacementRules: data.textReplacementRules?.length || 0,
       wardrobeWear: data.wardrobeWear?.length || 0,
       wardrobeHistory: data.wardrobeHistory?.length || 0,
@@ -671,7 +662,7 @@ export async function createBackup(
   }
 
   // Collect all user data
-  const { data: collected, warnings: readWarnings } = await collectUserData(userId);
+  const { data: collected, warnings: readWarnings } = await collectUserData();
   const data = options?.compact ? compactBackupData(collected) : collected;
   const manifest = createManifest(userId, data, { ...options, warnings: readWarnings });
   for (const warning of readWarnings) moduleLogger.warn('Backup carries a row without its store', { userId, warning });
@@ -714,8 +705,8 @@ export async function createBackup(
     await writeJsonArrayFile(path.join(stagingDir, 'data', 'groups.json'), data.groups || []);
     await writeJsonArrayFile(path.join(stagingDir, 'data', 'llm-logs.json'), data.llmLogs);
     await writeJsonArrayFile(path.join(stagingDir, 'data', 'plugin-configs.json'), data.pluginConfigs || []);
-    await writeJsonArrayFile(path.join(stagingDir, 'data', 'chat-settings.json'), data.chatSettings || []);
-    await writeJsonArrayFile(path.join(stagingDir, 'data', 'folders.json'), data.folders || []);
+    // folders.json is no longer written: the legacy folders table was dropped
+    // in 4.17. Restore ignores the file in older backups.
     await writeJsonArrayFile(path.join(stagingDir, 'data', 'wardrobe-items.json'), data.wardrobeItems || []);
     // outfit-presets.json is no longer written; pre-rework presets are folded into composite
     // wardrobe items at restore time for back-compat with older backups.
@@ -751,6 +742,9 @@ export async function createBackup(
     await writeJsonArrayFile(path.join(stagingDir, 'data', 'project-doc-mount-links.json'), data.projectDocMountLinks || []);
     await writeJsonArrayFile(path.join(stagingDir, 'data', 'group-doc-mount-links.json'), data.groupDocMountLinks || []);
     await writeJsonArrayFile(path.join(stagingDir, 'data', 'group-character-members.json'), data.groupCharacterMembers || []);
+    // Link aliases (4.17). Optional on the way back in, so an older restorer
+    // simply does not see it.
+    await writeJsonArrayFile(path.join(stagingDir, 'data', 'doc-mount-link-aliases.json'), data.docMountLinkAliases || []);
     await writeJsonArrayFile(path.join(stagingDir, 'data', 'text-replacement-rules.json'), data.textReplacementRules || []);
     // Wear ledger (4.11). Optional on the way back in, so an older restorer
     // simply does not see it.
@@ -782,7 +776,7 @@ export async function createBackup(
           moduleLogger.warn('Failed to download file for backup, skipping', {
             fileId: file.id,
             storageKey: file.storageKey,
-            error: error instanceof Error ? error.message : String(error),
+            error: getErrorMessage(error),
           });
           // Continue with backup even if some files fail
         }
@@ -807,7 +801,7 @@ export async function createBackup(
           moduleLogger.warn('Failed to stage doc-mount blob bytes, skipping', {
             blobId: meta.id,
             sizeBytes: meta.sizeBytes,
-            error: error instanceof Error ? error.message : String(error),
+            error: getErrorMessage(error),
           });
         }
       }
@@ -832,7 +826,7 @@ export async function createBackup(
         }
       } catch (error) {
         moduleLogger.warn('Failed to add npm plugins to backup', {
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
         // Continue with backup even if npm plugins fail
       }
@@ -858,7 +852,7 @@ export async function createBackup(
         }
       } catch (error) {
         moduleLogger.warn('Failed to add theme bundles to backup', {
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
         // Continue with backup even if themes fail
       }

@@ -24,16 +24,12 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { showErrorToast } from '@/lib/toast'
+import type { AutonomousRoomListResponse, AutonomousRoomRow } from '@/lib/api/contract/responses/system'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export type AutonomousRoomActionVerb = 'start' | 'pause' | 'stop' | 'resume'
 
-type RunState = 'idle' | 'running' | 'paused' | 'stopped' | 'budgetExhausted' | 'error'
-
-/** The slice of a cached room row the optimistic patch touches. */
-interface CachedRoom {
-  id: string
-  runState: RunState | null
-}
+type RunState = NonNullable<AutonomousRoomRow['runState']>
 
 export function useAutonomousRoomAction(errorLabel: string) {
   const queryClient = useQueryClient()
@@ -48,9 +44,9 @@ export function useAutonomousRoomAction(errorLabel: string) {
     },
     onMutate: async ({ chatId, verb }) => {
       await queryClient.cancelQueries({ queryKey: queryKeys.system.autonomousRooms })
-      const previous = queryClient.getQueryData<{ rooms: CachedRoom[] }>(queryKeys.system.autonomousRooms)
+      const previous = queryClient.getQueryData<AutonomousRoomListResponse>(queryKeys.system.autonomousRooms)
       const optimisticState: RunState = verb === 'pause' ? 'paused' : verb === 'stop' ? 'stopped' : 'running'
-      queryClient.setQueryData<{ rooms: CachedRoom[] }>(queryKeys.system.autonomousRooms, (cur) => ({
+      queryClient.setQueryData<AutonomousRoomListResponse>(queryKeys.system.autonomousRooms, (cur) => ({
         rooms: (cur?.rooms ?? []).map((r) => (r.id === chatId ? { ...r, runState: optimisticState } : r)),
       }))
       return { previous }
@@ -60,7 +56,7 @@ export function useAutonomousRoomAction(errorLabel: string) {
         queryClient.setQueryData(queryKeys.system.autonomousRooms, context.previous)
       }
       console.error(errorLabel, err)
-      showErrorToast(err instanceof Error ? err.message : errorLabel)
+      showErrorToast(getErrorMessage(err, errorLabel))
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.system.autonomousRooms })

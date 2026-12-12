@@ -6,7 +6,7 @@
  * Which fields are covered and how they are written is `planCharacterRewrite`
  * / `applyCharacterRewrite`, shared with a character's own Rename / Replace.
  * An archived character is a tombstone and is never rewritten; a character
- * whose vault cannot be read is not in the list at all (`findByUserId` drops
+ * whose vault cannot be read is not in the list at all (`findAll` drops
  * it), so nothing is written over files that could not be read.
  *
  * @module search-replace/global/characters
@@ -30,8 +30,8 @@ const log = logger.child({ module: 'search-replace:global:characters' });
 
 const IDS = ['characters'] as const;
 
-async function liveCharacters(userId: string): Promise<Character[]> {
-  const characters = await getRepositories().characters.findByUserId(userId);
+async function liveCharacters(): Promise<Character[]> {
+  const characters = await getRepositories().characters.findAll();
   return characters.filter((character) => !character.archivedAt);
 }
 
@@ -40,7 +40,7 @@ export const charactersHandler: ReplaceTargetHandler<'characters'> = {
 
   async scan(run: ReplaceRun): Promise<TargetPreview[]> {
     const tally = new PreviewTally('characters');
-    for (const character of await liveCharacters(run.userId)) {
+    for (const character of await liveCharacters()) {
       const plan = planCharacterRewrite(character, [run.matcher]);
       if (characterRewriteIsEmpty(plan)) continue;
       const owner = `Character: ${character.name}`;
@@ -62,7 +62,7 @@ export const charactersHandler: ReplaceTargetHandler<'characters'> = {
   async apply(run: ReplaceRun, _wanted, report: ProgressReporter): Promise<TargetOutcome[]> {
     const tally = new OutcomeTally('characters');
     const repos = getRepositories();
-    const characters = await liveCharacters(run.userId);
+    const characters = await liveCharacters();
 
     for (let i = 0; i < characters.length; i++) {
       if (run.stopRequested()) break;

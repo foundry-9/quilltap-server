@@ -11,7 +11,7 @@
  * interpreter, etc.) — none of Quilltap's tools are reachable.
  */
 
-import type { LLMMessage } from '@quilltap/plugin-types';
+import type { LLMMessage } from '@quilltap/plugin-sdk';
 import { formatBytes } from '@/lib/utils/format-bytes';
 
 export interface CourierAttachmentDescriptor {

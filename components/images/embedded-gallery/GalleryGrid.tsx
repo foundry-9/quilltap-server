@@ -6,11 +6,10 @@ import type { GalleryImage as GalleryImageType, GalleryImageCaption } from './ty
 interface GalleryGridProps {
   images: GalleryImageType[]
   thumbnailSize: number
-  currentAvatarId?: string
+  currentAvatarId?: string | null
   missingImages: Set<string>
   settingAvatar: string | null
   deletingImage: string | null
-  confirmDelete: string | null
   onImageClick: (index: number) => void
   onImageError: (imageId: string) => void
   /** Omit for a read-only grid: tiles then offer no set-as-avatar button. */
@@ -41,7 +40,6 @@ export function GalleryGrid({
   missingImages,
   settingAvatar,
   deletingImage,
-  confirmDelete,
   onImageClick,
   onImageError,
   onSetAvatar,
@@ -73,7 +71,6 @@ export function GalleryGrid({
             isAvatar={isAvatar}
             isUpdating={isUpdating}
             isDeletingImage={deletingImage === image.id}
-            isConfirmingDelete={confirmDelete === image.id}
             isMissingImage={missingImages.has(image.id)}
             thumbnailSize={thumbnailSize}
             onImageClick={() => onImageClick(index)}

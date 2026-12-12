@@ -20,6 +20,7 @@ import { HelpChatMessageList } from './HelpChatMessageList'
 import { HelpEntityPicker, hasParamSegments } from './HelpEntityPicker'
 import { useHelpChatStreaming } from './hooks/useHelpChatStreaming'
 import { HelpGuideTab } from './HelpGuideTab'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 type HelpTab = 'guide' | 'ask'
 
@@ -65,6 +66,9 @@ export function HelpChatDialog() {
     selectedCharacterIds,
     toggleCharacter,
     currentPageUrl,
+    helpTopicRequest,
+    getAskDraft,
+    setAskDraft,
   } = useHelpChat()
 
   // Keep-alive-safe: a help link to a tab-equivalent route (Settings, a
@@ -85,10 +89,22 @@ export function HelpChatDialog() {
   /** URL template pending entity selection, e.g. "/aurora/:id?section=prompts" */
   const [pendingParamUrl, setPendingParamUrl] = useState<string | null>(null)
 
+  // A help button asked for a page (openHelpTopic): show the Guide, where
+  // HelpGuideTab opens it. Adjusted during render, not in an effect; a new
+  // nonce is a new request, so the same page asked for twice works.
+  const [seenTopicNonce, setSeenTopicNonce] = useState<number | null>(null)
+  if (helpTopicRequest && helpTopicRequest.nonce !== seenTopicNonce) {
+    setSeenTopicNonce(helpTopicRequest.nonce)
+    setActiveTab('guide')
+  }
+
   // Persist tab selection to sessionStorage
+  useEffect(() => {
+    try { sessionStorage.setItem('quilltap:help-tab', activeTab) } catch { /* ignore */ }
+  }, [activeTab])
+
   const handleTabChange = useCallback((tab: HelpTab) => {
     setActiveTab(tab)
-    try { sessionStorage.setItem('quilltap:help-tab', tab) } catch { /* ignore */ }
   }, [])
 
   const handleNavigate = useCallback((url: string) => {
@@ -223,7 +239,7 @@ export function HelpChatDialog() {
         let serverMessage: string | null = null
         try {
           const info = await res.json()
-          if (info && typeof info.error === 'string' && info.error) serverMessage = info.error
+          serverMessage = errorSentence(info) ?? null
         } catch {
           // No parseable body; the fallback wording is used.
         }
@@ -336,6 +352,8 @@ export function HelpChatDialog() {
           <button
             type="button"
             role="tab"
+            id="help-tab-guide"
+            aria-controls="help-panel-guide"
             aria-selected={activeTab === 'guide'}
             className={`qt-tab ${activeTab === 'guide' ? 'qt-tab-active' : ''}`}
             onClick={() => handleTabChange('guide')}
@@ -345,6 +363,8 @@ export function HelpChatDialog() {
           <button
             type="button"
             role="tab"
+            id="help-tab-ask"
+            aria-controls="help-panel-ask"
             aria-selected={activeTab === 'ask'}
             className={`qt-tab ${activeTab === 'ask' ? 'qt-tab-active' : ''}`}
             onClick={() => handleTabChange('ask')}
@@ -355,131 +375,147 @@ export function HelpChatDialog() {
         <div className="qt-tab-divider" />
       </div>
 
-      {/* Tab content */}
-      <div className="flex-1 min-h-0" role="tabpanel">
-        {activeTab === 'guide' ? (
-          <HelpGuideTab />
-        ) : (
-          /* Ask tab: existing chat interface */
-          <>
-            {!currentChatId ? (
-              /* Launcher view */
-              <div className="flex flex-col h-full">
-                {/* Character selection */}
-                <div className="p-3 border-b qt-border-default">
-                  <div className="qt-help-section-label">Help Characters</div>
-                  <div className="flex flex-wrap gap-2">
-                    {eligibleCharacters.filter(c => c.hasToolCapableProfile).map(char => {
-                      const isSelected = selectedCharacterIds.includes(char.id)
-                      return (
-                        <button
-                          key={char.id}
-                          type="button"
-                          onClick={() => toggleCharacter(char.id)}
-                          className="qt-help-char-pill"
-                          data-selected={isSelected}
-                          title={char.name}
-                        >
-                          <div className="w-5 h-5 rounded-full qt-bg-muted overflow-hidden flex-shrink-0">
-                            {char.avatarUrl ? (
-                              <img src={char.avatarUrl} alt="" className="w-full h-full object-cover" />
-                            ) : (
-                              <span className="flex items-center justify-center w-full h-full text-[10px]">
-                                {char.name[0]}
-                              </span>
-                            )}
-                          </div>
-                          {char.name}
-                        </button>
-                      )
-                    })}
-                    {eligibleCharacters.filter(c => c.hasToolCapableProfile).length === 0 && (
-                      <div className="text-xs qt-text-secondary">
-                        No eligible help characters. Enable help tools on a character with a tool-capable connection profile.
+      {/* Tab content. Both panels stay mounted while the dialog is open, so
+          switching tabs (or a help button sending the dialog to the Guide)
+          never throws away a question typed in the Ask composer or the page
+          being read in the Guide. */}
+      <div
+        className="flex-1 min-h-0"
+        role="tabpanel"
+        id="help-panel-guide"
+        aria-labelledby="help-tab-guide"
+        hidden={activeTab !== 'guide'}
+      >
+        <HelpGuideTab />
+      </div>
+      <div
+        className="flex-1 min-h-0"
+        role="tabpanel"
+        id="help-panel-ask"
+        aria-labelledby="help-tab-ask"
+        hidden={activeTab !== 'ask'}
+      >
+        {/* Ask tab: existing chat interface */}
+        {!currentChatId ? (
+          /* Launcher view */
+          <div className="flex flex-col h-full">
+            {/* Character selection */}
+            <div className="p-3 border-b qt-border-default">
+              <div className="qt-help-section-label">Help Characters</div>
+              <div className="flex flex-wrap gap-2">
+                {eligibleCharacters.filter(c => c.hasToolCapableProfile).map(char => {
+                  const isSelected = selectedCharacterIds.includes(char.id)
+                  return (
+                    <button
+                      key={char.id}
+                      type="button"
+                      onClick={() => toggleCharacter(char.id)}
+                      className="qt-help-char-pill"
+                      data-selected={isSelected}
+                      title={char.name}
+                    >
+                      <div className="w-5 h-5 rounded-full qt-bg-muted overflow-hidden flex-shrink-0">
+                        {char.avatarUrl ? (
+                          <img src={char.avatarUrl} alt="" className="w-full h-full object-cover" />
+                        ) : (
+                          <span className="flex items-center justify-center w-full h-full qt-text-xs">
+                            {char.name[0]}
+                          </span>
+                        )}
                       </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Past chats */}
-                <div className="flex-1 overflow-y-auto">
-                  {pastChats.length > 0 && (
-                    <div className="p-3">
-                      <div className="qt-help-section-label">Recent Help Chats</div>
-                      <div className="flex flex-col gap-1">
-                        {pastChats.map(chat => (
-                          <div
-                            key={chat.id}
-                            className="qt-help-past-chat group"
-                          >
-                            <button
-                              type="button"
-                              onClick={() => handleSelectPastChat(chat.id)}
-                              className="flex-1 text-left truncate text-sm"
-                            >
-                              {chat.title || 'Untitled'}
-                            </button>
-                            <span className="text-xs qt-text-secondary">
-                              {chat.messageCount}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={(e) => { e.stopPropagation(); handleDeleteChat(chat.id) }}
-                              className="opacity-0 group-hover:opacity-100 p-0.5 rounded hover:qt-bg-destructive/20 qt-text-secondary hover:qt-text-destructive transition-all"
-                              title="Delete"
-                            >
-                              <Icon name="close" className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* Question input */}
-                <HelpChatComposer
-                  onSend={handleSend}
-                  disabled={eligibleCharacters.filter(c => c.hasToolCapableProfile).length === 0}
-                  placeholder="What would you like help with?"
-                  seed={askSeed}
-                />
-                {createError && (
-                  <div className="qt-help-error" role="alert">
-                    {createError}
+                      {char.name}
+                    </button>
+                  )
+                })}
+                {eligibleCharacters.filter(c => c.hasToolCapableProfile).length === 0 && (
+                  <div className="text-xs qt-text-secondary">
+                    No eligible help characters. Enable help tools on a character with a tool-capable connection profile.
                   </div>
                 )}
               </div>
-            ) : (
-              /* Chat view */
-              <div className="flex flex-col h-full">
-                {streamError && (
-                  <div className="qt-help-error">
-                    {streamError}
+            </div>
+
+            {/* Past chats */}
+            <div className="flex-1 overflow-y-auto">
+              {pastChats.length > 0 && (
+                <div className="p-3">
+                  <div className="qt-help-section-label">Recent Help Chats</div>
+                  <div className="flex flex-col gap-1">
+                    {pastChats.map(chat => (
+                      <div
+                        key={chat.id}
+                        className="qt-help-past-chat group"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleSelectPastChat(chat.id)}
+                          className="flex-1 text-left truncate text-sm"
+                        >
+                          {chat.title || 'Untitled'}
+                        </button>
+                        <span className="text-xs qt-text-secondary">
+                          {chat.messageCount}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); handleDeleteChat(chat.id) }}
+                          className="opacity-0 group-hover:opacity-100 p-0.5 rounded hover:qt-bg-destructive/20 qt-text-secondary hover:qt-text-destructive transition-all"
+                          title="Delete"
+                        >
+                          <Icon name="close" className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
                   </div>
-                )}
+                </div>
+              )}
+            </div>
 
-                <HelpChatMessageList
-                  messages={messages}
-                  characterMap={characterMap}
-                  participantToCharacter={participantToCharacter}
-                  streamingContent={streamingContent}
-                  streamingParticipantId={streamingParticipantId}
-                  isStreaming={isStreaming}
-                  isExecutingTools={isExecutingTools}
-                  navigationLinks={streamingNavigationLinks}
-                  suggestedLinks={suggestedLinks}
-                  onNavigate={handleNavigate}
-                />
-
-                <HelpChatComposer
-                  onSend={handleSend}
-                  disabled={isStreaming || loadingMessages}
-                  inputRef={composerInputRef}
-                />
+            {/* Question input */}
+            <HelpChatComposer
+              onSend={handleSend}
+              disabled={eligibleCharacters.filter(c => c.hasToolCapableProfile).length === 0}
+              placeholder="What would you like help with?"
+              seed={askSeed}
+              initialText={getAskDraft()}
+              onTextChange={setAskDraft}
+            />
+            {createError && (
+              <div className="qt-help-error" role="alert">
+                {createError}
               </div>
             )}
-          </>
+          </div>
+        ) : (
+          /* Chat view */
+          <div className="flex flex-col h-full">
+            {streamError && (
+              <div className="qt-help-error">
+                {streamError}
+              </div>
+            )}
+
+            <HelpChatMessageList
+              messages={messages}
+              characterMap={characterMap}
+              participantToCharacter={participantToCharacter}
+              streamingContent={streamingContent}
+              streamingParticipantId={streamingParticipantId}
+              isStreaming={isStreaming}
+              isExecutingTools={isExecutingTools}
+              navigationLinks={streamingNavigationLinks}
+              suggestedLinks={suggestedLinks}
+              onNavigate={handleNavigate}
+            />
+
+            <HelpChatComposer
+              onSend={handleSend}
+              disabled={isStreaming || loadingMessages}
+              inputRef={composerInputRef}
+              initialText={getAskDraft()}
+              onTextChange={setAskDraft}
+            />
+          </div>
         )}
       </div>
     </FloatingDialog>

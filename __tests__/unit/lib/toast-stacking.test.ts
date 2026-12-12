@@ -7,24 +7,21 @@
  * declares, and below the full-screen startup gates at z-[9999].
  */
 
-import { readdirSync, readFileSync, statSync } from 'fs'
-import path from 'path'
+import { readSourceFiles } from '../../helpers/source-tree'
 import { showErrorToast } from '@/lib/toast'
 
 const STARTUP_GATE_Z = 9999
-const ROOT = path.resolve(__dirname, '../../..')
 
-function collectZIndices(dir: string, found: number[] = []): number[] {
-  for (const entry of readdirSync(dir)) {
-    if (entry === 'node_modules' || entry === '__tests__') continue
-    const full = path.join(dir, entry)
-    if (statSync(full).isDirectory()) {
-      collectZIndices(full, found)
-    } else if (/\.(tsx?|css)$/.test(entry) && !/\.(test|stories)\./.test(entry)) {
-      const text = readFileSync(full, 'utf8')
-      for (const m of text.matchAll(/\bz-\[(\d+)\]/g)) found.push(Number(m[1]))
-      for (const m of text.matchAll(/z-index:\s*(\d+)/g)) found.push(Number(m[1]))
-    }
+function collectZIndices(roots: string[]): number[] {
+  const found: number[] = []
+  const files = readSourceFiles({
+    roots,
+    extensions: ['.ts', '.tsx', '.css'],
+    exclude: [/\.stories\./],
+  })
+  for (const { text } of files) {
+    for (const m of text.matchAll(/\bz-\[(\d+)\]/g)) found.push(Number(m[1]))
+    for (const m of text.matchAll(/z-index:\s*(\d+)/g)) found.push(Number(m[1]))
   }
   return found
 }
@@ -37,10 +34,7 @@ describe('toast stacking order', () => {
     expect(container).not.toBeNull()
     const toastZ = Number(container!.style.zIndex)
 
-    const dialogLayers = [
-      ...collectZIndices(path.join(ROOT, 'components')),
-      ...collectZIndices(path.join(ROOT, 'app')),
-    ].filter((z) => z < STARTUP_GATE_Z)
+    const dialogLayers = collectZIndices(['components', 'app']).filter((z) => z < STARTUP_GATE_Z)
 
     expect(dialogLayers.length).toBeGreaterThan(0)
     expect(toastZ).toBeGreaterThan(Math.max(...dialogLayers))

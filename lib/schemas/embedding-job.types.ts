@@ -35,7 +35,6 @@ export type EmbeddableEntityType = z.infer<typeof EmbeddableEntityTypeEnum>;
 export const TfidfVocabularySchema = z.object({
   id: UUIDSchema,
   profileId: UUIDSchema,
-  userId: UUIDSchema,
   /** JSON-encoded vocabulary as [[term, index], ...] */
   vocabulary: z.string(),
   /** JSON-encoded IDF weights as number[] */
@@ -77,7 +76,6 @@ export type TfidfVocabularyInput = Omit<TfidfVocabulary, 'id' | 'createdAt' | 'u
  */
 export const EmbeddingStatusSchema = z.object({
   id: UUIDSchema,
-  userId: UUIDSchema,
   /** Type of entity being embedded (MEMORY, FILE, etc.) */
   entityType: EmbeddableEntityTypeEnum,
   /** ID of the entity being embedded */

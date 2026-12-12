@@ -21,6 +21,7 @@ import { logger } from '@/lib/logger';
 import type { Memory } from '@/lib/schemas/types';
 import { planMemoryRewrite, type MemoryRewrite } from './memory-plan';
 import type { TextMatcher } from './text-matcher';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const log = logger.child({ module: 'search-replace:memory-rewrite' });
 
@@ -99,7 +100,7 @@ export async function rewriteMemories(
         log.warn('Memory left unchanged', { memoryId: memory.id, reason: outcome.reason });
       }
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = getErrorMessage(error);
       event = { kind: 'error', memory, message };
       log.error('Could not replace text in a memory', { memoryId: memory.id, error: message });
     }

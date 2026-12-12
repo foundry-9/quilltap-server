@@ -49,11 +49,11 @@ jest.mock('@/lib/services/brahma-console/inline-profile', () => ({
 }))
 jest.mock('@/lib/services/brahma-console/turn-budget', () => ({ resolveBrahmaMaxAgentTurns: jest.fn() }))
 jest.mock('@/lib/brahma-console/brahma-sql-prompt', () => ({ BRAHMA_SQL_PROMPT: 'SQL PROMPT' }))
-jest.mock('@/lib/services/dangerous-content/chat-override', () => ({ shouldUseUncensoredRoute: jest.fn(() => false) }))
+jest.mock('@/lib/concierge/chat-override', () => ({ shouldUseUncensoredRoute: jest.fn(() => false) }))
 jest.mock('@/lib/services/dangerous-content/provider-routing.service', () => ({
   resolveProviderForDangerousContent: jest.fn(),
 }))
-jest.mock('@/lib/services/dangerous-content/resolver.service', () => ({
+jest.mock('@/lib/concierge/resolver', () => ({
   resolveConciergeSettings: jest.fn(() => ({ routeDirect: true, source: 'chat' })),
 }))
 jest.mock('@/lib/tools/handlers/doc-edit/shared', () => ({
@@ -85,7 +85,7 @@ import {
   resolveInlineBrahmaConnectionProfile,
 } from '@/lib/services/brahma-console/inline-profile'
 import { resolveBrahmaMaxAgentTurns } from '@/lib/services/brahma-console/turn-budget'
-import { shouldUseUncensoredRoute } from '@/lib/services/dangerous-content/chat-override'
+import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override'
 import { resolveProviderForDangerousContent } from '@/lib/services/dangerous-content/provider-routing.service'
 import { actingCharacterIsOpaqueToVaults, collectPeerCharacterIdsForReads } from '@/lib/tools/handlers/doc-edit/shared'
 
@@ -135,7 +135,6 @@ function primeRepos(over: { chat?: unknown } = {}) {
       findById: jest.fn(async () => (over.chat === undefined ? CHAT : over.chat)),
       getMessages: jest.fn(async () => messages),
     },
-    chatSettings: { findByUserId: jest.fn(async () => ({ id: 'cs-1' })) },
     characters: {
       findByIdRaw: jest.fn(async (id: string) => ({ id, name: id === 'char-riya' ? 'Riya' : 'Marcus', systemTransparency: true })),
     },
@@ -449,7 +448,7 @@ describe('what the researcher is given', () => {
 describe('the model', () => {
   it('is Brahma\'s inline profile for the chat', async () => {
     const result = await consult()
-    expect(mockInlineProfile).toHaveBeenCalledWith(expect.anything(), 'user-1', 'chat-1')
+    expect(mockInlineProfile).toHaveBeenCalledWith(expect.anything(), 'chat-1')
     expect(mockLoop.mock.calls[0][0]).toMatchObject({ connectionProfile: PROFILE, apiKey: 'sk-test' })
     expect(result).toEqual({
       ok: true,

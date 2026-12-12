@@ -57,17 +57,17 @@ beforeEach(() => {
 
 describe('maybeEnqueueColdChunkReembed', () => {
   it('enqueues one re-embed job per cold chunk with content, via the default profile', async () => {
-    const enqueued = await maybeEnqueueColdChunkReembed(USER_ID, CHAT_ID);
+    const enqueued = await maybeEnqueueColdChunkReembed(CHAT_ID);
 
     expect(enqueued).toBe(2);
     expect(mockEnqueue).toHaveBeenCalledTimes(2);
-    expect(mockEnqueue).toHaveBeenCalledWith(USER_ID, {
+    expect(mockEnqueue).toHaveBeenCalledWith({
       entityType: 'CONVERSATION_CHUNK',
       entityId: 'chunk-1',
       chatId: CHAT_ID,
       profileId: 'profile-default',
     }, { lane: 'backfill' });
-    expect(mockEnqueue).toHaveBeenCalledWith(USER_ID, {
+    expect(mockEnqueue).toHaveBeenCalledWith({
       entityType: 'CONVERSATION_CHUNK',
       entityId: 'chunk-2',
       chatId: CHAT_ID,
@@ -79,8 +79,8 @@ describe('maybeEnqueueColdChunkReembed', () => {
   });
 
   it('debounces: a double-open only scans and enqueues once', async () => {
-    const first = await maybeEnqueueColdChunkReembed(USER_ID, CHAT_ID);
-    const second = await maybeEnqueueColdChunkReembed(USER_ID, CHAT_ID);
+    const first = await maybeEnqueueColdChunkReembed(CHAT_ID);
+    const second = await maybeEnqueueColdChunkReembed(CHAT_ID);
 
     expect(first).toBe(2);
     expect(second).toBe(0);
@@ -93,7 +93,7 @@ describe('maybeEnqueueColdChunkReembed', () => {
       new Map([[CHAT_ID, { total: 4, embedded: 4 }]]),
     );
 
-    const enqueued = await maybeEnqueueColdChunkReembed(USER_ID, CHAT_ID);
+    const enqueued = await maybeEnqueueColdChunkReembed(CHAT_ID);
     expect(enqueued).toBe(0);
     expect(conversationChunks.findByChatId).not.toHaveBeenCalled();
     expect(mockEnqueue).not.toHaveBeenCalled();
@@ -102,7 +102,7 @@ describe('maybeEnqueueColdChunkReembed', () => {
   it('is a no-op on a chat with no chunks at all', async () => {
     conversationChunks.countByChatIds.mockResolvedValue(new Map());
 
-    const enqueued = await maybeEnqueueColdChunkReembed(USER_ID, CHAT_ID);
+    const enqueued = await maybeEnqueueColdChunkReembed(CHAT_ID);
     expect(enqueued).toBe(0);
     expect(mockEnqueue).not.toHaveBeenCalled();
   });
@@ -110,7 +110,7 @@ describe('maybeEnqueueColdChunkReembed', () => {
   it('skips quietly when no embedding profile is configured', async () => {
     embeddingProfiles.findAll.mockResolvedValue([]);
 
-    const enqueued = await maybeEnqueueColdChunkReembed(USER_ID, CHAT_ID);
+    const enqueued = await maybeEnqueueColdChunkReembed(CHAT_ID);
     expect(enqueued).toBe(0);
     expect(mockEnqueue).not.toHaveBeenCalled();
   });
@@ -118,7 +118,7 @@ describe('maybeEnqueueColdChunkReembed', () => {
   it('does not count queue-level duplicates as newly enqueued', async () => {
     mockEnqueue.mockResolvedValue({ jobId: 'job-existing', isNew: false });
 
-    const enqueued = await maybeEnqueueColdChunkReembed(USER_ID, CHAT_ID);
+    const enqueued = await maybeEnqueueColdChunkReembed(CHAT_ID);
     expect(enqueued).toBe(0);
     expect(mockEnqueue).toHaveBeenCalledTimes(2);
   });

@@ -70,7 +70,7 @@ describe('triggerAvatarGenerationIfEnabled', () => {
       callerContext: 'wardrobe-update-outfit-handler',
     })
 
-    expect(mockEnqueueCharacterAvatarGeneration).toHaveBeenCalledWith('user-1', {
+    expect(mockEnqueueCharacterAvatarGeneration).toHaveBeenCalledWith({
       chatId: 'chat-1',
       characterId: 'char-1',
       imageProfileId: 'profile-chat',
@@ -95,7 +95,7 @@ describe('triggerAvatarGenerationIfEnabled', () => {
       callerContext: 'wardrobe-update-outfit-handler',
     })
 
-    expect(mockEnqueueCharacterAvatarGeneration).toHaveBeenCalledWith('user-1', {
+    expect(mockEnqueueCharacterAvatarGeneration).toHaveBeenCalledWith({
       chatId: 'chat-1',
       characterId: 'char-1',
       imageProfileId: 'profile-default',

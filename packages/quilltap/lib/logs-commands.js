@@ -2,25 +2,25 @@
 
 const path = require('path');
 const fs = require('fs');
-const { resolveDataDirAndPassphrase, printDefaultInstanceHint } = require('./db-helpers');
+const { printDefaultInstanceHint } = require('./db-helpers');
+const { out } = require('./cli/output');
+const { CliUsageError } = require('./cli/errors');
+const { parseTimeArg } = require('./cli/time');
 
-// ANSI color codes
-const RESET = '\x1b[0m';
-const DIM = '\x1b[2m';
-const RED = '\x1b[31m';
-const YELLOW = '\x1b[33m';
-const BLUE = '\x1b[34m';
-const GRAY = '\x1b[90m';
+const { palette, colourEnabled } = require('./cli/colour');
+
+// Escapes for stdout; each is empty when stdout may not carry colour.
+const C = palette(process.stdout);
 
 const VALID_STREAMS = new Set(['combined', 'error', 'stdout', 'stderr', 'startup']);
 
 function isTty() {
-  return Boolean(process.stdout.isTTY);
+  return colourEnabled(process.stdout);
 }
 
 function colorize(text, color) {
   if (!isTty()) return text;
-  return `${color}${text}${RESET}`;
+  return `${color}${text}${C.reset}`;
 }
 
 /**
@@ -44,31 +44,31 @@ function colorizeLogLine(line) {
   if (!isTty()) return line;
 
   const level = extractLogLevel(line);
-  let color = RESET;
+  let color = C.reset;
 
   switch (level) {
     case 'error':
-      color = RED;
+      color = C.red;
       break;
     case 'warn':
-      color = YELLOW;
+      color = C.yellow;
       break;
     case 'info':
-      color = BLUE;
+      color = C.blue;
       break;
     case 'debug':
-      color = GRAY;
+      color = C.gray;
       break;
     default:
       // For unparseable or unknown levels, try substring matching
-      if (line.includes('"level":"error"')) color = RED;
-      else if (line.includes('"level":"warn"')) color = YELLOW;
-      else if (line.includes('"level":"info"')) color = BLUE;
-      else if (line.includes('"level":"debug"')) color = GRAY;
+      if (line.includes('"level":"error"')) color = C.red;
+      else if (line.includes('"level":"warn"')) color = C.yellow;
+      else if (line.includes('"level":"info"')) color = C.blue;
+      else if (line.includes('"level":"debug"')) color = C.gray;
       break;
   }
 
-  return `${color}${line}${RESET}`;
+  return `${color}${line}${C.reset}`;
 }
 
 const DEFAULT_TAIL = 100;
@@ -83,68 +83,93 @@ function parseTail(value) {
 }
 
 /**
- * Parse command-line arguments for the logs command.
+ * The options logs reads, from what the parser read (`input.flags`).
  */
-function parseFlags(args) {
-  const flags = {
-    dataDir: '',
-    instance: '',
-    passphrase: '',
-    stream: 'combined',
-    tail: DEFAULT_TAIL,
-    follow: false,
-    grep: '',
-    help: false,
+function options(input) {
+  const f = input.flags;
+  const opts = {
+    stream: f.stream !== undefined ? f.stream : 'combined',
+    tail: f.tail !== undefined ? parseTail(f.tail) : DEFAULT_TAIL,
+    follow: Boolean(f.follow),
+    grep: f.grep !== undefined ? f.grep : '',
   };
-
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i];
-
-    if (arg === '-h' || arg === '--help') {
-      flags.help = true;
-    } else if (arg === '-d' || arg === '--data-dir') {
-      flags.dataDir = args[++i];
-    } else if (arg === '-i' || arg === '--instance') {
-      flags.instance = args[++i];
-    } else if (arg === '--passphrase') {
-      flags.passphrase = args[++i];
-    } else if (arg === '-f' || arg === '--follow') {
-      flags.follow = true;
-    } else if (arg === '--stream') {
-      flags.stream = args[++i];
-    } else if (arg === '--tail') {
-      flags.tail = parseTail(args[++i]);
-    } else if (arg === '--grep') {
-      flags.grep = args[++i];
-    }
-  }
-
-  return flags;
+  // The entry filters, only when given (their times as ISO strings).
+  if (f.level !== undefined) opts.level = String(f.level);
+  if (f.since !== undefined) opts.since = parseTimeArg(String(f.since), { flag: '--since' });
+  if (f.until !== undefined) opts.until = parseTimeArg(String(f.until), { flag: '--until' });
+  return opts;
 }
 
+/** The logger's levels, most severe first (LogLevel, lib/logger.ts). */
+const LEVELS = ['error', 'warn', 'info', 'debug', 'trace'];
+
 /**
- * Print help text for the logs command.
+ * The --level/--since/--until test for one line, or null when none was
+ * given. A line passes when it is a JSON log object whose `level` is the one
+ * asked for or more severe, and whose `timestamp` falls in the window. A line
+ * that is not such an object cannot be placed, so it does not pass.
  */
-function printLogsHelp() {
-  console.log(`
-Quilltap Logs Tool
+function linePredicate({ level, since, until }) {
+  if (!level && !since && !until) return null;
+  const rank = level ? LEVELS.indexOf(level) : null;
+  const from = since ? Date.parse(since) : null;
+  const to = until ? Date.parse(until) : null;
+  return (line) => {
+    let obj;
+    try {
+      obj = JSON.parse(line);
+    } catch {
+      return false;
+    }
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return false;
+    if (rank !== null) {
+      const r = LEVELS.indexOf(String(obj.level || '').toLowerCase());
+      if (r === -1 || r > rank) return false;
+    }
+    if (from !== null || to !== null) {
+      const at = Date.parse(obj.timestamp);
+      if (Number.isNaN(at)) return false;
+      if (from !== null && at < from) return false;
+      if (to !== null && at > to) return false;
+    }
+    return true;
+  };
+}
 
-Usage: quilltap logs [options]
+/** The stems the logger rolls (`<stem>.log` → `<stem>.0.log` … `<stem>.9.log`). */
+const ROLLED_STEMS = new Set(['combined', 'error']);
 
-Print or follow an instance's log files.
-
-Options:
-  -d, --data-dir <path>        Override data directory
-  -i, --instance <name>        Use a registered instance (see 'quilltap instances')
-  --passphrase <pass>          Decrypt .dbkey if peppered
-  --stream <name>              Which log to read (default: combined)
-                               Values: combined, error, stdout, stderr, startup
-                               Comma-separated for multiple streams
-  --tail N                     Last N lines (default: 100; 0 = full file)
-  -f, --follow                 Keep streaming as new lines arrive (like tail -F)
-  --grep <pattern>             Filter lines by regex pattern
-  -h, --help                   Show this help
-`);
+/**
+ * The files of one stream, oldest first: the rolled `<stem>.N.log` files by
+ * modification time, then the active file. Only the rolled streams have more
+ * than one; a file whose last write is before `since` holds nothing newer and
+ * is skipped.
+ */
+function streamFiles(logsDir, stream, since) {
+  const active = path.join(logsDir, streamToFilename(stream));
+  if (!ROLLED_STEMS.has(stream)) return [active];
+  const rolled = new RegExp(`^${stream}\\.\\d+\\.log$`);
+  let names = [];
+  try {
+    names = fs.readdirSync(logsDir).filter((n) => rolled.test(n));
+  } catch {
+    names = [];
+  }
+  const from = since ? Date.parse(since) : null;
+  const files = [];
+  for (const name of names) {
+    const file = path.join(logsDir, name);
+    let mtime;
+    try {
+      mtime = fs.statSync(file).mtimeMs;
+    } catch {
+      continue;
+    }
+    if (from !== null && mtime < from) continue;
+    files.push({ file, mtime });
+  }
+  files.sort((a, b) => a.mtime - b.mtime);
+  return [...files.map((f) => f.file), active];
 }
 
 /**
@@ -176,54 +201,97 @@ function streamToFilename(stream) {
 }
 
 /**
- * Read the tail N lines from a file synchronously.
- * If N is 0, return the entire file.
+ * Every non-empty line of a file, or [] when it does not exist.
  */
-function readTail(filePath, n) {
+function readLines(filePath) {
   if (!fs.existsSync(filePath)) {
     return [];
   }
-
   const content = fs.readFileSync(filePath, 'utf-8');
-  const lines = content.split('\n').filter(line => line.length > 0);
+  return content.split('\n').filter(line => line.length > 0);
+}
 
+/**
+ * The last N lines; all of them when N is 0.
+ */
+function takeTail(lines, n) {
   if (n === 0) {
     return lines;
   }
-
   return lines.slice(Math.max(0, lines.length - n));
 }
 
 /**
- * Filter lines by a grep pattern (JS regex).
+ * The --grep pattern as a RegExp, or null when there is none. An invalid
+ * pattern is a usage error (BAD_VALUE, exit 2).
  */
-function filterLines(lines, pattern) {
-  if (!pattern) return lines;
-
+function compilePattern(pattern) {
+  if (!pattern) return null;
   try {
-    const re = new RegExp(pattern);
-    return lines.filter(line => re.test(line));
+    return new RegExp(pattern);
   } catch (e) {
-    console.error(`Invalid grep pattern: ${e.message}`);
-    process.exit(1);
+    throw new CliUsageError('BAD_VALUE', `Invalid grep pattern: ${e.message}`);
   }
 }
 
 /**
- * Print lines to stdout, optionally with a stream prefix.
+ * Filter lines by a grep pattern (a RegExp from compilePattern, or null).
+ */
+function filterLines(lines, re, keep = null) {
+  let kept = re ? lines.filter(line => re.test(line)) : lines;
+  if (keep) kept = kept.filter(keep);
+  return kept;
+}
+
+/**
+ * One line as JSON data: the parsed log object when the line is a JSON
+ * object, else `{ raw: line }`. With more than one stream, the item also
+ * names its stream (the text prefix `[stream]`).
+ */
+function lineItem(line, stream = null) {
+  let item = null;
+  try {
+    const parsed = JSON.parse(line);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) item = parsed;
+  } catch {
+    item = null;
+  }
+  if (!item) item = { raw: line };
+  return stream ? { ...item, stream } : item;
+}
+
+/**
+ * Print lines to stdout, optionally with a stream prefix. Under --json
+ * nothing is printed. Returns the lines as data items.
  */
 function printLines(lines, prefix = null) {
+  const o = out();
   for (const line of lines) {
+    if (o.json) continue;
     const output = prefix ? `[${prefix}] ${line}` : line;
-    console.log(colorizeLogLine(output));
+    o.line(colorizeLogLine(output));
   }
+  return lines.map((line) => lineItem(line, prefix));
+}
+
+/**
+ * Follow mode's output: text lines as in printLines, or under --json one
+ * NDJSON item per line (no envelope).
+ */
+function emitFollowLines(lines, prefix = null) {
+  const o = out();
+  if (!o.json) {
+    printLines(lines, prefix);
+    return;
+  }
+  for (const line of lines) o.streamItem(lineItem(line, prefix));
 }
 
 /**
  * Follow a log file (or multiple files) as new lines arrive.
  * Handles file rotation: re-opens on inode change or size reduction.
  */
-async function followLogs(logsDir, streams, grepPattern) {
+async function followLogs(logsDir, streams, grepRe, keep = null) {
   const filePaths = {};
   const fileState = {};
   let lastOutputTime = Date.now();
@@ -232,8 +300,7 @@ async function followLogs(logsDir, streams, grepPattern) {
   for (const stream of streams) {
     const filename = streamToFilename(stream);
     if (!filename) {
-      console.error(`Invalid stream: ${stream}`);
-      process.exit(1);
+      throw new CliUsageError('BAD_VALUE', `Invalid stream: ${stream}`);
     }
 
     const filePath = path.join(logsDir, filename);
@@ -290,10 +357,10 @@ async function followLogs(logsDir, streams, grepPattern) {
               const newContent = buffer.toString('utf-8');
               const newLines = newContent.split('\n').filter(line => line.length > 0);
 
-              let linesToPrint = filterLines(newLines, grepPattern);
+              let linesToPrint = filterLines(newLines, grepRe, keep);
               const streamPrefix = streams.length > 1 ? stream : null;
 
-              printLines(linesToPrint, streamPrefix);
+              emitFollowLines(linesToPrint, streamPrefix);
 
               state.position = stat.size;
               lastOutputTime = Date.now();
@@ -317,79 +384,80 @@ async function followLogs(logsDir, streams, grepPattern) {
 
 /**
  * Main entry point for the logs command.
+ *
+ * `data` (without -f): the printed lines, each the parsed log object when the
+ * line is JSON, else `{ raw: line }` (plus `stream` when several streams were
+ * read). With -f and --json, one NDJSON item per line and no envelope.
  */
-async function logsCommand(args) {
-  const flags = parseFlags(args);
+async function logs(input, ctx) {
+  const flags = options(input);
+  const o = out();
 
-  if (flags.help) {
-    printLogsHelp();
-    return;
+  const resolved = ctx.instance();
+  const { dataDir } = resolved;
+
+  // The helper decides whether the hint applies (platform default, other
+  // instances registered); it needs the resolved instance to decide (#533).
+  printDefaultInstanceHint(resolved);
+
+  const logsDir = getLogsDir(dataDir);
+
+  // Parse stream argument (comma-separated)
+  const streamList = flags.stream
+    .split(',')
+    .map(s => s.trim())
+    .filter(s => s.length > 0);
+
+  // Validate streams
+  for (const stream of streamList) {
+    if (!VALID_STREAMS.has(stream)) {
+      throw new CliUsageError('BAD_VALUE', `Invalid stream: ${stream}. Valid values: ${Array.from(VALID_STREAMS).join(', ')}`);
+    }
   }
 
-  try {
-    const { dataDir, instanceName, usedPlatformDefault } = resolveDataDirAndPassphrase({
-      dataDir: flags.dataDir,
-      instance: flags.instance,
-      passphrase: flags.passphrase,
-    });
-
-    if (usedPlatformDefault) {
-      printDefaultInstanceHint();
-    }
-
-    const logsDir = getLogsDir(dataDir);
-
-    // Parse stream argument (comma-separated)
-    const streamList = flags.stream
-      .split(',')
-      .map(s => s.trim())
-      .filter(s => s.length > 0);
-
-    // Validate streams
-    for (const stream of streamList) {
-      if (!VALID_STREAMS.has(stream)) {
-        console.error(`Invalid stream: ${stream}. Valid values: ${Array.from(VALID_STREAMS).join(', ')}`);
-        process.exit(1);
-      }
-    }
-
-    if (streamList.length === 0) {
-      console.error('No streams specified.');
-      process.exit(1);
-    }
-
-    // Follow mode
-    if (flags.follow) {
-      await followLogs(logsDir, streamList, flags.grep);
-      return;
-    }
-
-    // Print mode (tail)
-    const allLines = [];
-
-    for (const stream of streamList) {
-      const filename = streamToFilename(stream);
-      const filePath = path.join(logsDir, filename);
-
-      const lines = readTail(filePath, flags.tail);
-      const filtered = filterLines(lines, flags.grep);
-
-      const streamPrefix = streamList.length > 1 ? stream : null;
-      printLines(filtered, streamPrefix);
-
-      allLines.push(...filtered);
-    }
-
-    if (allLines.length === 0 && flags.tail > 0) {
-      console.error('No matching log entries.');
-    }
-  } catch (e) {
-    console.error(`Error: ${e.message}`);
-    process.exit(1);
+  if (streamList.length === 0) {
+    throw new CliUsageError('BAD_VALUE', 'No streams specified.');
   }
+
+  const grepRe = compilePattern(flags.grep);
+  const keep = linePredicate(flags);
+
+  // Follow mode
+  if (flags.follow) {
+    await followLogs(logsDir, streamList, grepRe, keep);
+    return null;
+  }
+
+  // Print mode (tail)
+  const items = [];
+
+  for (const stream of streamList) {
+    // With --level, --since or --until, the rolled files are read too
+    // (oldest first, so the tail is the newest); otherwise the active file.
+    const files = keep ? streamFiles(logsDir, stream, flags.since) : [path.join(logsDir, streamToFilename(stream))];
+    const lines = [];
+    for (const file of files) {
+      for (const line of readLines(file)) lines.push(line);
+    }
+
+    // Filter first, then tail: --grep searches the whole file, and --tail
+    // keeps the last N matches (#496).
+    const filtered = takeTail(filterLines(lines, grepRe, keep), flags.tail);
+
+    const streamPrefix = streamList.length > 1 ? stream : null;
+    for (const item of printLines(filtered, streamPrefix)) items.push(item);
+  }
+
+  if (items.length === 0 && flags.tail > 0 && !o.json) {
+    o.note('No matching log entries.');
+  }
+  return items;
 }
 
 module.exports = {
-  logsCommand,
-  parseFlags,
+  handlers: { logs },
+  options,
+  linePredicate,
+  streamFiles,
+  LEVELS,
 };

@@ -40,6 +40,7 @@ import {
   formatEquippedSlotLines,
   type WardrobeToolContext,
 } from './wardrobe-handler-shared';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 /** Every wardrobe tool runs in the same context (see `WardrobeToolContext`). */
 export type WardrobeCreateToolContext = WardrobeToolContext;
@@ -229,7 +230,7 @@ export async function executeWardrobeCreateTool(
       throw new WardrobeCreateError('A wardrobe item must cover at least one slot', 'VALIDATION_ERROR');
     }
 
-    const location = await resolveWardrobeLocation('character', targetCharacterId, repos, context.userId);
+    const location = await resolveWardrobeLocation('character', targetCharacterId, repos);
     if (!location) {
       throw new WardrobeCreateError('That character has no wardrobe to hang this in', 'NOT_FOUND');
     }
@@ -359,14 +360,14 @@ export async function executeWardrobeCreateTool(
       userId: context.userId,
       chatId: context.chatId,
       characterId: context.characterId,
-    }, error instanceof Error ? error : undefined);
+    }, toError(error));
 
     return {
       success: false,
       item_id: '',
       title: '',
       equipped: false,
-      error: error instanceof Error ? error.message : 'Unknown error during wardrobe item creation',
+      error: getErrorMessage(error, 'Unknown error during wardrobe item creation'),
     };
   }
 }

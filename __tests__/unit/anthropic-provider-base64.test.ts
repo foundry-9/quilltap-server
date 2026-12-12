@@ -14,7 +14,7 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals'
 
 import Anthropic from '@anthropic-ai/sdk'
 import { AnthropicProvider } from '@/plugins/dist/qtap-plugin-anthropic/provider'
-import type { LLMParams } from '@/plugins/dist/qtap-plugin-anthropic/types'
+import type { LLMParams } from '@quilltap/plugin-sdk'
 
 function textParams(data: string): LLMParams {
   return {

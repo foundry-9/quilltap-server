@@ -18,6 +18,7 @@
  * @module services/chat-message/route-trail
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { extractFinishReason } from '@/lib/llm/extract-finish-reason'
 import { classifyRefusal, type RefusalEvidence } from '@/lib/services/dangerous-content/refusal'
@@ -36,7 +37,7 @@ function truncateDetail(detail: string | undefined): string | undefined {
   if (detail === undefined) return undefined
   const trimmed = detail.trim()
   if (trimmed.length === 0) return undefined
-  return trimmed.length > DETAIL_MAX ? `${trimmed.slice(0, DETAIL_MAX - 1)}…` : trimmed
+  return truncateText(trimmed, DETAIL_MAX)
 }
 
 /** How a chain candidate came to be offered, in the trail's vocabulary. */

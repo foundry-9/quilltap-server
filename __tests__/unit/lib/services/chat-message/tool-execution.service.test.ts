@@ -422,7 +422,6 @@ describe('tool-execution.service', () => {
       await saveToolMessages(
         repos,
         chatId,
-        'user-uuid',
         [buildToolMessage(toolName)],
         noImages,
         callerCharacterId,
@@ -533,7 +532,6 @@ describe('tool-execution.service', () => {
       await saveToolMessages(
         repos,
         chatId,
-        'user-uuid',
         [{ ...buildToolMessage('rng'), anchorOffset: 42 }],
         noImages,
         callerCharacterId,
@@ -556,7 +554,6 @@ describe('tool-execution.service', () => {
       await saveToolMessages(
         repos,
         chatId,
-        'user-uuid',
         [{ ...buildToolMessage('generate_image'), metadata: { provider: 'GROK', model: 'grok-2-image', routeTrail } }],
         noImages,
         callerCharacterId,
@@ -572,7 +569,6 @@ describe('tool-execution.service', () => {
       await saveToolMessages(
         repos,
         chatId,
-        'user-uuid',
         [{ ...buildToolMessage('generate_image'), metadata: { provider: 'GROK', model: 'x' } }],
         noImages,
         callerCharacterId,
@@ -587,7 +583,6 @@ describe('tool-execution.service', () => {
       await saveToolMessages(
         repos,
         chatId,
-        'user-uuid',
         [buildToolMessage('rng')],
         noImages,
         callerCharacterId,

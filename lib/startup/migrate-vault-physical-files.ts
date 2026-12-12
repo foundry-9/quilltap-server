@@ -35,6 +35,7 @@ import { ensureCharacterPhysicalFiles } from '@/lib/characters/vault/scaffold';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { deleteDatabaseDocument } from '@/lib/mount-index/database-store';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('Startup:VaultPhysicalFileMigration');
 
@@ -113,7 +114,7 @@ export async function migrateVaultPhysicalFiles(): Promise<VaultPhysicalMigratio
       logger.error('Failed to migrate vault physical files', {
         characterId: character.id,
         mountPointId,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
         stack: err instanceof Error ? err.stack : undefined,
       });
     }
@@ -134,7 +135,7 @@ export async function migrateVaultPhysicalFiles(): Promise<VaultPhysicalMigratio
   } catch (err) {
     result.errors++;
     logger.error('Failed to sweep stale chat_documents filePaths', {
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
       stack: err instanceof Error ? err.stack : undefined,
     });
   }

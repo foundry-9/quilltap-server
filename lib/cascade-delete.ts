@@ -11,9 +11,10 @@ import { cancelHeldAvatarRefreshes } from '@/lib/background-jobs/queue-service'
 import { fileStorageManager } from '@/lib/file-storage/manager'
 import { retireMemories } from '@/lib/memory/retire'
 import { memoryIndex } from '@/lib/memory/index-store'
-import { resolveCharacterAvatar } from '@/lib/photos/resolve-character-avatar'
+import { findFileRowForId, findFileRowsForIds, resolveStoredFile } from '@/lib/files/stored-file-ref'
 import { removeFromCharacterGallery } from '@/lib/photos/character-gallery-service'
 import type { ChatMetadata, FileEntry } from '@/lib/schemas/types'
+import { toError } from '@/lib/error-utils'
 
 /**
  * Delete a file's bytes from storage and metadata from repository.
@@ -39,7 +40,7 @@ export async function deleteFileCompletely(fileId: string): Promise<boolean> {
       await fileStorageManager.deleteFile(entry)
 
     } catch (error) {
-      logger.error('Failed to delete file from storage', { fileId, storageKey: entry.storageKey }, error instanceof Error ? error : undefined)
+      logger.error('Failed to delete file from storage', { fileId, storageKey: entry.storageKey }, toError(error))
     }
   } else {
     logger.warn('File has no storage key, cannot delete bytes', { fileId })
@@ -58,14 +59,20 @@ export interface ExclusiveChatInfo {
 
 /**
  * One entry in the cascade-delete preview for "images exclusively used by this
- * character". Post-Phase-3 a character's avatar lives in their vault as a
- * `doc_mount_file_links` row, but legacy `files` rows can still appear in the
- * brief window between SillyTavern import and the next migration sweep, so we
- * carry both shapes through.
+ * character": the link a character reference resolves to (`resolveStoredFile`),
+ * and the `files` row that records it when one does. A row is deleted through
+ * {@link deleteFileCompletely}, which takes the link it owns; a link no row
+ * records (an album picture set as the portrait) leaves the vault through
+ * `removeFromCharacterGallery`.
  */
-export type ExclusiveCharacterImage =
-  | { kind: 'legacy-file'; id: string; file: FileEntry }
-  | { kind: 'vault-link'; id: string; linkId: string; characterId: string };
+export interface ExclusiveCharacterImage {
+  /** The id the character's reference holds. */
+  id: string
+  /** The link it resolved to. */
+  linkId: string
+  characterId: string
+  file: FileEntry | null
+}
 
 export interface CascadeDeletePreview {
   characterId: string
@@ -144,48 +151,43 @@ export async function findExclusiveImagesForCharacter(
   }
 
   for (const id of candidateIds) {
-    if (seenIds.has(id)) continue
-
-    const resolved = await resolveCharacterAvatar(id, repos)
+    const resolved = await resolveStoredFile(id, repos)
     if (!resolved) continue
+    if (seenIds.has(resolved.linkId)) continue
 
-    if (resolved.kind === 'vault-link') {
-      // Vault links live in the character's private vault, so they're
-      // exclusive by construction. Deleting the link reclaims the underlying
-      // content row if no other vault hard-linked the same bytes.
-      seenIds.add(id)
-      exclusiveImages.push({
-        kind: 'vault-link',
-        id,
-        linkId: id,
-        characterId,
-      })
+    // The row behind the reference: by its id, the link it records, or (most
+    // rows written before 4.17) the link its alias names.
+    const file = await findFileRowForId(id, repos)
+    if (!file) {
+      // A link no row describes lives in the character's private vault (an
+      // album picture), so it is exclusive by construction. Deleting the link
+      // reclaims the content only if no other link holds the same bytes.
+      seenIds.add(resolved.linkId)
+      exclusiveImages.push({ id, linkId: resolved.linkId, characterId, file: null })
       continue
     }
 
-    // Legacy files-table avatar: keep the historic exclusivity check.
-    const image = resolved.kind === 'legacy-file'
-      ? await repos.files.findById(id)
-      : null
-    if (!image) continue
-
-    const isExclusive = image.linkedTo.length === 0 ||
-      (image.linkedTo.length === 1 && image.linkedTo[0] === characterId)
+    // A picture with a `files` row: the historic exclusivity check, against
+    // both ids a reference to it may hold.
+    const isExclusive = file.linkedTo.length === 0 ||
+      (file.linkedTo.length === 1 && file.linkedTo[0] === characterId)
     if (!isExclusive) continue
 
-    const [charsUsingAsDefault, charsUsingInOverrides] = await Promise.all([
-      repos.characters.findByDefaultImageId(image.id),
-      repos.characters.findByAvatarOverrideImageId(image.id),
-    ])
-    const usedElsewhere =
-      charsUsingAsDefault.some(c => c.id !== characterId) ||
-      charsUsingInOverrides.some(c => c.id !== characterId)
+    const refIds = Array.from(new Set([file.id, resolved.linkId]))
+    const users = await Promise.all(refIds.flatMap(refId => [
+      repos.characters.findByDefaultImageId(refId),
+      repos.characters.findByAvatarOverrideImageId(refId),
+    ]))
+    const usedElsewhere = users.some(list => list.some(c => c.id !== characterId))
     if (usedElsewhere) continue
 
-    seenIds.add(id)
-    exclusiveImages.push({ kind: 'legacy-file', id: image.id, file: image })
+    seenIds.add(resolved.linkId)
+    exclusiveImages.push({ id, linkId: resolved.linkId, characterId, file })
   }
 
+  logger.debug('[CascadeDelete] Exclusive character images found', {
+    context: { characterId, candidates: candidateIds.size, exclusive: exclusiveImages.length },
+  })
   return exclusiveImages
 }
 
@@ -223,8 +225,21 @@ export async function findExclusiveImagesForChats(
     return []
   }
 
-  // Fetch all images in batch
-  const images = await repos.files.findByIds(Array.from(imageIdsInChats))
+  // Fetch all images in batch. An attachment holds a link id (or, written
+  // before 4.17, the row's own id); either finds the row, and so does the
+  // link of a row that records none, through its alias (#599).
+  const rowsByAttachmentId = await findFileRowsForIds(Array.from(imageIdsInChats), repos)
+  const images: FileEntry[] = []
+  const attachmentIdsByRow = new Map<string, string[]>()
+  for (const [attachmentId, row] of rowsByAttachmentId) {
+    const seen = attachmentIdsByRow.get(row.id)
+    if (seen) {
+      seen.push(attachmentId)
+    } else {
+      attachmentIdsByRow.set(row.id, [attachmentId])
+      images.push(row)
+    }
+  }
 
   for (const image of images) {
     // Check if image is linked to other entities (not being deleted)
@@ -233,15 +248,19 @@ export async function findExclusiveImagesForChats(
       continue
     }
 
-    // Use targeted queries to check if used as character default or override
-    const [charsUsingAsDefault, charsUsingInOverrides] = await Promise.all([
-      repos.characters.findByDefaultImageId(image.id),
-      repos.characters.findByAvatarOverrideImageId(image.id),
-    ])
+    // Use targeted queries to check if used as character default or override,
+    // under either id a reference to it may hold.
+    const refIds = Array.from(new Set([
+      image.id,
+      ...(image.mountLinkId ? [image.mountLinkId] : []),
+      ...(attachmentIdsByRow.get(image.id) ?? []),
+    ]))
+    const users = await Promise.all(refIds.flatMap(refId => [
+      repos.characters.findByDefaultImageId(refId),
+      repos.characters.findByAvatarOverrideImageId(refId),
+    ]))
 
-    const usedByCharacter =
-      charsUsingAsDefault.length > 0 ||
-      charsUsingInOverrides.length > 0
+    const usedByCharacter = users.some(list => list.length > 0)
 
     if (!usedByCharacter) {
       exclusiveImages.push(image)
@@ -331,7 +350,7 @@ export async function executeCascadeDelete(
           await deleteFileCompletely(image.id)
           deletedImages++
         } catch (err) {
-          logger.error(`Failed to delete chat image ${image.id}`, { context: { imageId: image.id } }, err instanceof Error ? err : undefined)
+          logger.error(`Failed to delete chat image ${image.id}`, { context: { imageId: image.id } }, toError(err))
         }
       }
     }
@@ -343,7 +362,7 @@ export async function executeCascadeDelete(
         await cancelHeldAvatarRefreshes(chat.id)
         deletedChats++
       } catch (err) {
-        logger.error(`Failed to delete chat ${chat.id}`, { context: { chatId: chat.id } }, err instanceof Error ? err : undefined)
+        logger.error(`Failed to delete chat ${chat.id}`, { context: { chatId: chat.id } }, toError(err))
       }
     }
   }
@@ -352,7 +371,10 @@ export async function executeCascadeDelete(
   if (options.deleteExclusiveImages) {
     for (const image of preview.exclusiveCharacterImages) {
       try {
-        if (image.kind === 'vault-link') {
+        if (image.file) {
+          await deleteFileCompletely(image.file.id)
+          deletedImages++
+        } else if (image.linkId) {
           const result = await removeFromCharacterGallery({
             characterId: image.characterId,
             linkId: image.linkId,
@@ -361,12 +383,9 @@ export async function executeCascadeDelete(
           if (result.deleted) {
             deletedImages++
           }
-        } else {
-          await deleteFileCompletely(image.id)
-          deletedImages++
         }
       } catch (err) {
-        logger.error(`Failed to delete character image ${image.id}`, { context: { imageId: image.id } }, err instanceof Error ? err : undefined)
+        logger.error(`Failed to delete character image ${image.id}`, { context: { imageId: image.id } }, toError(err))
       }
     }
   }
@@ -381,7 +400,7 @@ export async function executeCascadeDelete(
       const memoryIds = memories.map(m => m.id)
       deletedMemories = (await retireMemories(memoryIds, { reason: 'character-delete' })).retired
     } catch (err) {
-      logger.error(`Failed to delete memories for character ${characterId}`, { context: { characterId } }, err instanceof Error ? err : undefined)
+      logger.error(`Failed to delete memories for character ${characterId}`, { context: { characterId } }, toError(err))
     }
   }
 
@@ -395,7 +414,7 @@ export async function executeCascadeDelete(
       logger.info(`Deleted ${deletedPluginData} plugin data entries for character ${characterId}`, { context: { characterId, deletedPluginData } })
     }
   } catch (err) {
-    logger.error(`Failed to delete plugin data for character ${characterId}`, { context: { characterId } }, err instanceof Error ? err : undefined)
+    logger.error(`Failed to delete plugin data for character ${characterId}`, { context: { characterId } }, toError(err))
   }
 
   // Fold the character's wear-ledger rows into each item's unattributed row:
@@ -406,7 +425,7 @@ export async function executeCascadeDelete(
     await repos.wardrobeWear.foldWearerIntoUnattributed(characterId)
     logger.debug('[CascadeDelete] Folded wear-ledger rows into unattributed', { context: { characterId } })
   } catch (err) {
-    logger.error(`Failed to fold wear-ledger rows for character ${characterId}`, { context: { characterId } }, err instanceof Error ? err : undefined)
+    logger.error(`Failed to fold wear-ledger rows for character ${characterId}`, { context: { characterId } }, toError(err))
   }
 
   // Drop the character's avatar timelines: a departed character's history has no reader.
@@ -414,7 +433,7 @@ export async function executeCascadeDelete(
     await repos.avatarTimeline.deleteByCharacter(characterId)
     logger.debug('[CascadeDelete] Dropped avatar timeline', { context: { characterId } })
   } catch (err) {
-    logger.error(`Failed to drop avatar timeline for character ${characterId}`, { context: { characterId } }, err instanceof Error ? err : undefined)
+    logger.error(`Failed to drop avatar timeline for character ${characterId}`, { context: { characterId } }, toError(err))
   }
 
   // Drop the character's disguise ledger rows: the wearer is gone, and so are their wearings.
@@ -422,7 +441,7 @@ export async function executeCascadeDelete(
     await repos.disguiseTimeline.deleteByCharacter(characterId)
     logger.debug('[CascadeDelete] Dropped disguise ledger rows', { context: { characterId } })
   } catch (err) {
-    logger.error(`Failed to drop disguise ledger rows for character ${characterId}`, { context: { characterId } }, err instanceof Error ? err : undefined)
+    logger.error(`Failed to drop disguise ledger rows for character ${characterId}`, { context: { characterId } }, toError(err))
   }
 
   // Drop the character's outfit timelines: a departed character's history has no reader.
@@ -430,7 +449,7 @@ export async function executeCascadeDelete(
     await repos.wardrobeHistory.deleteByCharacter(characterId)
     logger.debug('[CascadeDelete] Dropped outfit history', { context: { characterId } })
   } catch (err) {
-    logger.error(`Failed to drop outfit history for character ${characterId}`, { context: { characterId } }, err instanceof Error ? err : undefined)
+    logger.error(`Failed to drop outfit history for character ${characterId}`, { context: { characterId } }, toError(err))
   }
 
   // Finally delete the character

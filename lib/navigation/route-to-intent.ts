@@ -132,6 +132,7 @@ export function parseHrefToIntent(href: string): TabIntent | null {
           persona: sp.get('persona') ?? undefined,
           q: sp.get('q') ?? undefined,
           provider: sp.get('provider') ?? undefined,
+          kind: sp.get('kind') ?? undefined,
         },
       }
     }
@@ -222,6 +223,7 @@ export function hrefForTabIntent(kind: TabKind, payload?: unknown): string {
         persona: payloadString(payload, 'persona'),
         q: payloadString(payload, 'q'),
         provider: payloadString(payload, 'provider'),
+        kind: payloadString(payload, 'kind'),
       })}`
     case 'settings-wizard':
       return '/settings/wizard'

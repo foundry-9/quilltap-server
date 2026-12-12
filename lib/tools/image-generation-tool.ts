@@ -101,8 +101,15 @@ export interface GeneratedImageResult {
 export interface ImageGenerationToolOutput {
   success: boolean;
   images?: GeneratedImageResult[];
+  /** On failure: what the model is told went wrong (a code, or a short phrase for the early refusals). */
   error?: string;
   message?: string;
+  /**
+   * On failure: a stable machine code (`PROFILE_NOT_FOUND`, `NO_API_KEY`,
+   * `INVALID_INPUT`, `UNKNOWN_PROVIDER`, an `ImageGenerationError`'s code,
+   * `UNKNOWN_ERROR`). The HTTP routes answer it as the error body's `code`.
+   */
+  code?: string;
   provider?: string;
   model?: string;
   expandedPrompt?: string;

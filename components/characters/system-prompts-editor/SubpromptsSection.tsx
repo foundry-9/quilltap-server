@@ -7,8 +7,10 @@
  * so this is the same editor the New Chat and Salon dropdowns summon.
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { useState } from 'react'
 import { Icon } from '@/components/ui/icon'
+import { DeleteConfirmPopover } from '@/components/ui/DeleteConfirmPopover'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import {
   SubpromptEditorModal,
@@ -73,7 +75,7 @@ export function SubpromptsSection({ characterId, characterName }: SubpromptsSect
                     <span className="text-xs qt-text-secondary truncate" title={s.path}>{s.path}</span>
                   </div>
                   <p className="qt-text-small line-clamp-2">
-                    {s.content.length > 150 ? `${s.content.slice(0, 150)}...` : s.content}
+                    {truncateText(s.content, 150, { ellipsis: '...' })}
                   </p>
                 </div>
                 <div className="flex items-center gap-1 ml-4">
@@ -90,36 +92,24 @@ export function SubpromptsSection({ characterId, characterName }: SubpromptsSect
                     <button
                       type="button"
                       onClick={() => setDeleteConfirm(deleteConfirm === s.id ? null : s.id)}
+                      aria-expanded={deleteConfirm === s.id}
+                      aria-controls={`delete-subprompt-${s.id}`}
                       className="qt-button-icon qt-button-ghost hover:qt-text-destructive"
                       title="Delete"
                       aria-label={`Delete subprompt ${s.title}`}
                     >
                       <Icon name="trash" className="w-4 h-4" />
                     </button>
-                    {deleteConfirm === s.id && (
-                      <div className="absolute right-0 top-full mt-1 p-3 qt-bg-card border qt-border-default rounded-lg qt-shadow-lg z-10 min-w-[220px]">
-                        <p className="text-sm qt-text mb-2">
-                          Delete this subprompt? Any chat with it in play drops it.
-                        </p>
-                        <div className="flex gap-2">
-                          <button
-                            type="button"
-                            onClick={() => handleDelete(s.id)}
-                            disabled={remove.isPending}
-                            className="qt-button-destructive qt-button-sm flex-1"
-                          >
-                            Delete
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDeleteConfirm(null)}
-                            className="qt-button-secondary qt-button-sm flex-1"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      </div>
-                    )}
+                    <DeleteConfirmPopover
+                      id={`delete-subprompt-${s.id}`}
+                      align="end"
+                      isOpen={deleteConfirm === s.id}
+                      onCancel={() => setDeleteConfirm(null)}
+                      onConfirm={() => void handleDelete(s.id)}
+                      message="Delete this subprompt? Any chat with it in play drops it."
+                      confirmLabel="Delete subprompt"
+                      isDeleting={remove.isPending}
+                    />
                   </div>
                 </div>
               </div>

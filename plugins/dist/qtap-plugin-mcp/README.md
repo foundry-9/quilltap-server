@@ -8,7 +8,7 @@ Connect to MCP (Model Context Protocol) servers via SSE and expose their tools t
 - **Multiple Servers**: Connect to multiple MCP servers simultaneously
 - **Flexible Authentication**: Supports Bearer tokens, API keys, and custom headers
 - **Auto-Reconnection**: Automatically reconnects on connection loss
-- **Tool Prefixing**: Tools are exposed as `mcp_{servername}_{toolname}` for clear identification
+- **Collision-aware naming**: Tools keep their own names; a name shared with another server, or with one of Quilltap's own tools, gets the server's name as a prefix
 
 ## Configuration
 
@@ -74,19 +74,25 @@ The `servers` field accepts a JSON array of server configurations:
 
 1. **Connection**: On initialization, the plugin connects to each enabled MCP server via SSE
 2. **Discovery**: Sends `tools/list` JSON-RPC request to discover available tools
-3. **Registration**: Each discovered tool is registered with Quilltap as `mcp_{servername}_{toolname}`
+3. **Registration**: Each discovered tool is offered to Quilltap under its own name, or `{servername}_{toolname}` on a collision (see below)
 4. **Execution**: When an LLM calls a tool, the plugin routes it to the appropriate server via `tools/call`
 
 ## Tool Naming Convention
 
-Tools are prefixed to identify their source:
+A tool keeps its own name (lowercased, with anything but letters, digits and `_` turned into `_`). It gets its server's `name` as a prefix only when the name collides:
 
-- MCP tool `read_file` from server `filesystem` becomes `mcp_filesystem_read_file`
-- MCP tool `create_issue` from server `github` becomes `mcp_github_create_issue`
+- with a tool of the same name on another configured server: `read_file` on servers `filesystem` and `backup` becomes `filesystem_read_file` and `backup_read_file`;
+- with one of Quilltap's own tools, asked of the host through `isReservedToolName` (`@quilltap/plugin-sdk/runtime`): `search` on server `notes` becomes `notes_search`.
+
+A tool whose prefixed name is reserved too is left out, with a warning in the log, since the host would refuse it. The model calls the Quilltap name; the server receives its own.
+
+## Shutting down
+
+The plugin's `dispose()` closes every server connection. The host calls it when the plugin is turned off, upgraded or uninstalled; the next use after that connects again.
 
 ## Security
 
-- **SSRF Protection**: Private/local IP addresses are blocked
+- **Operator-chosen servers**: Only the servers you configure are contacted, so local and private addresses are allowed (MCP servers often run on your own machine); the model cannot choose a URL
 - **Protocol Restriction**: Only HTTP and HTTPS are allowed
 - **Header Sanitization**: Dangerous headers (Host, Cookie, etc.) are filtered
 - **Credential Handling**: Auth tokens are never logged
@@ -137,6 +143,6 @@ npm run build:plugins
 - `types.ts` - TypeScript type definitions
 - `mcp-client.ts` - SSE client for single server
 - `connection-manager.ts` - Multi-server management
-- `tool-generator.ts` - Tool definition conversion
-- `sse-parser.ts` - SSE event parsing
+- `tool-generator.ts` - Tool definition conversion and collision-aware naming
+- `security.ts` - Server URL and header checks, config parsing
 - `security.ts` - URL validation and sanitization

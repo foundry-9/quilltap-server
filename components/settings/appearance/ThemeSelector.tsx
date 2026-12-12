@@ -25,6 +25,7 @@ import { RefusedThemes } from './components/RefusedThemes'
 import { Icon } from '@/components/ui/icon'
 import { useRouter } from 'next/navigation'
 import { useWorkspaceOptional } from '@/components/providers/workspace-provider'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 interface ThemeSelectorProps {
   activeThemeId: string | null
@@ -145,7 +146,7 @@ export function ThemeSelector({
       if (!response.ok) {
         const result = await response.json()
         setInstallStatus({
-          message: result.error || 'Export failed',
+          message: errorSentence(result) ?? 'Export failed',
           type: 'error',
         })
         return

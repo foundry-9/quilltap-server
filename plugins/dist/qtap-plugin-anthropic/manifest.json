@@ -3,25 +3,18 @@
   "name": "qtap-plugin-anthropic",
   "title": "Anthropic Provider",
   "description": "Provides Anthropic Claude models for Quilltap",
-  "version": "1.0.80",
+  "version": "4.17.0",
   "author": {
     "name": "Foundry-9 LLC",
     "email": "charles.sebold@foundry-9.com",
     "url": "https://foundry-9.com"
   },
   "license": "MIT",
-  "compatibility": {
-    "quilltapVersion": ">=1.7.0",
-    "nodeVersion": ">=18.0.0"
-  },
   "capabilities": [
     "LLM_PROVIDER"
   ],
   "category": "PROVIDER",
   "main": "index.js",
-  "typescript": true,
-  "frontend": "REACT",
-  "styling": "TAILWIND",
   "enabledByDefault": true,
   "status": "STABLE",
   "keywords": [
@@ -36,11 +29,6 @@
     "displayName": "Anthropic",
     "description": "Anthropic Claude models with support for image, PDF, and text file analysis",
     "abbreviation": "ANT",
-    "colors": {
-      "bg": "bg-purple-100",
-      "text": "text-purple-800",
-      "icon": "text-purple-600"
-    },
     "requiresApiKey": true,
     "requiresBaseUrl": false,
     "apiKeyLabel": "Anthropic API Key",
@@ -69,5 +57,7 @@
     ],
     "userData": false,
     "database": false
-  }
+  },
+  "contract": 1,
+  "sdkVersion": "1.1.0"
 }

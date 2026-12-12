@@ -15,6 +15,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Icon } from '@/components/ui/icon'
 import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
+import { getErrorMessage } from '@/lib/error-utils'
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -92,7 +93,7 @@ export function ThemeBrowser({ onRefreshThemes }: ThemeBrowserProps) {
   const sources = sourcesData?.sources ?? EMPTY_SOURCES
   const themes = themesData?.themes ?? EMPTY_THEMES
   const themesError = themesLoadError
-    ? (themesLoadError instanceof Error ? themesLoadError.message : 'Failed to load themes')
+    ? (getErrorMessage(themesLoadError, 'Failed to load themes'))
     : null
 
   // ── Actions ────────────────────────────────────────────────────────────

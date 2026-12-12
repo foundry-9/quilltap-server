@@ -1,16 +1,30 @@
 /**
  * Defaultable Profile Repository
  *
- * The shared body of the image-profile and embedding-profile repositories:
- * named, user-owned, taggable profiles of which one per user is the default.
+ * The shared body of the connection-profile, image-profile and
+ * embedding-profile repositories: named, taggable profiles of which one is
+ * the default (refactor 4.17 profile kernel, §5.2).
  * A subclass supplies its collection, schema and the noun its log lines and
  * error messages use.
+ *
+ * Two rules live here for all three kinds:
+ *
+ *  - **The name rule.** A name is unique within its kind, compared with
+ *    `normalizeProfileName` (trimmed, every case folded). `findByName` and
+ *    `isNameTaken` read the kind's rows and compare (the tables are small);
+ *    the expression unique index on `(userId, lower(trim(name)))` is the
+ *    backstop.
+ *  - **One default.** `makeDefault` sets one profile as the default and clears
+ *    every other in one statement. There is no unique index on `isDefault`
+ *    (spec §8 item 13); this method is the door.
  */
 
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
+import { normalizeProfileName } from '@/lib/profiles/names';
 import { TaggableBaseRepository } from './base.repository';
 import { TaggableEntity, TypedQueryFilter } from '../interfaces';
+import { runAtomicallyOnMainDb } from './main-db';
 
 /** What a profile must carry for the shared operations. */
 export interface DefaultableProfile extends TaggableEntity {
@@ -62,29 +76,72 @@ export abstract class DefaultableProfileRepository<
     );
   }
 
-  /** Find a user's profile by name. */
-  async findByName(userId: string, name: string): Promise<T | null> {
-    return this.findOneProfile({ userId, name });
+  /**
+   * Find a profile by name under the name rule: trimmed, any case. Answers
+   * the oldest-listed match when an older database still holds two (the
+   * migration that renames them runs at start-up). A failed read follows this
+   * repository's finder-failure rule.
+   */
+  async findByName(name: string): Promise<T | null> {
+    const wanted = normalizeProfileName(name);
+    logger.debug(`Finding ${this.noun} by name`, { onFinderFailure: this.onFinderFailure });
+    const rows =
+      this.onFinderFailure === 'throw'
+        ? await this.findByFilterOrThrow({} as TypedQueryFilter<T>)
+        : await this.findByFilter({} as TypedQueryFilter<T>);
+    return rows.find((row) => normalizeProfileName(row.name) === wanted) ?? null;
   }
 
-  /** Find a user's default profile. */
-  async findDefault(userId: string): Promise<T | null> {
-    return this.findOneProfile({ userId, isDefault: true });
+  /**
+   * Whether another profile of this kind already holds `name` under the name
+   * rule (trimmed, any case). `exceptId` is the profile being renamed, which
+   * may keep its own name. The read is strict whatever the finder-failure
+   * rule: a check that read nothing must not answer "free" (#413).
+   */
+  async isNameTaken(name: string, exceptId?: string): Promise<boolean> {
+    const wanted = normalizeProfileName(name);
+    const rows = await this.findByFilterOrThrow({} as TypedQueryFilter<T>);
+    const taken = rows.some((row) => row.id !== exceptId && normalizeProfileName(row.name) === wanted);
+    logger.debug(`Checked whether a ${this.noun} name is taken`, { taken, renaming: exceptId !== undefined });
+    return taken;
   }
 
-  /** Clear `isDefault` on every profile a user has, so a new default stands alone. */
-  async unsetAllDefaults(userId: string): Promise<number> {
+  /** Find the default profile. */
+  async findDefault(): Promise<T | null> {
+    return this.findOneProfile({ isDefault: true });
+  }
+
+  /**
+   * Make the profile `id` this kind's default and clear the flag on every
+   * other, in one statement inside one transaction on the main connection:
+   * only the rows whose flag differs from the target are written (their
+   * `updatedAt` too), so making the current default the default again
+   * changes nothing, and an id with no row changes nothing either (the
+   * statement is guarded on the row existing). Parent-only: it writes through
+   * the raw connection, which is read-only in the job child.
+   *
+   * @returns how many rows changed
+   */
+  async makeDefault(id: string): Promise<number> {
     return this.safeQuery(
       async () => {
-        const count = await this.updateMany(
-          { userId, isDefault: true } as TypedQueryFilter<T>,
-          { isDefault: false } as Partial<T>
+        // The table exists before the raw statement reaches it.
+        await this.getCollection();
+        const table = this.collectionName;
+        const changed = runAtomicallyOnMainDb(`Make default ${this.noun}`, (db) =>
+          db
+            .prepare(
+              `UPDATE "${table}" SET "isDefault" = ("id" = ?), "updatedAt" = ? ` +
+                `WHERE EXISTS (SELECT 1 FROM "${table}" WHERE "id" = ?) ` +
+                `AND COALESCE("isDefault", 0) <> ("id" = ?)`
+            )
+            .run(id, this.getCurrentTimestamp(), id, id).changes
         );
-        logger.info(`All default ${this.noun}s unset for user`, { userId, modifiedCount: count });
-        return count;
+        logger.debug(`Made default ${this.noun}`, { id, changed });
+        return changed;
       },
-      `Error unsetting all default ${this.noun}s`,
-      { userId }
+      `Error making default ${this.noun}`,
+      { id }
     );
   }
 }

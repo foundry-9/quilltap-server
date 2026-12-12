@@ -5,13 +5,11 @@
  * every chat, then SAVED by clearing the whole chat and re-inserting the
  * survivors one at a time — which silently dropped any sibling message that
  * failed validation (latent data loss) and was O(n²). The fix resolves the
- * owning chat with a single indexed lookup (findChatIdForMessage), enforces the
- * per-user ownership the account-wide scan used to give for free, and mutates
+ * owning chat with a single indexed lookup (findChatIdForMessage) and mutates
  * only the targeted row via updateMessage / deleteMessagesByIds.
  *
  * These tests pin: (1) edits/deletes NEVER call clearMessages/addMessage, only
- * the targeted single-row ops; (2) a message in another user's chat is not
- * reachable; (3) an unknown message id 404s without loading any chat.
+ * the targeted single-row ops; (2) an unknown message id 404s without loading any chat.
  */
 
 // Use global `jest` so module mocks hoist before the route import.
@@ -34,6 +32,7 @@ jest.mock('@/lib/api/middleware', () => {
     getActionParam,
     dispatchAction: (
       _req: unknown,
+      _spec: unknown,
       handlers: Record<string, () => Promise<unknown>>,
       fallback?: () => Promise<unknown>,
     ) => {
@@ -104,7 +103,7 @@ function buildRepos(overrides: Record<string, any> = {}) {
   return {
     chats: {
       findChatIdForMessage: jest.fn().mockResolvedValue(CHAT_ID),
-      findById: jest.fn().mockResolvedValue({ id: CHAT_ID, userId: OWNER_ID }),
+      findById: jest.fn().mockResolvedValue({ id: CHAT_ID }),
       getMessages: jest.fn().mockResolvedValue([buildMessage()]),
       updateMessage: jest.fn().mockResolvedValue(buildMessage({ content: 'edited' })),
       deleteMessagesByIds: jest.fn().mockResolvedValue(undefined),
@@ -157,16 +156,6 @@ describe('PUT /api/v1/messages/[id] — edit', () => {
 
     expect(repos.chats.findChatIdForMessage).toHaveBeenCalledWith(MESSAGE_ID)
     expect(repos.chats.findById).toHaveBeenCalledWith(CHAT_ID)
-  })
-
-  it("404s and does not mutate when the message belongs to another user's chat", async () => {
-    const repos = buildRepos({ chats: { findById: jest.fn().mockResolvedValue({ id: CHAT_ID, userId: 'someone-else' }) } })
-    mockCtx = { user: { id: OWNER_ID }, repos }
-
-    const res: any = await PUT(putReq('edited'), params)
-
-    expect(res.__kind).toBe('notFound')
-    expect(repos.chats.updateMessage).not.toHaveBeenCalled()
   })
 
   it('404s when the message id resolves to no chat, without loading any chat', async () => {

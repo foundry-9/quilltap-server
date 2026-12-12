@@ -27,21 +27,21 @@ import { DraftUploadRefusedError } from './uploads';
 export function draftErrorResponse(error: unknown): NextResponse<ErrorResponse> | null {
   if (error instanceof ThemeDraftNotFoundError) return notFound('Theme draft');
   if (error instanceof DraftRevisionConflictError) {
-    return errorResponse(error.message, 409, { currentRevision: error.currentRevision });
+    return errorResponse(error.message, 409, { details: { currentRevision: error.currentRevision } });
   }
   if (error instanceof DraftManifestRevisionConflictError) {
-    return errorResponse(error.message, 409, { currentManifestRevision: error.currentRevision });
+    return errorResponse(error.message, 409, { details: { currentManifestRevision: error.currentRevision } });
   }
   if (error instanceof DraftManifestUnreadableError) return conflict(error.message);
-  if (error instanceof DraftManifestInvalidError) return errorResponse(error.message, 422, { errors: error.errors });
-  if (error instanceof DraftFileInUseError) return errorResponse(error.message, 409, { path: error.path, usedBy: error.users });
+  if (error instanceof DraftManifestInvalidError) return errorResponse(error.message, 422, { details: { errors: error.errors } });
+  if (error instanceof DraftFileInUseError) return errorResponse(error.message, 409, { details: { path: error.path, usedBy: error.users } });
   if (error instanceof DraftOperationRefusedError) return badRequest(error.message);
   if (error instanceof DraftUploadRefusedError) return errorResponse(error.message, error.reason === 'limit' ? 413 : 422);
-  if (error instanceof DraftNotInstallableError) return errorResponse(error.message, 422, { errors: error.errors });
-  if (error instanceof DraftNotExportableError) return errorResponse(error.message, 422, { errors: error.errors });
+  if (error instanceof DraftNotInstallableError) return errorResponse(error.message, 422, { details: { errors: error.errors } });
+  if (error instanceof DraftNotExportableError) return errorResponse(error.message, 422, { details: { errors: error.errors } });
   if (error instanceof DraftSourceNotFoundError) return badRequest(error.message);
   if (error instanceof DraftImportRefusedError) {
-    return errorResponse(error.message, error.reason === 'limit' ? 413 : 422, { errors: error.errors, reason: error.reason });
+    return errorResponse(error.message, error.reason === 'limit' ? 413 : 422, { details: { errors: error.errors, reason: error.reason } });
   }
   if (error instanceof ThemeDraftStoreUnavailableError) return errorResponse(error.message, 503);
   return null;

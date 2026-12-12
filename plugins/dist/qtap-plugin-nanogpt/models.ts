@@ -14,7 +14,7 @@
  * upstream releases.
  */
 
-import type { ModelInfo, EmbeddingModelInfo, ImageGenerationModelInfo } from './types';
+import type { ModelInfo, EmbeddingModelInfo, ImageGenerationModelInfo } from '@quilltap/plugin-sdk';
 import { NANOGPT_LORA_FAMILIES } from './image-loras';
 
 /**
@@ -35,10 +35,11 @@ export function nanogptUrl(path: string, baseUrl?: string): string {
 }
 
 /**
- * How long a moderation call or a key check may take. The host runs
- * moderation inline before an image is made and sets no deadline of its own,
- * so an endpoint that takes the connection and never answers would otherwise
- * hang the request.
+ * How long a moderation call may take. The host runs moderation inline
+ * before an image is made and sets no deadline of its own, so an endpoint
+ * that takes the connection and never answers would otherwise hang the
+ * request. The SDK's call-budget table has no kind for a moderation call;
+ * key checks and model lists take the table's own (15 s, the same figure).
  */
 export const NANOGPT_CHECK_TIMEOUT_MS = 15_000;
 

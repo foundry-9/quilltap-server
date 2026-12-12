@@ -17,6 +17,7 @@ jest.mock('@/lib/startup/startup-state', () => ({
     isPepperResolved: jest.fn().mockReturnValue(true),
     getPepperState: jest.fn().mockReturnValue('resolved'),
     isLockedMode: jest.fn().mockReturnValue(false),
+    getStartupStop: jest.fn().mockReturnValue(null),
   },
 }));
 
@@ -25,6 +26,7 @@ const {
   withContextParams,
   createContextHandler,
   createContextParamsHandler,
+  createContextFreeHandler,
   exists,
 } = require('@/lib/api/middleware/context');
 
@@ -365,6 +367,65 @@ describe('API Context Middleware', () => {
 
       const body = await response.json();
       expect(body).toEqual({ userId: 'ffffffff-ffff-ffff-ffff-ffffffffffff', characterId: 'char-1' });
+    });
+  });
+
+  describe('the undeclared-action 400 at the wrapper', () => {
+    it('createContextHandler refuses an undeclared action before building any context', async () => {
+      const handler = jest.fn();
+      const routeHandler = createContextHandler(handler);
+      const response = await routeHandler(new NextRequest('https://example.com/api/v1/tags?action=merge', { method: 'POST' }));
+
+      expect(response.status).toBe(400);
+      await expect(response.json()).resolves.toEqual({ error: 'Unknown action: merge', availableActions: [] });
+      expect(handler).not.toHaveBeenCalled();
+      expect(mockGetServerSession).not.toHaveBeenCalled();
+    });
+
+    it('answers before the start-up wait and the 423', async () => {
+      startupState.isPepperResolved.mockReturnValue(false);
+      startupState.getPepperState.mockReturnValue('needs-passphrase');
+      startupState.isReady.mockReturnValue(false);
+      try {
+        const routeHandler = createContextParamsHandler(jest.fn());
+        const response = await routeHandler(
+          new NextRequest('https://example.com/api/v1/memories/m1?action=zzz', { method: 'PUT' }),
+          { params: Promise.resolve({ id: 'm1' }) }
+        );
+        expect(response.status).toBe(400);
+        expect(startupState.waitForReady).not.toHaveBeenCalled();
+      } finally {
+        startupState.isPepperResolved.mockReturnValue(true);
+        startupState.getPepperState.mockReturnValue('resolved');
+        startupState.isReady.mockReturnValue(true);
+      }
+    });
+
+    it('lets a declared action through to the handler', async () => {
+      const handler = jest.fn().mockResolvedValue(NextResponse.json({ ok: true }));
+      const routeHandler = createContextParamsHandler(handler);
+      const response = await routeHandler(
+        new NextRequest('https://example.com/api/v1/characters/c1?action=favorite', { method: 'POST' }),
+        { params: Promise.resolve({ id: 'c1' }) }
+      );
+      expect(response.status).toBe(200);
+      expect(handler).toHaveBeenCalled();
+    });
+
+    it('createContextFreeHandler refuses an undeclared action and otherwise runs the handler as it is', async () => {
+      const handler = jest.fn().mockResolvedValue(NextResponse.json({ ok: true }));
+      const routeHandler = createContextFreeHandler(handler);
+
+      const refused = await routeHandler(new NextRequest('https://example.com/api/v1/system/unlock?action=zzz', { method: 'POST' }));
+      expect(refused.status).toBe(400);
+      expect(handler).not.toHaveBeenCalled();
+
+      const context = { params: Promise.resolve({ themeId: 't1' }) };
+      const request = new NextRequest('https://example.com/api/v1/themes/t1?action=tokens', { method: 'GET' });
+      const response = await routeHandler(request, context);
+      expect(response.status).toBe(200);
+      expect(handler).toHaveBeenCalledWith(request, context);
+      expect(mockGetServerSession).not.toHaveBeenCalled();
     });
   });
 

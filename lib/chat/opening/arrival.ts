@@ -59,6 +59,7 @@ import { refreshAvatarForOutfit } from '@/lib/wardrobe/outfit-change-effects'
 import { loadWearablePool } from '@/lib/wardrobe/pool'
 import { buildOutfitSlotValues } from '@/lib/wardrobe/outfit-description'
 import type { GreenRoomNarrator } from './narrator'
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 /** Which door a seat came through — also the wear ledger's `source`. */
 export type ArrivalSource = 'chat-start' | 'participant-added' | 'merge'
@@ -171,7 +172,7 @@ export async function seatArrivals(
   }
   const { narrator } = options
   const sourceChat = options.sourceChatId ? await repos.chats.findById(options.sourceChatId) : null
-  const chatSettings = await repos.chatSettings.findByUserId(options.userId)
+  const chatSettings = await getInstanceSettings()
   const cheapLLMConfig = buildCheapLLMConfig(chatSettings)
   const projectMountPointIds = await resolveProjectMountPointIds(chat.projectId ?? null)
 

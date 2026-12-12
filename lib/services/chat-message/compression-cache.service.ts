@@ -14,12 +14,15 @@
  */
 
 import { logger } from '@/lib/logger'
+import { createKeyedLock } from '@/lib/utils/keyed-lock'
+import { processSingleton } from '@/lib/utils/process-singleton'
 import {
   ContextCompressionResult,
   ContextCompressionOptions,
   applyContextCompression,
   CompressibleMessage,
 } from '@/lib/chat/context/compression'
+import { getErrorMessage, toError } from '@/lib/error-utils'
 
 /**
  * Build cache key — per-participant in multi-char chats, per-chat in single-char
@@ -73,12 +76,17 @@ export interface AsyncCompressionOptions {
 // In-memory cache for compression results (fast path)
 // Key: cacheKey(chatId, participantId) = "chatId" for single-char or "chatId:participantId" for multi-char
 // Value: CompressionCacheEntry
-const compressionCache = new Map<string, CompressionCacheEntry>()
+// One per process: the finalizer that fills it and the routes and maintenance
+// that clear it may run through different bundle copies of this module.
+const compressionCache = processSingleton(
+  'chat-message.compression-cache.entries',
+  () => new Map<string, CompressionCacheEntry>(),
+)
 
-// Per-chat persistence locks. Serializes load-modify-save of `chat.compressionCache`
+// Per-chat persistence lock. Serializes load-modify-save of `chat.compressionCache`
 // so two finalizers writing different participantId keys can't clobber each other.
 // Parent-process only — child handlers never call persistToDatabase/clearFromDatabase.
-const persistLocks = new Map<string, Promise<unknown>>()
+const persistLock = createKeyedLock('chat-message.compression-cache.persist')
 
 /**
  * Serialize a load-modify-save block on `chat.compressionCache` for a given chat.
@@ -93,17 +101,7 @@ const persistLocks = new Map<string, Promise<unknown>>()
  * @internal exported for tests
  */
 export function withPersistLock<T>(chatId: string, fn: () => Promise<T>): Promise<T> {
-  const prev = persistLocks.get(chatId) ?? Promise.resolve()
-  // Run fn whether prev settled successfully or threw — one bad write must not
-  // jam the queue. The .then(fn, fn) form invokes fn in either case.
-  const next = prev.then(fn, fn)
-  persistLocks.set(chatId, next)
-  return (next as Promise<T>).finally(() => {
-    // Drop the map entry only if nothing newer chained on top.
-    if (persistLocks.get(chatId) === next) {
-      persistLocks.delete(chatId)
-    }
-  })
+  return persistLock(chatId, fn)
 }
 
 /**
@@ -199,7 +197,7 @@ async function persistToDatabase(
       logger.error('[CompressionCache] Failed to persist to database', {
         chatId,
         participantId,
-      }, error instanceof Error ? error : undefined)
+      }, toError(error))
       // Don't throw - persistence failure shouldn't break the flow
     }
   })
@@ -248,7 +246,7 @@ async function loadFromDatabase(chatId: string, participantId?: string): Promise
     logger.error('[CompressionCache] Failed to load from database', {
       chatId,
       participantId,
-    }, error instanceof Error ? error : undefined)
+    }, toError(error))
     return null
   }
 }
@@ -288,7 +286,7 @@ async function clearFromDatabase(chatId: string, participantId?: string): Promis
       logger.error('[CompressionCache] Failed to clear from database', {
         chatId,
         participantId,
-      }, error instanceof Error ? error : undefined)
+      }, toError(error))
     }
   })
 }
@@ -381,13 +379,13 @@ export function triggerAsyncCompression(options: AsyncCompressionOptions): void 
       logger.error('[CompressionCache] Async pre-compression failed', {
         chatId,
         participantId,
-      }, error instanceof Error ? error : undefined)
+      }, toError(error))
 
       // Return a "not applied" result instead of throwing
       // This ensures the promise resolves, avoiding unhandled rejections
       const failureResult: ContextCompressionResult = {
         compressionApplied: false,
-        warnings: [`Compression failed: ${error instanceof Error ? error.message : 'Unknown error'}`],
+        warnings: [`Compression failed: ${getErrorMessage(error)}`],
       }
 
       // Update cache with failure result instead of deleting

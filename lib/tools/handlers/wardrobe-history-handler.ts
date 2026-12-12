@@ -22,6 +22,7 @@ import {
 } from '../wardrobe-history-tool';
 import type { ChatWardrobeHistoryRow } from '@/lib/schemas/chat-wardrobe-history.types';
 import { loadToolPool, type WardrobeToolContext } from './wardrobe-handler-shared';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** Every wardrobe tool runs in the same context (see `WardrobeToolContext`). */
 export type WardrobeHistoryToolContext = WardrobeToolContext;
@@ -107,7 +108,7 @@ export async function executeWardrobeHistoryTool(
       ...(gapBeforeWindow ? { gap_before_window: true } : {}),
     };
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = getErrorMessage(error);
     logger.warn('Wardrobe history read failed', {
       context: CONTEXT,
       chatId: context.chatId,

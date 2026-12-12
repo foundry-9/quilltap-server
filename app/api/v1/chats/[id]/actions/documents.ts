@@ -65,6 +65,7 @@ import { MAX_RECENT_DOCUMENTS } from '@/lib/chat-documents/constants';
 import { recordedMountPoint, storeNameLookup } from '@/lib/chat-documents/store-ref';
 import type { ChatDocument } from '@/lib/schemas/chat-document.types';
 import path from 'path';
+import { closeDocumentSchema, renameDocumentSchema } from '@/lib/api/contract/schemas/chats';
 
 export type {
   AccessibleStoreKind,
@@ -90,13 +91,6 @@ const writeDocumentSchema = z.object({
   ...writeDocumentFields(chatScopeSchema),
   /** Pre-formatted diff content from the client; when present, a Librarian save announcement is posted */
   diffContent: z.string().optional(),
-});
-
-const renameDocumentSchema = z.object({
-  newTitle: z.string().min(1),
-  /** Row id of the specific open document to rename. Omitted by the legacy
-   * single-pane route, which renames the earliest-opened active document. */
-  chatDocumentId: z.string().optional(),
 });
 
 /**
@@ -192,7 +186,7 @@ export async function handleRecentDocuments(
   } catch (error) {
     logger.error('Failed to get recent documents', {
       chatId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return serverError('Failed to get recent documents');
   }
@@ -326,7 +320,7 @@ export async function handleAccessibleStores(
   } catch (error) {
     logger.error('Failed to resolve accessible document stores', {
       chatId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return serverError('Failed to resolve accessible document stores');
   }
@@ -375,7 +369,7 @@ export async function handleOpenDocuments(
   } catch (error) {
     logger.error('Failed to list open documents', {
       chatId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return serverError('Failed to list open documents');
   }
@@ -451,17 +445,11 @@ export async function handleOpenDocument(
     logger.error('Failed to open document', {
       chatId,
       filePath,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return serverError('Failed to open document');
   }
 }
-
-const closeDocumentSchema = z.object({
-  /** Row id of the specific open document to close. Omitted by the legacy
-   * single-pane route, which closes the earliest-opened active document. */
-  chatDocumentId: z.string().optional(),
-});
 
 /**
  * Close one open document pane. With multiple documents open, the caller names
@@ -491,7 +479,7 @@ export async function handleCloseDocument(
     if (error instanceof z.ZodError) throw error;
     logger.error('Failed to close document', {
       chatId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return serverError('Failed to close document');
   }

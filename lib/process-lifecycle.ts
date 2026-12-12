@@ -45,6 +45,8 @@
  */
 
 import { logger } from '@/lib/logger';
+import { getErrorMessage } from '@/lib/error-utils';
+import { isJobChild } from '@/lib/process/runtime';
 
 const log = logger.child({ module: 'process-lifecycle' });
 
@@ -98,10 +100,6 @@ function getState(): ProcessLifecycleState {
     tornDown: false,
   };
   return globalThis.__quilltapProcessLifecycle;
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 // ============================================================================
@@ -173,7 +171,7 @@ export function runProcessTeardown(reason: string): void {
   try {
     teardown(reason);
   } catch (error) {
-    log.error('Process teardown threw', { reason, error: errorMessage(error) });
+    log.error('Process teardown threw', { reason, error: getErrorMessage(error) });
   }
 }
 
@@ -199,7 +197,7 @@ async function runDrains(timeoutMs: number): Promise<boolean> {
         await drain();
         log.debug('Shutdown drain finished', { name, ms: Date.now() - startedAt });
       } catch (error) {
-        log.warn('Shutdown drain failed', { name, error: errorMessage(error) });
+        log.warn('Shutdown drain failed', { name, error: getErrorMessage(error) });
       } finally {
         pending.delete(name);
       }
@@ -303,10 +301,10 @@ export function handleUnhandledRejection(reason: unknown): void {
   // taking the whole server down over a Cloudflare socket hiccup.
   if (isRecoverableNetworkRejection(reason)) {
     log.warn('Unhandled network rejection (recovered, server kept alive)', {
-      reason: reason instanceof Error ? reason.message : String(reason),
+      reason: getErrorMessage(reason),
       code: (reason as NodeJS.ErrnoException | undefined)?.code,
       cause: reason instanceof Error && reason.cause
-        ? (reason.cause instanceof Error ? reason.cause.message : String(reason.cause))
+        ? (getErrorMessage(reason.cause))
         : undefined,
     });
     return;
@@ -326,7 +324,7 @@ export function handleUnhandledRejection(reason: unknown): void {
   }
 
   log.error('Unhandled rejection, closing the databases and exiting', {
-    reason: errorMessage(reason),
+    reason: getErrorMessage(reason),
     stack: reason instanceof Error ? reason.stack : undefined,
   });
   tearDownAndExit('unhandled rejection');
@@ -361,7 +359,7 @@ export function isRecoverableUnhandledRejection(reason: unknown): boolean {
  * nothing in the forked job child.
  */
 export function installProcessLifecycleHandlers(): void {
-  if (process.env.QUILLTAP_JOB_CHILD === '1') {
+  if (isJobChild()) {
     log.debug('Not installing process lifecycle handlers in the job child; the parent stops it over IPC');
     return;
   }
@@ -374,7 +372,7 @@ export function installProcessLifecycleHandlers(): void {
     shutDownGracefully(signal).catch((error) => {
       // shutDownGracefully does not reject; this is the last guard before a
       // stop signal could leave the process running with nothing closed.
-      log.error('Shutdown failed', { signal, error: errorMessage(error) });
+      log.error('Shutdown failed', { signal, error: getErrorMessage(error) });
       tearDownAndExit(`shutdown failed: ${signal}`);
     });
   };

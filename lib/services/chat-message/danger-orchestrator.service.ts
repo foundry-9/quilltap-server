@@ -9,15 +9,17 @@
 
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import type { getRepositories } from '@/lib/repositories/factory'
-import type { ChatMetadataBase, ConnectionProfile, ChatSettings, Character } from '@/lib/schemas/types'
+import type { ChatMetadataBase, ConnectionProfile, Character } from '@/lib/schemas/types'
 import type { DangerFlag } from '@/lib/schemas/chat.types'
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
 
 import { encodeStatusEvent, safeEnqueue } from './streaming.service'
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
+import { resolveConciergeSettings } from '@/lib/concierge/resolver'
 import { classifyContent as classifyDangerousContent } from '@/lib/services/dangerous-content/gatekeeper.service'
 import { resolveProviderForDangerousContent } from '@/lib/services/dangerous-content/provider-routing.service'
 import type { DangerResolutionResult } from './types'
+import type { InstanceSettings } from '@/lib/instance-settings'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('ChatDangerOrchestrator')
 
@@ -26,7 +28,7 @@ export interface ResolveMessageDangerStateOptions {
   chatId: string
   userId: string
   chat: ChatMetadataBase
-  chatSettings: ChatSettings | null
+  chatSettings: InstanceSettings | null
   character: Character
   isContinueMode: boolean
   content?: string
@@ -207,7 +209,7 @@ export async function resolveMessageDangerState({
     } catch (error) {
       logger.error('[DangerousContent] Classification failed, continuing with original provider', {
         chatId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }

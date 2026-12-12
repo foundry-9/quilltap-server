@@ -20,6 +20,7 @@ import { logger } from '@/lib/logger';
 import { projectRosterAdmits } from '@/lib/projects/roster-access';
 import type { InventoryChangeProvenance } from '@/lib/inventory/equip-effects';
 import type { ResolvedInventoryItem } from '@/lib/schemas/inventory.types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** Whether a gesture is the character's own (a tool call or a custom tool), and so roster-gated. */
 export function isCharacterGesture(provenance: InventoryChangeProvenance): boolean {
@@ -39,7 +40,7 @@ export async function projectShelfOpenTo(projectId: string | null | undefined, c
       projectId,
       characterId,
       context: 'inventory',
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return false;
   }

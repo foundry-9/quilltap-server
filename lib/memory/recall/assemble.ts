@@ -68,6 +68,7 @@ import { buildMemorySubjectContext } from './subject'
 import { buildTurnRecallContext, DEFAULT_RECALL_TUNING, type ScopePolicy } from './tags'
 import type { ResolvedRecallTuning } from './tuning'
 import { traceStage, type RecallCandidate, type RecallPool, type RecallTrace, type RenderedLine } from './types'
+import { getErrorMessage, toError } from '@/lib/error-utils'
 
 // ============================================================================
 // Pool sizing
@@ -267,7 +268,7 @@ export function emptyRecallBundle(): RecallBundle {
   }
 }
 
-const errorText = (error: unknown) => (error instanceof Error ? error.message : 'Unknown error')
+const errorText = (error: unknown) => (getErrorMessage(error))
 
 // ============================================================================
 // assembleRecall
@@ -431,7 +432,7 @@ export async function assembleRecall(plan: RecallPlan): Promise<RecallBundle> {
       traceStage(trace, 'assemble', { rows: recap.memoryIds.length, reusedQuery: useTurnQuery, excludedAsArchive: bundle.pools.archive.length }, 'recap')
     } catch (error) {
       bundle.warnings.push(`Failed to generate memory recap: ${errorText(error)}`)
-      logger.error('[Recall] Memory recap generation failed', { characterId }, error instanceof Error ? error : undefined)
+      logger.error('[Recall] Memory recap generation failed', { characterId }, toError(error))
     }
   }
   plan.onStatusChange?.('assembling_context', 'Assembling context...')

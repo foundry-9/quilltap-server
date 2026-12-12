@@ -11,9 +11,10 @@
  * @module mount-index/folder-paths
  */
 
-import { getRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/locator';
 import { logger } from '@/lib/logger';
 import { getJobFolderEnsureCache } from '@/lib/background-jobs/child/job-folder-cache';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * Idempotently create all missing folder segments along a path.
@@ -97,7 +98,7 @@ export async function ensureFolderPath(
             mountPointId,
             segment,
             path: requestedPath,
-            error: error instanceof Error ? error.message : String(error),
+            error: getErrorMessage(error),
           });
           throw error;
         }

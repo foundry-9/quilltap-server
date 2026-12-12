@@ -55,7 +55,7 @@ You can set Answer Confirmation at three levels. The most specific setting wins:
 
 1. **Globally.** Open **Settings**, go to the **Games & Tools** group, and find the **Answer Confirmation** card. Turn on **Confirm looked-up answers by default**. This applies to every chat that has no more specific setting.
 2. **For a project.** Open the project, expand the **Model Behavior** card, and set **Answer Confirmation** to **Inherit from global**, **Enabled by default** or **Disabled by default**. Chats in that project follow it unless the chat has its own setting.
-3. **For one chat.** In the chat, open the **Chat Sidebar** on the right, expand the **Visibility** drawer, and set **Answer Confirmation** to **Inherit**, **On** or **Off**.
+3. **For one chat.** In the chat, open the **Chat Sidebar** on the right, expand the **Visibility** drawer, and set **Answer Confirmation** to **Inherit**, **On** or **Off**. The **Inherit** choice shows what the chat would get and where it comes from, for example **Inherit (on, from project Harbour Lights)** or **Inherit (off, from Settings)**.
 
 ## Cost and models
 

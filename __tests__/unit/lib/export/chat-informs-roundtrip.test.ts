@@ -20,7 +20,6 @@
 import { createMockChat, createMockMessage } from '../fixtures/test-factories';
 
 jest.mock('@/lib/repositories/factory', () => ({
-  getUserRepositories: jest.fn(),
   getRepositories: jest.fn(),
 }));
 
@@ -49,7 +48,8 @@ jest.mock('@/lib/instance-settings', () => ({
 
 import { createNdjsonStream } from '@/lib/export/ndjson-writer';
 import { assembleExportFromStream } from '@/lib/import/quilltap-import-stream';
-import { getUserRepositories, getRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/factory';
+import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks';
 
 async function readAllText(stream: ReadableStream<Uint8Array>): Promise<string> {
   const reader = stream.getReader();
@@ -127,7 +127,7 @@ describe('NDJSON export — chat_inform records', () => {
 
   function primeRepos(informs: unknown[]) {
     const chat = {
-      ...createMockChat({ id: chatId, title: 'The Stopped Clock', userId: testUserId }),
+      ...createMockChat({ id: chatId, title: 'The Stopped Clock' }),
       participants: [],
       tags: [],
     };
@@ -154,14 +154,13 @@ describe('NDJSON export — chat_inform records', () => {
       },
     };
 
-    (getUserRepositories as jest.Mock).mockReturnValue(userRepos);
-    (getRepositories as jest.Mock).mockReturnValue(globalRepos);
+    (getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks(globalRepos, userRepos));
     return { globalRepos };
   }
 
   async function exportText() {
     return readAllText(
-      createNdjsonStream(testUserId, {
+      createNdjsonStream({
         type: 'chats',
         scope: 'selected',
         selectedIds: [chatId],

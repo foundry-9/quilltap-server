@@ -32,9 +32,10 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/locator';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { assertStoreWritable, type StoreWritableOptions, type StoreWriteVerb } from './capabilities';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const LOG_CONTEXT = 'mount-index.store-write-guard';
 
@@ -62,7 +63,7 @@ export function guardStoreWrite(mp: DocMountPoint, verb: StoreWriteVerb, ctx: St
       enabled: mp.enabled,
       conversionStatus: mp.conversionStatus,
       allowDisabled: ctx.allowDisabled === true,
-      reason: err instanceof Error ? err.message : String(err),
+      reason: getErrorMessage(err),
     });
     throw err;
   }

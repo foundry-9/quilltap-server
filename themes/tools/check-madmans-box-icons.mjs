@@ -5,7 +5,7 @@
  * Mechanically enforces the SVG technical contract from
  * docs/developer/features/madmans-box-icon-redesign.md §3 over every override
  * in themes/bundled/madmans-box/icons/, cross-checks filenames against the
- * canonical registry (components/ui/icons/icon-registry.ts), verifies the
+ * canonical registry (lib/icons/registry.ts), verifies the
  * contact sheet's name list matches the registry, and reports coverage.
  *
  * Usage: node themes/tools/check-madmans-box-icons.mjs
@@ -21,14 +21,14 @@ import { fileURLToPath } from 'node:url';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const ICONS_DIR = join(repoRoot, 'themes', 'bundled', 'madmans-box', 'icons');
-const REGISTRY = join(repoRoot, 'components', 'ui', 'icons', 'icon-registry.ts');
+const REGISTRY = join(repoRoot, 'lib', 'icons', 'registry.ts');
 const PREVIEW = join(repoRoot, 'themes', 'tools', 'madmans-box-icon-preview.html');
 
 // ---------------------------------------------------------------- registry --
 const registrySource = readFileSync(REGISTRY, 'utf8');
 const registryBody = registrySource.match(/ICON_REGISTRY = \{([\s\S]*?)\} as const/);
 if (!registryBody) {
-  console.error('FATAL: could not locate ICON_REGISTRY in icon-registry.ts');
+  console.error('FATAL: could not locate ICON_REGISTRY in lib/icons/registry.ts');
   process.exit(1);
 }
 const canonical = [...registryBody[1].matchAll(/^\s*'([a-z][a-z0-9-]*)':/gm)].map((m) => m[1]);

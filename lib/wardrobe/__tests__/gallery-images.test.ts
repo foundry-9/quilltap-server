@@ -18,10 +18,12 @@ jest.mock('@/lib/wardrobe/pool', () => ({
   loadWearablePool: jest.fn(),
 }))
 
-jest.mock('@/lib/wardrobe/item-images', () => ({
-  wardrobeImageUrl: (id: string) => `/api/v1/files/${id}`,
-  wardrobeImageThumbnailUrl: (id: string) => `/api/v1/files/${id}?action=thumbnail`,
+jest.mock('@/lib/file-storage/wardrobe-image-bridge', () => ({
+  writeWardrobeItemImage: jest.fn(),
+  deleteWardrobeItemImageLink: jest.fn(),
 }))
+jest.mock('@/lib/file-storage/store-blob', () => ({ readMountBlob: jest.fn() }))
+jest.mock('@/lib/wardrobe/location', () => ({ resolveWardrobeLocation: jest.fn() }))
 
 import { listWardrobeGalleryImages, OWN_WARDROBE_LABEL } from '@/lib/wardrobe/gallery-images'
 import { loadWearablePool } from '@/lib/wardrobe/pool'
@@ -48,10 +50,14 @@ function file(id: string, linkedTo: string[], extra: Record<string, unknown> = {
   }
 }
 
-function makeRepos(character: any, files: any[]) {
+function makeRepos(character: any, files: any[], aliases: Record<string, string> = {}) {
   return {
     characters: { findById: jest.fn().mockResolvedValue(character) },
     files: { findByLinkedToAny: jest.fn().mockResolvedValue(files) },
+    docMountLinkAliases: {
+      findLinkIdsByLegacyFileIds: jest.fn(async (ids: string[]) =>
+        new Map(ids.filter((id) => aliases[id]).map((id) => [id, aliases[id]] as [string, string]))),
+    },
     wardrobe: {},
     projects: {},
     chats: {},
@@ -100,6 +106,21 @@ describe('listWardrobeGalleryImages', () => {
       isCurrentItemImage: true,
       url: '/api/v1/files/f-own',
       thumbnailUrl: '/api/v1/files/f-own?action=thumbnail',
+    })
+  })
+
+  it('names a picture whose row records no link by its alias link, and marks it current (refactor 4.17 Phase 5)', async () => {
+    const own = item('i-own', 'Velvet Coat', { scope: 'character', id: CHAR, name: '' }, { imageFileId: 'link-own' })
+    mockLoadPool.mockResolvedValue({ byId: new Map([[own.id, own]]) })
+    const repos = makeRepos({ id: CHAR, name: 'Ada' }, [file('f-own', ['i-own'])], { 'f-own': 'link-own' })
+
+    const result = await listWardrobeGalleryImages(repos, CHAR)
+
+    expect(result.entries).toHaveLength(1)
+    expect(result.entries[0]).toMatchObject({
+      fileId: 'link-own',
+      url: '/api/v1/files/link-own',
+      isCurrentItemImage: true,
     })
   })
 

@@ -7,6 +7,11 @@
  */
 
 
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}))
+
 jest.mock('@/lib/logger', () => {
   const base: Record<string, unknown> = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }
   base.child = jest.fn(() => base)
@@ -29,9 +34,12 @@ import {
   maybeQueueWardrobeToolImage,
   wardrobeToolImagesEnabled,
 } from '@/lib/wardrobe/tool-image-generation'
+import { getRepositories } from '@/lib/repositories/factory'
+import { getInstanceSettings } from '@/lib/instance-settings'
 
-const findByUserId = jest.fn<(...args: unknown[]) => Promise<unknown>>()
-const repos = { chatSettings: { findByUserId }, imageProfiles: {} } as never
+const findByUserId = jest.mocked(getInstanceSettings) as unknown as jest.Mock
+const repos = { imageProfiles: {} } as never
+jest.mocked(getRepositories).mockReturnValue(repos)
 
 const ARGS = {
   userId: 'user-1',
@@ -79,7 +87,7 @@ describe('maybeQueueWardrobeToolImage', () => {
     findByUserId.mockResolvedValue(settings(true))
     const result = await maybeQueueWardrobeToolImage(repos, { ...ARGS, requested: undefined, defaultWhenEnabled: true })
     expect(result?.status).toBe('queued')
-    expect(mockEnqueue).toHaveBeenCalledWith('user-1', { chatId: 'chat-1', characterId: 'char-1', itemId: 'item-1' })
+    expect(mockEnqueue).toHaveBeenCalledWith({ chatId: 'chat-1', characterId: 'char-1', itemId: 'item-1' })
   })
 
   it('does not queue when the tool defaults off and the model said nothing', async () => {

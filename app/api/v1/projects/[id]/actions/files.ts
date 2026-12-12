@@ -6,6 +6,7 @@
  * DELETE /api/v1/projects/[id]?action=remove-file - Remove file from project
  */
 
+import { findFileRowForId, linkIdsForFileRows } from '@/lib/files/stored-file-ref';
 import { NextRequest, NextResponse } from 'next/server';
 import { exists } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
@@ -15,8 +16,10 @@ import { getProjectDocumentStore } from '@/lib/file-storage/project-store-bridge
 import { resolveProjectStore } from '@/lib/mount-index/reach';
 import { detectMimeType } from '@/lib/file-storage/scanner';
 import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
-import { addFileSchema, removeFileSchema } from '../schemas';
+import { addFileSchema, removeFileSchema } from '@/lib/api/contract/schemas/projects';
+import { requireLinkIdField } from '@/lib/api/stored-file-field';
 import type { RequestContext } from '@/lib/api/middleware';
+import { toError } from '@/lib/error-utils';
 
 /**
  * Map a doc_mount_files row's fileType (+ filename, for the 'blob' catch-all)
@@ -39,7 +42,7 @@ function mimeForMountFile(file: DocMountFileLinkWithContent): string {
  */
 export async function handleListFiles(
   projectId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   try {
     const project = await repos.projects.findById(projectId);
@@ -93,11 +96,14 @@ export async function handleListFiles(
     }
 
     const allFiles = await repos.files.findAll();
-    const files = allFiles
-      .filter(f => f.projectId === projectId)
+    const projectRows = allFiles.filter(f => f.projectId === projectId);
+    // Each file by its link id (recorded, or through its row's alias), the id
+    // `add-file` / `remove-file` take; a row no link holds keeps its own id.
+    const linkIds = await linkIdsForFileRows(projectRows, repos);
+    logger.debug('Listing project files from rows', { projectId, count: projectRows.length, linked: linkIds.size });
+    const files = projectRows
       .map(f => ({
-        id: f.id,
-        userId: f.userId,
+        id: linkIds.get(f.id) ?? f.id,
         originalFilename: f.originalFilename,
         filename: f.originalFilename,
         mimeType: f.mimeType,
@@ -117,7 +123,7 @@ export async function handleListFiles(
       count: files.length,
     });
   } catch (error) {
-    logger.error('[Projects v1] Error listing project files', { projectId }, error instanceof Error ? error : undefined);
+    logger.error('[Projects v1] Error listing project files', { projectId }, toError(error));
     return serverError('Failed to list files');
   }
 }
@@ -128,7 +134,7 @@ export async function handleListFiles(
 export async function handleAddFile(
   req: NextRequest,
   projectId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   const project = await repos.projects.findById(projectId);
   if (!exists(project)) {
@@ -136,18 +142,21 @@ export async function handleAddFile(
   }
 
   const body = await req.json();
-  const { fileId } = addFileSchema.parse(body);
+  const { linkId } = addFileSchema.parse(body);
 
-  // Check file exists and is owned by user
-  const file = await repos.files.findById(fileId);
+  // The file is named by its link id (refactor 4.17 Phase 5); its row is the
+  // one that records that link, or whose alias names it.
+  const check = await requireLinkIdField(linkId, 'linkId', repos);
+  if (!check.ok) return check.response;
+  const file = await findFileRowForId(linkId, repos);
   if (!file) {
     return notFound('File');
   }
 
   // Associate file with project
-  await repos.files.update(fileId, { projectId });
+  await repos.files.update(file.id, { projectId });
 
-  logger.info('[Projects v1] File added to project', { projectId, fileId });
+  logger.info('[Projects v1] File added to project', { projectId, linkId, fileRowId: file.id });
 
   return successResponse({ success: true });
 }
@@ -158,7 +167,7 @@ export async function handleAddFile(
 export async function handleRemoveFile(
   req: NextRequest,
   projectId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   const project = await repos.projects.findById(projectId);
   if (!exists(project)) {
@@ -166,12 +175,18 @@ export async function handleRemoveFile(
   }
 
   const body = await req.json();
-  const { fileId } = removeFileSchema.parse(body);
+  const { linkId } = removeFileSchema.parse(body);
 
-  // Remove projectId from file
-  await repos.files.update(fileId, { projectId: null });
+  // Remove projectId from the row that records the link (or whose alias names it) (refactor 4.17 Phase 5:
+  // the file is named by its link id).
+  const check = await requireLinkIdField(linkId, 'linkId', repos);
+  if (!check.ok) return check.response;
+  const file = await findFileRowForId(linkId, repos);
+  if (file) {
+    await repos.files.update(file.id, { projectId: null });
+  }
 
-  logger.info('[Projects v1] File removed from project', { projectId, fileId });
+  logger.info('[Projects v1] File removed from project', { projectId, linkId, fileRowId: file?.id ?? null });
 
   return successResponse({ success: true });
 }

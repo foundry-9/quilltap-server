@@ -1,5 +1,7 @@
 /**
- * Behavioural guard for the shell-completion templates.
+ * Behavioural guard for the shell-completion scripts, as `quilltap completion`
+ * writes them: the templates filled from the command catalogue
+ * (lib/cli/completion.js).
  *
  * The static coverage test next door proves every subcommand is *mentioned*.
  * This one proves the completions still fire once flags are on the line — the
@@ -26,6 +28,8 @@ const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
+const { renderCompletion } = require('../cli/completion');
+
 const COMPLETION_DIR = path.join(__dirname, '..', 'completion');
 
 /** A `quilltap` on PATH that answers the completion lookups deterministically. */
@@ -51,6 +55,10 @@ function makeStubBin() {
 const STUB_BIN = makeStubBin();
 afterAll(() => fs.rmSync(STUB_BIN, { recursive: true, force: true }));
 
+/** The generated bash script, written where the harness can source it. */
+const BASH_SCRIPT = path.join(STUB_BIN, 'quilltap.bash');
+fs.writeFileSync(BASH_SCRIPT, renderCompletion('bash'));
+
 /** Whether a real `zsh` exists to hand a script to. */
 const HAS_ZSH = (() => {
   try {
@@ -67,7 +75,7 @@ const HAS_ZSH = (() => {
  */
 function bashComplete(line) {
   const script = `
-    source ${JSON.stringify(path.join(COMPLETION_DIR, 'bash.template'))}
+    source ${JSON.stringify(BASH_SCRIPT)}
     COMP_LINE=${JSON.stringify(line)}
     COMP_POINT=\${#COMP_LINE}
     eval "COMP_WORDS=(\$COMP_LINE)"
@@ -100,17 +108,21 @@ describe('bash completion survives flags on the line', () => {
   });
 
   it('still offers db verbs after a flag', () => {
-    expect(bashComplete('quilltap db --limit 5 ')).toContain('characters');
+    expect(bashComplete('quilltap db --limit 5 ')).toContain('schema');
   });
 
-  it('still offers db characters verbs after a flag', () => {
-    expect(bashComplete('quilltap db characters --instance Friday ')).toContain('status');
+  // `db characters` is `characters` since Phase 4 (S4.P4).
+  it('still offers characters verbs after a flag', () => {
+    expect(bashComplete('quilltap characters --instance Friday ')).toContain('status');
   });
 
-  it('treats -i as --ignore-case under memories, not --instance', () => {
-    const got = bashComplete('quilltap memories -i ');
-    expect(got).toContain('ls');
-    expect(got).not.toContain('StubInstance');
+  it('treats -i as --instance under memories too (#488)', () => {
+    expect(bashComplete('quilltap memories -i ')).toContain('StubInstance');
+    expect(bashComplete('quilltap memories -i Sandbox ')).toContain('ls');
+  });
+
+  it('treats -I as a valueless flag under memories', () => {
+    expect(bashComplete('quilltap memories -I ')).toContain('ls');
   });
 });
 
@@ -147,7 +159,7 @@ describe('bash completion offers paths where a theme verb takes a bundle', () =>
 });
 
 describe('zsh completion parses positions instead of counting words', () => {
-  const tpl = fs.readFileSync(path.join(COMPLETION_DIR, 'zsh.template'), 'utf8');
+  const tpl = renderCompletion('zsh');
 
   it('has no hard-coded word-index tests', () => {
     // `(( CURRENT == 2 ))` is the bug: it only holds when the verb sits

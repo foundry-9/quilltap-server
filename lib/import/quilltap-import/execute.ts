@@ -8,7 +8,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getUserRepositories, getRepositories } from '@/lib/repositories/factory';
+import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import type { QuilltapExport, QuilltapExportCounts } from '@/lib/export/types';
 import {
   type ImportOptions,
@@ -37,7 +37,7 @@ import { importWardrobeHistory } from './import-wardrobe-history';
 import { importAvatarTimeline } from './import-avatar-timeline';
 import { importDisguiseTimeline } from './import-disguise-timeline';
 import { importHeldMail } from './import-held-mail';
-import { importWardrobeItemImages } from './import-wardrobe-images';
+import { importWardrobeItemImages, mapWardrobePictureLinks } from './import-wardrobe-images';
 import { importFiles } from './import-files';
 import {
   importPromptTemplates,
@@ -55,6 +55,7 @@ import {
   withStrictRepositoryFailures,
   withRepositoryFallbacks,
 } from '@/lib/database/repositories/strict-failures';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const moduleLogger = logger.child({ module: 'import:quilltap-import-service' });
 
@@ -77,10 +78,9 @@ export class PreserveIdsCollisionError extends Error {
  *   to skip. A hit anywhere else still throws, atomically.
  */
 async function preflightPreserveIds(
-  userId: string,
   data: ReturnType<typeof getExportData>,
   options: ImportOptions,
-  repos: ReturnType<typeof getUserRepositories>,
+  repos: RepositoryContainer,
   globalRepos: ReturnType<typeof getRepositories>,
   warnings: string[],
   idMaps: IdMappingState
@@ -91,7 +91,6 @@ async function preflightPreserveIds(
   const skipTarget = mode.mode === 'skip-if-present' ? mode : null;
 
   moduleLogger.debug('Running preserveIds preflight', {
-    userId,
     mode: mode.mode,
     targetCharacterId: skipTarget?.targetCharacterId,
     targetVaultMountPointId: skipTarget?.targetVaultMountPointId,
@@ -308,7 +307,6 @@ async function preflightPreserveIds(
 
   if (idMaps.preserveIdsSkips.size > 0) {
     moduleLogger.debug('Preserve IDs preflight sanctioned skip-if-present ids', {
-      userId,
       skipCount: idMaps.preserveIdsSkips.size,
     });
   }
@@ -351,11 +349,11 @@ async function enqueueImportedMemoryEmbeddings(
 
   let profile: { id: string; provider: string } | null = null;
   try {
-    profile = await getDefaultEmbeddingProfile(userId);
+    profile = await getDefaultEmbeddingProfile();
   } catch (error) {
     moduleLogger.warn('Failed to resolve default embedding profile after import', {
       userId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 
@@ -375,7 +373,7 @@ async function enqueueImportedMemoryEmbeddings(
   let enqueued = 0;
   for (const ref of memoryRefs) {
     try {
-      const result = await enqueueEmbeddingGenerate(userId, {
+      const result = await enqueueEmbeddingGenerate({
         entityType: 'MEMORY',
         entityId: ref.id,
         characterId: ref.characterId,
@@ -386,7 +384,7 @@ async function enqueueImportedMemoryEmbeddings(
       moduleLogger.warn('Failed to enqueue embedding job for imported memory', {
         userId,
         memoryId: ref.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -416,7 +414,7 @@ async function enqueueImportedMemoryEmbeddings(
       moduleLogger.warn('Failed to schedule vocabulary refit after import', {
         userId,
         profileId: profile.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -452,7 +450,7 @@ async function executeImportStrict(
     selectedKinds: options.selectedIds ? Object.keys(options.selectedIds) : [],
   });
 
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
   const globalRepos = getRepositories();
   const warnings: string[] = [];
 
@@ -492,9 +490,9 @@ async function executeImportStrict(
   const data = applyImportSelection(getExportData(exportData), options.selectedIds);
 
   try {
-    await preflightPreserveIds(userId, data, options, repos, globalRepos, warnings, idMaps);
+    await preflightPreserveIds(data, options, repos, globalRepos, warnings, idMaps);
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : String(error);
+    const errorMessage = getErrorMessage(error);
     moduleLogger.warn('Preserve IDs preflight failed', { userId, error: errorMessage });
     // `warnings` is the only channel the result carries to the user, and this
     // refusal aborts the whole import — saying nothing here is exactly the
@@ -522,7 +520,6 @@ async function executeImportStrict(
     // 1. Tags (no dependencies)
     if (data.tags && data.tags.length > 0) {
       const tagCounts = await importTags(
-        userId,
         data.tags,
         options,
         idMaps,
@@ -536,7 +533,6 @@ async function executeImportStrict(
     // 2. Connection Profiles
     if (data.connectionProfiles && data.connectionProfiles.length > 0) {
       const counts = await importConnectionProfiles(
-        userId,
         data.connectionProfiles,
         options,
         idMaps,
@@ -550,7 +546,6 @@ async function executeImportStrict(
     // 3. Image Profiles
     if (data.imageProfiles && data.imageProfiles.length > 0) {
       const counts = await importImageProfiles(
-        userId,
         data.imageProfiles,
         options,
         idMaps,
@@ -564,7 +559,6 @@ async function executeImportStrict(
     // 4. Embedding Profiles
     if (data.embeddingProfiles && data.embeddingProfiles.length > 0) {
       const counts = await importEmbeddingProfiles(
-        userId,
         data.embeddingProfiles,
         options,
         idMaps,
@@ -578,7 +572,6 @@ async function executeImportStrict(
     // 5. Roleplay Templates
     if (data.roleplayTemplates && data.roleplayTemplates.length > 0) {
       const counts = await importRoleplayTemplates(
-        userId,
         data.roleplayTemplates,
         options,
         idMaps,
@@ -592,7 +585,6 @@ async function executeImportStrict(
     // 5.5. Projects (before characters since projects reference characters in roster)
     if (data.projects && data.projects.length > 0) {
       const counts = await importProjects(
-        userId,
         data.projects,
         options,
         idMaps,
@@ -606,7 +598,6 @@ async function executeImportStrict(
     // 5.6. Groups (before characters since groups reference characters in membership)
     if (data.groups && data.groups.length > 0) {
       const counts = await importGroups(
-        userId,
         data.groups,
         options,
         idMaps,
@@ -620,7 +611,6 @@ async function executeImportStrict(
     // 6. Characters
     if (data.characters && data.characters.length > 0) {
       const counts = await importCharacters(
-        userId,
         data.characters,
         options,
         idMaps,
@@ -634,7 +624,6 @@ async function executeImportStrict(
     // 7. Chats
     if (data.chats && data.chats.length > 0) {
       const counts = await importChats(
-        userId,
         data.chats,
         options,
         idMaps,
@@ -684,7 +673,7 @@ async function executeImportStrict(
         } catch (error) {
           warnings.push(
             `Failed to import conversation annotation: ${
-              error instanceof Error ? error.message : String(error)
+              getErrorMessage(error)
             }`
           );
         }
@@ -729,7 +718,7 @@ async function executeImportStrict(
         } catch (error) {
           moduleLogger.warn('Failed to read chat while importing informs', {
             chatId,
-            error: error instanceof Error ? error.message : String(error),
+            error: getErrorMessage(error),
           });
         }
         const known = { participantIds, messageIds };
@@ -769,7 +758,7 @@ async function executeImportStrict(
           informsDropped++;
           warnings.push(
             `Failed to import inform: ${
-              error instanceof Error ? error.message : String(error)
+              getErrorMessage(error)
             }`
           );
         }
@@ -843,7 +832,7 @@ async function executeImportStrict(
         } catch (error) {
           warnings.push(
             `Failed to import chat document: ${
-              error instanceof Error ? error.message : String(error)
+              getErrorMessage(error)
             }`
           );
         }
@@ -884,7 +873,7 @@ async function executeImportStrict(
             moduleLogger.warn('Failed to add group member', {
               groupId: remappedGroupId,
               characterId: remappedCharacterId,
-              error: error instanceof Error ? error.message : String(error),
+              error: getErrorMessage(error),
             });
           }
         }
@@ -911,7 +900,7 @@ async function executeImportStrict(
             moduleLogger.warn('Failed to link document store to group', {
               groupId: remappedGroupId,
               mountPointId: remappedMountPointId,
-              error: error instanceof Error ? error.message : String(error),
+              error: getErrorMessage(error),
             });
           }
         }
@@ -941,7 +930,7 @@ async function executeImportStrict(
           warnings
         );
       } catch (error) {
-        const msg = error instanceof Error ? error.message : String(error);
+        const msg = getErrorMessage(error);
         warnings.push(`Failed to import the wardrobe wear ledger: ${msg}`);
         moduleLogger.warn('Failed to import wardrobe wear ledger', {
           rowCount: data.wardrobeWear.length,
@@ -962,13 +951,44 @@ async function executeImportStrict(
           warnings
         );
       } catch (error) {
-        const msg = error instanceof Error ? error.message : String(error);
+        const msg = getErrorMessage(error);
         warnings.push(`Failed to import the outfit history: ${msg}`);
         moduleLogger.warn('Failed to import outfit history', {
           rowCount: data.wardrobeHistory.length,
           error: msg,
         });
       }
+    }
+
+    // 7f-ii. General file library. Runs after projects (files remap
+    //    projectId) and after characters/chats (linkedTo resolution), and
+    //    before the avatar and disguise timelines and the reference remap,
+    //    which translate an older bundle's `files.id`s through the
+    //    `idMaps.storedFiles` entries this step adds (refactor 4.17 Phase 5). A `files` bundle
+    //    written before 4.17 also carries `folders`, rows of the legacy
+    //    folders table (since dropped): ignored.
+    if (data.files && data.files.length > 0) {
+      if (!data.mountPoints && data.folders && data.folders.length > 0) {
+        moduleLogger.debug('Ignoring legacy file-library folders in this bundle', {
+          count: data.folders.length,
+        });
+      }
+      const counts = await importFiles(
+        data.files,
+        options,
+        repos,
+        idMaps,
+        warnings
+      );
+      imported.files = counts.files;
+      skipped.files = counts.skipped;
+    }
+
+    // 7f-iii. Wardrobe pictures' exported `files.id`s, mapped to their
+    //    imported vault links before anything remaps a reference that names
+    //    one. The rows themselves are written after reconciliation, below.
+    if (data.characters && data.characters.length > 0) {
+      await mapWardrobePictureLinks(data.characters, idMaps);
     }
 
     // 7g. Avatar timeline. After the chats, characters and document stores
@@ -981,7 +1001,7 @@ async function executeImportStrict(
           warnings
         );
       } catch (error) {
-        const msg = error instanceof Error ? error.message : String(error);
+        const msg = getErrorMessage(error);
         warnings.push(`Failed to import the avatar timeline: ${msg}`);
         moduleLogger.warn('Failed to import avatar timeline', {
           rowCount: data.avatarTimeline.length,
@@ -1002,7 +1022,7 @@ async function executeImportStrict(
           warnings
         );
       } catch (error) {
-        const msg = error instanceof Error ? error.message : String(error);
+        const msg = getErrorMessage(error);
         warnings.push(`Failed to import the disguise ledger: ${msg}`);
         moduleLogger.warn('Failed to import disguise ledger', {
           rowCount: data.disguiseTimeline.length,
@@ -1017,7 +1037,7 @@ async function executeImportStrict(
       try {
         imported.heldMail = await importHeldMail(data.heldMail, idMaps, warnings);
       } catch (error) {
-        const msg = error instanceof Error ? error.message : String(error);
+        const msg = getErrorMessage(error);
         warnings.push(`Failed to import held mail: ${msg}`);
         moduleLogger.warn('Failed to import held mail', {
           rowCount: data.heldMail.length,
@@ -1029,7 +1049,6 @@ async function executeImportStrict(
     // 8. Memories (if includeMemories option is enabled)
     if (options.includeMemories && data.memories && data.memories.length > 0) {
       const counts = await importMemories(
-        userId,
         data.memories,
         options,
         idMaps,
@@ -1041,27 +1060,10 @@ async function executeImportStrict(
       importedMemoryRefs = counts.createdIds;
     }
 
-    // 9. General file library. Runs after projects (folders and files remap
-    //    projectId) and after characters/chats (linkedTo resolution).
-    if (data.files && data.files.length > 0) {
-      const counts = await importFiles(
-        userId,
-        data.files,
-        (data.folders ?? []) as Parameters<typeof importFiles>[2],
-        options,
-        repos,
-        idMaps,
-        warnings
-      );
-      imported.files = counts.files;
-      imported.folders = counts.folders;
-      skipped.files = counts.skipped;
-    }
-
     // 10. Configuration-shaped types. None of these are referenced by id, so
     //     they have no ordering constraint against the entity importers.
     if (data.promptTemplates && data.promptTemplates.length > 0) {
-      const counts = await importPromptTemplates(userId, data.promptTemplates, options, warnings);
+      const counts = await importPromptTemplates(data.promptTemplates, options, warnings);
       imported.promptTemplates = counts.imported;
       skipped.promptTemplates = counts.skipped;
     }
@@ -1073,7 +1075,7 @@ async function executeImportStrict(
     }
 
     if (data.pluginConfigs && data.pluginConfigs.length > 0) {
-      const counts = await importPluginConfigs(userId, data.pluginConfigs, warnings);
+      const counts = await importPluginConfigs(data.pluginConfigs, warnings);
       imported.pluginConfigs = counts.imported;
       skipped.pluginConfigs = counts.skipped;
     }
@@ -1085,7 +1087,7 @@ async function executeImportStrict(
     }
 
     // Post-import reconciliation
-    await reconcileRelationships(userId, repos, idMaps, warnings, {
+    await reconcileRelationships(repos, idMaps, warnings, {
       wardrobeItemIds: buildImportedWardrobeItemIdMap(data.documents ?? [], idMaps),
     });
 
@@ -1093,7 +1095,7 @@ async function executeImportStrict(
     // point at the vault the bundle carried, whose blobs hold the bytes and
     // whose Wardrobe/*.md the item update writes back to.
     if (data.characters && data.characters.length > 0) {
-      await importWardrobeItemImages(userId, data.characters, idMaps, warnings);
+      await importWardrobeItemImages(data.characters, idMaps, warnings);
     }
 
     // Store names: an imported vault arrives as "… (2)" when its name was
@@ -1103,7 +1105,7 @@ async function executeImportStrict(
       const { reconcileStoreNames } = await import('@/lib/mount-index/reconcile-store-names');
       await reconcileStoreNames('qtap-import');
     } catch (error) {
-      warnings.push(`Failed to tidy document-store names after import: ${error instanceof Error ? error.message : String(error)}`);
+      warnings.push(`Failed to tidy document-store names after import: ${getErrorMessage(error)}`);
     }
 
     // Open-document rows from an older archive name their store by name;
@@ -1112,7 +1114,7 @@ async function executeImportStrict(
       const { reconcileChatDocumentStores } = await import('@/lib/chat-documents/store-ref');
       await reconcileChatDocumentStores('qtap-import');
     } catch (error) {
-      warnings.push(`Failed to point imported open documents at their stores: ${error instanceof Error ? error.message : String(error)}`);
+      warnings.push(`Failed to point imported open documents at their stores: ${getErrorMessage(error)}`);
     }
 
     // Re-embed what we just inserted. Imported memories carry no vector, and
@@ -1148,7 +1150,7 @@ async function executeImportStrict(
     };
   } catch (error) {
     const errorMessage =
-      error instanceof Error ? error.message : String(error);
+      getErrorMessage(error);
     moduleLogger.error('Import execution failed', {
       userId,
       error: errorMessage,

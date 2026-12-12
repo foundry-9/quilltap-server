@@ -5,9 +5,14 @@
  */
 
 import {
+  LLM_LOGS_CONNECTION,
+  MAIN_DATABASE_CONNECTION,
+  MOUNT_INDEX_CONNECTION,
   prepareConnection,
   PLAIN_CONNECTION,
 } from '@/lib/database/backends/sqlite/prepare-connection';
+import { registerRegexpFunction } from '@/lib/database/backends/sqlite/regexp-function';
+import { LLM_LOGS_DATABASE, MOUNT_INDEX_DATABASE } from '@/lib/database/backends/sqlite/sibling-database';
 
 /** Everything done to the connection, in the order it happened. */
 const mockEvents: string[] = [];
@@ -20,6 +25,8 @@ jest.mock('@/lib/database/backends/sqlite/text-codec-function', () => ({
 
 const PEPPER = Buffer.alloc(32, 7).toString('base64');
 const KEY_PRAGMA = `pragma:key = "x'${'07'.repeat(32)}'"`;
+const OTHER_PEPPER = Buffer.alloc(32, 9).toString('base64');
+const OTHER_KEY_PRAGMA = `pragma:key = "x'${'09'.repeat(32)}'"`;
 const PROBE = 'probe:SELECT count(*) AS cnt FROM sqlite_master';
 
 function fakeDb(options: { probeThrows?: boolean } = {}) {
@@ -97,5 +104,53 @@ describe('prepareConnection', () => {
     prepareConnection(db as never, PLAIN_CONNECTION);
 
     expect(db.pragma.mock.calls).toEqual([[KEY_PRAGMA.slice('pragma:'.length)]]);
+  });
+
+  describe('an explicit pepper (the CLI)', () => {
+    it('keys with the pepper given when the environment has none', () => {
+      const keyed = prepareConnection(fakeDb() as never, PLAIN_CONNECTION, PEPPER);
+
+      expect(keyed).toBe(true);
+      expect(mockEvents).toEqual([KEY_PRAGMA, 'function:qt_text', PROBE]);
+    });
+
+    it('keys with the pepper given, not the environment’s', () => {
+      process.env.ENCRYPTION_MASTER_PEPPER = PEPPER;
+
+      prepareConnection(fakeDb() as never, PLAIN_CONNECTION, OTHER_PEPPER);
+
+      expect(mockEvents).toEqual([OTHER_KEY_PRAGMA, 'function:qt_text', PROBE]);
+    });
+
+    it('applies no key for an explicit null, even with the environment’s pepper set', () => {
+      process.env.ENCRYPTION_MASTER_PEPPER = PEPPER;
+
+      const keyed = prepareConnection(fakeDb() as never, PLAIN_CONNECTION, null);
+
+      expect(keyed).toBe(false);
+      expect(mockEvents).toEqual(['function:qt_text', PROBE]);
+    });
+
+    it('falls back to the environment when the pepper is left out', () => {
+      process.env.ENCRYPTION_MASTER_PEPPER = PEPPER;
+
+      const keyed = prepareConnection(fakeDb() as never, PLAIN_CONNECTION, undefined);
+
+      expect(keyed).toBe(true);
+      expect(mockEvents).toEqual([KEY_PRAGMA, 'function:qt_text', PROBE]);
+    });
+  });
+});
+
+describe('the connection specs', () => {
+  it('the LLM logs promise regexp; the main database and the mount index promise nothing more', () => {
+    expect(LLM_LOGS_CONNECTION.sqlFunctions).toEqual([registerRegexpFunction]);
+    expect(MAIN_DATABASE_CONNECTION.sqlFunctions).toEqual([]);
+    expect(MOUNT_INDEX_CONNECTION.sqlFunctions).toEqual([]);
+  });
+
+  it('the sibling databases’ specs carry their connection specs', () => {
+    expect(LLM_LOGS_DATABASE.sqlFunctions).toBe(LLM_LOGS_CONNECTION.sqlFunctions);
+    expect(MOUNT_INDEX_DATABASE.sqlFunctions).toBe(MOUNT_INDEX_CONNECTION.sqlFunctions);
   });
 });

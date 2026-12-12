@@ -52,6 +52,8 @@ import { loadConsoleTurnAttachments, composeAttachmentContent } from './turn-att
 import { researchGuardFor } from './loop-guard'
 import type { ConsolePersona, ConsoleRepos, ConsoleTurnPlanBase } from './persona'
 import { profileAllowsTools } from './tool-profile'
+import { getInstanceSettings } from '@/lib/instance-settings'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('ConsoleEngine')
 
@@ -70,15 +72,14 @@ export interface ConsoleSendOptions {
  */
 export async function resolveConsoleConnectionProfile<Plan extends ConsoleTurnPlanBase>(
   repos: ConsoleRepos,
-  userId: string,
   consoleConnectionProfileId: string | null | undefined,
   persona: Pick<ConsolePersona<Plan>, 'defaultConnectionProfile'>,
 ): Promise<ConnectionProfile | null> {
   if (consoleConnectionProfileId) {
     const pinned = await repos.connections.findById(consoleConnectionProfileId)
-    if (pinned && pinned.userId === userId) return pinned
+    if (pinned) return pinned
   }
-  return persona.defaultConnectionProfile(repos, userId)
+  return persona.defaultConnectionProfile(repos)
 }
 
 /**
@@ -112,19 +113,18 @@ export type ConsolePinnedProfileResult =
 export async function resolveConsolePinnedProfile<Plan extends ConsoleTurnPlanBase>(
   persona: Pick<ConsolePersona<Plan>, 'requiresTools' | 'label' | 'defaultConnectionProfile'>,
   repos: ConsoleRepos,
-  userId: string,
   requestedProfileId: string | null | undefined,
   fallback?: { noProfileMessage: string },
 ): Promise<ConsolePinnedProfileResult> {
   let profile: ConnectionProfile | null
   if (requestedProfileId || !fallback) {
     profile = requestedProfileId ? await repos.connections.findById(requestedProfileId) : null
-    if (!profile || profile.userId !== userId) {
+    if (!profile) {
       logger.debug('Console profile to pin not found for user', { persona: persona.label, requestedProfileId: requestedProfileId ?? null })
       return { ok: false, message: 'Connection profile not found' }
     }
   } else {
-    profile = await persona.defaultConnectionProfile(repos, userId)
+    profile = await persona.defaultConnectionProfile(repos)
     if (!profile) {
       logger.debug('Console has no profile to fall back on', { persona: persona.label })
       return { ok: false, message: fallback.noProfileMessage }
@@ -161,7 +161,6 @@ export async function runConsoleTurn<Plan extends ConsoleTurnPlanBase>(
       try {
         const chat = await repos.chats.findById(chatId)
         if (!chat) throw new Error('Chat not found')
-        if (chat.userId !== userId) throw new Error('Unauthorized')
         if (chat.chatType !== persona.chatType) throw new Error(`Not a ${persona.label} chat`)
 
         // Save the user message
@@ -178,7 +177,6 @@ export async function runConsoleTurn<Plan extends ConsoleTurnPlanBase>(
         // Resolve the active connection profile (model)
         const connectionProfile = await resolveConsoleConnectionProfile(
           repos,
-          userId,
           chat.consoleConnectionProfileId,
           persona,
         )
@@ -207,12 +205,12 @@ export async function runConsoleTurn<Plan extends ConsoleTurnPlanBase>(
         logger.error('Console message error', {
           persona: persona.label,
           chatId,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         })
         try {
           safeEnqueue(controller, encodeErrorEvent(
             encoder,
-            error instanceof Error ? error.message : 'Failed to process message',
+            getErrorMessage(error, 'Failed to process message'),
             'fatal_error',
             ''
           ))
@@ -460,7 +458,6 @@ async function processConsoleResponse<Plan extends ConsoleTurnPlanBase>(
         await saveToolMessages(
           repos,
           chatId,
-          userId,
           toolResult.toolMessages,
           toolResult.generatedImagePaths,
         )
@@ -571,7 +568,7 @@ async function triggerAsyncTasks(
   connectionProfile: ConnectionProfile
 ): Promise<void> {
   try {
-    const chatSettings = await repos.chatSettings.findByUserId(userId)
+    const chatSettings = await getInstanceSettings()
     if (!chatSettings?.cheapLLMSettings) return
 
     triggerContextSummaryCheck(repos, {
@@ -584,13 +581,13 @@ async function triggerAsyncTasks(
     }).catch(error => {
       logger.warn('Failed to trigger context summary check', {
         chatId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     })
   } catch (error) {
     logger.warn('Failed to trigger async tasks', {
       chatId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
 }

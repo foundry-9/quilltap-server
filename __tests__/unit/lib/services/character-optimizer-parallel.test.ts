@@ -118,7 +118,9 @@ describe('runCharacterOptimizer — parallel suggestion passes', () => {
         // Passes are started in fixed order; the earliest started is the
         // slowest to answer, so completion order is the reverse of pass order.
         const n = ++passCalls;
-        await new Promise((resolve) => setTimeout(resolve, 60 - n * 5));
+        // Later calls finish sooner, 25 ms apart: wide enough that a loaded
+        // runner staggering the starts cannot reorder the finishes.
+        await new Promise((resolve) => setTimeout(resolve, 300 - n * 25));
         if (n === failPassNumber) throw new Error('rate limited');
         return {
           content: JSON.stringify([

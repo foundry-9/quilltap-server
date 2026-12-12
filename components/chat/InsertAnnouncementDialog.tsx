@@ -10,6 +10,9 @@ import { useConnectionProfilesQuery } from '@/lib/hooks/use-profiles'
 import { resolveDefaultConnectionProfileId } from '@/lib/llm/profile-usage'
 import { useCharactersList } from '@/lib/hooks/use-characters-list'
 import { SeatThumb, type AudienceCandidate } from '@/components/chat/SeatThumb'
+import { compareTitles } from '@/lib/utils/title-sort'
+import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 type StaffId =
   | 'lantern'
@@ -203,7 +206,7 @@ export default function InsertAnnouncementDialog({
           ? true
           : c.name.toLowerCase().includes(charSearch.trim().toLowerCase()),
       )
-      .sort((a, b) => a.name.localeCompare(b.name))
+      .sort((a, b) => compareTitles(a.name, b.name))
   }, [characters, participantCharacterIds, charSearch])
 
   const selectedAudienceNames = useMemo(
@@ -254,7 +257,7 @@ export default function InsertAnnouncementDialog({
 
       if (!res.ok) {
         const err = await res.json().catch(() => ({}))
-        const message = err.message || err.error || `Failed (HTTP ${res.status})`
+        const message = errorSentence(err) ?? `Failed (HTTP ${res.status})`
         showErrorToast(message)
         return
       }
@@ -267,7 +270,7 @@ export default function InsertAnnouncementDialog({
       onPosted?.()
       onClose()
     } catch (error) {
-      const msg = error instanceof Error ? error.message : 'Failed to post announcement'
+      const msg = getErrorMessage(error, 'Failed to post announcement')
       showErrorToast(msg)
     } finally {
       setIsPosting(false)
@@ -293,7 +296,7 @@ export default function InsertAnnouncementDialog({
 
       if (!res.ok) {
         const err = await res.json().catch(() => ({}))
-        const message = err.message || err.error || `Failed (HTTP ${res.status})`
+        const message = errorSentence(err) ?? `Failed (HTTP ${res.status})`
         showErrorToast(message)
         setStage('compose')
         return
@@ -309,7 +312,7 @@ export default function InsertAnnouncementDialog({
       setProposedMarkdown(proposed)
       setStage('review')
     } catch (error) {
-      const msg = error instanceof Error ? error.message : 'Failed to generate in-character announcement'
+      const msg = getErrorMessage(error, 'Failed to generate in-character announcement')
       showErrorToast(msg)
       setStage('compose')
     }
@@ -503,7 +506,7 @@ export default function InsertAnnouncementDialog({
                       </select>
                       {selectedCharacter.controlledBy === 'user' && profileId === AS_IS && (
                         <div className="qt-text-xs mt-1">
-                          {selectedCharacter.name} is user-controlled — by default the announcement is posted verbatim.
+                          You play {selectedCharacter.name} — by default the announcement is posted verbatim.
                         </div>
                       )}
                     </div>

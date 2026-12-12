@@ -8,11 +8,13 @@
 
 import { useState, type ReactNode } from 'react'
 import { useProjects } from './hooks/useProjects'
-import { ProjectsGrid, CreateProjectDialog, DeleteProjectDialog } from './components'
+import { ProjectsGrid, CreateProjectDialog } from './components'
+import { showConfirmation } from '@/lib/alert'
 import { useSubsystemBackgroundStyle } from '@/components/providers/theme-provider'
 import { useOnTabActivated } from '@/components/workspace/workspace-tab-context'
 import { useInTabDrilldown } from '@/components/workspace/useInTabDrilldown'
 import dynamic from 'next/dynamic'
+import { PageTitle } from '@/components/layout/PageTitle'
 
 // Lazy so the list bundle doesn't pull in the detail (and its Lexical editors)
 // until a project is actually opened in place.
@@ -29,7 +31,6 @@ export interface ProsperoViewProps {
 export function ProsperoView({ initialProjectId }: ProsperoViewProps = {}) {
   const { projects, loading, error, fetchProjects, createProject, deleteProject } = useProjects()
   const [createDialogOpen, setCreateDialogOpen] = useState(false)
-  const [deleteProjectId, setDeleteProjectId] = useState<string | null>(null)
   // In a workspace tab, drilling into a project renders in place (keep-alive).
   const {
     inTab,
@@ -50,13 +51,13 @@ export function ProsperoView({ initialProjectId }: ProsperoViewProps = {}) {
     }
   }
 
-  const handleDelete = async () => {
-    if (deleteProjectId) {
-      const success = await deleteProject(deleteProjectId)
-      if (success) {
-        setDeleteProjectId(null)
-      }
-    }
+  const handleDelete = async (projectId: string) => {
+    const confirmed = await showConfirmation({
+      body: 'Strike this project from the ledger? Its chats and files are set loose, not deleted, but the project itself cannot be brought back.',
+      confirmLabel: 'Delete project',
+      tone: 'danger',
+    })
+    if (confirmed) await deleteProject(projectId)
   }
 
   if (loading) {
@@ -92,7 +93,7 @@ export function ProsperoView({ initialProjectId }: ProsperoViewProps = {}) {
   return (
     <ProsperoListShell>
       <div className="flex flex-wrap items-center justify-between gap-4 border-b qt-border-default/60 pb-6">
-        <h1 className="qt-heading-1 leading-tight">Projects</h1>
+        <PageTitle kind="prospero" className="qt-heading-1 leading-tight" />
         <button
           onClick={() => setCreateDialogOpen(true)}
           className="qt-button qt-button-primary"
@@ -104,7 +105,7 @@ export function ProsperoView({ initialProjectId }: ProsperoViewProps = {}) {
       <ProjectsGrid
         projects={projects}
         onCreateClick={() => setCreateDialogOpen(true)}
-        onDeleteClick={setDeleteProjectId}
+        onDeleteClick={(projectId) => void handleDelete(projectId)}
         onOpenProject={inTab ? setSelectedProjectId : undefined}
       />
 
@@ -112,12 +113,6 @@ export function ProsperoView({ initialProjectId }: ProsperoViewProps = {}) {
         open={createDialogOpen}
         onClose={() => setCreateDialogOpen(false)}
         onSubmit={handleCreate}
-      />
-
-      <DeleteProjectDialog
-        open={deleteProjectId !== null}
-        onClose={() => setDeleteProjectId(null)}
-        onConfirm={handleDelete}
       />
     </ProsperoListShell>
   )

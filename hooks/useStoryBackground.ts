@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { useRealtimeConnected, useRealtimeRefetchInterval } from '@/hooks/useRealtime'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface StoryBackgroundState {
   backgroundUrl: string | null
@@ -178,7 +179,7 @@ export function useStoryBackground(
     backgroundFileId: backgroundFileId_derived,
     backgroundFilename: backgroundFilename_derived,
     loading,
-    error: error ? (error instanceof Error ? error.message : 'Failed to load background') : null,
+    error: error ? (getErrorMessage(error, 'Failed to load background')) : null,
     polling,
     refetch: () => refetchBackground().then(() => {}),
     startPolling,

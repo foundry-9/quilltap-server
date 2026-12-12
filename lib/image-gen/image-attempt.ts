@@ -33,7 +33,7 @@ import { getErrorMessage } from '@/lib/error-utils';
 import { logger } from '@/lib/logger';
 import type { ImageSpendLogType } from '@/lib/schemas/llm-log.types';
 import type { ImageProfile } from '@/lib/schemas/types';
-import type { ImageGenParams, ImageGenResponse } from '@quilltap/plugin-types';
+import type { ImageGenParams, ImageGenResponse } from '@quilltap/plugin-sdk';
 import { buildImageGenParams, type BuildImageGenParamsOptions } from './params-builder';
 
 const LOG_CONTEXT = 'image-gen.image-attempt';

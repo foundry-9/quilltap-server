@@ -19,7 +19,7 @@ import { createContextHandler, type RequestContext } from '@/lib/api/middleware'
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { readPagination } from '@/lib/api/query-params';
 import { logger } from '@/lib/logger';
-import { getErrorMessage } from '@/lib/error-utils';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 import { notFound, badRequest, serverError, successResponse, created, errorResponse } from '@/lib/api/responses';
 import {
   enrichParticipantSummary,
@@ -27,6 +27,7 @@ import {
   filterChatsByExcludedTags,
   cleanEnrichedChats,
 } from '@/lib/services/chat-enrichment.service';
+import type { ChatListResponse } from '@/lib/api/contract/responses/chats';
 import {
   importMultiCharacterChat,
   importLegacyChat,
@@ -40,6 +41,7 @@ import {
   resolveCastingDefaults,
   type CastingSeat,
 } from '@/lib/chat/opening/defaults';
+import { API } from '@/lib/api/contract';
 
 // ============================================================================
 // Handler Functions
@@ -49,7 +51,7 @@ import {
  * List chats
  */
 async function handleList(req: NextRequest, context: RequestContext) {
-  const { user, repos } = context;
+  const { repos } = context;
 
   try {
     const { searchParams } = req.nextUrl;
@@ -60,7 +62,7 @@ async function handleList(req: NextRequest, context: RequestContext) {
     const titleQuery = (searchParams.get('q') ?? '').trim().toLocaleLowerCase();
     const excludeTagIds = excludeTagIdsParam ? excludeTagIdsParam.split(',').filter(Boolean) : [];
     const limit = limitParam ? readPagination(req, { defaultLimit: 50, maxLimit: 1000 }).limit : undefined;
-    const allChatMetadata = await repos.chats.findByUserId(user.id);
+    const allChatMetadata = await repos.chats.findAll();
     // Default Salon listing: salon chats only (no help, no autonomous unless asked).
     // Autonomous rooms with per-room runVisibility = 'household' | 'open' are
     // visible regardless of the includeAutonomous flag (per-room override
@@ -91,9 +93,9 @@ async function handleList(req: NextRequest, context: RequestContext) {
       openingState: unopened.get(chat.id) ?? 'done',
     }));
 
-    return successResponse({ chats: result });
+    return successResponse<ChatListResponse>({ chats: result });
   } catch (error) {
-    logger.error('[Chats v1] Error listing chats', {}, error instanceof Error ? error : undefined);
+    logger.error('[Chats v1] Error listing chats', {}, toError(error));
     return serverError('Failed to fetch chats');
   }
 }
@@ -151,7 +153,7 @@ async function handleCastingDefaults(req: NextRequest, context: RequestContext) 
     return successResponse({ defaults });
   } catch (error) {
     if (error instanceof CastingProjectNotFoundError) return notFound('Project');
-    logger.error('[Chats v1] Error resolving casting defaults', { error: getErrorMessage(error) }, error instanceof Error ? error : undefined);
+    logger.error('[Chats v1] Error resolving casting defaults', { error: getErrorMessage(error) }, toError(error));
     return serverError('Failed to resolve casting defaults');
   }
 }
@@ -191,7 +193,7 @@ async function handleImport(req: NextRequest, context: RequestContext) {
           memoryJobCount: result.memoryJobCount,
         });
       } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : String(error);
+        const errorMessage = getErrorMessage(error);
 
         if (errorMessage.includes('not found') || errorMessage.includes('At least one character')) {
           return badRequest(errorMessage);
@@ -213,7 +215,7 @@ async function handleImport(req: NextRequest, context: RequestContext) {
       };
 
       try {
-        const result = await importLegacyChat(user.id, options, repos);
+        const result = await importLegacyChat(options, repos);
 
         const character = result.chat.participants.find((p) => p.type === 'CHARACTER')?.character;
 
@@ -223,7 +225,7 @@ async function handleImport(req: NextRequest, context: RequestContext) {
           connectionProfile: { id: body.connectionProfileId },
         });
       } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : String(error);
+        const errorMessage = getErrorMessage(error);
 
         if (errorMessage.includes('not found')) {
           return notFound('Resource');
@@ -234,7 +236,7 @@ async function handleImport(req: NextRequest, context: RequestContext) {
     }
   } catch (error) {
     const errorMessage = getErrorMessage(error, 'Failed to import chat');
-    logger.error('[Chats v1] Error importing chat', { errorMessage }, error instanceof Error ? error : undefined);
+    logger.error('[Chats v1] Error importing chat', { errorMessage }, toError(error));
     return serverError(errorMessage);
   }
 }
@@ -247,12 +249,12 @@ async function handleImport(req: NextRequest, context: RequestContext) {
  * GET /api/v1/chats - List, or `?action=casting-defaults`
  */
 export const GET = createContextHandler(async (req, context) =>
-  dispatchAction(req, { 'casting-defaults': () => handleCastingDefaults(req, context) }, () => handleList(req, context))
+  dispatchAction(req, API['/api/v1/chats'].GET, { 'casting-defaults': () => handleCastingDefaults(req, context) }, () => handleList(req, context))
 );
 
 /**
  * POST /api/v1/chats - Action dispatch or create
  */
 export const POST = createContextHandler(async (req, context) =>
-  dispatchAction(req, { import: () => handleImport(req, context) }, () => handleCreate(req, context))
+  dispatchAction(req, API['/api/v1/chats'].POST, { import: () => handleImport(req, context) }, () => handleCreate(req, context))
 );

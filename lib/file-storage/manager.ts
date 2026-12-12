@@ -25,7 +25,9 @@ import { FileContentMissingError } from './errors';
 import { getFilesDir } from '@/lib/paths';
 import { writeProjectFileToMountStore } from './project-store-bridge';
 import { isMountBlobStorageKey } from './mount-blob-key';
+import { getErrorMessage } from '@/lib/error-utils';
 import { readMountBlob, mountBlobExists, deleteMountBlob } from './store-blob';
+import { isJobChild } from '@/lib/process/runtime';
 
 const logger = createLogger('file-storage:manager');
 
@@ -135,7 +137,7 @@ class FileStorageManager {
       });
     } catch (error) {
       const errorMsg =
-        error instanceof Error ? error.message : 'Unknown initialization error';
+        getErrorMessage(error, 'Unknown initialization error');
 
       logger.error('Failed to initialize file storage manager', {
         error: errorMsg,
@@ -190,7 +192,7 @@ class FileStorageManager {
     // issues, and the buffered-write proxy can't model the server-computed
     // return values those calls produce. The host runs the upload immediately
     // against its RW connection and returns the real storage key.
-    if (process.env.QUILLTAP_JOB_CHILD === '1') {
+    if (isJobChild()) {
       const { callHost } = await import(
         '@/lib/background-jobs/child/host-rpc-client'
       );
@@ -242,7 +244,7 @@ class FileStorageManager {
       };
     } catch (error) {
       const errorMsg =
-        error instanceof Error ? error.message : 'Unknown upload error';
+        getErrorMessage(error, 'Unknown upload error');
 
       logger.error('File upload failed', {
         filename,
@@ -284,7 +286,7 @@ class FileStorageManager {
       return content;
     } catch (error) {
       const errorMsg =
-        error instanceof Error ? error.message : 'Unknown download error';
+        getErrorMessage(error, 'Unknown download error');
 
       // A row that outlived its bytes is a "gone" condition, not a fault:
       // pass the typed error through un-wrapped so the HTTP layer can answer
@@ -342,7 +344,7 @@ class FileStorageManager {
       });
     } catch (error) {
       const errorMsg =
-        error instanceof Error ? error.message : 'Unknown deletion error';
+        getErrorMessage(error, 'Unknown deletion error');
 
       logger.error('File deletion failed', {
         fileId: file.id,
@@ -371,7 +373,7 @@ class FileStorageManager {
       const backend = await this.getBackend();
       await backend.upload(storageKey, content);
     } catch (error) {
-      const errorMsg = error instanceof Error ? error.message : 'Unknown upload error';
+      const errorMsg = getErrorMessage(error, 'Unknown upload error');
 
       logger.error('Raw upload failed', {
         storageKey,
@@ -379,6 +381,29 @@ class FileStorageManager {
       });
 
       throw new Error(`Failed to upload raw content at '${storageKey}': ${errorMsg}`);
+    }
+  }
+
+  /**
+   * Read content at an explicit storage key, or null when nothing is there.
+   *
+   * Counterpart to uploadRaw() for derived data read back by key (a cached
+   * thumbnail). A failed read is logged and answered as null: derived data
+   * is regenerated, never relied on.
+   *
+   * @param storageKey - The explicit key to read
+   */
+  async readRaw(storageKey: string): Promise<Buffer | null> {
+    try {
+      const backend = await this.getBackend();
+      if (!(await backend.exists(storageKey))) return null;
+      return await backend.download(storageKey);
+    } catch (error) {
+      logger.warn('Raw read failed; treating as absent', {
+        storageKey,
+        error: getErrorMessage(error),
+      });
+      return null;
     }
   }
 
@@ -399,7 +424,7 @@ class FileStorageManager {
       const backend = await this.getBackend();
       return await backend.list(prefix, maxKeys);
     } catch (error) {
-      const errorMsg = error instanceof Error ? error.message : 'Unknown listing error';
+      const errorMsg = getErrorMessage(error, 'Unknown listing error');
 
       logger.error('Raw list failed', {
         prefix,
@@ -423,7 +448,7 @@ class FileStorageManager {
       const backend = await this.getBackend();
       await backend.delete(storageKey);
     } catch (error) {
-      const errorMsg = error instanceof Error ? error.message : 'Unknown deletion error';
+      const errorMsg = getErrorMessage(error, 'Unknown deletion error');
 
       logger.error('Raw delete failed', {
         storageKey,
@@ -460,7 +485,7 @@ class FileStorageManager {
       return exists;
     } catch (error) {
       const errorMsg =
-        error instanceof Error ? error.message : 'Unknown existence check error';
+        getErrorMessage(error, 'Unknown existence check error');
 
       logger.error('Failed to check if file exists', {
         fileId: file.id,

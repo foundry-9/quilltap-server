@@ -10,17 +10,14 @@
  * Key difference from OpenAI plugin: baseUrl is REQUIRED for configuration
  */
 
-import type { ProviderOptionsSchema, TextProviderPlugin } from './types';
+import type { ProviderOptionsSchema } from '@quilltap/plugin-sdk';
+import { createPluginLogger, defineProvider } from '@quilltap/plugin-sdk/runtime';
 import { OpenAICompatibleEndpointProvider } from './provider';
-import {
-  createPluginLogger,
-  parseOpenAIToolCalls,
-  type OpenAIToolDefinition,
-  type ToolCallRequest,
-} from '@quilltap/plugin-utils';
-import { hasAnyXMLToolMarkers, parseAllXMLAsToolCalls, stripAllXMLToolMarkers } from '@quilltap/plugin-utils/tools';
 
 const logger = createPluginLogger('qtap-plugin-openai-compatible');
+
+/** The address used when a profile names none. */
+const DEFAULT_BASE_URL = 'http://localhost:8080/v1';
 
 /**
  * Plugin metadata configuration
@@ -29,11 +26,6 @@ const metadata = {
   providerName: 'OPENAI_COMPATIBLE',
   displayName: 'OpenAI-Compatible',
   description: 'OpenAI-compatible API provider for local and remote LLM services',
-  colors: {
-    bg: 'bg-slate-100',
-    text: 'text-slate-800',
-    icon: 'text-slate-600',
-  },
   abbreviation: 'OAC',
 } as const;
 
@@ -54,17 +46,15 @@ const config = {
   requiresBaseUrl: true,
   apiKeyLabel: 'API Key (optional)',
   baseUrlLabel: 'Base URL',
-  baseUrlPlaceholder: 'http://localhost:8080/v1',
-  baseUrlDefault: 'http://localhost:8080/v1',
+  baseUrlPlaceholder: DEFAULT_BASE_URL,
+  baseUrlDefault: DEFAULT_BASE_URL,
 } as const;
 
 /**
- * Supported capabilities
+ * What the chat provider supports beyond plain chat. The plugin exports a
+ * text part only.
  */
 const capabilities = {
-  chat: true,
-  imageGeneration: false,
-  embeddings: false,
   webSearch: false,
   // Deliberately false: this provider points at an arbitrary user-supplied
   // endpoint, and assuming tool support would break every endpoint that lacks
@@ -197,14 +187,18 @@ const optionsSchema: ProviderOptionsSchema = {
 };
 
 /**
- * The OpenAI-Compatible Provider Plugin
- * Implements the LLMProviderPlugin interface for Quilltap
+ * The OpenAI-Compatible Provider Plugin.
  *
- * KEY DIFFERENCE: This plugin REQUIRES a baseUrl parameter in createProvider
- * because it needs to know where the compatible API is running.
+ * KEY DIFFERENCE: this provider needs a base URL, because it needs to know
+ * where the compatible API is running; without one it falls back to
+ * llama-server's usual local address, with a warning. Tools go in the OpenAI
+ * format, and a model that writes a call out as XML is read too, since an
+ * unknown endpoint's models are unpredictable.
  */
-export const plugin: TextProviderPlugin = {
+export const plugin = defineProvider({
+  pluginName: 'qtap-plugin-openai-compatible',
   metadata,
+  config,
 
   icon: {
     viewBox: '0 0 24 24',
@@ -213,86 +207,33 @@ export const plugin: TextProviderPlugin = {
     ],
   },
 
-  config,
-
-  capabilities,
-
-  attachmentSupport,
-
-  // Runtime configuration
-  messageFormat,
-  charsPerToken: 3.5,
-  toolFormat: 'openai',
-  cheapModels,
-  defaultContextWindow: 8192, // Conservative default for unknown implementations
-
-  /**
-   * Connection-profile options schema rendered by the host's profile editor.
-   */
-  getProviderOptionsSchema: () => optionsSchema,
-
-  /**
-   * Factory method to create an OpenAI-compatible LLM provider instance
-   * IMPORTANT: baseUrl is REQUIRED for this provider
-   */
-  createProvider: (baseUrl?: string) => {
+  provider: (baseUrl?: string) => {
     if (!baseUrl) {
-      const defaultUrl = 'http://localhost:8080/v1';
       logger.warn('No baseUrl provided for OpenAI-compatible provider, using default', {
         context: 'plugin.createProvider',
-        defaultUrl,
+        defaultUrl: DEFAULT_BASE_URL,
       });
     }
-
-    const url = baseUrl || 'http://localhost:8080/v1';
-    return new OpenAICompatibleEndpointProvider(url);
+    return new OpenAICompatibleEndpointProvider(baseUrl || DEFAULT_BASE_URL);
   },
 
-  /**
-   * Get list of available models from the compatible API
-   * Requires a valid base URL and optional API key
-   */
-  getAvailableModels: async (apiKey: string, baseUrl?: string) => {
-    try {
-      const url = baseUrl || 'http://localhost:8080/v1';
-      const provider = new OpenAICompatibleEndpointProvider(url);
-      const models = await provider.getAvailableModels(apiKey);
-      return models;
-    } catch (error) {
-      logger.error(
-        'Failed to fetch OpenAI-compatible models',
-        { context: 'plugin.getAvailableModels', baseUrl },
-        error instanceof Error ? error : undefined
-      );
-      return [];
-    }
-  },
+  text: {
+    capabilities,
+    attachmentSupport,
+    messageFormat,
+    charsPerToken: 3.5,
+    cheapModels,
+    defaultContextWindow: 8192, // Conservative default for unknown implementations
 
-  /**
-   * Validate an OpenAI-compatible API connection
-   */
-  validateApiKey: async (apiKey: string, baseUrl?: string) => {
-    try {
-      const url = baseUrl || 'http://localhost:8080/v1';
-      const provider = new OpenAICompatibleEndpointProvider(url);
-      const isValid = await provider.validateApiKey(apiKey);
-      return isValid;
-    } catch (error) {
-      logger.error(
-        'Error validating OpenAI-compatible API connection',
-        { context: 'plugin.validateApiKey', baseUrl },
-        error instanceof Error ? error : undefined
-      );
-      return false;
-    }
-  },
+    /**
+     * Connection-profile options schema rendered by the host's profile editor.
+     */
+    getProviderOptionsSchema: () => optionsSchema,
 
-  /**
-   * Get static model information
-   * Returns generic information applicable to most compatible implementations
-   */
-  getModelInfo: () => {
-    return [
+    /**
+     * Static model information: generic, for most compatible implementations.
+     */
+    getModelInfo: () => [
       {
         id: 'default',
         name: 'Default Model',
@@ -301,101 +242,10 @@ export const plugin: TextProviderPlugin = {
         supportsImages: false,
         supportsTools: false,
       },
-    ];
+    ],
+
+    tools: { format: 'openai' },
   },
-
-  /**
-   * Render the OpenAI-compatible icon
-   */
-
-  /**
-   * Format tools from OpenAI format to OpenAI format
-   * OpenAI-compatible providers use OpenAI format, with Grok constraints applied if needed
-   *
-   * @param tools Array of tools in OpenAI format
-   * @returns Array of tools in OpenAI format
-   */
-  formatTools: (
-    tools: (OpenAIToolDefinition | Record<string, unknown>)[],
-  ): OpenAIToolDefinition[] => {
-    try {
-      const formattedTools: OpenAIToolDefinition[] = [];
-
-      for (const tool of tools) {
-        // Validate tool has function property (OpenAI format)
-        if (!('function' in tool)) {
-          logger.warn('Skipping tool with invalid format', {
-            context: 'plugin.formatTools',
-          });
-          continue;
-        }
-
-        // Tools already in OpenAI format, pass through
-        formattedTools.push(tool as OpenAIToolDefinition);
-      }
-      return formattedTools;
-    } catch (error) {
-      logger.error(
-        'Error formatting tools for OpenAI-compatible',
-        { context: 'plugin.formatTools' },
-        error instanceof Error ? error : undefined
-      );
-      return [];
-    }
-  },
-
-  /**
-   * Parse tool calls from OpenAI-compatible response format
-   * Extracts tool calls from OpenAI-compatible API responses (OpenAI format)
-   *
-   * @param response OpenAI-compatible API response object
-   * @returns Array of tool call requests
-   */
-  parseToolCalls: (response: any): ToolCallRequest[] => {
-    try {
-      const toolCalls = parseOpenAIToolCalls(response);
-      return toolCalls;
-    } catch (error) {
-      logger.error(
-        'Error parsing tool calls from OpenAI-compatible response',
-        { context: 'plugin.parseToolCalls' },
-        error instanceof Error ? error : undefined
-      );
-      return [];
-    }
-  },
-
-  /**
-   * Detect spontaneous XML tool call markers in OpenAI-compatible text responses
-   * Checks all XML formats since unknown endpoints are unpredictable
-   */
-  hasTextToolMarkers(text: string): boolean {
-    return hasAnyXMLToolMarkers(text);
-  },
-
-  /**
-   * Parse spontaneous XML tool calls from OpenAI-compatible text responses
-   */
-  parseTextToolCalls(text: string): ToolCallRequest[] {
-    try {
-      const results = parseAllXMLAsToolCalls(text);
-      return results;
-    } catch (error) {
-      logger.error(
-        'Error parsing text tool calls',
-        { context: 'openai-compatible.parseTextToolCalls' },
-        error instanceof Error ? error : undefined
-      );
-      return [];
-    }
-  },
-
-  /**
-   * Strip spontaneous XML tool call markers from OpenAI-compatible text responses
-   */
-  stripTextToolMarkers(text: string): string {
-    return stripAllXMLToolMarkers(text);
-  },
-};
+});
 
 export default plugin;

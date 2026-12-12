@@ -17,7 +17,7 @@
 
 import { ConnectionProfile, Provider } from '@/lib/schemas/types'
 import type { CheapLLMSettings } from '@/lib/schemas/settings.types'
-import type { ResolvedConciergePolicy } from '@/lib/services/dangerous-content/resolver.service'
+import type { ResolvedConciergePolicy } from '@/lib/concierge/resolver'
 import { logger } from '@/lib/logger'
 import {
   getAverageCostPer1M,
@@ -28,7 +28,27 @@ import { LEGACY_CHEAPEST_MODEL_MAP } from './fallback-data'
 import { isLocalProvider } from './local-providers'
 import { isLocalProfileReachable } from './local-reachability'
 import { getDefaultBaseUrl } from '@/lib/plugins/provider-validation'
+import { providerServes } from '@/lib/plugins/provider-catalogue'
 import { resolveMaxTokens } from './model-context-data'
+
+/**
+ * The profiles with every local one whose provider no loaded plugin serves
+ * left out. Only local profiles are dropped: they are the ones the ladder
+ * prefers by locality alone, and a dropped one must leave the pick exactly as
+ * it would be had the profile never been stored.
+ */
+function withoutUnrunnableLocalProfiles(profiles: ConnectionProfile[]): ConnectionProfile[] {
+  return profiles.filter(profile => {
+    if (!isLocalProvider(profile.provider)) return true
+    if (providerServes(profile.provider, 'chat')) return true
+    logger.debug('[CheapLLM] Skipping a local profile whose provider plugin is not loaded', {
+      context: 'getCheapLLMProvider',
+      provider: profile.provider,
+      connectionProfileId: profile.id,
+    })
+    return false
+  })
+}
 
 /**
  * Strategy for selecting the cheap LLM provider
@@ -196,7 +216,7 @@ export const DEFAULT_CHEAP_LLM_CONFIG: CheapLLMConfig = {
  */
 export function getCheapestModel(
   provider: Provider,
-  profile?: Pick<ConnectionProfile, 'provider' | 'apiKeyId' | 'baseUrl' | 'userId'>,
+  profile?: Pick<ConnectionProfile, 'provider' | 'apiKeyId' | 'baseUrl'>,
 ): string | null {
   if (profile) {
     const resolved = getResolvedCheapModel(profile)
@@ -229,14 +249,18 @@ export function getCheapestModel(
  *
  * @param currentProfile - The current connection profile being used for chat
  * @param config - Cheap LLM configuration
- * @param availableProfiles - All available connection profiles (for USER_DEFINED strategy)
+ * @param allProfiles - All available connection profiles (for USER_DEFINED strategy)
  * @returns The selected cheap LLM configuration
  */
 export function getCheapLLMProvider(
   currentProfile: ConnectionProfile,
   config: CheapLLMConfig = DEFAULT_CHEAP_LLM_CONFIG,
-  availableProfiles: ConnectionProfile[] = []
+  allProfiles: ConnectionProfile[] = []
 ): CheapLLMSelection {
+  // A local profile whose provider plugin is switched off (or failed to load)
+  // cannot run: it is treated as if it did not exist, so the pick goes the
+  // way it goes for someone with no local model (#628).
+  const availableProfiles = withoutUnrunnableLocalProfiles(allProfiles)
 
   // Priority 1: Global default cheap profile (always takes precedence if set)
   if (config.defaultCheapProfileId) {

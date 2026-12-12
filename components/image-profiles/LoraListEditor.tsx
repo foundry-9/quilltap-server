@@ -22,7 +22,7 @@
 'use client'
 
 import { useState } from 'react'
-import type { ImageLoraSpec, ImageLoraSupport } from '@quilltap/plugin-types'
+import type { ImageLoraSpec, ImageLoraSupport } from '@quilltap/plugin-sdk'
 import type { HuggingFaceLookupResult } from '@/lib/image-gen/huggingface-lookup'
 import { extractHuggingFaceRepoId } from '@/lib/image-gen/huggingface-repo-id'
 import { resolveLoraScaleBounds } from '@/lib/image-gen/lora-scale'

@@ -9,7 +9,10 @@ import { getErrorMessage } from '@/lib/error-utils'
 import { apiErrorMessage } from '@/lib/query/fetcher'
 import { showErrorToast } from '@/lib/toast'
 import { showConfirmation } from '@/lib/alert'
-import type { QueueData, FullJobDetail } from '../types'
+import type { QueueData } from '../types'
+import type { BackgroundJob } from '@/lib/schemas/job.types'
+import type { BackgroundJobResponse } from '@/lib/api/contract/responses/system'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 /** Fallback poll cadence, used only while the realtime socket is down. */
 const FALLBACK_POLL_INTERVAL_MS = 5000
@@ -17,7 +20,7 @@ const FALLBACK_POLL_INTERVAL_MS = 5000
 export function useTasksQueue() {
   const [autoRefresh, setAutoRefresh] = useState(false)
   const [controlLoading, setControlLoading] = useState(false)
-  const [selectedJob, setSelectedJob] = useState<FullJobDetail | null>(null)
+  const [selectedJob, setSelectedJob] = useState<BackgroundJob | null>(null)
   const [jobActionLoading, setJobActionLoading] = useState<string | null>(null)
   const [showJobDialog, setShowJobDialog] = useState(false)
 
@@ -105,7 +108,7 @@ export function useTasksQueue() {
 
         if (!res.ok) {
           const data = await res.json().catch(() => ({}))
-          throw new Error(data.error || 'Failed to set concurrency')
+          throw new Error(errorSentence(data) ?? 'Failed to set concurrency')
         }
 
         await mutateQueue()
@@ -127,7 +130,7 @@ export function useTasksQueue() {
         throw new Error('Failed to fetch job details')
       }
 
-      const data = await res.json()
+      const data = (await res.json()) as BackgroundJobResponse
       setSelectedJob(data.job)
       setShowJobDialog(true)
     } catch (err) {
@@ -150,7 +153,7 @@ export function useTasksQueue() {
 
         if (!res.ok) {
           const data = await res.json().catch(() => ({}))
-          throw new Error(data.error || 'Failed to pause job')
+          throw new Error(errorSentence(data) ?? 'Failed to pause job')
         }
 
         await mutateQueue()
@@ -176,7 +179,7 @@ export function useTasksQueue() {
 
         if (!res.ok) {
           const data = await res.json().catch(() => ({}))
-          throw new Error(data.error || 'Failed to resume job')
+          throw new Error(errorSentence(data) ?? 'Failed to resume job')
         }
 
         await mutateQueue()
@@ -192,9 +195,11 @@ export function useTasksQueue() {
   const deleteJob = async (jobId: string) => {
     // Deleting a job cannot be undone, so it asks first (#327) — from the row
     // and from the details dialog alike.
-    const confirmed = await showConfirmation(
-      'Strike this errand from the queue? Once struck, it cannot be restored.',
-    )
+    const confirmed = await showConfirmation({
+      body: 'Strike this errand from the queue? Once struck, it cannot be restored.',
+      confirmLabel: 'Delete task',
+      tone: 'danger',
+    })
     if (!confirmed) return
 
     try {
@@ -207,7 +212,7 @@ export function useTasksQueue() {
 
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
-        throw new Error(data.error || 'Failed to delete job')
+        throw new Error(errorSentence(data) ?? 'Failed to delete job')
       }
 
       // Close dialog if we deleted the selected job

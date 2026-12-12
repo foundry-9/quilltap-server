@@ -41,12 +41,12 @@ Check where you are first: `git branch --show-current` (empty means a detached H
 - **All user-visible changes MUST be documented in `help/*.md`** ([voice, accuracy and format rules](docs/developer/rules/help-docs.md)).
 - Keep the docs listed in [update-documentation](/.claude/commands/update-documentation.md) current; update that file if you add docs. A new rule or chokepoint goes in its area's file under `docs/developer/rules/`, not here.
 - Linting, testing, type-checking, and version bumps are handled by the [/commit](/.claude/commands/commit.md) command.
-- Check TypeScript with **`npx tsc`**, not `npm run build`. Lint with **`npm run lint`**.
+- Check TypeScript with **`npx tsc`**, not `npm run build`, and `__tests__/` and `scripts/` with **`npm run typecheck:tests`** (against a baseline that may only shrink). Lint with **`npm run lint`**.
 
 ### Hard stops (ask first / never work around)
 
-- **`packages/` changes** (to what a package publishes — a dev-dependency or lockfile update is not one): bump the version, then **stop and ask the human to `npm publish`** before installing. Never hand-copy package contents into place. `packages/quilltap` (the CLI) is the exception: it publishes at release. [Details](docs/developer/rules/workflow.md#packages-changes).
-- **Plugin changes:** bump the patch version in `package.json` (and `manifest.json` if needed), then re-run `npm run build:plugins` before staging. [Details](docs/developer/rules/workflow.md#plugin-changes).
+- **`packages/` changes** (to what a package publishes — a dev-dependency or lockfile update is not one): bump the version — `packages/plugin-sdk` by semver when what it publishes changes, a new major only with a new `CONTRACT_VERSION`; `packages/quilltap` (the CLI) synced by `update_version.sh`. Both publish at release (`release.yml`); **never `npm publish` by hand**. [Details](docs/developer/rules/workflow.md#packages-changes).
+- **Plugin changes:** change the source, run `npm run build:plugins` and commit the rebuilt bundle with it. No version bump: the build stamps every bundled plugin with the host's version, and `npm run lint` fails on a stale bundle. [Details](docs/developer/rules/workflow.md#plugin-changes).
 - **Release (`tag-for-release`):** only after the human confirms they've walked the [release checklist](./docs/developer/DEVELOPMENT.md#checklist-before-release) (`/release-checklist`). Don't initiate it yourself.
 - **No stubs or `TODO` code** unless agreed in advance.
 - **Database writes via the CLI** use `--write` (lock-gated). Never use `--lock-override`.
@@ -74,7 +74,7 @@ The code is built on chokepoints: for most decisions there is one function allow
 | Schema, migrations, background jobs, realtime, search, search and replace, import / export | [data-and-jobs.md](docs/developer/rules/data-and-jobs.md) · [DDL.md](docs/developer/DDL.md) · [BACKGROUND_JOBS_CHILD.md](docs/developer/BACKGROUND_JOBS_CHILD.md) |
 | Client data fetching, modals, settings cards, accessibility | [frontend.md](docs/developer/rules/frontend.md) |
 | Themes, CSS classes, CSS variables, `app/styles/` | [themes.md](docs/developer/rules/themes.md) |
-| Dependencies, native modules, builds, Next.js conventions | [platform.md](docs/developer/rules/platform.md) |
+| Dependencies, native modules, builds, Next.js conventions, server layers (the layer map and ratchet), the runtime role (am I the job child), process-wide state (`processSingleton`), start-up phases (`lib/startup/phases/`) | [platform.md](docs/developer/rules/platform.md) |
 | Help pages (`help/*.md`) | [help-docs.md](docs/developer/rules/help-docs.md) |
 | Tests | [TESTING_GUIDE.md](docs/developer/TESTING_GUIDE.md) |
 

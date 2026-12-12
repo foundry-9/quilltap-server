@@ -50,7 +50,7 @@ import { BaseEntity, DatabaseCollection } from '../interfaces';
 import { SQLiteCollection } from '../backends/sqlite/backend';
 import { generateDDL, classifySchemaColumns } from '../schema-translator';
 import { AbstractBaseRepository, RepositoryDbTarget } from './base.repository';
-import { extractErrorMessage } from './safe-query';
+import { getErrorMessage } from '@/lib/error-utils';
 import { findTableShapeProblem } from '../table-shape';
 import { isReadOnlyHandle } from './mount-index-case-repair';
 
@@ -166,7 +166,7 @@ export abstract class AbstractDedicatedDbRepository<T extends BaseEntity> extend
       this.tableEnsured = true;
     } catch (error) {
       logger.error(`Failed to ensure ${this.collectionName} table in ${DB_LABELS[this.dbTarget]} database`, {
-        error: extractErrorMessage(error),
+        error: getErrorMessage(error),
       });
       throw error;
     }
@@ -197,7 +197,7 @@ export abstract class AbstractDedicatedDbRepository<T extends BaseEntity> extend
     try {
       db = this.acquireDb();
     } catch (error) {
-      return `${DB_LABELS[this.dbTarget]} database unavailable: ${extractErrorMessage(error)}`;
+      return `${DB_LABELS[this.dbTarget]} database unavailable: ${getErrorMessage(error)}`;
     }
 
     try {
@@ -214,7 +214,7 @@ export abstract class AbstractDedicatedDbRepository<T extends BaseEntity> extend
       });
       return problem;
     } catch (error) {
-      return `${this.collectionName} in ${DB_LABELS[this.dbTarget]} database: ${extractErrorMessage(error)}`;
+      return `${this.collectionName} in ${DB_LABELS[this.dbTarget]} database: ${getErrorMessage(error)}`;
     }
   }
 
@@ -265,7 +265,7 @@ export abstract class AbstractDedicatedDbRepository<T extends BaseEntity> extend
       logger.debug('Dedicated database unavailable; answering with the fallback', {
         collection: this.collectionName,
         dbTarget: this.dbTarget,
-        error: extractErrorMessage(error),
+        error: getErrorMessage(error),
       });
       return fallback;
     }

@@ -18,7 +18,7 @@ import type {
   LocalEmbeddingProvider,
   LocalEmbeddingProviderState,
   EmbeddingResult,
-} from '@quilltap/plugin-types';
+} from '@quilltap/plugin-sdk';
 
 /**
  * Model name for the built-in TF-IDF provider

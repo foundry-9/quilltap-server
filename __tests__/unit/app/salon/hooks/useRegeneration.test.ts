@@ -260,6 +260,11 @@ describe('useRegeneration', () => {
     await act(async () => {
       await result.current.regenerate('m1', jest.fn())
     })
+    expect(showErrorToast).toHaveBeenLastCalledWith('string')
+    fetchFn().mockRejectedValueOnce(undefined)
+    await act(async () => {
+      await result.current.regenerate('m1', jest.fn())
+    })
     expect(showErrorToast).toHaveBeenLastCalledWith('Failed to generate alternative response')
   })
 

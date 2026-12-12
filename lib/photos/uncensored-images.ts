@@ -18,6 +18,7 @@
 import { logger } from '@/lib/logger';
 import type { GenerationModeration } from '@/lib/schemas/file.types';
 import type { FileEntry } from '@/lib/schemas/types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const log = logger.child({ module: 'photos.uncensored-images' });
 
@@ -49,7 +50,7 @@ export async function findUncensoredImages(
   } catch (error) {
     log.warn('Could not read uncensored records for gallery pictures; showing none', {
       asked: hashes.length,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
   return out;

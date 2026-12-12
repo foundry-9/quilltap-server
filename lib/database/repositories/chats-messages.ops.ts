@@ -39,7 +39,7 @@ import { publishRealtime } from '@/lib/realtime/bus';
 export const ChatMessageRowSchema = z.object({
   id: UUIDSchema,
   chatId: UUIDSchema,
-  type: z.string(),  // 'message', 'context-summary', or 'system'
+  type: z.string(),  // 'message' or 'system'
   role: RoleEnum.nullable().optional(),  // Only for type='message'
   content: z.string().nullable().optional(),  // For type='message'
   rawResponse: JsonSchema.nullable().optional(),  // JSON object
@@ -237,8 +237,6 @@ export const ChatMessageRowSchema = z.object({
   summaryAnchor: z.object({
     compactionGeneration: z.number(),
   }).nullable().optional(),
-  // For type='context-summary'
-  context: z.string().nullable().optional(),
   // For type='system'
   systemEventType: z.string().nullable().optional(),
   description: z.string().nullable().optional(),

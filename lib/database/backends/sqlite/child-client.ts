@@ -24,6 +24,7 @@ import { SQLiteConfig } from '../../config';
 import { logger } from '@/lib/logger';
 import { MAIN_DATABASE_CONNECTION, prepareConnection } from './prepare-connection';
 import { applyMainForeignKeySetting } from './client';
+import { getErrorMessage } from '@/lib/error-utils';
 
 let readonlyDatabase: DatabaseType | null = null;
 
@@ -59,7 +60,7 @@ export function getReadonlyChildSQLiteClient(config: SQLiteConfig): DatabaseType
   } catch (error) {
     log.error('Could not prepare the readonly SQLCipher connection; closing it', {
       path: config.path,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     db.close();
     throw error;

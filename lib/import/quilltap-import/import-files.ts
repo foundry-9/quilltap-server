@@ -1,7 +1,9 @@
 /**
- * Importer for the general file library: folder tree first, then each file's
- * bytes written back through the same storage bridges the backup restore
- * uses, and finally the metadata row.
+ * Importer for the general file library: each file's bytes written back
+ * through the same storage bridges the backup restore uses, and then the
+ * metadata row. A file's folder is its own `folderPath`. The `folders` a
+ * `files` export carried before 4.17 (rows of the legacy folders table, since
+ * dropped) are ignored by the caller.
  *
  * Two rules drive everything here:
  *
@@ -12,7 +14,9 @@
  *     value survives as `_sourceStorageKey` provenance and nothing reads it.
  *     The same goes for `mountLinkId`, which names a link in the exporting
  *     instance's store: it is not exported, and the row records the link our
- *     own write created.
+ *     own write created. The bundle's `files.id` maps to that link in
+ *     `idMaps.storedFiles`, so the references a bundle carries (attachments,
+ *     avatars) land as link ids (refactor 4.17 file identity §5.9).
  *  2. **Post-bridge mime/size win.** The bridges transcode bitmaps to WebP,
  *     so the archive's `mimeType`/`size` describe bytes that no longer exist
  *     once written. Recording the archive's values would re-introduce the
@@ -22,87 +26,19 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getUserRepositories, getRepositories } from '@/lib/repositories/factory';
+import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { writeLibraryFileBytes } from '@/lib/file-storage/library-file-writer';
-import type { ExportedFolder, ExportedFileWithBytes } from '@/lib/export/types';
+import type { ExportedFileWithBytes } from '@/lib/export/types';
 import type { ImportOptions, IdMappingState } from './types';
 import { insertUnderPolicy, OutcomeTally } from '@/lib/backup/insert-policy';
+import { linkIdForFileRow } from '@/lib/files/stored-file-ref';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const moduleLogger = logger.child({ module: 'import:quilltap-import-service' });
 
 export interface FileImportCounts {
   files: number;
-  folders: number;
   skipped: number;
-}
-
-/**
- * Recreate the folder tree. Parents come first (the writer sorts by path
- * length), so a child's `parentFolderId` always resolves against a folder we
- * have already created — or against one that already existed here, which we
- * reuse rather than duplicate: a folder is a location, not content, so
- * "duplicate" would just produce two identical paths.
- */
-async function importFolders(
-  userId: string,
-  folders: ExportedFolder[],
-  idMaps: IdMappingState,
-  warnings: string[]
-): Promise<{ imported: number; idByOldId: Map<string, string> }> {
-  const globalRepos = getRepositories();
-  const idByOldId = new Map<string, string>();
-  let imported = 0;
-
-  const sorted = [...folders].sort((a, b) => a.path.length - b.path.length);
-
-  for (const folder of sorted) {
-    try {
-      const projectId = folder.projectId
-        ? idMaps.projects.get(folder.projectId) ?? folder.projectId
-        : null;
-
-      const existing = await globalRepos.folders.findByPath(userId, folder.path, projectId);
-      if (existing) {
-        idByOldId.set(folder.id, existing.id);
-        moduleLogger.debug('Reusing existing folder for import', {
-          path: folder.path,
-          folderId: existing.id,
-        });
-        continue;
-      }
-
-      const parentFolderId = folder.parentFolderId
-        ? idByOldId.get(folder.parentFolderId) ?? null
-        : null;
-
-      // Find-or-create at the chokepoint. The `findByPath` above is the
-      // reuse-reporting branch, not the uniqueness guarantee — that lives in
-      // `ensureByPath` and the unique index behind it (bug 114).
-      const created = await globalRepos.folders.ensureByPath({
-        userId,
-        path: folder.path,
-        name: folder.name,
-        parentFolderId,
-        projectId,
-      });
-      idByOldId.set(folder.id, created.id);
-      imported++;
-      moduleLogger.debug('Imported folder', { path: folder.path, folderId: created.id });
-    } catch (error) {
-      warnings.push(
-        `Failed to import folder "${folder.path}": ${
-          error instanceof Error ? error.message : String(error)
-        }`
-      );
-      moduleLogger.warn('Failed to import folder', {
-        folderId: folder.id,
-        path: folder.path,
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
-  }
-
-  return { imported, idByOldId };
 }
 
 /**
@@ -116,13 +52,13 @@ async function importFolders(
  * file alive forever.
  *
  * Message ids are the common companion of a chat id in the same array
- * (`chat-files-v2` writes `[chatId, messageId]`), so once a chat resolves we
+ * (`lib/chat-files.ts` writes `[chatId, messageId]`), so once a chat resolves we
  * check its message ids too rather than dropping the attachment's finer link.
  */
 async function remapLinkedTo(
   linkedTo: string[],
   idMaps: IdMappingState,
-  repos: ReturnType<typeof getUserRepositories>,
+  repos: RepositoryContainer,
   messageIdCache: Map<string, Set<string>>
 ): Promise<{ kept: string[]; dropped: string[] }> {
   const kept: string[] = [];
@@ -196,22 +132,16 @@ async function remapLinkedTo(
  * content is a broken thumbnail waiting to happen.
  */
 export async function importFiles(
-  userId: string,
   files: ExportedFileWithBytes[],
-  folders: ExportedFolder[],
   options: ImportOptions,
-  repos: ReturnType<typeof getUserRepositories>,
+  repos: RepositoryContainer,
   idMaps: IdMappingState,
   warnings: string[]
 ): Promise<FileImportCounts> {
   moduleLogger.debug('Importing file library', {
-    userId,
     fileCount: files.length,
-    folderCount: folders.length,
     conflictStrategy: options.conflictStrategy,
   });
-
-  const { imported: foldersImported } = await importFolders(userId, folders, idMaps, warnings);
 
   const tally = new OutcomeTally();
   let droppedLinks = 0;
@@ -300,9 +230,13 @@ export async function importFiles(
             },
             id ? { id } : undefined
           );
+          // The bundle's id for this file (a pre-4.17 `files.id`) now names
+          // the link this write made: references follow it (idMaps.storedFiles).
+          idMaps.storedFiles.set(file.id, mountLinkId);
           moduleLogger.debug('Imported file', {
             originalFilename: file.originalFilename,
             sizeBytes,
+            linkId: mountLinkId,
             droppedLinkCount: dropped.length,
           });
           return created;
@@ -310,15 +244,23 @@ export async function importFiles(
         warnings,
       });
       tally.add(outcome);
+      if (outcome.status === 'skipped' && !idMaps.storedFiles.has(file.id)) {
+        // A row already here kept its place: the bundle's references to it
+        // follow the link that row records.
+        const existing = await repos.files.findByIdOrMountLinkId(file.id);
+        const linkId = existing ? await linkIdForFileRow(existing, repos) : null;
+        if (linkId) idMaps.storedFiles.set(file.id, linkId);
+        moduleLogger.debug('Skipped file keeps the link its row records', { fileId: file.id, linkId });
+      }
     } catch (error) {
       warnings.push(
         `Failed to import file "${file.originalFilename}": ${
-          error instanceof Error ? error.message : String(error)
+          getErrorMessage(error)
         }`
       );
       moduleLogger.warn('Failed to import file', {
         fileId: file.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       tally.add({ status: 'failed' });
     }
@@ -331,13 +273,11 @@ export async function importFiles(
   }
 
   moduleLogger.debug('File library import complete', {
-    userId,
     imported: tally.written,
     skipped: tally.skipped,
     failed: tally.failed,
-    foldersImported,
     droppedLinks,
   });
 
-  return { files: tally.written, folders: foldersImported, skipped: tally.skipped + tally.failed };
+  return { files: tally.written, skipped: tally.skipped + tally.failed };
 }

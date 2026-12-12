@@ -16,6 +16,8 @@
  * across endpoints, and each write is idempotent, so a re-run is safe).
  */
 
+import { errorSentence } from '@/lib/api/contract/errors'
+
 export interface CharacterFieldUpdates {
   /** Fields that map onto the main `PUT /api/v1/characters/[id]` body. */
   mainUpdates: Record<string, unknown>
@@ -70,7 +72,7 @@ export async function applyCharacterFieldUpdates(
     })
     if (!res.ok) {
       const data = await res.json().catch(() => ({}))
-      errors.push((data.error as string | undefined) ?? msg.mainPutFailed)
+      errors.push(errorSentence(data) ?? msg.mainPutFailed)
     }
   }
 
@@ -83,7 +85,7 @@ export async function applyCharacterFieldUpdates(
     })
     if (!res.ok) {
       const data = await res.json().catch(() => ({}))
-      errors.push((data.error as string | undefined) ?? msg.promptUpdateFailed)
+      errors.push(errorSentence(data) ?? msg.promptUpdateFailed)
     }
   }
 
@@ -96,7 +98,7 @@ export async function applyCharacterFieldUpdates(
     })
     if (!res.ok) {
       const data = await res.json().catch(() => ({}))
-      errors.push((data.error as string | undefined) ?? msg.promptCreateFailed(name))
+      errors.push(errorSentence(data) ?? msg.promptCreateFailed(name))
     }
   }
 
@@ -110,7 +112,7 @@ export async function applyCharacterFieldUpdates(
     })
     if (!res.ok) {
       const data = await res.json().catch(() => ({}))
-      errors.push((data.error as string | undefined) ?? msg.scenarioUpdateFailed)
+      errors.push(errorSentence(data) ?? msg.scenarioUpdateFailed)
     }
   }
 

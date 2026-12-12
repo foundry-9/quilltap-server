@@ -9,12 +9,14 @@ import { useState } from 'react';
 import { BaseModal } from '@/components/ui/BaseModal';
 import { ImageGallery, ImageData } from './image-gallery';
 import { ImageUploadDialog } from './image-upload-dialog';
+import { getErrorMessage } from '@/lib/error-utils';
 
 interface AvatarSelectorProps {
   isOpen: boolean;
   onClose: () => void;
   onSelect: (imageId: string) => void | Promise<void>;
-  currentImageId?: string;
+  /** The character's avatar link id; null or absent when it has none. */
+  currentImageId?: string | null;
   contextType?: 'CHARACTER' | 'CHAT';
   contextId?: string;
 }
@@ -27,7 +29,7 @@ export function AvatarSelector({
   contextType,
   contextId,
 }: AvatarSelectorProps) {
-  const [selectedImageId, setSelectedImageId] = useState<string | undefined>(
+  const [selectedImageId, setSelectedImageId] = useState<string | null | undefined>(
     isOpen ? currentImageId : undefined
   );
   const [showUploadDialog, setShowUploadDialog] = useState(false);
@@ -45,7 +47,7 @@ export function AvatarSelector({
         await onSelect(selectedImageId);
         // Don't call onClose() here - let the callback handle closing the modal
       } catch (err) {
-        console.error('Error in avatar selection:', { error: err instanceof Error ? err.message : String(err) })
+        console.error('Error in avatar selection:', { error: getErrorMessage(err) })
         // onSelect should handle error toasts, but let it propagate if needed
       }
     }

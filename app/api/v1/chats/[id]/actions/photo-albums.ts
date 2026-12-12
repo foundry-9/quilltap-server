@@ -23,6 +23,7 @@ import { getCharacterVaultStore } from '@/lib/file-storage/character-vault-bridg
 import { getGeneralMountPointId } from '@/lib/instance-settings';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { PhotoAlbumOption } from '@/lib/photos/photo-album-options';
+import { toError } from '@/lib/error-utils';
 
 export type { PhotoAlbumKind, PhotoAlbumOption } from '@/lib/photos/photo-album-options';
 
@@ -121,7 +122,7 @@ export async function handleGetPhotoAlbums(
 
     return NextResponse.json({ albums: options });
   } catch (error) {
-    logger.error('[Chats v1] Failed to resolve photo albums', { chatId }, error instanceof Error ? error : undefined);
+    logger.error('[Chats v1] Failed to resolve photo albums', { chatId }, toError(error));
     return serverError('Failed to resolve photo albums');
   }
 }

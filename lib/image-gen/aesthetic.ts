@@ -29,6 +29,7 @@ import {
 } from '@/lib/mount-index/database-store';
 import type { OutwardCharacter } from '@/lib/characters/outward';
 import { wearsOwnFace } from '@/lib/image-gen/depicted-figure';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('ImageGen:Aesthetic');
 
@@ -77,7 +78,7 @@ async function readStoreFileInternal(
     logger.warn('Failed to read store file; treating as absent', {
       mountPointId,
       filename,
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
     return null;
   }
@@ -100,7 +101,7 @@ export async function readStoreFile(
     logger.warn('Failed to read store file for editor', {
       mountPointId,
       filename,
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
     return null;
   }
@@ -143,7 +144,7 @@ export async function getProjectOfficialMountPointId(
   } catch (err) {
     logger.warn('Failed to read project official mount id; using global tier only', {
       projectId,
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
     return null;
   }

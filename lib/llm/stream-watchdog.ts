@@ -5,7 +5,7 @@
  * sends no body is indistinguishable — from the consumer's side — from one that
  * is thinking hard. The `for await` simply never advances. Nothing below us
  * catches it: an SDK-backed provider's own `timeout` stops at the response
- * headers (see `packages/plugin-utils/src/providers/request-budget.ts` and
+ * headers (see `packages/plugin-sdk/src/runtime/providers/request-budget.ts` and
  * `LLMParams.requestTimeoutMs`), which is what makes it safe to apply on a
  * streaming path and useless once the headers have landed.
  *

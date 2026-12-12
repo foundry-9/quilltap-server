@@ -73,19 +73,19 @@ function splitOwned(owned: { rows: OwnerRecord[]; unreadable: string[] }, kind: 
   return listing;
 }
 
-function ownerKinds(userId: string): OwnerKind[] {
+function ownerKinds(): OwnerKind[] {
   const repos = getRepositories();
   return [
     {
       id: 'groups',
       noun: 'Group',
-      list: async () => splitOwned(await readOwnedGroups(userId, { strict: true }), 'groups'),
+      list: async () => splitOwned(await readOwnedGroups({ strict: true }), 'groups'),
       update: (id, patch) => repos.groups.update(id, patch),
     },
     {
       id: 'projects',
       noun: 'Project',
-      list: async () => splitOwned(await readOwnedProjects(userId, { strict: true }), 'projects'),
+      list: async () => splitOwned(await readOwnedProjects({ strict: true }), 'projects'),
       update: (id, patch) => repos.projects.update(id, patch),
     },
   ];
@@ -122,8 +122,8 @@ function planOwnerRewrite(
   return rewrite.occurrences > 0 ? rewrite : null;
 }
 
-function wantedKinds(userId: string, wanted: ReadonlySet<ReplaceTargetId>): OwnerKind[] {
-  return ownerKinds(userId).filter((kind) => wanted.has(kind.id));
+function wantedKinds(wanted: ReadonlySet<ReplaceTargetId>): OwnerKind[] {
+  return ownerKinds().filter((kind) => wanted.has(kind.id));
 }
 
 export const ownerRecordsHandler: ReplaceTargetHandler<OwnerTargetId> = {
@@ -131,7 +131,7 @@ export const ownerRecordsHandler: ReplaceTargetHandler<OwnerTargetId> = {
 
   async scan(run: ReplaceRun, wanted): Promise<TargetPreview[]> {
     const previews: TargetPreview[] = [];
-    for (const kind of wantedKinds(run.userId, wanted)) {
+    for (const kind of wantedKinds(wanted)) {
       const tally = new PreviewTally(kind.id);
       const { records, unreadable } = await kind.list();
       for (const record of records) {
@@ -146,7 +146,7 @@ export const ownerRecordsHandler: ReplaceTargetHandler<OwnerTargetId> = {
 
   async apply(run: ReplaceRun, wanted, report: ProgressReporter): Promise<TargetOutcome[]> {
     const outcomes: TargetOutcome[] = [];
-    for (const kind of wantedKinds(run.userId, wanted)) {
+    for (const kind of wantedKinds(wanted)) {
       const tally = new OutcomeTally(kind.id);
       // A stop leaves the kinds not yet reached at zero; the engine notes it.
       const { records, unreadable } = run.stopRequested() ? { records: [], unreadable: [] } : await kind.list();

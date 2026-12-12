@@ -21,14 +21,12 @@
  * (`packages/quilltap/`), tests, and build output.
  */
 
-import fs from 'fs'
-import path from 'path'
+import { readSourceFiles } from '../../helpers/source-tree'
 
-const ROOT = path.resolve(__dirname, '../../..')
-
-const SCAN_ROOTS = ['lib', 'app', 'packages']
-const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', '.next', '__tests__'])
-const SKIP_PREFIXES = ['packages/quilltap/']
+const SCAN = {
+  roots: ['lib', 'app', 'packages'],
+  exclude: ['packages/quilltap/', /\.d\.ts$/, /(^|\/)(dist|build)\//],
+}
 
 const FS_IMPORT =
   /from\s+['"](node:)?fs(\/promises)?['"]|require\(\s*['"](node:)?fs(\/promises)?['"]\s*\)|import\(\s*['"](node:)?fs(\/promises)?['"]\s*\)/
@@ -42,6 +40,7 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
   'lib/file-storage/backends/local/index.ts',
   'lib/file-storage/scanner.ts',
   'lib/file-storage/watcher.ts',
+  'lib/files/atomic-write-core.ts', // the atomic-write door's body (atomic-write.ts binds the logger)
   'lib/files/recursive-watcher.ts',
   'lib/files/walk.ts',
 
@@ -70,12 +69,13 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
 
   // ── Database engine, instance lock and encryption ────────────────────────
   'lib/database/backends/sqlite/instance-lock.ts',
+  'lib/database/backends/sqlite/instance-lock-core.ts',
   'lib/database/backends/sqlite/physical-backup.ts',
   'lib/database/config.ts',
   'lib/startup/daily-db-optimize.ts',
   'lib/startup/db-encryption-converter.ts',
   'lib/startup/db-encryption-state.ts',
-  'lib/startup/dbkey.ts',
+  'lib/startup/dbkey-file.ts',
   'app/api/v1/system/unlock/route.ts',
 
   // ── Backup and restore (archives, staging) ───────────────────────────────
@@ -94,23 +94,28 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
 
   // ── Startup, versioning, logging, bundled content ────────────────────────
   'lib/startup/materialize-cloud-files.ts',
-  'lib/startup/plugin-initialization.ts',
   'lib/startup/version-guard.ts',
+  'lib/startup/phases/server.ts', // the provision-db-key, copy-legacy-data and encrypt-databases phases (moved from instrumentation.ts in S10.P11)
   'lib/logging/transports/file.ts',
   'lib/help/help-doc-sync.ts',
-  'lib/prompts/sample-prompts-loader.ts',
   'lib/embedding/reapply-profile.ts',
   'lib/validation/qtap-schema-validator.ts',
   'app/api/v1/chats/[id]/qtap-target/route.ts',
   'app/api/v1/system/directories/handler.ts',
 
   // ── Plugins (install, load, registry) ────────────────────────────────────
-  'lib/plugins/dynamic-loader.ts',
   'lib/plugins/installer.ts',
   'lib/plugins/manifest-loader.ts',
   'lib/plugins/registry-client.ts',
   'lib/plugins/route-loader.ts',
-  'packages/plugin-utils/src/host-rewrite.ts',
+  // The SDK's runtime probes the container for the host gateway; its /testing
+  // entry reads a plugin's manifest.
+  'packages/plugin-sdk/src/runtime/host-rewrite.ts',
+  'packages/plugin-sdk/src/testing/index.ts',
+  // The CLI's plugin kit reads a plugin folder it is asked to check, and the
+  // build.mjs it writes for a new plugin imports node:fs (template text).
+  'lib/cli-core/plugins/check.ts',
+  'lib/cli-core/plugins/templates/index.ts',
 
   // ── Themes (Calliope bundles, assets, fonts, drafts) ─────────────────────
   'lib/themes/bundle-archive.ts',
@@ -139,33 +144,10 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
   'lib/tools/handlers/self-inventory/builders.ts',
 ])
 
-function isSourceFile(name: string): boolean {
-  return (
-    /\.(ts|tsx)$/.test(name) &&
-    !name.endsWith('.d.ts') &&
-    !/\.(test|spec)\.(ts|tsx)$/.test(name)
-  )
-}
-
-function walk(relDir: string, out: string[]): void {
-  const abs = path.join(ROOT, relDir)
-  if (!fs.existsSync(abs)) return
-  for (const entry of fs.readdirSync(abs, { withFileTypes: true })) {
-    const rel = `${relDir}/${entry.name}`
-    if (SKIP_PREFIXES.some((p) => `${rel}/`.startsWith(p))) continue
-    if (entry.isDirectory()) {
-      if (!SKIP_DIRS.has(entry.name)) walk(rel, out)
-    } else if (entry.isFile() && isSourceFile(entry.name)) {
-      out.push(rel)
-    }
-  }
-}
-
 function findFsImporters(): string[] {
-  const files: string[] = []
-  for (const root of SCAN_ROOTS) walk(root, files)
-  return files
-    .filter((rel) => FS_IMPORT.test(fs.readFileSync(path.join(ROOT, rel), 'utf-8')))
+  return readSourceFiles(SCAN)
+    .filter(({ text }) => FS_IMPORT.test(text))
+    .map(({ rel }) => rel)
     .sort()
 }
 

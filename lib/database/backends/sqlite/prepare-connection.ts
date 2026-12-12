@@ -15,13 +15,18 @@
  *
  * Used by every opener: the main client and the job child's client
  * (`client.ts`, `child-client.ts`, both with {@link MAIN_DATABASE_CONNECTION}),
- * the sibling databases' opener (`sibling-client.ts`) and the read-only query
- * connections (`readonly-query-client.ts`).
+ * the sibling databases' opener (`sibling-client.ts`, whose specs spread
+ * {@link MOUNT_INDEX_CONNECTION} and {@link LLM_LOGS_CONNECTION}), the
+ * read-only query connections (`readonly-query-client.ts`) and the CLI's
+ * `openEncryptedDb`, which takes this module from its generated core bundle
+ * (`lib/cli-core/`). Bundled into the CLI, so it stays pure: no logger, no
+ * process state beyond the pepper's default.
  *
  * @module lib/database/backends/sqlite/prepare-connection
  */
 
 import type { Database as DatabaseType } from 'better-sqlite3';
+import { registerRegexpFunction } from './regexp-function';
 import { applySqlcipherKey } from './sqlcipher-key';
 import { registerTextCodecFunction } from './text-codec-function';
 
@@ -44,17 +49,29 @@ export const PLAIN_CONNECTION: ConnectionSpec = { sqlFunctions: [] };
  */
 export const MAIN_DATABASE_CONNECTION: ConnectionSpec = PLAIN_CONNECTION;
 
+/** The mount index's connections: document stores, their files, chunks and blobs. */
+export const MOUNT_INDEX_CONNECTION: ConnectionSpec = PLAIN_CONNECTION;
+
+/**
+ * The LLM logs' connections. `log_grep` and `run_sql` search `log_entries`
+ * with `REGEXP`, and so may the CLI's raw SQL (`quilltap db sql --database logs`).
+ */
+export const LLM_LOGS_CONNECTION: ConnectionSpec = { sqlFunctions: [registerRegexpFunction] };
+
 /**
  * Key a freshly opened connection, register its SQL functions and verify it
  * can read the file. Throws when the verify probe fails; the caller owns the
  * handle and closes it.
  *
+ * @param pepper The key, passed through to {@link applySqlcipherKey}: left
+ *   out, `ENCRYPTION_MASTER_PEPPER` (the server); a string or `null`, exactly
+ *   that (the CLI).
  * @returns `true` when a key was applied, `false` for a plaintext database
  *   (no pepper set).
  */
-export function prepareConnection(db: DatabaseType, spec: ConnectionSpec): boolean {
+export function prepareConnection(db: DatabaseType, spec: ConnectionSpec, pepper?: string | null): boolean {
   // The key MUST be the first thing to touch the connection.
-  const keyed = applySqlcipherKey(db);
+  const keyed = applySqlcipherKey(db, pepper);
 
   registerTextCodecFunction(db);
   for (const register of spec.sqlFunctions) {

@@ -49,7 +49,7 @@ To learn what is inside the folder and how to move or back it up, see [Data Dire
 
 ## Why bother filling it in?
 
-Quilltap uses your display name as a fallback name for you in a few places. For example, the Home page greets you by it, and a chat exported as Markdown uses it for your messages when no other name applies. Characters you play in a chat have their own names, so changing your display name does not rename them.
+Quilltap uses your display name as a fallback name for you in a few places. For example, the Home page greets you by it, and a chat exported as Markdown uses it for your messages when no other name applies. Characters you play in a chat (some apps call these personas) have their own names, so changing your display name does not rename them.
 
 ## If something goes wrong
 

@@ -10,11 +10,12 @@ import { dispatchAction } from '@/lib/api/middleware/actions';
 import { enrichParticipantDetail } from '@/lib/services/chat-enrichment.service';
 import { logger } from '@/lib/logger';
 import { notFound, badRequest, serverError, errorResponse } from '@/lib/api/responses';
-import { chatUpdateRequestSchema } from '../schemas';
+import { chatUpdateRequestSchema } from '@/lib/api/contract/schemas/chats';
 import { processChatUpdates } from '../helpers';
 import { isInstalledSearchProvider, UNKNOWN_SEARCH_PROVIDER_MESSAGE } from '@/lib/tools/web-search-provider-name';
 import { handleSetState } from '../actions';
 import type { RequestContext } from '@/lib/api/middleware';
+import { API } from '@/lib/api/contract';
 
 /**
  * PUT handler for updating a chat
@@ -26,6 +27,7 @@ export async function handlePut(
 ): Promise<NextResponse> {
   return dispatchAction(
     req,
+    API['/api/v1/chats/[id]'].PUT,
     { 'set-state': () => handleSetState(req, chatId, ctx) },
     () => handleUpdateChat(req, chatId, ctx)
   );
@@ -34,7 +36,7 @@ export async function handlePut(
 async function handleUpdateChat(
   req: NextRequest,
   chatId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   const existingChat = await repos.chats.findById(chatId);
   if (!existingChat) {
@@ -48,7 +50,7 @@ async function handleUpdateChat(
     return badRequest(UNKNOWN_SEARCH_PROVIDER_MESSAGE);
   }
 
-  const result = await processChatUpdates(chatId, existingChat, validatedData, user.id, repos);
+  const result = await processChatUpdates(chatId, existingChat, validatedData, repos);
 
   if ('error' in result) {
     if (result.status === 404) {

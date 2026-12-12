@@ -9,7 +9,7 @@
  * `{ error }` body — callers keep their own rollback and toast policy.
  *
  * CLIENT-SAFE: no runtime imports beyond the fetcher (the schema imports are
- * type-only). In a component, use `usePatchChat` (`use-patch-chat.ts`), which
+ * type-only). In a component, use `usePatchChat` (`lib/hooks/use-patch-chat.ts`), which
  * adds the cache refresh and the toasts.
  *
  * @module lib/chat/patch-chat
@@ -17,7 +17,7 @@
 
 import { apiFetch } from '@/lib/query/fetcher'
 import type { z } from 'zod'
-import type { chatUpdateRequestSchema, updateChatSchema } from '@/app/api/v1/chats/[id]/schemas'
+import type { chatUpdateRequestSchema, updateChatSchema } from '@/lib/api/contract/schemas/chats'
 
 /** Fields accepted under the `chat` key of the update request. */
 export type ChatPatch = z.input<typeof updateChatSchema>

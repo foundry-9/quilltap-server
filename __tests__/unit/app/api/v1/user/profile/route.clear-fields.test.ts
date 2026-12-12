@@ -24,7 +24,7 @@ jest.mock('@/lib/api/middleware', () => ({
       }),
 }))
 jest.mock('@/lib/api/middleware/actions', () => ({
-  dispatchAction: (_req: unknown, _handlers: unknown, fallback: () => unknown) => fallback(),
+  dispatchAction: (_req: unknown, _spec: unknown, _handlers: unknown, fallback: () => unknown) => fallback(),
 }))
 jest.mock('@/lib/api/middleware/file-path', () => ({ getFilePath: jest.fn() }))
 jest.mock('@/lib/themes/theme-registry', () => ({ themeRegistry: {} }))

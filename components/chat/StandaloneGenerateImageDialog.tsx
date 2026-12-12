@@ -10,11 +10,14 @@ import { ImageProfilePicker } from '@/components/image-profiles/ImageProfilePick
 import { useEntitySearch } from './useEntitySearch'
 import { EntitySearchDropdown } from './EntitySearchDropdown'
 import { Spinner } from '@/components/ui/Spinner'
+import { isParticipantPresent, userSeatOf, type ParticipantStatus } from '@/lib/schemas/chat.types'
 
 interface Participant {
   id: string
   type: 'CHARACTER'
   controlledBy?: 'llm' | 'user'
+  /** Seats removed from (or absent in) the chat are not offered (#632). */
+  status?: ParticipantStatus
   character?: {
     id: string
     name: string
@@ -26,6 +29,8 @@ interface StandaloneGenerateImageDialogProps {
   onClose: () => void
   chatId: string
   participants: Participant[]
+  /** Seats the user is impersonating: one may be the user's seat for `{{me}}`. */
+  impersonatingParticipantIds?: readonly string[] | null
   onImagesGenerated?: (images: Array<{ id: string; filename: string; filepath: string; mimeType: string }>, prompt: string) => void
 }
 
@@ -34,6 +39,7 @@ export default function StandaloneGenerateImageDialog({
   onClose,
   chatId,
   participants,
+  impersonatingParticipantIds,
   onImagesGenerated,
 }: StandaloneGenerateImageDialogProps) {
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null)
@@ -88,9 +94,15 @@ export default function StandaloneGenerateImageDialog({
 
   if (!isOpen) return null
 
-  // Get current chat participants for quick buttons
-  const characterParticipants = participants.filter(p => p.type === 'CHARACTER' && p.controlledBy !== 'user')
-  const userCharacterParticipant = participants.find(p => p.controlledBy === 'user')
+  // Quick buttons for the seats still in the chat. `{{me}}` names the seat the
+  // server expands it to (`userSeatOf`, the rule its route uses), so a removed
+  // seat is never offered by name (#632).
+  const userCharacterParticipant = userSeatOf(participants, impersonatingParticipantIds)
+  const characterParticipants = participants.filter(p =>
+    p.type === 'CHARACTER'
+    && isParticipantPresent(p.status ?? 'active')
+    && p.controlledBy !== 'user'
+    && p.id !== userCharacterParticipant?.id)
 
   const footer = (
     <>
@@ -231,7 +243,7 @@ export default function StandaloneGenerateImageDialog({
             ref={promptRef}
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
-            placeholder="Describe the image you want to generate. Use {{placeholders}} for characters and personas.&#10;&#10;Examples:&#10;- {{me}} in a forest clearing at sunset&#10;- {{Alice}} and {{me}} having coffee together&#10;- A serene mountain landscape"
+            placeholder="Describe the image you want to generate. Use {{placeholders}} for characters, the ones you play included.&#10;&#10;Examples:&#10;- {{me}} in a forest clearing at sunset&#10;- {{Alice}} and {{me}} having coffee together&#10;- A serene mountain landscape"
             className="qt-textarea h-64"
             disabled={isGenerating}
           />

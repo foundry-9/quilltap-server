@@ -17,7 +17,6 @@
  */
 
 import { releaseHeldMailForSeat } from '@/lib/post-office/address'
-import { getRepositories } from '@/lib/repositories/factory'
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
 import { sweepPriorWhispers } from '@/lib/chat/whisper-sweep'
@@ -46,6 +45,7 @@ import { shouldFireCoreWhisper } from './core-whisper-trigger'
 import type { TurnTranscript } from './turn-transcript'
 import type { Character, ChatMetadataBase, ChatParticipantBase } from '@/lib/schemas/types'
 import type { ContextMessage } from '../context-manager'
+import { getInstanceSettings } from '@/lib/instance-settings'
 
 /**
  * Post the Host's time announcement and return the line this turn's model
@@ -78,7 +78,7 @@ export async function offerCoreWhisper(input: {
   const { chat, character, respondingParticipant } = input
   if (!respondingParticipant || input.isContinueMode) return ''
   try {
-    const userChatSettings = await getRepositories().chatSettings.findByUserId(input.userId)
+    const userChatSettings = await getInstanceSettings()
     const config = resolveCoreWhisperConfig(chat, character, userChatSettings?.coreWhisper ?? null)
     if (!config.enabled) return ''
 

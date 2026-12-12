@@ -26,13 +26,14 @@ import {
   type MemoryRegenerateChatPayload,
 } from '../queue-service';
 import { logger } from '@/lib/logger';
-import { shouldUseUncensoredRoute } from '@/lib/services/dangerous-content/chat-override';
+import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export async function handleMemoryRegenerateAll(job: BackgroundJob): Promise<void> {
   const payload = job.payload as unknown as MemoryRegenerateAllPayload;
   const repos = getRepositories();
 
-  const userChats = await repos.chats.findByUserId(job.userId);
+  const userChats = await repos.chats.findAll();
   const validChatIds = new Set<string>(userChats.map((c: { id: string }) => c.id));
 
   // Snapshot in-flight regenerate-chat jobs once so the per-chat enqueues
@@ -41,11 +42,11 @@ export async function handleMemoryRegenerateAll(job: BackgroundJob): Promise<voi
   // Uncapped and type-scoped, so a backlog of other jobs cannot hide one.
   // A failed read leaves the set empty and each enqueue's own dedupe decides.
   const inFlight = await repos.backgroundJobs
-    .findAbsorbers('MEMORY_REGENERATE_CHAT', ['PENDING', 'PROCESSING'], { userId: job.userId })
+    .findAbsorbers('MEMORY_REGENERATE_CHAT', ['PENDING', 'PROCESSING'])
     .catch((error: unknown) => {
       logger.warn('[MemoryRegenerateAll] Could not read in-flight per-chat jobs; relying on the enqueue dedupe', {
         jobId: job.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       return [];
     });
@@ -72,7 +73,7 @@ export async function handleMemoryRegenerateAll(job: BackgroundJob): Promise<voi
       dangerousRouted++;
     }
     try {
-      await enqueueMemoryRegenerateChat(job.userId, {
+      await enqueueMemoryRegenerateChat({
         chatId: chat.id,
         connectionProfileId: profileId,
       });
@@ -80,7 +81,7 @@ export async function handleMemoryRegenerateAll(job: BackgroundJob): Promise<voi
     } catch (error) {
       logger.error('[MemoryRegenerateAll] Failed to enqueue per-chat wipe', {
         chatId: chat.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -99,7 +100,7 @@ export async function handleMemoryRegenerateAll(job: BackgroundJob): Promise<voi
   let orphansQueued = 0;
   for (const orphanChatId of orphanChatIds) {
     try {
-      await enqueueMemoryRegenerateChat(job.userId, {
+      await enqueueMemoryRegenerateChat({
         chatId: orphanChatId,
         connectionProfileId: payload.standardProfileId,
       });
@@ -107,7 +108,7 @@ export async function handleMemoryRegenerateAll(job: BackgroundJob): Promise<voi
     } catch (error) {
       logger.error('[MemoryRegenerateAll] Failed to enqueue orphan wipe', {
         orphanChatId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }

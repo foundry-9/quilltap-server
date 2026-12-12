@@ -56,7 +56,7 @@ describe('ItemPicturesSection', () => {
     expect(screen.getByRole('button', { name: 'Current' })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: 'Use' }))
     await waitFor(() =>
-      expect(spec.request).toHaveBeenCalledWith('/images/i1?action=set-current', 'POST', { fileId: 'f2' }),
+      expect(spec.request).toHaveBeenCalledWith('/images/i1?action=set-current', 'POST', { linkId: 'f2' }),
     )
   })
 
@@ -189,7 +189,7 @@ describe('ItemPicturesSection — delete asks first (#311)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
     await waitFor(() =>
-      expect(spec.request).toHaveBeenCalledWith('/images/i1?action=delete-image', 'POST', { fileId: 'f1' }),
+      expect(spec.request).toHaveBeenCalledWith('/images/i1?action=delete-image', 'POST', { linkId: 'f1' }),
     )
     expect(showConfirmation).toHaveBeenCalledTimes(1)
   })

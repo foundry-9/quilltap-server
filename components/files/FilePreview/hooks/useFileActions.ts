@@ -17,6 +17,8 @@ import { triggerUrlDownload } from '@/lib/download-utils'
 import { useShare } from '@/hooks/useShare'
 import { FileInfo } from '../../types'
 import { buildMountBlobUrl, buildMountFileItemUrl } from '../../mountBlobUrl'
+import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface FileAssociation {
   characters: { id: string; name: string; usage: string }[]
@@ -99,14 +101,18 @@ export function useFileActions({
       await triggerUrlDownload(url, filename)
       showSuccessToast('Download started')
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to download file'
+      const message = getErrorMessage(error, 'Failed to download file')
       console.error('[useFileActions] Download failed', { fileId: file.id, error: message })
       showErrorToast(message)
     }
   }, [file.id, bytesOf])
 
   const handleDelete = useCallback(async () => {
-    const confirmed = await showConfirmation('Are you sure you want to delete this file? This cannot be undone.')
+    const confirmed = await showConfirmation({
+      body: 'Send this file to the incinerator? This cannot be undone.',
+      confirmLabel: 'Delete file',
+      tone: 'danger',
+    })
     if (!confirmed) {
       return
     }
@@ -135,10 +141,10 @@ export function useFileActions({
           associations: data.details.associations,
         })
       } else {
-        throw new Error(data.error || 'Failed to delete file')
+        throw new Error(errorSentence(data) ?? 'Failed to delete file')
       }
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to delete file'
+      const message = getErrorMessage(error, 'Failed to delete file')
       console.error('[useFileActions] Delete failed', {
         fileId: file.id,
         error: message,
@@ -170,10 +176,10 @@ export function useFileActions({
         onClose?.()
       } else {
         const data = await response.json().catch(() => ({}))
-        throw new Error(data.error || 'Failed to delete file')
+        throw new Error(errorSentence(data) ?? 'Failed to delete file')
       }
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to delete file'
+      const message = getErrorMessage(error, 'Failed to delete file')
       console.error('[useFileActions] Delete with dissociation failed', {
         fileId: pendingDelete.fileId,
         error: message,

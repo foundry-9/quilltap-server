@@ -12,6 +12,8 @@ interface PromptModalProps {
   editingPrompt: CharacterSystemPrompt | null
   formData: PromptFormData
   saving: boolean
+  /** The form differs from what it opened with: a stray click must not lose it (#516). */
+  dirty: boolean
   onClose: () => void
   onSave: () => void
   onFormChange: (field: keyof PromptFormData, value: string | boolean) => void
@@ -22,6 +24,7 @@ export function PromptModal({
   editingPrompt,
   formData,
   saving,
+  dirty,
   onClose,
   onSave,
   onFormChange,
@@ -58,6 +61,7 @@ export function PromptModal({
       // half of it ran off the edge of the dialog with nothing to scroll.
       maxWidth="4xl"
       showCloseButton={true}
+      dirty={dirty}
       footer={footer}
     >
       <div className="space-y-4">

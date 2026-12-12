@@ -23,19 +23,21 @@
  *     raw row", and post-cutover that row holds no property values — so a
  *     lenient read silently resets the settings bag to schema defaults.
  *
- * Per-mount-point writes are serialized through a promise chain (mirrors the
- * character wardrobe-sync pattern) so concurrent property/state writes can't
- * clobber each other's read-modify-write.
+ * Per-mount-point writes are serialized through a keyed lock (`createKeyedLock`)
+ * so concurrent property/state writes can't clobber each other's
+ * read-modify-write.
  *
  * @module database/document-store-overlay
  */
 
 import { logger } from '@/lib/logger';
-import { getRepositories } from '@/lib/repositories/factory';
+import { createKeyedLock } from '@/lib/utils/keyed-lock';
+import { getRepositories } from '@/lib/repositories/locator';
 import {
   writeDatabaseDocument,
   readDatabaseDocumentIfExists,
 } from '@/lib/mount-index/database-store';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** The minimal shape a store-backed row must expose to the overlay engine. */
 export interface StoreBackedRow {
@@ -99,28 +101,16 @@ function markdownToNullable(content: string): string | null {
 }
 
 /**
- * Build a document-store overlay specialized for one entity type. Each instance
- * owns its own per-mount-point write-serialization map, so two entity types
- * never share a lock (mount-point ids are unique per store anyway).
+ * Build a document-store overlay specialized for one entity type. Each entity
+ * type has its own per-mount-point write lock, one per process
+ * (`document-store-overlay.<entityLabel>`), so two entity types never share a
+ * lock (mount-point ids are unique per store anyway).
  */
 export function createDocumentStoreOverlay<T extends StoreBackedRow, P>(
   config: DocumentStoreOverlayConfig<T, P>,
 ): DocumentStoreOverlay<T, P> {
   const { entityLabel: label, entityLabelCapitalized: Label, idLogKey, propertyKeys, paths } = config;
-  const syncChains = new Map<string, Promise<void>>();
-
-  async function runOnChain(mountPointId: string, work: () => Promise<void>): Promise<void> {
-    const prev = syncChains.get(mountPointId) ?? Promise.resolve();
-    const next = prev.catch(() => {}).then(() => work());
-    syncChains.set(mountPointId, next);
-    try {
-      await next;
-    } finally {
-      if (syncChains.get(mountPointId) === next) {
-        syncChains.delete(mountPointId);
-      }
-    }
-  }
+  const runOnChain = createKeyedLock(`document-store-overlay.${label}`);
 
   async function loadStoreFiles(mountPointIds: string[]): Promise<ContentByPath> {
     const byPath: ContentByPath = new Map();
@@ -162,7 +152,7 @@ export function createDocumentStoreOverlay<T extends StoreBackedRow, P>(
       throw config.createUnavailableError(
         row.id,
         mountId,
-        `properties.json unparseable: ${err instanceof Error ? err.message : String(err)}`,
+        `properties.json unparseable: ${getErrorMessage(err)}`,
       );
     }
 
@@ -214,7 +204,7 @@ export function createDocumentStoreOverlay<T extends StoreBackedRow, P>(
           logger.error(`Dropping ${label} from list — document store unavailable`, {
             [idLogKey]: row.id,
             officialMountPointId: row.officialMountPointId ?? null,
-            reason: err instanceof Error ? err.message : String(err),
+            reason: getErrorMessage(err),
           });
           continue;
         }
@@ -271,7 +261,7 @@ export function createDocumentStoreOverlay<T extends StoreBackedRow, P>(
     try {
       content = await readDatabaseDocumentIfExists(mountPointId, paths.properties);
     } catch (err) {
-      const detail = err instanceof Error ? err.message : String(err);
+      const detail = getErrorMessage(err);
       logger.error(`${Label} ${paths.properties} unreadable — refusing to treat as absent`, {
         [idLogKey]: entityId,
         officialMountPointId: mountPointId,
@@ -294,7 +284,7 @@ export function createDocumentStoreOverlay<T extends StoreBackedRow, P>(
     try {
       return config.parseProperties(JSON.parse(content));
     } catch (err) {
-      const detail = err instanceof Error ? err.message : String(err);
+      const detail = getErrorMessage(err);
       logger.error(`${Label} ${paths.properties} unparseable — refusing to treat as absent`, {
         [idLogKey]: entityId,
         officialMountPointId: mountPointId,

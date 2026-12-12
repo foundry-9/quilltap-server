@@ -21,6 +21,7 @@ import {
 import { usePathname } from 'next/navigation'
 import { useWorkspaceOptional } from '@/components/providers/workspace-provider'
 import { hrefForTabIntent } from '@/lib/navigation/route-to-intent'
+import { focusedActiveTab } from '@/lib/workspace/workspace-reducer'
 import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
@@ -38,11 +39,30 @@ export interface HelpChatEligibleCharacter {
   hasToolCapableProfile: boolean
 }
 
+/** A help page asked for by {@link HelpChatContextValue.openHelpTopic}. */
+export interface HelpTopicRequest {
+  slug: string
+  /** New for every request; a consumer acts when it changes. */
+  nonce: number
+}
+
 interface HelpChatContextValue {
   /** Whether the help chat dialog is open */
   isOpen: boolean
   /** Open the help chat dialog */
   openHelpChat: () => void
+  /**
+   * Open the dialog on the Guide tab showing the help page `slug` (a file name
+   * in `help/` without `.md`). The one way to open a given help page from the
+   * app; a help button calls it.
+   */
+  openHelpTopic: (slug: string) => void
+  /**
+   * The page last asked for by {@link openHelpTopic}, with a nonce so asking for
+   * the same page twice in a row shows it again. Null after the dialog closes
+   * or is opened without a page. Read only by the help dialog and its Guide.
+   */
+  helpTopicRequest: HelpTopicRequest | null
   /** Close the help chat dialog */
   closeHelpChat: () => void
   /** Currently active help chat ID */
@@ -72,6 +92,13 @@ interface HelpChatContextValue {
   reportWorkspacePageUrl: (href: string | null) => void
   /** Refresh eligibility data */
   refreshEligibility: () => Promise<void>
+  /**
+   * The unsent text in the Ask composer, kept here so closing the Help window
+   * does not throw it away (#616): the composer starts from it when it mounts
+   * and reports every change. Held in a ref, so typing re-renders no consumer.
+   */
+  getAskDraft: () => string
+  setAskDraft: (text: string) => void
 }
 
 // ============================================================================
@@ -125,6 +152,13 @@ export function HelpChatProvider({ children }: { children: ReactNode }) {
     loadStorageArray(STORAGE_KEY_SELECTED)
   )
   const [workspacePageUrl, setWorkspacePageUrl] = useState<string | null>(null)
+  const [helpTopicRequest, setHelpTopicRequest] = useState<HelpTopicRequest | null>(null)
+  const topicNonceRef = useRef(0)
+  const askDraftRef = useRef('')
+  const getAskDraft = useCallback(() => askDraftRef.current, [])
+  const setAskDraft = useCallback((text: string) => {
+    askDraftRef.current = text
+  }, [])
   const currentPageUrl = isWorkspacePath(pathname) && workspacePageUrl ? workspacePageUrl : pathname
   const previousPageUrl = useRef(currentPageUrl)
 
@@ -179,11 +213,22 @@ export function HelpChatProvider({ children }: { children: ReactNode }) {
   const openHelpChat = useCallback(() => {
     // Always open to the launcher view so past chats are visible
     setCurrentChatId(null)
+    setHelpTopicRequest(null)
     setIsOpen(true)
   }, [])
 
+  const openHelpTopic = useCallback((slug: string) => {
+    topicNonceRef.current += 1
+    // A closed dialog opens to the Ask launcher as openHelpChat does; an open
+    // one keeps its conversation, so nothing typed in it is lost.
+    if (!isOpen) setCurrentChatId(null)
+    setHelpTopicRequest({ slug, nonce: topicNonceRef.current })
+    setIsOpen(true)
+  }, [isOpen])
+
   const closeHelpChat = useCallback(() => {
     setIsOpen(false)
+    setHelpTopicRequest(null)
   }, [])
 
   const handleSetCurrentChatId = useCallback((id: string | null) => {
@@ -211,6 +256,8 @@ export function HelpChatProvider({ children }: { children: ReactNode }) {
   const value: HelpChatContextValue = {
     isOpen,
     openHelpChat,
+    openHelpTopic,
+    helpTopicRequest,
     closeHelpChat,
     currentChatId,
     setCurrentChatId: handleSetCurrentChatId,
@@ -222,6 +269,8 @@ export function HelpChatProvider({ children }: { children: ReactNode }) {
     currentPageUrl,
     reportWorkspacePageUrl,
     refreshEligibility: async () => { await mutateEligibility() },
+    getAskDraft,
+    setAskDraft,
   }
 
   return (
@@ -248,9 +297,7 @@ export function HelpChatWorkspaceBridge(): null {
 
   let href: string | null = null
   if (workspace?.hydrated) {
-    const { state } = workspace
-    const activeTabId = state.panes[state.focusedPane]?.activeTabId ?? null
-    const tab = activeTabId ? state.tabs[activeTabId] : undefined
+    const tab = focusedActiveTab(workspace.state)
     if (tab) href = hrefForTabIntent(tab.kind, tab.payload)
   }
 

@@ -52,6 +52,17 @@ describe('selectComposedOutfits', () => {
     ])
   })
 
+  it('sorts a leading "The" out of the way, as the Wardrobe browser does (#515)', () => {
+    const gala = makeItem('gala', ['top'], ['x'], 'The Gala Gown')
+    const coat = makeItem('coat', ['top'], ['y'], 'Evening Coat')
+    const dusk = makeItem('dusk', ['top'], ['z'], 'Gown of Dusk')
+    expect(selectComposedOutfits([gala, coat, dusk]).map((i) => i.title)).toEqual([
+      'Evening Coat',
+      'The Gala Gown',
+      'Gown of Dusk',
+    ])
+  })
+
   it('returns an empty list for a pool with no composites', () => {
     expect(selectComposedOutfits([dress, boots])).toEqual([])
   })

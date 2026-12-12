@@ -5,9 +5,12 @@
  * LLM turn after the slate has been assembled — plus the two recovery
  * branches that fork off of its error path:
  *
- *   1. **Tool-unsupported retry.** If the upstream rejects function calling
- *      (e.g. some Gemini 3 variants), retry the exact same request with
- *      `tools: []` once before giving up.
+ *   1. **Native tools refused.** If the upstream rejects function calling
+ *      (Ollama's "does not support tools", some Gemini 3 variants) on a
+ *      native turn, record the refusal for the route
+ *      (`recordNativeToolRefusal`, one hour) and return
+ *      `retryWithTextTools`: the orchestrator rebuilds the turn with text
+ *      tools and calls this once more.
  *   2. **Request-limit recovery.** If the upstream signals a recoverable
  *      request error (token-limit overrun, PDF page cap, etc.), delegate
  *      to `attemptRequestLimitRecovery`. On success that returns a fully-
@@ -44,9 +47,10 @@ import { buildRouteTrail } from './route-trail'
 import { attemptRequestLimitRecovery } from './recovery.service'
 import { attemptHardErrorFailover } from './provider-failover.service'
 import { collectAttachmentMimeTypes } from '@/lib/chat/image-transport-budget'
-import { getConciergeState } from '@/lib/services/dangerous-content/chat-override'
+import { getConciergeState } from '@/lib/concierge/chat-override'
 import { summarizeFallbackAttempts } from '@/lib/llm/fallback'
 import { isRecoverableRequestError, isToolUnsupportedError } from '@/lib/llm/errors'
+import { recordNativeToolRefusal } from '@/lib/llm/model-catalog'
 import { stripCharacterNamePrefix, normalizeContentBlockFormat } from '@/lib/llm/message-formatter'
 
 import type { getRepositories } from '@/lib/repositories/factory'
@@ -60,7 +64,8 @@ import type {
   ToolMessage,
   TurnToolMode,
 } from './types'
-import type { ResolvedConciergePolicy } from '@/lib/services/dangerous-content/resolver.service'
+import type { ResolvedConciergePolicy } from '@/lib/concierge/resolver'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('PrimaryStream')
 
@@ -119,7 +124,7 @@ export function makePreservePartialOnError(
     }
     partialPreserved = true
     const { toolMessages, generatedImagePaths } = getToolArtifacts?.() ?? { toolMessages: [], generatedImagePaths: [] }
-    const errorReason = error instanceof Error ? error.message : String(error)
+    const errorReason = getErrorMessage(error)
     const normalizedPartial = normalizeContentBlockFormat(streaming.fullResponse)
     const cleanedPartial = opts.seatNames
       ? stripCharacterNamePrefix(normalizedPartial, opts.seatNames.ownTerms[0], opts.seatNames.ownTerms.slice(1))
@@ -177,7 +182,7 @@ export function makePreservePartialOnError(
       logger.error('Failed to persist partial streamed response', {
         chatId,
         characterId: character.id,
-        error: persistError instanceof Error ? persistError.message : String(persistError),
+        error: getErrorMessage(persistError),
         originalError: errorReason,
       })
     }
@@ -235,12 +240,17 @@ export interface PrimaryStreamResult {
    * the orchestrator should short-circuit instead of continuing into the
    * native tool loop. */
   earlyReturn?: ProcessMessageResult
+  /**
+   * The provider refused this turn's native tools. The refusal is recorded;
+   * the orchestrator re-resolves the slate with `nativeToolsUnavailable`,
+   * rebuilds the prompt and calls `runPrimaryStream` once more.
+   */
+  retryWithTextTools?: true
 }
 
 /**
  * Run the orchestrator's primary (post-context-build) stream, including the
- * tool-unsupported retry-without-tools and the request-limit recovery
- * branches.
+ * native-tools-refused hand-back and the request-limit recovery branches.
  */
 export async function runPrimaryStream(opts: RunPrimaryStreamOptions): Promise<PrimaryStreamResult> {
   const {
@@ -304,92 +314,42 @@ export async function runPrimaryStream(opts: RunPrimaryStreamOptions): Promise<P
       }
     }
   } catch (streamingError) {
-    // Tool-unsupported retry: e.g. Gemini 3 variants reject function calling.
-    // Retry the same request with `tools: []` once before giving up.
-    if (isToolUnsupportedError(streamingError) && actualTools.length > 0) {
-      logger.warn('Model does not support function calling, retrying without tools', {
+    // The provider refused native tools (Ollama's "does not support tools",
+    // some Gemini 3 variants). Remember it for the route, so its next turn
+    // sends text tools first, and hand the turn back to the orchestrator to
+    // rebuild with text tools: their instructions belong in the system prompt,
+    // which only `buildMessageContext` writes. Never re-sent with no tools.
+    if (isToolUnsupportedError(streamingError) && resolvedToolMode === 'native' && actualTools.length > 0) {
+      logger.warn('Provider refused native tools; retrying the turn with text tools', {
         chatId,
         provider: streaming.effectiveProfile.provider,
         model: streaming.effectiveProfile.modelName,
         toolCount: actualTools.length,
-        error: streamingError instanceof Error ? streamingError.message : String(streamingError),
+        error: getErrorMessage(streamingError),
       })
-
+      recordNativeToolRefusal({
+        provider: streaming.effectiveProfile.provider,
+        modelName: streaming.effectiveProfile.modelName,
+        baseUrl: streaming.effectiveProfile.baseUrl,
+      })
       safeEnqueue(controller, encodeStatusEvent(encoder, {
         stage: 'sending',
-        message: `Retrying without tools for ${character.name}...`,
+        message: `Retrying with text tools for ${character.name}...`,
         characterName: character.name,
         characterId: character.id,
       }))
-
-      try {
-        for await (const chunk of streamMessage({
-          messages: formattedMessages,
-          connectionProfile: streaming.effectiveProfile,
-          apiKey: streaming.effectiveApiKey,
-          modelParams,
-          tools: [],
-          useNativeWebSearch,
-          userId,
-          messageId: preGeneratedAssistantMessageId,
-          chatId,
-        })) {
-          applyReasoningChunk(streaming, chunk, controller, encoder)
-          if (chunk.content) {
-            if (!streaming.hasStartedStreaming) {
-              safeEnqueue(controller, encodeStatusEvent(encoder, {
-                stage: 'streaming',
-                message: `${character.name} is responding...`,
-                characterName: character.name,
-                characterId: character.id,
-              }))
-              streaming.hasStartedStreaming = true
-            }
-            flushReasoningSegment(streaming)
-            streaming.fullResponse += chunk.content
-            controller.enqueue(encodeContentChunk(encoder, chunk.content))
-          }
-
-          if (chunk.done) {
-            streaming.usage = chunk.usage || null
-            streaming.cacheUsage = chunk.cacheUsage || null
-            streaming.attachmentResults = chunk.attachmentResults || null
-            streaming.rawResponse = chunk.rawResponse
-            if (chunk.thoughtSignature) {
-              streaming.thoughtSignature = chunk.thoughtSignature
-            }
-            flushReasoningSegment(streaming)
-          }
-        }
-
-        logger.info('Tool-unsupported retry succeeded. Consider configuring text-block tools for this model.', {
-          chatId,
-          provider: streaming.effectiveProfile.provider,
-          model: streaming.effectiveProfile.modelName,
-          responseLength: streaming.fullResponse.length,
-        })
-        return {}
-      } catch (retryError) {
-        logger.error('Tool-unsupported retry also failed', {
-          chatId,
-          provider: streaming.effectiveProfile.provider,
-          model: streaming.effectiveProfile.modelName,
-          error: retryError instanceof Error ? retryError.message : String(retryError),
-        })
-        await preservePartialOnError(retryError)
-        throw retryError
-      }
+      return { retryWithTextTools: true }
     }
     // Request-limit recovery: token-limit / PDF-page-cap / etc. attemptRequestLimitRecovery
     // produces a fully-finalized assistant message on success, so the
     // orchestrator must short-circuit via earlyReturn.
-    else if (isRecoverableRequestError(streamingError)) {
+    if (isRecoverableRequestError(streamingError)) {
       logger.info('Recoverable request error detected, attempting recovery', {
         chatId,
         provider: streaming.effectiveProfile.provider,
         model: streaming.effectiveProfile.modelName,
         attachmentCount: attachedFiles.length,
-        error: streamingError instanceof Error ? streamingError.message : String(streamingError),
+        error: getErrorMessage(streamingError),
       })
 
       const recoveryResult = await attemptRequestLimitRecovery({

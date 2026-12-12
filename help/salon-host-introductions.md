@@ -89,7 +89,7 @@ When a seated character wears a [disguise](disguises.md), presence follows appea
 ## What this does not do
 
 - **It does not add the character to the chat.** To seat them, open the chat sidebar, go to the **Participants** section, and click **Add Character**. The chip goes away once they are seated.
-- **It does not mark your own character.** In an ordinary chat, your character is the voice of your messages even if it has no seat, so it is never treated as absent. An autonomous room is different: nobody speaks as you there, so if the cast talks about your character, it is treated like any other absent character. See [Autonomous Rooms](autonomous-rooms.md).
+- **It does not mark a character you play (some apps call this a persona).** In an ordinary chat, your character is the voice of your messages even if it has no seat, so it is never treated as absent. An autonomous room is different: nobody speaks as you there, so if the cast talks about your character, it is treated like any other absent character. See [Autonomous Rooms](autonomous-rooms.md).
 
 ## Older chats
 
@@ -117,7 +117,7 @@ Characters with help tools enabled can navigate directly to this page:
 
 - [Chat Sidebar](chat-participants.md) — the Participants and Concepts Named sections
 - [The Atlas](atlas.md) — named things that are not characters
-- [Autonomous Rooms](autonomous-rooms.md) — chats with no user character
+- [Autonomous Rooms](autonomous-rooms.md) — chats with no character you play
 - [Chats Overview](chats.md) — basic chat features
 - [Disguises](disguises.md) — a seated character appearing as someone else
 - [Turn Skipping](turn-skipping.md) — when a character counts as spoken to directly

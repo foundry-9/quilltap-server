@@ -1,0 +1,142 @@
+{
+  "provider": "deepseek",
+  "case": "reasoning-echo",
+  "model": "deepseek-v4-flash",
+  "stream": {
+    "request": {
+      "body": {
+        "model": "deepseek-v4-flash",
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a patient archivist."
+          },
+          {
+            "role": "user",
+            "content": "What is the date on the ledger?"
+          }
+        ],
+        "max_tokens": 4096,
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        }
+      },
+      "budget": {
+        "timeout": 300000,
+        "maxRetries": 2
+      },
+      "client": {
+        "apiKey": "sk-test-key",
+        "baseURL": "https://api.deepseek.com",
+        "quilltapUserAgent": true
+      }
+    },
+    "chunks": [
+      {
+        "content": "The ninth, ",
+        "done": false
+      },
+      {
+        "content": "by the stamp.",
+        "done": false
+      },
+      {
+        "content": "",
+        "done": true,
+        "usage": {
+          "promptTokens": 120,
+          "completionTokens": 30,
+          "totalTokens": 150
+        },
+        "attachmentResults": {
+          "sent": [],
+          "failed": []
+        },
+        "rawResponse": {
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": ""
+              },
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 120,
+            "completion_tokens": 30,
+            "total_tokens": 150
+          }
+        },
+        "rawProviderUsage": {
+          "prompt_tokens": 120,
+          "completion_tokens": 30,
+          "total_tokens": 150
+        }
+      }
+    ]
+  },
+  "send": {
+    "request": {
+      "body": {
+        "model": "deepseek-v4-flash",
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a patient archivist."
+          },
+          {
+            "role": "user",
+            "content": "What is the date on the ledger?"
+          }
+        ],
+        "max_tokens": 4096,
+        "stream": false
+      },
+      "budget": {
+        "timeout": 300000,
+        "maxRetries": 2
+      },
+      "client": {
+        "apiKey": "sk-test-key",
+        "baseURL": "https://api.deepseek.com",
+        "quilltapUserAgent": true
+      }
+    },
+    "response": {
+      "content": "The ninth.",
+      "finishReason": "stop",
+      "usage": {
+        "promptTokens": 120,
+        "completionTokens": 30,
+        "totalTokens": 150
+      },
+      "raw": {
+        "id": "chatcmpl-2",
+        "object": "chat.completion",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "The ninth.",
+              "reasoning": "The ninth."
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 120,
+          "completion_tokens": 30,
+          "total_tokens": 150
+        }
+      },
+      "attachmentResults": {
+        "sent": [],
+        "failed": []
+      }
+    }
+  }
+}

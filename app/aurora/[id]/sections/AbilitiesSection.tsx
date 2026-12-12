@@ -171,7 +171,7 @@ export function AbilitiesSection() {
           }
           description={
             <>
-              A user-controlled character is one of your own personas: you write their lines, and they can be chosen
+              A character you play is yours to voice: you write their lines, and they can be chosen
               as the partner in other characters&rsquo; chats. Their default conversation partner no longer applies.
             </>
           }

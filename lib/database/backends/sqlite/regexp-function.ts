@@ -20,14 +20,18 @@
  *
  * Registered on every connection to the LLM logs database, where the
  * `log_entries` table that `log_grep` searches lives: it is one of that
- * database's `sqlFunctions` (`LLM_LOGS_DATABASE`, `sibling-database.ts`), so
- * the read-write connection and the read-only one `run_sql` uses both have it.
+ * database's `sqlFunctions` (`LLM_LOGS_CONNECTION`, `prepare-connection.ts`), so
+ * the read-write connection, the read-only one `run_sql` uses and the CLI's
+ * (`quilltap db sql --database logs`) all have it. Bundled into the CLI's core
+ * (`lib/cli-core/`), so it stays pure.
  *
  * @module lib/database/backends/sqlite/regexp-function
  */
 
 import type { Database as DatabaseType } from 'better-sqlite3';
+import { createCache } from '@/lib/utils/cache';
 import { checkRegexSafety } from '@/lib/utils/safe-regex';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** The SQL-visible name. SQLite's `REGEXP` operator resolves to it. */
 export const REGEXP_FUNCTION_NAME = 'regexp';
@@ -38,7 +42,7 @@ const ALLOWED_FLAGS = /^[imsu]*$/;
 /** Bound on the compiled-pattern cache; a scan uses one entry, so this is generous. */
 const CACHE_LIMIT = 64;
 
-const cache = new Map<string, RegExp>();
+const cache = createCache<RegExp>('sqlite.regexp', { maxEntries: CACHE_LIMIT });
 
 /**
  * Compile a pattern the way the SQL function will. Returns the RegExp, or the
@@ -58,12 +62,11 @@ export function compileSqlRegexp(
   if (!safety.ok) return { ok: false, reason: safety.reason };
   try {
     const regexp = new RegExp(pattern, flags);
-    if (cache.size >= CACHE_LIMIT) cache.clear();
     cache.set(key, regexp);
     return { ok: true, regexp };
   } catch (error) {
     // V8 already says "Invalid regular expression: …"; the callers add their own prefix.
-    const message = error instanceof Error ? error.message : String(error);
+    const message = getErrorMessage(error);
     return { ok: false, reason: message.replace(/^Invalid regular expression:\s*/, '') };
   }
 }

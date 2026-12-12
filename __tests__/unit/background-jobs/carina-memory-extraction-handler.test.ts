@@ -11,6 +11,7 @@
 
 import { handleCarinaMemoryExtraction } from '@/lib/background-jobs/handlers/carina-memory-extraction';
 import { getRepositories } from '@/lib/repositories/factory';
+import { getInstanceSettings } from '@/lib/instance-settings';
 import { executeCheapLLMTask } from '@/lib/memory/cheap-llm-tasks/core-execution';
 import { admitCandidate } from '@/lib/memory/admission';
 import { resolveMemorySettings } from '@/lib/memory/settings';
@@ -27,6 +28,10 @@ jest.mock('@/lib/logger', () => {
   return { logger: makeLogger() };
 });
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }));
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}));
 jest.mock('@/lib/memory/cheap-llm-tasks/core-execution', () => ({
   ...jest.requireActual('@/lib/memory/cheap-llm-tasks/core-execution'),
   executeCheapLLMTask: jest.fn(),
@@ -53,7 +58,7 @@ jest.mock('@/lib/services/system-events.service', () => ({
 jest.mock('@/lib/services/cost-estimation.service', () => ({
   estimateMessageCost: jest.fn().mockResolvedValue({ cost: 0, source: 'estimate' }),
 }));
-jest.mock('@/lib/services/dangerous-content/resolver.service', () => ({
+jest.mock('@/lib/concierge/resolver', () => ({
   resolveConciergeSettings: jest.fn(() => ({ failoverAllowed: false, routeDirect: false, source: 'off-duty' })),
 }));
 
@@ -74,9 +79,8 @@ function primeRepos(chat: Record<string, unknown>, project: Record<string, unkno
   mockRepos.mockReturnValue({
     connections: {
       findById: jest.fn(async () => ({ id: 'prof-1', provider: 'OPENAI', modelName: 'm' })),
-      findByUserId: jest.fn(async () => []),
+      findAll: jest.fn(async () => []),
     },
-    chatSettings: { findByUserId: jest.fn(async () => ({ cheapLLMSettings: {} })) },
     chats: {
       findById: jest.fn(async () => chat),
       getMessages: jest.fn(async () => [carinaMessage]),
@@ -105,6 +109,7 @@ function promptText(): string {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.mocked(getInstanceSettings).mockResolvedValue({ cheapLLMSettings: {} } as never);
   jest.mocked(resolveMemorySettings).mockResolvedValue({
     extraction: {
       limits: { enabled: false, maxPerHour: 20, softStartFraction: 0.7, softFloor: 0.7 },

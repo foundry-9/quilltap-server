@@ -6,14 +6,19 @@
  * README alone — the two disagree in places and the server wins.
  */
 
-import { createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
+import { callSignal, createPluginLogger, getQuilltapUserAgent, type CallKind } from '@quilltap/plugin-sdk/runtime';
 
 const logger = createPluginLogger('qtap-plugin-llamacpp');
 
 /** Where a llama-server listens when started with no `--port`. */
 export const LLAMA_CPP_DEFAULT_BASE_URL = 'http://localhost:9931';
 
-/** How long a metadata lookup (`/health`, `/props`, `/v1/models`) may take. */
+/**
+ * How long a metadata lookup (`/health`, `/props`, `/v1/models`) may take: a
+ * key check or a model list on a server on this machine answers at once or
+ * not at all, so this is shorter than the SDK's 15-second budget for either
+ * kind, and is passed as its override.
+ */
 export const METADATA_TIMEOUT_MS = 10_000;
 
 /**
@@ -133,15 +138,32 @@ export interface LlamaCppRequestOptions {
   apiKey?: string;
   /** Sent as JSON; its presence also sets the JSON content type. */
   body?: unknown;
-  /** Bounds the whole request. Ignored when `signal` is given. Default {@link METADATA_TIMEOUT_MS}. */
-  timeoutMs?: number;
-  /** The caller's own signal, for a budget it manages itself. */
+  /**
+   * What the request is, whose budget from the SDK's call-budget table bounds
+   * the whole exchange: a key check or a model list at
+   * {@link METADATA_TIMEOUT_MS}, an embedding at the table's. Default
+   * `modelList`. Ignored when `signal` is given.
+   */
+  call?: CallKind;
+  /**
+   * The caller's own signal, for a budget the table has no kind for: a chat
+   * turn's (`LLMParams.requestTimeoutMs`) or a model-management command's.
+   */
   signal?: AbortSignal;
   /**
    * Hand back a non-OK response instead of throwing its described error, for
    * a caller that reads the status itself or needs the raw error body.
    */
   allowErrorStatus?: boolean;
+}
+
+/**
+ * This plugin's shorter budget for a call of this kind, passed to the SDK's
+ * `callSignal` as its override: {@link METADATA_TIMEOUT_MS} for a key check
+ * or a model list, none (the table's) for anything else.
+ */
+function shorterBudgetMs(call: CallKind): number | undefined {
+  return call === 'keyCheck' || call === 'modelList' ? METADATA_TIMEOUT_MS : undefined;
 }
 
 /**
@@ -157,14 +179,15 @@ export async function llamaCppRequest(
   path: string,
   options: LlamaCppRequestOptions = {}
 ): Promise<Response> {
-  const { method = 'GET', apiKey, body, timeoutMs = METADATA_TIMEOUT_MS, signal, allowErrorStatus = false } = options;
+  const { method = 'GET', apiKey, body, call = 'modelList', signal, allowErrorStatus = false } = options;
+  logger.debug('llama-server request', { context: 'llamaCppRequest', baseUrl, method, path, budget: signal ? 'caller' : call });
   let response: Response;
   try {
     response = await fetch(`${baseUrl}${path}`, {
       method,
       headers: buildHeaders(apiKey, body !== undefined),
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-      signal: signal ?? AbortSignal.timeout(timeoutMs),
+      signal: signal ?? callSignal(call, undefined, shorterBudgetMs(call)),
     });
   } catch (error) {
     // A bare "fetch failed" tells the reader nothing about where to look.
@@ -187,7 +210,7 @@ export async function llamaCppRequest(
 }
 
 async function getJson<T>(baseUrl: string, path: string, apiKey: string | undefined): Promise<T> {
-  const response = await llamaCppRequest(baseUrl, path, { apiKey });
+  const response = await llamaCppRequest(baseUrl, path, { apiKey, call: 'modelList' });
   return (await response.json()) as T;
 }
 
@@ -229,7 +252,7 @@ export async function listModelIds(baseUrl: string, apiKey?: string): Promise<st
  * goes wrong throws with a sentence the profile editor can show.
  */
 export async function checkConnection(baseUrl: string, apiKey?: string): Promise<boolean> {
-  const health = await llamaCppRequest(baseUrl, '/health', { apiKey, allowErrorStatus: true });
+  const health = await llamaCppRequest(baseUrl, '/health', { apiKey, call: 'keyCheck', allowErrorStatus: true });
   if (health.status === 503) {
     throw new Error(
       `llama-server at ${baseUrl} is still loading its model. Give it a moment and try again.`
@@ -241,7 +264,7 @@ export async function checkConnection(baseUrl: string, apiKey?: string): Promise
     );
   }
 
-  const models = await llamaCppRequest(baseUrl, '/v1/models', { apiKey, allowErrorStatus: true });
+  const models = await llamaCppRequest(baseUrl, '/v1/models', { apiKey, call: 'keyCheck', allowErrorStatus: true });
   if (models.status === 401 || models.status === 403) return false;
   if (!models.ok) {
     throw describeHttpError(models.status, await models.text());

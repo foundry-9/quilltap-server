@@ -61,7 +61,7 @@ jest.mock('@/lib/services/brahma-console/orchestrator.service', () => ({
   BRAHMA_CONSOLE_PERSONA: {
     label: 'Brahma Console',
     requiresTools: true,
-    defaultConnectionProfile: jest.fn(async (r: any, userId: string) => r.connections.findDefault(userId)),
+    defaultConnectionProfile: jest.fn(async (r: any, userId: string) => r.connections.findDefault()),
   },
 }))
 
@@ -98,11 +98,11 @@ function makeRepos() {
         { type: 'message', id: 'out-1', role: 'ASSISTANT', content: '# The Piece', systemKind: 'writing-output' },
         { type: 'message', id: 'plain-1', role: 'ASSISTANT', content: 'notice', systemKind: null },
       ]),
-      findByUserId: jest.fn(async () => []),
+      findAll: jest.fn(async () => []),
     },
     connections: {
-      findById: jest.fn(async () => ({ id: PROFILE, userId: 'u1' })),
-      findDefault: jest.fn(async () => ({ id: PROFILE, userId: 'u1' })),
+      findById: jest.fn(async () => ({ id: PROFILE })),
+      findDefault: jest.fn(async () => ({ id: PROFILE })),
     },
     projects: { findByIdRaw: jest.fn(async () => null) },
     docMountPoints: {
@@ -126,9 +126,9 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) })
 beforeEach(() => {
   jest.clearAllMocks()
   for (const k of Object.keys(chats)) delete chats[k]
-  chats[CHAT] = { id: CHAT, userId: 'u1', chatType: 'brahma', consoleMode: 'writing', consoleContext: [], participants: [] }
-  chats[SALON] = { id: SALON, userId: 'u1', chatType: 'salon', participants: [] }
-  chats[HELP] = { id: HELP, userId: 'u1', chatType: 'help', participants: [] }
+  chats[CHAT] = { id: CHAT, chatType: 'brahma', consoleMode: 'writing', consoleContext: [], participants: [] }
+  chats[SALON] = { id: SALON, chatType: 'salon', participants: [] }
+  chats[HELP] = { id: HELP, chatType: 'help', participants: [] }
   repos = makeRepos()
   ;(globalThis as any).__ctx = { user: { id: 'u1' }, repos }
 })
@@ -158,10 +158,7 @@ describe('POST /api/v1/brahma-console (create)', () => {
     expect(res.status).toBe(400)
   })
 
-  it('refuses a ref that names nothing (or another user\'s row)', async () => {
-    chats[SALON].userId = 'someone-else'
-    const res = await collectionPOST(jsonReq('/api/v1/brahma-console', 'POST', { mode: 'writing', context: [{ kind: 'chat', id: SALON }] }))
-    expect(res.status).toBe(400)
+  it('refuses a ref that names nothing', async () => {
     const res2 = await collectionPOST(jsonReq('/api/v1/brahma-console', 'POST', { mode: 'writing', context: [{ kind: 'project', id: STORE }] }))
     expect(res2.status).toBe(400)
   })
@@ -173,7 +170,7 @@ describe('POST /api/v1/brahma-console (create)', () => {
   })
 
   it('refuses to open on a profile with tool use switched off', async () => {
-    repos.connections.findById.mockResolvedValueOnce({ id: PROFILE, userId: 'u1', allowToolUse: false } as never)
+    repos.connections.findById.mockResolvedValueOnce({ id: PROFILE, allowToolUse: false } as never)
     const res = await collectionPOST(jsonReq('/api/v1/brahma-console', 'POST', { connectionProfileId: PROFILE }))
     expect(res.status).toBe(400)
     expect((await res.json()).error).toMatch(/tool use switched off/)
@@ -181,7 +178,7 @@ describe('POST /api/v1/brahma-console (create)', () => {
   })
 
   it('refuses to open when the only profile to fall back on allows no tools', async () => {
-    repos.connections.findDefault.mockResolvedValueOnce({ id: PROFILE, userId: 'u1', allowToolUse: false } as never)
+    repos.connections.findDefault.mockResolvedValueOnce({ id: PROFILE, allowToolUse: false } as never)
     const res = await collectionPOST(jsonReq('/api/v1/brahma-console', 'POST', {}))
     expect(res.status).toBe(400)
     expect(repos.chats.create).not.toHaveBeenCalled()
@@ -234,7 +231,7 @@ describe('PATCH ?action=set-model', () => {
   })
 
   it('refuses a profile with tool use switched off', async () => {
-    repos.connections.findById.mockResolvedValueOnce({ id: PROFILE, userId: 'u1', allowToolUse: false } as never)
+    repos.connections.findById.mockResolvedValueOnce({ id: PROFILE, allowToolUse: false } as never)
     const res = await itemPATCH(jsonReq(`/api/v1/brahma-console/${CHAT}?action=set-model`, 'PATCH', { connectionProfileId: PROFILE }), params(CHAT))
     expect(res.status).toBe(400)
     expect(repos.chats.update).not.toHaveBeenCalled()

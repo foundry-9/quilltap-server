@@ -20,6 +20,10 @@ import type {
   UploadedSourceFile,
   AIImportGenerationState,
 } from '../types';
+import { pickProfileId } from '@/lib/profiles/pick';
+import { errorSentence } from '@/lib/api/contract/errors';
+import type { FileUploadedResponse } from '@/lib/api/contract/responses/files';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const INITIAL_STEPS: Record<AIImportStepName, StepProgress> = {
   analyzing: { status: 'pending' },
@@ -67,7 +71,7 @@ export function useAIImport() {
   } = useConnectionProfilesQuery<ConnectionProfile>();
   const [pickedProfileId, setProfileId] = useState('');
   // Until the user picks one, the default profile (else the first) is in force.
-  const profileId = pickedProfileId || (profiles.find((p) => p.isDefault) ?? profiles[0])?.id || '';
+  const profileId = pickedProfileId || pickProfileId(profiles, { lastResort: 'first' }) || '';
   const [includeMemories, setIncludeMemories] = useState(true);
   const [includeChats, setIncludeChats] = useState(false);
 
@@ -153,11 +157,11 @@ export function useAIImport() {
 
         const data = await response.json();
         if (!response.ok) {
-          throw new Error(data.error || `Failed to upload ${file.name}`);
+          throw new Error(errorSentence(data) ?? `Failed to upload ${file.name}`);
         }
 
         newFiles.push({
-          id: data.data.id,
+          id: (data as FileUploadedResponse).data.id,
           name: file.name,
           size: file.size,
         });
@@ -165,7 +169,7 @@ export function useAIImport() {
 
       setUploadedFiles((prev) => [...prev, ...newFiles]);
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : 'Upload failed');
+      setUploadError(getErrorMessage(err, 'Upload failed'));
     } finally {
       setUploading(false);
     }
@@ -211,7 +215,7 @@ export function useAIImport() {
 
         if (!response.ok) {
           const errorData = await response.json().catch(() => ({}));
-          throw new Error(errorData.error || 'Generation failed');
+          throw new Error(errorSentence(errorData) ?? 'Generation failed');
         }
 
         // Parse SSE stream
@@ -314,7 +318,7 @@ export function useAIImport() {
           // Closed, reset or superseded — nothing to report.
           return;
         }
-        const errorMessage = err instanceof Error ? err.message : 'Generation failed';
+        const errorMessage = getErrorMessage(err, 'Generation failed');
         setError(errorMessage);
         setGeneration((prev) => ({ ...prev, generating: false }));
         console.error('AI Import generation failed', { error: errorMessage });
@@ -351,7 +355,7 @@ export function useAIImport() {
 
       const data = await response.json();
       if (!response.ok) {
-        throw new Error(data.error || 'Import failed');
+        throw new Error(errorSentence(data) ?? 'Import failed');
       }
 
       const result = {
@@ -363,7 +367,7 @@ export function useAIImport() {
       setImportResult(result);
       return result;
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Import failed');
+      setError(getErrorMessage(err, 'Import failed'));
       return null;
     } finally {
       setImporting(false);
@@ -384,7 +388,7 @@ export function useAIImport() {
       });
       await triggerDownload(blob, filename);
     } catch (err) {
-      console.error('AI Import export failed', { error: err instanceof Error ? err.message : String(err) });
+      console.error('AI Import export failed', { error: getErrorMessage(err) });
       showErrorToast('The .qtap file could not be written — do try again.');
     }
   }, [generation.result, characterName]);

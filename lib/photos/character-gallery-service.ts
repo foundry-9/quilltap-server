@@ -10,7 +10,7 @@
  * scoped to a character vault instead of the global Uploads mount.
  *
  * The save path here writes a fresh upload directly into the vault
- * (no `images-v2 FileEntry` involved). The list path returns every
+ * (no `lib/images.ts` FileEntry involved). The list path returns every
  * link in the vault's `photos/` folder. The remove path uses
  * `deleteWithGC` so the last reference to the bytes drops the file row
  * and its blob.
@@ -44,7 +44,9 @@ import {
 import { getPhotoLinkSummaryBySha256, type PhotoLinkSummary } from './photo-link-summary';
 import type { GenerationModeration } from '@/lib/schemas/file.types';
 import { withGenerationModeration } from './uncensored-images';
-import { buildMountFileUrl } from './resolve-character-avatar';
+import { buildMountFileUrl } from '@/lib/files/stored-file-ref';
+import type { CharacterPhotoSavedResponse } from '@/lib/api/contract/responses/characters';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export interface SaveToCharacterGalleryInput {
   characterId: string;
@@ -59,13 +61,8 @@ export interface SaveToCharacterGalleryInput {
   repos: ReturnType<typeof getRepositories>;
 }
 
-export interface SaveToCharacterGalleryOutput {
-  linkId: string;
-  mountPointId: string;
-  relativePath: string;
-  keptAt: string;
-  sha256: string;
-}
+/** Where a saved photo now lives; the photos route answers it as it is (`lib/api/contract/responses/characters.ts`). */
+export type SaveToCharacterGalleryOutput = CharacterPhotoSavedResponse;
 
 export interface CharacterGalleryEntry {
   /** doc_mount_file_links.id — pass to delete or set-as-avatar. */
@@ -206,7 +203,7 @@ export async function saveToCharacterGallery(
   enqueueEmbeddingJobsForMountPoint(vault.mountPointId).catch(err => {
     logger.warn('Failed to enqueue embedding after saveToCharacterGallery', {
       mountPointId: vault.mountPointId,
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
   });
 
@@ -375,7 +372,8 @@ export async function saveFileToCharacterGallery(
 ): Promise<SaveToCharacterGalleryOutput> {
   const { characterId, fileId, caption, tags, repos } = input;
 
-  const fileEntry = await repos.files.findById(fileId);
+  // The row's id, or the link id a reference holds from 4.17.
+  const fileEntry = await repos.files.findByIdOrMountLinkId(fileId);
   if (!fileEntry) {
     throw new Error(`Image not found: ${fileId}`);
   }
@@ -416,7 +414,7 @@ export interface SaveLinkToCharacterGalleryInput {
  * dedup-guards against re-uploading into the same vault.
  *
  * This is the gallery-to-gallery path: post-Phase-3 photos live as
- * `doc_mount_file_links` (no images-v2 FileEntry), so the legacy
+ * `doc_mount_file_links` (no `lib/images.ts` FileEntry), so the legacy
  * `saveFileToCharacterGallery` lookup by `fileId` would miss them.
  */
 export async function saveLinkToCharacterGallery(

@@ -14,16 +14,18 @@
  * without leaving its old name behind.
  *
  * Shipped migrations are history and exempt. The CLI (`packages/quilltap/`)
- * cannot import the repositories and mirrors the matcher in SQL
- * (`findMountByFormerName`); it is checked below for doing so.
+ * runs the matcher itself, from its core bundle: `findStore` (`db-helpers.js`)
+ * hands `matchStoreRef` the store rows, and every CLI lookup of a store by
+ * name goes through `findStore`; it is checked below for doing so.
  */
 
 import fs from 'fs'
 import path from 'path'
+import { listSourceFiles } from '../../../helpers/source-tree'
 
 const ROOT = process.cwd()
 const SCANNED_ROOTS = ['lib', 'app', 'components']
-const EXEMPT_DIRS = [path.join('migrations', 'scripts')]
+const EXEMPT_DIRS = ['migrations/scripts']
 
 /**
  * Files that compare a store's CURRENT name on purpose, each for a reason the
@@ -50,23 +52,6 @@ const RENAME_ALLOWED = new Set([
   path.join('lib', 'database', 'repositories', 'mount-index-case-repair.ts'),
 ])
 
-function walk(dir: string, out: string[]): void {
-  let entries: fs.Dirent[]
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true })
-  } catch {
-    return
-  }
-  for (const entry of entries) {
-    if (entry.name === 'node_modules' || entry.name === '__tests__' || entry.name === 'dist') continue
-    const full = path.join(dir, entry.name)
-    const rel = path.relative(ROOT, full)
-    if (EXEMPT_DIRS.some((d) => rel === d || rel.startsWith(d + path.sep))) continue
-    if (entry.isDirectory()) walk(full, out)
-    else if (/\.(ts|tsx)$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) out.push(rel)
-  }
-}
-
 /** Source with comments removed, so a docstring may name what it replaced. */
 function code(rel: string): string {
   return fs
@@ -90,7 +75,7 @@ const HAND_ROLLED_MATCHERS = [
 describe('store reference chokepoint', () => {
   const files: string[] = []
   beforeAll(() => {
-    for (const root of SCANNED_ROOTS) walk(path.join(ROOT, root), files)
+    files.push(...listSourceFiles({ roots: SCANNED_ROOTS, exclude: [...EXEMPT_DIRS, /(^|\/)dist\//] }))
   })
 
   it('scans the files it fences', () => {
@@ -146,13 +131,15 @@ describe('store reference chokepoint', () => {
     expect(RAW_RENAME.test(code(path.join('lib', 'database', 'repositories', 'doc-mount-points.repository.ts')))).toBe(true)
   })
 
-  it('the CLI falls back to a former name where it looks a store up by name', () => {
+  it('the CLI looks a store up through matchStoreRef', () => {
+    const helpers = fs.readFileSync(path.join(ROOT, 'packages', 'quilltap', 'lib', 'db-helpers.js'), 'utf8')
+    expect(/\bmatchStoreRef\(spec, targets\)/.test(helpers)).toBe(true)
     for (const rel of [
       path.join('packages', 'quilltap', 'lib', 'docs-commands.js'),
       path.join('packages', 'quilltap', 'lib', 'sync-command.js'),
     ]) {
       const text = fs.readFileSync(path.join(ROOT, rel), 'utf8')
-      expect({ rel, fallsBack: /findMountByFormerName\(db, spec\)/.test(text) }).toEqual({ rel, fallsBack: true })
+      expect({ rel, throughMatcher: /\bfindStore\(db, spec\)/.test(text) }).toEqual({ rel, throughMatcher: true })
     }
   })
 })

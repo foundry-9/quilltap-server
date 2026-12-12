@@ -12,6 +12,8 @@ import { useState, useCallback, useRef, useEffect } from 'react'
 import { getSettingsCard, getSettingsGroup, resolveSettingsHref } from '@/lib/settings/registry'
 import { readFrameStream } from '@/components/agent-stream/parse-agent-stream'
 import type { ToolResultFrame } from '@/lib/chat/stream-frames'
+import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export interface NavigationLink {
   url: string
@@ -129,7 +131,7 @@ export function useHelpChatStreaming({ chatId, onMessageComplete }: UseHelpChatS
 
       if (!res.ok) {
         const errorData = await res.json().catch(() => ({ error: 'Failed to send message' }))
-        throw new Error(errorData.error || `HTTP ${res.status}`)
+        throw new Error(errorSentence(errorData) ?? `HTTP ${res.status}`)
       }
 
       let currentContent = ''
@@ -280,7 +282,7 @@ export function useHelpChatStreaming({ chatId, onMessageComplete }: UseHelpChatS
       setState(prev => ({
         ...prev,
         isStreaming: false,
-        error: error instanceof Error ? error.message : 'Failed to send message',
+        error: getErrorMessage(error, 'Failed to send message'),
       }))
     }
   }, [chatId])

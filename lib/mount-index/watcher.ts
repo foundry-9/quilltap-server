@@ -23,7 +23,7 @@
  * is announced with {@link publishMountChange}, debounced per store, so an
  * open browser re-reads a store edited outside Quilltap.
  *
- * The initial startup scan (PHASE 3.3 in instrumentation.ts) remains the
+ * The initial startup scan (the `mount-point-scan` start-up phase) remains the
  * source of truth for baseline indexing; the watcher only reacts to events
  * that occur after it is running.
  *
@@ -63,6 +63,8 @@ import {
   type PolledFile,
   type RecursiveWatcher,
 } from '@/lib/files/recursive-watcher';
+import { isJobChild } from '@/lib/process/runtime';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('MountIndex:Watcher');
 
@@ -79,7 +81,16 @@ interface MountWatcher {
   publishTimer: NodeJS.Timeout | null;
 }
 
-const watchers = new Map<string, MountWatcher>();
+/**
+ * Running watchers by mount point id, one map per process (#474): start-up
+ * starts them in one bundle copy of this module and the Scriptorium's routes
+ * stop and restart them through another, so a per-copy map would leave a
+ * disabled or deleted store's watcher running.
+ */
+const watchers = processSingleton(
+  'mount-index.watcher.watchers',
+  () => new Map<string, MountWatcher>(),
+);
 
 /** Per-mount-point debounce — batches embedding enqueue after a burst of edits */
 const EMBEDDING_DEBOUNCE_MS = 2000;
@@ -113,7 +124,11 @@ interface DatabaseStoreDebouncer {
   timer: NodeJS.Timeout | null;
   pending: boolean;
 }
-const databaseStoreDebouncers = new Map<string, DatabaseStoreDebouncer>();
+/** One debounce per database-backed store per process, whichever copy schedules it. */
+const databaseStoreDebouncers = processSingleton(
+  'mount-index.watcher.databaseStoreDebouncers',
+  () => new Map<string, DatabaseStoreDebouncer>(),
+);
 
 function scheduleDatabaseStoreFollowUp(mountPointId: string): void {
   let state = databaseStoreDebouncers.get(mountPointId);
@@ -127,14 +142,14 @@ function scheduleDatabaseStoreFollowUp(mountPointId: string): void {
     state!.timer = null;
     if (!state!.pending) return;
     state!.pending = false;
-    if (process.env.QUILLTAP_JOB_CHILD !== '1') {
+    if (!isJobChild()) {
       try {
         await getRepositories().docMountPoints.refreshStats(mountPointId);
         logger.debug('Refreshed database-backed store stats after changes', { mountPointId });
       } catch (err) {
         logger.warn('Failed to refresh stats for database-backed store', {
           mountPointId,
-          error: err instanceof Error ? err.message : String(err),
+          error: getErrorMessage(err),
         });
       }
     }
@@ -143,7 +158,7 @@ function scheduleDatabaseStoreFollowUp(mountPointId: string): void {
     } catch (err) {
       logger.warn('Failed to enqueue embedding jobs for database-backed store', {
         mountPointId,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
     }
   }, EMBEDDING_DEBOUNCE_MS);
@@ -183,7 +198,7 @@ function scheduleEmbedding(watcher: MountWatcher): void {
     } catch (err) {
       logger.warn('Failed to enqueue embedding jobs after watcher changes', {
         mountPointId: watcher.mountPoint.id,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
     }
   }, EMBEDDING_DEBOUNCE_MS);
@@ -415,7 +430,10 @@ async function snapshotStore(mountPoint: DocMountPoint): Promise<Map<string, Pol
 
 function stopWatcherFor(mountPointId: string): void {
   const watcher = watchers.get(mountPointId);
-  if (!watcher) return;
+  if (!watcher) {
+    logger.debug('No mount watcher running to stop', { mountPointId });
+    return;
+  }
 
   if (watcher.embeddingTimer) clearTimeout(watcher.embeddingTimer);
   if (watcher.publishTimer) clearTimeout(watcher.publishTimer);
@@ -446,14 +464,15 @@ export async function startMountWatchers(): Promise<void> {
     }
   } catch (err) {
     logger.error('Failed to start mount watchers', {
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
   }
 }
 
 /**
  * Stop every running watcher. Synchronous, so the shutdown hook registered
- * beside the start call in `instrumentation.ts` finishes before the database
+ * beside the start call (the `schedulers-and-watchers` start-up phase,
+ * `lib/startup/phases/server.ts`) finishes before the database
  * handlers close the connections a pending timer would reach for.
  */
 export function stopMountWatchers(): void {

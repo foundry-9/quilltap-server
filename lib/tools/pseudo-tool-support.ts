@@ -6,9 +6,7 @@
  */
 
 import { Provider } from '@/lib/schemas/types'
-import { FALLBACK_PRICING } from '@/lib/llm/pricing'
-import { getPricingCache } from '@/lib/llm/pricing-fetcher'
-import { logger } from '@/lib/logger'
+import { resolveNativeToolSupport } from '@/lib/llm/model-catalog'
 
 /**
  * Options for tool mode override on connection profiles.
@@ -28,57 +26,41 @@ export type ToolMode = 'auto' | 'native' | 'simple-json' | 'text-block'
 /** The concrete strategy a request resolves to. */
 export type ResolvedToolMode = 'native' | 'simple-json' | 'text-block'
 
+/** What a turn knows about its route beyond provider and model. */
+export interface ModelToolSupportOptions {
+  baseUrl?: string | null
+  /**
+   * Decrypted key for the profile's provider, so the provider's live catalog
+   * can be read. Without one it is read only for a provider that needs no key.
+   */
+  apiKey?: string
+  /** The profile's Tool format; Simple JSON or Text-block asks for no native tools. */
+  pseudoToolMode?: string | null
+}
+
 /**
- * Check if a model supports native tool/function calling
+ * Check if a model supports native tool/function calling.
  *
- * Uses cached pricing data from OpenRouter or fallback data for other providers.
- * Returns true if model supports tools, false if it doesn't, and defaults to
- * true for unknown models (to avoid breaking existing functionality).
+ * The reader of `resolveNativeToolSupport` (`lib/llm/model-catalog.ts`),
+ * which owns the order: the profile's Tool format, a refusal learned in the
+ * last hour, the provider's live catalog, the plugin's model table, the
+ * OpenRouter pricing cache, the host's fallback table, then native.
  */
 export async function checkModelSupportsTools(
   provider: Provider,
   modelName: string,
-  userId: string
+  userId: string,
+  options: ModelToolSupportOptions = {}
 ): Promise<boolean> {
-  try {
-    // For OpenRouter, use cached pricing data which includes supportsTools
-    if (provider === 'OPENROUTER') {
-      const cache = await getPricingCache(userId)
-      const providerData = cache.providers[provider]
-
-      if (providerData?.models) {
-        const model = providerData.models.find(m => m.modelId === modelName)
-        if (model) {
-
-          return model.supportsTools ?? true
-        }
-      }
-
-      // Model not found in cache - default to true to avoid breaking things
-
-      return true
-    }
-
-    // For other providers, check fallback pricing data
-    const fallbackModels = FALLBACK_PRICING[provider]
-    if (fallbackModels) {
-      const model = fallbackModels.find(m => m.modelId === modelName)
-      if (model) {
-        return model.supportsTools ?? true
-      }
-    }
-
-    // Unknown provider/model - default to true (native tools)
-    // This ensures we don't break existing functionality
-    return true
-  } catch (error) {
-    logger.warn('[ToolSupport] Error checking model capabilities, defaulting to native tools', {
-      provider,
-      model: modelName,
-      error: error instanceof Error ? error.message : String(error),
-    })
-    return true
-  }
+  const { supportsNativeTools } = await resolveNativeToolSupport({
+    provider,
+    modelName,
+    userId,
+    baseUrl: options.baseUrl,
+    apiKey: options.apiKey,
+    pseudoToolMode: options.pseudoToolMode,
+  })
+  return supportsNativeTools
 }
 
 /**

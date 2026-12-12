@@ -15,10 +15,12 @@ import { useSession } from '@/components/providers/session-provider'
 import { PageToolbarProvider } from '@/components/providers/page-toolbar-provider'
 import { HelpChatProvider } from '@/components/providers/help-chat-provider'
 import { HelpChatDialog } from '@/components/help-chat/HelpChatDialog'
+import { ShortcutsDialogHost } from '@/components/keyboard/ShortcutsDialog'
 import { BrahmaConsoleProvider } from '@/components/providers/brahma-console-provider'
 import { BrahmaConsoleDialog } from '@/components/brahma-console/BrahmaConsoleDialog'
 import { BrahmaConsoleLauncher } from '@/components/brahma-console/BrahmaConsoleLauncher'
 import { QtapLinkProvider } from '@/components/providers/qtap-link-provider'
+import { ThemeFallbackNotice } from '@/components/providers/theme/ThemeFallbackNotice'
 import { WardrobeDialogProvider } from '@/components/providers/wardrobe-dialog-provider'
 import { WardrobeControlDialog } from '@/components/wardrobe/wardrobe-control-dialog'
 import { InventoryDialogProvider } from '@/components/providers/inventory-dialog-provider'
@@ -33,6 +35,8 @@ import FooterWrapper from '@/components/footer-wrapper'
 import { StartupProgress, useStartupPhase } from '@/components/loading/StartupProgress'
 import { useDictionaryFeed } from '@/lib/spellcheck/useDictionaryFeed'
 import { WorkspaceProviders } from '@/components/workspace/WorkspaceProviders'
+import { NarrowLayoutProvider } from '@/hooks/useNarrowLayout'
+import { NarrowDrawerProvider } from './narrow-drawer'
 
 interface AppLayoutProps {
   children: React.ReactNode
@@ -135,9 +139,15 @@ function AppLayoutInner({ children }: AppLayoutProps) {
               <DisguisesDialogProvider>
                 <DictionaryFeedMount />
                 <WorkspaceProviders>
-                  <QtapLinkProvider>{railAndContent}</QtapLinkProvider>
+                  <ThemeFallbackNotice />
+                  <QtapLinkProvider>
+                    <NarrowLayoutProvider>
+                      <NarrowDrawerProvider>{railAndContent}</NarrowDrawerProvider>
+                    </NarrowLayoutProvider>
+                  </QtapLinkProvider>
                 </WorkspaceProviders>
                 <HelpChatDialog />
+                <ShortcutsDialogHost />
                 <BrahmaConsoleDialog />
                 <BrahmaConsoleLauncher />
                 <WardrobeControlDialog />

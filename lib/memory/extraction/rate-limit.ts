@@ -16,6 +16,7 @@ import type { MemoryExtractionLimits } from '@/lib/schemas/settings.types'
 import { countRecentAdmissions, RATE_LEDGER_WINDOW_MS } from '../admission'
 import type { MemoryDraft } from '../cheap-llm-tasks/types'
 import { logger } from '@/lib/logger'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export type RateLimitDecision =
   | { mode: 'allow' }
@@ -62,7 +63,7 @@ export function createRateLimiter(
       baseline = readBaseline(characterId, Date.now() - RATE_LEDGER_WINDOW_MS).catch((error) => {
         logger.warn('[Memory] Rate-limit lookup failed; allowing extraction', {
           characterId,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         })
         return 0
       })

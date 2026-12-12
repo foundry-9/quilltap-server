@@ -4,10 +4,13 @@ import { useState, useId } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { BaseModal } from '@/components/ui/BaseModal'
+import { showConfirmation } from '@/lib/alert'
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { useDraft } from '@/lib/hooks/use-draft'
 import { Spinner } from '@/components/ui/Spinner'
+import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export type StateEntityType = 'chat' | 'project' | 'group' | 'general'
 
@@ -96,7 +99,6 @@ export default function StateEditorModal({
   const [jsonError, setJsonError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [resetting, setResetting] = useState(false)
-  const [showResetConfirm, setShowResetConfirm] = useState(false)
 
   // Fetch state via TanStack Query (gated by isOpen). `cfg.getUrl` is derived
   // from the same (entityType, entityId) inputs as `cfg.queryKey`, so the
@@ -125,7 +127,7 @@ export default function StateEditorModal({
       JSON.parse(value)
       setJsonError(null)
     } catch (e) {
-      setJsonError(e instanceof Error ? e.message : 'Invalid JSON')
+      setJsonError(getErrorMessage(e, 'Invalid JSON'))
     }
   }
 
@@ -148,7 +150,7 @@ export default function StateEditorModal({
 
       if (!res.ok) {
         const errorData = await res.json()
-        throw new Error(errorData.error || 'Failed to save state')
+        throw new Error(errorSentence(errorData) ?? 'Failed to save state')
       }
 
       await mutateState()
@@ -158,15 +160,21 @@ export default function StateEditorModal({
       onSuccess?.()
     } catch (error) {
       console.error('[StateEditorModal] Failed to save state', {
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
-      showErrorToast(error instanceof Error ? error.message : 'Failed to save state')
+      showErrorToast(getErrorMessage(error, 'Failed to save state'))
     } finally {
       setSaving(false)
     }
   }
 
   const handleReset = async () => {
+    const confirmed = await showConfirmation({
+      body: 'Sweep this state clean? Every key in it goes back to nothing, and it cannot be undone.',
+      confirmLabel: 'Reset state',
+      tone: 'danger',
+    })
+    if (!confirmed) return
     try {
       setResetting(true)
 
@@ -174,20 +182,19 @@ export default function StateEditorModal({
 
       if (!res.ok) {
         const errorData = await res.json()
-        throw new Error(errorData.error || 'Failed to reset state')
+        throw new Error(errorSentence(errorData) ?? 'Failed to reset state')
       }
 
       await mutateState()
       setStateText(JSON.stringify({}, null, 2))
       setIsEditing(false)
-      setShowResetConfirm(false)
       showSuccessToast('State reset')
       onSuccess?.()
     } catch (error) {
       console.error('[StateEditorModal] Failed to reset state', {
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
-      showErrorToast(error instanceof Error ? error.message : 'Failed to reset state')
+      showErrorToast(getErrorMessage(error, 'Failed to reset state'))
     } finally {
       setResetting(false)
     }
@@ -209,32 +216,14 @@ export default function StateEditorModal({
   const footer = (
     <div className="flex justify-between gap-2">
       <div>
-        {!showResetConfirm && hasState && (
+        {hasState && (
           <button
-            onClick={() => setShowResetConfirm(true)}
+            onClick={() => void handleReset()}
             disabled={isLoading}
-            className="qt-button qt-button-secondary qt-text-destructive"
+            className="qt-button qt-button-secondary hover:qt-text-destructive"
           >
-            Reset State
+            {resetting ? 'Resetting...' : 'Reset State'}
           </button>
-        )}
-        {showResetConfirm && (
-          <div className="flex gap-2">
-            <button
-              onClick={handleReset}
-              disabled={isLoading}
-              className="qt-button qt-button-destructive"
-            >
-              {resetting ? 'Resetting...' : 'Confirm Reset'}
-            </button>
-            <button
-              onClick={() => setShowResetConfirm(false)}
-              disabled={isLoading}
-              className="qt-button qt-button-secondary"
-            >
-              Cancel
-            </button>
-          </div>
         )}
       </div>
       <div className="flex gap-2">

@@ -1,7 +1,8 @@
 'use client'
 
 import { useProvidersQuery } from '@/lib/hooks/use-profiles'
-import type { PluginIconData } from '@/components/image-profiles/ProviderIcon'
+import type { PluginIconData } from '@/components/providers/ProviderIcon'
+import { findProvider } from '@/components/providers/find-provider'
 
 interface ProviderInfo {
   id: string
@@ -10,6 +11,8 @@ interface ProviderInfo {
   abbreviation: string
   icon: PluginIconData | null
   type: string
+  /** Older names stored rows may still carry for this provider (the catalogue's `legacyNames`). */
+  legacyNames: string[]
 }
 
 function mapProviders(rows: Array<Record<string, unknown>>): ProviderInfo[] {
@@ -20,6 +23,7 @@ function mapProviders(rows: Array<Record<string, unknown>>): ProviderInfo[] {
     abbreviation: (p.abbreviation as string) || '',
     icon: (p.icon as PluginIconData) || null,
     type: (p.type as string) || 'llm',
+    legacyNames: Array.isArray(p.legacyNames) ? (p.legacyNames as string[]) : [],
   }))
 }
 
@@ -39,13 +43,8 @@ export function useProviders() {
   return {
     providers,
     loading,
-    getProviderIcon(name: string): PluginIconData | null {
-      const provider = providers.find(p => p.name === name)
-      return provider?.icon || null
-    },
     getProviderDisplayName(name: string): string {
-      const provider = providers.find(p => p.name === name)
-      return provider?.displayName || name
+      return findProvider(providers, name)?.displayName || name
     },
   }
 }

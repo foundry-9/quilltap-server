@@ -35,6 +35,7 @@ import type { PendingInventoryChange, WardrobeTurnContainers } from '@/lib/wardr
 import { postPascalInventoryChange } from '@/lib/services/pascal/writer';
 import { loadSpeakerNames, nameInForce, seatIdForCharacter } from '@/lib/chat/speaker-names';
 import type { ChatParticipantBase } from '@/lib/schemas/chat.types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** Who is changing what a character carries: the operator, the character's own tool call, or a custom tool. */
 export type InventoryChangeProvenance = 'operator' | 'character' | 'pascal';
@@ -191,7 +192,7 @@ export async function notifyInventoryChanged(
       chatId: chat.id,
       characterId,
       context: 'inventory',
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 }

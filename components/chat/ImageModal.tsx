@@ -8,6 +8,8 @@ import { downloadImageUrl } from '@/lib/download-utils'
 import { copyImageToClipboard } from '@/lib/clipboard-utils'
 import { useShare } from '@/hooks/useShare'
 import { Icon } from '@/components/ui/icon'
+import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface ImageModalProps {
   isOpen: boolean
@@ -63,7 +65,7 @@ export default function ImageModal({
       // to disk through `will-download` rather than through renderer memory.
       await downloadImageUrl(src, filename)
     } catch (error) {
-      console.error('Failed to download image:', { error: error instanceof Error ? error.message : String(error) })
+      console.error('Failed to download image:', { error: getErrorMessage(error) })
     }
   }
 
@@ -86,18 +88,19 @@ export default function ImageModal({
       const res = await fetch(`/api/v1/characters/${targetId}/photos`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fileId }),
+        // A chat file's id is its stored file's link id.
+        body: JSON.stringify({ linkId: fileId }),
       })
 
       if (!res.ok) {
         const data = await res.json()
-        throw new Error(data.error || 'Failed to save to photo album')
+        throw new Error(errorSentence(data) ?? 'Failed to save to photo album')
       }
 
       showSuccessToast(`Saved to ${albumOwner}'s photo album`)
     } catch (error) {
-      console.error(`Failed to save to ${logLabel}:`, { error: error instanceof Error ? error.message : String(error) })
-      showErrorToast(error instanceof Error ? error.message : 'Failed to save to photo album')
+      console.error(`Failed to save to ${logLabel}:`, { error: getErrorMessage(error) })
+      showErrorToast(getErrorMessage(error, 'Failed to save to photo album'))
     } finally {
       setIsTagging(false)
     }
@@ -107,14 +110,17 @@ export default function ImageModal({
     saveToAlbum(characterId, characterName || 'character', 'character gallery')
 
   const handleSaveToUserCharacterGallery = () =>
-    saveToAlbum(userCharacterId, userCharacterName || 'user character', 'user character gallery')
+    saveToAlbum(userCharacterId, userCharacterName || 'your character', 'user character gallery')
 
   const handleDelete = async () => {
     if (!fileId) return
 
-    if (!(await showConfirmation('Permanently delete this photo? This cannot be undone.'))) {
-      return
-    }
+    const confirmed = await showConfirmation({
+      body: 'Permanently delete this photo? This cannot be undone.',
+      confirmLabel: 'Delete photo',
+      tone: 'danger',
+    })
+    if (!confirmed) return
 
     setIsDeleting(true)
     try {
@@ -124,15 +130,15 @@ export default function ImageModal({
 
       if (!res.ok) {
         const data = await res.json()
-        throw new Error(data.error || 'Failed to delete image')
+        throw new Error(errorSentence(data) ?? 'Failed to delete image')
       }
 
       showSuccessToast('Image deleted')
       onDelete?.()
       onClose()
     } catch (error) {
-      console.error('Failed to delete image:', { error: error instanceof Error ? error.message : String(error) })
-      showErrorToast(error instanceof Error ? error.message : 'Failed to delete image')
+      console.error('Failed to delete image:', { error: getErrorMessage(error) })
+      showErrorToast(getErrorMessage(error, 'Failed to delete image'))
     } finally {
       setIsDeleting(false)
     }
@@ -176,7 +182,7 @@ export default function ImageModal({
             }}
             disabled={isTagging}
             className="p-2 qt-bg-overlay-btn hover:qt-bg-overlay-btn rounded-full qt-text-overlay transition-colors disabled:opacity-50"
-            title={`Save to ${userCharacterName || 'user character'}'s photo album`}
+            title={`Save to ${userCharacterName || 'your character'}'s photo album`}
           >
             <Icon name="user" className="w-6 h-6" />
           </button>

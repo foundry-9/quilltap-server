@@ -13,6 +13,8 @@ import type { ResolvedCharacterAppearance } from '@/lib/image-gen/appearance-res
 import { loadOutwardCast, outwardOf, ROOM_VIEWER, type OutwardCast, type OutwardCharacter } from '@/lib/characters/outward';
 import type { DepictedFigure } from '@/lib/image-gen/depicted-figure';
 import { logger } from '@/lib/logger';
+import { isUserDrivenSeat } from '@/lib/schemas/chat.types';
+import { imagePromptTargetLength } from '@/lib/image-gen/prompt-length';
 
 /**
  * Placeholder information extracted from a prompt
@@ -37,15 +39,6 @@ export interface PlaceholderInfo {
    */
   outward?: OutwardCharacter;
 }
-
-/**
- * Provider-specific character limits for image prompts
- */
-const PROVIDER_LIMITS: Record<ImageProvider, number> = {
-  OPENAI: 4000,           // DALL-E 3
-  GROK: 1000,             // Grok
-  GOOGLE_IMAGEN: 1920,    // ~480 tokens at 4 chars/token
-};
 
 /**
  * Parse placeholders from an image prompt
@@ -97,14 +90,14 @@ function figurePlaceholder(placeholder: string, figure: DepictedFigure): Placeho
  * to the workspace's characters, as themselves.
  *
  * @param placeholders - Parsed placeholders
- * @param userId - Current user ID
  * @param chatId - Optional chat ID for context
- * @param callingParticipantId - Optional participant ID of who's calling the tool (for {{me}}/{{I}})
+ * @param callingParticipantId - The seat asking (for `{{me}}` / `{{I}}` / `{{char}}`): the
+ *   character calling `generate_image`, or the user's own seat for the Generate Image
+ *   dialog. Without one, those placeholders take the chat's first character, at `warn`.
  * @returns Array of resolved placeholder info
  */
 export async function resolvePlaceholders(
   placeholders: Array<{ placeholder: string; name: string }>,
-  userId: string,
   chatId?: string,
   callingParticipantId?: string
 ): Promise<PlaceholderInfo[]> {
@@ -127,7 +120,7 @@ export async function resolvePlaceholders(
   };
 
   // The workspace, read once and only if a placeholder needs it.
-  let workspace: Awaited<ReturnType<typeof repos.characters.findByUserId>> | null = null;
+  let workspace: Awaited<ReturnType<typeof repos.characters.findAll>> | null = null;
 
   for (const { placeholder, name } of placeholders) {
     const lowerName = name.toLowerCase();
@@ -140,8 +133,16 @@ export async function resolvePlaceholders(
       if (callingParticipantId && chat) {
         figure = seatFigure(callingParticipantId);
       } else if (chat) {
-        // No calling participant specified - fall back to first character (likely assistant-initiated)
+        // No calling participant: a request from no seat in the chat. Fall
+        // back to the first character, and say so, so a caller-less `{{me}}`
+        // never draws a stranger silently (#591).
         const characterParticipant = chat.participants.find(p => p.type === 'CHARACTER');
+        logger.warn('[PromptExpansion] Placeholder for the caller has no caller; drawing the chat\'s first character', {
+          context: 'image-gen.prompt-expansion',
+          chatId,
+          placeholder,
+          participantId: characterParticipant?.id ?? null,
+        });
         figure = seatFigure(characterParticipant?.id);
       }
 
@@ -156,30 +157,34 @@ export async function resolvePlaceholders(
       let figure: DepictedFigure | null = null;
 
       if (chat) {
-        // Find the "other" participant - the one with different controlledBy or the user-controlled one
-        // After migration, all participants are CHARACTER type with controlledBy: 'llm' or 'user'
+        // The "other" side from the caller's. Which side a seat is on is who
+        // drives it now: the column, or the impersonation overlay
+        // (`isUserDrivenSeat`), so an impersonated caller is on the user's
+        // side and `{{user}}` is a seat the model plays (#633).
+        const impersonating = chat.impersonatingParticipantIds;
+        const userDriven = (p: (typeof chat.participants)[number]) => isUserDrivenSeat(p, impersonating);
         let otherParticipant = null;
 
         if (callingParticipantId) {
           const callerParticipant = chat.participants.find(p => p.id === callingParticipantId);
           if (callerParticipant) {
-            // If caller is LLM-controlled, find user-controlled participant
-            // If caller is user-controlled, find LLM-controlled participant
-            const callerIsUserControlled = callerParticipant.controlledBy === 'user';
+            const callerIsUserDriven = userDriven(callerParticipant);
             otherParticipant = chat.participants.find(p =>
-              p.id !== callingParticipantId &&
-              (callerIsUserControlled
-                ? (p.controlledBy === 'llm' || p.controlledBy === undefined)
-                : p.controlledBy === 'user')
+              p.id !== callingParticipantId && userDriven(p) !== callerIsUserDriven
             );
+            logger.debug('[PromptExpansion] {{user}} resolved against the caller\'s side', {
+              context: 'image-gen.prompt-expansion',
+              chatId,
+              callingParticipantId,
+              callerIsUserDriven,
+              participantId: otherParticipant?.id ?? null,
+            });
           }
         }
 
-        // If no caller specified, find the first user-controlled participant
+        // If no caller specified, find the first user-driven participant
         if (!otherParticipant) {
-          otherParticipant = chat.participants.find(p =>
-            p.controlledBy === 'user'
-          );
+          otherParticipant = chat.participants.find(userDriven);
         }
 
         figure = seatFigure(otherParticipant?.id);
@@ -212,7 +217,7 @@ export async function resolvePlaceholders(
     }
 
     // Then the workspace: a character by name or alias (includes former personas which are now characters with controlledBy: 'user')
-    workspace ??= await repos.characters.findByUserId(userId);
+    workspace ??= await repos.characters.findAll();
     const character = workspace.find(c =>
       c.name.toLowerCase() === lowerName ||
       (c.aliases && c.aliases.some(alias => alias.toLowerCase() === lowerName))
@@ -372,7 +377,7 @@ export function buildExpansionContext(
   return {
     originalPrompt,
     placeholders: placeholderData,
-    targetLength: PROVIDER_LIMITS[provider],
+    targetLength: imagePromptTargetLength(provider),
     provider,
   };
 }
@@ -382,7 +387,6 @@ export function buildExpansionContext(
  * This prepares the data needed for the cheap LLM to craft the final prompt
  *
  * @param prompt - Original prompt with placeholders
- * @param userId - Current user ID
  * @param provider - Target image generation provider
  * @param chatId - Optional chat ID for context
  * @param callingParticipantId - Optional participant ID of who's calling the tool
@@ -390,7 +394,6 @@ export function buildExpansionContext(
  */
 export async function preparePromptExpansion(
   prompt: string,
-  userId: string,
   provider: ImageProvider,
   chatId?: string,
   callingParticipantId?: string
@@ -416,12 +419,12 @@ export async function preparePromptExpansion(
     return {
       hasPlaceholders: false,
       originalPrompt: prompt,
-      targetLength: PROVIDER_LIMITS[provider],
+      targetLength: imagePromptTargetLength(provider),
       provider,
     };
   }
 
-  const resolved = await resolvePlaceholders(placeholders, userId, chatId, callingParticipantId);
+  const resolved = await resolvePlaceholders(placeholders, chatId, callingParticipantId);
   const context = buildExpansionContext(prompt, resolved, provider);
 
   return {

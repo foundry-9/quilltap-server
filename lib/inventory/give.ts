@@ -127,7 +127,7 @@ export async function giveInventoryItem(
   params: GiveInventoryItemParams,
 ): Promise<ResolvedInventoryItem> {
   const { chatId, giverId, itemId, receiver, userId, change } = params;
-  const vault = await resolveInventoryLocation('character', giverId, repos, userId);
+  const vault = await resolveInventoryLocation('character', giverId, repos);
   const record = vault ? await vault.findItem(itemId) : null;
   if (!vault || !record) {
     throw new InventoryGiveRefusal('Only an object in the giver\'s own vault can be given.', { itemId });
@@ -136,7 +136,7 @@ export async function giveInventoryItem(
     const label = inventoryLabel({ name: record.name ?? 'This object', title: record.title });
     throw new InventoryGiveRefusal(`"${label}" is a kit; give its objects one by one.`, { itemId });
   }
-  const destination = await resolveInventoryLocation('character', receiver.id, repos, userId, { ensure: true });
+  const destination = await resolveInventoryLocation('character', receiver.id, repos, { ensure: true });
   if (!destination) {
     throw new InventoryGiveRefusal(`${receiver.name} has no vault to receive it.`, { itemId, to: receiver.id });
   }

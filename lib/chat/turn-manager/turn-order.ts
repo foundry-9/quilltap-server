@@ -16,8 +16,7 @@
  * survives only as the fallback for a chat with no rotation on file yet.
  */
 
-import type { TurnState, TurnSelectionResult } from './types';
-import type { ParticipantData } from '@/components/chat/ParticipantCard';
+import type { ParticipantData, TurnState, TurnSelectionResult } from './types';
 import { isParticipantPresent } from '@/lib/schemas/types';
 
 /**

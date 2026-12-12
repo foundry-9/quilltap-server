@@ -6,7 +6,7 @@
  *   2. asserts the SQLCipher pepper is in env (inherited from the parent)
  *   3. warms the readonly DB connection and the repository proxy
  *   4. listens on `process.on('message', ...)` for `job`, `invalidate`,
- *      and `shutdown` messages
+ *      `memory-index-patch`, `plugins-changed` and `shutdown` messages
  *   5. for each job: runs the registered handler inside an
  *      AsyncLocalStorage scope that buffers repository write payloads,
  *      then posts a `job-result` message back with the buffered writes
@@ -26,12 +26,13 @@ import {
 } from '../ipc-types';
 import { handleHostRpcResponse } from './host-rpc-client';
 import { buildJobResultMessage } from './job-result-message';
-import { startPluginInitialization, whenPluginsReady } from './plugin-readiness';
+import { reloadPluginsBehindGate, startPluginInitialization, whenPluginsReady } from './plugin-readiness';
 import { initializeChildRuntime } from './child-startup';
 import { installChildCrashContainment } from './crash-containment';
 import { runAttributedToJob } from '../activity-registry';
 import { activityKindForJobType } from '../activity-kinds';
 import type { BackgroundJob } from '@/lib/schemas/types';
+import { hasParentChannel, isJobChild } from '@/lib/process/runtime';
 
 // Bootstrap: replace the singleton logger's transports so every record
 // produced inside this process — including from `logger.child(...)` loggers
@@ -40,7 +41,7 @@ installChildLoggerTransport();
 
 const log = logger.child({ module: 'jobs:child:entry' });
 
-if (process.env.QUILLTAP_JOB_CHILD !== '1') {
+if (!isJobChild()) {
   log.error('child-entry started without QUILLTAP_JOB_CHILD=1; refusing to run');
   process.exit(1);
 }
@@ -50,7 +51,7 @@ if (!process.env.ENCRYPTION_MASTER_PEPPER) {
   process.exit(1);
 }
 
-if (typeof process.send !== 'function') {
+if (!hasParentChannel()) {
   log.error('child-entry started without an IPC channel; refusing to run');
   process.exit(1);
 }
@@ -144,6 +145,9 @@ process.on('message', (raw: unknown) => {
           error: getErrorMessage(err),
         });
       });
+      break;
+    case 'plugins-changed':
+      void reloadPluginsBehindGate(reloadChildPlugins);
       break;
     case 'shutdown':
       beginShutdown();
@@ -269,6 +273,31 @@ async function handleMemoryIndexPatch(
 }
 
 // ============================================================================
+// Plugin reload
+// ============================================================================
+
+/**
+ * The parent's plugins changed (a plugin switched on or off, installed or
+ * removed): rebuild this process's registries with `reloadPlugins()`, which
+ * reads the saved on/off choices afresh. Runs behind the readiness gate, so
+ * jobs arriving meanwhile wait for it.
+ */
+async function reloadChildPlugins(): Promise<void> {
+  log.debug('Parent reports the plugins changed; reloading the plugin registry');
+  try {
+    const { reloadPlugins } = await import('@/lib/plugins/loader');
+    const result = await reloadPlugins();
+    log.info('Plugin registry reloaded in child', {
+      total: result.stats.total,
+      enabled: result.stats.enabled,
+      errors: result.stats.errors,
+    });
+  } catch (err) {
+    log.error('Plugin registry reload failed in child', { error: getErrorMessage(err) });
+  }
+}
+
+// ============================================================================
 // Shutdown
 // ============================================================================
 
@@ -311,9 +340,9 @@ installChildCrashContainment();
 // ============================================================================
 
 function trySend(msg: unknown): void {
-  if (typeof process.send !== 'function') return;
+  if (!hasParentChannel()) return;
   try {
-    process.send(msg);
+    process.send!(msg);
   } catch (err) {
     log.warn('Failed to post IPC message', {
       type: (msg as { type?: unknown })?.type,

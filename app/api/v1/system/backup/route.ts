@@ -11,6 +11,7 @@ import { storeTemporaryBackup } from '@/lib/backup/temporary-storage';
 import { logger } from '@/lib/logger';
 import { randomUUID } from 'crypto';
 import { serverError } from '@/lib/api/responses';
+import { toError } from '@/lib/error-utils';
 
 // Extend timeout for backup operations
 export const maxDuration = 300; // 5 minutes
@@ -56,7 +57,7 @@ export const POST = createContextHandler(async (req, { user }) => {
       { status: 201 }
     );
   } catch (error) {
-    logger.error('[System Backup v1] Error creating backup', {}, error instanceof Error ? error : undefined);
+    logger.error('[System Backup v1] Error creating backup', {}, toError(error));
     return serverError('Failed to create backup');
   }
 });

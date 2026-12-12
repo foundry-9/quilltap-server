@@ -153,10 +153,9 @@ export async function resolveInventoryLocation(
   scope: InventoryScope,
   id: string | null | undefined,
   repos: RepositoryContainer,
-  userId: string,
   opts: ResolveInventoryLocationOptions = {},
 ): Promise<InventoryLocation | null> {
-  const location = await resolve(scope, id ?? null, repos, userId, opts.ensure === true);
+  const location = await resolve(scope, id ?? null, repos, opts.ensure === true);
   logger.debug('[InventoryLocation] Resolved inventory location', {
     scope,
     id: id ?? null,
@@ -173,10 +172,9 @@ async function resolve(
   scope: InventoryScope,
   id: string | null,
   repos: RepositoryContainer,
-  userId: string,
   ensure: boolean,
 ): Promise<InventoryLocation | null> {
-  const store = await resolveOwnerStore(scope, id, repos, userId, {
+  const store = await resolveOwnerStore(scope, id, repos, {
     ensure: ensure ? { folder: INVENTORY_FOLDER, onFolderFailure: 'swallow' } : undefined,
     archived: 'allow',
     context: 'inventory',

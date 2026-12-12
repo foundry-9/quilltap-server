@@ -4,6 +4,7 @@ import { useCallback } from 'react'
 import { showConfirmation } from '@/lib/alert'
 import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { notifyQueueChange } from '@/components/layout/queue-status-badges'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 interface UseSummaryActionsParams {
   chatId: string
@@ -18,9 +19,11 @@ interface UseSummaryActionsParams {
  */
 export function useSummaryActions({ chatId }: UseSummaryActionsParams) {
   const handleRebuildSummary = useCallback(async () => {
-    const confirmed = await showConfirmation(
-      'Discard this chat’s running summary and rebuild it from the beginning? The summary will be empty until the next few folds refill it.'
-    )
+    const confirmed = await showConfirmation({
+      body: 'Discard this chat’s running summary and rebuild it from the beginning? The summary will be empty until the next few folds refill it.',
+      confirmLabel: 'Rebuild summary',
+      tone: 'danger',
+    })
 
     if (!confirmed) {
       return
@@ -36,7 +39,7 @@ export function useSummaryActions({ chatId }: UseSummaryActionsParams) {
         notifyQueueChange()
       } else {
         const errorData = await res.json().catch(() => ({}))
-        showErrorToast(`Failed to rebuild the summary: ${errorData.error ?? res.statusText}`)
+        showErrorToast(`Failed to rebuild the summary: ${errorSentence(errorData) ?? res.statusText}`)
       }
     } catch {
       showErrorToast('Failed to rebuild the summary')

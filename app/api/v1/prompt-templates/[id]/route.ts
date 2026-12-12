@@ -8,37 +8,21 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, exists } from '@/lib/api/middleware';
-import { withActionDispatch } from '@/lib/api/middleware/actions';
-import { z } from 'zod';
 import { logger } from '@/lib/logger';
+import { updateTemplateSchema } from '@/lib/api/contract/schemas/prompt-templates';
 import { notFound, forbidden, serverError } from '@/lib/api/responses';
-
-// ============================================================================
-// Schemas
-// ============================================================================
-
-const updateTemplateSchema = z.object({
-  name: z.string().min(1).max(100).optional(),
-  content: z.string().min(1).optional(),
-  description: z.string().max(500).optional(),
-  category: z.string().optional(),
-  modelHint: z.string().optional(),
-});
-
-type UpdateTemplateInput = z.infer<typeof updateTemplateSchema>;
 
 // ============================================================================
 // GET Handler
 // ============================================================================
 
 export const GET = createContextParamsHandler<{ id: string }>(
-  async (req: NextRequest, { user, repos }, { id }) => {
+  async (req: NextRequest, { repos }, { id }) => {
     const template = await repos.promptTemplates.findById(id);
 
     if (!template) {
       logger.warn('[Prompt Templates v1] Template not found', {
         templateId: id,
-        userId: user.id,
       });
       return notFound('Template');
     }
@@ -52,7 +36,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
 // ============================================================================
 
 export const PUT = createContextParamsHandler<{ id: string }>(
-  async (req: NextRequest, { user, repos }, { id }) => {
+  async (req: NextRequest, { repos }, { id }) => {
     const body = await req.json();
     const validatedData = updateTemplateSchema.parse(body);
 
@@ -61,7 +45,6 @@ export const PUT = createContextParamsHandler<{ id: string }>(
     if (!existingTemplate) {
       logger.warn('[Prompt Templates v1] Template not found for update', {
         templateId: id,
-        userId: user.id,
       });
       return notFound('Template');
     }
@@ -70,7 +53,6 @@ export const PUT = createContextParamsHandler<{ id: string }>(
     if (existingTemplate.isBuiltIn) {
       logger.warn('[Prompt Templates v1] Attempted to update built-in template', {
         templateId: id,
-        userId: user.id,
       });
       return forbidden('Cannot update built-in templates');
     }
@@ -90,14 +72,12 @@ export const PUT = createContextParamsHandler<{ id: string }>(
     if (!template) {
       logger.error('[Prompt Templates v1] Failed to update template', {
         templateId: id,
-        userId: user.id,
       });
       return serverError('Failed to update template');
     }
 
     logger.info('[Prompt Templates v1] Template updated', {
       templateId: id,
-      userId: user.id,
       updatedFields: Object.keys(updates),
     });
 
@@ -111,13 +91,12 @@ export const PUT = createContextParamsHandler<{ id: string }>(
 
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string }>(
-  withActionDispatch<{ id: string }>({}, async (req: NextRequest, { user, repos }, { id }) => {
+  async (req: NextRequest, { repos }, { id }) => {
     const existingTemplate = await repos.promptTemplates.findById(id);
 
     if (!existingTemplate) {
       logger.warn('[Prompt Templates v1] Template not found for deletion', {
         templateId: id,
-        userId: user.id,
       });
       return notFound('Template');
     }
@@ -126,7 +105,6 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
     if (existingTemplate.isBuiltIn) {
       logger.warn('[Prompt Templates v1] Attempted to delete built-in template', {
         templateId: id,
-        userId: user.id,
       });
       return forbidden('Cannot delete built-in templates');
     }
@@ -136,13 +114,12 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
     if (!deleted) {
       logger.error('[Prompt Templates v1] Failed to delete template', {
         templateId: id,
-        userId: user.id,
       });
       return serverError('Failed to delete template');
     }
 
-    logger.info('[Prompt Templates v1] Template deleted', { templateId: id, userId: user.id });
+    logger.info('[Prompt Templates v1] Template deleted', { templateId: id });
 
     return NextResponse.json({ success: true });
-  })
+  }
 );

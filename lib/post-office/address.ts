@@ -24,6 +24,7 @@ import { isParticipantPresent } from '@/lib/schemas/chat.types';
 import { seatIdForCharacter } from '@/lib/chat/speaker-names';
 import type { CharacterRow } from '@/lib/schemas/character.types';
 import { readLetter, resolveMailPath } from './mailbox';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('PostOffice:Address');
 
@@ -164,7 +165,7 @@ export async function resolveMailRecipient(
     if (disguise) return disguise;
   }
 
-  const character = await resolveCharacterByNameOrId(ctx.userId, token);
+  const character = await resolveCharacterByNameOrId(token);
   if (character) return { kind: 'character', character };
 
   const wanted = foldItemName(token.trim());
@@ -195,7 +196,7 @@ export async function resolveMailRecipient(
 export async function releaseHeldMailForSeat(
   chatId: string,
   participantId: string,
-  character: Pick<CharacterRow, 'id' | 'name' | 'userId' | 'characterDocumentMountPointId'> & Partial<CharacterRow>,
+  character: Pick<CharacterRow, 'id' | 'name' | 'characterDocumentMountPointId'> & Partial<CharacterRow>,
 ): Promise<number> {
   try {
     const wearing = (await loadDisguiseLedger(chatId)).currentWearing(participantId);
@@ -206,7 +207,7 @@ export async function releaseHeldMailForSeat(
     logger.warn('Held-mail release at the mail check failed', {
       chatId,
       participantId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return 0;
   }

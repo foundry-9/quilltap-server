@@ -12,8 +12,8 @@
  * Anything a profile may set is listed here, and everything else is dropped.
  */
 
-import { applyProfileParameters, DEFAULT_REQUEST_TIMEOUT_MS } from '@quilltap/plugin-utils';
-import type { LLMParams } from './types';
+import { applyProfileParameters, resolveProfileTimeoutMs } from '@quilltap/plugin-sdk/runtime';
+import type { LLMParams } from '@quilltap/plugin-sdk';
 
 /**
  * Keys forwarded verbatim into the request's `options` object.
@@ -85,12 +85,12 @@ const POSITIVE_INTEGER_OPTIONS = new Set(['num_ctx']);
 export const OLLAMA_THINK_LEVELS = ['low', 'medium', 'high', 'max'] as const;
 
 /**
- * Default wait, in seconds, when the profile names none: plugin-utils'
- * `DEFAULT_REQUEST_TIMEOUT_MS`, in the unit the profile field uses, so the
- * options schema in index.ts advertises the number `resolveProfileTimeoutMs`
- * (plugin-utils) actually applies.
+ * Default wait, in seconds, when the profile names none: what
+ * `resolveProfileTimeoutMs` (the SDK runtime) applies to a profile without
+ * `request_timeout_seconds`, in the unit the profile field uses, so the
+ * options schema in index.ts advertises the number the provider uses.
  */
-export const DEFAULT_REQUEST_TIMEOUT_SECONDS = DEFAULT_REQUEST_TIMEOUT_MS / 1000;
+export const DEFAULT_REQUEST_TIMEOUT_SECONDS = resolveProfileTimeoutMs({}) / 1000;
 
 /**
  * Resolve the profile's thinking settings into Ollama's `think` field.
@@ -162,11 +162,3 @@ export function applyOllamaProfileParameters(
     normalizeTopLevel(key, value)
   );
 }
-
-/**
- * How long a metadata request (connection check, model list, /api/show) may
- * take. A server that accepts the connection and then goes quiet would
- * otherwise leave the profile editor waiting forever. Chat and embedding
- * requests have their own, longer, profile-set budget.
- */
-export const OLLAMA_METADATA_TIMEOUT_MS = 15_000;

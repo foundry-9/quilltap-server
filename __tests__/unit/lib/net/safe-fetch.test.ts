@@ -109,3 +109,90 @@ describe('safeFetch transfer behaviour (allowPrivate, local server)', () => {
     expect(await code(safeFetch(`${base}/slow`, { maxBytes: 100, allowPrivate: true, timeoutMs: 100 }))).toBe('TIMEOUT');
   });
 });
+
+describe('safeFetch options for the plugin service (first-party plugins spec §5.9)', () => {
+  it("redirect: 'manual' returns a 3xx unfollowed", async () => {
+    let hits = 0;
+    handler = (_req, res) => { hits++; res.statusCode = 302; res.setHeader('location', '/elsewhere'); res.end(); };
+    const r = await safeFetch(`${base}/start`, { maxBytes: 100, allowPrivate: true, redirect: 'manual' });
+    expect(r.status).toBe(302);
+    expect(r.headers.get('location')).toBe('/elsewhere');
+    expect(r.redirected).toBe(false);
+    expect(hits).toBe(1);
+  });
+
+  it('asks allowUrl about the first request and refuses with its message, before DNS', async () => {
+    const seen: string[] = [];
+    const allowUrl = (u: string) => { seen.push(u); return 'not on the list'; };
+    const p = safeFetch('http://refused.test/x', { maxBytes: 100, allowUrl });
+    await expect(p).rejects.toMatchObject({ code: 'REFUSED', message: 'not on the list' });
+    expect(seen).toEqual(['http://refused.test/x']);
+    expect(lookupMock).not.toHaveBeenCalled();
+  });
+
+  it('asks allowUrl about every redirect hop', async () => {
+    handler = (req, res) => {
+      if (req.url === '/start') { res.statusCode = 302; res.setHeader('location', '/blocked'); res.end(); }
+      else res.end('landed');
+    };
+    const seen: string[] = [];
+    const allowUrl = (u: string) => { seen.push(new URL(u).pathname); return u.endsWith('/blocked') ? 'hop refused' : null; };
+    expect(await code(safeFetch(`${base}/start`, { maxBytes: 100, allowPrivate: true, allowUrl }))).toBe('REFUSED');
+    expect(seen).toEqual(['/start', '/blocked']);
+  });
+
+  it('is not asked about a URL that fails the scheme or credential checks', async () => {
+    const allowUrl = jest.fn(() => null);
+    expect(await code(safeFetch('ftp://example.com/', { maxBytes: 100, allowUrl }))).toBe('BAD_SCHEME');
+    expect(await code(safeFetch('http://u:p@example.com/', { maxBytes: 100, allowUrl }))).toBe('BAD_URL');
+    expect(allowUrl).not.toHaveBeenCalled();
+  });
+
+  it("overflow: 'truncate' returns the first maxBytes of a stream", async () => {
+    handler = (_req, res) => {
+      res.write(Buffer.alloc(600, 'a'));
+      setTimeout(() => res.end(Buffer.alloc(600, 'b')), 10);
+    };
+    const r = await safeFetch(`${base}/big`, { maxBytes: 1000, allowPrivate: true, overflow: 'truncate' });
+    expect(r.truncated).toBe(true);
+    expect(r.body.length).toBe(1000);
+    expect(r.text()).toBe('a'.repeat(600) + 'b'.repeat(400));
+  });
+
+  it("overflow: 'truncate' reads a declared oversize length instead of refusing it", async () => {
+    handler = (_req, res) => { res.setHeader('content-length', '5000'); res.end(Buffer.alloc(5000, 'c')); };
+    const r = await safeFetch(`${base}/big`, { maxBytes: 1000, allowPrivate: true, overflow: 'truncate' });
+    expect(r.truncated).toBe(true);
+    expect(r.body.length).toBe(1000);
+  });
+
+  it('reports a body within the cap as not truncated', async () => {
+    const r = await safeFetch(`${base}/a`, { maxBytes: 100, allowPrivate: true, overflow: 'truncate' });
+    expect(r.truncated).toBe(false);
+    expect(r.text()).toBe('ok');
+  });
+
+  it('schemes narrows the schemes allowed', async () => {
+    expect(await code(safeFetch(`${base}/a`, { maxBytes: 100, allowPrivate: true, schemes: ['https:'] }))).toBe('BAD_SCHEME');
+    const r = await safeFetch(`${base}/a`, { maxBytes: 100, allowPrivate: true, schemes: ['http:'] });
+    expect(r.text()).toBe('ok');
+  });
+
+  it('sends a byte body with its length', async () => {
+    let received: { length?: string; body: string } = { body: '' };
+    handler = (req, res) => {
+      let body = '';
+      req.on('data', (c) => { body += c; });
+      req.on('end', () => { received = { length: req.headers['content-length'], body }; res.end('ok'); });
+    };
+    await safeFetch(`${base}/post`, { maxBytes: 100, allowPrivate: true, method: 'POST', body: new TextEncoder().encode('héllo') });
+    expect(received).toEqual({ length: '6', body: 'héllo' });
+  });
+
+  it('honours a signal that was aborted before the call', async () => {
+    handler = () => { /* never answers */ };
+    const controller = new AbortController();
+    controller.abort();
+    expect(await code(safeFetch(`${base}/slow`, { maxBytes: 100, allowPrivate: true, signal: controller.signal }))).toBe('TIMEOUT');
+  });
+});

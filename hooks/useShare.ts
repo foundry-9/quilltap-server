@@ -13,6 +13,7 @@ import {
   type ShareOutcome,
   type ShareSupport,
 } from '@/lib/share-utils'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** The control that was pressed: the share menu opens beneath it. */
 export type ShareSource = Element | null | undefined
@@ -44,7 +45,7 @@ async function report(attempt: Promise<ShareOutcome>): Promise<void> {
       showInfoToast('The parcel is wrapped and waiting. Press Share once more to send it on its way.')
     }
   } catch (error) {
-    console.error('Failed to share', { error: error instanceof Error ? error.message : String(error) })
+    console.error('Failed to share', { error: getErrorMessage(error) })
     showErrorToast('Alas, the parcel would not be handed over.')
   }
 }

@@ -7,8 +7,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { notFound } from '@/lib/api/responses';
-import { persistTurnSchema } from '../schemas';
+import { persistTurnSchema } from '@/lib/api/contract/schemas/chats';
 import type { RequestContext } from '@/lib/api/middleware';
+import { API } from '@/lib/api/contract';
 
 /**
  * PATCH handler for persisting turn state
@@ -19,7 +20,7 @@ export async function handlePatch(
   chatId: string
 ): Promise<NextResponse> {
   // `turn` is the only PATCH action: it persists the turn state.
-  return dispatchAction(req, { turn: () => handlePersistTurn(req, ctx, chatId) });
+  return dispatchAction(req, API['/api/v1/chats/[id]'].PATCH, { turn: () => handlePersistTurn(req, ctx, chatId) });
 }
 
 async function handlePersistTurn(

@@ -323,7 +323,7 @@ async function sendToProvider(
   latency: CheapLLMLatencyClass = 'background',
   requestedTemperature: number = DEFAULT_CHEAP_LLM_TEMPERATURE
 ): Promise<ProviderResponse> {
-  const apiKey = await getApiKeyForCheapLLMSelection(selection, userId)
+  const apiKey = await getApiKeyForCheapLLMSelection(selection)
   if (apiKey === null) {
     throw new Error('No API key available for cheap LLM provider')
   }
@@ -387,7 +387,7 @@ async function sendToProvider(
       durationMs,
     }).catch(err => {
       logger.warn('Failed to log cheap LLM call', {
-        error: err instanceof Error ? err.message : String(err)
+        error: getErrorMessage(err)
       })
     })
   }

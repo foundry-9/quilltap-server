@@ -35,7 +35,7 @@ import type {
   ImageGenerationModelInfo,
   ImageLoraSupport,
   ImageProviderConstraints,
-} from '@quilltap/plugin-types';
+} from '@quilltap/plugin-sdk';
 
 const mockedConstraints = jest.mocked(getImageProviderConstraints);
 const mockedModels = jest.mocked(getImageGenerationModels);

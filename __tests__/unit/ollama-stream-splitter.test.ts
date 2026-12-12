@@ -9,7 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals'
 
 import { OllamaProvider } from '@/plugins/dist/qtap-plugin-ollama/provider'
-import type { LLMParams } from '@/plugins/dist/qtap-plugin-ollama/types'
+import type { LLMParams } from '@quilltap/plugin-sdk'
 
 const NDJSON_LINES = [
   { model: 'llama3', message: { role: 'assistant', content: 'Hello ' }, done: false },

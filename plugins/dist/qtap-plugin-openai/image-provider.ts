@@ -10,10 +10,10 @@
  * `image-models.ts`, so the wire logic here never re-states a model's limits.
  */
 
-import OpenAI from 'openai';
-import type { ImageProvider, ImageGenParams, ImageGenResponse } from './types';
-import { createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
-import { ModerationRejectionError } from '@quilltap/plugin-types';
+import type OpenAI from 'openai';
+import type { ImageProvider, ImageGenParams, ImageGenResponse, GeneratedImage } from '@quilltap/plugin-sdk';
+import { createPluginLogger, downloadImage, toModerationRejection, type ModerationRejectionError } from '@quilltap/plugin-sdk/runtime';
+import { openAIClient } from '@quilltap/plugin-sdk/openai-compatible';
 import {
   ARBITRARY_SIZE_RULES,
   OPENAI_IMAGE_MODEL_IDS,
@@ -29,9 +29,6 @@ import {
 
 const logger = createPluginLogger('qtap-plugin-openai');
 
-/** OpenAI Images API codes that mean the safety system refused the request. */
-const MODERATION_CODES = new Set(['moderation_blocked', 'content_policy_violation']);
-
 /**
  * Turn an Images API error into `ModerationRejectionError` when it is a
  * content refusal, and leave every other error (rate limits, auth, bad
@@ -43,21 +40,13 @@ const MODERATION_CODES = new Set(['moderation_blocked', 'content_policy_violatio
  * word their refusals around "safety system".
  */
 export function toOpenAIImageModerationError(error: unknown): unknown {
-  if (!error || typeof error !== 'object') return error;
-  const err = error as { code?: unknown; status?: unknown; message?: unknown; error?: { code?: unknown } };
-  const code = typeof err.code === 'string' ? err.code
-    : typeof err.error?.code === 'string' ? err.error.code
-    : undefined;
-  const message = typeof err.message === 'string' ? err.message : '';
-  if ((code && MODERATION_CODES.has(code)) || message.toLowerCase().includes('safety system')) {
-    return new ModerationRejectionError(
-      message || 'OpenAI refused this image request on content grounds',
-      typeof err.status === 'number' ? err.status : undefined,
-      code,
-      'qtap-plugin-openai',
-    );
-  }
-  return error;
+  return toModerationRejection(error, {
+    pluginName: 'qtap-plugin-openai',
+    providerName: 'OpenAI',
+    message: 'OpenAI refused this image request on content grounds',
+    codes: ['moderation_blocked', 'content_policy_violation'],
+    phrases: ['safety system'],
+  });
 }
 
 const OUTPUT_FORMATS: readonly OpenAIImageOutputFormat[] = ['png', 'jpeg', 'webp'];
@@ -224,10 +213,7 @@ export class OpenAIImageProvider implements ImageProvider {
   }
 
   async generateImage(params: ImageGenParams, apiKey: string): Promise<ImageGenResponse> {
-    const client = new OpenAI({
-      apiKey,
-      defaultHeaders: { 'User-Agent': getQuilltapUserAgent() },
-    });
+    const client = openAIClient({ apiKey, call: 'image' });
 
     const modelName = params.model ?? 'dall-e-3';
     const caps = findImageModel(modelName);
@@ -362,23 +348,23 @@ export class OpenAIImageProvider implements ImageProvider {
     }
 
     const mimeType = mimeTypeForFormat(outputFormat);
-    return {
-      images: response.data.map((img) => ({
-        // gpt-image models return b64_json, DALL-E models were asked for it
-        data: img.b64_json || img.url || '',
-        mimeType,
-        revisedPrompt: img.revised_prompt,
-      })),
-      raw: response,
-    };
+    const images: GeneratedImage[] = [];
+    for (const img of response.data) {
+      // gpt-image models return b64_json, DALL-E models were asked for it. An
+      // image answered by URL alone is downloaded: every consumer reads base64.
+      if (!img.b64_json && img.url) {
+        const downloaded = await downloadImage(img.url, { label: 'OpenAI' });
+        images.push({ data: downloaded.data, mimeType: downloaded.mimeType, revisedPrompt: img.revised_prompt });
+        continue;
+      }
+      images.push({ data: img.b64_json || '', mimeType, revisedPrompt: img.revised_prompt });
+    }
+    return { images, raw: response };
   }
 
   async validateApiKey(apiKey: string): Promise<boolean> {
     try {
-      const client = new OpenAI({
-        apiKey,
-        defaultHeaders: { 'User-Agent': getQuilltapUserAgent() },
-      });
+      const client = openAIClient({ apiKey, call: 'keyCheck' });
       await client.models.list();
       return true;
     } catch (error) {
@@ -403,10 +389,7 @@ export class OpenAIImageProvider implements ImageProvider {
       return [...this.supportedModels];
     }
 
-    const client = new OpenAI({
-      apiKey,
-      defaultHeaders: { 'User-Agent': getQuilltapUserAgent() },
-    });
+    const client = openAIClient({ apiKey, call: 'modelList' });
     const response = await client.models.list();
     const imageModels = response.data
       .map((m) => m.id)

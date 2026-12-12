@@ -95,4 +95,4 @@ Characters with help tools enabled can navigate directly to this page:
 - [Chat Gallery](chat-gallery.md) — every picture in one conversation
 - [Your Photo Gallery (My Photos)](photo-gallery.md) — the pictures you have kept
 - [Diagrams](diagrams.md) — the diagram viewer and **Copy PNG**
-- [The Scriptorium: Conversations and Search](scriptorium.md) — document stores and Document Mode
+- [Conversation Records and Search](scriptorium.md) — conversation records, search and Document Mode

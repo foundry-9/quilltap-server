@@ -5,19 +5,19 @@
  * Supports any Ollama-compatible models running on a local or remote server
  */
 
-import type { TextProvider, LLMParams, LLMResponse, StreamChunk } from './types';
+import type { TextProvider, LLMParams, LLMResponse, StreamChunk } from '@quilltap/plugin-sdk';
 import {
   buildRequestAbortSignal,
+  callSignal,
   collapseLeadingSystemMessages,
   createPluginLogger,
   getQuilltapUserAgent,
   openWithFirstByteTimeout,
   resolveProfileTimeoutMs,
   resolveRequestTimeoutMs,
-} from '@quilltap/plugin-utils';
+} from '@quilltap/plugin-sdk/runtime';
 import { ThinkTagStreamParser, extractThinkBlocks } from './think-parser';
 import {
-  OLLAMA_METADATA_TIMEOUT_MS,
   applyOllamaProfileParameters,
   resolveThinkSetting,
 } from './profile-options';
@@ -526,9 +526,10 @@ export class OllamaProvider implements TextProvider {
         headers: {
           'User-Agent': getQuilltapUserAgent(),
         },
-        signal: AbortSignal.timeout(OLLAMA_METADATA_TIMEOUT_MS),
+        signal: callSignal('keyCheck'),
       });
       const isValid = response.ok;
+      logger.debug('Ollama server checked', { context: 'OllamaProvider.validateApiKey', baseUrl: this.baseUrl, status: response.status });
       return isValid;
     } catch (error) {
       logger.error('Ollama server validation failed', { context: 'OllamaProvider.validateApiKey', baseUrl: this.baseUrl }, error instanceof Error ? error : undefined);
@@ -543,7 +544,7 @@ export class OllamaProvider implements TextProvider {
         headers: {
           'User-Agent': getQuilltapUserAgent(),
         },
-        signal: AbortSignal.timeout(OLLAMA_METADATA_TIMEOUT_MS),
+        signal: callSignal('modelList'),
       });
 
       if (!response.ok) {
@@ -553,6 +554,7 @@ export class OllamaProvider implements TextProvider {
 
       const data = await response.json();
       const models = data.models?.map((m: any) => m.name) ?? [];
+      logger.debug('Listed Ollama models', { context: 'OllamaProvider.getAvailableModels', baseUrl: this.baseUrl, count: models.length });
       return models;
     } catch (error) {
       logger.error('Failed to fetch Ollama models', { context: 'OllamaProvider.getAvailableModels', baseUrl: this.baseUrl }, error instanceof Error ? error : undefined);

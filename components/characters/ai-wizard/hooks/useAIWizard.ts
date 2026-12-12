@@ -7,9 +7,10 @@
  */
 
 import { useState, useCallback, useMemo } from 'react'
-import { filterProfilesBySupportedMimeType, profileSupportsMimeType } from '@/lib/llm/connection-profile-utils'
+import { attachmentMimeTypes, profileAcceptsMimeType } from '@/lib/llm/attachment-support'
 import type { ConnectionProfile } from '@/lib/schemas/types'
-import { useConnectionProfilesQuery } from '@/lib/hooks/use-profiles'
+import type { AttachmentSupport } from '@quilltap/plugin-sdk'
+import { useConnectionProfilesQuery, useProvidersQuery } from '@/lib/hooks/use-profiles'
 import type {
   WizardStep,
   DescriptionSourceType,
@@ -22,6 +23,8 @@ import type {
 } from '../types'
 import { normalizeGeneratedScenarios } from '../types'
 import { parseAgentSseLine, splitSseBuffer } from '@/components/agent-stream/parse-agent-stream'
+import { pickProfileId } from '@/lib/profiles/pick'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 /** One event of the `ai-wizard-stream` SSE response. */
 interface WizardStreamEvent {
@@ -41,6 +44,20 @@ interface UseAIWizardProps {
   onClose: () => void
 }
 
+/** A provider as `GET /api/v1/providers` lists it, as far as the vision check reads one. */
+interface ProviderAttachmentRow {
+  name: string
+  attachmentSupport?: AttachmentSupport | null
+}
+
+/** Each provider's sendable MIME types, by name. */
+function selectProviderMimeTypes(rows: ProviderAttachmentRow[]): Map<string, string[]> {
+  return new Map(rows.map((row) => [row.name, attachmentMimeTypes(row.attachmentSupport)]))
+}
+
+const NO_PROVIDER_MIME_TYPES: Map<string, string[]> = new Map()
+const NO_MIME_TYPES: string[] = []
+
 export function useAIWizard({
   characterId,
   characterName,
@@ -57,7 +74,7 @@ export function useAIWizard({
   } = useConnectionProfilesQuery<ConnectionProfile>()
   const [pickedProfileId, setPickedProfileId] = useState('')
   // Until the user picks one, the default profile (else the first) is in force.
-  const primaryProfileId = pickedProfileId || (profiles.find((p) => p.isDefault) ?? profiles[0])?.id || ''
+  const primaryProfileId = pickedProfileId || pickProfileId(profiles, { lastResort: 'first' }) || ''
   const setPrimaryProfileId = setPickedProfileId
   const [descriptionSource, setDescriptionSource] = useState<DescriptionSourceType>('existing')
   const [uploadedImageId, setUploadedImageId] = useState<string | null>(null)
@@ -80,10 +97,21 @@ export function useAIWizard({
   const [actionError, setError] = useState<string | null>(null)
   const error = actionError ?? (profilesFailed ? 'Failed to load connection profiles' : null)
 
+  // What each provider's plugin can send, from the providers payload (the
+  // server reads the same declaration through the provider catalogue).
+  const { data: providerMimeTypes = NO_PROVIDER_MIME_TYPES } = useProvidersQuery<
+    ProviderAttachmentRow,
+    Map<string, string[]>
+  >({ select: selectProviderMimeTypes })
+  const mimeTypesFor = useCallback(
+    (provider: string) => providerMimeTypes.get(provider) ?? NO_MIME_TYPES,
+    [providerMimeTypes],
+  )
+
   // Computed: Vision-capable profiles
   const visionProfiles = useMemo(() => {
-    return filterProfilesBySupportedMimeType(profiles, 'image/jpeg')
-  }, [profiles])
+    return profiles.filter((p) => profileAcceptsMimeType(p, 'image/jpeg', mimeTypesFor(p.provider)))
+  }, [profiles, mimeTypesFor])
 
   // Computed: Check if primary profile supports vision
   const primaryProfile = useMemo(() => {
@@ -92,8 +120,8 @@ export function useAIWizard({
 
   const primarySupportsVision = useMemo(() => {
     if (!primaryProfile) return false
-    return profileSupportsMimeType(primaryProfile, 'image/jpeg')
-  }, [primaryProfile])
+    return profileAcceptsMimeType(primaryProfile, 'image/jpeg', mimeTypesFor(primaryProfile.provider))
+  }, [primaryProfile, mimeTypesFor])
 
   // Computed: Needs secondary vision profile?
   const needsVisionProfile = useMemo(() => {
@@ -282,7 +310,7 @@ export function useAIWizard({
 
       if (!response.ok) {
         const errorData = await response.json()
-        throw new Error(errorData.error || 'Generation failed')
+        throw new Error(errorSentence(errorData) ?? 'Generation failed')
       }
 
       // Parse SSE stream

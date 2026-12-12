@@ -22,8 +22,8 @@ import { isWebSearchConfigured } from '@/lib/tools/handlers/web-search-handler'
 import { toolRegistry } from '@/lib/plugins/tool-registry'
 import { profileUsesNativeWebSearch } from '@/lib/llm/native-web-search'
 
-const findByUserAndPlugin = jest.fn()
-const repos = { pluginConfigs: { findByUserAndPlugin } } as never
+const findByPlugin = jest.fn()
+const repos = { pluginConfigs: { findByPlugin } } as never
 const profile = (over: Record<string, unknown> = {}) =>
   ({ provider: 'ANTHROPIC', allowWebSearch: true, useNativeWebSearch: false, ...over }) as never
 
@@ -32,7 +32,7 @@ beforeEach(() => {
   jest.mocked(isWebSearchConfigured).mockResolvedValue(true)
   jest.mocked(toolRegistry.hasPlugin).mockReturnValue(true)
   jest.mocked(profileUsesNativeWebSearch).mockResolvedValue(false)
-  findByUserAndPlugin.mockResolvedValue({ config: { allowedUrlPatterns: ['https://example.test/*'] } })
+  findByPlugin.mockResolvedValue({ config: { allowedUrlPatterns: ['https://example.test/*'] } })
 })
 
 describe('resolveProfileWebReach', () => {
@@ -54,7 +54,7 @@ describe('resolveProfileWebReach', () => {
   })
 
   it('fetches pages only with curl installed and an allowed pattern', async () => {
-    findByUserAndPlugin.mockResolvedValue({ config: { allowedUrlPatterns: [] } })
+    findByPlugin.mockResolvedValue({ config: { allowedUrlPatterns: [] } })
     expect((await resolveProfileWebReach(repos, 'u', profile())).webFetch).toBe(false)
 
     jest.mocked(toolRegistry.hasPlugin).mockReturnValue(false)

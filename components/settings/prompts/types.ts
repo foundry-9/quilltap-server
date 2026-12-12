@@ -4,7 +4,6 @@
 
 export interface PromptTemplate {
   id: string
-  userId: string | null
   name: string
   content: string
   description: string | null

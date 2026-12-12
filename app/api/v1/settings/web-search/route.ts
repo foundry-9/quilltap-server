@@ -39,5 +39,5 @@ export const { GET, PUT } = createInstanceSettingHandlers({
   set: setWebSearchSettings,
   schema: WebSearchSettingsWriteSchema,
   logSummary: (settings) => ({ providerName: settings.providerName ?? null }),
-  extras: async ({ user }) => ({ providers: await listWebSearchProviders(user.id) }),
+  extras: async () => ({ providers: await listWebSearchProviders() }),
 });

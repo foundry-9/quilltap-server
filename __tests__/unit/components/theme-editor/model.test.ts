@@ -45,7 +45,7 @@ import {
   setTokenValue,
   tokenRowView,
   undoStep,
-} from '@/components/theme-editor/model'
+} from '@/lib/themes/editor-model'
 import { PRIMITIVE_TYPES, THEME_TOKENS, type ThemeTokensDocument, type TokenDef } from '@/lib/themes/engine/client'
 
 const EMPTY: ThemeTokensDocument = { primitives: {}, tokens: {}, choices: {} }
@@ -60,7 +60,7 @@ describe('levels', () => {
       counts.component += g.component.length
       counts.advanced += g.advanced.length
     }
-    expect(counts).toEqual({ essential: 139, component: 241, advanced: 297 })
+    expect(counts).toEqual({ essential: 139, component: 243, advanced: 297 })
     expect(THEME_TOKENS.filter((t) => placeOf(t) === null).every((t) => t.visibility === 'internal')).toBe(true)
   })
 

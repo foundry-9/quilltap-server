@@ -13,16 +13,16 @@
 import React from 'react'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { $getRoot, $getSelection, $isRangeSelection, type LexicalEditor } from 'lexical'
-import DocumentPane from '@/app/salon/[id]/components/DocumentPane'
+import DocumentPane from '@/components/chat/DocumentPane'
 import {
   CODE_EDITOR_MAX_CHARS,
   documentEditorKind,
   documentTypeLabel,
   focusLineInText,
   lineOfText,
-} from '@/app/salon/[id]/components/document-editor-kind'
+} from '@/components/chat/document-editor-kind'
 import { $getCodeBlock, $selectOffsets } from '@/components/code-editor/lexical-text'
-import type { ActiveDocument, FocusRequest } from '@/app/salon/[id]/hooks/useDocumentMode'
+import type { ActiveDocument, FocusRequest } from '@/components/chat/hooks/useDocumentMode'
 
 jest.mock('@/hooks/useChatSettingsQuery', () => ({ useChatSettingsQuery: () => ({ data: false }) }))
 jest.mock('@/components/workspace/workspace-tab-context', () => ({ useWorkspaceTabId: () => 'tab-1' }))
