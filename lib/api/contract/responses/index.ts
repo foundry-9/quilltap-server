@@ -88,6 +88,7 @@ export interface ResponseTypes {
   ChatFileDeletedResponse: ChatFiles.ChatFileDeletedResponse;
   FileUploadedResponse: Files.FileUploadedResponse;
   FileDeletedResponse: Files.FileDeletedResponse;
+  RelinkFromBackupResponse: Files.RelinkFromBackupResponse;
   ImageCreatedResponse: Images.ImageCreatedResponse;
   LLMLogListResponse: LlmLogs.LLMLogListResponse;
   MessageDeleteResponse: Messages.MessageDeleteResponse;

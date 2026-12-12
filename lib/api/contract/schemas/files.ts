@@ -29,3 +29,11 @@ export const deleteFileQuery = z.object({
   force: z.string().optional(),
   dissociate: z.string().optional(),
 });
+
+/** The body of `POST /api/v1/files?action=relink-from-backup`; the handler parses with it. */
+export const relinkFromBackupBody = z.object({
+  /** A main-database backup's file name in the backups folder (`quilltap-YYYY-MM-DDTHHmmss.db`). */
+  backup: z.string().min(1),
+  /** Plan and report; write nothing. Defaults to true, so a bare call changes nothing. */
+  dryRun: z.boolean().default(true),
+});

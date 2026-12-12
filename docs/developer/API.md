@@ -1501,7 +1501,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `50bd986a5ff975b893fe5ad29ef162dfc75411716e45b197f543c37f37c78406`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `cb3ef82a6e00a19879171e356545e4913b1d53c4a24f7bdf01de49b664c6cf1b`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -2441,9 +2441,12 @@ Stored files as file rows: the Files page's view of uploads, project files and t
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
 | GET | — | read | List file rows, newest first, filtered by project, folder, category or `filter=general`; each entry's `id` is its link id, `fileId` its row id |  | json |
+| POST | `relink-from-backup` | write | Point stored references that name a deleted file row back at a document-store link holding the same content, matched through the row's content hash in an older main-database backup; `dryRun` (default true) plans only |  | json |
 | POST | `upload` | write | Upload a file (multipart) to a project or the Uploads store; a same-named file in the folder is overwritten; answers with the stored file's link id |  | json |
 
 - `GET` query: `projectId` string; `folderPath` string; `filter` string; `category` string
+- `POST ?action=relink-from-backup` body: `backup` string, required; `dryRun` boolean
+- `POST ?action=relink-from-backup` response: `RelinkFromBackupResponse`
 - `POST ?action=upload` response: `FileUploadedResponse`
 
 #### `/api/v1/files/[id]`

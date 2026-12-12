@@ -2522,7 +2522,7 @@ Note: both `groupId` and `characterId` reference tables in the main database (`g
 CREATE TABLE IF NOT EXISTS "doc_mount_link_aliases" (
   "legacyFileId" TEXT PRIMARY KEY,   -- a retired files.id
   "linkId" TEXT NOT NULL,            -- doc_mount_file_links.id
-  "matchedBy" TEXT NOT NULL,         -- 'recorded' (files.mountLinkId, or a link the boot step wrote for the row) | 'inferred' (store, content, name, time)
+  "matchedBy" TEXT NOT NULL,         -- 'recorded' (files.mountLinkId, or a link the boot step wrote for the row) | 'inferred' (store, content, name, time) | 'backup' (content hash from an older backup; quilltap maintenance relink-from-backup)
   "createdAt" TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS "idx_doc_mount_link_aliases_link" ON "doc_mount_link_aliases" ("linkId");

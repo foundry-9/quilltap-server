@@ -36,7 +36,7 @@ const PARTS = [
 const DRY_RUN_OUTPUTS = [
   'DbSql', 'DbOptimize', 'LockRemoval', 'MaintenanceRun', 'RestoreKey', 'DbServerAnswer',
   'StoreWrite', 'StoreDelete', 'StoreFileOp', 'StoreRmdir', 'MemoryValidate', 'MemoryKeystone', 'PluginLinked',
-  'PluginUpgrade',
+  'PluginUpgrade', 'RelinkFromBackup',
 ];
 
 const DRY_RUN = {

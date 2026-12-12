@@ -91,6 +91,22 @@ Modules: `packages/quilltap/lib/{memories-commands,memories-maintain-command,gra
 Rendering, phase parsing and the body builder are unit-tested in
 `__tests__/memories-maintain-command.test.js`.
 
+## Relinking from a backup is server-side too
+
+`quilltap maintenance relink-from-backup <backup>` (`lib/relink-from-backup-command.js`) is a thin
+client of `POST /api/v1/files?action=relink-from-backup` (`{ backup, dryRun }`; `dryRun` defaults to
+true). The repair is `relinkFromBackup` (`lib/backup/relink-from-backup.ts`): it opens the named backup
+read-only through `openMainDatabaseBackupReadonly` (`physical-backup.ts`, which accepts only a bare
+main-database backup name), finds the `files` ids that are no row, link or alias now and that a
+main-database holder still names (`collectReferencedIds`), matches each by the backup row's `sha256`
+to a link (`doc_mount_blobs.sha256`; the oldest link outside `photos/`, else the oldest `photos/`
+link), records the aliases (`matchedBy: 'backup'`) and rewrites through `rewriteMainDbReferences`
+and `rewriteStoreHeldReferences`, the doors the retarget migration and the boot step use. The CLI
+guards it like `memories validate --repair`: a rehearsal first, then `confirmWrite`; `ctx.nothingToChange()`
+when nothing matches. A bad name is the server's 400 (`BACKUP_BAD_NAME`, 404 `BACKUP_NOT_FOUND`, 409
+`BACKUP_UNREADABLE` for a backup the current key does not open), with the backups it has in
+`details.backups`. Tests: `__tests__/unit/lib/backup/relink-from-backup.test.ts`.
+
 ## The parser, the catalogue and the dispatcher
 
 Every command is an entry in the catalogue, `packages/quilltap/lib/cli/catalogue/` (one file per

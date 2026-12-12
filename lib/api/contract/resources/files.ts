@@ -3,7 +3,7 @@
  * Part of the API contract (`lib/api/contract/`); see `../define.ts`.
  */
 import { defineResource, destructive, read, write } from '../define';
-import { deleteFileQuery, downloadFileQuery, listFilesQuery, thumbnailQuery } from '../schemas/files';
+import { deleteFileQuery, downloadFileQuery, listFilesQuery, relinkFromBackupBody, thumbnailQuery } from '../schemas/files';
 
 export const files = defineResource({
   name: 'files',
@@ -15,6 +15,10 @@ export const files = defineResource({
         actions: {
           upload: write('Upload a file (multipart) to a project or the Uploads store; a same-named file in the folder is overwritten; answers with the stored file\'s link id', {
             response: 'FileUploadedResponse',
+          }),
+          'relink-from-backup': write('Point stored references that name a deleted file row back at a document-store link holding the same content, matched through the row\'s content hash in an older main-database backup; `dryRun` (default true) plans only', {
+            input: relinkFromBackupBody,
+            response: 'RelinkFromBackupResponse',
           }),
         },
       },

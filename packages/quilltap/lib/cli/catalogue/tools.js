@@ -116,6 +116,33 @@ module.exports = [
     handler: ['maintenance-commands', 'run'],
   },
   {
+    name: 'maintenance relink-from-backup',
+    summary: 'Point pictures and attachments that lost their file record back at the stored copy, using an older backup',
+    grammar: '<backup> [--list] [--write | --dry-run]',
+    details:
+      'Some references (a chat\'s story background, an avatar, an attachment) can name a file record that was deleted ' +
+      'while the picture itself still sits in a document store. An older main-database backup (a file in the ' +
+      'instance\'s data/backups folder, quilltap-YYYY-MM-DDTHHmmss.db) still has the record and its content hash; ' +
+      'the running server finds a stored copy with that hash and points the references at it. Without --write the ' +
+      'server rehearses the repair and changes nothing; on a terminal the command then asks whether to apply it, ' +
+      'elsewhere it exits 2 (WRITE_REQUIRED), or 0 with --dry-run. A record whose content no store holds is ' +
+      'reported and left alone. Safe to run again: a repaired reference is not matched twice. Run it with each ' +
+      'older backup in turn to reach records deleted at different times.',
+    args: [{ name: 'backup', required: true, summary: 'A backup file name in data/backups (quilltap-YYYY-MM-DDTHHmmss.db)' }],
+    flags: [{ name: 'list', type: 'boolean', summary: 'List each match and each unmatched id' }],
+    effect: 'write',
+    writeGuard: true,
+    needsServer: 'always',
+    output: 'RelinkFromBackup',
+    // A one-off repair for a person to run, not an agent's tool.
+    mcp: false,
+    examples: [
+      'quilltap maintenance relink-from-backup quilltap-2026-04-01T120000.db --dry-run --instance Sandbox',
+      'quilltap maintenance relink-from-backup quilltap-2026-04-01T120000.db --write --instance Sandbox',
+    ],
+    handler: ['relink-from-backup-command', 'relinkFromBackup'],
+  },
+  {
     name: 'file-verify',
     group: 'maintenance',
     summary: "Download an instance's cloud-evicted data files",

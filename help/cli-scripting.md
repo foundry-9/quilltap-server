@@ -112,7 +112,7 @@ Every command is one of three kinds, and its help (`quilltap help <command>`) sa
 - **write** commands change data through the running server, or write a file (an export, a backup, a `.qtap` file).
 - **destructive** commands remove or overwrite stored data, rewrite a database file, or force the instance lock open. These are `db sql` with a statement that changes data, `db repl --write`, `db optimize`, `maintenance run`, `lock override`, `instances restore-key`, `stores delete`, `stores rmdir`, and `stores write` or `stores copy` with `--force`.
 
-A destructive command needs `--write` (or its short forms `-y` and `--yes`). So do four commands that have always asked for it: `memories keystone`, `memories validate --repair`, `characters archive` and `characters rehydrate`. Without `--write`, such a command first works out what it would do and prints that preview. Then:
+A destructive command needs `--write` (or its short forms `-y` and `--yes`). So do `memories keystone`, `memories validate --repair`, `characters archive`, `characters rehydrate` and `maintenance relink-from-backup`. Without `--write`, such a command first works out what it would do and prints that preview. Then:
 
 - In a terminal (standard input and output are both a terminal, and you did not add `--json` or `--no-input`), it asks `Apply? [y/N]`. Type `y` to go ahead. Any other answer changes nothing and exits with status 2.
 - Anywhere else, such as a script or an agent, it does not ask. It changes nothing and exits with status 2 and the code `WRITE_REQUIRED`. With `--json`, the preview is in `error.details`. A command that was asked to change something and did not never exits 0, so a script that checks only the status cannot mistake it for success.

@@ -136,6 +136,33 @@ module.exports = {
     },
   },
 
+  RelinkFromBackup: {
+    type: 'object',
+    required: ['backup', 'dryRun', 'backupRows', 'goneRows', 'referenced', 'matched', 'unmatched', 'aliasesWritten', 'referencesRewritten'],
+    properties: {
+      backup: str,
+      dryRun: { type: 'boolean' },
+      backupRows: count,
+      goneRows: count,
+      referenced: count,
+      matched: count,
+      unmatched: count,
+      matches: {
+        type: 'array',
+        items: {
+          type: 'object',
+          required: ['fileId', 'linkId', 'relativePath'],
+          properties: { fileId: str, linkId: str, relativePath: str },
+        },
+      },
+      unmatchedIds: { type: 'array', items: str },
+      aliasesWritten: count,
+      referencesRewritten: count,
+      holders: { type: 'array' },
+      storeHeld: { anyOf: [{ type: 'object' }, { type: 'null' }] },
+    },
+  },
+
   FileVerify: {
     type: 'object',
     required: ['dataDir', 'detectionSupported', 'checked', 'targeted', 'downloaded', 'failed', 'failedNames'],

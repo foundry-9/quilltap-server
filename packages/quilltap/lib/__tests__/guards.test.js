@@ -60,6 +60,7 @@ const INVENTORY = {
   'migrations run': ['read', {}, false],
   'maintenance status': ['read', {}, false],
   'maintenance run': ['destructive', {}, true],
+  'maintenance relink-from-backup': ['write', {}, true],
   'file-verify': ['read', {}, false],
   completion: ['read', {}, false],
   'dev memory-diff': ['write', {}, false],
@@ -295,11 +296,14 @@ describe('the inventory matches the catalogue', () => {
     expect(raisedToDestructive).toEqual(['db repl write', 'plugins link force', 'stores copy force', 'stores write force']);
   });
 
-  it('the guarded writes are the §5.5 four and plugins upgrade', () => {
+  it('the guarded writes are the §5.5 four, plugins upgrade and maintenance relink-from-backup', () => {
     // `plugins upgrade` (plugin contract spec, Phase 10) installs plugin code
-    // from npm into the server, so it previews and asks like the four.
+    // from npm into the server, and `maintenance relink-from-backup` rewrites
+    // stored references, so they preview and ask like the four.
     const kept = RUNNABLE.filter((e) => e.writeGuard).map((e) => e.name).sort();
-    expect(kept).toEqual(['characters archive', 'characters rehydrate', 'memories keystone', 'memories validate', 'plugins upgrade']);
+    expect(kept).toEqual([
+      'characters archive', 'characters rehydrate', 'maintenance relink-from-backup', 'memories keystone', 'memories validate', 'plugins upgrade',
+    ]);
   });
 });
 

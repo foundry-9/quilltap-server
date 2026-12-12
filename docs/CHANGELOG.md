@@ -6,6 +6,12 @@
 
 > **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
 
+#### Repair: relink lost pictures from a backup
+
+- New `quilltap maintenance relink-from-backup <backup>` and `POST /api/v1/files?action=relink-from-backup`. References (story backgrounds, avatars, attachments, project backgrounds, item pictures) that name a deleted `files` row are pointed at a document-store link holding the same content, matched through the row's `sha256` in a main-database backup from `data/backups/`. Guarded write: rehearses first, needs `--write`. Matches are recorded as link aliases with the new `matchedBy` value `backup`.
+- Cause of the lost rows: before 4.17, the file watcher deleted a `files` row when its disk file moved into a project's document store, without checking whether anything still referenced it. The current watcher already checks.
+- New help page `help/cli-relink-from-backup.md`.
+
 #### Docs from the 4.17 release checklist
 
 - The About page and the README's acknowledgments no longer credit the Google GenAI SDK (removed in S2.P11), the xAI/Grok SDK (Grok uses the OpenAI SDK) or MessagePack (the dependency is gone).

@@ -343,8 +343,12 @@ export type DocMountBlobMetadata = z.infer<typeof DocMountBlobMetadataSchema>;
 // DOCUMENT MOUNT LINK ALIAS (a retired files.id → the link it became)
 // ============================================================================
 
-/** How an alias's link was found: the row's own record, or a match by store, content, name and time. */
-export const DocMountLinkAliasMatchedBySchema = z.enum(['recorded', 'inferred']);
+/**
+ * How an alias's link was found: the row's own record, a match by store,
+ * content, name and time, or (`backup`) the content hash an older backup
+ * recorded for a row that is gone (`relinkFromBackup` in `lib/backup/relink-from-backup.ts`).
+ */
+export const DocMountLinkAliasMatchedBySchema = z.enum(['recorded', 'inferred', 'backup']);
 export type DocMountLinkAliasMatchedBy = z.infer<typeof DocMountLinkAliasMatchedBySchema>;
 
 // One row per retired `files.id` that refactor 4.17 Phase 4 re-addressed to a
