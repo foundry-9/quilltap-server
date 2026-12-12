@@ -9,6 +9,10 @@ import { AvatarDisplayProvider } from '@/components/providers/avatar-display-pro
 import { QueryClientProvider } from '@tanstack/react-query'
 import { createTestQueryClient } from '../../helpers/renderWithQuery'
 
+// The provider waits for the instance to be ready (#649; that gate has its own
+// suite, root-queries-wait-for-unlock). Here the instance is always ready.
+jest.mock('@/lib/hooks/use-instance-ready', () => ({ useInstanceReady: () => true }))
+
 function jsonResponse(data: any, ok = true, status = 200) {
   return Promise.resolve({
     ok,

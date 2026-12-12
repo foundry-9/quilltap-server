@@ -341,7 +341,7 @@ Added by the owner on 2026-12-12, at the stage 14 checkpoint: thirteen of the op
 |---|---|---|---|---|---|
 | S8.P12 | The job child's read-after-write warning keeps its meaning | | | #647 | 2026-12-12 |
 | S5.P17 | Keys: embedding jobs wait for a missing key; the setup wizard reuses a key it stored | | B | #646, #648 | 2026-12-12 |
-| S13.P12 | Small interface fixes: a retried action clears its error toast; counters under their fields; setup and unlock wait before fetching | | B | #649, #650, #651 | |
+| S13.P12 | Small interface fixes: a retried action clears its error toast; counters under their fields; setup and unlock wait before fetching | | B | #649, #650, #651 | 2026-12-12 |
 | S1.P17 | Plugin kit and SDK leftovers; a search key test uses the search's base URL; SDK 1.2.0 | | B P | #604, #607 | |
 | S2.P14 | Plugins: the OpenAI-compatible finish reason, compressed image downloads, OpenRouter's image-only models | S1.P17 | B P | #540, #555, #639 | |
 | S1.P18 | Thinking blocks go back to Anthropic in a tool loop | S1.P17 | B P ! | #548 | |
@@ -496,6 +496,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-12 — S13.P12 landed (#649, #650, #651). Keyed toasts (`toastIdFor`, `dismissToast`) on the toast door; `useInstanceReady` is the client's one readiness read ("ready" is `resolved` or `needs-vault-storage`); `PromptFieldLabel` gained a `note` mode. Other retry-in-place error toasts were listed, not swept. `/api/health`'s one 423 per locked page load stays.
 - 2026-12-12 — S5.P17 landed (#646, #648). Departures accepted by the coordinator: a running job that finds its key gone queues a held copy of itself and completes; only `EMBEDDING_GENERATE` is held (reindex fan-outs are written held); Quick Setup reuses keys too; only active keys are reused. Live on a throwaway instance: 221 jobs held, released by the first key save.
 - 2026-12-12 — After S8.P12: 023aa580e (#653, merged on GitHub) has the title handler record its cost event after `applyAutoTitle`'s re-read, so that read follows no write of its own; the `TITLE_UPDATE` exemption and the `READ_AFTER_WRITE_EXEMPTIONS` list are gone. The `findAbsorbers` overlay stays.
 - 2026-12-12 — S8.P12 landed (#647). `findAbsorbers` answers from the job's buffered creates; `chats.findById` in `TITLE_UPDATE` after the title event is an exemption keyed by job type, read and write; the render read was already fixed in 4.17.0. V4test: three turns, no warning.

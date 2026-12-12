@@ -9,6 +9,10 @@
  * may pick a non-default image profile for that one generation. The profile
  * list is the shared `queryKeys.imageProfiles.all` read.
  *
+ * A failed generation's error toast carries the action's stable id
+ * (`toastIdFor`): a retry that fails again replaces it, and the next success
+ * dismisses it (#651), so a fixed-then-retried preview leaves no stale error.
+ *
  * @module components/wardrobe/AvatarGenerationPane
  */
 
@@ -17,7 +21,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '@/lib/query/keys'
 import { useImageProfilesQuery } from '@/lib/hooks/use-profiles'
 import { fetchJson } from '@/lib/fetch-helpers'
-import { showErrorToast, showSuccessToast } from '@/lib/toast'
+import { dismissToast, showErrorToast, showSuccessToast, toastIdFor } from '@/lib/toast'
 import { triggerDownload } from '@/lib/download-utils'
 import type { EquippedSlots } from '@/lib/schemas/wardrobe.types'
 import { pickProfileId } from '@/lib/profiles/pick'
@@ -60,6 +64,8 @@ export function AvatarGenerationPane({
   const [preview, setPreview] = useState<{ url: string; filename: string } | null>(null)
 
   const handleGenerate = useCallback(async () => {
+    // In chat and out of chat are two actions, each with its own error.
+    const errorToastId = toastIdFor(chatId ? 'chat-avatar-regenerate' : 'wardrobe-preview-avatar', characterId, chatId)
     setPreview(null)
     setGenerating(true)
     const body = JSON.stringify({
@@ -74,8 +80,9 @@ export function AvatarGenerationPane({
           { method: 'POST', headers: { 'Content-Type': 'application/json' }, body },
         )
         if (!result.ok) {
-          showErrorToast(result.error || 'Failed to queue avatar generation')
+          showErrorToast(result.error || 'Failed to queue avatar generation', { id: errorToastId })
         } else {
+          dismissToast(errorToastId)
           showSuccessToast('Avatar generation queued — the new portrait will appear shortly.')
         }
       } else {
@@ -84,8 +91,9 @@ export function AvatarGenerationPane({
           { method: 'POST', headers: { 'Content-Type': 'application/json' }, body },
         )
         if (!result.ok || !result.data) {
-          showErrorToast(result.error || 'Failed to generate preview')
+          showErrorToast(result.error || 'Failed to generate preview', { id: errorToastId })
         } else {
+          dismissToast(errorToastId)
           setPreview({
             url: result.data.url,
             filename: `${characterName.replace(/[^a-zA-Z0-9]/g, '_') || 'avatar'}_preview.webp`,

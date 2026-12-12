@@ -80,13 +80,6 @@ function VariantField({ variant, humanoid }: { variant: PromptVariant; humanoid:
   const hint: PromptFieldHint = { label: variant.label, helper }
   return (
     <div>
-      {variant.max !== undefined && (
-        <div className="flex justify-end">
-          <span className={`text-xs ${charCountClass(binding.value.length, variant.max)}`}>
-            {binding.value.length}/{variant.max}
-          </span>
-        </div>
-      )}
       <MarkdownField
         binding={binding}
         hint={hint}
@@ -95,6 +88,14 @@ function VariantField({ variant, humanoid }: { variant: PromptVariant; humanoid:
         disabled={readOnly}
         placeholder={helper}
       />
+      {/* Under its own editor: above it, the count read as the previous field's (#650). */}
+      {variant.max !== undefined && (
+        <div className="flex justify-end mt-1">
+          <span className={`text-xs ${charCountClass(binding.value.length, variant.max)}`}>
+            {binding.value.length}/{variant.max}
+          </span>
+        </div>
+      )}
     </div>
   )
 }
@@ -187,8 +188,8 @@ export function PhysicalDescriptionCard() {
         />
       </div>
 
-      {/* The form-of-address note, said once for every prompt below. */}
-      <PromptFieldLabel hint={PROMPT_FIELD_HINTS.physicalDescription} />
+      {/* The form-of-address note, said once for every prompt below: a note, not a label (#650). */}
+      <PromptFieldLabel hint={PROMPT_FIELD_HINTS.physicalDescription} note />
 
       <div className="space-y-5">
         {VARIANTS.map((variant) => (

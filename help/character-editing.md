@@ -270,7 +270,7 @@ A character has exactly one physical description. It helps the AI keep the chara
 
 **Clear** (it asks first, in a small box with **Delete description** and **Cancel**) empties the whole description: the full text and every prompt. It leaves the **Humanoid** setting as it was.
 
-Each prompt box shows a character counter:
+Each prompt box shows a character counter just below it:
 
 - **Head & Shoulders** (500 characters) is used for avatars. Describe only what a head-and-shoulders crop shows: face, hair, expression, neckline, visible upper clothing. Do not include anything below the shoulders. Describe hair color, length, and texture here. A deliberate style (a braid, an updo, a wig) belongs in the wardrobe's hair slot, so the character can change it without a rewrite.
 - **Short Prompt** (350), **Medium Prompt** (500), **Long Prompt** (750), and **Complete Prompt** (1,000) are increasingly detailed versions.

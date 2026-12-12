@@ -20,6 +20,7 @@ import type { AvatarDisplayStyle } from '@/lib/avatar-styles'
 import { useChatSettingsQuery } from '@/hooks/useChatSettingsQuery'
 import { useChatSettingsMutation } from '@/hooks/useChatSettingsMutation'
 import { ApiFetchError } from '@/lib/query/fetcher'
+import { useInstanceReady } from '@/lib/hooks/use-instance-ready'
 
 interface AvatarDisplayContextValue {
   /** Current avatar display style */
@@ -35,8 +36,12 @@ interface AvatarDisplayContextValue {
 const AvatarDisplayContext = createContext<AvatarDisplayContextValue | null>(null)
 
 export function AvatarDisplayProvider({ children }: { children: React.ReactNode }) {
+  // Mounted at the root: on /setup and /unlock the settings route answers 503
+  // or 423, so the row is read only once the instance is ready (#649).
+  const instanceReady = useInstanceReady()
   const { data, isPending, error: readError } = useChatSettingsQuery(
     (settings) => settings.avatarDisplayStyle,
+    { enabled: instanceReady },
   )
   const { save } = useChatSettingsMutation()
 

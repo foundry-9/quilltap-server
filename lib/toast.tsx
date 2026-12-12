@@ -19,6 +19,14 @@ export interface ToastOptions {
   /** Milliseconds, or `'sticky'` to stay until dismissed. Defaults by type. */
   duration?: number | 'sticky'
   action?: ToastAction
+  /**
+   * A stable id that ties the toast to the action it reports on
+   * (`toastIdFor('wardrobe-preview', characterId)`). A toast shown with an id
+   * already showing replaces that one, whatever its type or text, so a retry
+   * that fails again leaves one toast; `dismissToast(id)` clears it when the
+   * action next succeeds (#651).
+   */
+  id?: string
 }
 
 /** The options a typed helper takes: a bare number is a duration. */
@@ -40,6 +48,8 @@ export const MAX_VISIBLE_TOASTS = 5
 
 interface Toast {
   id: string
+  /** The caller named the id (`ToastOptions.id`): the toast belongs to an action. */
+  keyed: boolean
   message: string
   type: ToastType
   duration: number | 'sticky'
@@ -197,13 +207,32 @@ function renderToasts() {
   )
 }
 
-/** Removes a toast now. Unknown or already-gone ids are ignored. */
+/**
+ * The stable id of the toast that reports on one action: its name and the
+ * thing it acted on (`toastIdFor('wardrobe-preview', characterId)`). Pass it
+ * as `ToastOptions.id` when the action fails, and to `dismissToast` when it
+ * next succeeds.
+ */
+export function toastIdFor(action: string, ...subject: Array<string | null | undefined>): string {
+  return ['action', action, ...subject.map((part) => part ?? '-')].join(':')
+}
+
+/** Takes a toast off the list and stops its timer; the caller re-renders. */
+function drop(toast: Toast): void {
+  if (toast.timer) clearTimeout(toast.timer)
+  toast.timer = null
+  toasts = toasts.filter((t) => t !== toast)
+}
+
+/**
+ * Removes a toast now: the id `showToast` returned, or the stable id a caller
+ * gave it (`ToastOptions.id`). Unknown or already-gone ids are ignored, so an
+ * action may clear its error on every success without asking first.
+ */
 export function dismissToast(id: string): void {
   const toast = toasts.find((t) => t.id === id)
   if (!toast) return
-  if (toast.timer) clearTimeout(toast.timer)
-  toast.timer = null
-  toasts = toasts.filter((t) => t.id !== id)
+  drop(toast)
   // A toast removed from under the pointer or with focus inside it fires no
   // leave event; an empty region holds nothing.
   if (toasts.length === 0) {
@@ -216,9 +245,7 @@ export function dismissToast(id: string): void {
 /** Makes room for one more: the oldest timed toast goes first, else the oldest. */
 function enforceCap(): void {
   while (toasts.length >= MAX_VISIBLE_TOASTS) {
-    const victim = toasts.find((t) => t.duration !== 'sticky') ?? toasts[0]
-    if (victim.timer) clearTimeout(victim.timer)
-    toasts = toasts.filter((t) => t !== victim)
+    drop(toasts.find((t) => t.duration !== 'sticky') ?? toasts[0])
   }
 }
 
@@ -229,6 +256,8 @@ function enforceCap(): void {
  * dismissed; an explicit `duration` wins. Every toast has a close button, and
  * may carry one `action`. A toast with the same type and text as one already
  * showing restarts that one's timer instead of stacking. At most five show.
+ * A toast given an `id` replaces the one showing under that id (and any
+ * unkeyed twin of its own text), and takes the newest place.
  */
 export function showToast(message: string, options: ToastOptions = {}): string {
   const regionIsNew = ensureContainer()
@@ -237,7 +266,17 @@ export function showToast(message: string, options: ToastOptions = {}): string {
   const duration = options.duration ?? DEFAULT_TOAST_DURATIONS[type]
   const remaining = duration === 'sticky' ? 0 : duration
 
-  const twin = toasts.find((t) => t.type === type && t.message === message)
+  if (options.id) {
+    // The action's earlier toast (and a plain copy of this one) gives way.
+    const id = options.id
+    for (const old of toasts.filter(
+      (t) => t.id === id || (!t.keyed && t.type === type && t.message === message),
+    )) {
+      drop(old)
+    }
+  }
+
+  const twin = options.id ? undefined : toasts.find((t) => t.type === type && t.message === message)
   if (twin) {
     if (twin.timer) clearTimeout(twin.timer)
     twin.timer = null
@@ -252,7 +291,8 @@ export function showToast(message: string, options: ToastOptions = {}): string {
   enforceCap()
 
   const toast: Toast = {
-    id: `toast-${Date.now()}-${Math.random()}`,
+    id: options.id ?? `toast-${Date.now()}-${Math.random()}`,
+    keyed: options.id !== undefined,
     message,
     type,
     duration,
