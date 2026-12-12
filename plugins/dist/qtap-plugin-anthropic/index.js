@@ -36692,6 +36692,16 @@ var ANTHROPIC_SUPPORTED_MIME_TYPES = [
   "application/pdf",
   "text/plain"
 ];
+function isThinkingBlock(value) {
+  if (!value || typeof value !== "object") return false;
+  const block = value;
+  if (block.type === "thinking") return typeof block.thinking === "string" && typeof block.signature === "string";
+  if (block.type === "redacted_thinking") return typeof block.data === "string";
+  return false;
+}
+function thinkingBlocksOf(content) {
+  return content.filter(isThinkingBlock);
+}
 var AnthropicProvider = class _AnthropicProvider {
   constructor() {
     this.supportsFileAttachments = true;
@@ -36893,6 +36903,28 @@ var AnthropicProvider = class _AnthropicProvider {
   isRealUserMessage(message) {
     return message.role === "user" && !this.isToolResultMessage(message);
   }
+  /**
+   * The thinking blocks to send back on an assistant tool-call turn: the
+   * message's `thinkingBlocks`, unchanged and in order, when every entry is a
+   * thinking block of ours. Anthropic accepts the sequence only whole, so a
+   * list holding anything else is not sent at all.
+   */
+  replayableThinkingBlocks(blocks) {
+    if (!Array.isArray(blocks) || blocks.length === 0) return [];
+    if (!blocks.every(isThinkingBlock)) {
+      logger.warn("Not sending back thinking blocks that are not all Anthropic thinking blocks", {
+        context: "AnthropicProvider.formatMessagesWithAttachments",
+        count: blocks.length
+      });
+      return [];
+    }
+    logger.debug("Sending back the thinking blocks of an assistant tool-call turn", {
+      context: "AnthropicProvider.formatMessagesWithAttachments",
+      thinking: blocks.filter((b) => b.type === "thinking").length,
+      redacted: blocks.filter((b) => b.type === "redacted_thinking").length
+    });
+    return blocks;
+  }
   formatMessagesWithAttachments(messages, cacheOptions) {
     const sent = [];
     const failed = [];
@@ -36921,7 +36953,7 @@ var AnthropicProvider = class _AnthropicProvider {
         continue;
       }
       if (msg.role === "assistant" && msg.toolCalls && msg.toolCalls.length > 0) {
-        const content2 = [];
+        const content2 = [...this.replayableThinkingBlocks(msg.thinkingBlocks)];
         if (msg.content) {
           content2.push({ type: "text", text: msg.content });
         }
@@ -37133,6 +37165,7 @@ var AnthropicProvider = class _AnthropicProvider {
     const response = await client.messages.create(requestParams);
     const textContent = response.content.filter((block) => block.type === "text").map((block) => block.text).join("");
     const thinkingContent = response.content.filter((block) => block.type === "thinking").map((block) => block.thinking).join("");
+    const thinkingBlocks = thinkingBlocksOf(response.content);
     const rawUsage = response.usage;
     const cacheUsage = rawUsage.cache_creation_input_tokens !== void 0 || rawUsage.cache_read_input_tokens !== void 0 ? {
       cacheCreationInputTokens: rawUsage.cache_creation_input_tokens,
@@ -37155,7 +37188,8 @@ var AnthropicProvider = class _AnthropicProvider {
       raw: response,
       attachmentResults,
       cacheUsage,
-      ...thinkingContent ? { reasoningContent: thinkingContent } : {}
+      ...thinkingContent ? { reasoningContent: thinkingContent } : {},
+      ...thinkingBlocks.length > 0 ? { thinkingBlocks } : {}
     };
   }
   async *streamMessage(params, apiKey) {
@@ -37282,6 +37316,14 @@ var AnthropicProvider = class _AnthropicProvider {
           output_tokens: totalOutputTokens
         }
       };
+      const thinkingBlocks = thinkingBlocksOf(fullMessageContent);
+      if (thinkingBlocks.length > 0) {
+        logger.debug("Stream carried thinking blocks", {
+          context: "AnthropicProvider.streamMessage",
+          thinking: thinkingBlocks.filter((b) => b.type === "thinking").length,
+          redacted: thinkingBlocks.filter((b) => b.type === "redacted_thinking").length
+        });
+      }
       return {
         content: "",
         done: true,
@@ -37296,7 +37338,8 @@ var AnthropicProvider = class _AnthropicProvider {
         rawResponse: fullMessage,
         rawProviderUsage,
         cacheUsage,
-        ...streamReasoning ? { reasoningContent: streamReasoning } : {}
+        ...streamReasoning ? { reasoningContent: streamReasoning } : {},
+        ...thinkingBlocks.length > 0 ? { thinkingBlocks } : {}
       };
     };
     for await (const event of stream2) {

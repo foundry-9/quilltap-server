@@ -46,6 +46,7 @@ This document tracks planned features and improvements for Quilltap.
 
 ### Characters (Aurora)
 
+- [ ] The home page portrait card: the full connection-profile name (no longer cut off at six rem), group badges with Quilltap tooltips through one `GroupMembershipBadge` shared with the Aurora header, and the progressions under way with a meter and the time left (design: [portrait-card-groups-progressions.md](portrait-card-groups-progressions.md))
 - [x] Pronoun guidance from the Wardrobe row menu — a **Pronoun guidance** submenu on a wardrobe item's `⋮` menu sets who the item is offered to without opening the editor; on an outfit, a prompt offers to make the same change to its pieces (design: [wardrobe-pronoun-guidance-menu.md](complete/wardrobe-pronoun-guidance-menu.md)) — implemented 4.16-dev, 2026-12-02
 - [X] AI direct character edit
   - [X] Optionally can adjust or delete memories

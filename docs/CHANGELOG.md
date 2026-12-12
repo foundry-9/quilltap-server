@@ -24,6 +24,10 @@
 - Fixed: on a character's physical description, each prompt's `n/max` counter was drawn above its editor, under the previous field, so it read as that field's count (#650, S13.P12). The counter is now under its own editor. The "Physical Description" group note is a paragraph, not a `<label>` with no field (`PromptFieldLabel` gained a `note` mode).
 - Fixed: `/setup` and `/unlock` no longer fill the console with 503 and 423 responses on a new or locked instance (#649, S13.P12). The session read and the instance-settings read mounted at the app root now wait until `GET /api/v1/system/unlock` reports the instance ready (`resolved`, or `needs-vault-storage`), polling it every 2 seconds until then. `useUnlockStateQuery` (`lib/hooks/use-instance-ready.ts`) is now the one client query of that endpoint (the auto-lock provider and the Auto-Lock settings card read through it), and `isInstanceReadyState` is the one readiness rule (the start-up gate and the unlock page use it).
 
+#### Docs: home page portrait card spec
+
+- New spec `docs/developer/features/portrait-card-groups-progressions.md`, with a `ROADMAP.md` entry under Characters (Aurora). It covers three changes to the card that opens on a home page portrait. The profile name shows in full instead of stopping at 6rem. The card gets group badges with Quilltap tooltips, through one `GroupMembershipBadge` that the Aurora header also uses. It lists the character's active progressions with a meter and the time left. Not implemented yet.
+
 #### Docs: the 4.17 changelog moves to its own file
 
 - The `### 4.17.0` section is now `docs/changes/CHANGELOG_V4.17.md`, unchanged. `docs/CHANGELOG.md` holds 4.18-dev only.

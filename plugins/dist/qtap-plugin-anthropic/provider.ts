@@ -57,6 +57,34 @@ type AnthropicContentBlock =
   | { type: 'document'; source: { type: 'text'; media_type: 'text/plain'; data: string }; cache_control?: CacheControl }
   | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown>; cache_control?: CacheControl }
   | { type: 'tool_result'; tool_use_id: string; content: string; cache_control?: CacheControl }
+  | (AnthropicThinkingBlock & { cache_control?: undefined })
+
+/**
+ * A thinking block as Anthropic sends it in a response, and as it must be sent
+ * back, unchanged, on the assistant turn of the next request of a tool loop:
+ * a signed `thinking` block or an opaque `redacted_thinking` block.
+ */
+type AnthropicThinkingBlock =
+  | { type: 'thinking'; thinking: string; signature: string }
+  | { type: 'redacted_thinking'; data: string }
+
+function isThinkingBlock(value: unknown): value is AnthropicThinkingBlock {
+  if (!value || typeof value !== 'object') return false
+  const block = value as Record<string, unknown>
+  if (block.type === 'thinking') return typeof block.thinking === 'string' && typeof block.signature === 'string'
+  if (block.type === 'redacted_thinking') return typeof block.data === 'string'
+  return false
+}
+
+/**
+ * The thinking blocks among a response's content blocks, the objects
+ * themselves, unchanged and in order. They go to the host as the response's
+ * `thinkingBlocks`, which it hands back as `LLMMessage.thinkingBlocks` on the
+ * assistant turn that carries the response's tool calls.
+ */
+function thinkingBlocksOf(content: readonly unknown[]): AnthropicThinkingBlock[] {
+  return content.filter(isThinkingBlock)
+}
 
 interface AnthropicMessage {
   role: 'user' | 'assistant'
@@ -299,6 +327,29 @@ export class AnthropicProvider implements TextProvider {
     return message.role === 'user' && !this.isToolResultMessage(message)
   }
 
+  /**
+   * The thinking blocks to send back on an assistant tool-call turn: the
+   * message's `thinkingBlocks`, unchanged and in order, when every entry is a
+   * thinking block of ours. Anthropic accepts the sequence only whole, so a
+   * list holding anything else is not sent at all.
+   */
+  private replayableThinkingBlocks(blocks: unknown[] | undefined): AnthropicThinkingBlock[] {
+    if (!Array.isArray(blocks) || blocks.length === 0) return []
+    if (!blocks.every(isThinkingBlock)) {
+      logger.warn('Not sending back thinking blocks that are not all Anthropic thinking blocks', {
+        context: 'AnthropicProvider.formatMessagesWithAttachments',
+        count: blocks.length,
+      })
+      return []
+    }
+    logger.debug('Sending back the thinking blocks of an assistant tool-call turn', {
+      context: 'AnthropicProvider.formatMessagesWithAttachments',
+      thinking: blocks.filter(b => (b as AnthropicThinkingBlock).type === 'thinking').length,
+      redacted: blocks.filter(b => (b as AnthropicThinkingBlock).type === 'redacted_thinking').length,
+    })
+    return blocks as AnthropicThinkingBlock[]
+  }
+
   private formatMessagesWithAttachments(
     messages: LLMMessage[],
     cacheOptions?: { enableCaching: boolean; strategy: 'system_only' | 'system_and_long_context'; ttl?: '5m' | '1h' }
@@ -339,9 +390,11 @@ export class AnthropicProvider implements TextProvider {
         continue
       }
 
-      // Handle assistant messages with toolCalls
+      // Handle assistant messages with toolCalls. With thinking on, Anthropic
+      // requires the turn's thinking blocks, signed and redacted, unchanged
+      // and in order, ahead of its tool_use blocks.
       if (msg.role === 'assistant' && msg.toolCalls && msg.toolCalls.length > 0) {
-        const content: AnthropicContentBlock[] = []
+        const content: AnthropicContentBlock[] = [...this.replayableThinkingBlocks(msg.thinkingBlocks)]
         if (msg.content) {
           content.push({ type: 'text', text: msg.content })
         }
@@ -646,11 +699,15 @@ export class AnthropicProvider implements TextProvider {
       .map((block: any) => block.text as string)
       .join('')
 
-    // Collect thinking block text for reasoningContent
+    // Collect thinking block text for reasoningContent (display only)
     const thinkingContent = response.content
       .filter((block: any) => block.type === 'thinking')
       .map((block: any) => block.thinking as string)
       .join('')
+
+    // The thinking blocks themselves, signed and redacted, for the host to
+    // hand back on the next request of a tool loop.
+    const thinkingBlocks = thinkingBlocksOf(response.content as unknown[])
 
 
     // Extract cache usage if available (when prompt caching is enabled)
@@ -680,6 +737,7 @@ export class AnthropicProvider implements TextProvider {
       attachmentResults,
       cacheUsage,
       ...(thinkingContent ? { reasoningContent: thinkingContent } : {}),
+      ...(thinkingBlocks.length > 0 ? { thinkingBlocks } : {}),
     }
   }
 
@@ -875,6 +933,17 @@ export class AnthropicProvider implements TextProvider {
         },
       }
 
+      // The thinking blocks, signed and redacted, in the order they streamed,
+      // for the host to hand back on the next request of a tool loop.
+      const thinkingBlocks = thinkingBlocksOf(fullMessageContent)
+      if (thinkingBlocks.length > 0) {
+        logger.debug('Stream carried thinking blocks', {
+          context: 'AnthropicProvider.streamMessage',
+          thinking: thinkingBlocks.filter(b => b.type === 'thinking').length,
+          redacted: thinkingBlocks.filter(b => b.type === 'redacted_thinking').length,
+        })
+      }
+
       return {
         content: '',
         done: true,
@@ -890,6 +959,7 @@ export class AnthropicProvider implements TextProvider {
         rawProviderUsage,
         cacheUsage,
         ...(streamReasoning ? { reasoningContent: streamReasoning } : {}),
+        ...(thinkingBlocks.length > 0 ? { thinkingBlocks } : {}),
       }
     }
 
