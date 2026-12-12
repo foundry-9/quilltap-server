@@ -499,8 +499,8 @@ describe('resolveBrahmaConnectionProfile', () => {
 })
 
 describe('the Console runs only on tool-enabled profiles', () => {
-  const NO_TOOLS = { ...MOCK_PROFILE, id: 'conn-plain', allowToolUse: false }
-  const WITH_TOOLS = { ...MOCK_PROFILE, id: 'conn-tools', allowToolUse: true }
+  const NO_TOOLS = { ...MOCK_PROFILE, id: 'conn-plain', name: 'Plain', allowToolUse: false }
+  const WITH_TOOLS = { ...MOCK_PROFILE, id: 'conn-tools', name: 'Tools', allowToolUse: true }
 
   it('refuses a profile with tool use switched off, and no other', () => {
     expect(consoleProfileRefusal(BRAHMA_CONSOLE_PERSONA, NO_TOOLS as never)).toMatch(/tool use switched off/)

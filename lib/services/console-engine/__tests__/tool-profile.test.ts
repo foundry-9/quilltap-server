@@ -15,8 +15,8 @@ import {
 } from '../tool-profile'
 import { resolveConsolePinnedProfile } from '../engine'
 
-const NO_TOOLS = { id: 'plain', allowToolUse: false }
-const WITH_TOOLS = { id: 'tools', allowToolUse: true }
+const NO_TOOLS = { id: 'plain', name: 'Plain', allowToolUse: false }
+const WITH_TOOLS = { id: 'tools', name: 'Tools', allowToolUse: true }
 
 function makeRepos(defaultProfile: unknown, all: unknown[]) {
   return {
@@ -35,7 +35,7 @@ describe('findToolEnabledProfile', () => {
   })
 
   it('treats a profile that does not say as tool-enabled', async () => {
-    const repos = makeRepos({ id: 'legacy' }, [])
+    const repos = makeRepos({ id: 'legacy', name: 'Legacy' }, [])
     expect((await findToolEnabledProfile(repos as never))?.id).toBe('legacy')
   })
 
@@ -52,6 +52,16 @@ describe('findToolEnabledProfile', () => {
   it('returns null when no profile allows tools', async () => {
     const repos = makeRepos(NO_TOOLS, [NO_TOOLS])
     expect(await findToolEnabledProfile(repos as never)).toBeNull()
+  })
+  it('takes the first tool-enabled profile in Settings order, not database order (#623)', async () => {
+    const zed = { id: 'zed', name: 'Zed', sortIndex: 2, allowToolUse: true }
+    const alpha = { id: 'alpha', name: 'Alpha', sortIndex: 2, allowToolUse: true }
+    const moved = { id: 'moved', name: 'Moved up', sortIndex: 1, allowToolUse: true }
+    const repos = makeRepos(NO_TOOLS, [zed, alpha, NO_TOOLS, moved])
+    expect((await findToolEnabledProfile(repos as never))?.id).toBe('moved')
+
+    const tied = makeRepos(NO_TOOLS, [zed, alpha])
+    expect((await findToolEnabledProfile(tied as never))?.id).toBe('alpha')
   })
 })
 

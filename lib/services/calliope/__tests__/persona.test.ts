@@ -26,9 +26,9 @@ jest.mock('@/lib/services/console-engine/engine', () => {
 import { getCalliopeSettings } from '@/lib/instance-settings'
 import { consoleProfileRefusal } from '@/lib/services/console-engine/engine'
 
-const NO_TOOLS = { id: 'plain', allowToolUse: false }
-const WITH_TOOLS = { id: 'tools', allowToolUse: true }
-const HERS = { id: 'hers', allowToolUse: true }
+const NO_TOOLS = { id: 'plain', name: 'Plain', allowToolUse: false }
+const WITH_TOOLS = { id: 'tools', name: 'Tools', allowToolUse: true }
+const HERS = { id: 'hers', name: 'Hers', allowToolUse: true }
 
 function makeRepos(opts: { byId?: Record<string, unknown>; defaultProfile?: unknown; all?: unknown[] }) {
   return {

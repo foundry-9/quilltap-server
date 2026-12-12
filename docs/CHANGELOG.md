@@ -76,6 +76,7 @@
 - Fixed: the Generate Image page offered `me` and `char` buttons whose `{{me}}` and `{{char}}` resolve to no one outside a chat. The buttons are gone (#631).
 - Tidier log line when the key file cannot be parsed.
 - Fixed: Uninstall in a theme's preview removed the theme at once. It now asks first ("Uninstall theme").
+- Fixed: when the default profile has tool use off, the Console, inline `@Brahma`, the Atlas lore wizard and Calliope fell back on the first tool-enabled profile in database order, while the Console's model picker shows Settings order, so the two could disagree after profiles were reordered. The server now takes the first tool-enabled profile in Settings order, one shared rule (`lib/profiles/settings-order.ts`) used by the profile list too (#623).
 - Fixed: a CLI command piped into a reader that closed early (`quilltap commands --json | head -1`) could crash with a stack trace on macOS. The write there can fail with `ENOTCONN` instead of `EPIPE`; both now end the output quietly (#644).
 
 #### Docs: the 4.17 runbook records the pre-release steps

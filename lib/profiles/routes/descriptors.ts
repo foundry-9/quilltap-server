@@ -73,6 +73,7 @@ import { providerRegistry } from '@/lib/plugins/provider-registry';
 import { pickProfile } from '@/lib/profiles/pick';
 import { connectionProfileBase, embeddingProfileBase, imageProfileBase, isCourierProfile } from '@/lib/profiles/kind-descriptors';
 import { compareTitles } from '@/lib/utils/title-sort';
+import { compareProfilesInSettingsOrder } from '@/lib/profiles/settings-order';
 import type { ProviderOptionsSchema } from '@quilltap/plugin-sdk';
 import type { EmbeddingProfileListRow, ImageProfileListRow } from '@/lib/api/contract/responses/profiles';
 import {
@@ -389,15 +390,8 @@ export const connectionProfileKind: ProfileKindDescriptor<ConnectionProfile, Con
   prepareUpdate: (patch, existing) =>
     applyCourierForcing(patch, isCourierProfile({ transport: patch.transport ?? existing.transport })) as Partial<ConnectionProfile>,
 
-  // By sort index, then by name for ties.
-  listOrder: (a, b) => {
-    const aIndex = a.sortIndex ?? 0;
-    const bIndex = b.sortIndex ?? 0;
-    if (aIndex !== bIndex) {
-      return aIndex - bIndex;
-    }
-    return compareTitles(a.name, b.name);
-  },
+  // By sort index, then by name for ties: the one Settings order.
+  listOrder: compareProfilesInSettingsOrder,
 
   shapes: { single: 'wrapped', deleted: { success: true } },
   failures: {
