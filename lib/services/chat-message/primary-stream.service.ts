@@ -306,6 +306,9 @@ export async function runPrimaryStream(opts: RunPrimaryStreamOptions): Promise<P
         streaming.cacheUsage = chunk.cacheUsage || null
         streaming.attachmentResults = chunk.attachmentResults || null
         streaming.rawResponse = chunk.rawResponse
+        // This response's own thinking blocks, beside the raw response they
+        // came with (#548); none is none, never an earlier response's.
+        streaming.thinkingBlocks = chunk.thinkingBlocks
         if (chunk.thoughtSignature) {
           streaming.thoughtSignature = chunk.thoughtSignature
         }

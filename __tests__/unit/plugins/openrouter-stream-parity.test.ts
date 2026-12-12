@@ -39,6 +39,7 @@ import {
   runOpenRouterStreamCase,
   type RecordedOpenRouterCase,
 } from '../../helpers/openrouter-stream-cases'
+import { withThinkingBlocks } from '../../helpers/with-thinking-blocks'
 
 const FIXTURES = path.join(REPO_ROOT, '__tests__/fixtures/plugins/openrouter-stream')
 
@@ -95,6 +96,18 @@ describe('openrouter', () => {
     const recorded = fixture('nameless-tool-call')
     expect(await run('nameless-tool-call')).toEqual(withoutNamelessCalls(recorded))
   })
+
+  it.each([['tool-call'], ['claude-cache-tool-loop']])(
+    'sends and gives exactly as recorded when a tool-call turn carries thinking blocks (#548): %s',
+    async (name) => {
+      const recorded = fixture(name)
+      const testCase = withThinkingBlocks(OPENROUTER_STREAM_CASES[name])
+      expect(await runOpenRouterStreamCase(new OpenRouterProvider() as unknown as TextProvider, testCase)).toEqual({
+        stream: recorded.stream,
+        send: recorded.send,
+      })
+    }
+  )
 })
 
 /**

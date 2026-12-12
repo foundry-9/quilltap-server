@@ -912,6 +912,8 @@ async function restreamInto(
       state.cacheUsage = chunk.cacheUsage || null
       state.attachmentResults = chunk.attachmentResults || null
       state.rawResponse = chunk.rawResponse
+      // This response's own thinking blocks, beside its raw response (#548).
+      state.thinkingBlocks = chunk.thinkingBlocks
       if (chunk.thoughtSignature) {
         state.thoughtSignature = chunk.thoughtSignature
       }
@@ -944,6 +946,7 @@ function resetStreamingBuffersForSwap(state: StreamingState): void {
   state.cacheUsage = null
   state.attachmentResults = null
   state.rawResponse = undefined
+  state.thinkingBlocks = undefined
   state.thoughtSignature = undefined
   state.reasoningContent = ''
   state.reasoningSegments = []

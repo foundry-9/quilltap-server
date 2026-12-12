@@ -1,0 +1,325 @@
+{
+  "provider": "anthropic",
+  "case": "thinking-interleaved-replayed",
+  "model": "claude-test-default",
+  "stream": {
+    "clients": [
+      {
+        "apiKey": "sk-ant-test",
+        "timeout": 300000,
+        "maxRetries": 2,
+        "quilltapUserAgent": true
+      }
+    ],
+    "calls": [
+      {
+        "create": {
+          "model": "claude-test-default",
+          "messages": [
+            {
+              "role": "user",
+              "content": "What is the weather in Coppergate and Brassford?"
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "thinking",
+                  "thinking": "Coppergate first.",
+                  "signature": "sig-i-a"
+                },
+                {
+                  "type": "tool_use",
+                  "id": "toolu_i1",
+                  "name": "get_weather",
+                  "input": {
+                    "town": "Coppergate"
+                  }
+                },
+                {
+                  "type": "thinking",
+                  "thinking": "Then Brassford.",
+                  "signature": "sig-i-b"
+                },
+                {
+                  "type": "redacted_thinking",
+                  "data": "opaque-i-c"
+                },
+                {
+                  "type": "tool_use",
+                  "id": "toolu_i2",
+                  "name": "get_weather",
+                  "input": {
+                    "town": "Brassford"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_i1",
+                  "content": "Fog, 9 degrees"
+                },
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_i2",
+                  "content": "Rain, 12 degrees"
+                }
+              ]
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "One moment."
+                },
+                {
+                  "type": "thinking",
+                  "thinking": "Ask the service.",
+                  "signature": "sig-t-a"
+                },
+                {
+                  "type": "tool_use",
+                  "id": "toolu_t1",
+                  "name": "get_weather",
+                  "input": {
+                    "town": "Tinmouth"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_t1",
+                  "content": "Hail, 2 degrees"
+                }
+              ]
+            }
+          ],
+          "max_tokens": 1024,
+          "stream": true,
+          "system": "You are a patient archivist.",
+          "tools": [
+            {
+              "name": "get_weather",
+              "description": "The weather in a town",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "town": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "town"
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "chunks": [
+      {
+        "content": "Fog, rain and hail.",
+        "done": false
+      },
+      {
+        "content": "",
+        "done": true,
+        "usage": {
+          "promptTokens": 120,
+          "completionTokens": 30,
+          "totalTokens": 150
+        },
+        "attachmentResults": {
+          "sent": [],
+          "failed": []
+        },
+        "rawResponse": {
+          "id": "msg_s1",
+          "type": "message",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Fog, rain and hail."
+            }
+          ],
+          "model": "claude-test-served",
+          "stop_reason": "end_turn",
+          "usage": {
+            "input_tokens": 120,
+            "output_tokens": 30
+          }
+        },
+        "rawProviderUsage": {
+          "input_tokens": 120,
+          "output_tokens": 30
+        }
+      }
+    ]
+  },
+  "send": {
+    "clients": [
+      {
+        "apiKey": "sk-ant-test",
+        "timeout": 300000,
+        "maxRetries": 2,
+        "quilltapUserAgent": true
+      }
+    ],
+    "calls": [
+      {
+        "create": {
+          "model": "claude-test-default",
+          "messages": [
+            {
+              "role": "user",
+              "content": "What is the weather in Coppergate and Brassford?"
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "thinking",
+                  "thinking": "Coppergate first.",
+                  "signature": "sig-i-a"
+                },
+                {
+                  "type": "tool_use",
+                  "id": "toolu_i1",
+                  "name": "get_weather",
+                  "input": {
+                    "town": "Coppergate"
+                  }
+                },
+                {
+                  "type": "thinking",
+                  "thinking": "Then Brassford.",
+                  "signature": "sig-i-b"
+                },
+                {
+                  "type": "redacted_thinking",
+                  "data": "opaque-i-c"
+                },
+                {
+                  "type": "tool_use",
+                  "id": "toolu_i2",
+                  "name": "get_weather",
+                  "input": {
+                    "town": "Brassford"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_i1",
+                  "content": "Fog, 9 degrees"
+                },
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_i2",
+                  "content": "Rain, 12 degrees"
+                }
+              ]
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "One moment."
+                },
+                {
+                  "type": "thinking",
+                  "thinking": "Ask the service.",
+                  "signature": "sig-t-a"
+                },
+                {
+                  "type": "tool_use",
+                  "id": "toolu_t1",
+                  "name": "get_weather",
+                  "input": {
+                    "town": "Tinmouth"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_t1",
+                  "content": "Hail, 2 degrees"
+                }
+              ]
+            }
+          ],
+          "max_tokens": 1024,
+          "system": "You are a patient archivist.",
+          "tools": [
+            {
+              "name": "get_weather",
+              "description": "The weather in a town",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "town": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "town"
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "response": {
+      "content": "Fog, rain and hail.",
+      "finishReason": "end_turn",
+      "usage": {
+        "promptTokens": 120,
+        "completionTokens": 30,
+        "totalTokens": 150
+      },
+      "raw": {
+        "id": "msg_n1",
+        "type": "message",
+        "role": "assistant",
+        "model": "claude-test-served",
+        "content": [
+          {
+            "type": "text",
+            "text": "Fog, rain and hail."
+          }
+        ],
+        "stop_reason": "end_turn",
+        "stop_sequence": null,
+        "usage": {
+          "input_tokens": 120,
+          "output_tokens": 30
+        }
+      },
+      "attachmentResults": {
+        "sent": [],
+        "failed": []
+      }
+    }
+  }
+}

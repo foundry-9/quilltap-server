@@ -675,6 +675,62 @@ describe('message-finalizer.service', () => {
   })
 })
 
+/** Finalize a plain one-character turn over the given streaming state. */
+const finalizeWith = (streamingOverrides: Record<string, unknown>, repos: ReturnType<typeof createMockRepos>, controller: { enqueue: jest.Mock }) =>
+  finalizeMessageResponse({
+    repos: repos as any,
+    chatId: 'chat-1',
+    userId: 'user-1',
+    chat: {
+      id: 'chat-1',
+      participants: [
+        { id: 'participant-1', characterId: 'char-1', type: 'CHARACTER', controlledBy: 'llm', status: 'active' },
+      ],
+      isDangerousChat: false,
+    } as any,
+    character: { id: 'char-1', name: 'Alice', aliases: ['Al'], pronouns: null } as any,
+    characterParticipant: { id: 'participant-1', status: 'active' } as any,
+    userParticipantId: null,
+    isMultiCharacter: false,
+    isContinueMode: false,
+    generatedImagePaths: [],
+    toolMessages: [],
+    preGeneratedAssistantMessageId: 'assistant-trail',
+    connectionProfile: { id: 'profile-1', provider: 'OPENAI', modelName: 'gpt-4.1' } as any,
+    controller: controller as any,
+    encoder: new TextEncoder(),
+    streaming: {
+      fullResponse: 'A reply, at length.',
+      effectiveProfile: { id: 'profile-1', provider: 'OPENAI', modelName: 'gpt-4.1' } as any,
+      effectiveApiKey: 'sk-test',
+      usage: null,
+      cacheUsage: null,
+      attachmentResults: null,
+      rawResponse: null,
+      thoughtSignature: undefined,
+      hasStartedStreaming: true,
+      routeFailures: [],
+      routeVia: 'primary',
+      ...streamingOverrides,
+    } as any,
+    compression: {
+      existingMessages: [],
+      content: 'Hello there',
+      builtContext: { originalSystemPrompt: 'System prompt', informRowIds: [] } as any,
+      compressionEnabled: false,
+      cheapLLMSelection: null,
+      contextCompressionSettings: { enabled: false } as any,
+      allProfiles: [],
+    },
+    triggers: {
+      conciergePolicy: resolveConciergeSettings({ conciergeSettings: { enabled: false } } as any),
+      chatSettings: { cheapLLMSettings: { strategy: 'USER_DEFINED' }, autoDetectRng: false } as any,
+      participantCharacters: new Map([['char-1', { id: 'char-1', name: 'Alice', pronouns: null }]]),
+      resolvedIdentity: { name: 'Narrator', description: 'desc', characterId: null },
+      userCharacterId: undefined,
+    },
+  })
+
 /**
  * The route trail on the way out: what `saveAssistantMessage` writes, what the
  * `done` event carries, and the invariant that ties the trail's last entry to
@@ -694,61 +750,6 @@ describe('message-finalizer.service — the route trail', () => {
       via: 'understudy' as const, outcome: 'answered' as const,
     },
   ]
-
-  const finalizeWith = (streamingOverrides: Record<string, unknown>, repos: ReturnType<typeof createMockRepos>, controller: { enqueue: jest.Mock }) =>
-    finalizeMessageResponse({
-      repos: repos as any,
-      chatId: 'chat-1',
-      userId: 'user-1',
-      chat: {
-        id: 'chat-1',
-        participants: [
-          { id: 'participant-1', characterId: 'char-1', type: 'CHARACTER', controlledBy: 'llm', status: 'active' },
-        ],
-        isDangerousChat: false,
-      } as any,
-      character: { id: 'char-1', name: 'Alice', aliases: ['Al'], pronouns: null } as any,
-      characterParticipant: { id: 'participant-1', status: 'active' } as any,
-      userParticipantId: null,
-      isMultiCharacter: false,
-      isContinueMode: false,
-      generatedImagePaths: [],
-      toolMessages: [],
-      preGeneratedAssistantMessageId: 'assistant-trail',
-      connectionProfile: { id: 'profile-1', provider: 'OPENAI', modelName: 'gpt-4.1' } as any,
-      controller: controller as any,
-      encoder: new TextEncoder(),
-      streaming: {
-        fullResponse: 'A reply, at length.',
-        effectiveProfile: { id: 'profile-1', provider: 'OPENAI', modelName: 'gpt-4.1' } as any,
-        effectiveApiKey: 'sk-test',
-        usage: null,
-        cacheUsage: null,
-        attachmentResults: null,
-        rawResponse: null,
-        thoughtSignature: undefined,
-        hasStartedStreaming: true,
-        routeFailures: [],
-        routeVia: 'primary',
-        ...streamingOverrides,
-      } as any,
-      compression: {
-        existingMessages: [],
-        content: 'Hello there',
-        builtContext: { originalSystemPrompt: 'System prompt', informRowIds: [] } as any,
-        compressionEnabled: false,
-        cheapLLMSelection: null,
-        contextCompressionSettings: { enabled: false } as any,
-        allProfiles: [],
-      },
-      triggers: {
-        conciergePolicy: resolveConciergeSettings({ conciergeSettings: { enabled: false } } as any),
-        chatSettings: { cheapLLMSettings: { strategy: 'USER_DEFINED' }, autoDetectRng: false } as any,
-        participantCharacters: new Map([['char-1', { id: 'char-1', name: 'Alice', pronouns: null }]]),
-        resolvedIdentity: { name: 'Narrator', description: 'desc', characterId: null },
-        userCharacterId: undefined,
-      },
-    })
 
   beforeEach(() => {
     jest.clearAllMocks()
@@ -989,5 +990,43 @@ describe('message-finalizer.service — the scripted opener', () => {
     expect(controller.enqueue).toHaveBeenCalledWith(expect.objectContaining({ messageId: result.messageId, participantId: 'participant-1' }))
     expect(memoryTriggers.triggerContextSummaryCheck).toHaveBeenCalled()
     expect(memoryTriggers.triggerChatDangerClassification).toHaveBeenCalled()
+  })
+})
+
+/**
+ * #548: a turn's thinking blocks are request-local. They ride on the turn
+ * state only for the tool loop's next request; the reply that is saved, and
+ * the `done` event the Salon reads, carry none of them.
+ */
+describe('message-finalizer.service — thinking blocks are never stored (#548)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+  })
+
+  it('saves the reply, and sends the done event, without the turn\'s thinking blocks', async () => {
+    const repos = createMockRepos()
+    const controller = { enqueue: jest.fn() }
+
+    await finalizeWith(
+      {
+        thinkingBlocks: [
+          { type: 'thinking', thinking: 'A private chain of thought.', signature: 'sig-never-stored' },
+          { type: 'redacted_thinking', data: 'opaque-never-stored' },
+        ],
+      },
+      repos,
+      controller,
+    )
+
+    const saved = repos.chats.addMessage.mock.calls.map((call) => call[1] as Record<string, unknown>)
+    const reply = saved.find((m) => m.id === 'assistant-trail')
+    expect(reply).toBeDefined()
+    expect(reply).not.toHaveProperty('thinkingBlocks')
+    for (const message of saved) {
+      expect(JSON.stringify(message)).not.toMatch(/never-stored|private chain/)
+    }
+    for (const call of [...controller.enqueue.mock.calls, ...jest.mocked(streaming.encodeDoneEvent).mock.calls]) {
+      expect(JSON.stringify(call)).not.toMatch(/never-stored|private chain/)
+    }
   })
 })

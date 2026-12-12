@@ -36,6 +36,7 @@ import {
 import {
   buildAssistantToolCallMessage,
   buildToolResultMessages,
+  type ThreadedMessage,
 } from '@/lib/services/chat-message/tool-call-threading'
 import {
   buildNativeToolSystemInstructions,
@@ -290,13 +291,7 @@ async function processHelpResponse(
   // Get messages for context — simplified history, no compression
   const messages = await repos.chats.getMessages(chatId)
 
-  const conversationMessages: Array<{
-    role: string
-    content: string
-    name?: string
-    toolCallId?: string
-    toolCalls?: Array<{ id: string; type: 'function'; function: { name: string; arguments: string } }>
-  }> = [
+  const conversationMessages: ThreadedMessage[] = [
     { role: 'system', content: systemPrompt },
   ]
 
@@ -353,6 +348,9 @@ async function processHelpResponse(
     let currentResponse = ''
     let streamUsage: { promptTokens?: number; completionTokens?: number; totalTokens?: number } | null = null
     let rawResponse: unknown = null
+    // This response's own thinking blocks (Anthropic, #548), handed back on
+    // the assistant tool-call turn below and kept nowhere else.
+    let turnThinkingBlocks: unknown[] | undefined
 
     for await (const chunk of streamMessage({
       messages: conversationMessages,
@@ -374,6 +372,7 @@ async function processHelpResponse(
       }
       if (chunk.usage) streamUsage = chunk.usage
       if (chunk.rawResponse) rawResponse = chunk.rawResponse
+      if (chunk.thinkingBlocks) turnThinkingBlocks = chunk.thinkingBlocks
     }
 
     totalUsage.promptTokens += streamUsage?.promptTokens || 0
@@ -484,7 +483,9 @@ async function processHelpResponse(
       // results, searched again, and the duplicate guard forced an empty
       // final. The shared helpers frame id-less results (pseudo-tool path)
       // as `[Tool Result: …]` user text instead.
-      conversationMessages.push(buildAssistantToolCallMessage(toolCallsToProcess, currentResponse))
+      conversationMessages.push(
+        buildAssistantToolCallMessage(toolCallsToProcess, currentResponse, { thinkingBlocks: turnThinkingBlocks }),
+      )
 
       // Per-tool status updates are now emitted inside processToolCalls
 

@@ -59,6 +59,10 @@ import {
   detectToolCallsInResponse,
   createToolContext,
 } from '@/lib/services/chat-message/tool-execution.service';
+import {
+  buildAssistantToolCallMessage,
+  buildToolResultMessages,
+} from '@/lib/services/chat-message/tool-call-threading';
 import { supportsCapability } from '@/lib/plugins/provider-registry';
 import { searchMemories } from '@/lib/memory/recall/search';
 import { stampAccessed } from '@/lib/memory/recall/deliver';
@@ -787,9 +791,12 @@ export async function runCarinaQuery(opts: RunCarinaQueryOptions): Promise<Carin
       streamMessages: typeof currentMessages,
       streamTools: typeof tools,
       streamUseNativeWebSearch: boolean,
-    ): Promise<{ answer: string; rawResponse: unknown }> => {
+    ): Promise<{ answer: string; rawResponse: unknown; turnThinkingBlocks: unknown[] | undefined }> => {
       let streamAnswer = '';
       let streamRaw: unknown = null;
+      // This response's own thinking blocks (Anthropic, #548): handed back on
+      // the assistant tool-call turn of the next call and kept nowhere else.
+      let streamThinkingBlocks: unknown[] | undefined;
       for await (const chunk of streamMessage({
         messages: streamMessages,
         connectionProfile,
@@ -804,16 +811,20 @@ export async function runCarinaQuery(opts: RunCarinaQueryOptions): Promise<Carin
         // Reasoning is cumulative per call; it goes to the log and nowhere else.
         if (chunk.reasoningContent) run.reasoning(chunk.reasoningContent);
         if (chunk.content) streamAnswer += chunk.content;
-        if (chunk.done) streamRaw = chunk.rawResponse;
+        if (chunk.done) {
+          streamRaw = chunk.rawResponse;
+          streamThinkingBlocks = chunk.thinkingBlocks;
+        }
       }
-      return { answer: streamAnswer, rawResponse: streamRaw };
+      return { answer: streamAnswer, rawResponse: streamRaw, turnThinkingBlocks: streamThinkingBlocks };
     };
 
     let answer = '';
     let rawResponse: unknown = null;
+    let turnThinkingBlocks: unknown[] | undefined;
     let iterations = 0;
     try {
-      ({ answer, rawResponse } = await runStream(currentMessages, tools, useNativeWebSearch));
+      ({ answer, rawResponse, turnThinkingBlocks } = await runStream(currentMessages, tools, useNativeWebSearch));
 
       while (rawResponse && iterations < MAX_TOOL_ITERATIONS) {
         const toolCalls = detectToolCallsInResponse(rawResponse, connectionProfile.provider);
@@ -825,34 +836,16 @@ export async function runCarinaQuery(opts: RunCarinaQueryOptions): Promise<Carin
           characterId: answerer.id,
         });
 
-        const hasCallIds = toolCalls.some((tc) => tc.callId);
-        const assistantToolCalls = hasCallIds
-          ? toolCalls
-              .filter((tc) => tc.callId)
-              .map((tc) => ({
-                id: tc.callId!,
-                type: 'function' as const,
-                function: { name: tc.name, arguments: JSON.stringify(tc.arguments) },
-              }))
-          : undefined;
-
+        // The assistant turn and its results through the shared threading
+        // helpers, as every tool loop does: the calls paired by id (or framed
+        // as text), and this response's thinking blocks on the turn (#548).
         currentMessages = [
           ...currentMessages,
-          {
-            role: 'assistant',
-            content: answer && answer.trim().length ? answer : '',
-            toolCalls: assistantToolCalls,
-          },
+          buildAssistantToolCallMessage(toolCalls, answer, { thinkingBlocks: turnThinkingBlocks }),
+          ...buildToolResultMessages(results.toolMessages),
         ];
-        for (const tm of results.toolMessages) {
-          if (tm.callId) {
-            currentMessages.push({ role: 'tool', content: tm.content, toolCallId: tm.callId, name: tm.toolName });
-          } else {
-            currentMessages.push({ role: 'user', content: `[Tool Result: ${tm.toolName}]\n${tm.content}` });
-          }
-        }
 
-        ({ answer, rawResponse } = await runStream(currentMessages, tools, useNativeWebSearch));
+        ({ answer, rawResponse, turnThinkingBlocks } = await runStream(currentMessages, tools, useNativeWebSearch));
       }
 
       // Forced-text final turn. If we ran the tool budget dry while the model was

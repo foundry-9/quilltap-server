@@ -29,6 +29,7 @@ A minor version only adds. Quilltap 4.17 provides 1.1.0 and Quilltap 4.18 provid
 - `OpenAICompatibleProvider`'s final stream chunk always carries a `rawResponse` with the finish reason, so Quilltap can tell a reply cut off at the token limit; usage is reported as before.
 - `HostFetchErrorCode` gains `BAD_ENCODING`: Quilltap decodes a body the server compressed anyway (gzip, deflate, br; `maxBytes` caps the decoded bytes) and refuses any other encoding with that code.
 - `downloadImage` refuses bytes that are not a PNG, JPEG, GIF or WebP image, and names an undeclared type by the bytes' signature (it was always `image/png`).
+- `thinkingBlocks` (optional, opaque `unknown[]`) on `LLMResponse`, the final `StreamChunk` and `LLMMessage`, for a provider that must have its thinking blocks back on the assistant turn of the next request of a tool loop (Anthropic: its signed `thinking` and `redacted_thinking` blocks). The provider puts its own record of them on its response; Quilltap hands that list back, as it came, as `LLMMessage.thinkingBlocks` on the assistant message that carries that response's `toolCalls`, on the following requests of the same tool loop only. Quilltap never stores, shows, exports or logs the field, and a later turn never carries it. The provider's raw response is separate: Quilltap saves it with the reply as before, so whatever blocks it contains are saved there. A provider that has no such blocks ignores the field.
 
 What 1.1.0 added:
 

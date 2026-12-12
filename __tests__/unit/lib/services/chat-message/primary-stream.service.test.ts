@@ -8,6 +8,7 @@ type ChunkLike = {
   attachmentResults?: unknown
   rawResponse?: unknown
   thoughtSignature?: string
+  thinkingBlocks?: unknown[]
 }
 
 // --- streamMessage controllable generator -------------------------------------
@@ -377,6 +378,26 @@ describe('primary-stream.service', () => {
       await preserve(new Error('boom'))
 
       expect(mockMarkMailAlertsDelivered).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('runPrimaryStream — thinking blocks (#548)', () => {
+    it('keeps the response\'s thinking blocks beside its raw response, and none when it carried none', async () => {
+      const blocks = [{ type: 'thinking', thinking: 'First the file.', signature: 'sig-1' }, { type: 'redacted_thinking', data: 'opaque-1' }]
+      nextStreamMessageScripts = [[{ content: 'Hm.' }, { done: true, rawResponse: { id: 'r1' }, thinkingBlocks: blocks }]]
+      nextStreamMessageBehaviours = ['happy']
+      const opts = makeBaseOpts()
+      await runPrimaryStream(opts as any)
+      expect(opts.streaming.rawResponse).toEqual({ id: 'r1' })
+      expect(opts.streaming.thinkingBlocks).toBe(blocks)
+
+      // A response with no blocks leaves none: never an earlier response's.
+      streamMessageCalls.length = 0
+      nextStreamMessageScripts = [[{ content: 'Again.' }, { done: true, rawResponse: { id: 'r2' } }]]
+      const again = makeBaseOpts({ streaming: makeStreaming({ thinkingBlocks: blocks }) })
+      await runPrimaryStream(again as any)
+      expect(again.streaming.rawResponse).toEqual({ id: 'r2' })
+      expect(again.streaming.thinkingBlocks).toBeUndefined()
     })
   })
 

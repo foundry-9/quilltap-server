@@ -163,6 +163,62 @@ describe('provider-failover.service', () => {
     expect(controller.enqueue).toHaveBeenCalledWith('Recovered reply')
   })
 
+  it('keeps a re-stream\'s own thinking blocks beside its raw response, never the failed response\'s (#548)', async () => {
+    const stale = [{ type: 'redacted_thinking', data: 'opaque-from-the-empty-answer' }]
+    const fresh = [{ type: 'thinking', thinking: 'Answer this time.', signature: 'sig-retry' }]
+    const recover = (state: Record<string, unknown>) => attemptEmptyResponseRecovery({
+      state: state as never,
+      toolMessagesLength: 0,
+      contentWasFlaggedDangerous: false,
+      conciergePolicy: offDutyPolicy('unc-1'),
+      connectionProfile: baseProfile,
+      formattedMessages: [{ role: 'user', content: 'Hello' }],
+      modelParams: {},
+      actualTools: toolsShapedFor('OPENAI'),
+      resolvedToolMode: 'native' as const,
+      formatToolsFor: formatToolsForFixture,
+      useNativeWebSearch: false,
+      userId: 'user-1',
+      chatId: 'chat-1',
+      character: { id: 'char-1', name: 'Alice' } as any,
+      controller,
+      encoder,
+      preGeneratedAssistantMessageId: 'msg-1',
+    })
+    const freshStateWith = (thinkingBlocks: unknown[]) => ({
+      fullResponse: '',
+      effectiveProfile: baseProfile,
+      effectiveApiKey: 'sk-safe',
+      usage: null,
+      cacheUsage: null,
+      attachmentResults: null,
+      rawResponse: null,
+      thoughtSignature: undefined,
+      thinkingBlocks,
+      hasStartedStreaming: false,
+      routeFailures: [],
+      routeVia: 'primary' as const,
+    })
+
+    mockStreamMessage.mockReturnValueOnce(makeStream([
+      { content: 'Recovered reply' },
+      { done: true, rawResponse: { retry: 1 }, thinkingBlocks: fresh },
+    ]))
+    const withBlocks = freshStateWith(stale)
+    await recover(withBlocks)
+    expect(withBlocks.rawResponse).toEqual({ retry: 1 })
+    expect(withBlocks.thinkingBlocks).toBe(fresh)
+
+    mockStreamMessage.mockReturnValueOnce(makeStream([
+      { content: 'Recovered reply' },
+      { done: true, rawResponse: { retry: 2 } },
+    ]))
+    const withoutBlocks = freshStateWith(stale)
+    await recover(withoutBlocks)
+    expect(withoutBlocks.rawResponse).toEqual({ retry: 2 })
+    expect(withoutBlocks.thinkingBlocks).toBeUndefined()
+  })
+
   it('falls back to the uncensored provider when the safe provider stays empty', async () => {
     const uncensoredProfile = {
       id: 'unc-1',

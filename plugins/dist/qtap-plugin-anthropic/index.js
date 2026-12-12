@@ -36695,12 +36695,44 @@ var ANTHROPIC_SUPPORTED_MIME_TYPES = [
 function isThinkingBlock(value) {
   if (!value || typeof value !== "object") return false;
   const block = value;
-  if (block.type === "thinking") return typeof block.thinking === "string" && typeof block.signature === "string";
-  if (block.type === "redacted_thinking") return typeof block.data === "string";
+  if (block.type === "thinking") {
+    return typeof block.thinking === "string" && typeof block.signature === "string" && block.signature.length > 0;
+  }
+  if (block.type === "redacted_thinking") return typeof block.data === "string" && block.data.length > 0;
   return false;
 }
-function thinkingBlocksOf(content) {
-  return content.filter(isThinkingBlock);
+function isPositionMarker(value) {
+  if (!value || typeof value !== "object") return false;
+  const marker = value;
+  if (marker.type === "text_position") return true;
+  return marker.type === "tool_use_position" && typeof marker.id === "string" && marker.id.length > 0;
+}
+function thinkingLayoutOf(content) {
+  const layout = [];
+  let thinking = 0;
+  for (const entry of content) {
+    if (!entry || typeof entry !== "object") continue;
+    const block = entry;
+    if (block.type === "thinking" || block.type === "redacted_thinking") {
+      layout.push(entry);
+      thinking++;
+    } else if (block.type === "text") {
+      layout.push({ type: "text_position" });
+    } else if (block.type === "tool_use" && typeof block.id === "string" && block.id.length > 0) {
+      layout.push({ type: "tool_use_position", id: block.id });
+    }
+  }
+  return thinking > 0 ? layout : [];
+}
+function countThinking(entries) {
+  let thinking = 0;
+  let redacted = 0;
+  for (const entry of entries) {
+    const type = entry?.type;
+    if (type === "thinking") thinking++;
+    else if (type === "redacted_thinking") redacted++;
+  }
+  return { thinking, redacted };
 }
 var AnthropicProvider = class _AnthropicProvider {
   constructor() {
@@ -36904,26 +36936,87 @@ var AnthropicProvider = class _AnthropicProvider {
     return message.role === "user" && !this.isToolResultMessage(message);
   }
   /**
-   * The thinking blocks to send back on an assistant tool-call turn: the
-   * message's `thinkingBlocks`, unchanged and in order, when every entry is a
-   * thinking block of ours. Anthropic accepts the sequence only whole, so a
-   * list holding anything else is not sent at all.
+   * The content of an assistant tool-call turn: its text, its `tool_use`
+   * blocks and, when the message carries them, the thinking blocks it was
+   * answered with, in the order the model wrote them.
+   *
+   * With thinking on, Anthropic requires the turn's thinking blocks, signed and
+   * redacted, back unchanged and in their places. `thinkingBlocks` is this
+   * plugin's own list (see `thinkingLayoutOf`): the blocks with markers for the
+   * text and each `tool_use` by id. When the markers name exactly this turn's
+   * calls, the turn is rebuilt in that order (the text, which the host keeps
+   * as one string, goes where the first text block was). When they do not
+   * (no markers, or other ids), the blocks lead the turn, with a warning.
+   * The list goes whole or not at all: an entry that is neither a block that
+   * can be sent nor a marker keeps every block back, with a warning.
    */
-  replayableThinkingBlocks(blocks) {
-    if (!Array.isArray(blocks) || blocks.length === 0) return [];
-    if (!blocks.every(isThinkingBlock)) {
-      logger.warn("Not sending back thinking blocks that are not all Anthropic thinking blocks", {
-        context: "AnthropicProvider.formatMessagesWithAttachments",
-        count: blocks.length
-      });
-      return [];
+  assistantToolCallContent(msg) {
+    const toolUses = [];
+    for (const tc of msg.toolCalls ?? []) {
+      let input = {};
+      try {
+        input = JSON.parse(tc.function.arguments);
+      } catch (e) {
+        logger.error("Failed to parse tool call arguments", {
+          context: "AnthropicProvider.formatMessagesWithAttachments",
+          toolCallId: tc.id,
+          name: tc.function.name
+        }, e instanceof Error ? e : void 0);
+      }
+      toolUses.push({ type: "tool_use", id: tc.id, name: tc.function.name, input });
     }
-    logger.debug("Sending back the thinking blocks of an assistant tool-call turn", {
+    const text = msg.content ? { type: "text", text: msg.content } : null;
+    const plain = text ? [text, ...toolUses] : toolUses;
+    const layout = msg.thinkingBlocks;
+    if (!Array.isArray(layout) || layout.length === 0) return plain;
+    const blocks = layout.filter(isThinkingBlock);
+    if (blocks.length === 0 || !layout.every((entry) => isThinkingBlock(entry) || isPositionMarker(entry))) {
+      logger.warn("Not sending back thinking blocks: the list holds a block that cannot be sent", {
+        context: "AnthropicProvider.formatMessagesWithAttachments",
+        entries: layout.length,
+        ...countThinking(layout)
+      });
+      return plain;
+    }
+    const markerIds = layout.filter(isPositionMarker).flatMap((m) => m.type === "tool_use_position" ? [m.id] : []);
+    const callIds = toolUses.map((t) => t.id);
+    const placed = markerIds.length === callIds.length && new Set(markerIds).size === markerIds.length && callIds.every((id) => markerIds.includes(id));
+    if (!placed) {
+      logger.warn("Thinking blocks carry no positions matching this turn's tool calls; sending them first", {
+        context: "AnthropicProvider.formatMessagesWithAttachments",
+        markerIds: markerIds.length,
+        callIds: callIds.length,
+        ...countThinking(blocks)
+      });
+      return [...blocks, ...plain];
+    }
+    const byId = new Map(toolUses.map((t) => [t.id, t]));
+    const hasTextMarker = layout.some((entry) => isPositionMarker(entry) && entry.type === "text_position");
+    let textPlaced = text === null;
+    const content = [];
+    for (const entry of layout) {
+      if (isThinkingBlock(entry)) {
+        content.push(entry);
+      } else if (!isPositionMarker(entry)) {
+        continue;
+      } else if (entry.type === "text_position") {
+        if (!textPlaced) content.push(text);
+        textPlaced = true;
+      } else if (entry.type === "tool_use_position") {
+        if (!textPlaced && !hasTextMarker) {
+          content.push(text);
+          textPlaced = true;
+        }
+        content.push(byId.get(entry.id));
+      }
+    }
+    if (!textPlaced) content.push(text);
+    logger.debug("Sending back the thinking blocks of an assistant tool-call turn in their places", {
       context: "AnthropicProvider.formatMessagesWithAttachments",
-      thinking: blocks.filter((b) => b.type === "thinking").length,
-      redacted: blocks.filter((b) => b.type === "redacted_thinking").length
+      ...countThinking(blocks),
+      toolCalls: callIds.length
     });
-    return blocks;
+    return content;
   }
   formatMessagesWithAttachments(messages, cacheOptions) {
     const sent = [];
@@ -36953,29 +37046,7 @@ var AnthropicProvider = class _AnthropicProvider {
         continue;
       }
       if (msg.role === "assistant" && msg.toolCalls && msg.toolCalls.length > 0) {
-        const content2 = [...this.replayableThinkingBlocks(msg.thinkingBlocks)];
-        if (msg.content) {
-          content2.push({ type: "text", text: msg.content });
-        }
-        for (const tc of msg.toolCalls) {
-          let input = {};
-          try {
-            input = JSON.parse(tc.function.arguments);
-          } catch (e) {
-            logger.error("Failed to parse tool call arguments", {
-              context: "AnthropicProvider.formatMessagesWithAttachments",
-              toolCallId: tc.id,
-              name: tc.function.name
-            }, e instanceof Error ? e : void 0);
-          }
-          content2.push({
-            type: "tool_use",
-            id: tc.id,
-            name: tc.function.name,
-            input
-          });
-        }
-        formattedMessages.push({ role: "assistant", content: content2 });
+        formattedMessages.push({ role: "assistant", content: this.assistantToolCallContent(msg) });
         continue;
       }
       const role = msg.role === "user" ? "user" : "assistant";
@@ -37165,7 +37236,7 @@ var AnthropicProvider = class _AnthropicProvider {
     const response = await client.messages.create(requestParams);
     const textContent = response.content.filter((block) => block.type === "text").map((block) => block.text).join("");
     const thinkingContent = response.content.filter((block) => block.type === "thinking").map((block) => block.thinking).join("");
-    const thinkingBlocks = thinkingBlocksOf(response.content);
+    const thinkingBlocks = thinkingLayoutOf(response.content);
     const rawUsage = response.usage;
     const cacheUsage = rawUsage.cache_creation_input_tokens !== void 0 || rawUsage.cache_read_input_tokens !== void 0 ? {
       cacheCreationInputTokens: rawUsage.cache_creation_input_tokens,
@@ -37316,12 +37387,11 @@ var AnthropicProvider = class _AnthropicProvider {
           output_tokens: totalOutputTokens
         }
       };
-      const thinkingBlocks = thinkingBlocksOf(fullMessageContent);
+      const thinkingBlocks = thinkingLayoutOf(fullMessageContent);
       if (thinkingBlocks.length > 0) {
         logger.debug("Stream carried thinking blocks", {
           context: "AnthropicProvider.streamMessage",
-          thinking: thinkingBlocks.filter((b) => b.type === "thinking").length,
-          redacted: thinkingBlocks.filter((b) => b.type === "redacted_thinking").length
+          ...countThinking(thinkingBlocks)
         });
       }
       return {
@@ -37348,7 +37418,7 @@ var AnthropicProvider = class _AnthropicProvider {
         if (block.type === "text") {
           contentBlocks[event.index] = { type: "text", text: block.text || "" };
         } else if (block.type === "thinking") {
-          contentBlocks[event.index] = { type: "thinking", thinking: "", signature: "" };
+          contentBlocks[event.index] = { type: "thinking", thinking: block.thinking ?? "", signature: block.signature ?? "" };
         } else if (block.type === "redacted_thinking") {
           contentBlocks[event.index] = { type: "redacted_thinking", data: block.data ?? "" };
           logger.debug("Received a redacted thinking block", {

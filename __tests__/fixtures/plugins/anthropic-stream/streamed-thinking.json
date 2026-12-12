@@ -100,7 +100,21 @@
           "input_tokens": 120,
           "output_tokens": 30
         },
-        "reasoningContent": "The ledger is on the desk. A stray thought."
+        "reasoningContent": "The ledger is on the desk. A stray thought.",
+        "thinkingBlocks": [
+          {
+            "type": "thinking",
+            "thinking": "The ledger is on the desk.",
+            "signature": "sig-part-1sig-part-2"
+          },
+          {
+            "type": "redacted_thinking",
+            "data": "opaque-bytes"
+          },
+          {
+            "type": "text_position"
+          }
+        ]
       }
     ]
   },
@@ -176,7 +190,25 @@
         "sent": [],
         "failed": []
       },
-      "reasoningContent": "The ledger is on the desk. The stamp is clear."
+      "reasoningContent": "The ledger is on the desk. The stamp is clear.",
+      "thinkingBlocks": [
+        {
+          "type": "thinking",
+          "thinking": "The ledger is on the desk. ",
+          "signature": "sig-n1"
+        },
+        {
+          "type": "thinking",
+          "thinking": "The stamp is clear.",
+          "signature": "sig-n2"
+        },
+        {
+          "type": "text_position"
+        },
+        {
+          "type": "text_position"
+        }
+      ]
     }
   }
 }

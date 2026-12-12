@@ -1,0 +1,287 @@
+{
+  "provider": "anthropic",
+  "case": "thinking-positions-unmatched",
+  "model": "claude-test-default",
+  "stream": {
+    "clients": [
+      {
+        "apiKey": "sk-ant-test",
+        "timeout": 300000,
+        "maxRetries": 2,
+        "quilltapUserAgent": true
+      }
+    ],
+    "calls": [
+      {
+        "create": {
+          "model": "claude-test-default",
+          "messages": [
+            {
+              "role": "user",
+              "content": "And Saltmere?"
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "thinking",
+                  "thinking": "Saltmere now.",
+                  "signature": "sig-u-a"
+                },
+                {
+                  "type": "text",
+                  "text": "Asking."
+                },
+                {
+                  "type": "tool_use",
+                  "id": "toolu_u1",
+                  "name": "get_weather",
+                  "input": {
+                    "town": "Saltmere"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_u1",
+                  "content": "Sun, 14 degrees"
+                }
+              ]
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "redacted_thinking",
+                  "data": "opaque-u-b"
+                },
+                {
+                  "type": "text",
+                  "text": "Again."
+                },
+                {
+                  "type": "tool_use",
+                  "id": "toolu_u2",
+                  "name": "get_weather",
+                  "input": {
+                    "town": "Saltmere"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_u2",
+                  "content": "Still sun"
+                }
+              ]
+            }
+          ],
+          "max_tokens": 1024,
+          "stream": true,
+          "system": "You are a patient archivist.",
+          "tools": [
+            {
+              "name": "get_weather",
+              "description": "The weather in a town",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "town": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "town"
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "chunks": [
+      {
+        "content": "Sun.",
+        "done": false
+      },
+      {
+        "content": "",
+        "done": true,
+        "usage": {
+          "promptTokens": 120,
+          "completionTokens": 30,
+          "totalTokens": 150
+        },
+        "attachmentResults": {
+          "sent": [],
+          "failed": []
+        },
+        "rawResponse": {
+          "id": "msg_s1",
+          "type": "message",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Sun."
+            }
+          ],
+          "model": "claude-test-served",
+          "stop_reason": "end_turn",
+          "usage": {
+            "input_tokens": 120,
+            "output_tokens": 30
+          }
+        },
+        "rawProviderUsage": {
+          "input_tokens": 120,
+          "output_tokens": 30
+        }
+      }
+    ]
+  },
+  "send": {
+    "clients": [
+      {
+        "apiKey": "sk-ant-test",
+        "timeout": 300000,
+        "maxRetries": 2,
+        "quilltapUserAgent": true
+      }
+    ],
+    "calls": [
+      {
+        "create": {
+          "model": "claude-test-default",
+          "messages": [
+            {
+              "role": "user",
+              "content": "And Saltmere?"
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "thinking",
+                  "thinking": "Saltmere now.",
+                  "signature": "sig-u-a"
+                },
+                {
+                  "type": "text",
+                  "text": "Asking."
+                },
+                {
+                  "type": "tool_use",
+                  "id": "toolu_u1",
+                  "name": "get_weather",
+                  "input": {
+                    "town": "Saltmere"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_u1",
+                  "content": "Sun, 14 degrees"
+                }
+              ]
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "redacted_thinking",
+                  "data": "opaque-u-b"
+                },
+                {
+                  "type": "text",
+                  "text": "Again."
+                },
+                {
+                  "type": "tool_use",
+                  "id": "toolu_u2",
+                  "name": "get_weather",
+                  "input": {
+                    "town": "Saltmere"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_u2",
+                  "content": "Still sun"
+                }
+              ]
+            }
+          ],
+          "max_tokens": 1024,
+          "system": "You are a patient archivist.",
+          "tools": [
+            {
+              "name": "get_weather",
+              "description": "The weather in a town",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "town": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "town"
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "response": {
+      "content": "Sun.",
+      "finishReason": "end_turn",
+      "usage": {
+        "promptTokens": 120,
+        "completionTokens": 30,
+        "totalTokens": 150
+      },
+      "raw": {
+        "id": "msg_n1",
+        "type": "message",
+        "role": "assistant",
+        "model": "claude-test-served",
+        "content": [
+          {
+            "type": "text",
+            "text": "Sun."
+          }
+        ],
+        "stop_reason": "end_turn",
+        "stop_sequence": null,
+        "usage": {
+          "input_tokens": 120,
+          "output_tokens": 30
+        }
+      },
+      "attachmentResults": {
+        "sent": [],
+        "failed": []
+      }
+    }
+  }
+}

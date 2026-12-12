@@ -229,3 +229,57 @@ describe('runToolLoopCore', () => {
     expect(await runToolLoopCore(baseOpts({ signal: during.signal }))).toEqual({ kind: 'aborted', phase: 'mid-stream', turns: 1 })
   })
 })
+
+describe('runToolLoopCore — thinking blocks (#548)', () => {
+  const FIRST = [
+    { type: 'thinking', thinking: 'Query the ledger.', signature: 'sig-1' },
+    { type: 'redacted_thinking', data: 'opaque-1' },
+  ]
+  const SECOND = [
+    { type: 'redacted_thinking', data: 'opaque-2' },
+    { type: 'thinking', thinking: 'Once more, by date.', signature: 'sig-2' },
+  ]
+
+  it('hands each response\'s blocks back, unchanged and in order, on its own tool-call turn of the requests that follow', async () => {
+    const sent: ThreadedMessage[][] = []
+    const responses: Array<Array<Record<string, unknown>>> = [
+      [{ done: true, rawResponse: { step: 1 }, thinkingBlocks: FIRST }],
+      [{ done: true, rawResponse: { step: 2 }, thinkingBlocks: SECOND }],
+      // A tool call whose response carried no blocks: none, not the last ones.
+      [{ done: true, rawResponse: { step: 3 } }],
+      [{ content: 'Answer.' }, { done: true, rawResponse: {} }],
+    ]
+    let call = 0
+    jest.mocked(streamMessage).mockImplementation(async function* (opts: { messages: ThreadedMessage[] }) {
+      // The slate is mutated in place after the call: keep what was sent.
+      sent.push(JSON.parse(JSON.stringify(opts.messages)))
+      for (const chunk of responses[call++]) yield chunk
+    } as never)
+    jest.mocked(detectToolCallsInResponse).mockImplementation(((raw: { step?: number } | null) =>
+      raw?.step ? [{ name: 'run_sql', arguments: { sql: `q${raw.step}` }, callId: `c${raw.step}` }] : []) as never)
+    jest.mocked(processToolCalls).mockImplementation((async (calls: Array<{ name: string; callId: string }>) => ({
+      toolMessages: calls.map((c) => ({ toolName: c.name, success: true, content: `rows ${c.callId}`, callId: c.callId })),
+      generatedImagePaths: [],
+    })) as never)
+    const beforeToolStep = jest.fn()
+
+    const result = await runToolLoopCore(baseOpts({ hooks: { beforeToolStep } }))
+
+    expect(result).toMatchObject({ kind: 'done', response: 'Answer.', turns: 4, toolsExecuted: 3 })
+    const assistantTurns = (messages: ThreadedMessage[]) => messages.filter((m) => m.role === 'assistant')
+    expect(sent[0].some((m) => 'thinkingBlocks' in m)).toBe(false)
+    expect(assistantTurns(sent[1])).toEqual([
+      expect.objectContaining({ toolCalls: [expect.objectContaining({ id: 'c1' })], thinkingBlocks: FIRST }),
+    ])
+    expect(assistantTurns(sent[2]).map((m) => m.thinkingBlocks)).toEqual([FIRST, SECOND])
+    expect(assistantTurns(sent[3]).map((m) => m.thinkingBlocks)).toEqual([FIRST, SECOND, undefined])
+    // The blocks never reach a tool result, nor the hook a caller persists through.
+    for (const request of sent) {
+      expect(request.filter((m) => m.role !== 'assistant').some((m) => 'thinkingBlocks' in m)).toBe(false)
+    }
+    expect(beforeToolStep).toHaveBeenCalledTimes(3)
+    for (const [step] of beforeToolStep.mock.calls) {
+      expect(JSON.stringify(step)).not.toMatch(/opaque|sig-/)
+    }
+  })
+})

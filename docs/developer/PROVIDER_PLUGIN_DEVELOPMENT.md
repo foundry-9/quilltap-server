@@ -579,7 +579,9 @@ thinkingTurnRule: { optionKey: 'enable_thinking', enabledValues: [true], disable
 
 Quilltap uses it to choose how to anchor a multi-character reply: some servers refuse, or lose the reasoning, when an assistant turn is prefilled on a thinking turn. The rule is declarative because the profile editor in the browser needs the same answer. When a profile does not set the option, the model's `thinksByDefault` decides.
 
-Reasoning shown in the Salon is display-only. Put it on `reasoningContent` in the stream chunks; it is not sent back to the model.
+Reasoning shown in the Salon is display-only. Put it on `reasoningContent` in the stream chunks; it is not sent back to the model on later turns.
+
+If your API needs the turn's thinking back, exactly as it sent it, on the next request of a tool loop (Anthropic does, with thinking on: its signed `thinking` blocks and `redacted_thinking` blocks must come back unmodified and in their places in the assistant turn that carries the `tool_use` blocks), put your own record of them on the response as `thinkingBlocks` (on `LLMResponse`, and on the final `StreamChunk`; SDK 1.2.0). Quilltap treats the list as opaque: it hands it back, as it came, as `LLMMessage.thinkingBlocks` on the assistant message that carries that response's `toolCalls`, on the following requests of the same tool loop, and nowhere else. It never stores, shows, exports or logs the field, and a message from an earlier turn never carries it, so do not rely on it outside one loop. The host gives you the turn's text as one string and its calls as `toolCalls`, so record where the blocks sat relative to them if order matters; qtap-plugin-anthropic keeps markers for the text and each `tool_use` id among the blocks (`thinkingLayoutOf`) and rebuilds the turn from them (`assistantToolCallContent`), sending the blocks first with a warning when the markers do not name the turn's calls. Check the entries before you send them, and send all or none. Your raw response (`rawResponse` / `raw`) is saved with the reply as before, whatever it contains. A provider with nothing like this ignores the field.
 
 ### Model management
 

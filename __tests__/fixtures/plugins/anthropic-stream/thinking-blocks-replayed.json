@@ -1,0 +1,331 @@
+{
+  "provider": "anthropic",
+  "case": "thinking-blocks-replayed",
+  "model": "claude-test-thinking-replayed",
+  "stream": {
+    "clients": [
+      {
+        "apiKey": "sk-ant-test",
+        "timeout": 300000,
+        "maxRetries": 2,
+        "quilltapUserAgent": true
+      }
+    ],
+    "calls": [
+      {
+        "retrieve": "claude-test-thinking-replayed"
+      },
+      {
+        "create": {
+          "model": "claude-test-thinking-replayed",
+          "messages": [
+            {
+              "role": "user",
+              "content": "What is the weather in Coppergate and Brassford?"
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "thinking",
+                  "thinking": "Two towns; ask for each.",
+                  "signature": "sig-loop-1"
+                },
+                {
+                  "type": "redacted_thinking",
+                  "data": "opaque-loop-bytes"
+                },
+                {
+                  "type": "text",
+                  "text": "Asking the service."
+                },
+                {
+                  "type": "tool_use",
+                  "id": "toolu_r1",
+                  "name": "get_weather",
+                  "input": {
+                    "town": "Coppergate"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_r1",
+                  "content": "Fog, 9 degrees",
+                  "cache_control": {
+                    "type": "ephemeral"
+                  }
+                }
+              ]
+            }
+          ],
+          "max_tokens": 3072,
+          "stream": true,
+          "thinking": {
+            "type": "enabled",
+            "budget_tokens": 2048
+          },
+          "system": [
+            {
+              "type": "text",
+              "text": "You are a patient archivist.",
+              "cache_control": {
+                "type": "ephemeral"
+              }
+            }
+          ],
+          "tools": [
+            {
+              "name": "get_weather",
+              "description": "The weather in a town",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "town": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "town"
+                ]
+              },
+              "cache_control": {
+                "type": "ephemeral"
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "chunks": [
+      {
+        "content": "",
+        "done": false,
+        "reasoningContent": "Now Brassford."
+      },
+      {
+        "content": "",
+        "done": true,
+        "usage": {
+          "promptTokens": 120,
+          "completionTokens": 40,
+          "totalTokens": 160
+        },
+        "attachmentResults": {
+          "sent": [],
+          "failed": []
+        },
+        "rawResponse": {
+          "id": "msg_s1",
+          "type": "message",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Now Brassford.",
+              "signature": "sig-loop-2"
+            },
+            {
+              "type": "redacted_thinking",
+              "data": "opaque-loop-bytes-2"
+            },
+            {
+              "type": "tool_use",
+              "id": "toolu_r2",
+              "name": "get_weather",
+              "input": {
+                "town": "Brassford"
+              }
+            }
+          ],
+          "model": "claude-test-served",
+          "stop_reason": "tool_use",
+          "usage": {
+            "input_tokens": 120,
+            "output_tokens": 40
+          }
+        },
+        "rawProviderUsage": {
+          "input_tokens": 120,
+          "output_tokens": 40
+        },
+        "reasoningContent": "Now Brassford.",
+        "thinkingBlocks": [
+          {
+            "type": "thinking",
+            "thinking": "Now Brassford.",
+            "signature": "sig-loop-2"
+          },
+          {
+            "type": "redacted_thinking",
+            "data": "opaque-loop-bytes-2"
+          },
+          {
+            "type": "tool_use_position",
+            "id": "toolu_r2"
+          }
+        ]
+      }
+    ]
+  },
+  "send": {
+    "clients": [
+      {
+        "apiKey": "sk-ant-test",
+        "timeout": 300000,
+        "maxRetries": 2,
+        "quilltapUserAgent": true
+      }
+    ],
+    "calls": [
+      {
+        "create": {
+          "model": "claude-test-thinking-replayed",
+          "messages": [
+            {
+              "role": "user",
+              "content": "What is the weather in Coppergate and Brassford?"
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "thinking",
+                  "thinking": "Two towns; ask for each.",
+                  "signature": "sig-loop-1"
+                },
+                {
+                  "type": "redacted_thinking",
+                  "data": "opaque-loop-bytes"
+                },
+                {
+                  "type": "text",
+                  "text": "Asking the service."
+                },
+                {
+                  "type": "tool_use",
+                  "id": "toolu_r1",
+                  "name": "get_weather",
+                  "input": {
+                    "town": "Coppergate"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_r1",
+                  "content": "Fog, 9 degrees",
+                  "cache_control": {
+                    "type": "ephemeral"
+                  }
+                }
+              ]
+            }
+          ],
+          "max_tokens": 3072,
+          "thinking": {
+            "type": "enabled",
+            "budget_tokens": 2048
+          },
+          "system": [
+            {
+              "type": "text",
+              "text": "You are a patient archivist.",
+              "cache_control": {
+                "type": "ephemeral"
+              }
+            }
+          ],
+          "tools": [
+            {
+              "name": "get_weather",
+              "description": "The weather in a town",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "town": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "town"
+                ]
+              },
+              "cache_control": {
+                "type": "ephemeral"
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "response": {
+      "content": "",
+      "finishReason": "tool_use",
+      "usage": {
+        "promptTokens": 120,
+        "completionTokens": 30,
+        "totalTokens": 150
+      },
+      "raw": {
+        "id": "msg_n1",
+        "type": "message",
+        "role": "assistant",
+        "model": "claude-test-served",
+        "content": [
+          {
+            "type": "thinking",
+            "thinking": "Now Brassford.",
+            "signature": "sig-loop-2"
+          },
+          {
+            "type": "redacted_thinking",
+            "data": "opaque-loop-bytes-2"
+          },
+          {
+            "type": "tool_use",
+            "id": "toolu_r3",
+            "name": "get_weather",
+            "input": {
+              "town": "Brassford"
+            }
+          }
+        ],
+        "stop_reason": "tool_use",
+        "stop_sequence": null,
+        "usage": {
+          "input_tokens": 120,
+          "output_tokens": 30
+        }
+      },
+      "attachmentResults": {
+        "sent": [],
+        "failed": []
+      },
+      "reasoningContent": "Now Brassford.",
+      "thinkingBlocks": [
+        {
+          "type": "thinking",
+          "thinking": "Now Brassford.",
+          "signature": "sig-loop-2"
+        },
+        {
+          "type": "redacted_thinking",
+          "data": "opaque-loop-bytes-2"
+        },
+        {
+          "type": "tool_use_position",
+          "id": "toolu_r3"
+        }
+      ]
+    }
+  }
+}
