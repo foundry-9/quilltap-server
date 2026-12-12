@@ -274,14 +274,16 @@ describe('conversation-render handler', () => {
       }), { lane: 'indexing' })
     })
 
-    it('reads each chunk before upserting it', async () => {
+    it('reads all committed chunks before buffering any upsert', async () => {
       const order: string[] = []
       mockFindChunkByInterchangeIndex.mockImplementation(async () => { order.push('read'); return null })
       mockUpsertChunk.mockImplementation(async (input: any) => { order.push('write'); return { ...input, id: 'x' } })
 
       await handleConversationRender(job as any)
 
-      expect(order).toEqual(['read', 'write', 'read', 'write'])
+      // Both reads need the committed snapshot. Reading the second chunk
+      // after the first write otherwise trips the child's table-wide warning.
+      expect(order).toEqual(['read', 'read', 'write', 'write'])
     })
   })
 })
