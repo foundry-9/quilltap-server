@@ -37252,6 +37252,53 @@ var AnthropicProvider = class _AnthropicProvider {
     let rawProviderUsage = null;
     let streamReasoning = "";
     const contentBlocks = [];
+    let doneSent = false;
+    const buildDoneChunk = () => {
+      const cacheUsage = cacheCreationInputTokens !== void 0 || cacheReadInputTokens !== void 0 ? {
+        cacheCreationInputTokens,
+        cacheReadInputTokens
+      } : void 0;
+      const fullMessageContent = contentBlocks.length > 0 ? contentBlocks.map((b) => {
+        if (b.type === "thinking") {
+          return { type: "thinking", thinking: b.thinking || "", signature: b.signature || "" };
+        }
+        if (b.type === "redacted_thinking") {
+          return { type: "redacted_thinking", data: b.data || "" };
+        }
+        if (b.type === "tool_use") {
+          return { type: "tool_use", id: b.id, name: b.name, input: b.input };
+        }
+        return { type: "text", text: b.text || "" };
+      }) : [{ type: "text", text: fullContent }];
+      const fullMessage = {
+        id: messageId,
+        type: "message",
+        role: "assistant",
+        content: fullMessageContent,
+        model,
+        stop_reason: stopReason,
+        usage: {
+          input_tokens: totalInputTokens,
+          output_tokens: totalOutputTokens
+        }
+      };
+      return {
+        content: "",
+        done: true,
+        usage: {
+          // Every input token except cache reads: input_tokens plus cache
+          // writes — see sendMessage. cacheUsage reports both for display.
+          promptTokens: totalInputTokens + (cacheCreationInputTokens ?? 0),
+          completionTokens: totalOutputTokens,
+          totalTokens: totalInputTokens + (cacheCreationInputTokens ?? 0) + totalOutputTokens
+        },
+        attachmentResults,
+        rawResponse: fullMessage,
+        rawProviderUsage,
+        cacheUsage,
+        ...streamReasoning ? { reasoningContent: streamReasoning } : {}
+      };
+    };
     for await (const event of stream2) {
       if (event.type === "content_block_start") {
         const block = event.content_block;
@@ -37259,6 +37306,12 @@ var AnthropicProvider = class _AnthropicProvider {
           contentBlocks[event.index] = { type: "text", text: block.text || "" };
         } else if (block.type === "thinking") {
           contentBlocks[event.index] = { type: "thinking", thinking: "", signature: "" };
+        } else if (block.type === "redacted_thinking") {
+          contentBlocks[event.index] = { type: "redacted_thinking", data: block.data ?? "" };
+          logger.debug("Received a redacted thinking block", {
+            context: "AnthropicProvider.streamMessage",
+            index: event.index
+          });
         } else if (block.type === "tool_use") {
           contentBlocks[event.index] = {
             type: "tool_use",
@@ -37323,7 +37376,15 @@ var AnthropicProvider = class _AnthropicProvider {
         rawProviderUsage = { ...rawUsage };
       }
       if (event.type === "message_delta") {
-        totalOutputTokens = event.usage.output_tokens;
+        const deltaUsage = event.usage ?? {};
+        if (typeof deltaUsage.output_tokens === "number") totalOutputTokens = deltaUsage.output_tokens;
+        if (typeof deltaUsage.input_tokens === "number") totalInputTokens = deltaUsage.input_tokens;
+        if (typeof deltaUsage.cache_creation_input_tokens === "number") {
+          cacheCreationInputTokens = deltaUsage.cache_creation_input_tokens;
+        }
+        if (typeof deltaUsage.cache_read_input_tokens === "number") {
+          cacheReadInputTokens = deltaUsage.cache_read_input_tokens;
+        }
         if (event.delta.stop_reason) {
           stopReason = event.delta.stop_reason;
         }
@@ -37334,49 +37395,18 @@ var AnthropicProvider = class _AnthropicProvider {
         }
       }
       if (event.type === "message_stop") {
-        const cacheUsage = cacheCreationInputTokens !== void 0 || cacheReadInputTokens !== void 0 ? {
-          cacheCreationInputTokens,
-          cacheReadInputTokens
-        } : void 0;
-        const toolUseCount = contentBlocks.filter((b) => b.type === "tool_use").length;
-        const fullMessageContent = contentBlocks.length > 0 ? contentBlocks.map((b) => {
-          if (b.type === "thinking") {
-            return { type: "thinking", thinking: b.thinking || "", signature: b.signature || "" };
-          }
-          if (b.type === "tool_use") {
-            return { type: "tool_use", id: b.id, name: b.name, input: b.input };
-          }
-          return { type: "text", text: b.text || "" };
-        }) : [{ type: "text", text: fullContent }];
-        const fullMessage = {
-          id: messageId,
-          type: "message",
-          role: "assistant",
-          content: fullMessageContent,
-          model,
-          stop_reason: stopReason,
-          usage: {
-            input_tokens: totalInputTokens,
-            output_tokens: totalOutputTokens
-          }
-        };
-        yield {
-          content: "",
-          done: true,
-          usage: {
-            // Every input token except cache reads: input_tokens plus cache
-            // writes — see sendMessage. cacheUsage reports both for display.
-            promptTokens: totalInputTokens + (cacheCreationInputTokens ?? 0),
-            completionTokens: totalOutputTokens,
-            totalTokens: totalInputTokens + (cacheCreationInputTokens ?? 0) + totalOutputTokens
-          },
-          attachmentResults,
-          rawResponse: fullMessage,
-          rawProviderUsage,
-          cacheUsage,
-          ...streamReasoning ? { reasoningContent: streamReasoning } : {}
-        };
+        doneSent = true;
+        yield buildDoneChunk();
       }
+    }
+    if (!doneSent) {
+      logger.warn("Anthropic stream ended without message_stop; finishing from the collected state", {
+        context: "AnthropicProvider.streamMessage",
+        messageId,
+        stopReason,
+        blockCount: contentBlocks.filter(Boolean).length
+      });
+      yield buildDoneChunk();
     }
   }
   async validateApiKey(apiKey) {

@@ -55,7 +55,8 @@
             {
               "index": 0,
               "message": {
-                "role": "assistant"
+                "role": "assistant",
+                "content": ""
               },
               "finish_reason": "refusal"
             }

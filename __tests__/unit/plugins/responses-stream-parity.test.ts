@@ -154,3 +154,34 @@ describe.each(RESPONSES_STREAM_PROVIDERS.map((p) => [p]))('%s', (provider) => {
     expect(await run(provider, 'nameless-tool-call')).toEqual(withoutNamelessCalls(recorded))
   })
 })
+
+/**
+ * Faults kept in the recording so the move stayed behaviour-neutral, fixed
+ * since (and the fixtures re-recorded with them). Each would fail on the
+ * recorded behaviour.
+ */
+describe('responses fixes since the recording', () => {
+  it('openai: a streamed turn\'s raw response carries the reply text from the output items (#541)', async () => {
+    const { stream } = await run('openai', 'plain-text')
+    const done = (stream.chunks as Array<Record<string, any>>).find((c) => c.done)
+    expect(done?.rawResponse.choices[0].message.content).toBe('The ledger reads the ninth.')
+  })
+
+  it.each(RESPONSES_STREAM_PROVIDERS.map((p) => [p]))('%s: sends the caller\'s tool choice (#543)', async (provider) => {
+    const { stream, send } = await run(provider, 'every-option')
+    for (const side of [stream, send]) {
+      expect((side.requests[0].body as Record<string, any>).tool_choice).toBe('required')
+    }
+  })
+
+  it('grok: sends the response format and verbosity (#543)', async () => {
+    const { stream, send } = await run('grok', 'every-option')
+    for (const side of [stream, send]) {
+      const text = (side.requests[0].body as Record<string, any>).text
+      expect(text.format).toMatchObject({ type: 'json_schema', name: 'ledger', strict: false })
+      expect(text.verbosity).toBe('low')
+    }
+    const { send: jsonObject } = await run('grok', 'every-option-non-reasoning')
+    expect((jsonObject.requests[0].body as Record<string, any>).text).toEqual({ format: { type: 'json_object' } })
+  })
+})

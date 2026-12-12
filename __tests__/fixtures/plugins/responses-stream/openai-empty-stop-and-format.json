@@ -67,7 +67,8 @@
             {
               "index": 0,
               "message": {
-                "role": "assistant"
+                "role": "assistant",
+                "content": "Plain."
               },
               "finish_reason": "stop"
             }

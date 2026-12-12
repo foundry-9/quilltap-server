@@ -97,7 +97,24 @@
               },
               "strict": false
             }
-          ]
+          ],
+          "tool_choice": "required",
+          "text": {
+            "format": {
+              "type": "json_schema",
+              "name": "ledger",
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "date": {
+                    "type": "string"
+                  }
+                }
+              },
+              "strict": false
+            },
+            "verbosity": "low"
+          }
         }
       }
     ],
@@ -272,7 +289,24 @@
               },
               "strict": false
             }
-          ]
+          ],
+          "tool_choice": "required",
+          "text": {
+            "format": {
+              "type": "json_schema",
+              "name": "ledger",
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "date": {
+                    "type": "string"
+                  }
+                }
+              },
+              "strict": false
+            },
+            "verbosity": "low"
+          }
         }
       }
     ],

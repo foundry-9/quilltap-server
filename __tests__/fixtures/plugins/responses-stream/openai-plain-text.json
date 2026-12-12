@@ -63,7 +63,8 @@
             {
               "index": 0,
               "message": {
-                "role": "assistant"
+                "role": "assistant",
+                "content": "The ledger reads the ninth."
               },
               "finish_reason": "stop"
             }

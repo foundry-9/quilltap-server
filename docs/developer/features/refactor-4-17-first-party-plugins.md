@@ -535,7 +535,7 @@ Landed as §5.10 describes, fixtures first. Phase 10's Google fixtures were reco
 Evidence, path by path (requests, chunks, responses and errors all equal to the SDK's recording):
 
 - **Streamed text:** `plain-text`, `lf-delimiters` (LF-only events, non-ASCII text cut across reads), `mixed-parts`, `multiple-system`, `request-options`, `web-search-only`, `image-model-no-tools`, `merged-user-attachments`, `empty-stream`, `response-fields` (fields the SDK dropped stay dropped, `citationSources` renamed).
-- **Streamed thought parts:** `thinking-2-5`, `thinking-2-5-strict`, `thinking-3`, `thinking-3-strict`, `thinking-only-thoughts`, `thinking-final-text-from-last-response`, `thinking-legacy-assistant-disables-tools`.
+- **Streamed thought parts:** `thinking-2-5`, `thinking-2-5-strict`, `thinking-3`, `thinking-3-strict`, `thinking-only-thoughts`, `thinking-final-text-from-last-response`, `thinking-unsigned-text-turn-keeps-tools`, `thinking-unsigned-call-turn-disables-tools` (renamed and added for #641).
 - **Function calls:** `function-call`, `tool-loop`, `tool-schemas` (every parameter schema rewritten as the SDK rewrote it), and #544 and #545 reproduced exactly (`function-call-early-chunk`, `function-call-signature-after-text`).
 - **Safety block:** `safety-finish`, `prompt-blocked`, `prompt-blocked-last-chunk`.
 - **Usage:** `cache-usage`, `cache-usage-zero`, `no-usage`.

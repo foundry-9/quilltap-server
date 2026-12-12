@@ -80,7 +80,10 @@
               "thinking": "The ledger is on the desk.",
               "signature": "sig-part-1sig-part-2"
             },
-            null,
+            {
+              "type": "redacted_thinking",
+              "data": "opaque-bytes"
+            },
             {
               "type": "text",
               "text": "The ninth, by the stamp."

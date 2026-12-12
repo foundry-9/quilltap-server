@@ -76,6 +76,7 @@
               "strict": false
             }
           ],
+          "tool_choice": "required",
           "text": {
             "format": {
               "type": "json_schema",
@@ -156,7 +157,8 @@
             {
               "index": 0,
               "message": {
-                "role": "assistant"
+                "role": "assistant",
+                "content": "{\"date\":\"the ninth\"}"
               },
               "finish_reason": "stop"
             }
@@ -255,6 +257,7 @@
               "strict": false
             }
           ],
+          "tool_choice": "required",
           "text": {
             "format": {
               "type": "json_schema",

@@ -59,7 +59,8 @@
             {
               "index": 0,
               "message": {
-                "role": "assistant"
+                "role": "assistant",
+                "content": "The ledger"
               },
               "finish_reason": "length"
             }

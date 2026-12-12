@@ -6,6 +6,19 @@
 
 > **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
 
+#### Provider plugin fixes from the 4.17 release checklist
+
+- Fixed: the Anthropic plugin dropped `redacted_thinking` blocks from a streamed reply. They are now kept, with their `data`, on the final chunk's raw response, beside the signed `thinking` blocks. Neither kind is sent back in later requests yet: the plugin contract has no field for them (#548).
+- Fixed: on a streamed Anthropic turn, input and cache token counts that `message_delta` reports late replaced nothing; only the output count was taken. All four counts from `message_delta` now replace the `message_start` ones (#549).
+- Fixed: an Anthropic stream that closed without `message_stop` sent no done chunk, so the host got no usage, tool calls or stop reason. The plugin now sends the done chunk from what it collected and logs a warning (#550).
+- Fixed: the OpenRouter stream reader skipped `data:` lines with no space after the colon and dropped a last line with no newline, which could lose the final text, usage or finish reason. Both are now read (#551).
+- Fixed: non-streamed OpenRouter replies ignored `message.refusal` and `message.reasoning_details`. A refusal now gives finish reason `refusal` (unless the reply also calls tools), and reasoning is read from `reasoning` or `reasoning_details` as the stream reads it (#552).
+- Fixed: OpenRouter always sent `tool_choice: 'auto'`; it now sends the caller's tool choice, with `auto` as the default (#553).
+- Fixed: a streamed OpenAI turn's raw response had no reply text, because the final streamed response has no `output_text`. The text is now read from the output items when `output_text` is missing or empty, on both paths (#541).
+- Fixed: the OpenAI and Grok plugins ignored the caller's tool choice, and Grok also ignored the response format and the verbosity setting. Both now send `tool_choice` when tools go out, and Grok sends `text.format` and `text.verbosity` the way OpenAI does (#543).
+- Fixed: Gemini thinking models lost all their tools whenever any earlier assistant message had no thought signature, such as a character's stored first message, a reply from another provider, or an earlier Console turn. Tools are now withheld only when an earlier assistant turn with tool calls has no signature (#641).
+- Tests: the stream-parity fixtures for these cases are re-recorded (`anthropic-stream`, `openrouter-stream`, `responses-stream`), the Google case `thinking-legacy-assistant-disables-tools` is now `thinking-unsigned-text-turn-keeps-tools`, and a new case, `thinking-unsigned-call-turn-disables-tools`, covers the rule that remains. Each parity test gains a block that checks each fix directly.
+
 #### Docs: the 4.17 runbook records the pre-release steps
 
 - `refactor-4-17-runbook.md`'s log notes the release-notes catch-up and the dependency update, and that 4.17.0 waits only on the owner's release checklist.

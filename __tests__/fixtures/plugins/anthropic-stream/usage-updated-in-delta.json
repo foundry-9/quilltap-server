@@ -36,9 +36,9 @@
         "content": "",
         "done": true,
         "usage": {
-          "promptTokens": 10,
+          "promptTokens": 350,
           "completionTokens": 64,
-          "totalTokens": 74
+          "totalTokens": 414
         },
         "attachmentResults": {
           "sent": [],
@@ -57,7 +57,7 @@
           "model": "claude-test-served",
           "stop_reason": "max_tokens",
           "usage": {
-            "input_tokens": 10,
+            "input_tokens": 150,
             "output_tokens": 64
           }
         },
@@ -68,8 +68,8 @@
           "cache_read_input_tokens": 900
         },
         "cacheUsage": {
-          "cacheCreationInputTokens": 0,
-          "cacheReadInputTokens": 0
+          "cacheCreationInputTokens": 200,
+          "cacheReadInputTokens": 900
         }
       }
     ]

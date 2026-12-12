@@ -59,7 +59,8 @@
             {
               "index": 0,
               "message": {
-                "role": "assistant"
+                "role": "assistant",
+                "content": "From the items."
               },
               "finish_reason": "stop"
             }
@@ -116,6 +117,7 @@
       "quilltapUserAgent": true
     },
     "response": {
+      "content": "From the items.",
       "finishReason": "stop",
       "usage": {
         "promptTokens": 120,
@@ -131,7 +133,8 @@
           {
             "index": 0,
             "message": {
-              "role": "assistant"
+              "role": "assistant",
+              "content": "From the items."
             },
             "finish_reason": "stop"
           }

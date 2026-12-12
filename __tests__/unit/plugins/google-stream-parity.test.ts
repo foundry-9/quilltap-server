@@ -125,3 +125,22 @@ describe('google on fetch', () => {
     expect({ keyCheck, modelList }).toEqual({ keyCheck: recorded.keyCheck, modelList: recorded.modelList })
   })
 })
+
+describe('thinking models and unsigned assistant turns (#641)', () => {
+  const sentTools = async (name: string): Promise<unknown[]> => {
+    const { stream, send } = await runGoogleStreamCase(new GoogleProvider(), GOOGLE_STREAM_CASES[name])
+    return [stream, send].map((side) => (side.requests[0].body as Record<string, any>).tools)
+  }
+
+  it('keeps the tools when an earlier plain-text assistant turn has no signature', async () => {
+    for (const tools of await sentTools('thinking-unsigned-text-turn-keeps-tools')) {
+      expect(tools).toBeDefined()
+    }
+  })
+
+  it('withholds the tools when a replayed function-call turn has no signature', async () => {
+    for (const tools of await sentTools('thinking-unsigned-call-turn-disables-tools')) {
+      expect(tools).toBeUndefined()
+    }
+  })
+})

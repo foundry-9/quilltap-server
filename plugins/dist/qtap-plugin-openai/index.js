@@ -360,7 +360,7 @@ var OpenAIProvider = class {
         index: 0,
         message: {
           role: "assistant",
-          content: response.output_text,
+          content: this.extractOutputText(response),
           tool_calls: toolCalls.length > 0 ? toolCalls : void 0
         },
         // The real reason, not a guess: `content_filter` on an incomplete
@@ -375,6 +375,35 @@ var OpenAIProvider = class {
         total_tokens: response.usage?.total_tokens ?? 0
       }
     };
+  }
+  /**
+   * The reply text of a Responses API response. The SDK adds `output_text`
+   * only to non-streamed responses; the final response of a stream has none,
+   * so the text is read from the message items' `output_text` parts when the
+   * convenience field is absent or empty (as Grok's provider does).
+   */
+  extractOutputText(response) {
+    if (typeof response.output_text === "string" && response.output_text) {
+      return response.output_text;
+    }
+    let text = "";
+    for (const item of response.output) {
+      if (item.type === "message") {
+        for (const part of item.content) {
+          if (part.type === "output_text") text += part.text;
+        }
+      }
+    }
+    return text;
+  }
+  /**
+   * The Responses API `tool_choice` for the caller's `toolChoice`: the string
+   * modes pass through; a named function moves its name up a level
+   * (`{ type: 'function', name }`, not Chat Completions' nested `function`).
+   */
+  toResponsesToolChoice(toolChoice) {
+    if (typeof toolChoice === "string") return toolChoice;
+    return { type: "function", name: toolChoice.function.name };
   }
   /**
    * Whether the model refused: a `refusal` output item, or a `refusal` content
@@ -470,6 +499,13 @@ var OpenAIProvider = class {
     }
     if (tools.length > 0) {
       requestParams.tools = tools;
+      if (params.toolChoice) {
+        requestParams.tool_choice = this.toResponsesToolChoice(params.toolChoice);
+        logger.debug("Tool choice set by the caller", {
+          context: "OpenAIProvider.buildBaseRequestParams",
+          toolChoice: requestParams.tool_choice
+        });
+      }
     }
     const textConfig = this.buildTextConfig(params.responseFormat) ?? {};
     const verbosity = params.profileParameters?.verbosity;
@@ -538,7 +574,7 @@ var OpenAIProvider = class {
       }
     }
     return {
-      content: response.output_text,
+      content: this.extractOutputText(response),
       finishReason: this.getFinishReason(response),
       usage,
       raw: this.buildRawResponse(response),

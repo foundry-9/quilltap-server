@@ -63,7 +63,8 @@
             {
               "index": 0,
               "message": {
-                "role": "assistant"
+                "role": "assistant",
+                "content": "The ninth."
               },
               "finish_reason": "stop"
             }

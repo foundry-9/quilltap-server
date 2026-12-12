@@ -123,7 +123,8 @@
             {
               "index": 0,
               "message": {
-                "role": "assistant"
+                "role": "assistant",
+                "content": "A map of Tinmouth."
               },
               "finish_reason": "stop"
             }

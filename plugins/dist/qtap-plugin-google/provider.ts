@@ -394,17 +394,30 @@ export class GoogleProvider implements TextProvider {
       });
     }
 
-    // For thinking models with tools, check for legacy messages without thought signatures
-    // Gemini 3 requires thought signatures on ALL model responses when tools are enabled
+    // A thinking model with tools rejects a replayed function call that has
+    // lost its thought signature: the signature must go back on the call part
+    // it arrived with. A plain-text model turn needs none, so a character's
+    // stored first message, a reply from another provider or an earlier
+    // Console turn leaves the tools in place (#641). Only an assistant turn
+    // replayed with function-call parts and no signature withholds them.
     if (!shouldDisableTools && isThinking && hasTools) {
       const assistantMessages = nonSystemMessages.filter(m => m.role === 'assistant');
-      const assistantWithoutSig = assistantMessages.filter(m => !m.thoughtSignature);
+      const unsignedCallTurns = assistantMessages.filter(
+        m => Array.isArray(m.toolCalls) && m.toolCalls.length > 0 && !m.thoughtSignature
+      );
 
-      if (assistantWithoutSig.length > 0) {
+      if (unsignedCallTurns.length > 0) {
         shouldDisableTools = true;
-        logger.warn('Disabling tools for thinking model due to legacy messages without thought signatures', {
+        logger.warn('Disabling tools for thinking model: replayed function calls have no thought signature', {
           context: 'GoogleProvider.formatMessagesForGoogle',
-          legacyMessageCount: assistantWithoutSig.length,
+          unsignedCallTurns: unsignedCallTurns.length,
+          totalAssistantMessages: assistantMessages.length,
+          modelName,
+        });
+      } else {
+        logger.debug('Thinking model keeps its tools: no unsigned function-call turns in history', {
+          context: 'GoogleProvider.formatMessagesForGoogle',
+          unsignedTextTurns: assistantMessages.filter(m => !m.thoughtSignature).length,
           totalAssistantMessages: assistantMessages.length,
           modelName,
         });

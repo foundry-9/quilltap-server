@@ -102,7 +102,8 @@
               },
               "strict": false
             }
-          ]
+          ],
+          "tool_choice": "auto"
         }
       }
     ],
@@ -283,7 +284,8 @@
               },
               "strict": false
             }
-          ]
+          ],
+          "tool_choice": "auto"
         }
       }
     ],

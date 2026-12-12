@@ -39,14 +39,6 @@ const logger = createPluginLogger('qtap-plugin-openrouter');
 const CHAT_COMPLETIONS_URL = `${OPENROUTER_API_BASE}/chat/completions`;
 
 /**
- * The reasoning text carried by one streamed Chat Completions delta.
- * `delta.reasoning` (a plain string) is what OpenRouter emits in practice;
- * the documented form is `delta.reasoning_details`, typed entries of which
- * `reasoning.text` and `reasoning.summary` carry readable text and
- * `reasoning.encrypted` is skipped. `reasoning` wins when both are present,
- * so the same text is never counted twice.
- */
-/**
  * The routing-relevant fields of a Chat Completions body, for debug logs:
  * never the messages or the key, only what decides where and how the request
  * is served (provider preferences incl. ZDR, fallbacks, plugins, format).
@@ -70,6 +62,24 @@ function describeChatCompletionsBody(body: Record<string, any>): Record<string, 
   };
 }
 
+/**
+ * The payload of one server-sent-events `data:` line, or null for any other
+ * line (comments, `event:`, `id:`, blank lines). The space after the colon is
+ * optional, as the SSE format allows.
+ */
+function sseDataPayload(line: string): string | null {
+  if (!line.startsWith('data:')) return null;
+  return line.slice(5).trim();
+}
+
+/**
+ * The reasoning text carried by one streamed Chat Completions delta.
+ * `delta.reasoning` (a plain string) is what OpenRouter emits in practice;
+ * the documented form is `delta.reasoning_details`, typed entries of which
+ * `reasoning.text` and `reasoning.summary` carry readable text and
+ * `reasoning.encrypted` is skipped. `reasoning` wins when both are present,
+ * so the same text is never counted twice.
+ */
 export function reasoningDeltaText(delta: any): string {
   if (!delta) return '';
   if (typeof delta.reasoning === 'string' && delta.reasoning) return delta.reasoning;
@@ -352,7 +362,9 @@ export class OpenRouterProvider implements TextProvider {
           parameters: tool.function?.parameters || tool.parameters,
         },
       }));
-      body.tool_choice = 'auto';
+      // The caller's choice (`auto`, `none`, `required` or a named function),
+      // already in Chat Completions shape; the model's own choice otherwise.
+      body.tool_choice = params.toolChoice ?? 'auto';
     }
 
     // Web search on Chat Completions is the `web` plugin.
@@ -480,13 +492,23 @@ export class OpenRouterProvider implements TextProvider {
     }
     const content = choice?.message?.content;
     const contentStr = typeof content === 'string' ? content : '';
-    const finishReason = choice?.finish_reason || 'stop';
-    const reasoningContent = choice?.message?.reasoning;
+    // The stream's rules: tool calls win, then an OpenAI-schema refusal
+    // (`message.refusal`), then the provider's own finish reason.
+    const refusal = typeof choice?.message?.refusal === 'string' ? choice.message.refusal : '';
+    const hasToolCalls = Array.isArray(choice?.message?.tool_calls) && choice.message.tool_calls.length > 0;
+    const finishReason = !hasToolCalls && refusal
+      ? 'refusal'
+      : (choice?.finish_reason || 'stop');
+    // `message.reasoning` (a string) or the documented `reasoning_details`
+    // entries, read as the stream reads each delta.
+    const reasoningContent = reasoningDeltaText(choice?.message);
 
     const { usage, cacheUsage } = readOpenRouterUsage(data.usage);
     logger.debug('OpenRouter Chat Completions send finished', {
       context: 'OpenRouterProvider.sendViaChatCompletions',
       finishReason,
+      refused: !!refusal,
+      reasoningChars: reasoningContent.length,
       usage,
       cacheUsage,
       cost: data.usage?.cost,
@@ -499,7 +521,7 @@ export class OpenRouterProvider implements TextProvider {
       raw: data,
       attachmentResults,
       ...(cacheUsage ? { cacheUsage } : {}),
-      ...(reasoningContent && typeof reasoningContent === 'string' ? { reasoningContent } : {}),
+      ...(reasoningContent ? { reasoningContent } : {}),
     };
   }
 
@@ -580,16 +602,22 @@ export class OpenRouterProvider implements TextProvider {
 
       while (true) {
         const { done, value } = await reader.read();
-        if (done) break;
 
-        buffer += decoder.decode(value, { stream: true });
+        // Each `data:` line is read on its own (OpenRouter writes one event
+        // per line). When the body ends, the last line is read even without
+        // its newline, so a final usage or finish event is not lost.
+        buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
         const lines = buffer.split('\n');
-        buffer = lines.pop() || '';
+        buffer = done ? '' : (lines.pop() || '');
+        if (done && lines.length > 0 && lines[lines.length - 1].trim() !== '') {
+          logger.debug('OpenRouter stream ended on a line with no newline; reading it', {
+            context: 'OpenRouterProvider.streamViaChatCompletions',
+          });
+        }
 
         for (const line of lines) {
-          if (!line.startsWith('data: ')) continue;
-          const data = line.slice(6).trim();
-          if (data === '[DONE]') continue;
+          const data = sseDataPayload(line);
+          if (data === null || data === '[DONE]') continue;
 
           let chunk: any;
           try {
@@ -652,6 +680,8 @@ export class OpenRouterProvider implements TextProvider {
             rawProviderUsage = chunk.usage as Record<string, unknown>;
           }
         }
+
+        if (done) break;
       }
 
       const finalToolCalls = withoutNamelessToolCalls(toolCalls.filter(Boolean), 'streamViaChatCompletions');

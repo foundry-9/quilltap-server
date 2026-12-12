@@ -68,6 +68,7 @@
               "strict": false
             }
           ],
+          "tool_choice": "required",
           "text": {
             "format": {
               "type": "json_object"
@@ -136,7 +137,8 @@
             {
               "index": 0,
               "message": {
-                "role": "assistant"
+                "role": "assistant",
+                "content": "{}"
               },
               "finish_reason": "stop"
             }
@@ -227,6 +229,7 @@
               "strict": false
             }
           ],
+          "tool_choice": "required",
           "text": {
             "format": {
               "type": "json_object"

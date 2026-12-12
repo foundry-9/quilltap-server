@@ -165,6 +165,10 @@ function describeChatCompletionsBody(body) {
     reasoning: body.reasoning
   };
 }
+function sseDataPayload(line) {
+  if (!line.startsWith("data:")) return null;
+  return line.slice(5).trim();
+}
 function reasoningDeltaText(delta) {
   if (!delta) return "";
   if (typeof delta.reasoning === "string" && delta.reasoning) return delta.reasoning;
@@ -342,7 +346,7 @@ var OpenRouterProvider = class {
           parameters: tool.function?.parameters || tool.parameters
         }
       }));
-      body.tool_choice = "auto";
+      body.tool_choice = params.toolChoice ?? "auto";
     }
     if (params.webSearchEnabled) {
       body.plugins = [{ id: "web", max_results: 5 }];
@@ -441,12 +445,16 @@ var OpenRouterProvider = class {
     }
     const content = choice?.message?.content;
     const contentStr = typeof content === "string" ? content : "";
-    const finishReason = choice?.finish_reason || "stop";
-    const reasoningContent = choice?.message?.reasoning;
+    const refusal = typeof choice?.message?.refusal === "string" ? choice.message.refusal : "";
+    const hasToolCalls = Array.isArray(choice?.message?.tool_calls) && choice.message.tool_calls.length > 0;
+    const finishReason = !hasToolCalls && refusal ? "refusal" : choice?.finish_reason || "stop";
+    const reasoningContent = reasoningDeltaText(choice?.message);
     const { usage, cacheUsage } = readOpenRouterUsage(data.usage);
     logger2.debug("OpenRouter Chat Completions send finished", {
       context: "OpenRouterProvider.sendViaChatCompletions",
       finishReason,
+      refused: !!refusal,
+      reasoningChars: reasoningContent.length,
       usage,
       cacheUsage,
       cost: data.usage?.cost
@@ -458,7 +466,7 @@ var OpenRouterProvider = class {
       raw: data,
       attachmentResults,
       ...cacheUsage ? { cacheUsage } : {},
-      ...reasoningContent && typeof reasoningContent === "string" ? { reasoningContent } : {}
+      ...reasoningContent ? { reasoningContent } : {}
     };
   }
   /**
@@ -517,14 +525,17 @@ var OpenRouterProvider = class {
       let streamFinishReason = null;
       while (true) {
         const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
+        buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
         const lines = buffer.split("\n");
-        buffer = lines.pop() || "";
+        buffer = done ? "" : lines.pop() || "";
+        if (done && lines.length > 0 && lines[lines.length - 1].trim() !== "") {
+          logger2.debug("OpenRouter stream ended on a line with no newline; reading it", {
+            context: "OpenRouterProvider.streamViaChatCompletions"
+          });
+        }
         for (const line of lines) {
-          if (!line.startsWith("data: ")) continue;
-          const data = line.slice(6).trim();
-          if (data === "[DONE]") continue;
+          const data = sseDataPayload(line);
+          if (data === null || data === "[DONE]") continue;
           let chunk;
           try {
             chunk = JSON.parse(data);
@@ -574,6 +585,7 @@ var OpenRouterProvider = class {
             rawProviderUsage = chunk.usage;
           }
         }
+        if (done) break;
       }
       const finalToolCalls = withoutNamelessToolCalls(toolCalls.filter(Boolean), "streamViaChatCompletions");
       const finalFinishReason = finalToolCalls.length > 0 ? "tool_calls" : refusalText ? "refusal" : streamFinishReason ?? "stop";

@@ -483,9 +483,10 @@ export const GOOGLE_STREAM_CASES: Readonly<Record<string, GoogleStreamCase>> = {
     ),
   },
 
-  // A thinking model with tools, and an earlier assistant turn with no
-  // signature: tools are dropped for the turn.
-  'thinking-legacy-assistant-disables-tools': {
+  // A thinking model with tools, and an earlier plain-text assistant turn
+  // with no signature (a stored first message, another provider's reply):
+  // the tools stay (#641).
+  'thinking-unsigned-text-turn-keeps-tools': {
     model: 'gemini-2.5-pro',
     params: {
       messages: [
@@ -500,6 +501,29 @@ export const GOOGLE_STREAM_CASES: Readonly<Record<string, GoogleStreamCase>> = {
     },
     chunks: [chunk([{ text: 'Near six.' }], { finishReason: 'STOP', usageMetadata: usage(70, 3) })],
     response: answer([{ text: 'Near six.' }], 'STOP', usage(70, 3)),
+  },
+
+  // A thinking model with tools, and an earlier assistant turn replayed with
+  // function calls but no signature: Gemini rejects that, so the tools are
+  // dropped for the turn (#641).
+  'thinking-unsigned-call-turn-disables-tools': {
+    model: 'gemini-3-pro-preview',
+    params: {
+      messages: [
+        { role: 'system', content: 'You are a patient lighthouse keeper.' },
+        { role: 'user', content: 'When is high water at Gullhaven?' },
+        {
+          role: 'assistant',
+          content: '',
+          toolCalls: [{ id: 'call_u1', type: 'function', function: { name: 'get_tide', arguments: '{"harbour":"Gullhaven"}' } }],
+        },
+        { role: 'tool', content: '{"high":"05:58"}', toolCallId: 'call_u1', name: 'get_tide' },
+        { role: 'user', content: 'And at Saltmere?' },
+      ],
+      tools: [tideTool],
+    },
+    chunks: [chunk([{ text: 'Near seven.' }], { finishReason: 'STOP', usageMetadata: usage(70, 3) })],
+    response: answer([{ text: 'Near seven.' }], 'STOP', usage(70, 3)),
   },
 
   // A tool loop in progress on Gemini 3: the earlier call turn and its results.

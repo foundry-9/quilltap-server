@@ -43,6 +43,10 @@
         "done": false
       },
       {
+        "content": "two (no space), ",
+        "done": false
+      },
+      {
         "content": "three, ",
         "done": false
       },
@@ -53,6 +57,11 @@
       {
         "content": "",
         "done": true,
+        "usage": {
+          "promptTokens": 120,
+          "completionTokens": 30,
+          "totalTokens": 150
+        },
         "attachmentResults": {
           "sent": [],
           "failed": []
@@ -64,9 +73,18 @@
               "finishReason": "stop",
               "delta": {}
             }
-          ]
+          ],
+          "usage": {
+            "promptTokens": 120,
+            "completionTokens": 30,
+            "totalTokens": 150
+          }
         },
-        "rawProviderUsage": null
+        "rawProviderUsage": {
+          "prompt_tokens": 120,
+          "completion_tokens": 30,
+          "total_tokens": 150
+        }
       }
     ]
   },

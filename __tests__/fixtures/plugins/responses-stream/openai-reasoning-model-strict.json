@@ -61,7 +61,8 @@
             {
               "index": 0,
               "message": {
-                "role": "assistant"
+                "role": "assistant",
+                "content": "Ninth."
               },
               "finish_reason": "stop"
             }

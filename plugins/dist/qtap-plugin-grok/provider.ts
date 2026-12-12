@@ -209,6 +209,66 @@ export class GrokProvider implements TextProvider {
   }
 
   /**
+   * The Responses API `text` config for a structured-output request:
+   * `json_object`, or `json_schema` with its name, schema and strictness.
+   * Nothing for plain text.
+   */
+  private buildTextConfig(responseFormat?: LLMParams['responseFormat']): OpenAI.Responses.ResponseTextConfig | undefined {
+    if (!responseFormat) return undefined;
+    if (responseFormat.type === 'json_object') {
+      return { format: { type: 'json_object' } };
+    }
+    if (responseFormat.type === 'json_schema' && responseFormat.jsonSchema) {
+      return {
+        format: {
+          type: 'json_schema',
+          name: responseFormat.jsonSchema.name || 'response',
+          schema: responseFormat.jsonSchema.schema as Record<string, unknown>,
+          strict: responseFormat.jsonSchema.strict ?? true,
+        },
+      };
+    }
+    return undefined;
+  }
+
+  /**
+   * The caller's options both request builders share: `tool_choice` (when
+   * tools are sent), the response format (`text.format`) and the profile's
+   * verbosity (`text.verbosity`).
+   */
+  private applyCallerOptions(
+    requestParams: OpenAI.Responses.ResponseCreateParams,
+    params: LLMParams,
+    context: string
+  ): void {
+    if (params.toolChoice && requestParams.tools && requestParams.tools.length > 0) {
+      // The string modes pass through; a named function moves its name up a
+      // level (`{ type: 'function', name }`).
+      requestParams.tool_choice = typeof params.toolChoice === 'string'
+        ? params.toolChoice
+        : { type: 'function', name: params.toolChoice.function.name };
+    }
+
+    const textConfig: OpenAI.Responses.ResponseTextConfig = this.buildTextConfig(params.responseFormat) ?? {};
+    const verbosity = params.profileParameters?.verbosity;
+    if (typeof verbosity === 'string' && ['low', 'medium', 'high'].includes(verbosity)) {
+      textConfig.verbosity = verbosity as 'low' | 'medium' | 'high';
+    }
+    if (Object.keys(textConfig).length > 0) {
+      requestParams.text = textConfig;
+    }
+
+    if (requestParams.tool_choice !== undefined || requestParams.text !== undefined) {
+      logger.debug('Applied the caller\'s tool choice and text options', {
+        context,
+        toolChoice: requestParams.tool_choice,
+        textFormat: requestParams.text?.format?.type,
+        verbosity: requestParams.text?.verbosity,
+      });
+    }
+  }
+
+  /**
    * Extract text content from Responses API response.
    * Used as fallback when output_text may not be populated by xAI.
    */
@@ -440,6 +500,8 @@ export class GrokProvider implements TextProvider {
       requestParams.tools = tools;
     }
 
+    this.applyCallerOptions(requestParams, params, 'GrokProvider.sendMessage');
+
     const response = await client.responses.create(requestParams);
 
     if (response.error) {
@@ -514,6 +576,8 @@ export class GrokProvider implements TextProvider {
     if (tools.length > 0) {
       requestParams.tools = tools;
     }
+
+    this.applyCallerOptions(requestParams, params, 'GrokProvider.streamMessage');
 
     const stream = await client.responses.create(requestParams);
 

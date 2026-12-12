@@ -160,6 +160,7 @@
               "index": 0,
               "message": {
                 "role": "assistant",
+                "content": "Asking the service.",
                 "tool_calls": [
                   {
                     "id": "call_b1",

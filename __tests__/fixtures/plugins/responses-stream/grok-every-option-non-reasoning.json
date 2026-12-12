@@ -84,7 +84,13 @@
               },
               "strict": false
             }
-          ]
+          ],
+          "tool_choice": "required",
+          "text": {
+            "format": {
+              "type": "json_object"
+            }
+          }
         }
       }
     ],
@@ -246,7 +252,13 @@
               },
               "strict": false
             }
-          ]
+          ],
+          "tool_choice": "required",
+          "text": {
+            "format": {
+              "type": "json_object"
+            }
+          }
         }
       }
     ],

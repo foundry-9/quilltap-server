@@ -96,3 +96,36 @@ describe('openrouter', () => {
     expect(await run('nameless-tool-call')).toEqual(withoutNamelessCalls(recorded))
   })
 })
+
+/**
+ * Faults kept in the recording so the move stayed behaviour-neutral, fixed
+ * since (and the fixtures re-recorded with them). Each would fail on the
+ * recorded behaviour.
+ */
+describe('openrouter fixes since the recording', () => {
+  it('reads data: lines with no space and a last line with no newline (#551)', async () => {
+    const { stream } = await run('sse-framing')
+    const chunks = stream.chunks as Array<Record<string, any>>
+    expect(chunks.filter((c) => !c.done).map((c) => c.content).join('')).toBe('One, two (no space), three, four.')
+    const done = chunks.find((c) => c.done)
+    expect(done?.usage).toEqual({ promptTokens: 120, completionTokens: 30, totalTokens: 150 })
+  })
+
+  it('reports a refusal on a non-streamed reply as finishReason refusal (#552)', async () => {
+    const { send } = await run('refusal')
+    expect((send.response as Record<string, any>).finishReason).toBe('refusal')
+  })
+
+  it('reads reasoning_details on a non-streamed reply (#552)', async () => {
+    const { send } = await run('reasoning-details')
+    expect((send.response as Record<string, any>).reasoningContent).toBe('The seal.')
+  })
+
+  it('sends the caller\'s tool choice, not always auto (#553)', async () => {
+    const { stream, send } = await run('request-options')
+    expect(OPENROUTER_STREAM_CASES['request-options'].params.toolChoice).toBe('required')
+    for (const side of [stream, send]) {
+      expect((side.requests[0].body as Record<string, any>).tool_choice).toBe('required')
+    }
+  })
+})

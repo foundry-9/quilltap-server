@@ -60,7 +60,8 @@
             {
               "index": 0,
               "message": {
-                "role": "assistant"
+                "role": "assistant",
+                "content": "Cached."
               },
               "finish_reason": "stop"
             }

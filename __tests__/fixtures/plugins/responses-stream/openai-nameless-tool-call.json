@@ -131,6 +131,7 @@
               "index": 0,
               "message": {
                 "role": "assistant",
+                "content": "",
                 "tool_calls": [
                   {
                     "id": "call_d1",

@@ -103,3 +103,37 @@ describe('anthropic', () => {
     expect(await runAnthropicStreamCase(provider, testCase, answer)).toEqual({ stream: recorded.stream, send: recorded.send })
   })
 })
+
+/**
+ * Faults kept in the recording so the move stayed behaviour-neutral, fixed
+ * since (and the fixtures re-recorded with them). Each would fail on the
+ * recorded behaviour.
+ */
+describe('anthropic stream fixes since the recording', () => {
+  async function streamed(name: string): Promise<Array<Record<string, any>>> {
+    const provider = new AnthropicProvider() as unknown as TextProvider
+    const result = await runAnthropicStreamCase(provider, ANTHROPIC_STREAM_CASES[name], answer)
+    return result.stream.chunks as Array<Record<string, any>>
+  }
+
+  it('keeps a streamed redacted_thinking block, with its data, on the final raw response (#548)', async () => {
+    const done = (await streamed('streamed-thinking')).find((c) => c.done)
+    expect(done?.rawResponse.content).toContainEqual({ type: 'redacted_thinking', data: 'opaque-bytes' })
+  })
+
+  it('takes the input and cache counts message_delta carries, not only the output count (#549)', async () => {
+    const done = (await streamed('usage-updated-in-delta')).find((c) => c.done)
+    expect(done?.usage).toEqual({ promptTokens: 350, completionTokens: 64, totalTokens: 414 })
+    expect(done?.cacheUsage).toEqual({ cacheCreationInputTokens: 200, cacheReadInputTokens: 900 })
+    expect(done?.rawResponse.usage).toEqual({ input_tokens: 150, output_tokens: 64 })
+  })
+
+  it('ends a stream that closes without message_stop with a done chunk from what was collected (#550)', async () => {
+    const chunks = await streamed('stream-without-stop')
+    const last = chunks[chunks.length - 1]
+    expect(last.done).toBe(true)
+    expect(last.rawResponse.content).toEqual([{ type: 'text', text: 'Never finished.' }])
+    expect(last.rawResponse.stop_reason).toBe('end_turn')
+    expect(chunks.filter((c) => c.done)).toHaveLength(1)
+  })
+})

@@ -82,7 +82,8 @@
             {
               "index": 0,
               "message": {
-                "role": "assistant"
+                "role": "assistant",
+                "content": "Second time lucky."
               },
               "finish_reason": "stop"
             }

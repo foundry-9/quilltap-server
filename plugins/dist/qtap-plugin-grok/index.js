@@ -174,6 +174,54 @@ ${textContent}`
     });
   }
   /**
+   * The Responses API `text` config for a structured-output request:
+   * `json_object`, or `json_schema` with its name, schema and strictness.
+   * Nothing for plain text.
+   */
+  buildTextConfig(responseFormat) {
+    if (!responseFormat) return void 0;
+    if (responseFormat.type === "json_object") {
+      return { format: { type: "json_object" } };
+    }
+    if (responseFormat.type === "json_schema" && responseFormat.jsonSchema) {
+      return {
+        format: {
+          type: "json_schema",
+          name: responseFormat.jsonSchema.name || "response",
+          schema: responseFormat.jsonSchema.schema,
+          strict: responseFormat.jsonSchema.strict ?? true
+        }
+      };
+    }
+    return void 0;
+  }
+  /**
+   * The caller's options both request builders share: `tool_choice` (when
+   * tools are sent), the response format (`text.format`) and the profile's
+   * verbosity (`text.verbosity`).
+   */
+  applyCallerOptions(requestParams, params, context) {
+    if (params.toolChoice && requestParams.tools && requestParams.tools.length > 0) {
+      requestParams.tool_choice = typeof params.toolChoice === "string" ? params.toolChoice : { type: "function", name: params.toolChoice.function.name };
+    }
+    const textConfig = this.buildTextConfig(params.responseFormat) ?? {};
+    const verbosity = params.profileParameters?.verbosity;
+    if (typeof verbosity === "string" && ["low", "medium", "high"].includes(verbosity)) {
+      textConfig.verbosity = verbosity;
+    }
+    if (Object.keys(textConfig).length > 0) {
+      requestParams.text = textConfig;
+    }
+    if (requestParams.tool_choice !== void 0 || requestParams.text !== void 0) {
+      logger.debug("Applied the caller's tool choice and text options", {
+        context,
+        toolChoice: requestParams.tool_choice,
+        textFormat: requestParams.text?.format?.type,
+        verbosity: requestParams.text?.verbosity
+      });
+    }
+  }
+  /**
    * Extract text content from Responses API response.
    * Used as fallback when output_text may not be populated by xAI.
    */
@@ -358,6 +406,7 @@ ${textContent}`
     if (tools.length > 0) {
       requestParams.tools = tools;
     }
+    this.applyCallerOptions(requestParams, params, "GrokProvider.sendMessage");
     const response = await client.responses.create(requestParams);
     if (response.error) {
       throw this.failedResponseError(response, "GrokProvider.sendMessage");
@@ -414,6 +463,7 @@ ${textContent}`
     if (tools.length > 0) {
       requestParams.tools = tools;
     }
+    this.applyCallerOptions(requestParams, params, "GrokProvider.streamMessage");
     const stream = await client.responses.create(requestParams);
     let finalResponse = null;
     let streamReasoning = "";

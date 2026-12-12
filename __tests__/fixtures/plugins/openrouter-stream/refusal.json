@@ -111,7 +111,7 @@
     ],
     "response": {
       "content": "",
-      "finishReason": "stop",
+      "finishReason": "refusal",
       "usage": {
         "promptTokens": 120,
         "completionTokens": 30,

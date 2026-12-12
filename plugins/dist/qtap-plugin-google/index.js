@@ -892,12 +892,21 @@ var GoogleProvider = class {
     }
     if (!shouldDisableTools && isThinking && hasTools) {
       const assistantMessages = nonSystemMessages.filter((m) => m.role === "assistant");
-      const assistantWithoutSig = assistantMessages.filter((m) => !m.thoughtSignature);
-      if (assistantWithoutSig.length > 0) {
+      const unsignedCallTurns = assistantMessages.filter(
+        (m) => Array.isArray(m.toolCalls) && m.toolCalls.length > 0 && !m.thoughtSignature
+      );
+      if (unsignedCallTurns.length > 0) {
         shouldDisableTools = true;
-        logger.warn("Disabling tools for thinking model due to legacy messages without thought signatures", {
+        logger.warn("Disabling tools for thinking model: replayed function calls have no thought signature", {
           context: "GoogleProvider.formatMessagesForGoogle",
-          legacyMessageCount: assistantWithoutSig.length,
+          unsignedCallTurns: unsignedCallTurns.length,
+          totalAssistantMessages: assistantMessages.length,
+          modelName
+        });
+      } else {
+        logger.debug("Thinking model keeps its tools: no unsigned function-call turns in history", {
+          context: "GoogleProvider.formatMessagesForGoogle",
+          unsignedTextTurns: assistantMessages.filter((m) => !m.thoughtSignature).length,
           totalAssistantMessages: assistantMessages.length,
           modelName
         });

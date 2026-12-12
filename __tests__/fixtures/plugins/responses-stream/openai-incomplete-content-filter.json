@@ -60,6 +60,7 @@
               "index": 0,
               "message": {
                 "role": "assistant",
+                "content": "The ledger rea",
                 "tool_calls": [
                   {
                     "id": "call_f1",

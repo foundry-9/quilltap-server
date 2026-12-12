@@ -1,6 +1,6 @@
 {
   "provider": "google",
-  "case": "thinking-legacy-assistant-disables-tools",
+  "case": "thinking-unsigned-text-turn-keeps-tools",
   "model": "gemini-2.5-pro",
   "stream": {
     "requests": [
@@ -80,6 +80,28 @@
             {
               "category": "HARM_CATEGORY_HARASSMENT",
               "threshold": "BLOCK_NONE"
+            }
+          ],
+          "tools": [
+            {
+              "functionDeclarations": [
+                {
+                  "name": "get_tide",
+                  "description": "The tide table for a harbour",
+                  "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                      "harbour": {
+                        "type": "STRING",
+                        "description": "The harbour"
+                      }
+                    },
+                    "required": [
+                      "harbour"
+                    ]
+                  }
+                }
+              ]
             }
           ],
           "generationConfig": {
@@ -240,6 +262,28 @@
             {
               "category": "HARM_CATEGORY_HARASSMENT",
               "threshold": "BLOCK_NONE"
+            }
+          ],
+          "tools": [
+            {
+              "functionDeclarations": [
+                {
+                  "name": "get_tide",
+                  "description": "The tide table for a harbour",
+                  "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                      "harbour": {
+                        "type": "STRING",
+                        "description": "The harbour"
+                      }
+                    },
+                    "required": [
+                      "harbour"
+                    ]
+                  }
+                }
+              ]
             }
           ],
           "generationConfig": {

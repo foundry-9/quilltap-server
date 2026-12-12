@@ -98,6 +98,7 @@
               "strict": false
             }
           ],
+          "tool_choice": "auto",
           "stream": true
         }
       }
@@ -135,6 +136,7 @@
               "index": 0,
               "message": {
                 "role": "assistant",
+                "content": "Asking the service.",
                 "tool_calls": [
                   {
                     "id": "call_b1",
@@ -273,6 +275,7 @@
               "strict": false
             }
           ],
+          "tool_choice": "auto",
           "stream": false
         }
       }
