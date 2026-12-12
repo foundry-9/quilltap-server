@@ -15,7 +15,9 @@ import { ItemActionMenu } from '@/components/item-browser/ItemActionMenu'
 import { formatBytes } from '@/lib/utils/format-bytes'
 import { folderCrumb } from '@/lib/mount-index/item-folders'
 import { buildMountFileRawUrl } from '@/components/files/mountBlobUrl'
-import { DocumentRenameInput, formatModified, KIND_ICONS, useDocumentItem, type DocumentItemProps } from './document-item'
+import { UncensoredBadge } from '@/components/images/UncensoredBadge'
+import { HiddenImageTile, useImagesHidden } from '@/components/quick-hide/images-hidden-context'
+import { DocumentRenameInput, formatModified, KIND_ICONS, rollNote, useDocumentItem, type DocumentItemProps } from './document-item'
 
 export type DocumentRowProps = DocumentItemProps
 
@@ -30,6 +32,9 @@ export function DocumentRow({
   showFolder,
 }: DocumentRowProps) {
   const { kind, renaming, name, setName, submit, cancel, menuEntries } = useDocumentItem({ entry, actions, onAction, onRename })
+  // The Salon's quick-hide covers a picture's thumbnail here too (#290).
+  const imagesHidden = useImagesHidden()
+  const note = rollNote(entry)
 
   return (
     <div className="qt-card-interactive py-2 px-3 flex items-center gap-3" data-testid="document-row" data-path={entry.relativePath}>
@@ -42,7 +47,11 @@ export function DocumentRow({
           className="flex-shrink-0"
         />
       )}
-      {kind === 'image' ? (
+      {kind === 'image' && imagesHidden ? (
+        <span className="w-8 h-8 flex-shrink-0">
+          <HiddenImageTile label={entry.fileName} className="rounded" />
+        </span>
+      ) : kind === 'image' ? (
         <img
           src={buildMountFileRawUrl(entry.mountPointId, entry.relativePath)}
           alt=""
@@ -75,8 +84,10 @@ export function DocumentRow({
         {showFolder && entry.folder && (
           <div className="qt-text-xs qt-text-secondary truncate">{folderCrumb(entry.folder)}</div>
         )}
+        {note && <div className="qt-text-xs qt-text-secondary truncate">{note}</div>}
       </div>
       <div className="hidden sm:flex items-center gap-1.5 flex-shrink-0">
+        {kind === 'image' && <UncensoredBadge moderation={entry.moderation} />}
         {entry.linkGroupId && (
           <span className="qt-badge-info" title="Hard-linked: an edit here reaches every twin">
             Hard-linked

@@ -48,7 +48,7 @@ const ROW_READ_RETIREMENT_LIST: Record<string, string> = {
   'lib/import/quilltap-import/import-files.ts': 'insert-policy collision check on a bundle row id (Phase 10)',
   'lib/import/quilltap-import/import-wardrobe-images.ts': 'collision check before keeping a bundle row id (Phase 10)',
   'lib/characters/archive-service.ts': 'an archive bundle row (sidecar, Phase 11)',
-  'app/api/v1/files/[id]/actions/delete.ts': 're-reads the row it is deleting after dissociation (deleteStoredFile, Phase 9)',
+  'lib/files/delete-stored-file.ts': "deletes the rows an alias ties to the link it deletes, by their own ids, while writers still write rows (the rest of Phase 8; Phase 11)",
 }
 
 /**

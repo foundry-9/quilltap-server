@@ -9,6 +9,7 @@ import { getPhotoLinkSummaryBySha256 } from '@/lib/photos/photo-link-summary'
 import { saveToCharacterGallery } from '@/lib/photos/character-gallery-service'
 import { invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache'
 import { readStoredFileBytes } from '@/lib/files/stored-file-ref'
+import { deleteStoredFile } from '@/lib/files/delete-stored-file'
 
 jest.mock('@/lib/logger', () => ({
   logger: {
@@ -35,6 +36,10 @@ jest.mock('@/lib/photos/character-gallery-service', () => ({
 
 jest.mock('@/lib/mount-index/mount-chunk-cache', () => ({
   invalidateMountPoint: jest.fn(),
+}))
+
+jest.mock('@/lib/files/delete-stored-file', () => ({
+  deleteStoredFile: jest.fn(),
 }))
 
 jest.mock('@/lib/files/stored-file-ref', () => ({
@@ -161,6 +166,8 @@ function makeRepos(opts: {
     },
     docMountFileLinks: {
       deleteWithGC: jest.fn().mockResolvedValue({ fileId: 'f-1', fileGC: true }),
+      // Which links still hold the bytes once the roll has gone (none: the blob went too).
+      findByFileId: jest.fn().mockResolvedValue([]),
       findByIdsWithContent: jest.fn(async (ids: string[]) =>
         rolls.map(r => r.link).filter(l => ids.includes(l.id) && !(opts.goneLinks ?? []).includes(l.id))),
     },
@@ -385,22 +392,31 @@ describe('setAvatarRollAsPortrait', () => {
 })
 
 describe('deleteAvatarRoll', () => {
-  it('scrubs every pointer, drops the roll link, and deletes the cache row', async () => {
-    const repos = makeRepos({ rolls: [roll()], rows: [ROW] })
-    repos.characters.findById.mockResolvedValue({
-      id: CHARACTER_ID,
-      name: 'Mirabel',
-      // A pointer written before 4.17 that names the row.
-      defaultImageId: 'roll-1',
-      avatarOverrides: [
-        { chatId: 'chat-1', imageId: 'roll-1' },
-        { chatId: 'chat-9', imageId: 'keeper' },
-      ],
+  const mockDeleteStoredFile = jest.mocked(deleteStoredFile)
+  const DELETED = {
+    status: 'deleted' as const,
+    linkId: 'link-roll-1',
+    mountPointId: PROJECT_MOUNT,
+    relativePath: 'character-avatars/avatar_Mirabel_1.webp',
+    rowsDeleted: 1,
+    dissociated: true,
+  }
+
+  beforeEach(() => {
+    // The door runs the caller's own step before the link goes, as the real one does.
+    mockDeleteStoredFile.mockImplementation(async (_linkId, opts) => {
+      await opts?.beforeRemove?.()
+      return DELETED
     })
+  })
+
+  it('deletes the roll link through deleteStoredFile, unbinding the chat seats before it goes', async () => {
+    const repos = makeRepos({ rolls: [roll()], rows: [ROW] })
     repos.chats.findByCharacterId.mockResolvedValue([
       {
         id: 'chat-1',
         characterAvatars: {
+          // A seat bound before 4.17 names the row.
           [CHARACTER_ID]: { imageId: 'roll-1' },
           'other-char': { imageId: 'untouched' },
         },
@@ -411,19 +427,23 @@ describe('deleteAvatarRoll', () => {
     const result = await deleteAvatarRoll({
       characterId: CHARACTER_ID,
       linkId: 'link-roll-1',
+      dissociate: true,
       repos: repos as any,
     })
 
+    expect(mockDeleteStoredFile).toHaveBeenCalledWith(
+      'link-roll-1',
+      { dissociate: true, beforeRemove: expect.any(Function) },
+      repos,
+    )
     expect(repos.chats.update).toHaveBeenCalledWith('chat-1', {
       characterAvatars: { 'other-char': { imageId: 'untouched' } },
     })
-    expect(repos.characters.update).toHaveBeenCalledWith(CHARACTER_ID, {
-      defaultImageId: null,
-      avatarOverrides: [{ chatId: 'chat-9', imageId: 'keeper' }],
-    })
-    expect(repos.docMountFileLinks.deleteWithGC).toHaveBeenCalledWith('link-roll-1')
+    // The portrait and overrides are the door's (its association check and dissociation), not the service's.
+    expect(repos.characters.update).not.toHaveBeenCalled()
+    expect(repos.docMountFileLinks.deleteWithGC).not.toHaveBeenCalled()
+    expect(repos.files.delete).not.toHaveBeenCalled()
     expect(invalidateMountPoint).toHaveBeenCalledWith(PROJECT_MOUNT)
-    expect(repos.files.delete).toHaveBeenCalledWith('roll-1')
     expect(result).toEqual({
       deleted: true,
       blobRemoved: true,
@@ -432,14 +452,23 @@ describe('deleteAvatarRoll', () => {
     })
   })
 
-  it('takes the roll by its link id and scrubs a chat that bound it by that link (4.17)', async () => {
+  it('deletes nothing and unbinds nothing when the roll is in use and dissociate was not asked for', async () => {
     const repos = makeRepos({ rolls: [roll()], rows: [ROW] })
-    repos.characters.findById.mockResolvedValue({
-      id: CHARACTER_ID,
-      name: 'Mirabel',
-      defaultImageId: null,
-      avatarOverrides: [{ chatId: 'chat-1', imageId: 'link-roll-1' }],
-    })
+    repos.chats.findByCharacterId.mockResolvedValue([
+      { id: 'chat-1', characterAvatars: { [CHARACTER_ID]: { imageId: 'link-roll-1' } } },
+    ])
+    const associations = { characters: [{ id: CHARACTER_ID, name: 'Mirabel', usage: 'override' as const }], messages: [] }
+    mockDeleteStoredFile.mockResolvedValue({ status: 'in-use', linkId: 'link-roll-1', associations })
+
+    const result = await deleteAvatarRoll({ characterId: CHARACTER_ID, linkId: 'link-roll-1', repos: repos as any })
+
+    expect(mockDeleteStoredFile).toHaveBeenCalledWith('link-roll-1', expect.objectContaining({ dissociate: undefined }), repos)
+    expect(result).toEqual({ deleted: false, blobRemoved: false, chatsScrubbed: 0, keptInAlbum: false, inUse: associations })
+    expect(repos.chats.update).not.toHaveBeenCalled()
+  })
+
+  it('unbinds a seat that names the roll by its link id (4.17)', async () => {
+    const repos = makeRepos({ rolls: [roll()], rows: [ROW] })
     repos.chats.findByCharacterId.mockResolvedValue([
       { id: 'chat-1', characterAvatars: { [CHARACTER_ID]: { imageId: 'link-roll-1' } } },
     ])
@@ -447,21 +476,22 @@ describe('deleteAvatarRoll', () => {
     const result = await deleteAvatarRoll({ characterId: CHARACTER_ID, linkId: 'link-roll-1', repos: repos as any })
 
     expect(repos.chats.update).toHaveBeenCalledWith('chat-1', { characterAvatars: {} })
-    expect(repos.characters.update).toHaveBeenCalledWith(CHARACTER_ID, { avatarOverrides: [] })
-    expect(repos.files.delete).toHaveBeenCalledWith('roll-1')
     expect(result.deleted).toBe(true)
   })
 
-  it('finds the row of a roll whose row records no link through its alias (refactor 4.17 Phase 5)', async () => {
+  it('finds the row of a roll whose row records no link through its alias, for the seats that name it (refactor 4.17 Phase 5)', async () => {
     const repos = makeRepos({ rolls: [roll()], rows: [{ id: 'roll-1', mountLinkId: null }] })
     repos.docMountLinkAliases.findLegacyFileIdsByLinkId.mockImplementation(async (linkId: string) =>
       linkId === 'link-roll-1' ? ['roll-1'] : [])
+    repos.chats.findByCharacterId.mockResolvedValue([
+      { id: 'chat-1', characterAvatars: { [CHARACTER_ID]: { imageId: 'roll-1' } } },
+    ])
 
     const result = await deleteAvatarRoll({ characterId: CHARACTER_ID, linkId: 'link-roll-1', repos: repos as any })
 
     expect(result.deleted).toBe(true)
-    expect(repos.docMountFileLinks.deleteWithGC).toHaveBeenCalledWith('link-roll-1')
-    expect(repos.files.delete).toHaveBeenCalledWith('roll-1')
+    expect(mockDeleteStoredFile).toHaveBeenCalledWith('link-roll-1', expect.anything(), repos)
+    expect(repos.chats.update).toHaveBeenCalledWith('chat-1', { characterAvatars: {} })
   })
 
   it('never takes the album copy with it', async () => {
@@ -470,7 +500,8 @@ describe('deleteAvatarRoll', () => {
       count: 2,
       linkers: [makeLinker(), ALBUM_LINKER],
     } as any)
-    repos.docMountFileLinks.deleteWithGC.mockResolvedValue({ fileId: 'f-1', fileGC: false })
+    // The album copy still holds the bytes.
+    repos.docMountFileLinks.findByFileId.mockResolvedValue([ALBUM_LINK])
 
     const result = await deleteAvatarRoll({
       characterId: CHARACTER_ID,
@@ -478,8 +509,8 @@ describe('deleteAvatarRoll', () => {
       repos: repos as any,
     })
 
-    expect(repos.docMountFileLinks.deleteWithGC).toHaveBeenCalledTimes(1)
-    expect(repos.docMountFileLinks.deleteWithGC).toHaveBeenCalledWith('link-roll-1')
+    expect(mockDeleteStoredFile).toHaveBeenCalledTimes(1)
+    expect(mockDeleteStoredFile).toHaveBeenCalledWith('link-roll-1', expect.anything(), repos)
     expect(result.keptInAlbum).toBe(true)
     expect(result.blobRemoved).toBe(false)
   })
@@ -505,6 +536,7 @@ describe('deleteAvatarRoll', () => {
       repos: repos as any,
     })
 
+    expect(mockDeleteStoredFile).not.toHaveBeenCalled()
     expect(repos.docMountFileLinks.deleteWithGC).not.toHaveBeenCalled()
     // The album photo and every pointer at it stay; its meta loses the key.
     expect(repos.chats.update).not.toHaveBeenCalled()
@@ -531,7 +563,7 @@ describe('deleteAvatarRoll', () => {
     })
 
     expect(result.deleted).toBe(false)
+    expect(mockDeleteStoredFile).not.toHaveBeenCalled()
     expect(repos.files.delete).not.toHaveBeenCalled()
-    expect(repos.docMountFileLinks.deleteWithGC).not.toHaveBeenCalled()
   })
 })

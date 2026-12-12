@@ -9,6 +9,7 @@ import type { ImageData, Character, EntityType, CharacterGalleryLink } from '../
 import { errorSentence } from '@/lib/api/contract/errors'
 import type { CharacterPhotoSavedResponse } from '@/lib/api/contract/responses/characters'
 import { getErrorMessage } from '@/lib/error-utils'
+import { deleteStoredFileRequest } from '@/components/library/stored-file-delete'
 
 interface UseImageActionsReturn {
   characterGalleryLinks: CharacterGalleryLink[]
@@ -98,15 +99,13 @@ export function useImageActions(
       try {
         setSavingToGalleryFor((prev) => new Set(prev).add(characterId))
 
-        const response = await fetch(
+        // The one delete door: a photo that is still the portrait (or is in
+        // use elsewhere) is listed in a confirmation before it goes.
+        const outcome = await deleteStoredFileRequest(
           `/api/v1/characters/${characterId}/photos/${link.linkId}`,
-          { method: 'DELETE' }
+          image.filename,
         )
-
-        if (!response.ok) {
-          const data = await response.json().catch(() => ({}))
-          throw new Error(errorSentence(data) ?? 'Failed to remove from photo album')
-        }
+        if (outcome === 'kept') return
 
         setCharacterGalleryLinks((prev) => prev.filter((l) => l.characterId !== characterId))
         showSuccessToast(`Removed from ${link.characterName}'s photo album`)
@@ -122,7 +121,7 @@ export function useImageActions(
         })
       }
     },
-    [characterGalleryLinks]
+    [characterGalleryLinks, image.filename]
   )
 
   const setAsAvatar = useCallback(

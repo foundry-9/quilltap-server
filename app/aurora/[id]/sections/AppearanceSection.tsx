@@ -195,10 +195,8 @@ export function AppearanceSection() {
     <div className="space-y-6">
       <SectionCard title="Photos" anchor="photos">
         <EmbeddedPhotoGallery
-          entityType="character"
           entityId={characterId}
           entityName={character.name}
-          currentAvatarId={character.defaultImageId}
           onAvatarChange={() => void reload()}
           onRefresh={reload}
           revealAnchor="photos"

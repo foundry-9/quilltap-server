@@ -708,7 +708,9 @@ A stored file's id is its document-store link id (`doc_mount_file_links.id`). Ev
 
 #### Delete refusal
 
-`DELETE /api/v1/files/[id]` on a file linked to other items answers `400` with `details.code: "FILE_HAS_ASSOCIATIONS"` and the associations listed by kind. `force=true` deletes anyway; `dissociate=true` removes the associations first.
+Every route that deletes a stored file goes through one door, `deleteStoredFile(linkId, { dissociate })` (`lib/files/delete-stored-file.ts`): `DELETE /api/v1/files/[id]`, `/api/v1/images/[id]`, `/api/v1/chat-files/[id]`, `/api/v1/photos/[id]`, `/api/v1/characters/[id]/photos/[linkId]`, `/api/v1/characters/[id]/avatar-rolls/[fileId]`, and `DELETE` on `/api/v1/mount-points/[id]/files/[...path]` and `/blobs/[...path]`. The door works by link id, so a link with no `files` row deletes like any other. It counts the file's uses (a character's portrait or chat avatar, a message attachment) under the link id and any old row id that names the same link. A file in use is refused with `400`, `details.code: "FILE_HAS_ASSOCIATIONS"` and `details.associations` (`{ characters: [{ id, name, usage }], messages: [{ chatId, chatName, messageId }] }`). `dissociate=true` takes the file out of those uses first (a message that carried it gets a note that its attachment was deleted). The door then removes the link where it now is (a moved link included) with its meta, subjects and aliases, deletes any `files` row that describes that link, and drops cached thumbnails. Content another link still holds stays. A disabled store refuses with `409`. Deletes are permanent.
+
+On `DELETE /api/v1/files/[id]`, `force=true` also means `dissociate=true`, and for a row with no link (an archive bundle, bytes outside any store) it discards an archive bundle that still holds the only copy of archived effects.
 
 ### Notes: groups
 
@@ -798,11 +800,11 @@ In `POST /api/v1/images?action=generate`, `profileId` names an image profile (fr
 
 #### Ids
 
-Every image this resource answers is named by its link id: `GET /api/v1/images` entries' `id` is the link id (`fileId` is the row's; the link is the one the row records while it exists, else the row's alias's link, and only a row with neither answers its row id), and `_count` counts references to either id, `POST` (upload, import and `?action=generate`) answers link ids, and `GET /api/v1/images/[id]` answers `id` and `linkId` as the link id and `fileId` as the row's. `[id]` accepts a link id, or an old `files.id` through its alias (see [Notes: files](#notes-files)); for a link id it finds the row that records it or whose alias names it. `DELETE` counts a picture's uses under both before it removes the row and its bytes.
+Every image this resource answers is named by its link id: `GET /api/v1/images` entries' `id` is the link id (`fileId` is the row's; the link is the one the row records while it exists, else the row's alias's link, and only a row with neither answers its row id), and `_count` counts references to either id, `POST` (upload, import and `?action=generate`) answers link ids, and `GET /api/v1/images/[id]` answers `id` and `linkId` as the link id and `fileId` as the row's. `[id]` accepts a link id, or an old `files.id` through its alias (see [Notes: files](#notes-files)); for a link id it finds the row that records it or whose alias names it. `DELETE` goes through the delete door (see [Delete refusal](#delete-refusal)), which counts a picture's uses under both ids. `GET /api/v1/images` is agent-only from 4.18: the avatar pickers browse the Library's views instead.
 
 #### Album link ids
 
-`GET /api/v1/images/[id]` also accepts an album picture's link id (`doc_mount_file_links.id`, which has no file row). It then answers a slim record (`id`, `linkId`, `filename`, `mimeType` and `characterGalleryLinks` as `{ characterId, characterName, linkId }`) so the image viewer can open it. A link that is not an image is a `404`. `DELETE /api/v1/images/[id]` with such a link id deletes nothing: it answers `409` with code `ALBUM_PICTURE`, an error that names `DELETE /api/v1/characters/[id]/photos/[linkId]`, and `details` of `{ linkId, characterGalleryLinks }` (#597).
+`GET /api/v1/images/[id]` also accepts an album picture's link id (`doc_mount_file_links.id`, which has no file row). It then answers a slim record (`id`, `linkId`, `filename`, `mimeType` and `characterGalleryLinks` as `{ characterId, characterName, linkId }`) so the image viewer can open it. A link that is not an image is a `404`. `DELETE /api/v1/images/[id]` with such a link id deletes the picture through the delete door like any other (from 4.18; before, it answered `409` `ALBUM_PICTURE`).
 
 ### Notes: inventory
 
@@ -1504,7 +1506,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `ff427bf942e098fe2f1b2daffa7c2472ba3fe39ddaf97fe146f42856cb1685bf`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `8e55bcb3e7b5a7d3ff721d53bce1bd44d18e12b0f9076095833986887220c809`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -1837,7 +1839,9 @@ Each route lists its verbs. A row with no action (—) is what the verb does wit
 |---|---|---|---|---|---|
 | POST | `save-to-album` | write | Copy an avatar roll into the character's photo album |  | json |
 | POST | `set-avatar` | write | Copy an avatar roll into the album if needed and make it the character's avatar |  | json |
-| DELETE | — | destructive | Delete an avatar roll and clear every pointer to it |  | json |
+| DELETE | — | destructive | Delete an avatar roll through `deleteStoredFile` and unbind the chats showing it; refuses one in use (`FILE_HAS_ASSOCIATIONS`) unless `dissociate`; an album copy stays |  | json |
+
+- `DELETE` query: `dissociate` string
 
 #### `/api/v1/characters/[id]/disguises`
 
@@ -1918,8 +1922,9 @@ Each route lists its verbs. A row with no action (—) is what the verb does wit
 
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
-| DELETE | — | destructive | Remove a photo from the character's album and clear avatar pointers to it |  | json |
+| DELETE | — | destructive | Remove a photo from the character's album through `deleteStoredFile`; refuses one in use (`FILE_HAS_ASSOCIATIONS`) unless `dissociate`, which clears the avatar pointers to it first |  | json |
 
+- `DELETE` query: `dissociate` string
 - `DELETE` response: `CharacterPhotoRemovedResponse`
 
 #### `/api/v1/characters/[id]/plugin-data`
@@ -2037,9 +2042,10 @@ Stored files seen as chat attachments: tagging one with a character and deleting
 |---|---|---|---|---|---|
 | POST | — | read | Answers 400: an action is required |  | json |
 | POST | `tag` | write | Tag a chat file with a character |  | json |
-| DELETE | — | destructive | Delete a chat file and its stored bytes |  | json |
+| DELETE | — | destructive | Delete a chat file by its link id through `deleteStoredFile`; the message it is attached to is a use, so it refuses (`FILE_HAS_ASSOCIATIONS`) unless `dissociate`, which takes it off the message first |  | json |
 
 - `POST ?action=tag` body: `tagType` 'CHARACTER', required; `tagId` string, required
+- `DELETE` query: `dissociate` string
 - `DELETE` response: `ChatFileDeletedResponse`
 
 ### `chats`
@@ -2458,7 +2464,7 @@ Stored files as file rows: the Files page's view of uploads, project files and t
 |---|---|---|---|---|---|
 | GET | — | read | Serve a stored file's bytes by its link id (or a `files.id` from before 4.17); `download=1` makes it an attachment |  | bytes |
 | GET | `thumbnail` | read | Serve a WebP thumbnail of an image file by its link id or `files.id`, generating and caching it under that id when needed |  | bytes |
-| DELETE | — | destructive | Delete a file row (named by its link id or `files.id`) and its bytes; refuses a linked file unless `force` or `dissociate` is set |  | json |
+| DELETE | — | destructive | Delete a stored file by its link id (or the `files.id` of a row describing it) through `deleteStoredFile`: the link goes, the bytes when no other link holds them, and the rows describing it; refuses a file in use (`FILE_HAS_ASSOCIATIONS`) unless `dissociate` (or `force`) is set. A row no link holds (an archive bundle) is deleted on its own |  | json |
 
 - `GET` query: `download` string
 - `GET ?action=thumbnail` query: `size` string
@@ -2766,7 +2772,7 @@ The bundled help documents the Guide shows and searches.
 
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
-| GET | — | read | List image files with their tags and usage counts, optionally by tag; each entry's `id` is its link id, `fileId` its row id |  | json |
+| GET | — | read | List image files with their tags and usage counts, optionally by tag; each entry's `id` is its link id, `fileId` its row id. Reads `files` rows; the pickers moved to Library views in 4.18 | yes | json |
 | POST | — | write | Upload an image (multipart) or import one from a URL (JSON); answers with its link id |  | json |
 | POST | `generate` | write | Generate images with an image profile (`profileId`; a connection profile id is a 400) and store them, answering with their link ids; calls the image provider, and the LLM provider to screen the prompt when the Concierge asks |  | json |
 
@@ -2780,10 +2786,11 @@ The bundled help documents the Guide shows and searches.
 | GET | — | read | Get one image by its link id or `files.id`, with its usages and the character albums that hold a copy; also answers for an album link id |  | json |
 | POST | `add-tag` | write | Tag an image with a chat or theme |  | json |
 | POST | `remove-tag` | write | Remove a tag from an image |  | json |
-| DELETE | — | destructive | Delete an image (named by its link id or `files.id`) and its bytes; refuses one in use unless its file is already gone, and an album picture with no file row (409) |  | json |
+| DELETE | — | destructive | Delete a picture by its link id (an album picture included) through `deleteStoredFile`; refuses one in use (`FILE_HAS_ASSOCIATIONS`) unless `dissociate`. A row no link holds is deleted after the pointers at it are cleared |  | json |
 
 - `POST ?action=add-tag` body: `tagType` 'CHAT' | 'THEME', required; `tagId` string, required
 - `POST ?action=remove-tag` body: `tagId` string, required
+- `DELETE` query: `dissociate` string
 
 ### `inventory`
 
@@ -3074,9 +3081,10 @@ Provider models: the cached model lists, the one door that lists and probes a pr
 |---|---|---|---|---|---|
 | GET | — | read | Serve the bytes of the blob or text document at a path |  | bytes |
 | PATCH | — | write | Set the description of the blob at a path |  | json |
-| DELETE | — | destructive | Delete the blob or text document at a path |  | json |
+| DELETE | — | destructive | Delete the blob or text document at a path, through `deleteStoredFile` for an indexed file; refuses one in use (`FILE_HAS_ASSOCIATIONS`) unless `dissociate` |  | json |
 
 - `GET` query: `download` string
+- `DELETE` query: `dissociate` string
 
 #### `/api/v1/mount-points/[id]/files`
 
@@ -3093,10 +3101,11 @@ Provider models: the cached model lists, the one door that lists and probes a pr
 | GET | `render-html` | read | Render a .docx file as HTML for the read-only viewer |  | json |
 | PUT | — | write | Write a file from JSON or multipart; a file already there needs `force` |  | json |
 | PATCH | — | write | Rename a file, set its description, or both |  | json |
-| DELETE | — | destructive | Delete the file at a path |  | json |
+| DELETE | — | destructive | Delete the file at a path, through `deleteStoredFile` for an indexed file; refuses one in use (`FILE_HAS_ASSOCIATIONS`) unless `dissociate` |  | json |
 
 - `GET` query: `encoding` 'utf-8' | 'base64'; `offset` integer; `limit` integer; `raw` boolean; `download` string
 - `PUT` response: `MountFileWrittenResponse`
+- `DELETE` query: `dissociate` string
 
 #### `/api/v1/mount-points/[id]/folders`
 
@@ -3127,7 +3136,9 @@ Stored files as gallery entries: the /photos view, the user's saved pictures and
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
 | GET | — | read | Get one gallery entry with its link summary |  | json |
-| DELETE | — | destructive | Remove a gallery entry; drops the file row when it was the last link |  | json |
+| DELETE | — | destructive | Remove a gallery entry through `deleteStoredFile`; refuses one in use (`FILE_HAS_ASSOCIATIONS`) unless `dissociate` |  | json |
+
+- `DELETE` query: `dissociate` string
 
 ### `plugins`
 

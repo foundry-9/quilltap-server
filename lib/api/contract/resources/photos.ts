@@ -3,6 +3,7 @@
  * Part of the API contract (`lib/api/contract/`); see `../define.ts`.
  */
 import { defineResource, destructive, read, write } from '../define';
+import { deleteStoredFileQuery } from '../schemas/files';
 import { listGalleryQuery, saveSchema } from '../schemas/photos';
 
 export const photos = defineResource({
@@ -18,7 +19,7 @@ export const photos = defineResource({
     },
     '/api/v1/photos/[id]': {
       GET: { default: read('Get one gallery entry with its link summary') },
-      DELETE: { default: destructive('Remove a gallery entry; drops the file row when it was the last link') },
+      DELETE: { default: destructive('Remove a gallery entry through `deleteStoredFile`; refuses one in use (`FILE_HAS_ASSOCIATIONS`) unless `dissociate`', { query: deleteStoredFileQuery }) },
     },
   },
 });

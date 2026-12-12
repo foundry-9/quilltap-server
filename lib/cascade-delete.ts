@@ -392,9 +392,12 @@ export async function executeCascadeDelete(
           await deleteFileCompletely(image.file.id)
           deletedImages++
         } else if (image.linkId) {
+          // The character is going: its portrait pointers go with it, so
+          // the photo is taken out of what uses it rather than refused.
           const result = await removeFromCharacterGallery({
             characterId: image.characterId,
             linkId: image.linkId,
+            dissociate: true,
             repos,
           })
           if (result.deleted) {

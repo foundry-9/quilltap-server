@@ -11,14 +11,17 @@
  *
  * The save path here writes a fresh upload directly into the vault
  * (no `lib/images.ts` FileEntry involved). The list path returns every
- * link in the vault's `photos/` folder. The remove path uses
- * `deleteWithGC` so the last reference to the bytes drops the file row
- * and its blob.
+ * link in the vault's `photos/` folder. The remove path goes through
+ * `deleteStoredFile`, the one delete door: what uses the photo is asked
+ * first, and the last reference to the bytes drops the content row and its
+ * blob.
  *
  * @module photos/character-gallery-service
  */
 
 import { logger } from '@/lib/logger';
+import { deleteStoredFile } from '@/lib/files/delete-stored-file';
+import type { FileAssociation } from '@/lib/files/get-file-associations';
 import { getCharacterVaultStore } from '@/lib/file-storage/character-vault-bridge';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
 import { emitDocumentWritten } from '@/lib/mount-index/db-store-events';
@@ -293,21 +296,26 @@ export async function listCharacterGallery(
 export interface RemoveFromCharacterGalleryInput {
   characterId: string;
   linkId: string;
+  /**
+   * Take the photo out of what uses it first (the portrait, a per-chat
+   * override, a message it is attached to). Without it, a photo in use is
+   * not removed and the answer carries `inUse`.
+   */
+  dissociate?: boolean;
   repos: ReturnType<typeof getRepositories>;
 }
 
 /**
- * Remove a photo from a character's gallery. If the link being removed
- * is the character's current `defaultImageId` (or appears in any
- * `avatarOverrides[].imageId`), the corresponding pointer is also nulled
- * so the avatar pipeline doesn't render a dangling reference.
- *
- * Uses `deleteWithGC`: when this was the last link to the underlying
- * bytes, the content row and its blob are reclaimed.
+ * Remove a photo from a character's gallery, through `deleteStoredFile`
+ * (refactor 4.17 file identity spec §5.8), the one delete door. A photo that
+ * is the character's portrait (or is in `avatarOverrides`, or attached to a
+ * message) is in use: without `dissociate` nothing is removed and `inUse`
+ * names the uses; with it, those pointers are cleared before the link goes.
+ * The bytes go only when no other link holds them.
  */
 export async function removeFromCharacterGallery(
   input: RemoveFromCharacterGalleryInput
-): Promise<{ deleted: boolean; fileGC: boolean }> {
+): Promise<{ deleted: boolean; fileGC: boolean; inUse?: FileAssociation }> {
   const { characterId, linkId, repos } = input;
 
   const character = await repos.characters.findById(characterId);
@@ -325,32 +333,26 @@ export async function removeFromCharacterGallery(
     return { deleted: false, fileGC: false };
   }
 
-  // Clear avatar pointers before the link disappears so we don't leave a
-  // stale defaultImageId behind.
-  const updates: { defaultImageId?: string | null; avatarOverrides?: typeof character.avatarOverrides } = {};
-  if (character.defaultImageId === linkId) {
-    updates.defaultImageId = null;
+  const result = await deleteStoredFile(linkId, { dissociate: input.dissociate }, repos);
+  if (result.status === 'in-use') {
+    logger.debug('Character gallery photo in use; nothing removed', { characterId, linkId });
+    return { deleted: false, fileGC: false, inUse: result.associations };
   }
-  const filteredOverrides = (character.avatarOverrides ?? []).filter(o => o.imageId !== linkId);
-  if (filteredOverrides.length !== (character.avatarOverrides ?? []).length) {
-    updates.avatarOverrides = filteredOverrides;
+  if (result.status === 'not-found') {
+    return { deleted: false, fileGC: false };
   }
-  if (Object.keys(updates).length > 0) {
-    await repos.characters.update(characterId, updates);
-  }
-
-  const result = await repos.docMountFileLinks.deleteWithGC(linkId);
+  const fileGC = (await repos.docMountFileLinks.findByFileId(link.fileId)).length === 0;
   invalidateMountPoint(vault.mountPointId);
-  repos.docMountPoints.refreshStats(vault.mountPointId).catch(() => { /* best-effort */ });
 
   logger.info('Removed image from character gallery', {
     characterId,
     linkId,
     relativePath: link.relativePath,
-    fileGC: result.fileGC,
+    fileGC,
+    dissociated: result.dissociated,
   });
 
-  return { deleted: true, fileGC: result.fileGC };
+  return { deleted: true, fileGC };
 }
 
 export interface SaveFileToCharacterGalleryInput {

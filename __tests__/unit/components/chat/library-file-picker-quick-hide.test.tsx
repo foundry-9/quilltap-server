@@ -3,6 +3,9 @@
  * in the chat, but the file picker's "My Gallery" panel drew its thumbnails
  * regardless, so opening the picker put the hidden pictures straight back on
  * screen. Under `ImagesHiddenProvider hidden` the tiles are stand-ins.
+ *
+ * Since refactor 4.17 Phase 9 the gallery step is the Library browser on My
+ * Photos (`photosView`), so the stand-ins are the Library's own tiles.
  */
 
 import React from 'react'
@@ -26,12 +29,10 @@ jest.mock('@/lib/hooks/use-document-stores', () => ({
   useDocumentStoresQuery: () => ({ data: [], isLoading: false }),
 }))
 
-jest.mock('@/components/library/LibraryBrowser', () => ({
-  LibraryBrowser: ({ view }: { view: { source: { store: { id?: string } } } }) =>
-    view.source.store.id ? <div>store browser</div> : <div>project browser</div>,
-}))
+jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn() }) }))
+jest.mock('@/components/providers/workspace-provider', () => ({ useWorkspaceOptional: () => null }))
 
-const BLOB_URL = '/api/v1/mount-points/mp-1/blobs/photos/conservatory.webp'
+const RAW_URL = '/api/v1/mount-points/mp-1/files/photos/conservatory.webp?raw=1'
 
 // jest.setup replaces global.fetch with a plain jest.fn; own it per test.
 const mockFetch = jest.fn()
@@ -51,11 +52,15 @@ beforeEach(() => {
                   mountPointId: 'mp-1',
                   relativePath: 'photos/conservatory.webp',
                   fileName: 'conservatory.webp',
-                  blobUrl: BLOB_URL,
+                  mimeType: 'image/webp',
+                  sha256: 'a'.repeat(64),
+                  fileSizeBytes: 1024,
+                  keptAt: '2026-12-01T00:00:00.000Z',
                   caption: 'The conservatory',
-                  generationPromptExcerpt: '',
                 },
               ],
+              total: 1,
+              hasMore: false,
             }
           : {}
     return { ok: true, status: 200, json: async () => body }
@@ -71,22 +76,22 @@ async function openGallery(hidden: boolean) {
   )
   const dialog = await screen.findByRole('dialog')
   fireEvent.click(within(dialog).getByRole('button', { name: /My Gallery/ }))
-  // The tile's button carries the caption as its title once the list is in.
-  return within(dialog).findByTitle('The conservatory', {}, { timeout: 4000 })
+  // The Library tile's button carries the file's path as its title once the list is in.
+  return within(dialog).findByTitle('photos/conservatory.webp', {}, { timeout: 4000 })
 }
 
 describe('LibraryFilePickerModal gallery — #290 (quick-hide)', () => {
   it('draws stand-ins, not the pictures, while images are hidden', async () => {
     const tile = await openGallery(true)
 
-    expect(within(tile).getByRole('img', { name: 'Image hidden: The conservatory' })).toBeInTheDocument()
-    expect(document.querySelector(`img[src="${BLOB_URL}"]`)).toBeNull()
+    expect(within(tile).getByRole('img', { name: 'Image hidden: conservatory.webp' })).toBeInTheDocument()
+    expect(document.querySelector(`img[src="${RAW_URL}"]`)).toBeNull()
   })
 
   it('draws the pictures when images are not hidden', async () => {
     const tile = await openGallery(false)
 
-    const img = within(tile).getByRole('img', { name: 'The conservatory' })
-    expect(img).toHaveAttribute('src', BLOB_URL)
+    expect(within(tile).queryByRole('img', { name: /Image hidden/ })).toBeNull()
+    expect(tile.querySelector('img')).toHaveAttribute('src', RAW_URL)
   })
 })

@@ -8,8 +8,10 @@
 
 import { useState, useRef } from 'react'
 import { Icon } from '@/components/ui/icon'
-import { BaseModal, ModalTitle } from '@/components/ui/BaseModal'
-import { ImageGallery, type ImageData } from '@/components/images/image-gallery'
+import { LibraryPickerModal } from '@/components/library/LibraryPickerModal'
+import type { LibraryEntry } from '@/components/library/useLibrarySource'
+import { avatarPickerChoices } from '@/components/images/AvatarPicker'
+import { buildMountFileRawUrl } from '@/components/files/mountBlobUrl'
 import type { ConnectionProfile } from '@/lib/schemas/types'
 import type { DescriptionSourceType } from '../types'
 import { Spinner } from '@/components/ui/Spinner'
@@ -43,7 +45,6 @@ export function DescriptionSourceStep({
   uploadedImageId,
   uploadedImageUrl,
   onImageUpload,
-  selectedGalleryImageId,
   selectedGalleryImageUrl,
   onGallerySelect,
   uploadedDocumentId,
@@ -98,8 +99,8 @@ export function DescriptionSourceStep({
     }
   }
 
-  const handleGalleryImageSelect = (image: ImageData) => {
-    onGallerySelect(image.id, image.url || `/api/v1/files/${image.id}`)
+  const handleGalleryImageSelect = (entry: LibraryEntry) => {
+    onGallerySelect(entry.id, buildMountFileRawUrl(entry.mountPointId, entry.relativePath))
     setShowGallery(false)
   }
 
@@ -302,37 +303,17 @@ export function DescriptionSourceStep({
             </button>
           )}
 
-          {/* Gallery Modal */}
-          {/* Opens over the AI Wizard; the shell's stack keeps Escape and
-              outside clicks with this one while it is on top. */}
-          <BaseModal
+          {/* Gallery picker: the Library in pick mode, over the character's
+              album and avatar rolls and All photos (or All photos alone for a
+              character not saved yet). Opens over the AI Wizard; the shell's
+              stack keeps Escape and outside clicks with it while it is on top. */}
+          <LibraryPickerModal
             isOpen={showGallery}
             onClose={() => setShowGallery(false)}
-            headerless
-            maxWidth="4xl"
-            className="w-full !max-h-[80cqh] m-4"
-            bodyClassName="flex-1 min-h-0 flex flex-col"
-          >
-            <div className="qt-dialog-header flex justify-between items-center">
-              <ModalTitle className="qt-heading-4">Select Image</ModalTitle>
-              <button
-                aria-label="Close gallery"
-                type="button"
-                onClick={() => setShowGallery(false)}
-                className="qt-button-icon qt-button-ghost"
-              >
-                <Icon name="close" className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="p-4 overflow-y-auto flex-1">
-              <ImageGallery
-                tagType={characterId ? 'CHARACTER' : undefined}
-                tagId={characterId}
-                onSelectImage={handleGalleryImageSelect}
-                selectedImageId={selectedGalleryImageId || undefined}
-              />
-            </div>
-          </BaseModal>
+            title="Select Image"
+            choices={avatarPickerChoices(characterId)}
+            onPick={handleGalleryImageSelect}
+          />
         </div>
       )}
 

@@ -6,7 +6,7 @@ url: /photos
 
 > **[Open this page in Quilltap](/photos)**
 
-**My Photos** is a page where you keep and search the pictures you want to hold on to. Saving a picture from a chat to an album keeps it where you can find it later. You can then find it again by describing it, view where else it is used, download it, or remove it.
+**My Photos** is a page where you keep and search the pictures you want to hold on to. Saving a picture from a chat to an album keeps it where you can find it later. You can then find it again by describing it, see where else it is used, organize it into folders, download it, or delete it.
 
 To open it, open **Library** and choose **My Photos**.
 
@@ -40,46 +40,67 @@ It does not include characters' albums. A character's album holds the photograph
 
 Below the page title is an album list. It starts on **My Photos**. You can instead choose a single album from the groups **Characters**, **Projects**, **Document stores** or **Quilltap General**, and the page shows only that album.
 
-Search works the same way in every album. **Remove from this album** removes the picture from whichever album you are looking at. A character's album here is the same one shown in the **Photos** card on the character's page, so a photo removed in one place disappears from both.
+A single album is the `photos/` folder of one store, so it can have folders of its own. They are listed above the pictures. Click one to go into it, and use the path across the top to go back. **New folder** makes a folder, and **Upload here** adds pictures from your computer to the folder you are in. A character's album here is the same one shown in the **Photos** card on the character's page, so a change in one place shows in both.
 
 ## Browsing
 
-The page shows a grid of thumbnails with a count at the top, such as "12 photos". More photos load as you scroll. If a batch fails to load, the page says so and offers **Try again**. When you reach the end of a long gallery the page says so.
+The page shows the pictures as tiles. **List** and **Pictures** above them switch between rows and tiles, and Quilltap remembers your choice for all picture views. A count line says how many pictures there are.
 
-A thumbnail with a small number on it means the same image is used in that many places: this album, other albums that kept it, and chat attachments that still point at the same file. A red **Uncensored** badge in the top-left corner means an uncensored image provider drew the picture. Hover over it for details (see [The Concierge](the-concierge.md)).
+On **My Photos**, pictures load in batches. Click **Load more** at the bottom to see the next batch. If a batch fails to load, the button reads **Try again**.
 
-Click a thumbnail to open the detail card. It shows:
+A red **Uncensored** badge in the top-left corner of a tile means an uncensored image provider drew the picture. Hover over it for details (see [The Concierge](the-concierge.md)).
 
-- the picture,
+## The detail card
+
+On **My Photos**, click a picture to open its detail card. The card shows:
+
+- the picture, with the date it was saved,
 - **Original prompt**: the text used to generate it, when known,
-- the caption you gave it, if any,
+- **Caption**: the note you gave it, if any,
 - **Tags**,
-- **Linked in** a number of places, listing every album or document store that holds the same picture, by store name and path, and
+- **Linked in** a number of places: every album or document store that holds the same picture, by name (or by the character who kept it) and path, marked **Album** or **Vault** (a character's vault), and
 - **Identity**: technical identifiers, useful if you are tracing a file.
 
-The buttons along the bottom are:
+The arrow buttons at the top step to the previous or next picture. The buttons along the bottom are:
 
-- **Remove from this album**
+- **Delete**: the same as **Delete** in the picture's **⋮** menu (see "Deleting a picture" below). It is missing when the picture's store does not allow deleting.
 - **Download**: saves the picture as a file (a save dialog in the desktop app, your browser's normal download otherwise)
 - **Copy**: places the picture on your clipboard so you can paste it elsewhere
 - **Share…**: sends the picture to another app through your system's share menu. It appears only where your system can share files; see [Sharing a File or Picture](sharing.md)
 - **Close**
 
+In a single album, clicking a picture opens the enlarged view instead. Use its arrows (or the Left and Right arrow keys) to step through the pictures in the same folder. It lists the characters whose albums hold the picture, offers **Save to photo album** for another character, and has **Download**, **Copy** and, where your system can share files, **Share…**.
+
+## The ⋮ menu on a picture
+
+Every picture has a **⋮** menu with the same choices as a file on the Files page. Which ones appear depends on the store the picture is in. A picture in a disabled store cannot be renamed, moved or deleted. The choices are:
+
+- **Open**: the detail card (on My Photos) or the enlarged view (in a single album).
+- **Rename**, **Move to…**, **Copy to…** and **Hard link to…**: change the file's name or put it in another store or folder. A hard link puts the same picture in a second place without a second copy.
+- **Where else this appears…**: every album and store that holds the same picture.
+- **Edit description…**: the description Quilltap and characters see for the picture.
+- **Download**, **Share…** and **Delete**.
+
+**Select** lets you tick several pictures to move, copy or delete at once.
+
 ## Searching
 
-Type a phrase in the search box ("Search by prompt, caption, scene, or tag…") and click **Search**. Quilltap searches by meaning, not by exact words. It compares your phrase with each photo's generation prompt, a snapshot of the scene when it was saved, your caption and tags, and returns the best matches. A search for "sunroom" can find a picture that was described as "a glass-walled conservatory". A line above the grid says how many matches were found, or that there were none.
+Type a phrase in the search box ("Search by prompt, caption, scene, or tag…"). The results appear as you type. On **My Photos**, Quilltap searches by meaning, not by exact words. It compares your phrase with each photo's generation prompt, a snapshot of the scene when it was saved, your caption and tags, and returns the best matches. A search for "sunroom" can find a picture that was described as "a glass-walled conservatory". The count line says how many pictures matched. Clear the box to go back to the full list.
 
-Search only returns results that match well. A phrase that resembles nothing in your photos gives "No matches for" your phrase instead of a list of poor guesses. To go back to the full list, click **Clear**.
+Search only returns results that match well, so a phrase that resembles nothing in your photos finds nothing rather than poor guesses.
 
-Search needs an embedding profile (the setting that lets Quilltap compare meanings). See [Embedding Profiles](embedding-profiles.md). Pictures saved a moment ago may take a short while to become searchable, because the text has to be indexed first.
+Search by meaning needs an embedding profile (the setting that lets Quilltap compare meanings). See [Embedding Profiles](embedding-profiles.md). Pictures saved a moment ago may take a short while to become searchable, because the text has to be indexed first. In a single album the search box ("Search this album…") matches file names instead.
 
-## Removing a picture
+## Deleting a picture
 
-1. Click the thumbnail to open the detail card.
-2. Click **Remove from this album**.
-3. Click **Remove from album** in the confirmation.
+1. Open the picture's **⋮** menu and choose **Delete**, or click **Delete** on its detail card.
+2. Click **Delete file** in the confirmation.
 
-The link is removed from this album. If this album was the last place that used the image file, the file is deleted. If another album, a chat attachment or anything else still uses it, the file stays and only this album's link goes.
+The picture is removed from the album you see it in. If the same picture is also somewhere else (another album, a chat, a store), that other place keeps it.
+
+If the picture is in use, for example as a character's portrait, as a character's avatar in a chat, or as an attachment on a chat message, Quilltap asks a second time and lists each use. If you confirm, the picture is removed from each of them too. A message that carried it gets a note saying its attachment was deleted, and a character that used it as a portrait has no portrait until you choose another.
+
+Deleting is permanent. Quilltap has no trash to recover from.
 
 ## If something goes wrong
 
@@ -89,9 +110,9 @@ The link is removed from this album. If this album was the last place that used 
 
 **A picture I saved is not under My Photos.** You may have chosen a character's album in the save dialog. Use the album list on this page to switch to that character.
 
-**I removed a picture and it is still in a chat.** Removing it from an album does not touch the chat's own copy.
+**Move to… or Delete is missing from the menu.** The picture's store is disabled or busy converting. Open the Scriptorium and check the store.
 
-**A thumbnail shows a broken image.** The file may have been deleted from the store it lived in. Remove the entry from the album.
+**The delete asked a second question.** The picture is in use. Read the list it shows. Click **Cancel** to keep the picture, or confirm to remove it from those uses as well.
 
 ## In-Chat Navigation
 

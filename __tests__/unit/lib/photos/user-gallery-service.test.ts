@@ -46,6 +46,10 @@ jest.mock('@/lib/embedding/embedding-service', () => ({
 
 // What is saved is a stored file: its link id resolves to the link holding the
 // bytes, which are read from the link.
+jest.mock('@/lib/files/delete-stored-file', () => ({
+  deleteStoredFile: jest.fn(),
+}));
+
 jest.mock('@/lib/files/stored-file-ref', () => ({
   resolveStoredFile: jest.fn(),
   readStoredFileBytes: jest.fn(),
@@ -63,6 +67,9 @@ import { fileStorageManager } from '@/lib/file-storage/manager';
 import { getPhotoLinkSummaryBySha256 } from '@/lib/photos/photo-link-summary';
 import { readStoredFileBytes, resolveStoredFile } from '@/lib/files/stored-file-ref';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
+import { deleteStoredFile } from '@/lib/files/delete-stored-file';
+
+const mockDeleteStoredFile = deleteStoredFile as jest.MockedFunction<typeof deleteStoredFile>;
 
 const mockGetStore = getUserUploadsStore as jest.MockedFunction<typeof getUserUploadsStore>;
 const mockDownload = fileStorageManager.downloadFile as jest.MockedFunction<typeof fileStorageManager.downloadFile>;
@@ -96,6 +103,7 @@ function buildRepos() {
       findByIdWithContent: jest.fn(),
       linkBlobContent: jest.fn(),
       deleteWithGC: jest.fn(),
+      findByFileId: jest.fn().mockResolvedValue([]),
     },
     docMountPoints: {
       findById: jest.fn(),
@@ -397,19 +405,41 @@ describe('removeFromUserGallery', () => {
     expect(result).toEqual({ deleted: false, fileGC: false });
   });
 
-  it('accepts deletion of a photos/ link in any non-character store', async () => {
+  it('accepts deletion of a photos/ link in any non-character store, through deleteStoredFile', async () => {
     const repos = buildRepos();
     repos.docMountFileLinks.findByIdWithContent.mockResolvedValue({
       id: 'l-project',
+      fileId: 'file-1',
       mountPointId: 'mp-project',
       relativePath: 'photos/x.png',
     });
     repos.docMountPoints.findById.mockResolvedValue({ id: 'mp-project', storeType: 'documents' });
-    repos.docMountFileLinks.deleteWithGC.mockResolvedValue({ fileId: 'file-1', fileGC: false });
+    mockDeleteStoredFile.mockResolvedValue({
+      status: 'deleted', linkId: 'l-project', mountPointId: 'mp-project', relativePath: 'photos/x.png', rowsDeleted: 0, dissociated: false,
+    });
+    // Another link still holds the bytes.
+    repos.docMountFileLinks.findByFileId.mockResolvedValue([{ id: 'l-other' }]);
 
     const result = await removeFromUserGallery({ linkId: 'l-project', userId: 'user-1', repos: repos as any });
     expect(result).toEqual({ deleted: true, fileGC: false });
-    expect(repos.docMountFileLinks.deleteWithGC).toHaveBeenCalledWith('l-project');
+    expect(mockDeleteStoredFile).toHaveBeenCalledWith('l-project', { dissociate: undefined }, repos);
+    expect(repos.docMountFileLinks.deleteWithGC).not.toHaveBeenCalled();
+  });
+
+  it('removes nothing and names the uses when the photo is in use', async () => {
+    const repos = buildRepos();
+    repos.docMountFileLinks.findByIdWithContent.mockResolvedValue({
+      id: 'l-ok',
+      fileId: 'file-1',
+      mountPointId: 'mp-uploads',
+      relativePath: 'photos/ok.png',
+    });
+    repos.docMountPoints.findById.mockResolvedValue({ id: 'mp-uploads', storeType: 'documents' });
+    const associations = { characters: [{ id: 'c1', name: 'Ada', usage: 'default' as const }], messages: [] };
+    mockDeleteStoredFile.mockResolvedValue({ status: 'in-use', linkId: 'l-ok', associations });
+
+    const result = await removeFromUserGallery({ linkId: 'l-ok', userId: 'user-1', repos: repos as any });
+    expect(result).toEqual({ deleted: false, fileGC: false, inUse: associations });
   });
 
   it("refuses a character vault's photo — that album has its own door", async () => {
@@ -424,7 +454,7 @@ describe('removeFromUserGallery', () => {
     await expect(
       removeFromUserGallery({ linkId: 'l-vault', userId: 'user-1', repos: repos as any })
     ).rejects.toThrow('not a gallery entry');
-    expect(repos.docMountFileLinks.deleteWithGC).not.toHaveBeenCalled();
+    expect(mockDeleteStoredFile).not.toHaveBeenCalled();
   });
 
   it('refuses to delete a link outside photos/', async () => {
@@ -439,18 +469,21 @@ describe('removeFromUserGallery', () => {
     ).rejects.toThrow('not a gallery entry');
   });
 
-  it('deletes a valid gallery entry via deleteWithGC', async () => {
+  it('deletes a valid gallery entry through deleteStoredFile, passing dissociate on', async () => {
     const repos = buildRepos();
     repos.docMountFileLinks.findByIdWithContent.mockResolvedValue({
       id: 'l-ok',
+      fileId: 'file-1',
       mountPointId: 'mp-uploads',
       relativePath: 'photos/ok.png',
     });
     repos.docMountPoints.findById.mockResolvedValue({ id: 'mp-uploads', storeType: 'documents' });
-    repos.docMountFileLinks.deleteWithGC.mockResolvedValue({ fileId: 'file-1', fileGC: true });
+    mockDeleteStoredFile.mockResolvedValue({
+      status: 'deleted', linkId: 'l-ok', mountPointId: 'mp-uploads', relativePath: 'photos/ok.png', rowsDeleted: 0, dissociated: true,
+    });
 
-    const result = await removeFromUserGallery({ linkId: 'l-ok', userId: 'user-1', repos: repos as any });
+    const result = await removeFromUserGallery({ linkId: 'l-ok', dissociate: true, userId: 'user-1', repos: repos as any });
     expect(result).toEqual({ deleted: true, fileGC: true });
-    expect(repos.docMountFileLinks.deleteWithGC).toHaveBeenCalledWith('l-ok');
+    expect(mockDeleteStoredFile).toHaveBeenCalledWith('l-ok', { dissociate: true }, repos);
   });
 });

@@ -49,6 +49,8 @@ import type { GenerationModeration } from '@/lib/schemas/file.types';
 import { findUncensoredImages, withGenerationModeration } from './uncensored-images';
 import { SceneStateSchema } from '@/lib/schemas/chat.types';
 import { getErrorMessage } from '@/lib/error-utils'
+import { deleteStoredFile } from '@/lib/files/delete-stored-file';
+import type { FileAssociation } from '@/lib/files/get-file-associations';
 
 const USER_LINKED_BY_NAME = 'You';
 
@@ -515,31 +517,40 @@ async function resolveAlbumMountPoints(
 
 export interface RemoveFromUserGalleryInput {
   linkId: string;
+  /**
+   * Take the photo out of what uses it first (a portrait, a per-chat
+   * override, a message it is attached to). Without it, a photo in use is
+   * not removed and the answer carries `inUse`.
+   */
+  dissociate?: boolean;
   userId: string;
   repos: ReturnType<typeof getRepositories>;
 }
 
 /**
- * Remove a gallery entry (cascades to its chunks and, if it was the last
- * hard link to the bytes, drops the file row and blob).
- *
- * /photos surfaces every `photos/` link outside the character vaults, so the
- * removal target may live in a project store, Quilltap General, or Quilltap
- * Uploads. A character's album is not ours to prune from here — that is
- * Aurora's Photo Gallery's job — so a vault link is refused.
+ * Remove a gallery entry, through `deleteStoredFile` (refactor 4.17 file
+ * identity spec §5.8), the one delete door: its chunks, meta and subjects go
+ * with the link, and the bytes when no other link holds them. A photo in use
+ * is refused (`inUse`) unless `dissociate`.
  */
 export async function removeFromUserGallery(
   input: RemoveFromUserGalleryInput
-): Promise<{ deleted: boolean; fileGC: boolean }> {
+): Promise<{ deleted: boolean; fileGC: boolean; inUse?: FileAssociation }> {
   const { linkId, repos } = input;
   const link = await repos.docMountFileLinks.findByIdWithContent(linkId);
   if (!link) return { deleted: false, fileGC: false };
   if (!(await isUserGalleryLink(link, repos))) {
     throw new Error('Link is not a gallery entry');
   }
-  const result = await repos.docMountFileLinks.deleteWithGC(linkId);
+  const result = await deleteStoredFile(linkId, { dissociate: input.dissociate }, repos);
+  if (result.status === 'in-use') {
+    logger.debug('[UserGallery] Photo in use; nothing removed', { linkId });
+    return { deleted: false, fileGC: false, inUse: result.associations };
+  }
+  if (result.status === 'not-found') return { deleted: false, fileGC: false };
   invalidateMountPoint(link.mountPointId);
-  return { deleted: result.fileId !== null, fileGC: result.fileGC };
+  const fileGC = (await repos.docMountFileLinks.findByFileId(link.fileId)).length === 0;
+  return { deleted: true, fileGC };
 }
 
 function extractPromptExcerpt(extractedText: string | null): string {

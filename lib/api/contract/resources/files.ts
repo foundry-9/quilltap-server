@@ -29,7 +29,7 @@ export const files = defineResource({
         actions: { thumbnail: read('Serve a WebP thumbnail of an image file by its link id or `files.id`, generating and caching it under that id when needed', { returns: 'bytes', query: thumbnailQuery }) },
       },
       DELETE: {
-        default: destructive('Delete a file row (named by its link id or `files.id`) and its bytes; refuses a linked file unless `force` or `dissociate` is set', {
+        default: destructive('Delete a stored file by its link id (or the `files.id` of a row describing it) through `deleteStoredFile`: the link goes, the bytes when no other link holds them, and the rows describing it; refuses a file in use (`FILE_HAS_ASSOCIATIONS`) unless `dissociate` (or `force`) is set. A row no link holds (an archive bundle) is deleted on its own', {
           query: deleteFileQuery,
           response: 'FileDeletedResponse',
         }),

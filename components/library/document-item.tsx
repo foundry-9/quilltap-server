@@ -11,7 +11,8 @@
 import { useState } from 'react'
 import type { IconName } from '@/lib/icons/registry'
 import type { MenuEntryLike } from '@/components/item-browser/ItemActionMenu'
-import { documentPreviewKind, type BrowserAction } from '@/lib/folder-browser/document-actions'
+import { documentPreviewKind } from '@/lib/folder-browser/document-actions'
+import type { LibraryItemAction } from '@/lib/library/views'
 import type { PreviewKind } from '@/lib/folder-browser/preview-kind'
 import type { LibraryEntry } from './useLibrarySource'
 
@@ -24,8 +25,10 @@ export const KIND_ICONS: Record<PreviewKind, IconName> = {
   unsupported: 'file',
 }
 
-const ACTION_LABELS: Record<BrowserAction, string> = {
+const ACTION_LABELS: Record<LibraryItemAction, string> = {
   open: 'Open',
+  'set-avatar': 'Set as avatar',
+  'keep-in-album': 'Keep in the photo album',
   rename: 'Rename',
   move: 'Move to…',
   copy: 'Copy to…',
@@ -42,15 +45,30 @@ const ACTION_LABELS: Record<BrowserAction, string> = {
 /** What a row and a tile both take. */
 export interface DocumentItemProps {
   entry: LibraryEntry
-  actions: readonly BrowserAction[]
+  actions: readonly LibraryItemAction[]
   /** Run an action other than rename (which the item does itself). */
-  onAction: (action: BrowserAction, entry: LibraryEntry) => void
+  onAction: (action: LibraryItemAction, entry: LibraryEntry) => void
   onRename: (entry: LibraryEntry, name: string) => Promise<boolean>
   selectMode: boolean
   selected: boolean
   onToggle: () => void
   /** Show the folder under the name (a search hit). */
   showFolder: boolean
+}
+
+/**
+ * What a row or tile says of an Avatar Rolls entry under its name: whether
+ * it is the portrait, kept in the album, and shown in chats. Null elsewhere.
+ */
+export function rollNote(entry: LibraryEntry): string | null {
+  if (!entry.roll) return null
+  const parts: string[] = []
+  if (entry.roll.isPortrait) parts.push('Portrait')
+  if (entry.roll.inAlbum) parts.push('In the album')
+  if (entry.roll.usedInChatCount > 0) {
+    parts.push(`Shown in ${entry.roll.usedInChatCount} chat${entry.roll.usedInChatCount === 1 ? '' : 's'}`)
+  }
+  return parts.length > 0 ? parts.join(' · ') : null
 }
 
 export function formatModified(iso: string): string {

@@ -1,8 +1,10 @@
 /**
- * `dissociateFileFromAll` (refactor 4.17 §5.8 step 2): the messages it clears
- * are found through the link's subjects, not the row's `linkedTo`, and the
- * link's subjects are removed through the links repository beside the row's
- * `linkedTo: []`. A row no link holds walks its own `linkedTo`.
+ * `dissociateStoredFile` (refactor 4.17 §5.8 step 2; moved from the Files
+ * delete route's `dissociateFileFromAll` in Phase 9): the messages it clears
+ * are the ones the link's subjects name (the message itself, or its chat),
+ * the portraits and per-chat overrides naming any of the file's ids are
+ * cleared, and the link's subjects are removed through the links repository.
+ * A row no link holds walks the subjects it is given (its own `linkedTo`).
  */
 
 jest.mock('@/lib/logger', () => {
@@ -11,7 +13,7 @@ jest.mock('@/lib/logger', () => {
   return { logger }
 })
 
-import { dissociateFileFromAll } from '@/app/api/v1/files/[id]/shared'
+import { dissociateStoredFile } from '@/lib/files/dissociate-stored-file'
 
 function makeRepos(subjects: Map<string, string[]>) {
   const messages = [
@@ -30,21 +32,20 @@ function makeRepos(subjects: Map<string, string[]>) {
         (id === 'link-1' ? [{ id: 'char-2', avatarOverrides: [{ chatId: 'chat-1', imageId: 'link-1' }, { chatId: 'chat-2', imageId: 'link-keep' }] }] : [])),
       update: jest.fn(async () => undefined),
     },
-    files: { update: jest.fn(async () => undefined) },
     docMountLinkMeta: { findSubjectsByLinkIds: jest.fn(async () => subjects) },
     docMountFileLinks: { removeSubjects: jest.fn(async () => 1) },
   }
 }
 
-const ROW = { id: 'row-1', mountLinkId: 'link-1', originalFilename: 'map.webp', linkedTo: ['msg-2'] }
+const asRepos = (r: ReturnType<typeof makeRepos>) => r as unknown as Parameters<typeof dissociateStoredFile>[1]
 
 it("clears the messages the link's subjects name, the avatars, and then the subjects", async () => {
   const repos = makeRepos(new Map([['link-1', ['msg-1']]]))
 
-  await dissociateFileFromAll('row-1', ROW, repos, 'link-1')
+  const result = await dissociateStoredFile({ linkId: 'link-1', refIds: ['link-1', 'row-1'], fileName: 'map.webp' }, asRepos(repos))
 
   expect(repos.docMountLinkMeta.findSubjectsByLinkIds).toHaveBeenCalledWith(['link-1'])
-  // msg-1 is a subject; msg-2 is only in the row's linkedTo and is left alone.
+  // msg-1 is a subject; msg-2 is not, and is left alone.
   expect(repos.chats.updateMessage).toHaveBeenCalledTimes(1)
   expect(repos.chats.updateMessage).toHaveBeenCalledWith('chat-1', 'msg-1', expect.objectContaining({
     attachments: ['link-other'],
@@ -53,27 +54,27 @@ it("clears the messages the link's subjects name, the avatars, and then the subj
   expect(repos.characters.update).toHaveBeenCalledWith('char-1', { defaultImageId: null })
   expect(repos.characters.update).toHaveBeenCalledWith('char-2', { avatarOverrides: [{ chatId: 'chat-2', imageId: 'link-keep' }] })
   expect(repos.docMountFileLinks.removeSubjects).toHaveBeenCalledWith('link-1')
-  expect(repos.files.update).toHaveBeenCalledWith('row-1', { linkedTo: [] })
+  expect(result).toEqual({ messagesUpdated: 1, portraitsCleared: 1, overridesCleared: 1, subjectsRemoved: 1 })
 })
 
-it("walks the row's own linkedTo when no link holds the row", async () => {
-  const repos = makeRepos(new Map())
+it('clears every message of a chat that is a subject', async () => {
+  const repos = makeRepos(new Map([['link-1', ['chat-1']]]))
 
-  await dissociateFileFromAll('row-1', { ...ROW, mountLinkId: null }, repos, null)
+  await dissociateStoredFile({ linkId: 'link-1', refIds: ['link-1'], fileName: 'map.webp' }, asRepos(repos))
 
-  expect(repos.docMountLinkMeta.findSubjectsByLinkIds).not.toHaveBeenCalled()
-  expect(repos.chats.updateMessage).toHaveBeenCalledTimes(0)
-  expect(repos.docMountFileLinks.removeSubjects).not.toHaveBeenCalled()
-  expect(repos.files.update).toHaveBeenCalledWith('row-1', { linkedTo: [] })
+  expect(repos.chats.updateMessage).toHaveBeenCalledTimes(2)
+  expect(repos.chats.updateMessage).toHaveBeenCalledWith('chat-1', 'msg-2', expect.objectContaining({ attachments: [] }))
 })
 
-it('clears an attachment held under the row id through the row linkedTo', async () => {
+it('walks the subjects it is given when no link holds the file', async () => {
   const repos = makeRepos(new Map())
   repos.chats.getMessages.mockResolvedValue([
     { id: 'msg-2', type: 'message', content: 'Old.', attachments: ['row-1'] },
   ] as never)
 
-  await dissociateFileFromAll('row-1', { ...ROW, mountLinkId: null }, repos, null)
+  await dissociateStoredFile({ linkId: null, refIds: ['row-1'], fileName: 'map.webp', subjects: ['msg-2'] }, asRepos(repos))
 
+  expect(repos.docMountLinkMeta.findSubjectsByLinkIds).not.toHaveBeenCalled()
   expect(repos.chats.updateMessage).toHaveBeenCalledWith('chat-1', 'msg-2', expect.objectContaining({ attachments: [] }))
+  expect(repos.docMountFileLinks.removeSubjects).not.toHaveBeenCalled()
 })

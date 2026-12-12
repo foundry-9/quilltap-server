@@ -1864,7 +1864,6 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
           chatId={id}
           chat={chat}
           messages={messages}
-          setMessages={setMessages}
           setChat={setChat}
           fetchChat={fetchChat}
           invalidateChatGallery={invalidateChatGallery}

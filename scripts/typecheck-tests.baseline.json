@@ -40,9 +40,6 @@
   "__tests__/unit/app/api/v1/embedding-profiles/fetch-models-action.test.ts": {
     "TS2345": 1
   },
-  "__tests__/unit/app/api/v1/files/[id]/actions/delete.test.ts": {
-    "TS2683": 1
-  },
   "__tests__/unit/app/api/v1/files/[id]/actions/thumbnail.test.ts": {
     "TS2683": 1
   },

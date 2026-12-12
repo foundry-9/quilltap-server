@@ -3,7 +3,7 @@
  *
  * GET    /api/v1/mount-points/[id]/blobs/*  — Stream blob bytes
  *   `?download=1` serves them as an attachment rather than inline.
- * DELETE /api/v1/mount-points/[id]/blobs/*  — Remove a blob
+ * DELETE /api/v1/mount-points/[id]/blobs/*  — Remove a blob (through `deleteStoredFile`; `dissociate=true`)
  * PATCH  /api/v1/mount-points/[id]/blobs/*  — Update the blob's description
  *
  * The [...path] catch-all carries the blob's relativePath within the mount
@@ -13,8 +13,9 @@
  * Text documents (Markdown/txt/JSON/JSONL) live in `doc_mount_documents`, not
  * `doc_mount_blobs`, so GET falls back to the documents table when no blob
  * matches, and DELETE removes whichever the path holds through the same delete
- * as `DELETE .../files/<path>` (`file-ops.deleteFile`: the delete, a check that
- * the path is gone, and the realtime hint) — callers hit a single URL scheme
+ * as `DELETE .../files/<path>` (`deleteStoreFileAtPath`: `deleteStoredFile`
+ * for an indexed file, whose association check and `dissociate=true` it
+ * shares, and `file-ops.deleteFile` beneath) — callers hit a single URL scheme
  * regardless of where the bytes live.
  */
 
@@ -25,7 +26,8 @@ import { logger } from '@/lib/logger';
 import { notFound, successResponse } from '@/lib/api/responses';
 import { fileOpFailure } from '@/lib/api/file-op-failure';
 import { joinMountPath, parseDescriptionBody } from '@/lib/api/mount-file-route';
-import { deleteFile } from '@/lib/mount-index/file-ops';
+import { deleteStoreFileAtPath } from '@/lib/files/delete-stored-file';
+import { fileInUseResponse } from '@/lib/api/stored-file-delete';
 import { guardStoreWriteById } from '@/lib/mount-index/store-write-guard';
 import { mimeForExtension } from '@/lib/mount-index/path-utils';
 import { dispositionFor } from '@/lib/api/content-disposition';
@@ -92,15 +94,16 @@ export const GET = createContextParamsHandler<Params>(
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 // (`path` is a catch-all array, so `withActionDispatch`'s string params don't fit.)
 export const DELETE = createContextParamsHandler<Params>(
-  async (req: NextRequest, _ctx: RequestContext, { id, path }) => {
+  async (req: NextRequest, { repos }: RequestContext, { id, path }) => {
     try {
       const relativePath = joinPath(path);
       // Blob or text document, the path leaves through the files route's
-      // delete: the store's own delete (for a folder-backed store, the file
-      // and its link and chunks together), a check that the path is gone, and
-      // the realtime hint for open browsers. An unknown store is a 404.
-      const result = await deleteFile({ mountPointId: id, relativePath });
-      if (!result.deleted) {
+      // delete: `deleteStoredFile` for an indexed file (what uses it is asked
+      // first; `dissociate=true` takes it out of those uses), else the store's
+      // own delete. An unknown store is a 404.
+      const result = await deleteStoreFileAtPath(id, relativePath, { dissociate: new URL(req.url).searchParams.get('dissociate') === 'true' }, repos);
+      if (result.status === 'in-use') return fileInUseResponse(result.associations);
+      if (result.status === 'not-found') {
         logger.debug('[Mount Points v1] Nothing to delete at blob path', { mountPointId: id, relativePath });
         return notFound('Blob');
       }

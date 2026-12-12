@@ -3,6 +3,7 @@
  * Part of the API contract (`lib/api/contract/`); see `../define.ts`.
  */
 import { defineResource, destructive, read, write } from '../define';
+import { deleteStoredFileQuery } from '../schemas/files';
 import {
   copyFileSchema,
   createFolderSchema,
@@ -75,7 +76,7 @@ export const mountPoints = defineResource({
     '/api/v1/mount-points/[id]/blobs/[...path]': {
       GET: { default: read('Serve the bytes of the blob or text document at a path', { returns: 'bytes', query: readBlobQuery }) },
       PATCH: { default: write('Set the description of the blob at a path') },
-      DELETE: { default: destructive('Delete the blob or text document at a path') },
+      DELETE: { default: destructive('Delete the blob or text document at a path, through `deleteStoredFile` for an indexed file; refuses one in use (`FILE_HAS_ASSOCIATIONS`) unless `dissociate`', { query: deleteStoredFileQuery }) },
     },
     '/api/v1/mount-points/[id]/files': {
       GET: { default: read('List the store\'s files and folders for the file browser') },
@@ -90,7 +91,7 @@ export const mountPoints = defineResource({
       },
       PUT: { default: write('Write a file from JSON or multipart; a file already there needs `force`', { response: 'MountFileWrittenResponse' }) },
       PATCH: { default: write('Rename a file, set its description, or both') },
-      DELETE: { default: destructive('Delete the file at a path') },
+      DELETE: { default: destructive('Delete the file at a path, through `deleteStoredFile` for an indexed file; refuses one in use (`FILE_HAS_ASSOCIATIONS`) unless `dissociate`', { query: deleteStoredFileQuery }) },
     },
     '/api/v1/mount-points/[id]/folders': {
       POST: { default: write('Create a folder in a store', { input: createFolderSchema, response: 'MountFolderCreatedResponse' }) },

@@ -42,7 +42,7 @@ Below the header is a grid of cards. Click a card's title to open or close it. T
 
 | Card | What it is for |
 |---|---|
-| **Files** | The project's files, with **Upload Files** and **Browse All Files**. See Project Files. |
+| **Files** | The project's files in a compact file browser, with **Upload here** and **Browse All Files**. See Project Files. |
 | **The Scriptorium** | Other document stores linked to the project. |
 | **Scenarios** | Reusable opening scenes for new chats. See Project Scenarios. |
 | **Wardrobe** | Garments every character in the project can wear. See Project Wardrobe. |

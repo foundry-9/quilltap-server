@@ -6,8 +6,10 @@
  * POST   /api/v1/characters/[id]/avatar-rolls/[fileId]?action=set-avatar
  *   Copy into the album (if it isn't there yet) and make it the portrait.
  * DELETE /api/v1/characters/[id]/avatar-rolls/[fileId]
- *   Throw the plate away, scrubbing every pointer at it first. An album copy
- *   of the same bytes is never a casualty.
+ *   Throw the plate away through `deleteStoredFile`: one in use is refused
+ *   (`FILE_HAS_ASSOCIATIONS`) unless `dissociate=true`; the chats showing it
+ *   are unbound before it goes. An album copy of the same bytes is never a
+ *   casualty.
  *
  * `[fileId]` (the segment keeps its old name) is the roll's `linkId` returned
  * by `GET .../avatar-rolls` — its own link id, the id a chat binds when the
@@ -30,6 +32,7 @@ import {
 import type { RequestContext } from '@/lib/api/middleware';
 import { API } from '@/lib/api/contract';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { fileInUseResponse, storeRefusalResponse } from '@/lib/api/stored-file-delete';
 
 type Params = { id: string; fileId: string };
 
@@ -101,8 +104,11 @@ export const POST = createContextParamsHandler<Params>(
 );
 
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
+// The roll goes through `deleteStoredFile`: one in use (a portrait, an
+// override, an attachment) is refused with `FILE_HAS_ASSOCIATIONS` unless
+// `dissociate=true`.
 export const DELETE = createContextParamsHandler<Params>(
-  async (_req, ctx, { id, fileId }) => {
+  async (req, ctx, { id, fileId }) => {
     try {
       if (!id) return badRequest('Missing character id');
       if (!fileId) return badRequest('Missing avatar roll id');
@@ -110,12 +116,17 @@ export const DELETE = createContextParamsHandler<Params>(
       const result = await deleteAvatarRoll({
         characterId: id,
         linkId: fileId,
+        dissociate: new URL(req.url).searchParams.get('dissociate') === 'true',
         repos: ctx.repos,
       });
+      if (result.inUse) return fileInUseResponse(result.inUse);
       if (!result.deleted) return notFound('Avatar roll');
 
       return successResponse(result);
     } catch (error) {
+      // The roll's store refused the delete (disabled, being converted).
+      const refused = storeRefusalResponse(error, 'delete the avatar roll', { characterId: id, linkId: fileId });
+      if (refused) return refused;
       return respondToError(error, ctx, { id, fileId }, 'Failed to delete the avatar roll');
     }
   }

@@ -9,6 +9,8 @@
  * when none does, it answers 404 for the chat. From refactor 4.17 Phase 8 the
  * entries are the subjects of the file's link (`doc_mount_link_subjects`, was
  * `files.linkedTo`); a row no link holds falls back to its own `linkedTo`.
+ * From Phase 9 the delete itself is `deleteStoredFile`'s, by the link (a link
+ * with no `files` row included); a row no link holds is deleted on its own.
  */
 
 import { describe, it, expect, beforeEach } from '@jest/globals'
@@ -40,6 +42,13 @@ const mockLinkIdForFileRow = jest.fn((...args: unknown[]) => actualStoredFileRef
 jest.mock('@/lib/files/stored-file-ref', () => ({
   ...jest.requireActual('@/lib/files/stored-file-ref'),
   linkIdForFileRow: (...args: unknown[]) => mockLinkIdForFileRow(...args),
+}))
+
+const mockDeleteStoredFile = jest.fn(async (..._args: unknown[]) => ({
+  status: 'deleted' as const, linkId: 'x', mountPointId: 'mp-1', relativePath: 'a.png', rowsDeleted: 1, dissociated: false,
+}) as unknown)
+jest.mock('@/lib/files/delete-stored-file', () => ({
+  deleteStoredFile: (...args: unknown[]) => mockDeleteStoredFile(...args),
 }))
 
 import { DELETE, POST } from '@/app/api/v1/chat-files/[id]/route'
@@ -76,6 +85,11 @@ function setup(subjects: string[]) {
       },
       docMountLinkAliases: {
         findLegacyFileIdsByLinkId: jest.fn(async () => [] as string[]),
+        findLinkIdByLegacyFileId: jest.fn(async () => null),
+      },
+      // No link has the file's own id: the route reaches the link through the row.
+      docMountFileLinks: {
+        findByIdWithContent: jest.fn(async () => null),
       },
       docMountLinkMeta: {
         findSubjectsByLinkIds: jest.fn(async (ids: readonly string[]) =>
@@ -96,16 +110,19 @@ function setup(subjects: string[]) {
 describe('chat-files: which subject is the chat (#524)', () => {
   beforeEach(() => {
     mockDeleteFile.mockClear()
+    mockDeleteStoredFile.mockClear()
   })
 
-  it('DELETE removes the file when a message id comes before the chat id', async () => {
+  it('DELETE removes the file, by its link, when a message id comes before the chat id', async () => {
     setup([MESSAGE_ID, CHAT_ID])
 
     const res: any = await DELETE(request('DELETE'), routeCtx as any)
 
     expect(res.status).toBe(200)
-    expect(mockCtx.repos.files.delete).toHaveBeenCalledWith(FILE_ID)
-    expect(mockDeleteFile).toHaveBeenCalledTimes(1)
+    expect(mockDeleteStoredFile).toHaveBeenCalledWith(SUBJECT_LINK_ID, { dissociate: false }, mockCtx.repos)
+    // Nothing is deleted by its row: the door deletes the link and its rows.
+    expect(mockCtx.repos.files.delete).not.toHaveBeenCalled()
+    expect(mockDeleteFile).not.toHaveBeenCalled()
   })
 
   it('DELETE answers 404 when no subject is a chat, and deletes nothing', async () => {
@@ -114,8 +131,38 @@ describe('chat-files: which subject is the chat (#524)', () => {
     const res: any = await DELETE(request('DELETE'), routeCtx as any)
 
     expect(res.status).toBe(404)
+    expect(mockDeleteStoredFile).not.toHaveBeenCalled()
     expect(mockCtx.repos.files.delete).not.toHaveBeenCalled()
     expect(mockDeleteFile).not.toHaveBeenCalled()
+  })
+
+  it('DELETE answers FILE_HAS_ASSOCIATIONS while the file is attached, and passes dissociate=true on', async () => {
+    setup([MESSAGE_ID, CHAT_ID])
+    const associations = { characters: [], messages: [{ chatId: CHAT_ID, chatName: 'Tea', messageId: MESSAGE_ID }] }
+    mockDeleteStoredFile.mockResolvedValueOnce({ status: 'in-use', linkId: SUBJECT_LINK_ID, associations })
+
+    const refused: any = await DELETE(request('DELETE'), routeCtx as any)
+    expect(refused.status).toBe(400)
+    expect((await refused.json()).details).toEqual({ code: 'FILE_HAS_ASSOCIATIONS', associations })
+
+    const url = `http://localhost/api/v1/chat-files/${FILE_ID}?dissociate=true`
+    const res: any = await DELETE({ url, nextUrl: new URL(url), method: 'DELETE' } as any, routeCtx as any)
+    expect(res.status).toBe(200)
+    expect(mockDeleteStoredFile).toHaveBeenLastCalledWith(SUBJECT_LINK_ID, { dissociate: true }, mockCtx.repos)
+  })
+
+  it('DELETE works for a link no files row describes', async () => {
+    setup([CHAT_ID])
+    mockCtx.repos.docMountFileLinks.findByIdWithContent = jest.fn(async (id: string) =>
+      (id === FILE_ID ? { id: FILE_ID, mountPointId: 'mp-1', relativePath: 'chat/a.png' } : null))
+    mockCtx.repos.files.findByIdOrMountLinkId = jest.fn(async () => null)
+    mockCtx.repos.docMountLinkMeta.findSubjectsByLinkIds = jest.fn(async () => new Map([[FILE_ID, [CHAT_ID]]]))
+
+    const res: any = await DELETE(request('DELETE'), routeCtx as any)
+
+    expect(res.status).toBe(200)
+    expect(mockDeleteStoredFile).toHaveBeenCalledWith(FILE_ID, { dissociate: false }, mockCtx.repos)
+    expect(mockCtx.repos.files.findByIdOrMountLinkId).not.toHaveBeenCalled()
   })
 
   it('the tag action finds the chat behind a message id', async () => {
@@ -150,12 +197,15 @@ describe('chat-files: a row no link holds keeps its own linkedTo', () => {
     mockLinkIdForFileRow.mockImplementation(async () => null)
   })
 
-  it('DELETE finds the chat in the row\'s linkedTo and reads no subjects', async () => {
+  it('DELETE finds the chat in the row\'s linkedTo, reads no subjects, and deletes the row on its own', async () => {
     const row = await mockCtx.repos.files.findById(FILE_ID)
     row.linkedTo = [MESSAGE_ID, CHAT_ID]
     const res: any = await DELETE(request('DELETE'), routeCtx as any)
     expect(res.status).toBe(200)
     expect(mockCtx.repos.docMountLinkMeta.findSubjectsByLinkIds).not.toHaveBeenCalled()
+    expect(mockDeleteStoredFile).not.toHaveBeenCalled()
+    expect(mockCtx.repos.files.delete).toHaveBeenCalledWith(FILE_ID)
+    expect(mockDeleteFile).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -173,13 +223,14 @@ describe('chat-files: a row written before 4.17, named by its alias link (#599)'
       id === LINK_ID ? [FILE_ID] : [])
   })
 
-  it('DELETE finds the row through the alias and removes that row and its bytes only', async () => {
+  it('DELETE finds the row through the alias and deletes its link through the door', async () => {
+    mockDeleteStoredFile.mockClear()
     const res: any = await DELETE(request('DELETE'), linkCtx as any)
 
     expect(res.status).toBe(200)
-    expect(mockCtx.repos.files.delete).toHaveBeenCalledTimes(1)
-    expect(mockCtx.repos.files.delete).toHaveBeenCalledWith(FILE_ID)
-    expect(mockDeleteFile).toHaveBeenCalledTimes(1)
+    expect(mockDeleteStoredFile).toHaveBeenCalledTimes(1)
+    expect(mockDeleteStoredFile).toHaveBeenCalledWith(SUBJECT_LINK_ID, { dissociate: false }, mockCtx.repos)
+    expect(mockDeleteFile).not.toHaveBeenCalled()
   })
 
   it('the tag action tags the row behind the alias', async () => {

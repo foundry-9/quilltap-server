@@ -1,10 +1,10 @@
 /**
- * PhotoGalleryModal — the chat gallery grid, the album grids, and what happens
- * when a thumbnail's bytes have gone missing underneath it.
+ * PhotoGalleryModal — the chat gallery grid, and what happens when a
+ * thumbnail's bytes have gone missing underneath it.
  *
- * Chat mode reads `?action=gallery` through `useChatGallery`; the album modes
- * read `/characters/[id]/photos`. Both share the shell, the zoom and the
- * deleted-image placeholder.
+ * It reads `?action=gallery` through `useChatGallery`. Its album modes went in
+ * refactor 4.17 Phase 9: a character's album is a Library view
+ * (`characterAlbumView`), and those cases left with them.
  */
 
 import React from 'react'
@@ -253,112 +253,6 @@ describe('PhotoGalleryModal — chat mode', () => {
       const urls = (global.fetch as jest.Mock).mock.calls.map((c) => String(c[0]))
       expect(urls.some((u) => u.includes('action=gallery'))).toBe(true)
     })
-  })
-})
-
-describe('PhotoGalleryModal — album modes', () => {
-  beforeEach(() => {
-    ;(global.fetch as jest.Mock).mockImplementation((url: string) => {
-      if (typeof url === 'string' && url.includes('/photos')) {
-        return Promise.resolve({
-          ok: true,
-          status: 200,
-          json: async () => ({
-            entries: [
-              {
-                linkId: 'img-1',
-                fileName: 'char-img.png',
-                blobUrl: '/uploads/char-img.png',
-                mimeType: 'image/png',
-                fileSizeBytes: 1024,
-                keptAt: '2026-01-01T00:00:00Z',
-              },
-            ],
-            total: 1,
-            hasMore: false,
-          }),
-        })
-      }
-      return Promise.resolve({ ok: true, status: 200, json: async () => ({}) })
-    })
-  })
-
-  it('handles deleted images in character mode', async () => {
-    renderWithQuery(
-      <PhotoGalleryModal
-        mode="character"
-        isOpen={true}
-        onClose={jest.fn()}
-        characterId="char-1"
-        characterName="Test Character"
-      />,
-    )
-
-    await waitFor(() => {
-      expect(screen.getByText("Test Character's Photos")).toBeInTheDocument()
-    })
-    await waitFor(() => {
-      expect(screen.getByRole('img')).toBeInTheDocument()
-    })
-
-    fireEvent.error(screen.getByRole('img'))
-
-    await waitFor(() => {
-      expect(screen.getByTestId('deleted-placeholder-img-1')).toBeInTheDocument()
-    })
-  })
-
-  it('handles deleted images in user-character mode', async () => {
-    renderWithQuery(
-      <PhotoGalleryModal
-        mode="user-character"
-        isOpen={true}
-        onClose={jest.fn()}
-        userCharacterId="user-char-1"
-        userCharacterName="Test User Character"
-      />,
-    )
-
-    await waitFor(() => {
-      expect(screen.getByText("Test User Character's Photos")).toBeInTheDocument()
-    })
-    await waitFor(() => {
-      expect(screen.getByRole('img')).toBeInTheDocument()
-    })
-
-    fireEvent.error(screen.getByRole('img'))
-
-    await waitFor(() => {
-      expect(screen.getByTestId('deleted-placeholder-img-1')).toBeInTheDocument()
-    })
-  })
-
-  it('uses a div container for a missing image and a button for a live one', async () => {
-    renderWithQuery(
-      <PhotoGalleryModal
-        mode="character"
-        isOpen={true}
-        onClose={jest.fn()}
-        characterId="char-1"
-        characterName="Test Character"
-      />,
-    )
-
-    await waitFor(() => {
-      expect(screen.getByRole('img')).toBeInTheDocument()
-    })
-    const container = screen.getByRole('img').closest('.relative.rounded')
-    expect(container?.tagName).toBe('BUTTON')
-
-    fireEvent.error(screen.getByRole('img'))
-
-    await waitFor(() => {
-      expect(screen.getByTestId('deleted-placeholder-img-1')).toBeInTheDocument()
-    })
-    const placeholderContainer = screen
-      .getByTestId('deleted-placeholder-img-1')
-      .closest('.relative.rounded')
-    expect(placeholderContainer?.tagName).toBe('DIV')
   })
 })
 

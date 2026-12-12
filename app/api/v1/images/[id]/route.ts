@@ -2,7 +2,7 @@
  * Images API v1 - Individual Image Endpoint
  *
  * GET /api/v1/images/[id] - Get a specific image
- * DELETE /api/v1/images/[id] - Delete an image
+ * DELETE /api/v1/images/[id] - Delete an image (through `deleteStoredFile`; `dissociate=true` takes it out of what uses it)
  * POST /api/v1/images/[id]?action=add-tag - Add tag to image
  * POST /api/v1/images/[id]?action=remove-tag - Remove tag from image
  */
@@ -13,7 +13,11 @@ import { dispatchAction } from '@/lib/api/middleware/actions';
 import { getFilePath } from '@/lib/api/middleware/file-path';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import { logger } from '@/lib/logger';
-import { successResponse, notFound, badRequest, serverError, forbidden, errorResponse } from '@/lib/api/responses';
+import { successResponse, notFound, badRequest, serverError, forbidden } from '@/lib/api/responses';
+import { deleteStoredFile } from '@/lib/files/delete-stored-file';
+import { dissociateStoredFile } from '@/lib/files/dissociate-stored-file';
+import { storedMimeTypeOf } from '@/lib/files/stored-file-records';
+import { fileInUseResponse, storeRefusalResponse } from '@/lib/api/stored-file-delete';
 import { getPhotoLinkSummaryBySha256 } from '@/lib/photos/photo-link-summary';
 import { API } from '@/lib/api/contract';
 import { addTagSchema, removeTagSchema } from '@/lib/api/contract/schemas/images';
@@ -186,123 +190,66 @@ export const GET = createContextParamsHandler<{ id: string }>(async (_req, { use
 // ============================================================================
 
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
-export const DELETE = createContextParamsHandler<{ id: string }>(async (_req, { repos }, { id }) => {
+//
+// A picture is deleted by its link through `deleteStoredFile` (refactor 4.17
+// file identity spec §5.8), whether or not a `files` row describes it: an
+// album picture is deleted like any other. One in use (a portrait, a per-chat
+// override, an attachment) is refused with `FILE_HAS_ASSOCIATIONS` unless
+// `dissociate=true`. A row no link holds (its bytes are gone) is deleted on
+// its own, after the pointers at it are cleared.
+export const DELETE = createContextParamsHandler<{ id: string }>(async (req, { repos }, { id }) => {
   try {
-    // Check if image exists
     const { resolved, image } = await lookUpImage(id, repos);
+    const dissociate = new URL(req.url).searchParams.get('dissociate') === 'true';
 
-    if (!image) {
-      // An album picture is a doc_mount_file_links row with no FileEntry.
-      // This route deletes `files` rows only, so it refuses and names the
-      // album routes that remove the picture, rather than answering 200 and
-      // deleting nothing (#597).
-      const link = resolved?.link ?? null;
-      if (link && (link.originalMimeType ?? '').startsWith('image/')) {
-        const allCharacters = await repos.characters.findAll();
-        const characterGalleryLinks = await characterGalleryLinksFor(link.sha256, allCharacters, repos);
-        logger.debug('[Images v1] Refused to delete an album link id', { linkId: link.id, albums: characterGalleryLinks.length });
-        return errorResponse(
-          'This picture lives in a character\'s photo album. Remove it with DELETE /api/v1/characters/[id]/photos/[linkId].',
-          409,
-          { code: 'ALBUM_PICTURE', details: { linkId: link.id, characterGalleryLinks } },
-        );
+    if (resolved) {
+      const link = resolved.link;
+      const isImage = image
+        ? image.category === 'IMAGE' || image.category === 'AVATAR'
+        : storedMimeTypeOf(link).startsWith('image/');
+      if (!isImage) {
+        logger.debug('[Images v1] Refused to delete a stored file that is not a picture', { imageId: id, linkId: link.id });
+        return notFound('Image');
       }
+      const result = await deleteStoredFile(resolved.linkId, { dissociate }, repos);
+      if (result.status === 'in-use') return fileInUseResponse(result.associations);
+      if (result.status === 'not-found') return notFound('Image');
+      logger.info('[Images v1] Image deleted', { imageId: id, linkId: resolved.linkId, rowsDeleted: result.rowsDeleted });
+      return successResponse({ success: true });
+    }
+
+    if (!image || (image.category !== 'IMAGE' && image.category !== 'AVATAR')) {
       return notFound('Image');
     }
 
-    // Verify file category
-    if (image.category !== 'IMAGE' && image.category !== 'AVATAR') {
-      return notFound('Image');
-    }
-
-    // Check if the underlying file actually exists in storage (to detect orphaned metadata)
-    let fileExists = false;
-    if (image.storageKey) {
-      try {
-        fileExists = await fileStorageManager.fileExists(image);
-      } catch {
-        // Storage file does not exist (orphaned)
-      }
-    }
-
-    // Count usages by checking related entities, under every id a reference
-    // to this picture may hold.
-    const refIds = referenceIdsOf(image, resolved);
-    const allCharacters = await repos.characters.findAll();
-
-    const charactersUsingAsDefault = allCharacters.filter(c => !!c.defaultImageId && refIds.includes(c.defaultImageId));
-    const chatAvatarOverrides = allCharacters.reduce((acc, c) => {
-      const overrides = c.avatarOverrides.filter(o => refIds.includes(o.imageId));
-      return overrides.length > 0 ? [...acc, { characterId: c.id, overrides }] : acc;
-    }, [] as Array<{ characterId: string; overrides: Array<{ chatId: string; imageId: string }> }>);
-
-    // Check if image is being used
-    const isInUse =
-      charactersUsingAsDefault.length > 0 ||
-      chatAvatarOverrides.length > 0;
-
-    // If the file is orphaned (doesn't exist), clean up references and allow deletion
-    if (!fileExists && isInUse) {
-      logger.info('[Images v1] Cleaning up references to orphaned image', {
-        imageId: id,
-        charactersUsingAsDefault: charactersUsingAsDefault.length,
-        chatAvatarOverrides: chatAvatarOverrides.length,
-      });
-
-      // Clear defaultImageId on characters
-      for (const character of charactersUsingAsDefault) {
-        await repos.characters.update(character.id, { defaultImageId: null });
-      }
-
-      // Clear avatar overrides
-      for (const { characterId, overrides } of chatAvatarOverrides) {
-        const character = allCharacters.find(c => c.id === characterId);
-        if (character) {
-          const updatedOverrides = character.avatarOverrides.filter(o => !refIds.includes(o.imageId));
-          await repos.characters.update(characterId, { avatarOverrides: updatedOverrides });
-        }
-      }
-    } else if (isInUse) {
-      // File exists and is in use - don't allow deletion
-      return badRequest('Image is in use', {
-        message: 'This image is currently being used as an avatar or in chat overrides. Please remove all usages before deleting.',
-        code: 'IMAGE_IN_USE',
-        associations: {
-          charactersUsingAsDefault: charactersUsingAsDefault.length,
-          chatAvatarOverrides: chatAvatarOverrides.length,
-        },
-      });
-    }
-
-    // Delete from storage if file has storageKey
+    // No link holds the row's bytes: nothing shows the picture any more, so
+    // the pointers at it are cleared without asking, and the row goes.
+    await dissociateStoredFile(
+      { linkId: null, refIds: referenceIdsOf(image, null), fileName: image.originalFilename, subjects: [] },
+      repos,
+    );
     if (image.storageKey) {
       try {
         await fileStorageManager.deleteFile(image);
       } catch (storageError) {
-        logger.warn('[Images v1] Failed to delete from storage', {
+        logger.warn('[Images v1] Failed to delete an unlinked image from storage', {
           imageId: id,
           storageKey: image.storageKey,
           error: getErrorMessage(storageError),
         });
-        // Continue with metadata deletion even if storage deletion fails
       }
     }
-
-    // Delete file metadata from repository
     const deleted = await repos.files.delete(image.id);
-
     if (!deleted) {
       logger.warn('[Images v1] Failed to delete file metadata', { imageId: id });
       return serverError('Failed to delete image');
     }
-
-    logger.info('[Images v1] Image deleted successfully', {
-      imageId: id,
-      filename: image.originalFilename,
-    });
-
+    logger.info('[Images v1] Deleted an image row no link holds', { imageId: id, filename: image.originalFilename });
     return successResponse({ success: true });
   } catch (error) {
+    // A store that refuses the delete (disabled, being converted) is a 409 that says so.
+    const refused = storeRefusalResponse(error, 'delete image', { imageId: id });
+    if (refused) return refused;
     logger.error('[Images v1] Error deleting image', { imageId: id }, toError(error));
     return serverError('Failed to delete image');
   }

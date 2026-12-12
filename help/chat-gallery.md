@@ -64,7 +64,9 @@ A bin appears (**Delete image**) only on pictures this chat owns:
 
 There is no bin on the current background or the avatar a character is wearing, because removing it would leave the chat showing nothing. There is no bin on standing portraits (they belong to the character), kept pictures (they belong to an album), or plates from a document store (they belong to that store).
 
-The bin also appears in the enlarged view (**Delete image permanently**) under the same rules. Pressing it asks **Permanently delete this photo? This cannot be undone.** If you confirm, the picture is removed from the chat. If any other album, your **My Photos** gallery, or anything else still links to the same file, the file stays there. If this chat was the last link, the file is removed from disk. If the picture was attached to a message, a short note replaces it in the transcript.
+The bin also appears in the enlarged view (**Delete image permanently**) under the same rules. Pressing it asks **Permanently delete this photo? This cannot be undone.** If you confirm, the picture is removed from the chat. If any other album, your **My Photos** gallery, or anything else still links to the same file, the file stays there. If this chat was the last link, the file is removed from disk. If the picture was attached to a message in this chat, a short note replaces it in the transcript.
+
+If the picture is also in use outside this chat, for example attached to a message in another chat or set as a character's portrait, Quilltap asks a second time and lists those uses. Click **Cancel** to keep it. If you confirm, it is removed from those uses as well.
 
 ## If something goes wrong
 

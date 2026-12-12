@@ -33,32 +33,11 @@ Tests for the core `DeletedImagePlaceholder` component.
 
 ---
 
-### 2. `image-gallery-deleted-handling.test.tsx`
-Tests for the `ImageGallery` component's deleted image handling.
-
-**Tests: 9 passing**
-
-#### Error Detection Tests
-- ✅ Detects image load errors via `onError` handler
-- ✅ Detects images with zero dimensions via `onLoad` handler
-- ✅ Does not show placeholder for successfully loaded images
-
-#### Cleanup Functionality Tests
-- ✅ Reloads images after cleanup
-
-#### UI State Management Tests
-- ✅ Hides delete button overlay for missing images
-- ✅ Maintains separate state for multiple missing images
-
-#### Loading States Tests
-- ✅ Shows loading state initially
-- ✅ Shows error state on load failure
-- ✅ Shows empty state when no images
-
----
-
-### 3. `photo-gallery-modal-deleted-handling.test.tsx`
-Tests for the `PhotoGalleryModal` component's deleted image handling.
+### 2. `photo-gallery-modal-deleted-handling.test.tsx`
+Tests for the `PhotoGalleryModal` component's deleted image handling. The
+modal is the chat gallery only: its character and persona album modes went in
+refactor 4.17 Phase 9 (a character's album is a Library view), and so did the
+`ImageGallery` component and its test.
 
 **Tests: 10 passing**
 
@@ -67,12 +46,6 @@ Tests for the `PhotoGalleryModal` component's deleted image handling.
 - ✅ Uses div container for missing images (not button - prevents nested button error)
 - ✅ Uses button container for valid images
 - ✅ Reloads gallery after cleanup
-
-#### Character Mode Tests
-- ✅ Handles deleted images in character mode
-
-#### Persona Mode Tests
-- ✅ Handles deleted images in persona mode
 
 #### Modal Behavior Tests
 - ✅ Closes modal when close button is clicked
@@ -86,18 +59,17 @@ Tests for the `PhotoGalleryModal` component's deleted image handling.
 
 ## Total Test Coverage
 
-**31 tests passing** across 3 test suites
+The two suites above (counts as of their last edit; run them for today's).
 
 ### Component Coverage
 
 The tests cover all modified components:
 
 1. **DeletedImagePlaceholder** - Core placeholder component
-2. **ImageGallery** - Main image gallery with tag filtering
-3. **PhotoGalleryModal** - Modal gallery for chat, character, and persona photos
-4. **ToolMessage** - (Covered indirectly through integration tests)
-5. **ChatGalleryImageViewModal** - (Covered indirectly through integration tests)
-6. **ImageDetailModal** - (Covered indirectly through integration tests)
+2. **PhotoGalleryModal** - The chat gallery
+3. **ToolMessage** - (Covered indirectly through integration tests)
+4. **ChatGalleryImageViewModal** - (Covered indirectly through integration tests)
+5. **ImageDetailModal** - (Covered indirectly through integration tests)
 
 ### Functionality Covered
 
@@ -114,7 +86,7 @@ The tests cover all modified components:
 - Proper styling and layout in different contexts
 
 #### Cleanup Operations
-- DELETE API calls to `/api/v1/images/:id`
+- DELETE API calls to `/api/v1/images/:id`, through `deleteStoredFileRequest` (the references are let go of with `dissociate=true`)
 - Confirmation dialogs before deletion
 - Error handling and toast notifications
 - Component refresh after cleanup
@@ -135,14 +107,13 @@ The tests cover all modified components:
 
 ```bash
 # Run all deleted image handling tests
-npm test -- __tests__/unit/deleted-image-placeholder.test.tsx __tests__/unit/image-gallery-deleted-handling.test.tsx __tests__/unit/photo-gallery-modal-deleted-handling.test.tsx
+npm test -- __tests__/unit/deleted-image-placeholder.test.tsx __tests__/unit/photo-gallery-modal-deleted-handling.test.tsx
 
 # Run with coverage
-npm test -- __tests__/unit/deleted-image-placeholder.test.tsx __tests__/unit/image-gallery-deleted-handling.test.tsx __tests__/unit/photo-gallery-modal-deleted-handling.test.tsx --coverage
+npm test -- __tests__/unit/deleted-image-placeholder.test.tsx __tests__/unit/photo-gallery-modal-deleted-handling.test.tsx --coverage
 
 # Run individual test files
 npm test -- __tests__/unit/deleted-image-placeholder.test.tsx
-npm test -- __tests__/unit/image-gallery-deleted-handling.test.tsx
 npm test -- __tests__/unit/photo-gallery-modal-deleted-handling.test.tsx
 ```
 
@@ -182,7 +153,6 @@ Consider adding:
 - Main implementation: `docs/developer/features/memory.md`
 - Component files:
   - `/components/images/DeletedImagePlaceholder.tsx`
-  - `/components/images/image-gallery.tsx`
   - `/components/images/PhotoGalleryModal.tsx`
   - `/components/chat/ToolMessage.tsx`
   - `/components/chat/ChatGalleryImageViewModal.tsx`

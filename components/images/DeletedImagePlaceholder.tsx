@@ -3,8 +3,9 @@
 import { showConfirmation } from '@/lib/alert'
 import { showErrorToast } from '@/lib/toast'
 import { Icon } from '@/components/ui/icon'
-import { errorSentence } from '@/lib/api/contract/errors'
 import { getErrorMessage } from '@/lib/error-utils'
+import { apiErrorMessage } from '@/lib/query/fetcher'
+import { deleteStoredFileRequest } from '@/components/library/stored-file-delete'
 
 interface DeletedImagePlaceholderProps {
   imageId: string
@@ -43,19 +44,15 @@ export default function DeletedImagePlaceholder({
       if (onRemove) {
         await onRemove()
       } else {
-        const response = await fetch(`/api/v1/images/${imageId}`, {
-          method: 'DELETE',
-        })
-
-        if (!response.ok) {
-          const data = await response.json()
-          throw new Error(errorSentence(data) ?? 'Failed to remove image reference')
-        }
+        // The one delete door. The confirmation above already asked to
+        // clear the references, so what still uses the picture is let go of
+        // (`dissociate`) without a second question.
+        await deleteStoredFileRequest(`/api/v1/images/${imageId}`, filename, { expectedUses: () => true })
       }
 
       onCleanup?.()
     } catch (error) {
-      showErrorToast(getErrorMessage(error, 'Failed to remove image reference'))
+      showErrorToast(apiErrorMessage(error, getErrorMessage(error, 'Failed to remove image reference')))
     }
   }
 

@@ -2,8 +2,9 @@
  * The four screens that browse one store through the Library browser, each
  * with its view (refactor 4.17 spec 7, Phase 6), rendered whole against a
  * mocked API: Files (`filesView`, Quilltap Uploads found by its flag), the
- * Scriptorium's store page (`storeView`), the project page's Browse All
- * (`projectFilesView`, the project's own store) and Document Mode's picker
+ * Scriptorium's store page (`storeView`), the project page's Files card and
+ * its Browse All (`projectFilesView`, the project's own store; the card's own
+ * list became the compact Library list in Phase 9) and Document Mode's picker
  * (`storeView` in pick mode). Each pins what the screen shows, so a change to
  * the browser that moves a screen shows here.
  */
@@ -25,7 +26,6 @@ jest.mock('@/components/workspace/workspace-tab-context', () => ({
   ...jest.requireActual('@/components/workspace/workspace-tab-context'),
   useOnTabActivated: jest.fn(),
 }))
-jest.mock('@/components/files/FilePreview', () => ({ FilePreviewModal: () => null }))
 jest.mock('@/app/files/StrayFilesNotice', () => ({ StrayFilesNotice: () => null }))
 jest.mock('@/components/library/DocumentViewer', () => ({
   DocumentViewerModal: () => null,
@@ -149,10 +149,12 @@ describe('The Scriptorium store page (storeView)', () => {
   })
 })
 
-describe("The project's Browse All (projectFilesView)", () => {
-  it('opens the project’s own store in the Project Files dialog', async () => {
-    renderWithQuery(<FilesCard files={[]} expanded onToggle={jest.fn()} projectId="proj-1" />)
-    expect(screen.getByText('No files in this project yet.')).toBeInTheDocument()
+describe("The project's Files card and its Browse All (projectFilesView)", () => {
+  it('lists the project’s own store in the card, and opens the same view in the Project Files dialog', async () => {
+    renderWithQuery(<FilesCard expanded onToggle={jest.fn()} projectId="proj-1" />)
+    // The card's own list is the compact Library list: Files' rows and ⋮ menu.
+    expect(await screen.findByText('orchard-plan.md')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Actions for orchard-plan.md' })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Browse All Files' }))
     const dialog = await screen.findByRole('dialog', { name: 'Project Files' })
@@ -164,7 +166,8 @@ describe("The project's Browse All (projectFilesView)", () => {
 
   it('says so when the project has no store of its own', async () => {
     projectStores = { mountPoints: [], officialMountPointId: null }
-    renderWithQuery(<FilesCard files={[]} expanded onToggle={jest.fn()} projectId="proj-1" />)
+    renderWithQuery(<FilesCard expanded onToggle={jest.fn()} projectId="proj-1" />)
+    expect(await screen.findByText('No document store of its own')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Browse All Files' }))
     const dialog = await screen.findByRole('dialog', { name: 'Project Files' })
     expect(await within(dialog).findByText('This project has no document store of its own.')).toBeInTheDocument()
