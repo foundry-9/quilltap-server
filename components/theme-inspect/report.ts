@@ -13,7 +13,7 @@
 
 import { CLIENT_REGISTRY_VIEW, resolveTheme, type ResolvedTheme } from '@/lib/themes/engine/client'
 import { HOOK_SURFACE_TITLES } from '@/lib/themes/hooks'
-import type { EditorMode } from '@/components/theme-editor/model'
+import type { EditorMode } from '@/lib/themes/editor-model'
 import { elementChain, matchingRules } from './dom'
 import {
   customCssRules,

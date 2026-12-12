@@ -13,7 +13,6 @@
  */
 
 import { NextRequest } from 'next/server';
-import { z } from 'zod';
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
 import { withCollectionActionDispatch, getQueryParamsWithoutAction } from '@/lib/api/middleware/actions';
 import { notFound, successResponse } from '@/lib/api/responses';
@@ -24,33 +23,11 @@ import {
   describeCollage,
   drawCollage,
 } from '@/lib/dynamic-backgrounds';
+import { API } from '@/lib/api/contract';
+import { ImageQuery, ScopeQuery } from '@/lib/api/contract/schemas/system';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const log = logger.child({ module: 'api.v1.system.dynamic-backgrounds' });
-
-const ScopeQuery = z
-  .object({
-    scope: z.enum(['home', 'project', 'character']),
-    id: z.string().uuid().optional(),
-    orientation: z.enum(['landscape', 'portrait']).default('landscape'),
-  })
-  .strict()
-  .refine((q) => (q.scope === 'home' ? q.id === undefined : q.id !== undefined), {
-    message: '`id` is required for project and character, and refused for home',
-    path: ['id'],
-  });
-
-const ImageQuery = z
-  .object({
-    scope: z.enum(['home', 'project', 'character']),
-    id: z.string().uuid().optional(),
-    orientation: z.enum(['landscape', 'portrait']).default('landscape'),
-    seed: z.string().regex(/^[0-9a-f]{1,64}$/i),
-  })
-  .strict()
-  .refine((q) => (q.scope === 'home' ? q.id === undefined : q.id !== undefined), {
-    message: '`id` is required for project and character, and refused for home',
-    path: ['id'],
-  });
 
 async function handleStatus(request: NextRequest, ctx: RequestContext) {
   const query = ScopeQuery.parse(getQueryParamsWithoutAction(request));
@@ -86,7 +63,7 @@ async function handleImage(request: NextRequest, ctx: RequestContext) {
     if (error instanceof CollageScopeNotFoundError) return notFound('Project');
     log.warn('Collage could not be drawn', {
       scope: query.scope,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return notFound('Collage');
   }
@@ -101,5 +78,5 @@ async function handleImage(request: NextRequest, ctx: RequestContext) {
 }
 
 export const GET = createContextHandler(
-  withCollectionActionDispatch({ image: handleImage }, handleStatus),
+  withCollectionActionDispatch(API['/api/v1/system/dynamic-backgrounds'].GET, { image: handleImage }, handleStatus),
 );

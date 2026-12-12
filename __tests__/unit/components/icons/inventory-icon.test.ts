@@ -9,7 +9,7 @@
 import { describe, it, expect } from '@jest/globals'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { isIconName, ICON_REGISTRY } from '@/components/ui/icons/icon-registry'
+import { isIconName, ICON_REGISTRY } from '@/lib/icons/registry'
 import { DEFAULT_TAB_META } from '@/lib/workspace/tab-meta'
 
 describe('inventory icon', () => {

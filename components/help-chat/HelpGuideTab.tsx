@@ -35,8 +35,16 @@ interface NavHistoryEntry {
 /** Keystroke settling time before the text search hits the server. */
 const SEARCH_DEBOUNCE_MS = 200
 
+/**
+ * The reader's Back label for a page: its Guide category, or "Guide" for a
+ * page no category lists (Back returns to the category list either way).
+ */
+function categoryLabelFor(docId: string): string {
+  return HELP_CATEGORIES.find((c) => c.documents.includes(docId))?.label || 'Guide'
+}
+
 export function HelpGuideTab() {
-  const { currentPageUrl } = useHelpChat()
+  const { currentPageUrl, helpTopicRequest } = useHelpChat()
   // Keep-alive-safe page navigation (opens tab-equivalent routes in place).
   const navigate = useWorkspaceNavigate()
 
@@ -62,9 +70,14 @@ export function HelpGuideTab() {
   const chatCount = countQuery.data?.count ?? null
   const loading = indexQuery.isPending || countQuery.isPending
 
-  // Navigation state
-  const [activeDocId, setActiveDocId] = useState<string | null>(null)
-  const [activeCategoryLabel, setActiveCategoryLabel] = useState<string>('')
+  // Navigation state. A page asked for by a help button (openHelpTopic) opens
+  // straight away when the Guide mounts with it, and again whenever a new
+  // request arrives (the nonce changes), even for the page already shown.
+  const [activeDocId, setActiveDocId] = useState<string | null>(helpTopicRequest?.slug ?? null)
+  const [activeCategoryLabel, setActiveCategoryLabel] = useState<string>(
+    helpTopicRequest ? categoryLabelFor(helpTopicRequest.slug) : ''
+  )
+  const [seenTopicNonce, setSeenTopicNonce] = useState<number | null>(helpTopicRequest?.nonce ?? null)
   const [searchQuery, setSearchQuery] = useState('')
   /** The query the text search was last asked, once typing settles. */
   const [settledQuery, setSettledQuery] = useState('')
@@ -73,6 +86,19 @@ export function HelpGuideTab() {
   const navHistoryRef = useRef<NavHistoryEntry[]>([])
   const readerScrollRef = useRef<HTMLDivElement>(null)
   const [restoreScrollTop, setRestoreScrollTop] = useState<number | undefined>(undefined)
+
+  if (helpTopicRequest && helpTopicRequest.nonce !== seenTopicNonce) {
+    setSeenTopicNonce(helpTopicRequest.nonce)
+    setRestoreScrollTop(undefined)
+    setActiveDocId(helpTopicRequest.slug)
+    setActiveCategoryLabel(categoryLabelFor(helpTopicRequest.slug))
+  }
+
+  // The reading history belongs to the page the reader is on; a requested
+  // page starts a fresh one, so Back returns to the category list.
+  useEffect(() => {
+    if (helpTopicRequest) navHistoryRef.current = []
+  }, [helpTopicRequest])
 
   // Determine which category to auto-expand
   const contextCategoryId = useMemo(
@@ -176,10 +202,9 @@ export function HelpGuideTab() {
         scrollTop: readerScrollRef.current?.scrollTop ?? 0,
       })
     }
-    const cat = HELP_CATEGORIES.find((c) => c.documents.includes(docId))
     setRestoreScrollTop(undefined)
     setActiveDocId(docId)
-    setActiveCategoryLabel(cat?.label || '')
+    setActiveCategoryLabel(categoryLabelFor(docId))
   }, [activeDocId, activeCategoryLabel])
 
   const handleNavigatePage = useCallback((url: string) => {
@@ -187,9 +212,8 @@ export function HelpGuideTab() {
   }, [navigate])
 
   const handleOpenWelcomeDoc = useCallback((docId: string) => {
-    const cat = HELP_CATEGORIES.find((c) => c.documents.includes(docId))
     setActiveDocId(docId)
-    setActiveCategoryLabel(cat?.label || '')
+    setActiveCategoryLabel(categoryLabelFor(docId))
   }, [])
 
   // Both views wrapped in Art Deco scoping class

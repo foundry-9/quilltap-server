@@ -37,7 +37,7 @@ beforeEach(() => {
   ;(getRepositories as jest.Mock).mockReturnValue(mockRepos)
   ;(getRepositoriesSafe as jest.Mock).mockResolvedValue(mockRepos)
   setupAuthMocks(getServerSession as jest.Mock, mockRepos)
-  mockRepos.connections.findApiKeyByIdAndUserId = jest.fn(async (id: string) =>
+  mockRepos.connections.findApiKeyById = jest.fn(async (id: string) =>
     id === KEY_ID ? { id, provider: 'LLAMA_CPP', label: 'k', key_value: 'sekrit' } : null,
   )
   getAvailableModels.mockResolvedValue(['nomic-embed-text'])

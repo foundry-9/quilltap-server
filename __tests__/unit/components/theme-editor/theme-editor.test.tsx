@@ -17,7 +17,7 @@ import React from 'react'
 import { $getSelection, $isRangeSelection, type LexicalEditor } from 'lexical'
 import { $getCodeBlock, $selectOffsets } from '@/components/code-editor/lexical-text'
 import { ThemeEditorView } from '@/app/calliope/ThemeEditorView'
-import { buildPreview, setTokenValue } from '@/components/theme-editor/model'
+import { buildPreview, setTokenValue } from '@/lib/themes/editor-model'
 import type { DraftDetail, DraftSummary } from '@/lib/themes/drafts/service'
 import type { ThemeTokensDocument } from '@/lib/themes/engine/client'
 import { renderWithQuery } from '../../../helpers/renderWithQuery'
@@ -475,7 +475,7 @@ describe('custom CSS', () => {
     })
     typeCss(0, '/* last words */\n')
     fireEvent.click(screen.getByRole('button', { name: 'Remove the stylesheet' }))
-    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove it' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove stylesheet' }))
 
     await screen.findByRole('button', { name: 'Begin a stylesheet' })
     const put = calls.findIndex((c) => c.method === 'PUT')

@@ -17,9 +17,8 @@
  * variable it was assigned to. Logging a returned count is fine.
  */
 
-import fs from 'node:fs';
-import path from 'node:path';
 import ts from 'typescript';
+import { readSourceFiles } from '../../../helpers/source-tree';
 import { createRepositories } from '@/lib/database/repositories';
 import { classifyRepositoryMethod } from '@/lib/repositories/method-classification';
 
@@ -121,20 +120,6 @@ function findWriteReturnBranches(file: string, text: string): Offence[] {
   return offences;
 }
 
-function listSources(dir: string): string[] {
-  const out: string[] = [];
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      if (entry.name === '__tests__') continue;
-      out.push(...listSources(full));
-    } else if (entry.name.endsWith('.ts') && !entry.name.endsWith('.test.ts')) {
-      out.push(full);
-    }
-  }
-  return out;
-}
-
 describe('the detector', () => {
   it('catches the shape #416 had, through a variable and directly', () => {
     const offences = findWriteReturnBranches('fixture.ts', `
@@ -169,7 +154,7 @@ describe('the detector', () => {
 });
 
 describe('handlers a job reaches', () => {
-  const files = ROOTS.flatMap((root) => listSources(path.join(process.cwd(), root)));
+  const files = readSourceFiles({ roots: ROOTS, extensions: ['.ts'] });
 
   it('finds the handlers', () => {
     expect(files.length).toBeGreaterThan(50);
@@ -177,9 +162,7 @@ describe('handlers a job reaches', () => {
   });
 
   it('never branch on a repository write\'s return', () => {
-    const offences = files.flatMap((file) =>
-      findWriteReturnBranches(path.relative(process.cwd(), file), fs.readFileSync(file, 'utf8')),
-    );
+    const offences = files.flatMap(({ rel, text }) => findWriteReturnBranches(rel, text));
     // In the job child that return is the synthetic `undefined` (or an echo
     // for create*/upsert*). Read what you need first and decide from the read.
     expect(offences.map((o) => `${o.file}:${o.line} ${o.call}`)).toEqual([]);

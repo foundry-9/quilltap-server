@@ -6,11 +6,12 @@
  * Expandable/scrollable card displaying project files.
  * Files are clickable to open in a new tab.
  * Includes a "Browse All" button that opens the project's own store in the
- * Scriptorium's folder browser.
+ * Library browser (`projectFilesView`).
  */
 
 import { useState } from 'react'
-import { ProjectStoreBrowser } from '@/components/document-browser/ProjectStoreBrowser'
+import { LibraryBrowser } from '@/components/library/LibraryBrowser'
+import { projectFilesView } from '@/lib/library/views'
 import { formatBytes } from '@/lib/utils/format-bytes'
 import FileThumbnail from '@/components/files/FileThumbnail'
 import { FilePreviewModal } from '@/components/files/FilePreview'
@@ -163,7 +164,7 @@ export function FilesCard({ files, expanded, onToggle, projectId, onFilesChange 
           showCloseButton={true}
         >
           <div className="min-h-[400px] p-2">
-            <ProjectStoreBrowser projectId={projectId} scrollList />
+            <LibraryBrowser view={projectFilesView(projectId)} scrollList />
           </div>
         </BaseModal>
       )}

@@ -12,8 +12,10 @@
  */
 
 import { createInventoryItemHandlers } from '@/lib/inventory/routes/inventory-route-factory';
+import { API } from '@/lib/api/contract';
 
 export const { GET, PUT, DELETE } = createInventoryItemHandlers<{ id: string; itemId: string }>({
+  contract: API['/api/v1/groups/[id]/inventory/[itemId]'],
   scope: 'group',
   paramsToId: ({ id }) => id,
   logTag: '[Groups v1]',

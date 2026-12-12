@@ -8,11 +8,12 @@
  */
 
 import { logger as baseLogger } from '@/lib/logger';
-import { getUserRepositories, getRepositories } from '@/lib/repositories/factory';
+import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import type { ExportOptions, ExportPreview } from './types';
 import type { Memory } from '@/lib/schemas/types';
 import { listPortableInstanceSettings } from '@/lib/instance-settings';
 import { isFileExcludedFromExport } from './excluded-files';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = baseLogger.child({ module: 'export:quilltap-export-service' });
 
@@ -24,7 +25,7 @@ const logger = baseLogger.child({ module: 'export:quilltap-export-service' });
  * Collect all memories for a character
  */
 async function collectCharacterMemories(
-  repos: ReturnType<typeof getUserRepositories>,
+  repos: RepositoryContainer,
   characterId: string
 ): Promise<Memory[]> {
   try {
@@ -38,7 +39,7 @@ async function collectCharacterMemories(
  * Collect all memories for a chat
  */
 async function collectChatMemories(
-  repos: ReturnType<typeof getUserRepositories>,
+  repos: RepositoryContainer,
   chatId: string
 ): Promise<Memory[]> {
   try {
@@ -87,7 +88,7 @@ async function summarizeCharacterVaults(
     } catch (error) {
       logger.warn('Failed to summarize a character vault for export preview', {
         mountPointId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -104,11 +105,10 @@ async function summarizeCharacterVaults(
  * Returns entity names and counts for UI display
  */
 export async function previewExport(
-  userId: string,
   options: ExportOptions
 ): Promise<ExportPreview> {
   try {
-    const repos = getUserRepositories(userId);
+    const repos = getRepositories();
     const entities: Array<{ id: string; name: string }> = [];
     let memoryCount = 0;
     let vaults: ExportPreview['vaults'];
@@ -170,13 +170,13 @@ export async function previewExport(
           : [];
         const ids = options.scope === 'all'
           ? allTemplates
-              .filter(t => !t.isBuiltIn && t.userId === userId)
+              .filter(t => !t.isBuiltIn)
               .map(t => t.id)
           : entityIds;
 
         for (const id of ids) {
           const template = await globalRepos.roleplayTemplates.findById(id);
-          if (template && !template.isBuiltIn && template.userId === userId) {
+          if (template && !template.isBuiltIn) {
             entities.push({ id: template.id, name: template.name });
           }
         }
@@ -326,13 +326,13 @@ export async function previewExport(
           : [];
         const ids = options.scope === 'all'
           ? allTemplates
-              .filter(t => !t.isBuiltIn && t.userId === userId)
+              .filter(t => !t.isBuiltIn)
               .map(t => t.id)
           : entityIds;
 
         for (const id of ids) {
           const template = await globalReposPT.promptTemplates.findById(id);
-          if (template && !template.isBuiltIn && template.userId === userId) {
+          if (template && !template.isBuiltIn) {
             entities.push({ id: template.id, name: template.name });
           }
         }
@@ -353,7 +353,7 @@ export async function previewExport(
 
       case 'plugin-configs': {
         const globalReposPC = getRepositories();
-        const configs = await globalReposPC.pluginConfigs.findByUserId(userId);
+        const configs = await globalReposPC.pluginConfigs.findAll();
         const wanted = options.scope === 'all' ? null : new Set(entityIds);
         for (const config of configs) {
           if (wanted && !wanted.has(config.id)) continue;
@@ -383,7 +383,7 @@ export async function previewExport(
       ...(vaults && vaults.stores > 0 && { vaults }),
     };
   } catch (error) {
-    logger.error('Error previewing export', { userId, type: options.type }, error as Error);
+    logger.error('Error previewing export', { type: options.type }, error as Error);
     throw error;
   }
 }

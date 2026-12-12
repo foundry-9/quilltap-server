@@ -197,10 +197,13 @@ export function BuilderForm({ draft, issues, onChange, disabled = false }: Reado
     const references = param.name ? findParameterReferences(draft, param.name) : []
     if (references.length > 0) {
       const listing = references.map((site) => `  • ${site}`).join('\n')
-      const confirmed = await showConfirmation(
-        `"${param.name}" is referenced here:\n${listing}\n\n` +
-          'Deleting it will NOT rewrite those references — each flips to an error for you to resolve. Delete anyway?'
-      )
+      const confirmed = await showConfirmation({
+        body:
+          `"${param.name}" is referenced here:\n${listing}\n\n` +
+          'Deleting it will NOT rewrite those references — each flips to an error for you to resolve. Delete anyway?',
+        confirmLabel: 'Delete parameter',
+        tone: 'danger',
+      })
       if (!confirmed) return
     }
     update({ parameters: draft.parameters.filter((p) => p.id !== param.id) })

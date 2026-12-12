@@ -32,6 +32,7 @@ import {
   defaultComponentMode,
   type ComponentMode,
 } from './WardrobeComponentModeFieldset'
+import { getErrorMessage } from '@/lib/error-utils'
 
 type TransferMode = 'move' | 'copy'
 
@@ -104,7 +105,7 @@ export function WardrobeTransferDialog({
       showSuccessToast(mode === 'move' ? `Moved "${item.title}"` : `Copied "${item.title}"`)
       await onTransferred()
     },
-    onError: (error) => showErrorToast(error instanceof Error ? error.message : String(error)),
+    onError: (error) => showErrorToast(getErrorMessage(error)),
   })
   const working = transfer.isPending
 

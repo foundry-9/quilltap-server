@@ -13,28 +13,13 @@
 
 import fs from 'fs'
 import path from 'path'
+import { readSourceFiles } from '../../../helpers/source-tree'
 
 const ROOT = process.cwd()
 const SCAN_DIRS = ['lib', 'app', 'migrations', 'components']
 
-function walk(dir: string, out: string[]): void {
-  if (!fs.existsSync(dir)) return
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === 'node_modules' || entry.name === '__tests__') continue
-    const full = path.join(dir, entry.name)
-    if (entry.isDirectory()) walk(full, out)
-    else if (/\.(ts|tsx)$/.test(entry.name)) out.push(full)
-  }
-}
-
-function sourceFiles(): Array<{ rel: string; text: string }> {
-  const files: string[] = []
-  for (const dir of SCAN_DIRS) walk(path.join(ROOT, dir), files)
-  return files.map((file) => ({
-    rel: path.relative(ROOT, file).split(path.sep).join('/'),
-    text: fs.readFileSync(file, 'utf8'),
-  }))
-}
+const sourceFiles = () =>
+  readSourceFiles({ roots: SCAN_DIRS, includeTests: true, exclude: [/(^|\/)__tests__\//] })
 
 describe('outfit history fences', () => {
   const files = sourceFiles()

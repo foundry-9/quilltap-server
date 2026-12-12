@@ -204,8 +204,8 @@ function poolFor(repos: Repos, chat: EquipChat, characterId: string): Promise<In
 }
 
 /** The character's own vault, where a kit's or a pick-up's instances land. */
-async function holderVault(repos: Repos, characterId: string, userId: string, why: string): Promise<InventoryLocation> {
-  const vault = await resolveInventoryLocation('character', characterId, repos, userId);
+async function holderVault(repos: Repos, characterId: string, why: string): Promise<InventoryLocation> {
+  const vault = await resolveInventoryLocation('character', characterId, repos);
   if (!vault) throw new Error(`Character ${characterId} has no vault to hold ${why}`);
   return vault;
 }
@@ -437,7 +437,7 @@ async function equipUnserialized(
 
   // Writes: instances first, then the one set write.
   if (accepted.some((plan) => plan.kind === 'instantiate')) {
-    const vault = await holderVault(repos, characterId, ctx.userId, "a kit's instances");
+    const vault = await holderVault(repos, characterId, "a kit's instances");
     for (const plan of accepted) {
       if (plan.kind !== 'instantiate') continue;
       const { item } = await instantiate(repos, vault, plan.archetype.id, { folder: plan.kitFolder ?? undefined, pool });
@@ -570,7 +570,7 @@ export async function pickUpItems(
 
     if (equip) fitToCaps(archetypes, (archetype) => archetype, current, { op: 'pick-up', chatId: fresh.id, characterId });
 
-    const vault = await holderVault(repos, characterId, ctx.userId, 'a picked-up object');
+    const vault = await holderVault(repos, characterId, 'a picked-up object');
     const created: ResolvedInventoryItem[] = [];
     const title = opts.title?.trim();
     for (const archetype of archetypes) {

@@ -23,7 +23,7 @@ import {
   DEFAULT_CONCIERGE_SETTINGS,
   resolveConciergeSettings,
   type ResolvedConciergePolicy,
-} from '@/lib/services/dangerous-content/resolver.service'
+} from '@/lib/concierge/resolver'
 import type { ConciergeSettings } from '@/lib/schemas/settings.types'
 
 const USER = 'user-1'
@@ -68,7 +68,7 @@ function wire(opts: {
     connections: {
       findById: jest.fn(async (id: string) => connections.find((c) => c.id === id) ?? null),
       findAll: jest.fn(async () => connections),
-      findApiKeyByIdAndUserId: jest.fn(async (keyId: string) =>
+      findApiKeyById: jest.fn(async (keyId: string) =>
         keyless.has(keyId) ? null : { key_value: `sk-${keyId}` }),
     },
     imageProfiles: {
@@ -120,11 +120,10 @@ describe('resolveUncensoredImageUnderstudy', () => {
     expect(result?.profile.id).toBe('other')
   })
 
-  it('skips profiles without a usable key and profiles owned by someone else', async () => {
+  it('skips profiles without a usable key', async () => {
     wire({
       images: [
         img('keyless', { isDangerousCompatible: true }),
-        img('foreign', { isDangerousCompatible: true, userId: 'someone-else' }),
         img('good', { isDangerousCompatible: true }),
       ],
       keyless: ['key-keyless'],
@@ -198,21 +197,6 @@ describe('resolveUncensoredTextUnderstudy', () => {
     expect(withImages?.profile.id).toBe('vision')
     const plain = await resolveUncensoredTextUnderstudy({ userId: USER, conciergePolicy: settings() })
     expect(plain?.profile.id).toBe('text-only')
-  })
-
-  it('applies an extra filter to the explicit pick and the scan alike', async () => {
-    wire({
-      connections: [
-        conn('explicit', { provider: 'ANTHROPIC' }),
-        conn('drawer', { isDangerousCompatible: true, provider: 'GROK' }),
-      ],
-    })
-    const result = await resolveUncensoredTextUnderstudy({
-      userId: USER,
-      conciergePolicy: settings({ uncensoredTextProfileId: 'explicit' }),
-      filter: (p) => p.provider === 'GROK',
-    })
-    expect(result?.profile.id).toBe('drawer')
   })
 
   it('returns null when every candidate is excluded', async () => {

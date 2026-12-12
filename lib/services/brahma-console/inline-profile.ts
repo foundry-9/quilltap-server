@@ -9,6 +9,9 @@
  *  2. the global `brahmaConsole.inlineConnectionProfileId` instance setting,
  *  3. the user's default connection profile.
  *
+ * The order is the chat-setting ladder's `brahmaInlineProfile` row
+ * (`lib/settings/chat-ladder.ts`).
+ *
  * A configured id that no longer names a profile the user owns falls through to
  * the next step with a warning — a deleted profile never leaves Brahma mute.
  *
@@ -24,9 +27,11 @@
 
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { getBrahmaConsoleSettings } from '@/lib/instance-settings'
+import { walkChatSetting } from '@/lib/settings/chat-ladder'
 import { findToolEnabledProfile, profileAllowsTools } from '@/lib/services/console-engine/tool-profile'
 import type { getRepositories } from '@/lib/repositories/factory'
 import type { ConnectionProfile } from '@/lib/schemas/types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('BrahmaInlineProfile')
 
@@ -35,13 +40,12 @@ type Repos = ReturnType<typeof getRepositories>
 /** Look up a configured profile id; null (with a warning) when it is stale. */
 async function findConfiguredProfile(
   repos: Repos,
-  userId: string,
   profileId: string,
   source: 'project' | 'global',
   context: Record<string, unknown>,
 ): Promise<ConnectionProfile | null> {
   const profile = await repos.connections.findById(profileId)
-  if (profile && profile.userId === userId) {
+  if (profile) {
     if (profileAllowsTools(profile)) return profile
     logger.warn('Inline Brahma connection profile has tool use switched off; falling through', {
       source,
@@ -64,7 +68,6 @@ async function findConfiguredProfile(
  */
 export async function resolveInlineBrahmaConnectionProfile(
   repos: Repos,
-  userId: string,
   chatId: string,
 ): Promise<ConnectionProfile | null> {
   let projectId: string | null = null
@@ -74,10 +77,10 @@ export async function resolveInlineBrahmaConnectionProfile(
   } catch (error) {
     logger.warn('Could not read chat for inline Brahma profile resolution; skipping project override', {
       chatId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
-  return resolveBrahmaConnectionProfileForProject(repos, userId, projectId, { chatId })
+  return resolveBrahmaConnectionProfileForProject(repos, projectId, { chatId })
 }
 
 /**
@@ -87,52 +90,68 @@ export async function resolveInlineBrahmaConnectionProfile(
  */
 export async function resolveBrahmaConnectionProfileForProject(
   repos: Repos,
-  userId: string,
   projectId: string | null,
   context: Record<string, unknown> = {},
 ): Promise<ConnectionProfile | null> {
-  // 1. Project override
-  if (projectId) {
-    try {
-      const project = await repos.projects.findById(projectId)
-      const projectProfileId = project?.brahmaConnectionProfileId ?? null
-      if (projectProfileId) {
-        const profile = await findConfiguredProfile(repos, userId, projectProfileId, 'project', { ...context, projectId })
-        if (profile) {
+  const projectReadFailed = (error: unknown) =>
+    logger.warn('Could not read project for Brahma profile resolution; skipping project override', {
+      ...context,
+      projectId,
+      error: getErrorMessage(error),
+    })
+
+  // The order is the chat-setting ladder's `brahmaInlineProfile` row:
+  // project → instance → the default profile. Each source is read only when
+  // the walk reaches it.
+  const found = await walkChatSetting(
+    'brahmaInlineProfile',
+    {},
+    async (profileId, source): Promise<ConnectionProfile | null | undefined> => {
+      if (source === 'project') {
+        try {
+          const profile = await findConfiguredProfile(repos, profileId!, 'project', { ...context, projectId })
+          if (!profile) return undefined
           logger.debug('Brahma using project connection profile', { ...context, projectId, profileId: profile.id })
           return profile
+        } catch (error) {
+          projectReadFailed(error)
+          return undefined
         }
       }
-    } catch (error) {
-      logger.warn('Could not read project for Brahma profile resolution; skipping project override', {
-        ...context,
-        projectId,
-        error: error instanceof Error ? error.message : String(error),
-      })
-    }
-  }
-
-  // 2. Global instance setting
-  let globalProfileId: string | null = null
-  try {
-    const settings = await getBrahmaConsoleSettings()
-    globalProfileId = settings.inlineConnectionProfileId ?? null
-  } catch (error) {
-    logger.warn('Could not read Brahma Console settings; skipping global inline profile', {
-      ...context,
-      error: error instanceof Error ? error.message : String(error),
-    })
-  }
-  if (globalProfileId) {
-    const profile = await findConfiguredProfile(repos, userId, globalProfileId, 'global', context)
-    if (profile) {
-      logger.debug('Brahma using global connection profile', { ...context, profileId: profile.id })
-      return profile
-    }
-  }
-
-  // 3. The user's default profile, or the first that allows tools
-  const fallback = await findToolEnabledProfile(repos, userId)
-  logger.debug('Brahma using default connection profile', { ...context, profileId: fallback?.id ?? null })
-  return fallback
+      if (source === 'instance') {
+        const profile = await findConfiguredProfile(repos, profileId!, 'global', context)
+        if (!profile) return undefined
+        logger.debug('Brahma using global connection profile', { ...context, profileId: profile.id })
+        return profile
+      }
+      // The user's default profile, or the first that allows tools
+      const fallback = await findToolEnabledProfile(repos)
+      logger.debug('Brahma using default connection profile', { ...context, profileId: fallback?.id ?? null })
+      return fallback
+    },
+    {
+      project: projectId
+        ? async () => {
+          try {
+            return await repos.projects.findById(projectId)
+          } catch (error) {
+            projectReadFailed(error)
+            return null
+          }
+        }
+        : undefined,
+      instance: async () => {
+        try {
+          return { brahmaConsole: await getBrahmaConsoleSettings() }
+        } catch (error) {
+          logger.warn('Could not read Brahma Console settings; skipping global inline profile', {
+            ...context,
+            error: getErrorMessage(error),
+          })
+          return null
+        }
+      },
+    },
+  )
+  return found?.value ?? null
 }

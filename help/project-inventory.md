@@ -15,7 +15,7 @@ Open a project in Prospero (the projects screen) and expand the **Inventory** ca
 ## What a project shelf is good for
 
 - **Shared stock.** Any character in any of the project's chats can take up an item here. Two characters can carry the same lantern, and each is described as carrying it.
-- **Archetypes.** Put "Magic bow" on the shelf as an archetype and each character can have their own instance of it. The instance is kept in the character's own vault. It inherits the archetype's descriptions and overrides what makes it theirs. If you edit the archetype, every instance that has not overridden a field follows the change.
+- **Archetypes.** Put "Magic bow" on the shelf as an archetype and each character can have their own instance of it. The instance is kept in the character's own vault (the document store Quilltap keeps for that character). It inherits the archetype's descriptions and overrides what makes it theirs. If you edit the archetype, every instance that has not overridden a field follows the change.
 - **Starter kits.** A kit on the shelf can include archetypes. When a character equips the kit, they receive their own instance of each archetype and carry them all at once.
 - **Defaults for the whole cast.** An item or kit marked **Equipped by default** on this shelf is taken up by every character who arrives in any chat of the project. Defaults apply on arrival only. **Reset to defaults** in a chat's **Carrying now** pane applies them again.
 

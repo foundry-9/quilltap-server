@@ -17,6 +17,7 @@ import { useCallback, useMemo, useRef } from 'react'
 import { showErrorToast, showInfoToast, showSuccessToast } from '@/lib/toast'
 import { notifyQueueChange } from '@/components/layout/queue-status-badges'
 import { describeRetryFailure } from '../concierge-retry'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export interface ConciergeRetryController {
   retryPicture: (toolMessageId: string) => Promise<void>
@@ -51,7 +52,7 @@ export function useConciergeRetry(
       await fetchChat()
       showSuccessToast('The uncensored desk has delivered the picture')
     } catch (err) {
-      showErrorToast(err instanceof Error ? err.message : 'The uncensored desk could not produce the picture')
+      showErrorToast(getErrorMessage(err, 'The uncensored desk could not produce the picture'))
     } finally {
       inFlight.current.delete(toolMessageId)
     }
@@ -69,7 +70,7 @@ export function useConciergeRetry(
       notifyQueueChange()
       startBackgroundPolling()
     } catch (err) {
-      showErrorToast(err instanceof Error ? err.message : 'Failed to queue the backdrop')
+      showErrorToast(getErrorMessage(err, 'Failed to queue the backdrop'))
     }
   }, [chatId, startBackgroundPolling])
 

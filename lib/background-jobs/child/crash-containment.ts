@@ -16,6 +16,7 @@ import {
   isRecoverableUncaughtException,
   isRecoverableUnhandledRejection,
 } from '@/lib/process-lifecycle';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const log = logger.child({ module: 'jobs:child:crash-containment' });
 
@@ -28,7 +29,7 @@ export interface CrashContainmentTarget {
 
 function describe(reason: unknown): { error: string; stack?: string } {
   return {
-    error: reason instanceof Error ? reason.message : String(reason),
+    error: getErrorMessage(reason),
     stack: reason instanceof Error ? reason.stack : undefined,
   };
 }

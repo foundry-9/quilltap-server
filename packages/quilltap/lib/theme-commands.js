@@ -16,6 +16,10 @@
  * in the server repository). Only version 2 bundles are accepted; one made
  * for an earlier Quilltap is refused by every command that takes a bundle.
  *
+ * Output goes through the CLI's sink (lib/cli/output.js): each command prints
+ * its text report and returns its data, which `--json` wraps in the envelope.
+ * Failures are CliErrors (lib/cli/errors.js); the code picks the exit status.
+ *
  * @module quilltap/lib/theme-commands
  */
 
@@ -24,57 +28,36 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const engine = require('./theme-engine.generated');
-const { getDefaultBaseDir } = require('./platform-paths');
+const { out } = require('./cli/output');
+const { CliError, CliUsageError } = require('./cli/errors');
 
 // ============================================================================
 // COLOR HELPERS
 // ============================================================================
 
-const c = {
-  reset: '\x1b[0m',
-  bold: '\x1b[1m',
-  dim: '\x1b[2m',
-  green: '\x1b[32m',
-  red: '\x1b[31m',
-  yellow: '\x1b[33m',
-  cyan: '\x1b[36m',
-  blue: '\x1b[34m',
-};
+// Escapes for stdout; each is empty when the stream may not carry colour
+// (and always under --json, where the dispatcher turns colour off).
+const { palette } = require('./cli/colour');
+const c = palette(process.stdout);
 
 // ============================================================================
 // PATH RESOLUTION
 // ============================================================================
 
-/**
- * Resolve the base data directory
- */
-function resolveBaseDir(overrideDir) {
-  if (overrideDir) {
-    const resolved = overrideDir.startsWith('~')
-      ? path.join(os.homedir(), overrideDir.slice(1))
-      : overrideDir;
-    return resolved;
-  }
-  if (process.env.QUILLTAP_DATA_DIR) {
-    return process.env.QUILLTAP_DATA_DIR;
-  }
-  return getDefaultBaseDir();
+function getThemesDir(instanceRoot) {
+  return path.join(instanceRoot, 'themes');
 }
 
-function getThemesDir(overrideDir) {
-  return path.join(resolveBaseDir(overrideDir), 'themes');
-}
-
-function getIndexPath(overrideDir) {
-  return path.join(getThemesDir(overrideDir), 'themes-index.json');
+function getIndexPath(instanceRoot) {
+  return path.join(getThemesDir(instanceRoot), 'themes-index.json');
 }
 
 // ============================================================================
 // INDEX MANAGEMENT
 // ============================================================================
 
-async function readIndex(overrideDir) {
-  const indexPath = getIndexPath(overrideDir);
+async function readIndex(instanceRoot) {
+  const indexPath = getIndexPath(instanceRoot);
   try {
     const data = await fsp.readFile(indexPath, 'utf-8');
     return JSON.parse(data);
@@ -83,8 +66,8 @@ async function readIndex(overrideDir) {
   }
 }
 
-async function writeIndex(index, overrideDir) {
-  const indexPath = getIndexPath(overrideDir);
+async function writeIndex(index, instanceRoot) {
+  const indexPath = getIndexPath(instanceRoot);
   await fsp.mkdir(path.dirname(indexPath), { recursive: true });
   await fsp.writeFile(indexPath, JSON.stringify(index, null, 2), 'utf-8');
 }
@@ -101,26 +84,55 @@ function installPathFor(themeId, dataDir) {
   return path.join(getThemesDir(dataDir), themeId);
 }
 
+/** Whether anything is at `p`. */
+async function exists(p) {
+  try {
+    await fsp.stat(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Validate a .qtap-theme file or a bundle directory with the theme engine. */
 async function validateSource(sourcePath) {
   let stat;
   try {
     stat = await fsp.stat(sourcePath);
   } catch {
-    return { valid: false, errors: ['Bundle file not found or not readable'], warnings: [], fileCount: 0, totalSize: 0 };
+    return { valid: false, missing: true, errors: ['Bundle file not found or not readable'], warnings: [], fileCount: 0, totalSize: 0 };
   }
   return stat.isDirectory() ? engine.validateThemeDirectory(sourcePath) : engine.validateThemeBundle(sourcePath);
 }
 
-function printProblems(result, indent) {
-  for (const error of result.errors) console.log(`${indent}${c.red}Error:${c.reset} ${error}`);
-  if (result.refused) console.log(`${indent}${c.dim}Only version ${engine.CURRENT_THEME_FORMAT_VERSION} theme bundles are accepted.${c.reset}`);
+/** A validation result as `data`: the engine's result with every field present. */
+function validationData(result) {
+  return {
+    valid: Boolean(result.valid),
+    refused: Boolean(result.refused),
+    manifest: result.manifest || null,
+    fileCount: result.fileCount || 0,
+    totalSize: result.totalSize || 0,
+    errors: result.errors || [],
+    warnings: result.warnings || [],
+  };
 }
 
+function printProblems(result, indent) {
+  const o = out();
+  for (const error of result.errors) o.line(`${indent}${c.red}Error:${c.reset} ${error}`);
+  if (result.refused) o.line(`${indent}${c.dim}Only version ${engine.CURRENT_THEME_FORMAT_VERSION} theme bundles are accepted.${c.reset}`);
+}
+
+/**
+ * The bundle's own warnings, part of the validation report (stdout, as the
+ * errors above); in `data` they are the report's `warnings`.
+ */
 function printWarnings(result, indent) {
   if (!result.warnings || result.warnings.length === 0) return;
-  console.log('');
-  for (const warning of result.warnings) console.log(`${indent}${c.yellow}Warning:${c.reset} ${warning}`);
+  const o = out();
+  o.line('');
+  for (const warning of result.warnings) o.line(`${indent}${c.yellow}Warning:${c.reset} ${warning}`);
 }
 
 /**
@@ -166,24 +178,32 @@ function authorName(author) {
   return typeof author === 'string' ? author : author.name || '';
 }
 
+/** The PROBLEMS_FOUND error for a bundle that failed validation. */
+function problemsFound(summary, details) {
+  return new CliError('PROBLEMS_FOUND', summary, { details });
+}
+
 // ============================================================================
 // COMMANDS
 // ============================================================================
 
 /**
- * List installed themes
+ * List installed themes.
+ * `data`: `[{ id, name, version, source, installedAt, description }]`.
  */
 async function listThemes(dataDir) {
+  const o = out();
   const themesDir = getThemesDir(dataDir);
   const index = await readIndex(dataDir);
+  const rows = [];
 
-  console.log(`\n${c.bold}Installed Theme Bundles${c.reset}\n`);
+  o.line(`\n${c.bold}Installed Theme Bundles${c.reset}\n`);
 
   if (index.themes.length === 0) {
-    console.log(`  ${c.dim}No theme bundles installed.${c.reset}`);
-    console.log(`  ${c.dim}Use "quilltap themes install <file>" to install a .qtap-theme bundle.${c.reset}`);
-    console.log('');
-    return;
+    o.line(`  ${c.dim}No theme bundles installed.${c.reset}`);
+    o.line(`  ${c.dim}Use "quilltap themes install <file>" to install a .qtap-theme bundle.${c.reset}`);
+    o.line('');
+    return rows;
   }
 
   for (const entry of index.themes) {
@@ -204,97 +224,131 @@ async function listThemes(dataDir) {
       // Use index data
     }
 
+    rows.push({
+      id: entry.id,
+      name,
+      version: version === undefined ? null : version,
+      source,
+      installedAt: entry.installedAt || null,
+      description,
+    });
+
     const installedDate = entry.installedAt
       ? new Date(entry.installedAt).toLocaleDateString()
       : 'unknown';
 
-    console.log(`  ${c.bold}${name}${c.reset} ${c.dim}(${entry.id})${c.reset}`);
-    console.log(`    Version: ${version}  Source: ${source}  Installed: ${installedDate}`);
+    o.line(`  ${c.bold}${name}${c.reset} ${c.dim}(${entry.id})${c.reset}`);
+    o.line(`    Version: ${version}  Source: ${source}  Installed: ${installedDate}`);
     if (description) {
-      console.log(`    ${c.dim}${description.substring(0, 80)}${description.length > 80 ? '...' : ''}${c.reset}`);
+      o.line(`    ${c.dim}${description.substring(0, 80)}${description.length > 80 ? '...' : ''}${c.reset}`);
     }
-    console.log('');
+    o.line('');
   }
+  return rows;
 }
 
 /**
- * Validate a .qtap-theme file or a bundle directory
+ * Validate a .qtap-theme file or a bundle directory.
+ * `data`: `{ path, valid, refused, manifest, fileCount, totalSize, errors,
+ * warnings }`. A missing path is NOT_FOUND (3); an invalid bundle is
+ * PROBLEMS_FOUND (8) with that record as `details`.
  */
 async function validateTheme(filePath) {
+  const o = out();
   const resolvedPath = path.resolve(filePath);
 
-  console.log(`\n${c.bold}Validating:${c.reset} ${resolvedPath}\n`);
-
   const result = await validateSource(resolvedPath);
+  const data = { path: resolvedPath, ...validationData(result) };
+
+  // Nothing at the path: one error, on stderr (no report to print).
+  if (result.missing) {
+    throw new CliError('NOT_FOUND', `No theme bundle at ${resolvedPath}.`, { details: data });
+  }
+
+  o.line(`\n${c.bold}Validating:${c.reset} ${resolvedPath}\n`);
 
   if (result.valid) {
-    console.log(`  ${c.green}Valid${c.reset} version ${engine.CURRENT_THEME_FORMAT_VERSION} theme bundle\n`);
+    o.line(`  ${c.green}Valid${c.reset} version ${engine.CURRENT_THEME_FORMAT_VERSION} theme bundle\n`);
     if (result.manifest) {
       const author = authorName(result.manifest.author);
-      console.log(`  Name:        ${result.manifest.name}`);
-      console.log(`  ID:          ${result.manifest.id}`);
-      console.log(`  Version:     ${result.manifest.version}`);
-      console.log(`  Dark Mode:   ${result.manifest.supportsDarkMode ? 'Yes' : 'No'}`);
-      if (author) console.log(`  Author:      ${author}`);
+      o.line(`  Name:        ${result.manifest.name}`);
+      o.line(`  ID:          ${result.manifest.id}`);
+      o.line(`  Version:     ${result.manifest.version}`);
+      o.line(`  Dark Mode:   ${result.manifest.supportsDarkMode ? 'Yes' : 'No'}`);
+      if (author) o.line(`  Author:      ${author}`);
       if (result.manifest.description) {
-        console.log(`  Description: ${result.manifest.description.substring(0, 60)}${result.manifest.description.length > 60 ? '...' : ''}`);
+        o.line(`  Description: ${result.manifest.description.substring(0, 60)}${result.manifest.description.length > 60 ? '...' : ''}`);
       }
     }
-    console.log(`  Files:       ${result.fileCount}`);
-    console.log(`  Size:        ${(result.totalSize / 1024).toFixed(1)} KB`);
+    o.line(`  Files:       ${result.fileCount}`);
+    o.line(`  Size:        ${(result.totalSize / 1024).toFixed(1)} KB`);
   } else {
-    console.log(`  ${c.red}Invalid${c.reset} theme bundle\n`);
+    o.line(`  ${c.red}Invalid${c.reset} theme bundle\n`);
     printProblems(result, '  ');
   }
 
   printWarnings(result, '  ');
-  console.log('');
-  return result.valid;
+  o.line('');
+
+  if (!result.valid) {
+    const n = data.errors.length;
+    throw problemsFound(`The theme bundle is not valid (${n} error${n === 1 ? '' : 's'}).`, data);
+  }
+  return data;
 }
 
 /**
- * Install a .qtap-theme file
+ * Install a .qtap-theme file.
+ * `data`: `{ id, name, version, path, warnings }`.
  */
 async function installTheme(source, dataDir) {
+  const o = out();
   const resolvedSource = path.resolve(source);
 
-  console.log(`\n${c.bold}Installing theme from:${c.reset} ${resolvedSource}\n`);
+  o.line(`\n${c.bold}Installing theme from:${c.reset} ${resolvedSource}\n`);
 
+  const missing = !(await exists(resolvedSource));
   const result = await installBundleFile(resolvedSource, dataDir, {});
   if (!result.ok) {
-    if (result.error) console.log(`  ${c.red}Installation failed:${c.reset} ${result.error}`);
-    else {
-      console.log(`  ${c.red}Validation failed:${c.reset}`);
-      printProblems(result.validation, '    ');
+    if (result.error) {
+      throw new CliError('ERROR', `Installation failed: ${result.error}`);
     }
-    console.log('');
-    return false;
+    o.line(`  ${c.red}Validation failed:${c.reset}`);
+    printProblems(result.validation, '    ');
+    o.line('');
+    const details = { path: resolvedSource, ...validationData(result.validation) };
+    if (missing) throw new CliError('NOT_FOUND', `No theme bundle at ${resolvedSource}.`, { details });
+    throw problemsFound('The theme bundle did not pass validation; nothing was installed.', details);
   }
 
-  console.log(`  ${c.green}Installed successfully${c.reset}`);
-  console.log(`  Theme: ${result.manifest.name} (${result.manifest.id}) v${result.manifest.version}`);
-  console.log(`  Path:  ${result.installPath}`);
+  o.line(`  ${c.green}Installed successfully${c.reset}`);
+  o.line(`  Theme: ${result.manifest.name} (${result.manifest.id}) v${result.manifest.version}`);
+  o.line(`  Path:  ${result.installPath}`);
   printWarnings(result.validation, '  ');
-  console.log('');
-  return true;
+  o.line('');
+  return {
+    id: result.manifest.id,
+    name: result.manifest.name,
+    version: result.manifest.version,
+    path: result.installPath,
+    warnings: result.validation.warnings || [],
+  };
 }
 
 /**
- * Uninstall a theme bundle
+ * Uninstall a theme bundle.
+ * `data`: `{ id, path }`. An id with no install (or one that is no theme id)
+ * is NOT_FOUND (3).
  */
 async function uninstallTheme(themeId, dataDir) {
+  const o = out();
   const installPath = installPathFor(themeId, dataDir);
 
-  console.log(`\n${c.bold}Uninstalling theme:${c.reset} ${themeId}\n`);
+  o.line(`\n${c.bold}Uninstalling theme:${c.reset} ${themeId}\n`);
 
   // Check if theme exists
-  try {
-    if (!installPath) throw new Error('not a theme id');
-    await fsp.access(installPath);
-  } catch {
-    console.log(`  ${c.red}Theme "${themeId}" not found.${c.reset}`);
-    console.log('');
-    return false;
+  if (!installPath || !(await exists(installPath))) {
+    throw new CliError('NOT_FOUND', `Theme "${themeId}" not found.`);
   }
 
   // Remove directory
@@ -305,50 +359,46 @@ async function uninstallTheme(themeId, dataDir) {
   index.themes = index.themes.filter(t => t.id !== themeId);
   await writeIndex(index, dataDir);
 
-  console.log(`  ${c.green}Uninstalled successfully.${c.reset}`);
-  console.log('');
-  return true;
+  o.line(`  ${c.green}Uninstalled successfully.${c.reset}`);
+  o.line('');
+  return { id: themeId, path: installPath };
 }
 
 /**
  * Export an installed theme as a .qtap-theme bundle. The installed directory
- * is validated first; a theme made for an earlier Quilltap is refused.
+ * is validated first; a theme made for an earlier Quilltap is refused
+ * (PROBLEMS_FOUND, 8). `data`: `{ id, output }`.
  */
 async function exportTheme(themeId, outputPath, dataDir) {
+  const o = out();
   const themesDir = getThemesDir(dataDir);
   const themePath = installPathFor(themeId, dataDir);
 
-  console.log(`\n${c.bold}Exporting theme:${c.reset} ${themeId}\n`);
+  o.line(`\n${c.bold}Exporting theme:${c.reset} ${themeId}\n`);
 
-  try {
-    if (!themePath) throw new Error('not a theme id');
-    await fsp.access(path.join(themePath, 'theme.json'));
-  } catch {
-    console.log(`  ${c.red}Theme "${themeId}" not found in ${themesDir}.${c.reset}`);
-    console.log('');
-    return false;
+  if (!themePath || !(await exists(path.join(themePath, 'theme.json')))) {
+    throw new CliError('NOT_FOUND', `Theme "${themeId}" not found in ${themesDir}.`);
   }
 
   const validation = await engine.validateThemeDirectory(themePath);
   if (!validation.valid) {
-    console.log(`  ${c.red}Not exported:${c.reset}`);
+    o.line(`  ${c.red}Not exported:${c.reset}`);
     printProblems(validation, '    ');
-    console.log('');
-    return false;
+    o.line('');
+    throw problemsFound(`Theme "${themeId}" did not pass validation; nothing was exported.`,
+      { path: themePath, ...validationData(validation) });
   }
 
   const resolvedOutput = path.resolve(outputPath || `${themeId}.qtap-theme`);
   try {
     await engine.packThemeDirectory(themePath, resolvedOutput);
-    console.log(`  ${c.green}Exported successfully${c.reset}`);
-    console.log(`  Output: ${resolvedOutput}`);
-    console.log('');
-    return true;
   } catch (err) {
-    console.log(`  ${c.red}Export failed:${c.reset} ${err.message}`);
-    console.log('');
-    return false;
+    throw new CliError('ERROR', `Export failed: ${err.message}`);
   }
+  o.line(`  ${c.green}Exported successfully${c.reset}`);
+  o.line(`  Output: ${resolvedOutput}`);
+  o.line('');
+  return { id: themeId, output: resolvedOutput };
 }
 
 // ============================================================================
@@ -379,23 +429,60 @@ async function writeSources(sources, dataDir) {
   await fsp.writeFile(sourcesPath, JSON.stringify(sources, null, 2), 'utf-8');
 }
 
+/** A registry source as `data`: `{ name, url, enabled, publicKey, lastFetched }`. */
+function sourceData(source) {
+  return {
+    name: source.name,
+    url: source.url,
+    enabled: source.enabled !== false,
+    publicKey: source.publicKey || null,
+    lastFetched: source.lastFetched || null,
+  };
+}
+
+/** The "no cached registry data" line, and its warning for the envelope. */
+function noRegistryCache() {
+  const o = out();
+  o.warn('NO_REGISTRY_CACHE', 'No cached registry data. Run "quilltap themes registry refresh" first.', { text: false });
+  o.line(`\n  ${c.dim}No cached registry data. Run "quilltap themes registry refresh" first.${c.reset}\n`);
+}
+
+/** The themes of every cached registry index: `[{ theme, registry }]`. */
+async function readCachedThemes(cacheDir, cacheFiles) {
+  const found = [];
+  for (const file of cacheFiles) {
+    if (!file.endsWith('.json')) continue;
+    const registryName = path.basename(file, '.json');
+    try {
+      const data = JSON.parse(await fsp.readFile(path.join(cacheDir, file), 'utf-8'));
+      if (!data.themes || !Array.isArray(data.themes)) continue;
+      for (const theme of data.themes) found.push({ theme, registry: registryName });
+    } catch {
+      // Skip malformed cache files
+    }
+  }
+  return found;
+}
+
 // ============================================================================
 // REGISTRY COMMANDS
 // ============================================================================
 
 /**
- * List configured registries
+ * List configured registries.
+ * `data`: `[{ name, url, enabled, publicKey, lastFetched }]`.
  */
 async function registryList(dataDir) {
+  const o = out();
   const sources = await readSources(dataDir);
 
-  console.log(`\n${c.bold}Configured Theme Registries${c.reset}\n`);
+  o.line(`\n${c.bold}Configured Theme Registries${c.reset}\n`);
 
   if (sources.sources.length === 0) {
-    console.log(`  ${c.dim}No registries configured.${c.reset}`);
-    console.log(`  ${c.dim}Use "quilltap themes registry add <url>" to add one.${c.reset}`);
-    console.log('');
-    return;
+    o.line(`  ${c.dim}No registries configured.${c.reset}`);
+    o.line(`  ${c.dim}Use "quilltap themes registry add <url>" to add one.${c.reset}`);
+    o.line('');
+    return [];
   }
 
   for (const source of sources.sources) {
@@ -407,22 +494,25 @@ async function registryList(dataDir) {
       ? new Date(source.lastFetched).toLocaleString()
       : `${c.dim}never${c.reset}`;
 
-    console.log(`  ${c.bold}${source.name}${c.reset}  [${status}]`);
-    console.log(`    URL:          ${source.url}`);
-    console.log(`    Public Key:   ${keyDisplay}`);
-    console.log(`    Last Fetched: ${lastFetched}`);
-    console.log('');
+    o.line(`  ${c.bold}${source.name}${c.reset}  [${status}]`);
+    o.line(`    URL:          ${source.url}`);
+    o.line(`    Public Key:   ${keyDisplay}`);
+    o.line(`    Last Fetched: ${lastFetched}`);
+    o.line('');
   }
+  return sources.sources.map(sourceData);
 }
 
 /**
- * Add a new registry source
+ * Add a new registry source.
+ * `data`: the source added, `{ name, url, enabled, publicKey, lastFetched }`.
+ * A name already taken is CONFLICT (7).
  */
 async function registryAdd(url, options, dataDir) {
+  const o = out();
   if (!url) {
-    console.error('Error: registry add requires a URL');
-    console.error('Usage: quilltap themes registry add <url> [--key <pubkey>] [--name <name>]');
-    process.exit(1);
+    throw new CliUsageError('MISSING_ARGUMENT',
+      'registry add requires a URL\nUsage: quilltap themes registry add <url> [--key <pubkey>] [--name <name>]');
   }
 
   const sources = await readSources(dataDir);
@@ -440,9 +530,9 @@ async function registryAdd(url, options, dataDir) {
 
   // Check for duplicate name
   if (sources.sources.find(s => s.name === name)) {
-    console.error(`\n  ${c.red}Error:${c.reset} A registry named "${name}" already exists.`);
-    console.error(`  Use "quilltap themes registry remove ${name}" first, or choose a different --name.\n`);
-    process.exit(1);
+    throw new CliError('CONFLICT', `A registry named "${name}" already exists.`, {
+      hint: `Use "quilltap themes registry remove ${name}" first, or choose a different --name.`,
+    });
   }
 
   const newSource = {
@@ -456,32 +546,34 @@ async function registryAdd(url, options, dataDir) {
   sources.sources.push(newSource);
   await writeSources(sources, dataDir);
 
-  console.log(`\n  ${c.green}Registry added successfully${c.reset}`);
-  console.log(`  Name: ${name}`);
-  console.log(`  URL:  ${url}`);
+  o.line(`\n  ${c.green}Registry added successfully${c.reset}`);
+  o.line(`  Name: ${name}`);
+  o.line(`  URL:  ${url}`);
   if (options.key) {
-    console.log(`  Key:  ${options.key.substring(0, 20)}...`);
+    o.line(`  Key:  ${options.key.substring(0, 20)}...`);
   }
-  console.log('');
+  o.line('');
+  return sourceData(newSource);
 }
 
 /**
- * Remove a registry source by name
+ * Remove a registry source by name.
+ * `data`: the source removed, `{ name, url, enabled, publicKey, lastFetched }`.
+ * An unknown name is NOT_FOUND (3).
  */
 async function registryRemove(name, dataDir) {
+  const o = out();
   if (!name) {
-    console.error('Error: registry remove requires a registry name');
-    console.error('Usage: quilltap themes registry remove <name>');
-    process.exit(1);
+    throw new CliUsageError('MISSING_ARGUMENT',
+      'registry remove requires a registry name\nUsage: quilltap themes registry remove <name>');
   }
 
   const sources = await readSources(dataDir);
-  const before = sources.sources.length;
+  const removed = sources.sources.find(s => s.name === name);
   sources.sources = sources.sources.filter(s => s.name !== name);
 
-  if (sources.sources.length === before) {
-    console.error(`\n  ${c.red}Error:${c.reset} No registry named "${name}" found.\n`);
-    process.exit(1);
+  if (!removed) {
+    throw new CliError('NOT_FOUND', `No registry named "${name}" found.`);
   }
 
   await writeSources(sources, dataDir);
@@ -494,32 +586,42 @@ async function registryRemove(name, dataDir) {
     // Ignore if not cached
   }
 
-  console.log(`\n  ${c.green}Registry "${name}" removed.${c.reset}\n`);
+  o.line(`\n  ${c.green}Registry "${name}" removed.${c.reset}\n`);
+  return sourceData(removed);
 }
 
 /**
- * Refresh all registry indexes
+ * Refresh all registry indexes. Each enabled registry is fetched in turn; one
+ * that fails is reported on its line and the rest carry on. When any failed,
+ * the command fails (ERROR, 1) after the others are saved, with the
+ * per-registry results as `details`.
+ * `data`: `[{ name, url, ok, themeCount, error }]`.
  */
 async function registryRefresh(dataDir) {
+  const o = out();
   const sources = await readSources(dataDir);
   const cacheDir = getCacheDir(dataDir);
   await fsp.mkdir(cacheDir, { recursive: true });
 
   const enabledSources = sources.sources.filter(s => s.enabled !== false);
+  const results = [];
 
   if (enabledSources.length === 0) {
-    console.log(`\n  ${c.dim}No enabled registries to refresh.${c.reset}\n`);
-    return;
+    o.line(`\n  ${c.dim}No enabled registries to refresh.${c.reset}\n`);
+    return results;
   }
 
-  console.log(`\n${c.bold}Refreshing registries...${c.reset}\n`);
+  o.line(`\n${c.bold}Refreshing registries...${c.reset}\n`);
 
   for (const source of enabledSources) {
-    process.stdout.write(`  ${source.name}: `);
+    const entry = { name: source.name, url: source.url, ok: false, themeCount: null, error: null };
+    results.push(entry);
+    o.write(`  ${source.name}: `);
     try {
       const response = await fetch(source.url);
       if (!response.ok) {
-        console.log(`${c.red}HTTP ${response.status}${c.reset}`);
+        entry.error = `HTTP ${response.status}`;
+        o.line(`${c.red}HTTP ${response.status}${c.reset}`);
         continue;
       }
 
@@ -528,13 +630,15 @@ async function registryRefresh(dataDir) {
       try {
         data = JSON.parse(text);
       } catch {
-        console.log(`${c.red}invalid JSON${c.reset}`);
+        entry.error = 'invalid JSON';
+        o.line(`${c.red}invalid JSON${c.reset}`);
         continue;
       }
 
       // Basic structure validation
       if (!data.themes || !Array.isArray(data.themes)) {
-        console.log(`${c.red}invalid registry format (missing themes array)${c.reset}`);
+        entry.error = 'invalid registry format (missing themes array)';
+        o.line(`${c.red}invalid registry format (missing themes array)${c.reset}`);
         continue;
       }
 
@@ -545,24 +649,36 @@ async function registryRefresh(dataDir) {
       // Update lastFetched
       source.lastFetched = new Date().toISOString();
 
-      console.log(`${c.green}OK${c.reset} (${data.themes.length} themes)`);
+      entry.ok = true;
+      entry.themeCount = data.themes.length;
+      o.line(`${c.green}OK${c.reset} (${data.themes.length} themes)`);
     } catch (err) {
-      console.log(`${c.red}${err.message}${c.reset}`);
+      entry.error = err.message;
+      o.line(`${c.red}${err.message}${c.reset}`);
     }
   }
 
   await writeSources(sources, dataDir);
-  console.log('');
+  o.line('');
+
+  const failed = results.filter(r => !r.ok).length;
+  if (failed > 0) {
+    throw new CliError('ERROR',
+      `${failed} of ${results.length} registr${results.length === 1 ? 'y' : 'ies'} could not be refreshed.`,
+      { details: results });
+  }
+  return results;
 }
 
 /**
- * Search across cached registry indexes
+ * Search across cached registry indexes.
+ * `data`: the matching registry entries, each as the registry lists it plus
+ * `registry` (the registry it came from).
  */
 async function searchThemes(query, dataDir) {
+  const o = out();
   if (!query) {
-    console.error('Error: search requires a query');
-    console.error('Usage: quilltap themes search <query>');
-    process.exit(1);
+    throw new CliUsageError('MISSING_ARGUMENT', 'search requires a query\nUsage: quilltap themes search <query>');
   }
 
   const cacheDir = getCacheDir(dataDir);
@@ -573,57 +689,54 @@ async function searchThemes(query, dataDir) {
   try {
     cacheFiles = await fsp.readdir(cacheDir);
   } catch {
-    console.log(`\n  ${c.dim}No cached registry data. Run "quilltap themes registry refresh" first.${c.reset}\n`);
-    return;
+    noRegistryCache();
+    return results;
   }
 
-  for (const file of cacheFiles) {
-    if (!file.endsWith('.json')) continue;
-    const registryName = path.basename(file, '.json');
-    try {
-      const data = JSON.parse(await fsp.readFile(path.join(cacheDir, file), 'utf-8'));
-      if (!data.themes || !Array.isArray(data.themes)) continue;
+  for (const { theme, registry } of await readCachedThemes(cacheDir, cacheFiles)) {
+    const searchable = [
+      theme.id || '',
+      theme.name || '',
+      theme.description || '',
+      ...(theme.tags || []),
+    ].join(' ').toLowerCase();
 
-      for (const theme of data.themes) {
-        const searchable = [
-          theme.id || '',
-          theme.name || '',
-          theme.description || '',
-          ...(theme.tags || []),
-        ].join(' ').toLowerCase();
-
-        if (searchable.includes(queryLower)) {
-          results.push({ ...theme, _registry: registryName });
-        }
-      }
-    } catch {
-      // Skip malformed cache files
+    if (searchable.includes(queryLower)) {
+      results.push({ ...theme, registry });
     }
   }
 
-  console.log(`\n${c.bold}Search Results for "${query}"${c.reset}\n`);
+  o.line(`\n${c.bold}Search Results for "${query}"${c.reset}\n`);
 
   if (results.length === 0) {
-    console.log(`  ${c.dim}No themes found matching "${query}".${c.reset}\n`);
-    return;
+    o.line(`  ${c.dim}No themes found matching "${query}".${c.reset}\n`);
+    return results;
   }
 
   for (const theme of results) {
-    console.log(`  ${c.bold}${theme.name || theme.id}${c.reset} ${c.dim}(${theme.id})${c.reset}`);
-    console.log(`    Version: ${theme.version || 'unknown'}  Author: ${theme.author || 'unknown'}  Registry: ${theme._registry}`);
+    o.line(`  ${c.bold}${theme.name || theme.id}${c.reset} ${c.dim}(${theme.id})${c.reset}`);
+    o.line(`    Version: ${theme.version || 'unknown'}  Author: ${theme.author || 'unknown'}  Registry: ${theme.registry}`);
     if (theme.description) {
-      console.log(`    ${c.dim}${theme.description.substring(0, 80)}${theme.description.length > 80 ? '...' : ''}${c.reset}`);
+      o.line(`    ${c.dim}${theme.description.substring(0, 80)}${theme.description.length > 80 ? '...' : ''}${c.reset}`);
     }
-    console.log('');
+    o.line('');
   }
+  return results;
 }
 
 /**
- * Update themes from registry
+ * Update themes from registry. Each update is downloaded and installed in
+ * turn; one that fails is reported on its line and the rest carry on. When
+ * any failed, the command fails (ERROR, 1) at the end with the record as
+ * `details`. A theme id that is not installed is NOT_FOUND (3).
+ * `data`: `{ updates: [{ id, name, from, to, registry, status, error }] }`,
+ * `status` one of updated, skipped (no download URL), failed.
  */
 async function updateThemes(themeId, dataDir) {
+  const o = out();
   const cacheDir = getCacheDir(dataDir);
   const index = await readIndex(dataDir);
+  const record = { updates: [] };
 
   // Build registry lookup from cached indexes
   const registryThemes = {};
@@ -631,23 +744,13 @@ async function updateThemes(themeId, dataDir) {
   try {
     cacheFiles = await fsp.readdir(cacheDir);
   } catch {
-    console.log(`\n  ${c.dim}No cached registry data. Run "quilltap themes registry refresh" first.${c.reset}\n`);
-    return;
+    noRegistryCache();
+    return record;
   }
 
-  for (const file of cacheFiles) {
-    if (!file.endsWith('.json')) continue;
-    const registryName = path.basename(file, '.json');
-    try {
-      const data = JSON.parse(await fsp.readFile(path.join(cacheDir, file), 'utf-8'));
-      if (!data.themes || !Array.isArray(data.themes)) continue;
-      for (const theme of data.themes) {
-        if (theme.id) {
-          registryThemes[theme.id] = { ...theme, _registry: registryName };
-        }
-      }
-    } catch {
-      // Skip malformed cache files
+  for (const { theme, registry } of await readCachedThemes(cacheDir, cacheFiles)) {
+    if (theme.id) {
+      registryThemes[theme.id] = { ...theme, _registry: registry };
     }
   }
 
@@ -658,8 +761,7 @@ async function updateThemes(themeId, dataDir) {
     : index.themes;
 
   if (themeId && themesToCheck.length === 0) {
-    console.log(`\n  ${c.red}Theme "${themeId}" is not installed.${c.reset}\n`);
-    return;
+    throw new CliError('NOT_FOUND', `Theme "${themeId}" is not installed.`);
   }
 
   for (const installed of themesToCheck) {
@@ -670,27 +772,41 @@ async function updateThemes(themeId, dataDir) {
   }
 
   if (updates.length === 0) {
-    console.log(`\n  ${c.green}All themes are up to date.${c.reset}\n`);
-    return;
+    o.line(`\n  ${c.green}All themes are up to date.${c.reset}\n`);
+    return record;
   }
 
-  console.log(`\n${c.bold}Available Updates${c.reset}\n`);
+  o.line(`\n${c.bold}Available Updates${c.reset}\n`);
 
   for (const { installed, available } of updates) {
-    console.log(`  ${c.bold}${available.name || installed.id}${c.reset}`);
-    console.log(`    ${installed.version} -> ${c.green}${available.version}${c.reset}`);
+    const item = {
+      id: installed.id,
+      name: available.name || installed.id,
+      from: installed.version === undefined ? null : installed.version,
+      to: available.version,
+      registry: available._registry,
+      status: 'failed',
+      error: null,
+    };
+    record.updates.push(item);
+
+    o.line(`  ${c.bold}${available.name || installed.id}${c.reset}`);
+    o.line(`    ${installed.version} -> ${c.green}${available.version}${c.reset}`);
 
     if (!available.downloadUrl) {
-      console.log(`    ${c.yellow}No download URL available, skipping.${c.reset}`);
-      console.log('');
+      item.status = 'skipped';
+      item.error = 'No download URL available';
+      o.line(`    ${c.yellow}No download URL available, skipping.${c.reset}`);
+      o.line('');
       continue;
     }
 
-    process.stdout.write(`    Downloading... `);
+    o.write(`    Downloading... `);
     try {
       const response = await fetch(available.downloadUrl);
       if (!response.ok) {
-        console.log(`${c.red}HTTP ${response.status}${c.reset}`);
+        item.error = `HTTP ${response.status}`;
+        o.line(`${c.red}HTTP ${response.status}${c.reset}`);
         continue;
       }
 
@@ -700,9 +816,10 @@ async function updateThemes(themeId, dataDir) {
       if (available.sha256) {
         const hash = crypto.createHash('sha256').update(buffer).digest('hex');
         if (hash !== available.sha256) {
-          console.log(`${c.red}hash mismatch${c.reset}`);
-          console.log(`      Expected: ${available.sha256}`);
-          console.log(`      Got:      ${hash}`);
+          item.error = `hash mismatch (expected ${available.sha256}, got ${hash})`;
+          o.line(`${c.red}hash mismatch${c.reset}`);
+          o.line(`      Expected: ${available.sha256}`);
+          o.line(`      Got:      ${hash}`);
           continue;
         }
       }
@@ -711,8 +828,8 @@ async function updateThemes(themeId, dataDir) {
       const tmpFile = path.join(os.tmpdir(), `quilltap-update-${installed.id}-${Date.now()}.qtap-theme`);
       await fsp.writeFile(tmpFile, buffer);
 
-      console.log(`${c.green}OK${c.reset}`);
-      process.stdout.write(`    Installing... `);
+      o.line(`${c.green}OK${c.reset}`);
+      o.write(`    Installing... `);
 
       const result = await installBundleFile(tmpFile, dataDir, {
         source: 'registry',
@@ -721,26 +838,41 @@ async function updateThemes(themeId, dataDir) {
       });
       await fsp.unlink(tmpFile).catch(() => {});
       if (!result.ok) {
-        console.log(`${c.red}${result.error || 'validation failed'}${c.reset}`);
+        item.error = result.error || 'validation failed';
+        o.line(`${c.red}${result.error || 'validation failed'}${c.reset}`);
         if (!result.error) printProblems(result.validation, '      ');
-        console.log('');
+        o.line('');
         continue;
       }
       const manifest = result.manifest;
 
-      console.log(`${c.green}OK${c.reset} (v${manifest.version})`);
+      item.status = 'updated';
+      item.to = manifest.version;
+      o.line(`${c.green}OK${c.reset} (v${manifest.version})`);
     } catch (err) {
-      console.log(`${c.red}${err.message}${c.reset}`);
+      item.error = err.message;
+      o.line(`${c.red}${err.message}${c.reset}`);
     }
-    console.log('');
+    o.line('');
   }
+
+  const failed = record.updates.filter(u => u.status === 'failed').length;
+  if (failed > 0) {
+    throw new CliError('ERROR',
+      `${failed} of ${record.updates.length} theme update${record.updates.length === 1 ? '' : 's'} failed.`,
+      { details: record });
+  }
+  return record;
 }
 
 /**
- * Generate Ed25519 keypair for registry signing
+ * Generate Ed25519 keypair for registry signing.
+ * `data`: `{ publicKey, privateKey, publicKeyPath, privateKeyPath }`; with
+ * --output the keys are written to files and `privateKey` is null.
  */
 async function registryKeygen(outputDir) {
-  console.log(`\n${c.bold}Generating Ed25519 Keypair${c.reset}\n`);
+  const o = out();
+  o.line(`\n${c.bold}Generating Ed25519 Keypair${c.reset}\n`);
 
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519', {
     publicKeyEncoding: { type: 'spki', format: 'der' },
@@ -749,6 +881,7 @@ async function registryKeygen(outputDir) {
 
   const pubKeyStr = `ed25519:${publicKey.toString('base64')}`;
   const privKeyStr = `ed25519:${privateKey.toString('base64')}`;
+  let data;
 
   if (outputDir) {
     const resolvedDir = path.resolve(outputDir);
@@ -760,38 +893,41 @@ async function registryKeygen(outputDir) {
     await fsp.writeFile(pubPath, pubKeyStr + '\n', 'utf-8');
     await fsp.writeFile(privPath, privKeyStr + '\n', { mode: 0o600, encoding: 'utf-8' });
 
-    console.log(`  ${c.green}Keys written:${c.reset}`);
-    console.log(`    Public:  ${pubPath}`);
-    console.log(`    Private: ${privPath}`);
-    console.log(`\n  ${c.yellow}Keep the private key secret!${c.reset}`);
+    o.line(`  ${c.green}Keys written:${c.reset}`);
+    o.line(`    Public:  ${pubPath}`);
+    o.line(`    Private: ${privPath}`);
+    o.line(`\n  ${c.yellow}Keep the private key secret!${c.reset}`);
+    data = { publicKey: pubKeyStr, privateKey: null, publicKeyPath: pubPath, privateKeyPath: privPath };
   } else {
-    console.log(`  ${c.bold}Public Key:${c.reset}`);
-    console.log(`  ${pubKeyStr}`);
-    console.log('');
-    console.log(`  ${c.bold}Private Key:${c.reset}`);
-    console.log(`  ${privKeyStr}`);
-    console.log(`\n  ${c.yellow}Keep the private key secret!${c.reset}`);
+    o.line(`  ${c.bold}Public Key:${c.reset}`);
+    o.line(`  ${pubKeyStr}`);
+    o.line('');
+    o.line(`  ${c.bold}Private Key:${c.reset}`);
+    o.line(`  ${privKeyStr}`);
+    o.line(`\n  ${c.yellow}Keep the private key secret!${c.reset}`);
+    data = { publicKey: pubKeyStr, privateKey: privKeyStr, publicKeyPath: null, privateKeyPath: null };
   }
-  console.log('');
+  o.line('');
+  return data;
 }
 
 /**
- * Sign a registry directory with an Ed25519 private key
+ * Sign a registry directory with an Ed25519 private key.
+ * `data`: `{ dir, fileCount, signaturePath, signedAt }`. A key that is neither
+ * "ed25519:<base64>" nor a readable file holding one is BAD_VALUE (2).
  */
 async function registrySign(dir, privateKeyStr) {
+  const o = out();
+  const usage = 'Usage: quilltap themes registry sign <dir> --key <private-key>';
   if (!dir) {
-    console.error('Error: registry sign requires a directory path');
-    console.error('Usage: quilltap themes registry sign <dir> --key <private-key>');
-    process.exit(1);
+    throw new CliUsageError('MISSING_ARGUMENT', `registry sign requires a directory path\n${usage}`);
   }
   if (!privateKeyStr) {
-    console.error('Error: registry sign requires --key <private-key>');
-    console.error('Usage: quilltap themes registry sign <dir> --key <private-key>');
-    process.exit(1);
+    throw new CliUsageError('MISSING_ARGUMENT', `registry sign requires --key <private-key>\n${usage}`);
   }
 
   const resolvedDir = path.resolve(dir);
-  console.log(`\n${c.bold}Signing registry directory:${c.reset} ${resolvedDir}\n`);
+  o.line(`\n${c.bold}Signing registry directory:${c.reset} ${resolvedDir}\n`);
 
   // Parse the private key
   let keyBuffer;
@@ -799,18 +935,16 @@ async function registrySign(dir, privateKeyStr) {
     keyBuffer = Buffer.from(privateKeyStr.slice(8), 'base64');
   } else {
     // Try reading as a file path
+    let fileContent;
     try {
-      const fileContent = (await fsp.readFile(privateKeyStr, 'utf-8')).trim();
-      if (fileContent.startsWith('ed25519:')) {
-        keyBuffer = Buffer.from(fileContent.slice(8), 'base64');
-      } else {
-        console.error(`  ${c.red}Error:${c.reset} Invalid key format. Expected "ed25519:<base64>".`);
-        process.exit(1);
-      }
+      fileContent = (await fsp.readFile(privateKeyStr, 'utf-8')).trim();
     } catch {
-      console.error(`  ${c.red}Error:${c.reset} Invalid key format and not a readable file path.`);
-      process.exit(1);
+      throw new CliUsageError('BAD_VALUE', 'Invalid key format and not a readable file path.');
     }
+    if (!fileContent.startsWith('ed25519:')) {
+      throw new CliUsageError('BAD_VALUE', 'Invalid key format. Expected "ed25519:<base64>".');
+    }
+    keyBuffer = Buffer.from(fileContent.slice(8), 'base64');
   }
 
   const privateKey = crypto.createPrivateKey({
@@ -866,100 +1000,23 @@ async function registrySign(dir, privateKeyStr) {
   const sigPath = path.join(resolvedDir, 'signature.json');
   await fsp.writeFile(sigPath, JSON.stringify(signatureDoc, null, 2), 'utf-8');
 
-  console.log(`  ${c.green}Signed ${files.length} files${c.reset}`);
-  console.log(`  Signature written to: ${sigPath}`);
-  console.log('');
-}
-
-/**
- * Handle registry subcommands
- */
-async function registryCommand(args, dataDir) {
-  const subcommand = args[0] || '';
-  const subArgs = args.slice(1);
-
-  // Parse options from subArgs
-  const positional = [];
-  const options = {};
-  let i = 0;
-  while (i < subArgs.length) {
-    switch (subArgs[i]) {
-      case '--key': case '-k': options.key = subArgs[++i]; break;
-      case '--name': case '-n': options.name = subArgs[++i]; break;
-      case '--output': case '-o': options.output = subArgs[++i]; break;
-      default:
-        if (subArgs[i] && !subArgs[i].startsWith('-')) {
-          positional.push(subArgs[i]);
-        } else if (subArgs[i]) {
-          console.error(`Unknown option: ${subArgs[i]}`);
-          process.exit(1);
-        }
-        break;
-    }
-    i++;
-  }
-
-  switch (subcommand) {
-    case 'list':
-      await registryList(dataDir);
-      break;
-
-    case 'add':
-      await registryAdd(positional[0], options, dataDir);
-      break;
-
-    case 'remove':
-      await registryRemove(positional[0], dataDir);
-      break;
-
-    case 'refresh':
-      await registryRefresh(dataDir);
-      break;
-
-    case 'keygen':
-      await registryKeygen(options.output);
-      break;
-
-    case 'sign':
-      await registrySign(positional[0], options.key);
-      break;
-
-    default:
-      if (subcommand) {
-        console.error(`Unknown registry command: ${subcommand}`);
-      }
-      console.log(`
-${c.bold}Registry Commands${c.reset}
-
-Usage: quilltap themes registry <command> [options]
-
-${c.bold}Commands:${c.reset}
-  list                              List configured registries
-  add <url> [--key <pubkey>] [--name <name>]
-                                    Add a new registry source
-  remove <name>                     Remove a registry source
-  refresh                           Refresh all registry indexes
-
-${c.bold}For Registry Operators:${c.reset}
-  keygen [--output <dir>]           Generate Ed25519 keypair
-  sign <dir> --key <private-key>    Sign a registry directory
-`);
-      if (!subcommand) process.exit(0);
-      process.exit(1);
-  }
+  o.line(`  ${c.green}Signed ${files.length} files${c.reset}`);
+  o.line(`  Signature written to: ${sigPath}`);
+  o.line('');
+  return { dir: resolvedDir, fileCount: files.length, signaturePath: sigPath, signedAt: signatureDoc.signedAt };
 }
 
 /**
  * Create a blank theme bundle in ./<id>/, the id derived from the name as
  * the Atelier derives one. The files are the engine's blank bundle, the same
- * a new draft in the Atelier starts from. Refuses a directory that exists.
+ * a new draft in the Atelier starts from. Refuses a directory that exists
+ * (DEST_EXISTS, 7). `data`: `{ id, name, dir, files }`.
  */
 async function createTheme(name, cwd = process.cwd()) {
+  const o = out();
   const trimmed = name.trim();
   if (!trimmed) {
-    console.error('Error: create requires a theme name');
-    console.error('Usage: quilltap themes create <name>');
-    return false;
+    throw new CliUsageError('MISSING_ARGUMENT', 'create requires a theme name\nUsage: quilltap themes create <name>');
   }
   const id = engine.themeIdFromName(trimmed);
   const dir = path.join(cwd, id);
@@ -969,218 +1026,89 @@ async function createTheme(name, cwd = process.cwd()) {
     await fsp.mkdir(dir);
   } catch (err) {
     if (err.code === 'EEXIST') {
-      console.error(`${c.red}Error:${c.reset} ${relDir} already exists; choose another name or move it aside.`);
-    } else {
-      console.error(`${c.red}Error:${c.reset} could not create ${relDir}: ${err.message}`);
+      throw new CliError('DEST_EXISTS', `${relDir} already exists; choose another name or move it aside.`);
     }
-    return false;
+    throw new CliError('ERROR', `could not create ${relDir}: ${err.message}`);
   }
 
+  const files = [];
   for (const file of engine.blankThemeBundle({ id, name: trimmed })) {
     await fsp.writeFile(path.join(dir, file.path), file.text, 'utf-8');
+    files.push(file.path);
   }
 
-  console.log(`\n${c.green}Created${c.reset} ${c.bold}${trimmed}${c.reset} in ${relDir}\n`);
-  console.log(`${c.bold}Next steps:${c.reset}`);
-  console.log(`  1. Check it:  quilltap themes validate ${relDir}`);
-  console.log(`  2. Pack it:   cd ${id} && zip -r ../${id}.qtap-theme . && cd ..`);
-  console.log(`  3. Open ${id}.qtap-theme in the Atelier (/calliope → "Open a theme file")`);
-  console.log('     and carry on there.');
-  console.log('');
-  return true;
+  o.line(`\n${c.green}Created${c.reset} ${c.bold}${trimmed}${c.reset} in ${relDir}\n`);
+  o.line(`${c.bold}Next steps:${c.reset}`);
+  o.line(`  1. Check it:  quilltap themes validate ${relDir}`);
+  o.line(`  2. Pack it:   cd ${id} && zip -r ../${id}.qtap-theme . && cd ..`);
+  o.line(`  3. Open ${id}.qtap-theme in the Atelier (/calliope → "Open a theme file")`);
+  o.line('     and carry on there.');
+  o.line('');
+  return { id, name: trimmed, dir, files };
 }
 
 // ============================================================================
-// HELP
+// HANDLERS
 // ============================================================================
 
-function printHelp() {
-  console.log(`
-${c.bold}Quilltap Theme Manager${c.reset}
-
-Usage: quilltap themes <command> [options]
-
-${c.bold}Commands:${c.reset}
-  list                         List installed theme bundles
-  install <file>               Install a .qtap-theme bundle
-  uninstall <id>               Uninstall a theme bundle
-  validate <file|dir>          Validate a .qtap-theme file or a bundle directory
-  export <id> [--output <path>]  Export a theme as .qtap-theme
-  create <name>                Create a blank theme bundle in ./<id>/
-  search <query>               Search across registries for themes
-  update [id]                  Update one or all themes from registry
-
-${c.bold}Registry Commands:${c.reset}
-  registry list                List configured registries
-  registry add <url>           Add a new registry source
-    [--key <pubkey>]             Ed25519 public key for verification
-    [--name <name>]              Display name (default: derived from URL)
-  registry remove <name>       Remove a registry source
-  registry refresh             Refresh all registry indexes
-
-${c.bold}Registry Operator Commands:${c.reset}
-  registry keygen [--output <dir>]           Generate Ed25519 keypair
-  registry sign <dir> --key <private-key>    Sign a registry directory
-
-${c.bold}Options:${c.reset}
-  --data-dir <path>            Override data directory
-  -i, --instance <name>        Use a registered instance (see 'quilltap instances')
-  -h, --help                   Show this help
-
-${c.bold}Examples:${c.reset}
-  quilltap themes list
-  quilltap themes validate my-theme.qtap-theme
-  quilltap themes validate ./my-theme/
-  quilltap themes install my-theme.qtap-theme
-  quilltap themes uninstall my-theme
-  quilltap themes export my-theme --output ./my-theme.qtap-theme
-  quilltap themes create sunset
-  quilltap themes registry add https://themes.example.com/index.json --name example
-  quilltap themes registry refresh
-  quilltap themes search steampunk
-  quilltap themes update my-theme
-`);
+/**
+ * The instance root a verb works in, resolved through the dispatcher
+ * (`fallbacks: 'all'`, as every other command). `validate` and `create` work
+ * on the paths given to them and never ask. A resolver refusal propagates as
+ * its CliError.
+ */
+function instanceRoot(ctx) {
+  return ctx.instance().root;
 }
 
-// ============================================================================
-// MAIN ENTRY POINT
-// ============================================================================
-
-async function themesCommand(args) {
-  let dataDirOverride = '';
-  let instanceName = '';
-  let showHelp = false;
-  let command = '';
-  const positional = [];
-  let outputPath = '';
-  // Track where the command was found so we can pass remaining args to sub-dispatchers
-  let commandIndex = -1;
-
-  let i = 0;
-  while (i < args.length) {
-    switch (args[i]) {
-      case '--data-dir': case '-d': dataDirOverride = args[++i]; break;
-      case '--instance': case '-i': instanceName = args[++i]; break;
-      case '--output': case '-o': outputPath = args[++i]; break;
-      case '--help': case '-h': showHelp = true; break;
-      default:
-        if (args[i].startsWith('-')) {
-          // For registry/search/update, pass unknown flags through
-          if (command === 'registry' || command === 'search' || command === 'update') {
-            positional.push(args[i]);
-          } else {
-            console.error(`Unknown option: ${args[i]}`);
-            process.exit(1);
-          }
-        } else if (!command) {
-          command = args[i];
-          commandIndex = i;
-        } else {
-          positional.push(args[i]);
-        }
-        break;
-    }
-    i++;
-  }
-
-  if (showHelp || !command) {
-    printHelp();
-    process.exit(0);
-  }
-
-  if (instanceName && dataDirOverride) {
-    console.error('Error: Specify either --instance or --data-dir, not both.');
-    process.exit(1);
-  }
-  if (instanceName) {
-    try {
-      const { resolveInstance } = require('./instances');
-      const inst = resolveInstance(instanceName);
-      dataDirOverride = inst.path;
-    } catch (err) {
-      console.error(`Error: ${err.message}`);
-      process.exit(1);
-    }
-  }
-
-  switch (command) {
-    case 'list':
-      await listThemes(dataDirOverride);
-      break;
-
-    case 'validate': {
-      if (positional.length === 0) {
-        console.error('Error: validate requires a file or directory path');
-        console.error('Usage: quilltap themes validate <file.qtap-theme | bundle-dir>');
-        process.exit(1);
-      }
-      const isValid = await validateTheme(positional[0]);
-      process.exit(isValid ? 0 : 1);
-      break;
-    }
-
-    case 'install': {
-      if (positional.length === 0) {
-        console.error('Error: install requires a file path');
-        console.error('Usage: quilltap themes install <file.qtap-theme>');
-        process.exit(1);
-      }
-      const installed = await installTheme(positional[0], dataDirOverride);
-      process.exit(installed ? 0 : 1);
-      break;
-    }
-
-    case 'uninstall': {
-      if (positional.length === 0) {
-        console.error('Error: uninstall requires a theme ID');
-        console.error('Usage: quilltap themes uninstall <theme-id>');
-        process.exit(1);
-      }
-      const uninstalled = await uninstallTheme(positional[0], dataDirOverride);
-      process.exit(uninstalled ? 0 : 1);
-      break;
-    }
-
-    case 'export': {
-      if (positional.length === 0) {
-        console.error('Error: export requires a theme ID');
-        console.error('Usage: quilltap themes export <theme-id> [--output <path>]');
-        process.exit(1);
-      }
-      const exported = await exportTheme(positional[0], outputPath, dataDirOverride);
-      process.exit(exported ? 0 : 1);
-      break;
-    }
-
-    case 'create': {
-      if (positional.length === 0) {
-        console.error('Error: create requires a theme name');
-        console.error('Usage: quilltap themes create <name>');
-        process.exit(1);
-      }
-      const created = await createTheme(positional.join(' '));
-      process.exit(created ? 0 : 1);
-      break;
-    }
-
-    case 'registry':
-      // Pass all args after 'registry' (including flags) to the sub-dispatcher
-      await registryCommand(positional, dataDirOverride);
-      break;
-
-    case 'search':
-      await searchThemes(positional[0], dataDirOverride);
-      break;
-
-    case 'update':
-      await updateThemes(positional[0] || null, dataDirOverride);
-      break;
-
-    default:
-      console.error(`Unknown command: ${command}`);
-      printHelp();
-      process.exit(1);
-  }
+/** A verb's one required argument, or its usage error (MISSING_ARGUMENT, 2). */
+function required(value, what, usage) {
+  if (value) return value;
+  throw new CliUsageError('MISSING_ARGUMENT', `${what}\nUsage: ${usage}`);
 }
 
-module.exports = { themesCommand, createTheme };
+const handlers = {
+  list: async (input, ctx) => listThemes(instanceRoot(ctx)),
+  validate: async (input) => {
+    const target = required(input.args[0], 'validate requires a file or directory path',
+      'quilltap themes validate <file.qtap-theme | bundle-dir>');
+    return validateTheme(target);
+  },
+  install: async (input, ctx) => {
+    const root = instanceRoot(ctx);
+    const file = required(input.args[0], 'install requires a file path', 'quilltap themes install <file.qtap-theme>');
+    return installTheme(file, root);
+  },
+  uninstall: async (input, ctx) => {
+    const root = instanceRoot(ctx);
+    const id = required(input.args[0], 'uninstall requires a theme ID', 'quilltap themes uninstall <theme-id>');
+    return uninstallTheme(id, root);
+  },
+  export: async (input, ctx) => {
+    const root = instanceRoot(ctx);
+    const id = required(input.args[0], 'export requires a theme ID', 'quilltap themes export <theme-id> [--output <path>]');
+    return exportTheme(id, input.flags.output || '', root);
+  },
+  create: async (input) => {
+    required(input.args[0], 'create requires a theme name', 'quilltap themes create <name>');
+    return createTheme(input.args.join(' '));
+  },
+  search: async (input, ctx) => searchThemes(input.args[0], instanceRoot(ctx)),
+  update: async (input, ctx) => updateThemes(input.args[0] || null, instanceRoot(ctx)),
+  registryList: async (input, ctx) => registryList(instanceRoot(ctx)),
+  registryAdd: async (input, ctx) => {
+    const root = instanceRoot(ctx);
+    const options = {};
+    if (input.flags.key !== undefined) options.key = input.flags.key;
+    if (input.flags.name !== undefined) options.name = input.flags.name;
+    return registryAdd(input.args[0], options, root);
+  },
+  registryRemove: async (input, ctx) => registryRemove(input.args[0], instanceRoot(ctx)),
+  registryRefresh: async (input, ctx) => registryRefresh(instanceRoot(ctx)),
+  // The registry tools work on the files named on the command line only, and
+  // address no instance (#566; `instance: 'none'` in the catalogue).
+  registryKeygen: async (input) => registryKeygen(input.flags.output),
+  registrySign: async (input) => registrySign(input.args[0], input.flags.key),
+};
+
+module.exports = { handlers, createTheme };

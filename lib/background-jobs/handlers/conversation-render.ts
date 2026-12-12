@@ -14,8 +14,17 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import { enqueueEmbeddingGenerate } from '../queue-service';
 import { laneOfJob } from '../job-lanes';
 import type { ConversationRenderPayload } from '../queue-service';
+import type { InterchangeInfo } from '@/lib/schemas/scriptorium.types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('ConversationRenderHandler');
+
+/** A chunk to upsert, with its embedding decision made from the committed row. */
+interface PlannedChunk {
+  interchange: InterchangeInfo;
+  existingId: string | undefined;
+  needsEmbedding: boolean;
+}
 
 export async function handleConversationRender(job: BackgroundJob): Promise<void> {
   const payload = job.payload as unknown as ConversationRenderPayload;
@@ -44,20 +53,26 @@ export async function handleConversationRender(job: BackgroundJob): Promise<void
     return;
   }
 
-  // 3. Upsert interchange chunks, deciding which need an embedding from what
-  //    each chunk was BEFORE the write. This handler runs in the job child,
-  //    where writes are buffered until the job ends: a read after the upsert
-  //    still sees the committed row — the old vector the upsert is about to
-  //    clear, and no row at all for a new chunk — so a changed or new chunk
-  //    was never queued and waited for the chat's next render or a reboot
-  //    (bug 248). The id comes from the existing row, or for a new chunk from
-  //    the upsert's result, which the repository keeps as the row's id.
-  const toEmbed: string[] = [];
+  // 3. Decide what needs an embedding from the committed chunks before
+  //    buffering any writes (bug 248). The renderer gives each chunk a unique
+  //    index, so no lookup depends on an earlier upsert in this job. Reading
+  //    all of them first also avoids the child's table-wide stale-read warning.
+  const plannedChunks: PlannedChunk[] = [];
   for (const interchange of result.interchanges) {
     const existing = await repos.conversationChunks.findByInterchangeIndex(
       payload.chatId,
       interchange.index
     );
+    plannedChunks.push({
+      interchange,
+      existingId: existing?.id,
+      needsEmbedding: payload.fullReembed ||
+        !existing || !existing.embedding || existing.content !== interchange.content,
+    });
+  }
+
+  const toEmbed: string[] = [];
+  for (const { interchange, existingId, needsEmbedding } of plannedChunks) {
     const upserted = await repos.conversationChunks.upsert({
       chatId: payload.chatId,
       interchangeIndex: interchange.index,
@@ -66,12 +81,7 @@ export async function handleConversationRender(job: BackgroundJob): Promise<void
       messageIds: interchange.messageIds,
     });
 
-    const needsEmbedding =
-      payload.fullReembed ||
-      !existing ||
-      !existing.embedding ||
-      existing.content !== interchange.content;
-    const chunkId = existing?.id ?? upserted?.id;
+    const chunkId = existingId ?? upserted?.id;
     if (needsEmbedding && chunkId) {
       toEmbed.push(chunkId);
     }
@@ -97,7 +107,7 @@ export async function handleConversationRender(job: BackgroundJob): Promise<void
 
       if (defaultProfile) {
         for (const chunkId of toEmbed) {
-          await enqueueEmbeddingGenerate(job.userId, {
+          await enqueueEmbeddingGenerate({
             entityType: 'CONVERSATION_CHUNK',
             entityId: chunkId,
             chatId: payload.chatId,
@@ -116,7 +126,7 @@ export async function handleConversationRender(job: BackgroundJob): Promise<void
       logger.warn('[ConversationRender] Failed to enqueue embedding, continuing', {
         jobId: job.id,
         chatId: payload.chatId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }

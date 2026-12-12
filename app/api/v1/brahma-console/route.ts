@@ -19,10 +19,8 @@
 import { NextRequest } from 'next/server';
 import { createContextHandler, withCollectionActionDispatch, type RequestContext } from '@/lib/api/middleware';
 import { createServiceLogger } from '@/lib/logging/create-logger';
-import { z } from 'zod';
 import { badRequest, created, serverError, successResponse } from '@/lib/api/responses';
 import { byChatActivityDesc } from '@/lib/chat/chat-activity';
-import { ConsoleContextRefSchema, ConsoleModeEnum } from '@/lib/schemas/chat.types';
 import { dedupeContextRefs } from '@/lib/brahma-console/writing-context';
 import {
   collectAttachmentIds,
@@ -30,30 +28,15 @@ import {
   findConsoleAttachmentLink,
   storeConsoleAttachment,
 } from '@/lib/brahma-console/attachments';
-import { validateChatFile } from '@/lib/chat-files-v2';
+import { validateChatFile } from '@/lib/chat-files';
 import { getErrorMessage } from '@/lib/error-utils';
 import { BRAHMA_CONSOLE_PERSONA } from '@/lib/services/brahma-console/orchestrator.service';
 import { resolveConsolePinnedProfile } from '@/lib/services/console-engine/engine';
 import { validateConsoleContextRefs } from './_shared';
+import { API } from '@/lib/api/contract';
+import { createBrahmaChatSchema, discardUploadSchema } from '@/lib/api/contract/schemas/brahma-console';
 
 const logger = createServiceLogger('BrahmaConsoleRoute');
-
-// ============================================================================
-// Schemas
-// ============================================================================
-
-const createBrahmaChatSchema = z
-  .object({
-    /** Connection profile (model) to start on. Defaults to the user's default profile. */
-    connectionProfileId: z.string().uuid().optional(),
-    /** `'writing'` opens a Writing Assistant conversation; fixed for its life. */
-    mode: ConsoleModeEnum.optional(),
-    /** Writing Assistant sources; only with `mode: 'writing'`. */
-    context: z.array(ConsoleContextRefSchema).max(200).optional(),
-  })
-  .strict();
-
-const discardUploadSchema = z.object({ fileId: z.string().uuid() }).strict();
 
 // ============================================================================
 // Handler Functions
@@ -63,9 +46,9 @@ const discardUploadSchema = z.object({ fileId: z.string().uuid() }).strict();
  * List the user's Brahma Console chats (most-recent first).
  */
 async function handleList(_req: NextRequest, context: RequestContext) {
-  const { user, repos } = context;
+  const { repos } = context;
 
-  const allChats = await repos.chats.findByUserId(user.id);
+  const allChats = await repos.chats.findAll();
   const brahmaChats = allChats
     .filter((c) => c.chatType === 'brahma')
     .sort(byChatActivityDesc);
@@ -112,7 +95,6 @@ async function handleCreate(req: NextRequest, context: RequestContext) {
   const pinned = await resolveConsolePinnedProfile(
     BRAHMA_CONSOLE_PERSONA,
     repos,
-    user.id,
     validatedData.connectionProfileId,
     { noProfileMessage: 'No connection profile available — establish one before opening the Console.' },
   );
@@ -124,7 +106,6 @@ async function handleCreate(req: NextRequest, context: RequestContext) {
 
   const writing = validatedData.mode === 'writing';
   const chat = await repos.chats.create({
-    userId: user.id,
     participants: [],
     title: writing ? 'A Fresh Sheet at the Writing Desk' : 'A Fresh Audience at the Console',
     chatType: 'brahma',
@@ -212,6 +193,7 @@ export const GET = createContextHandler(async (req, context) => {
  */
 export const POST = createContextHandler(
   withCollectionActionDispatch(
+    API['/api/v1/brahma-console'].POST,
     {
       upload: handleUpload,
       'discard-upload': handleDiscardUpload,

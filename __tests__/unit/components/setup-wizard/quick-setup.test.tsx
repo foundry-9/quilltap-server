@@ -5,7 +5,8 @@
  */
 
 import React from 'react'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { renderWithQuery } from '../../../helpers/renderWithQuery'
 import { QuickSetup } from '@/components/setup-wizard/QuickSetup'
 import type { ProviderInfo } from '@/components/setup-wizard/useProviderWizardState'
 import {
@@ -67,7 +68,6 @@ function provider(id: string, displayName: string, embeddings: boolean): Provide
     displayName,
     description: '',
     abbreviation: id.slice(0, 3),
-    colors: { bg: '', text: '', icon: '' },
     capabilities: { chat: true, imageGeneration: false, embeddings, webSearch: false },
     configRequirements: { requiresApiKey: true, requiresBaseUrl: false },
   }
@@ -110,7 +110,7 @@ describe('QuickSetup', () => {
 
   it('takes a name, a typed key and a model, then saves and starts the Built-in embedding jobs', async () => {
     const onComplete = jest.fn()
-    render(<QuickSetup onComplete={onComplete} />)
+    renderWithQuery(<QuickSetup onComplete={onComplete} />)
 
     fireEvent.change(await screen.findByLabelText('What should we call you?'), { target: { value: ' Ada ' } })
     fireEvent.change(screen.getByLabelText('Anthropic'), { target: { value: 'sk-ant' } })
@@ -143,7 +143,7 @@ describe('QuickSetup', () => {
 
   it('stores nothing for a key the provider refuses', async () => {
     ;(testConnection as jest.Mock).mockResolvedValue({ valid: false, error: 'No such key' })
-    render(<QuickSetup onComplete={() => {}} />)
+    renderWithQuery(<QuickSetup onComplete={() => {}} />)
 
     fireEvent.change(await screen.findByLabelText('OpenAI'), { target: { value: 'sk-bad' } })
     fireEvent.click(screen.getByRole('button', { name: 'Check Keys' }))
@@ -160,7 +160,7 @@ describe('QuickSetup', () => {
       .mockResolvedValue([{ id: 'key-o', provider: 'OPENAI', label: 'Personal', isActive: true }])
     ;(importApiKeyFile as jest.Mock).mockResolvedValue({ imported: 1, skipped: 0, errors: [] })
     const onComplete = jest.fn()
-    render(<QuickSetup onComplete={onComplete} />)
+    renderWithQuery(<QuickSetup onComplete={onComplete} />)
 
     const fileInput = await screen.findByLabelText('Key file')
     expect(screen.queryByLabelText('What should we call you?')).not.toBeInTheDocument()
@@ -192,5 +192,16 @@ describe('QuickSetup', () => {
     )
     // A new default embedding profile starts its own jobs when saved
     expect(startBuiltinEmbeddingJobs).not.toHaveBeenCalled()
+  })
+
+  it('shows Step 3 of 3 above its heading only when first run passes the step', async () => {
+    const { unmount } = renderWithQuery(<QuickSetup onComplete={jest.fn()} firstRunStep={3} />)
+    await screen.findByRole('heading', { name: 'The Express Route' }, { timeout: 4000 })
+    expect(screen.getByText('Step 3 of 3')).toBeTruthy()
+    unmount()
+
+    renderWithQuery(<QuickSetup onComplete={jest.fn()} />)
+    await screen.findByRole('heading', { name: 'The Express Route' }, { timeout: 4000 })
+    expect(screen.queryByText(/^Step \d of 3$/)).toBeNull()
   })
 })

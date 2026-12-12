@@ -45,6 +45,7 @@ import {
 } from '@/lib/doc-edit/markdown-parser';
 import type { DocMountDocumentWithLink as DocMountDocument } from '@/lib/database/repositories/doc-mount-documents.repository';
 import { sortScenarios } from '@/lib/scenarios/sort';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** The folder every scope keeps its scenarios in. */
 export const SCENARIOS_FOLDER = 'Scenarios';
@@ -297,7 +298,7 @@ export async function setScenarioDefaultInFolder(
             mountPointId,
             folderName,
             relativePath: doc.relativePath,
-            error: error instanceof Error ? error.message : String(error),
+            error: getErrorMessage(error),
           });
         }
       }

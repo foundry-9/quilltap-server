@@ -82,9 +82,7 @@ are the most stable choices.
 
 ## Development
 
-```bash
-npm run typecheck   # tsc against plugins/tsconfig.base.json
-npm run build       # esbuild bundle to index.js
-```
-
-Built as part of the main app's `npm run build:plugins`.
+Built, from the repository root, as part of the main app's `npm run build:plugins`,
+which type-checks every bundled plugin against `plugins/tsconfig.json` and writes
+`index.js`. `npx tsx scripts/build-plugins.ts --only qtap-plugin-nanogpt` rebuilds this
+one alone.

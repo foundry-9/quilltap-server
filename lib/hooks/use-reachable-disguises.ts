@@ -19,6 +19,7 @@ import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { disguiseReachUrl } from '@/lib/disguises/container'
 import type { DisguiseOrigin, DisguiseRecord } from '@/lib/schemas/disguise.types'
+import { compareTitles } from '@/lib/utils/title-sort'
 
 /** A disguise in a wearer's pool: tagged with its shelf and the file it lives in. */
 export type ReachableDisguise = DisguiseRecord & {
@@ -55,9 +56,9 @@ export function groupDisguisesByShelf(disguises: readonly ReachableDisguise[]): 
     shelves.set(key, shelf)
   }
   const list = [...shelves.values()]
-  for (const shelf of list) shelf.disguises.sort((a, b) => a.name.localeCompare(b.name))
+  for (const shelf of list) shelf.disguises.sort((a, b) => compareTitles(a.name, b.name))
   return list.sort(
-    (a, b) => SCOPE_ORDER[a.origin.scope] - SCOPE_ORDER[b.origin.scope] || a.origin.name.localeCompare(b.origin.name),
+    (a, b) => SCOPE_ORDER[a.origin.scope] - SCOPE_ORDER[b.origin.scope] || compareTitles(a.origin.name, b.origin.name),
   )
 }
 

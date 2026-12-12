@@ -152,18 +152,18 @@ export async function generateAlmanackData(
     themeInfo,
   ] = await Promise.all([
     collect('plugins', emptyPluginBreakdown(), () => collectPluginInfo(userId)),
-    collect('providers', [], () => collectProviderInfo(userId)),
-    collect('models', [], () => collectModels(userId)),
+    collect('providers', [], () => collectProviderInfo()),
+    collect('models', [], () => collectModels()),
     collect('providerModelCache', [], () => collectProviderModelCache()),
     collect('apiKeyUsage', [], () => collectApiKeyUsage(userId)),
-    collect('cheapLLM', {}, () => collectCheapLLMInfo(userId)),
-    collect('imagePromptLLM', {}, () => collectImagePromptLLMInfo(userId)),
-    collect('embeddingProvider', {}, () => collectEmbeddingInfo(userId)),
+    collect('cheapLLM', {}, () => collectCheapLLMInfo()),
+    collect('imagePromptLLM', {}, () => collectImagePromptLLMInfo()),
+    collect('embeddingProvider', {}, () => collectEmbeddingInfo()),
     collect('imageProviders', [], () => collectImageProviders()),
     collect('embeddingProviders', [], () => collectEmbeddingProviders()),
     collect('webSearch', emptyWebSearch(), () => collectWebSearch(userId)),
-    collect('mcpServers', emptyMCPServers(), () => collectMCPServers(userId)),
-    collect('themeInfo', emptyThemeInfo(), () => collectThemeInfo(userId)),
+    collect('mcpServers', emptyMCPServers(), () => collectMCPServers()),
+    collect('themeInfo', emptyThemeInfo(), () => collectThemeInfo()),
   ]);
 
   // --- Phase 3: Auditing the ledgers --------------------------------------
@@ -192,7 +192,7 @@ export async function generateAlmanackData(
     collect('characterBreakdown', emptyCharacterBreakdown(), () =>
       collectCharacterBreakdown(userId),
     ),
-    collect('featureConfig', defaultFeatureConfig(), () => collectFeatureConfig(userId)),
+    collect('featureConfig', defaultFeatureConfig(), () => collectFeatureConfig()),
     collect('instanceSettings', defaultInstanceSettings(), () => collectInstanceSettings(userId)),
     collect('backgroundJobs', emptyBackgroundJobs(), () => collectBackgroundJobs(userId)),
     collect('embeddingPipeline', emptyEmbeddingPipeline(), () => collectEmbeddingPipeline(userId)),

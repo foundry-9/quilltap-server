@@ -109,9 +109,9 @@ describe('llama.cpp model management', () => {
     (fetchMock.mock.calls as any[]).filter(([url, init]) => (init?.method ?? 'GET') === method && new URL(url).pathname === path)
 
   it('is carried by the plugin under the name the host looks for', () => {
-    expect(plugin.modelManagement).toBeDefined()
+    expect(plugin.text.modelManagement).toBeDefined()
     for (const name of ['describe', 'load', 'unload', 'download', 'remove']) {
-      expect(typeof plugin.modelManagement[name]).toBe('function')
+      expect(typeof plugin.text.modelManagement[name]).toBe('function')
     }
   })
 

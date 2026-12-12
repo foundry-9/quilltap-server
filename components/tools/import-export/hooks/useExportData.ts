@@ -7,6 +7,7 @@ import { useDialogState } from '@/hooks/useDialogState'
 import { useWizardState } from '@/hooks/useWizardState'
 import { supportsMemories, type ExportState, type ExportStep, type AvailableEntity } from '../types'
 import type { ExportEntityType } from '@/lib/export/types'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 interface UseExportDataOptions {
   isOpen: boolean
@@ -143,7 +144,7 @@ export function useExportData({
 
       if (!response.ok) {
         const data = await response.json()
-        throw new Error(data.error || 'Failed to load entities')
+        throw new Error(errorSentence(data) ?? 'Failed to load entities')
       }
 
       const data = await response.json()
@@ -272,7 +273,7 @@ export function useExportData({
         let errorMessage = 'Failed to create export'
         try {
           const data = await response.json()
-          errorMessage = data.error || errorMessage
+          errorMessage = errorSentence(data) ?? errorMessage
         } catch {
           // Response body wasn't JSON — fall through with the default message.
         }

@@ -48,21 +48,28 @@ describe('ConnectionProfilesTab max tokens limit', () => {
         })
       }
       if (url === '/api/v1/settings/chat') return ok({ cheapLLMSettings: { defaultCheapProfileId: null } })
+      // The provider door: the probe and the model list (lib/hooks/use-provider-models.ts)
+      if (url === '/api/v1/models?action=probe') return ok({ ok: true, capability: 'chat', provider: 'OPENAI', message: 'Connected' })
+      if (url === '/api/v1/models') {
+        return ok({
+          provider: 'OPENAI',
+          models: ['gpt-3.5-turbo'],
+          modelsWithInfo: [
+            {
+              id: 'gpt-3.5-turbo',
+              label: 'gpt-3.5-turbo',
+              maxOutputTokens: 8192,
+              contextWindow: 16384,
+            },
+          ],
+          count: 1,
+        })
+      }
       return ok({})
     })
 
-    // Setup default mock responses for fetchJson (the modal's writes and probes)
+    // Setup default mock responses for fetchJson (the modal's writes)
     fetchJsonMock.mockImplementation(async (url: string, options?: any) => {
-      // Test connection (v1 endpoint) - check before general connection-profiles
-      if (url === '/api/v1/connection-profiles?action=test-connection') {
-        return { ok: true, data: { message: 'Connected' } }
-      }
-
-      // Test message (v1 endpoint) - check before general connection-profiles
-      if (url === '/api/v1/connection-profiles?action=test-message') {
-        return { ok: true, data: { message: 'ok' } }
-      }
-
       // Connection profiles list (no action param)
       if (url === '/api/v1/connection-profiles' || url.startsWith('/api/v1/connection-profiles/')) {
         return { ok: true, data: { profiles: [], count: 0 } }
@@ -99,24 +106,6 @@ describe('ConnectionProfilesTab max tokens limit', () => {
       // Chat settings
       if (url === '/api/chat-settings') {
         return { ok: true, data: { cheapLLMSettings: { defaultCheapProfileId: null } } }
-      }
-
-      // Fetch models
-      if (url === '/api/v1/models') {
-        return {
-          ok: true,
-          data: {
-            models: ['gpt-3.5-turbo'],
-            modelsWithInfo: [
-              {
-                id: 'gpt-3.5-turbo',
-                label: 'gpt-3.5-turbo',
-                maxOutputTokens: 8192,
-                contextWindow: 16384,
-              },
-            ],
-          },
-        }
       }
 
       // Default response
@@ -158,8 +147,8 @@ describe('ConnectionProfilesTab max tokens limit', () => {
     })
 
     // Verify connection test was called
-    expect(fetchJsonMock).toHaveBeenCalledWith(
-      '/api/v1/connection-profiles?action=test-connection',
+    expect(global.fetch).toHaveBeenCalledWith(
+      '/api/v1/models?action=probe',
       expect.objectContaining({ method: 'POST' })
     )
 
@@ -172,43 +161,25 @@ describe('ConnectionProfilesTab max tokens limit', () => {
 
     // Wait for models to be fetched
     await waitFor(() => {
-      expect(fetchJsonMock).toHaveBeenCalledWith(
+      expect(global.fetch).toHaveBeenCalledWith(
         '/api/v1/models',
         expect.objectContaining({ method: 'POST' })
       )
     })
 
-    // Select a model by finding the input with placeholder matching "model" or "gpt"
-    const modelInput = screen.queryAllByPlaceholderText(/gpt|model|search/i)[0] as HTMLInputElement
+    // Pick the fetched model: a new profile starts with none (#625)
+    await user.selectOptions(await screen.findByLabelText('Model *'), 'gpt-3.5-turbo')
 
-    if (modelInput) {
-      // Type in the model input to select it
-      await user.type(modelInput, 'gpt-3.5-turbo')
+    // The max tokens limit follows the model's metadata
+    await waitFor(() => {
+      maxTokensInput = screen.getByLabelText('Max Tokens') as HTMLInputElement
+      expect(maxTokensInput).toHaveAttribute('max', '8192')
+    })
 
-      // Wait for the model to be selected and the max tokens limit to update
-      await waitFor(() => {
-        maxTokensInput = screen.getByLabelText('Max Tokens') as HTMLInputElement
-        expect(maxTokensInput).toHaveAttribute('max', '8192')
-      })
-
-      // Verify the model limit text is displayed with correct formatting
-      const modelLimitElements = screen.queryAllByText((content, element) => {
-        return element?.textContent?.includes('Reported model limit') && element?.textContent?.includes('8,192')
-      })
-      expect(modelLimitElements.length).toBeGreaterThan(0)
-    } else {
-      // If model input not found, just verify the max tokens limit was updated
-      // (it might be fetched automatically)
-      await waitFor(() => {
-        maxTokensInput = screen.getByLabelText('Max Tokens') as HTMLInputElement
-        expect(maxTokensInput).toHaveAttribute('max', '8192')
-      })
-
-      // Verify the model limit text is displayed
-      const modelLimitElements = screen.queryAllByText((content, element) => {
-        return element?.textContent?.includes('Reported model limit') && element?.textContent?.includes('8,192')
-      })
-      expect(modelLimitElements.length).toBeGreaterThan(0)
-    }
+    // Verify the model limit text is displayed with correct formatting
+    const modelLimitElements = screen.queryAllByText((content, element) => {
+      return element?.textContent?.includes('Reported model limit') && element?.textContent?.includes('8,192')
+    })
+    expect(modelLimitElements.length).toBeGreaterThan(0)
   })
 })

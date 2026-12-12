@@ -45,6 +45,7 @@ import {
   type VectorMetadata,
   type VectorSearchResult,
 } from '@/lib/embedding/vector-store'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export type { VectorSearchResult as MemoryIndexHit, VectorEntry as MemoryIndexEntryView } from '@/lib/embedding/vector-store'
 
@@ -126,7 +127,7 @@ async function withLoadedStore(
     log.warn('Memory index cache update failed; dropped the cache so the next search reloads it', {
       characterId,
       what,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return 0
   }

@@ -30,13 +30,8 @@ jest.mock('@/lib/logger', () => ({
   },
 }));
 
-jest.mock('@/lib/repositories/user-scoped', () => ({
-  getUserRepositories: jest.fn(),
-}));
-
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(),
-  getUserRepositories: jest.fn(),
 }));
 
 jest.mock('@/lib/memory/index-store', () => ({
@@ -91,7 +86,7 @@ jest.mock('@/lib/database/manager', () => ({
   rawQuery: jest.fn(),
 }));
 
-jest.mock('@/lib/llm/connection-profile-names', () => ({
+jest.mock('@/lib/profiles/names', () => ({
   normalizeProfileName: jest.fn((n: string) => n),
   makeUniqueProfileName: jest.fn((n: string) => n),
 }));
@@ -125,8 +120,8 @@ import { restore } from '@/lib/backup/restore/restore';
 import { remapBackupData } from '@/lib/backup/restore/uuid-remap';
 import { UuidRemapper } from '@/lib/backup/uuid-remapper';
 import { parseBackupZip } from '@/lib/backup/restore/archive';
-import { getUserRepositories } from '@/lib/repositories/user-scoped';
 import { getRepositories } from '@/lib/repositories/factory';
+import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks';
 import type { BackupData } from '@/lib/backup/types';
 
 import { createBackup } from '@/lib/backup/backup-service';
@@ -134,7 +129,6 @@ import { restore } from '@/lib/backup/restore/restore';
 import { remapBackupData } from '@/lib/backup/restore/uuid-remap';
 import { UuidRemapper } from '@/lib/backup/uuid-remapper';
 import { parseBackupZip } from '@/lib/backup/restore/archive';
-import { getUserRepositories } from '@/lib/repositories/user-scoped';
 import { getRepositories } from '@/lib/repositories/factory';
 import type { BackupData } from '@/lib/backup/types';
 import type { ChatDisguiseTimelineRow } from '@/lib/schemas/chat-disguise-timeline.types';
@@ -261,14 +255,12 @@ describe('createBackup — disguise ledger and held mail', () => {
       llmLogs: methodStub({ findAll: jest.fn().mockResolvedValue([]) }),
     });
     const globalRepos = repoStub({
-      chatSettings: methodStub({ findByUserId: jest.fn().mockResolvedValue(null) }),
       disguiseTimeline: methodStub({ findAll: jest.fn().mockResolvedValue([ON_ROW, REVEAL_ROW]) }),
       heldMail: methodStub({ findAll: jest.fn().mockResolvedValue([LETTER_FROM_CHARACTER]) }),
       textReplacementRules: methodStub({ list: jest.fn().mockResolvedValue([]) }),
     });
 
-    (getUserRepositories as jest.Mock).mockReturnValue(userRepos);
-    (getRepositories as jest.Mock).mockReturnValue(globalRepos);
+    (getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks(globalRepos, userRepos));
   });
 
   it('writes every row to its own file and reports the counts', async () => {
@@ -338,12 +330,14 @@ describe('restore — disguise ledger and held mail', () => {
     jest.clearAllMocks();
     ledgerUpsert = jest.fn(async (rows: unknown[]) => rows.length);
     heldMailUpsert = jest.fn(async (rows: unknown[]) => rows.length);
-    (getUserRepositories as jest.Mock).mockReturnValue(repoStub({}));
     (getRepositories as jest.Mock).mockReturnValue(
-      repoStub({
-        disguiseTimeline: methodStub({ upsertRows: ledgerUpsert }),
-        heldMail: methodStub({ upsertRows: heldMailUpsert }),
-      })
+      plainRepositoryMocks(
+        repoStub({
+          disguiseTimeline: methodStub({ upsertRows: ledgerUpsert }),
+          heldMail: methodStub({ upsertRows: heldMailUpsert }),
+        }),
+        repoStub({})
+      )
     );
   });
 
@@ -419,7 +413,7 @@ describe('remapBackupData — disguise ledger and held mail in a new-account res
 
   it('renames each row with its chat, seat, wearer and Host post', () => {
     const remapper = new UuidRemapper();
-    const result = remapBackupData(backup(), 'target-user', remapper);
+    const result = remapBackupData(backup(), remapper);
     const mapping = remapper.getMapping();
     const rows = result.disguiseTimeline ?? [];
     const [wearerSeat, confidantSeat] = result.chats[0].participants;
@@ -446,13 +440,13 @@ describe('remapBackupData — disguise ledger and held mail in a new-account res
   });
 
   it('drops a row whose seat the backup does not carry', () => {
-    const result = remapBackupData(backup(), 'target-user', new UuidRemapper());
+    const result = remapBackupData(backup(), new UuidRemapper());
     expect(result.disguiseTimeline?.some((r) => r.id === STRANGER_ROW.id)).toBe(false);
   });
 
   it("re-ids held mail, follows a carried character sender and keeps a disguise's", () => {
     const remapper = new UuidRemapper();
-    const result = remapBackupData(backup(), 'target-user', remapper);
+    const result = remapBackupData(backup(), remapper);
     const mapping = remapper.getMapping();
     const letters = result.heldMail ?? [];
 

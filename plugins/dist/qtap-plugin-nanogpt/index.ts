@@ -19,34 +19,23 @@
  * One NanoGPT API key covers every capability.
  */
 
-import { fetchNanoGPTModelCatalog } from './model-catalog';
 import type {
-  TextProviderPlugin,
   ImageGenerationModelInfo,
   ImageProviderConstraints,
   EmbeddingModelInfo,
   ProviderOptionsSchema,
   ProviderOptionsSchemaContext,
-} from './types';
+} from '@quilltap/plugin-sdk';
+import { createPluginLogger, defineProvider } from '@quilltap/plugin-sdk/runtime';
+import { fetchNanoGPTModelCatalog } from './model-catalog';
 import { NanoGPTProvider, NANOGPT_SUPPORTED_IMAGE_MIME_TYPES } from './provider';
 import {
   NanoGPTImageProvider,
   getNanoGPTImageModels,
   getNanoGPTImageOptionsSchema,
 } from './image-provider';
-import { NanoGPTEmbeddingProvider } from './embedding-provider';
-import { STATIC_MODELS, STATIC_MODEL_IDS, STATIC_IMAGE_MODEL_IDS, STATIC_EMBEDDING_MODELS } from './models';
-import {
-  createPluginLogger,
-  parseOpenAIToolCalls,
-  type OpenAIToolDefinition,
-  type ToolCallRequest,
-} from '@quilltap/plugin-utils';
-import {
-  hasAnyXMLToolMarkers,
-  parseAllXMLAsToolCalls,
-  stripAllXMLToolMarkers,
-} from '@quilltap/plugin-utils/tools';
+import { createNanoGPTEmbeddingProvider } from './embedding-provider';
+import { STATIC_MODELS, STATIC_MODEL_IDS, STATIC_EMBEDDING_MODELS } from './models';
 
 const logger = createPluginLogger('qtap-plugin-nanogpt');
 
@@ -83,11 +72,6 @@ const metadata = {
   providerName: 'NANOGPT',
   displayName: 'NanoGPT',
   description: 'NanoGPT pay-as-you-go gateway: chat, image generation, and embeddings behind one API key',
-  colors: {
-    bg: 'bg-violet-100',
-    text: 'text-violet-800',
-    icon: 'text-violet-600',
-  },
   abbreviation: 'NGPT',
 } as const;
 
@@ -97,10 +81,8 @@ const config = {
   apiKeyLabel: 'NanoGPT API Key',
 } as const;
 
+/** What the chat provider supports beyond plain chat. The parts the plugin exports (text, image, embedding) say what it offers. */
 const capabilities = {
-  chat: true,
-  imageGeneration: true,
-  embeddings: true,
   webSearch: true,
   toolUse: true,
 } as const;
@@ -274,8 +256,10 @@ const optionsSchema: ProviderOptionsSchema = {
   ],
 };
 
-export const plugin: TextProviderPlugin = {
+export const plugin = defineProvider({
+  pluginName: 'qtap-plugin-nanogpt',
   metadata,
+  config,
 
   icon: {
     viewBox: '0 0 24 24',
@@ -292,183 +276,90 @@ export const plugin: TextProviderPlugin = {
     ],
   },
 
-  config,
-
-  capabilities,
-
-  attachmentSupport,
-
-  messageFormat,
-  charsPerToken: 3.5,
-  toolFormat: 'openai',
-  cheapModels,
-  defaultContextWindow: 131072,
+  provider: () => new NanoGPTProvider(),
 
   /**
-   * Connection-profile options schema rendered by the host's profile editor.
+   * Added to the live /models list so the chat picker keeps working if
+   * NanoGPT omits a flagship name, and answered alone if listing fails. The
+   * provider keeps the curated image models out of the live list.
    */
-  getProviderOptionsSchema: () => optionsSchema,
+  staticModelIds: STATIC_MODEL_IDS,
 
-  /**
-   * Which profile option decides whether a turn will be a thinking turn.
-   * The host needs the answer to pick the multi-character turn anchor —
-   * several of the model families NanoGPT routes (DeepSeek's among them)
-   * refuse a synthetic `[Name]` prefill mid-thinking (bug 85). Any effort
-   * other than `none` requests reasoning; `(model default)` — the empty
-   * string — falls through to the selected model's `thinksByDefault` habit
-   * (the `:thinking`-suffixed catalogue entries).
-   */
-  thinkingTurnRule: {
-    optionKey: 'reasoning_effort',
-    enabledValues: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
-    disabledValues: ['none'],
+  text: {
+    capabilities,
+    attachmentSupport,
+    messageFormat,
+    charsPerToken: 3.5,
+    cheapModels,
+    defaultContextWindow: 131072,
+
+    /**
+     * Connection-profile options schema rendered by the host's profile editor.
+     */
+    getProviderOptionsSchema: () => optionsSchema,
+
+    /**
+     * Which profile option decides whether a turn will be a thinking turn.
+     * The host needs the answer to pick the multi-character turn anchor —
+     * several of the model families NanoGPT routes (DeepSeek's among them)
+     * refuse a synthetic `[Name]` prefill mid-thinking (bug 85). Any effort
+     * other than `none` requests reasoning; `(model default)` — the empty
+     * string — falls through to the selected model's `thinksByDefault` habit
+     * (the `:thinking`-suffixed catalogue entries).
+     */
+    thinkingTurnRule: {
+      optionKey: 'reasoning_effort',
+      enabledValues: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+      disabledValues: ['none'],
+    },
+
+    getModelCatalog: async (apiKey: string, baseUrl?: string) => {
+      logger.debug('Fetching NanoGPT model catalog', { context: 'plugin.getModelCatalog' });
+      const catalog = await fetchNanoGPTModelCatalog(apiKey, baseUrl);
+      logger.debug('NanoGPT model catalog ready', {
+        context: 'plugin.getModelCatalog',
+        count: catalog.length,
+      });
+      return catalog;
+    },
+
+    getModelInfo: () => STATIC_MODELS,
+
+    // NanoGPT's API is OpenAI-compatible, so tools are passed through verbatim.
+    tools: { format: 'openai' },
   },
 
-  createProvider: (_baseUrl?: string) => {
-    return new NanoGPTProvider();
+  image: {
+    createProvider: () => new NanoGPTImageProvider(),
+
+    getConstraints: (): ImageProviderConstraints => NANOGPT_IMAGE_CONSTRAINTS,
+
+    /**
+     * Image models with their LoRA capabilities. The curated families carry a
+     * real `loraSupport` because their wire dialect is known statically —
+     * NanoGPT's listing advertises a `lora` tag but leaves
+     * `allowed_passthrough_parameters` empty, so the tag can say a model takes
+     * adapters and never which spelling it wants. Models the live catalog tags
+     * but the dialect table does not know are surfaced with the capability and
+     * no mapping, and the request builder refuses to guess for them.
+     */
+    getModels: (): ImageGenerationModelInfo[] => getNanoGPTImageModels(),
+
+    /**
+     * Image-profile options, built per model from the cached detailed catalog:
+     * the size list is the model's own advertised resolutions, the image count
+     * its own `max_images`, and the diffusion dials appear only for the
+     * open-weight families that read them.
+     */
+    getOptionsSchema: (context?: ProviderOptionsSchemaContext): ProviderOptionsSchema =>
+      getNanoGPTImageOptionsSchema(context?.modelName),
   },
 
-  createImageProvider: (_baseUrl?: string) => {
-    return new NanoGPTImageProvider();
+  embedding: {
+    createProvider: (baseUrl?: string) => createNanoGPTEmbeddingProvider(baseUrl),
+    getModels: (): EmbeddingModelInfo[] => STATIC_EMBEDDING_MODELS,
   },
-
-  createEmbeddingProvider: (baseUrl?: string) => {
-    return new NanoGPTEmbeddingProvider(baseUrl);
-  },
-
-  getAvailableModels: async (apiKey: string, _baseUrl?: string) => {
-    try {
-      const provider = new NanoGPTProvider();
-      const dynamic = await provider.getAvailableModels(apiKey);
-      // Merge the live /models output with the curated static catalog so the
-      // chat picker keeps working if NanoGPT omits a flagship name.
-      const merged = new Set<string>(dynamic);
-      for (const id of STATIC_MODEL_IDS) merged.add(id);
-      // Image models live in their own listing, but belt-and-braces: keep the
-      // curated image ids out of the chat picker if they ever leak in.
-      for (const id of STATIC_IMAGE_MODEL_IDS) merged.delete(id);
-      return Array.from(merged).sort();
-    } catch (error) {
-      logger.error(
-        'Failed to fetch NanoGPT models',
-        { context: 'plugin.getAvailableModels' },
-        error instanceof Error ? error : undefined
-      );
-      return [...STATIC_MODEL_IDS].sort();
-    }
-  },
-
-  getModelCatalog: async (apiKey: string, baseUrl?: string) => {
-    logger.debug('Fetching NanoGPT model catalog', { context: 'plugin.getModelCatalog' });
-    const catalog = await fetchNanoGPTModelCatalog(apiKey, baseUrl);
-    logger.debug('NanoGPT model catalog ready', {
-      context: 'plugin.getModelCatalog',
-      count: catalog.length,
-    });
-    return catalog;
-  },
-
-  validateApiKey: async (apiKey: string, _baseUrl?: string) => {
-    try {
-      const provider = new NanoGPTProvider();
-      return await provider.validateApiKey(apiKey);
-    } catch (error) {
-      logger.error(
-        'Error validating NanoGPT API key',
-        { context: 'plugin.validateApiKey' },
-        error instanceof Error ? error : undefined
-      );
-      return false;
-    }
-  },
-
-  getModelInfo: () => STATIC_MODELS,
-
-  getEmbeddingModels: (): EmbeddingModelInfo[] => STATIC_EMBEDDING_MODELS,
-
-  getImageProviderConstraints: (): ImageProviderConstraints => NANOGPT_IMAGE_CONSTRAINTS,
-
-  /**
-   * Image models with their LoRA capabilities. The curated families carry a
-   * real `loraSupport` because their wire dialect is known statically —
-   * NanoGPT's listing advertises a `lora` tag but leaves
-   * `allowed_passthrough_parameters` empty, so the tag can say a model takes
-   * adapters and never which spelling it wants. Models the live catalog tags
-   * but the dialect table does not know are surfaced with the capability and
-   * no mapping, and the request builder refuses to guess for them.
-   */
-  getImageGenerationModels: (): ImageGenerationModelInfo[] => getNanoGPTImageModels(),
-
-  /**
-   * Image-profile options, built per model from the cached detailed catalog:
-   * the size list is the model's own advertised resolutions, the image count
-   * its own `max_images`, and the diffusion dials appear only for the
-   * open-weight families that read them.
-   */
-  getImageProviderOptionsSchema: (
-    context?: ProviderOptionsSchemaContext
-  ): ProviderOptionsSchema => getNanoGPTImageOptionsSchema(context?.modelName),
-
-  /**
-   * NanoGPT's API is OpenAI-compatible, so tools are passed through verbatim.
-   */
-  formatTools: (
-    tools: (OpenAIToolDefinition | Record<string, unknown>)[]
-  ): OpenAIToolDefinition[] => {
-    try {
-      const formatted: OpenAIToolDefinition[] = [];
-      for (const tool of tools) {
-        if (!('function' in tool)) {
-          logger.warn('Skipping tool with invalid format', { context: 'plugin.formatTools' });
-          continue;
-        }
-        formatted.push(tool as OpenAIToolDefinition);
-      }
-      return formatted;
-    } catch (error) {
-      logger.error(
-        'Error formatting tools for NanoGPT',
-        { context: 'plugin.formatTools' },
-        error instanceof Error ? error : undefined
-      );
-      return [];
-    }
-  },
-
-  parseToolCalls: (response: unknown): ToolCallRequest[] => {
-    try {
-      return parseOpenAIToolCalls(response);
-    } catch (error) {
-      logger.error(
-        'Error parsing tool calls from NanoGPT response',
-        { context: 'plugin.parseToolCalls' },
-        error instanceof Error ? error : undefined
-      );
-      return [];
-    }
-  },
-
-  hasTextToolMarkers(text: string): boolean {
-    return hasAnyXMLToolMarkers(text);
-  },
-
-  parseTextToolCalls(text: string): ToolCallRequest[] {
-    try {
-      return parseAllXMLAsToolCalls(text);
-    } catch (error) {
-      logger.error(
-        'Error parsing text tool calls',
-        { context: 'nanogpt.parseTextToolCalls' },
-        error instanceof Error ? error : undefined
-      );
-      return [];
-    }
-  },
-
-  stripTextToolMarkers(text: string): string {
-    return stripAllXMLToolMarkers(text);
-  },
-};
+});
 
 // Re-export the moderation provider for plugin system discovery
 export { moderationPlugin } from './moderation-provider';

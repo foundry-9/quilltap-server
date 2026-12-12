@@ -11,6 +11,11 @@
  * route.continuation-autonomous); they now test the module they are about.
  */
 
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}))
+
 jest.mock('@/lib/logger', () => {
   const logger: Record<string, unknown> = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }
   logger.child = () => logger
@@ -56,6 +61,7 @@ import { applyChatContinuation } from '@/lib/chat/apply-chat-continuation'
 import { resolveScenarioSelection } from '@/lib/chat/scenario-selection'
 import { chooseLLMOutfit } from '@/lib/memory/cheap-llm-tasks/outfit-selection'
 import { getRepositories } from '@/lib/repositories/factory'
+import { getInstanceSettings } from '@/lib/instance-settings'
 
 const USER = 'user-1'
 const ALICE = '11111111-1111-4111-8111-111111111111'
@@ -87,13 +93,6 @@ function makeRepos(opts: {
       findDefault: jest.fn(async () =>
         opts.defaultImageProfile === undefined ? { id: 'inst-img', apiKeyId: 'key-1' } : opts.defaultImageProfile),
     },
-    chatSettings: {
-      findByUserId: jest.fn(async () => ({
-        userId: USER,
-        defaultRoleplayTemplateId: USER_TEMPLATE,
-        conciergeSettings: opts.concierge ?? { enabled: true },
-      })),
-    },
     chats: {
       findById: jest.fn(async (id: string) => {
         if (id === SOURCE) return { id: SOURCE, participants: [], equippedOutfit: {} }
@@ -108,6 +107,12 @@ function makeRepos(opts: {
       getEquippedOutfit: jest.fn(async () => ({})),
     },
   }
+  jest.mocked(getInstanceSettings).mockResolvedValue({
+    userId: USER,
+    defaultRoleplayTemplateId: USER_TEMPLATE,
+    conciergeSettings: opts.concierge ?? { enabled: true },
+  } as never)
+  jest.mocked(getRepositories).mockReturnValue(repos as never)
   return repos
 }
 

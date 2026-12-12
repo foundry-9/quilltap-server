@@ -4,6 +4,8 @@ import { useEffect, useState, useCallback, useId } from 'react'
 import { providersWithCapability, type WizardState, type WizardAction, type ProviderInfo } from '../useProviderWizardState'
 import { fetchModels } from '../wizard-api'
 import { ModelSelector } from '@/components/settings/model-selector'
+import { ProviderTile } from '../ProviderTile'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface ModelSelectionStepProps {
   state: WizardState
@@ -39,7 +41,7 @@ export function ModelSelectionStep({ state, dispatch }: ModelSelectionStepProps)
       } catch (err) {
         setModelErrors((prev) => ({
           ...prev,
-          [provider.id]: err instanceof Error ? err.message : 'Failed to fetch models',
+          [provider.id]: getErrorMessage(err, 'Failed to fetch models'),
         }))
       } finally {
         setLoadingModels((prev) => ({ ...prev, [provider.id]: false }))
@@ -132,11 +134,7 @@ export function ModelSelectionStep({ state, dispatch }: ModelSelectionStepProps)
           return (
             <div key={provider.id} className="qt-card p-4">
               <div className="flex items-center gap-3 mb-3">
-                <span
-                  className={`qt-badge-provider-${provider.id.toLowerCase()} inline-flex items-center justify-center w-8 h-8 rounded-lg text-xs font-bold`}
-                >
-                  {provider.abbreviation}
-                </span>
+                <ProviderTile provider={provider} />
                 <span className="font-medium">{provider.displayName}</span>
                 {isSelected && state.chatConfig.model && (
                   <span className="ml-auto qt-text-xs qt-text-primary font-medium">

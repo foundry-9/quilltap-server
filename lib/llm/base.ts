@@ -1,8 +1,8 @@
 // LLM Provider Base Interface
-// Re-exports canonical types from @quilltap/plugin-types
+// Re-exports canonical types from the plugin contract (@quilltap/plugin-sdk)
 // and provides the BaseLLMProvider abstract class
 
-// Re-export all types from plugin-types as the single source of truth
+// Re-export the contract's types as the single source of truth
 export type {
   // Common types
   ModelWarningLevel,
@@ -25,12 +25,12 @@ export type {
   GeneratedImage,
   ImageGenResponse,
   ImageProvider,
-} from '@quilltap/plugin-types'
+} from '@quilltap/plugin-sdk'
 
 // Deprecated aliases
-export type { TextProvider as LLMProvider } from '@quilltap/plugin-types'
+export type { TextProvider as LLMProvider } from '@quilltap/plugin-sdk'
 
-import type { TextProvider, LLMParams, LLMResponse, StreamChunk, ModelMetadata } from '@quilltap/plugin-types'
+import type { TextProvider, LLMParams, LLMResponse, StreamChunk, ModelMetadata } from '@quilltap/plugin-sdk'
 
 /**
  * Abstract base class for LLM providers.

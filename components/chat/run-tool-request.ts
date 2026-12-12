@@ -7,6 +7,7 @@
  */
 
 import { apiFetch } from '@/lib/query/fetcher'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 export interface RunBuiltInToolArgs {
   toolName: string
@@ -39,7 +40,7 @@ export async function runBuiltInTool(chatId: string, args: RunBuiltInToolArgs): 
     }),
   })
   if (!data?.success) {
-    throw new Error(data?.error || data?.message || '')
+    throw new Error(errorSentence(data) ?? '')
   }
 }
 

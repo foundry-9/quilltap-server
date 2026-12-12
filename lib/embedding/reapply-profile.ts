@@ -51,6 +51,9 @@ import { memoryIndex } from '@/lib/memory/index-store'
 import { blobToFloat32, float32ToBlob, EMBEDDING_DIM_SQL } from '@/lib/embedding/float32-conversion'
 import { tableExists } from '@/lib/database/backends/sqlite/introspection'
 import type { EmbeddingProfile } from '@/lib/schemas/types'
+import { isJobChild } from '@/lib/process/runtime'
+import { createKeyedLock } from '@/lib/utils/keyed-lock'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** Rows read, rewritten and committed per step; the event loop gets a turn between steps. */
 const PAGE_SIZE = 500
@@ -60,10 +63,6 @@ const IDLE_WAIT_MS = 60_000
 const IDLE_POLL_MS = 25
 
 const MAIN_DB_TABLES = ['memories', 'conversation_chunks', 'help_docs', 'help_doc_chunks'] as const
-
-function isJobChild(): boolean {
-  return process.env.QUILLTAP_JOB_CHILD === '1'
-}
 
 /** What the job child sends the parent: ids only, never a vector. */
 export interface ReapplyEmbeddingProfileRequest {
@@ -330,21 +329,12 @@ export async function reapplyEmbeddingProfile(
       'reapplyEmbeddingProfile runs in the parent; the job child asks through host-RPC (reapplyEmbeddingProfile)',
     )
   }
-  const previous = inFlight
-  let release: () => void = () => {}
-  inFlight = new Promise<void>((resolve) => {
-    release = resolve
-  })
-  try {
-    await previous
-    return await reapplyOnParentConnections(profile)
-  } finally {
-    release()
-  }
+  return serialisePass(PASS_KEY, () => reapplyOnParentConnections(profile))
 }
 
-/** The pass in flight, if any: the next one waits for it. */
-let inFlight: Promise<void> = Promise.resolve()
+/** One pass at a time per process, whichever bundle copy starts it: the next waits for the one in flight. */
+const serialisePass = createKeyedLock('embedding.reapplyProfile')
+const PASS_KEY = 'pass'
 
 async function reapplyOnParentConnections(
   profile: EmbeddingProfile,
@@ -401,7 +391,7 @@ async function reapplyOnParentConnections(
     logger.info('[ReapplyProfile] Main DB backed up', { backupPath })
   } catch (err) {
     logger.error('[ReapplyProfile] Main DB backup failed — aborting', {
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     })
     throw err
   }
@@ -420,7 +410,7 @@ async function reapplyOnParentConnections(
     await runWhenIdle(main, 'vacuum the main database', () => main.exec('VACUUM'))
   } catch (err) {
     logger.warn('[ReapplyProfile] VACUUM on main DB failed (non-fatal)', {
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     })
   }
 
@@ -435,7 +425,7 @@ async function reapplyOnParentConnections(
       logger.info('[ReapplyProfile] Mount index DB backed up', { mountBackupPath })
     } catch (err) {
       logger.error('[ReapplyProfile] Mount index DB backup failed — aborting', {
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       })
       throw err
     }
@@ -448,7 +438,7 @@ async function reapplyOnParentConnections(
       await runWhenIdle(mount, 'vacuum the mount index', () => mount.exec('VACUUM'))
     } catch (err) {
       logger.warn('[ReapplyProfile] VACUUM on mount DB failed (non-fatal)', {
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       })
     }
   }
@@ -460,14 +450,14 @@ async function reapplyOnParentConnections(
     invalidateMountChunkCacheAll()
   } catch (err) {
     logger.warn('[ReapplyProfile] Failed to invalidate mount-chunk cache', {
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     })
   }
   try {
     memoryIndex.reloadAll()
   } catch (err) {
     logger.warn('[ReapplyProfile] Failed to drop the memory index caches', {
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     })
   }
 
@@ -529,7 +519,7 @@ export async function requestEmbeddingProfileReapply(
     memoryIndex.reloadAll()
   } catch (err) {
     logger.warn('[ReapplyProfile] Failed to drop the job child caches', {
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     })
   }
   return result

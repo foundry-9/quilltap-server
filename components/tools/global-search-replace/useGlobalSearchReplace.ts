@@ -372,13 +372,16 @@ export function useGlobalSearchReplace() {
     if (targets.length === 0) return
 
     const records = summary.records
-    const confirmed = await showConfirmation(
-      `This will rewrite ${summary.occurrences.toLocaleString('en-US')} ` +
+    const confirmed = await showConfirmation({
+      body:
+        `This will rewrite ${summary.occurrences.toLocaleString('en-US')} ` +
         `${summary.occurrences === 1 ? 'occurrence' : 'occurrences'} in ` +
         `${records.toLocaleString('en-US')} ${records === 1 ? 'record' : 'records'} ` +
         `across ${summary.classes} ${summary.classes === 1 ? 'class' : 'classes'}. ` +
         'It cannot be undone. Continue?',
-    )
+      confirmLabel: 'Replace all',
+      tone: 'danger',
+    })
     if (!confirmed) return
 
     const progressId = crypto.randomUUID()

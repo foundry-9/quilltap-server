@@ -15,19 +15,19 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { CliError } = require('./cli/errors');
 
 const SCHEMA_VERSION = 1;
 const FILENAME = 'instances.json';
 
+// The server's own OS folders, from the core (lib/paths/instance-root.ts).
+// Not Docker-aware: the registry is the user's, not the instance's.
+function core() {
+  return require('./cli-core.generated');
+}
+
 function getAppDir() {
-  const home = os.homedir();
-  if (process.platform === 'darwin') {
-    return path.join(home, 'Library', 'Application Support', 'Quilltap');
-  }
-  if (process.platform === 'win32') {
-    return path.join(process.env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'Quilltap');
-  }
-  return path.join(home, '.quilltap');
+  return core().platformAppDir(process.platform, process.env, os.homedir());
 }
 
 function getInstancesPath() {
@@ -36,11 +36,7 @@ function getInstancesPath() {
 
 function expandPath(input) {
   if (!input) return input;
-  let p = input;
-  if (p.startsWith('~')) {
-    p = path.join(os.homedir(), p.slice(1));
-  }
-  return path.resolve(p);
+  return path.resolve(core().expandHome(input, os.homedir()));
 }
 
 function emptyRegistry() {
@@ -129,7 +125,7 @@ function writeInstances(registry) {
   return filePath;
 }
 
-// Case-insensitive lookup so `--instance friday` works even if stored as `Friday`.
+// Case-insensitive lookup so `--instance sandbox` works even if stored as `Sandbox`.
 function findInstanceKey(registry, name) {
   if (!name) return null;
   const lower = name.toLowerCase();
@@ -147,7 +143,7 @@ function resolveInstance(name) {
     const hint = known.length
       ? ` Known instances: ${known.join(', ')}.`
       : ' No instances are registered yet — use `quilltap instances add <name>`.';
-    throw new Error(`Unknown instance "${name}".${hint}`);
+    throw new CliError('NOT_FOUND', `Unknown instance "${name}".${hint}`);
   }
   const entry = registry.instances[key];
   return {
@@ -171,10 +167,10 @@ function listInstances() {
 
 function upsertInstance(name, { instancePath, passphrase }) {
   if (!name || !name.trim()) {
-    throw new Error('Instance name is required.');
+    throw new CliError('MISSING_ARGUMENT', 'Instance name is required.');
   }
   if (!instancePath || !instancePath.trim()) {
-    throw new Error('Instance path is required.');
+    throw new CliError('MISSING_ARGUMENT', 'Instance path is required.');
   }
   const registry = readInstances();
   const existingKey = findInstanceKey(registry, name);
@@ -195,7 +191,7 @@ function removeInstance(name) {
   const registry = readInstances();
   const key = findInstanceKey(registry, name);
   if (!key) {
-    throw new Error(`Unknown instance "${name}".`);
+    throw new CliError('NOT_FOUND', `Unknown instance "${name}".`);
   }
   delete registry.instances[key];
   // A default that names a removed instance would send every flagless command
@@ -211,7 +207,7 @@ function setInstancePassphrase(name, passphrase) {
   const registry = readInstances();
   const key = findInstanceKey(registry, name);
   if (!key) {
-    throw new Error(`Unknown instance "${name}".`);
+    throw new CliError('NOT_FOUND', `Unknown instance "${name}".`);
   }
   if (passphrase) {
     registry.instances[key].passphrase = passphrase;
@@ -230,7 +226,7 @@ function setDefaultInstance(name) {
     const hint = known.length
       ? ` Known instances: ${known.join(', ')}.`
       : ' No instances are registered yet — use `quilltap instances add <name>`.';
-    throw new Error(`Unknown instance "${name}".${hint}`);
+    throw new CliError('NOT_FOUND', `Unknown instance "${name}".${hint}`);
   }
   registry.defaultInstance = key;
   writeInstances(registry);
@@ -250,20 +246,20 @@ function getDefaultInstance() {
 
 function renameInstance(oldName, newName) {
   if (!oldName || !oldName.trim()) {
-    throw new Error('Old instance name is required.');
+    throw new CliError('MISSING_ARGUMENT', 'Old instance name is required.');
   }
   if (!newName || !newName.trim()) {
-    throw new Error('New instance name is required.');
+    throw new CliError('MISSING_ARGUMENT', 'New instance name is required.');
   }
   const registry = readInstances();
   const oldKey = findInstanceKey(registry, oldName);
   if (!oldKey) {
-    throw new Error(`Unknown instance "${oldName}".`);
+    throw new CliError('NOT_FOUND', `Unknown instance "${oldName}".`);
   }
   const newTrimmed = newName.trim();
   const existingKey = findInstanceKey(registry, newTrimmed);
   if (existingKey) {
-    throw new Error(`Instance "${newTrimmed}" already exists.`);
+    throw new CliError('CONFLICT', `Instance "${newTrimmed}" already exists.`);
   }
   const entry = registry.instances[oldKey];
   delete registry.instances[oldKey];

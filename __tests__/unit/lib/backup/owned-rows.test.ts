@@ -14,31 +14,33 @@ const rawCharacters = jest.fn()
 const hydratedCharacters = jest.fn()
 const findLogs = jest.fn()
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
-jest.mock('@/lib/repositories/user-scoped', () => ({ getUserRepositories: jest.fn() }))
 
 import { getRepositories } from '@/lib/repositories/factory'
-import { getUserRepositories } from '@/lib/repositories/user-scoped'
+import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks'
 import { readOwnedCharacters, readAllLlmLogs, unreadableStoreWarning, unreadableRowsWarning } from '@/lib/backup/owned-rows'
 
 describe('owned rows', () => {
   beforeEach(() => {
     jest.clearAllMocks()
-    ;(getRepositories as jest.Mock).mockReturnValue({
-      characters: { findAllRaw: () => rawCharacters() },
-      llmLogs: { findByUserId: (...args: unknown[]) => findLogs(...args) },
-    })
-    ;(getUserRepositories as jest.Mock).mockReturnValue({ characters: { findAll: () => hydratedCharacters() } })
+    ;(getRepositories as jest.Mock).mockReturnValue(
+      plainRepositoryMocks(
+        {
+          characters: { findAllRaw: () => rawCharacters() },
+          llmLogs: { findRecent: (...args: unknown[]) => findLogs(...args) },
+        },
+        { characters: { findAll: () => hydratedCharacters() } },
+      ),
+    )
   })
 
   it('carries a character whose store cannot be read as its raw row, and names it', async () => {
     rawCharacters.mockResolvedValue([
       { id: 'c-ok', userId: 'u' },
       { id: 'c-broken', userId: 'u' },
-      { id: 'c-other', userId: 'u2' },
     ])
     hydratedCharacters.mockResolvedValue([{ id: 'c-ok', userId: 'u', name: 'Whole' }])
 
-    const owned = await readOwnedCharacters('u')
+    const owned = await readOwnedCharacters()
 
     expect(owned.rows).toEqual([{ id: 'c-ok', userId: 'u', name: 'Whole' }, { id: 'c-broken', userId: 'u' }])
     expect(owned.unreadable).toEqual(['c-broken'])
@@ -53,10 +55,10 @@ describe('owned rows', () => {
       .mockResolvedValueOnce(page(1000, 1000))
       .mockResolvedValueOnce(page(345, 2000))
 
-    const logs = await readAllLlmLogs('u')
+    const logs = await readAllLlmLogs()
 
     expect(logs).toHaveLength(2345)
-    expect(findLogs).toHaveBeenNthCalledWith(3, 'u', 1000, 2000)
+    expect(findLogs).toHaveBeenNthCalledWith(3, 1000, 2000)
   })
 })
 

@@ -108,7 +108,7 @@ const GET_ACTIONS = [
 ]
 
 function buildCtx() {
-  return {
+  const ctx = {
     user: { id: 'user-1', name: 'Test User', image: null },
     repos: {
       chats: {
@@ -127,9 +127,9 @@ function buildCtx() {
       },
       projects: { findById: jest.fn() },
       characters: { findById: jest.fn(), findByIds: jest.fn().mockResolvedValue([]) },
-      chatSettings: { findByUserId: jest.fn().mockResolvedValue({}) },
     },
   } as any
+  return ctx
 }
 
 function reqFor(query: string) {
@@ -190,7 +190,7 @@ it('runs an inline action (cost) with the request it needs', async () => {
 
   expect(response.status).toBe(200)
   expect(body).toEqual({ totalCost: 0.25 })
-  expect(getChatCostBreakdown).toHaveBeenCalledWith(CHAT_ID, 'user-1')
+  expect(getChatCostBreakdown).toHaveBeenCalledWith(CHAT_ID)
   expect(projectChatTranscript).not.toHaveBeenCalled()
 })
 

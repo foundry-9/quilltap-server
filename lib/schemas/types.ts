@@ -68,7 +68,7 @@ export {
   DangerousContentDisplayModeEnum,
   ImpersonationVoiceModeEnum,
   ConciergeSettingsSchema,
-  ChatSettingsSchema,
+  InstanceSettingsSchema,
   GeneralSettingsSchema,
   CoreWhisperSettingsSchema,
 } from './settings.types';
@@ -83,7 +83,7 @@ export type {
   DangerousContentDisplayMode,
   ImpersonationVoiceMode,
   ConciergeSettings,
-  ChatSettings,
+  InstanceSettings,
   GeneralSettings,
   CoreWhisperSettings,
 } from './settings.types';
@@ -159,7 +159,7 @@ export {
   SceneStateCharacterSchema,
   SceneStateSchema,
   MessageEventSchema,
-  ContextSummaryEventSchema,
+  isRetiredChatEventType,
   SystemEventTypeEnum,
   SystemEventSchema,
   ChatEventSchema,
@@ -172,7 +172,6 @@ export {
   ChatParticipantBaseSchema,
   ChatMetadataSchema,
   ChatMetadataBaseSchema,
-  ChatMetadataLegacySchema,
   ChatTypeEnum,
   isHelpLikeChatType,
   AutonomousRunStateEnum,
@@ -184,7 +183,6 @@ export type {
   SceneStateCharacter,
   SceneState,
   MessageEvent,
-  ContextSummaryEvent,
   SystemEventType,
   SystemEvent,
   ChatEvent,
@@ -196,7 +194,6 @@ export type {
   ChatMetadata,
   ChatMetadataBase,
   ChatMetadataInput,
-  ChatMetadataLegacy,
   ChatType,
   AutonomousRunState,
   AutonomousRunVisibility,
@@ -209,22 +206,13 @@ export {
   FileSourceEnum,
   FileCategoryEnum,
   FileEntrySchema,
-  BinaryIndexEntrySchema,
 } from './file.types';
 
 export type {
   FileSource,
   FileCategory,
   FileEntry,
-  BinaryIndexEntry,
 } from './file.types';
-
-// ============================================================================
-// FOLDER TYPES
-// ============================================================================
-export { FolderSchema } from './folder.types';
-
-export type { Folder, FolderInput } from './folder.types';
 
 // ============================================================================
 // TAG TYPES
@@ -268,6 +256,7 @@ export {
   ProjectPropertiesSchema,
   ProjectContextSchema,
   PROJECT_STORE_MANAGED_FIELDS,
+  DEFAULT_ALLOW_ANY_CHARACTER,
 } from './project.types';
 
 export type {

@@ -18,6 +18,7 @@
 
 import * as fontkit from 'fontkit';
 import { createServiceLogger } from '@/lib/logging/create-logger';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('ThemeFontInfo');
 
@@ -132,7 +133,7 @@ export function readFontInfo(bytes: Buffer): FontRead {
     logger.debug('Read a font', { format, family: info.family, weight, style, variable: info.variable, embedding: info.embedding });
     return { ok: true, info };
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
+    const reason = getErrorMessage(error);
     logger.debug('A font could not be parsed', { format, reason });
     return { ok: false, format, reason };
   }

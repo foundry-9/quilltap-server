@@ -21,10 +21,10 @@ If a chat has no template, the model writes in its own natural style and Quillta
 
 ## Choosing a template when you create a chat
 
-The **New Chat** form has a **Roleplay Template** list, below **Play As (Optional)**.
+The **New Chat** form has a **Roleplay Template** list, under **More options**.
 
 1. Open the form to start a new chat.
-2. Open the **Roleplay Template** list.
+2. Press **More options**, then open the **Roleplay Template** list.
 3. Pick a template, or **No Template**.
 
 The list starts on the template the chat would get anyway. The project's default is used if the chat is in a project that has one. Otherwise your global default is used, and **No Template** if you have none. That choice is marked **(default)**. Built-in templates are marked **(Built-in)**.

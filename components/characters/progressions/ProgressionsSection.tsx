@@ -19,6 +19,7 @@
 import { useEffect, useState } from 'react'
 
 import { Icon } from '@/components/ui/icon'
+import { DeleteConfirmPopover } from '@/components/ui/DeleteConfirmPopover'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { apiErrorMessage } from '@/lib/query/fetcher'
 import { deriveProgression, renderProgressionReport } from '@/lib/progressions/engine'
@@ -190,36 +191,24 @@ export function ProgressionsSection({ characterId, characterName }: Readonly<Pro
                         type="button"
                         onClick={() => setDeleteConfirm(deleteConfirm === id ? null : id)}
                         disabled={isArchived}
+                        aria-expanded={deleteConfirm === id}
+                        aria-controls={`delete-progression-${id}`}
                         className="qt-button-icon qt-button-ghost hover:qt-text-destructive"
                         title="Delete"
                         aria-label={`Delete progression ${progression.name}`}
                       >
                         <Icon name="trash" className="w-4 h-4" />
                       </button>
-                      {deleteConfirm === id && (
-                        <div className="absolute right-0 top-full mt-1 p-3 qt-bg-card border qt-border-default rounded-lg qt-shadow-lg z-10 min-w-[240px]">
-                          <p className="text-sm qt-text mb-2">
-                            Remove this progression? Any tool addressing <code>{id}</code> stops finding it.
-                          </p>
-                          <div className="flex gap-2">
-                            <button
-                              type="button"
-                              onClick={() => handleDelete(id)}
-                              disabled={remove.isPending}
-                              className="qt-button-destructive qt-button-sm flex-1"
-                            >
-                              Delete
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setDeleteConfirm(null)}
-                              className="qt-button-secondary qt-button-sm flex-1"
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        </div>
-                      )}
+                      <DeleteConfirmPopover
+                        id={`delete-progression-${id}`}
+                        align="end"
+                        isOpen={deleteConfirm === id}
+                        onCancel={() => setDeleteConfirm(null)}
+                        onConfirm={() => void handleDelete(id)}
+                        message={`Remove this progression? Any tool addressing "${id}" stops finding it.`}
+                        confirmLabel="Delete progression"
+                        isDeleting={remove.isPending}
+                      />
                     </div>
                   </div>
                 </div>

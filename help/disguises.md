@@ -31,7 +31,7 @@ Each disguise is a Markdown file in a folder called `Disguises/`. That folder ca
 
 | Shelf | Who can be given the disguise |
 |---|---|
-| A character's vault | That character only |
+| A character's vault (the document store Quilltap keeps for that character) | That character only |
 | A group | Any member of the group |
 | A project | Any character in a chat of that project |
 | Quilltap General | Any character in any chat |
@@ -143,7 +143,7 @@ With **Shared Vaults** on, the wearer's vault is hidden from characters who are 
 
 ## What happens when my own character wears a disguise?
 
-You can disguise the character you play, like any other seat.
+You can disguise the character you play (some apps call this a persona), like any other seat.
 
 While your character is disguised, `{{user}}` and `{{persona}}` in every other character's prompt become the disguise's name and description. This is the same for every other character, whether or not they are in on it. Characters who know are told separately who the disguise really is.
 
@@ -181,7 +181,7 @@ Yes. A disguise can send and receive letters through the [Post Office](post-offi
 
 A letter delivered for a disguise says "addressed to you as" the disguise's name when the wearer reads it. Such a letter is hidden from the document tools and search, so no one can learn whose mailbox receives the disguise's post. The mail tools still read it.
 
-**Letters waiting** in the disguise's editor lists the letters waiting for it. Click a letter to read it, **Discard** to delete one, or **Discard all**. A discarded letter cannot be recovered.
+**Letters waiting** in the disguise's editor lists the letters waiting for it. Click a letter to read it, **Discard** to delete one, or **Discard all**. Each asks first, with a **Discard letter** or **Discard all letters** button. A discarded letter cannot be recovered.
 
 ## How do memories work with disguises?
 

@@ -11,12 +11,12 @@ import { PromptTemplate, PromptTemplateSchema } from '@/lib/schemas/types';
 import { AbstractBaseRepository } from './base.repository';
 import { TypedQueryFilter } from '../interfaces';
 import { systemPromptRegistry } from '@/lib/plugins/system-prompt-registry';
-import { loadSamplePrompts } from '@/lib/prompts/sample-prompts-loader';
 
 /**
  * Prompt Templates Repository
  * Implements CRUD operations for prompt templates including built-in sample prompts.
- * Uses AbstractBaseRepository since PromptTemplate has optional userId (null for built-in).
+ * Built-in templates are told apart by `isBuiltIn`; the table's legacy `userId`
+ * column is NULL for them and for every new user template.
  */
 export class PromptTemplatesRepository extends AbstractBaseRepository<PromptTemplate> {
   private seedingPromise: Promise<void> | null = null;
@@ -55,24 +55,25 @@ export class PromptTemplatesRepository extends AbstractBaseRepository<PromptTemp
   private async _doSeedSamplePrompts(): Promise<void> {
     return this.safeQuery(
       async () => {
-        // Primary source: system prompt plugin registry
+        // The only source: the system-prompt plugin registry
         const registryPrompts = systemPromptRegistry.isInitialized()
           ? systemPromptRegistry.getAll()
           : [];
 
-        if (registryPrompts.length > 0) {
-          for (const prompt of registryPrompts) {
-            await this.upsertBuiltInPrompt(prompt, 'plugin');
-          }
-          await this.pruneRetiredBuiltIns(new Set(registryPrompts.map((p) => p.name)));
+        if (registryPrompts.length === 0) {
+          logger.warn('No system-prompt plugin is registered; built-in prompt templates not seeded', {
+            registryInitialized: systemPromptRegistry.isInitialized(),
+          });
           return;
         }
 
-        // Fallback: load from filesystem (legacy prompts/ directory)
-        const samplePrompts = await loadSamplePrompts();
-        for (const sample of samplePrompts) {
-          await this.upsertBuiltInPrompt(sample, 'filesystem');
+        logger.debug('Seeding built-in prompt templates from the system-prompt registry', {
+          count: registryPrompts.length,
+        });
+        for (const prompt of registryPrompts) {
+          await this.upsertBuiltInPrompt(prompt);
         }
+        await this.pruneRetiredBuiltIns(new Set(registryPrompts.map((p) => p.name)));
       },
       'Error seeding sample prompts',
       {},
@@ -119,8 +120,7 @@ export class PromptTemplatesRepository extends AbstractBaseRepository<PromptTemp
    * that imported a template hold their own copy and are never touched here.
    */
   private async upsertBuiltInPrompt(
-    prompt: { name: string; content: string; category: string; modelHint: string },
-    source: 'plugin' | 'filesystem'
+    prompt: { name: string; content: string; category: string; modelHint: string }
   ): Promise<void> {
     const collection = await this.getCollection();
     const description = `${prompt.category} prompt optimized for ${prompt.modelHint} models`;
@@ -135,7 +135,6 @@ export class PromptTemplatesRepository extends AbstractBaseRepository<PromptTemp
       const id = this.generateId();
       const newTemplate: PromptTemplate = {
         id,
-        userId: null,
         name: prompt.name,
         content: prompt.content,
         description,
@@ -153,7 +152,7 @@ export class PromptTemplatesRepository extends AbstractBaseRepository<PromptTemp
       logger.info('Sample prompt template seeded', {
         templateId: id,
         name: prompt.name,
-        source,
+        source: 'plugin',
         modelHint: prompt.modelHint,
         category: prompt.category,
       });
@@ -185,7 +184,7 @@ export class PromptTemplatesRepository extends AbstractBaseRepository<PromptTemp
     logger.info('Built-in prompt template refreshed from shipped text', {
       templateId: existing.id,
       name: prompt.name,
-      source,
+      source: 'plugin',
     });
   }
 
@@ -223,45 +222,25 @@ export class PromptTemplatesRepository extends AbstractBaseRepository<PromptTemp
   }
 
   /**
-   * Find prompt templates by user ID (user-created templates only)
+   * The user-created prompt templates (`isBuiltIn` false)
    */
-  async findByUserId(userId: string): Promise<PromptTemplate[]> {
+  async findUserCreated(): Promise<PromptTemplate[]> {
     return this.safeQuery(
-      () => this.findByFilter({ userId }),
-      'Error finding prompt templates by user ID',
-      { userId },
+      () => this.findByFilter({ isBuiltIn: false }),
+      'Error finding user-created prompt templates',
+      {},
       []
     );
   }
 
   /**
-   * Find all templates available to a user (built-in + user's own templates)
+   * A user-created prompt template by name (built-ins are never matched)
    */
-  async findAllForUser(userId: string): Promise<PromptTemplate[]> {
+  async findUserCreatedByName(name: string): Promise<PromptTemplate | null> {
     return this.safeQuery(
-      async () => {
-        const templates = await this.findByFilter({
-          $or: [
-            { isBuiltIn: true },
-            { userId },
-          ],
-        } as TypedQueryFilter<PromptTemplate>);
-        return templates;
-      },
-      'Error finding all prompt templates for user',
-      { userId },
-      []
-    );
-  }
-
-  /**
-   * Find prompt template by name for a specific user
-   */
-  async findByName(userId: string, name: string): Promise<PromptTemplate | null> {
-    return this.safeQuery(
-      () => this.findOneByFilter({ userId, name }),
-      'Error finding prompt template by name',
-      { userId, name },
+      () => this.findOneByFilter({ isBuiltIn: false, name }),
+      'Error finding user-created prompt template by name',
+      { name },
       null
     );
   }

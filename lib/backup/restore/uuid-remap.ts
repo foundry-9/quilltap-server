@@ -13,16 +13,9 @@ import { remapScenarioSource } from '@/lib/scenarios/source-remap';
 import { remapConsoleContext } from '@/lib/brahma-console/context-remap';
 import { remapCharacterKeyedChatFields } from '@/lib/chat/character-keyed-fields';
 import { logger } from '@/lib/logger';
-import { remapEntity, type IdEntity, type IdResolver } from '../id-fields';
+import { ID_FIELDS, remapEntity, type IdEntity, type IdResolver } from '../id-fields';
 import { isBuiltInRoleplayTemplateId } from '@/lib/roleplay-templates/built-in-ids';
-import {
-  getConciergeState,
-  withConciergeModeFromLegacy,
-} from '@/lib/services/dangerous-content/chat-override';
-import {
-  withConciergeSettingsFromLegacy,
-  type SettingsWithLegacyConcierge,
-} from '@/lib/services/dangerous-content/legacy-concierge-settings';
+import type { InstanceSettingValueRemapper } from '@/lib/instance-settings/restore-rows';
 import type {
   BackupData,
   ChatWithMessages,
@@ -33,13 +26,11 @@ import type {
 } from '../types';
 import type {
   Character,
-  ChatSettings,
   Tag,
   ConnectionProfile,
   ImageProfile,
   EmbeddingProfile,
   FileEntry,
-  Folder,
   ChatParticipantBase,
   PhysicalDescription,
   PromptTemplate,
@@ -80,7 +71,9 @@ import type {
   ProjectDocMountLink,
   GroupDocMountLink,
   GroupCharacterMember,
+  DocMountLinkAlias,
 } from '@/lib/schemas/mount-index.types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const moduleLogger = logger.child({ module: 'backup:uuid-remap' });
 
@@ -94,38 +87,48 @@ const MOUNT_POINT_SETTING_KEYS = new Set([
   'generalMountPointId',
 ]);
 
-/**
- * Instance settings that are JSON blobs naming a connection profile, and the
- * field that names it: the Brahma Console's `inlineConnectionProfileId` and
- * Calliope's `connectionProfileId`. Each is remapped like every other profile
- * reference. Unparseable values pass through.
- */
-const PROFILE_BEARING_JSON_SETTINGS: ReadonlyMap<string, string> = new Map([
-  ['brahmaConsole', 'inlineConnectionProfileId'],
-  ['calliope', 'connectionProfileId'],
-]);
+/** The instance-setting keys with an id field in the id-field table. */
+const ID_BEARING_SETTING_KEYS: ReadonlySet<string> = new Set(
+  ID_FIELDS.filter((field) => field.entity === 'instanceSetting').map((field) => field.path.split('.')[0]),
+);
 
-function remapProfileInJsonSetting(key: string, field: string, value: string, remapper: UuidRemapper): string {
-  try {
-    const parsed = JSON.parse(value) as Record<string, unknown>;
-    if (parsed && typeof parsed[field] === 'string') {
-      // A profile the backup does not carry is cleared rather than minted.
-      const remapped = remapper.lookup(parsed[field] as string) ?? null;
-      moduleLogger.debug('Remapped connection profile in JSON instance setting', {
-        key,
-        field,
-        from: parsed[field],
-        to: remapped,
-      });
-      return JSON.stringify({ ...parsed, [field]: remapped });
+/**
+ * New-account restore's remap of the ids inside `instance_settings` values,
+ * for `restoreInstanceSettingRows` (`lib/instance-settings/restore-rows.ts`).
+ * Runs after {@link remapBackupData} with the same remapper, so every row the
+ * backup carries has its new id already.
+ *
+ *  - A mount-point pointer (a raw id) follows its store, or is kept.
+ *  - A key with id fields in the id-field table (`instanceSetting`: profile
+ *    and template choices, tag styles keyed by tag, cap overrides keyed by
+ *    character) is remapped through {@link remapEntity}.
+ *  - Anything else, and a value that is not JSON, passes unchanged.
+ */
+export function instanceSettingValueRemapper(remapper: UuidRemapper): InstanceSettingValueRemapper {
+  const resolve = restoreResolver(remapper);
+  return (key, value) => {
+    if (MOUNT_POINT_SETTING_KEYS.has(key)) {
+      return value ? remapper.lookup(value) ?? value : value;
     }
-  } catch (error) {
-    moduleLogger.warn('JSON instance setting is not valid JSON; leaving it as is', {
+    if (!ID_BEARING_SETTING_KEYS.has(key)) return value;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(value);
+    } catch (error) {
+      moduleLogger.warn('Instance setting is not valid JSON; leaving it as is', {
+        key,
+        error: getErrorMessage(error),
+      });
+      return value;
+    }
+    const result = remapEntity('instanceSetting', { [key]: parsed }, resolve, { side: 'restore' });
+    if (!result.row || result.changed.size === 0) return value;
+    moduleLogger.debug('Remapped the ids inside an instance setting', {
       key,
-      error: error instanceof Error ? error.message : String(error),
+      unresolved: result.unresolved.map(({ path, onMissing }) => `${path}:${onMissing}`),
     });
-  }
-  return value;
+    return JSON.stringify((result.row as Record<string, unknown>)[key]);
+  };
 }
 
 /**
@@ -174,6 +177,20 @@ function buildWardrobeItemIdRemap(
   return map;
 }
 
+/**
+ * The ids an item's `imageFileId` may hold that the backup carries a row for:
+ * a link id (from 4.17 on) or, in a backup from before then, a `files.id`.
+ * Either is issued a new id in new-account mode, and the pointer follows it;
+ * a `files.id` is then re-addressed to its link at the end of the restore
+ * (`settleRestoredFileReferences`).
+ */
+function storedFilePointerIds(original: BackupData): Set<string> {
+  return new Set([
+    ...(original.files || []).map((f) => f.id),
+    ...(original.docMountFileLinks || []).map((l) => l.id),
+  ]);
+}
+
 /** One wardrobe item whose current-picture pointer must follow its file's new id. */
 export interface WardrobeImagePointerFix {
   /** The item's mount, already remapped. */
@@ -182,7 +199,7 @@ export interface WardrobeImagePointerFix {
   sourceMountPointId: string;
   /** The item's id in the restored instance. */
   itemId: string;
-  /** The picture's remapped `files` id. */
+  /** The picture's remapped id (a link id, or a pre-4.17 backup's `files.id`). */
   imageFileId: string;
 }
 
@@ -200,7 +217,7 @@ export function planWardrobeImagePointerFixes(
   original: BackupData,
   remapper: UuidRemapper
 ): WardrobeImagePointerFix[] {
-  const fileIds = new Set((original.files || []).map((f) => f.id));
+  const fileIds = storedFilePointerIds(original);
   const itemIdRemap = buildWardrobeItemIdRemap(original, remapper);
   const contentByFileId = new Map<string, unknown>(
     (original.docMountDocuments || []).map((doc) => [doc.fileId, doc.content])
@@ -315,7 +332,7 @@ export interface ItemImagePointerFix {
   sourceMountPointId: string;
   /** The item's id (unchanged by the remap). */
   itemId: string;
-  /** The picture's remapped `files` id. */
+  /** The picture's remapped id (a link id, or a pre-4.17 backup's `files.id`). */
   imageFileId: string;
 }
 
@@ -330,7 +347,7 @@ export function planItemImagePointerFixes(
   remapper: UuidRemapper,
   kind: ItemFileKind,
 ): ItemImagePointerFix[] {
-  const fileIds = new Set((original.files || []).map((f) => f.id));
+  const fileIds = storedFilePointerIds(original);
   const fixes: ItemImagePointerFix[] = [];
   for (const { link, id, imageFileId } of itemFileDocuments(original, kind)) {
     if (typeof imageFileId !== 'string' || !fileIds.has(imageFileId)) continue;
@@ -369,7 +386,7 @@ function issueBackupRowIds(data: BackupData, remapper: UuidRemapper): void {
   const collections: Array<ReadonlyArray<{ id?: unknown }> | undefined> = [
     data.tags, data.files, data.characters, data.connectionProfiles, data.imageProfiles,
     data.embeddingProfiles, data.chats, data.memories, data.promptTemplates, data.roleplayTemplates,
-    data.projects, data.groups, data.llmLogs, data.pluginConfigs, data.chatSettings, data.folders,
+    data.projects, data.groups, data.llmLogs, data.pluginConfigs,
     data.wardrobeItems, data.characterPluginData, data.conversationAnnotations, data.chatDocuments,
     data.chatInforms, data.conversationChunks, data.tfidfVocabularies, data.embeddingStatus,
     data.docMountPoints, data.docMountFolders, data.docMountFiles, data.docMountFileLinks,
@@ -386,6 +403,19 @@ function issueBackupRowIds(data: BackupData, remapper: UuidRemapper): void {
     for (const participant of chat.participants ?? []) if (participant.id) remapper.remap(participant.id);
     for (const message of chat.messages ?? []) if (message.id) remapper.remap(message.id);
   }
+}
+
+/** Link aliases under new-account remapping: each kept only while its link resolves. */
+function remapLinkAliases(rows: readonly DocMountLinkAlias[] | undefined, resolve: IdResolver): DocMountLinkAlias[] {
+  const out: DocMountLinkAlias[] = [];
+  for (const alias of rows ?? []) {
+    const remapped = remapEntity('docMountLinkAlias', alias, resolve, { side: 'restore' }).row;
+    if (remapped) out.push(remapped);
+  }
+  if (out.length < (rows ?? []).length) {
+    moduleLogger.debug('Dropped link aliases whose link the backup does not carry', { dropped: (rows ?? []).length - out.length });
+  }
+  return out;
 }
 
 /**
@@ -407,7 +437,6 @@ function restoreResolver(remapper: UuidRemapper): IdResolver {
  */
 export function remapBackupData(
   data: BackupData,
-  targetUserId: string,
   remapper: UuidRemapper
 ): BackupData {
   issueBackupRowIds(data, remapper);
@@ -433,7 +462,6 @@ export function remapBackupData(
   /** For collections restored by index beside their bytes: never drops a row. */
   const remapRowsInPlace = <T extends { id: string }>(entity: IdEntity, rows: readonly T[] | undefined): T[] =>
     (rows ?? []).map((row) => remapRow(entity, row) ?? { ...row, id: remapper.remap(row.id) });
-  const owned = <T>(rows: T[]): T[] => rows.map((row) => ({ ...row, userId: targetUserId }));
 
   // Wardrobe item ids are not remapper keys (see buildWardrobeItemIdRemap).
   // Built up front: a wardrobe picture's `files` row names its item in
@@ -445,7 +473,7 @@ export function remapBackupData(
   const remapLinkId = (id: string): string =>
     verbatimIds.has(id) ? id : wardrobeItemIdRemap.get(id) ?? remapper.lookup(id) ?? id;
 
-  const remappedFiles = owned(remapRowsInPlace('file', data.files)).map((file) => ({
+  const remappedFiles = remapRowsInPlace('file', data.files).map((file) => ({
     ...file,
     ...(Array.isArray(file.linkedTo) ? { linkedTo: file.linkedTo.map(remapLinkId) } : {}),
     ...(Array.isArray(file.tags) ? { tags: file.tags.map(remapLinkId) } : {}),
@@ -478,20 +506,19 @@ export function remapBackupData(
     // The vault pointer follows its store like any reference (bug 185): the
     // store's row is restored under the id issued for it, and the restore
     // binds the character to that vault rather than minting one.
-    return { ...(remapRow('character', legacy as unknown as Character) as Character), userId: targetUserId };
+    return remapRow('character', legacy as unknown as Character) as Character;
   });
 
   // `fallbackProfileId` names another row in the same table and resolves
   // whatever order the profiles come in, since every id is issued up front.
-  const remappedConnectionProfiles = owned(remapRows('connectionProfile', data.connectionProfiles));
-  const remappedImageProfiles = owned(remapRows('imageProfile', data.imageProfiles));
-  const remappedEmbeddingProfiles = owned(remapRows('embeddingProfile', data.embeddingProfiles));
+  const remappedConnectionProfiles = remapRows('connectionProfile', data.connectionProfiles);
+  const remappedImageProfiles = remapRows('imageProfile', data.imageProfiles);
+  const remappedEmbeddingProfiles = remapRows('embeddingProfile', data.embeddingProfiles);
 
   const backupCharacterIds = new Set(data.characters.map((character) => character.id));
   const remappedChats = data.chats.map((chat) => {
     const remappedChat = {
       ...(remapRow('chat', chat as unknown as ChatWithMessages) as ChatWithMessages),
-      userId: targetUserId,
     };
 
     // The scenario source names a mount; a source whose store the backup does
@@ -538,41 +565,20 @@ export function remapBackupData(
   });
 
   const remappedMemories = remapRows('memory', data.memories as Array<SerializedMemory & { id: string }>) as SerializedMemory[];
-  const remappedPromptTemplates = owned(remapRows('promptTemplate', data.promptTemplates));
-  const remappedRoleplayTemplates = owned(remapRows('roleplayTemplate', data.roleplayTemplates));
+  const remappedPromptTemplates = remapRows('promptTemplate', data.promptTemplates);
+  const remappedRoleplayTemplates = remapRows('roleplayTemplate', data.roleplayTemplates);
 
   // Provider models are global and don't need remapping, just copy them
   const remappedProviderModels = data.providerModels;
 
   // officialMountPointId follows the store's own row, so the restore can bind
   // the project or group to its archived store (bug 185).
-  const remappedProjects = owned(remapRows('project', data.projects));
+  const remappedProjects = remapRows('project', data.projects);
   const remappedGroups = remapRows('group', data.groups);
 
   // LLM logs are history: a target that is gone is still history (keep).
-  const remappedLLMLogs = owned(remapRows('llmLog', data.llmLogs));
-  const remappedPluginConfigs = owned(remapRows('pluginConfig', data.pluginConfigs as Array<PluginConfig & { id: string }>));
-
-  // Chat settings. A backup from before 4.10 carries the retired Concierge
-  // settings (dangerousContentSettings, the top-level vision fallback, the
-  // crafter under cheapLLMSettings) and no conciergeSettings; translate them
-  // here, exactly as add-concierge-settings-v1 does, before the repository's
-  // schema strips the old keys. Then the table remaps the profile pointers.
-  const backupHasUnmoderatedChats = (data.chats || []).some(
-    (chat) => getConciergeState(withConciergeModeFromLegacy(chat as Parameters<typeof withConciergeModeFromLegacy>[0])) === 'unmoderated',
-  );
-  const remappedChatSettings = (data.chatSettings || []).map((settings) => {
-    const concierge = withConciergeSettingsFromLegacy(
-      settings as SettingsWithLegacyConcierge<ChatSettings>,
-      backupHasUnmoderatedChats,
-    ).conciergeSettings as ChatSettings['conciergeSettings'];
-    return {
-      ...(remapRow('chatSettings', { ...settings, conciergeSettings: concierge }) as ChatSettings),
-      userId: targetUserId,
-    };
-  });
-
-  const remappedFolders = owned(remapRows('folder', data.folders));
+  const remappedLLMLogs = remapRows('llmLog', data.llmLogs);
+  const remappedPluginConfigs = remapRows('pluginConfig', data.pluginConfigs as Array<PluginConfig & { id: string }>);
 
   // Legacy (pre-cutover) wardrobe rows are rows: remapped by id like any
   // other, with `componentItemIds` following through the same item remap.
@@ -594,8 +600,8 @@ export function remapBackupData(
 
   // Embedding status — `entityId` is polymorphic (memory / file / help doc /
   // chunk); every row id was issued up front, so the table resolves it.
-  const remappedTfidfVocabularies = owned(remapRows('tfidfVocabulary', data.tfidfVocabularies));
-  const remappedEmbeddingStatus = owned(remapRows('embeddingStatus', data.embeddingStatus));
+  const remappedTfidfVocabularies = remapRows('tfidfVocabulary', data.tfidfVocabularies);
+  const remappedEmbeddingStatus = remapRows('embeddingStatus', data.embeddingStatus);
 
   // Legacy vector entries (pre-Phase-B archives) — id is the memory id, so the
   // restore can still match each to its memory.
@@ -655,24 +661,11 @@ export function remapBackupData(
     moduleLogger.debug('Dropped disguise-ledger confidants whose seats are not in the backup', { dropped: knownToDropped });
   }
 
-  // Instance settings — only the mount-point keys carry UUIDs we need to
-  // remap. Everything else is opaque text (numbers, JSON config blobs).
-  const remappedInstanceSettings = (data.instanceSettings || []).map((row) => {
-    if (MOUNT_POINT_SETTING_KEYS.has(row.key) && row.value) {
-      return { key: row.key, value: remapper.lookup(row.value) ?? row.value };
-    }
-    const profileField = PROFILE_BEARING_JSON_SETTINGS.get(row.key);
-    if (profileField && row.value) {
-      return { key: row.key, value: remapProfileInJsonSetting(row.key, profileField, row.value, remapper) };
-    }
-    return row;
-  });
-
   return {
     manifest: data.manifest,
     characters: remappedCharacters,
     chats: remappedChats,
-    tags: owned(remapRows('tag', data.tags)) as Tag[],
+    tags: remapRows('tag', data.tags) as Tag[],
     connectionProfiles: remappedConnectionProfiles as ConnectionProfile[],
     imageProfiles: remappedImageProfiles as ImageProfile[],
     embeddingProfiles: remappedEmbeddingProfiles as EmbeddingProfile[],
@@ -685,14 +678,15 @@ export function remapBackupData(
     groups: remappedGroups as Group[],
     llmLogs: remappedLLMLogs as LLMLog[],
     pluginConfigs: remappedPluginConfigs as PluginConfig[],
-    chatSettings: remappedChatSettings,
-    folders: remappedFolders as Folder[],
+    // The settings row (formats 1–4) and the instance-settings dump are
+    // remapped as they are written: instanceSettingValueRemapper.
+    chatSettings: data.chatSettings,
     wardrobeItems: remappedWardrobeItems,
     characterPluginData: remapRows('characterPluginData', data.characterPluginData) as CharacterPluginData[],
     conversationAnnotations: remapRows('conversationAnnotation', data.conversationAnnotations) as ConversationAnnotation[],
     chatDocuments: remapRows('chatDocument', data.chatDocuments) as ChatDocument[],
     chatInforms: remappedChatInforms,
-    instanceSettings: remappedInstanceSettings,
+    instanceSettings: data.instanceSettings,
     embeddingStatus: remappedEmbeddingStatus as EmbeddingStatus[],
     conversationChunks: remapRows('conversationChunk', data.conversationChunks) as SerializedConversationChunk[],
     tfidfVocabularies: remappedTfidfVocabularies as TfidfVocabulary[],
@@ -708,6 +702,10 @@ export function remapBackupData(
     projectDocMountLinks: remapRows('projectDocMountLink', data.projectDocMountLinks) as ProjectDocMountLink[],
     groupDocMountLinks: remapRows('groupDocMountLink', data.groupDocMountLinks) as GroupDocMountLink[],
     groupCharacterMembers: remapRows('groupCharacterMember', data.groupCharacterMembers) as GroupCharacterMember[],
+    // Link aliases: the link follows its remap (an alias to a link the backup
+    // does not carry is dropped); the retired files.id stays verbatim, because
+    // the text that quotes it is not rewritten. Keyed by that id, not an `id`.
+    docMountLinkAliases: remapLinkAliases(data.docMountLinkAliases, resolve),
     // Text replacement rules: global config, no userId, no FKs to remapped
     // entities, and nothing references rule IDs — pass through unchanged.
     textReplacementRules: data.textReplacementRules || [],

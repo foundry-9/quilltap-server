@@ -27,8 +27,9 @@ import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { getProjectOfficialMountPointId } from '@/lib/image-gen/aesthetic';
 import { resolveWardrobeImageProfile } from '@/lib/image-gen/profile-resolution';
+import { resolveProfileApiKey } from '@/lib/profiles/resolve-api-key';
 import { decodeProviderImage, makeLoggedImageAttempt } from '@/lib/image-gen/image-attempt';
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service';
+import { resolveConciergeSettings } from '@/lib/concierge/resolver';
 import { resolveImageProviderForDangerousContent } from '@/lib/services/dangerous-content/provider-routing.service';
 import {
   generateImageWithConciergeFailover,
@@ -52,6 +53,7 @@ import type { Character } from '@/lib/schemas/character.types';
 import type { ChatMetadata } from '@/lib/schemas/types';
 import type { ImageProfile } from '@/lib/schemas/types';
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 const LOG_CONTEXT = 'wardrobe.item-image-generation';
 
@@ -218,11 +220,13 @@ export async function generateWardrobeItemImage(
   // Refuse a tombstone before spending a provider call.
   await home.resolveMount();
 
-  const profile = (await resolveWardrobeImageProfile(userId, repos, args.imageProfileId)) as ImageProfile | null;
-  if (!profile || !profile.apiKeyId) throw new NoWardrobeImageProfileError();
+  const profile = (await resolveWardrobeImageProfile(repos, args.imageProfileId)) as ImageProfile | null;
+  if (!profile) throw new NoWardrobeImageProfileError();
 
-  const apiKey = await repos.connections.findApiKeyByIdAndUserId(profile.apiKeyId, userId);
-  if (!apiKey?.key_value) throw new NoWardrobeImageProfileError();
+  // The key the profile sends: its stored key, or '' when its provider needs none.
+  const key = await resolveProfileApiKey(repos, profile);
+  if (!key.ok) throw new NoWardrobeImageProfileError();
+  const imageApiKey = key.apiKey;
 
   const [owner, components, projectOfficialMountPointId] = await Promise.all([
     resolveOwner(repos, home),
@@ -251,8 +255,8 @@ export async function generateWardrobeItemImage(
 
   const chatId = args.chatId ?? null;
   const chat = chatId ? await loadChat(repos, chatId) : null;
-  const chatSettings = await repos.chatSettings.findByUserId(userId);
-  const conciergePolicy = resolveConciergeSettings(chatSettings ?? null, chat);
+  const chatSettings = await getInstanceSettings();
+  const conciergePolicy = resolveConciergeSettings(chatSettings, chat);
   logger.debug('[WardrobeItemImage] Concierge policy resolved', {
     context: LOG_CONTEXT,
     itemId: home.item.id,
@@ -265,11 +269,11 @@ export async function generateWardrobeItemImage(
   // An Unmoderated chat goes straight to the uncensored desk, as the avatar
   // job does: the verdict is already in.
   let primaryProfile: ImageProfile = profile;
-  let primaryKey: string = apiKey.key_value;
+  let primaryKey: string = imageApiKey;
   if (conciergePolicy.routeDirect) {
     const routeResult = await resolveImageProviderForDangerousContent(
       profile,
-      apiKey.key_value,
+      imageApiKey,
       conciergePolicy,
       userId,
     );
@@ -334,7 +338,7 @@ export async function generateWardrobeItemImage(
     throw new WardrobeImageGenerationError('The image provider returned no picture', failover.trail.length ? failover.trail : null, false);
   }
 
-  const { file, item } = await addWardrobeItemImage(repos, home, {
+  const { file, linkId, item } = await addWardrobeItemImage(repos, home, {
     userId,
     kind: 'generated',
     content: decoded.buffer,
@@ -346,10 +350,13 @@ export async function generateWardrobeItemImage(
     generationRevisedPrompt: decoded.revisedPrompt,
   });
 
+  // The new picture's link id: what the item now records as current.
+  const pictureId = linkId;
   logger.info('[WardrobeItemImage] Wardrobe item image generated', {
     context: LOG_CONTEXT,
     itemId: home.item.id,
     fileId: file.id,
+    pictureId,
     bytes: file.size,
     subject,
     profileId: failover.profile.id,
@@ -358,8 +365,8 @@ export async function generateWardrobeItemImage(
   });
 
   return {
-    fileId: file.id,
-    url: wardrobeImageUrl(file.id),
+    fileId: pictureId,
+    url: wardrobeImageUrl(pictureId),
     prompt,
     subject,
     profile: { id: failover.profile.id, name: failover.profile.name },

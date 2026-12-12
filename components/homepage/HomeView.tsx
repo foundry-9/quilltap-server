@@ -20,7 +20,7 @@ import {
   ProjectsSection,
   CharactersSection,
 } from '@/components/homepage'
-import type { RecentChat, HomepageProject, HomepageCharacter } from '@/components/homepage'
+import type { RecentChat, HomepageProject, HomepageCharacter } from '@/lib/services/home-data.types'
 
 export interface HomeViewProps {
   displayName: string

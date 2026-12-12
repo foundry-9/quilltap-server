@@ -29,7 +29,7 @@ An opaque character (one with the switch off) is affected in these ways, whateve
 
 `self_inventory` is a tool (something a character's model can call) that reports on the character's own setup. A character with transparency off is never offered it. The tool reports:
 
-- The files in the character's vault and their group vaults, and who can read or write them.
+- The files in the character's vault and in their groups' stores, and who can read or write them.
 - Memory totals and conversation totals.
 - The system prompt Quilltap assembles for every turn.
 - The model, provider and token use of the last reply.

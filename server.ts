@@ -9,15 +9,42 @@ import {
   tearDownAndExit,
 } from './lib/process-lifecycle';
 
+import { resolveBindAddress } from './lib/net/bind-address';
+
 const dev = process.env.NODE_ENV !== 'production';
 // Loopback by default: Quilltap has no login, so listening on every interface
-// hands the whole API to anyone on the network. Opt in to a wider bind with
-// QUILLTAP_HOST (or the HOSTNAME Next's standalone server reads; the Docker
-// image sets it to 0.0.0.0, where the published port is the boundary).
-const hostname = process.env.QUILLTAP_HOST || process.env.HOSTNAME || '127.0.0.1';
+// hands the whole API to anyone on the network. QUILLTAP_HOST opts in to a
+// wider bind; HOSTNAME counts only when it holds an IP address or `localhost`
+// (what a launcher or the Docker image sets), never a machine's name.
+const bind = resolveBindAddress({
+  quilltapHost: process.env.QUILLTAP_HOST,
+  hostname: process.env.HOSTNAME,
+});
+const hostname = bind.address;
 const port = Number(process.env.PORT ?? 3000);
 
 const moduleLogger = logger.child({ module: 'server' });
+
+/** Say once, at start-up, what the bind address is and where it came from. */
+function logBindAddress(): void {
+  moduleLogger.debug('Bind address decided', {
+    address: bind.address,
+    source: bind.source,
+    loopback: bind.loopback,
+  });
+  if (bind.ignoredHostname !== undefined) {
+    moduleLogger.info(
+      'HOSTNAME was not used as a bind address because it is not an IP address or localhost; set QUILLTAP_HOST to choose the bind address',
+      { hostnameValue: bind.ignoredHostname, address: bind.address },
+    );
+  }
+  if (!bind.loopback) {
+    moduleLogger.warn(
+      'Quilltap is listening on an address other than loopback. It has no login: everyone who can reach this address has the whole instance',
+      { address: bind.address, source: bind.source },
+    );
+  }
+}
 
 const wss = new WebSocketServer({ noServer: true });
 
@@ -27,6 +54,7 @@ async function main(): Promise<void> {
   // the databases and release the instance lock, then exit. Installed before
   // Next starts so a signal during start-up is handled the same way.
   installProcessLifecycleHandlers();
+  logBindAddress();
 
   // Create the HTTP server first so we can hand it to Next; this lets Next
   // attach its own upgrade listener (HMR, dev RSC) at prepare time rather

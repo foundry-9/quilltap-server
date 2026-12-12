@@ -9,6 +9,7 @@ import { logger } from '@/lib/logger';
 import { successResponse, serverError } from '@/lib/api/responses';
 import { enqueueConversationRender } from '@/lib/background-jobs/queue-service';
 import type { RequestContext } from '@/lib/api/middleware';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * Queue a conversation render job with full re-embedding of all chunks
@@ -17,10 +18,9 @@ export async function handleRenderConversation(
   chatId: string,
   ctx: RequestContext
 ): Promise<NextResponse> {
-  const { user } = ctx;
 
   try {
-    const result = await enqueueConversationRender(user.id, {
+    const result = await enqueueConversationRender({
       chatId,
       fullReembed: true,
     });
@@ -39,7 +39,7 @@ export async function handleRenderConversation(
   } catch (error) {
     logger.error('[RenderConversation] Failed to queue conversation render', {
       chatId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return serverError('Failed to queue conversation rendering');
   }

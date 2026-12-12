@@ -39,6 +39,7 @@ import {
 import { CalliopeMessages } from './CalliopeMessages'
 import { CalliopeAvatar } from './CalliopeAvatar'
 import { ProposalCard } from './ProposalCard'
+import { DestructiveActions } from '@/components/ui/DestructiveActions'
 
 export interface CalliopeProposalActions {
   /** The proposal the preview is wearing, if any. */
@@ -276,14 +277,13 @@ export function CalliopePanel({ draftId, draftName, seed, actions, onClose }: Ca
         busy={deleting}
         maxWidth="md"
         footer={
-          <div className="flex justify-end gap-2">
-            <button type="button" className="qt-button-secondary" onClick={() => setPendingDelete(null)} disabled={deleting}>
-              Keep it
-            </button>
-            <button type="button" className="qt-button-destructive" onClick={() => void confirmDelete()} disabled={deleting}>
-              {deleting ? 'Deleting…' : 'Delete'}
-            </button>
-          </div>
+          <DestructiveActions
+            confirmLabel="Delete conversation"
+            onConfirm={() => void confirmDelete()}
+            onCancel={() => setPendingDelete(null)}
+            busy={deleting}
+            busyLabel="Deleting…"
+          />
         }
       >
         <p className="qt-text-small">

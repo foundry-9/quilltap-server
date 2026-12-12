@@ -1,8 +1,8 @@
 /**
  * Agent Mode Resolver Service
  *
- * Handles resolving agent mode settings through the cascade:
- * Global ChatSettings → Character → Project → Chat
+ * Handles resolving agent mode settings on the chat-setting ladder
+ * (`lib/settings/chat-ladder.ts`): chat → project → character → instance.
  *
  * The cascade decides only whether Agent Mode is on. What it means — its
  * flavour — comes from the responding character's kind
@@ -15,9 +15,11 @@
  */
 
 import { createServiceLogger } from '@/lib/logging/create-logger'
-import type { ChatMetadata, Character, Project, ChatSettings } from '@/lib/schemas/types'
+import type { ChatMetadata, Character, Project } from '@/lib/schemas/types'
 import type { AgentModeSettings } from '@/lib/schemas/settings.types'
 import { characterKindPolicy, type AgentModeFlavor } from '@/lib/characters/kind'
+import type { InstanceSettings } from '@/lib/instance-settings'
+import { resolveChatSetting } from '@/lib/settings/chat-ladder'
 
 const logger = createServiceLogger('AgentModeResolverService')
 
@@ -76,10 +78,11 @@ export const DEFAULT_AGENT_MODE_SETTINGS: AgentModeSettings = {
 }
 
 /**
- * Resolve the effective agent mode setting through the cascade:
- * Global → Character → Project → Chat
+ * Resolve the effective agent mode setting on the chat-setting ladder
+ * (`agentMode`: chat → project → character → instance → off).
  *
- * Each level can override the previous if it has an explicit setting (not null).
+ * The first level with an explicit setting (not null) wins. `maxTurns` is not
+ * a ladder setting: it comes from the instance's `agentModeSettings` alone.
  *
  * @param chat The chat metadata (may have agentModeEnabled)
  * @param project The project (may have defaultAgentModeEnabled)
@@ -91,31 +94,18 @@ export function resolveAgentModeSetting(
   chat: ChatMetadata | null,
   project: Project | null,
   character: Character | null,
-  globalSettings: ChatSettings | null
+  globalSettings: InstanceSettings | null
 ): ResolvedAgentMode {
-  // Start with global settings
-  const agentModeSettings = globalSettings?.agentModeSettings ?? DEFAULT_AGENT_MODE_SETTINGS
-  let enabled = agentModeSettings.defaultEnabled
-  let enabledSource: 'global' | 'character' | 'project' | 'chat' = 'global'
-  const maxTurns = agentModeSettings.maxTurns
-
-  // Character level override (if explicitly set)
-  if (character?.defaultAgentModeEnabled !== null && character?.defaultAgentModeEnabled !== undefined) {
-    enabled = character.defaultAgentModeEnabled
-    enabledSource = 'character'
-  }
-
-  // Project level override (if explicitly set)
-  if (project?.defaultAgentModeEnabled !== null && project?.defaultAgentModeEnabled !== undefined) {
-    enabled = project.defaultAgentModeEnabled
-    enabledSource = 'project'
-  }
-
-  // Chat level override (if explicitly set)
-  if (chat?.agentModeEnabled !== null && chat?.agentModeEnabled !== undefined) {
-    enabled = chat.agentModeEnabled
-    enabledSource = 'chat'
-  }
+  const maxTurns = (globalSettings?.agentModeSettings ?? DEFAULT_AGENT_MODE_SETTINGS).maxTurns
+  const { value: enabled, source } = resolveChatSetting('agentMode', {
+    chat,
+    project,
+    character,
+    instance: globalSettings,
+  })
+  // The instance rung and the default are both "global" to this resolver's callers.
+  const enabledSource: ResolvedAgentMode['enabledSource'] =
+    source === 'chat' || source === 'project' || source === 'character' ? source : 'global'
 
   const result: ResolvedAgentMode = {
     enabled,

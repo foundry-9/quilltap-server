@@ -15,7 +15,7 @@ import {
   ThinkTagStreamParser,
   extractThinkBlocks,
 } from '@/plugins/dist/qtap-plugin-ollama/think-parser'
-import type { LLMParams } from '@/plugins/dist/qtap-plugin-ollama/types'
+import type { LLMParams } from '@quilltap/plugin-sdk'
 
 describe('ThinkTagStreamParser', () => {
   it('splits a whole response into content and reasoning', () => {

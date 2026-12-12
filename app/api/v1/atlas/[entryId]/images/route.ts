@@ -8,8 +8,8 @@
  *   → { current, images: [{ fileId, url, thumbnailUrl, source, createdAt, prompt?, model? }] }
  * POST …?action=generate      body { imageProfileId? } → { image, current, prompt, profile, rerouted, trail }
  * POST …?action=upload        multipart `file` (+ `kind`)  → { image, current }
- * POST …?action=set-current   body { fileId }          → { current }
- * POST …?action=delete-image  body { fileId }          → { current }
+ * POST …?action=set-current   body { linkId }          → { current }
+ * POST …?action=delete-image  body { linkId }          → { current }
  * GET  …?action=save-targets                           → { albums }
  * POST …?action=save-to-store body { fileId, mountPointId, caption? }
  *
@@ -34,8 +34,10 @@ import {
 import { atlasErrorResponse } from '@/lib/atlas/routes/responses';
 import type { NextRequest } from 'next/server';
 import { createItemImagesRoute } from '@/lib/mount-index/item-images-route';
+import { API } from '@/lib/api/contract';
 
 const route = createItemImagesRoute<AtlasEntryHome>({
+  contract: API['/api/v1/atlas/[entryId]/images'],
   logTag: '[Atlas Images v1]',
   context: 'atlas',
   messages: {

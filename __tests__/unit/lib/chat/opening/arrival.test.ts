@@ -53,6 +53,7 @@ import { postHostAddAnnouncement } from '@/lib/services/host-notifications/write
 import { postOpeningOutfitWhisper } from '@/lib/services/aurora-notifications/writer'
 import { enqueueCharacterAvatarGeneration } from '@/lib/background-jobs/queue-service'
 import { loadWearablePool } from '@/lib/wardrobe/pool'
+import { getRepositories } from '@/lib/repositories/factory'
 
 const CHAT = 'chat-1'
 const SOURCE = 'chat-source'
@@ -80,14 +81,15 @@ function makeRepos(opts: { avatarGenerationEnabled?: boolean; sourceOutfitFor?: 
     [CHOOSER]: { id: CHOOSER, name: 'Bertie', canChooseOutfit: true },
     [PLAIN]: { id: PLAIN, name: 'Jeeves', canChooseOutfit: false },
   }
-  return {
+  const repos = {
     chats: {
       findById: jest.fn(async (id: string) => (id === CHAT ? chat : id === SOURCE ? source : null)),
       getEquippedOutfitForCharacter: jest.fn(async () => opts.equipped ?? ({ top: ['shirt-1'], bottom: [], footwear: [], accessories: [], hair: [] })),
     },
     characters: { findById: jest.fn(async (id: string) => characters[id] ?? null) },
-    chatSettings: { findByUserId: jest.fn(async () => null) },
-  } as never
+  }
+  jest.mocked(getRepositories).mockReturnValue(repos as never)
+  return repos as never
 }
 
 const modesSent = () =>

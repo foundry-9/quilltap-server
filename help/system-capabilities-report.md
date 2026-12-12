@@ -17,7 +17,7 @@ The Capabilities Report is now called **The Almanack**. It is the same feature, 
 ## What stayed the same
 
 - **Compile the Almanack** builds a report of your system.
-- Earlier reports are listed under **Previous Editions**, where you can view, download or delete them.
+- Earlier reports are listed under **Previous Editions**, where you can view, download or delete them. Deleting asks first; the button reads **Delete report**.
 - The report is built to be safe to share in a bug report. It contains counts and names but never message, document or memory contents, and never API keys.
 
 ## What changed

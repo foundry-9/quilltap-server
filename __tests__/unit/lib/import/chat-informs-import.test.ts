@@ -21,7 +21,6 @@
 import { createMockExportManifest, generateId } from '../fixtures/test-factories'
 
 jest.mock('@/lib/repositories/factory', () => ({
-  getUserRepositories: jest.fn(),
   getRepositories: jest.fn(),
 }))
 
@@ -39,7 +38,8 @@ jest.mock('@/lib/logger', () => ({
 
 import { executeImport } from '@/lib/import/quilltap-import-service'
 import { remapChatInform } from '@/lib/import/quilltap-import/reconcile'
-import { getUserRepositories, getRepositories } from '@/lib/repositories/factory'
+import { getRepositories } from '@/lib/repositories/factory'
+import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks'
 
 /** Every method you touch exists and resolves to null. */
 function repoStub(overrides: Record<string, unknown> = {}) {
@@ -118,8 +118,7 @@ describe('executeImport — chat informs', () => {
       },
     })
 
-    ;(getUserRepositories as jest.Mock).mockReturnValue(userRepos)
-    ;(getRepositories as jest.Mock).mockReturnValue(globalRepos)
+    ;(getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks(globalRepos, userRepos))
   }
 
   function archive(chatInforms: unknown[]) {

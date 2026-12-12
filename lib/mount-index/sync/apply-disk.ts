@@ -14,6 +14,7 @@
 import { promises as fs } from 'fs';
 import path from 'path';
 import { logger } from '@/lib/logger';
+import { writeFileAtomic } from '@/lib/files/atomic-write';
 import { PathOutsideBaseError, resolveInsideSync } from '@/lib/paths/resolve-inside';
 import { renderSidecar, sidecarPathFor } from './sidecar';
 import { DISK_TEMP_SUFFIX, type SyncAction } from './types';
@@ -74,15 +75,9 @@ export async function writeDiskFile(
   const absolute = resolveInTarget(targetPath, relativePath);
   await fs.mkdir(path.dirname(absolute), { recursive: true });
 
-  const temp = `${absolute}${DISK_TEMP_SUFFIX}`;
-  const handle = await fs.open(temp, 'w');
-  try {
-    await handle.writeFile(bytes);
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-  await fs.rename(temp, absolute);
+  // The temporary name keeps DISK_TEMP_SUFFIX, so a walk never reads an
+  // interrupted write as a document.
+  await writeFileAtomic(absolute, bytes, { tempSuffix: DISK_TEMP_SUFFIX });
   await applyDiskTimes(absolute, times);
 }
 

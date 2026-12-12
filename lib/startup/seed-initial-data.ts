@@ -26,7 +26,8 @@ import {
   writeCharacterAvatarToVault,
 } from '@/lib/file-storage/character-vault-bridge';
 import { ensureCharacterVault } from '@/lib/mount-index/character-vault';
-import { resolveCharacterAvatar } from '@/lib/photos/resolve-character-avatar';
+import { resolveStoredFileImage } from '@/lib/files/stored-file-ref';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * Seed initial data if the database is empty
@@ -50,7 +51,7 @@ export async function seedInitialData(): Promise<void> {
     // startup (not gated by the first-startup check below) so changes to the
     // BUILT_IN_TEMPLATES table in roleplay-templates.repository.ts propagate
     // into the database. Must run on the parent — the read-path lazy-seed
-    // that used to live in findById/findAll/findBuiltIn/findAllForUser was
+    // that used to live in findById/findAll/findBuiltIn and the per-user list was
     // removed because it tried to write through a readonly DB connection
     // when those reads happened inside a forked job-runner child.
     try {
@@ -58,7 +59,7 @@ export async function seedInitialData(): Promise<void> {
     } catch (templateError) {
       logger.error('Failed to seed built-in roleplay templates', {
         context,
-        error: templateError instanceof Error ? templateError.message : String(templateError),
+        error: getErrorMessage(templateError),
       });
     }
 
@@ -70,7 +71,7 @@ export async function seedInitialData(): Promise<void> {
     } catch (promptError) {
       logger.error('Failed to seed built-in prompt templates', {
         context,
-        error: promptError instanceof Error ? promptError.message : String(promptError),
+        error: getErrorMessage(promptError),
       });
     }
 
@@ -82,11 +83,11 @@ export async function seedInitialData(): Promise<void> {
     // closed — an unanswerable question is not a yes.
     let existingCharacterCount: number;
     try {
-      existingCharacterCount = await repos.characters.countOrThrow({ userId: SINGLE_USER_ID });
+      existingCharacterCount = await repos.characters.countOrThrow();
     } catch (probeError) {
       logger.error('Skipping initial-data seeding — could not determine whether the database is empty', {
         context,
-        error: probeError instanceof Error ? probeError.message : String(probeError),
+        error: getErrorMessage(probeError),
       });
       return;
     }
@@ -105,7 +106,7 @@ export async function seedInitialData(): Promise<void> {
       // Create each seed character
       for (const seedData of seedCharacters) {
         try {
-          const characterData = prepareSeedCharacter(seedData, SINGLE_USER_ID);
+          const characterData = prepareSeedCharacter(seedData);
           const created = await repos.characters.create(characterData);
 
           logger.info('Seeded initial character', {
@@ -117,7 +118,7 @@ export async function seedInitialData(): Promise<void> {
           logger.error('Failed to seed character', {
             context,
             characterName: seedData.name,
-            error: charError instanceof Error ? charError.message : String(charError),
+            error: getErrorMessage(charError),
           });
           // Continue with other characters even if one fails
         }
@@ -142,7 +143,7 @@ export async function seedInitialData(): Promise<void> {
   } catch (error) {
     logger.error('Error during initial data seeding', {
       context,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     // Don't throw - seeding failure should not prevent startup
   }
@@ -168,7 +169,7 @@ async function seedEmbeddingProfiles(
     } catch (probeError) {
       logger.error('Skipping embedding-profile seeding — could not determine whether any profiles exist', {
         context,
-        error: probeError instanceof Error ? probeError.message : String(probeError),
+        error: getErrorMessage(probeError),
       });
       return;
     }
@@ -194,7 +195,7 @@ async function seedEmbeddingProfiles(
     // Create each seed embedding profile
     for (const seedData of seedProfiles) {
       try {
-        const profileData = prepareSeedEmbeddingProfile(seedData, SINGLE_USER_ID);
+        const profileData = prepareSeedEmbeddingProfile(seedData);
         const created = await repos.embeddingProfiles.create(profileData);
 
         logger.info('Seeded embedding profile', {
@@ -208,7 +209,7 @@ async function seedEmbeddingProfiles(
         logger.error('Failed to seed embedding profile', {
           context,
           profileName: seedData.name,
-          error: profileError instanceof Error ? profileError.message : String(profileError),
+          error: getErrorMessage(profileError),
         });
         // Continue with other profiles even if one fails
       }
@@ -216,7 +217,7 @@ async function seedEmbeddingProfiles(
   } catch (error) {
     logger.error('Error seeding embedding profiles', {
       context,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     // Don't throw - this is non-critical
   }
@@ -263,7 +264,7 @@ async function seedFromImports(context: string): Promise<void> {
         logger.error('Failed to execute seed import', {
           context,
           filename,
-          error: importError instanceof Error ? importError.message : String(importError),
+          error: getErrorMessage(importError),
         });
         // Continue with other import files
       }
@@ -271,7 +272,7 @@ async function seedFromImports(context: string): Promise<void> {
   } catch (error) {
     logger.error('Error during seed imports', {
       context,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     // Don't throw - seed import failure should not prevent startup
   }
@@ -313,7 +314,7 @@ async function seedAvatars(
     });
 
     // Get all characters for the default user to match by name
-    const allCharacters = await repos.characters.findByUserId(SINGLE_USER_ID);
+    const allCharacters = await repos.characters.findAll();
 
     for (const avatar of seedAvatarData) {
       try {
@@ -330,11 +331,10 @@ async function seedAvatars(
           continue;
         }
 
-        // Skip if the character already has a valid avatar. Post-Phase-3 the
-        // id is a doc_mount_file_links id; the resolver also covers legacy
-        // pre-migration files.id values.
+        // Skip if the character already has a valid avatar: a link id, or a
+        // `files.id` the resolver reaches through its link.
         if (character.defaultImageId) {
-          const resolved = await resolveCharacterAvatar(character.defaultImageId, repos);
+          const resolved = await resolveStoredFileImage(character.defaultImageId, repos);
           if (resolved) {
             continue;
           }
@@ -380,7 +380,7 @@ async function seedAvatars(
         logger.error('Failed to seed avatar for character', {
           context,
           characterName: avatar.characterName,
-          error: avatarError instanceof Error ? avatarError.message : String(avatarError),
+          error: getErrorMessage(avatarError),
         });
         // Continue with other avatars
       }
@@ -388,7 +388,7 @@ async function seedAvatars(
   } catch (error) {
     logger.error('Error during avatar seeding', {
       context,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     // Don't throw - avatar seeding failure should not prevent startup
   }

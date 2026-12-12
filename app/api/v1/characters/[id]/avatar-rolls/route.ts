@@ -10,24 +10,20 @@
  */
 
 import { NextRequest } from 'next/server';
-import { z } from 'zod';
 import { createContextParamsHandler } from '@/lib/api/middleware';
+import { avatarRollsListQuerySchema } from '@/lib/api/contract/schemas/characters';
 import { logger } from '@/lib/logger';
 import { successResponse, badRequest, notFound, serverError } from '@/lib/api/responses';
 import { listAvatarRolls } from '@/lib/photos/avatar-rolls-service';
-
-const listQuerySchema = z.object({
-  limit: z.number().int().min(1).max(200).optional(),
-  offset: z.number().int().min(0).optional(),
-});
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 export const GET = createContextParamsHandler<{ id: string }>(
-  async (req: NextRequest, { user, repos }, { id }) => {
+  async (req: NextRequest, { repos }, { id }) => {
     try {
       if (!id) return badRequest('Missing character id');
 
       const url = new URL(req.url);
-      const parsed = listQuerySchema.safeParse({
+      const parsed = avatarRollsListQuerySchema.safeParse({
         limit: url.searchParams.has('limit')
           ? Number(url.searchParams.get('limit'))
           : undefined,
@@ -47,7 +43,6 @@ export const GET = createContextParamsHandler<{ id: string }>(
       });
 
       logger.debug('[Characters/AvatarRolls v1] Listed avatar rolls', {
-        userId: user.id,
         characterId: id,
         returned: result.entries.length,
         total: result.total,
@@ -55,14 +50,14 @@ export const GET = createContextParamsHandler<{ id: string }>(
 
       return successResponse(result);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to list avatar rolls';
+      const message = getErrorMessage(error, 'Failed to list avatar rolls');
       if (message.startsWith('Character not found')) {
         return notFound('Character');
       }
       logger.error(
         '[Characters/AvatarRolls v1] Error listing avatar rolls',
-        { userId: user.id, characterId: id },
-        error instanceof Error ? error : undefined
+        { characterId: id },
+        toError(error)
       );
       return serverError(message);
     }

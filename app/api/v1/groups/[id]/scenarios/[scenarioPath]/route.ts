@@ -23,8 +23,10 @@
 
 import { createScenarioItemHandlers } from '@/lib/mount-index/scenario-item-route-factory';
 import { ensureGroupKnowledgeFolder } from '@/lib/mount-index/group-knowledge';
+import { API } from '@/lib/api/contract';
 
 export const { GET, PUT, POST, DELETE } = createScenarioItemHandlers<{ id: string; scenarioPath: string }>({
+  contract: API['/api/v1/groups/[id]/scenarios/[scenarioPath]'],
   scope: 'group',
   ownerLabel: 'Group',
   logTag: '[Groups v1]',

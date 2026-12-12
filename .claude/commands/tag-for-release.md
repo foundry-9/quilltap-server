@@ -4,7 +4,7 @@ This command builds the release commit with a tree-copy strategy (immune to stal
 
 **Where this runs:** only in the human's local checkout, on `main` or `bugfix` itself, after they have confirmed the [release checklist](../../docs/developer/DEVELOPMENT.md#checklist-before-release) is walked ([/release-checklist](release-checklist.md)). Before anything else, read the ledger that walk left at `.claude/release-checklist/ledgers/<release version>.md` and tell the human what it says: any step that is `pending`, `waiting`, `failed` or `skipped`, and anything under "Open after this walk". If there is no ledger for this version, say so. Either way the decision to go on is the human's — ask, and carry on only on their yes. Never in a cloud session, a worktree, or on any other branch — it rewrites `release`, `main` and `bugfix`, signs a tag with the human's key and pushes all three. If you are anywhere else, stop and say so.
 
-**Important:** Do not use sed commands with regexp group backreferences (like `\1`) in Bash tool calls — they get mangled. Instead, use the Edit tool to modify `package.json`, `README.md`, and other files directly. The instructions below describe *what* to change in each file, with examples.
+**Important:** Do not use sed commands with regexp group backreferences (like `\1`) in Bash tool calls — they get mangled. The version fields (root `package.json`, `packages/quilltap/package.json` and the README badge) are written only by `scripts/update_version.sh --set <version>`, which stamps all three at once; never edit them by hand. Use the Edit tool for everything else (the changelog, release notes). The instructions below describe *what* to change in each file, with examples.
 
 ## Release notes
 
@@ -48,21 +48,15 @@ git checkout main -- .
 git add -A
 ```
 
-Now determine the release version. The version in `package.json` will look like `X.Y.0-dev.N`. The release version is `X.Y.0` (strip the `-dev.N` suffix).
+Now determine the release version. The version in `package.json` will look like `X.Y.0-dev.N`. The release version is `X.Y.0` (strip the `-dev.N` suffix); for example, `4.1.0-dev.3` gives `4.1.0`. Note it — you'll need it for all remaining steps. Call it NEWRELEASE.
 
-**Edit `package.json`:** Change `"version": "X.Y.0-dev.N"` to `"version": "X.Y.0"`
-
-**Example:** `"version": "4.1.0-dev.3"` becomes `"version": "4.1.0"`
+Stamp it into all three version fields (the badge turns green), then refresh the lockfile:
 
 ```bash
-npm install
+scripts/update_version.sh --set NEWRELEASE && npm install
 ```
 
-Note the release version (e.g., `4.1.0`) — you'll need it for all remaining steps. Call it NEWRELEASE.
-
-**Edit `README.md`:** Change the "This Version" badge to show the release version in green.
-
-**Example:** `badge/version-4.1.0--dev.3-yellow.svg` becomes `badge/version-4.1.0-green.svg`
+(Replace NEWRELEASE with the actual version, e.g., `4.1.0`.)
 
 ### Step 2: Fix changelog for release branch
 
@@ -102,7 +96,7 @@ Create `docs/releases/NEWRELEASE.md` following the release notes instructions ab
 ### Step 4: Commit and tag the release
 
 ```bash
-git add package.json package-lock.json README.md docs/CHANGELOG.md docs/changes/ docs/releases/NEWRELEASE.md
+git add package.json packages/quilltap/package.json package-lock.json README.md docs/CHANGELOG.md docs/changes/ docs/releases/NEWRELEASE.md
 git commit --no-verify -m "release: NEWRELEASE"
 git tag -s -m "NEWRELEASE" NEWRELEASE
 ```
@@ -131,19 +125,13 @@ Calculate the next minor version: increment the middle number and reset patch to
 git checkout main
 ```
 
-**Edit `package.json`:** Set the version to the new dev version.
-
-**Example:** `"version": "4.1.0"` (or whatever it was) becomes `"version": "4.2.0-dev.0"`
+Call the new minor version (e.g., `4.2.0`) NEWDEVVERSION and stamp its first dev build into all three version fields (the badge turns yellow):
 
 ```bash
-npm install
+scripts/update_version.sh --set NEWDEVVERSION-dev.0 && npm install
 ```
 
-**Edit `README.md`:** Update the badge to show the new dev version in yellow.
-
-**Example:** `badge/version-4.1.0-green.svg` becomes `badge/version-4.2.0--dev.0-yellow.svg`
-
-(Note: the `--` in the badge URL is how shields.io escapes a literal hyphen.)
+(Replace NEWDEVVERSION with the actual version, e.g., `scripts/update_version.sh --set 4.2.0-dev.0`.)
 
 ### Step 7: Fix changelog for main branch
 
@@ -164,7 +152,7 @@ The older sections already moved to `docs/changes/` in the release commit (Step 
 ### Step 8: Commit main
 
 ```bash
-git add package.json package-lock.json README.md docs/CHANGELOG.md
+git add package.json packages/quilltap/package.json package-lock.json README.md docs/CHANGELOG.md
 git commit --no-verify -m "dev: started NEWDEVVERSION development"
 ```
 
@@ -190,24 +178,15 @@ git commit --no-verify -m "merge: NEWRELEASE into bugfix"
 
 This is the bugfix counterpart of Step 5's merge-back: afterwards `git merge-base --is-ancestor NEWRELEASE bugfix` holds, and this merge commit is where the release entered bugfix's first-parent line — `scripts/last-release-tag.sh` finds it and uses it as the "since the release" base on bugfix (the `rel/` anchors live on main and aren't reachable from here; `git log NEWRELEASE..bugfix` has the same squash problem as on main). The merge resolves to release's tree exactly (the tree-copy, not the merge strategy, decides the content), so a stale merge base can never leak old bugfix code into the new branch. Never resolve this merge any other way.
 
-**Edit `package.json`:** Set the version to the next patch with bugfix suffix.
-
-**Example:** `"version": "4.1.0"` becomes `"version": "4.1.1-bugfix.0"`
+Stamp the next patch with the bugfix suffix into all three version fields (the badge turns yellow again), then commit:
 
 ```bash
-npm install
-```
-
-**Edit `README.md`:** Update the badge to show the bugfix version in yellow.
-
-**Example:** `badge/version-4.1.0-green.svg` becomes `badge/version-4.1.1--bugfix.0-yellow.svg`
-
-```bash
-git add package.json package-lock.json README.md
+scripts/update_version.sh --set X.Y.(Z+1)-bugfix.0 && npm install
+git add package.json packages/quilltap/package.json package-lock.json README.md
 git commit --no-verify -m "bugfix: started NEWRELEASE bug branch"
 ```
 
-(Where the commit message uses the *release* version, e.g., "bugfix: started 4.1.0 bug branch")
+(For a `4.1.0` release that is `scripts/update_version.sh --set 4.1.1-bugfix.0`. The commit message uses the *release* version, e.g., "bugfix: started 4.1.0 bug branch".)
 
 ### Step 10: Push everything
 
@@ -234,21 +213,15 @@ git checkout bugfix -- .
 git add -A
 ```
 
-Now determine the release version. The version in `package.json` will look like `X.Y.Z-bugfix.N`. The release version is `X.Y.Z` (strip the `-bugfix.N` suffix).
+Now determine the release version. The version in `package.json` will look like `X.Y.Z-bugfix.N`. The release version is `X.Y.Z` (strip the `-bugfix.N` suffix); for example, `4.0.2-bugfix.0` gives `4.0.2`. Note it — you'll need it for all remaining steps. Call it NEWRELEASE.
 
-**Edit `package.json`:** Remove the `-bugfix.N` suffix from the version.
-
-**Example:** `"version": "4.0.2-bugfix.0"` becomes `"version": "4.0.2"`
+Stamp it into all three version fields (the badge turns green), then refresh the lockfile:
 
 ```bash
-npm install
+scripts/update_version.sh --set NEWRELEASE && npm install
 ```
 
-Note the release version (e.g., `4.0.2`) — you'll need it for all remaining steps. Call it NEWRELEASE.
-
-**Edit `README.md`:** Change the badge to show the release version in green.
-
-**Example:** `badge/version-4.0.2--bugfix.0-yellow.svg` becomes `badge/version-4.0.2-green.svg`
+(Replace NEWRELEASE with the actual version, e.g., `4.0.2`.)
 
 ### Step 2: Fix changelog for release branch
 
@@ -263,7 +236,7 @@ Create `docs/releases/NEWRELEASE.md` following the release notes instructions ab
 ### Step 4: Commit and tag the release
 
 ```bash
-git add package.json package-lock.json README.md docs/CHANGELOG.md docs/releases/NEWRELEASE.md
+git add package.json packages/quilltap/package.json package-lock.json README.md docs/CHANGELOG.md docs/releases/NEWRELEASE.md
 git commit --no-verify -m "release: NEWRELEASE"
 git tag -s -m "NEWRELEASE" NEWRELEASE
 ```
@@ -283,7 +256,7 @@ git merge --no-ff release -m "merge: NEWRELEASE back into main"
 
 This brings the release commit and tag into main's history; the `rel/` anchor placed below is the base for "since this release" ranges. Expect conflicts here — main has been moving forward on its dev branch while the bugfix was prepared. Resolve them as follows:
 
-- **package.json, package-lock.json, README.md**: keep main's version (the in-progress dev version, e.g. `4.1.0-dev.N`). Do not downgrade main to the bugfix release version.
+- **package.json, packages/quilltap/package.json, package-lock.json, README.md**: keep main's version (the in-progress dev version, e.g. `4.1.0-dev.N`). Do not downgrade main to the bugfix release version.
 - **docs/CHANGELOG.md**: keep both sets of entries — main's dev-cycle section first, then this bugfix release's section, then the rest of the current line (e.g. `### 4.1-dev`, `### 4.0.2`, `### 4.0.1`, `### 4.0.0`). Nothing in `docs/changes/` conflicts: only a minor release from `main` moves sections there.
 - **Code conflicts**: resolve case-by-case. The bugfix change is usually the intended fix; if the dev branch already supersedes it, prefer the dev version.
 
@@ -313,24 +286,15 @@ git commit --no-verify -m "merge: NEWRELEASE into bugfix"
 
 (Replace NEWRELEASE with the actual version, e.g., `4.0.2`.) See the `main`-branch flow's Step 9 for why the merge is resolved by tree-copy.
 
-**Edit `package.json`:** Set the version to the next patch with bugfix suffix.
-
-**Example:** `"version": "4.0.2"` becomes `"version": "4.0.3-bugfix.0"`
+Stamp the next patch with the bugfix suffix into all three version fields (the badge turns yellow again), then commit:
 
 ```bash
-npm install
-```
-
-**Edit `README.md`:** Update the badge to show the new bugfix version in yellow.
-
-**Example:** `badge/version-4.0.2-green.svg` becomes `badge/version-4.0.3--bugfix.0-yellow.svg`
-
-```bash
-git add package.json package-lock.json README.md
+scripts/update_version.sh --set X.Y.(Z+1)-bugfix.0 && npm install
+git add package.json packages/quilltap/package.json package-lock.json README.md
 git commit --no-verify -m "bugfix: started NEWRELEASE bug branch"
 ```
 
-(Where the commit message uses the *release* version, not the bugfix version — e.g., "bugfix: started 4.0.2 bug branch")
+(For a `4.0.2` release that is `scripts/update_version.sh --set 4.0.3-bugfix.0`. The commit message uses the *release* version, not the bugfix version — e.g., "bugfix: started 4.0.2 bug branch".)
 
 ### Step 7: Push everything
 

@@ -9,11 +9,13 @@ import { orderProfilesByChatUse } from '@/lib/llm/profile-usage'
 import { showConfirmation } from '@/lib/alert'
 import { showSuccessToast, showErrorToast, showInfoToast } from '@/lib/toast'
 import { notifyQueueChange } from '@/components/layout/queue-status-badges'
-import type { ParticipantData } from '@/components/chat/ParticipantCard'
+import { useOpenTasksQueueAction } from '@/components/tools/tasks-queue/hooks/useOpenTasksQueueAction'
+import type { ParticipantData } from '@/lib/chat/turn-manager/types'
 import type { ChatParticipantBase } from '@/lib/schemas/types'
 import type { TurnState } from '@/lib/chat/turn-manager'
-import type { Chat } from '../types'
+import type { Chat } from '@/components/chat/types'
 import type { ChatTurnMode, TurnPosition } from '@/lib/schemas/storyteller.types'
+import { resolveChatSettingWithInherited } from '@/lib/settings/chat-ladder'
 
 /**
  * Persist one `{ chat: { … } }` patch through {@link patchChat}. A server
@@ -102,6 +104,7 @@ export function useChatControls({
   setChat,
   startBackgroundPolling,
 }: UseChatControlsParams) {
+  const openTasksQueue = useOpenTasksQueueAction('STORY_BACKGROUND_GENERATION')
   // Local state
   const [documentEditingMode, setDocumentEditingMode] = useState(false)
   const [agentModeEnabled, setAgentModeEnabled] = useState<boolean | null>(null)
@@ -135,8 +138,11 @@ export function useChatControls({
     chatId, 'webSearchProviderName', chat?.webSearchProviderName, 'Could not update the web search provider',
   )
 
-  // Sync agentModeEnabled state when chat loads, using the resolved cascade value
-  const chatResolvedAgentModeEnabled = chat?.resolvedAgentModeEnabled
+  // Sync agentModeEnabled state when chat loads: the chat's own choice, else
+  // what Inherit gives (the GET's `inheritedSettings`).
+  const chatResolvedAgentModeEnabled = chat
+    ? resolveChatSettingWithInherited('agentMode', chat, chat.inheritedSettings?.agentMode)?.value
+    : undefined
   // Keyed on the field, not the chat object: several writers hand back a new
   // object spread from the old one, and re-seeding from that stale copy put
   // the pre-toggle value back on screen (#262).
@@ -297,7 +303,6 @@ export function useChatControls({
       setChat(prev => prev ? {
         ...prev,
         ...(data.agentModeEnabled !== undefined ? { agentModeEnabled: data.agentModeEnabled } : {}),
-        resolvedAgentModeEnabled: data.resolvedAgentModeEnabled ?? undefined,
       } : prev)
 
       const status = data.resolvedAgentModeEnabled === true
@@ -316,14 +321,14 @@ export function useChatControls({
     try {
       await postChatAction(chatId, 'regenerate-background')
 
-      showSuccessToast('Story background regeneration queued')
+      showSuccessToast('Story background regeneration queued', { action: openTasksQueue })
       notifyQueueChange()
 
       startBackgroundPolling()
     } catch (err) {
       showErrorToast(apiErrorMessage(err, 'Failed to regenerate background'))
     }
-  }, [chatId, startBackgroundPolling])
+  }, [chatId, startBackgroundPolling, openTasksQueue])
 
   // Character management handlers
   const handleCharacterAdded = useCallback(() => {
@@ -353,9 +358,11 @@ export function useChatControls({
       return
     }
 
-    const confirmed = await showConfirmation(
-      `Remove ${characterName} from this chat? Their past messages will remain visible, but they will no longer participate in the conversation.`
-    )
+    const confirmed = await showConfirmation({
+      body: `Remove ${characterName} from this chat? Their past messages will remain visible, but they will no longer participate in the conversation.`,
+      confirmLabel: 'Remove from chat',
+      tone: 'danger',
+    })
 
     if (!confirmed) {
       return

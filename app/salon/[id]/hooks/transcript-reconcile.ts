@@ -29,7 +29,7 @@
  * @module app/salon/[id]/hooks/transcript-reconcile
  */
 
-import type { Message } from '../types'
+import type { Message } from '@/components/chat/types'
 import type { SwipeState } from './useChatData'
 
 /**

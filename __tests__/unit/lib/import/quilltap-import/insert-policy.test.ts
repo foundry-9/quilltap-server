@@ -13,7 +13,6 @@
 import { describe, it, expect, jest, beforeEach } from '@jest/globals'
 
 jest.mock('@/lib/repositories/factory', () => ({
-  getUserRepositories: jest.fn(),
   getRepositories: jest.fn(),
 }))
 
@@ -32,7 +31,8 @@ import {
 import { importTags, importRoleplayTemplates, importProjects } from '@/lib/import/quilltap-import/import-entities'
 import { createIdMappingState, type ImportOptions } from '@/lib/import/quilltap-import/types'
 import { executeImport } from '@/lib/import/quilltap-import-service'
-import { getUserRepositories, getRepositories } from '@/lib/repositories/factory'
+import { getRepositories } from '@/lib/repositories/factory'
+import { plainRepositoryMocks } from '../../../../helpers/plain-repository-mocks'
 import { createMockExportManifest } from '../../fixtures/test-factories'
 
 function options(conflictStrategy: ImportOptions['conflictStrategy']): ImportOptions {
@@ -142,7 +142,7 @@ describe('#195 — Duplicate maps to the created row', () => {
   ] as const)('%s profiles', async (_kind, importer, repoKey, mapKey) => {
     const repo = memoryRepo([{ ...profile }])
     const idMaps = createIdMappingState()
-    await importer('u', [profile as never], options('duplicate'), idMaps, { [repoKey]: repo } as never, [])
+    await importer([profile as never], options('duplicate'), idMaps, plainRepositoryMocks({}, { [repoKey]: repo }) as never, [])
     const mapped = idMaps[mapKey].get('p1')
     expect(mapped).toBeDefined()
     expect(mapped).not.toBe('p1')
@@ -153,8 +153,8 @@ describe('#195 — Duplicate maps to the created row', () => {
     const templates = memoryRepo([{ id: 't1', name: 'Mine', isBuiltIn: false }])
     const projects = memoryRepo([{ id: 'pr1', name: 'Saga' }])
     const idMaps = createIdMappingState()
-    await importRoleplayTemplates('u', [{ id: 't1', name: 'Mine', systemPrompt: 's', tags: [] } as never], options('duplicate'), idMaps, { roleplayTemplates: templates } as never, [])
-    await importProjects('u', [{ id: 'pr1', name: 'Saga' } as never], options('duplicate'), idMaps, { projects } as never, [])
+    await importRoleplayTemplates([{ id: 't1', name: 'Mine', systemPrompt: 's', tags: [] } as never], options('duplicate'), idMaps, { roleplayTemplates: templates } as never, [])
+    await importProjects([{ id: 'pr1', name: 'Saga' } as never], options('duplicate'), idMaps, { projects } as never, [])
     expect(templates.rows.has(idMaps.roleplayTemplates.get('t1') as string)).toBe(true)
     expect(idMaps.roleplayTemplates.get('t1')).not.toBe('t1')
     expect(projects.rows.has(idMaps.projects.get('pr1') as string)).toBe(true)
@@ -167,9 +167,8 @@ describe('#188 — Overwrite keeps the existing id', () => {
     const repo = memoryRepo([{ id: 'p1', name: 'Workhorse', provider: 'OPENAI', apiKeyId: 'key-1', tags: [] }])
     const idMaps = createIdMappingState()
     const counts = await importConnectionProfiles(
-      'u',
       [{ id: 'p1', name: 'Workhorse', provider: 'OPENAI', modelName: 'new-model', apiKeyId: null, tags: [] } as never],
-      options('overwrite'), idMaps, { connections: repo } as never, [],
+      options('overwrite'), idMaps, plainRepositoryMocks({}, { connections: repo }) as never, [],
     )
     expect(counts).toEqual({ imported: 1, skipped: 0 })
     expect(repo.delete).not.toHaveBeenCalled()
@@ -184,9 +183,9 @@ describe('#188 — Overwrite keeps the existing id', () => {
     const templates = memoryRepo([{ id: 't1', name: 'Mine', isBuiltIn: false }])
     const projects = memoryRepo([{ id: 'pr1', name: 'Saga', officialMountPointId: 'store-1' }])
     const idMaps = createIdMappingState()
-    await importTags('u', [{ id: 'tg', name: 'New' } as never], options('overwrite'), idMaps, { tags } as never, [])
-    await importRoleplayTemplates('u', [{ id: 't1', name: 'Renamed', systemPrompt: 's', tags: [] } as never], options('overwrite'), idMaps, { roleplayTemplates: templates } as never, [])
-    await importProjects('u', [{ id: 'pr1', name: 'Saga II', officialMountPointId: 'other' } as never], options('overwrite'), idMaps, { projects } as never, [])
+    await importTags([{ id: 'tg', name: 'New' } as never], options('overwrite'), idMaps, { tags } as never, [])
+    await importRoleplayTemplates([{ id: 't1', name: 'Renamed', systemPrompt: 's', tags: [] } as never], options('overwrite'), idMaps, { roleplayTemplates: templates } as never, [])
+    await importProjects([{ id: 'pr1', name: 'Saga II', officialMountPointId: 'other' } as never], options('overwrite'), idMaps, { projects } as never, [])
     expect(tags.rows.get('tg')).toMatchObject({ name: 'New' })
     expect(templates.rows.get('t1')).toMatchObject({ name: 'Renamed' })
     expect(projects.rows.get('pr1')).toMatchObject({ name: 'Saga II', officialMountPointId: 'store-1' })
@@ -200,7 +199,7 @@ describe('#188 — Overwrite keeps the existing id', () => {
   it('never overwrites a built-in roleplay template', async () => {
     const templates = memoryRepo([{ id: 't1', name: 'Standard', isBuiltIn: true }])
     const idMaps = createIdMappingState()
-    const counts = await importRoleplayTemplates('u', [{ id: 't1', name: 'Standard', systemPrompt: 's', tags: [] } as never], options('overwrite'), idMaps, { roleplayTemplates: templates } as never, [])
+    const counts = await importRoleplayTemplates([{ id: 't1', name: 'Standard', systemPrompt: 's', tags: [] } as never], options('overwrite'), idMaps, { roleplayTemplates: templates } as never, [])
     expect(templates.update).not.toHaveBeenCalled()
     expect(counts).toEqual({ imported: 0, skipped: 1 })
     expect(idMaps.roleplayTemplates.get('t1')).toBe('t1')
@@ -244,8 +243,7 @@ describe('#193 — a skipped chat does not take the bundle sidecars again', () =
         return repoStub({ findAll: jest.fn(async () => []) })
       },
     })
-    ;(getUserRepositories as jest.Mock).mockReturnValue(userRepos)
-    ;(getRepositories as jest.Mock).mockReturnValue(globalRepos)
+    ;(getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks(globalRepos, userRepos))
   })
 
   it('skips annotations, chat documents and informs of the skipped chat', async () => {

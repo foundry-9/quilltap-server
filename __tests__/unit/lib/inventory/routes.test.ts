@@ -49,14 +49,15 @@ import {
 } from '@/lib/inventory/routes/inventory-route-factory'
 import { handleInventoryTransfer } from '@/lib/inventory/routes/transfer'
 import { handleGetInventory, handleInventoryEquip, handleInventoryResetDefaults } from '@/app/api/v1/chats/[id]/actions/inventory'
+import { inventoryCollectionRoute, inventoryItemRoute } from '@/lib/api/contract/families/inventory'
 
 type Handler = (req: NextRequest, ctx: unknown, params: unknown) => Promise<Response>
 /** `?action=move-to-tier` / `copy-to-tier`, chosen here from the test body's `action`. */
 const transfer: Handler = async (r, c) =>
   handleInventoryTransfer(((await r.clone().json()) as { action: 'move' | 'copy' }).action)(r, c as never)
-const project = createInventoryCollectionHandlers<{ id: string }>({ scope: 'project', paramsToId: ({ id }) => id, logTag: '[t]', logIdKey: 'projectId' }) as unknown as Record<'GET' | 'POST', Handler>
-const projectItem = createInventoryItemHandlers<{ id: string; itemId: string }>({ scope: 'project', paramsToId: ({ id }) => id, logTag: '[t]', logIdKey: 'projectId' }) as unknown as Record<'GET' | 'PUT' | 'DELETE', Handler>
-const character = createInventoryCollectionHandlers<{ id: string }>({ scope: 'character', paramsToId: ({ id }) => id, logTag: '[t]', logIdKey: 'characterId' }) as unknown as Record<'GET' | 'POST', Handler>
+const project = createInventoryCollectionHandlers<{ id: string }>({ contract: inventoryCollectionRoute(), scope: 'project', paramsToId: ({ id }) => id, logTag: '[t]', logIdKey: 'projectId' }) as unknown as Record<'GET' | 'POST', Handler>
+const projectItem = createInventoryItemHandlers<{ id: string; itemId: string }>({ contract: inventoryItemRoute(), scope: 'project', paramsToId: ({ id }) => id, logTag: '[t]', logIdKey: 'projectId' }) as unknown as Record<'GET' | 'PUT' | 'DELETE', Handler>
+const character = createInventoryCollectionHandlers<{ id: string }>({ contract: inventoryCollectionRoute(), scope: 'character', paramsToId: ({ id }) => id, logTag: '[t]', logIdKey: 'characterId' }) as unknown as Record<'GET' | 'POST', Handler>
 
 const ctx = () => ({ user: { id: 'user-1', name: 'Op' }, repos: getFakeRepos() })
 const req = (url: string, method = 'GET', body?: unknown) =>
@@ -119,7 +120,7 @@ describe('the route factory', () => {
 
   it('clear-override makes a field inherit again; detach bakes', async () => {
     const bow = await createIn(project, 'project-1', { name: 'magic bow', description: 'Never misses.', isArchetype: true })
-    const viv = createInventoryItemHandlers<{ id: string; itemId: string }>({ scope: 'character', paramsToId: ({ id }) => id, logTag: '[t]', logIdKey: 'characterId' }) as unknown as Record<'PUT', Handler>
+    const viv = createInventoryItemHandlers<{ id: string; itemId: string }>({ contract: inventoryItemRoute(), scope: 'character', paramsToId: ({ id }) => id, logTag: '[t]', logIdKey: 'characterId' }) as unknown as Record<'PUT', Handler>
     const made = await json(await character.POST(req('/x?action=instantiate', 'POST', { archetypeId: bow.id, projectId: 'project-1', overrides: { description: 'Mine.' } }), ctx(), { id: 'c-viv' }))
     const id = made.body.item.id
     const cleared = await json(await viv.PUT(req('/x?action=clear-override', 'PUT', { fields: ['description'] }), ctx(), { id: 'c-viv', itemId: id }))
@@ -182,7 +183,7 @@ describe('transfers keep kits whole', () => {
   it("re-saving a character's kit with a project member checks it against the project shelf it was made with", async () => {
     const lantern = await createIn(project, 'project-1', { name: 'lantern' })
     const made = await json(await character.POST(req('/x?projectId=project-1', 'POST', { name: 'night kit', kind: 'kit', itemIds: [lantern.id] }), ctx(), { id: 'c-viv' }))
-    const vivItem = createInventoryItemHandlers<{ id: string; itemId: string }>({ scope: 'character', paramsToId: ({ id }) => id, logTag: '[t]', logIdKey: 'characterId' }) as unknown as Record<'PUT', Handler>
+    const vivItem = createInventoryItemHandlers<{ id: string; itemId: string }>({ contract: inventoryItemRoute(), scope: 'character', paramsToId: ({ id }) => id, logTag: '[t]', logIdKey: 'characterId' }) as unknown as Record<'PUT', Handler>
     const resaved = await json(await vivItem.PUT(req('/x?projectId=project-1', 'PUT', { itemIds: [lantern.id] }), ctx(), { id: 'c-viv', itemId: made.body.item.id }))
     expect(resaved.status).toBe(200)
     const withoutContext = await json(await vivItem.PUT(req('/x', 'PUT', { itemIds: [lantern.id] }), ctx(), { id: 'c-viv', itemId: made.body.item.id }))

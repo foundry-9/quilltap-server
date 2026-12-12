@@ -24,10 +24,8 @@
  * @jest-environment node
  */
 
-import fs from 'fs'
-import path from 'path'
+import { readSourceFiles, stripComments } from '../../../helpers/source-tree'
 
-const ROOT = process.cwd()
 const SCAN_DIRS = ['lib', 'app']
 
 /** How a loop shows its work. */
@@ -64,27 +62,11 @@ const LOOPS: Record<string, Showing> = {
 const DEFINES_PROCESS_TOOL_CALLS = 'lib/services/chat-message/tool-execution.service.ts'
 const REGISTRY = 'lib/agent-runs/registry.ts'
 
-function walk(dir: string, out: string[]): void {
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === 'node_modules' || entry.name === '__tests__') continue
-    const full = path.join(dir, entry.name)
-    if (entry.isDirectory()) walk(full, out)
-    else if (/\.(ts|tsx)$/.test(entry.name)) out.push(full)
-  }
-}
-
-/** Strip line and block comments so a mention in prose never counts as a call. */
-function code(text: string): string {
-  return text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
-}
-
+/** Comments are stripped so a mention in prose never counts as a call. */
 function sourceFiles(): Array<{ rel: string; text: string }> {
-  const files: string[] = []
-  for (const dir of SCAN_DIRS) walk(path.join(ROOT, dir), files)
-  return files.map((file) => ({
-    rel: path.relative(ROOT, file).split(path.sep).join('/'),
-    text: code(fs.readFileSync(file, 'utf8')),
-  }))
+  return readSourceFiles({ roots: SCAN_DIRS, includeTests: true, exclude: [/(^|\/)__tests__\//] }).map(
+    ({ rel, text }) => ({ rel, text: stripComments(text) }),
+  )
 }
 
 describe('no silent tool loop', () => {

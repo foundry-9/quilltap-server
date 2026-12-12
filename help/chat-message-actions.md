@@ -72,7 +72,9 @@ If no connection profile is available to draw new memories with, the notice says
 ## Delete a message
 
 1. Click the **trash** icon under the message.
-2. Confirm that you want to delete it.
+2. In the confirmation, click the red button. **Cancel** is selected when it opens.
+   - For a message with one version, the button reads **Delete message**.
+   - For a character message with several swipes (versions made by regenerating it), the button counts them, for example **Delete all 3 swipes**, and the confirmation says that every swipe in the group goes.
 3. If the message produced memories, you may be asked what to do with them (see the next section).
 
 Deletion is permanent and cannot be undone. Deleting a character message deletes every swipe in its group, because you cannot delete a single swipe on its own. Replies that followed it stay in the chat, so the conversation may read oddly around the gap. Editing is usually better than deleting when you only want to change what was said.
@@ -85,13 +87,15 @@ When the message you delete has memories attached, Quilltap uses your **Memory C
 - **Keep memories** leaves the memories in place without a link to a source message.
 - **Delete and regenerate** removes the old memories and extracts new ones from the conversation as it now stands.
 
-Tick **Remember this choice** to make your pick the new default. You can change it later in the **Memory Cascade** card. Click **Delete Message** to go ahead or **Cancel** to keep the message.
+Tick **Remember this choice** to make your pick the new default. You can change it later in the **Memory Cascade** card. Click **Delete message** to go ahead or **Cancel** to keep the message.
 
 To change the defaults, open **Settings**, go to the **Context & Memory** group and open the **Memory Cascade** card. It has two menus. **When deleting a message:** (default **Ask every time**) offers **Ask every time**, **Always delete memories**, **Always keep memories** and **Delete and regenerate**. **When regenerating a response (swipe):** (default **Always delete memories**) offers the same choices except **Ask every time**, since a swipe never asks.
 
 ## Resend your message
 
-**Resend** is available on your last message when no reply has followed it, or when the reply is blank because generation failed. This lets you recover from a failed turn.
+**Resend** is available on your last message when no reply has followed it, or when the reply is blank because generation failed. Notices from Quilltap's helpers, such as a Commonplace Book memory note, do not count as a reply. This lets you recover from a failed turn.
+
+When a reply fails, an error message appears in the corner, and the reason also appears as one line under your message, next to the **Resend** button. The line marks where to start again and says what went wrong, for example that the provider refused the API key. It goes away when you click **Resend** or send another message. It is not saved, so it is gone after you reload the page. If the send failed before your message was saved, your text goes back into the composer instead, and no line appears.
 
 1. Click the **send** icon under your message.
 2. Quilltap removes any blank reply and your original message, and places the text back in the composer (the box you type in).
@@ -143,7 +147,7 @@ To move many messages at once, use **Bulk Replace** (see below).
 
 When a message has an image attached, the **bookmark** icon opens a window for keeping it.
 
-1. Pick the album. Your own persona's album is at the top and already chosen. Below it are the other characters in the chat, the project's album if it has one, each linked document store, and **Quilltap General** at the bottom.
+1. Pick the album. The album of the character you play (some apps call this a persona) is at the top and already chosen. Below it are the other characters in the chat, the project's album if it has one, each linked document store, and **Quilltap General** at the bottom.
 2. Add a caption if you like. If you leave it blank, the original generation notes are used.
 3. Click **Save**.
 
@@ -192,6 +196,8 @@ In the **Organize** drawer, **Export** downloads the chat as a SillyTavern-forma
 **I do not see the re-attribute icon.** The chat has no other participant to move the message to, or the message is not from a character.
 
 **I do not see Resend.** A reply has already followed your message. Resend works only on your last message while it has no reply.
+
+**A line under my message says the reply went astray.** The reply failed. The line gives the reason. Fix the cause if you can (for example, check the connection profile's API key), then click **Resend**.
 
 **A character still acts on something I edited out.** Replies written before your edit are unchanged. Edit or regenerate those replies, and regenerate the memories in the editor notice.
 

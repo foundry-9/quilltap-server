@@ -16,14 +16,15 @@
  * @module lib/tools/almanack/phase6-wire-records
  */
 
+import { truncateText } from '@/lib/utils/truncate-text';
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
-import { getUserRepositories } from '@/lib/repositories/user-scoped';
 import { getErrorMessage } from '@/lib/error-utils';
 import { IMAGE_SPEND_LOG_TYPES } from '@/lib/schemas/llm-log.types';
 import { mainRows, num } from './db';
 import { PROFILE_USAGE_COUNTER_FIELD_NAMES, readProfileUsage, tallyTokens, type ProfileUsageCounters } from '@/lib/llm/profile-usage';
 import type { CacheRow, ProfileLifetimeRow, ProfileWindowRow, WireRecordsInfo } from './types';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 const moduleLogger = logger.child({ module: 'almanack:wire-records' });
 
@@ -80,13 +81,13 @@ export function emptyWireRecords(): WireRecordsInfo {
 
 /** The whole wire-records phase. */
 export async function collectWireRecords(userId: string): Promise<WireRecordsInfo> {
-  const repos = getUserRepositories(userId).llmLogs;
+  const repos = getRepositories().llmLogs;
   const globalRepos = getRepositories();
 
   let loggingEnabled = true;
   let retentionDays = 30;
   try {
-    const chatSettings = await globalRepos.chatSettings.findByUserId(userId);
+    const chatSettings = await getInstanceSettings();
     loggingEnabled = chatSettings?.llmLoggingSettings?.enabled ?? true;
     retentionDays = chatSettings?.llmLoggingSettings?.retentionDays ?? 30;
   } catch (error) {
@@ -112,12 +113,12 @@ export async function collectWireRecords(userId: string): Promise<WireRecordsInf
     profileNames,
     imageProfileNames,
   ] = await Promise.all([
-    repos.countByUserId(),
+    repos.count(),
     globalRepos.logEntries.countEntries(),
     repos.getTotalTokenUsage(),
     repos.getStatsByType(),
     collectProfileLifetime(userId),
-    repos.getStatsByProfile(connectionGroupBy),
+    repos.getStatsByProfile(connectionGroupBy, {}),
     repos.getMedianDurationByProfile(connectionGroupBy),
     // Every image-provider call counts, wardrobe pictures included (bug 196).
     repos.getStatsByProfile(imageGroupBy, { type: IMAGE_SPEND_LOG_TYPES }),
@@ -144,7 +145,7 @@ export async function collectWireRecords(userId: string): Promise<WireRecordsInf
   /** Turn an attribution key into something a reader recognises. */
   const labelFor = (key: string, names: Map<string, string>): string => {
     if (!exactAttribution) return key; // already `provider/model`
-    return names.get(key) ?? `(deleted profile ${key.slice(0, 8)}…)`;
+    return names.get(key) ?? `(deleted profile ${truncateText(key, 8, { ellipsis: '' })}…)`;
   };
 
   const toWindowRows = (

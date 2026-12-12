@@ -23,7 +23,6 @@ import {
 
 export const ApiKeySchema = z.object({
   id: UUIDSchema,
-  userId: UUIDSchema,
   label: z.string(),
   provider: ProviderEnum,
   key_value: z.string(),
@@ -56,7 +55,6 @@ export const TOOL_RESULT_VERBATIM_TURNS_NEVER_ELIDE = 0;
 
 export const ConnectionProfileSchema = z.object({
   id: UUIDSchema,
-  userId: UUIDSchema,
   name: z.string(),
   provider: ProviderEnum,
   /**
@@ -255,7 +253,6 @@ export type ImageLoraSpecStored = z.infer<typeof ImageLoraSpecSchema>;
 
 export const ImageProfileSchema = z.object({
   id: UUIDSchema,
-  userId: UUIDSchema,
   name: z.string(),
   provider: ImageProviderEnum,
   apiKeyId: UUIDSchema.nullable().optional(),
@@ -287,7 +284,6 @@ export type ImageProfilesFile = z.infer<typeof ImageProfilesFileSchema>;
 
 export const EmbeddingProfileSchema = z.object({
   id: UUIDSchema,
-  userId: UUIDSchema,
   name: z.string(),
   provider: EmbeddingProfileProviderEnum,
   apiKeyId: UUIDSchema.nullable().optional(),

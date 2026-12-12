@@ -14,7 +14,7 @@
 
 import { describe, it, expect } from '@jest/globals'
 import { computePredictedTurnOrder } from '@/lib/chat/turn-manager/turn-order'
-import type { ParticipantData } from '@/components/chat/ParticipantCard'
+import type { ParticipantData } from '@/lib/chat/turn-manager/types'
 import type { TurnState, TurnSelectionResult } from '@/lib/chat/turn-manager'
 
 // Helper to create a character participant

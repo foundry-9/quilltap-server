@@ -52,6 +52,7 @@ export function ProfileMenu() {
           <Icon name="profile" className="w-4 h-4 qt-text-secondary" />
         </div>
       )}
+      <span className="qt-collapsed-nav-label">{NAV_PROFILE.label}</span>
     </button>
   )
 }

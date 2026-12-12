@@ -30,6 +30,7 @@ import {
   WardrobeImageGenerationError,
 } from '@/lib/wardrobe/item-image-generation';
 import { CharacterArchivedError } from '@/lib/characters/archive-guard';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 const LOG_CONTEXT = 'background-jobs.wardrobe-item-image';
 
@@ -47,7 +48,6 @@ export async function handleWardrobeItemImageGeneration(job: BackgroundJob): Pro
 
   const home = await resolveWardrobeItemHome(
     repos,
-    job.userId,
     'character',
     payload.characterId,
     payload.itemId,
@@ -73,7 +73,7 @@ export async function handleWardrobeItemImageGeneration(job: BackgroundJob): Pro
 
   try {
     const result = await generateWardrobeItemImage(repos, {
-      userId: job.userId,
+      userId: SINGLE_USER_ID,
       home,
       containerId: payload.characterId,
       chatId: payload.chatId ?? null,

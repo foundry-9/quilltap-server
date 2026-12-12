@@ -16,6 +16,9 @@ import { BaseModal } from '@/components/ui/BaseModal'
 import { ToolSettingsContent } from './ToolSettingsContent'
 import { useToolSettingsDraft } from './useToolSettingsDraft'
 import type { AvailableTool } from './types'
+import type { ToolListResponse } from '@/lib/api/contract/responses/tools'
+import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface ProjectToolSettingsModalProps {
   isOpen: boolean
@@ -43,7 +46,7 @@ export function ProjectToolSettingsModal({
   // Fetch available tools via TanStack Query (gated by isOpen)
   const { data: toolsData, isLoading: loading } = useQuery({
     queryKey: queryKeys.tools.all,
-    queryFn: ({ signal }) => apiFetch<{ tools: AvailableTool[] }>('/api/v1/tools', { signal }),
+    queryFn: ({ signal }) => apiFetch<ToolListResponse>('/api/v1/tools', { signal }),
     enabled: isOpen,
   })
 
@@ -64,14 +67,14 @@ export function ProjectToolSettingsModal({
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}))
-        throw new Error(errorData.error || 'Failed to save tool settings')
+        throw new Error(errorSentence(errorData) ?? 'Failed to save tool settings')
       }
 
       showSuccessToast('Default tool settings saved')
       onSuccess?.(Array.from(localDisabledTools), Array.from(localDisabledGroups))
       onClose()
     } catch (error) {
-      showErrorToast(error instanceof Error ? error.message : 'Failed to save tool settings')
+      showErrorToast(getErrorMessage(error, 'Failed to save tool settings'))
       console.error('Error saving tool settings:', error)
     } finally {
       setSaving(false)

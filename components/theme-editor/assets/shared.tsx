@@ -9,6 +9,7 @@
 
 import { useId, useRef, useState, type ReactNode } from 'react'
 import { BaseModal } from '@/components/ui/BaseModal'
+import { DestructiveActions } from '@/components/ui/DestructiveActions'
 import { NAMED_LICENCES, PROPRIETARY } from './model'
 
 interface ConfirmRemoveDialogProps {
@@ -17,13 +18,14 @@ interface ConfirmRemoveDialogProps {
   title: string
   /** What happens, in words. */
   body: ReactNode
-  confirmLabel?: string
+  /** The red button's plain verb + noun: "Remove font". */
+  confirmLabel: string
   onConfirm: () => Promise<boolean>
   onClose: () => void
 }
 
 /** A removal confirm: an alertdialog (Spec F, Stage 1). */
-export function ConfirmRemoveDialog({ subject, title, body, confirmLabel = 'Remove', onConfirm, onClose }: ConfirmRemoveDialogProps) {
+export function ConfirmRemoveDialog({ subject, title, body, confirmLabel, onConfirm, onClose }: ConfirmRemoveDialogProps) {
   const [busy, setBusy] = useState(false)
   const confirm = async () => {
     setBusy(true)
@@ -43,14 +45,13 @@ export function ConfirmRemoveDialog({ subject, title, body, confirmLabel = 'Remo
       role="alertdialog"
       busy={busy}
       footer={
-        <div className="flex gap-2 justify-end">
-          <button type="button" className="qt-button qt-button-secondary" onClick={onClose} disabled={busy}>
-            Keep it
-          </button>
-          <button type="button" className="qt-button qt-button-destructive" onClick={confirm} disabled={busy}>
-            {busy ? 'Removing…' : confirmLabel}
-          </button>
-        </div>
+        <DestructiveActions
+          confirmLabel={confirmLabel}
+          onConfirm={() => void confirm()}
+          onCancel={onClose}
+          busy={busy}
+          busyLabel="Removing…"
+        />
       }
     >
       <div className="qt-text-small space-y-2">{body}</div>

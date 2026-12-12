@@ -20,11 +20,13 @@
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { isModerationExemptChatType } from '@/lib/schemas/chat.types';
-import { readConciergeSettings } from '@/lib/services/dangerous-content/resolver.service';
-import type { ChatSettings } from '@/lib/schemas/types';
-import { isClassifierOnDuty } from '@/lib/services/dangerous-content/chat-override';
+import { readConciergeSettings } from '@/lib/concierge/resolver';
+import { isClassifierOnDuty } from '@/lib/concierge/chat-override';
 import { enqueueChatDangerClassification, enqueueContextSummary } from './queue-service';
 import { createIntervalScheduler } from './interval-scheduler';
+import { getInstanceSettings, type InstanceSettings } from '@/lib/instance-settings';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('ScheduledDangerScan');
 
@@ -36,7 +38,7 @@ const DEFAULT_SCAN_INTERVAL_MS = 10 * 60 * 1000;
  * the Concierge on duty, and the summary classifier opted in. Per-chat state
  * (Moderated only) is checked chat by chat below.
  */
-function wantsSummaryClassification(settings: Pick<ChatSettings, 'conciergeSettings'>): boolean {
+function wantsSummaryClassification(settings: Pick<InstanceSettings, 'conciergeSettings'>): boolean {
   const concierge = readConciergeSettings(settings);
   return concierge.enabled && concierge.preScreen.summaryClassification;
 }
@@ -80,24 +82,20 @@ export async function runScheduledDangerScan(): Promise<{ usersProcessed: number
   logger.info('Starting scheduled danger classification scan');
 
   try {
-    const repos = getRepositories();
-
-    // The instance's settings, read through the one door
-    // (`chatSettings.findForInstance`): one row, or none before the first save.
-    // The table can also hold stale rows for retired user ids; none of those is
+    // The instance's settings, read through the one reader
+    // (`getInstanceSettings`), with the defaults before the first save. The
+    // sweep is for the single user: a stale row for a retired user id is not
     // a user to sweep.
-    const settings = await repos.chatSettings.findForInstance();
+    const settings = await getInstanceSettings();
 
     let usersProcessed = 0;
     let chatsEnqueued = 0;
     let totalChats = 0;
 
-    if (!settings) {
-      logger.debug('No chat settings saved yet; nothing to sweep');
-    } else if (!wantsSummaryClassification(settings)) {
-      logger.debug('Skipping user without summary classification', { userId: settings.userId });
+    if (!wantsSummaryClassification(settings)) {
+      logger.debug('Skipping user without summary classification', { userId: SINGLE_USER_ID });
     } else {
-      const swept = await sweepUnclassifiedChats(settings.userId);
+      const swept = await sweepUnclassifiedChats();
       totalChats = swept.totalChats;
       chatsEnqueued = swept.chatsEnqueued;
       usersProcessed = 1;
@@ -112,7 +110,7 @@ export async function runScheduledDangerScan(): Promise<{ usersProcessed: number
     return { usersProcessed, chatsEnqueued };
   } catch (error) {
     logger.error('Scheduled danger scan failed', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     throw error;
   }
@@ -122,11 +120,11 @@ export async function runScheduledDangerScan(): Promise<{ usersProcessed: number
  * Enqueue classification (or the summary that chains into it) for each of the
  * user's chats that needs one.
  */
-async function sweepUnclassifiedChats(userId: string): Promise<{ totalChats: number; chatsEnqueued: number }> {
+async function sweepUnclassifiedChats(): Promise<{ totalChats: number; chatsEnqueued: number }> {
   const repos = getRepositories();
 
   // Get all chats for this user
-  const chats = await repos.chats.findByUserId(userId);
+  const chats = await repos.chats.findAll();
   const totalChats = chats.length;
   let chatsEnqueued = 0;
 
@@ -155,7 +153,7 @@ async function sweepUnclassifiedChats(userId: string): Promise<{ totalChats: num
   }
 
   // Get available connection profiles for this user
-  const availableProfiles = await repos.connections.findByUserId(userId);
+  const availableProfiles = await repos.connections.findAll();
 
   // Build a set of valid profile IDs for quick lookup
   const validProfileIds = new Set(availableProfiles.map((p) => p.id));
@@ -191,7 +189,6 @@ async function sweepUnclassifiedChats(userId: string): Promise<{ totalChats: num
         // disguised as a summary, so this branch already took every
         // scenario-bearing chat; naming it changes nothing but the log.
         await enqueueChatDangerClassification(
-          userId,
           { chatId: chat.id, connectionProfileId },
           { lane: 'backfill' }
         );
@@ -199,7 +196,6 @@ async function sweepUnclassifiedChats(userId: string): Promise<{ totalChats: num
       } else if ((chat.messageCount ?? 0) > 50) {
         // No summary and no scenario, long chat → summarize first (chaining handles classification)
         await enqueueContextSummary(
-          userId,
           { chatId: chat.id, connectionProfileId, forceRegenerate: false },
           { lane: 'backfill' }
         );
@@ -207,7 +203,6 @@ async function sweepUnclassifiedChats(userId: string): Promise<{ totalChats: num
       } else {
         // No summary and no scenario, short chat → classify from raw messages
         await enqueueChatDangerClassification(
-          userId,
           { chatId: chat.id, connectionProfileId },
           { lane: 'backfill' }
         );
@@ -216,8 +211,7 @@ async function sweepUnclassifiedChats(userId: string): Promise<{ totalChats: num
     } catch (enqueueError) {
       logger.warn('Failed to enqueue job for chat', {
         chatId: chat.id,
-        userId: userId,
-        error: enqueueError instanceof Error ? enqueueError.message : String(enqueueError),
+        error: getErrorMessage(enqueueError),
       });
     }
   }

@@ -43,6 +43,7 @@ import { getRepositories } from '@/lib/repositories/factory'
 import { generateEmbeddingForUser } from '@/lib/embedding/embedding-service'
 import { embeddingTextFor, memoryIndex, LEXICAL_TEXT_SHAPE_VERSION } from '@/lib/memory/index-store'
 import type { BackgroundJob } from '@/lib/schemas/types'
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 
 const mockGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>
 const mockGenerate = generateEmbeddingForUser as jest.MockedFunction<typeof generateEmbeddingForUser>
@@ -60,7 +61,6 @@ const anchoredMemory = {
 function job(type: string, payload: Record<string, unknown>): BackgroundJob {
   return {
     id: 'job-1',
-    userId: 'user-1',
     type,
     status: 'PROCESSING',
     payload,
@@ -94,7 +94,7 @@ describe('bug 204 — background memory embeds carry the anchor line', () => {
     const expected = embeddingTextFor(anchoredMemory)
     expect(expected).toContain('place: Gullhaven')
     // The canonical text, plus the anchor-free text a lexical profile embeds instead.
-    expect(mockGenerate).toHaveBeenCalledWith(expected, 'user-1', 'p-1', {
+    expect(mockGenerate).toHaveBeenCalledWith(expected, 'p-1', {
       priority: 'background',
       lexicalText: 'Lighthouse picnic\n\nWe ate sandwiches at the lighthouse.',
     })
@@ -110,7 +110,7 @@ describe('bug 204 — background memory embeds carry the anchor line', () => {
       embeddingProfiles: { findById: jest.fn().mockResolvedValue({ id: 'p-1', provider: 'BUILTIN' }) },
       // The corpus is every memory by the characters that hold one — the same
       // corpus the refit policy counts — not the user's readable characters.
-      characters: { findByUserId: jest.fn().mockResolvedValue([]) },
+      characters: { findAll: jest.fn().mockResolvedValue([]) },
       memories: {
         findDistinctCharacterIds: jest.fn().mockResolvedValue(['char-1']),
         findByCharacterId: jest.fn().mockResolvedValue([anchoredMemory]),

@@ -21,6 +21,7 @@ import { logger } from '@/lib/logger'
 import { getRepositories } from '@/lib/repositories/factory'
 import type { BackgroundJob } from '@/lib/schemas/types'
 import type { TypedQueryFilter } from '@/lib/database/interfaces'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** Job types whose presence means the corpus is being (re-)embedded. */
 const REEMBED_JOB_TYPES = ['EMBEDDING_REINDEX_ALL', 'EMBEDDING_REFIT', 'EMBEDDING_GENERATE'] as const
@@ -54,7 +55,7 @@ export async function isEmbeddingReindexInProgress(): Promise<boolean> {
   } catch (error) {
     logger.debug('Could not tell whether a re-embed is in progress; treating as not', {
       context: 'embedding.search-degradation-log',
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
   cached = { at: now, inProgress }
@@ -91,7 +92,7 @@ export async function logEmbeddingSearchDegraded(
   options: { error?: unknown; mismatch?: boolean } = {},
 ): Promise<void> {
   const { error, mismatch } = options
-  const errorText = error === undefined ? undefined : error instanceof Error ? error.message : String(error)
+  const errorText = error === undefined ? undefined : getErrorMessage(error)
   const fields = errorText === undefined ? context : { ...context, error: errorText }
   if ((mismatch || isEmbeddingDimensionMismatch(error)) && (await isEmbeddingReindexInProgress())) {
     logger.debug(

@@ -1,7 +1,7 @@
 /**
  * Settings Type Definitions
  *
- * Contains schemas for chat settings, cheap LLM configuration,
+ * Contains schemas for the instance-wide settings, cheap LLM configuration,
  * timestamp configuration, and general settings.
  *
  * @module schemas/settings.types
@@ -358,6 +358,28 @@ export const DataRetentionSettingsSchema = z.object({
 export type DataRetentionSettings = z.infer<typeof DataRetentionSettingsSchema>;
 
 // ============================================================================
+// THE LOG (characters' ledger retention)
+// ============================================================================
+
+/**
+ * How long the characters' Log (`log_entries`, written by `log_create_entry`
+ * and a custom tool's `log` effect) keeps its lines. The Log is story content,
+ * so it has its own retention, apart from the LLM logs', and is pruned whether
+ * or not LLM logging is on. `retentionDays: 0` (the default) keeps every line.
+ *
+ * Stored instance-wide in `instance_settings['characterLog']`. Accessors:
+ * `getCharacterLogSettings` / `setCharacterLogSettings` in
+ * `lib/instance-settings`. Read by the daily cleanup scheduler
+ * (`runScheduledCleanup`), which passes it to `LLM_LOG_CLEANUP`.
+ */
+export const CharacterLogSettingsSchema = z.object({
+  /** Days a Log line is kept; 0 = keep every line. */
+  retentionDays: z.number().int().min(0).max(3650).default(0),
+});
+
+export type CharacterLogSettings = z.infer<typeof CharacterLogSettingsSchema>;
+
+// ============================================================================
 // CHARACTER GENERATION (parallel model calls)
 // ============================================================================
 
@@ -664,7 +686,7 @@ export type ConciergePreScreenSettings = z.infer<typeof ConciergePreScreenSettin
  * The Concierge's settings (Concierge overhaul phase 4), replacing the retired
  * `dangerousContentSettings` and absorbing the uncensored vision fallback and
  * the image-prompt crafter. Read the *effective* policy through
- * `resolveConciergeSettings` (`lib/services/dangerous-content/resolver.service.ts`),
+ * `resolveConciergeSettings` (`lib/concierge/resolver.ts`),
  * never these raw fields.
  */
 export const ConciergeSettingsSchema = z.object({
@@ -700,6 +722,42 @@ export const ConciergeSettingsSchema = z.object({
 });
 
 export type ConciergeSettings = z.infer<typeof ConciergeSettingsSchema>;
+
+/**
+ * Stated moderation refusals on a Moderated chat before the Concierge switches
+ * it to Unmoderated, when the setting is absent. Mirrors the schema default.
+ * Re-exported by the Concierge resolver (`lib/concierge/resolver.ts`).
+ */
+export const DEFAULT_AUTO_SWITCH_AFTER_REFUSALS = 2;
+
+/**
+ * Global Concierge settings when none are stored. Mirrors the schema defaults.
+ * Kept here, beside the schema, so the instance-settings key registry
+ * (`lib/instance-settings/keys.ts`) can take it as the key's default; the
+ * Concierge resolver re-exports it.
+ */
+export const DEFAULT_CONCIERGE_SETTINGS: ConciergeSettings = {
+  enabled: true,
+  uncensoredTextProfileId: null,
+  uncensoredImageProfileId: null,
+  uncensoredVisionProfileId: null,
+  imagePromptProfileId: null,
+  autoSwitchAfterRefusals: DEFAULT_AUTO_SWITCH_AFTER_REFUSALS,
+  newChatsStartAs: 'moderated',
+  display: {
+    mode: 'SHOW',
+    showWarningBadges: true,
+  },
+  preScreen: {
+    enabled: false,
+    threshold: 0.7,
+    scanTextChat: true,
+    scanImagePrompts: true,
+    scanImageGeneration: false,
+    customClassificationPrompt: null,
+    summaryClassification: false,
+  },
+};
 
 // ============================================================================
 // AUTO-LOCK SETTINGS
@@ -890,12 +948,19 @@ export const DEFAULT_DYNAMIC_BACKGROUNDS_SETTINGS: DynamicBackgroundsSettings = 
 };
 
 // ============================================================================
-// CHAT SETTINGS
+// INSTANCE SETTINGS (the instance-wide preferences)
 // ============================================================================
 
-export const ChatSettingsSchema = z.object({
-  id: UUIDSchema,
-  userId: UUIDSchema,
+/**
+ * Every instance-wide preference as one flat object: what
+ * `getInstanceSettings()` returns and `updateInstanceSettings()` patches
+ * (`lib/instance-settings/`). Each field keeps the name and default of the
+ * `chat_settings` column it was until 4.17; the registry
+ * (`lib/instance-settings/keys.ts`) stores each one-column field under a key
+ * of its name and the three switch families under the group keys below. The
+ * one copy of each field's schema and default.
+ */
+export const InstanceSettingsSchema = z.object({
   avatarDisplayMode: AvatarDisplayModeEnum.default('ALWAYS'),
   avatarDisplayStyle: z.string().default('CIRCULAR'),
   tagStyles: TagStyleMapSchema,
@@ -1053,11 +1118,51 @@ export const ChatSettingsSchema = z.object({
   }),
   /** Default IANA timezone for timestamp formatting (e.g., "America/New_York"). Falls back to QUILLTAP_TIMEZONE env var or system default. */
   timezone: z.string().nullable().optional(),
-  createdAt: TimestampSchema,
-  updatedAt: TimestampSchema,
 });
 
-export type ChatSettings = z.infer<typeof ChatSettingsSchema>;
+export type InstanceSettings = z.infer<typeof InstanceSettingsSchema>;
+
+// ============================================================================
+// INSTANCE-SETTING GROUP KEYS
+// ============================================================================
+//
+// Three switch families of the old `chat_settings` row are one instance-setting
+// key each (`display`, `composer`, `pascal`; refactor 4.17 spec 6 §5.1). Each
+// field keeps its column name, its schema and its default, taken from
+// `InstanceSettingsSchema` so there is one copy of each.
+
+/** Key `display`: how avatars are drawn and whether the Salon follows a finished reply. */
+export const DisplaySettingsSchema = InstanceSettingsSchema.pick({
+  avatarDisplayMode: true,
+  avatarDisplayStyle: true,
+  autoScrollOnResponseComplete: true,
+});
+
+export type DisplaySettings = z.infer<typeof DisplaySettingsSchema>;
+
+/** Key `composer`: the Salon composer's and Document Mode editor's switches. */
+export const ComposerSettingsSchema = InstanceSettingsSchema.pick({
+  compositionModeDefault: true,
+  composerSpellcheck: true,
+  composerEmoji: true,
+  composerUnicode: true,
+  composerSlashCommands: true,
+  composerDocReferences: true,
+  textReplacementsEnabled: true,
+  impersonationVoiceMode: true,
+});
+
+export type ComposerSettings = z.infer<typeof ComposerSettingsSchema>;
+
+/** Key `pascal`: Pascal the Croupier's dice detection and custom tools. */
+export const PascalSettingsSchema = InstanceSettingsSchema.pick({
+  autoDetectRng: true,
+  customTools: true,
+  customToolTriggers: true,
+  customToolIntervention: true,
+});
+
+export type PascalSettings = z.infer<typeof PascalSettingsSchema>;
 
 // ============================================================================
 // GENERAL SETTINGS (COMPOUND)
@@ -1066,7 +1171,7 @@ export type ChatSettings = z.infer<typeof ChatSettingsSchema>;
 export const GeneralSettingsSchema = z.object({
   version: z.number().default(1),
   user: UserSchema,
-  chatSettings: ChatSettingsSchema,
+  chatSettings: InstanceSettingsSchema,
   createdAt: TimestampSchema,
   updatedAt: TimestampSchema,
 });

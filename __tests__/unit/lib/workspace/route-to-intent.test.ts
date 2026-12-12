@@ -64,6 +64,13 @@ describe('parseHrefToIntent', () => {
     })
   })
 
+  it('carries a Tasks Queue kind filter the way it carries a provider', () => {
+    expect(parseHrefToIntent('/settings?section=tasks-queue&kind=image')).toMatchObject({
+      kind: 'settings',
+      payload: { section: 'tasks-queue', kind: 'image' },
+    })
+  })
+
   it('tolerates trailing slashes and hash fragments', () => {
     expect(parseHrefToIntent('/aurora/')).toEqual({ kind: 'aurora' })
     expect(parseHrefToIntent('/aurora#x')).toEqual({ kind: 'aurora' })

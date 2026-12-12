@@ -19,9 +19,10 @@
  */
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
-import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
+import { readInstanceSettingTextSync, writeInstanceSettingTextSync } from '@/lib/instance-settings/raw-sync';
 import { enqueueCharacterHeadShouldersBackfill } from '@/lib/background-jobs/queue-service';
 import { hasPhysicalDescription, isHumanoid } from '@/lib/characters/physical-description';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('Startup:HeadShouldersBackfill');
 
@@ -82,7 +83,6 @@ export async function enqueueHeadShouldersBackfill(): Promise<HeadShouldersBackf
       // maxAttempts: 3 — a cold job child whose plugins/provider aren't ready
       // yet should retry, not burn its one shot. Generation is idempotent.
       const { isNew } = await enqueueCharacterHeadShouldersBackfill(
-        character.userId,
         { characterId: character.id },
         { maxAttempts: 3 },
       );
@@ -91,7 +91,7 @@ export async function enqueueHeadShouldersBackfill(): Promise<HeadShouldersBackf
     } catch (err) {
       logger.warn('Failed to enqueue head-and-shoulders backfill', {
         characterId: character.id,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
     }
 
@@ -110,32 +110,22 @@ export async function enqueueHeadShouldersBackfill(): Promise<HeadShouldersBackf
 }
 
 function hasRun(): boolean {
-  const db = getRawDatabase();
-  if (!db) return false;
   try {
-    const row = db
-      .prepare(`SELECT "value" FROM "instance_settings" WHERE "key" = ?`)
-      .get(FLAG_KEY) as { value: string } | undefined;
-    return row?.value === 'true';
+    return readInstanceSettingTextSync(FLAG_KEY) === 'true';
   } catch (err) {
     logger.warn('Failed to read head-and-shoulders backfill flag; treating as not-yet-run', {
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
     return false;
   }
 }
 
 function markRun(): void {
-  const db = getRawDatabase();
-  if (!db) return;
   try {
-    db.prepare(
-      `INSERT INTO "instance_settings" ("key", "value") VALUES (?, ?)
-       ON CONFLICT("key") DO UPDATE SET "value" = excluded."value"`,
-    ).run(FLAG_KEY, 'true');
+    writeInstanceSettingTextSync(FLAG_KEY, 'true');
   } catch (err) {
     logger.warn('Failed to record head-and-shoulders backfill flag', {
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
   }
 }

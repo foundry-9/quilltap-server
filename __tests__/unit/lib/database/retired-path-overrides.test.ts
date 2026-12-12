@@ -10,13 +10,15 @@
  * at the default location without a word.
  *
  * Pinned here: the refusal and its message, the accepted-with-a-warning case
- * (a variable naming exactly the default file), that start-up checks before
- * anything opens a database, and that nothing else reads the variables.
+ * (a variable naming exactly the default file), and that nothing else reads
+ * the variables. That start-up checks before anything opens a database is
+ * pinned against the phase table, in `__tests__/unit/lib/startup/phase-table.test.ts`.
  */
 
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { readSourceFiles } from '../../../helpers/source-tree';
 
 import type * as ConfigModule from '@/lib/database/config';
 
@@ -159,57 +161,23 @@ describe('assertNoRetiredDatabasePathOverrides', () => {
 });
 
 describe('the retirement holds everywhere', () => {
-  const ROOT = path.resolve(__dirname, '../../../..');
-  const DOOR = path.join('lib', 'database', 'config.ts');
-
-  function walk(dir: string, out: string[] = []): string[] {
-    if (!fs.existsSync(dir)) return out;
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        if (entry.name === 'node_modules' || entry.name.startsWith('.') || entry.name === '__tests__') continue;
-        walk(full, out);
-      } else if (/\.(ts|tsx|js|mjs|cjs)$/.test(entry.name) && !/\.test\./.test(entry.name)) {
-        out.push(full);
-      }
-    }
-    return out;
-  }
+  const DOOR = 'lib/database/config.ts';
 
   it('no code but lib/database/config.ts reads the retired variables', () => {
-    const files = [
-      ...['lib', 'app', 'migrations', 'scripts', 'packages/quilltap/lib', 'packages/quilltap/bin'].flatMap((dir) =>
-        walk(path.join(ROOT, dir)),
-      ),
-      path.join(ROOT, 'instrumentation.ts'),
-      path.join(ROOT, 'server.ts'),
-    ];
+    const files = readSourceFiles({
+      roots: [
+        'lib', 'app', 'migrations', 'scripts', 'packages/quilltap/lib', 'packages/quilltap/bin',
+        'instrumentation.ts', 'server.ts',
+      ],
+      extensions: ['.ts', '.tsx', '.js', '.mjs', '.cjs'],
+    });
     const offenders: string[] = [];
-    for (const file of files) {
-      const rel = path.relative(ROOT, file);
+    for (const { rel, text } of files) {
       if (rel === DOOR) continue;
-      fs.readFileSync(file, 'utf8')
-        .split('\n')
-        .forEach((line, i) => {
-          if (/\bSQLITE_(PATH|LLM_LOGS_PATH|MOUNT_INDEX_PATH)\b/.test(line)) offenders.push(`${rel}:${i + 1}`);
-        });
+      text.split('\n').forEach((line, i) => {
+        if (/\bSQLITE_(PATH|LLM_LOGS_PATH|MOUNT_INDEX_PATH)\b/.test(line)) offenders.push(`${rel}:${i + 1}`);
+      });
     }
     expect(offenders).toEqual([]);
-  });
-
-  it('start-up checks before it claims the lock, converts, guards, optimizes or migrates', () => {
-    const source = fs.readFileSync(path.join(ROOT, 'instrumentation.ts'), 'utf8');
-    const at = (needle: string) => {
-      const index = source.indexOf(needle);
-      expect(index).toBeGreaterThan(-1);
-      return index;
-    };
-
-    const check = at('assertNoRetiredDatabasePathOverrides();');
-    expect(check).toBeLessThan(at('claimInstanceLockForStartup()'));
-    expect(check).toBeLessThan(at('convertDatabaseToEncrypted(mainDbPath'));
-    expect(check).toBeLessThan(at('checkVersionGuard()'));
-    expect(check).toBeLessThan(at('runDailyDbOptimize()'));
-    expect(check).toBeLessThan(at('migrationRunner.runMigrations()'));
   });
 });

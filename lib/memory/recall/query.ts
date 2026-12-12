@@ -28,9 +28,11 @@ import type { ChatMessage, CheapLLMTaskResult } from '../cheap-llm-tasks/types'
 import type { ExtractionClock } from '../extraction/prompts/shared'
 import { logger } from '@/lib/logger'
 import { renderLabelledTranscript, type SpeakerNames } from '@/lib/chat/speaker-names'
-import { stripCodeFences } from '@/lib/llm/llm-json'
+import { parseLLMJson } from '@/lib/llm/llm-json'
+import { llmJsonDebug } from '@/lib/llm/llm-json-log'
 import { generateEmbeddingForUser, type EmbeddingResult } from '@/lib/embedding/embedding-service'
 import { traceStage, type RecallTrace } from './types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
@@ -266,8 +268,7 @@ export async function extractMemorySearchKeywords(
     userId,
     (content: string): MemorySearchExtraction => {
       try {
-        const cleanContent = stripCodeFences(content)
-        const parsed = JSON.parse(cleanContent)
+        const parsed = parseLLMJson<any>(content, llmJsonDebug('memory-keyword-extraction'))
 
         // Accept either the new object shape { keywords, temporal, context } or a
         // bare keyword array (legacy / model drift). A bare array carries no turn
@@ -375,6 +376,12 @@ export interface RecallQuery {
   embeddingError?: string
 }
 
+/** A memo of embeddings by text: a `Map`, or a `createCache` that bounds it. */
+export interface EmbeddingMemo {
+  get(key: string): EmbeddingResult | undefined
+  set(key: string, value: EmbeddingResult): void
+}
+
 /** Inputs to {@link buildRecallQuery}. */
 export interface BuildRecallQueryInput {
   userId: string
@@ -403,7 +410,7 @@ export interface BuildRecallQueryInput {
    * drift slightly from call to call; the replay harness passes one memo so the
    * runs it compares embed the same vectors. Live recall leaves it off.
    */
-  embeddingMemo?: Map<string, EmbeddingResult>
+  embeddingMemo?: EmbeddingMemo
   /** Leave the query unembedded (the text fallback is all that will run). */
   skipEmbedding?: boolean
   /** Probes to embed beside the query, instead of the ones the signals imply. */
@@ -454,7 +461,7 @@ export async function buildRecallQuery(
       distilled = 'failed'
       logger.debug('[Recall] Query distillation failed; using the recent-window text', {
         characterId: d.characterId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }
@@ -470,7 +477,7 @@ export async function buildRecallQuery(
     const key = `${input.embeddingProfileId ?? 'default'}|${value}`
     const cached = input.embeddingMemo?.get(key)
     if (cached) return cached
-    const result = await generateEmbeddingForUser(value, input.userId, input.embeddingProfileId)
+    const result = await generateEmbeddingForUser(value, input.embeddingProfileId)
     input.embeddingMemo?.set(key, result)
     return result
   }
@@ -482,7 +489,7 @@ export async function buildRecallQuery(
     try {
       embedding = await embed(text)
     } catch (error) {
-      embeddingError = error instanceof Error ? error.message : String(error)
+      embeddingError = getErrorMessage(error)
       logger.warn('[Recall] Query embedding failed; recall falls back to text search', {
         userId: input.userId,
         query: text.substring(0, 100),
@@ -497,7 +504,7 @@ export async function buildRecallQuery(
           probes.push({ text: probe, embedding: null })
           logger.debug('[Recall] Probe embedding failed; skipping probe', {
             probe: probe.substring(0, 80),
-            error: probeError instanceof Error ? probeError.message : String(probeError),
+            error: getErrorMessage(probeError),
           })
         }
       }

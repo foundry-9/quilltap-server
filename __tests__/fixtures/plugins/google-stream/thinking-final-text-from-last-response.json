@@ -1,0 +1,234 @@
+{
+  "provider": "google",
+  "case": "thinking-final-text-from-last-response",
+  "model": "gemini-pro-latest",
+  "stream": {
+    "requests": [
+      {
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-pro-latest:streamGenerateContent?alt=sse",
+        "method": "POST",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "Quilltap/<version>",
+          "x-goog-api-key": "test-google-key"
+        },
+        "body": {
+          "contents": [
+            {
+              "parts": [
+                {
+                  "text": "When does the lamp need trimming?"
+                }
+              ],
+              "role": "user"
+            }
+          ],
+          "systemInstruction": {
+            "parts": [
+              {
+                "text": "You are a patient lighthouse keeper."
+              }
+            ],
+            "role": "user"
+          },
+          "safetySettings": [
+            {
+              "category": "HARM_CATEGORY_HATE_SPEECH",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_HARASSMENT",
+              "threshold": "BLOCK_NONE"
+            }
+          ],
+          "generationConfig": {
+            "temperature": 0.7,
+            "topP": 1,
+            "maxOutputTokens": 8192,
+            "thinkingConfig": {
+              "thinkingLevel": "high",
+              "includeThoughts": true
+            }
+          }
+        },
+        "hasSignal": false
+      }
+    ],
+    "chunks": [
+      {
+        "content": "",
+        "done": false,
+        "reasoningContent": "Weighing it."
+      },
+      {
+        "content": "The answer, whole.",
+        "done": true,
+        "usage": {
+          "promptTokens": 18,
+          "completionTokens": 4,
+          "totalTokens": 30
+        },
+        "attachmentResults": {
+          "sent": [],
+          "failed": []
+        },
+        "rawResponse": {
+          "candidates": [
+            {
+              "content": {
+                "role": "model",
+                "text": "The answer, whole."
+              },
+              "finishReason": "STOP",
+              "index": 0
+            }
+          ],
+          "usageMetadata": {
+            "promptTokenCount": 18,
+            "candidatesTokenCount": 4,
+            "totalTokenCount": 30,
+            "promptTokensDetails": [
+              {
+                "modality": "TEXT",
+                "tokenCount": 18
+              }
+            ],
+            "thoughtsTokenCount": 8
+          },
+          "sdkHttpResponse": {
+            "headers": {
+              "content-type": "text/event-stream",
+              "x-scripted": "stream"
+            }
+          }
+        },
+        "rawProviderUsage": {
+          "promptTokenCount": 18,
+          "candidatesTokenCount": 4,
+          "totalTokenCount": 30,
+          "promptTokensDetails": [
+            {
+              "modality": "TEXT",
+              "tokenCount": 18
+            }
+          ],
+          "thoughtsTokenCount": 8
+        },
+        "reasoningContent": "Weighing it."
+      }
+    ]
+  },
+  "send": {
+    "requests": [
+      {
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-pro-latest:generateContent",
+        "method": "POST",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "Quilltap/<version>",
+          "x-goog-api-key": "test-google-key",
+          "x-server-timeout": "300"
+        },
+        "body": {
+          "contents": [
+            {
+              "parts": [
+                {
+                  "text": "When does the lamp need trimming?"
+                }
+              ],
+              "role": "user"
+            }
+          ],
+          "systemInstruction": {
+            "parts": [
+              {
+                "text": "You are a patient lighthouse keeper."
+              }
+            ],
+            "role": "user"
+          },
+          "safetySettings": [
+            {
+              "category": "HARM_CATEGORY_HATE_SPEECH",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_HARASSMENT",
+              "threshold": "BLOCK_NONE"
+            }
+          ],
+          "generationConfig": {
+            "temperature": 0.7,
+            "topP": 1,
+            "maxOutputTokens": 8192,
+            "thinkingConfig": {
+              "thinkingLevel": "high",
+              "includeThoughts": true
+            }
+          }
+        },
+        "hasSignal": true
+      }
+    ],
+    "response": {
+      "content": "The answer, whole.",
+      "finishReason": "STOP",
+      "usage": {
+        "promptTokens": 18,
+        "completionTokens": 4,
+        "totalTokens": 30
+      },
+      "raw": {
+        "sdkHttpResponse": {
+          "headers": {
+            "content-type": "application/json; charset=UTF-8",
+            "x-scripted": "send"
+          }
+        },
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "text": "The answer, whole."
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 18,
+          "candidatesTokenCount": 4,
+          "totalTokenCount": 30,
+          "promptTokensDetails": [
+            {
+              "modality": "TEXT",
+              "tokenCount": 18
+            }
+          ],
+          "thoughtsTokenCount": 8
+        }
+      },
+      "attachmentResults": {
+        "sent": [],
+        "failed": []
+      }
+    }
+  }
+}

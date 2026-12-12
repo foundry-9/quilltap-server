@@ -273,17 +273,22 @@ describe('lookup_messages', () => {
     expect(result).not.toHaveProperty('matchedAs')
   })
 
-  it('filters by speaker and date after over-fetching', async () => {
+  it('hands the speaker\'s seats and the date window to the query (#596)', async () => {
+    // The repository applies the filters before its cap
+    // (brahma-lookup-messages-filters.test.ts runs them against real SQLite);
+    // the handler takes what it returns as the matches.
     repos.chats.searchMessagesGlobal.mockResolvedValue([
-      { messageId: 'by-charlie', chatId: 'chat-a', role: 'USER', participantId: 'seat-charlie', createdAt: '2026-10-01T11:00:00.000Z', content: 'age' },
-      { messageId: 'by-laura-old', chatId: 'chat-a', role: 'ASSISTANT', participantId: 'seat-laura', createdAt: '2026-09-01T11:00:00.000Z', content: 'age' },
       { messageId: 'by-laura', chatId: 'chat-a', role: 'ASSISTANT', participantId: 'seat-laura', createdAt: '2026-10-01T12:00:00.000Z', content: 'age' },
     ])
     const result = await executeLookupMessagesTool({ query: 'age', speaker: 'Laura', since: '2026-09-15' }, ctx)
 
-    expect(repos.chats.searchMessagesGlobal).toHaveBeenCalledWith(['chat-a'], 'age', 200)
+    expect(repos.chats.searchMessagesGlobal).toHaveBeenCalledWith(['chat-a'], 'age', 200, {
+      window: { from: '2026-09-15T00:00:00.000Z', to: '9999-12-31T23:59:59.999Z' },
+      participantIds: ['seat-laura'],
+    })
     const ids = (result as { hits: Array<{ messageId: string }> }).hits.map(h => h.messageId)
     expect(ids).toEqual(['by-laura'])
+    expect(result).toMatchObject({ totalHits: '1' })
   })
 })
 

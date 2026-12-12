@@ -2,15 +2,19 @@
  * `quilltap docs write --base64` and `docs delete` against the item route
  * (#396, #397).
  *
- * The server is a stubbed `fetch`; the mount-index database is a stub that
- * knows one store. What is pinned:
- *   - DEST_EXISTS from the server exits 2 (as the non-base64 path does);
+ * The server is a stubbed `fetch` that holds the test's instance (its status
+ * endpoint matches the instance's lock, helpers/server-stub.js); the
+ * mount-index database is a stub that knows one store. What is pinned:
+ *   - DEST_EXISTS from the server is DEST_EXISTS, exit 7 (as the non-base64
+ *     path's is);
  *   - `--force` is sent as `force: true`;
  *   - a bitmap the server transcoded (stored path differs, sha is of the
  *     stored bytes) is a success, not a "Checksum mismatch";
  *   - a sha mismatch at the path we asked for is still an error;
  *   - the multipart write (no `--base64`) judges a transcode the same way;
  *   - `delete` on a path the server answers 404 for is a no-op, not a failure.
+ * Overwriting (`--force`) and deleting are destructive (spec 4.17 CLI surface
+ * §5.5), so those lines carry --write; guards.test.js covers them without it.
  *
  * @jest-environment node
  */
@@ -24,39 +28,52 @@ const crypto = require('crypto');
 
 const MOUNT_ID = '11111111-2222-3333-4444-555555555555';
 
+// The instance, a scratch folder set per test; the db-helpers mock reads it lazily.
+let instanceRoot = '/nowhere';
+
 jest.mock('../db-helpers', () => ({
-  resolveDataDirAndPassphrase: () => ({ dataDir: '/nowhere', passphrase: '' }),
+  resolveDataDirAndPassphrase: () => ({
+    root: instanceRoot,
+    dataDir: require('path').join(instanceRoot, 'data'),
+    passphrase: '',
+    source: 'data-dir-flag',
+  }),
   printDefaultInstanceHint: () => {},
   loadDbKey: async () => 'pepper',
   openMountIndexDb: () => ({
     prepare: (sql) => ({
       get: () => (/sqlite_master/.test(sql) ? { ok: 1 } : { id: '11111111-2222-3333-4444-555555555555', name: 'Lore', mountType: 'database' }),
-      all: () => [],
+      all: () => (/FROM doc_mount_points/.test(sql)
+        ? [{ id: '11111111-2222-3333-4444-555555555555', name: 'Lore', mountType: 'database' }]
+        : []),
     }),
     close: () => {},
   }),
-  findMountByFormerName: () => null,
+  findStore: jest.requireActual('../db-helpers').findStore,
+  cliCore: jest.requireActual('../db-helpers').cliCore,
 }));
 
-const { docsCommand } = require('../docs-commands');
+const { invoke } = require('./helpers/invoke');
+const { writeServerLock, fetchWithStatus, jsonResponse } = require('./helpers/server-stub');
 
 let tmpDir;
 let stdout;
 let stderr;
 let exitCodes;
 
+/** The server answers every request with `status` and `body`; returns the requests it got. */
 function fetchStub(status, body) {
   const calls = [];
-  global.fetch = jest.fn(async (url, init) => {
+  global.fetch = fetchWithStatus(writeServerLock(instanceRoot), async (url, init) => {
     calls.push({ url, init });
-    return { ok: status >= 200 && status < 300, status, json: async () => body };
+    return jsonResponse(status, body);
   });
   return calls;
 }
 
 async function run(args) {
   try {
-    await docsCommand(args);
+    await invoke(['docs', ...args, '--port', '3999']);
     return null;
   } catch (e) {
     return e;
@@ -65,6 +82,7 @@ async function run(args) {
 
 beforeEach(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-write-'));
+  instanceRoot = path.join(tmpDir, 'instance');
   stdout = [];
   stderr = [];
   exitCodes = [];
@@ -81,15 +99,14 @@ afterEach(() => {
 });
 
 describe('docs write --base64', () => {
-  it('exits 2 when the server refuses an existing destination', async () => {
+  it('exits 7 (DEST_EXISTS) when the server refuses an existing destination', async () => {
     const src = path.join(tmpDir, 'draft.md');
     fs.writeFileSync(src, 'new');
     fetchStub(409, { error: 'Destination already exists: today.md. Use force to overwrite.', code: 'DEST_EXISTS' });
     const err = await run(['write', '--base64', MOUNT_ID, 'today.md', src]);
-    // process.exit is the real thing's last word; the stub throws, so only the
-    // first code is the command's own.
-    expect(exitCodes[0]).toBe(2);
-    expect(stderr.join('\n')).toContain('Destination already exists');
+    expect(err).toMatchObject({ code: 'DEST_EXISTS', exitCode: 7 });
+    expect(err.message).toContain('Destination already exists');
+    expect(exitCodes).toEqual([]);
   });
 
   it('sends force: true with --force', async () => {
@@ -97,8 +114,40 @@ describe('docs write --base64', () => {
     fs.writeFileSync(src, 'new');
     const sha = crypto.createHash('sha256').update('new').digest('hex');
     const calls = fetchStub(200, { relativePath: 'today.md', sha256: sha, sizeBytes: 3 });
-    await run(['write', '--base64', '--force', MOUNT_ID, 'today.md', src]);
+    await run(['write', '--base64', '--force', '--write', MOUNT_ID, 'today.md', src]);
     expect(JSON.parse(calls[0].init.body)).toMatchObject({ encoding: 'base64', force: true });
+  });
+
+  it('--content sends the given text as the file (no file, no stdin)', async () => {
+    const sha = crypto.createHash('sha256').update('Wind the chronometer.').digest('hex');
+    const calls = fetchStub(200, { relativePath: 'todo.md', sha256: sha, sizeBytes: 21 });
+    const err = await run(['write', '--base64', '--content', 'Wind the chronometer.', MOUNT_ID, 'todo.md']);
+    expect(err).toBeNull();
+    const body = JSON.parse(calls[0].init.body);
+    expect(Buffer.from(body.content, 'base64').toString('utf8')).toBe('Wind the chronometer.');
+  });
+
+  it('a qtap:// address in the store\'s place, then a local file, still writes that file', async () => {
+    const src = path.join(tmpDir, 'draft.md');
+    fs.writeFileSync(src, 'new');
+    const sha = crypto.createHash('sha256').update('new').digest('hex');
+    const calls = fetchStub(200, { relativePath: 'today.md', sha256: sha, sizeBytes: 3 });
+    const err = await run(['write', '--base64', `qtap://${MOUNT_ID}/today.md`, src]);
+    expect(err).toBeNull();
+    const body = JSON.parse(calls[0].init.body);
+    expect(Buffer.from(body.content, 'base64').toString('utf8')).toBe('new');
+  });
+
+  it('a qtap:// address in the path\'s place is BAD_VALUE', async () => {
+    const err = await run(['write', '--content', 'x', MOUNT_ID, `qtap://${MOUNT_ID}/today.md`]);
+    expect(err).toMatchObject({ code: 'BAD_VALUE', exitCode: 2 });
+  });
+
+  it('--content and a file together is FLAG_CONFLICT', async () => {
+    const src = path.join(tmpDir, 'draft.md');
+    fs.writeFileSync(src, 'new');
+    const err = await run(['write', '--content', 'x', MOUNT_ID, 'today.md', src]);
+    expect(err).toMatchObject({ code: 'FLAG_CONFLICT', exitCode: 2 });
   });
 
   it('sends force: false without it', async () => {
@@ -124,8 +173,9 @@ describe('docs write --base64', () => {
     const src = path.join(tmpDir, 'pic.png');
     fs.writeFileSync(src, 'png-bytes');
     fetchStub(200, { relativePath: 'pic.webp', sha256: 'f'.repeat(64), sizeBytes: 5 });
-    await run(['write', '--base64', '--json', MOUNT_ID, 'pic.png', src]);
-    const out = JSON.parse(stdout.join(''));
+    // --json is global: the record is the handler's data (the envelope's `data`).
+    const out = await invoke(['docs', 'write', '--base64', '--json', MOUNT_ID, 'pic.png', src, '--port', '3999']);
+    expect(stdout).toEqual([]);
     expect(out.transcoded).toBe(true);
     expect(out.relativePath).toBe('pic.webp');
   });
@@ -135,8 +185,8 @@ describe('docs write --base64', () => {
     fs.writeFileSync(src, 'new');
     fetchStub(200, { relativePath: 'today.md', sha256: 'e'.repeat(64), sizeBytes: 3 });
     const err = await run(['write', '--base64', MOUNT_ID, 'today.md', src]);
-    expect(exitCodes[0]).toBe(1);
-    expect(stderr.join('\n')).toContain('Checksum mismatch');
+    expect(err).toMatchObject({ code: 'ERROR', exitCode: 1 });
+    expect(err.message).toContain('Checksum mismatch');
   });
 });
 
@@ -158,8 +208,8 @@ describe('docs write (multipart)', () => {
     const src = path.join(tmpDir, 'pic.png');
     fs.writeFileSync(src, 'png-bytes');
     fetchStub(200, { destPath: 'pic.webp', sha256: 'f'.repeat(64), sizeBytes: 5 });
-    await run(['write', '--json', MOUNT_ID, 'pic.png', src]);
-    const out = JSON.parse(stdout.join(''));
+    const out = await invoke(['docs', 'write', '--json', MOUNT_ID, 'pic.png', src, '--port', '3999']);
+    expect(stdout).toEqual([]);
     expect(out.transcoded).toBe(true);
   });
 
@@ -167,23 +217,24 @@ describe('docs write (multipart)', () => {
     const src = path.join(tmpDir, 'draft.md');
     fs.writeFileSync(src, 'new');
     fetchStub(200, { destPath: 'today.md', sha256: 'e'.repeat(64), sizeBytes: 3 });
-    await run(['write', MOUNT_ID, 'today.md', src]);
-    expect(exitCodes[0]).toBe(1);
-    expect(stderr.join('\n')).toContain('Checksum mismatch');
+    const err = await run(['write', MOUNT_ID, 'today.md', src]);
+    expect(err).toMatchObject({ code: 'ERROR', exitCode: 1 });
+    expect(err.message).toContain('Checksum mismatch');
   });
 });
 
 describe('docs delete', () => {
   it('treats the server\'s 404 as the no-op it has always been', async () => {
     fetchStub(404, { error: 'File not found' });
-    const err = await run(['delete', MOUNT_ID, 'gone.md']);
+    const err = await run(['delete', MOUNT_ID, 'gone.md', '--write']);
     expect(err).toBeNull();
     expect(stdout.join('\n')).toContain('did not exist');
   });
 
   it('still fails on other errors', async () => {
     fetchStub(500, { error: 'boom' });
-    const err = await run(['delete', MOUNT_ID, 'a.md']);
-    expect(exitCodes[0]).toBe(1);
+    const err = await run(['delete', MOUNT_ID, 'a.md', '--write']);
+    // A server's 5xx is SERVER_ERROR, exit 1.
+    expect(err).toMatchObject({ code: 'SERVER_ERROR', exitCode: 1 });
   });
 });

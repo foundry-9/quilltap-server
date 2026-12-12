@@ -19,6 +19,7 @@ import {
   SubpromptValidationError,
   SUBPROMPT_TITLE_MAX_LENGTH,
 } from '@/lib/subprompts/subprompts';
+import { toError } from '@/lib/error-utils';
 
 const createSubpromptSchema = z.object({
   title: z.string().min(1).max(SUBPROMPT_TITLE_MAX_LENGTH),
@@ -37,7 +38,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
       logger.debug('[Characters v1] Listed subprompts', { characterId, count: subprompts.length });
       return successResponse({ subprompts });
     } catch (error) {
-      logger.error('[Characters v1] Error listing subprompts', { characterId }, error instanceof Error ? error : undefined);
+      logger.error('[Characters v1] Error listing subprompts', { characterId }, toError(error));
       return serverError('Failed to list subprompts');
     }
   }
@@ -45,7 +46,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
 
 // POST /api/v1/characters/[id]/subprompts
 export const POST = createContextParamsHandler<{ id: string }>(
-  async (request, { user, repos }, { id: characterId }) => {
+  async (request, { repos }, { id: characterId }) => {
     const body = await request.json();
     const validated = createSubpromptSchema.parse(body);
 
@@ -58,7 +59,6 @@ export const POST = createContextParamsHandler<{ id: string }>(
       const subprompt = await createCharacterSubprompt(characterId, validated);
       logger.info('[Characters v1] Subprompt created', {
         characterId,
-        userId: user.id,
         subpromptId: subprompt.id,
       });
       publishRealtime('characters', characterId);
@@ -70,7 +70,7 @@ export const POST = createContextParamsHandler<{ id: string }>(
       if (error instanceof SubpromptValidationError) {
         return badRequest(error.message);
       }
-      logger.error('[Characters v1] Error creating subprompt', { characterId }, error instanceof Error ? error : undefined);
+      logger.error('[Characters v1] Error creating subprompt', { characterId }, toError(error));
       return serverError('Failed to create subprompt');
     }
   }

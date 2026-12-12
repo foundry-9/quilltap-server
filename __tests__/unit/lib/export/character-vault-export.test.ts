@@ -16,7 +16,6 @@
  */
 
 jest.mock('@/lib/repositories/factory', () => ({
-  getUserRepositories: jest.fn(),
   getRepositories: jest.fn(),
 }));
 
@@ -45,7 +44,8 @@ jest.mock('@/lib/instance-settings', () => ({
 
 import { createNdjsonStream } from '@/lib/export/ndjson-writer';
 import { assembleExportFromStream } from '@/lib/import/quilltap-import-stream';
-import { getUserRepositories, getRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/factory';
+import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks';
 
 /** Raw bytes per blob chunk in the writer. Must stay a multiple of 3. */
 const BLOB_CHUNK_BYTES = 3 * 1024 * 1024;
@@ -211,14 +211,13 @@ function installRepos(options: {
     },
   };
 
-  (getUserRepositories as jest.Mock).mockReturnValue(userRepos);
-  (getRepositories as jest.Mock).mockReturnValue(globalRepos);
+  (getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks(globalRepos, userRepos));
 
   return { character, globalRepos, userRepos, blobData };
 }
 
 async function exportCharacter(): Promise<Array<Record<string, any>>> {
-  const stream = createNdjsonStream(USER_ID, {
+  const stream = createNdjsonStream({
     type: 'characters',
     scope: 'selected',
     selectedIds: [CHARACTER_ID],

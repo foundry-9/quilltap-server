@@ -11,6 +11,7 @@ import { DatabaseBackend, DatabaseCollection, DatabaseCapabilities } from './int
 import { getDatabaseConfig, DatabaseBackendType } from './config';
 import { createSQLiteBackend, SQLiteBackend } from './backends/sqlite';
 import { logger } from '@/lib/logger';
+import { getErrorMessage } from '@/lib/error-utils';
 
 // ============================================================================
 // Global State Persistence
@@ -128,13 +129,16 @@ export async function initializeDatabase(): Promise<DatabaseBackend> {
         // is the one column here that is SQL-searched, and only became safe
         // to compress once `create-chat-message-fts-v1` replaced the LIKE
         // scan with an FTS5 index that tokenizes through qt_text(). Raw SQL
-        // that reads inside any of the four must wrap it in qt_text();
-        // see lib/database/backends/sqlite/chat-message-fts.ts.
+        // that reads inside any of the three must wrap it in qt_text();
+        // see lib/database/backends/sqlite/chat-message-fts.ts. The fourth
+        // column `compress-chat-message-text-v1` compressed, `context`, held
+        // only the retired `context-summary` rows, which
+        // `delete-context-summary-rows-v1` removed: it stays in the table,
+        // empty, and is neither registered nor written.
         backend.registerCompressedColumns('chat_messages', [
           'content',
           'opaqueContent',
           'description',
-          'context',
         ]);
       }
 
@@ -149,7 +153,7 @@ export async function initializeDatabase(): Promise<DatabaseBackend> {
       return backend;
     } catch (error) {
       logger.error('Failed to initialize database backend', {
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       throw error;
     } finally {
@@ -294,7 +298,7 @@ export async function closeDatabase(): Promise<void> {
     logger.info('Database connection closed');
   } catch (error) {
     logger.error('Error closing database connection', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     throw error;
   }

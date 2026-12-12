@@ -7,46 +7,76 @@
 
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import type { ErrorResponse } from '@/lib/api/contract/errors';
 
-/**
- * Standard error response shape
- */
-export interface ErrorResponse {
-  error: string;
-  /** Human-readable summary, when `error` is only a category. */
-  message?: string;
+export type { ErrorResponse } from '@/lib/api/contract/errors';
+
+/** What an error answer may carry beside its sentence (§5.8). */
+export interface ErrorResponseOptions {
+  /** A stable machine code (`EMBEDDING_FAILED`, a file-operation code, …), at the top level. */
+  code?: string;
+  /** Machine data only: Zod issues, or a route's own data a client reads. */
   details?: unknown;
+  /**
+   * A route's own top-level keys (`unlockUrl`, `pepperState`, `projectId`,
+   * `availableActions`, …). They never replace the standard keys.
+   */
+  extra?: Record<string, unknown> & { error?: never; message?: never; code?: never; details?: never };
+  /** Response headers (the 405's `Allow`). */
+  headers?: HeadersInit;
+}
+
+/** The one place an error body is assembled: `error`, then `message`, `code`, `details`, then the route's own keys. */
+function errorBody(error: string, message: string | undefined, opts: ErrorResponseOptions): ErrorResponse {
+  const body: ErrorResponse = { error: error.trim() !== '' ? error : 'Request failed' };
+  if (message !== undefined) body.message = message;
+  if (opts.code !== undefined) body.code = opts.code;
+  if (opts.details !== undefined) body.details = opts.details;
+  return opts.extra ? { ...body, ...opts.extra } : body;
+}
+
+function errorJson(body: ErrorResponse, status: number, headers: HeadersInit | undefined): NextResponse<ErrorResponse> {
+  return NextResponse.json(body, headers ? { status, headers } : { status });
 }
 
 /**
- * Create an error response with standard formatting
+ * Create an error response: `{ error: <the sentence>, code?, details?, …extra }`.
+ * The one door for an error body in the API; a grep-test
+ * (`__tests__/unit/lib/api/error-body-chokepoint.test.ts`) refuses a
+ * hand-built one.
  *
- * @param message - Error message
+ * @param message - The sentence a person reads (never a category label: that is `categoryErrorResponse`)
  * @param status - HTTP status code (default: 500)
- * @param details - Optional additional error details
- * @returns NextResponse with error JSON
+ * @param opts - `code`, `details`, the route's own `extra` keys, `headers`
  *
  * @example
  * ```ts
- * // Simple error
  * return errorResponse('Resource not found', 404);
- *
- * // With details
- * return errorResponse('Validation failed', 400, { field: 'email' });
+ * return errorResponse(err.message, 400, { code: 'EMBEDDING_FAILED' });
+ * return errorResponse('Locked', 423, { extra: { unlockUrl: '/unlock' } });
  * ```
  */
 export function errorResponse(
   message: string,
   status: number = 500,
-  details?: unknown
+  opts: ErrorResponseOptions = {}
 ): NextResponse<ErrorResponse> {
-  const body: ErrorResponse = { error: message };
+  return errorJson(errorBody(message, undefined, opts), status, opts.headers);
+}
 
-  if (details !== undefined) {
-    body.details = details;
-  }
-
-  return NextResponse.json(body, { status });
+/**
+ * A category answer: `{ error: <category label>, message: <the sentence>, … }`.
+ * Only `validationError`, the plugin route dispatcher and the retired
+ * pepper-vault route answer this way; a reader shows `message`
+ * (`errorSentence`, `lib/api/contract/errors.ts`).
+ */
+export function categoryErrorResponse(
+  category: string,
+  message: string,
+  status: number,
+  opts: ErrorResponseOptions = {}
+): NextResponse<ErrorResponse> {
+  return errorJson(errorBody(category, message, opts), status, opts.headers);
 }
 
 /**
@@ -110,14 +140,7 @@ export function messageResponse(
 export function validationError(
   zodError: z.ZodError
 ): NextResponse<ErrorResponse> {
-  return NextResponse.json(
-    {
-      error: 'Validation error',
-      message: summarizeZodIssues(zodError),
-      details: zodError.issues,
-    },
-    { status: 400 }
-  );
+  return categoryErrorResponse('Validation error', summarizeZodIssues(zodError), 400, { details: zodError.issues });
 }
 
 /**
@@ -192,7 +215,7 @@ export function badRequest(
   message: string,
   details?: unknown
 ): NextResponse<ErrorResponse> {
-  return errorResponse(message, 400, details);
+  return errorResponse(message, 400, details === undefined ? {} : { details });
 }
 
 /**

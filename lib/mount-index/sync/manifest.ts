@@ -22,6 +22,7 @@
 import { promises as fs } from 'fs';
 import path from 'path';
 import { logger } from '@/lib/logger';
+import { writeFileAtomic } from '@/lib/files/atomic-write';
 import {
   SYNC_MANIFEST_FILENAME,
   SyncManifestSchema,
@@ -100,17 +101,8 @@ export async function readManifest(
  */
 export async function writeManifest(targetPath: string, manifest: SyncManifest): Promise<void> {
   const final = manifestPathFor(targetPath);
-  const temp = `${final}.tmp`;
   const body = `${JSON.stringify(manifest, null, 2)}\n`;
-
-  const handle = await fs.open(temp, 'w');
-  try {
-    await handle.writeFile(body, 'utf-8');
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-  await fs.rename(temp, final);
+  await writeFileAtomic(final, body);
   logger.debug('[Sync] Manifest written', { targetPath, entries: Object.keys(manifest.entries).length });
 }
 

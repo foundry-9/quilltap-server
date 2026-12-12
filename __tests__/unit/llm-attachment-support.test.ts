@@ -1,17 +1,24 @@
 /**
- * Tests for LLM Attachment Support
+ * @jest-environment node
+ *
+ * Tests for LLM Attachment Support.
+ *
+ * What a provider's plugin can send is its own declaration, read through the
+ * provider catalogue; the host's static table (`PROVIDER_ATTACHMENT_CAPABILITIES`)
+ * and its provider-name helpers are gone. These cases ask the catalogue, with
+ * the registry filled from the bundled plugins' builds, and expect what the
+ * table gave.
  */
 
 import {
-  getSupportedMimeTypes,
-  supportsFileAttachments,
-  supportsMimeType,
-  getSupportedFileTypes,
-  getAttachmentSupportDescription,
+  categorizeMimeTypes,
+  describeMimeTypes,
   getFileExtensionForMimeType,
   MIME_TYPE_CATEGORIES,
-  PROVIDER_ATTACHMENT_CAPABILITIES,
 } from '@/lib/llm/attachment-support'
+import { providerAttachmentMimeTypes } from '@/lib/plugins/provider-catalogue'
+import { providerRegistry } from '@/lib/plugins/provider-registry'
+import { loadBundledProviderPlugins } from '../helpers/bundled-provider-plugins'
 import {
   enrichConnectionProfileWithAttachmentSupport,
   profileSupportsMimeType,
@@ -20,6 +27,20 @@ import {
   getBestProfileForFile,
 } from '@/lib/llm/connection-profile-utils'
 import type { ConnectionProfile } from '@/lib/schemas/types'
+
+beforeAll(async () => {
+  await providerRegistry.initialize(loadBundledProviderPlugins().providers)
+})
+
+afterAll(async () => {
+  await providerRegistry.initialize([])
+})
+
+const getSupportedMimeTypes = (provider: string, _baseUrl?: string) => providerAttachmentMimeTypes(provider)
+const supportsFileAttachments = (provider: string, _baseUrl?: string) => getSupportedMimeTypes(provider).length > 0
+const supportsMimeType = (provider: string, mimeType: string) => getSupportedMimeTypes(provider).includes(mimeType)
+const getSupportedFileTypes = (provider: string) => categorizeMimeTypes(getSupportedMimeTypes(provider))
+const getAttachmentSupportDescription = (provider: string, _baseUrl?: string) => describeMimeTypes(getSupportedMimeTypes(provider))
 
 describe('LLM Attachment Support', () => {
   describe('getSupportedMimeTypes', () => {
@@ -215,22 +236,6 @@ describe('LLM Attachment Support', () => {
       ])
     })
   })
-
-  describe('PROVIDER_ATTACHMENT_CAPABILITIES', () => {
-    it('should have capabilities for all providers', () => {
-      expect(PROVIDER_ATTACHMENT_CAPABILITIES.OPENAI).toBeDefined()
-      expect(PROVIDER_ATTACHMENT_CAPABILITIES.ANTHROPIC).toBeDefined()
-      expect(PROVIDER_ATTACHMENT_CAPABILITIES.GOOGLE).toBeDefined()
-      expect(PROVIDER_ATTACHMENT_CAPABILITIES.GROK).toBeDefined()
-      expect(PROVIDER_ATTACHMENT_CAPABILITIES.OLLAMA).toBeDefined()
-      expect(PROVIDER_ATTACHMENT_CAPABILITIES.OPENROUTER).toBeDefined()
-    })
-
-    it('should correctly indicate attachment support', () => {
-      expect(PROVIDER_ATTACHMENT_CAPABILITIES.OPENAI.supportsAttachments).toBe(true)
-      expect(PROVIDER_ATTACHMENT_CAPABILITIES.OLLAMA.supportsAttachments).toBe(false)
-    })
-  })
 })
 
 describe('Connection Profile Utilities', () => {
@@ -242,7 +247,6 @@ describe('Connection Profile Utilities', () => {
     overrides: Partial<ConnectionProfile> = {}
   ): ConnectionProfile => ({
     id: `profile-${provider}`,
-    userId: 'user-123',
     name: `${provider} Profile`,
     provider: provider as any,
     apiKeyId: 'key-123',

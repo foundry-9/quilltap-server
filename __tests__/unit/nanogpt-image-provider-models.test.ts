@@ -1,34 +1,26 @@
 
 import { NanoGPTImageProvider } from '@/plugins/dist/qtap-plugin-nanogpt/image-provider';
+import { createTestHost } from '@quilltap/plugin-sdk/testing';
 
-// Mock OpenAI (NanoGPT's images route is OpenAI-shaped)
-/** A minimal fetch Response: headers, status and a streamed body. */
-function fakeResponse(status: number, headers: Record<string, string>, bytes?: Uint8Array) {
-  let sent = false;
-  return {
-    ok: status >= 200 && status < 300,
+/**
+ * The image download goes through the host's guarded fetch (`hostFetch`); a
+ * test host answers it with what the server would send.
+ */
+function hostAnswering(status: number, headers: Record<string, string>, bytes: Uint8Array = new Uint8Array()) {
+  const safeFetch = jest.fn(async (url: string) => ({
+    url,
     status,
-    headers: { get: (name: string) => headers[name.toLowerCase()] ?? null },
-    body: {
-      cancel: async () => undefined,
-      getReader: () => ({
-        read: async () => {
-          if (sent || !bytes) return { done: true, value: undefined };
-          sent = true;
-          return { done: false, value: bytes };
-        },
-        cancel: async () => undefined,
-        releaseLock: () => undefined,
-      }),
-    },
-  };
+    statusText: '',
+    ok: status >= 200 && status < 300,
+    headers: new Headers(headers),
+    body: bytes,
+    truncated: false,
+    redirected: false,
+  }));
+  return { safeFetch, host: createTestHost({ safeFetch }) };
 }
 
-// Provider image URLs are resolved before download; answer with a public address.
-jest.mock('node:dns', () => ({
-  promises: { lookup: jest.fn(async () => [{ address: '93.184.216.34', family: 4 }]) },
-}));
-
+// Mock OpenAI (NanoGPT's images route is OpenAI-shaped)
 jest.mock('openai', () => {
   return {
     __esModule: true,
@@ -143,15 +135,17 @@ describe('NanoGPTImageProvider.generateImage', () => {
     }));
 
     const bytes = Uint8Array.from([1, 2, 3, 4]);
-    global.fetch = jest.fn().mockResolvedValue(
-      fakeResponse(200, { 'content-type': 'image/jpeg' }, bytes),
-    ) as unknown as typeof fetch;
+    const { safeFetch, host } = hostAnswering(200, { 'content-type': 'image/jpeg' }, bytes);
 
-    const result = await provider.generateImage({ prompt: 'a hat' }, mockApiKey);
+    try {
+      const result = await provider.generateImage({ prompt: 'a hat' }, mockApiKey);
 
-    expect(global.fetch).toHaveBeenCalledWith('https://cdn.example/img.png', expect.objectContaining({ redirect: 'manual' }));
-    expect(result.images[0].data).toBe(Buffer.from(bytes).toString('base64'));
-    expect(result.images[0].mimeType).toBe('image/jpeg');
+      expect(safeFetch).toHaveBeenCalledWith('https://cdn.example/img.png', expect.objectContaining({ schemes: ['https:'], maxRedirects: 3 }));
+      expect(result.images[0].data).toBe(Buffer.from(bytes).toString('base64'));
+      expect(result.images[0].mimeType).toBe('image/jpeg');
+    } finally {
+      host.withdraw();
+    }
   });
 
   it('throws when the image download fails', async () => {
@@ -163,8 +157,12 @@ describe('NanoGPTImageProvider.generateImage', () => {
       },
       models: { list: jest.fn() },
     }));
-    global.fetch = jest.fn().mockResolvedValue(fakeResponse(404, {})) as unknown as typeof fetch;
+    const { host } = hostAnswering(404, {});
 
-    await expect(provider.generateImage({ prompt: 'a hat' }, mockApiKey)).rejects.toThrow('HTTP 404');
+    try {
+      await expect(provider.generateImage({ prompt: 'a hat' }, mockApiKey)).rejects.toThrow('HTTP 404');
+    } finally {
+      host.withdraw();
+    }
   });
 });

@@ -66,7 +66,7 @@ interface ToolPlugin {
   formatResults: (result: ToolExecutionResult) => string
   isConfigured?: (config: Record<string, unknown>) => boolean
   getDefaultConfig?: () => Record<string, unknown>
-  renderIcon?: () => string
+  icon?: { svg: string }
 }
 
 interface ToolRegistryType {
@@ -539,7 +539,7 @@ describe('Tool Registry', () => {
           description: 'Test tool',
           category: 'test',
         }),
-        renderIcon: () => 'icon',
+        icon: { svg: '<svg/>' },
         isConfigured: () => true,
       })
 

@@ -9,7 +9,7 @@
  * nothing; the cursors live in memory. Decisions are made as a regenerate would
  * make them: past the rows its chat wipe retires (`previewChatWipe`), and
  * against the inserts this run would already have made (the dry-run book), so
- * a later near-duplicate reinforces an earlier candidate. `quilltap memory-diff` therefore
+ * a later near-duplicate reinforces an earlier candidate. `quilltap dev memory-diff` therefore
  * reports what a regenerate would do.
  *
  * @module memory/extraction/dry-run
@@ -26,6 +26,7 @@ import type { AdmittedCandidate, PassResult } from './run'
 import { runTurnExtraction, type TurnExtractionResult } from './turn'
 import { runFoldCatchup } from './catchup'
 import type { FoldCursorPass } from '@/lib/schemas/memory-extraction-cursor.types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** One candidate as the dry run reports it (the NDJSON `candidate` event). */
 export interface ExtractedCandidate {
@@ -109,7 +110,7 @@ export async function runExtractionDryRun(
       // A preview that cannot read the chat's rows decides against them as they stand.
       logger.warn('[Memory] Dry run could not preview the chat wipe; deciding against current rows', {
         chatId: ctx.chat.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
     ctx.dryRunBook = createDryRunBook(retiring)
@@ -127,7 +128,7 @@ export async function runExtractionDryRun(
       candidates += result.admitted.length
       hooks.onTurn?.(i, turns.length, result)
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
+      const message = getErrorMessage(error)
       logger.warn('[Memory] Dry-run turn failed', { chatId: ctx.chat.id, index: i, error: message })
       hooks.onTurnError?.(i, turns.length, turn.turnOpenerMessageId ?? turn.extractionAnchorMessageId ?? null, message)
     }

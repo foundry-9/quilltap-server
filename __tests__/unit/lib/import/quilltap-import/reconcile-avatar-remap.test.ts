@@ -4,6 +4,10 @@ import { getRepositories } from '@/lib/repositories/factory';
 
 jest.mock('@/lib/logger', () => ({
   logger: {
+    debug: jest.fn(),
+    info: jest.fn(),
+    warn: jest.fn(),
+    error: jest.fn(),
     child: jest.fn().mockReturnValue({
       debug: jest.fn(),
       info: jest.fn(),
@@ -18,7 +22,6 @@ jest.mock('@/lib/mount-index/delete-store-cascade', () => ({
 }));
 
 jest.mock('@/lib/repositories/factory', () => ({
-  getUserRepositories: jest.fn(),
   getRepositories: jest.fn(),
 }));
 
@@ -36,7 +39,7 @@ function makeIdMaps(overrides: IdMapOverrides = {}): any {
     projects: new Map(),
     groups: new Map(),
     mountPoints: new Map(),
-    docMountFileLinks: new Map(),
+    storedFiles: new Map(),
     characterVaultMounts: new Map(),
     skippedCharacterVaults: new Set(),
     preserveIdsSkips: new Set(),
@@ -68,6 +71,20 @@ function makeRepos(character: Record<string, unknown>, files: Record<string, unk
     embeddingProfiles: { findById: jest.fn().mockResolvedValue(null) },
     files: {
       findById: jest.fn(async (id: string) => (files as Record<string, unknown>)[id] ?? null),
+    },
+    // The resolver's surface: no link answers to a vault id that the map did
+    // not carry; blob `blob-1` (content `content-1`) is held by `held-link`.
+    docMountFileLinks: {
+      // `held-link` is a link here already; nothing else is.
+      findByIdWithContent: jest.fn(async (id: string) =>
+        id === 'held-link' ? { id: 'held-link', mountPointId: 'mp-1', relativePath: 'images/ada.png', fileName: 'ada.png' } : null),
+      findByFileId: jest.fn(async (contentId: string) =>
+        contentId === 'content-1'
+          ? [{ id: 'held-link', mountPointId: 'mp-1', relativePath: 'images/ada.png', fileName: 'ada.png' }]
+          : []),
+    },
+    docMountBlobs: {
+      findById: jest.fn(async (blobId: string) => (blobId === 'blob-1' ? { id: blobId, fileId: 'content-1' } : null)),
     },
   } as any;
   return { repos, update };
@@ -122,9 +139,8 @@ describe('reconcileRelationships avatar remapping', () => {
     const { repos, update } = makeRepos(character);
 
     await reconcileRelationships(
-      'user-1',
       repos,
-      makeIdMaps({ docMountFileLinks: new Map([['source-link-id', 'imported-link-id']]) }),
+      makeIdMaps({ storedFiles: new Map([['source-link-id', 'imported-link-id']]) }),
       []
     );
 
@@ -137,7 +153,7 @@ describe('reconcileRelationships avatar remapping', () => {
     );
   });
 
-  it('leaves a legacy files.id avatar alone', async () => {
+  it('clears a files.id avatar the bundle does not map, even when a link here holds its bytes (Phase 5)', async () => {
     const character = {
       id: 'char-1',
       name: 'Ada',
@@ -148,14 +164,58 @@ describe('reconcileRelationships avatar remapping', () => {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
-    // The dual-shape avatar: an id that resolves in the files table, not the vault.
-    const { repos, update } = makeRepos(character, { 'legacy-file-id': { id: 'legacy-file-id' } });
+    // A legacy avatar: a files.id whose bytes a document-store link holds.
+    // A stored reference is a link id; the bundle carried no map for this id.
+    const { repos, update } = makeRepos(character, { 'legacy-file-id': { id: 'legacy-file-id', storageKey: 'mount-blob:mp-1:blob-1' } });
     const warnings: string[] = [];
 
-    await reconcileRelationships('user-1', repos, makeIdMaps(), warnings);
+    await reconcileRelationships(repos, makeIdMaps(), warnings);
+
+    expect(update).toHaveBeenCalledWith('char-1', expect.objectContaining({ defaultImageId: null, avatarOverrides: [] }));
+    expect(warnings).toHaveLength(2);
+    expect(repos.files.findById).not.toHaveBeenCalled();
+  });
+
+  it('a pre-4.17 bundle\'s files.id avatar lands as the link its file record was written to (idMaps.storedFiles)', async () => {
+    const character = {
+      id: 'char-1',
+      name: 'Ada',
+      userId: 'user-1',
+      tags: [],
+      defaultImageId: 'bundle-file-id',
+      avatarOverrides: [{ chatId: 'chat-1', imageId: 'bundle-file-id' }],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    const { repos, update } = makeRepos(character);
+    const warnings: string[] = [];
+
+    await reconcileRelationships(repos, makeIdMaps({ storedFiles: new Map([['bundle-file-id', 'held-link']]) }), warnings);
 
     expect(warnings).toEqual([]);
-    // Nothing moved, so nothing is written.
+    expect(update).toHaveBeenCalledWith(
+      'char-1',
+      expect.objectContaining({ defaultImageId: 'held-link', avatarOverrides: [{ chatId: 'chat-1', imageId: 'held-link' }] }),
+    );
+  });
+
+  it('keeps an avatar that is a link here already', async () => {
+    const character = {
+      id: 'char-1',
+      name: 'Ada',
+      userId: 'user-1',
+      tags: [],
+      defaultImageId: 'held-link',
+      avatarOverrides: [{ chatId: 'chat-1', imageId: 'held-link' }],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    const { repos, update } = makeRepos(character);
+    const warnings: string[] = [];
+
+    await reconcileRelationships(repos, makeIdMaps(), warnings);
+
+    expect(warnings).toEqual([]);
     expect(update).not.toHaveBeenCalled();
   });
 
@@ -176,9 +236,8 @@ describe('reconcileRelationships avatar remapping', () => {
     const warnings: string[] = [];
 
     await reconcileRelationships(
-      'user-1',
       repos,
-      makeIdMaps({ docMountFileLinks: new Map([['source-link-id', 'imported-link-id']]) }),
+      makeIdMaps({ storedFiles: new Map([['source-link-id', 'imported-link-id']]) }),
       warnings
     );
 
@@ -201,13 +260,13 @@ describe('reconcileRelationships avatar remapping', () => {
       name: 'Ada',
       userId: 'user-1',
       tags: [],
-      avatarOverrides: [{ chatId: 'chat-1', imageId: 'legacy-file-id' }],
+      avatarOverrides: [{ chatId: 'chat-1', imageId: 'held-link' }],
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
-    const { repos, update } = makeRepos(character, { 'legacy-file-id': { id: 'legacy-file-id' } });
+    const { repos, update } = makeRepos(character);
 
-    await reconcileRelationships('user-1', repos, makeIdMaps(), []);
+    await reconcileRelationships(repos, makeIdMaps(), []);
 
     expect(update).not.toHaveBeenCalled();
   });
@@ -233,7 +292,6 @@ describe('reconcileRelationships scaffold-vault replacement', () => {
     ]);
 
     await reconcileRelationships(
-      'user-1',
       repos,
       makeIdMaps({
         characterVaultMounts: new Map([['char-1', 'source-mount']]),
@@ -269,7 +327,6 @@ describe('reconcileRelationships scaffold-vault replacement', () => {
     });
 
     await reconcileRelationships(
-      'user-1',
       repos,
       makeIdMaps({
         characterVaultMounts: new Map([['char-1', 'source-mount']]),
@@ -291,7 +348,6 @@ describe('reconcileRelationships scaffold-vault replacement', () => {
     ]);
 
     await reconcileRelationships(
-      'user-1',
       repos,
       makeIdMaps({
         characterVaultMounts: new Map([['char-1', 'source-mount']]),
@@ -316,7 +372,6 @@ describe('reconcileRelationships scaffold-vault replacement', () => {
     );
 
     await reconcileRelationships(
-      'user-1',
       repos,
       makeIdMaps({
         characterVaultMounts: new Map([['char-1', 'source-mount']]),
@@ -335,7 +390,7 @@ describe('reconcileRelationships scaffold-vault replacement', () => {
     const { repos, update } = makeRepos(character());
     installGlobalRepos([{ id: 'scaffold-mount', name: 'Ada Character Vault' }]);
 
-    await reconcileRelationships('user-1', repos, makeIdMaps(), []);
+    await reconcileRelationships(repos, makeIdMaps(), []);
 
     expect(deleteStoreCascade).not.toHaveBeenCalled();
     expect(update).not.toHaveBeenCalled();
@@ -346,7 +401,6 @@ describe('reconcileRelationships scaffold-vault replacement', () => {
     installGlobalRepos([{ id: 'scaffold-mount', name: 'Ada Character Vault' }]);
 
     await reconcileRelationships(
-      'user-1',
       repos,
       makeIdMaps({
         characterVaultMounts: new Map([['char-1', 'source-mount']]),

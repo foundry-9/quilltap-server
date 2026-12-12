@@ -46,6 +46,9 @@ import { reindexSingleFile } from '@/lib/doc-edit/reindex-file';
 import { enqueueEmbeddingJobsForMountPoint } from './embedding-scheduler';
 import { resolveUniqueRelativePath } from '@/lib/file-storage/bridge-path-helpers';
 import { guardStoreWrite } from './store-write-guard';
+import { isJobChild } from '@/lib/process/runtime';
+import { processSingleton } from '@/lib/utils/process-singleton';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('MountIndex:StoreFile');
 
@@ -54,9 +57,11 @@ const logger = createServiceLogger('MountIndex:StoreFile');
  * `resolveUniqueRelativePath` only checks; without this, two concurrent writes
  * aiming at the same free path (two pictures of one item in the same second)
  * would both pick it, and the second `linkBlobContent` would re-point the
- * first's link. Parent-process only, like every caller of this module.
+ * first's link. Parent-process only, like every caller of this module; one
+ * set per process, since the routes and the bridges may each hold a bundle
+ * copy of this module.
  */
-const reservedBlobPaths = new Set<string>();
+const reservedBlobPaths = processSingleton('mount-index.storeFile.reservedBlobPaths', () => new Set<string>());
 
 function reservationKey(mountPointId: string, relativePath: string): string {
   return `${mountPointId}:${relativePath}`;
@@ -219,7 +224,7 @@ export async function extractBlobText(args: {
     });
     return false;
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
+    const msg = getErrorMessage(err);
     logger.warn('extractBlobText: text extraction failed', {
       mountPointId,
       relativePath,
@@ -243,7 +248,7 @@ export async function extractBlobText(args: {
       logger.warn('extractBlobText: could not record the failure', {
         mountPointId,
         relativePath,
-        error: recordErr instanceof Error ? recordErr.message : String(recordErr),
+        error: getErrorMessage(recordErr),
       });
     }
     return false;
@@ -255,7 +260,7 @@ export async function extractBlobText(args: {
  * regardless of which surface (REST / bridge / CLI) called in.
  */
 export async function storeMountFile(input: StoreFileInput): Promise<StoreFileResult> {
-  if (process.env.QUILLTAP_JOB_CHILD === '1') {
+  if (isJobChild()) {
     // Raw mount-index DB writes (linkBlobContent etc.) bypass the child's
     // buffered repo proxy, so they must run in the parent. Bridges bounce to
     // the host before reaching here; if we ever see a child context it's a
@@ -373,7 +378,7 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
       logger.warn('storeMountFile: follow-up failed after a native-text write', {
         mountPointId: mp.id,
         relativePath: rel,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
     });
 
@@ -477,7 +482,7 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
         logger.warn('storeMountFile: background reindex failed for blob', {
           mountPointId: mp.id,
           relativePath: finalPath,
-          error: err instanceof Error ? err.message : String(err),
+          error: getErrorMessage(err),
         });
       });
   } else {

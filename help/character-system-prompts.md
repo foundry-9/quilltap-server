@@ -15,7 +15,7 @@ A character can have several named system prompts, for example "Companion", "Pro
 1. Open **Aurora** (Quilltap's character screen) and select a character.
 2. Open the **Prompts** section of the character's page.
 
-The section holds three cards: **System Prompts**, **Subprompts** and **Scenarios**. Each prompt is also stored as a markdown file in the character's vault, in a `Prompts/` folder, so you can edit it in the Scriptorium (Quilltap's document store screen) if you prefer.
+The section holds three cards: **System Prompts**, **Subprompts** and **Scenarios**. Each prompt is also stored as a markdown file in the character's vault (the document store Quilltap keeps for that character), in a `Prompts/` folder, so you can edit it in the Scriptorium (Quilltap's document store screen) if you prefer.
 
 ## Add a Prompt
 
@@ -36,7 +36,7 @@ Each prompt in the list has these buttons:
 - **Preview** (eye icon) shows the prompt as formatted text, with an **Edit** button.
 - **Edit** (pencil icon) opens the dialog. Change what you need, then click **Update**.
 - **Set as default** (star icon). Not shown on the prompt that is already the default.
-- **Delete** (trash icon) asks "Delete this prompt?" and then deletes on confirmation.
+- **Delete** (trash icon) asks "Delete this prompt?" in a small box. Click **Delete prompt** to delete it, or **Cancel**.
 
 ## Choose the Default Prompt
 
@@ -51,7 +51,7 @@ Exactly one prompt carries the **Default** badge. New chats use it unless you ch
 
 The default does not limit you. A chat can use any of the character's prompts:
 
-- In the **New Chat** dialog, use the **System Prompt** dropdown beside the character. It appears when the character has more than one prompt.
+- In the **New Chat** dialog, use the **System Prompt** dropdown beside the character, or, when you started from the character and the picker is hidden, the one under **More options**. It appears when the character has more than one prompt.
 - In an existing chat, open the Participants drawer and use the dropdown on the character's card. **Use default prompt** returns to the default. The default is marked **(Default)** in the list.
 
 If a chat does not seem to use the latest text of a prompt you just edited, click the refresh button on that character's card in the Participants drawer (**Rebuild system prompt from latest character data**). Quilltap keeps a compiled copy of each character's prompt for the chat, and this button refreshes it.
@@ -79,11 +79,11 @@ You can use these placeholders. Quilltap replaces them when the chat starts:
 | Placeholder | Replaced with |
 |---|---|
 | `{{char}}` | The character's name |
-| `{{user}}` | Your persona's name, or "User" if you have none |
+| `{{user}}` | The name of the character you play (some apps call this a persona), or "User" if you have none |
 | `{{description}}` | The character's description |
 | `{{personality}}` | The character's personality |
 | `{{scenario}}` | The scenario text for the chat |
-| `{{persona}}` | Your persona's description |
+| `{{persona}}` | The description of the character you play |
 
 An unknown placeholder is replaced with nothing.
 

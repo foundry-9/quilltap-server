@@ -41,6 +41,7 @@ import {
   resolveActorOrigin,
   publishedMountPoint,
 } from './shared';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * Resolve which open document a per-document UI tool (doc_focus / doc_close)
@@ -179,7 +180,7 @@ export async function handleOpenDocument(
       if (error instanceof PathResolutionError) {
         return { success: false, error: error.message };
       }
-      const errorMsg = error instanceof Error ? error.message : String(error);
+      const errorMsg = getErrorMessage(error);
       logger.debug('doc_open_document: could not create a document at the path given', {
         chatId: context.chatId,
         filePath,
@@ -266,7 +267,7 @@ export async function handleOpenDocument(
         mountPoint: storeName,
       });
     } catch (error) {
-      const errorMsg = error instanceof Error ? error.message : String(error);
+      const errorMsg = getErrorMessage(error);
       return { success: false, error: `Failed to create blank document: ${errorMsg}` };
     }
   }
@@ -285,7 +286,7 @@ export async function handleOpenDocument(
       documentMode: mode,
     } as Record<string, unknown>);
   } catch (error) {
-    const errorMsg = error instanceof Error ? error.message : String(error);
+    const errorMsg = getErrorMessage(error);
     logger.error('Failed to persist document association', {
       chatId: context.chatId,
       filePath,

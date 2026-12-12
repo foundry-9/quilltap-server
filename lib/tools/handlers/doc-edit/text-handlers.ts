@@ -71,6 +71,8 @@ import {
   getCharacterBlockedReadPaths,
   publishedMountPoint,
 } from './shared';
+import { truncateText } from '@/lib/utils/truncate-text';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * Get the line number for a character offset in content.
@@ -543,10 +545,10 @@ export async function handleInsertText(
 
     if (input.position.before) {
       insertOffset = matchResult.index;
-      description = `before "${anchor.substring(0, 40)}${anchor.length > 40 ? '...' : ''}"`;
+      description = `before "${truncateText(anchor, 40, { ellipsis: '...' })}"`;
     } else {
       insertOffset = matchResult.index + matchResult.length;
-      description = `after "${anchor.substring(0, 40)}${anchor.length > 40 ? '...' : ''}"`;
+      description = `after "${truncateText(anchor, 40, { ellipsis: '...' })}"`;
     }
   }
 
@@ -621,7 +623,7 @@ export async function handleGrep(
       searchPattern = new RegExp(escaped, input.case_sensitive ? 'g' : 'gi');
     }
   } catch (err) {
-    return { success: false, error: `Invalid regex pattern: ${err instanceof Error ? err.message : String(err)}` };
+    return { success: false, error: `Invalid regex pattern: ${getErrorMessage(err)}` };
   }
 
   // Helper to search a single file

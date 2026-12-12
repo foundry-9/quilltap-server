@@ -24,6 +24,7 @@ The fixes made by the audit steps of this walk are uncommitted or freshly commit
 3. Run the full suite and confirm green. This is also the proof that the audit fixes (dead-code removal above all) broke nothing:
    ```bash
    npm run test:unit
+   npm run test:integration
    ```
 4. Optionally check the coverage delta — coverage should not regress:
    ```bash
@@ -32,4 +33,4 @@ The fixes made by the audit steps of this walk are uncommitted or freshly commit
 
 ## Report
 
-List each new feature/bugfix with **HAS TEST** or **ADDED TEST** (`file:line`). End with the `npm run test:unit` result (pass/fail counts). If any tests fail, show the failing output — do not paper over it.
+List each new feature/bugfix with **HAS TEST** or **ADDED TEST** (`file:line`). End with the `npm run test:unit` and `npm run test:integration` results (pass/fail counts for each). If any tests fail, show the failing output — do not paper over it.

@@ -137,7 +137,7 @@ If **Pronoun-aware** is ticked and the change means an item is no longer offered
 
 A character draws wearable items from four places, nearest first:
 
-1. **The character's own wardrobe**, kept in the character's vault.
+1. **The character's own wardrobe**, kept in the character's vault (the document store Quilltap keeps for that character).
 2. **Their groups' wardrobes.** Every member of a group can wear its items in any chat. See [Groups](groups.md).
 3. **The project's wardrobe**, available only in chats that belong to that project. See [Project Wardrobe](project-wardrobe.md).
 4. **Quilltap General**, the shared collection available to every character in every chat.
@@ -178,7 +178,7 @@ You can file items and outfits into folders, for example **Formal**, **Formal �
 
 Folders only organize. A garment is wearable wherever it is filed, outfits can gather pieces from any folder, and characters' tools see a folder only as a label. A garment a character creates lands at the top level.
 
-Folders are real folders in the wardrobe's document store, so the [Scriptorium](scriptorium.md) shows the same tree. Moving a garment's file into `Wardrobe/Formal/` there files it under **Formal** here, with its pictures, wear count and outfit memberships intact. Moving it out of `Wardrobe/` removes it from the wardrobe. Other files you keep among the garments are left alone.
+Folders are real folders in the wardrobe's document store, so the [Scriptorium](mount-points.md) shows the same tree. Moving a garment's file into `Wardrobe/Formal/` there files it under **Formal** here, with its pictures, wear count and outfit memberships intact. Moving it out of `Wardrobe/` removes it from the wardrobe. Other files you keep among the garments are left alone.
 
 ## Outfits (composite items)
 
@@ -471,5 +471,5 @@ Characters with help tools enabled can navigate directly to this page:
 - [Custom Tools](custom-tools.md) — tools that can dress and undress characters
 - [Tools](tools.md) — overview of the tools available to characters
 - [Using Tools in Chat](tools-usage.md) — how tools work during conversation
-- [The Scriptorium](scriptorium.md) — the document stores that hold wardrobe files
+- [The Scriptorium](mount-points.md) — the document stores that hold wardrobe files
 - [Disguises](disguises.md) — false faces that can bring their own outfit

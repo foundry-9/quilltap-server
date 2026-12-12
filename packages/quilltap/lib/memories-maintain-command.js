@@ -11,19 +11,19 @@
  * as one MEMORY_MAINTENANCE background job per character.
  */
 
-const { postMemoriesAction } = require('./memories-server');
+const { LONG_TIMEOUT_MS } = require('./cli/server-client');
+const { palette } = require('./cli/colour');
+const { out, widest } = require('./cli/output');
+const { CliError, CliUsageError } = require('./cli/errors');
+
+// Escapes for stdout; each is empty when stdout may not carry colour.
+const C = palette(process.stdout);
 
 // The phase names, the cap's bounds and maxClustersPerRun's bounds are the
 // server's (lib/memory/maintenance/types.ts, lib/schemas/settings.types.ts).
 // The CLI keeps no copy of them: the request goes as typed, and the server's
-// 400 — whose details postMemoriesAction prints — says what it refused.
+// 400 — whose message the server client reports — says what it refused.
 
-const RESET = '\x1b[0m';
-const BOLD = '\x1b[1m';
-const DIM = '\x1b[2m';
-const GREEN = '\x1b[32m';
-const YELLOW = '\x1b[33m';
-const CYAN = '\x1b[36m';
 
 function clip(text, n) {
   const flat = String(text || '').replace(/\s+/g, ' ').trim();
@@ -77,49 +77,49 @@ function buildMaintainBody(characterId, flags) {
 function renderConsolidation(report, write) {
   const stats = report.stats || {};
   if (report.skippedReason) {
-    write(`  ${YELLOW}Skipped: ${report.skippedReason}${RESET}\n`);
+    write(`  ${C.yellow}Skipped: ${report.skippedReason}${C.reset}\n`);
     return;
   }
   const clusters = report.clusters || [];
   clusters.forEach((cluster, idx) => {
-    write(`\n  ${BOLD}Cluster ${idx + 1}${RESET} ${DIM}(${bucketLabel(cluster.bucket)}, ${cluster.clusterKind}, ${cluster.status})${RESET}\n`);
-    if (cluster.error) write(`    ${YELLOW}${cluster.error}${RESET}\n`);
+    write(`\n  ${C.bold}Cluster ${idx + 1}${C.reset} ${C.dim}(${bucketLabel(cluster.bucket)}, ${cluster.clusterKind}, ${cluster.status})${C.reset}\n`);
+    if (cluster.error) write(`    ${C.yellow}${cluster.error}${C.reset}\n`);
     const standalone = new Set(cluster.keepStandalone || []);
     (cluster.memberIds || []).forEach((id, i) => {
-      const tag = standalone.has(id) ? ` ${DIM}[kept standalone]${RESET}` : '';
+      const tag = standalone.has(id) ? ` ${C.dim}[kept standalone]${C.reset}` : '';
       const content = (cluster.memberContents || [])[i];
-      write(`    ${DIM}-${RESET} ${DIM}${short(id)}${RESET} ${clip(content, 160)}${tag}\n`);
+      write(`    ${C.dim}-${C.reset} ${C.dim}${short(id)}${C.reset} ${clip(content, 160)}${tag}\n`);
     });
     for (const d of cluster.digests || []) {
-      write(`    ${GREEN}=>${RESET} ${CYAN}${d.action === 'update' ? 'update digest' : 'new digest'}${RESET} ` +
-        `${DIM}(imp ${Number(d.importance).toFixed(2)}, from ${(d.memberIds || []).length})${RESET}\n`);
+      write(`    ${C.green}=>${C.reset} ${C.cyan}${d.action === 'update' ? 'update digest' : 'new digest'}${C.reset} ` +
+        `${C.dim}(imp ${Number(d.importance).toFixed(2)}, from ${(d.memberIds || []).length})${C.reset}\n`);
       write(`       ${clip(d.content, 400)}\n`);
     }
     for (const c of cluster.contradictions || []) {
-      write(`    ${YELLOW}contradiction${RESET}: ${clip(c.note, 200)} ${DIM}(${short(c.olderId)} -> ${short(c.newerId)})${RESET}\n`);
+      write(`    ${C.yellow}contradiction${C.reset}: ${clip(c.note, 200)} ${C.dim}(${short(c.olderId)} -> ${short(c.newerId)})${C.reset}\n`);
     }
   });
   if (clusters.length === 0) write('  (no clusters worth folding)\n');
-  write(`  ${DIM}candidates ${stats.candidates ?? 0}, clusters found ${stats.clustersFound ?? 0}, ` +
+  write(`  ${C.dim}candidates ${stats.candidates ?? 0}, clusters found ${stats.clustersFound ?? 0}, ` +
     `attempted ${stats.clustersAttempted ?? 0}, deferred ${stats.clustersDeferred ?? 0}, ` +
-    `${((stats.durationMs ?? 0) / 1000).toFixed(1)}s${stats.budgetExhausted ? ', time budget exhausted' : ''}${RESET}\n`);
+    `${((stats.durationMs ?? 0) / 1000).toFixed(1)}s${stats.budgetExhausted ? ', time budget exhausted' : ''}${C.reset}\n`);
 }
 
 function renderFold(fold, write) {
   write(`  eligible ${fold.eligible ?? 0}, groups ${(fold.groups || []).length}, folded ${fold.folded ?? 0}` +
     `${fold.deferred ? `, ${fold.deferred} rows deferred` : ''}` +
     `${fold.groupsDeferred ? `, ${fold.groupsDeferred} groups deferred` : ''}` +
-    `${fold.groupsFailed ? `, ${YELLOW}${fold.groupsFailed} groups failed${RESET}` : ''}\n`);
+    `${fold.groupsFailed ? `, ${C.yellow}${fold.groupsFailed} groups failed${C.reset}` : ''}\n`);
   for (const g of fold.groups || []) {
     const absorbed = (g.absorbedIds || []).map(short).join(', ');
-    write(`    ${short(g.survivorId)} ${GREEN}<=${RESET} ${absorbed} ${DIM}(min cosine ${Number(g.minCosine).toFixed(3)})${RESET}\n`);
+    write(`    ${short(g.survivorId)} ${C.green}<=${C.reset} ${absorbed} ${C.dim}(min cosine ${Number(g.minCosine).toFixed(3)})${C.reset}\n`);
   }
 }
 
 function renderDemote(d, write) {
   write(`  cap ${d.cap}, hot ${d.hotTotal} (demotable ${d.demotable}, exempt ${d.protected}), ` +
     `excess ${d.excess}, demoted ${d.demoted}` +
-    `${d.highestScoreDemoted != null ? ` ${DIM}(highest score demoted ${Number(d.highestScoreDemoted).toFixed(3)})${RESET}` : ''}\n`);
+    `${d.highestScoreDemoted != null ? ` ${C.dim}(highest score demoted ${Number(d.highestScoreDemoted).toFixed(3)})${C.reset}` : ''}\n`);
 }
 
 function renderRetire(r, write) {
@@ -133,28 +133,28 @@ function renderMirror(m, write) {
 }
 
 /** Pretty-print one character's MaintenanceReport: phase lines, then per-phase detail. */
-function renderMaintenanceReport(report, write = (s) => process.stdout.write(s)) {
+function renderMaintenanceReport(report, write = (s) => out().write(s)) {
   const who = report.characterName || short(report.characterId);
-  write(`${BOLD}Maintenance ${report.dryRun ? 'dry run' : 'report'}${RESET}${who ? ` for ${who}` : ''}\n`);
+  write(`${C.bold}Maintenance ${report.dryRun ? 'dry run' : 'report'}${C.reset}${who ? ` for ${who}` : ''}\n`);
   if (report.skippedReason) {
-    write(`${YELLOW}Skipped: ${report.skippedReason}${RESET}\n`);
+    write(`${C.yellow}Skipped: ${report.skippedReason}${C.reset}\n`);
     return;
   }
   for (const p of report.phases || []) {
-    const status = p.status === 'ran' ? `${GREEN}ran${RESET}    ` : `${DIM}skipped${RESET}`;
-    const why = p.skippedBecause ? ` ${DIM}(${p.skippedBecause})${RESET}` : '';
-    write(`  ${p.phase.padEnd(22)} ${status}${why} ${DIM}${p.durationMs ?? 0}ms${RESET}\n`);
+    const status = p.status === 'ran' ? `${C.green}ran${C.reset}    ` : `${C.dim}skipped${C.reset}`;
+    const why = p.skippedBecause ? ` ${C.dim}(${p.skippedBecause})${C.reset}` : '';
+    write(`  ${p.phase.padEnd(22)} ${status}${why} ${C.dim}${p.durationMs ?? 0}ms${C.reset}\n`);
   }
-  if (report.fold) { write(`\n${BOLD}Fold near-duplicates${RESET}\n`); renderFold(report.fold, write); }
-  if (report.consolidation) { write(`\n${BOLD}Consolidate${RESET}\n`); renderConsolidation(report.consolidation, write); }
-  if (report.demote) { write(`\n${BOLD}Demote${RESET}\n`); renderDemote(report.demote, write); }
-  if (report.retire) { write(`\n${BOLD}Retire${RESET}\n`); renderRetire(report.retire, write); }
-  if (report.mirror) { write(`\n${BOLD}Mirror${RESET}\n`); renderMirror(report.mirror, write); }
-  if (report.durationMs != null) write(`\n${DIM}${(report.durationMs / 1000).toFixed(1)}s${RESET}\n`);
+  if (report.fold) { write(`\n${C.bold}Fold near-duplicates${C.reset}\n`); renderFold(report.fold, write); }
+  if (report.consolidation) { write(`\n${C.bold}Consolidate${C.reset}\n`); renderConsolidation(report.consolidation, write); }
+  if (report.demote) { write(`\n${C.bold}Demote${C.reset}\n`); renderDemote(report.demote, write); }
+  if (report.retire) { write(`\n${C.bold}Retire${C.reset}\n`); renderRetire(report.retire, write); }
+  if (report.mirror) { write(`\n${C.bold}Mirror${C.reset}\n`); renderMirror(report.mirror, write); }
+  if (report.durationMs != null) write(`\n${C.dim}${(report.durationMs / 1000).toFixed(1)}s${C.reset}\n`);
 }
 
 /** One table row per character for a user-wide dry run. */
-function renderReportsTable(reports, write = (s) => process.stdout.write(s)) {
+function renderReportsTable(reports, write = (s) => out().write(s)) {
   const dash = '-';
   const rows = (reports || []).map((r) => {
     if (r.skippedReason) {
@@ -171,9 +171,9 @@ function renderReportsTable(reports, write = (s) => process.stdout.write(s)) {
     ];
   });
   const header = ['character', 'phases ran', 'fold grp/folded', 'demote demotable/cap -n', 'retire', 'mirror subj'];
-  const widths = header.map((h, i) => Math.max(h.length, ...rows.map((row) => String(row[i]).length)));
+  const widths = header.map((h, i) => widest(h.length, rows, (row) => String(row[i]).length));
   const line = (cells) => cells.map((c, i) => String(c).padEnd(widths[i])).join('  ').trimEnd() + '\n';
-  write(`${BOLD}Maintenance dry run across ${rows.length} character${rows.length === 1 ? '' : 's'}${RESET}\n`);
+  write(`${C.bold}Maintenance dry run across ${rows.length} character${rows.length === 1 ? '' : 's'}${C.reset}\n`);
   write(line(header));
   write(line(widths.map((w) => '-'.repeat(w))));
   for (const row of rows) write(line(row));
@@ -183,49 +183,59 @@ function renderReportsTable(reports, write = (s) => process.stdout.write(s)) {
 // ---------- command ----------
 
 /**
+ * `data`: the server's answer as it came (`{ report }` for a one-character
+ * dry run, `{ reports }` for 'all', `{ jobId }` / `{ jobIds }` for a real run).
+ *
  * @param {object} flags parsed memories flags
  * @param {(flags: object) => Promise<string>} resolveCharacterId resolves --character to a UUID
  */
 async function cmdMaintain(flags, resolveCharacterId) {
+  const o = out();
   if (!flags.character) {
-    throw new Error("memories maintain requires --character <name|id|all> ('all' for every character).");
+    throw new CliUsageError('MISSING_ARGUMENT', "memories maintain requires --character <name|id|all> ('all' for every character).");
   }
   let characterId = null;
   if (flags.character !== 'all') {
     characterId = await resolveCharacterId(flags);
     if (!/^[0-9a-fA-F-]{36}$/.test(characterId)) {
-      throw new Error(`could not resolve --character to a UUID (got "${characterId}").`);
+      throw new CliError('ERROR', `could not resolve --character to a UUID (got "${characterId}").`);
     }
   }
   const body = buildMaintainBody(characterId, flags);
 
-  const payload = await postMemoriesAction(flags, 'maintain', body, {
+  const client = await flags.ctx.server();
+  const route = '/api/v1/memories?action=maintain';
+  if (!o.json) {
+    const E = o.palette('stderr');
+    o.note(
+      `${E.bold}${body.dryRun ? 'Rehearsing' : 'Queuing'} maintenance${E.reset}` +
+      `${body.phases ? ` [${body.phases.join(',')}]` : ''} via ${E.dim}${client.url(route)}${E.reset}`
+    );
+  }
+  const payload = await client.request('POST', route, {
+    body,
     why: 'Maintenance runs inside the server (the model, the embeddings and the only database writer live there).',
-    announce: flags.json ? undefined : (url) => process.stderr.write(
-      `${BOLD}${body.dryRun ? 'Rehearsing' : 'Queuing'} maintenance${RESET}` +
-      `${body.phases ? ` [${body.phases.join(',')}]` : ''} via ${DIM}${url}${RESET}\n`
-    ),
+    action: 'maintain',
+    timeoutMs: LONG_TIMEOUT_MS,
   });
 
-  if (flags.json) {
-    process.stdout.write(JSON.stringify(payload, null, 2) + '\n');
-    return;
-  }
+  if (o.json) return payload;
 
   if (body.dryRun) {
     if (payload && payload.report) renderMaintenanceReport(payload.report);
     else renderReportsTable(payload && payload.reports);
-    return;
+    return payload;
   }
 
   const jobIds = (payload && payload.jobIds) || (payload && payload.jobId ? [payload.jobId] : []);
   if (jobIds.length === 0) {
-    console.log('No maintenance jobs were queued (no characters to maintain).');
-    return;
+    o.line('No maintenance jobs were queued (no characters to maintain).');
+    return payload;
   }
-  console.log(`Maintenance queued as ${jobIds.length} job${jobIds.length === 1 ? '' : 's'}:`);
-  for (const id of jobIds) console.log(`  ${id}`);
-  console.log("They run in the background; watch logs/combined.log or 'quilltap memories status'.");
+  o.line(`Maintenance queued as ${jobIds.length} job${jobIds.length === 1 ? '' : 's'}:`);
+  for (const id of jobIds) o.line(`  ${id}`);
+  o.line("They run in the background; watch logs/combined.log or 'quilltap memories status'.");
+  return payload;
 }
 
 module.exports = {

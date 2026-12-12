@@ -1,43 +1,29 @@
 /**
  * Plugins API v1 - Collection Endpoint
  *
- * GET /api/v1/plugins - List all registered plugins
+ * GET /api/v1/plugins - List all registered plugins (each with its contract stamp, registry and load errors)
  * GET /api/v1/plugins?filter=installed - List only installed plugins
+ * GET /api/v1/plugins?action=check-upgrades - Ask npm for newer versions (`upgrades`, and `failed`: plugins it could not check)
  * POST /api/v1/plugins?action=search - Search npm registry for plugins
- * POST /api/v1/plugins?action=install - Install a plugin
+ * POST /api/v1/plugins?action=install - Install or upgrade a plugin (`version` exactly; else the newest installable, never older than the installed one: 409 WOULD_DOWNGRADE, or 200 `unchanged`)
  * POST /api/v1/plugins?action=uninstall - Uninstall a plugin
+ * POST /api/v1/plugins?action=reload - Rescan the plugin folders and reload every plugin
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
 import { pluginRegistry } from '@/lib/plugins/registry';
 import { initializePlugins } from '@/lib/startup/plugin-initialization';
-import { installPluginFromNpm, uninstallPlugin } from '@/lib/plugins/installer';
+import { getPluginCapabilityErrors, getPluginLoadFailures, reloadPlugins } from '@/lib/plugins/loader';
+import { installPlugin, uninstallPlugin } from '@/lib/plugins/installer';
 import { checkForUpdatesWithMetadata } from '@/lib/plugins/version-checker';
-import { z } from 'zod';
+import { installPluginSchema, searchPluginsSchema, uninstallPluginSchema } from '@/lib/api/contract/schemas/plugins';
 import { logger } from '@/lib/logger';
-import { badRequest, serverError, successResponse, created } from '@/lib/api/responses';
+import { badRequest, errorResponse, serverError, successResponse, created } from '@/lib/api/responses';
 import { dispatchAction } from '@/lib/api/middleware/actions';
-import { getRepositories } from '@/lib/repositories/factory';
+import { API } from '@/lib/api/contract';
+import { toError } from '@/lib/error-utils';
 
-
-// ============================================================================
-// Schemas
-// ============================================================================
-
-const searchPluginsSchema = z.object({
-  query: z.string().min(1, 'Search query is required'),
-  type: z.enum(['provider', 'theme', 'tool', 'all']).prefault('all'),
-});
-
-const installPluginSchema = z.object({
-  packageName: z.string().min(1, 'Package name is required'),
-  version: z.string().optional(),
-});
-
-const uninstallPluginSchema = z.object({
-  packageName: z.string().min(1, 'Package name is required'),
-});
 
 // ============================================================================
 // Action Handlers
@@ -138,8 +124,28 @@ async function handleInstall(req: NextRequest, context: any) {
     version: validatedData.version,
   });
 
-  // Call the actual install function
-  const result = await installPluginFromNpm(validatedData.packageName);
+  // The staged install: the requested version (else the newest this Quilltap
+  // can install, refused when older than the installed one), swapped in only
+  // once it has loaded. It reloads the plugins itself (registries, the
+  // built-in prompts, the job child).
+  const result = await installPlugin(validatedData.packageName, { version: validatedData.version });
+
+  if (!result.success && result.code === 'WOULD_DOWNGRADE') {
+    // An install with no version that would go backwards is refused (#576).
+    logger.warn('[Plugins v1] Plugin install refused: it would downgrade', {
+      userId: context.user.id,
+      packageName: validatedData.packageName,
+      installedVersion: result.installedVersion,
+      newestVersion: result.version,
+    });
+    return errorResponse(result.error || 'Install refused: it would downgrade the plugin', 409, {
+      details: {
+        code: result.code,
+        installedVersion: result.installedVersion,
+        newestVersion: result.version,
+      },
+    });
+  }
 
   if (!result.success) {
     logger.warn('[Plugins v1] Plugin install failed', {
@@ -150,14 +156,28 @@ async function handleInstall(req: NextRequest, context: any) {
     return badRequest(result.error || 'Failed to install plugin');
   }
 
+  if (result.unchanged) {
+    logger.info('[Plugins v1] Plugin already at the newest installable version; nothing installed', {
+      userId: context.user.id,
+      packageName: validatedData.packageName,
+      version: result.version,
+    });
+    return successResponse({
+      success: true,
+      unchanged: true,
+      message: result.message,
+      plugin: {
+        name: validatedData.packageName,
+        version: result.version,
+      },
+    });
+  }
+
   logger.info('[Plugins v1] Plugin installed successfully', {
     userId: context.user.id,
     packageName: validatedData.packageName,
+    version: result.version,
   });
-
-  // Reinitialize plugin system to reflect changes (force rescan)
-  await initializePlugins(true);
-  await reseedBuiltInPrompts();
 
   return created({
     success: true,
@@ -168,23 +188,6 @@ async function handleInstall(req: NextRequest, context: any) {
       manifest: result.manifest,
     },
   });
-}
-
-/**
- * Re-reconcile the built-in prompt templates after the plugin system was
- * rescanned: a system-prompt plugin that was just installed or removed changes
- * the shipped set, and reads no longer seed on their own. A failure is logged
- * and does not fail the install or uninstall.
- */
-async function reseedBuiltInPrompts(): Promise<void> {
-  try {
-    logger.debug('[Plugins v1] Re-seeding built-in prompt templates after plugin rescan');
-    await getRepositories().promptTemplates.seedSamplePrompts();
-  } catch (error) {
-    logger.warn('[Plugins v1] Failed to re-seed built-in prompt templates', {
-      error: error instanceof Error ? error.message : String(error),
-    });
-  }
 }
 
 async function handleUninstall(req: NextRequest, context: any) {
@@ -213,9 +216,8 @@ async function handleUninstall(req: NextRequest, context: any) {
     packageName: validatedData.packageName,
   });
 
-  // Reinitialize plugin system to reflect changes (force rescan)
-  await initializePlugins(true);
-  await reseedBuiltInPrompts();
+  // Reload the plugins (registries, the built-in prompts, the job child)
+  await reloadPlugins();
 
   return successResponse({
     success: true,
@@ -224,8 +226,45 @@ async function handleUninstall(req: NextRequest, context: any) {
 }
 
 /**
+ * Rescan the plugin folders and reload every plugin (`reloadPlugins()`): the
+ * registries, the built-in prompts and the job child. `quilltap plugins link`
+ * and `unlink` call it so a development plugin loads without a restart.
+ * Answers the reload's stats and load errors, and every registered plugin's
+ * name, version, source and switch, so the caller can tell whether its plugin
+ * loaded.
+ */
+async function handleReload(context: RequestContext) {
+  logger.info('[Plugins v1] POST reload', { userId: context.user.id });
+  const result = await reloadPlugins();
+  const state = pluginRegistry.exportState();
+  const capabilityErrors = getPluginCapabilityErrors();
+  logger.debug('[Plugins v1] Plugins reloaded on request', {
+    success: result.success,
+    plugins: state.plugins.length,
+    errors: result.errors.length,
+  });
+  return successResponse({
+    success: result.success,
+    stats: result.stats,
+    errors: result.errors,
+    plugins: state.plugins.map((plugin) => ({
+      name: plugin.name,
+      version: plugin.version,
+      source: plugin.source,
+      enabled: plugin.enabled,
+      registryErrors: capabilityErrors.get(plugin.name) ?? [],
+    })),
+  });
+}
+
+/**
  * Check for available plugin upgrades with enhanced metadata
  * GET /api/v1/plugins?action=check-upgrades
+ *
+ * `failed` lists the plugins npm could not be asked about, each with the
+ * reason, so the Upgrades view and `quilltap plugins check` never take one
+ * for a plugin with nothing newer (#587). A check that could not run at all
+ * is a 500.
  */
 async function handleCheckUpgrades(context: any) {
   try {
@@ -233,16 +272,18 @@ async function handleCheckUpgrades(context: any) {
       userId: context.user.id,
     });
 
-    const upgrades = await checkForUpdatesWithMetadata();
+    const { upgrades, failed } = await checkForUpdatesWithMetadata();
 
     logger.info('[Plugins v1] Upgrade check complete', {
       userId: context.user.id,
       upgradesAvailable: upgrades.length,
       breakingUpgrades: upgrades.filter(u => !u.isNonBreaking).length,
+      checkFailed: failed.map((f) => f.packageName),
     });
 
     return successResponse({
       upgrades,
+      failed,
       lastChecked: new Date().toISOString(),
       count: upgrades.length,
     });
@@ -250,7 +291,7 @@ async function handleCheckUpgrades(context: any) {
     logger.error(
       '[Plugins v1] Error checking for upgrades',
       { userId: context.user.id },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError('Failed to check for plugin upgrades');
   }
@@ -263,6 +304,7 @@ async function handleCheckUpgrades(context: any) {
 export const GET = createContextHandler(async (req: NextRequest, context) =>
   dispatchAction(
     req,
+    API['/api/v1/plugins'].GET,
     { 'check-upgrades': () => handleCheckUpgrades(context) },
     () => handleListPlugins(req, context)
   )
@@ -281,7 +323,24 @@ async function handleListPlugins(req: NextRequest, context: RequestContext): Pro
 
     // Get all plugins from registry
     const state = pluginRegistry.exportState();
-    const plugins = [...state.plugins];
+    // A capability registry's error against a loaded plugin (a tool refused
+    // for a reserved name) goes on that plugin's card.
+    const capabilityErrors = getPluginCapabilityErrors();
+    // A switched-on plugin whose module failed to load (or lacked an export
+    // its capabilities need) is registered but provides nothing: why, so a
+    // caller can tell it from one that loaded (`quilltap plugins ls`).
+    const loadFailures = getPluginLoadFailures();
+    const plugins = state.plugins.map((plugin) => ({
+      ...plugin,
+      registryErrors: capabilityErrors.get(plugin.name) ?? [],
+      loadErrors: loadFailures.get(plugin.name) ?? [],
+    }));
+    logger.debug('[Plugins v1] Listing plugins', {
+      plugins: plugins.length,
+      refused: state.errors.length,
+      failedToLoad: plugins.filter((p) => p.loadErrors.length > 0).map((p) => p.name),
+      filter,
+    });
 
     // Apply filter
     let filteredPlugins = plugins;
@@ -299,7 +358,7 @@ async function handleListPlugins(req: NextRequest, context: RequestContext): Pro
     logger.error(
       '[Plugins v1] Error listing plugins',
       { userId: context.user.id },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError('Failed to fetch plugins');
   }
@@ -310,9 +369,10 @@ async function handleListPlugins(req: NextRequest, context: RequestContext): Pro
 // ============================================================================
 
 export const POST = createContextHandler(async (req: NextRequest, context) =>
-  dispatchAction(req, {
+  dispatchAction(req, API['/api/v1/plugins'].POST, {
     search: () => handleSearch(req, context),
     install: () => handleInstall(req, context),
     uninstall: () => handleUninstall(req, context),
+    reload: () => handleReload(context),
   })
 );

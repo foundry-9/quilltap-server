@@ -33,34 +33,34 @@ You can run it whether or not the server is running. It does not open or decrypt
 | `--all` | Read every top-level file, not only the ones that look evicted. |
 | `--stall-ms <ms>` | How long a download may deliver no data before it is given up on. The default is 30000 (30 seconds). |
 | `--json` | Print a machine-readable summary instead of progress lines. |
-| `-h, --help` | Show the help text. |
+| `-h, --help` | Show the help text. `quilltap help file-verify` prints the same. |
 
-If you give neither `--instance` nor `--data-dir`, the tool uses the `QUILLTAP_DATA_DIR` environment variable if it is set. Otherwise it uses your default registered instance, then the standard location for your operating system.
+If you give neither `--instance` nor `--data-dir`, the tool uses the `QUILLTAP_DATA_DIR` environment variable if it is set. Otherwise it uses your default registered instance, then the standard location for your operating system. If your default instance's folder no longer exists, the tool prints a warning and uses the standard location. [Managing Instances with quilltap instances](cli-instances.md) has the full rules.
 
 ### Examples
 
 Fetch whatever has been evicted from one instance:
 
 ```bash
-quilltap file-verify --instance Friday
+quilltap file-verify --instance Sandbox
 ```
 
 Read every top-level file, to make sure everything is local:
 
 ```bash
-quilltap file-verify --instance Friday --all
+quilltap file-verify --instance Sandbox --all
 ```
 
 Allow a very large database two minutes of silence before giving up, for example on a slow connection:
 
 ```bash
-quilltap file-verify --instance Friday --stall-ms 120000
+quilltap file-verify --instance Sandbox --stall-ms 120000
 ```
 
 Get a summary a script can read:
 
 ```bash
-quilltap file-verify --instance Friday --json
+quilltap file-verify --instance Sandbox --json
 ```
 
 ## Which files it looks at
@@ -77,7 +77,7 @@ Running the command again is harmless. When nothing is evicted it prints "Nothin
 
 ## What the output means
 
-Without `--json`, the tool prints one line per file as it downloads it, then a summary such as `Done — 3 secured, 0 failed.` With `--json`, it prints an object with these fields:
+Without `--json`, the tool prints one line per file as it downloads it, then a summary such as `Done — 3 secured, 0 failed.` With `--json`, it prints one JSON object whose `data` has these fields:
 
 - `dataDir`: the folder it examined.
 - `detectionSupported`: `true` on macOS, `false` elsewhere (no file is reported as evicted there).
@@ -86,7 +86,7 @@ Without `--json`, the tool prints one line per file as it downloads it, then a s
 - `downloaded`: how many it read successfully.
 - `failed` and `failedNames`: the count and the names of files that did not finish.
 
-The exit status is 0 when every file was read, or when there was nothing to read. It is 1 if any file failed or the instance could not be resolved.
+The exit status is 0 when every file was read, or when there was nothing to read. It is 1 if any file failed to download; with `--json` the same fields are then in `error.details`. An instance name that is not registered exits with status 3. It is 2 if the command line itself has a mistake, such as an unknown flag; nothing is read then.
 
 ## If something goes wrong
 

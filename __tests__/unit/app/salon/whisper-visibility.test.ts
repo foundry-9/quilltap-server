@@ -3,7 +3,7 @@ import {
   isOperatorAuthoredAnnouncement,
   resolveWhisperTargetLabel,
 } from '@/app/salon/[id]/whisper-visibility'
-import type { Message } from '@/app/salon/[id]/types'
+import type { Message } from '@/components/chat/types'
 
 const USER_PARTICIPANT = 'user-participant-id'
 const CHARACTER_A = 'character-a-id'

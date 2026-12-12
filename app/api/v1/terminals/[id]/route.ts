@@ -17,20 +17,15 @@ import { logger } from '@/lib/logger';
 import { ptyManager } from '@/lib/terminal/pty-manager';
 import { getRepositories } from '@/lib/repositories/factory';
 import type { RequestContext } from '@/lib/api/middleware';
+import { API } from '@/lib/api/contract';
+import { signalSchema, writeSchema } from '@/lib/api/contract/schemas/terminals';
+import { toError } from '@/lib/error-utils';
 
 const terminalLogger = logger.child({ module: 'terminals-api' });
 
 interface RouteParams extends Record<string, string> {
   id: string;
 }
-
-const signalSchema = z.object({
-  signal: z.enum(['SIGINT', 'SIGTERM', 'SIGHUP']),
-});
-
-const writeSchema = z.object({
-  data: z.string(),
-});
 
 /**
  * GET /api/v1/terminals/[id]
@@ -70,7 +65,7 @@ async function handleGetSession(
       ringBuffer: null,
     });
   } catch (error) {
-    terminalLogger.error('[Terminals API] Error getting session', {}, error instanceof Error ? error : undefined);
+    terminalLogger.error('[Terminals API] Error getting session', {}, toError(error));
     return serverError('Failed to get terminal session');
   }
 }
@@ -95,7 +90,7 @@ async function handleKill(
 
     return successResponse({ ok: true });
   } catch (error) {
-    terminalLogger.error('[Terminals API] Error killing session', {}, error instanceof Error ? error : undefined);
+    terminalLogger.error('[Terminals API] Error killing session', {}, toError(error));
     return serverError('Failed to kill session');
   }
 }
@@ -127,7 +122,7 @@ async function handleSignal(
     if (error instanceof z.ZodError) {
       return badRequest('Invalid request', error.issues);
     }
-    terminalLogger.error('[Terminals API] Error sending signal', {}, error instanceof Error ? error : undefined);
+    terminalLogger.error('[Terminals API] Error sending signal', {}, toError(error));
     return serverError('Failed to send signal');
   }
 }
@@ -162,7 +157,7 @@ async function handleWrite(
     if (error instanceof z.ZodError) {
       return badRequest('Invalid request', error.issues);
     }
-    terminalLogger.error('[Terminals API] Error writing to session', {}, error instanceof Error ? error : undefined);
+    terminalLogger.error('[Terminals API] Error writing to session', {}, toError(error));
     return serverError('Failed to write to session');
   }
 }
@@ -199,7 +194,7 @@ async function handleDelete(
 
     return successResponse({ ok: true });
   } catch (error) {
-    terminalLogger.error('[Terminals API] Error deleting session', {}, error instanceof Error ? error : undefined);
+    terminalLogger.error('[Terminals API] Error deleting session', {}, toError(error));
     return serverError('Failed to delete terminal session');
   }
 }
@@ -208,6 +203,7 @@ export const GET = createContextParamsHandler<RouteParams>(handleGetSession);
 
 export const POST = createContextParamsHandler<RouteParams>(
   withActionDispatch(
+    API['/api/v1/terminals/[id]'].POST,
     {
       kill: handleKill,
       signal: handleSignal,
@@ -218,4 +214,4 @@ export const POST = createContextParamsHandler<RouteParams>(
 );
 
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
-export const DELETE = createContextParamsHandler<RouteParams>(withActionDispatch<RouteParams>({}, handleDelete));
+export const DELETE = createContextParamsHandler<RouteParams>(handleDelete);

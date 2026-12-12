@@ -2,17 +2,16 @@
  * System Jobs API v1 - Collection Endpoint
  *
  * GET /api/v1/system/jobs - Get queue statistics and recent jobs
- * POST /api/v1/system/jobs - Create a new background job
+ * POST /api/v1/system/jobs - Start a background job of a listed type by hand
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
-import { getQueueStats, getActiveCountsByType, getActivitySnapshot, enqueueJob, ensureProcessorRunning, getProcessorStatus } from '@/lib/background-jobs';
-import { BackgroundJobTypeEnum } from '@/lib/schemas/types';
-import { JOB_LANES } from '@/lib/background-jobs/job-lanes';
+import { getQueueStats, getActiveCountsByType, getActivitySnapshot, enqueueOperatorJob, ensureProcessorRunning, getProcessorStatus } from '@/lib/background-jobs';
+import { OPERATOR_JOB_PAYLOAD_SCHEMAS, OPERATOR_JOB_TYPES, isOperatorJobType } from '@/lib/schemas/job.types';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
-import { created, serverError } from '@/lib/api/responses';
+import { badRequest, created, serverError } from '@/lib/api/responses';
 import { z } from 'zod';
 
 /**
@@ -25,10 +24,13 @@ import { z } from 'zod';
  *
  * `activeByKind` is always present and is what the toolbar chips poll: it
  * merges active job rows with the non-job work registered in the activity
- * registry, grouped by activity kind. The per-type breakdown costs a full
- * read of every active row, so it is opt-in via `includeByType`.
+ * registry, grouped by activity kind. `failedByKind` beside it counts the
+ * jobs of each kind that failed and wait to be retried (FAILED, attempts
+ * left; not DEAD, not HELD), which a chip shows as its failure state. The
+ * per-type breakdown costs a full read of every active row, so it is opt-in
+ * via `includeByType`.
  */
-export const GET = createContextHandler(async (req: NextRequest, { user, repos }: RequestContext) => {
+export const GET = createContextHandler(async (req: NextRequest, { repos }: RequestContext) => {
   try {
     const { searchParams } = req.nextUrl;
     const includeJobs = searchParams.get('includeJobs') === 'true';
@@ -40,26 +42,34 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
     // "stop" from the tasks queue).
 
     // Get stats
-    const stats = await getQueueStats(user.id);
-    const { active: activeByKind, started: startedByKind } = await getActivitySnapshot(user.id);
+    const stats = await getQueueStats();
+    const { active: activeByKind, started: startedByKind, failed: failedByKind } = await getActivitySnapshot();
     const processorStatus = getProcessorStatus();
+
+    logger.debug('[System Jobs v1] Read the activity snapshot', {
+      includeJobs,
+      includeByType,
+      activeByKind,
+      failedByKind,
+    });
 
     const response: Record<string, unknown> = {
       stats,
       activeByKind,
       startedByKind,
+      failedByKind,
       processor: processorStatus,
     };
 
     // Per-type breakdown reads every active row, so it stays opt-in.
     if (includeByType) {
-      response.activeByType = await getActiveCountsByType(user.id);
+      response.activeByType = await getActiveCountsByType();
     }
 
     // Optionally include recent jobs
     if (includeJobs) {
       // The 50 most recent.
-      response.jobs = await repos.backgroundJobs.findByUserId(user.id, undefined, { limit: 50 });
+      response.jobs = await repos.backgroundJobs.findWindow(undefined, { limit: 50 });
     }
 
     // If chatId specified, get pending jobs for that chat
@@ -77,40 +87,60 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
 });
 
 /**
- * The POST envelope. The job type is checked against the enum and the payload
- * must be an object; what each type's payload must hold is not yet schema'd
- * per type (the handlers read it defensively), so this endpoint stays an
- * operator tool rather than a general API.
+ * The POST envelope. `type` is read as a string so an unlisted type gets the
+ * 400 below, which names the types this route starts; the payload is then
+ * parsed by that type's own schema (`OPERATOR_JOB_PAYLOAD_SCHEMAS`,
+ * `lib/schemas/job.types.ts`), where a failure is the middleware's 400.
  */
 const CreateJobSchema = z
   .object({
-    type: BackgroundJobTypeEnum,
+    type: z.string({ error: 'type is required' }),
     payload: z.record(z.string(), z.unknown(), { error: 'Payload is required and must be an object' }),
-    lane: z.enum(JOB_LANES).optional(),
     maxAttempts: z.number().int().min(1).max(20).optional(),
   })
   .strict();
 
 /**
- * POST /api/v1/system/jobs - Create a new background job
+ * POST /api/v1/system/jobs - Start a background job by hand
+ *
+ * An operator tool. Only the job types in `OPERATOR_JOB_TYPES` start here;
+ * any other type is a 400 that lists them.
  *
  * Body: {
- *   type: BackgroundJobType,
- *   payload: object,
- *   lane?: 'foreground' | 'indexing' | 'conversation' | 'backfill',  (default: by job type)
+ *   type: one of OPERATOR_JOB_TYPES,
+ *   payload: object, parsed by the type's schema,
  *   maxAttempts?: integer 1–20
  * }
+ *
+ * Each type runs in its own lane (`lib/background-jobs/job-lanes.ts`); the
+ * body cannot name one, so a job started here never jumps ahead of a chat
+ * turn's work (#612). The strict body makes a `lane` key a 400.
  */
-export const POST = createContextHandler(async (req: NextRequest, { user }: RequestContext) => {
+export const POST = createContextHandler(async (req: NextRequest) => {
   // A malformed body is the middleware's 400.
-  const { type, payload, lane, maxAttempts } = CreateJobSchema.parse(await req.json());
+  const { type, payload, maxAttempts } = CreateJobSchema.parse(await req.json());
 
-  logger.info('[System Jobs v1] Creating job', { userId: user.id, type });
+  if (!isOperatorJobType(type)) {
+    logger.debug('[System Jobs v1] Refused a job type that is not started by hand', {
+      type,
+      startableTypes: OPERATOR_JOB_TYPES,
+    });
+    return badRequest(
+      `Job type "${type}" cannot be started here. This route starts: ${OPERATOR_JOB_TYPES.join(', ')}.`,
+      { startableTypes: OPERATOR_JOB_TYPES },
+    );
+  }
+
+  // A payload that fails its type's schema throws a ZodError: the middleware's 400.
+  const parsed = OPERATOR_JOB_PAYLOAD_SCHEMAS[type].parse(payload);
+
+  logger.info('[System Jobs v1] Creating job', { type, lane: 'by job type' });
 
   ensureProcessorRunning();
 
-  // `enqueueJob` is typed per job; this endpoint takes any type by design.
-  const jobId = await enqueueJob(user.id, type, payload as never, { lane, maxAttempts });
+  const jobId = await enqueueOperatorJob(type, parsed, { maxAttempts });
+
+  logger.debug('[System Jobs v1] Job created', { type, jobId });
 
   return created({ jobId, message: 'Job created successfully' });
 });

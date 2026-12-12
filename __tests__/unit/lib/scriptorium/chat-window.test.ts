@@ -64,17 +64,17 @@ describe('findChatsInWindow', () => {
 
   it("reads the character's chats, newest first, leaving out the excluded one", async () => {
     const findByCharacterId = jest.fn(async () => chats)
-    mockRepos.mockReturnValue({ chats: { findByCharacterId, findByUserId: jest.fn() } })
+    mockRepos.mockReturnValue({ chats: { findByCharacterId, findAll: jest.fn() } })
     const found = await findChatsInWindow({ characterId: 'c1', userId: 'u1', window: TODAY, excludeChatId: 'current' })
     expect(findByCharacterId).toHaveBeenCalledWith('c1')
     expect(found.map(c => c.id)).toEqual(['late', 'early'])
   })
 
   it("reads the user's chats on the operator surface", async () => {
-    const findByUserId = jest.fn(async () => chats)
-    mockRepos.mockReturnValue({ chats: { findByCharacterId: jest.fn(), findByUserId } })
+    const findAll = jest.fn(async () => chats)
+    mockRepos.mockReturnValue({ chats: { findByCharacterId: jest.fn(), findAll } })
     const found = await findChatsInWindow({ userId: 'u1', window: TODAY })
-    expect(findByUserId).toHaveBeenCalledWith('u1')
+    expect(findAll).toHaveBeenCalledWith()
     expect(found.map(c => c.id)).toEqual(['current', 'late', 'early'])
   })
 

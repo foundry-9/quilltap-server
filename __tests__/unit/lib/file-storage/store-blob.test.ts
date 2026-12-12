@@ -48,8 +48,13 @@ function makeRepos(options: {
   links: Link[];
   fileRows?: Row[];
   blob?: { id: string; fileId: string } | null;
+  /** Retired files.id → link id (`doc_mount_link_aliases`, refactor 4.17 Phase 4). */
+  aliases?: Record<string, string>;
 }) {
   const repos = {
+    docMountLinkAliases: {
+      findLinkIdByLegacyFileId: jest.fn(async (id: string) => options.aliases?.[id] ?? null),
+    },
     docMountBlobs: {
       findById: jest.fn(async () => (options.blob === undefined ? { id: 'blob-1', fileId: 'content-1' } : options.blob)),
     },
@@ -225,6 +230,49 @@ describe('deleteMountBlob', () => {
       await deleteMountBlob(KEY, { id: 'file-1' });
 
       expect(deleted(repos)).toEqual([]);
+    });
+
+    it('of twins the migration matched one to one, takes the link its alias names, not the guess', async () => {
+      // Two older rows, identical bytes and name: the guess cannot tell them
+      // apart (it would leave both), but the reference rewrite gave each its
+      // own link, and that match decides.
+      const twins = {
+        links: [
+          { id: 'l-first', mountPointId: 'mp-project', relativePath: 'chat/pic.webp', fileName: 'pic.webp', createdAt: '2026-01-01T00:00:00.000Z' },
+          { id: 'l-second', mountPointId: 'mp-project', relativePath: 'chat/pic (2).webp', fileName: 'pic (2).webp', createdAt: '2026-01-02T00:00:00.000Z' },
+        ],
+        fileRows: [{ id: 'file-1', originalFilename: 'pic.webp' }, { id: 'file-2', originalFilename: 'pic.webp' }],
+        aliases: { 'file-1': 'l-second', 'file-2': 'l-first' },
+      };
+      const repos = makeRepos(twins);
+      await deleteMountBlob(KEY, { id: 'file-1', originalFilename: 'pic.webp' });
+      expect(deleted(repos)).toEqual(['l-second']);
+
+      const other = makeRepos(twins);
+      await deleteMountBlob(KEY, { id: 'file-2', originalFilename: 'pic.webp' });
+      expect(deleted(other)).toEqual(['l-first']);
+    });
+
+    it('takes nothing when its alias names a link another row\'s alias shares, or one in the album', async () => {
+      const shared = makeRepos({
+        links: [{ id: 'l-only', mountPointId: 'mp-project', relativePath: 'chat/pic.webp' }],
+        fileRows: [{ id: 'file-1' }, { id: 'file-2' }],
+        aliases: { 'file-1': 'l-only', 'file-2': 'l-only' },
+      });
+      await deleteMountBlob(KEY, { id: 'file-1' });
+      expect(deleted(shared)).toEqual([]);
+
+      const album = makeRepos({
+        links: [
+          { id: 'l-photo', mountPointId: 'mp-project', relativePath: 'photos/pic.webp' },
+          { id: 'l-plain', mountPointId: 'mp-project', relativePath: 'chat/pic.webp' },
+        ],
+        fileRows: [{ id: 'file-1' }],
+        aliases: { 'file-1': 'l-photo' },
+      });
+      await deleteMountBlob(KEY, { id: 'file-1' });
+      // The alias decides; the plain copy is not taken instead.
+      expect(deleted(album)).toEqual([]);
     });
 
     it('never takes a link a newer row names', async () => {

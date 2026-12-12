@@ -40,6 +40,8 @@ import { invalidateFrozenArchive } from '../recall/archive'
 import { mirrorCommonplaceForSubjects } from '../commonplace-mirror'
 import { refreshMemoryTimeZone } from '../time/calendar-refresh'
 import { memoryIndex, embeddingTextFor, lexicalEmbeddingTextFor } from '../index-store'
+import { isJobChild } from '@/lib/process/runtime'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const log = logger.child({ module: 'memory:update-memory' })
 
@@ -174,12 +176,11 @@ export async function updateMemory(
       const merged = { ...existing, ...update } as Memory
       embedding = (await generateEmbeddingForUser(
         embeddingTextFor(merged, await refreshMemoryTimeZone()),
-        options.userId,
         undefined,
         { lexicalText: lexicalEmbeddingTextFor(merged) },
       )).embedding
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
+      const message = getErrorMessage(error)
       log.warn('Memory edit refused: the edited text could not be embedded', {
         characterId,
         memoryId,
@@ -245,7 +246,7 @@ export interface MemoryEditRequest {
  * over the `editMemory` host-RPC, which calls {@link editMemoryOnHost}.
  */
 export async function requestMemoryEdit(request: MemoryEditRequest): Promise<UpdateMemoryResult> {
-  if (process.env.QUILLTAP_JOB_CHILD === '1') {
+  if (isJobChild()) {
     log.debug('Routing memory edit to the parent over host-RPC', {
       characterId: request.characterId,
       memoryId: request.memoryId,

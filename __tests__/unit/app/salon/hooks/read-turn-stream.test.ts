@@ -10,7 +10,7 @@
 import { encodeFrame, type StreamFrame, type FrameOf } from '@/lib/chat/stream-frames'
 import { readTurnStream, readGreenRoomFrames, type TurnStreamHandlers } from '@/app/salon/[id]/hooks/read-turn-stream'
 import { SalonSendError, StreamClosedEarlyError, type ConcurrentStream } from '@/app/salon/[id]/hooks/stream-helpers'
-import type { Message } from '@/app/salon/[id]/types'
+import type { Message } from '@/components/chat/types'
 import { showErrorToast, showWarningToast } from '@/lib/toast'
 
 jest.mock('@/lib/toast', () => ({

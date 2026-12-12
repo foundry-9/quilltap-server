@@ -6,7 +6,7 @@
  * Step 5: Show results of the search/replace operation.
  */
 
-import type { SearchReplaceResult } from '../types';
+import type { SearchReplaceResult } from '@/lib/search-replace/types';
 
 interface ResultsStepProps {
   result: SearchReplaceResult | null;

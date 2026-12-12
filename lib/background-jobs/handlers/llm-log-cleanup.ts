@@ -1,24 +1,68 @@
 /**
  * LLM Log Cleanup Job Handler
  *
- * Handles LLM_LOG_CLEANUP background jobs by deleting old LLM logs
- * based on the user's retention settings. The log's entries (`log_entries`,
- * same database) are pruned on the same retention days — whether or not LLM
- * logging itself is switched on, since characters and custom tools write
- * entries either way.
+ * Handles LLM_LOG_CLEANUP background jobs. Two tables in the LLM-logs
+ * database are pruned here, each on its own retention:
+ *
+ *  - the LLM logs (`llm_logs`), on `llmRetentionDays`, and only while LLM
+ *    logging is switched on;
+ *  - the characters' Log (`log_entries`), on `logRetentionDays`, whether or
+ *    not LLM logging is on. Its retention is its own instance setting
+ *    (`characterLog`), and by default it keeps every line.
+ *
+ * Runs in the forked job child: the two deletes are buffered writes the
+ * parent applies, so their returned counts are not read for any decision.
  */
 
 import { BackgroundJob } from '@/lib/schemas/types';
+import { LLMLoggingSettingsSchema } from '@/lib/schemas/settings.types';
 import { getRepositories } from '@/lib/repositories/factory';
+import { getCharacterLogSettings, getInstanceSettings } from '@/lib/instance-settings';
 import { logger } from '@/lib/logger';
+import type { LLMLogCleanupPayload } from '../queue-service';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
+import { getErrorMessage } from '@/lib/error-utils';
+
+export type { LLMLogCleanupPayload };
+
+/** The LLM Logging card's defaults (on, 30 days), for a row that lacks the field. */
+const LLM_LOGGING_DEFAULTS = LLMLoggingSettingsSchema.parse({});
+
+interface CleanupPlan {
+  /** Days to keep LLM logs; 0 = keep them. */
+  llmRetentionDays: number;
+  /** Days to keep Log lines; 0 = keep them. */
+  logRetentionDays: number;
+  /** Where the numbers came from, for the debug log. */
+  source: 'payload' | 'legacy-payload' | 'settings';
+}
 
 /**
- * Payload for LLM log cleanup job
+ * Work out what to prune from the payload, reading settings only when the
+ * payload names no retention at all.
  */
-export interface LLMLogCleanupPayload {
-  userId: string;
-  /** Optional: override the retention days from settings (for manual cleanup) */
-  retentionDays?: number;
+async function planCleanup(
+  payload: LLMLogCleanupPayload,
+  llmLoggingRetentionDays: number,
+): Promise<CleanupPlan> {
+  if (payload.llmRetentionDays !== undefined || payload.logRetentionDays !== undefined) {
+    return {
+      llmRetentionDays: payload.llmRetentionDays ?? 0,
+      logRetentionDays: payload.logRetentionDays ?? 0,
+      source: 'payload',
+    };
+  }
+  if (payload.retentionDays !== undefined) {
+    // A job queued before 4.17 carried one number for both tables. It now
+    // governs the LLM logs only; the Log keeps its lines.
+    return { llmRetentionDays: payload.retentionDays, logRetentionDays: 0, source: 'legacy-payload' };
+  }
+  const characterLog = await getCharacterLogSettings();
+  return {
+    llmRetentionDays: llmLoggingRetentionDays,
+    logRetentionDays: characterLog.retentionDays,
+    source: 'settings',
+  };
 }
 
 /**
@@ -29,54 +73,56 @@ export async function handleLLMLogCleanup(job: BackgroundJob): Promise<void> {
   const repos = getRepositories();
 
   try {
-    let retentionDays = payload.retentionDays;
+    const chatSettings = await getInstanceSettings();
+    const loggingEnabled = chatSettings.llmLoggingSettings?.enabled ?? LLM_LOGGING_DEFAULTS.enabled;
+    const settingsLlmRetentionDays =
+      chatSettings.llmLoggingSettings?.retentionDays ?? LLM_LOGGING_DEFAULTS.retentionDays;
+    const plan = await planCleanup(payload, settingsLlmRetentionDays);
 
-    // If not provided in payload, get from user's chat settings
-    if (retentionDays === undefined) {
-      const chatSettings = await repos.chatSettings.findByUserId(job.userId);
-      if (!chatSettings) {
-        logger.warn('[LLMLogCleanup] Chat settings not found, skipping', {
-          jobId: job.id,
-          userId: job.userId,
-        });
-        return;
-      }
-
-      retentionDays = chatSettings.llmLoggingSettings?.retentionDays ?? 30;
-    }
-
-    // Skip if retention is 0 (keep forever) or if cleanup is disabled
-    if (retentionDays <= 0) {
-      return;
-    }
-
-    const deletedEntryCount = await repos.logEntries.cleanupOldEntries(retentionDays);
-    logger.debug('[LLMLogCleanup] Log entries pruned', {
+    logger.debug('[LLMLogCleanup] Cleanup planned', {
       jobId: job.id,
-      deletedEntryCount,
-      retentionDays,
+      userId: SINGLE_USER_ID,
+      source: plan.source,
+      llmRetentionDays: plan.llmRetentionDays,
+      logRetentionDays: plan.logRetentionDays,
+      loggingEnabled,
     });
 
-    // Get chat settings to check if logging is enabled
-    const chatSettings = await repos.chatSettings.findByUserId(job.userId);
-    if (chatSettings && !chatSettings.llmLoggingSettings?.enabled) {
-      return;
+    if (plan.logRetentionDays > 0) {
+      await repos.logEntries.cleanupOldEntries(plan.logRetentionDays);
+      logger.debug('[LLMLogCleanup] Log entries pruned', {
+        jobId: job.id,
+        logRetentionDays: plan.logRetentionDays,
+      });
+    } else {
+      logger.debug('[LLMLogCleanup] Log entries kept (no Log retention)', { jobId: job.id });
     }
 
-    // Delete old logs
-    const deletedCount = await repos.llmLogs.cleanupOldLogs(job.userId, retentionDays);
+    if (plan.llmRetentionDays > 0 && loggingEnabled) {
+      await repos.llmLogs.cleanupOldLogs(plan.llmRetentionDays);
+      logger.debug('[LLMLogCleanup] LLM logs pruned', {
+        jobId: job.id,
+        userId: SINGLE_USER_ID,
+        llmRetentionDays: plan.llmRetentionDays,
+      });
+    } else {
+      logger.debug('[LLMLogCleanup] LLM logs kept', {
+        jobId: job.id,
+        reason: loggingEnabled ? 'no LLM log retention' : 'LLM logging is off',
+      });
+    }
 
     logger.info('[LLMLogCleanup] Cleanup completed', {
       jobId: job.id,
-      userId: job.userId,
-      deletedCount,
-      retentionDays,
+      userId: SINGLE_USER_ID,
+      llmRetentionDays: plan.llmRetentionDays,
+      logRetentionDays: plan.logRetentionDays,
     });
   } catch (error) {
     logger.error('[LLMLogCleanup] Cleanup failed', {
       jobId: job.id,
-      userId: job.userId,
-      error: error instanceof Error ? error.message : String(error),
+      userId: SINGLE_USER_ID,
+      error: getErrorMessage(error),
     });
     throw error;
   }

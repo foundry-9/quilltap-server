@@ -3,7 +3,7 @@
  * stripped silently, so "Announce Generated Images" never saved. The request
  * schema is strict: a misplaced key is a 400 (a ZodError the route maps).
  */
-import { chatUpdateRequestSchema } from '@/app/api/v1/chats/[id]/schemas'
+import { chatUpdateRequestSchema } from '@/lib/api/contract/schemas/chats'
 
 describe('chatUpdateRequestSchema is strict (#176)', () => {
   it('refuses a chat field at the top level', () => {

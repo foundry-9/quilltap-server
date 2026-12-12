@@ -16,7 +16,7 @@
  *   with `dryRun: true` (`runExtractionDryRun`) — every turn, then both fold
  *   passes over the history a regenerate would rebuild — and streams NDJSON
  *   progress. Nothing is written; admission decides and reports. Used by the
- *   `quilltap memory-diff` developer tool.
+ *   `quilltap dev memory-diff` developer tool.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -33,10 +33,11 @@ import {
 import { listExtractionTurns, loadChatMessageEvents } from '@/lib/services/chat-message/turn-transcript';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 /** The connection profile a chat's extraction runs against (`resolveChatExtractionProfileId`). */
 function resolveExtractionProfileId(chat: ChatMetadata, ctx: RequestContext): Promise<string | null> {
-  return resolveChatExtractionProfileId(chat, ctx.user.id);
+  return resolveChatExtractionProfileId(chat);
 }
 
 /**
@@ -94,7 +95,7 @@ export async function handleReextractMemories(
   const prepared = await prepareExtraction(chatId, chat, ctx);
   if (!prepared.ok) return prepared.response;
 
-  const jobId = await enqueueMemoryRegenerateChat(ctx.user.id, {
+  const jobId = await enqueueMemoryRegenerateChat({
     chatId,
     connectionProfileId: prepared.connectionProfileId,
   });
@@ -130,7 +131,6 @@ export async function handleQueueMemories(
   chat: ChatMetadata,
   ctx: RequestContext,
 ): Promise<NextResponse> {
-  const { user } = ctx;
   const prepared = await prepareExtraction(chatId, chat, ctx);
   if (!prepared.ok) return prepared.response;
   const { connectionProfileId, turns: batchEntries } = prepared;
@@ -142,7 +142,6 @@ export async function handleQueueMemories(
   });
 
   const jobIds = await enqueueMemoryExtractionBatch(
-    user.id,
     chatId,
     connectionProfileId,
     batchEntries,
@@ -295,8 +294,8 @@ export async function handleExtractMemoriesDryRun(
         if (!closed) send({ type: 'done', totalCandidates: candidates });
       } catch (err) {
         if (!closed) {
-          const message = err instanceof Error ? err.message : String(err);
-          logger.error('[Chats v1] Dry-run stream failed', { chatId }, err instanceof Error ? err : undefined);
+          const message = getErrorMessage(err);
+          logger.error('[Chats v1] Dry-run stream failed', { chatId }, toError(err));
           send({ type: 'fatal', error: message });
         }
       } finally {

@@ -20,6 +20,7 @@ import type { RepositoryContainer } from '@/lib/repositories/factory'
 import { WARDROBE_IMAGE_PROMPT_MAX_LENGTH } from '@/lib/wardrobe/image-prompt-limit'
 import { parseWardrobeProposal } from '@/lib/wardrobe/proposal/parse'
 import type { ProposedOutfit, ProposedWardrobeItem } from '@/lib/wardrobe/proposal/types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const moduleLogger = logger.child({ module: 'wardrobe-image-analysis' })
 
@@ -170,8 +171,8 @@ async function runAnalyzeImageForWardrobeItems(
   // A hand-picked profile from the dialog wins, but only one that can
   // genuinely receive the picture — never a silent fallback to another.
   const profile = params.profileId
-    ? await resolveChosenVisionProfile(repos, userId, params.profileId)
-    : await resolveVisionProfile(repos, userId, {
+    ? await resolveChosenVisionProfile(repos, params.profileId)
+    : await resolveVisionProfile(repos, {
         prefer: 'capable',
         configured: 'skip-incapable',
       })
@@ -209,7 +210,7 @@ async function runAnalyzeImageForWardrobeItems(
       model: profile.modelName,
     }, error instanceof Error ? error : new Error(String(error)))
     throw new Error(
-      `Image analysis failed: ${error instanceof Error ? error.message : 'Unknown error'}. ` +
+      `Image analysis failed: ${getErrorMessage(error)}. ` +
       'Please try again or use a different provider.'
     )
   }

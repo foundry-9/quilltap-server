@@ -8,9 +8,13 @@ import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { triggerDownload } from '@/lib/download-utils'
 import type { GenerationModeration } from '@/lib/schemas/file.types'
 import type { AvatarRoll, GalleryImage } from '../types'
+import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface AvatarRollEntry {
   fileId: string
+  /** The roll's own link: what promote, keep and delete send (its `fileId` when null). */
+  linkId: string | null
   rollLinkId: string | null
   albumLinkId: string | null
   fileName: string
@@ -36,7 +40,10 @@ interface AvatarRollsListResponse {
 
 function toAvatarRoll(entry: AvatarRollEntry): AvatarRoll {
   return {
-    id: entry.fileId,
+    // The roll's own actions take this in their path (a row id when the roll
+    // has no link of its own); a request body names `linkId`.
+    id: entry.linkId ?? entry.fileId,
+    linkId: entry.linkId ?? entry.albumLinkId ?? null,
     filename: entry.fileName,
     filepath: entry.url,
     mimeType: entry.mimeType,
@@ -105,13 +112,13 @@ export function useAvatarRolls(characterId: string) {
         )
         const body = await res.json().catch(() => ({}))
         if (!res.ok) {
-          throw new Error(body?.error || `Request failed (${res.status})`)
+          throw new Error(errorSentence(body) ?? `Request failed (${res.status})`)
         }
         await invalidateAll()
         // `successResponse` answers with the payload bare, not wrapped in `data`.
         return body
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error)
+        const message = getErrorMessage(error)
         showErrorToast(message)
         console.error('Avatar roll action failed', { action, characterId, rollId, error: message })
         return null
@@ -157,13 +164,13 @@ export function useAvatarRolls(characterId: string) {
         )
         const body = await res.json().catch(() => ({}))
         if (!res.ok) {
-          throw new Error(body?.error || 'Failed to delete the avatar roll')
+          throw new Error(errorSentence(body) ?? 'Failed to delete the avatar roll')
         }
         await invalidateAll()
         const kept = body?.keptInAlbum
         showSuccessToast(kept ? 'Roll discarded; the album copy stays' : 'Roll discarded')
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error)
+        const message = getErrorMessage(error)
         showErrorToast(message)
         console.error('Avatar roll delete failed', { characterId, rollId: roll.id, error: message })
       } finally {
@@ -183,7 +190,7 @@ export function useAvatarRolls(characterId: string) {
         const blob = await res.blob()
         await triggerDownload(blob, roll.filename)
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error)
+        const message = getErrorMessage(error)
         showErrorToast('Failed to download image')
         console.error('Error downloading avatar roll', { characterId, rollId: roll.id, error: message })
       }

@@ -30,6 +30,7 @@ import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { ResolvedInventoryItem } from '@/lib/schemas/inventory.types';
 import { loadEquippedSet } from '@/lib/inventory/equipped-set';
 import { inventoryDisplayName, inventoryLabel } from '@/lib/inventory/resolve';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** The section's heading. */
 export const INVENTORY_SECTION_HEADER = '## Carried and equipped';
@@ -71,7 +72,7 @@ export async function buildInventorySection(params: BuildInventorySectionParams)
       chatId: chat.id,
       characterId,
       context: 'inventory',
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return null;
   }

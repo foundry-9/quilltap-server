@@ -17,6 +17,7 @@ import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
 import type { WardrobeItemWithOrigin, WardrobeOrigin } from '@/lib/wardrobe/wardrobe-container';
 import type { RepositoryDbTarget } from './base.repository';
 import { getOverlaidWardrobeItems } from '@/lib/wardrobe/vault-sync';
+import { readSharedWardrobe } from '@/lib/mount-index/shared-wardrobe';
 import {
   createInMount,
   deleteInMount,
@@ -24,6 +25,7 @@ import {
   updateInMount,
   type WardrobeMount,
 } from '@/lib/wardrobe/vault-writes';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** Create options: a caller restoring or transferring an item keeps its id and stamps. */
 export interface WardrobeCreateOptions {
@@ -52,7 +54,7 @@ export class WardrobeRepository {
       logger.error('Error finding wardrobe items by character ID', {
         characterId,
         includeArchived,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       throw error;
     }
@@ -75,7 +77,6 @@ export class WardrobeRepository {
     opts: { strict?: boolean } = {},
   ): Promise<WardrobeItemWithOrigin[]> {
     if (mountPointIds.length === 0) return [];
-    const { readSharedWardrobe } = await import('@/lib/mount-index/shared-wardrobe');
     const byId = new Map<string, WardrobeItemWithOrigin>();
     for (const mountPointId of mountPointIds) {
       try {
@@ -88,7 +89,7 @@ export class WardrobeRepository {
         logger.warn('Failed to read shared wardrobe tier; skipping', {
           mountPointId,
           context: 'wardrobe',
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
       }
     }

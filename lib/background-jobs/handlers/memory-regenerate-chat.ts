@@ -71,7 +71,6 @@ export async function handleMemoryRegenerateChat(job: BackgroundJob): Promise<vo
   // two queries a turn.
   for (const turn of turns) {
     await enqueueMemoryExtraction(
-      job.userId,
       {
         chatId: payload.chatId,
         turnOpenerMessageId: turn.turnOpenerMessageId,
@@ -90,7 +89,6 @@ export async function handleMemoryRegenerateChat(job: BackgroundJob): Promise<vo
     mode.otherPass === 'turn' ? ['episode-fold'] : ['other-fold', 'episode-fold'];
   for (const pass of catchups) {
     await enqueueMemoryExtraction(
-      job.userId,
       {
         chatId: payload.chatId,
         turnOpenerMessageId: null,

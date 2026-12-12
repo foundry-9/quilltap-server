@@ -8,9 +8,11 @@
  */
 
 import { logger } from '@/lib/logger';
-import type { TextProvider, ImageProvider, EmbeddingProvider, LocalEmbeddingProvider } from '@quilltap/plugin-types';
+import type { TextProvider, ImageProvider, EmbeddingProvider, LocalEmbeddingProvider } from '@quilltap/plugin-sdk';
 import { providerRegistry } from '@/lib/plugins/provider-registry';
+import { resolveProviderName } from '@/lib/plugins/provider-catalogue';
 import { searchProviderRegistry } from '@/lib/plugins/search-provider-registry';
+import { getErrorMessage } from '@/lib/error-utils';
 
 // ============================================================================
 // LOGGER SETUP
@@ -66,7 +68,7 @@ export async function createLLMProvider(
   } catch (error) {
     pluginLogger.error('Failed to create provider from plugin registry', {
       provider,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     throw error;
   }
@@ -84,15 +86,16 @@ export function createImageProvider(
   provider: string,
   baseUrl?: string
 ): ImageProvider {
-  // Map legacy provider names if needed
-  const providerName = provider.toUpperCase() === 'GOOGLE_IMAGEN' ? 'GOOGLE' : provider;
-
+  // A legacy name (a row saved as `GOOGLE_IMAGEN`) resolves through the
+  // provider catalogue, from the plugin's own `metadata.legacyNames`.
+  const providerName = resolveProviderName(provider);
+  pluginLogger.debug('Creating image provider', { provider, providerName, hasBaseUrl: !!baseUrl });
   try {
     return providerRegistry.createImageProvider(providerName, baseUrl);
   } catch (error) {
     pluginLogger.error('Failed to create image provider', {
       provider: providerName,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     throw error;
   }
@@ -142,7 +145,7 @@ export function createEmbeddingProvider(
   } catch (error) {
     pluginLogger.error('Failed to create embedding provider', {
       provider,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     throw error;
   }

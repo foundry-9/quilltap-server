@@ -56,6 +56,8 @@ jest.mock('@/lib/startup/startup-state', () => ({
     isPepperResolved: jest.fn().mockReturnValue(true),
     getPepperState: jest.fn().mockReturnValue('resolved'),
     isLockedMode: jest.fn().mockReturnValue(false),
+    areStartupMigrationsPending: jest.fn().mockReturnValue(false),
+    getStartupStop: jest.fn().mockReturnValue(null),
     setPepperState: jest.fn(),
     setStructuralProblems: jest.fn(),
     getStructuralProblems: jest.fn().mockReturnValue([]),
@@ -266,8 +268,6 @@ jest.mock('@/lib/files/tag-inheritance', () => ({
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(),
   getRepositoriesSafe: jest.fn(),
-  getUserRepositories: jest.fn(),
-  clearUserRepositoryCache: jest.fn(),
 }))
 
 // Mock the low-level database manager so test files that import code paths

@@ -4,9 +4,11 @@
  * Two shared repository bases, exercised through their bindings with the
  * storage primitives stubbed (no database is opened):
  *
- *  - `DefaultableProfileRepository` (image and embedding profiles): the one
- *    place the bindings differ is a failed finder read — image profiles
- *    rethrow, embedding profiles answer null.
+ *  - `DefaultableProfileRepository` (connection, image and embedding
+ *    profiles): the one place the bindings differ is a failed finder read —
+ *    image profiles rethrow, connection and embedding profiles answer null.
+ *    A name is found under the name rule (trimmed, any case), and the
+ *    taken-name check reads strictly whatever the binding.
  *  - `OwnerDocMountLinksRepository` (project and group store links): each
  *    binding filters on its own owner column, linking twice makes one row, and
  *    unlinking reports whether a row went.
@@ -19,6 +21,7 @@ jest.mock('@/lib/logger', () => {
 })
 
 import { ImageProfilesRepository } from '@/lib/database/repositories/image-profiles.repository'
+import { ConnectionProfilesRepository } from '@/lib/database/repositories/connection-profiles.repository'
 import { EmbeddingProfilesRepository } from '@/lib/database/repositories/embedding-profiles.repository'
 import { ProjectDocMountLinksRepository } from '@/lib/database/repositories/project-doc-mount-links.repository'
 import { GroupDocMountLinksRepository } from '@/lib/database/repositories/group-doc-mount-links.repository'
@@ -36,43 +39,60 @@ function stub<T extends object>(repo: T, names: string[]): Stubbed {
   return mocks
 }
 
-const PRIMITIVES = ['findOneByFilter', 'findOneByFilterOrThrow', 'findByFilter', '_create', '_update', '_delete', 'updateMany', 'deleteMany']
+const PRIMITIVES = ['findOneByFilter', 'findOneByFilterOrThrow', 'findByFilter', 'findByFilterOrThrow', '_create', '_update', '_delete', 'updateMany', 'deleteMany']
 
 describe('DefaultableProfileRepository', () => {
   beforeEach(() => jest.clearAllMocks())
 
-  // The finder each binding reads through: image profiles rethrow a failed
-  // read, so they read strictly; embedding profiles answer null (#413).
-  describe.each([
-    ['image profile', () => new ImageProfilesRepository(), 'findOneByFilterOrThrow'],
-    ['embedding profile', () => new EmbeddingProfilesRepository(), 'findOneByFilter'],
-  ] as const)('%s binding', (noun, make, finder) => {
-    it('finds by name and by default with the user in the filter', async () => {
+  // The finders each binding reads through: image profiles rethrow a failed
+  // read, so they read strictly; connection and embedding profiles answer
+  // null (#413).
+  const finderBindings = [
+    ['image profile', () => new ImageProfilesRepository(), 'findOneByFilterOrThrow', 'findByFilterOrThrow'],
+    ['embedding profile', () => new EmbeddingProfilesRepository(), 'findOneByFilter', 'findByFilter'],
+    ['connection profile', () => new ConnectionProfilesRepository(), 'findOneByFilter', 'findByFilter'],
+  ] as const
+
+  describe.each(finderBindings)('%s binding: the name rule and the default', (_noun, make, finder, listFinder) => {
+    it('finds by name under the name rule, and by default', async () => {
       const repo = make()
       const db = stub(repo, PRIMITIVES)
+      db[listFinder].mockResolvedValue([{ id: 'p0', name: 'Other' }, { id: 'p1', name: '  mine ' }])
       db[finder].mockResolvedValue({ id: 'p1' })
 
-      expect(await repo.findByName('u1', 'Mine')).toEqual({ id: 'p1' })
-      expect(db[finder]).toHaveBeenLastCalledWith({ userId: 'u1', name: 'Mine' })
+      expect(await repo.findByName('Mine')).toEqual({ id: 'p1', name: '  mine ' })
+      expect(db[listFinder]).toHaveBeenLastCalledWith({})
 
-      expect(await repo.findDefault('u1')).toEqual({ id: 'p1' })
-      expect(db[finder]).toHaveBeenLastCalledWith({ userId: 'u1', isDefault: true })
+      expect(await repo.findDefault()).toEqual({ id: 'p1' })
+      expect(db[finder]).toHaveBeenLastCalledWith({ isDefault: true })
     })
 
     it('answers null when nothing matches', async () => {
       const repo = make()
-      stub(repo, PRIMITIVES)[finder].mockResolvedValue(undefined)
-      expect(await repo.findByName('u1', 'Nobody')).toBeNull()
-      expect(await repo.findDefault('u1')).toBeNull()
+      const db = stub(repo, PRIMITIVES)
+      db[listFinder].mockResolvedValue([{ id: 'p0', name: 'Other' }])
+      db[finder].mockResolvedValue(undefined)
+      expect(await repo.findByName('Nobody')).toBeNull()
+      expect(await repo.findDefault()).toBeNull()
     })
 
-    it('clears every default a user has', async () => {
+    it('tells a taken name, ignoring case and spaces, and lets a profile keep its own', async () => {
       const repo = make()
       const db = stub(repo, PRIMITIVES)
-      db.updateMany.mockResolvedValue(2)
-      expect(await repo.unsetAllDefaults('u1')).toBe(2)
-      expect(db.updateMany).toHaveBeenCalledWith({ userId: 'u1', isDefault: true }, { isDefault: false })
+      db.findByFilterOrThrow.mockResolvedValue([{ id: 'p1', name: 'Flux' }])
+      expect(await repo.isNameTaken(' FLUX ')).toBe(true)
+      expect(await repo.isNameTaken('flux', 'p1')).toBe(false)
+      expect(await repo.isNameTaken('Daguerre')).toBe(false)
+      // Strict whatever the binding: a failed read is not "free".
+      db.findByFilterOrThrow.mockRejectedValue(new Error('disk'))
+      await expect(repo.isNameTaken('Flux')).rejects.toThrow('disk')
     })
+  })
+
+  describe.each([
+    ['image profile', () => new ImageProfilesRepository()],
+    ['embedding profile', () => new EmbeddingProfilesRepository()],
+  ] as const)('%s binding', (noun, make) => {
 
     it('passes a patch to _update whole, through the base update', async () => {
       const repo = make()
@@ -91,7 +111,7 @@ describe('DefaultableProfileRepository', () => {
       const repo = make()
       const db = stub(repo, PRIMITIVES)
       db._create.mockResolvedValue({ id: 'p2' })
-      const data = { userId: 'u1', name: 'New', provider: 'OPENAI', isDefault: false, tags: [] }
+      const data = { name: 'New', provider: 'OPENAI', isDefault: false, tags: [] }
       expect(await repo.create(data as never, { id: 'p2' })).toEqual({ id: 'p2' })
       expect(db._create).toHaveBeenCalledWith(data, { id: 'p2' })
     })
@@ -106,16 +126,21 @@ describe('DefaultableProfileRepository', () => {
 
   it('image profile finders rethrow a failed read', async () => {
     const repo = new ImageProfilesRepository()
-    stub(repo, PRIMITIVES).findOneByFilterOrThrow.mockRejectedValue(new Error('disk'))
-    await expect(repo.findByName('u1', 'Mine')).rejects.toThrow()
-    await expect(repo.findDefault('u1')).rejects.toThrow()
+    const db = stub(repo, PRIMITIVES)
+    db.findOneByFilterOrThrow.mockRejectedValue(new Error('disk'))
+    db.findByFilterOrThrow.mockRejectedValue(new Error('disk'))
+    await expect(repo.findByName('Mine')).rejects.toThrow()
+    await expect(repo.findDefault()).rejects.toThrow()
   })
 
   it('embedding profile finders answer null on a failed read', async () => {
     const repo = new EmbeddingProfilesRepository()
-    stub(repo, PRIMITIVES).findOneByFilter.mockRejectedValue(new Error('disk'))
-    expect(await repo.findByName('u1', 'Mine')).toBeNull()
-    expect(await repo.findDefault('u1')).toBeNull()
+    const db = stub(repo, PRIMITIVES)
+    db.findOneByFilter.mockRejectedValue(new Error('disk'))
+    // The list finder's own fallback turns a failed read into [].
+    db.findByFilter.mockResolvedValue([])
+    expect(await repo.findByName('Mine')).toBeNull()
+    expect(await repo.findDefault()).toBeNull()
     expect(await repo.findInstanceDefault()).toBeNull()
   })
 })

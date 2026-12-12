@@ -10,6 +10,7 @@
 import { logger } from '@/lib/logger'
 import { getRepositories } from '@/lib/repositories/factory'
 import { buildDisguiseLedger, EMPTY_DISGUISE_LEDGER, type DisguiseLedger } from './ledger'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export async function loadDisguiseLedger(chatId: string | null | undefined): Promise<DisguiseLedger> {
   if (!chatId) return EMPTY_DISGUISE_LEDGER
@@ -28,7 +29,7 @@ export async function loadDisguiseLedger(chatId: string | null | undefined): Pro
     logger.warn('Could not read the disguise ledger; reading the chat as undisguised', {
       context: 'disguises',
       chatId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return EMPTY_DISGUISE_LEDGER
   }

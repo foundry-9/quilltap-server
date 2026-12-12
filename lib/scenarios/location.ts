@@ -135,15 +135,14 @@ export interface ResolveScenarioLocationOptions {
 type CharacterRow = {
   id: string;
   name: string;
-  userId: string;
   archivedAt?: string | null;
   characterDocumentMountPointId?: string | null;
   defaultScenarioId?: string | null;
 };
 
-/** A raw character row that may carry scenarios: the caller's, live, with a vault. */
-function usableCharacter(character: CharacterRow | null, userId: string): (CharacterRow & { characterDocumentMountPointId: string }) | null {
-  if (!character || character.userId !== userId || character.archivedAt) return null;
+/** A raw character row that may carry scenarios: live, with a vault. */
+function usableCharacter(character: CharacterRow | null): (CharacterRow & { characterDocumentMountPointId: string }) | null {
+  if (!character || character.archivedAt) return null;
   if (!character.characterDocumentMountPointId) return null;
   return character as CharacterRow & { characterDocumentMountPointId: string };
 }
@@ -386,25 +385,22 @@ export async function resolveScenarioLocation(
   scope: StoreScenarioScope,
   id: string | null | undefined,
   repos: RepositoryContainer,
-  userId: string,
   opts?: ResolveScenarioLocationOptions,
 ): Promise<StoreScenarioLocation | null>;
 export async function resolveScenarioLocation(
   scope: ScenarioScope,
   id: string | null | undefined,
   repos: RepositoryContainer,
-  userId: string,
   opts?: ResolveScenarioLocationOptions,
 ): Promise<ScenarioLocation | null>;
 export async function resolveScenarioLocation(
   scope: ScenarioScope,
   id: string | null | undefined,
   repos: RepositoryContainer,
-  userId: string,
   opts: ResolveScenarioLocationOptions = {},
 ): Promise<ScenarioLocation | null> {
   const ensure = opts.ensure === true;
-  const location = await resolve(scope, id ?? null, repos, userId, ensure);
+  const location = await resolve(scope, id ?? null, repos, ensure);
   logger.debug('[ScenarioLocation] Resolved scenario location', {
     scope,
     id: id ?? null,
@@ -420,12 +416,11 @@ async function resolve(
   scope: ScenarioScope,
   id: string | null,
   repos: RepositoryContainer,
-  userId: string,
   ensure: boolean,
 ): Promise<ScenarioLocation | null> {
   // An `ensure: true` caller is a writer about to write, or a startup heal, so
   // a folder failure is theirs to see: it is rethrown, not swallowed.
-  const store = await resolveOwnerStore(scope, id, repos, userId, {
+  const store = await resolveOwnerStore(scope, id, repos, {
     ensure: ensure ? { folder: SCENARIOS_FOLDER, onFolderFailure: 'throw' } : undefined,
     archived: 'refuse',
     context: 'scenarios',
@@ -451,12 +446,11 @@ async function resolve(
 async function classify(
   mountPointId: string,
   repos: RepositoryContainer,
-  userId: string,
 ): Promise<{ scope: ScenarioScope; id: string | null; character?: CharacterRow } | null> {
   const owner = await classifyMount(mountPointId, repos);
   if (!owner) return null;
   if (owner.character) {
-    if (owner.character.userId !== userId || owner.archived) {
+    if (owner.archived) {
       logger.debug('[ScenarioLocation] Mount belongs to an unavailable character', {
         mountPointId,
         characterId: owner.character.id,
@@ -483,7 +477,6 @@ export type ScenarioRefLookup =
 export async function lookupScenarioRef(
   ref: ScenarioRef,
   repos: RepositoryContainer,
-  userId: string,
 ): Promise<ScenarioRefLookup> {
   const normalized = normalizeScenarioPath(ref.path);
   if (!normalized.ok) {
@@ -495,7 +488,7 @@ export async function lookupScenarioRef(
     return { status: 'refused', reason: normalized.error };
   }
 
-  const owner = await classify(ref.mountPointId, repos, userId);
+  const owner = await classify(ref.mountPointId, repos);
   if (!owner) {
     logger.warn('[ScenarioLocation] Refused scenario ref: mount is not a scenario owner', {
       mountPointId: ref.mountPointId,
@@ -506,10 +499,10 @@ export async function lookupScenarioRef(
 
   // A character's row was read to classify the mount; build its location from
   // that row rather than reading it again.
-  const usable = owner.character ? usableCharacter(owner.character, userId) : null;
+  const usable = owner.character ? usableCharacter(owner.character) : null;
   const location = usable
     ? characterLocation(usable, usable.characterDocumentMountPointId, repos)
-    : await resolveScenarioLocation(owner.scope, owner.id, repos, userId);
+    : await resolveScenarioLocation(owner.scope, owner.id, repos);
   if (!location) {
     logger.warn('[ScenarioLocation] Refused scenario ref: owner did not resolve', {
       mountPointId: ref.mountPointId,

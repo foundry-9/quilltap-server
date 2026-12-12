@@ -32,6 +32,7 @@ import {
   CharacterVaultPhysicalPromptsSchema,
   type CharacterVaultPhysicalPrompts,
 } from './file-schemas';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export { stableUuidFromString };
 
@@ -65,7 +66,7 @@ export function parseJsonVaultFile<T>(
   } catch (error) {
     logger.warn(opts.parseErrorMessage, {
       ...opts.logContext,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return null;
   }

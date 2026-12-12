@@ -26,11 +26,11 @@ import type { EditImpactState } from '../hooks/useMessageActions'
 import { getImageAttachments, resolveMessageDiagramStyle } from './message-row/helpers'
 import { HiddenImageTile, useImagesHidden } from '@/components/quick-hide/images-hidden-context'
 import type { MessageAvatarInfo } from './message-row/types'
-import type { Message, TokenDisplaySettings, ConciergeSettings, CharacterData } from '../types'
+import type { Message, TokenDisplaySettings, ConciergeSettings, CharacterData } from '@/components/chat/types'
 import type { RegenerationState } from '../hooks/useRegeneration'
 import { isLanternBackgroundRefusal, type ConciergeRetryHandlers } from '../concierge-retry'
 import type { TurnState } from '@/lib/chat/turn-manager'
-import type { ParticipantData } from '@/components/chat/ParticipantCard'
+import type { ParticipantData } from '@/lib/chat/turn-manager/types'
 import type { RenderingPattern, DialogueDetection } from '@/lib/schemas/template.types'
 import type { SalonRowRole } from '@/lib/themes/hooks/salon'
 
@@ -70,6 +70,11 @@ interface MessageRowProps {
   viewSourceMessageIds: Set<string>
   swipeState: { current: number; total: number } | null
   showResendButton: boolean
+  /**
+   * Why the last send got no reply, when this is the line Resend is offered
+   * on (the inline turn error); null everywhere else.
+   */
+  turnError?: string | null
   shouldShowAvatars: boolean
   messageAvatar: MessageAvatarInfo | null
   /** Patterns for styling roleplay text in message content */
@@ -168,6 +173,7 @@ function MessageRowInner({
   viewSourceMessageIds,
   swipeState,
   showResendButton,
+  turnError = null,
   shouldShowAvatars,
   messageAvatar,
   renderingPatterns,
@@ -597,6 +603,15 @@ function MessageRowInner({
                 </div>
               )}
 
+              {/* Inline turn error: why no reply came, beside Resend. The
+                  toast already announced it, so no live-region role here. */}
+              {turnError && message.role === 'USER' && showResendButton && (
+                <p className="qt-message-turn-error" data-testid="message-turn-error">
+                  <Icon name="alert-triangle" />
+                  <span>The reply went astray: {turnError}</span>
+                </p>
+              )}
+
               {/* Action bar - shows action icons at bottom of message */}
               <MessageActionBar
                 disabled={!!regeneration}
@@ -660,6 +675,7 @@ export const MessageRow = memo(MessageRowInner, (prev, next) => {
 
   // Display toggles
   if (prev.showResendButton !== next.showResendButton) return false
+  if ((prev.turnError ?? null) !== (next.turnError ?? null)) return false
   if (prev.shouldShowAvatars !== next.shouldShowAvatars) return false
 
   // Streaming/generation and turn state. The row draws none of these, but the

@@ -2,7 +2,8 @@
 
 import { useCallback, useState } from 'react'
 import { formatBytes } from '@/lib/utils/format-bytes'
-import type { Message } from '../types'
+import type { Message } from '@/components/chat/types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface CourierBubbleProps {
   chatId: string
@@ -31,7 +32,7 @@ export function CourierBubble({ chatId, message, characterName, onResolved, onCa
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
     } catch (err) {
-      setError(`Couldn't reach the clipboard: ${err instanceof Error ? err.message : String(err)}`)
+      setError(`Couldn't reach the clipboard: ${getErrorMessage(err)}`)
     }
   }, [prompt])
 
@@ -58,7 +59,7 @@ export function CourierBubble({ chatId, message, characterName, onResolved, onCa
       }
       onResolved?.(message.id)
     } catch (err) {
-      setError(`Couldn't dispatch the reply: ${err instanceof Error ? err.message : String(err)}`)
+      setError(`Couldn't dispatch the reply: ${getErrorMessage(err)}`)
     } finally {
       setSubmitting(false)
     }
@@ -78,7 +79,7 @@ export function CourierBubble({ chatId, message, characterName, onResolved, onCa
       }
       onCancelled?.(message.id)
     } catch (err) {
-      setError(`Couldn't cancel the turn: ${err instanceof Error ? err.message : String(err)}`)
+      setError(`Couldn't cancel the turn: ${getErrorMessage(err)}`)
     } finally {
       setCancelling(false)
     }

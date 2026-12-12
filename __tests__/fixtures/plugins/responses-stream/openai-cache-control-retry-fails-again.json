@@ -1,0 +1,118 @@
+{
+  "provider": "openai",
+  "case": "cache-control-retry-fails-again",
+  "model": "gpt-5.5",
+  "stream": {
+    "requests": [
+      {
+        "body": {
+          "model": "gpt-5.5",
+          "input": [
+            {
+              "type": "message",
+              "role": "user",
+              "content": [
+                {
+                  "type": "input_text",
+                  "text": "What is the date on the ledger?"
+                }
+              ]
+            }
+          ],
+          "store": false,
+          "max_output_tokens": 4096,
+          "instructions": "You are a patient archivist.",
+          "prompt_cache_key": "qt-character-0123456789",
+          "prompt_cache_retention": "24h",
+          "stream": true
+        }
+      },
+      {
+        "body": {
+          "model": "gpt-5.5",
+          "input": [
+            {
+              "type": "message",
+              "role": "user",
+              "content": [
+                {
+                  "type": "input_text",
+                  "text": "What is the date on the ledger?"
+                }
+              ]
+            }
+          ],
+          "store": false,
+          "max_output_tokens": 4096,
+          "instructions": "You are a patient archivist.",
+          "prompt_cache_key": "qt-character-0123456789",
+          "stream": true
+        }
+      }
+    ],
+    "client": {
+      "apiKey": "sk-test-key",
+      "timeout": 300000,
+      "maxRetries": 2,
+      "quilltapUserAgent": true
+    },
+    "error": "400 Still unhappy about prompt_cache_retention.",
+    "chunks": []
+  },
+  "send": {
+    "requests": [
+      {
+        "body": {
+          "model": "gpt-5.5",
+          "input": [
+            {
+              "type": "message",
+              "role": "user",
+              "content": [
+                {
+                  "type": "input_text",
+                  "text": "What is the date on the ledger?"
+                }
+              ]
+            }
+          ],
+          "store": false,
+          "max_output_tokens": 4096,
+          "instructions": "You are a patient archivist.",
+          "prompt_cache_key": "qt-character-0123456789",
+          "prompt_cache_retention": "24h",
+          "stream": false
+        }
+      },
+      {
+        "body": {
+          "model": "gpt-5.5",
+          "input": [
+            {
+              "type": "message",
+              "role": "user",
+              "content": [
+                {
+                  "type": "input_text",
+                  "text": "What is the date on the ledger?"
+                }
+              ]
+            }
+          ],
+          "store": false,
+          "max_output_tokens": 4096,
+          "instructions": "You are a patient archivist.",
+          "prompt_cache_key": "qt-character-0123456789",
+          "stream": false
+        }
+      }
+    ],
+    "client": {
+      "apiKey": "sk-test-key",
+      "timeout": 300000,
+      "maxRetries": 2,
+      "quilltapUserAgent": true
+    },
+    "error": "400 Still unhappy about prompt_cache_retention."
+  }
+}

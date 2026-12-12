@@ -31,6 +31,8 @@ import { runStartPatch, postRunStartAnnouncement } from './autonomous-room-annou
 import { logger } from '@/lib/logger';
 import { publishRealtime } from '@/lib/realtime/bus';
 import type { ChatMetadataBase } from '@/lib/schemas/types';
+import { isJobChild } from '@/lib/process/runtime';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const HANDLER = 'background-jobs.autonomous-run-start';
 
@@ -119,7 +121,7 @@ export async function beginAutonomousRun(
 
   let jobId: string;
   try {
-    jobId = await enqueueAutonomousRoomTurn(userId, { chatId, runId });
+    jobId = await enqueueAutonomousRoomTurn({ chatId, runId });
   } catch (error) {
     // The row already flipped to `running`; with no turn on the queue it would
     // wedge (the scheduler filter excludes `running`). Roll it back so it's
@@ -129,7 +131,7 @@ export async function beginAutonomousRun(
       onEnqueueFailure === 'error' ? 'start:enqueue_failed' : 'schedule:enqueue_failed';
     logger.error('Autonomous run-start: enqueue failed, rolling run state back', {
       context: HANDLER, chatId, runId, onEnqueueFailure,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     await repos.chats.update(chatId, {
       runState: onEnqueueFailure,
@@ -160,7 +162,7 @@ export async function beginAutonomousRun(
 export async function startScheduledAutonomousRun(
   input: BeginAutonomousRunInput,
 ): Promise<BeginAutonomousRunResult> {
-  if (process.env.QUILLTAP_JOB_CHILD === '1') {
+  if (isJobChild()) {
     logger.debug('Autonomous run-start: routing scheduled start to host via RPC', {
       context: HANDLER, chatId: input.chatId, runId: input.runId,
     });

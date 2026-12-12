@@ -11,7 +11,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import React from 'react'
 import { ThemeEditorView } from '@/app/calliope/ThemeEditorView'
 import { createEditorStore, useEditorSelector } from '@/components/theme-editor/editor-store'
-import { analyse, setTokenValue, tokenRowView, type EditorSnapshot } from '@/components/theme-editor/model'
+import { analyse, setTokenValue, tokenRowView, type EditorSnapshot } from '@/lib/themes/editor-model'
 import type { DraftDetail } from '@/lib/themes/drafts/service'
 import { THEME_TOKENS, type ThemeTokensDocument } from '@/lib/themes/engine/client'
 import { renderWithQuery } from '../../../helpers/renderWithQuery'
@@ -236,7 +236,7 @@ describe('the primitives panel', () => {
     const dialog = await screen.findByRole('alertdialog')
     expect(dialog).toHaveTextContent('One value follows it')
     expect(dialog).toHaveTextContent('--theme-card')
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove the primitive' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove primitive' }))
     await waitFor(() => expect(lastPreviewCss()).not.toContain('--p-ink'))
     expect(lastPreviewCss()).toContain('#112233')
   })

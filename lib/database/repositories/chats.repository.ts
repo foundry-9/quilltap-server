@@ -43,8 +43,10 @@ import { ChatImpersonationOps } from './chats-impersonation.ops';
 import { ChatTokenTrackingOps, CHAT_USAGE_AGGREGATE_FIELDS } from './chats-tokens.ops';
 import type { UsageTally } from '@/lib/llm/profile-usage';
 import { ChatMessagesOps, ChatMessageRowSchema } from './chats-messages.ops';
-import { ChatSearchReplaceOps, type GlobalMessageSearchHit, type MessageReplaceOptions } from './chats-search.ops';
+import { ChatSearchReplaceOps, type GlobalMessageSearchFilters, type GlobalMessageSearchHit, type MessageReplaceOptions, type FindChatIdsWithMessageTextOptions } from './chats-search.ops';
 import type { MessageReplaceCounts } from '@/lib/search-replace/message-plan';
+import { getRepositories } from '@/lib/repositories/locator';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * The chat's Concierge state columns — patch-only on this table (see
@@ -132,7 +134,7 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
       this.messagesCollectionInitialized = true;
     } catch (error) {
       logger.error('Failed to ensure chat_messages collection', {
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       // Don't throw - allow continued operation even if schema setup fails
     }
@@ -258,7 +260,6 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
 
         logger.info('Chat created successfully', {
           chatId: chat.id,
-          userId: data.userId,
           title: data.title,
         });
 
@@ -313,10 +314,10 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
               // Quilltap General. Read before the messages go. Bulk callers
               // (restore, import) pass `syncVaults: false` and manage stores
               // wholesale.
+              // Lazy: keeps the console engine out of everything that loads repositories, and a static import would close a cycle (lazyCycleDodges).
               const { consoleAttachmentFolderFor, deleteConsoleAttachmentsForChat } = await import('@/lib/console-engine/attachments');
               const attachmentFolder = consoleAttachmentFolderFor(chat.chatType);
               if (attachmentFolder) {
-                const { getRepositories } = await import('@/lib/repositories/factory');
                 await deleteConsoleAttachmentsForChat(attachmentFolder, getRepositories(), id);
               }
             }
@@ -324,7 +325,7 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
             // best-effort — proceed with the delete regardless
             logger.warn('Pre-delete sweep failed; deleting the chat anyway', {
               chatId: id,
-              error: error instanceof Error ? error.message : String(error),
+              error: getErrorMessage(error),
             });
           }
         }
@@ -339,12 +340,13 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
         // `terminal_sessions` rows, so a shell left running would keep writing
         // a transcript nothing names. In the job child the PTY map is empty.
         try {
+          // Lazy: keeps node-pty out of everything that loads repositories, and a static import would close a cycle (lazyCycleDodges).
           const { ptyManager } = await import('@/lib/terminal/pty-manager');
           ptyManager.disposeChatSessions(id);
         } catch (error) {
           logger.warn('Failed to terminate terminal sessions for deleted chat', {
             chatId: id,
-            error: error instanceof Error ? error.message : String(error),
+            error: getErrorMessage(error),
           });
         }
 
@@ -355,7 +357,7 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
         } catch (error) {
           logger.warn('Failed to delete chat messages', {
             chatId: id,
-            error: error instanceof Error ? error.message : String(error),
+            error: getErrorMessage(error),
           });
         }
 
@@ -364,18 +366,18 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
         // — and a later restore of a migrated instance collides on the
         // UNIQUE(chatId, messageIndex, characterName) constraint (Bug 10).
         try {
-          const { getRepositories } = await import('@/lib/repositories/factory');
           await getRepositories().conversationAnnotations.deleteAllForChat(id);
         } catch (error) {
           logger.warn('Failed to delete conversation annotations for chat', {
             chatId: id,
-            error: error instanceof Error ? error.message : String(error),
+            error: getErrorMessage(error),
           });
         }
 
         // Sweep the conversation's summary file out of each participant vault.
         if (syncVaults && participantCharacterIds.length > 0) {
           try {
+            // Lazy: keeps the host-side vault bridge out of everything that loads repositories, and a static import would close a cycle (lazyCycleDodges).
             const { removeConversationSummariesFromVaults } = await import(
               '@/lib/file-storage/conversation-summary-vault-bridge'
             );
@@ -386,7 +388,7 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
           } catch (error) {
             logger.warn('Failed to sweep conversation summaries from vaults', {
               chatId: id,
-              error: error instanceof Error ? error.message : String(error),
+              error: getErrorMessage(error),
             });
           }
         }
@@ -822,9 +824,12 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
     return this.searchOps.countMessagesWithText(chatId, searchText, options);
   }
 
-  /** The chats holding `likeText` in a message (a case-folding scan); see `ChatSearchReplaceOps`. */
-  async findChatIdsWithMessageText(likeText: string): Promise<string[]> {
-    return this.searchOps.findChatIdsWithMessageText(likeText);
+  /** The chats holding `likeText` in a message (a case-folding scan), optionally among `chatIds`; see `ChatSearchReplaceOps`. */
+  async findChatIdsWithMessageText(
+    likeText: string,
+    options?: FindChatIdsWithMessageTextOptions
+  ): Promise<string[]> {
+    return this.searchOps.findChatIdsWithMessageText(likeText, options);
   }
 
   async replaceInMessages(
@@ -839,9 +844,10 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
   async searchMessagesGlobal(
     chatIds: string[],
     searchText: string,
-    limit?: number
+    limit?: number,
+    filters?: GlobalMessageSearchFilters
   ): Promise<GlobalMessageSearchHit[]> {
-    return this.searchOps.searchMessagesGlobal(chatIds, searchText, limit);
+    return this.searchOps.searchMessagesGlobal(chatIds, searchText, limit, filters);
   }
 
   // ============================================================================

@@ -7,16 +7,14 @@
 
 import fs from 'fs'
 import path from 'path'
-import { execFileSync } from 'child_process'
+import { listSourceFiles } from '../../../helpers/source-tree'
 import { NAV_ITEMS } from '@/lib/navigation/registry'
 
 const root = process.cwd()
 const RAIL_DIR = 'components/layout/left-sidebar/'
 
 function trackedSources(): string[] {
-  return execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', 'app', 'components'], { cwd: root, encoding: 'utf8' })
-    .split('\n')
-    .filter((f) => /\.(ts|tsx)$/.test(f) && fs.existsSync(path.join(root, f)))
+  return listSourceFiles({ roots: ['app', 'components'], includeTests: true })
 }
 
 // Home's `/` is too common a string to hunt for as a bare literal; its markup form is checked instead.

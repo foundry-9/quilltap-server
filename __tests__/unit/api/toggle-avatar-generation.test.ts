@@ -94,7 +94,7 @@ describe('handleToggleAvatarGeneration', () => {
       avatarGenerationEnabled: true,
     })
     expect(mockEnqueueCharacterAvatarGeneration).toHaveBeenCalledTimes(1)
-    expect(mockEnqueueCharacterAvatarGeneration).toHaveBeenCalledWith('user-1', {
+    expect(mockEnqueueCharacterAvatarGeneration).toHaveBeenCalledWith({
       chatId: 'chat-1',
       characterId: 'char-1',
       imageProfileId: 'profile-chat',

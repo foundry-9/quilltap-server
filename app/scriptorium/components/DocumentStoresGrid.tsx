@@ -51,8 +51,8 @@ export function DocumentStoresGrid({
       <EmptyStatePanel>
         <p className="mb-4 text-lg qt-text-secondary">No document stores yet</p>
         <p className="mb-6 qt-text-small max-w-md mx-auto">
-          Mount external document directories as searchable knowledge sources.
-          Connect filesystem paths or Obsidian vaults to make their contents available to your AI conversations.
+          A document store is a searchable collection of files. Point one at a folder on your machine, an
+          Obsidian vault included, or keep its files inside Quilltap itself; either way your characters may read it.
         </p>
         <button
           onClick={onCreateClick}

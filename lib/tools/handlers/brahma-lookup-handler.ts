@@ -24,6 +24,7 @@
  * the model can read the message and adjust.
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { getRepositories } from '@/lib/repositories/factory'
 import type { Character, ChatMetadata, MessageEvent } from '@/lib/schemas/types'
@@ -35,6 +36,7 @@ import { filterImportance } from '@/lib/memory/scoring'
 import { zonedDayBoundsIso } from '@/lib/memory/time/calendar'
 import { refreshMemoryTimeZone } from '@/lib/memory/time/calendar-refresh'
 import type { EmbeddingResult } from '@/lib/embedding/embedding-service'
+import type { GlobalMessageSearchFilters } from '@/lib/database/repositories/chats-search.ops'
 import { memoryArchivedLabel } from './search-scriptorium-handler'
 import { lookupCharacterToolInputSchema } from '../lookup-character-tool'
 import { lookupMemoriesToolInputSchema } from '../lookup-memories-tool'
@@ -45,6 +47,7 @@ import { resolveCharacterRef, type CharacterMatch } from '@/lib/research/charact
 import { storeAddress, storeOutline } from '@/lib/research/outline'
 import { CONVERSATION_CHAT_TYPES, resolveConversationRef } from '@/lib/research/conversations'
 import { capRecords, containsAll, searchTerms } from '@/lib/research/text'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('BrahmaLookup')
 
@@ -72,7 +75,7 @@ const SNIPPET_CHARS = 320
 const RECENT_CONVERSATIONS = 8
 /** How many holders a "search everyone" memory query may visit. */
 const MAX_HOLDERS = 60
-/** Over-fetch for message searches that are post-filtered by speaker or date. */
+/** The most message hits one search reads; the window and speaker are applied before this cap. */
 const MESSAGE_OVERFETCH = 200
 
 // ============================================================================
@@ -83,13 +86,13 @@ function clip(text: string | null | undefined, max: number): string | null {
   if (!text) return null
   const trimmed = text.trim()
   if (!trimmed) return null
-  return trimmed.length > max ? `${trimmed.slice(0, max)}… [truncated, ${trimmed.length} chars in all]` : trimmed
+  return trimmed.length > max ? `${truncateText(trimmed, max, { ellipsis: '' })}… [truncated, ${trimmed.length} chars in all]` : trimmed
 }
 
 /** Cut a line at `max` characters with a `[+N characters]` marker. */
 function capLine(text: string | null | undefined, max: number): string {
   const trimmed = (text ?? '').trim()
-  return trimmed.length > max ? `${trimmed.slice(0, max)}… [+${trimmed.length - max} characters]` : trimmed
+  return trimmed.length > max ? `${truncateText(trimmed, max, { ellipsis: '' })}… [+${trimmed.length - max} characters]` : trimmed
 }
 
 function invalid(tool: string, issues: { path: PropertyKey[]; message: string }[]): BrahmaLookupResult {
@@ -140,7 +143,7 @@ async function loadChats(ids: Iterable<string>): Promise<Map<string, ChatMetadat
     } catch (error) {
       logger.debug('Chat lookup failed while labelling results', {
         chatId: id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }
@@ -283,7 +286,7 @@ export async function executeLookupCharacterTool(
       hint: 'For facts not in these fields (an age when there is no birthday, a date, an event), use lookup_memories with character set to this one, then lookup_messages.',
     }
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
+    const message = getErrorMessage(error)
     logger.warn('lookup_character failed', { userId: context.userId, error: message })
     return { success: false, error: `lookup_character failed: ${message}` }
   }
@@ -381,7 +384,7 @@ export async function executeLookupMemoriesTool(
       (n) => `${n} more memories left out for length; lower \`limit\` or narrow with \`character\` / \`about\`.`,
     )
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
+    const message = getErrorMessage(error)
     logger.warn('lookup_memories failed', { userId: context.userId, error: message })
     return { success: false, error: `lookup_memories failed: ${message}` }
   }
@@ -436,45 +439,58 @@ export async function executeLookupMessagesTool(
     }
 
     const chatById = new Map(chats.map(chat => [chat.id, chat]))
-    const postFiltered = !!(speakerCharacterId || since || until)
+    const chatIds = chats.map(chat => chat.id)
+    // The window and the speaker are applied in the query, before its cap
+    // (#596): filtering the newest MESSAGE_OVERFETCH rows afterwards found
+    // nothing whenever that many matches were newer than the window or came
+    // from someone else. A line is the speaker's when the seat it was spoken
+    // from (its participantId) is one of the speaker's seats in these chats.
+    const window = await resolveWindow(since, until)
+    const speakerSeatIds = speakerCharacterId
+      ? [...new Set(chats.flatMap(chat => chat.participants.filter(p => p.characterId === speakerCharacterId).map(p => p.id)))]
+      : undefined
+    const filters: GlobalMessageSearchFilters | null = window || speakerSeatIds
+      ? { ...(window ? { window } : {}), ...(speakerSeatIds ? { participantIds: speakerSeatIds } : {}) }
+      : null
+    // With no filter the search is called exactly as before.
+    const search = (term: string) => filters
+      ? repos.chats.searchMessagesGlobal(chatIds, term, MESSAGE_OVERFETCH, filters)
+      : repos.chats.searchMessagesGlobal(chatIds, term, MESSAGE_OVERFETCH)
     // Over-fetch always: the total is how a plain search knows to suggest
     // grouping, and grouping needs every hit it can see.
     // The message index matches a query as one phrase, in order (the search
     // bar's contract, help/search.md). A model writes keywords, so when a
     // query of several words finds nothing as a phrase, search its most
     // distinctive word and keep the messages that hold every word, any order.
-    const chatIds = chats.map(chat => chat.id)
-    let raw = await repos.chats.searchMessagesGlobal(chatIds, query, MESSAGE_OVERFETCH)
+    let matching = await search(query)
     let anchorTerm = query
-    let wideCapped = raw.length >= MESSAGE_OVERFETCH
+    let wideCapped = matching.length >= MESSAGE_OVERFETCH
     const terms = searchTerms(query)
-    const everyWord = raw.length === 0 && terms.length > 1
+    const everyWord = matching.length === 0 && terms.length > 1
     if (everyWord) {
       anchorTerm = [...terms].sort((a, b) => b.length - a.length)[0]
-      const wide = await repos.chats.searchMessagesGlobal(chatIds, anchorTerm, MESSAGE_OVERFETCH)
+      const wide = await search(anchorTerm)
       wideCapped = wide.length >= MESSAGE_OVERFETCH
-      raw = wide.filter(hit => containsAll(hit.content ?? '', terms))
+      matching = wide.filter(hit => containsAll(hit.content ?? '', terms))
       logger.debug('lookup_messages: no phrase match, matched every word instead', {
         userId: context.userId,
         query,
         anchorTerm,
         anchorHits: wide.length,
-        everyWordHits: raw.length,
+        everyWordHits: matching.length,
       })
     }
     const matchedAs = everyWord ? { matchedAs: 'every word, in any order (no message has them as a phrase)' } : {}
 
-    const window = await resolveWindow(since, until)
-
-    const matching = raw.filter(hit => {
-      if (window && (hit.createdAt < window.from || hit.createdAt > window.to)) return false
-      if (speakerCharacterId) {
-        const seat = chatById.get(hit.chatId)?.participants.find(p => p.id === hit.participantId)
-        if (seat?.characterId !== speakerCharacterId) return false
-      }
-      return true
-    })
-    const totalLabel = wideCapped ? `at least ${matching.length}` : String(matching.length)
+    // The every-word search reads only the anchor word's newest
+    // MESSAGE_OVERFETCH hits. When that read was capped, older messages were
+    // never checked, so a thin or empty answer means "not found in what was
+    // read", never "nothing matches": say the search was cut short (#596).
+    const cutShort = everyWord && wideCapped
+    const cutShortNote = `Only the newest ${MESSAGE_OVERFETCH} messages containing "${anchorTerm}" were checked for every word, so older matches may be missing. Narrow with since/until, or search an exact phrase or a more distinctive word.`
+    const totalLabel = cutShort && matching.length === 0
+      ? 'unknown (search cut short)'
+      : wideCapped ? `at least ${matching.length}` : String(matching.length)
 
     if (group_by === 'conversation') {
       const groups = new Map<string, { hits: number; first: string; last: string; best: typeof matching[number] }>()
@@ -500,7 +516,7 @@ export async function executeLookupMessagesTool(
         }))
       logger.debug('lookup_messages grouped by conversation', {
         userId: context.userId,
-        rawHits: raw.length,
+        matchingHits: matching.length,
         conversations: groups.size,
         returned: grouped.length,
       })
@@ -512,7 +528,9 @@ export async function executeLookupMessagesTool(
           ...matchedAs,
           conversationCount: groups.size,
           conversations: grouped,
-          ...(grouped.length === 0 ? { note: 'No matches. Try fewer or different words, or a word stem.' } : {}),
+          ...(cutShort
+            ? { note: cutShortNote }
+            : grouped.length === 0 ? { note: 'No matches. Try fewer or different words, or a word stem.' } : {}),
         },
         'conversations',
         (n) => `${n} more conversations left out for length; narrow with \`character\`, \`since\` or more words.`,
@@ -545,9 +563,10 @@ export async function executeLookupMessagesTool(
     logger.debug('lookup_messages completed', {
       userId: context.userId,
       chatCount: chats.length,
-      rawHits: raw.length,
+      matchingHits: matching.length,
       returned: hits.length,
-      postFiltered,
+      windowed: !!window,
+      speakerSeats: speakerSeatIds?.length,
     })
 
     return capRecords(
@@ -558,7 +577,9 @@ export async function executeLookupMessagesTool(
         totalHits: totalLabel,
         ...matchedAs,
         hits,
-        ...(hits.length === 0
+        ...(cutShort
+          ? { note: cutShortNote }
+          : hits.length === 0
           ? { note: 'No matches. Try fewer or different words, a word stem (e.g. "birth" finds "birthday"), or drop a filter.' }
           : matching.length > UNGROUPED_HIT_NOTE_OVER && !conversation
             ? { note: `${totalLabel} messages match; these are the newest ${hits.length}. To find which conversation, ask again with group_by: "conversation".` }
@@ -568,7 +589,7 @@ export async function executeLookupMessagesTool(
       (n) => `${n} more hits left out for length; lower \`limit\` or use group_by: "conversation".`,
     )
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
+    const message = getErrorMessage(error)
     logger.warn('lookup_messages failed', { userId: context.userId, error: message })
     return { success: false, error: `lookup_messages failed: ${message}` }
   }
@@ -640,7 +661,7 @@ export async function executeReadMessagesTool(
       })),
     }
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
+    const message = getErrorMessage(error)
     logger.warn('read_messages failed', { userId: context.userId, error: message })
     return { success: false, error: `read_messages failed: ${message}` }
   }

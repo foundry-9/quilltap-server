@@ -36,6 +36,8 @@ import { useWardrobeDialogOptional } from '@/components/providers/wardrobe-dialo
 import { useInventoryDialogOptional } from '@/components/providers/inventory-dialog-provider'
 import { revealAnchor } from '@/hooks/useAnchorReveal'
 import { useOnTabActivated } from '@/components/workspace/workspace-tab-context'
+import { useTabTitle } from '@/components/workspace/useTabTitle'
+import { entityTabTitle } from '@/lib/workspace/tab-meta'
 import { useReportWorkspaceBackdrop } from '@/components/workspace/workspace-backdrop'
 import { useDynamicBackground } from '@/hooks/useDynamicBackground'
 import { useAvatarDisplay } from '@/hooks/useAvatarDisplay'
@@ -53,8 +55,8 @@ import { saveGeneratedPhysicalDescription } from '../shared/save-generated-physi
 import { saveGeneratedScenarios, scenarioFailureMessage } from '../shared/save-generated-scenarios'
 import { CharacterPageContext, type CharacterPageContextValue } from './CharacterPageContext'
 import { CharacterHeader } from './CharacterHeader'
-import { useCharacter, useCharacterPageSupport, useCharacterStats } from './hooks/useCharacter'
-import { useCharacterAutosave } from './hooks/useCharacterAutosave'
+import { useCharacter, useCharacterPageSupport, useCharacterStats } from '@/components/characters/hooks/useCharacter'
+import { useCharacterAutosave } from '@/components/characters/hooks/useCharacterAutosave'
 import { ArchiveCharacterDialog } from './components/ArchiveCharacterDialog'
 import { VaultRepairCard } from './components/VaultRepairCard'
 import { ApiFetchError } from '@/lib/query/fetcher'
@@ -67,7 +69,13 @@ import { AppearanceSection } from './sections/AppearanceSection'
 import { AbilitiesSection } from './sections/AbilitiesSection'
 import { ChatDefaultsSection } from './sections/ChatDefaultsSection'
 import { HistorySection } from './sections/HistorySection'
-import type { Character } from './types'
+import type { Character } from '@/components/characters/types'
+import { errorSentence } from '@/lib/api/contract/errors'
+import type {
+  CharacterArchivedResponse,
+  CharacterPromptResponse,
+  CharacterRehydratedResponse,
+} from '@/lib/api/contract/responses/characters'
 
 export const CHARACTER_PAGE_TABS: Tab[] = [
   { id: 'details', label: 'Details', icon: <Icon name="user" className="w-4 h-4" /> },
@@ -89,15 +97,16 @@ export interface CharacterPageProps {
   openChatOnMount?: boolean
 }
 
-async function postAction(characterId: string, action: string, body?: unknown): Promise<Record<string, unknown>> {
+/** A character POST action; `T` is the action's answer where the contract names one (`lib/api/contract/responses/`). */
+async function postAction<T = Record<string, unknown>>(characterId: string, action: string, body?: unknown): Promise<T> {
   const res = await fetch(`/api/v1/characters/${characterId}?action=${action}`, {
     method: 'POST',
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
-  if (!res.ok) throw new Error((data.error as string | undefined) || `The ${action} request failed.`)
-  return data
+  if (!res.ok) throw new Error(errorSentence(data) ?? `The ${action} request failed.`)
+  return data as T
 }
 
 function LoadedCharacterPage({
@@ -119,6 +128,8 @@ function LoadedCharacterPage({
   // are on. With none, the page reports nothing — what it showed before.
   const dynamicUrl = useDynamicBackground('character', characterId)
   useReportWorkspaceBackdrop(dynamicUrl, false)
+  // The tab (and the browser's title, when it is in front) is the character's name.
+  useTabTitle(entityTabTitle('character', character.name))
 
   const [section, setSection] = useState<CharacterPageSection>(initialSection ?? DEFAULT_CHARACTER_PAGE_SECTION)
   const [externalToken, setExternalToken] = useState(0)
@@ -271,7 +282,7 @@ function LoadedCharacterPage({
   }
 
   const archive = async () => {
-    const data = await autosave.run(() => postAction(characterId, 'archive'), 'The character could not be archived.')
+    const data = await autosave.run(() => postAction<CharacterArchivedResponse>(characterId, 'archive'), 'The character could not be archived.')
     if (!data) return
     setShowArchive(false)
     await reload()
@@ -286,11 +297,11 @@ function LoadedCharacterPage({
   const rehydrate = async () => {
     setRehydrating(true)
     try {
-      const data = await autosave.run(() => postAction(characterId, 'rehydrate'), 'The character could not be rehydrated.')
+      const data = await autosave.run(() => postAction<CharacterRehydratedResponse>(characterId, 'rehydrate'), 'The character could not be rehydrated.')
       if (!data) return
       await reload()
       void invalidateLists()
-      const restored = data.restored as { memories: number; documents: number; blobs: number } | undefined
+      const restored = data.restored
       showSuccessToast(
         restored
           ? `${character.name} is awake again — ${restored.memories} memories, ${restored.documents} papers and ${restored.blobs} photographs unpacked.`
@@ -354,7 +365,7 @@ function LoadedCharacterPage({
           body: JSON.stringify({ name: isFirst ? FIRST_SYSTEM_PROMPT_NAME : 'AI Wizard', content: systemPrompt }),
         })
         if (!res.ok) throw new Error('The generated system prompt could not be saved.')
-        return ((await res.json()) as { prompt: { isDefault: boolean } }).prompt
+        return ((await res.json()) as CharacterPromptResponse).prompt
       }, 'The generated system prompt could not be saved.')
       if (created) showSuccessToast(created.isDefault ? 'System prompt created' : 'Generated system prompt added beside the others')
     }

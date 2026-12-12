@@ -9,6 +9,7 @@ import {
   handleAutonomousRoomScheduleTick,
   healWedgedRuns,
 } from '@/lib/background-jobs/handlers/autonomous-room-schedule-tick'
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 import { getRepositories } from '@/lib/repositories/factory'
 import { enqueueAutonomousRoomTurn } from '@/lib/background-jobs/queue-service'
 import { startScheduledAutonomousRun } from '@/lib/background-jobs/handlers/autonomous-run-start'
@@ -31,9 +32,8 @@ const mockStartScheduled = startScheduledAutonomousRun as jest.MockedFunction<ty
 
 function makeRepos(chats: Array<Record<string, unknown>>, pendingByChat: Record<string, any[]> = {}) {
   const repos = {
-    chatSettings: { findByUserId: jest.fn(async () => undefined) },
     chats: {
-      findByUserId: jest.fn(async () => chats),
+      findAll: jest.fn(async () => chats),
       update: jest.fn(async () => {}),
     },
     backgroundJobs: {
@@ -71,7 +71,7 @@ describe('handleAutonomousRoomScheduleTick — scheduled start delegation', () =
     expect(mockStartScheduled).toHaveBeenCalledWith(
       expect.objectContaining({
         chatId: 'chat-due',
-        userId: 'user-1',
+        userId: SINGLE_USER_ID,
         runId: expect.any(String),
         onEnqueueFailure: 'idle',
         scheduleLastRunAt: expect.any(String),
@@ -111,10 +111,10 @@ describe('healWedgedRuns — self-heal sweep', () => {
       { id: 'chat-wedged', chatType: 'autonomous', runState: 'running', currentRunId: 'run-wedged', updatedAt: minutesAgoIso(5) },
     ])
 
-    const healed = await healWedgedRuns('user-1')
+    const healed = await healWedgedRuns()
 
     expect(healed).toBe(1)
-    expect(mockEnqueue).toHaveBeenCalledWith('user-1', { chatId: 'chat-wedged', runId: 'run-wedged' })
+    expect(mockEnqueue).toHaveBeenCalledWith({ chatId: 'chat-wedged', runId: 'run-wedged' })
   })
 
   it('leaves a running room alone while a turn job is in flight', async () => {
@@ -123,7 +123,7 @@ describe('healWedgedRuns — self-heal sweep', () => {
       { 'chat-ok': [{ type: 'AUTONOMOUS_ROOM_TURN', status: 'PENDING' }] },
     )
 
-    const healed = await healWedgedRuns('user-1')
+    const healed = await healWedgedRuns()
     expect(healed).toBe(0)
     expect(mockEnqueue).not.toHaveBeenCalled()
   })
@@ -132,7 +132,7 @@ describe('healWedgedRuns — self-heal sweep', () => {
     makeRepos([
       { id: 'chat-fresh', chatType: 'autonomous', runState: 'running', currentRunId: 'r1', updatedAt: minutesAgoIso(0) },
     ])
-    const healed = await healWedgedRuns('user-1')
+    const healed = await healWedgedRuns()
     expect(healed).toBe(0)
     expect(mockEnqueue).not.toHaveBeenCalled()
   })
@@ -142,7 +142,7 @@ describe('healWedgedRuns — self-heal sweep', () => {
       { id: 'chat-paused', chatType: 'autonomous', runState: 'paused', currentRunId: 'r1', updatedAt: minutesAgoIso(30) },
       { id: 'chat-norun', chatType: 'autonomous', runState: 'running', currentRunId: null, updatedAt: minutesAgoIso(30) },
     ])
-    const healed = await healWedgedRuns('user-1')
+    const healed = await healWedgedRuns()
     expect(healed).toBe(0)
     expect(mockEnqueue).not.toHaveBeenCalled()
   })

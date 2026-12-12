@@ -24,6 +24,7 @@ import {
   isEncryptedArchive,
   ArchivePassphraseMismatchError,
 } from '@/lib/characters/archive-crypto';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export interface ArchiveReencryptFailure {
   fileId: string;
@@ -98,9 +99,7 @@ export async function reencryptArchiveBundles(
       const reason =
         error instanceof ArchivePassphraseMismatchError
           ? 'does not open with the old passphrase — it predates an earlier passphrase change'
-          : error instanceof Error
-            ? error.message
-            : String(error);
+          : getErrorMessage(error);
       result.failures.push({
         fileId: file.id,
         filename: file.originalFilename,

@@ -40,7 +40,7 @@ If the signing character is wearing a disguise in this chat, **Signed by** lists
 
 ## Where letters are stored
 
-Each letter is a document in the recipient's vault, in a folder called `Mail/`, which the Post Office creates the first time something is delivered. The file name combines the time and the sender, for example `Mail/1718370000000-from-ariadne.md`. The file name is also the letter's id. Characters use it to read, answer or discard the letter.
+Each letter is a document in the recipient's vault, in a folder called `Mail/`, which the Post Office creates the first time something is delivered. The file name combines the time and the sender, for example `Mail/1718370000000-from-ariadne.md`. The sender's name is written in lowercase letters and digits, with accents removed (a letter from a sender named Café Noir is `…-from-cafe-noir.md`) and anything else turned into hyphens. A name with no such letters, such as one written only in Chinese or Japanese characters, becomes `someone`. The file name is also the letter's id. Characters use it to read, answer or discard the letter.
 
 The frontmatter at the top of the file records the sender, the sender's id, the time, whether Suparṇā has announced it, and which letter it answers if it is a reply. The Post Office writes this, and a character never does.
 
@@ -56,7 +56,7 @@ Whenever a character is about to take a turn, the Post Office checks their mailb
 
 ### Letters to the character you are playing
 
-If a letter is addressed to a character you play, Suparṇā shows it to you when you open the chat, and again within a turn or two if one arrives while you are in the conversation. This announcement is a private message to you alone, and it is shown already expanded so you can read it right away. Other characters do not see it.
+If a letter is addressed to a character you play (some apps call this a persona), Suparṇā shows it to you when you open the chat, and again within a turn or two if one arrives while you are in the conversation. This announcement is a private message to you alone, and it is shown already expanded so you can read it right away. Other characters do not see it.
 
 ## Reading and answering
 

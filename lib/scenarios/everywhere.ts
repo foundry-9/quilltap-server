@@ -20,6 +20,7 @@
  * @module lib/scenarios/everywhere
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { logger } from '@/lib/logger';
 import { getGeneralMountPointId } from '@/lib/instance-settings';
 import { SCENARIOS_FOLDER, buildScenarioList } from '@/lib/mount-index/scenarios-common';
@@ -30,6 +31,7 @@ import {
 } from '@/lib/scenarios/location';
 import type { DocMountDocumentWithLink as DocMountDocument } from '@/lib/database/repositories/doc-mount-documents.repository';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
+import { compareTitles } from '@/lib/utils/title-sort';
 
 /** Characters of a body an "everywhere" row carries in lieu of the body itself. */
 export const SCENARIO_EXCERPT_LENGTH = 240;
@@ -68,16 +70,14 @@ interface Owner {
 /** Collapse whitespace and cut to the excerpt length. */
 export function scenarioExcerpt(body: string): string {
   const collapsed = body.replace(/\s+/g, ' ').trim();
-  return collapsed.length > SCENARIO_EXCERPT_LENGTH
-    ? `${collapsed.slice(0, SCENARIO_EXCERPT_LENGTH).trimEnd()}…`
-    : collapsed;
+  return truncateText(collapsed, SCENARIO_EXCERPT_LENGTH, { trimEnd: true });
 }
 
 const byName = (a: { name: string }, b: { name: string }) =>
-  a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+  compareTitles(a.name, b.name);
 
 /** Every owner that has a scenario store, in browser order. */
-async function collectOwners(repos: RepositoryContainer, userId: string): Promise<Owner[]> {
+async function collectOwners(repos: RepositoryContainer): Promise<Owner[]> {
   const owners: Owner[] = [];
 
   const generalMountPointId = await getGeneralMountPointId();
@@ -111,7 +111,7 @@ async function collectOwners(repos: RepositoryContainer, userId: string): Promis
   owners.push(
     ...characters
       // Archived characters are tombstones; a vaultless one has no shelf.
-      .filter((c) => c.userId === userId && !c.archivedAt && !!c.characterDocumentMountPointId)
+      .filter((c) => !c.archivedAt && !!c.characterDocumentMountPointId)
       .map((c) => ({
         scope: 'character' as const,
         id: c.id,
@@ -131,10 +131,9 @@ async function collectOwners(repos: RepositoryContainer, userId: string): Promis
  */
 export async function listScenariosEverywhere(
   repos: RepositoryContainer,
-  userId: string,
   options: { includeArchived?: boolean } = {},
 ): Promise<EverywhereSource[]> {
-  const owners = await collectOwners(repos, userId);
+  const owners = await collectOwners(repos);
   const mountIds = [...new Set(owners.map((o) => o.mountPointId))];
 
   const docs = await repos.docMountDocuments.findManyByMountPointsInFolder(mountIds, SCENARIOS_FOLDER, '.md');

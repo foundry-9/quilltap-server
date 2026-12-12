@@ -656,7 +656,6 @@ describe('enqueueEmbeddingJobsScoped', () => {
 
     expect(result.queued).toBe(1);
     expect(mockEnqueueEmbeddingGenerate).toHaveBeenCalledWith(
-      'u-1',
       expect.objectContaining({ entityId: 'c-1' }),
     );
   });

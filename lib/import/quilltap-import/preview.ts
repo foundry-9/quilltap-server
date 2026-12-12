@@ -7,14 +7,38 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getUserRepositories, getRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/factory';
 import type { Character } from '@/lib/schemas/types';
 import type { QuilltapExport, ExportedCharacter } from '@/lib/export/types';
 import { getExportData, type ImportPreview, type ImportPreviewEntity } from './types';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { isHostPathStore } from './import-document-stores';
+import { planInstanceSettingImport, type MissingInstanceSettingReference } from './instance-setting-plan';
+import { createInstanceSettingNameIndex } from '@/lib/export/instance-setting-names';
 
 const moduleLogger = logger.child({ module: 'import:quilltap-import-service' });
+
+const REFERENCE_NOUN: Record<MissingInstanceSettingReference['kind'], string> = {
+  connectionProfile: 'connection profile',
+  imageProfile: 'image profile',
+  roleplayTemplate: 'roleplay template',
+  tag: 'tag',
+  character: 'character',
+};
+
+/** The preview's note on choices an instance setting will lose, or undefined when it loses none. */
+function describeMissingReferences(missing: MissingInstanceSettingReference[]): string | undefined {
+  if (missing.length === 0) return undefined;
+  const named = missing.map((ref) =>
+    ref.name !== undefined ? `the ${REFERENCE_NOUN[ref.kind]} “${ref.name}”` : `a ${REFERENCE_NOUN[ref.kind]} of no known name`
+  );
+  const one = missing.length === 1;
+  return (
+    `Calls for ${named.join(', ')}, not to be found in this establishment; ` +
+    `${one ? 'that choice reverts to its default' : 'those choices revert to their defaults'}. ` +
+    `Do import the profiles, templates and tags first, should you wish ${one ? 'it' : 'them'} kept.`
+  );
+}
 
 /**
  * Previews what will be imported without actually importing.
@@ -26,19 +50,17 @@ const moduleLogger = logger.child({ module: 'import:quilltap-import-service' });
  * duplicates their data (Bug 79).
  */
 export async function previewImport(
-  userId: string,
   exportData: QuilltapExport
 ): Promise<ImportPreview> {
-  return withStrictRepositoryFailures(() => previewImportStrict(userId, exportData));
+  return withStrictRepositoryFailures(() => previewImportStrict(exportData));
 }
 
 async function previewImportStrict(
-  userId: string,
   exportData: QuilltapExport
 ): Promise<ImportPreview> {
-  moduleLogger.info('Starting import preview', { userId });
+  moduleLogger.info('Starting import preview');
 
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
   const conflictCounts: Record<string, number> = {};
 
   // Helper to check existence
@@ -213,7 +235,7 @@ async function previewImportStrict(
 
   const promptTemplates: ImportPreviewEntity[] = [];
   for (const template of data.promptTemplates ?? []) {
-    const existing = await globalRepos.promptTemplates.findByName(userId, template.name);
+    const existing = await globalRepos.promptTemplates.findUserCreatedByName(template.name);
     if (existing) conflictCounts.promptTemplates = (conflictCounts.promptTemplates ?? 0) + 1;
     promptTemplates.push({
       id: template.id,
@@ -232,10 +254,7 @@ async function previewImportStrict(
 
   const pluginConfigs: ImportPreviewEntity[] = [];
   for (const config of data.pluginConfigs ?? []) {
-    const existing = await globalRepos.pluginConfigs.findByUserAndPlugin(
-      userId,
-      config.pluginName
-    );
+    const existing = await globalRepos.pluginConfigs.findByPlugin(config.pluginName);
     if (existing) conflictCounts.pluginConfigs = (conflictCounts.pluginConfigs ?? 0) + 1;
     // Secrets are stripped at export time; tell the user exactly what they
     // will have to type back in rather than letting them discover it later.
@@ -252,12 +271,31 @@ async function previewImportStrict(
     });
   }
 
-  const instanceSettings: ImportPreviewEntity[] = (data.instanceSettings ?? []).map((setting) => ({
-    id: setting.key,
-    name: setting.key,
-    // Instance settings always overwrite — that's the point of the type.
-    exists: false,
-  }));
+  // Each setting is previewed by the plan the import writes by: one that does
+  // not move between instances is left off the list (the import skips it),
+  // and a value that will be refused or a choice that will be cleared says so.
+  // Instance settings always overwrite — that's the point of the type.
+  const instanceSettings: ImportPreviewEntity[] = [];
+  if (data.instanceSettings && data.instanceSettings.length > 0) {
+    const names = createInstanceSettingNameIndex();
+    for (const setting of data.instanceSettings) {
+      const plan = await planInstanceSettingImport(setting, names);
+      if (plan.action === 'skip') continue;
+      const detail = plan.action === 'invalid'
+        ? 'Arrived in a shape this establishment cannot accept, and will be politely passed over.'
+        : describeMissingReferences(plan.missing);
+      instanceSettings.push({
+        id: setting.key,
+        name: setting.key,
+        exists: false,
+        ...(detail && { detail }),
+      });
+    }
+    moduleLogger.debug('Previewed instance settings', {
+      archived: data.instanceSettings.length,
+      listed: instanceSettings.length,
+    });
+  }
 
   const preview: ImportPreview = {
     manifest: exportData.manifest,
@@ -285,7 +323,6 @@ async function previewImportStrict(
   };
 
   moduleLogger.info('Import preview completed', {
-    userId,
     conflicts: Object.keys(conflictCounts).length,
   });
 

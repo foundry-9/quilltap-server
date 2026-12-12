@@ -2,7 +2,7 @@
  * File Overwrite Utilities
  *
  * Shared helper for detecting and preparing file overwrites when a new file
- * is written with the same name in the same scope (userId + projectId + folderPath).
+ * is written with the same name in the same scope (projectId + folderPath).
  * Reuses the existing fileId so references remain valid.
  *
  * @module lib/files/overwrite-utils
@@ -12,6 +12,7 @@ import { createLogger } from '@/lib/logging/create-logger';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import { canGenerateThumbnail, cleanupThumbnails } from '@/lib/files/thumbnail-utils';
 import type { FileEntry } from '@/lib/schemas/file.types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createLogger('files:overwrite');
 
@@ -42,7 +43,6 @@ export interface OverwriteResult {
 export interface OverwriteRepos {
   files: {
     findByFilenameInScope(
-      userId: string,
       projectId: string | null,
       folderPath: string,
       filename: string
@@ -62,14 +62,9 @@ export async function findAndPrepareOverwrite(
   repos: OverwriteRepos,
   params: OverwriteScopeParams
 ): Promise<OverwriteResult | null> {
-  const { userId, projectId, folderPath, filename } = params;
+  const { projectId, folderPath, filename } = params;
 
-  const existing = await repos.files.findByFilenameInScope(
-    userId,
-    projectId,
-    folderPath,
-    filename
-  );
+  const existing = await repos.files.findByFilenameInScope(projectId, folderPath, filename);
 
   if (existing.length === 0) {
     return null;
@@ -91,18 +86,18 @@ export async function findAndPrepareOverwrite(
   } catch (error) {
     logger.warn('Failed to delete old physical file during overwrite — continuing', {
       fileId: existingFile.id,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 
   // Clean up thumbnails if applicable
   if (canGenerateThumbnail(existingFile.mimeType)) {
     try {
-      await cleanupThumbnails(existingFile);
+      await cleanupThumbnails(existingFile.id, existingFile.mountLinkId);
     } catch (error) {
       logger.warn('Failed to clean up thumbnails during overwrite — continuing', {
         fileId: existingFile.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }

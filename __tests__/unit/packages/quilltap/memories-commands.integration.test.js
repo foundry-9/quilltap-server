@@ -3,7 +3,7 @@
  *
  * Unit tests for `quilltap memories` pure helpers.
  *
- * These tests exercise the in-process JavaScript: argument parsing, sort/order
+ * These tests exercise the in-process JavaScript: flag parsing, sort/order
  * SQL building, the graph-traversal helper, and the line-matching utility.
  * The CLI itself is smoke-tested separately against a real instance.
  */
@@ -14,12 +14,13 @@ const os = require('os');
 
 const QUILLTAP_PKG = path.join(__dirname, '..', '..', '..', '..', 'packages', 'quilltap');
 const {
-  parseFlags,
+  options,
   buildOrderBy,
   traverseMemoryGraph,
   findMatches,
   resolveMemoryId,
 } = require(path.join(QUILLTAP_PKG, 'lib', 'memories-commands'));
+const { parse } = require(path.join(QUILLTAP_PKG, 'lib', '__tests__', 'helpers', 'invoke'));
 
 function loadDriver() {
   try {
@@ -38,11 +39,14 @@ function loadDriver() {
   }
 }
 
-// ---------- parseFlags ----------
+// ---------- flag parsing ----------
 
-describe('parseFlags', () => {
+// A verb's own flags go after the verb (`memories ls --character …`); only the
+// global flags may sit anywhere.
+describe('memories flag parsing', () => {
   test('parses shared filters', () => {
-    const { flags, positional } = parseFlags([
+    const parsed = parse([
+      'memories', 'ls',
       '--character', 'Ariadne',
       '--about', 'self',
       '--source', 'AUTO',
@@ -53,8 +57,8 @@ describe('parseFlags', () => {
       '--min-importance', '0.4',
       '--min-reinforced', '0.6',
       '--has-embedding',
-      'ls',
     ]);
+    const flags = options(parsed);
     expect(flags.character).toBe('Ariadne');
     expect(flags.about).toBe('self');
     expect(flags.source).toBe('AUTO');
@@ -65,32 +69,37 @@ describe('parseFlags', () => {
     expect(flags.minImportance).toBeCloseTo(0.4);
     expect(flags.minReinforced).toBeCloseTo(0.6);
     expect(flags.hasEmbedding).toBe(true);
-    expect(positional).toEqual(['ls']);
+    expect(parsed.entry.name).toBe('memories ls');
+    expect(parsed.args).toEqual([]);
   });
 
   test('--no-embedding sets hasEmbedding=false', () => {
-    const { flags } = parseFlags(['--no-embedding']);
-    expect(flags.hasEmbedding).toBe(false);
+    expect(options(parse(['memories', 'ls', '--no-embedding'])).hasEmbedding).toBe(false);
   });
 
-  test('-i and -l grep shorthands', () => {
-    const { flags, positional } = parseFlags(['grep', '-i', '-l', 'needle']);
+  test('-I and -l grep shorthands (-i is --instance, #488)', () => {
+    const parsed = parse(['memories', 'grep', '-I', '-l', 'needle']);
+    const flags = options(parsed);
     expect(flags.ignoreCase).toBe(true);
     expect(flags.pathsOnly).toBe(true);
-    expect(positional).toEqual(['grep', 'needle']);
+    expect(parsed.args).toEqual(['needle']);
   });
 
-  test('--instance and --data-dir are stripped to globals', () => {
-    const { flags, positional } = parseFlags(['--instance', 'Friday', 'ls', '--limit', '10']);
-    expect(flags.instance).toBe('Friday');
-    expect(flags.limit).toBe(10);
-    expect(positional).toEqual(['ls']);
+  test('--instance and --data-dir are taken as globals', () => {
+    const parsed = parse(['memories', '--instance', 'Sandbox', 'ls', '--limit', '10']);
+    expect(parsed.globals.instance).toBe('Sandbox');
+    expect(options(parsed).limit).toBe(10);
+    expect(parsed.entry.name).toBe('memories ls');
   });
 
   test('--sort and -r reverse', () => {
-    const { flags } = parseFlags(['--sort', 'created', '-r']);
+    const flags = options(parse(['memories', 'ls', '--sort', 'created', '-r']));
     expect(flags.sort).toBe('created');
     expect(flags.reverse).toBe(true);
+  });
+
+  test('a verb flag before the verb is a usage error', () => {
+    expect(() => parse(['memories', '--character', 'Lorian', 'ls'])).toThrow(expect.objectContaining({ code: 'FLAG_POSITION', exitCode: 2 }));
   });
 });
 
@@ -286,7 +295,7 @@ describe('resolveMemoryId', () => {
     expect(caught.message).toMatch(/at least 8/);
   });
 
-  test('ambiguous 8-char prefix throws', () => {
+  test('ambiguous 8-char prefix throws AMBIGUOUS (exit 4) with the candidates', () => {
     db.prepare('INSERT INTO memories (id) VALUES (?)').run('abc12345-aaaa-bbbb-cccc-dddddddddddd');
     let caught;
     try {
@@ -295,11 +304,21 @@ describe('resolveMemoryId', () => {
       caught = err;
     }
     expect(caught).toBeDefined();
-    expect(caught.ambiguous).toBe(true);
+    expect(caught.code).toBe('AMBIGUOUS');
+    expect(caught.exitCode).toBe(4);
+    expect(caught.candidates.map((c) => c.id).sort()).toEqual([
+      'abc12345-1111-2222-3333-444455556666',
+      'abc12345-aaaa-bbbb-cccc-dddddddddddd',
+    ]);
     expect(caught.message).toMatch(/Multiple memories/);
   });
 
-  test('non-existent prefix throws', () => {
+  test('non-existent prefix throws NOT_FOUND (exit 3)', () => {
     expect(() => resolveMemoryId(db, 'zz000000')).toThrow(/No memory/);
+    expect(() => resolveMemoryId(db, 'zz000000')).toThrow(expect.objectContaining({ code: 'NOT_FOUND', exitCode: 3 }));
+  });
+
+  test('prefix shorter than 8 chars is BAD_VALUE (exit 2)', () => {
+    expect(() => resolveMemoryId(db, 'abc')).toThrow(expect.objectContaining({ code: 'BAD_VALUE', exitCode: 2 }));
   });
 });

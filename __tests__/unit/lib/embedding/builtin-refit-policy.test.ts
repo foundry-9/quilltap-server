@@ -18,6 +18,7 @@ jest.mock('@/lib/background-jobs/queue-service', () => ({
   enqueueEmbeddingRefit: jest.fn().mockResolvedValue('job-1'),
 }))
 
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 import {
   LEXICAL_TEXT_SHAPE_VERSION,
   REFIT_MIN_NEW_MEMORIES,
@@ -34,7 +35,7 @@ const mockEnqueue = enqueueEmbeddingRefit as jest.MockedFunction<typeof enqueueE
 
 const FITTED = '2026-10-13T20:00:00.000Z'
 const CURRENT = LEXICAL_TEXT_SHAPE_VERSION
-const builtin = { id: 'p-tf', userId: 'u-1', provider: 'BUILTIN', isDefault: true }
+const builtin = { id: 'p-tf', provider: 'BUILTIN', isDefault: true }
 
 function repos(opts: {
   profile?: Record<string, unknown> | null
@@ -102,7 +103,7 @@ describe('checkBuiltinRefit', () => {
   beforeEach(() => jest.clearAllMocks())
 
   it('does nothing on a neural default profile', async () => {
-    repos({ profile: { id: 'p-oa', userId: 'u-1', provider: 'OPENAI', isDefault: true } })
+    repos({ profile: { id: 'p-oa', provider: 'OPENAI', isDefault: true } })
     await expect(checkBuiltinRefit()).resolves.toEqual({ profileId: 'p-oa', reason: null, enqueued: false })
     expect(mockEnqueue).not.toHaveBeenCalled()
   })
@@ -116,7 +117,7 @@ describe('checkBuiltinRefit', () => {
   it('enqueues a refit with reindex when the corpus has drifted across characters', async () => {
     repos({ perCharacter: [{ total: 60, newSince: 15 }, { total: 40, newSince: 10 }] })
     await expect(checkBuiltinRefit()).resolves.toMatchObject({ reason: 'drift', enqueued: true })
-    expect(mockEnqueue).toHaveBeenCalledWith('u-1', { profileId: 'p-tf', triggerReindex: true })
+    expect(mockEnqueue).toHaveBeenCalledWith({ profileId: 'p-tf', triggerReindex: true })
   })
 
   it('enqueues the one-time text-shape refit for a vocabulary fitted with anchor lines', async () => {
@@ -202,11 +203,11 @@ describe('scheduleRefit (debounced, gated)', () => {
     await scheduleRefit('u-1', 'p-tf')
     await fire()
     expect(mockEnqueue).toHaveBeenCalledTimes(1)
-    expect(mockEnqueue).toHaveBeenCalledWith('u-1', { profileId: 'p-tf', triggerReindex: true })
+    expect(mockEnqueue).toHaveBeenCalledWith({ profileId: 'p-tf', triggerReindex: true })
   })
 
   it('ignores neural profiles', async () => {
-    repos({ profile: { id: 'p-oa', userId: 'u-1', provider: 'OPENAI', isDefault: true }, fittedAt: null })
+    repos({ profile: { id: 'p-oa', provider: 'OPENAI', isDefault: true }, fittedAt: null })
     await scheduleRefit('u-1', undefined, { force: true })
     await fire()
     expect(mockEnqueue).not.toHaveBeenCalled()

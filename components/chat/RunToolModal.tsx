@@ -28,8 +28,8 @@ import { runBuiltInTool, cleanArgs } from '@/components/chat/run-tool-request'
 import { buildArguments, schemaDefaults, type ObjectSchema } from '@/components/chat/run-tool/schema-model'
 import type { ToolFormChoices } from '@/lib/tools/operator-form/types'
 import { toolFormFields, toolFormLabels } from '@/lib/tools/operator-form/fields'
-import type { AvailableTool } from '@/app/api/v1/tools/route'
-import type { Participant } from '@/app/salon/[id]/types'
+import type { AvailableTool, ToolListResponse } from '@/lib/api/contract/responses/tools'
+import type { Participant } from '@/components/chat/types'
 import { Spinner } from '@/components/ui/Spinner'
 
 interface RunToolModalProps {
@@ -145,7 +145,7 @@ export default function RunToolModal({
       .fetchQuery({
         queryKey: queryKeys.tools.byChat(chatId),
         queryFn: ({ signal }) =>
-          apiFetch<{ tools?: AvailableTool[] }>(`/api/v1/tools?chatId=${chatId}&includeSchemas=true`, { signal }),
+          apiFetch<ToolListResponse>(`/api/v1/tools?chatId=${chatId}&includeSchemas=true`, { signal }),
         staleTime: 0,
       })
       .then(data => {

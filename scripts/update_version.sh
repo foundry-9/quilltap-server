@@ -1,4 +1,19 @@
 #!/bin/bash
+#
+# The one stamp for the version. It writes the same version into root
+# package.json, packages/quilltap/package.json and the README badge; nothing
+# else writes those three fields. It never touches package-lock.json.
+#
+#   scripts/update_version.sh
+#       Works the version out from the branch and the commit count: `dev` on
+#       main and feature branches, `bugfix` on bugfix, the bare base version on
+#       release. /commit runs this form.
+#
+#   scripts/update_version.sh --set <version>
+#       Writes exactly <version>: X.Y.Z (green badge), X.Y.Z-dev.N or
+#       X.Y.Z-bugfix.N (yellow badge). No branch or commit-count logic. Anything
+#       else exits 1 having written nothing. The release steps in
+#       .claude/commands/tag-for-release.md run this form.
 
 set -euo pipefail
 
@@ -6,6 +21,55 @@ if [[ "$OSTYPE" == "darwin"* ]]; then
   SED_INPLACE=(-i '')
 else
   SED_INPLACE=(-i)
+fi
+
+# Writes $1 into the three version fields, with $2 as the badge colour.
+write_version() {
+  local new_version="$1"
+  local badge_color="$2"
+
+  sed "${SED_INPLACE[@]}" -E "s/\"version\": \"[^\"]+\"/\"version\": \"$new_version\"/" package.json
+
+  # Sync version to the quilltap npm package (thin CLI launcher)
+  if [ -f packages/quilltap/package.json ]; then
+    sed "${SED_INPLACE[@]}" -E "s/\"version\": \"[^\"]+\"/\"version\": \"$new_version\"/" packages/quilltap/package.json
+  fi
+
+  if [ -f README.md ]; then
+    local badge_version
+    badge_version=$(echo "$new_version" | sed 's/-/--/g')
+    sed "${SED_INPLACE[@]}" -E "s|badge/version-[^]]+\.svg|badge/version-$badge_version-$badge_color.svg|" README.md
+  fi
+}
+
+if [ "$#" -gt 0 ]; then
+  if [ "$1" != "--set" ]; then
+    echo "❌ Unknown argument '$1'. Usage: scripts/update_version.sh [--set <version>]" >&2
+    exit 1
+  fi
+  if [ "$#" -ne 2 ]; then
+    echo "❌ --set takes exactly one version: X.Y.Z, X.Y.Z-dev.N or X.Y.Z-bugfix.N" >&2
+    exit 1
+  fi
+
+  SET_VERSION="$2"
+  if [[ "$SET_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    SET_COLOR="green"
+  elif [[ "$SET_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-(dev|bugfix)\.[0-9]+$ ]]; then
+    SET_COLOR="yellow"
+  else
+    echo "❌ '$SET_VERSION' is not X.Y.Z, X.Y.Z-dev.N or X.Y.Z-bugfix.N; nothing written." >&2
+    exit 1
+  fi
+
+  if [ ! -f package.json ]; then
+    echo "❌ No package.json here; run from the repository root. Nothing written." >&2
+    exit 1
+  fi
+
+  write_version "$SET_VERSION" "$SET_COLOR"
+  echo "✅ Version set: $SET_VERSION (--set)"
+  exit 0
 fi
 
 CURRENT_VERSION=$(grep -m1 '"version"' package.json | sed 's/.*"\([^"]*\)".*/\1/')
@@ -73,17 +137,7 @@ else
   NEW_VERSION="$PREFIX$COMMIT_COUNT"
 fi
 
-sed "${SED_INPLACE[@]}" -E "s/\"version\": \"[^\"]+\"/\"version\": \"$NEW_VERSION\"/" package.json
-
-# Sync version to the quilltap npm package (thin CLI launcher)
-if [ -f packages/quilltap/package.json ]; then
-  sed "${SED_INPLACE[@]}" -E "s/\"version\": \"[^\"]+\"/\"version\": \"$NEW_VERSION\"/" packages/quilltap/package.json
-fi
-
-if [ -f README.md ]; then
-  BADGE_VERSION=$(echo "$NEW_VERSION" | sed 's/-/--/g')
-  sed "${SED_INPLACE[@]}" -E "s|badge/version-[^]]+\.svg|badge/version-$BADGE_VERSION-$BADGE_COLOR.svg|" README.md
-fi
+write_version "$NEW_VERSION" "$BADGE_COLOR"
 
 echo "✅ Version set: $NEW_VERSION (base: $BASE_VERSION, branch: $CURRENT_BRANCH)"
 

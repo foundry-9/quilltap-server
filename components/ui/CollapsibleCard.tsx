@@ -10,11 +10,16 @@
  * (opens the card and scrolls it into view once per transition to true;
  * the reader can collapse it afterwards).
  *
+ * With `helpSlug` a help button sits beside the toggle (never inside it: a
+ * button in a button is invalid, and asking for help must not open or close
+ * the card) and opens that help page in the Guide.
+ *
  * @module components/ui/CollapsibleCard
  */
 
 import { useRef, useEffect, useCallback, useSyncExternalStore, type ReactNode } from 'react'
 import { Icon } from '@/components/ui/icon'
+import { HelpTopicButton } from '@/components/help-chat/HelpTopicButton'
 
 interface CollapsibleCardProps {
   title: string
@@ -39,6 +44,8 @@ interface CollapsibleCardProps {
   highlight?: readonly string[]
   /** Extra classes for the card's outer element (e.g. a grid span such as `col-span-full`). */
   className?: string
+  /** Help page for this card (a file name in `help/` without `.md`); draws a help button beside the toggle. */
+  helpSlug?: string
   children: ReactNode
 }
 
@@ -129,6 +136,7 @@ export function CollapsibleCard({
   badge,
   highlight,
   className,
+  helpSlug,
   children,
 }: CollapsibleCardProps) {
   const { isOpen: uncontrolledIsOpen, setOpen, toggle } = useOpenState(defaultOpen || forceOpen)
@@ -170,6 +178,28 @@ export function CollapsibleCard({
     })
   }, [forceOpen, isControlled, controlledIsOpen, onOpenChange, setOpen])
 
+  const headerButton = (
+    <button
+      type="button"
+      className={helpSlug ? 'qt-collapsible-card-header flex-1 min-w-0' : 'qt-collapsible-card-header'}
+      onClick={handleHeaderClick}
+      aria-expanded={isOpen}
+    >
+      <div className="flex items-center gap-3 min-w-0">
+        {icon && <span className="qt-collapsible-card-icon">{icon}</span>}
+        {badge}
+        <div className="min-w-0">
+          <h3 className="qt-card-title">{highlightText(title, highlight)}</h3>
+          {description && <p className="qt-card-description">{highlightText(description, highlight)}</p>}
+        </div>
+      </div>
+      <Icon
+        name="chevron-down"
+        className={`qt-collapsible-card-chevron ${isOpen ? 'qt-collapsible-card-chevron-open' : ''}`}
+      />
+    </button>
+  )
+
   return (
     <div
       className={className ? `qt-collapsible-card ${className}` : 'qt-collapsible-card'}
@@ -177,25 +207,12 @@ export function CollapsibleCard({
       data-card={sectionId}
       ref={cardRef}
     >
-      <button
-        type="button"
-        className="qt-collapsible-card-header"
-        onClick={handleHeaderClick}
-        aria-expanded={isOpen}
-      >
-        <div className="flex items-center gap-3 min-w-0">
-          {icon && <span className="qt-collapsible-card-icon">{icon}</span>}
-          {badge}
-          <div className="min-w-0">
-            <h3 className="qt-card-title">{highlightText(title, highlight)}</h3>
-            {description && <p className="qt-card-description">{highlightText(description, highlight)}</p>}
-          </div>
+      {helpSlug ? (
+        <div className="flex items-center gap-1 pr-2">
+          {headerButton}
+          <HelpTopicButton slug={helpSlug} topic={title} />
         </div>
-        <Icon
-          name="chevron-down"
-          className={`qt-collapsible-card-chevron ${isOpen ? 'qt-collapsible-card-chevron-open' : ''}`}
-        />
-      </button>
+      ) : headerButton}
       {isOpen && (
         <>
           <div className="qt-collapsible-card-divider" />

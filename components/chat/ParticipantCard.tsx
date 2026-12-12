@@ -22,54 +22,13 @@ import { ProviderModelBadge } from '@/components/ui/ProviderModelBadge'
 import { useWardrobeDialogOptional } from '@/components/providers/wardrobe-dialog-provider'
 import { useInventoryDialogOptional } from '@/components/providers/inventory-dialog-provider'
 import type { TurnOrderStatus } from '@/lib/chat/turn-manager'
-import type { DiagramStyle } from '@/lib/markdown/diagrams'
+import type { ParticipantData } from '@/lib/chat/turn-manager/types'
 import { SubpromptPicker } from '@/components/subprompts'
 import { useDisguiseOverlay } from '@/components/disguises/disguise-overlay-context'
 import { DisguisePortrait } from '@/components/disguises/disguise-preview'
 
 // Special constant for user impersonation selection
 const USER_IMPERSONATION_VALUE = '__user__'
-
-export interface ParticipantData {
-  id: string
-  type: 'CHARACTER'
-  controlledBy?: 'llm' | 'user'
-  displayOrder: number
-  isActive: boolean
-  /** Four-state participation status: active, silent, absent, removed */
-  status?: 'active' | 'silent' | 'absent' | 'removed'
-  character?: {
-    id: string
-    name: string
-    title?: string | null
-    avatarUrl?: string | null
-    /** Set when the character is archived — seat is absent until rehydration. */
-    archivedAt?: string | null
-    talkativeness: number
-    /** How this character's diagrams look in the Salon (absent = hand-drawn). */
-    diagramStyle?: DiagramStyle
-    defaultImage?: {
-      id: string
-      filepath: string
-      url?: string
-    } | null
-    systemPrompts?: Array<{
-      id: string
-      name: string
-      isDefault?: boolean
-    }>
-  } | null
-  connectionProfile?: {
-    id: string
-    name: string
-    provider?: string
-    modelName?: string
-  } | null
-  /** Selected named system prompt from the character's systemPrompts[] array */
-  selectedSystemPromptId?: string | null
-  /** Ids of the character's subprompts in play for this chat */
-  selectedSubpromptIds?: string[]
-}
 
 export interface ConnectionProfileOption {
   id: string
@@ -705,7 +664,7 @@ export function ParticipantCard({
           <button
             onClick={() => onRemove(participant.id)}
             disabled={isGenerating}
-            className="qt-button qt-button-destructive qt-button-sm qt-participant-card-icon-button"
+            className="qt-button qt-button-secondary qt-button-sm qt-participant-card-icon-button hover:qt-text-destructive"
             title={`Remove ${name} from chat`}
             aria-label={`Remove ${name} from chat`}
           >

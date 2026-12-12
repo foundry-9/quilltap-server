@@ -47,6 +47,7 @@ import {
   type StagedGesture,
   type StagedRollback,
 } from '@/lib/wardrobe/staged-live-outfits'
+import type { ConfirmFn } from '@/lib/alert'
 
 interface RollbackResponse {
   restoredIndex: number
@@ -61,7 +62,7 @@ export interface UseStagedLiveOutfitsOptions {
   wornSlots: EquippedSlots | undefined
   /** Display name for a character id (the unresolved-snapshot prompt names them). */
   characterName: (characterId: string) => string | undefined
-  requestConfirmation: (message: string) => Promise<boolean>
+  requestConfirmation: ConfirmFn
 }
 
 export interface UseStagedLiveOutfitsResult {
@@ -183,9 +184,11 @@ export function useStagedLiveOutfits({
 
     if (unresolved.length > 0) {
       const names = unresolved.map((id) => characterName(id) ?? 'this character').join(', ')
-      const discard = await requestConfirmation(
-        `Word of what ${names} is presently wearing never reached us, so your alterations cannot be saved. Close the wardrobe and let them go?`,
-      )
+      const discard = await requestConfirmation({
+        body: `Word of what ${names} is presently wearing never reached us, so your alterations cannot be saved. Close the wardrobe and let them go?`,
+        confirmLabel: 'Discard changes',
+        tone: 'danger',
+      })
       if (!discard) return false
     }
 

@@ -26,7 +26,7 @@ import {
 } from '@/lib/llm/model-context-data'
 import { countMessagesTokens, estimateTokens } from '@/lib/tokens/token-counter'
 import { logger } from '@/lib/logger'
-import { getErrorMessage } from '@/lib/error-utils'
+import { getErrorMessage, toError } from '@/lib/error-utils'
 import {
   applyContextCompression,
   buildCompressedHistoryBlock,
@@ -229,7 +229,7 @@ async function summaryForTurn(
     return result
   } catch (error) {
     warnings.push(`Failed to apply context compression: ${getErrorMessage(error)}`)
-    logger.error('[ContextManager] Context compression error', {}, error instanceof Error ? error : undefined)
+    logger.error('[ContextManager] Context compression error', {}, toError(error))
     return undefined
   }
 }
@@ -372,7 +372,7 @@ async function compressMemorySection(
     input.warnings.push(`Failed to compress ${label}: ${compressed.error}`)
   } catch (error) {
     input.warnings.push(`Error during ${label} compression: ${getErrorMessage(error)}`)
-    logger.error(`[ContextManager] Error compressing ${label}`, {}, error instanceof Error ? error : undefined)
+    logger.error(`[ContextManager] Error compressing ${label}`, {}, toError(error))
   }
   return section
 }

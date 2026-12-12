@@ -379,7 +379,7 @@ export function buildGeneralContextOpaqueContent(general: ProsperoGeneralContext
 // Combined project + general context announcement. When a chat lives in a
 // project, Prospero speaks once with the project's particulars and a
 // reminder of the household's shared shelf alongside. When the chat is
-// project-less, only the general shelf is named. The legacy per-feature
+// project-less, only Quilltap General is named. The legacy per-feature
 // post functions have been collapsed into this single entry point so we no
 // longer fire two Prospero messages back-to-back at chat-start or each
 // re-injection cadence.

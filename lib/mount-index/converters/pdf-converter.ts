@@ -1,5 +1,6 @@
 import fs from 'fs/promises';
 import { createServiceLogger } from '@/lib/logging/create-logger';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('MountIndex:PdfConverter');
 
@@ -98,7 +99,7 @@ export async function convertPdfBufferToText(buffer: Buffer): Promise<string> {
     return text;
   } catch (error) {
     logger.warn('Failed to extract text from PDF buffer', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return '';
   } finally {
@@ -118,7 +119,7 @@ export async function convertPdfToText(absolutePath: string): Promise<string> {
   } catch (error) {
     logger.warn('Failed to read PDF from disk', {
       path: absolutePath,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return '';
   }

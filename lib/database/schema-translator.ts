@@ -11,6 +11,7 @@
 import { z, ZodObject, ZodArray, ZodOptional, ZodNullable, ZodDefault, ZodString, ZodNumber, ZodBoolean, ZodEnum, ZodLiteral, ZodUnion, ZodRecord, ZodType } from 'zod';
 import { FieldMetadata, SchemaMetadata, IndexDefinition } from './interfaces';
 import { logger } from '@/lib/logger';
+import { getErrorMessage } from '@/lib/error-utils';
 
 // ============================================================================
 // Zod v4 Internal API Access Helpers
@@ -444,7 +445,7 @@ export function generateDDL(name: string, schema: z.ZodType): string[] {
   } catch (error) {
     logger.error('Failed to generate DDL', {
       table: name,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     throw error;
   }

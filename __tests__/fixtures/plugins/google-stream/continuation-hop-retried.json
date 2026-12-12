@@ -1,0 +1,356 @@
+{
+  "provider": "google",
+  "case": "continuation-hop-retried",
+  "model": "gemini-2.0-flash",
+  "stream": {
+    "requests": [
+      {
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:streamGenerateContent?alt=sse",
+        "method": "POST",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "Quilltap/<version>",
+          "x-goog-api-key": "test-google-key"
+        },
+        "body": {
+          "contents": [
+            {
+              "parts": [
+                {
+                  "text": "When does the lamp need trimming?"
+                }
+              ],
+              "role": "user"
+            }
+          ],
+          "systemInstruction": {
+            "parts": [
+              {
+                "text": "You are a patient lighthouse keeper."
+              }
+            ],
+            "role": "user"
+          },
+          "safetySettings": [
+            {
+              "category": "HARM_CATEGORY_HATE_SPEECH",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_HARASSMENT",
+              "threshold": "BLOCK_NONE"
+            }
+          ],
+          "generationConfig": {
+            "temperature": 0.7,
+            "topP": 1,
+            "maxOutputTokens": 4096
+          }
+        },
+        "hasSignal": false
+      },
+      {
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:streamGenerateContent?alt=sse",
+        "method": "POST",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "Quilltap/<version>",
+          "x-goog-api-key": "test-google-key"
+        },
+        "body": {
+          "contents": [
+            {
+              "parts": [
+                {
+                  "text": "When does the lamp need trimming?"
+                }
+              ],
+              "role": "user"
+            }
+          ],
+          "systemInstruction": {
+            "parts": [
+              {
+                "text": "You are a patient lighthouse keeper."
+              }
+            ],
+            "role": "user"
+          },
+          "safetySettings": [
+            {
+              "category": "HARM_CATEGORY_HATE_SPEECH",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_HARASSMENT",
+              "threshold": "BLOCK_NONE"
+            }
+          ],
+          "continuationToken": "Y29udGludWU=",
+          "generationConfig": {
+            "temperature": 0.7,
+            "topP": 1,
+            "maxOutputTokens": 4096
+          }
+        },
+        "hasSignal": false
+      },
+      {
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:streamGenerateContent?alt=sse",
+        "method": "POST",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "Quilltap/<version>",
+          "x-goog-api-key": "test-google-key"
+        },
+        "body": {
+          "contents": [
+            {
+              "parts": [
+                {
+                  "text": "When does the lamp need trimming?"
+                }
+              ],
+              "role": "user"
+            }
+          ],
+          "systemInstruction": {
+            "parts": [
+              {
+                "text": "You are a patient lighthouse keeper."
+              }
+            ],
+            "role": "user"
+          },
+          "safetySettings": [
+            {
+              "category": "HARM_CATEGORY_HATE_SPEECH",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_HARASSMENT",
+              "threshold": "BLOCK_NONE"
+            }
+          ],
+          "continuationToken": "Y29udGludWU=",
+          "generationConfig": {
+            "temperature": 0.7,
+            "topP": 1,
+            "maxOutputTokens": 4096
+          }
+        },
+        "hasSignal": false
+      }
+    ],
+    "chunks": [
+      {
+        "content": "The first half, ",
+        "done": false
+      },
+      {
+        "content": "and the second.",
+        "done": false
+      },
+      {
+        "content": "",
+        "done": true,
+        "usage": {
+          "promptTokens": 40,
+          "completionTokens": 8,
+          "totalTokens": 48
+        },
+        "attachmentResults": {
+          "sent": [],
+          "failed": []
+        },
+        "rawResponse": {
+          "candidates": [
+            {
+              "content": {
+                "parts": [
+                  {
+                    "text": "and the second."
+                  }
+                ],
+                "role": "model"
+              },
+              "finishReason": "STOP",
+              "index": 0
+            }
+          ],
+          "modelVersion": "scripted",
+          "responseId": "resp-stream-1",
+          "usageMetadata": {
+            "promptTokenCount": 40,
+            "candidatesTokenCount": 8,
+            "totalTokenCount": 48,
+            "promptTokensDetails": [
+              {
+                "modality": "TEXT",
+                "tokenCount": 40
+              }
+            ]
+          },
+          "sdkHttpResponse": {
+            "headers": {
+              "content-type": "text/event-stream",
+              "x-scripted": "stream"
+            }
+          }
+        },
+        "rawProviderUsage": {
+          "promptTokenCount": 40,
+          "candidatesTokenCount": 8,
+          "totalTokenCount": 48,
+          "promptTokensDetails": [
+            {
+              "modality": "TEXT",
+              "tokenCount": 40
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "send": {
+    "requests": [
+      {
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent",
+        "method": "POST",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "Quilltap/<version>",
+          "x-goog-api-key": "test-google-key",
+          "x-server-timeout": "300"
+        },
+        "body": {
+          "contents": [
+            {
+              "parts": [
+                {
+                  "text": "When does the lamp need trimming?"
+                }
+              ],
+              "role": "user"
+            }
+          ],
+          "systemInstruction": {
+            "parts": [
+              {
+                "text": "You are a patient lighthouse keeper."
+              }
+            ],
+            "role": "user"
+          },
+          "safetySettings": [
+            {
+              "category": "HARM_CATEGORY_HATE_SPEECH",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_HARASSMENT",
+              "threshold": "BLOCK_NONE"
+            }
+          ],
+          "generationConfig": {
+            "temperature": 0.7,
+            "topP": 1,
+            "maxOutputTokens": 4096
+          }
+        },
+        "hasSignal": true
+      },
+      {
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent",
+        "method": "POST",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "Quilltap/<version>",
+          "x-goog-api-key": "test-google-key",
+          "x-server-timeout": "300"
+        },
+        "body": {
+          "contents": [
+            {
+              "parts": [
+                {
+                  "text": "When does the lamp need trimming?"
+                }
+              ],
+              "role": "user"
+            }
+          ],
+          "systemInstruction": {
+            "parts": [
+              {
+                "text": "You are a patient lighthouse keeper."
+              }
+            ],
+            "role": "user"
+          },
+          "safetySettings": [
+            {
+              "category": "HARM_CATEGORY_HATE_SPEECH",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_HARASSMENT",
+              "threshold": "BLOCK_NONE"
+            }
+          ],
+          "continuationToken": "Y29udGludWU=",
+          "generationConfig": {
+            "temperature": 0.7,
+            "topP": 1,
+            "maxOutputTokens": 4096
+          }
+        },
+        "hasSignal": true
+      }
+    ],
+    "error": {
+      "name": "TypeError",
+      "message": "fetch failed"
+    }
+  }
+}

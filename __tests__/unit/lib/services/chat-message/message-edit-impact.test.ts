@@ -188,7 +188,7 @@ describe('assessMessageEditImpact / regenerateEditedMessageMemories', () => {
 
   it('reports later model calls less the line\'s own generation, and the turn\'s AUTO memories', async () => {
     repos.llmLogs.countForChatSince.mockImplementation(async (_chat: string, _since: string, only?: unknown) => (only ? 1 : 4))
-    const impact = await assessMessageEditImpact(chat(), messages, a1, 'user-1')
+    const impact = await assessMessageEditImpact(chat(), messages, a1)
     expect(impact).toEqual({
       seenByLlm: true,
       laterLlmCalls: 3,
@@ -205,7 +205,7 @@ describe('assessMessageEditImpact / regenerateEditedMessageMemories', () => {
 
   it('falls back to later character lines when nothing was logged', async () => {
     repos.llmLogs.countForChatSince.mockResolvedValue(0)
-    const impact = await assessMessageEditImpact(chat(), messages, u2, 'user-1')
+    const impact = await assessMessageEditImpact(chat(), messages, u2)
     expect(impact.laterLlmCalls).toBe(0)
     expect(impact.laterCharacterLines).toBe(1)
     expect(impact.seenByLlm).toBe(true)
@@ -214,7 +214,7 @@ describe('assessMessageEditImpact / regenerateEditedMessageMemories', () => {
   it('calls the newest unanswered line unseen', async () => {
     repos.llmLogs.countForChatSince.mockResolvedValue(0)
     const fresh = msg('u3', 'USER')
-    const impact = await assessMessageEditImpact(chat(), [...messages, fresh], fresh, 'user-1')
+    const impact = await assessMessageEditImpact(chat(), [...messages, fresh], fresh)
     expect(impact.seenByLlm).toBe(false)
     expect(impact.memoryCount).toBe(0)
     expect(impact.canRegenerateMemories).toBe(false)
@@ -223,15 +223,15 @@ describe('assessMessageEditImpact / regenerateEditedMessageMemories', () => {
   it('cannot offer a regenerate without a profile to extract on', async () => {
     repos.llmLogs.countForChatSince.mockResolvedValue(0)
     mockProfile.mockResolvedValue(null)
-    const impact = await assessMessageEditImpact(chat(), messages, u1, 'user-1')
+    const impact = await assessMessageEditImpact(chat(), messages, u1)
     expect(impact.memoryCount).toBe(2)
     expect(impact.canRegenerateMemories).toBe(false)
   })
 
   it('retires the turn\'s AUTO memories and re-extracts the turn whole', async () => {
-    const result = await regenerateEditedMessageMemories(chat(), messages, u1, 'user-1')
+    const result = await regenerateEditedMessageMemories(chat(), messages, u1)
     expect(mockRetire).toHaveBeenCalledWith(['m1', 'm2'], { reason: 'message-edit' })
-    expect(mockEnqueueTurn).toHaveBeenCalledWith('user-1', {
+    expect(mockEnqueueTurn).toHaveBeenCalledWith({
       chatId: 'chat-1',
       turnOpenerMessageId: 'u1',
       extractionAnchorMessageId: null,
@@ -245,11 +245,11 @@ describe('assessMessageEditImpact / regenerateEditedMessageMemories', () => {
     const a1b = msg('a1b', 'ASSISTANT', { swipeGroupId: 'swipe-a1', swipeIndex: 1 })
     const a1Grouped = { ...a1, swipeGroupId: 'swipe-a1', swipeIndex: 0 } as MessageEvent
     const result = await regenerateEditedMessageMemories(
-      chat(), [u1, a1Grouped, a1b, u2, a2], a1Grouped, 'user-1', { reason: 'swipe-regenerate' },
+      chat(), [u1, a1Grouped, a1b, u2, a2], a1Grouped, { reason: 'swipe-regenerate' },
     )
     expect(repos.memories.findBySourceMessageId).toHaveBeenCalledWith('a1')
     expect(mockRetire).toHaveBeenCalledWith(['m1', 'm2'], { reason: 'swipe-regenerate' })
-    expect(mockEnqueueTurn).toHaveBeenCalledWith('user-1', expect.objectContaining({
+    expect(mockEnqueueTurn).toHaveBeenCalledWith(expect.objectContaining({
       chatId: 'chat-1', turnOpenerMessageId: 'u1', backfill: true,
     }))
     expect(result).toEqual({ memoriesRetired: 2, jobId: 'job-1' })
@@ -257,7 +257,7 @@ describe('assessMessageEditImpact / regenerateEditedMessageMemories', () => {
 
   it('keeps the old memories when there is no profile to form new ones', async () => {
     mockProfile.mockResolvedValue(null)
-    const result = await regenerateEditedMessageMemories(chat(), messages, u1, 'user-1')
+    const result = await regenerateEditedMessageMemories(chat(), messages, u1)
     expect(mockRetire).not.toHaveBeenCalled()
     expect(mockEnqueueTurn).not.toHaveBeenCalled()
     expect(result).toEqual({ memoriesRetired: 0, jobId: null })
@@ -270,9 +270,9 @@ describe('assessMessageEditImpact / regenerateEditedMessageMemories', () => {
     } as Partial<MessageEvent>)
     repos.memories.findBySourceMessageId.mockResolvedValue([{ id: 'c1', source: 'AUTO' }])
     mockEnqueueCarina.mockResolvedValue('job-c')
-    const result = await regenerateEditedMessageMemories(chat(), [...messages, carina], carina, 'user-1')
+    const result = await regenerateEditedMessageMemories(chat(), [...messages, carina], carina)
     expect(mockRetire).toHaveBeenCalledWith(['c1'], { reason: 'message-edit' })
-    expect(mockEnqueueCarina).toHaveBeenCalledWith('user-1', {
+    expect(mockEnqueueCarina).toHaveBeenCalledWith({
       chatId: 'chat-1',
       carinaMessageId: 'car',
       answererId: 'char-9',
@@ -286,9 +286,9 @@ describe('assessMessageEditImpact / regenerateEditedMessageMemories', () => {
     repos.memories.findBySourceMessageId.mockResolvedValue([{ id: 'f1', source: 'MANUAL' }])
     mockProfile.mockResolvedValue(null)
     mockEnqueueFact.mockResolvedValue('job-f')
-    const result = await regenerateEditedMessageMemories(chat(), [...messages, fact], fact, 'user-1')
+    const result = await regenerateEditedMessageMemories(chat(), [...messages, fact], fact)
     expect(mockRetire).toHaveBeenCalledWith(['f1'], { reason: 'message-edit' })
-    expect(mockEnqueueFact).toHaveBeenCalledWith('user-1', { chatId: 'chat-1', messageId: 'fact' })
+    expect(mockEnqueueFact).toHaveBeenCalledWith({ chatId: 'chat-1', messageId: 'fact' })
     expect(result.jobId).toBe('job-f')
   })
 })

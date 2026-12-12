@@ -1,11 +1,18 @@
-/** #303: a failed new conversation is reported; New Chat ends a streaming reply. */
-import { screen, fireEvent, waitFor } from '@testing-library/react'
+/**
+ * #303: a failed new conversation is reported; New Chat ends a streaming reply.
+ * S13.P6: a help page request (openHelpTopic) moves the dialog to the Guide,
+ * again for the same page, without losing a question typed in Ask.
+ */
+import { screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { renderWithQuery } from '../../../helpers/renderWithQuery'
 import { HelpChatDialog } from '@/components/help-chat/HelpChatDialog'
 
 const stopStreaming = jest.fn()
 const setCurrentChatId = jest.fn()
 let currentChatId: string | null = null
+let mockHelpTopicRequest: { slug: string; nonce: number } | null = null
+// The provider's kept Ask draft (#616), which outlives the dialog.
+let mockAskDraft = ''
 
 jest.mock('@/components/providers/help-chat-provider', () => ({
   useHelpChat: () => ({
@@ -17,6 +24,9 @@ jest.mock('@/components/providers/help-chat-provider', () => ({
     selectedCharacterIds: ['c1'],
     toggleCharacter: jest.fn(),
     currentPageUrl: '/',
+    helpTopicRequest: mockHelpTopicRequest,
+    getAskDraft: () => mockAskDraft,
+    setAskDraft: (text: string) => { mockAskDraft = text },
   }),
 }))
 jest.mock('@/components/workspace/useWorkspaceNavigate', () => ({ useWorkspaceNavigate: () => jest.fn() }))
@@ -39,7 +49,7 @@ jest.mock('@/components/help-chat/hooks/useHelpChatStreaming', () => ({
   }),
 }))
 jest.mock('@/components/help-chat/HelpChatMessageList', () => ({ HelpChatMessageList: () => <div /> }))
-jest.mock('@/components/help-chat/HelpGuideTab', () => ({ HelpGuideTab: () => <div /> }))
+jest.mock('@/components/help-chat/HelpGuideTab', () => ({ HelpGuideTab: () => <div>The Guide</div> }))
 jest.mock('@/components/help-chat/HelpEntityPicker', () => ({
   HelpEntityPicker: () => <div />,
   hasParamSegments: () => false,
@@ -49,6 +59,8 @@ describe('HelpChatDialog', () => {
   beforeEach(() => {
     stopStreaming.mockClear()
     currentChatId = null
+    mockHelpTopicRequest = null
+    mockAskDraft = ''
     sessionStorage.setItem('quilltap:help-tab', 'ask')
     global.fetch = jest.fn().mockImplementation((url: string, init?: RequestInit) => {
       if (init?.method === 'POST') {
@@ -75,5 +87,62 @@ describe('HelpChatDialog', () => {
     const btn = await screen.findByRole('button', { name: /new help chat/i })
     fireEvent.click(btn)
     expect(stopStreaming).toHaveBeenCalled()
+  })
+
+  it('moves to the Guide on a page request and keeps the question typed in Ask', async () => {
+    const { rerender } = renderWithQuery(<HelpChatDialog />)
+    const tabs = screen.getByRole('tablist', { name: 'Help tabs' })
+    const box = await screen.findByPlaceholderText('What would you like help with?')
+    fireEvent.change(box, { target: { value: 'Where do keys go?' } })
+
+    mockHelpTopicRequest = { slug: 'api-keys-settings', nonce: 1 }
+    rerender(<HelpChatDialog />)
+    expect(within(tabs).getByRole('tab', { name: 'Guide' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tabpanel', { name: 'Guide' })).toHaveTextContent('The Guide')
+
+    fireEvent.click(within(tabs).getByRole('tab', { name: 'Ask' }))
+    expect(screen.getByPlaceholderText('What would you like help with?')).toHaveValue('Where do keys go?')
+  })
+
+  it('moves to the Guide again when the same page is asked for twice', () => {
+    const { rerender } = renderWithQuery(<HelpChatDialog />)
+    const tabs = screen.getByRole('tablist', { name: 'Help tabs' })
+    mockHelpTopicRequest = { slug: 'settings', nonce: 1 }
+    rerender(<HelpChatDialog />)
+    fireEvent.click(within(tabs).getByRole('tab', { name: 'Ask' }))
+    expect(within(tabs).getByRole('tab', { name: 'Ask' })).toHaveAttribute('aria-selected', 'true')
+
+    // Re-rendering with the request already seen changes nothing...
+    rerender(<HelpChatDialog />)
+    expect(within(tabs).getByRole('tab', { name: 'Ask' })).toHaveAttribute('aria-selected', 'true')
+
+    // ...a new request for the same page does.
+    mockHelpTopicRequest = { slug: 'settings', nonce: 2 }
+    rerender(<HelpChatDialog />)
+    expect(within(tabs).getByRole('tab', { name: 'Guide' })).toHaveAttribute('aria-selected', 'true')
+  })
+
+  describe('the unsent question survives closing the window (#616)', () => {
+    it('restores the text typed in Ask when the dialog is opened again', async () => {
+      const first = renderWithQuery(<HelpChatDialog />)
+      const box = await screen.findByPlaceholderText('What would you like help with?')
+      fireEvent.change(box, { target: { value: 'How do I add a theme?' } })
+      first.unmount()
+
+      renderWithQuery(<HelpChatDialog />)
+      expect(await screen.findByPlaceholderText('What would you like help with?')).toHaveValue('How do I add a theme?')
+    })
+
+    it('keeps the question handed back after a failed send', async () => {
+      const first = renderWithQuery(<HelpChatDialog />)
+      const box = await screen.findByPlaceholderText('What would you like help with?')
+      fireEvent.change(box, { target: { value: 'How do I export?' } })
+      fireEvent.keyDown(box, { key: 'Enter' })
+      expect(await screen.findByText('Boom from server')).toBeInTheDocument()
+      first.unmount()
+
+      renderWithQuery(<HelpChatDialog />)
+      expect(await screen.findByPlaceholderText('What would you like help with?')).toHaveValue('How do I export?')
+    })
   })
 })

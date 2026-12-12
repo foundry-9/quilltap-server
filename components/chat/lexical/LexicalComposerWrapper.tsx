@@ -18,6 +18,7 @@ import {
   useMemo,
 } from 'react'
 import { useChatSettingsQuery } from '@/hooks/useChatSettingsQuery'
+import { useTouchReturn } from '@/components/providers/touch-return-provider'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { LexicalComposer } from '@lexical/react/LexicalComposer'
 import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin'
@@ -121,6 +122,8 @@ const ComposerPlugins = forwardRef<
   const { getMarkdown, setMarkdown } = useMarkdownBridge()
   const { data: chatSettings } = useChatSettingsQuery()
   const spellCheck = chatSettings?.composerSpellcheck ?? true
+  // This browser's choice for Return on a touch keyboard (a device setting).
+  const { touchReturn } = useTouchReturn()
 
   // Expose the ComposerEditorHandle to parent
   useImperativeHandle(
@@ -168,6 +171,7 @@ const ComposerPlugins = forwardRef<
       <KeyboardPlugin
         documentEditingMode={documentEditingMode}
         onSubmit={onSubmit}
+        touchReturn={touchReturn}
       />
       <ImagePastePlugin onImagePaste={onImagePaste} />
       <ExternalControlPlugin controlRef={controlRef} />

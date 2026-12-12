@@ -4,7 +4,7 @@ import {
   readToolSeq,
   type ReasoningSegmentLike,
 } from './intersperse-reasoning'
-import type { Message } from './types'
+import type { Message } from '@/components/chat/types'
 
 let seq = 0
 function tool(anchorOffset: number | undefined, toolSeq?: number): Message {

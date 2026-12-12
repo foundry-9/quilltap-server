@@ -63,13 +63,14 @@ import {
 } from '@/lib/embedding/literal-boost';
 import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export type { GroupMounts, MountTier, TieredMountPool } from '@/lib/mount-index/tiered-mount-pool';
 
 /** A project's stores, official first then every linked store (the project tier). */
 export { resolveProjectMountPointIds };
 
-const errMsg = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+const errMsg = (error: unknown): string => (getErrorMessage(error));
 
 /** The four owners a store can belong to. */
 export type OwnerScope = 'character' | 'group' | 'project' | 'general';
@@ -78,7 +79,6 @@ export type OwnerScope = 'character' | 'group' | 'project' | 'general';
 export interface ReachCharacterRow {
   id: string;
   name: string;
-  userId: string;
   archivedAt?: string | null;
   characterDocumentMountPointId?: string | null;
   defaultScenarioId?: string | null;
@@ -136,7 +136,7 @@ async function ensureOwnerFolder(
 
 /**
  * Resolve `{ scope, id }` to the owner's store, or null when the owner is
- * missing (or, for a character, not `userId`'s, or archived under
+ * missing (or, for a character, archived under
  * `archived: 'refuse'`), when a non-General scope arrives without an id, or
  * when the store does not exist and `ensure` is off (or cannot be made).
  *
@@ -147,7 +147,6 @@ export async function resolveOwnerStore(
   scope: OwnerScope,
   id: string | null | undefined,
   repos: Pick<RepositoryContainer, 'characters' | 'projects' | 'groups'>,
-  userId: string,
   opts: ResolveOwnerStoreOptions,
 ): Promise<OwnerStore | null> {
   const { ensure, context } = opts;
@@ -163,7 +162,7 @@ export async function resolveOwnerStore(
 
   if (scope === 'character') {
     const character = (await repos.characters.findByIdRaw(id)) as ReachCharacterRow | null;
-    if (!character || character.userId !== userId) return null;
+    if (!character) return null;
     if (opts.archived === 'refuse' && character.archivedAt) {
       logger.debug('[Reach] Archived character refused', { characterId: id, context });
       return null;
@@ -257,7 +256,7 @@ export async function resolveProjectStore(
   if (!projectId) return none('no-project');
 
   // The project scope has no per-user check and no archive flag.
-  const owned = await resolveOwnerStore('project', projectId, repos, '', { archived: 'allow', context });
+  const owned = await resolveOwnerStore('project', projectId, repos, { archived: 'allow', context });
   if (!owned) {
     const project = await repos.projects.findByIdRaw(projectId);
     const status: ProjectStoreStatus = project ? 'unset' : 'no-project';
@@ -416,7 +415,6 @@ export async function resolveCastPool(opts: {
     try {
       const character = await repos.characters.findByIdRaw(characterId);
       if (!character) continue;
-      if (character.userId && character.userId !== opts.userId) continue;
       if (character.archivedAt) {
         logger.debug('[Reach] Archived cast member contributes nothing to the pool', { characterId });
         continue;

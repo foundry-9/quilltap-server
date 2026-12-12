@@ -21,6 +21,7 @@ interface Fixture {
   remaining?: number
   failed?: number
   pluginErrors?: unknown[]
+  plugins?: unknown[]
 }
 
 // jest.setup.ts assigns `global.fetch` directly, so jest-fetch-mock's helpers
@@ -40,7 +41,7 @@ function route(f: Fixture) {
           : url.includes('tasks-queue')
             ? { stats: { failed: f.failed ?? 0 } }
             : url.includes('/api/v1/plugins')
-              ? { plugins: [], errors: f.pluginErrors ?? [] }
+              ? { plugins: f.plugins ?? [], errors: f.pluginErrors ?? [] }
               : {}
     return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) } as Response
   })
@@ -112,6 +113,18 @@ describe('useAttentionChips', () => {
   it('lights nothing in a healthy house', async () => {
     const result = await chipsFor({})
     expect(result.current.chips).toEqual([])
+  })
+
+  it('counts a switched-on plugin that failed to load among the plugins needing attention (#586)', async () => {
+    const result = await chipsFor({
+      pluginErrors: [{ name: 'qtap-plugin-old-lamp', error: 'built for an older contract' }],
+      plugins: [
+        { name: 'qtap-plugin-brass-tally', enabled: true, loadErrors: ['Failed to load plugin module: the cogs are jammed'] },
+        { name: 'qtap-plugin-word-count', enabled: true, loadErrors: [] },
+      ],
+    })
+    await waitFor(() => expect(result.current.chips).toHaveLength(1))
+    expect(result.current.chips[0]).toMatchObject({ id: 'plugin-error', label: '2 plugins need attention' })
   })
 
   it('lights all five in the fixed order, each pointing at its card', async () => {

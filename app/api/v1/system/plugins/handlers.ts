@@ -68,8 +68,12 @@ export async function handlePluginSystemState() {
 /**
  * GET /api/v1/system/plugins?action=upgrades
  *
- * Returns upgrade information if there are un-notified upgrades.
- * Returns null results if already notified or no upgrades occurred.
+ * Returns what the startup plugin update check found: `check` is
+ * `{ checkedAt, available, needsNewerQuilltap }`, or null before it has
+ * finished (or when no npm-installed plugin needed checking). `pending` is
+ * true while the check is still running; `notify` is true when there are
+ * installable updates the client has not yet been told about. Nothing here
+ * installs anything.
  */
 export async function handlePluginUpgrades() {
   try {
@@ -78,49 +82,48 @@ export async function handlePluginUpgrades() {
       return successResponse({
         success: true,
         ready: false,
-        results: null,
+        pending: false,
+        notify: false,
+        check: null,
         message: 'Server startup not complete',
       });
     }
 
-    // Check for un-notified upgrades
-    if (!startupState.hasUnnotifiedUpgrades()) {
-      return successResponse({
-        success: true,
-        ready: true,
-        results: null,
-        message: 'No un-notified upgrades',
-      });
-    }
+    const check = startupState.getPluginUpdateCheck();
+    const pending = startupState.isPluginUpdateCheckPending();
+    const notify = startupState.hasUnnotifiedPluginUpdates();
 
-    const results = startupState.getPluginUpgrades();
-
-    logger.info('[Plugin Upgrades v1] Returning upgrade notifications', {
+    logger.debug('[Plugin Upgrades v1] Returning the startup update check', {
       context: 'api.v1.system.plugins.upgrades.GET',
-      upgraded: results?.upgraded.length ?? 0,
-      failed: results?.failed.length ?? 0,
+      pending,
+      notify,
+      checkedAt: check?.checkedAt ?? null,
+      available: check?.available.length ?? 0,
+      needsNewerQuilltap: check?.needsNewerQuilltap.length ?? 0,
     });
 
     return successResponse({
       success: true,
       ready: true,
-      results,
+      pending,
+      notify,
+      check,
     });
   } catch (error) {
     logger.error(
-      '[Plugin Upgrades v1] Error getting upgrade notifications',
+      '[Plugin Upgrades v1] Error getting the plugin update check',
       { context: 'api.v1.system.plugins.upgrades.GET' },
       error instanceof Error ? error : new Error(String(error))
     );
-    return serverError('Failed to get upgrade notifications');
+    return serverError('Failed to get the plugin update check');
   }
 }
 
 /**
  * POST /api/v1/system/plugins?action=mark-upgrades-notified
  *
- * Marks upgrade notifications as acknowledged by the client.
- * Call this after showing toast notifications to prevent re-notification.
+ * Marks the update notice as shown by the client, so a refresh does not
+ * repeat it.
  */
 export async function handleMarkUpgradesNotified() {
   try {

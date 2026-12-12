@@ -12,7 +12,7 @@ function setup(retentionDays = 30) {
   const onChange = jest.fn().mockResolvedValue(undefined)
   const settings = { llmLoggingSettings: { enabled: true, retentionDays } } as unknown as ChatSettings
   const utils = render(<LLMLoggingSettingsComponent settings={settings} saving={false} onLLMLoggingChange={onChange} />)
-  const input = screen.getByLabelText('Log retention in days') as HTMLInputElement
+  const input = screen.getByLabelText('Keep LLM logs for, in days') as HTMLInputElement
   return { onChange, input, ...utils }
 }
 

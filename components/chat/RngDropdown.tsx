@@ -17,6 +17,7 @@ import {
   type RngPendingResult,
   type RngRollType,
 } from './rng-request'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export type { RngPendingResult } from './rng-request'
 
@@ -97,7 +98,7 @@ export function RngDropdown({
       setIsCustomOpen(false)
       onClose?.()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unknown error')
+      setError(getErrorMessage(err))
     } finally {
       setIsLoading(false)
     }

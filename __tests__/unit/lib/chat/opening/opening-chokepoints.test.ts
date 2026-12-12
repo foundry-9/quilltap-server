@@ -15,30 +15,9 @@
  * @jest-environment node
  */
 
-import fs from 'fs'
-import path from 'path'
+import { readSourceFiles } from '../../../../helpers/source-tree'
 
-const ROOT = process.cwd()
-
-function walk(dir: string, out: string[], includeTests = false): void {
-  if (!fs.existsSync(dir)) return
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === 'node_modules') continue
-    if (!includeTests && entry.name === '__tests__') continue
-    const full = path.join(dir, entry.name)
-    if (entry.isDirectory()) walk(full, out, includeTests)
-    else if (/\.(ts|tsx)$/.test(entry.name)) out.push(full)
-  }
-}
-
-function sources(dirs: string[]): Array<{ rel: string; text: string }> {
-  const files: string[] = []
-  for (const dir of dirs) walk(path.join(ROOT, dir), files)
-  return files
-    .map((file) => path.relative(ROOT, file).split(path.sep).join('/'))
-    .filter((rel) => !/\.test\.tsx?$/.test(rel))
-    .map((rel) => ({ rel, text: fs.readFileSync(path.join(ROOT, rel), 'utf8') }))
-}
+const sources = (dirs: string[]) => readSourceFiles({ roots: dirs })
 
 const CODE = sources(['lib', 'app', 'components', 'hooks'])
 
@@ -81,10 +60,15 @@ describe('the opening\'s chokepoints', () => {
   })
 
   it('(f) every chats collection route test mocks at most five modules', () => {
-    const dir = path.join(ROOT, '__tests__/unit/app/api/v1/chats')
-    const heavy = fs.readdirSync(dir)
-      .filter((name) => /^route\..*\.test\.ts$/.test(name))
-      .map((name) => ({ name, mocks: (fs.readFileSync(path.join(dir, name), 'utf8').match(/^jest\.mock\(/gm) ?? []).length }))
+    // The route tests sit directly in the folder; its subfolders are not scanned.
+    const heavy = readSourceFiles({
+      roots: ['__tests__/unit/app/api/v1/chats'],
+      extensions: ['.ts'],
+      includeTests: true,
+      exclude: [/^__tests__\/unit\/app\/api\/v1\/chats\/[^/]+\//],
+    })
+      .filter(({ rel }) => /^route\..*\.test\.ts$/.test(rel.split('/').pop()!))
+      .map(({ rel, text }) => ({ name: rel.split('/').pop()!, mocks: (text.match(/^jest\.mock\(/gm) ?? []).length }))
       .filter(({ mocks }) => mocks > 5)
     expect(heavy).toEqual([])
   })

@@ -13,7 +13,7 @@ import {
   type SalonChatShape,
   type CharacterChatShape,
 } from '@/lib/chat-utils'
-import type { ConciergeState } from '@/lib/services/dangerous-content/chat-override'
+import type { ConciergeState } from '@/lib/concierge/chat-override'
 
 const ALL_STATES: ConciergeState[] = ['monitored', 'flagged', 'vouched', 'uncensored']
 

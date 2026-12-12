@@ -63,6 +63,8 @@ import MarkdownLexicalEditor from '@/components/markdown-editor/MarkdownLexicalE
 import { FloatingDialog } from '@/components/ui/FloatingDialog'
 import { queryKeys } from '@/lib/query/keys'
 import { SeatThumb, type AudienceCandidate } from '@/components/chat/SeatThumb'
+import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** Derived from the formatting toolbar's own CSS — see the header comment. */
 const TOOLBAR_MIN_WIDTH = 720
@@ -146,7 +148,7 @@ export default function InformDialog({
 
       if (!res.ok) {
         const err = await res.json().catch(() => ({}))
-        const message = err.message || err.error || `Failed (HTTP ${res.status})`
+        const message = errorSentence(err) ?? `Failed (HTTP ${res.status})`
         showErrorToast(message)
         return
       }
@@ -163,7 +165,7 @@ export default function InformDialog({
       void queryClient.invalidateQueries({ queryKey: queryKeys.chats.informs(chatId) })
       onClose()
     } catch (error) {
-      const msg = error instanceof Error ? error.message : 'Failed to post the inform'
+      const msg = getErrorMessage(error, 'Failed to post the inform')
       showErrorToast(msg)
     } finally {
       setIsPosting(false)

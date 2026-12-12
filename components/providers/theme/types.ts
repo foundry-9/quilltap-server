@@ -4,8 +4,10 @@
  * TypeScript interfaces and types for the Quilltap theming system.
  */
 
-import type { ColorMode, ThemePreference } from '@/lib/themes/types';
+import type { ColorMode, SubsystemOverride, ThemePreference } from '@/lib/themes/types';
 import type { RefusedTheme } from '@/lib/themes/refused';
+import type { ThemeFeatureFlags } from '@/lib/themes/feature-attributes';
+import type { ThemePreview } from '@/lib/themes/editor-model';
 
 /**
  * Theme summary for display in theme picker
@@ -89,16 +91,16 @@ export interface ThemeContextValue {
    * the same `<style>` element and `<html>` attributes as the worn theme.
    */
   setPreview: (value: ThemePreview | null) => void;
-}
 
-/** A theme shown in place of the worn one: what the provider would load for it. */
-export interface ThemePreview {
-  themeId: string;
-  /** Compiled CSS in injector order: font faces, tokens, icons, custom. */
-  css: string;
-  features: ThemeFeatureFlags;
-  choices: Record<string, string>;
-  subsystems: Record<string, SubsystemOverride> | null;
+  /**
+   * The notice that the preferred theme could not be worn and the default
+   * stands in, waiting to be shown (once per browser, per theme), or null.
+   * `ThemeFallbackNotice` shows it inside the workspace.
+   */
+  fallbackNotice: string | null;
+
+  /** Marks the fallback notice as shown. */
+  clearFallbackNotice: () => void;
 }
 
 /**
@@ -108,16 +110,6 @@ export interface ThemeProviderProps {
   children: React.ReactNode;
   /** Initial theme preference (for SSR hydration) */
   initialPreference?: ThemePreference;
-}
-
-/**
- * Subsystem display override from active theme
- */
-export interface SubsystemOverride {
-  name?: string;
-  description?: string;
-  thumbnail?: string;
-  backgroundImage?: string;
 }
 
 /**
@@ -139,13 +131,6 @@ export interface ThemeIcon {
   name: string;
   /** Resolved asset URL (svg or webp) */
   src: string;
-}
-
-/** App-owned behaviour a theme switches on. */
-export interface ThemeFeatureFlags {
-  pageBackground: boolean;
-  focusRing: boolean;
-  scrollbar: boolean;
 }
 
 /**

@@ -25,6 +25,7 @@ import { readTiers, type TierSpec, type UnreadMount } from '@/lib/mount-index/it
 import { scanDisguiseFolder } from '@/lib/disguises/vault-readers';
 import { GENERAL_DISGUISE_ORIGIN, type DisguiseLocation } from '@/lib/disguises/location';
 import { DISGUISES_FOLDER, type DisguiseOrigin, type DisguiseRecord, type DisguiseWithOrigin } from '@/lib/schemas/disguise.types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** A disguise with the shelf, store and file it was read from. Every pool entry carries all three. */
 export type PooledDisguise = DisguiseRecord & { origin: DisguiseOrigin; mountPointId: string; path: string };
@@ -67,7 +68,7 @@ async function characterOrigin(
     logger.warn('[DisguisePool] Character name lookup failed', {
       characterId,
       context: 'disguises',
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return { scope: 'character', id: characterId, name: '' };
   }
@@ -85,7 +86,7 @@ async function projectOrigin(
       logger.warn('[DisguisePool] Project name lookup failed', {
         projectId,
         context: 'disguises',
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }

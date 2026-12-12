@@ -58,7 +58,7 @@ If you want something to be remembered after this chat, put it in the character'
 
 The panel shows **Everyone** (the default) followed by one chip for each character in the chat that a model plays. Click a chip to choose just that character. Click **Everyone** to clear your choices.
 
-- Characters you play yourself are not offered. You already know what you know.
+- Characters you play yourself (some apps call these personas) are not offered. You already know what you know.
 - Characters marked **(silent)** or **(absent)** are offered. They receive the note the next time they take a turn, however far off that is.
 - A character you are impersonating is still model-controlled, so the note waits for their next real generated turn.
 - If you tick every character one by one, Quilltap treats it as **Everyone**.

@@ -22,6 +22,7 @@ import { SectionCard } from '../components/SectionCard'
 import { TriStateSelect } from '../components/TriStateSelect'
 import { useCharacterPage } from '../CharacterPageContext'
 import { settingsGroupHref } from '@/lib/settings/hrefs'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 export function ChatDefaultsSection() {
   const {
@@ -61,7 +62,7 @@ export function ChatDefaultsSection() {
       })
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
-        throw new Error((data as { error?: string }).error || 'The default partner could not be saved.')
+        throw new Error(errorSentence(data) ?? 'The default partner could not be saved.')
       }
       return true
     }, 'The default partner could not be saved.')
@@ -107,7 +108,7 @@ export function ChatDefaultsSection() {
         description={
           isUserControlled
             ? 'Not applicable: you play this character, so there is no partner to stand in for you.'
-            : 'The user-controlled character who represents you in a new chat with them.'
+            : 'The character you play who stands in for you in a new chat with them.'
         }
       >
         <label htmlFor={`${fieldId}-partner`} className="sr-only">
@@ -130,7 +131,7 @@ export function ChatDefaultsSection() {
         </select>
         {!isUserControlled && partners.length === 0 && (
           <p className="text-sm qt-text-warning">
-            No user-controlled characters yet.{' '}
+            You play no characters yet.{' '}
             <Link href="/aurora/new" className="underline hover:no-underline">
               Create one
             </Link>{' '}

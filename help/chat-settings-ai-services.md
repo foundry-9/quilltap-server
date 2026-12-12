@@ -29,6 +29,8 @@ Other fields on the card:
 - **Fallback to Local** (on by default): if you have a local Ollama or llama.cpp profile and its server is running, background work uses it ahead of the provider's cheapest model, unless a profile is named above. Quilltap checks whether the server is answering every minute or two. While it is not answering, background work goes to the provider's cheapest model instead, so the first background task after Quilltap starts, or after you start the local server, may still use the hosted model. Turn this off to keep background work on the hosted provider even when a local server is running.
 - **Allow a Similar-Tier Stand-In** (off by default): see the next section.
 
+If the plugin for a local profile's provider is switched off on the **Plugins** card (see [Plugins](plugins.md)), or failed to load, Quilltap ignores that profile when it picks the cheap model, under every option above. Background work then goes where it would go if you had no local profile at all, which is usually a hosted provider. To keep background work on your own machine, switch the plugin back on.
+
 The [Almanack](the-almanack.md) shows which profile and model background work will actually use, so you can check the result of these settings.
 
 Image descriptions do not use the cheap model. They have their own setting, described below.
@@ -125,7 +127,7 @@ Chats from before release 4.14.2 undercount these calls, so their totals are too
 LLM logging saves a record of each request sent to a provider and each reply, so you can debug problems and see where tokens go. The **LLM Logging** card (titled **LLM Request Logging**) is in the **Data & Maintenance** group.
 
 - **Enable Logging**: on by default.
-- **Log Retention**: how many days logs are kept, from 0 to 365, default 30. Use 0 to keep logs forever. The number saves when you leave the field or press Enter. If you empty the field, the previous value stays.
+- **Keep LLM logs for**: how many days LLM logs are kept, from 0 to 365, default 30. Use 0 to keep them forever. The number saves when you leave the field or press Enter. If you empty the field, the previous value stays.
 
 Logs contain your conversations. They are stored in your own database and are included in backups. If privacy matters, turn logging off or shorten the retention. To read logs, see [LLM Logs](system-llm-logs.md).
 
@@ -142,7 +144,7 @@ You need at least one image generation profile with a working API key. Each back
 
 Quilltap can paint a portrait of each character for a particular chat, using their physical description and what they are wearing. These portraits belong to that chat. They do not replace the character's standing portrait.
 
-- **Turn it on:** tick **Auto-generate character avatars** in the New Chat form, or in the **Chat** section of the chat sidebar during a chat. It needs at least one image generation profile. Ticked in the New Chat form, portraits are made for every character the model plays as soon as the chat begins. Ticked during a chat, they are queued for all of those characters.
+- **Turn it on:** tick **Auto-generate character avatars** under **More options** in the New Chat form, or in the **Chat** section of the chat sidebar during a chat. It needs at least one image generation profile. Ticked in the New Chat form, portraits are made for every character the model plays as soon as the chat begins. Ticked during a chat, they are queued for all of those characters.
 - **Regenerate one portrait:** in the **Participants** section of the chat sidebar, use the regenerate button on a character's portrait. The new picture replaces the one saved for the outfit the character is currently wearing. Turning the setting on and pressing regenerate both start immediately.
 - **Outfit changes:** when a character's outfit or what they carry changes, the change is noted right away, but the new portrait waits until the conversation next moves, meaning when you send a message or a character speaks on their own. Several changes in a row produce one portrait.
 - **Late arrivals:** a character who joins mid-chat gets a portrait at the next turn, dressed in what they arrived wearing.

@@ -20,6 +20,8 @@ import { calculateReinforcedImportance } from '../scoring'
 import { refreshMemoryTimeZone } from '../time/calendar-refresh'
 import type { FoldPlan } from './fold'
 import type { AdmissionRow } from './types'
+import { isJobChild } from '@/lib/process/runtime'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const log = logger.child({ module: 'memory:admission:apply' })
 
@@ -76,11 +78,10 @@ export async function insertRow(row: AdmissionRow, embedding: Float32Array): Pro
  * (tier kept). Best-effort: a failure leaves the old vector and returns null;
  * otherwise the new vector.
  */
-export async function reembedRow(memory: Memory, userId: string): Promise<Float32Array | null> {
+export async function reembedRow(memory: Memory): Promise<Float32Array | null> {
   try {
     const { embedding } = await generateEmbeddingForUser(
       embeddingTextFor(memory, await refreshMemoryTimeZone()),
-      userId,
       undefined,
       { priority: 'background', lexicalText: lexicalEmbeddingTextFor(memory) },
     )
@@ -92,7 +93,7 @@ export async function reembedRow(memory: Memory, userId: string): Promise<Float3
   } catch (error) {
     log.warn('Failed to re-embed memory; it keeps its old vector', {
       memoryId: memory.id,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return null
   }
@@ -119,7 +120,7 @@ export async function applyFold(
   plan: FoldPlan,
   opts: { userId?: string } = {},
 ): Promise<Memory | null> {
-  if (process.env.QUILLTAP_JOB_CHILD === '1') {
+  if (isJobChild()) {
     throw new Error('applyFold writes in the parent only; the job child cannot read its buffered writes back')
   }
   const repos = getRepositories()
@@ -183,7 +184,7 @@ export async function applyFold(
   let reembedded = false
   if (plan.reembed && landed) {
     if (opts.userId) {
-      const embedding = await reembedRow(current, opts.userId)
+      const embedding = await reembedRow(current)
       if (embedding) {
         current = { ...current, embedding }
         reembedded = true

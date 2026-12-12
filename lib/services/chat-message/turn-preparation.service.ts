@@ -20,10 +20,12 @@ import {
   postProsperoContextAnnouncement,
   postProsperoGroupContextWhisper,
 } from '@/lib/services/prospero-notifications/writer'
-import { ContextCompressionSettingsSchema, type ChatSettings, type ContextCompressionSettings } from '@/lib/schemas/settings.types'
+import { ContextCompressionSettingsSchema, type InstanceSettings, type ContextCompressionSettings } from '@/lib/schemas/settings.types'
 import type { getRepositories } from '@/lib/repositories/factory'
 import type { Character, ChatEvent, ChatMetadataBase, ChatParticipantBase, ConnectionProfile } from '@/lib/schemas/types'
 import type { TurnSkipOffer } from './turn-outcome.service'
+import { resolveChatSetting } from '@/lib/settings/chat-ladder'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('TurnPreparation')
 
@@ -50,7 +52,7 @@ export function resolveTurnApiKey(
 
 /** The operator's compression settings, or the schema's defaults. */
 export function resolveContextCompressionSettings(
-  chatSettings: Pick<ChatSettings, 'contextCompressionSettings'> | null
+  chatSettings: Pick<InstanceSettings, 'contextCompressionSettings'> | null
 ): ContextCompressionSettings {
   return chatSettings?.contextCompressionSettings ?? ContextCompressionSettingsSchema.parse({})
 }
@@ -79,12 +81,12 @@ export async function spendFullContextRequest(
 export async function selectTurnCheapLLM(params: {
   repos: ReturnType<typeof getRepositories>
   userId: string
-  chatSettings: Pick<ChatSettings, 'cheapLLMSettings'> | null
+  chatSettings: Pick<InstanceSettings, 'cheapLLMSettings'> | null
   connectionProfile: ConnectionProfile
 }): Promise<{ cheapLLMSelection: CheapLLMSelection | null; allProfiles: ConnectionProfile[] }> {
   let allProfiles: ConnectionProfile[] = []
   try {
-    allProfiles = await params.repos.connections.findByUserId(params.userId)
+    allProfiles = await params.repos.connections.findAll()
     const config = params.chatSettings?.cheapLLMSettings || DEFAULT_CHEAP_LLM_CONFIG
     const cheapLLMSelection = getCheapLLMProvider(
       params.connectionProfile,
@@ -100,7 +102,7 @@ export async function selectTurnCheapLLM(params: {
     return { cheapLLMSelection, allProfiles }
   } catch (error) {
     logger.warn('Failed to get cheap LLM provider, features requiring it will be skipped', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return { cheapLLMSelection: null, allProfiles }
   }
@@ -143,7 +145,7 @@ export function resolveTurnSkipOffer(params: {
       : character,
     otherSeats: params.otherSeats ?? [],
     summoned: params.summoned,
-    turnSkippingEnabled: chat.turnSkippingEnabled !== false,
+    turnSkippingEnabled: resolveChatSetting('turnSkipping', { chat }).value,
   })
   return {
     offerSkip: eligibility.offerSkip,
@@ -167,7 +169,7 @@ function isProsperoContextBriefing(message: ChatEvent): boolean {
  * `projectContextReinjectInterval` conversational messages (staff rows not
  * counted) have passed since the last briefing, a fresh one — the project's
  * description, instructions and linked stores beside the always-on Quilltap
- * General shelf, in one public message — keeps them in the character's mind,
+ * Quilltap General, in one public message — keeps them in the character's mind,
  * along with a targeted whisper of the character's own group stores (gated by
  * membership, so never public). Both brief the character about to take the
  * floor, so a held post or a bid waits for a real turn. Whatever is posted is
@@ -230,7 +232,7 @@ export async function reinjectProsperoContext(params: {
     logger.warn('[TurnPreparation] Failed to post Prospero group-context whisper', {
       chatId,
       characterId: params.character.id,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
 }

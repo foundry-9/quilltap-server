@@ -12,6 +12,7 @@ import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { DeleteConfirmPopover } from '@/components/ui/DeleteConfirmPopover'
 import { ErrorAlert } from '@/components/ui/ErrorAlert'
 import { useDraft } from '@/lib/hooks/use-draft'
+import { compareTitles } from '@/lib/utils/title-sort'
 
 interface TagUsageCount {
   characterTags: number
@@ -451,7 +452,7 @@ export default function TagsTab() {
 
         {tagOptions.length > 0 ? (
           <div className="border qt-border-default rounded-lg divide-y qt-divide-default">
-            {[...tagOptions].sort((a, b) => a.name.localeCompare(b.name)).map((tag) => {
+            {[...tagOptions].sort((a, b) => compareTitles(a.name, b.name)).map((tag) => {
               const usage = tag.totalUsage ?? 0
 
               return (
@@ -467,7 +468,9 @@ export default function TagsTab() {
                       type="button"
                       onClick={() => setDeleteConfirming(deleteConfirming === tag.id ? null : tag.id)}
                       disabled={deleting}
-                      className="px-3 py-1.5 text-sm rounded-md qt-text-destructive border qt-border-destructive/30 hover:qt-bg-destructive/10 disabled:opacity-50"
+                      className="qt-button-secondary qt-button-sm hover:qt-text-destructive"
+                      aria-label={`Delete tag ${tag.name}`}
+                      aria-expanded={deleteConfirming === tag.id}
                     >
                       Delete
                     </button>
@@ -478,6 +481,7 @@ export default function TagsTab() {
                       message={usage > 0
                         ? `Delete "${tag.name}"? It will be removed from ${usage} item${usage !== 1 ? 's' : ''}.`
                         : `Delete "${tag.name}"?`}
+                      confirmLabel="Delete tag"
                       isDeleting={deleting}
                     />
                   </div>

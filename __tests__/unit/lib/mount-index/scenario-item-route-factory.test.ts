@@ -71,6 +71,7 @@ import {
 } from '@/lib/mount-index/database-store';
 import { isScenarioContentArchived } from '@/lib/mount-index/scenarios-common';
 import { makeScenarioStores, type FakeScenarioStores } from '../../../helpers/scenario-stores';
+import { scenarioItemRoute } from '@/lib/api/contract/families/scenarios'
 
 const mockWrite = jest.mocked(writeDatabaseDocument);
 const mockDelete = jest.mocked(deleteDatabaseDocument);
@@ -81,6 +82,7 @@ let stores: FakeScenarioStores;
 
 function handlers() {
   return createScenarioItemHandlers<{ id: string; scenarioPath: string }>({
+    contract: scenarioItemRoute(),
     scope: 'project',
     ownerLabel: 'Project',
     logTag: '[Projects v1]',
@@ -209,6 +211,7 @@ describe('folder repair', () => {
     stores.put('group-mount', 'Scenarios/tea.md', 'Tea.');
     mockEnsureOwnerOfficialStore.mockResolvedValue({ mountPointId: 'group-mount', created: false });
     const { DELETE } = createScenarioItemHandlers<{ id: string; scenarioPath: string }>({
+      contract: scenarioItemRoute(),
       scope: 'group',
       ownerLabel: 'Group',
       logTag: '[Groups v1]',
@@ -427,6 +430,7 @@ describe('DELETE', () => {
 describe('the tier label follows the config', () => {
   it('says Group when built for the group tier', async () => {
     const { GET } = createScenarioItemHandlers<{ id: string; scenarioPath: string }>({
+      contract: scenarioItemRoute(),
       scope: 'group',
       ownerLabel: 'Group',
       logTag: '[Groups v1]',

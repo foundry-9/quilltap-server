@@ -15,7 +15,7 @@ import { logger } from '@/lib/logger';
 import { successResponse } from '@/lib/api/responses';
 import { isMultiCharacterChat } from '@/lib/chat/turn-manager';
 import { setHandRaised, stopActiveTurns } from '@/lib/chat/turn-control';
-import { raiseHandSchema } from '../schemas';
+import { raiseHandSchema } from '@/lib/api/contract/schemas/chats';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata } from '@/lib/schemas/types';
 

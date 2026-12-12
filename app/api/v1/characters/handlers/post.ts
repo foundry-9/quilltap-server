@@ -13,9 +13,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { importSTCharacter, parseSTCharacterPNG } from '@/lib/sillytavern/character';
 import { runCharacterWizard, runCharacterWizardStreaming, type WizardRequest, type WizardProgressEvent } from '@/lib/services/character-wizard.service';
-import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { badRequest, created, serverError } from '@/lib/api/responses';
+import type { CharacterCreatedResponse } from '@/lib/api/contract/responses/characters';
 import { executeCascadeDelete } from '@/lib/cascade-delete';
 import { getSeedImports } from '@/first-startup';
 import { executeImport } from '@/lib/import/quilltap-import-service';
@@ -25,61 +25,10 @@ import type { RequestContext } from '@/lib/api/middleware';
 import { createCharacterSchema } from '@/lib/characters/api-schemas';
 import { BUILTIN_CHARACTER_NAMES, planBuiltinReset } from '@/lib/characters/builtin-reset';
 import { getRepositories } from '@/lib/repositories/factory';
-
-// ============================================================================
-// Schemas
-// ============================================================================
-
-const quickCreateSchema = z.object({
-  name: z.string().min(1, 'Name is required').max(100),
-  defaultConnectionProfileId: z.uuid().optional(),
-});
-
-const wizardRequestSchema = z.object({
-  primaryProfileId: z.uuid(),
-  visionProfileId: z.uuid().optional(),
-  sourceType: z.enum(['existing', 'upload', 'gallery', 'document', 'skip']),
-  imageId: z.uuid().optional(),
-  documentId: z.uuid().optional(),
-  characterName: z.string(),
-  existingData: z
-    .object({
-      title: z.string().optional(),
-      identity: z.string().optional(),
-      description: z.string().optional(),
-      manifesto: z.string().optional(),
-      personality: z.string().optional(),
-      scenarios: z.array(z.object({ id: z.string(), title: z.string(), content: z.string() })).optional(),
-      exampleDialogues: z.string().optional(),
-      systemPrompt: z.string().optional(),
-      firstMessage: z.string().optional(),
-      pronouns: z
-        .object({ subject: z.string(), object: z.string(), possessive: z.string() })
-        .nullable()
-        .optional(),
-      aliases: z.array(z.string()).optional(),
-    })
-    .optional(),
-  background: z.string(),
-  fieldsToGenerate: z.array(
-    z.enum([
-      'name',
-      'title',
-      'identity',
-      'description',
-      'manifesto',
-      'personality',
-      'scenarios',
-      'exampleDialogues',
-      'firstMessage',
-      'systemPrompt',
-      'properties',
-      'physicalDescription',
-      'wardrobeItems',
-    ])
-  ),
-  characterId: z.uuid().optional(),
-});
+import { API } from '@/lib/api/contract';
+import { quickCreateSchema, wizardRequestSchema } from '@/lib/api/contract/schemas/characters';
+import { requireLinkIdField } from '@/lib/api/stored-file-field';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 // ============================================================================
 // Action List
@@ -99,7 +48,7 @@ async function handleResetBuiltins(_req: NextRequest, context: RequestContext) {
   const actionContext = 'characters-reset-builtins';
 
   try {
-    const allCharacters = await repos.characters.findByUserId(user.id);
+    const allCharacters = await repos.characters.findAll();
     const existingByName = new Map(
       allCharacters
         .filter(character => BUILTIN_CHARACTER_NAMES.some(name => name.toLowerCase() === character.name.toLowerCase()))
@@ -181,7 +130,7 @@ async function handleResetBuiltins(_req: NextRequest, context: RequestContext) {
 
     await reseedAvatarsForCharacters([...BUILTIN_CHARACTER_NAMES], actionContext);
 
-    const refreshedCharacters = await repos.characters.findByUserId(user.id);
+    const refreshedCharacters = await repos.characters.findAll();
     const postResetIds: Record<string, string | null> = {
       Lorian: refreshedCharacters.find(character => character.name.toLowerCase() === 'lorian')?.id ?? null,
       Riya: refreshedCharacters.find(character => character.name.toLowerCase() === 'riya')?.id ?? null,
@@ -209,7 +158,7 @@ async function handleResetBuiltins(_req: NextRequest, context: RequestContext) {
     logger.error('[Characters v1] Error resetting built-ins', {
       context: actionContext,
       userId: user.id,
-    }, error instanceof Error ? error : undefined);
+    }, toError(error));
     return serverError('Failed to reset built-in characters');
   }
 }
@@ -243,7 +192,6 @@ async function handleCreate(req: NextRequest, context: RequestContext) {
 
   const character = await repos.characters.create({
     ...fields,
-    userId: user.id,
     controlledBy: fields.controlledBy ?? 'llm',
     npc: fields.npc ?? false,
     isFavorite: fields.isFavorite ?? false,
@@ -268,7 +216,7 @@ async function handleCreate(req: NextRequest, context: RequestContext) {
     fields: Object.keys(fields),
   });
 
-  return created({ character });
+  return created<CharacterCreatedResponse>({ character });
 }
 
 async function handleQuickCreate(req: NextRequest, context: RequestContext) {
@@ -283,7 +231,6 @@ async function handleQuickCreate(req: NextRequest, context: RequestContext) {
   });
 
   const character = await repos.characters.create({
-    userId: user.id,
     name: validatedData.name,
     title: null,
     description: 'Character created during chat import',
@@ -359,7 +306,6 @@ async function handleImport(req: NextRequest, context: RequestContext) {
     const importedData = importSTCharacter(characterData);
 
     const character = await repos.characters.create({
-      userId: user.id,
       ...importedData,
       isFavorite: false,
       tags: [] as string[],
@@ -394,7 +340,7 @@ async function handleImport(req: NextRequest, context: RequestContext) {
           '[Characters v1] Failed to persist imported SillyTavern avatar; character kept without portrait',
           {
             characterId: character.id,
-            error: avatarError instanceof Error ? avatarError.message : String(avatarError),
+            error: getErrorMessage(avatarError),
           },
         );
       }
@@ -422,9 +368,23 @@ async function handleImport(req: NextRequest, context: RequestContext) {
       },
     });
   } catch (error) {
-    logger.error('[Characters v1] Error importing character', {}, error instanceof Error ? error : undefined);
+    logger.error('[Characters v1] Error importing character', {}, toError(error));
     return serverError('Failed to import character');
   }
+}
+
+/**
+ * The wizard's source picture or document is a stored file, named by its link
+ * id (refactor 4.17 Phase 5): anything else is a 400 naming the field.
+ */
+async function refuseWizardSourceIds(request: WizardRequest, repos: RequestContext['repos']): Promise<NextResponse | null> {
+  for (const field of ['imageId', 'documentId'] as const) {
+    const id = request[field];
+    if (!id) continue;
+    const check = await requireLinkIdField(id, field, repos);
+    if (!check.ok) return check.response;
+  }
+  return null;
 }
 
 async function handleAiWizard(req: NextRequest, context: RequestContext) {
@@ -432,6 +392,8 @@ async function handleAiWizard(req: NextRequest, context: RequestContext) {
 
   const body = await req.json();
   const request = wizardRequestSchema.parse(body) as WizardRequest;
+  const refused = await refuseWizardSourceIds(request, repos);
+  if (refused) return refused;
 
   logger.info('[Characters v1] AI Wizard starting', {
     userId: user.id,
@@ -450,6 +412,8 @@ async function handleAiWizardStream(req: NextRequest, context: RequestContext) {
 
   const body = await req.json();
   const request = wizardRequestSchema.parse(body) as WizardRequest;
+  const refused = await refuseWizardSourceIds(request, repos);
+  if (refused) return refused;
 
   logger.info('[Characters v1] AI Wizard starting (streaming)', {
     userId: user.id,
@@ -499,6 +463,7 @@ export async function handlePost(
 ): Promise<NextResponse> {
   return dispatchAction(
     req,
+    API['/api/v1/characters'].POST,
     {
       'ai-wizard': () => handleAiWizard(req, ctx),
       'ai-wizard-stream': () => handleAiWizardStream(req, ctx),

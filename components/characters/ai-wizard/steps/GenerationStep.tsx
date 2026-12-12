@@ -6,6 +6,7 @@
  * Step 4: Show generation progress, results, and apply option.
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { useState } from 'react'
 import { Icon } from '@/components/ui/icon'
 import ReactMarkdown from 'react-markdown'
@@ -106,7 +107,7 @@ export function GenerationStep({
       return (
         <div className="mt-2 space-y-3">
           <div className="text-xs qt-text-secondary">
-            <strong>Short prompt:</strong> {pd.shortPrompt.substring(0, 100)}...
+            <strong>Short prompt:</strong> {truncateText(pd.shortPrompt, 100, { ellipsis: '' })}...
           </div>
           {isExpanded && (
             <div className="space-y-2 text-sm">
@@ -166,7 +167,7 @@ export function GenerationStep({
     return (
       <div className="mt-2">
         <div className="text-sm qt-text-secondary whitespace-pre-wrap">
-          {isExpanded || !isLong ? content : `${content.substring(0, 200)}...`}
+          {isExpanded || !isLong ? content : truncateText(content, 200, { ellipsis: '...' })}
         </div>
       </div>
     )

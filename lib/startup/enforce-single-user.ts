@@ -29,10 +29,7 @@ FATAL: Authentication is no longer supported.
 Quilltap now operates in single-user mode only. Multi-user authentication
 has been removed.
 
-If migrating from multi-user mode, run:
-  npx ts-node scripts/migrate-to-single-user.ts
-
-Then remove AUTH_DISABLED from your environment or set it to 'true'.
+Remove AUTH_DISABLED from your environment or set it to 'true'.
 
 ================================================================================
 `;

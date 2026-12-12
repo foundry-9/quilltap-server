@@ -21,6 +21,7 @@ import {
   type ParseResult,
   type SpeakerMapping,
 } from '@/lib/sillytavern/multi-char-parser'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 /**
  * Import wizard steps
@@ -203,7 +204,7 @@ export function ImportWizard({
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}))
-        throw new Error(errorData.error || 'Failed to import chat')
+        throw new Error(errorSentence(errorData) ?? 'Failed to import chat')
       }
 
       const imported = (await response.json()) as ImportedChat

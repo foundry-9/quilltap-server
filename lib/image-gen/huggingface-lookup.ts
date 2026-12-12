@@ -29,6 +29,7 @@
 
 import { logger } from '@/lib/logger';
 import { extractHuggingFaceRepoId, huggingFaceCardUrl } from './huggingface-repo-id';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export { extractHuggingFaceRepoId, huggingFaceCardUrl };
 
@@ -210,7 +211,7 @@ export async function lookupHuggingFaceLora(
     });
   } catch (error) {
     const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
-    const detail = error instanceof Error ? error.message : String(error);
+    const detail = getErrorMessage(error);
     logger.warn('[Image LoRA] HuggingFace lookup could not complete', { repoId, timedOut, detail });
     return { ok: false, reason: timedOut ? 'timeout' : 'network', repoId, url, detail };
   }
@@ -239,7 +240,7 @@ export async function lookupHuggingFaceLora(
   try {
     payload = await response.json();
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
+    const detail = getErrorMessage(error);
     logger.warn('[Image LoRA] HuggingFace answered with something that was not JSON', { repoId, detail });
     return { ok: false, reason: 'http', repoId, url, detail };
   }

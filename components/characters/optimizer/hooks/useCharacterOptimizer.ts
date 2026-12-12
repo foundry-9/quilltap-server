@@ -17,8 +17,9 @@ import {
   PHYSICAL_TEXT_FIELDS,
   mergePhysicalDescription,
   type PhysicalTextField,
-} from '@/app/aurora/[id]/hooks/useCharacterAutosave';
-import type { CharacterPhysicalDescription } from '@/app/aurora/[id]/types';
+} from '@/components/characters/hooks/useCharacterAutosave';
+import type { CharacterPhysicalDescription } from '@/components/characters/types';
+import { errorSentence } from '@/lib/api/contract/errors';
 
 const isPhysicalTextField = (key: string): key is PhysicalTextField =>
   (PHYSICAL_TEXT_FIELDS as readonly string[]).includes(key);
@@ -32,6 +33,7 @@ import type {
   OptimizerSourceOptions,
   OptimizerSubStep,
 } from '../types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** Where the suggestion passes stand: which are in flight, and how many are done. */
 export interface OptimizerPassProgress {
@@ -154,7 +156,7 @@ export function useCharacterOptimizer(): UseCharacterOptimizerReturn {
 
       if (!response.ok) {
         const errorData = await response.json();
-        throw new Error(errorData.error || 'The refinement endeavour encountered an unexpected impediment.');
+        throw new Error(errorSentence(errorData) ?? 'The refinement endeavour encountered an unexpected impediment.');
       }
 
       const reader = response.body!.getReader();
@@ -279,9 +281,7 @@ export function useCharacterOptimizer(): UseCharacterOptimizerReturn {
       }
     } catch (err) {
       const errorMessage =
-        err instanceof Error
-          ? err.message
-          : 'The refinement endeavour encountered an unexpected impediment.';
+        getErrorMessage(err, 'The refinement endeavour encountered an unexpected impediment.');
       setError(errorMessage);
       setLoading(false);
     }
@@ -512,9 +512,7 @@ export function useCharacterOptimizer(): UseCharacterOptimizerReturn {
         return true;
       } catch (err) {
         const errorMessage =
-          err instanceof Error
-            ? err.message
-            : 'The application of refinements met with an unforeseen impediment.';
+          getErrorMessage(err, 'The application of refinements met with an unforeseen impediment.');
         setError(errorMessage);
         return false;
       } finally {

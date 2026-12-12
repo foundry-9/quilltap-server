@@ -12,13 +12,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextHandler } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
-import { getUserRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/factory';
 import { maskApiKey, encryptWithPassphrase, decryptWithPassphrase, signWithPassphrase, verifyWithPassphrase } from '@/lib/encryption';
 import { Provider } from '@/lib/schemas/types';
 import { getAllAvailableProviders } from '@/lib/llm';
 import { logger } from '@/lib/logger';
 import { autoAssociateApiKeys, autoAssociateAllKeys, type ProfileAssociation } from '@/lib/api-keys/auto-associate';
 import { badRequest, serverError, successResponse, created } from '@/lib/api/responses';
+import type { ApiKeyListResponse } from '@/lib/api/contract/responses/api-keys';
 import { z } from 'zod';
 import {
   API_KEY_EXPORT_FORMAT,
@@ -30,6 +31,8 @@ import {
   ApiKeyExportPayloadSchema,
   type ApiKeyExportFile,
 } from '@/lib/api-keys/api-key-input';
+import { API } from '@/lib/api/contract';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 /** What an export file seals: the plaintext keys. */
 interface ExportPayload {
@@ -73,11 +76,11 @@ function openExportFile(
  * GET /api/v1/api-keys
  * List all API keys for the authenticated user (masked)
  */
-export const GET = createContextHandler(async (req, { user }) => {
+export const GET = createContextHandler(async (req) => {
   try {
 
-    const repos = getUserRepositories(user.id);
-    const apiKeys = await repos.connections.getAllApiKeys();
+    const repos = getRepositories();
+    const apiKeys = await repos.connections.getApiKeys();
 
     // Sort by creation date (newest first)
     const sortedKeys = apiKeys.sort(
@@ -96,7 +99,7 @@ export const GET = createContextHandler(async (req, { user }) => {
       keyPreview: maskApiKey(key.key_value),
     }));
 
-    const response = NextResponse.json({
+    const response = NextResponse.json<ApiKeyListResponse>({
       apiKeys: maskedKeys,
       count: maskedKeys.length,
     });
@@ -105,7 +108,7 @@ export const GET = createContextHandler(async (req, { user }) => {
     response.headers.set('Expires', '0');
     return response;
   } catch (error) {
-    logger.error('[API Keys v1] Error listing keys', {}, error instanceof Error ? error : undefined);
+    logger.error('[API Keys v1] Error listing keys', {}, toError(error));
     return serverError('Failed to fetch API keys');
   }
 });
@@ -113,7 +116,7 @@ export const GET = createContextHandler(async (req, { user }) => {
 /**
  * POST /api/v1/api-keys - Create a new API key (default action)
  */
-async function handleCreate(req: NextRequest, user: { id: string }) {
+async function handleCreate(req: NextRequest) {
   const { provider, label, apiKey } = ApiKeyCreateSchema.parse(await req.json());
 
   // Check if provider is registered (warn but allow for future plugins)
@@ -121,7 +124,7 @@ async function handleCreate(req: NextRequest, user: { id: string }) {
     logger.warn('[API Keys v1] Key created for unregistered provider', { provider });
   }
 
-  const repos = getUserRepositories(user.id);
+  const repos = getRepositories();
   const newKey = await repos.connections.createApiKey({
     provider: provider as Provider,
     label,
@@ -130,7 +133,7 @@ async function handleCreate(req: NextRequest, user: { id: string }) {
   });
 
   // Auto-associate the new key with profiles that need it
-  const associationResult = await autoAssociateApiKeys(user.id, [newKey.id]);
+  const associationResult = await autoAssociateApiKeys([newKey.id]);
 
   logger.info('[API Keys v1] Key created', {
     keyId: newKey.id,
@@ -155,13 +158,12 @@ async function handleCreate(req: NextRequest, user: { id: string }) {
  * POST /api/v1/api-keys?action=auto-associate
  * Trigger auto-association of API keys with profiles
  */
-async function handleAutoAssociate(req: NextRequest, user: { id: string }) {
+async function handleAutoAssociate(req: NextRequest) {
   try {
 
-    const result = await autoAssociateAllKeys(user.id);
+    const result = await autoAssociateAllKeys();
 
     logger.info('[API Keys v1] Auto-association completed', {
-      userId: user.id,
       associations: result.associations.length,
       errors: result.errors.length,
     });
@@ -172,7 +174,7 @@ async function handleAutoAssociate(req: NextRequest, user: { id: string }) {
       errors: result.errors,
     });
   } catch (error) {
-    logger.error('[API Keys v1] Error in auto-association', {}, error instanceof Error ? error : undefined);
+    logger.error('[API Keys v1] Error in auto-association', {}, toError(error));
     return serverError('Failed to run auto-association');
   }
 }
@@ -181,12 +183,12 @@ async function handleAutoAssociate(req: NextRequest, user: { id: string }) {
  * POST /api/v1/api-keys?action=export
  * Export all API keys encrypted with a user-provided passphrase
  */
-async function handleExport(req: NextRequest, user: { id: string }) {
+async function handleExport(req: NextRequest) {
   const { passphrase } = ApiKeyExportSchema.parse(await req.json());
   try {
 
-    const repos = getUserRepositories(user.id);
-    const apiKeys = await repos.connections.getAllApiKeys();
+    const repos = getRepositories();
+    const apiKeys = await repos.connections.getApiKeys();
 
     if (apiKeys.length === 0) {
       return badRequest('No API keys to export');
@@ -233,13 +235,12 @@ async function handleExport(req: NextRequest, user: { id: string }) {
     };
 
     logger.info('[API Keys v1] Export completed', {
-      userId: user.id,
       keyCount: decryptedKeys.length,
     });
 
     return successResponse(exportFile);
   } catch (error) {
-    logger.error('[API Keys v1] Error exporting keys', {}, error instanceof Error ? error : undefined);
+    logger.error('[API Keys v1] Error exporting keys', {}, toError(error));
     return serverError('Failed to export API keys');
   }
 }
@@ -248,7 +249,7 @@ async function handleExport(req: NextRequest, user: { id: string }) {
  * POST /api/v1/api-keys?action=import
  * Import API keys from export file
  */
-async function handleImport(req: NextRequest, user: { id: string }) {
+async function handleImport(req: NextRequest) {
   const { file, passphrase, duplicateHandling: handling } = ApiKeyImportSchema.parse(await req.json());
   try {
     const payload = openExportFile(file, passphrase);
@@ -256,8 +257,8 @@ async function handleImport(req: NextRequest, user: { id: string }) {
       return badRequest('Invalid passphrase or corrupted file');
     }
 
-    const repos = getUserRepositories(user.id);
-    const existingKeys = await repos.connections.getAllApiKeys();
+    const repos = getRepositories();
+    const existingKeys = await repos.connections.getApiKeys();
 
     const result = {
       imported: 0,
@@ -328,15 +329,15 @@ async function handleImport(req: NextRequest, user: { id: string }) {
         logger.error('[API Keys v1] Failed to import key', {
           provider: key.provider,
           label: key.label,
-        }, error instanceof Error ? error : undefined);
+        }, toError(error));
         result.errors.push(
-          `Failed to import key "${key.label}": ${error instanceof Error ? error.message : 'Unknown error'}`
+          `Failed to import key "${key.label}": ${getErrorMessage(error)}`
         );
       }
     }
 
     // Auto-associate new keys with profiles that need them
-    if (newKeyIds.length > 0) {const associationResult = await autoAssociateApiKeys(user.id, newKeyIds);
+    if (newKeyIds.length > 0) {const associationResult = await autoAssociateApiKeys(newKeyIds);
       result.associations = associationResult.associations;
 
       if (associationResult.errors.length > 0) {
@@ -345,7 +346,6 @@ async function handleImport(req: NextRequest, user: { id: string }) {
     }
 
     logger.info('[API Keys v1] Import completed', {
-      userId: user.id,
       imported: result.imported,
       skipped: result.skipped,
       replaced: result.replaced,
@@ -355,7 +355,7 @@ async function handleImport(req: NextRequest, user: { id: string }) {
 
     return successResponse(result);
   } catch (error) {
-    logger.error('[API Keys v1] Error importing keys', {}, error instanceof Error ? error : undefined);
+    logger.error('[API Keys v1] Error importing keys', {}, toError(error));
     return serverError('Failed to import API keys');
   }
 }
@@ -364,7 +364,7 @@ async function handleImport(req: NextRequest, user: { id: string }) {
  * POST /api/v1/api-keys?action=import-preview
  * Preview keys in an import file
  */
-async function handleImportPreview(req: NextRequest, user: { id: string }) {
+async function handleImportPreview(req: NextRequest) {
   // A malformed file or passphrase is the middleware's 400; the preview's own
   // `{ valid: false, error }` answers are for a file that is well-formed but
   // will not open.
@@ -385,7 +385,7 @@ async function handleImportPreview(req: NextRequest, user: { id: string }) {
     );
 
     if (!signatureValid) {
-      logger.warn('[API Keys v1] Import file signature verification failed', { userId: user.id });
+      logger.warn('[API Keys v1] Import file signature verification failed');
     }
 
     const payload = openExportFile(importFile, passphrase);
@@ -394,8 +394,8 @@ async function handleImportPreview(req: NextRequest, user: { id: string }) {
     }
 
     // Get existing keys to check for duplicates
-    const repos = getUserRepositories(user.id);
-    const existingKeys = await repos.connections.getAllApiKeys();
+    const repos = getRepositories();
+    const existingKeys = await repos.connections.getApiKeys();
 
     // Build preview response
     const previewKeys: Array<{
@@ -426,7 +426,6 @@ async function handleImportPreview(req: NextRequest, user: { id: string }) {
     }
 
     logger.info('[API Keys v1] Import preview completed', {
-      userId: user.id,
       keyCount: previewKeys.length,
       duplicateCount,
       signatureValid,
@@ -440,7 +439,7 @@ async function handleImportPreview(req: NextRequest, user: { id: string }) {
       duplicateCount,
     });
   } catch (error) {
-    logger.error('[API Keys v1] Error previewing import file', {}, error instanceof Error ? error : undefined);
+    logger.error('[API Keys v1] Error previewing import file', {}, toError(error));
     return NextResponse.json({ valid: false, error: 'Failed to preview import file' }, { status: 500 });
   }
 }
@@ -448,15 +447,16 @@ async function handleImportPreview(req: NextRequest, user: { id: string }) {
 /**
  * POST /api/v1/api-keys - Action dispatch or create
  */
-export const POST = createContextHandler(async (req, { user }) =>
+export const POST = createContextHandler(async (req) =>
   dispatchAction(
     req,
+    API['/api/v1/api-keys'].POST,
     {
-      'auto-associate': () => handleAutoAssociate(req, user),
-      export: () => handleExport(req, user),
-      import: () => handleImport(req, user),
-      'import-preview': () => handleImportPreview(req, user),
+      'auto-associate': () => handleAutoAssociate(req),
+      export: () => handleExport(req),
+      import: () => handleImport(req),
+      'import-preview': () => handleImportPreview(req),
     },
-    () => handleCreate(req, user)
+    () => handleCreate(req)
   )
 );

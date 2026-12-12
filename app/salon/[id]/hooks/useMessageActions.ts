@@ -4,10 +4,14 @@ import { useEffect, useRef, useState } from 'react'
 import { useChatSettingsMutation } from '@/hooks/useChatSettingsMutation'
 import { showConfirmation } from '@/lib/alert'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
-import type { Message, MemoryCascadeAction, ChatSettings } from '../types'
+import type { Message, MemoryCascadeAction, ChatSettings } from '@/components/chat/types'
 import type { ComposerEditorHandle } from '@/components/chat/lexical/types'
 import { apiFetch } from '@/lib/query/fetcher'
 import type { MessageEditImpact } from '@/lib/schemas/message-edit-impact.types'
+import type { SwipeState } from './useChatData'
+import { canResendMessage as canResendInTranscript } from './resend-target'
+import type { MessageDeletedResponse, MessageDeleteResponse } from '@/lib/api/contract/responses/messages'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** The open editor's impact check: in flight, answered, or failed. */
 export interface EditImpactState {
@@ -39,6 +43,8 @@ export function useMessageActions(
   inputRef: React.RefObject<ComposerEditorHandle | null>,
   messagesEndRef: React.RefObject<HTMLDivElement>,
   chatSettings?: ChatSettings | null,
+  /** The transcript's swipe groups: a delete takes every swipe in its group. */
+  swipeStates?: Record<string, SwipeState>,
 ) {
   const { save: saveChatSettings } = useChatSettingsMutation()
   // The actions are handed to memoised rows that keep whichever closure they
@@ -49,6 +55,11 @@ export function useMessageActions(
   useEffect(() => {
     messagesRef.current = messages
   }, [messages])
+  // Same reason: the delete confirm counts the group's swipes from this ref.
+  const swipeStatesRef = useRef(swipeStates)
+  useEffect(() => {
+    swipeStatesRef.current = swipeStates
+  }, [swipeStates])
   // State for memory cascade dialog
   const [memoryCascadeConfirmation, setMemoryCascadeConfirmation] = useState<MemoryCascadeConfirmation | null>(null)
   // What editing the open line would disturb (fetched when the editor opens),
@@ -111,7 +122,7 @@ export function useMessageActions(
         }
       }
     } catch (err) {
-      showErrorToast(err instanceof Error ? err.message : 'Failed to update message')
+      showErrorToast(getErrorMessage(err, 'Failed to update message'))
     }
   }
 
@@ -137,7 +148,8 @@ export function useMessageActions(
 
       if (!res.ok) throw new Error('Failed to delete message')
 
-      const result = await res.json()
+      // With skipConfirmation the server deletes and never asks.
+      const result = (await res.json()) as MessageDeletedResponse
 
       // Remove message from display (handle swipe groups too)
       setMessages(prev => withoutDeleted(prev, messageId))
@@ -159,7 +171,7 @@ export function useMessageActions(
         }
       }, 100)
     } catch (err) {
-      showErrorToast(err instanceof Error ? err.message : 'Failed to delete message')
+      showErrorToast(getErrorMessage(err, 'Failed to delete message'))
     }
   }
 
@@ -199,9 +211,23 @@ export function useMessageActions(
     setMemoryCascadeConfirmation(null)
   }
 
+  /** How many swipes the line's group holds; 1 for a line with no group. */
+  const swipeCountOf = (messageId: string): number => {
+    const groupId = messagesRef.current.find(m => m.id === messageId)?.swipeGroupId
+    return (groupId && swipeStatesRef.current?.[groupId]?.total) || 1
+  }
+
   const deleteMessage = async (messageId: string) => {
-    // First confirm they want to delete
-    if (!(await showConfirmation('Are you sure you want to delete this message?'))) return
+    // First confirm they want to delete. The server deletes the whole swipe
+    // group, so the button says how many go (S13.P3).
+    const swipeCount = swipeCountOf(messageId)
+    if (!(await showConfirmation({
+      body: swipeCount > 1
+        ? `Strike this message from the record, and every swipe in its group with it: all ${swipeCount} go together. It cannot be undone.`
+        : 'Strike this message from the record? It cannot be undone.',
+      confirmLabel: swipeCount > 1 ? `Delete all ${swipeCount} swipes` : 'Delete message',
+      tone: 'danger',
+    }))) return
 
     // Get the user's default cascade preference
     const defaultAction = chatSettings?.memoryCascadePreferences?.onMessageDelete || 'ASK_EVERY_TIME'
@@ -225,7 +251,7 @@ export function useMessageActions(
         method: 'DELETE',
       })
 
-      const result = await res.json()
+      const result = (await res.json()) as MessageDeleteResponse
 
       // If confirmation is required (memories exist), show the dialog
       if (result.requiresConfirmation) {
@@ -257,34 +283,12 @@ export function useMessageActions(
         }
       }, 100)
     } catch (err) {
-      showErrorToast(err instanceof Error ? err.message : 'Failed to delete message')
+      showErrorToast(getErrorMessage(err, 'Failed to delete message'))
     }
   }
 
-  // Check if a user message can be resent. Resolves the message by id (not by
-  // a positional index), since the rendered list is whisper-filtered and has
-  // tool rows folded into assistant bubbles, so render indices diverge from
-  // this full `messages` array.
-  const canResendMessage = (messageId: string): boolean => {
-    const messageIndex = messages.findIndex(m => m.id === messageId)
-    const message = messages[messageIndex]
-    if (!message || message.role !== 'USER') return false
-
-    const messagesAfter = messages.slice(messageIndex + 1)
-    if (messagesAfter.length === 0) return true
-
-    for (const msg of messagesAfter) {
-      if (msg.role === 'TOOL') continue
-      if (msg.role === 'ASSISTANT' && msg.content && msg.content.trim().length > 0) {
-        return false
-      }
-      if (msg.role === 'USER') {
-        return false
-      }
-    }
-
-    return true
-  }
+  // Whether Resend is offered on a message (resolved by id; see resend-target).
+  const canResendMessage = (messageId: string): boolean => canResendInTranscript(messages, messageId)
 
   // Strip [Attached: ...] from message content for display
   const getDisplayContent = (content: string) => {
@@ -321,7 +325,7 @@ export function useMessageActions(
         throw new Error('Failed to delete original message')
       }
     } catch (err) {
-      showErrorToast(err instanceof Error ? err.message : 'Failed to resend message')
+      showErrorToast(getErrorMessage(err, 'Failed to resend message'))
       return
     }
 

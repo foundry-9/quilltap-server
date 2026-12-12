@@ -6,6 +6,8 @@ import {
 } from '@/lib/background-jobs/scheduled-danger-scan';
 import { getRepositories } from '@/lib/repositories/factory';
 import { enqueueChatDangerClassification, enqueueContextSummary } from '@/lib/background-jobs/queue-service';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
+import { getInstanceSettings, defaultInstanceSettings } from '@/lib/instance-settings';
 
 jest.mock('@/lib/logging/create-logger', () => ({
   createServiceLogger: () => ({
@@ -14,6 +16,11 @@ jest.mock('@/lib/logging/create-logger', () => ({
     warn: jest.fn(),
     error: jest.fn(),
   }),
+}));
+
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
 }));
 
 jest.mock('@/lib/repositories/factory', () => ({
@@ -26,6 +33,7 @@ jest.mock('@/lib/background-jobs/queue-service', () => ({
 }));
 
 const mockGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>;
+const mockGetInstanceSettings = jest.mocked(getInstanceSettings);
 const mockEnqueueDangerClassification = enqueueChatDangerClassification as jest.MockedFunction<typeof enqueueChatDangerClassification>;
 const mockEnqueueContextSummary = enqueueContextSummary as jest.MockedFunction<typeof enqueueContextSummary>;
 
@@ -50,7 +58,7 @@ const settingsRow = (userId: string, opts: { enabled?: boolean; summaryClassific
 
 const buildChat = (overrides: Record<string, unknown> = {}) => ({
   id: 'chat-1',
-  userId: 'user-1',
+  userId: SINGLE_USER_ID,
   participants: [
     {
       id: 'p1',
@@ -77,19 +85,18 @@ beforeEach(() => {
   jest.clearAllMocks();
 
   repositories = {
-    // The scan reads the instance's one settings row (never the whole table).
-    chatSettings: {
-      findForInstance: jest.fn().mockResolvedValue(settingsRow('user-1')),
-    },
     chats: {
-      findByUserId: jest.fn().mockResolvedValue([]),
+      findAll: jest.fn().mockResolvedValue([]),
     },
     connections: {
-      findByUserId: jest.fn().mockResolvedValue([
+      findAll: jest.fn().mockResolvedValue([
         { id: 'profile-1', provider: 'OPENAI', modelName: 'gpt-4o-mini' },
       ]),
     },
   };
+
+  // The scan reads the instance's settings through the one door.
+  mockGetInstanceSettings.mockResolvedValue(settingsRow(SINGLE_USER_ID) as never);
 
   mockGetRepositories.mockReturnValue(repositories);
 
@@ -102,55 +109,55 @@ beforeEach(() => {
 
 describe('runScheduledDangerScan', () => {
   it('skips users without summary classification', async () => {
-    repositories.chatSettings.findForInstance.mockResolvedValue(
-      settingsRow('user-1', { summaryClassification: false }),
+    mockGetInstanceSettings.mockResolvedValue(
+      settingsRow(SINGLE_USER_ID, { summaryClassification: false }) as never,
     );
 
     const result = await runScheduledDangerScan();
 
-    expect(repositories.chats.findByUserId).not.toHaveBeenCalled();
+    expect(repositories.chats.findAll).not.toHaveBeenCalled();
     expect(mockEnqueueDangerClassification).not.toHaveBeenCalled();
     expect(result.chatsEnqueued).toBe(0);
   });
 
   it('skips users whose Concierge is off duty, even with summary classification ticked', async () => {
-    repositories.chatSettings.findForInstance.mockResolvedValue(
-      settingsRow('user-1', { enabled: false, summaryClassification: true }),
+    mockGetInstanceSettings.mockResolvedValue(
+      settingsRow(SINGLE_USER_ID, { enabled: false, summaryClassification: true }) as never,
     );
 
     const result = await runScheduledDangerScan();
 
-    expect(repositories.chats.findByUserId).not.toHaveBeenCalled();
+    expect(repositories.chats.findAll).not.toHaveBeenCalled();
     expect(result.chatsEnqueued).toBe(0);
   });
 
   it('skips users with no conciergeSettings (summary classification defaults off)', async () => {
-    repositories.chatSettings.findForInstance.mockResolvedValue({ userId: 'user-1' });
+    mockGetInstanceSettings.mockResolvedValue({ userId: SINGLE_USER_ID } as never);
 
     const result = await runScheduledDangerScan();
 
-    expect(repositories.chats.findByUserId).not.toHaveBeenCalled();
+    expect(repositories.chats.findAll).not.toHaveBeenCalled();
     expect(result.chatsEnqueued).toBe(0);
   });
 
   it('sweeps nothing when the instance has no settings row yet', async () => {
-    repositories.chatSettings.findForInstance.mockResolvedValue(null);
+    mockGetInstanceSettings.mockResolvedValue(defaultInstanceSettings());
 
     const result = await runScheduledDangerScan();
 
-    expect(repositories.chats.findByUserId).not.toHaveBeenCalled();
+    expect(repositories.chats.findAll).not.toHaveBeenCalled();
     expect(result).toEqual({ usersProcessed: 0, chatsEnqueued: 0 });
   });
 
   it("sweeps the instance user's chats when it opted in", async () => {
     await runScheduledDangerScan();
 
-    expect(repositories.chats.findByUserId).toHaveBeenCalledTimes(1);
-    expect(repositories.chats.findByUserId).toHaveBeenCalledWith('user-1');
+    expect(repositories.chats.findAll).toHaveBeenCalledTimes(1);
+    expect(repositories.chats.findAll).toHaveBeenCalledWith();
   });
 
   it('skips Unmoderated and Locked chats', async () => {
-    repositories.chats.findByUserId.mockResolvedValue([
+    repositories.chats.findAll.mockResolvedValue([
       buildChat({ id: 'unmod', contextSummary: 'x', conciergeMode: 'unmoderated' }),
       buildChat({ id: 'locked', contextSummary: 'x', conciergeMode: 'locked' }),
     ]);
@@ -162,28 +169,26 @@ describe('runScheduledDangerScan', () => {
   });
 
   it('enqueues classification for chats with context summary', async () => {
-    repositories.chats.findByUserId.mockResolvedValue([
+    repositories.chats.findAll.mockResolvedValue([
       buildChat({ id: 'chat-with-summary', contextSummary: 'A conversation about cats.' }),
     ]);
 
     await runScheduledDangerScan();
 
     expect(mockEnqueueDangerClassification).toHaveBeenCalledWith(
-      'user-1',
       { chatId: 'chat-with-summary', connectionProfileId: 'profile-1' },
       { lane: 'backfill' }
     );
   });
 
   it('enqueues context summary for long chats without summary (messageCount > 50)', async () => {
-    repositories.chats.findByUserId.mockResolvedValue([
+    repositories.chats.findAll.mockResolvedValue([
       buildChat({ id: 'chat-long', messageCount: 100 }),
     ]);
 
     await runScheduledDangerScan();
 
     expect(mockEnqueueContextSummary).toHaveBeenCalledWith(
-      'user-1',
       { chatId: 'chat-long', connectionProfileId: 'profile-1', forceRegenerate: false },
       { lane: 'backfill' }
     );
@@ -191,14 +196,13 @@ describe('runScheduledDangerScan', () => {
   });
 
   it('enqueues classification for short chats without summary (messageCount <= 50)', async () => {
-    repositories.chats.findByUserId.mockResolvedValue([
+    repositories.chats.findAll.mockResolvedValue([
       buildChat({ id: 'chat-short', messageCount: 20 }),
     ]);
 
     await runScheduledDangerScan();
 
     expect(mockEnqueueDangerClassification).toHaveBeenCalledWith(
-      'user-1',
       { chatId: 'chat-short', connectionProfileId: 'profile-1' },
       { lane: 'backfill' }
     );
@@ -206,7 +210,7 @@ describe('runScheduledDangerScan', () => {
   });
 
   it('skips already-classified chats', async () => {
-    repositories.chats.findByUserId.mockResolvedValue([
+    repositories.chats.findAll.mockResolvedValue([
       buildChat({ id: 'chat-safe', isDangerousChat: false }),
       buildChat({ id: 'chat-dangerous', isDangerousChat: true }),
     ]);
@@ -219,7 +223,7 @@ describe('runScheduledDangerScan', () => {
   });
 
   it.each(['help', 'brahma'])('never enqueues %s chats, even with a context summary', async (chatType) => {
-    repositories.chats.findByUserId.mockResolvedValue([
+    repositories.chats.findAll.mockResolvedValue([
       buildChat({ id: `chat-${chatType}`, chatType, contextSummary: 'A conversation about cats.' }),
     ]);
 
@@ -231,7 +235,7 @@ describe('runScheduledDangerScan', () => {
   });
 
   it('skips chats without available connection profile', async () => {
-    repositories.chats.findByUserId.mockResolvedValue([
+    repositories.chats.findAll.mockResolvedValue([
       buildChat({
         id: 'chat-no-profile',
         participants: [
@@ -239,7 +243,7 @@ describe('runScheduledDangerScan', () => {
         ],
       }),
     ]);
-    repositories.connections.findByUserId.mockResolvedValue([]);
+    repositories.connections.findAll.mockResolvedValue([]);
 
     const result = await runScheduledDangerScan();
 
@@ -248,7 +252,7 @@ describe('runScheduledDangerScan', () => {
   });
 
   it('handles enqueue errors gracefully', async () => {
-    repositories.chats.findByUserId.mockResolvedValue([
+    repositories.chats.findAll.mockResolvedValue([
       buildChat({ id: 'chat-error', contextSummary: 'Some content' }),
     ]);
     mockEnqueueDangerClassification.mockRejectedValue(new Error('Queue full'));
@@ -260,7 +264,7 @@ describe('runScheduledDangerScan', () => {
   });
 
   it('queues every job in the backfill lane', async () => {
-    repositories.chats.findByUserId.mockResolvedValue([
+    repositories.chats.findAll.mockResolvedValue([
       buildChat({ id: 'chat-1', contextSummary: 'Summary text' }),
       buildChat({ id: 'chat-2', messageCount: 200 }),
       buildChat({ id: 'chat-3', messageCount: 5 }),
@@ -270,26 +274,23 @@ describe('runScheduledDangerScan', () => {
 
     // Chat with summary → danger classification in backfill
     expect(mockEnqueueDangerClassification).toHaveBeenCalledWith(
-      expect.anything(),
       expect.objectContaining({ chatId: 'chat-1' }),
       { lane: 'backfill' }
     );
     // Long chat without summary → context summary in backfill
     expect(mockEnqueueContextSummary).toHaveBeenCalledWith(
-      expect.anything(),
       expect.objectContaining({ chatId: 'chat-2' }),
       { lane: 'backfill' }
     );
     // Short chat without summary → danger classification in backfill
     expect(mockEnqueueDangerClassification).toHaveBeenCalledWith(
-      expect.anything(),
       expect.objectContaining({ chatId: 'chat-3' }),
       { lane: 'backfill' }
     );
   });
 
   it('handles database errors without throwing', async () => {
-    repositories.chatSettings.findForInstance.mockRejectedValue(new Error('Database error'));
+    mockGetInstanceSettings.mockRejectedValue(new Error('Database error'));
 
     await expect(runScheduledDangerScan()).rejects.toThrow('Database error');
   });
@@ -306,19 +307,19 @@ describe('scheduleDangerScan', () => {
   });
 
   it.each([
-    ['summary classification is off', settingsRow('user-1', { summaryClassification: false })],
-    ['the Concierge is off duty', settingsRow('user-1', { enabled: false, summaryClassification: true })],
-    ['the row has no Concierge settings', { userId: 'user-1' }],
+    ['summary classification is off', settingsRow(SINGLE_USER_ID, { summaryClassification: false })],
+    ['the Concierge is off duty', settingsRow(SINGLE_USER_ID, { enabled: false, summaryClassification: true })],
+    ['the row has no Concierge settings', { userId: SINGLE_USER_ID }],
     ['no settings have been saved', null],
   ])('starts even when %s, and its runs sweep nothing', async (_case, settings) => {
-    repositories.chatSettings.findForInstance.mockResolvedValue(settings);
+    mockGetInstanceSettings.mockResolvedValue((settings ?? defaultInstanceSettings()) as never);
 
     await scheduleDangerScan(60_000);
     await flush();
 
     expect(isDangerScanSchedulerRunning()).toBe(true);
-    expect(repositories.chatSettings.findForInstance).toHaveBeenCalled();
-    expect(repositories.chats.findByUserId).not.toHaveBeenCalled();
+    expect(mockGetInstanceSettings).toHaveBeenCalled();
+    expect(repositories.chats.findAll).not.toHaveBeenCalled();
   });
 
   it('starts, and sweeps at once, when the instance has summary classification on', async () => {
@@ -326,25 +327,25 @@ describe('scheduleDangerScan', () => {
     await flush();
 
     expect(isDangerScanSchedulerRunning()).toBe(true);
-    expect(repositories.chats.findByUserId).toHaveBeenCalledWith('user-1');
+    expect(repositories.chats.findAll).toHaveBeenCalledWith();
   });
 
   it('picks up the classifier switched on after start-up, at the next run', async () => {
-    repositories.chatSettings.findForInstance.mockResolvedValue(
-      settingsRow('user-1', { summaryClassification: false }),
+    mockGetInstanceSettings.mockResolvedValue(
+      settingsRow(SINGLE_USER_ID, { summaryClassification: false }) as never,
     );
     await scheduleDangerScan(20);
     await flush();
-    expect(repositories.chats.findByUserId).not.toHaveBeenCalled();
+    expect(repositories.chats.findAll).not.toHaveBeenCalled();
 
-    repositories.chatSettings.findForInstance.mockResolvedValue(settingsRow('user-1'));
+    mockGetInstanceSettings.mockResolvedValue(settingsRow(SINGLE_USER_ID) as never);
     await new Promise<void>((resolve) => setTimeout(resolve, 60));
 
-    expect(repositories.chats.findByUserId).toHaveBeenCalledWith('user-1');
+    expect(repositories.chats.findAll).toHaveBeenCalledWith();
   });
 
   it('still starts when the settings cannot be read', async () => {
-    repositories.chatSettings.findForInstance.mockRejectedValue(new Error('Database error'));
+    mockGetInstanceSettings.mockRejectedValue(new Error('Database error'));
 
     await scheduleDangerScan(60_000);
     await flush();

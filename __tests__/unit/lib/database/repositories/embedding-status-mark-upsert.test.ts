@@ -34,7 +34,6 @@ const { getDatabaseAsync } = jest.requireMock('@/lib/database/manager') as {
   getDatabaseAsync: jest.Mock;
 };
 
-const USER_ID = '11111111-1111-4111-8111-111111111111';
 const CHUNK_ID = '22222222-2222-4222-8222-222222222222';
 const PROFILE_ID = '33333333-3333-4333-8333-333333333333';
 const ROW_ID = '44444444-4444-4444-8444-444444444444';
@@ -65,7 +64,6 @@ function makeCollection(rows: EmbeddingStatus[]) {
 function existingRow(status: EmbeddingStatus['status'] = 'PENDING'): EmbeddingStatus {
   return {
     id: ROW_ID,
-    userId: USER_ID,
     entityType: 'CONVERSATION_CHUNK',
     entityId: CHUNK_ID,
     profileId: PROFILE_ID,
@@ -93,14 +91,12 @@ describe('EmbeddingStatusRepository mark* upsert semantics', () => {
       'CONVERSATION_CHUNK',
       CHUNK_ID,
       PROFILE_ID,
-      'maximum context length exceeded',
-      USER_ID
+      'maximum context length exceeded'
     );
 
     expect(collection.insertOne).toHaveBeenCalledTimes(1);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
-      userId: USER_ID,
       entityType: 'CONVERSATION_CHUNK',
       entityId: CHUNK_ID,
       profileId: PROFILE_ID,
@@ -114,11 +110,10 @@ describe('EmbeddingStatusRepository mark* upsert semantics', () => {
     const rows: EmbeddingStatus[] = [];
     const collection = makeCollection(rows);
 
-    const result = await repo.markAsEmbedded('CONVERSATION_CHUNK', CHUNK_ID, PROFILE_ID, USER_ID);
+    const result = await repo.markAsEmbedded('CONVERSATION_CHUNK', CHUNK_ID, PROFILE_ID);
 
     expect(collection.insertOne).toHaveBeenCalledTimes(1);
     expect(rows[0]).toMatchObject({
-      userId: USER_ID,
       entityType: 'CONVERSATION_CHUNK',
       entityId: CHUNK_ID,
       profileId: PROFILE_ID,
@@ -136,8 +131,7 @@ describe('EmbeddingStatusRepository mark* upsert semantics', () => {
       'CONVERSATION_CHUNK',
       CHUNK_ID,
       PROFILE_ID,
-      'dimension mismatch',
-      USER_ID
+      'dimension mismatch'
     );
 
     expect(collection.insertOne).not.toHaveBeenCalled();
@@ -151,7 +145,7 @@ describe('EmbeddingStatusRepository mark* upsert semantics', () => {
     const rows = [{ ...existingRow('FAILED'), error: 'transient outage' }];
     const collection = makeCollection(rows);
 
-    await repo.markAsEmbedded('CONVERSATION_CHUNK', CHUNK_ID, PROFILE_ID, USER_ID);
+    await repo.markAsEmbedded('CONVERSATION_CHUNK', CHUNK_ID, PROFILE_ID);
 
     expect(collection.insertOne).not.toHaveBeenCalled();
     expect(rows[0].status).toBe('EMBEDDED');
@@ -171,12 +165,12 @@ describe('EmbeddingStatusRepository mark* upsert semantics', () => {
     const rows = [otherProfileRow];
     const collection = makeCollection(rows);
 
-    await repo.markAsFailed('CONVERSATION_CHUNK', CHUNK_ID, PROFILE_ID, 'oversize', USER_ID);
+    await repo.markAsFailed('CONVERSATION_CHUNK', CHUNK_ID, PROFILE_ID, 'oversize');
 
     expect(collection.insertOne).toHaveBeenCalledTimes(1);
     expect(rows).toHaveLength(2);
     const created = rows.find(r => r.profileId === PROFILE_ID);
-    expect(created).toMatchObject({ status: 'FAILED', userId: USER_ID });
+    expect(created).toMatchObject({ status: 'FAILED' });
     // The other profile's row is untouched.
     expect(otherProfileRow.status).toBe('EMBEDDED');
   });

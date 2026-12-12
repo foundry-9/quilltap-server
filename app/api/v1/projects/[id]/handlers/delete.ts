@@ -18,6 +18,7 @@ import {
   handleResetState,
 } from '../actions';
 import type { RequestContext } from '@/lib/api/middleware';
+import { API } from '@/lib/api/contract';
 
 
 /**
@@ -32,6 +33,7 @@ export async function handleDelete(
   // rather than falling through to it — `dispatchAction` guarantees that.
   return dispatchAction(
     req,
+    API['/api/v1/projects/[id]'].DELETE,
     {
       'remove-character': () => handleRemoveCharacter(req, projectId, ctx),
       'remove-chat': () => handleRemoveChat(req, projectId, ctx),

@@ -8,20 +8,9 @@
  * - Function calling / tool use
  */
 
-import type { TextProviderPlugin, ProviderOptionsSchema, CheapModelConfig } from './types'
+import type { CheapModelConfig, ProviderOptionsSchema } from '@quilltap/plugin-sdk'
+import { defineProvider } from '@quilltap/plugin-sdk/runtime'
 import { AnthropicProvider } from './provider'
-import {
-  createPluginLogger,
-  convertToAnthropicFormat,
-  parseAnthropicToolCalls,
-  type OpenAIToolDefinition,
-  type UniversalTool,
-  type AnthropicToolDefinition,
-  type ToolCallRequest,
-} from '@quilltap/plugin-utils'
-import { hasAnyXMLToolMarkers, parseAllXMLAsToolCalls, stripAllXMLToolMarkers } from '@quilltap/plugin-utils/tools'
-
-const logger = createPluginLogger('qtap-plugin-anthropic')
 
 /**
  * Plugin metadata configuration
@@ -30,11 +19,6 @@ const metadata = {
   providerName: 'ANTHROPIC',
   displayName: 'Anthropic',
   description: 'Anthropic Claude models with support for image and PDF analysis',
-  colors: {
-    bg: 'bg-purple-100',
-    text: 'text-purple-800',
-    icon: 'text-purple-600',
-  },
   abbreviation: 'ANT',
 } as const;
 
@@ -48,12 +32,10 @@ const config = {
 } as const;
 
 /**
- * Supported capabilities
+ * What the chat provider supports beyond plain chat. The text part is the
+ * plugin's only part.
  */
 const capabilities = {
-  chat: true,
-  imageGeneration: false,
-  embeddings: false,
   webSearch: false,
   toolUse: true,
   // API version 2026-10-21 refuses temperature/top_p/top_k on every model.
@@ -160,11 +142,14 @@ const optionsSchema: ProviderOptionsSchema = {
 };
 
 /**
- * The Anthropic Provider Plugin
- * Implements the LLMProviderPlugin interface for Quilltap
+ * The Anthropic provider plugin: Claude chat with images, PDFs and text
+ * files. `defineProvider` fills in the key check, the model list (the live
+ * Models API; none when it cannot be read) and the tool hooks.
  */
-export const plugin: TextProviderPlugin = {
+export const plugin = defineProvider({
+  pluginName: 'qtap-plugin-anthropic',
   metadata,
+  config,
 
   icon: {
     viewBox: '0 0 24 24',
@@ -173,165 +158,27 @@ export const plugin: TextProviderPlugin = {
     ],
   },
 
-  config,
+  provider: () => new AnthropicProvider(),
 
-  capabilities,
+  text: {
+    capabilities,
+    attachmentSupport,
+    messageFormat,
+    charsPerToken: 3.5,
+    cheapModels,
+    defaultContextWindow: 200000,
 
-  attachmentSupport,
+    /**
+     * Connection-profile options schema rendered by the host's profile editor.
+     */
+    getProviderOptionsSchema: () => optionsSchema,
 
-  // Runtime configuration
-  messageFormat,
-  charsPerToken: 3.5,
-  toolFormat: 'anthropic',
-  cheapModels,
-  defaultContextWindow: 200000,
-
-  /**
-   * Connection-profile options schema rendered by the host's profile editor.
-   * The `context` argument is currently advisory; the schema is returned
-   * unconditionally.
-   */
-  getProviderOptionsSchema: () => optionsSchema,
-
-  /**
-   * Factory method to create an Anthropic LLM provider instance
-   */
-  createProvider: (baseUrl?: string) => {
-    return new AnthropicProvider();
+    /**
+     * Anthropic's tool format. Native tool calling is preferred; a tool call
+     * a model writes out as XML is read too.
+     */
+    tools: { format: 'anthropic' },
   },
+})
 
-
-  /**
-   * Get list of available models from Anthropic's live Models API
-   */
-  getAvailableModels: async (apiKey: string, baseUrl?: string) => {
-    try {
-      const provider = new AnthropicProvider();
-      const models = await provider.getAvailableModels(apiKey);
-      return models;
-    } catch (error) {
-      logger.error('Failed to fetch Anthropic models', { context: 'plugin.getAvailableModels' }, error instanceof Error ? error : undefined);
-      return [];
-    }
-  },
-
-  /**
-   * Validate an Anthropic API key
-   */
-  validateApiKey: async (apiKey: string, baseUrl?: string) => {
-    try {
-      const provider = new AnthropicProvider();
-      const isValid = await provider.validateApiKey(apiKey);
-      return isValid;
-    } catch (error) {
-      logger.error('Error validating Anthropic API key', { context: 'plugin.validateApiKey' }, error instanceof Error ? error : undefined);
-      return false;
-    }
-  },
-
-  /**
-   * Render the Anthropic icon
-   */
-
-  /**
-   * Format tools from OpenAI format to Anthropic format
-   * Converts tool definitions to Anthropic's tool_use format
-   *
-   * @param tools Array of tools in OpenAI format
-   * @returns Array of tools in Anthropic format
-   */
-  formatTools: (
-    tools: (OpenAIToolDefinition | Record<string, unknown>)[],
-  ): AnthropicToolDefinition[] => {
-    try {
-      const formattedTools: AnthropicToolDefinition[] = [];
-
-      for (const tool of tools) {
-        // Validate tool has function property (OpenAI format)
-        if (!('function' in tool)) {
-          logger.warn('Skipping tool with invalid format', {
-            context: 'plugin.formatTools',
-          });
-          continue;
-        }
-
-        const openaiTool = tool as OpenAIToolDefinition;
-
-        // Convert to UniversalTool format (ensuring required fields have defaults)
-        const universalTool: UniversalTool = {
-          type: 'function',
-          function: {
-            name: openaiTool.function.name,
-            description: openaiTool.function.description ?? '',
-            parameters: {
-              type: 'object',
-              properties: openaiTool.function.parameters?.properties ?? {},
-              required: openaiTool.function.parameters?.required ?? [],
-            },
-          },
-        };
-
-        // Convert from Universal format to Anthropic format
-        const anthropicTool = convertToAnthropicFormat(universalTool);
-        formattedTools.push(anthropicTool);
-      }
-      return formattedTools;
-    } catch (error) {
-      logger.error(
-        'Error formatting tools for Anthropic',
-        { context: 'plugin.formatTools' },
-        error instanceof Error ? error : undefined
-      );
-      return [];
-    }
-  },
-
-  /**
-   * Parse tool calls from Anthropic response format
-   * Extracts tool use blocks and converts them to standardized ToolCallRequest format
-   *
-   * @param response Anthropic API response object
-   * @returns Array of tool call requests
-   */
-  parseToolCalls: (response: any): ToolCallRequest[] => {
-    try {
-      const toolCalls = parseAnthropicToolCalls(response);
-      return toolCalls;
-    } catch (error) {
-      logger.error(
-        'Error parsing tool calls from Anthropic response',
-        { context: 'plugin.parseToolCalls' },
-        error instanceof Error ? error : undefined
-      );
-      return [];
-    }
-  },
-
-  /**
-   * Detect spontaneous XML tool markers in response text
-   * Defense-in-depth: native tool calling is preferred, but detect XML fallback if it occurs
-   */
-  hasTextToolMarkers(text: string): boolean {
-    return hasAnyXMLToolMarkers(text);
-  },
-
-  parseTextToolCalls(text: string): ToolCallRequest[] {
-    try {
-      const results = parseAllXMLAsToolCalls(text);
-      return results;
-    } catch (error) {
-      logger.error(
-        'Error parsing text tool calls',
-        { context: 'anthropic.parseTextToolCalls' },
-        error instanceof Error ? error : undefined
-      );
-      return [];
-    }
-  },
-
-  stripTextToolMarkers(text: string): string {
-    return stripAllXMLToolMarkers(text);
-  },
-};
-
-export default plugin;
+export default plugin

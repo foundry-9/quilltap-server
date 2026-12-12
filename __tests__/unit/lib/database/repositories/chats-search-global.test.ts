@@ -63,17 +63,19 @@ describe('searchMessagesGlobal', () => {
       role?: string
       systemSender?: string
       customAnnouncer?: string
+      participantId?: string
     } = {},
   ) =>
     db
       .prepare(
-        'INSERT INTO "chat_messages" ("id","chatId","type","role","content","systemSender","customAnnouncer","createdAt") VALUES (?,?,?,?,?,?,?,?)',
+        'INSERT INTO "chat_messages" ("id","chatId","type","role","participantId","content","systemSender","customAnnouncer","createdAt") VALUES (?,?,?,?,?,?,?,?,?)',
       )
       .run(
         id,
         overrides.chatId ?? 'chat-1',
         overrides.type ?? 'message',
         overrides.role ?? 'USER',
+        overrides.participantId ?? null,
         content,
         overrides.systemSender ?? null,
         overrides.customAnnouncer ?? null,
@@ -262,5 +264,130 @@ describe('searchMessagesGlobal', () => {
       expect.stringContaining('falling back'),
       expect.any(Object),
     )
+  })
+
+  describe('a time window and a set of seats, applied before the limit (#596)', () => {
+    /** `n` minutes after 2026-03-01T00:00Z, as a stored ISO timestamp. */
+    const at = (n: number) => new Date(Date.UTC(2026, 2, 1) + n * 60_000).toISOString()
+    const WINDOW = { from: '2026-01-10T00:00:00.000Z', to: '2026-01-20T23:59:59.999Z' }
+
+    /**
+     * 250 matches newer than the window (more than any cap a caller uses),
+     * four inside it, two older than it.
+     */
+    const seedAroundWindow = (text: string) => {
+      for (let i = 0; i < 250; i++) insert(`new-${i}`, `${text} ${i}`, at(i))
+      insert('in-1', `${text} a`, '2026-01-11T08:00:00.000Z')
+      insert('in-2', `${text} b`, '2026-01-12T08:00:00.000Z')
+      insert('in-3', `${text} c`, '2026-01-15T08:00:00.000Z')
+      insert('in-4', `${text} d`, '2026-01-19T08:00:00.000Z')
+      insert('old-1', `${text} e`, '2026-01-02T08:00:00.000Z')
+      insert('old-2', `${text} f`, '2026-01-05T08:00:00.000Z')
+    }
+
+    it('finds the matches inside a window under 200 newer ones, through the index', async () => {
+      seedAroundWindow('the ring')
+      const hits = await ops.searchMessagesGlobal(['chat-1'], 'ring', 200, { window: WINDOW })
+      expect(hits.map(h => h.messageId)).toEqual(['in-4', 'in-3', 'in-2', 'in-1'])
+    })
+
+    it('finds the matches inside a window under 200 newer ones, through the exact scan', async () => {
+      seedAroundWindow('I write C++')
+      const hits = await ops.searchMessagesGlobal(['chat-1'], 'C++', 200, { window: WINDOW })
+      expect(hits.map(h => h.messageId)).toEqual(['in-4', 'in-3', 'in-2', 'in-1'])
+    })
+
+    it('counts its limit inside the window', async () => {
+      seedAroundWindow('the ring')
+      const hits = await ops.searchMessagesGlobal(['chat-1'], 'ring', 2, { window: WINDOW })
+      expect(hits.map(h => h.messageId)).toEqual(['in-4', 'in-3'])
+    })
+
+    it('includes both ends of the window and nothing a millisecond outside', async () => {
+      insert('before', 'the ring', '2026-01-09T23:59:59.999Z')
+      insert('at-from', 'the ring', WINDOW.from)
+      insert('at-to', 'the ring', WINDOW.to)
+      insert('after', 'the ring', '2026-01-21T00:00:00.000Z')
+      for (const q of ['ring', '%']) {
+        if (q === '%') {
+          db.exec(`UPDATE "chat_messages" SET "content" = 'a 5% ring'`)
+        }
+        const hits = await ops.searchMessagesGlobal(['chat-1'], q, 200, { window: WINDOW })
+        expect(hits.map(h => h.messageId)).toEqual(['at-to', 'at-from'])
+      }
+    })
+
+    it('keeps only the given seats, under 200 newer lines from another seat, on both paths', async () => {
+      for (let i = 0; i < 250; i++) insert(`other-${i}`, `the ring and C++ ${i}`, at(i), { participantId: 'seat-other' })
+      insert('mine-1', 'the ring and C++', '2026-01-11T08:00:00.000Z', { participantId: 'seat-mine' })
+      insert('mine-2', 'the ring and C++', '2026-01-12T08:00:00.000Z', { participantId: 'seat-mine-elsewhere' })
+      insert('nobody', 'the ring and C++', '2026-01-13T08:00:00.000Z')
+
+      for (const q of ['ring', 'C++']) {
+        const hits = await ops.searchMessagesGlobal(['chat-1'], q, 200, {
+          participantIds: ['seat-mine', 'seat-mine-elsewhere'],
+        })
+        expect(hits.map(h => h.messageId)).toEqual(['mine-2', 'mine-1'])
+      }
+    })
+
+    it('combines the window and the seats', async () => {
+      insert('mine-in', 'the ring', '2026-01-11T08:00:00.000Z', { participantId: 'seat-mine' })
+      insert('mine-out', 'the ring', '2026-02-11T08:00:00.000Z', { participantId: 'seat-mine' })
+      insert('other-in', 'the ring', '2026-01-12T08:00:00.000Z', { participantId: 'seat-other' })
+      const hits = await ops.searchMessagesGlobal(['chat-1'], 'ring', 200, {
+        window: WINDOW,
+        participantIds: ['seat-mine'],
+      })
+      expect(hits.map(h => h.messageId)).toEqual(['mine-in'])
+    })
+
+    it('matches nothing for an empty set of seats, without a query', async () => {
+      insert('m1', 'the ring', '2026-01-11T08:00:00.000Z', { participantId: 'seat-mine' })
+      await expect(ops.searchMessagesGlobal(['chat-1'], 'ring', 200, { participantIds: [] })).resolves.toEqual([])
+      expect(rawQuery).not.toHaveBeenCalled()
+    })
+
+    it('binds the window and the seats as parameters, a long seat list as one', async () => {
+      insert('m1', 'the ring', '2026-01-11T08:00:00.000Z', { participantId: 'seat-1000' })
+      const seats = Array.from({ length: 1_000 }, (_, i) => `seat-${i + 1}`)
+      const hits = await ops.searchMessagesGlobal(['chat-1'], 'ring', 200, { window: WINDOW, participantIds: seats })
+      expect(hits.map(h => h.messageId)).toEqual(['m1'])
+
+      const [sql, params] = rawQuery.mock.calls[0] as [string, unknown[]]
+      expect(sql).not.toContain('2026-01')
+      expect(sql).not.toContain('seat-')
+      expect(params).toEqual(['"ring"*', 'chat-1', WINDOW.from, WINDOW.to, JSON.stringify(seats), 200])
+    })
+
+    it('sends the same query as before when no filter is given', async () => {
+      insert('m1', 'the ring', '2026-01-11T08:00:00.000Z')
+      await ops.searchMessagesGlobal(['chat-1'], 'ring', 200)
+      await ops.searchMessagesGlobal(['chat-1'], 'C++', 200)
+      for (const [sql, params] of rawQuery.mock.calls as Array<[string, unknown[]]>) {
+        expect(sql).not.toContain('"createdAt" >=')
+        expect(sql).not.toContain('"participantId" IN')
+        expect(params).toHaveLength(3)
+      }
+    })
+
+    it('leaves the query plan as it was on both paths', async () => {
+      db.exec('CREATE INDEX "idx_chat_messages_chatId" ON "chat_messages" ("chatId")')
+      db.exec('CREATE INDEX "idx_chat_messages_createdAt" ON "chat_messages" ("createdAt" DESC)')
+      const plan = (sql: string, params: unknown[]) =>
+        db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...params).map((row: { detail: string }) => row.detail)
+      const filters = { window: WINDOW, participantIds: ['seat-a', 'seat-b'] }
+
+      for (const q of ['ring', 'C++']) {
+        rawQuery.mockClear()
+        await ops.searchMessagesGlobal(['chat-1', 'chat-2'], q, 200)
+        await ops.searchMessagesGlobal(['chat-1', 'chat-2'], q, 200, filters)
+        const [[plainSql, plainParams], [filteredSql, filteredParams]] = rawQuery.mock.calls as Array<[string, unknown[]]>
+        const before = plan(plainSql, plainParams)
+        const after = plan(filteredSql, filteredParams)
+        expect(after).toEqual(before)
+        expect(before.join('\n')).toContain(q === 'ring' ? 'VIRTUAL TABLE' : 'idx_chat_messages_chatId')
+      }
+    })
   })
 })

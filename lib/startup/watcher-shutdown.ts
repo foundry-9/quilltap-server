@@ -1,7 +1,8 @@
 /**
  * Stop both filesystem watchers when the process stops.
  *
- * Registered beside the watchers' start calls in `instrumentation.ts`, as a
+ * Registered beside the watchers' start calls in the `schedulers-and-watchers`
+ * start-up phase (`lib/startup/phases/server.ts`), as a
  * shutdown drain of the process lifecycle (`lib/process-lifecycle.ts`). Every
  * drain starts synchronously at the stop signal, so the mount watchers close
  * and their timers clear at once, and the teardown that closes the databases
@@ -20,6 +21,7 @@ import { logger } from '@/lib/logger';
 import { registerShutdownDrain } from '@/lib/process-lifecycle';
 import { stopWatcher } from '@/lib/file-storage/watcher';
 import { stopMountWatchers } from '@/lib/mount-index/watcher';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** The drain's name; registering again under it (a hot reload) replaces it. */
 export const WATCHER_SHUTDOWN_DRAIN = 'filesystem watchers';
@@ -31,7 +33,7 @@ async function stopFilesystemWatchers(): Promise<void> {
   } catch (err) {
     logger.warn('Error stopping mount watchers at shutdown', {
       context: 'watcher-shutdown',
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
   }
   try {
@@ -39,7 +41,7 @@ async function stopFilesystemWatchers(): Promise<void> {
   } catch (err) {
     logger.warn('Error stopping the files watcher at shutdown', {
       context: 'watcher-shutdown',
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
   }
 }

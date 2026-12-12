@@ -62,7 +62,7 @@ let posted: Record<string, unknown>[] = []
 /** Picture uploads, in order: the item id, the query, and the multipart fields. */
 let uploads: { itemId: string; query: URLSearchParams; kind: unknown; file: unknown }[] = []
 /** Picture links (`?action=link-image`): the item id, the query, and the linked file id. */
-let links: { itemId: string; query: URLSearchParams; fileId: string }[] = []
+let links: { itemId: string; query: URLSearchParams; linkId: string }[] = []
 
 const UPLOAD_RE = /\/api\/v1\/wardrobe\/([^/?]+)\/images\?(.*)$/
 
@@ -92,7 +92,7 @@ function routeFetch(analysis: unknown = ANALYSIS, options: { failUploads?: boole
         links.push({
           itemId: decodeURIComponent(upload[1]),
           query: new URLSearchParams(upload[2]),
-          fileId: (JSON.parse(init.body) as { fileId: string }).fileId,
+          linkId: (JSON.parse(init.body) as { linkId: string }).linkId,
         })
         return jsonResponse({ image: { fileId: `link-${links.length}` }, current: `link-${links.length}` }, 201)
       }
@@ -251,7 +251,7 @@ describe('ImportFromImageModal — keeping the photograph', () => {
     for (const l of links) {
       expect(l.query.get('action')).toBe('link-image')
       expect(l.query.get('id')).toBe(CHARACTER_ID)
-      expect(l.fileId).toBe('file-1')
+      expect(l.linkId).toBe('file-1')
     }
     // The outfit (item-3) was created from the two pieces, after them.
     expect(posted[2].componentItemIds).toEqual(['item-1', 'item-2'])

@@ -23,6 +23,7 @@ import { getRepositories } from '@/lib/repositories/factory'
 import { logger } from '@/lib/logger'
 import { processSingleton } from '@/lib/utils/process-singleton'
 import { MAINTENANCE_PHASES, type MaintenancePhase, type MaintenanceReason, type MaintenanceSummary } from './types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const log = logger.child({ module: 'memory:maintenance:ledger' })
 
@@ -121,7 +122,7 @@ async function ensureSeeded(): Promise<void> {
       log.debug('Maintenance ledger seeded from recent jobs', { jobs: recent.length, characters: state.entries.size })
     } catch (error) {
       log.warn('Maintenance ledger could not seed from recent jobs', {
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     } finally {
       state.seeding = null

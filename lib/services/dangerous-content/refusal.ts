@@ -10,9 +10,9 @@
  *
  *   1. `typed-error`     — the plugin threw an error carrying
  *                          `code: 'MODERATION_REJECTED'`. Detected by the code
- *                          string, never `instanceof`: plugins bundle their own
- *                          copy of `@quilltap/plugin-types`, so the class in the
- *                          host is a different class.
+ *                          string, never `instanceof`: a plugin is its own
+ *                          module graph, so the class it throws is never the
+ *                          host's.
  *   2. `provider-code`   — a known SDK / provider moderation code on the error.
  *   3. `finish-reason`   — a stated moderation stop reason.
  *   4. `message-pattern` — wording providers use for a refusal. Deliberately
@@ -27,13 +27,16 @@
  * @module services/dangerous-content/refusal
  */
 
+import { PLUGIN_ERROR_CODES } from '@quilltap/plugin-sdk'
+import { truncateText } from '@/lib/utils/truncate-text'
+import { getErrorMessage } from '@/lib/error-utils'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { isModerationFinishReason } from '@/lib/llm/moderation-finish-reason'
 
 const logger = createServiceLogger('ConciergeRefusal')
 
-/** The contract between plugins and the host. See `ModerationRejectionError` in `@quilltap/plugin-types`. */
-export const MODERATION_REJECTION_CODE = 'MODERATION_REJECTED' as const
+/** The contract's code for a refusal (`PLUGIN_ERROR_CODES`). See `ModerationRejectionError` in `@quilltap/plugin-sdk/runtime`. */
+export const MODERATION_REJECTION_CODE = PLUGIN_ERROR_CODES.MODERATION_REJECTED
 
 /** The class name, accepted as well so an un-bundled plugin copy still qualifies. */
 const MODERATION_REJECTION_NAME = 'ModerationRejectionError'
@@ -99,7 +102,7 @@ const DETAIL_MAX = 200
 
 function truncate(text: string): string {
   const trimmed = text.trim()
-  return trimmed.length > DETAIL_MAX ? `${trimmed.slice(0, DETAIL_MAX - 1)}…` : trimmed
+  return truncateText(trimmed, DETAIL_MAX)
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -125,20 +128,12 @@ function collectCodes(error: unknown): string[] {
   return codes
 }
 
-function messageOf(error: unknown): string {
-  if (error instanceof Error) return error.message
-  if (typeof error === 'string') return error
-  const record = asRecord(error)
-  if (record && typeof record.message === 'string') return record.message
-  return ''
-}
-
 function classify(input: RefusalInput): RefusalVerdict {
   const { error, finishReason, emptyBody, contentWasFlagged } = input
 
   if (error !== undefined && error !== null) {
     const record = asRecord(error)
-    const message = messageOf(error)
+    const message = getErrorMessage(error, '')
 
     // 1. The plugin said so.
     if (record && (record.code === MODERATION_REJECTION_CODE || record.name === MODERATION_REJECTION_NAME)) {
@@ -168,7 +163,7 @@ function classify(input: RefusalInput): RefusalVerdict {
 
   // 4. Refusal wording in the error text.
   if (error !== undefined && error !== null) {
-    const message = messageOf(error)
+    const message = getErrorMessage(error, '')
     const lowered = message.toLowerCase()
     if (lowered && REFUSAL_MESSAGE_PATTERNS.some((p) => lowered.includes(p))) {
       return { refused: true, evidence: 'message-pattern', detail: truncate(message) }

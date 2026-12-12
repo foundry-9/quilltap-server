@@ -7,7 +7,7 @@
  * plugins sent `url` in preference to `data`. Z.AI answered
  * "messages[0].content[0].file must contain at least one of file_id, file_url,
  * or file_data" and every vision profile failed the turn. The host no longer
- * sets that `url` (see chat-files-v2-mount-document.test.ts); these cases pin
+ * sets that `url` (see chat-files-mount-document.test.ts); these cases pin
  * the plugins' half: bytes win, and only an absolute http(s) URL is ever
  * forwarded on its own.
  */

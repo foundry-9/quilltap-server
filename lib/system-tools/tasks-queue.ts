@@ -18,6 +18,7 @@ import { isHeldForNextTurn } from '@/lib/schemas/job.types';
 import { laneForPriority } from '@/lib/background-jobs/job-lanes';
 import { startProcessor, stopProcessor, getProcessorStatus, wakeProcessor } from '@/lib/background-jobs/processor';
 import { getMaxConcurrentJobs, setMaxConcurrentJobs } from '@/lib/instance-settings';
+import { toError } from '@/lib/error-utils';
 
 // ============================================================================
 // Schemas
@@ -96,13 +97,14 @@ function getJobTypeName(type: string): string {
 /**
  * Sort jobs into the order they will run: PROCESSING first; then the jobs the
  * claimer can take now, as it takes them (lane, then oldest); then the jobs
- * not yet claimable (a retry in backoff, a held or paused job) by when they
- * are scheduled.
+ * not yet claimable (a retry in backoff, a paused job) by when they are
+ * scheduled; last, the jobs HELD for their chat's next turn, oldest first.
  */
 export function sortInClaimOrder(jobs: BackgroundJob[], now: string): void {
   const group = (job: BackgroundJob): number => {
     if (job.status === 'PROCESSING') return 0;
-    if (job.status !== 'PAUSED' && job.scheduledAt <= now) return 1;
+    if (isHeldForNextTurn(job)) return 3;
+    if ((job.status === 'PENDING' || job.status === 'FAILED') && job.scheduledAt <= now) return 1;
     return 2;
   };
   jobs.sort((a, b) => {
@@ -128,16 +130,25 @@ export async function handleTasksQueue(_req: NextRequest, context: RequestContex
     logger.debug('[System Tools v1] Fetching tasks queue status', { userId: user.id });
 
     const repo = repos.backgroundJobs;
-    const stats = await repo.getStats(user.id);
+    const stats = await repo.getStats();
 
     // Each status is read in claim order, so the window holds the jobs that
     // run next rather than the newest; the totals come from counts below.
     const window = { limit: TASKS_QUEUE_STATUS_WINDOW, order: 'claim' } as const;
-    const pendingJobs = await repo.findByUserId(user.id, 'PENDING', window);
-    const processingJobs = await repo.findByUserId(user.id, 'PROCESSING', window);
-    const failedJobs = await repo.findByUserId(user.id, 'FAILED', window);
-    const pausedJobs = await repo.findByUserId(user.id, 'PAUSED', window);
-    const retryableFailed = await repo.countRetryableFailed(user.id);
+    const pendingJobs = await repo.findWindow('PENDING', window);
+    const processingJobs = await repo.findWindow('PROCESSING', window);
+    const failedJobs = await repo.findWindow('FAILED', window);
+    const pausedJobs = await repo.findWindow('PAUSED', window);
+    const heldJobs = await repo.findWindow('HELD', window);
+    const retryableFailed = await repo.countRetryableFailed();
+
+    logger.debug('[System Tools v1] Read the queue windows', {
+      pending: pendingJobs.length,
+      processing: processingJobs.length,
+      failed: failedJobs.length,
+      paused: pausedJobs.length,
+      held: heldJobs.length,
+    });
 
     const jobMap = new Map<string, BackgroundJob>();
     for (const job of [
@@ -145,6 +156,7 @@ export async function handleTasksQueue(_req: NextRequest, context: RequestContex
       ...pendingJobs,
       ...failedJobs.filter((j: BackgroundJob) => j.attempts < j.maxAttempts),
       ...pausedJobs,
+      ...heldJobs,
     ]) {
       if (!jobMap.has(job.id)) {
         jobMap.set(job.id, job);
@@ -200,7 +212,7 @@ export async function handleTasksQueue(_req: NextRequest, context: RequestContex
         estimatedTokens,
         chatId: payload.chatId as string | undefined,
         characterName,
-        // An avatar refresh held until the chat's next turn (scheduledAt is a sentinel).
+        // An avatar refresh held until the chat's next turn (status HELD).
         awaitingTurn: isHeldForNextTurn(job),
       };
     });
@@ -215,10 +227,12 @@ export async function handleTasksQueue(_req: NextRequest, context: RequestContex
         completed: stats.completed,
         dead: stats.dead,
         paused: stats.paused,
+        held: stats.held,
         // From the counts, not the job list: each status list is a window of
         // TASKS_QUEUE_STATUS_WINDOW rows, so a backlog (the first-run
-        // embedding reindex) would otherwise read short.
-        activeTotal: stats.pending + stats.processing + stats.paused + retryableFailed,
+        // embedding reindex) would otherwise read short. Held jobs are listed,
+        // so they are counted here too (the toolbar chips leave them out).
+        activeTotal: stats.pending + stats.processing + stats.paused + stats.held + retryableFailed,
       },
       jobs: jobDetails,
       totalEstimatedTokens,
@@ -229,7 +243,7 @@ export async function handleTasksQueue(_req: NextRequest, context: RequestContex
     logger.error(
       '[System Tools v1] Error fetching tasks queue status',
       { userId: user.id },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError('Failed to fetch queue status');
   }
@@ -270,7 +284,7 @@ export function handleTasksQueueControl(mode: 'start' | 'stop') {
     logger.error(
       '[System Tools v1] Error controlling tasks queue',
       { userId: user.id },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError('Failed to control queue');
   }
@@ -287,7 +301,7 @@ export async function handleJobConcurrency(_req: NextRequest, context: RequestCo
     logger.error(
       '[System Tools v1] Error reading job concurrency cap',
       { userId: user.id },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError('Failed to read job concurrency');
   }
@@ -314,7 +328,7 @@ export async function handleJobConcurrencyControl(req: NextRequest, context: Req
     logger.error(
       '[System Tools v1] Error setting job concurrency cap',
       { userId: user.id },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError('Failed to set job concurrency');
   }

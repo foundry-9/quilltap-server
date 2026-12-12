@@ -6,7 +6,7 @@
  *
  * These three registries were ~90% identical copy-paste code. This base class
  * provides the common implementations for registration, lookup, initialisation,
- * hot-loading, validation, stats, errors, and state export.
+ * validation, stats, errors, and state export.
  *
  * @module plugins/abstract-provider-registry
  */
@@ -15,8 +15,6 @@ import { AbstractMapRegistry } from './abstract-map-registry';
 import type { BaseRegistryState } from './base-registry';
 import { getErrorMessage } from '@/lib/error-utils';
 import { rewriteLocalhostUrl } from '@/lib/host-rewrite';
-import type { PluginManifest } from '@/lib/schemas/plugin-manifest';
-import { loadPluginModule } from './dynamic-loader';
 
 // ============================================================================
 // TYPES
@@ -24,7 +22,7 @@ import { loadPluginModule } from './dynamic-loader';
 
 /**
  * Minimal shape that all provider plugin types share.
- * Each concrete provider plugin interface (LLMProviderPlugin,
+ * Each concrete provider plugin interface (ProviderPlugin,
  * ModerationProviderPlugin, SearchProviderPlugin) extends this implicitly.
  */
 export interface BaseProviderPlugin {
@@ -294,76 +292,6 @@ export abstract class AbstractProviderRegistry<
       })),
       stats: this.getStats(),
     };
-  }
-
-  // ============================================================================
-  // HOT-LOADING (template method)
-  // ============================================================================
-
-  /**
-   * Template method for hot-loading a provider plugin from disk.
-   *
-   * @param pluginPath Path to the installed plugin directory
-   * @param manifest The validated plugin manifest
-   * @param capabilityFilter Capabilities to check in the manifest
-   * @param extractPlugin Function to extract the typed plugin from the loaded module
-   * @returns true if provider was loaded and registered, false otherwise
-   */
-  protected hotLoadProviderPluginBase(
-    pluginPath: string,
-    manifest: PluginManifest,
-    capabilityFilter: string[],
-    extractPlugin: (pluginModule: unknown) => TPlugin | undefined,
-  ): boolean {
-    const hasCapability = capabilityFilter.some(cap =>
-      manifest.capabilities.includes(cap as any)
-    );
-
-    if (!hasCapability) {
-      return false;
-    }
-
-    try {
-      const pluginModule = loadPluginModule(pluginPath, manifest);
-      if (!pluginModule) {
-        return false;
-      }
-
-      const providerPlugin = extractPlugin(pluginModule);
-
-      if (!providerPlugin?.metadata?.providerName) {
-        this.registryLogger.warn(`${this.capitalizedTypeName} plugin module does not export a valid plugin object`, {
-          plugin: manifest.name,
-          exports: Object.keys((pluginModule as Record<string, unknown>) || {}),
-        });
-        return false;
-      }
-
-      if (this.state.providers.has(providerPlugin.metadata.providerName)) {
-        this.registryLogger.info(`${this.capitalizedTypeName} already registered, skipping`, {
-          plugin: manifest.name,
-          provider: providerPlugin.metadata.providerName,
-        });
-        return true;
-      }
-
-      this.registerProvider(providerPlugin);
-      this.registryLogger.info(`${this.capitalizedTypeName} plugin hot-loaded successfully`, {
-        plugin: manifest.name,
-        provider: providerPlugin.metadata.providerName,
-        displayName: providerPlugin.metadata.displayName,
-      });
-
-      return true;
-    } catch (error) {
-      const errorMessage = getErrorMessage(error);
-      this.registryLogger.error(`Failed to hot-load ${this.typeName} plugin`, {
-        plugin: manifest.name,
-        error: errorMessage,
-      });
-      this.state.errors.set(manifest.name, errorMessage);
-      return false;
-    }
   }
 
   // ============================================================================

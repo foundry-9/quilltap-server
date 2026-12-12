@@ -190,5 +190,46 @@ describe('KeyboardPlugin', () => {
 
       expect(onSubmit).not.toHaveBeenCalled()
     })
+
+    it('submits on Ctrl+Enter in document mode off a Mac, and on Cmd+Enter on one', () => {
+      const { editor, onSubmit } = mount(true)
+      seedParagraph(editor, 'hello')
+
+      pressEnter(editor, { metaKey: true })
+      expect(onSubmit).not.toHaveBeenCalled()
+      pressEnter(editor, { ctrlKey: true })
+      expect(onSubmit).toHaveBeenCalledTimes(1)
+
+      const platform = jest.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel')
+      try {
+        pressEnter(editor, { ctrlKey: true })
+        expect(onSubmit).toHaveBeenCalledTimes(1)
+        pressEnter(editor, { metaKey: true })
+        expect(onSubmit).toHaveBeenCalledTimes(2)
+      } finally {
+        platform.mockRestore()
+      }
+    })
+
+    it.each([
+      ['chat mode', false],
+      ['document mode', true],
+    ])('sends as established fact on Primary+Shift+Enter (%s)', (_label, documentMode) => {
+      const { editor, onSubmit } = mount(documentMode)
+      seedParagraph(editor, 'hello')
+
+      pressEnter(editor, { ctrlKey: true, shiftKey: true })
+
+      expect(onSubmit).toHaveBeenCalledWith({ establishedFact: true })
+    })
+
+    it('does not submit on an Enter that ends an input-method composition', () => {
+      const { editor, onSubmit } = mount(false)
+      seedParagraph(editor, 'hello')
+
+      pressEnter(editor, { isComposing: true })
+
+      expect(onSubmit).not.toHaveBeenCalled()
+    })
   })
 })

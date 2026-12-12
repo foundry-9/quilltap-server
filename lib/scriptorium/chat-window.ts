@@ -14,6 +14,7 @@
 import type { ChatMetadata } from '@/lib/schemas/types'
 import { getRepositories } from '@/lib/repositories/factory'
 import { createServiceLogger } from '@/lib/logging/create-logger'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('ChatWindow')
 
@@ -59,7 +60,7 @@ function newestFirst(a: SpanFields, b: SpanFields): number {
 /**
  * The chats a character (or, with no characterId, the user — the operator
  * surface) took part in whose span overlaps the window, newest first.
- * Reads `repos.chats.findByCharacterId` / `findByUserId` once. A read failure
+ * Reads `repos.chats.findByCharacterId` / `findAll` once. A read failure
  * is logged and answers empty.
  */
 export async function findChatsInWindow(opts: {
@@ -73,12 +74,12 @@ export async function findChatsInWindow(opts: {
   try {
     candidates = opts.characterId
       ? await repos.chats.findByCharacterId(opts.characterId)
-      : await repos.chats.findByUserId(opts.userId)
+      : await repos.chats.findAll()
   } catch (error) {
     logger.warn('Could not read chats for a time window', {
       characterId: opts.characterId,
       userId: opts.userId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return []
   }

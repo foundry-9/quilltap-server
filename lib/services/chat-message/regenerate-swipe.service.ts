@@ -40,6 +40,8 @@ import type { ChatMetadataBase, ConnectionProfile, MessageEvent } from '@/lib/sc
 import type { RouteAttempt } from '@/lib/schemas/chat.types'
 import type { MemoryCascadeAction } from '@/lib/schemas/settings.types'
 import { releaseHeldAvatarRefreshes } from '@/lib/background-jobs/queue-service'
+import { getInstanceSettings } from '@/lib/instance-settings'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('RegenerateSwipeService')
 
@@ -119,7 +121,6 @@ export async function regenerateMessageAsSwipe({
   const participantResult = await resolveRespondingParticipant(
     repos,
     chat,
-    userId,
     requestedParticipantId,
     !!requestedParticipantId
   )
@@ -145,7 +146,7 @@ export async function regenerateMessageAsSwipe({
   const resolvedIdentity = await resolveUserIdentity(repos, userId, chat, speakingAsId)
   const userCharacter = { name: resolvedIdentity.name, description: resolvedIdentity.description }
   const { participantCharacters } = await loadAllParticipantData(repos, chat, character)
-  const chatSettings = await repos.chatSettings.findByUserId(userId)
+  const chatSettings = await getInstanceSettings()
   const roleplayTemplate = await getRoleplayTemplate(repos, chat)
 
   // Context = everything strictly before the message being regenerated. Sibling
@@ -381,7 +382,6 @@ export async function regenerateMessageAsSwipe({
         chat,
         transcript,
         { ...targetMessage, swipeGroupId, swipeIndex: targetMessage.swipeIndex ?? 0 },
-        userId,
         { reason: 'swipe-regenerate' }
       )
       if (regen.jobId) {
@@ -407,7 +407,7 @@ export async function regenerateMessageAsSwipe({
       logger.warn('[RegenerateSwipe] Memory cascade failed; swipe kept', {
         chatId: chat.id,
         targetMessageId: targetMessage.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }

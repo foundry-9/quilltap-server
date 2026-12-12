@@ -15,7 +15,7 @@ jest.mock('@/lib/plugins/provider-registry', () => ({
     getProvider: jest.fn(),
   },
 }))
-jest.mock('@quilltap/plugin-types', () => ({
+jest.mock('@quilltap/plugin-sdk', () => ({
   isLocalEmbeddingProvider: jest.fn(),
 }))
 
@@ -23,7 +23,7 @@ import { generateEmbedding } from '@/lib/embedding/embedding-service'
 import { embeddingTextFor, lexicalEmbeddingTextFor } from '@/lib/memory/index-store'
 import { getRepositories } from '@/lib/repositories/factory'
 import { providerRegistry } from '@/lib/plugins/provider-registry'
-import { isLocalEmbeddingProvider } from '@quilltap/plugin-types'
+import { isLocalEmbeddingProvider } from '@quilltap/plugin-sdk'
 import { TfIdfVectorizer } from '@/plugins/dist/qtap-plugin-builtin-embeddings/tfidf-vectorizer'
 import type { EmbeddingProfile } from '@/lib/schemas/types'
 
@@ -106,10 +106,10 @@ describe('generateEmbedding text shape by provider', () => {
     mockIsLocal.mockReturnValue(true)
     mockCreate.mockReturnValue({ loadState: jest.fn(), generateEmbedding: generate } as never)
 
-    await generateEmbedding(embeddingTextFor(memory, 'UTC'), profile('BUILTIN'), 'u-1', { lexicalText: lexicalEmbeddingTextFor(memory) })
+    await generateEmbedding(embeddingTextFor(memory, 'UTC'), profile('BUILTIN'), { lexicalText: lexicalEmbeddingTextFor(memory) })
     expect(generate).toHaveBeenLastCalledWith(anchorFree)
     // A help section or query that ends in parentheses is never trimmed.
-    await generateEmbedding('Section\n(place: the garden)', profile('BUILTIN'), 'u-1')
+    await generateEmbedding('Section\n(place: the garden)', profile('BUILTIN'))
     expect(generate).toHaveBeenLastCalledWith('Section\n(place: the garden)')
   })
 
@@ -121,7 +121,7 @@ describe('generateEmbedding text shape by provider', () => {
     mockCreate.mockReturnValue({ generateEmbedding: apiGenerate } as never)
 
     const text = embeddingTextFor(memory, 'UTC')
-    await generateEmbedding(text, profile('OLLAMA'), 'u-1', { lexicalText: lexicalEmbeddingTextFor(memory) })
+    await generateEmbedding(text, profile('OLLAMA'), { lexicalText: lexicalEmbeddingTextFor(memory) })
     expect(apiGenerate.mock.calls[0][0]).toBe(text)
   })
 })

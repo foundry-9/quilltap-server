@@ -27,6 +27,7 @@ import { getFilePath } from '@/lib/api/middleware/file-path';
 import { getCharacterDetail } from '@/lib/services/chat-enrichment.service';
 import { renderMarkdownToHtml, canPreRenderMessage } from '@/lib/services/markdown-renderer.service';
 import { logger } from '@/lib/logger';
+import { findLinkByContentId, resolveStoredFile } from '@/lib/files/stored-file-ref';
 import { BRAHMA_CARINA_ANSWERER_ID } from '@/lib/services/carina/brahma-answerer';
 import {
   getPhotoLinkSummaryBySha256,
@@ -35,6 +36,8 @@ import {
 import type { RenderingPattern, DialogueDetection } from '@/lib/schemas/template.types';
 import type { ChatEvent, ChatMetadata } from '@/lib/schemas/types';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
+import { getInstanceSettings } from '@/lib/instance-settings';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** An off-scene character referenced by a bubble whose author is not a participant. */
 export interface OffSceneCharacter {
@@ -60,13 +63,11 @@ export type ProjectedTranscript = Awaited<ReturnType<typeof projectChatTranscrip
  * @param chatId The chat to read.
  * @param chatMetadata The chat row, already loaded and ownership-checked.
  * @param repos The request's repository container.
- * @param userId The owner, whose chat settings decide display typography.
  */
 export async function projectChatTranscript(
   chatId: string,
   chatMetadata: ChatMetadata,
   repos: RepositoryContainer,
-  userId: string,
 ) {
   // Get roleplay template for rendering patterns
   let renderingPatterns: RenderingPattern[] | undefined;
@@ -85,7 +86,7 @@ export async function projectChatTranscript(
   // text, which is what goes to the model, the embeddings and every export.
   // The client renderer (MessageContent) reads the same setting for messages
   // it renders itself, so streaming and settled output agree.
-  const preRenderSettings = await repos.chatSettings.findByUserId(userId);
+  const preRenderSettings = await getInstanceSettings();
   const displayQuotes = preRenderSettings?.smartTypographySettings?.displayQuotes ?? false;
 
   const chatEvents: ChatEvent[] = await repos.chats.getMessages(chatId);
@@ -122,6 +123,7 @@ export async function projectChatTranscript(
         if (event.type !== 'message') return null;
 
         const linkedFiles = await repos.files.findByLinkedTo(event.id);
+        const eventAttachmentIds = Array.isArray(event.attachments) ? event.attachments : [];
         // Surface sha256 + linkSummary for every image attachment so the
         // Salon UI can offer "save to my gallery" affordances and show
         // a count of where the bytes are hard-linked elsewhere. Non-image
@@ -135,8 +137,13 @@ export async function projectChatTranscript(
           linkSummary?: PhotoLinkSummary;
         }> = await Promise.all(
           linkedFiles.map(async (file) => {
+            // The id the message's `attachments` names: from 4.17 the link
+            // the row records, before then the row's own.
+            const id = !eventAttachmentIds.includes(file.id) && file.mountLinkId && eventAttachmentIds.includes(file.mountLinkId)
+              ? file.mountLinkId
+              : file.id;
             const base = {
-              id: file.id,
+              id,
               filename: file.originalFilename,
               filepath: getFilePath(file),
               mimeType: file.mimeType,
@@ -152,18 +159,19 @@ export async function projectChatTranscript(
 
         // Mount-file attachments (Scriptorium documents pinned to a chat
         // via a Librarian announcement) live entirely in event.attachments
-        // — there's no linkedTo entry for them. Resolve any ids that the
-        // legacy lookup didn't cover by probing doc_mount_files.
-        const eventAttachmentIds = Array.isArray(event.attachments) ? event.attachments : [];
-        const alreadyResolved = new Set(attachments.map((a) => a.id));
+        // — there's no linkedTo entry for them. Resolve any ids the linked
+        // rows didn't cover (a row covers its own id and its recorded link)
+        // through the stored-file door, or as an older chat's content id.
+        const alreadyResolved = new Set([
+          ...attachments.map((a) => a.id),
+          ...linkedFiles.flatMap((f) => (f.mountLinkId ? [f.id, f.mountLinkId] : [f.id])),
+        ]);
         for (const attachmentId of eventAttachmentIds) {
           if (alreadyResolved.has(attachmentId)) continue;
           try {
-            let mountLink = await repos.docMountFileLinks.findByIdWithContent(attachmentId);
-            if (!mountLink) {
-              const links = await repos.docMountFileLinks.findByFileId(attachmentId);
-              mountLink = links[0] ?? null;
-            }
+            const mountLink =
+              (await resolveStoredFile(attachmentId, repos))?.link ??
+              (await findLinkByContentId(attachmentId, repos));
             if (!mountLink) continue;
             const blob = await repos.docMountBlobs.findByFileId(mountLink.fileId);
             if (!blob) continue;
@@ -186,7 +194,7 @@ export async function projectChatTranscript(
             logger.warn('[Chats v1] Failed to resolve mount-file attachment', {
               messageId: event.id,
               attachmentId,
-              error: err instanceof Error ? err.message : String(err),
+              error: getErrorMessage(err),
             });
           }
         }
@@ -209,7 +217,7 @@ export async function projectChatTranscript(
             // Log but don't fail - client can still render
             logger.warn('[Chats v1] Failed to pre-render message', {
               messageId: event.id,
-              error: err instanceof Error ? err.message : String(err),
+              error: getErrorMessage(err),
             });
           }
         }

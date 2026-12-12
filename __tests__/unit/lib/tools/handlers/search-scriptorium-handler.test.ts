@@ -9,6 +9,7 @@ const mockFindCharacterById = jest.fn()
 const mockFindProjectMountLinks = jest.fn()
 const mockGetGeneralMountPointId = jest.fn()
 const mockGetRepositories = jest.fn()
+const mockGetInstanceSettings = jest.fn()
 const mockLogger = {
   warn: jest.fn(),
   debug: jest.fn(),
@@ -37,6 +38,7 @@ jest.mock('@/lib/mount-index/document-search', () => ({
 
 jest.mock('@/lib/instance-settings', () => ({
   getGeneralMountPointId: (...args: unknown[]) => mockGetGeneralMountPointId(...args),
+  getInstanceSettings: (...args: unknown[]) => mockGetInstanceSettings(...args),
 }))
 
 jest.mock('@/lib/repositories/factory', () => ({
@@ -79,6 +81,7 @@ describe('search-scriptorium-handler', () => {
       userId: 'user-1',
     })
     mockFindProjectMountLinks.mockResolvedValue([])
+    mockGetInstanceSettings.mockResolvedValue({ timezone: 'UTC' })
     mockGetGeneralMountPointId.mockResolvedValue(null)
     mockGenerateEmbeddingForUser.mockResolvedValue({
       embedding: [0.1, 0.2, 0.3],
@@ -156,7 +159,7 @@ describe('search-scriptorium-handler', () => {
         conversationTitle: 'Archive Heist',
       }),
     })
-    expect(result.results?.[0].content).toHaveLength(503)
+    expect(result.results?.[0].content).toHaveLength(500)
     expect(result.results?.[0].content.endsWith('...')).toBe(true)
     expect(result.results?.[1]).toMatchObject({
       sourceType: 'memory',
@@ -179,7 +182,6 @@ describe('search-scriptorium-handler', () => {
     )
     expect(mockGenerateEmbeddingForUser).toHaveBeenCalledWith(
       'blueprints',
-      'user-1',
       'embed-1'
     )
     expect(mockSearchConversationChunks).toHaveBeenCalledWith(
@@ -195,27 +197,6 @@ describe('search-scriptorium-handler', () => {
         applyLiteralPhraseBoost: true,
       }
     )
-  })
-
-  it('skips memory search when the character does not belong to the user', async () => {
-    mockFindCharacterById.mockResolvedValue({
-      id: 'character-1',
-      userId: 'other-user',
-    })
-
-    const result = await executeSearchScriptoriumTool(
-      { query: 'blueprints', sources: ['memories'] },
-      context
-    )
-
-    expect(result).toEqual({
-      success: true,
-      results: [],
-      totalFound: 0,
-      query: 'blueprints',
-    })
-    expect(mockSearchMemoriesSemantic).not.toHaveBeenCalled()
-    expect(mockGenerateEmbeddingForUser).not.toHaveBeenCalled()
   })
 
   it('continues with conversation results when memory search fails', async () => {
@@ -725,7 +706,7 @@ describe('search-scriptorium-handler — dated searches', () => {
   const context = { userId: 'user-1', characterId: 'character-1', embeddingProfileId: 'embed-1', chatId: 'current' }
   const mockFindIdsInEventWindow = jest.fn<(...args: unknown[]) => Promise<string[]>>()
   const mockFindChatsByCharacterId = jest.fn<(...args: unknown[]) => Promise<unknown[]>>()
-  const mockFindChatsByUserId = jest.fn<(...args: unknown[]) => Promise<unknown[]>>()
+  const mockFindAllChats = jest.fn<(...args: unknown[]) => Promise<unknown[]>>()
   const mockFindChatById = jest.fn()
 
   const chat = (id: string, day: string) => ({
@@ -742,11 +723,10 @@ describe('search-scriptorium-handler — dated searches', () => {
       characters: { findById: mockFindCharacterById, findByIdRaw: mockFindCharacterById },
       projects: { canCharacterParticipate: jest.fn<() => Promise<boolean>>().mockResolvedValue(true) },
       projectDocMountLinks: { findByProjectId: mockFindProjectMountLinks },
-      chatSettings: { findForInstance: jest.fn<() => Promise<unknown>>().mockResolvedValue({ timezone: 'UTC' }) },
       memories: { findIdsInEventWindow: mockFindIdsInEventWindow },
-      chats: { findByCharacterId: mockFindChatsByCharacterId, findByUserId: mockFindChatsByUserId, findById: mockFindChatById },
+      chats: { findByCharacterId: mockFindChatsByCharacterId, findAll: mockFindAllChats, findById: mockFindChatById },
     })
-    mockFindCharacterById.mockResolvedValue({ id: 'character-1', userId: 'user-1', characterDocumentMountPointId: 'vault-mp-1' })
+    mockFindCharacterById.mockResolvedValue({ id: 'character-1', characterDocumentMountPointId: 'vault-mp-1' })
     mockFindProjectMountLinks.mockResolvedValue([])
     mockGetGeneralMountPointId.mockResolvedValue(null)
     mockGenerateEmbeddingForUser.mockResolvedValue({ embedding: [0.1, 0.2, 0.3] })
@@ -755,7 +735,7 @@ describe('search-scriptorium-handler — dated searches', () => {
     mockSearchDocumentChunks.mockResolvedValue([])
     mockFindIdsInEventWindow.mockResolvedValue([])
     mockFindChatsByCharacterId.mockResolvedValue([])
-    mockFindChatsByUserId.mockResolvedValue([])
+    mockFindAllChats.mockResolvedValue([])
   })
 
   it('a dated search with no sources leaves documents out and searches the window\'s chats whole', async () => {
@@ -821,12 +801,12 @@ describe('search-scriptorium-handler — dated searches', () => {
   })
 
   it('the operator surface has no memory count and reads the user\'s chats', async () => {
-    mockFindChatsByUserId.mockResolvedValue([chat('pool', '2026-11-03')])
+    mockFindAllChats.mockResolvedValue([chat('pool', '2026-11-03')])
     const result = await executeSearchScriptoriumTool(
       { query: 'pool', since: '2026-11-03' },
       { userId: 'user-1', operatorSurface: true },
     )
-    expect(mockFindChatsByUserId).toHaveBeenCalledWith('user-1')
+    expect(mockFindAllChats).toHaveBeenCalledWith()
     expect(mockFindIdsInEventWindow).not.toHaveBeenCalled()
     expect(mockSearchDocumentChunks).not.toHaveBeenCalled()
     expect(result.windowCensus).toMatchObject({ memoryCount: null })

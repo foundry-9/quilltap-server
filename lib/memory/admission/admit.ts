@@ -57,6 +57,9 @@ import { admissionInserted } from './outcome'
 import { recordAdmissionInsert } from './rate-ledger'
 import type { AdmissionAction, AdmissionOutcome, AdmissionRow, AdmissionTrace } from './types'
 import { processSingleton } from '@/lib/utils/process-singleton'
+import { createKeyedLock } from '@/lib/utils/keyed-lock'
+import { isJobChild } from '@/lib/process/runtime'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const log = logger.child({ module: 'memory:admission' })
 
@@ -113,10 +116,6 @@ function neighbourProbe(row: AdmissionRow, userId: string): NeighbourProbe {
   return { text: `${row.summary}\n${row.content}`, userId }
 }
 
-function isJobChild(): boolean {
-  return process.env.QUILLTAP_JOB_CHILD === '1'
-}
-
 function rejected(reason: 'embedding-failed' | 'empty', notes: string[], attempts: number): AdmissionOutcome {
   return {
     action: { kind: 'reject', reason },
@@ -145,13 +144,13 @@ async function embedRow(
   const call = { priority: 'background' as const, lexicalText: lexicalEmbeddingTextFor(row) }
   const describe = (e: unknown) => (e instanceof EmbeddingError ? e.message : String(e))
   try {
-    const { embedding, provider } = await generateEmbeddingForUser(text, opts.userId, undefined, call)
+    const { embedding, provider } = await generateEmbeddingForUser(text, undefined, call)
     return { embedding, provider: provider ?? null, attempts: 1 }
   } catch (first) {
     notes.push(`embedding attempt 1 failed (${describe(first)})`)
     try {
       await new Promise((resolve) => setTimeout(resolve, EMBEDDING_RETRY_DELAY_MS))
-      const { embedding, provider } = await generateEmbeddingForUser(text, opts.userId, undefined, call)
+      const { embedding, provider } = await generateEmbeddingForUser(text, undefined, call)
       return { embedding, provider: provider ?? null, attempts: 2 }
     } catch (second) {
       notes.push(`embedding failed after retry (${describe(second)})`)
@@ -244,28 +243,13 @@ export async function admitRow(row: AdmissionRow, opts: AdmitOptions): Promise<A
 // Parent-side guards
 // ---------------------------------------------------------------------------
 
-/** Tail of each character's admission chain. */
-const characterLocks = processSingleton('memory.admission.characterLocks', () => new Map<string, Promise<void>>())
-
 /**
  * Run `fn` after every earlier admission for this character has finished.
- * Exported as {@link withAdmissionLock} for the other parent-side writer that
- * folds rows together (maintenance's near-duplicate fold).
+ * Exported as {@link withAdmissionLock} for the other parent-side writers that
+ * fold rows together (maintenance's near-duplicate fold, consolidation and
+ * staleness writes).
  */
-async function withCharacterLock<T>(characterId: string, fn: () => Promise<T>): Promise<T> {
-  const prior = characterLocks.get(characterId) ?? Promise.resolve()
-  let release!: () => void
-  const mine = new Promise<void>((resolve) => { release = resolve })
-  const tail = prior.then(() => mine)
-  characterLocks.set(characterId, tail)
-  await prior
-  try {
-    return await fn()
-  } finally {
-    release()
-    if (characterLocks.get(characterId) === tail) characterLocks.delete(characterId)
-  }
-}
+const withCharacterLock = createKeyedLock('memory.admission.characterLocks')
 
 export const withAdmissionLock = withCharacterLock
 
@@ -292,7 +276,6 @@ function recordAdmission(key: string, outcome: AdmissionOutcome, now: number): v
 
 /** Test hook. */
 export function resetAdmissionStateForTests(): void {
-  characterLocks.clear()
   admissionLedger.clear()
 }
 
@@ -308,7 +291,7 @@ async function patchChildIndex(characterId: string, entries: IndexEntry[]): Prom
   } catch (error) {
     log.debug('Could not patch the job child\'s memory index cache', {
       characterId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
 }

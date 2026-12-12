@@ -11,7 +11,6 @@ export function GalleryImage({
   isAvatar,
   isUpdating,
   isDeletingImage,
-  isConfirmingDelete,
   isMissingImage,
   thumbnailSize: _thumbnailSize,
   onImageClick,
@@ -142,12 +141,11 @@ export function GalleryImage({
               onDeleteImage(e)
             }}
             disabled={isDeletingImage || isBusy}
-            className={`p-1.5 rounded-full qt-shadow-md transition-colors ${
-              isConfirmingDelete
-                ? 'qt-bg-destructive qt-text-on-destructive'
-                : 'qt-bg-card qt-text-secondary hover:qt-bg-destructive hover:qt-text-on-destructive'
-            } ${isDeletingImage || isBusy ? 'opacity-50' : ''}`}
-            title={isConfirmingDelete ? 'Click again to confirm delete' : deleteTitle ?? 'Delete image'}
+            className={`p-1.5 rounded-full qt-shadow-md transition-colors qt-bg-card qt-text-secondary hover:qt-text-destructive ${
+              isDeletingImage || isBusy ? 'opacity-50' : ''
+            }`}
+            title={deleteTitle ?? 'Delete image'}
+            aria-label={deleteTitle ?? 'Delete image'}
           >
             {isDeletingImage ? (
               <Spinner className="w-4 h-4" />

@@ -39,6 +39,8 @@ import { calculateReinforcedImportance, protection } from '../scoring'
 import type { AdmissionThresholds } from '../settings-defaults'
 import type { MaintenanceCorpus } from './corpus'
 import type { NearDuplicateGroup } from './types'
+import { isJobChild } from '@/lib/process/runtime'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const log = logger.child({ module: 'memory:maintenance:fold' })
 
@@ -146,10 +148,6 @@ export interface ApplyNearDuplicateFoldsRequest {
   deadlineAt?: number
 }
 
-function isJobChild(): boolean {
-  return process.env.QUILLTAP_JOB_CHILD === '1'
-}
-
 /**
  * Fold one group under admission's lock: re-read its rows, fold, retire the
  * absorbed rows. The lock is held for one group at a time (one survivor
@@ -185,7 +183,7 @@ async function foldOneGroup(
       log.warn('Near-duplicate fold failed; its rows are kept', {
         characterId,
         survivorId: survivor.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
     if (!applied) return null
@@ -240,7 +238,7 @@ export async function applyNearDuplicateFolds(
     } catch (error) {
       log.debug('Could not tell the job child to drop its memory index cache', {
         characterId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }

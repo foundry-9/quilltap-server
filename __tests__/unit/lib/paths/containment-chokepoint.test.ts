@@ -16,6 +16,7 @@
 
 import fs from 'fs'
 import path from 'path'
+import { listSourceFiles } from '../../../helpers/source-tree'
 
 const ROOT = path.resolve(__dirname, '../../../..')
 
@@ -87,19 +88,6 @@ describe("a store's folder is entered by real location", () => {
     },
   ]
 
-  function sourceFiles(dir: string): string[] {
-    const out: string[] = []
-    for (const entry of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
-      const rel = `${dir}/${entry.name}`
-      if (entry.isDirectory()) {
-        if (entry.name !== '__tests__') out.push(...sourceFiles(rel))
-      } else if (/\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) {
-        out.push(rel)
-      }
-    }
-    return out
-  }
-
   /** Each `resolveInside…(…)` call in `src`, whole, by matching its parentheses. */
   function resolveInsideCalls(src: string): string[] {
     const calls: string[] = []
@@ -116,7 +104,7 @@ describe("a store's folder is entered by real location", () => {
     return calls
   }
 
-  const files = STORE_CODE_DIRS.flatMap(sourceFiles)
+  const files = listSourceFiles({ roots: STORE_CODE_DIRS })
 
   it('finds the store code', () => {
     expect(files).toContain('lib/mount-index/file-ops.ts')

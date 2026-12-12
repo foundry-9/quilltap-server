@@ -5,8 +5,10 @@ import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { getErrorMessage } from '@/lib/error-utils'
 import { Icon } from '@/components/ui/icon'
 import { WizardModal } from '@/components/ui/WizardModal'
+import { DestructiveActions } from '@/components/ui/DestructiveActions'
 import type { DeleteSummary } from '@/lib/backup/restore-service'
 import { Spinner } from '@/components/ui/Spinner'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 /** The counted rows of a delete summary, in display order (templates follow separately). */
 const SUMMARY_ROWS: ReadonlyArray<{ label: string; count: (summary: DeleteSummary) => number }> = [
@@ -122,7 +124,7 @@ export function DeleteDataCard() {
 
       if (!response.ok) {
         const data = await response.json()
-        throw new Error(data.error || 'Failed to delete data')
+        throw new Error(errorSentence(data) ?? 'Failed to delete data')
       }
 
       const data = await response.json()
@@ -149,7 +151,7 @@ export function DeleteDataCard() {
               Delete All Data
             </h2>
             <p className="qt-text-small">
-              Permanently delete all your data including characters, personas, chats, files, API keys, and saved backup files. This action cannot be undone. The database safety copies in the instance&apos;s data/backups folder are left where they are; remove that folder by hand if nothing at all should remain.
+              Permanently delete all your data including characters (the ones you play among them), chats, files, API keys, and saved backup files. This action cannot be undone. The database safety copies in the instance&apos;s data/backups folder are left where they are; remove that folder by hand if nothing at all should remain.
             </p>
           </div>
           <div className="flex-shrink-0 qt-text-destructive">
@@ -160,7 +162,7 @@ export function DeleteDataCard() {
         {/* Action Button */}
         <button
           onClick={handleOpenDialog}
-          className="qt-button qt-button-destructive"
+          className="qt-button qt-button-secondary hover:qt-text-destructive"
         >
           Delete All Data
         </button>
@@ -196,7 +198,7 @@ export function DeleteDataCard() {
                   <button
                     onClick={handleProceedToConfirm}
                     disabled={loading || !preview || getTotalCount(preview) === 0}
-                    className="qt-button qt-button-destructive"
+                    className="qt-button qt-button-primary"
                   >
                     Continue
                   </button>
@@ -204,21 +206,14 @@ export function DeleteDataCard() {
               )}
 
               {step === 'confirm' && (
-                <>
-                  <button
-                    onClick={() => setStep('preview')}
-                    className="qt-button qt-button-secondary"
-                  >
-                    Back
-                  </button>
-                  <button
-                    onClick={handleDelete}
-                    disabled={confirmText !== 'DELETE'}
-                    className="qt-button qt-button-destructive"
-                  >
-                    Delete Everything
-                  </button>
-                </>
+                <DestructiveActions
+                  confirmLabel="Delete everything"
+                  cancelLabel="Back"
+                  onConfirm={() => void handleDelete()}
+                  onCancel={() => setStep('preview')}
+                  confirmDisabled={confirmText !== 'DELETE'}
+                  focusCancel={false}
+                />
               )}
 
               {step === 'complete' && (

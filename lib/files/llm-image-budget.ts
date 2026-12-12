@@ -11,7 +11,7 @@
  *
  * So nothing here touches a stored file. `shrinkImageForLlmTransport` is
  * applied at the two points where bytes are loaded *for a model*
- * (`lib/chat-files-v2.ts`), and its output is thrown away after the request.
+ * (`lib/chat-files.ts`), and its output is thrown away after the request.
  *
  * Two budgets, and both are needed:
  *
@@ -35,6 +35,7 @@
 import sharp from 'sharp'
 import { logger } from '@/lib/logger'
 import { calculateBase64Size, canResizeImage, getProviderMaxBase64Size } from './image-processing'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /**
  * Longest edge, in pixels, of an image sent to an LLM.
@@ -190,7 +191,7 @@ export async function shrinkImageForLlmTransport(args: {
       filename,
       provider,
       mimeType,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return unchanged
   }

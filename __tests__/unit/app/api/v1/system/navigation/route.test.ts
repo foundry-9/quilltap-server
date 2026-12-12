@@ -6,12 +6,13 @@
  * activator detail.
  */
 
+import { NextRequest } from 'next/server'
 import { GET } from '@/app/api/v1/system/navigation/route'
 import { NAV_GROUPS, NAV_PINNED, NAV_PROFILE, NAV_TOP } from '@/lib/navigation/registry'
 
 describe('GET /api/v1/system/navigation', () => {
   it('lists the registry in order', async () => {
-    const res = await GET()
+    const res = await GET(new NextRequest('http://localhost/api/v1/system/navigation'))
     expect(res.status).toBe(200)
     const body = await res.json()
     expect(body.version).toBe(1)
@@ -24,16 +25,16 @@ describe('GET /api/v1/system/navigation', () => {
   })
 
   it('carries an href for a destination and none for an action', async () => {
-    const body = await (await GET()).json()
+    const body = await (await GET(new NextRequest('http://localhost/api/v1/system/navigation'))).json()
     const all = [...body.top, ...body.groups.flatMap((g: { items: unknown[] }) => g.items), ...body.pinned]
     const atlas = all.find((i: { id: string }) => i.id === 'atlas')
-    expect(atlas).toEqual({ id: 'atlas', label: 'The Atlas', type: 'destination', href: '/workspace?open=atlas' })
+    expect(atlas).toEqual({ id: 'atlas', label: 'Atlas', type: 'destination', href: '/workspace?open=atlas' })
     const help = all.find((i: { id: string }) => i.id === 'help')
     expect(help).toEqual({ id: 'help', label: 'Help', type: 'action' })
   })
 
   it('leaves out icons, tab kinds and anything else of the page’s', async () => {
-    const text = JSON.stringify(await (await GET()).json())
+    const text = JSON.stringify(await (await GET(new NextRequest('http://localhost/api/v1/system/navigation'))).json())
     expect(text).not.toMatch(/"icon"|"tabKind"|"tabKinds"|"target"|"action":/)
   })
 })

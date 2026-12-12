@@ -110,28 +110,28 @@ describe('focus-driven toolbar bridge', () => {
     renderBridge()
 
     fireEvent.click(screen.getByText('open-aurora'))
-    expect(header().getByText('hdr:Characters')).toBeInTheDocument()
+    expect(header().getByText('hdr:Characters · Aurora')).toBeInTheDocument()
 
     // Opening (and activating) Projects swaps the header to its content.
     fireEvent.click(screen.getByText('open-prospero'))
-    expect(header().getByText('hdr:Projects')).toBeInTheDocument()
-    expect(header().queryByText('hdr:Characters')).toBeNull()
+    expect(header().getByText('hdr:Projects · Prospero')).toBeInTheDocument()
+    expect(header().queryByText('hdr:Characters · Aurora')).toBeNull()
 
     // Re-activating the Characters tab brings its header back.
     fireEvent.click(screen.getByText('activate-aurora'))
-    expect(header().getByText('hdr:Characters')).toBeInTheDocument()
-    expect(header().queryByText('hdr:Projects')).toBeNull()
+    expect(header().getByText('hdr:Characters · Aurora')).toBeInTheDocument()
+    expect(header().queryByText('hdr:Projects · Prospero')).toBeNull()
   })
 
   it('clears the header when the active tab injected nothing', () => {
     renderBridge()
 
     fireEvent.click(screen.getByText('open-aurora'))
-    expect(header().getByText('hdr:Characters')).toBeInTheDocument()
+    expect(header().getByText('hdr:Characters · Aurora')).toBeInTheDocument()
 
     // Home injects no toolbar content → header goes blank.
     fireEvent.click(screen.getByText('activate-home'))
-    expect(header().queryByText('hdr:Characters')).toBeNull()
+    expect(header().queryByText('hdr:Characters · Aurora')).toBeNull()
     expect(screen.getByTestId('global-header')).toBeEmptyDOMElement()
   })
 
@@ -141,15 +141,15 @@ describe('focus-driven toolbar bridge', () => {
     // Aurora into the right pane (focus follows the moved tab); left stays Home.
     fireEvent.click(screen.getByText('open-aurora'))
     fireEvent.click(screen.getByText('split-aurora'))
-    expect(header().getByText('hdr:Characters')).toBeInTheDocument()
+    expect(header().getByText('hdr:Characters · Aurora')).toBeInTheDocument()
 
     // Focusing the left (Home) pane clears the header...
     fireEvent.click(screen.getByText('focus-left'))
-    expect(header().queryByText('hdr:Characters')).toBeNull()
+    expect(header().queryByText('hdr:Characters · Aurora')).toBeNull()
 
     // ...and focusing back onto the Aurora pane restores it.
     fireEvent.click(screen.getByText('focus-right'))
-    expect(header().getByText('hdr:Characters')).toBeInTheDocument()
+    expect(header().getByText('hdr:Characters · Aurora')).toBeInTheDocument()
   })
 
   it('hands the search bar the focused tab\'s conversation search source', () => {
@@ -157,10 +157,10 @@ describe('focus-driven toolbar bridge', () => {
     const source = () => screen.getByTestId('global-search-source')
 
     fireEvent.click(screen.getByText('open-aurora'))
-    expect(source()).toHaveTextContent('hdr:Characters')
+    expect(source()).toHaveTextContent('hdr:Characters · Aurora')
 
     fireEvent.click(screen.getByText('open-prospero'))
-    expect(source()).toHaveTextContent('hdr:Projects')
+    expect(source()).toHaveTextContent('hdr:Projects · Prospero')
 
     // A tab that offers no source leaves the search bar with none.
     fireEvent.click(screen.getByText('activate-home'))

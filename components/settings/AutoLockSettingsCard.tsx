@@ -8,6 +8,7 @@ import { useChatSettingsQuery } from '@/hooks/useChatSettingsQuery'
 import { useChatSettingsMutation } from '@/hooks/useChatSettingsMutation'
 import { useDraft } from '@/lib/hooks/use-draft'
 import type { AutoLockSettings } from '@/components/settings/chat-settings/types'
+import type { UnlockStateResponse } from '@/lib/api/contract/responses/system'
 
 const DEFAULT_AUTO_LOCK: AutoLockSettings = { enabled: false, idleMinutes: 15 }
 
@@ -23,7 +24,7 @@ export function AutoLockSettingsCard() {
 
   const { data: unlockData } = useQuery({
     queryKey: queryKeys.system.unlock,
-    queryFn: ({ signal }) => apiFetch<{ hasUserPassphrase: boolean }>('/api/v1/system/unlock', { signal }),
+    queryFn: ({ signal }) => apiFetch<UnlockStateResponse>('/api/v1/system/unlock', { signal }),
   })
   const hasPassphrase = unlockData ? unlockData.hasUserPassphrase ?? false : null
 

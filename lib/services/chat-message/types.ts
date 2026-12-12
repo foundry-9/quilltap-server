@@ -5,14 +5,15 @@
  */
 
 import type { StorytellerBidCallOutcome, StorytellerBidRequest, StorytellerTurnContext } from '@/lib/storyteller/types'
-import type { Character, ChatSettings, ConnectionProfile, MessageEvent } from '@/lib/schemas/types'
+import type { Character, ConnectionProfile, MessageEvent } from '@/lib/schemas/types'
 import type { BuiltContext } from '@/lib/chat/context-manager'
 import type { FallbackResult } from '@/lib/chat/file-attachment-fallback'
 import type { ToolExecutionContext } from '@/lib/chat/tool-executor'
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
 import type { ContextCompressionSettings } from '@/lib/schemas/settings.types'
-import type { ResolvedConciergePolicy } from '@/lib/services/dangerous-content/resolver.service'
+import type { ResolvedConciergePolicy } from '@/lib/concierge/resolver'
 import type { RouteAttempt, RouteAttemptVia } from '@/lib/schemas/chat.types'
+import type { InstanceSettings } from '@/lib/instance-settings'
 
 /**
  * Pending tool result from user-initiated tool calls (shown in composer before sending)
@@ -460,7 +461,7 @@ export interface CompressionContext {
  */
 export interface TriggerContext {
   conciergePolicy: ResolvedConciergePolicy
-  chatSettings: ChatSettings | null
+  chatSettings: InstanceSettings | null
   participantCharacters: Map<string, Character>
   resolvedIdentity: { name: string; description: string; characterId?: string | null }
   userCharacterId?: string

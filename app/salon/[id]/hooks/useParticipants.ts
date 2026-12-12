@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useCallback } from 'react'
-import type { ParticipantData } from '@/components/chat/ParticipantCard'
+import type { ParticipantData } from '@/lib/chat/turn-manager/types'
 import type { ChatParticipantBase, Character } from '@/lib/schemas/types'
 import {
   findUserParticipant,
@@ -9,7 +9,8 @@ import {
   isGroupChat as isGroupChatOf,
   isAllLLMChat,
 } from '@/lib/chat/turn-manager'
-import type { Chat, Participant, CharacterData, Message } from '../types'
+import type { Chat, Participant, CharacterData, Message } from '@/components/chat/types'
+import { compareTitles } from '@/lib/utils/title-sort'
 
 interface UseParticipantsParams {
   chat: Chat | null
@@ -78,7 +79,7 @@ export function useParticipants({
     return chatParticipants
       .filter(p => p.type === 'CHARACTER' && p.controlledBy === 'llm' && p.character)
       .map(p => p.character!)
-      .sort((a, b) => a.name.localeCompare(b.name))
+      .sort((a, b) => compareTitles(a.name, b.name))
   }, [chatParticipants])
 
   const charactersMap = useMemo((): Map<string, Character> => {
@@ -88,7 +89,6 @@ export function useParticipants({
       if (p.type === 'CHARACTER' && p.character) {
         map.set(p.character.id, {
           id: p.character.id,
-          userId: '',
           name: p.character.name,
           talkativeness: p.character.talkativeness ?? 0.5,
           isFavorite: false,

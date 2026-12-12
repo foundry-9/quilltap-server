@@ -29,7 +29,7 @@ In **Turns** mode, a **Next Round** button appears under the control. It starts 
 
 ### Invite by talkativeness
 
-In Storyteller mode, an **Invite by talkativeness** checkbox appears below the control. Characters you play yourself, or have taken over, are never asked for a bid.
+In Storyteller mode, an **Invite by talkativeness** checkbox appears below the control. Characters you play yourself (some apps call these personas), or have taken over, are never asked for a bid.
 
 - **Off (default).** Every other character that is present is asked in every round.
 - **On.** Each character is asked with a probability that rises with its talkativeness (the slider on its card in the sidebar). A character at the top of the scale is always asked. A character at the bottom of the scale (10%) is asked about one round in three.

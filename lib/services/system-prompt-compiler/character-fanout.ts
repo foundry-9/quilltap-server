@@ -23,6 +23,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { compileIdentityStackForParticipant } from '@/lib/services/system-prompt-compiler/compiler';
 import { publishRealtime } from '@/lib/realtime/bus';
 import type { ChatMetadataBase, ChatParticipantBase } from '@/lib/schemas/types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('SystemPromptCompiler:CharacterFanout');
 
@@ -58,7 +59,7 @@ export async function recompileCharacterSeats(
     logger.warn('Could not list chats for identity-stack fan-out', {
       characterId,
       reason: options.reason,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return { chatsTouched, seatsRecompiled };
   }
@@ -89,7 +90,7 @@ export async function recompileCharacterSeats(
           participantId: seat.id,
           characterId,
           reason: options.reason,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
       }
     }

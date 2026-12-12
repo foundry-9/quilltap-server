@@ -8766,6 +8766,58 @@
           ],
           "description": "Link hover color — color, group link — default: color-mix(in srgb, var(--color-primary) 80%, var(--theme-hover-shade))"
         },
+        "--qt-narrow-drawer-width": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "dark": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          ],
+          "description": "Narrow drawer width — length, group left-sidebar — default: min(20rem, 85vw)"
+        },
+        "--qt-narrow-scrim-bg": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "dark": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          ],
+          "description": "Narrow drawer scrim — color, group left-sidebar — default: var(--qt-overlay-medium-bg)"
+        },
         "--qt-navbar-bg": {
           "anyOf": [
             {

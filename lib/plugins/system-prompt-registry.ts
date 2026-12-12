@@ -20,8 +20,8 @@ import { AbstractMapRegistry } from '@/lib/plugins/abstract-map-registry';
 // ============================================================================
 
 /**
- * Interface matching the SystemPromptPlugin from @quilltap/plugin-types.
- * Defined locally to avoid import issues with the external package in the core app.
+ * The parts of the contract's `SystemPromptPlugin` (`@quilltap/plugin-sdk`)
+ * this registry reads.
  */
 interface SystemPromptPluginData {
   metadata: {

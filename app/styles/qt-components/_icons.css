@@ -2,7 +2,7 @@
  * Quilltap Icon System — DEFAULT icon styles.
  *
  * !!! GENERATED FILE — DO NOT EDIT BY HAND !!!
- * Source of truth: components/ui/icons/icon-registry.ts
+ * Source of truth: lib/icons/registry.ts
  * Regenerate with: npm run generate:icon-css
  *
  * <Icon name="x" /> renders <span class="qt-icon" data-icon="x">. The glyph and
@@ -59,7 +59,7 @@
   }
 }
 
-/* ---- per-icon defaults (generated from icon-registry.ts) ---- */
+/* ---- per-icon defaults (generated from lib/icons/registry.ts) ---- */
 [data-icon="close"] { --_qt-icon-mask: url("/images/icons/close.svg"); --_qt-icon-bg: none; }
 [data-icon="pencil"] { --_qt-icon-mask: url("/images/icons/pencil.svg"); --_qt-icon-bg: none; }
 [data-icon="refresh"] { --_qt-icon-mask: url("/images/icons/refresh.svg"); --_qt-icon-bg: none; }

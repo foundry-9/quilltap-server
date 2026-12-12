@@ -7,8 +7,8 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getRepositories } from '@/lib/repositories/factory';
-import type { UserScopedRepositoryContainer } from '@/lib/repositories/user-scoped';
+import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export interface FileAssociation {
   characters: { id: string; name: string; usage: 'default' | 'override' }[];
@@ -18,23 +18,27 @@ export interface FileAssociation {
 /**
  * Get all associations for a file (characters using it, messages referencing it)
  *
- * @param fileId - The file ID to look up associations for
+ * @param fileId - The ids a reference to the file may hold: its `files.id`
+ *   and, from 4.17, the link id the row records (`mountLinkId`)
  * @param linkedTo - Array of entity IDs that reference this file
- * @param repos - User-scoped repositories for database access
+ * @param repos - Repositories for database access
  * @returns FileAssociation object with characters and messages arrays
  *
  * @example
  * ```typescript
- * const associations = await getFileAssociations(fileId, file.linkedTo, repos);
+ * const associations = await getFileAssociations(fileId, file.linkedTo, repos, userId);
  * console.log(associations.characters); // [{ id, name, usage }...]
  * console.log(associations.messages); // [{ chatId, chatName, messageId }...]
  * ```
  */
 export async function getFileAssociations(
-  fileId: string,
+  fileIds: string | readonly string[],
   linkedTo: string[],
-  repos: UserScopedRepositoryContainer
+  repos: RepositoryContainer
 ): Promise<FileAssociation> {
+  const refIds = Array.from(new Set(typeof fileIds === 'string' ? [fileIds] : fileIds));
+  const fileId = refIds.join(',');
+  logger.debug('Resolving file associations', { context: 'getFileAssociations', fileId, linkedToCount: linkedTo.length });
   // Log the start of the operation
   const result: FileAssociation = {
     characters: [],
@@ -45,15 +49,9 @@ export async function getFileAssociations(
   const baseRepos = getRepositories();
 
   // Query characters using this file as default image
-  const allDefaultImageCharacters = await baseRepos.characters.findByDefaultImageId(fileId);
-  // Filter to user's characters only
-  const defaultImageCharacters = allDefaultImageCharacters.filter(char => char.userId === repos.userId);
-  const defaultCharacterCount = defaultImageCharacters.length;
+  const defaultImageCharacters = (await Promise.all(refIds.map(id => baseRepos.characters.findByDefaultImageId(id)))).flat();
   // Query characters using this file in avatar overrides
-  const allOverrideImageCharacters = await baseRepos.characters.findByAvatarOverrideImageId(fileId);
-  // Filter to user's characters only
-  const overrideImageCharacters = allOverrideImageCharacters.filter(char => char.userId === repos.userId);
-  const overrideCharacterCount = overrideImageCharacters.length;
+  const overrideImageCharacters = (await Promise.all(refIds.map(id => baseRepos.characters.findByAvatarOverrideImageId(id)))).flat();
   // Build a map to deduplicate characters by ID
   const characterMap = new Map<string, { id: string; name: string; usage: 'default' | 'override' }>();
 
@@ -105,7 +103,7 @@ export async function getFileAssociations(
         }
 
         // Check if the file is in the message's attachments
-        if (message.attachments?.includes(fileId)) {
+        if (message.attachments?.some(id => refIds.includes(id))) {
           // Match if: chatId is in linkedTo OR messageId is in linkedTo
           if (chatInLinkedTo || linkedTo.includes(message.id)) {
             result.messages.push({
@@ -121,7 +119,7 @@ export async function getFileAssociations(
         context: 'getFileAssociations',
         fileId,
         chatId: chat.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }

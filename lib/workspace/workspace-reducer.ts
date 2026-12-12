@@ -51,6 +51,8 @@ export type WorkspaceAction =
   | { type: 'SET_FOCUSED_PANE'; pane: PaneId }
   | { type: 'UNSPLIT' }
   | { type: 'SET_SPLIT_RATIO'; ratio: number }
+  /** Rename a tab (its view learned what it shows). No-op when gone or unchanged. */
+  | { type: 'SET_TAB_TITLE'; id: string; title: string }
   | { type: 'REPLACE_STATE'; state: WorkspaceState }
 
 // ---------------------------------------------------------------------------
@@ -132,6 +134,38 @@ export function isActiveInItsPane(state: WorkspaceState, tabId: string): boolean
   return getPaneState(state, pane)?.activeTabId === tabId
 }
 
+/**
+ * The pane on screen: the focused pane, or the left one when the focused pane
+ * is the right and there is no right pane.
+ */
+export function focusedPaneId(state: WorkspaceState): PaneId {
+  return state.focusedPane === 'right' && state.panes.right ? 'right' : 'left'
+}
+
+/**
+ * Whether a tab's view is on screen. Wide, or narrow and unsplit, that is its
+ * pane's active tab; narrow and split, only the focused pane is drawn, so the
+ * other pane's active tab is hidden too (still mounted). This is the
+ * `visible` every view reads (`useWorkspaceTabVisible`), so a hidden pane's
+ * Salon answers no chord and shows no overlay.
+ */
+export function isTabShown(state: WorkspaceState, tabId: string, narrow: boolean): boolean {
+  if (!isActiveInItsPane(state, tabId)) return false
+  if (!narrow || !state.panes.right) return true
+  return paneOfTab(state, tabId) === focusedPaneId(state)
+}
+
+/**
+ * The tab in front: the focused pane's active tab. The one answer to "what is
+ * the user looking at" — read by the browser title, the toolbar and help
+ * bridges, and the Salon's keyboard ownership.
+ */
+export function focusedActiveTab(state: WorkspaceState): WorkspaceTab | null {
+  const pane = getPaneState(state, focusedPaneId(state)) ?? state.panes.left
+  const id = pane?.activeTabId
+  return id ? state.tabs[id] ?? null : null
+}
+
 export function isSplit(state: WorkspaceState): boolean {
   return state.panes.right != null
 }
@@ -202,15 +236,31 @@ function pickNeighbor(order: string[], removedId: string): string | null {
   return remaining[Math.min(Math.max(idx, 0), remaining.length - 1)]
 }
 
-/** Choose the surviving active tab after a removal set is applied to a pane. */
+/**
+ * Choose the surviving active tab after a removal set is applied to a pane.
+ * When the active tab was removed and it is a child tab (a chat's terminal or
+ * document), its parent comes forward if it survives in this pane (#615) —
+ * the nearest surviving ancestor, should the parent go too. Otherwise the
+ * positional rule picks a neighbour.
+ */
 function pickActiveAfterRemoval(
   oldPane: PaneState,
-  removeIds: Set<string>
+  removeIds: Set<string>,
+  tabs: Record<string, WorkspaceTab>
 ): string | null {
   const survivors = oldPane.order.filter((id) => !removeIds.has(id))
   if (survivors.length === 0) return null
   const current = oldPane.activeTabId
   if (current && !removeIds.has(current)) return current
+  if (current) {
+    const seen = new Set<string>([current])
+    let parentId = tabs[current]?.parentTabId
+    while (parentId && !seen.has(parentId)) {
+      if (!removeIds.has(parentId) && oldPane.order.includes(parentId)) return parentId
+      seen.add(parentId)
+      parentId = tabs[parentId]?.parentTabId
+    }
+  }
   // The active tab was removed — walk forward from its old position to the
   // first survivor, then backward.
   const oldIndex = current ? oldPane.order.indexOf(current) : 0
@@ -249,12 +299,12 @@ function removeTabs(
 
   const left: PaneState = {
     order: state.panes.left.order.filter((id) => !removeIds.has(id)),
-    activeTabId: pickActiveAfterRemoval(state.panes.left, removeIds),
+    activeTabId: pickActiveAfterRemoval(state.panes.left, removeIds, state.tabs),
   }
   const right: PaneState | null = state.panes.right
     ? {
         order: state.panes.right.order.filter((id) => !removeIds.has(id)),
-        activeTabId: pickActiveAfterRemoval(state.panes.right, removeIds),
+        activeTabId: pickActiveAfterRemoval(state.panes.right, removeIds, state.tabs),
       }
     : null
 
@@ -273,19 +323,19 @@ export function workspaceReducer(
     case 'OPEN_TAB': {
       const focus = action.focus ?? true
       const identity = tabIdentity({ kind: action.kind, payload: action.payload })
-      // A settings deep link titles its tab by where it points, unless the opener names it.
-      const derivedTitle =
-        action.title ??
-        (action.kind === 'settings' && action.payload !== undefined
-          ? defaultTabMeta(action.kind, action.payload).title
-          : undefined)
       const existing = Object.values(state.tabs).find(
         (t) => tabIdentity(t) === identity
       )
 
-      // De-dupe: focus the existing tab (and refresh its payload/title so a
-      // deep-link re-open, e.g. settings ?tab=, navigates).
+      // De-dupe: focus the existing tab and refresh its payload, so a deep-link
+      // re-open (e.g. settings ?section=) navigates. An opener's title never
+      // renames an open tab — its view does that (SET_TAB_TITLE); only a
+      // settings deep link is retitled, by where it now points.
       if (existing) {
+        const derivedTitle =
+          action.kind === 'settings' && action.payload !== undefined
+            ? defaultTabMeta(action.kind, action.payload).title
+            : undefined
         let tabs = state.tabs
         if (
           (action.payload !== undefined && !payloadEqual(existing.payload, action.payload)) ||
@@ -443,6 +493,12 @@ export function workspaceReducer(
 
     case 'SET_SPLIT_RATIO':
       return { ...state, splitRatio: clampSplitRatio(action.ratio) }
+
+    case 'SET_TAB_TITLE': {
+      const tab = state.tabs[action.id]
+      if (!tab || tab.title === action.title) return state
+      return { ...state, tabs: { ...state.tabs, [action.id]: { ...tab, title: action.title } } }
+    }
 
     case 'REPLACE_STATE':
       return action.state

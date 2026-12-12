@@ -3,7 +3,7 @@
   "name": "qtap-plugin-default-system-prompts",
   "title": "Default System Prompts",
   "description": "Built-in system prompt templates for various LLM models and use cases including roleplay, assistant, companion and romantic categories",
-  "version": "1.1.45",
+  "version": "4.17.0",
   "author": {
     "name": "Foundry-9 LLC",
     "email": "charles.sebold@foundry-9.com",
@@ -11,17 +11,10 @@
   },
   "license": "MIT",
   "main": "index.js",
-  "compatibility": {
-    "quilltapVersion": ">=2.5.0",
-    "nodeVersion": ">=18.0.0"
-  },
   "capabilities": [
     "SYSTEM_PROMPT"
   ],
   "category": "TEMPLATE",
-  "typescript": true,
-  "frontend": "NONE",
-  "styling": "NONE",
   "enabledByDefault": true,
   "status": "STABLE",
   "keywords": [
@@ -38,7 +31,7 @@
     "mistral"
   ],
   "systemPromptConfig": {
-    "promptCount": 21,
+    "promptCount": 22,
     "description": "System prompts optimized for Claude, GPT-4o, GPT-5, Gemini, Grok, DeepSeek, and Mistral models in companion and romantic categories, plus generic MODERN prompts (roleplay, assistant, romantic, platonic) for any high-context model",
     "tags": [
       "companion",
@@ -57,5 +50,7 @@
     "network": [],
     "database": false,
     "userData": false
-  }
+  },
+  "contract": 1,
+  "sdkVersion": "1.1.0"
 }

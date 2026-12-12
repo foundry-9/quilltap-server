@@ -7,7 +7,6 @@ import { DEFAULT_TAG_TOKEN_PATTERN } from '@/lib/schemas/template.types'
 
 export interface RoleplayTemplate {
   id: string
-  userId: string | null
   name: string
   description: string | null
   systemPrompt: string

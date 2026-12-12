@@ -3,8 +3,8 @@
 /**
  * StrayFilesNotice — the Files page's word about files found loose in the
  * instance's `files/` directory (dropped there by hand, in no store). It
- * appears only when there are some, and offers to file them into the general
- * shelves under `recovered/` or to discard them. What counts as stray, and
+ * appears only when there are some, and offers to file them into the Quilltap
+ * Uploads store under `recovered/` or to discard them. What counts as stray, and
  * what each choice does, is `lib/files/stray-files.ts`.
  */
 
@@ -59,14 +59,19 @@ export function StrayFilesNotice() {
     const losing = survey.uniqueCount > 0
       ? ` ${count(survey.uniqueCount, 'file')} (${formatBytes(survey.uniqueSize)}) exist nowhere else and will be gone for good.`
       : ''
-    if (await showConfirmation(`Discard ${count(survey.strayCount, 'stray file')}?${losing}`)) settle('discard')
+    const confirmed = await showConfirmation({
+      body: `Discard ${count(survey.strayCount, 'stray file')}?${losing}`,
+      confirmLabel: 'Discard files',
+      tone: 'danger',
+    })
+    if (confirmed) settle('discard')
   }
 
   return (
     <div className="qt-alert qt-alert-warning mt-6" role="status" data-testid="stray-files-notice">
       <p className="qt-text-small">
         <strong>{count(survey.strayCount, 'stray file')}</strong> ({formatBytes(survey.totalSize)}) turned up loose in
-        the files directory, belonging to no shelf at all.
+        the files directory, belonging to no store at all.
         {survey.duplicateCount > 0 && (
           <>
             {' '}

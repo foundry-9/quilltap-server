@@ -69,7 +69,7 @@ export interface ConsolePersona<Plan extends ConsoleTurnPlanBase = ConsoleTurnPl
    */
   requiresTools?: boolean
   /** The model when the conversation pins none (its engine setting). */
-  defaultConnectionProfile(repos: ConsoleRepos, userId: string): Promise<ConnectionProfile | null>
+  defaultConnectionProfile(repos: ConsoleRepos): Promise<ConnectionProfile | null>
   /** The agent-turn budget for one turn. */
   maxAgentTurns(): Promise<number>
   /** Everything that varies within the persona, decided once per turn. */

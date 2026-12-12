@@ -11,6 +11,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import type { EmbeddableEntityType } from '@/lib/schemas/types';
 import { processSingleton } from '@/lib/utils/process-singleton';
 import { enqueueRefitIfDue } from './builtin-refit-policy';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * Debounce state for refit scheduling
@@ -60,7 +61,7 @@ export async function scheduleRefit(
   if (profileId) {
     profile = await repos.embeddingProfiles.findById(profileId);
   } else {
-    profile = await repos.embeddingProfiles.findDefault(userId);
+    profile = await repos.embeddingProfiles.findDefault();
   }
 
   if (!profile) {
@@ -114,7 +115,7 @@ export async function scheduleRefit(
         context: 'scheduleRefit',
         userId,
         profileId: profile.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }, REFIT_DEBOUNCE_MS);

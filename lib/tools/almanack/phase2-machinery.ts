@@ -12,6 +12,7 @@ import path from 'node:path';
 import { logger } from '@/lib/logger';
 import { getAllPlugins } from '@/lib/plugins/registry';
 import {
+  deriveProviderCapabilities,
   getAllProviders,
   getConfigRequirements,
   getProvidersByCapability,
@@ -19,12 +20,11 @@ import {
 } from '@/lib/plugins/provider-registry';
 import { getNpmPluginsDir } from '@/lib/paths';
 import { getAllThemes, getThemeStats } from '@/lib/themes/theme-registry';
-import { isIconName } from '@/components/ui/icons/icon-registry';
+import { isIconName } from '@/lib/icons/registry';
 import { getRepositories } from '@/lib/repositories/factory';
-import { getUserRepositories } from '@/lib/repositories/user-scoped';
 import { resolveCheapLLMSelectionForUser } from '@/lib/llm/cheap-llm-user-selection';
 import { getErrorMessage } from '@/lib/error-utils';
-import { readConciergeSettings } from '@/lib/services/dangerous-content/resolver.service';
+import { readConciergeSettings } from '@/lib/concierge/resolver';
 import { describeWebSearchBackends } from '@/lib/tools/handlers/web-search-handler';
 import { getAllSearchProviders, hasSearchProvider } from '@/lib/plugins/search-provider-registry';
 import type { LoadedPlugin } from '@/lib/plugins/manifest-loader';
@@ -44,6 +44,7 @@ import type {
   ThemeReportInfo,
   WebSearchInfo,
 } from './types';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 const moduleLogger = logger.child({ module: 'almanack:machinery' });
 
@@ -152,11 +153,11 @@ export function collectApiKeyTypes(): string[] {
 }
 
 /** Provider registry, annotated with whether this instance has it configured. */
-export async function collectProviderInfo(userId: string): Promise<ProviderInfo[]> {
-  moduleLogger.debug('Collecting provider information', { userId });
+export async function collectProviderInfo(): Promise<ProviderInfo[]> {
+  moduleLogger.debug('Collecting provider information');
 
-  const repos = getUserRepositories(userId);
-  const apiKeys = await repos.connections.getAllApiKeys();
+  const repos = getRepositories();
+  const apiKeys = await repos.connections.getApiKeys();
   const configuredProviders = new Set(apiKeys.map(k => k.provider));
 
   const connectionProfiles = await repos.connections.findAll();
@@ -167,15 +168,16 @@ export async function collectProviderInfo(userId: string): Promise<ProviderInfo[
   return getAllProviders()
     .map((provider): ProviderInfo => {
       const config = getConfigRequirements(provider.metadata.providerName);
+      const capabilities = deriveProviderCapabilities(provider);
       return {
         name: provider.metadata.providerName,
         displayName: provider.metadata.displayName,
         configured: configuredProviders.has(provider.metadata.providerName),
         capabilities: {
-          chat: provider.capabilities.chat,
-          imageGeneration: provider.capabilities.imageGeneration,
-          embeddings: provider.capabilities.embeddings,
-          webSearch: provider.capabilities.webSearch,
+          chat: capabilities.chat,
+          imageGeneration: capabilities.imageGeneration,
+          embeddings: capabilities.embeddings,
+          webSearch: capabilities.webSearch,
         },
         requiresApiKey: config?.requiresApiKey ?? true,
         requiresBaseUrl: config?.requiresBaseUrl ?? false,
@@ -192,12 +194,12 @@ export async function collectProviderInfo(userId: string): Promise<ProviderInfo[
  * cache is empty, which is why it sits inside a phase that runs its collectors
  * in parallel.
  */
-export async function collectModels(userId: string): Promise<ModelInfo[]> {
-  moduleLogger.debug('Collecting models from providers', { userId });
+export async function collectModels(): Promise<ModelInfo[]> {
+  moduleLogger.debug('Collecting models from providers');
 
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
   const globalRepos = getRepositories();
-  const apiKeys = await repos.connections.getAllApiKeys();
+  const apiKeys = await repos.connections.getApiKeys();
   const connectionProfiles = await repos.connections.findAll();
   const modelsByProvider: ModelInfo[] = [];
 
@@ -256,10 +258,10 @@ export async function collectModels(userId: string): Promise<ModelInfo[]> {
           provider: providerName,
           models: [...models].sort((a, b) => a.localeCompare(b)).slice(0, 50),
         });
-      } else if (provider.getModelInfo) {
+      } else if (provider.text?.getModelInfo) {
         modelsByProvider.push({
           provider: providerName,
-          models: provider
+          models: provider.text
             .getModelInfo()
             .map(m => m.id || m.name)
             .sort((a, b) => a.localeCompare(b)),
@@ -384,10 +386,10 @@ function designated(
  * from the Cheap LLM settings — not merely the first profile flagged isCheap,
  * which the strategy may not use.
  */
-export async function collectCheapLLMInfo(userId: string): Promise<DesignatedProfileInfo> {
+export async function collectCheapLLMInfo(): Promise<DesignatedProfileInfo> {
   const repos = getRepositories();
-  const chatSettings = await repos.chatSettings.findByUserId(userId);
-  const resolved = await resolveCheapLLMSelectionForUser(repos, userId, chatSettings);
+  const chatSettings = await getInstanceSettings();
+  const resolved = await resolveCheapLLMSelectionForUser(repos, chatSettings);
   if (!resolved) return {};
   const { selection, allProfiles } = resolved;
   const profile = allProfiles.find(p => p.id === selection.connectionProfileId);
@@ -399,10 +401,9 @@ export async function collectCheapLLMInfo(userId: string): Promise<DesignatedPro
 }
 
 /** The Concierge desk's image prompt crafter, if configured. */
-export async function collectImagePromptLLMInfo(userId: string): Promise<DesignatedProfileInfo> {
-  const globalRepos = getRepositories();
-  const repos = getUserRepositories(userId);
-  const chatSettings = await globalRepos.chatSettings.findByUserId(userId);
+export async function collectImagePromptLLMInfo(): Promise<DesignatedProfileInfo> {
+  const repos = getRepositories();
+  const chatSettings = await getInstanceSettings();
 
   const profileId = readConciergeSettings(chatSettings).imagePromptProfileId;
   if (!profileId) return {};
@@ -411,8 +412,8 @@ export async function collectImagePromptLLMInfo(userId: string): Promise<Designa
 }
 
 /** The default embedding profile. */
-export async function collectEmbeddingInfo(userId: string): Promise<DesignatedProfileInfo> {
-  return designated(await getRepositories().embeddingProfiles.findDefault(userId));
+export async function collectEmbeddingInfo(): Promise<DesignatedProfileInfo> {
+  return designated(await getRepositories().embeddingProfiles.findDefault());
 }
 
 /** A provider plugin as {@link collectProvidersWithModels} sees it. */
@@ -456,14 +457,14 @@ async function collectProvidersWithModels(
 /** Image-capable providers and their models (cache first, static fallback). */
 export function collectImageProviders(): Promise<ImageProviderInfo[]> {
   return collectProvidersWithModels('imageGeneration', 'image', provider =>
-    provider.getImageGenerationModels?.(),
+    provider.image?.getModels?.(),
   );
 }
 
 /** Embedding-capable providers and their models (cache first, static fallback). */
 export function collectEmbeddingProviders(): Promise<EmbeddingProviderInfo[]> {
   return collectProvidersWithModels('embeddings', 'embedding', provider =>
-    provider.getEmbeddingModels?.(),
+    provider.embedding?.getModels?.(),
   );
 }
 
@@ -495,14 +496,11 @@ export function emptyMCPServers(): MCPServersInfo {
 }
 
 /** MCP server configuration — names only, never URLs or auth fields. */
-export async function collectMCPServers(userId: string): Promise<MCPServersInfo> {
+export async function collectMCPServers(): Promise<MCPServersInfo> {
   const defaults = emptyMCPServers();
 
   try {
-    const mcpConfig = await getRepositories().pluginConfigs.findByUserAndPlugin(
-      userId,
-      'qtap-plugin-mcp',
-    );
+    const mcpConfig = await getRepositories().pluginConfigs.findByPlugin('qtap-plugin-mcp');
     if (!mcpConfig) return defaults;
 
     const config = mcpConfig.config as Record<string, unknown>;
@@ -561,8 +559,8 @@ export function emptyThemeInfo(): ThemeReportInfo {
  * An override whose name is not a canonical `IconName` takes effect on exactly
  * nothing — it is a typo the theme author cannot see, so the report counts it.
  */
-export async function collectThemeInfo(userId: string): Promise<ThemeReportInfo> {
-  const chatSettings = await getRepositories().chatSettings.findByUserId(userId);
+export async function collectThemeInfo(): Promise<ThemeReportInfo> {
+  const chatSettings = await getInstanceSettings();
 
   const activeThemeId = chatSettings?.themePreference?.activeThemeId ?? null;
   const colorMode = chatSettings?.themePreference?.colorMode ?? 'system';

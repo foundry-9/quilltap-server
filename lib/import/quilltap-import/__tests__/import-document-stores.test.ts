@@ -35,7 +35,6 @@ jest.mock('@/lib/mount-index/delete-store-cascade', () => ({
 
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(() => globalRepos),
-  getUserRepositories: jest.fn(() => ({})),
 }));
 
 import { importDocumentStores } from '../import-document-stores';
@@ -47,7 +46,7 @@ function makeIdMaps(): IdMappingState {
     tags: new Map(), characters: new Map(), chats: new Map(),
     connectionProfiles: new Map(), imageProfiles: new Map(), embeddingProfiles: new Map(),
     roleplayTemplates: new Map(), projects: new Map(), groups: new Map(),
-    mountPoints: new Map(), docMountFileLinks: new Map(),
+    mountPoints: new Map(), storedFiles: new Map(),
     characterVaultMounts: new Map(), skippedCharacterVaults: new Set(),
     preserveIdsSkips: new Set(),
     wardrobeItems: new Map(),
@@ -261,8 +260,8 @@ describe('F4 — preserveIds reaches folders, documents and blobs', () => {
       expect.objectContaining({ fileId: 'file-2', linkId: 'link-2', blobId: 'blob-1' })
     );
 
-    expect(idMaps.docMountFileLinks.get('link-1')).toBe('link-1');
-    expect(idMaps.docMountFileLinks.get('link-2')).toBe('link-2');
+    expect(idMaps.storedFiles.get('link-1')).toBe('link-1');
+    expect(idMaps.storedFiles.get('link-2')).toBe('link-2');
     expect(counts.folders).toBe(2);
     expect(counts.documents).toBe(1);
     expect(counts.blobs).toBe(1);
@@ -284,7 +283,7 @@ describe('F4 — preserveIds reaches folders, documents and blobs', () => {
     expect(blobInput.linkId).toBeUndefined();
     expect(blobInput.blobId).toBeUndefined();
     // Old→new link mapping still recorded for reconciliation.
-    expect(idMaps.docMountFileLinks.get('link-1')).toBe('fresh-link-id');
+    expect(idMaps.storedFiles.get('link-1')).toBe('fresh-link-id');
   });
 
   it('remaps folder parents and document folderIds onto the created folders without preserveIds (F4.7)', async () => {
@@ -340,8 +339,8 @@ describe('F4 — preserveIds reaches folders, documents and blobs', () => {
 
     // Source → target maps resolve as identity so later phases still work.
     expect(idMaps.mountPoints.get('store-X')).toBe('store-X');
-    expect(idMaps.docMountFileLinks.get('link-1')).toBe('link-1');
-    expect(idMaps.docMountFileLinks.get('link-2')).toBe('link-2');
+    expect(idMaps.storedFiles.get('link-1')).toBe('link-1');
+    expect(idMaps.storedFiles.get('link-2')).toBe('link-2');
     expect(counts.mountPoints).toBe(0);
     expect(counts.documents).toBe(0);
     expect(counts.blobs).toBe(0);

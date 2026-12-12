@@ -28,6 +28,8 @@ import { pickExtractionConnectionProfileId, type ExtractionContext } from './con
 import { runFoldPass, type FoldResult } from './fold'
 import { messagesPastCursor } from './window'
 import { emptyPassResult } from './run'
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** A chat must have been quiet this long before a sweep treats its backlog as stalled. */
 export const FOLD_CATCHUP_IDLE_MS = 2 * 60 * 60 * 1000
@@ -181,7 +183,7 @@ export async function findFoldCatchupCandidates(
       } catch (error) {
         logger.warn('[FoldCatchup] Could not inspect chat; skipping', {
           chatId: chat.id,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         })
         continue
       }
@@ -191,7 +193,7 @@ export async function findFoldCatchupCandidates(
       logger.debug('[FoldCatchup] No connection profile on any seat; skipping chat', { chatId: chat.id, pass })
       continue
     }
-    candidates.push({ chatId: chat.id, userId: chat.userId, anchorMessageId, connectionProfileId })
+    candidates.push({ chatId: chat.id, userId: SINGLE_USER_ID, anchorMessageId, connectionProfileId })
   }
 
   logger.debug('[FoldCatchup] Selection complete', {

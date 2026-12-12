@@ -1,9 +1,15 @@
 'use strict';
 
-const { resolveServerPort } = require('./lock-helpers');
+const { palette } = require('./cli/colour');
+const { out } = require('./cli/output');
+const { CliError, CliUsageError, codeForHttpStatus } = require('./cli/errors');
+
+// Escapes for stderr, where every coloured line goes; empty when stderr may
+// not carry colour (#568: never the stdout palette for a stderr line).
+const E = palette(process.stderr);
 
 /**
- * `quilltap memory-diff <chatId>` — dump existing memories for a chat and
+ * `quilltap dev memory-diff <chatId>` — dump existing memories for a chat and
  * stream a dry-run re-extraction from the running server, writing both to
  * JSON files for diffing.
  *
@@ -11,119 +17,28 @@ const { resolveServerPort } = require('./lock-helpers');
  * extraction is performed by the running server via
  * POST /api/v1/chats/<chatId>?action=extract-memories-dry-run, which streams
  * NDJSON progress events. Nothing is persisted server-side.
+ *
+ * Its data (under --json) is a summary of what it wrote: the two files, their
+ * counts, and the turns the server re-extracted. A fatal error the server
+ * reports mid-run still writes the partial files, then fails with
+ * SERVER_ERROR carrying that summary as its details.
  */
 
 const path = require('path');
 const fs = require('fs');
 const {
-  resolveDataDirAndPassphrase,
   printDefaultInstanceHint,
   loadDbKey,
+  openMainDb,
 } = require('./db-helpers');
 
-const RESET = '\x1b[0m';
-const BOLD = '\x1b[1m';
-const DIM = '\x1b[2m';
-const GREEN = '\x1b[32m';
-const RED = '\x1b[31m';
-const YELLOW = '\x1b[33m';
-const CYAN = '\x1b[36m';
-
-function printMemoryDiffHelp() {
-  console.log(`
-Quilltap memory-diff Tool
-
-Usage: quilltap memory-diff <chatId> [options]
-
-Reads existing memories for a chat from the encrypted SQLite database and
-runs a dry-run re-extraction against the running Quilltap server. Writes:
-  <out>/<chatId>-existing.json   — current memories from the database
-  <out>/<chatId>-extracted.json  — what the extraction pipeline would write
-
-Nothing is persisted; the server runs the extraction passes in dry-run mode
-so the comparison is non-destructive.
-
-Options:
-  -d, --data-dir <path>      Override data directory (instance root)
-  -i, --instance <name>      Use a registered instance (see 'quilltap instances')
-      --passphrase <pass>    Decrypt .dbkey if peppered
-      --port <number>        Server port for API calls. Default: the port recorded in the
-                             --instance/--data-dir server's lock file, else 3000
-      --out <dir>            Output directory (default: cwd)
-      --concurrency <number> Parallel turns to process (default: 4, max: 32).
-                             Cloud cheap-LLMs can handle 8–16; keep this low
-                             for local Ollama to avoid saturating the model.
-  -h, --help                 Show this help
-
-Examples:
-  quilltap memory-diff <chatId>
-  quilltap memory-diff <chatId> --data-dir ~/iCloud/Quilltap/Friday
-  quilltap memory-diff <chatId> --out /tmp/extract-diff
-  quilltap memory-diff <chatId> --concurrency 8     # cloud cheap-LLM
-`);
-}
-
-function parseFlags(args) {
-  const flags = {
-    dataDir: '',
-    instance: '',
-    passphrase: '',
-    port: undefined,
-    out: process.cwd(),
-    concurrency: 4,
-    help: false,
+/** The options memory-diff reads, from what the parser read (`input.flags`). */
+function options(input) {
+  const f = input.flags;
+  return {
+    out: f.out !== undefined ? f.out : process.cwd(),
+    concurrency: f.concurrency !== undefined ? parseInt(f.concurrency, 10) : 4,
   };
-  const positional = [];
-  let i = 0;
-  while (i < args.length) {
-    const a = args[i];
-    switch (a) {
-      case '-d':
-      case '--data-dir':
-        flags.dataDir = args[++i];
-        break;
-      case '-i':
-      case '--instance':
-        flags.instance = args[++i];
-        break;
-      case '--passphrase':
-        flags.passphrase = args[++i];
-        break;
-      case '--port': {
-        const p = parseInt(args[++i], 10);
-        if (isNaN(p) || p < 1 || p > 65535) {
-          console.error('Error: --port must be between 1 and 65535');
-          process.exit(1);
-        }
-        flags.port = p;
-        break;
-      }
-      case '--concurrency': {
-        const n = parseInt(args[++i], 10);
-        if (isNaN(n) || n < 1 || n > 32) {
-          console.error('Error: --concurrency must be between 1 and 32');
-          process.exit(1);
-        }
-        flags.concurrency = n;
-        break;
-      }
-      case '--out':
-        flags.out = args[++i];
-        break;
-      case '-h':
-      case '--help':
-        flags.help = true;
-        break;
-      default:
-        if (a.startsWith('-')) {
-          console.error(`Unknown option: ${a}`);
-          process.exit(1);
-        }
-        positional.push(a);
-    }
-    i++;
-  }
-  return { flags, positional };
 }
 
 function tryParseJsonColumn(value, fallback) {
@@ -140,49 +55,17 @@ function tryParseJsonColumn(value, fallback) {
  * Open quilltap.db read-only and return all memories for a chat. JSON
  * columns are parsed; the binary `embedding` column is dropped from output.
  */
-async function readExistingMemories(flags, chatId) {
-  const resolved = resolveDataDirAndPassphrase({
-    dataDir: flags.dataDir,
-    instance: flags.instance,
-    passphrase: flags.passphrase,
-  });
+async function readExistingMemories(ctx, chatId) {
+  const resolved = ctx.instance();
   printDefaultInstanceHint(resolved);
   const { dataDir, passphrase } = resolved;
   const dbPath = path.join(dataDir, 'quilltap.db');
   if (!fs.existsSync(dbPath)) {
-    console.error(`Database not found: ${dbPath}`);
-    process.exit(1);
+    throw new CliError('NOT_FOUND', `Database not found: ${dbPath}`);
   }
 
-  let pepper;
-  try {
-    pepper = await loadDbKey(dataDir, passphrase);
-  } catch (err) {
-    console.error(`Error: ${err.message}`);
-    process.exit(1);
-  }
-
-  let Database;
-  try {
-    Database = require('better-sqlite3-multiple-ciphers');
-  } catch {
-    Database = require('better-sqlite3');
-  }
-  const db = new Database(dbPath, { readonly: true });
-
-  if (pepper) {
-    const keyHex = Buffer.from(pepper, 'base64').toString('hex');
-    db.pragma(`key = "x'${keyHex}'"`);
-  }
-
-  try {
-    db.prepare('SELECT 1').get();
-  } catch (err) {
-    db.close();
-    console.error(`Cannot open database: ${err.message}`);
-    console.error('The database may be encrypted with a different key, or the .dbkey file may be missing.');
-    process.exit(1);
-  }
+  const pepper = await loadDbKey(dataDir, passphrase);
+  const db = openMainDb(dataDir, pepper, { readonly: true });
 
   let rows;
   try {
@@ -228,7 +111,9 @@ async function streamNdjson(res, onEvent) {
       try {
         event = JSON.parse(line);
       } catch (err) {
-        process.stderr.write(`${YELLOW}[warn] could not parse server line: ${line.slice(0, 200)}${RESET}\n`);
+        out().warn('UNPARSEABLE_SERVER_LINE', `could not parse server line: ${line.slice(0, 200)}`, {
+          text: `${E.yellow}[warn] could not parse server line: ${line.slice(0, 200)}${E.reset}`,
+        });
         continue;
       }
       onEvent(event);
@@ -245,36 +130,19 @@ async function streamNdjson(res, onEvent) {
   }
 }
 
-async function memoryDiffCommand(args) {
-  const { flags, positional } = parseFlags(args);
-
-  if (flags.help || positional.length === 0) {
-    printMemoryDiffHelp();
-    process.exit(flags.help ? 0 : 1);
-  }
-  if (positional.length > 1) {
-    console.error('Error: only one chatId may be specified');
-    process.exit(1);
+async function memoryDiff(input, ctx) {
+  const flags = options(input);
+  const chatId = input.args[0];
+  if (!chatId) {
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap dev memory-diff <chatId> [--out <dir>] [--concurrency N]');
   }
 
-  const chatId = positional[0];
-
-  let target;
-  try {
-    target = resolveServerPort({ port: flags.port, instance: flags.instance, dataDir: flags.dataDir });
-  } catch (err) {
-    console.error(`Error: ${err.message}`);
-    process.exit(1);
-  }
-  const port = target.port;
-  if (target.note) process.stderr.write(`${DIM}${target.note}${RESET}\n`);
 
   if (!fs.existsSync(flags.out)) {
     try {
       fs.mkdirSync(flags.out, { recursive: true });
     } catch (err) {
-      console.error(`Cannot create output directory ${flags.out}: ${err.message}`);
-      process.exit(1);
+      throw new CliError('ERROR', `Cannot create output directory ${flags.out}: ${err.message}`);
     }
   }
 
@@ -282,27 +150,23 @@ async function memoryDiffCommand(args) {
   const extractedPath = path.join(flags.out, `${chatId}-extracted.json`);
 
   // -------- 1. Read existing memories from the encrypted DB ----------------
-  process.stderr.write(`${BOLD}Reading existing memories${RESET} for chat ${DIM}${chatId}${RESET}...\n`);
-  const existing = await readExistingMemories(flags, chatId);
+  out().note(`${E.bold}Reading existing memories${E.reset} for chat ${E.dim}${chatId}${E.reset}...`);
+  const existing = await readExistingMemories(ctx, chatId);
   fs.writeFileSync(existingPath, JSON.stringify(existing, null, 2) + '\n');
-  process.stderr.write(`  wrote ${GREEN}${existing.length}${RESET} memories to ${existingPath}\n`);
+  out().note(`  wrote ${E.green}${existing.length}${E.reset} memories to ${existingPath}`);
 
   // -------- 2. Stream dry-run re-extraction from the server ----------------
-  const url =
-    `http://localhost:${port}/api/v1/chats/${encodeURIComponent(chatId)}` +
+  const client = await ctx.server();
+  const route =
+    `/api/v1/chats/${encodeURIComponent(chatId)}` +
     `?action=extract-memories-dry-run&concurrency=${flags.concurrency}`;
-  process.stderr.write(
-    `${BOLD}Streaming re-extraction${RESET} (concurrency ${CYAN}${flags.concurrency}${RESET}) from ${DIM}${url}${RESET}\n`
+  out().note(
+    `${E.bold}Streaming re-extraction${E.reset} (concurrency ${E.cyan}${flags.concurrency}${E.reset}) from ${E.dim}${client.url(route)}${E.reset}`
   );
 
-  let res;
-  try {
-    res = await fetch(url, { method: 'POST' });
-  } catch (err) {
-    console.error(`${RED}Could not reach Quilltap server at http://localhost:${port}: ${err.message}${RESET}`);
-    console.error(target.hint);
-    process.exit(1);
-  }
+  // The answer streams for as long as the re-extraction runs: the time limit
+  // covers the wait for its headers, not the stream.
+  const res = await client.request('POST', route, { as: 'response', stream: true });
 
   if (!res.ok) {
     let body;
@@ -311,49 +175,48 @@ async function memoryDiffCommand(args) {
     } catch {
       body = '';
     }
-    console.error(`${RED}Server returned ${res.status}: ${body.slice(0, 500)}${RESET}`);
-    process.exit(1);
+    throw new CliError(codeForHttpStatus(res.status), `Server returned ${res.status}: ${body.slice(0, 500)}`);
   }
 
   if (!res.body) {
-    console.error(`${RED}Server response had no body${RESET}`);
-    process.exit(1);
+    throw new CliError('SERVER_ERROR', 'Server response had no body');
   }
 
   const candidates = [];
   let turnCount = 0;
   let totalCandidates = null;
   let fatal = null;
+  let failedTurns = 0;
 
   await streamNdjson(res, (event) => {
     switch (event.type) {
       case 'start':
         turnCount = event.turnCount;
-        process.stderr.write(`  re-extracting ${CYAN}${turnCount}${RESET} turns...\n`);
+        out().note(`  re-extracting ${E.cyan}${turnCount}${E.reset} turns...`);
         break;
       case 'candidate':
         candidates.push(event);
         break;
       case 'turn':
-        process.stderr.write(
+        out().note(
           `  [${String(event.index + 1).padStart(String(turnCount).length)}/${turnCount}] ` +
-          `turn ${DIM}${event.sourceMessageId ?? '?'}${RESET}: ` +
-          `${GREEN}${event.candidatesAdded}${RESET} candidate(s)\n`
+          `turn ${E.dim}${event.sourceMessageId ?? '?'}${E.reset}: ` +
+          `${E.green}${event.candidatesAdded}${E.reset} candidate(s)`
         );
         break;
       case 'fold':
         // The fold passes run after every turn, over the history a regenerate
         // would rebuild; their candidates arrive with turnIndex null.
-        process.stderr.write(
-          `  ${CYAN}[${event.pass}]${RESET} ${event.slices} slice(s): ` +
-          `${GREEN}${event.candidatesAdded}${RESET} candidate(s)` +
-          `${event.skippedReason ? ` ${DIM}(${event.skippedReason})${RESET}` : ''}\n`
+        out().note(
+          `  ${E.cyan}[${event.pass}]${E.reset} ${event.slices} slice(s): ` +
+          `${E.green}${event.candidatesAdded}${E.reset} candidate(s)` +
+          `${event.skippedReason ? ` ${E.dim}(${event.skippedReason})${E.reset}` : ''}`
         );
         break;
       case 'turn-error':
-        process.stderr.write(
-          `  ${RED}[${event.index + 1}/${turnCount}] FAILED${RESET}: ${event.error}\n`
-        );
+        // One turn failed; the run carries on with the rest.
+        failedTurns++;
+        out().errorLine(`  ${E.red}[${event.index + 1}/${turnCount}] FAILED${E.reset}: ${event.error}`);
         break;
       case 'ping':
         // Server-side heartbeat keeping the connection warm during long
@@ -366,28 +229,44 @@ async function memoryDiffCommand(args) {
         fatal = event.error;
         break;
       default:
-        process.stderr.write(`  ${YELLOW}[unknown event] ${JSON.stringify(event)}${RESET}\n`);
+        out().warn('UNKNOWN_SERVER_EVENT', `unknown event from the server: ${JSON.stringify(event)}`, {
+          text: `  ${E.yellow}[unknown event] ${JSON.stringify(event)}${E.reset}`,
+        });
     }
   });
 
-  if (fatal) {
-    console.error(`${RED}Server reported fatal error: ${fatal}${RESET}`);
-    // Still write what we collected so the user can inspect partial output.
-  }
-
+  // On a fatal error, still write what we collected so the user can inspect
+  // partial output; the command fails below, once the files are written.
   fs.writeFileSync(extractedPath, JSON.stringify(candidates, null, 2) + '\n');
-  process.stderr.write(`  wrote ${GREEN}${candidates.length}${RESET} candidates to ${extractedPath}\n`);
+  out().note(`  wrote ${E.green}${candidates.length}${E.reset} candidates to ${extractedPath}`);
 
   if (totalCandidates !== null && totalCandidates !== candidates.length) {
-    process.stderr.write(
-      `  ${YELLOW}note: server reported ${totalCandidates} total candidates but stream delivered ${candidates.length}${RESET}\n`
+    out().warn(
+      'CANDIDATE_COUNT_MISMATCH',
+      `server reported ${totalCandidates} total candidates but stream delivered ${candidates.length}`,
+      { text: `  ${E.yellow}note: server reported ${totalCandidates} total candidates but stream delivered ${candidates.length}${E.reset}` },
     );
   }
 
   // -------- 3. Summary on stdout ------------------------------------------
-  console.log(`${existing.length} existing → ${candidates.length} re-extracted`);
+  out().line(`${existing.length} existing → ${candidates.length} re-extracted`);
 
-  if (fatal) process.exit(2);
+  const summary = {
+    chatId,
+    existingFile: existingPath,
+    existingCount: existing.length,
+    extractedFile: extractedPath,
+    extractedCount: candidates.length,
+    serverReportedCount: totalCandidates,
+    turns: turnCount,
+    failedTurns,
+  };
+  if (fatal) {
+    throw new CliError('SERVER_ERROR', `Server reported fatal error: ${fatal}`, {
+      details: summary,
+    });
+  }
+  return summary;
 }
 
-module.exports = { memoryDiffCommand, parseFlags };
+module.exports = { handlers: { memoryDiff }, options };

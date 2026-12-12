@@ -39,6 +39,8 @@ import { runSerialized } from '@/lib/mount-index/item-folder-ops';
 import type { CharacterRow } from '@/lib/schemas/character.types';
 import type { HeldMailRow } from '@/lib/schemas/held-mail.types';
 import { deliverLetter } from './mailbox';
+import { isJobChild } from '@/lib/process/runtime';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('PostOffice:HeldMail');
 
@@ -84,7 +86,7 @@ export async function deleteHeldMailForDisguises(disguiseIds: readonly string[])
 }
 
 /** The wearer fields a release needs; all of it crosses the host-RPC wire. */
-export type HeldMailWearer = Pick<CharacterRow, 'id' | 'name' | 'userId' | 'characterDocumentMountPointId'> &
+export type HeldMailWearer = Pick<CharacterRow, 'id' | 'name' | 'characterDocumentMountPointId'> &
   Partial<CharacterRow>;
 
 /**
@@ -94,7 +96,7 @@ export type HeldMailWearer = Pick<CharacterRow, 'id' | 'name' | 'userId' | 'char
  * every release is serialised in one process against real rows.
  */
 export async function releaseHeldMail(disguiseId: string, wearer: HeldMailWearer): Promise<number> {
-  if (process.env.QUILLTAP_JOB_CHILD === '1') {
+  if (isJobChild()) {
     logger.debug('Job child: asking the parent to release held letters', { disguiseId, wearerId: wearer.id });
     try {
       const { callHost } = await import('@/lib/background-jobs/child/host-rpc-client');
@@ -102,14 +104,13 @@ export async function releaseHeldMail(disguiseId: string, wearer: HeldMailWearer
       const slim = {
         id: wearer.id,
         name: wearer.name,
-        userId: wearer.userId,
         characterDocumentMountPointId: wearer.characterDocumentMountPointId ?? null,
       };
       return await callHost<number>('releaseHeldMail', { disguiseId, wearer: slim });
     } catch (error) {
       logger.warn('The parent could not release held letters; they wait for the next chance', {
         disguiseId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       return 0;
     }
@@ -151,7 +152,7 @@ export function releaseHeldMailOnHost(input: { disguiseId: string; wearer: HeldM
       logger.warn('Could not release every held letter; the rest wait for the next chance', {
         disguiseId,
         delivered: delivered.length,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
     if (delivered.length > 0) {
@@ -161,7 +162,7 @@ export function releaseHeldMailOnHost(input: { disguiseId: string; wearer: HeldM
         logger.warn('Delivered letters could not be struck from the held list', {
           disguiseId,
           delivered: delivered.length,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
       }
     }

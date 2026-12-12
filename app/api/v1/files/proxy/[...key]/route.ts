@@ -23,6 +23,7 @@ import {
   serveStoredBytes,
   storedBytesETag,
 } from '@/lib/api/serve-stored-bytes';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 /**
  * GET /api/v1/files/proxy/[...key]
@@ -77,7 +78,7 @@ async function handleGet(
       logger.error('[Files v1] Proxy: Failed to download file from storage', {
         fileId: fileEntry.id,
         storageKey,
-        error: downloadError instanceof Error ? downloadError.message : 'Unknown error',
+        error: getErrorMessage(downloadError),
       });
       return serverError('Failed to download file');
     }
@@ -93,7 +94,7 @@ async function handleGet(
       extra: etag ? { ETag: etag } : undefined,
     });
   } catch (error) {
-    logger.error('[Files v1] Proxy: Error serving file', {}, error instanceof Error ? error : undefined);
+    logger.error('[Files v1] Proxy: Error serving file', {}, toError(error));
     return serverError('Failed to serve file');
   }
 }

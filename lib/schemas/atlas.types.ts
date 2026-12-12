@@ -23,6 +23,7 @@ import { z } from 'zod';
 import { ATLAS_FOLDER, ATLAS_FOLDER_MAX_DEPTH, isValidAtlasFolderPath } from '@/lib/atlas/folders';
 import { patchSchemaOf } from './patch-schema';
 import { UUIDSchema, TimestampSchema } from './common.types';
+import { foldName } from '@/lib/utils/fold-name';
 
 export { ATLAS_FOLDER };
 
@@ -98,17 +99,17 @@ export type AtlasEntryWithOrigin = AtlasRecord & { origin?: AtlasOrigin; mountPo
 
 /**
  * Normalise an alias list: trimmed, empty dropped, de-duplicated
- * case-insensitively (first spelling kept), and any alias equal to the name
+ * by `foldName` (first spelling kept), and any alias equal to the name
  * dropped. Pure.
  */
 export function normalizeAtlasAliases(name: string, aliases: readonly string[] | null | undefined): string[] {
-  const seen = new Set<string>([name.trim().toLocaleLowerCase()]);
+  const seen = new Set<string>([foldName(name)]);
   const out: string[] = [];
   for (const raw of aliases ?? []) {
     if (typeof raw !== 'string') continue;
     const alias = raw.trim();
     if (!alias) continue;
-    const key = alias.toLocaleLowerCase();
+    const key = foldName(alias);
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(alias);

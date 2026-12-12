@@ -20,13 +20,14 @@ import { badRequest, notFound, successResponse } from '@/lib/api/responses';
 import { isParticipantPresent } from '@/lib/schemas/chat.types';
 import { generateInSceneVoicedLine } from '@/lib/services/announcer/in-scene-voiced';
 import { resolveSelectedSubprompts } from '@/lib/subprompts/subprompts';
-import { shouldUseUncensoredRoute } from '@/lib/services/dangerous-content/chat-override';
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service';
+import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override';
+import { resolveConciergeSettings } from '@/lib/concierge/resolver';
 import { resolveProviderForDangerousContent } from '@/lib/services/dangerous-content/provider-routing.service';
-import { impersonationVoicePreviewSchema } from '../schemas';
+import { impersonationVoicePreviewSchema } from '@/lib/api/contract/schemas/chats';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata } from '@/lib/schemas/types';
 import { resolveDefaultSystemPromptId } from '@/lib/characters/default-system-prompt';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 export async function handleImpersonationVoicePreview(
   req: NextRequest,
@@ -80,7 +81,7 @@ export async function handleImpersonationVoicePreview(
     if (profile) profileSource = 'character-default';
   }
   if (!profile) {
-    profile = await repos.connections.findDefault(user.id);
+    profile = await repos.connections.findDefault();
     if (profile) profileSource = 'instance-default';
   }
   if (!profile) {
@@ -98,7 +99,7 @@ export async function handleImpersonationVoicePreview(
   // restate what it would refuse. A refusal here is an ordinary preview
   // failure and never escalates on its own (bug 133's principle).
   if (shouldUseUncensoredRoute(chat)) {
-    const chatSettings = await repos.chatSettings.findByUserId(user.id);
+    const chatSettings = await getInstanceSettings();
     const conciergePolicy = resolveConciergeSettings(chatSettings, chat);
     logger.debug('[Chats v1] Impersonation voice preview: Unmoderated chat, checking uncensored route', {
       chatId,

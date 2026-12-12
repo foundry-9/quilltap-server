@@ -39,13 +39,14 @@ import { PROACTIVE_RECALL_POOL_SIZE, type PreRecall } from '@/lib/memory/recall/
 import type { RecallTrace } from '@/lib/memory/recall/types'
 import { getMemoryRecallSettings } from '@/lib/instance-settings'
 import { resolveUncensoredCheapLLMSelection } from '@/lib/llm/cheap-llm'
-import { shouldUseUncensoredRoute } from '@/lib/services/dangerous-content/chat-override'
+import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override'
 
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
 import type { ChatMetadataBase, Character, ConnectionProfile, MessageEvent } from '@/lib/schemas/types'
 import type { ChatEvent } from '@/lib/schemas/chat.types'
-import type { ResolvedConciergePolicy } from '@/lib/services/dangerous-content/resolver.service'
+import type { ResolvedConciergePolicy } from '@/lib/concierge/resolver'
 import { RECALL_MIN_IMPORTANCE } from '@/lib/memory/scoring';
+import { getErrorMessage } from '@/lib/error-utils'
 
 export { PROACTIVE_RECALL_POOL_SIZE }
 
@@ -341,7 +342,7 @@ async function proactiveRecallTask(
     logger.warn('Proactive memory recall: memory search failed; the turn recalls with the query alone', {
       chatId,
       characterId: character.id,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return { query, candidates: [], trace }
   }

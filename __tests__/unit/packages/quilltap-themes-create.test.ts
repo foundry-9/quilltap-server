@@ -87,14 +87,14 @@ describe('quilltap themes create', () => {
     fs.mkdirSync(path.join(tempDir, 'sunset'));
     fs.writeFileSync(path.join(tempDir, 'sunset', 'keep.txt'), 'mine');
     const run = quilltap('create', 'Sunset');
-    expect(run.status).toBe(1);
+    expect(run.status).toBe(7); // DEST_EXISTS
     expect(run.stderr).toContain('already exists');
     expect(fs.readdirSync(path.join(tempDir, 'sunset'))).toEqual(['keep.txt']);
   });
 
   it('requires a name', () => {
     const run = quilltap('create');
-    expect(run.status).toBe(1);
+    expect(run.status).toBe(2); // MISSING_ARGUMENT, a usage error
     expect(run.stderr).toContain('requires a theme name');
   });
 });

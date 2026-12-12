@@ -23,7 +23,7 @@ jest.mock('@/lib/api/middleware', () => ({
     (handler: (req: any, ctx: any) => Promise<any>) =>
     async (req: any) => handler(req, { user: { id: 'user-1' }, repos: {} }),
   withCollectionActionDispatch:
-    (handlers: Record<string, (req: any, ctx: any) => Promise<any>>) =>
+    (_spec: unknown, handlers: Record<string, (req: any, ctx: any) => Promise<any>>) =>
     async (req: any, ctx: any) => {
       const action = new URL(req.url).searchParams.get('action') ?? '';
       return handlers[action](req, ctx);

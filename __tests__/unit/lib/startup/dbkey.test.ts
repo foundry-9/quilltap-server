@@ -11,6 +11,9 @@ import { describe, it, expect, jest, beforeEach, afterEach } from '@jest/globals
 // In-memory filesystem store - persists across resetModules since it lives
 // in test scope. Cleared in beforeEach.
 let mockFiles: Record<string, string> = {};
+// Descriptors the mock has handed out, by number: the key file is written
+// atomically (#562), through a temporary file's descriptor and a rename.
+const mockOpenPaths: string[] = [];
 
 // Store original env
 const originalEnv = { ...process.env };
@@ -22,10 +25,33 @@ function createFsMock() {
       if (!(p in mockFiles)) throw new Error(`ENOENT: no such file or directory, open '${p}'`);
       return mockFiles[p];
     }),
-    writeFileSync: jest.fn((p: string, content: string | Buffer) => {
-      mockFiles[p] = typeof content === 'string' ? content : content.toString();
+    writeFileSync: jest.fn((p: string | number, content: string | Buffer) => {
+      const target = typeof p === 'number' ? mockOpenPaths[p] : p;
+      mockFiles[target] = typeof content === 'string' ? content : content.toString();
     }),
     mkdirSync: jest.fn(),
+    lstatSync: jest.fn((p: string) => {
+      if (!(p in mockFiles)) {
+        throw Object.assign(new Error(`ENOENT: no such file or directory, lstat '${p}'`), { code: 'ENOENT' });
+      }
+      // Owned by this process, so the write keeps the owner without a chown.
+      return { isSymbolicLink: () => false, uid: process.geteuid?.(), gid: process.getegid?.() };
+    }),
+    // The write refuses a key file it may not write (rework 2) and sets the
+    // temporary file to exactly 0600 (rework 4).
+    accessSync: jest.fn(),
+    constants: { W_OK: 2 },
+    fchmodSync: jest.fn(),
+    openSync: jest.fn((p: string) => mockOpenPaths.push(p) - 1),
+    fsyncSync: jest.fn(),
+    closeSync: jest.fn(),
+    renameSync: jest.fn((from: string, to: string) => {
+      mockFiles[to] = mockFiles[from];
+      delete mockFiles[from];
+    }),
+    rmSync: jest.fn((p: string) => {
+      delete mockFiles[p];
+    }),
   };
 }
 
@@ -551,6 +577,56 @@ describe('Database Key Manager (dbkey)', () => {
 
       expect(cachedPassphrase()).toBeUndefined();
       expect(process.env.ENCRYPTION_MASTER_PEPPER).toBeUndefined();
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // A key file that cannot be parsed
+  // ---------------------------------------------------------------------------
+
+  describe('a key file that is not valid JSON', () => {
+    it('logs the error\'s name and a fixed sentence, never text from the file', async () => {
+      const secretText = 'not-json pepperHash=SECRET-FROM-THE-FILE';
+      mockFiles[MOCK_DBKEY_PATH] = secretText;
+      const dbkey = await importDbKey();
+      const { logger } = (await import('../../../../migrations/lib/logger')) as unknown as {
+        logger: Record<string, jest.Mock>;
+      };
+
+      await dbkey.provisionDbKey();
+
+      const readFailure = logger.error.mock.calls.find(([message]) => message === 'Failed to read .dbkey file');
+      expect(readFailure).toBeDefined();
+      expect(readFailure![1]).toEqual({
+        path: MOCK_DBKEY_PATH,
+        errorName: 'SyntaxError',
+        error: 'The key file is not valid JSON.',
+      });
+      const everything = JSON.stringify(
+        Object.values(logger).flatMap((fn) => (fn as jest.Mock).mock.calls),
+      );
+      expect(everything).not.toContain('SECRET-FROM-THE-FILE');
+      expect(everything).not.toContain('not-json');
+    });
+
+    it('keeps the message of a file-system error, which names only the call and path', async () => {
+      mockFiles[MOCK_DBKEY_PATH] = '{}';
+      const dbkey = await importDbKey();
+      const fs = (await import('fs')) as unknown as { readFileSync: jest.Mock };
+      fs.readFileSync.mockImplementationOnce(() => {
+        throw Object.assign(new Error(`EACCES: permission denied, open '${MOCK_DBKEY_PATH}'`), { code: 'EACCES' });
+      });
+      const { logger } = (await import('../../../../migrations/lib/logger')) as unknown as {
+        logger: Record<string, jest.Mock>;
+      };
+
+      await dbkey.provisionDbKey();
+
+      const readFailure = logger.error.mock.calls.find(([message]) => message === 'Failed to read .dbkey file');
+      expect(readFailure![1]).toEqual({
+        path: MOCK_DBKEY_PATH,
+        error: `EACCES: permission denied, open '${MOCK_DBKEY_PATH}'`,
+      });
     });
   });
 });

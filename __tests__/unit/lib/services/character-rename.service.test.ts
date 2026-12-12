@@ -185,7 +185,7 @@ describe('runCharacterRename — execute', () => {
     })
     expect(messageUpdate).not.toHaveBeenCalled()
     // Archive re-render enqueued for the chat whose messages changed
-    expect(enqueueRenderMock).toHaveBeenCalledWith('user-1', { chatId: 'chat-1' }, { lane: 'backfill' })
+    expect(enqueueRenderMock).toHaveBeenCalledWith({ chatId: 'chat-1' }, { lane: 'backfill' })
     expect(result.errors).toEqual([])
   })
 

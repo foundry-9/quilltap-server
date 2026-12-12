@@ -12,8 +12,8 @@ import { getCheapLLMProvider, resolveUncensoredCheapLLMSelection } from '@/lib/l
 import { warnIfParallelCallsOnLocal } from '@/lib/llm/local-parallel-calls'
 import { foldChatSummary, ChatMessage, generateTitleFromSummary, generateHelpChatTitleFromSummary } from '@/lib/memory/cheap-llm-tasks'
 import { Provider, ConnectionProfile, CheapLLMSettings, ChatEvent, ChatMetadata, MessageEvent, isHelpLikeChatType } from '@/lib/schemas/types'
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
-import { shouldUseUncensoredRoute } from '@/lib/services/dangerous-content/chat-override'
+import { resolveConciergeSettings } from '@/lib/concierge/resolver'
+import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override'
 import { resolveMaxTokens } from '@/lib/llm/model-context-data'
 import { logger } from '@/lib/logger'
 import { createContextSummaryEvent, createTitleGenerationEvent } from '@/lib/services/system-events.service'
@@ -25,10 +25,11 @@ import { refreshRelevantConversationsOnFold } from '@/lib/services/commonplace-n
 import { buildExtractionContext, runFoldPass } from '@/lib/memory/extraction'
 import { loadSpeakerNames, speakerLabel, type SpeakerNames } from '@/lib/chat/speaker-names'
 import { applyAutoTitle } from '@/lib/chat/auto-title'
-import { processSingleton } from '@/lib/utils/process-singleton'
+import { createSingleFlight } from '@/lib/utils/single-flight'
 import { isScenarioSeededSummary } from '@/lib/chat/scenario-seeded-summary'
-import { getChatParallelCallsSettings } from '@/lib/instance-settings'
+import { getChatParallelCallsSettings, getInstanceSettings } from '@/lib/instance-settings'
 import { createCallGate, type CallGate } from '@/lib/utils/call-gate'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /**
  * Rolling-window summarization cadence.
@@ -338,14 +339,11 @@ export function turnsToChatMessages(
  * two pictures back to back and never saw the first. One fold per chat at a
  * time; a caller that arrives mid-fold shares its result.
  */
-const foldsInFlight = processSingleton(
-  'chat.contextSummary.foldsInFlight',
-  () => new Map<string, Promise<SummaryGenerationResult>>(),
-)
+const folds = createSingleFlight<SummaryGenerationResult>('chat.contextSummary.folds')
 
 /** True while a fold for this chat is running in this process. */
 export function isContextSummaryFoldInFlight(chatId: string): boolean {
-  return foldsInFlight.has(chatId)
+  return folds.peek(chatId) !== undefined
 }
 
 /**
@@ -357,21 +355,13 @@ export function isContextSummaryFoldInFlight(chatId: string): boolean {
 export function generateContextSummary(
   options: GenerateSummaryOptions
 ): Promise<SummaryGenerationResult> {
-  const running = foldsInFlight.get(options.chatId)
-  if (running) {
+  if (folds.peek(options.chatId)) {
     logger.debug('[Context Summary] Fold already running; joining it', {
       chatId: options.chatId,
       forceRegenerate: options.forceRegenerate === true,
     })
-    return running
   }
-  const fold = runContextSummaryFold(options).finally(() => {
-    if (foldsInFlight.get(options.chatId) === fold) {
-      foldsInFlight.delete(options.chatId)
-    }
-  })
-  foldsInFlight.set(options.chatId, fold)
-  return fold
+  return folds.run(options.chatId, () => runContextSummaryFold(options))
 }
 
 async function runContextSummaryFold(
@@ -410,7 +400,7 @@ async function runContextSummaryFold(
     }
 
     if (shouldUseUncensoredRoute(chat)) {
-      const chatSettingsForConcierge = await repos.chatSettings.findByUserId(userId)
+      const chatSettingsForConcierge = await getInstanceSettings()
       const conciergePolicy = resolveConciergeSettings(chatSettingsForConcierge, chat)
       logger.debug('[Context Summary] Unmoderated chat; resolving uncensored cheap LLM', {
         chatId,
@@ -524,13 +514,9 @@ async function runContextSummaryFold(
       updatedAt: new Date().toISOString(),
     })
 
-    const summaryEvent = {
-      type: 'context-summary' as const,
-      id: crypto.randomUUID(),
-      context: newSummary,
-      createdAt: new Date().toISOString(),
-    }
-    await repos.chats.addMessage(chatId, summaryEvent)
+    logger.debug('[Context Summary] Fold stored on the chat', {
+      chatId, newGeneration, lastSummaryTurn: newLastFoldedTurn, summaryLength: newSummary.length,
+    })
 
     // Sweep prior Librarian summary whispers from older generations, then
     // post the fresh one. Whispers from the new generation are left
@@ -614,8 +600,7 @@ async function runContextSummaryFold(
           cheapLLM.provider,
           cheapLLM.modelName,
           result.usage.promptTokens,
-          result.usage.completionTokens,
-          userId
+          result.usage.completionTokens
         )
         await createContextSummaryEvent(
           chatId,
@@ -676,7 +661,7 @@ async function runContextSummaryFold(
   } catch (error) {
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Unknown error',
+      error: getErrorMessage(error),
       wasGenerated: false,
     }
   }
@@ -742,13 +727,12 @@ async function generateFoldTitle(input: {
   modelCalls: CallGate
 }): Promise<void> {
   const { chatId, userId, newSummary, cheapLLM } = input
-  const repos = getRepositories()
   try {
     const titleResult = await input.modelCalls.run(() => input.helpLike
       ? generateHelpChatTitleFromSummary(newSummary, cheapLLM, userId, chatId)
       : generateTitleFromSummary(newSummary, cheapLLM, userId, chatId))
     if (titleResult.success && titleResult.result) {
-      const chatSettings = await repos.chatSettings.findByUserId(userId)
+      const chatSettings = await getInstanceSettings()
       const outcome = await applyAutoTitle({
         userId,
         chatId,
@@ -764,8 +748,7 @@ async function generateFoldTitle(input: {
             cheapLLM.provider,
             cheapLLM.modelName,
             titleResult.usage.promptTokens,
-            titleResult.usage.completionTokens,
-            userId
+            titleResult.usage.completionTokens
           )
           await createTitleGenerationEvent(
             chatId,
@@ -960,7 +943,7 @@ export async function checkAndGenerateSummaryIfNeeded(
     // back to the parent normally. Dedup on chatId folds repeat firings
     // at the same checkpoint into a single pending job.
     try {
-      await enqueueTitleUpdate(userId, {
+      await enqueueTitleUpdate({
         chatId,
         connectionProfileId: connectionProfile.id,
         currentInterchange,

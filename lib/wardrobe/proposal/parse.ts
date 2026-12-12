@@ -16,6 +16,8 @@
  */
 
 import { logger } from '@/lib/logger'
+import { parseLLMJsonObject } from '@/lib/llm/llm-json'
+import { llmJsonDebug } from '@/lib/llm/llm-json-log'
 import { WardrobeItemTypeEnum } from '@/lib/schemas/wardrobe.types'
 import type { WardrobeItemType } from '@/lib/schemas/wardrobe.types'
 import { clampWardrobeImagePrompt } from '@/lib/wardrobe/image-prompt-limit'
@@ -42,20 +44,6 @@ export interface ParseWardrobeProposalOptions {
   maxItems?: number
 }
 
-/** The JSON text inside an answer: a fence unwrapped, or the outermost object of a chatty one. */
-function extractJson(content: string): string {
-  let text = content.trim()
-  if (text.startsWith('```')) {
-    text = text.replace(/^```(?:json)?\s*\n?/, '').replace(/\n?```\s*$/, '')
-  }
-  if (!text.startsWith('{')) {
-    const first = text.indexOf('{')
-    const last = text.lastIndexOf('}')
-    if (first !== -1 && last > first) text = text.slice(first, last + 1)
-  }
-  return text
-}
-
 /** Parse and normalise a model's proposal. */
 export function parseWardrobeProposal(
   content: string,
@@ -63,7 +51,7 @@ export function parseWardrobeProposal(
 ): ParsedWardrobeProposal {
   let parsed: unknown
   try {
-    parsed = JSON.parse(extractJson(content))
+    parsed = parseLLMJsonObject<unknown>(content, llmJsonDebug('wardrobe-proposal'))
   } catch {
     moduleLogger.error('[Wardrobe Proposal] Failed to parse LLM response as JSON', {
       contentPreview: content.substring(0, 200),

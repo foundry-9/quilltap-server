@@ -27,7 +27,9 @@ import type {
   SelfInventorySection,
   SelfInventoryTierCounts,
 } from '../../self-inventory-tool';
-import { getErrorMessage, type SelfInventoryToolContext } from './helpers';
+import { getErrorMessage } from '@/lib/error-utils';
+import type { SelfInventoryToolContext } from './helpers';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 type TierScope = keyof SelfInventoryTierCounts;
 
@@ -100,7 +102,7 @@ async function buildHoldingsCustomTools(
   context: SelfInventoryToolContext
 ): Promise<SelfInventoryHoldingsCustomTools> {
   const repos = getRepositories();
-  const settings = await repos.chatSettings.findByUserId(context.userId);
+  const settings = await getInstanceSettings();
   if (settings?.customTools === false) {
     return { available: false, message: 'Custom tools are switched off for this instance.' };
   }

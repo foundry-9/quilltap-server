@@ -7,12 +7,13 @@
  * DELETE /api/v1/characters/[id]/subprompts/[subpromptId] - Delete; the id is
  *        struck from every seat that had it in play, which then recompiles
  *
- * `subpromptId` is the vault file name sans `.md`.
+ * `subpromptId` is the subprompt's id: its frontmatter `id`, else its file
+ * name sans `.md`. The file is found by that id wherever it now is in
+ * `Subprompts/` (see `lib/subprompts/subprompts.ts`).
  */
 
 import { z } from 'zod';
 import { createContextParamsHandler, exists } from '@/lib/api/middleware';
-import { withActionDispatch } from '@/lib/api/middleware/actions';
 import { logger } from '@/lib/logger';
 import { notFound, serverError, successResponse, conflict, badRequest } from '@/lib/api/responses';
 import { publishRealtime } from '@/lib/realtime/bus';
@@ -27,6 +28,7 @@ import {
   SUBPROMPT_TITLE_MAX_LENGTH,
 } from '@/lib/subprompts/subprompts';
 import { fanOutSubpromptChange } from '@/lib/subprompts/chat-fanout';
+import { toError } from '@/lib/error-utils';
 
 const updateSubpromptSchema = z.object({
   title: z.string().min(1).max(SUBPROMPT_TITLE_MAX_LENGTH).optional(),
@@ -52,7 +54,7 @@ export const GET = createContextParamsHandler<Params>(
       }
       return successResponse({ subprompt });
     } catch (error) {
-      logger.error('[Characters v1] Error reading subprompt', { characterId, subpromptId }, error instanceof Error ? error : undefined);
+      logger.error('[Characters v1] Error reading subprompt', { characterId, subpromptId }, toError(error));
       return serverError('Failed to read subprompt');
     }
   }
@@ -60,7 +62,7 @@ export const GET = createContextParamsHandler<Params>(
 
 // PUT /api/v1/characters/[id]/subprompts/[subpromptId]
 export const PUT = createContextParamsHandler<Params>(
-  async (request, { user, repos }, { id: characterId, subpromptId }) => {
+  async (request, { repos }, { id: characterId, subpromptId }) => {
     const body = await request.json();
     const validated = updateSubpromptSchema.parse(body);
     if (!isValidSubpromptId(subpromptId)) {
@@ -76,7 +78,6 @@ export const PUT = createContextParamsHandler<Params>(
       const fanout = await fanOutSubpromptChange(characterId, subpromptId);
       logger.info('[Characters v1] Subprompt updated', {
         characterId,
-        userId: user.id,
         subpromptId,
         updatedFields: Object.keys(validated),
         ...fanout,
@@ -93,7 +94,7 @@ export const PUT = createContextParamsHandler<Params>(
       if (error instanceof SubpromptValidationError) {
         return badRequest(error.message);
       }
-      logger.error('[Characters v1] Error updating subprompt', { characterId, subpromptId }, error instanceof Error ? error : undefined);
+      logger.error('[Characters v1] Error updating subprompt', { characterId, subpromptId }, toError(error));
       return serverError('Failed to update subprompt');
     }
   }
@@ -102,7 +103,7 @@ export const PUT = createContextParamsHandler<Params>(
 // DELETE /api/v1/characters/[id]/subprompts/[subpromptId]
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<Params>(
-  withActionDispatch<Params>({}, async (_request, { user, repos }, { id: characterId, subpromptId }) => {
+  async (_request, { repos }, { id: characterId, subpromptId }) => {
     if (!isValidSubpromptId(subpromptId)) {
       return badRequest('Invalid subprompt id');
     }
@@ -119,7 +120,6 @@ export const DELETE = createContextParamsHandler<Params>(
       const fanout = await fanOutSubpromptChange(characterId, subpromptId, { removeSelection: true });
       logger.info('[Characters v1] Subprompt deleted', {
         characterId,
-        userId: user.id,
         subpromptId,
         ...fanout,
       });
@@ -129,8 +129,8 @@ export const DELETE = createContextParamsHandler<Params>(
       if (error instanceof CharacterArchivedError) {
         return conflict('Character is archived; subprompts cannot be deleted');
       }
-      logger.error('[Characters v1] Error deleting subprompt', { characterId, subpromptId }, error instanceof Error ? error : undefined);
+      logger.error('[Characters v1] Error deleting subprompt', { characterId, subpromptId }, toError(error));
       return serverError('Failed to delete subprompt');
     }
-  })
+  }
 );

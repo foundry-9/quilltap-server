@@ -36,7 +36,7 @@ jest.mock('@/lib/llm/message-formatter', () => ({
   formatMessagesForProvider: jest.fn((messages) => messages),
 }))
 
-jest.mock('@/lib/chat-files-v2', () => ({
+jest.mock('@/lib/chat-files', () => ({
   loadChatFilesForLLM: jest.fn(async () => []),
 }))
 

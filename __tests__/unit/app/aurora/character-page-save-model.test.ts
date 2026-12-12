@@ -6,37 +6,25 @@
  * label is "Save" appears only inside a modal (a file that renders BaseModal).
  */
 
-import fs from 'fs'
-import path from 'path'
-
-const ROOT = path.join(process.cwd(), 'app', 'aurora', '[id]')
-
-function sources(dir: string): string[] {
-  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const full = path.join(dir, entry.name)
-    if (entry.isDirectory()) return sources(full)
-    return /\.tsx?$/.test(entry.name) ? [full] : []
-  })
-}
+import { readSourceFiles } from '../../../helpers/source-tree'
 
 describe('character page save model', () => {
-  const files = sources(ROOT)
+  const files = readSourceFiles({ roots: ['app/aurora/[id]'], includeTests: true })
 
   it('finds the page sources', () => {
-    expect(files.some((f) => f.endsWith('CharacterPage.tsx'))).toBe(true)
+    expect(files.some((f) => f.rel.endsWith('CharacterPage.tsx'))).toBe(true)
   })
 
   it('has no <form onSubmit> anywhere on the page', () => {
-    const offenders = files.filter((f) => /<form[^>]*onSubmit/.test(fs.readFileSync(f, 'utf8')))
+    const offenders = files.filter((f) => /<form[^>]*onSubmit/.test(f.text)).map((f) => f.rel)
     expect(offenders).toEqual([])
   })
 
   it('shows a "Save" button only inside a modal', () => {
     const saveButton = />\s*(\{[^}]*\?\s*'Saving…'\s*:\s*)?'?Save( changes| Character)?'?\s*\}?\s*<\/button>/
-    const offenders = files.filter((f) => {
-      const text = fs.readFileSync(f, 'utf8')
-      return saveButton.test(text) && !/<BaseModal\b/.test(text)
-    })
+    const offenders = files
+      .filter((f) => saveButton.test(f.text) && !/<BaseModal\b/.test(f.text))
+      .map((f) => f.rel)
     expect(offenders).toEqual([])
   })
 })
@@ -49,15 +37,10 @@ describe('character page save model', () => {
  * server rule that could (and, for scenarios, did — #150) drift.
  */
 describe('the client re-derives no server rule', () => {
-  const clientRoots = [
-    path.join(process.cwd(), 'app', 'aurora'),
-    path.join(process.cwd(), 'components', 'characters'),
-    path.join(process.cwd(), 'components', 'chat', 'CreateNPCDialog.tsx'),
-  ]
-  const clientFiles = clientRoots.flatMap((root) =>
-    fs.statSync(root).isDirectory() ? sources(root) : [root],
-  ).filter((f) => !f.includes('__tests__'))
-  const read = (f: string) => fs.readFileSync(f, 'utf8')
+  const clientFiles = readSourceFiles({
+    roots: ['app/aurora', 'components/characters', 'components/chat/CreateNPCDialog.tsx'],
+    includeTests: true,
+  }).filter((f) => !f.rel.includes('__tests__'))
 
   it('derives no default prompt: no first-is-default, no column-then-flag-then-first chain', () => {
     const patterns = [
@@ -66,21 +49,23 @@ describe('the client re-derives no server rule', () => {
       /systemPrompts\?*\.\[0\]/, // "else the first prompt"
       /resolveDefaultSystemPrompt/, // the server's resolver, borrowed
     ]
-    const offenders = clientFiles.filter((f) => patterns.some((p) => p.test(read(f))))
+    const offenders = clientFiles.filter((f) => patterns.some((p) => p.test(f.text))).map((f) => f.rel)
     expect(offenders).toEqual([])
   })
 
   it('never sends a whole scenarios or systemPrompts array through the character PUT', () => {
-    const offenders = clientFiles.filter((f) =>
-      /(mainUpdates|updatePayload|body)\.(scenarios|systemPrompts)\s*=/.test(read(f)),
-    )
+    const offenders = clientFiles
+      .filter((f) => /(mainUpdates|updatePayload|body)\.(scenarios|systemPrompts)\s*=/.test(f.text))
+      .map((f) => f.rel)
     expect(offenders).toEqual([])
   })
 
   it('never mints a physical description id', () => {
-    const offenders = clientFiles.filter((f) =>
-      /physicalDescription[\s\S]{0,200}id:\s*crypto\.randomUUID\(\)|id:\s*stored\?\.id\s*\?\?\s*crypto\.randomUUID\(\)/.test(read(f)),
-    )
+    const offenders = clientFiles
+      .filter((f) =>
+        /physicalDescription[\s\S]{0,200}id:\s*crypto\.randomUUID\(\)|id:\s*stored\?\.id\s*\?\?\s*crypto\.randomUUID\(\)/.test(f.text),
+      )
+      .map((f) => f.rel)
     expect(offenders).toEqual([])
   })
 })

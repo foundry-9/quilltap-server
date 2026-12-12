@@ -11,7 +11,7 @@ import { useEffect, useState } from 'react'
 import { Terminal } from '@/components/terminal/Terminal'
 import { useTerminalSession } from '@/hooks/useTerminalSession'
 import { Icon } from '@/components/ui/icon'
-import type { TerminalMode } from '../hooks/useTerminalMode'
+import type { TerminalMode } from '@/components/chat/hooks/useTerminalMode'
 
 interface TerminalPaneProps {
   sessionId: string

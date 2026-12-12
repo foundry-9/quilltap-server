@@ -17,6 +17,7 @@ import { LoadingState } from '@/components/ui/LoadingState'
 import { ErrorAlert } from '@/components/ui/ErrorAlert'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { ListPager } from '@/components/ui/ListPager'
+import type { MemoryCharacterListResponse } from '@/lib/api/contract/responses/memories'
 
 interface Tag {
   id: string
@@ -107,7 +108,7 @@ export function MemoryList({ characterId, refreshKey }: MemoryListProps) {
       if (sourceFilter !== 'ALL') params.set('source', sourceFilter)
       if (tierFilter !== 'ALL') params.set('tier', tierFilter)
       if (keystoneOnly) params.set('keystone', 'true')
-      return apiFetch<{ memories?: Memory[]; totalCount?: number }>(`/api/v1/memories?${params}`, { signal })
+      return apiFetch<MemoryCharacterListResponse>(`/api/v1/memories?${params}`, { signal })
     },
     // A page or filter change keeps the current page on screen (dimmed).
     placeholderData: keepPreviousData,
@@ -140,7 +141,11 @@ export function MemoryList({ characterId, refreshKey }: MemoryListProps) {
   }, [])
 
   const handleDelete = useCallback(async (id: string) => {
-    const confirmed = await showConfirmation('Are you sure you want to delete this memory?')
+    const confirmed = await showConfirmation({
+      body: 'Tear this page from the Commonplace Book? The memory is gone for good once it is.',
+      confirmLabel: 'Delete memory',
+      tone: 'danger',
+    })
     if (!confirmed) return
 
     setDeletingId(id)

@@ -41,11 +41,7 @@ The plugin is compatible with the following OpenAI-compatible implementations:
 
 ## Installation
 
-The plugin is included with Quilltap. To ensure you have the latest version of the OpenAI SDK:
-
-```bash
-npm install openai@latest
-```
+The plugin is included with Quilltap. It bundles no OpenAI SDK of its own: it extends the SDK's `OpenAICompatibleProvider` from `@quilltap/plugin-sdk/openai-compatible`, which the Quilltap host lends to the plugins it loads, together with the one copy of the `openai` package.
 
 ## Configuration
 
@@ -147,7 +143,7 @@ To see available models in your deployment:
 
 ## File Attachment Support
 
-This plugin does not support file attachments by default. Attachment support varies by implementation and is not yet implemented for generic compatibility.
+This plugin does not send file attachments: the providers behind the OpenAI-compatible API differ too much in what they accept. Quilltap reports each attachment as not sent.
 
 ### Limitations
 

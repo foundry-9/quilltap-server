@@ -14,7 +14,7 @@ Open a project in Prospero (the projects screen) and expand the card titled **Di
 
 ## What a project's disguises are good for
 
-- **Disguises for anyone in the story.** A disguise kept here can be put on any character seated in one of the project's chats, so you do not need a copy in each character's vault.
+- **Disguises for anyone in the story.** A disguise kept here can be put on any character seated in one of the project's chats, so you do not need a copy in each character's vault (the document store Quilltap keeps for that character).
 - **One shared description.** A recurring false identity, such as a masked figure several characters take turns playing, is written once and used the same way in every chat of the project.
 - **Arrivals.** In the project's chats, the **Arrives as** row in New Chat, **Add Character** and **Merge In…** offers this shelf's disguises too.
 

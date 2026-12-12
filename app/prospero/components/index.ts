@@ -6,5 +6,4 @@
 
 export { ProjectCard } from './ProjectCard'
 export { ProjectsGrid } from './ProjectsGrid'
-export { CreateProjectDialog } from './CreateProjectDialog'
-export { DeleteProjectDialog } from './DeleteProjectDialog'
+export { CreateProjectDialog } from '@/components/projects/CreateProjectDialog'

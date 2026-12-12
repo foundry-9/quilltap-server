@@ -214,24 +214,13 @@ describe('tiered-mount-pool', () => {
 
     it('ownership gate admits the vault when the user owns the character', async () => {
       mockFindCharacterById.mockResolvedValue({
-        id: 'c1', userId: 'u1', characterDocumentMountPointId: 'vault1',
+        id: 'c1', characterDocumentMountPointId: 'vault1',
       })
       const pool = await resolveTieredMountPool(
         { userId: 'u1', characterId: 'c1' },
         { requireOwnership: true },
       )
       expect(pool.characterMountPointId).toBe('vault1')
-    })
-
-    it('ownership gate excludes the vault when the user does not own the character', async () => {
-      mockFindCharacterById.mockResolvedValue({
-        id: 'c1', userId: 'someone-else', characterDocumentMountPointId: 'vault1',
-      })
-      const pool = await resolveTieredMountPool(
-        { userId: 'u1', characterId: 'c1' },
-        { requireOwnership: true },
-      )
-      expect(pool.characterMountPointId).toBeNull()
     })
 
     it('resolves and dedups the project tier against character + global', async () => {
@@ -263,7 +252,7 @@ describe('tiered-mount-pool', () => {
           partA: 'vaultA',
           partB: 'p1', // already a project mount → must be excluded from participants
         }
-        return { id, userId: 'u1', characterDocumentMountPointId: map[id] ?? null }
+        return { id, characterDocumentMountPointId: map[id] ?? null }
       })
       const pool = await resolveTieredMountPool(
         { characterMountPointId: 'char', projectId: 'proj1', characterIds: ['partA', 'partB'] },
@@ -281,7 +270,6 @@ describe('tiered-mount-pool', () => {
       beforeEach(() => {
         mockFindCharacterById.mockImplementation(async (id: string) => ({
           id,
-          userId: 'user-1',
           characterDocumentMountPointId: `${id}-vault`,
         }))
       })
@@ -363,7 +351,7 @@ describe('tiered-mount-pool', () => {
       mockFindGroupLinks.mockResolvedValue([])
       mockFindCharacterById.mockImplementation(async (id: string) => {
         const map: Record<string, string> = { partA: 'g1-official', partB: 'vaultB' }
-        return { id, userId: 'u1', characterDocumentMountPointId: map[id] ?? null }
+        return { id, characterDocumentMountPointId: map[id] ?? null }
       })
       const pool = await resolveTieredMountPool(
         { characterId: 'c1', characterMountPointId: 'char', characterIds: ['partA', 'partB'] },
@@ -402,7 +390,7 @@ describe('tiered-mount-pool', () => {
       mockFindGroupLinks.mockResolvedValue([{ mountPointId: 'g1-linked' }])
       mockFindCharacterById.mockImplementation(async (id: string) => {
         const map: Record<string, string> = { peer: 'peer-vault' }
-        return { id, userId: 'u1', characterDocumentMountPointId: map[id] ?? null }
+        return { id, characterDocumentMountPointId: map[id] ?? null }
       })
     })
 

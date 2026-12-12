@@ -23,18 +23,17 @@ import { logger } from '@/lib/logger';
 import { maybeEnqueueColdChunkReembed } from '@/lib/scriptorium/cold-chunk-reembed';
 import { reconcileTerminalSessionsForChat } from '@/lib/terminal/reconcile';
 import { surfaceOperatorMailForChat } from '@/lib/post-office/surface-operator-mail';
-import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata } from '@/lib/schemas/types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export async function handleVisit(
   chatId: string,
   chat: ChatMetadata,
-  { user }: RequestContext,
 ): Promise<NextResponse> {
-  maybeEnqueueColdChunkReembed(user.id, chatId).catch((error) => {
+  maybeEnqueueColdChunkReembed(chatId).catch((error) => {
     logger.warn('[Chats v1] Cold-chunk re-embed check failed — continuing', {
       chatId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   });
 

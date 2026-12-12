@@ -182,7 +182,7 @@ describe('ProgressionsSection — the save payload', () => {
     renderSection()
 
     fireEvent.click(await screen.findByRole('button', { name: /Delete progression/ }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete progression' }))
 
     await waitFor(() => expect(puts).toHaveLength(1))
     expect(puts[0]).toEqual({ unset: ['progressions'] })
@@ -193,7 +193,7 @@ describe('ProgressionsSection — the save payload', () => {
     renderSection()
 
     fireEvent.click(await screen.findByRole('button', { name: /Delete progression/ }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete progression' }))
 
     await waitFor(() => expect(puts).toHaveLength(1))
     expect(puts[0]).toEqual({ unset: ['progressions'] })
@@ -207,7 +207,7 @@ describe('ProgressionsSection — the save payload', () => {
 
     const deletes = await screen.findAllByRole('button', { name: /Delete progression/ })
     fireEvent.click(deletes[0])
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete progression' }))
 
     await waitFor(() => expect(puts).toHaveLength(1))
     const written = (puts[0].set as Record<string, unknown>).progressions as Record<string, unknown>
@@ -247,7 +247,7 @@ describe('ProgressionsSection — unreadable entries survive a write (#239)', ()
     renderSection()
 
     fireEvent.click(await screen.findByRole('button', { name: /Delete progression/ }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete progression' }))
 
     await waitFor(() => expect(puts).toHaveLength(1))
     expect(puts[0]).toEqual({ set: { progressions: { broken: BROKEN } } })

@@ -38,10 +38,14 @@ import {
   quickSetupProviders,
   type EmbeddingOption,
 } from './quick-setup-plan'
+import { ProviderTile } from './ProviderTile'
+import { FirstRunStep, type FirstRunStepNumber } from './FirstRunStep'
 
 interface QuickSetupProps {
   /** Called once everything is saved and the embedding jobs are under way. */
   onComplete: () => void
+  /** First run's step line ("Step 3 of 3"); the `/setup/quick` page passes it. */
+  firstRunStep?: FirstRunStepNumber
 }
 
 /** A key this page stored, and the text that was checked to store it. */
@@ -53,7 +57,7 @@ interface CheckedKey {
 const errorText = (err: unknown, fallback: string) =>
   err instanceof Error && err.message ? err.message : fallback
 
-export function QuickSetup({ onComplete }: QuickSetupProps) {
+export function QuickSetup({ onComplete, firstRunStep }: QuickSetupProps) {
   const id = useId()
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
@@ -400,6 +404,7 @@ export function QuickSetup({ onComplete }: QuickSetupProps) {
     <div className="qt-auth-page flex items-center justify-center min-h-screen p-4">
       <div className="qt-card max-w-2xl w-full p-6 space-y-8">
         <div>
+          {firstRunStep && <FirstRunStep step={firstRunStep} />}
           <h1 className="qt-heading-2">The Express Route</h1>
           <p className="qt-text-muted mt-1">
             For those with a train to catch: a name, a key and a model, and the house sees to the
@@ -494,12 +499,7 @@ export function QuickSetup({ onComplete }: QuickSetupProps) {
               return (
                 <div key={provider.id}>
                   <div className="flex items-center gap-3">
-                    <span
-                      className={`qt-badge-provider-${provider.id.toLowerCase()} inline-flex items-center justify-center w-8 h-8 rounded-lg text-xs font-bold flex-shrink-0`}
-                      aria-hidden="true"
-                    >
-                      {provider.abbreviation}
-                    </span>
+                    <ProviderTile provider={provider} />
                     <label htmlFor={`${id}-key-${provider.id}`} className="w-32 flex-shrink-0 font-medium">
                       {provider.displayName}
                     </label>

@@ -36,7 +36,7 @@ export interface SettingsCardAction {
   /** Click handler */
   onClick: () => void
   /** Visual variant */
-  variant?: 'primary' | 'secondary' | 'destructive'
+  variant?: 'primary' | 'secondary'
   /** Whether button is disabled */
   disabled?: boolean
   /** Loading state with custom label */
@@ -69,6 +69,8 @@ export interface SettingsCardDeleteConfig {
   onConfirm: () => void
   /** Confirmation message */
   message?: string
+  /** The red button's plain verb (+ noun): "Delete profile", "Delete key". */
+  confirmLabel: string
   /** Whether delete operation is in progress */
   isDeleting?: boolean
 }
@@ -131,8 +133,6 @@ const getActionClass = (variant: SettingsCardAction['variant']): string => {
   switch (variant) {
     case 'primary':
       return 'qt-button-primary qt-button-sm'
-    case 'destructive':
-      return 'qt-button-destructive qt-button-sm'
     case 'secondary':
     default:
       return 'qt-button-secondary qt-button-sm'
@@ -202,7 +202,8 @@ function ActionButtons({
         <div className="relative">
           <button
             onClick={() => deleteConfig.onConfirmChange(!deleteConfig.isConfirming)}
-            className="qt-button-destructive qt-button-sm"
+            // Quiet: only the popover's own button deletes, so only it is red.
+            className="qt-button-secondary qt-button-sm hover:qt-text-destructive"
             aria-expanded={deleteConfig.isConfirming}
             aria-controls={deleteConfirmId}
           >
@@ -215,6 +216,7 @@ function ActionButtons({
             onCancel={() => deleteConfig.onConfirmChange(false)}
             onConfirm={deleteConfig.onConfirm}
             message={deleteConfig.message || 'Delete this item?'}
+            confirmLabel={deleteConfig.confirmLabel}
             isDeleting={deleteConfig.isDeleting}
           />
         </div>

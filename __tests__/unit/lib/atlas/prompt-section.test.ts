@@ -39,7 +39,7 @@ import {
 
 const repos = () => getFakeRepos() as never
 const at = async (scope: 'character' | 'project' | 'general', id: string | null) =>
-  (await resolveAtlasLocation(scope, id, repos(), 'user-1')) as AtlasLocation
+  (await resolveAtlasLocation(scope, id, repos())) as AtlasLocation
 
 const chat = { id: 'chat-1', projectId: 'project-1', scenarioText: 'They arrive in the convertible.' }
 const scenarioRow: AtlasHistoryEvent = { id: 'h1', type: 'message', role: 'ASSISTANT', systemSender: 'host', systemKind: 'scenario', content: chat.scenarioText }

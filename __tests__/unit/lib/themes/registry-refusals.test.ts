@@ -1,10 +1,8 @@
 /**
  * @jest-environment node
  *
- * The theme registry turns away what it cannot wear: a theme a plugin
- * declares and a version 1 bundle are recorded as refused, never registered,
- * so neither reaches the injector. A plugin's refusal survives a bundle of
- * the same id loading.
+ * The theme registry turns away what it cannot wear: a version 1 bundle is
+ * recorded as refused, never registered, so it never reaches the injector.
  */
 
 import fs from 'node:fs/promises';
@@ -21,15 +19,7 @@ jest.mock('@/lib/paths', () => ({
   getBundledThemesDir: () => mockBundledDir,
 }));
 
-jest.mock('@/lib/plugins', () => ({
-  getEnabledPluginsByCapability: (capability: string) =>
-    capability === 'THEME'
-      ? [{ manifest: { name: 'qtap-plugin-theme-v2-sample', title: 'Sample (plugin)', version: '3.0.0' } }]
-      : [],
-}));
-
 import { themeRegistry } from '@/lib/themes/theme-registry';
-import { earlierThemeMessage } from '@/lib/themes/refused';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const FIXTURES = path.join(REPO_ROOT, '__tests__/fixtures/themes');
@@ -48,22 +38,6 @@ afterAll(async () => {
 });
 
 describe('theme refusals', () => {
-  it("records a plugin's theme as refused, even when a bundle of that id loads", () => {
-    expect(themeRegistry.getRefused()).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          id: 'v2-sample',
-          reason: 'plugin-theme',
-          source: 'plugin',
-          pluginName: 'qtap-plugin-theme-v2-sample',
-          message: earlierThemeMessage('Sample (plugin)'),
-        }),
-      ])
-    );
-    // The bundle itself is worn.
-    expect(themeRegistry.get('v2-sample')?.source).toBe('bundle');
-  });
-
   it('records an installed version 1 bundle as refused and never registers it', () => {
     expect(themeRegistry.getRefusedTheme('v1-sample')).toMatchObject({ reason: 'earlier-format', source: 'bundle' });
     expect(themeRegistry.get('v1-sample')).toBeNull();
@@ -76,9 +50,9 @@ describe('theme refusals', () => {
     expect(themeRegistry.getCSS('v2-sample')).not.toBe('');
   });
 
-  it('forgets an uninstalled refused bundle without touching a plugin refusal', () => {
+  it('forgets an uninstalled refused bundle', () => {
     themeRegistry.recordRefused({ ...themeRegistry.getRefusedTheme('v1-sample')!, id: 'v2-sample' });
     expect(themeRegistry.forgetRefused('v2-sample')).toBe(true);
-    expect(themeRegistry.getRefusedTheme('v2-sample')?.source).toBe('plugin');
+    expect(themeRegistry.getRefusedTheme('v2-sample')).toBeNull();
   });
 });

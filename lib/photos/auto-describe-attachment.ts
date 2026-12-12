@@ -33,6 +33,7 @@ import { sha256OfString } from './keep-image-markdown';
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
 import type { getRepositories } from '@/lib/database/repositories';
 import type { FileAttachment } from '@/lib/llm/base';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('Photos:AutoDescribe');
 
@@ -94,7 +95,7 @@ export async function autoDescribeChatImageAttachment(
   } catch (error) {
     logger.warn('auto-describe: failed to read bytes for FileEntry', {
       fileEntryId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return { ...EMPTY_RESULT, skipReason: 'no-bytes' };
   }
@@ -157,7 +158,7 @@ export async function autoDescribeChatImageAttachment(
         logger.warn('auto-describe: failed to update link', {
           fileEntryId,
           linkId: link.id,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
       }
     }
@@ -171,7 +172,7 @@ export async function autoDescribeChatImageAttachment(
     } catch (error) {
       logger.warn('auto-describe: failed to enqueue embedding for mount', {
         mountPointId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }

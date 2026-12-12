@@ -4,8 +4,9 @@
  * The instance's ledger: free-text lines written by `log_create_entry` and by
  * a custom tool's `log` effect, read back by `log_grep` and `log_read`.
  * Lives in the dedicated LLM logs database (quilltap-llm-logs.db) via
- * `AbstractDedicatedDbRepository`, and is pruned with the LLM logs
- * (`LLM_LOG_CLEANUP`, the same retention days).
+ * `AbstractDedicatedDbRepository`, and is pruned by the same job as the LLM
+ * logs (`LLM_LOG_CLEANUP`) but on its own retention (`characterLog`, default
+ * 0 = keep every line), whether or not LLM logging is on.
  *
  * Entries are written once and never edited. Every read answers newest first.
  *

@@ -7,26 +7,11 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
-import { z } from 'zod';
 import { handleBrahmaConsoleMessage } from '@/lib/services/brahma-console/orchestrator.service';
 import { badRequest, successResponse } from '@/lib/api/responses';
 import { describeConsoleAttachments, findConsoleAttachmentLink, collectAttachmentIds } from '@/lib/brahma-console/attachments';
 import { verifyBrahmaChat } from '../../_shared';
-
-// ============================================================================
-// Schemas
-// ============================================================================
-
-const sendMessageSchema = z
-  .object({
-    content: z.string(),
-    /** Attachment ids (mount-file link ids under Brahma/ in Quilltap General). */
-    fileIds: z.array(z.string().uuid()).max(50).optional(),
-  })
-  .refine(
-    (body) => body.content.trim().length > 0 || (body.fileIds?.length ?? 0) > 0,
-    { message: 'Message content is required', path: ['content'] }
-  );
+import { sendMessageSchema } from '@/lib/api/contract/schemas/brahma-console';
 
 // ============================================================================
 // Handler Functions

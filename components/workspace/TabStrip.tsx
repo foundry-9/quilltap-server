@@ -11,6 +11,7 @@
 import { useEffect, useRef, type KeyboardEvent } from 'react'
 import { Icon, type IconName } from '@/components/ui/icon'
 import type { PaneId, PaneState, WorkspaceTab } from '@/lib/workspace/types'
+import { matchShortcut } from '@/lib/keyboard/shortcuts'
 
 export interface TabStripProps {
   pane: PaneId
@@ -54,7 +55,8 @@ export function TabStrip({
     else if (e.key === 'ArrowLeft') next = (index - 1 + order.length) % order.length
     else if (e.key === 'Home') next = 0
     else if (e.key === 'End') next = order.length - 1
-    else if (e.key === 'Delete') {
+    // `tab-strip.close`: Delete or Backspace (a Mac's delete key reports Backspace, #519).
+    else if (matchShortcut(e.nativeEvent, 'tab-strip.close')) {
       e.preventDefault()
       onClose(order[index])
       return
@@ -132,13 +134,16 @@ export function TabStrip({
                 it (an interactive control may not nest another). A tablist may
                 own only tabs, so the close cross is a pointer convenience:
                 hidden from assistive tech and out of the Tab order, with Delete
-                on the focused tab as its keyboard equivalent. */}
+                (or Backspace, a Mac's delete key) on the focused tab as its
+                keyboard equivalent. The full title rides along as a tooltip,
+                since a long one is cut off. */}
             <button
               type="button"
               role="tab"
               aria-selected={isActive}
               tabIndex={isActive ? 0 : -1}
-              aria-keyshortcuts="Delete"
+              aria-keyshortcuts="Delete Backspace"
+              title={tab.title}
               className="qt-tab-select"
               onKeyDown={(e) => handleTabKeyDown(e, id)}
             >

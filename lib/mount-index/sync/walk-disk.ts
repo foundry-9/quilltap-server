@@ -29,6 +29,7 @@ import { walkTree } from '@/lib/files/walk';
 import { detectNativeText, isValidUtf8 } from '@/lib/mount-index/path-utils';
 import { isSidecarPath, parseSidecar, partnerPathFor } from './sidecar';
 import { DISK_TEMP_SUFFIX, type SyncEntry, type SyncEntryMap } from './types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export interface DiskWalkResult {
   entries: SyncEntryMap;
@@ -102,7 +103,7 @@ export async function walkDisk(
       } catch (err) {
         unreadable.push(relativePath);
         warnings.push(
-          `Could not read ${relativePath}: ${err instanceof Error ? err.message : String(err)}`
+          `Could not read ${relativePath}: ${getErrorMessage(err)}`
         );
         return false;
       }
@@ -152,7 +153,7 @@ export async function walkDisk(
         if (relativeDir === '' && err.code === 'ENOENT') return;
         unreadable.push(relativeDir || '.');
         warnings.push(
-          `Could not read ${relativeDir || 'the target directory'}: ${err instanceof Error ? err.message : String(err)}`
+          `Could not read ${relativeDir || 'the target directory'}: ${getErrorMessage(err)}`
         );
       },
     },

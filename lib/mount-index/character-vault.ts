@@ -15,7 +15,7 @@
  */
 
 import { createServiceLogger } from '@/lib/logging/create-logger';
-import { getRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/locator';
 import { scaffoldCharacterMount } from '@/lib/characters/vault/scaffold';
 import { CHARACTER_VAULT_KEYSTONES } from '@/lib/characters/vault/layout';
 import {
@@ -27,6 +27,7 @@ import { serializeFrontmatter } from '@/lib/doc-edit/markdown-parser';
 import type { Character } from '@/lib/schemas/character.types';
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
 import { normalizePronounGuidance } from '@/lib/wardrobe/pronoun-guidance';
+import { slugify } from '@/lib/utils/slug';
 
 export const CHARACTER_WARDROBE_FOLDER = 'Wardrobe';
 
@@ -238,13 +239,13 @@ export { sanitizeFileName } from '@/lib/mount-index/sanitize-file-name';
  * to the same string will collide; the read overlay handles that by warning
  * and only registering the first, and the writer falls back to UUID for the
  * losers.
+ *
+ * Never folds accents (settled item 13 of the 4.17 shared-utilities spec): the
+ * slug is re-derived from the title on every read, so a change to its output
+ * would orphan every stored reference to an accented title.
  */
 export function slugifyWardrobeTitle(title: string): string {
-  return title
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/(^-|-$)/g, '');
+  return slugify(title, { foldAccents: false });
 }
 
 /**

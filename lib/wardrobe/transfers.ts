@@ -158,13 +158,12 @@ async function findInLocation(
  * provisioned (bug 192).
  */
 async function resolveSourceItem(
-  userId: string,
   sourceCharacterId: string,
   sourceProjectId: string | null,
   itemId: string,
   repos: RepositoryContainer,
 ): Promise<ResolvedSource | null> {
-  const personal = await resolveWardrobeLocation('character', sourceCharacterId, repos, userId)
+  const personal = await resolveWardrobeLocation('character', sourceCharacterId, repos)
   if (!personal) return null
   const own = await findInLocation(personal, itemId)
   if (own) return own
@@ -177,13 +176,13 @@ async function resolveSourceItem(
   }
 
   if (sourceProjectId) {
-    for (const project of await projectLocations(sourceProjectId, repos, userId)) {
+    for (const project of await projectLocations(sourceProjectId, repos)) {
       const hit = await findInLocation(project, itemId)
       if (hit) return hit
     }
   }
 
-  const general = await resolveWardrobeLocation('general', null, repos, userId)
+  const general = await resolveWardrobeLocation('general', null, repos)
   return general ? findInLocation(general, itemId) : null
 }
 
@@ -195,9 +194,8 @@ async function resolveSourceItem(
 async function projectLocations(
   projectId: string,
   repos: RepositoryContainer,
-  userId: string,
 ): Promise<WardrobeLocation[]> {
-  const official = await resolveWardrobeLocation('project', projectId, repos, userId)
+  const official = await resolveWardrobeLocation('project', projectId, repos)
   const mountPointIds = await resolveProjectMountPointIds(projectId)
   if (!official && mountPointIds.length === 0) return []
   const origin = official?.origin ?? {
@@ -250,12 +248,11 @@ export async function transferWardrobeItem(
   body: WardrobeTransferRequest,
 ): Promise<WardrobeTransferResult> {
   const explicit = body.source
-    ? await resolveWardrobeLocation(body.source.scope, body.source.id, repos, userId)
+    ? await resolveWardrobeLocation(body.source.scope, body.source.id, repos)
     : null
   const source = body.source
     ? explicit && (await findInLocation(explicit, body.itemId))
     : await resolveSourceItem(
-        userId,
         body.sourceCharacterId as string,
         body.sourceProjectId ?? null,
         body.itemId,
@@ -267,7 +264,6 @@ export async function transferWardrobeItem(
     body.destination.scope,
     body.destination.id,
     repos,
-    userId,
     { ensure: true },
   )
   if (!destination) throw new WardrobeTransferRefusedError('Invalid destination')

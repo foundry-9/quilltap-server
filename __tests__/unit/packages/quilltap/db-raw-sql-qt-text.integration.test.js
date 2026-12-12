@@ -107,14 +107,14 @@ describe('quilltap db — low-level path registers qt_text() (bug 162)', () => {
       '--json',
       "SELECT substr(qt_text(content), 1, 40) AS s FROM chat_messages LIMIT 1",
     ]);
-    const rows = JSON.parse(out);
+    const rows = JSON.parse(out).data;
     expect(rows).toHaveLength(1);
     expect(rows[0].s).toBe(LONG_TEXT.slice(0, 40));
   });
 
   it('prints a compressed column as text without qt_text() (bug 173)', () => {
     const out = runDb(tempDir, ['--json', 'SELECT id, content FROM chat_messages ORDER BY id']);
-    const rows = JSON.parse(out);
+    const rows = JSON.parse(out).data;
     expect(rows).toHaveLength(2);
     expect(rows[0].content).toBe(LONG_TEXT);
     expect(rows[1].content).toBe(SHORT_TEXT);
@@ -126,20 +126,44 @@ describe('quilltap db — low-level path registers qt_text() (bug 162)', () => {
     expect(full).not.toContain('Buffer');
   });
 
-  it('prints a compressed column as text from --repl (bug 173)', () => {
-    const out = execFileSync(process.execPath, [BIN, 'db', '--data-dir', tempDir, '--repl'], {
-      encoding: 'utf-8',
-      input: "SELECT content FROM chat_messages WHERE id = 'm-1'\n",
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
+  // `db repl` needs a person at the keyboard: since Phase 4 a piped stdin
+  // (--no-input by itself) refuses it, so its line loop is driven here
+  // in-process, through a stream, on the same connection the command opens.
+  it('prints a compressed column as text from the REPL (bug 173)', async () => {
+    const { PassThrough } = require('stream');
+    const { runRepl } = require(path.join(QUILLTAP_PKG, 'lib', 'db-raw'));
+    const { openEncryptedDb } = require(path.join(QUILLTAP_PKG, 'lib', 'db-helpers'));
+    const printed = [];
+    const log = jest.spyOn(console, 'log').mockImplementation((...a) => { printed.push(a.join(' ')); });
+    const db = openEncryptedDb(path.join(tempDir, 'data', 'quilltap.db'), null, { readonly: true, connection: 'main' });
+    try {
+      const input = new PassThrough();
+      const done = runRepl(db, { dbPath: 'quilltap.db', writable: false, input, output: new PassThrough() });
+      input.end("SELECT content FROM chat_messages WHERE id = 'm-1'\n");
+      await done;
+    } finally {
+      db.close();
+      log.mockRestore();
+    }
+    const out = printed.join('\n');
     expect(out).toContain(LONG_TEXT.slice(0, 40));
     expect(out).not.toContain('Buffer');
   });
 
-  it('leaves non-text BLOBs (embeddings) untouched', () => {
+  it('refuses db repl when stdin is not a terminal (--no-input by itself)', () => {
+    const r = require('child_process').spawnSync(process.execPath, [BIN, 'db', 'repl', '--data-dir', tempDir], {
+      encoding: 'utf-8',
+      input: 'SELECT 1\n',
+    });
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain('is interactive and this run asks no questions');
+  });
+
+  it('leaves non-text BLOBs (embeddings) as BLOBs: their size, or their bytes with --blobs', () => {
     const out = runDb(tempDir, ['--json', 'SELECT embedding FROM chat_messages WHERE id = \'m-1\'']);
-    const rows = JSON.parse(out);
-    expect(rows[0].embedding).toEqual({ type: 'Buffer', data: [0xeb, 1, 2, 3] });
+    expect(JSON.parse(out).data[0].embedding).toEqual({ blob: { bytes: 4 } });
+    const hex = runDb(tempDir, ['--json', '--blobs', 'hex', 'SELECT embedding FROM chat_messages WHERE id = \'m-1\'']);
+    expect(JSON.parse(hex).data[0].embedding).toEqual({ blob: { bytes: 4, hex: 'eb010203' } });
   });
 
   it('completes a --write UPDATE whose index trigger calls qt_text()', () => {
@@ -148,7 +172,7 @@ describe('quilltap db — low-level path registers qt_text() (bug 162)', () => {
       '--json',
       "UPDATE chat_messages SET updatedAt = '2026-09-22T00:00:00.000Z' WHERE id = 'm-1'",
     ]);
-    expect(JSON.parse(out).changes).toBe(1);
+    expect(JSON.parse(out).data.changes).toBe(1);
   });
 
   it('still serves --tables and --count from the same opener', () => {

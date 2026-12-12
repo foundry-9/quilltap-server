@@ -65,7 +65,7 @@ export async function resolveUserIdentity(
   }
 
   // Step 2: Check if exactly one user-controlled character exists system-wide
-  const userControlledCharacters = await repos.characters.findUserControlled(userId)
+  const userControlledCharacters = await repos.characters.findUserControlled()
 
   if (userControlledCharacters.length === 1) {
     const character = userControlledCharacters[0]

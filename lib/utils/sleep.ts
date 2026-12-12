@@ -7,15 +7,15 @@ export function sleep(ms: number): Promise<void> {
 }
 
 /**
- * Synchronous busy-wait sleep. Blocks the event loop, so reserve for
- * startup or off-request-path code where converting the caller to async
- * isn't worth the ripple.
+ * Synchronous sleep. Blocks the thread for at least `ms` milliseconds without
+ * spinning a core (`Atomics.wait` on a private buffer nobody notifies). It
+ * still blocks the event loop, so reserve it for startup or off-request-path
+ * code where converting the caller to async isn't worth the ripple. Zero,
+ * a negative `ms` or `NaN` returns at once.
  */
 export function sleepSync(ms: number): void {
-  const end = Date.now() + ms
-  while (Date.now() < end) {
-    // busy-wait
-  }
+  if (!(ms > 0)) return
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 }
 
 /**

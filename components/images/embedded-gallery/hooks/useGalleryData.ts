@@ -11,6 +11,8 @@ import {
   useCharacterPhotosQuery,
   type CharacterGalleryListResponse,
 } from './useCharacterPhotosQuery'
+import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export function useGalleryData(entityId: string, _entityType: EntityType) {
   const [missingImages, setMissingImages] = useState<Set<string>>(new Set())
@@ -55,7 +57,7 @@ export function useGalleryData(entityId: string, _entityType: EntityType) {
 
   const handleSetAvatar = async (
     image: GalleryImage,
-    _currentAvatarId: string | undefined,
+    _currentAvatarId: string | null | undefined,
     onAvatarChange?: (imageId: string | null) => void
   ) => {
     if (!onAvatarChange) return
@@ -68,20 +70,20 @@ export function useGalleryData(entityId: string, _entityType: EntityType) {
 
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
-        throw new Error(data.error || `Failed to set avatar (${res.status})`)
+        throw new Error(errorSentence(data) ?? `Failed to set avatar (${res.status})`)
       }
 
       onAvatarChange(image.id)
       showSuccessToast('Avatar updated!')
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
+      const message = getErrorMessage(error)
       showErrorToast(message || 'Failed to set avatar')
       console.error('Error setting avatar:', { error: message, entityId, imageId: image.id })
     }
   }
 
   const handleClearAvatar = async (
-    currentAvatarId: string | undefined,
+    currentAvatarId: string | null | undefined,
     onAvatarChange?: (imageId: string | null) => void
   ) => {
     if (!currentAvatarId || !onAvatarChange) return
@@ -95,13 +97,13 @@ export function useGalleryData(entityId: string, _entityType: EntityType) {
 
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
-        throw new Error(data.error || `Failed to clear avatar (${res.status})`)
+        throw new Error(errorSentence(data) ?? `Failed to clear avatar (${res.status})`)
       }
 
       onAvatarChange(null)
       showSuccessToast('Avatar cleared!')
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
+      const message = getErrorMessage(error)
       showErrorToast(message || 'Failed to clear avatar')
       console.error('Error clearing avatar:', { error: message, entityId })
     }
@@ -120,7 +122,7 @@ export function useGalleryData(entityId: string, _entityType: EntityType) {
       const blob = await res.blob()
       await triggerDownload(blob, image.filename)
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
+      const message = getErrorMessage(error)
       showErrorToast('Failed to download image')
       console.error('Error downloading image:', { error: message, entityId, imageId: image.id })
     }
@@ -128,7 +130,7 @@ export function useGalleryData(entityId: string, _entityType: EntityType) {
 
   const handleDeleteImage = async (
     image: GalleryImage,
-    currentAvatarId: string | undefined,
+    currentAvatarId: string | null | undefined,
     onAvatarChange?: (imageId: string | null) => void
   ): Promise<boolean> => {
     try {
@@ -139,7 +141,7 @@ export function useGalleryData(entityId: string, _entityType: EntityType) {
 
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
-        throw new Error(data.error || 'Failed to delete image')
+        throw new Error(errorSentence(data) ?? 'Failed to delete image')
       }
 
       // Server has already nulled defaultImageId / avatarOverrides when the
@@ -152,9 +154,9 @@ export function useGalleryData(entityId: string, _entityType: EntityType) {
       showSuccessToast('Image deleted')
       return true
     } catch (error) {
-      showErrorToast(error instanceof Error ? error.message : 'Failed to delete image')
+      showErrorToast(getErrorMessage(error, 'Failed to delete image'))
       console.error('Error deleting image:', {
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
       return false
     }
@@ -177,16 +179,16 @@ export function useGalleryData(entityId: string, _entityType: EntityType) {
 
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
-        throw new Error(data.error || `Upload failed (${res.status})`)
+        throw new Error(errorSentence(data) ?? `Upload failed (${res.status})`)
       }
 
       await refetch()
       showSuccessToast('Image uploaded')
       return true
     } catch (error) {
-      showErrorToast(error instanceof Error ? error.message : 'Failed to upload image')
+      showErrorToast(getErrorMessage(error, 'Failed to upload image'))
       console.error('Error uploading image:', {
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
       return false
     }

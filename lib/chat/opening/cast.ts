@@ -21,7 +21,7 @@ import { loadDisguiseLedger } from '@/lib/disguises/ledger-loader'
 import type { DisguiseLedger } from '@/lib/disguises/ledger'
 import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward'
 import { logger } from '@/lib/logger'
-import { getErrorMessage } from '@/lib/error-utils'
+import { getErrorMessage, toError } from '@/lib/error-utils'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
 import type { Character, ChatMetadata, ChatParticipantBaseInput } from '@/lib/schemas/types'
 import {
@@ -47,6 +47,7 @@ import {
 } from './concierge'
 import type { CreateChatInput, CreateParticipantInput } from './schema'
 import type { OpeningPlan } from './run'
+import { getInstanceSettings } from '@/lib/instance-settings'
 
 /** Why casting refused, as the route maps it. */
 export type CastingRefusal = { status: 400 | 404; message: string }
@@ -101,10 +102,9 @@ async function buildSeat(
  */
 function validateAutonomousRoomRequest(
   input: CreateChatInput,
-  userId: string,
 ): { ok: true; nextRunAt: string | null } | { ok: false; message: string } {
   if (input.participants.some((p) => p.controlledBy === 'user')) {
-    return { ok: false, message: 'Autonomous rooms cannot include user-controlled participants' }
+    return { ok: false, message: 'Autonomous rooms cannot include a character you play' }
   }
   const llm = input.participants.filter((p) => !p.controlledBy || p.controlledBy === 'llm')
   if (llm.length < 2) {
@@ -114,7 +114,7 @@ function validateAutonomousRoomRequest(
   if (expr.length === 0) return { ok: true, nextRunAt: null }
   const nextRun = computeNextRunFromCron(expr)
   if (!nextRun.ok) {
-    logger.warn('[Casting] Invalid cron expression on autonomous-room create', { userId, scheduleCron: expr, error: nextRun.error })
+    logger.warn('[Casting] Invalid cron expression on autonomous-room create', { scheduleCron: expr, error: nextRun.error })
     return { ok: false, message: nextRun.message }
   }
   return { ok: true, nextRunAt: nextRun.nextRunAt }
@@ -127,7 +127,7 @@ export async function castChat(
 ): Promise<CastChatResult> {
   const isAutonomous = input.chatType === 'autonomous'
 
-  // The continuation source must be the operator's own (a user-scoped read).
+  // The continuation source must be an existing chat.
   if (input.continuationFromChatId && !(await repos.chats.findById(input.continuationFromChatId))) {
     logger.warn('[Casting] continuationFromChatId names a chat not owned by the current user', {
       userId,
@@ -138,7 +138,7 @@ export async function castChat(
 
   let autonomousNextRunAt: string | null = null
   if (isAutonomous) {
-    const autonomous = validateAutonomousRoomRequest(input, userId)
+    const autonomous = validateAutonomousRoomRequest(input)
     if (!autonomous.ok) return refuse(400, autonomous.message)
     autonomousNextRunAt = autonomous.nextRunAt
   }
@@ -210,7 +210,6 @@ export async function castChat(
   for (const s of built) for (const tag of s.character.tags ?? []) tags.add(tag)
 
   const chat = await repos.chats.create({
-    userId,
     participants,
     title: defaults.title,
     // A scenario is a stage direction; `contextSummary` is the record of a
@@ -259,7 +258,7 @@ export async function castChat(
 
   // The Concierge's state lands before anything is said in the chat, so the
   // greeting is composed under it.
-  const chatSettings = await repos.chatSettings.findByUserId(userId)
+  const chatSettings = await getInstanceSettings()
   const conciergeColumns = await applyRequestedConciergeState(
     chat,
     requestedConciergeStateAtCreation(input.conciergeState, chatSettings, chat),
@@ -279,7 +278,7 @@ export async function castChat(
         chatId: chat.id,
         sourceChatId: input.continuationFromChatId,
         error: getErrorMessage(error),
-      }, error instanceof Error ? error : undefined)
+      }, toError(error))
     }
   }
 

@@ -53,6 +53,7 @@ import { tableExists } from '@/lib/database/backends/sqlite/introspection';
 import { nextUniqueMountPointName } from '@/lib/mount-index/unique-mount-point-name';
 import { foldStorePath } from '@/lib/mount-index/store-path-fold';
 import { foldStoreName } from '@/lib/mount-index/store-names';
+import { isJobChild } from '@/lib/process/runtime';
 
 /** Minimal structural view of the raw better-sqlite3 handle the repos hold. */
 interface RawDb {
@@ -76,7 +77,7 @@ interface RawDb {
  * only writer, and it runs the same first-access work on its own connection.
  */
 export function isReadOnlyHandle(db: { readonly?: boolean }): boolean {
-  return db.readonly === true || process.env.QUILLTAP_JOB_CHILD === '1';
+  return db.readonly === true || isJobChild();
 }
 
 /** Say (at debug) that first-access work was left to the parent. */
@@ -85,7 +86,7 @@ function skippedOnReadOnlyHandle(db: RawDb, work: string): boolean {
   logger.debug('Mount-index: skipping first-access writes on a handle that must not be written', {
     work,
     readonlyConnection: db.readonly === true,
-    jobChild: process.env.QUILLTAP_JOB_CHILD === '1',
+    jobChild: isJobChild(),
   });
   return true;
 }

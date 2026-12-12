@@ -46,29 +46,11 @@ import {
   stopAutonomousRoom,
   updateAutonomousRoomSettings,
 } from '@/lib/services/chat-message/autonomous-room.service';
+import { API } from '@/lib/api/contract';
+import { autonomousRoomSettingsSchema } from '@/lib/api/contract/schemas/chats';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 const HANDLER = 'api.v1.chats.autonomous-room';
-
-/**
- * Editable room settings. Mirrors the autonomous block of `createChatSchema`
- * (app/api/v1/chats/route.ts) for field names/types/ranges, but every cap and
- * the cron/visibility are `.nullish()` so the Edit Enclave modal can *clear* a
- * previously-set value (null), not just set or omit it. Values are in the same
- * units as the DB (milliseconds for the windows/caps); the modal converts
- * hours/minutes → ms before posting.
- */
-const updateSettingsSchema = z.object({
-  title: z.string().max(300).optional(),
-  scheduleCron: z.string().max(120).nullish(),
-  scheduleFreshnessWindowMs: z.number().int().positive().nullish(),
-  budgetMaxTurns: z.number().int().positive().nullish(),
-  budgetMaxTokens: z.number().int().positive().nullish(),
-  budgetMaxWallClockMs: z.number().int().positive().nullish(),
-  budgetEstimatedSpendCapUSD: z.number().positive().nullish(),
-  runVisibility: z.enum(['owner_only', 'household', 'open']).nullish(),
-  runDestructiveToolsAllowed: z.boolean().optional(),
-  budgetExcludeCacheHits: z.boolean().optional(),
-});
 
 async function ensureAutonomousChat(
   ctx: RequestContext,
@@ -101,8 +83,8 @@ async function handleStart(
     logger.error('Manual autonomous-room start failed', {
       context: HANDLER,
       chatId: id,
-      error: error instanceof Error ? error.message : String(error),
-    }, error instanceof Error ? error : undefined);
+      error: getErrorMessage(error),
+    }, toError(error));
     return serverError('Failed to start autonomous run');
   }
 }
@@ -120,8 +102,8 @@ async function handlePause(
     logger.error('Autonomous-room pause failed', {
       context: HANDLER,
       chatId: id,
-      error: error instanceof Error ? error.message : String(error),
-    }, error instanceof Error ? error : undefined);
+      error: getErrorMessage(error),
+    }, toError(error));
     return serverError('Failed to pause autonomous run');
   }
 }
@@ -139,8 +121,8 @@ async function handleStop(
     logger.error('Autonomous-room stop failed', {
       context: HANDLER,
       chatId: id,
-      error: error instanceof Error ? error.message : String(error),
-    }, error instanceof Error ? error : undefined);
+      error: getErrorMessage(error),
+    }, toError(error));
     return serverError('Failed to stop autonomous run');
   }
 }
@@ -161,8 +143,8 @@ async function handleResume(
     logger.error('Autonomous-room resume failed', {
       context: HANDLER,
       chatId: id,
-      error: error instanceof Error ? error.message : String(error),
-    }, error instanceof Error ? error : undefined);
+      error: getErrorMessage(error),
+    }, toError(error));
     return serverError('Failed to resume autonomous run');
   }
 }
@@ -175,16 +157,16 @@ async function handleUpdateSettings(
   const guard = await ensureAutonomousChat(ctx, id);
   if (!guard.ok) return guard.response;
 
-  let parsed: z.infer<typeof updateSettingsSchema>;
+  let parsed: z.infer<typeof autonomousRoomSettingsSchema>;
   try {
-    parsed = updateSettingsSchema.parse(await req.json());
+    parsed = autonomousRoomSettingsSchema.parse(await req.json());
   } catch (error) {
     if (error instanceof z.ZodError) return validationError(error);
     return badRequest('Invalid request body');
   }
 
   try {
-    const result = await updateAutonomousRoomSettings(id, ctx.user.id, parsed);
+    const result = await updateAutonomousRoomSettings(id, parsed);
     if (!result.ok) {
       if (result.reason === 'chat_not_found') return notFound('Chat');
       return badRequest(result.message);
@@ -194,8 +176,8 @@ async function handleUpdateSettings(
     logger.error('Autonomous-room settings update failed', {
       context: HANDLER,
       chatId: id,
-      error: error instanceof Error ? error.message : String(error),
-    }, error instanceof Error ? error : undefined);
+      error: getErrorMessage(error),
+    }, toError(error));
     return serverError('Failed to update autonomous-room settings');
   }
 }
@@ -235,7 +217,7 @@ async function handleStatus(
 }
 
 export const POST = createContextParamsHandler<{ id: string }>(
-  withActionDispatch({
+  withActionDispatch(API['/api/v1/chats/[id]/autonomous-room'].POST, {
     start: handleStart,
     pause: handlePause,
     stop: handleStop,
@@ -245,8 +227,5 @@ export const POST = createContextParamsHandler<{ id: string }>(
 );
 
 export const GET = createContextParamsHandler<{ id: string }>(
-  withActionDispatch(
-    {},
-    handleStatus,
-  ),
+  handleStatus,
 );

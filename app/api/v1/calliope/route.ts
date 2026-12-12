@@ -15,7 +15,6 @@
 import { NextRequest } from 'next/server';
 import { createContextHandler, withCollectionActionDispatch, type RequestContext } from '@/lib/api/middleware';
 import { createServiceLogger } from '@/lib/logging/create-logger';
-import { z } from 'zod';
 import { badRequest, created, notFound, serverError, successResponse } from '@/lib/api/responses';
 import { byChatActivityDesc } from '@/lib/chat/chat-activity';
 import {
@@ -27,29 +26,12 @@ import {
 import { CALLIOPE_ATTACHMENT_FOLDER, CALLIOPE_PERSONA } from '@/lib/services/calliope/persona';
 import { resolveConsolePinnedProfile } from '@/lib/services/console-engine/engine';
 import { readDraft, ThemeDraftNotFoundError } from '@/lib/themes/drafts';
-import { validateChatFile } from '@/lib/chat-files-v2';
+import { validateChatFile } from '@/lib/chat-files';
 import { getErrorMessage } from '@/lib/error-utils';
+import { API } from '@/lib/api/contract';
+import { createCalliopeChatSchema, discardUploadSchema, listSchema } from '@/lib/api/contract/schemas/calliope';
 
 const logger = createServiceLogger('CalliopeRoute');
-
-// ============================================================================
-// Schemas
-// ============================================================================
-
-const DraftIdSchema = z.string().regex(/^[a-z][a-z0-9-]*$/).max(64);
-
-const createCalliopeChatSchema = z
-  .object({
-    /** The theme draft the conversation is about. */
-    draftId: DraftIdSchema,
-    /** Connection profile (model) to start on. Defaults to Calliope's setting, then the default profile. */
-    connectionProfileId: z.string().uuid().optional(),
-  })
-  .strict();
-
-const listSchema = z.object({ draftId: DraftIdSchema });
-
-const discardUploadSchema = z.object({ fileId: z.string().uuid() }).strict();
 
 // ============================================================================
 // Handler Functions
@@ -57,11 +39,10 @@ const discardUploadSchema = z.object({ fileId: z.string().uuid() }).strict();
 
 /** The conversations about one draft, most recent first. */
 async function handleList(req: NextRequest, context: RequestContext) {
-  const { user, repos } = context;
+  const { repos } = context;
   const { draftId } = listSchema.parse({ draftId: req.nextUrl.searchParams.get('draftId') ?? '' });
 
   const chats = (await repos.chats.findCalliopeByThemeDraft(draftId))
-    .filter((c) => c.userId === user.id)
     .sort(byChatActivityDesc);
 
   const enriched = await Promise.all(
@@ -87,7 +68,7 @@ async function handleList(req: NextRequest, context: RequestContext) {
 
 /** Open a conversation about a draft that exists. */
 async function handleCreate(req: NextRequest, context: RequestContext) {
-  const { user, repos } = context;
+  const { repos } = context;
 
   const body = await req.json().catch(() => ({}));
   const validated = createCalliopeChatSchema.parse(body ?? {});
@@ -104,7 +85,6 @@ async function handleCreate(req: NextRequest, context: RequestContext) {
   const pinned = await resolveConsolePinnedProfile(
     CALLIOPE_PERSONA,
     repos,
-    user.id,
     validated.connectionProfileId,
     { noProfileMessage: 'No connection profile available — establish one before summoning Calliope.' },
   );
@@ -115,7 +95,6 @@ async function handleCreate(req: NextRequest, context: RequestContext) {
   const profileId = pinned.profile.id;
 
   const chat = await repos.chats.create({
-    userId: user.id,
     participants: [],
     title: 'A Word with the Muse',
     chatType: 'calliope',
@@ -174,10 +153,11 @@ async function handleDiscardUpload(req: NextRequest, context: RequestContext) {
 // Route Handlers
 // ============================================================================
 
-export const GET = createContextHandler(withCollectionActionDispatch({}, handleList));
+export const GET = createContextHandler(handleList);
 
 export const POST = createContextHandler(
   withCollectionActionDispatch(
+    API['/api/v1/calliope'].POST,
     {
       upload: handleUpload,
       'discard-upload': handleDiscardUpload,

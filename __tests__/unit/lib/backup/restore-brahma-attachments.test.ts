@@ -48,7 +48,7 @@ function backup(): BackupData {
 describe('restore: Brahma Console attachments', () => {
   it('remaps a link id the backup carries and keeps one it does not', () => {
     const remapper = new UuidRemapper()
-    const result = remapBackupData(backup(), 'target-user', remapper)
+    const result = remapBackupData(backup(), remapper)
     const map = remapper.getMapping()
     const message = (result.chats[0] as unknown as { messages: Array<{ attachments: string[] }> }).messages[0]
     expect(result.docMountFileLinks?.[0].id).toBe(map[LINK])

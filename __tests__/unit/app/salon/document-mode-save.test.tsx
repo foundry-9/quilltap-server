@@ -10,8 +10,8 @@ import { renderHook, act, waitFor } from '@testing-library/react'
 
 jest.mock('@/lib/toast', () => ({ showErrorToast: jest.fn() }))
 
-jest.mock('@/app/salon/[id]/hooks/documentModeApi', () => {
-  const actual = jest.requireActual('@/app/salon/[id]/hooks/documentModeApi')
+jest.mock('@/components/chat/hooks/documentModeApi', () => {
+  const actual = jest.requireActual('@/components/chat/hooks/documentModeApi')
   return {
     ...actual,
     openDocumentForChat: jest.fn(),
@@ -25,7 +25,7 @@ jest.mock('@/app/salon/[id]/hooks/documentModeApi', () => {
   }
 })
 
-import { useDocumentMode } from '@/app/salon/[id]/hooks/useDocumentMode'
+import { useDocumentMode } from '@/components/chat/hooks/useDocumentMode'
 import {
   openDocumentForChat,
   requestDocumentWrite,
@@ -34,7 +34,7 @@ import {
   renameDocumentForChat,
   fetchOpenDocumentRecords,
   fetchChatDocumentState,
-} from '@/app/salon/[id]/hooks/documentModeApi'
+} from '@/components/chat/hooks/documentModeApi'
 import { showErrorToast } from '@/lib/toast'
 
 const openMock = openDocumentForChat as jest.Mock

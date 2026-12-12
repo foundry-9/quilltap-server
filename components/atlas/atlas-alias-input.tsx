@@ -19,6 +19,7 @@
 
 import { useId, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { ATLAS_MAX_ALIASES } from '@/lib/schemas/atlas.types'
+import { foldName as fold } from '@/lib/utils/fold-name'
 
 export interface AtlasAliasInputProps {
   /** The `id` of the text field (the visible label's `htmlFor`). */
@@ -36,8 +37,6 @@ export interface AtlasAliasInputProps {
   /** The most aliases the field takes; the Atlas's limit when omitted. */
   max?: number
 }
-
-const fold = (term: string): string => term.trim().toLocaleLowerCase()
 
 /** Append the comma-separated words of `text` to `aliases`, skipping repeats and the name. */
 export function addAliasTerms(aliases: readonly string[], text: string, name = '', max = ATLAS_MAX_ALIASES): string[] {

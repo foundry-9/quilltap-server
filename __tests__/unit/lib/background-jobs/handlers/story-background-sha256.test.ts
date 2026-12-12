@@ -22,8 +22,8 @@ import { handleStoryBackgroundGeneration } from '@/lib/background-jobs/handlers/
 import { getRepositories } from '@/lib/repositories/factory'
 import { createImageProvider } from '@/lib/llm/plugin-factory'
 import { convertToWebP } from '@/lib/files/webp-conversion'
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
-import { shouldUseUncensoredRoute } from '@/lib/services/dangerous-content/chat-override'
+import { resolveConciergeSettings } from '@/lib/concierge/resolver'
+import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override'
 import { getCheapLLMProvider } from '@/lib/llm/cheap-llm'
 import {
   craftStoryBackgroundPrompt,
@@ -31,6 +31,7 @@ import {
   extractRoomConversation,
 } from '@/lib/memory/cheap-llm-tasks'
 import { writeLanternBackgroundToMountStore } from '@/lib/file-storage/lantern-store-bridge'
+import { postLanternImageNotification } from '@/lib/services/lantern-notifications/writer'
 
 jest.mock('@/lib/logger', () => {
   const makeLogger = () => ({
@@ -42,10 +43,10 @@ jest.mock('@/lib/logger', () => {
 
 jest.mock('@/lib/llm/plugin-factory', () => ({ createImageProvider: jest.fn() }))
 jest.mock('@/lib/files/webp-conversion', () => ({ convertToWebP: jest.fn() }))
-jest.mock('@/lib/services/dangerous-content/resolver.service', () => ({
+jest.mock('@/lib/concierge/resolver', () => ({
   resolveConciergeSettings: jest.fn(),
 }))
-jest.mock('@/lib/services/dangerous-content/chat-override', () => ({
+jest.mock('@/lib/concierge/chat-override', () => ({
   shouldUseUncensoredRoute: jest.fn(),
 }))
 jest.mock('@/lib/llm/cheap-llm', () => ({
@@ -129,7 +130,7 @@ beforeEach(() => {
     },
     characters: {
       findById: jest.fn().mockResolvedValue(null),
-      findByUserId: jest.fn().mockResolvedValue([]),
+      findAll: jest.fn().mockResolvedValue([]),
     },
     imageProfiles: {
       findById: jest.fn().mockResolvedValue({
@@ -142,13 +143,10 @@ beforeEach(() => {
       }),
     },
     connections: {
-      findApiKeyByIdAndUserId: jest.fn().mockResolvedValue({ key_value: 'sk-test' }),
-      findByUserId: jest.fn().mockResolvedValue([
+      findApiKeyById: jest.fn().mockResolvedValue({ key_value: 'sk-test' }),
+      findAll: jest.fn().mockResolvedValue([
         { id: 'p1', isDefault: true, provider: 'openai', modelName: 'm' },
       ]),
-    },
-    chatSettings: {
-      findByUserId: jest.fn().mockResolvedValue(null),
     },
     files: {
       create: filesCreate,
@@ -183,6 +181,7 @@ beforeEach(() => {
     storageKey: 'mount-blob:mock-lantern:blob-1',
     mountPointId: 'mock-lantern',
     blobId: 'blob-1',
+    linkId: 'link-1',
     relativePath: 'generated/story.webp',
     storedMimeType: 'image/webp',
     sizeBytes: CONVERTED_WEBP_BYTES.length,
@@ -213,6 +212,20 @@ describe('story-background handler — sha256 of stored bytes', () => {
     expect(mockWriteLantern).toHaveBeenCalledTimes(1)
     const arg = mockWriteLantern.mock.calls[0][0] as { content: Buffer }
     expect(Buffer.compare(arg.content, CONVERTED_WEBP_BYTES)).toBe(0)
+  })
+
+  it('binds the link the store write created as the chat\'s backdrop, and the notice carries it', async () => {
+    await handleStoryBackgroundGeneration(makeJob())
+
+    const [created, options] = filesCreate.mock.calls[0] as [Record<string, unknown>, { id: string }]
+    expect(created.mountLinkId).toBe('link-1')
+    expect(options.id).not.toBe('link-1')
+    const repos = jest.mocked(getRepositories)() as any
+    // The chat binds the bridge's link id, never the `files` row id
+    // (refactor 4.17, Phase 3).
+    expect(repos.chats.update).toHaveBeenCalledWith(CHAT_ID, expect.objectContaining({ storyBackgroundImageId: 'link-1' }))
+    expect(repos.chats.update).not.toHaveBeenCalledWith(CHAT_ID, expect.objectContaining({ storyBackgroundImageId: options.id }))
+    expect(jest.mocked(postLanternImageNotification)).toHaveBeenCalledWith(expect.objectContaining({ linkId: 'link-1' }))
   })
 })
 

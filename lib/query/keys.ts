@@ -225,6 +225,7 @@ export const queryKeys = {
     generalState: ['settings', 'general-state'] as const,
     taboo: ['settings', 'taboo'] as const,
     dataRetention: ['settings', 'data-retention'] as const,
+    characterLog: ['settings', 'character-log'] as const,
     brahmaConsole: ['settings', 'brahma-console'] as const,
     calliope: ['settings', 'calliope'] as const,
     characterGeneration: ['settings', 'character-generation'] as const,
@@ -236,10 +237,6 @@ export const queryKeys = {
   },
   embeddingProfiles: {
     all: ['embedding-profiles'] as const,
-    /** The static embedding-model catalogue (`?action=list-models`) the profile modal offers. */
-    models: ['embedding-profiles', 'models'] as const,
-    /** The embedding providers the profile modal's picker offers (`?action=list-providers`). */
-    providerNames: ['embedding-profiles', 'provider-names'] as const,
   },
   imageProfiles: {
     all: ['image-profiles'] as const,
@@ -249,8 +246,6 @@ export const queryKeys = {
     /** The per-model options schema + LoRA support flag the profile editor renders from. */
     optionsSchema: (provider: string, model: string) =>
       ['image-profiles', 'options-schema', provider, model] as const,
-    /** The image providers the profile editor offers (`?action=list-providers`). */
-    providers: ['image-profiles', 'providers'] as const,
   },
   providers: {
     all: ['providers'] as const,
@@ -261,6 +256,22 @@ export const queryKeys = {
      */
     modelServer: (provider: string, baseUrl: string, apiKeyId: string | null) =>
       ['providers', 'model-server', provider, baseUrl, apiKeyId] as const,
+  },
+  /**
+   * A provider's model lists through the provider door (`POST /api/v1/models`,
+   * `lib/hooks/use-provider-models.ts`): one per capability, provider, stored
+   * key, address and source. Never an unsaved key: a list is asked with a
+   * stored key or none.
+   */
+  providerModels: {
+    all: ['provider-models'] as const,
+    list: (
+      capability: string,
+      provider: string,
+      apiKeyId: string | null,
+      baseUrl: string | null,
+      source: string,
+    ) => ['provider-models', capability, provider, apiKeyId, baseUrl, source] as const,
   },
   projects: {
     all: ['projects'] as const,
@@ -299,8 +310,6 @@ export const queryKeys = {
     unlock: ['system', 'unlock'] as const,
     /** The startup gate and loading screen's poll (`/api/v1/system/startup-status`). */
     startupStatus: ['system', 'startup-status'] as const,
-    /** Whether this install is user-managed or hosted (`/api/v1/system/deployment`). */
-    deployment: ['system', 'deployment'] as const,
   },
   tools: {
     all: ['tools'] as const,
@@ -664,14 +673,15 @@ export const queryKeys = {
     messages: (chatId: string) => ['calliope', 'messages', chatId] as const,
   },
   /**
-   * The global search dialog (`GET /api/v1/ui/search`), paged as an infinite
-   * query. The term and the type filter are the key, so a slow answer for an
-   * earlier term or filter is never the one on screen.
+   * The global search dialog (`GET /api/v1/ui/search`), an infinite query:
+   * one page of groups for several types, or one type paged. The term and the
+   * type filter are the key, so a slow answer for an earlier term or filter is
+   * never the one on screen.
    */
   uiSearch: {
     all: ['ui-search'] as const,
     results: (query: string, types: readonly string[]) => ['ui-search', query, [...types].sort()] as const,
-    /** The toolbar's inline dropdown: one page of every type (`limit=20`). */
+    /** The toolbar's inline dropdown: every type's best few (`perType=5`). */
     inline: (query: string) => ['ui-search', 'inline', query] as const,
   },
   home: {

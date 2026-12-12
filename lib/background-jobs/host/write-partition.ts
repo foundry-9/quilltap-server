@@ -5,7 +5,7 @@
  * repository writes into one batch the parent applies. Those writes can target
  * three *separate* SQLite databases:
  *
- *   - the **main** DB (`quilltap.db`) — chats, characters, memories, folders,
+ *   - the **main** DB (`quilltap.db`) — chats, characters, memories,
  *     files, projects, background_jobs, embedding_status, vector indices, …
  *   - the dedicated **mount-index** DB (doc-store folders/files/links/chunks)
  *   - the dedicated **llm-logs** DB
@@ -58,6 +58,7 @@ export const MOUNT_INDEX_REPO_KEYS: ReadonlySet<string> = new Set([
   'docMountChunks',
   'docMountDocuments',
   'docMountBlobs',
+  'docMountLinkAliases',
   'projectDocMountLinks',
   'groupDocMountLinks',
   'groupCharacterMembers',
@@ -185,7 +186,7 @@ export function rewriteFolderRefs(
  * the race to an already-committed row.
  *
  * Re-exported from the database layer, which owns the single definition: the
- * `folders.ensureByPath` chokepoint recovers from exactly the same error, and
+ * base repository's `upsertByKey` recovers from exactly the same error, and
  * two copies of this predicate would drift.
  */
 export { isUniqueConstraintError } from '@/lib/database/sqlite-errors';

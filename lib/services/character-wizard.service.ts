@@ -5,6 +5,8 @@
  * character profiles with LLM assistance.
  */
 
+import { findFileRowForId } from '@/lib/files/stored-file-ref';
+import { truncateText } from '@/lib/utils/truncate-text'
 import { createLLMProvider } from '@/lib/llm';
 import { withReasoningHeadroom } from '@/lib/llm/reasoning-headroom';
 import { profileParams } from '@/lib/llm/cheap-llm';
@@ -46,6 +48,7 @@ import type { FileAttachment } from '@/lib/llm/base';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { DEFAULT_CHARACTER_KIND, resolveCharacterKind, type CharacterKind } from '@/lib/characters/kind';
 import { fitPhysicalPrompt } from '@/lib/characters/physical-description-limits';
+import { getErrorMessage } from '@/lib/error-utils';
 
 // ============================================================================
 // Types
@@ -714,7 +717,7 @@ async function resolveWizardCharacterKind(
   } catch (error) {
     logger.warn('[CharacterWizard] Could not read the character; writing for the default kind', {
       characterId: request.characterId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return DEFAULT_CHARACTER_KIND;
   }
@@ -819,7 +822,7 @@ async function generateWizardFields(
 
     const fail = (error: unknown): void => {
       if (failure !== undefined) return;
-      failure = error instanceof Error ? error.message : 'Generation failed';
+      failure = getErrorMessage(error, 'Generation failed');
       errors[field] = failure;
       onProgress?.({ type: 'field_error', field, error: failure });
       logger.error(`[CharacterWizard] Failed to generate field: ${field}`, { error: failure });
@@ -903,19 +906,19 @@ export async function runCharacterWizard(
  */
 function getSnippet(content: unknown, maxLength: number = 100): string {
   if (typeof content === 'string') {
-    return content.length > maxLength ? content.substring(0, maxLength) + '...' : content;
+    return truncateText(content, maxLength, { ellipsis: '...' });
   }
   if (Array.isArray(content) && content.length > 0) {
     // For scenarios array, use the first scenario's title + content
     const first = content[0] as { title?: string; content?: string };
     const preview = first.title ? `${first.title}: ${first.content ?? ''}` : (first.content ?? '');
-    return preview.length > maxLength ? preview.substring(0, maxLength) + '...' : preview;
+    return truncateText(preview, maxLength, { ellipsis: '...' });
   }
   if (typeof content === 'object' && content !== null) {
     // For physical description, use the short prompt
     const pd = content as GeneratedPhysicalDescription;
     if (pd.shortPrompt) {
-      return pd.shortPrompt.substring(0, maxLength) + (pd.shortPrompt.length > maxLength ? '...' : '');
+      return truncateText(pd.shortPrompt, maxLength, { ellipsis: '...' });
     }
   }
   return '';
@@ -943,14 +946,14 @@ export async function runCharacterWizardStreaming(
   try {
     // Get primary profile
     const primaryProfile = await repos.connections.findById(request.primaryProfileId);
-    if (!primaryProfile || primaryProfile.userId !== userId) {
+    if (!primaryProfile) {
       throw new Error('Primary profile not found');
     }
 
     // Get primary profile API key
     let primaryApiKey = '';
     if (primaryProfile.apiKeyId) {
-      const apiKey = await repos.connections.findApiKeyByIdAndUserId(primaryProfile.apiKeyId, userId);
+      const apiKey = await repos.connections.findApiKeyById(primaryProfile.apiKeyId);
       if (apiKey) {
         primaryApiKey = apiKey.key_value;
       }
@@ -970,8 +973,10 @@ export async function runCharacterWizardStreaming(
     // Handle image description if needed
     let imageDescription: string | undefined;
     if ((request.sourceType === 'upload' || request.sourceType === 'gallery') && request.imageId) {
-      const imageFile = await repos.files.findById(request.imageId);
-      if (!imageFile || imageFile.userId !== userId) {
+      // A stored file's link id (refactor 4.17 Phase 5; the route refuses
+      // anything else); its row is the one that records that link, or whose alias names it.
+      const imageFile = await findFileRowForId(request.imageId, repos);
+      if (!imageFile) {
         throw new Error('Image not found');
       }
 
@@ -984,12 +989,12 @@ export async function runCharacterWizardStreaming(
         }
 
         const secondaryProfile = await repos.connections.findById(request.visionProfileId);
-        if (!secondaryProfile || secondaryProfile.userId !== userId) {
+        if (!secondaryProfile) {
           throw new Error('Vision profile not found');
         }
 
         if (secondaryProfile.apiKeyId) {
-          const apiKey = await repos.connections.findApiKeyByIdAndUserId(secondaryProfile.apiKeyId, userId);
+          const apiKey = await repos.connections.findApiKeyById(secondaryProfile.apiKeyId);
           if (apiKey) {
             visionApiKey = apiKey.key_value;
           }
@@ -1010,8 +1015,10 @@ export async function runCharacterWizardStreaming(
     // Handle document content extraction if needed
     let documentContent: string | undefined;
     if (request.sourceType === 'document' && request.documentId) {
-      const documentFile = await repos.files.findById(request.documentId);
-      if (!documentFile || documentFile.userId !== userId) {
+      // A stored file's link id (refactor 4.17 Phase 5; the route refuses
+      // anything else); its row is the one that records that link, or whose alias names it.
+      const documentFile = await findFileRowForId(request.documentId, repos);
+      if (!documentFile) {
         throw new Error('Document not found');
       }
 
@@ -1062,7 +1069,7 @@ export async function runCharacterWizardStreaming(
 
         onProgress({ type: 'field_complete', field: 'name', snippet: getSnippet(generatedName) });
       } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : 'Generation failed';
+        const errorMessage = getErrorMessage(error, 'Generation failed');
         errors.name = errorMessage;
         onProgress({ type: 'field_error', field: 'name', error: errorMessage });
         logger.error('[CharacterWizard] Failed to generate field: name', { error: errorMessage });
@@ -1118,7 +1125,7 @@ export async function runCharacterWizardStreaming(
       errors: Object.keys(errors).length > 0 ? errors : undefined,
     });
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : 'Generation failed';
+    const errorMessage = getErrorMessage(error, 'Generation failed');
     logger.error('[CharacterWizard] Streaming generation failed', { error: errorMessage });
     onProgress({ type: 'done', error: errorMessage, fullContent: {}, errors: { _fatal: errorMessage } });
   }

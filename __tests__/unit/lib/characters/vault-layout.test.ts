@@ -42,7 +42,6 @@ const NOW = '2026-11-09T00:00:00.000Z';
 const FIXTURE: Character = {
   ...characterManagedDefaults(),
   id: CTX.characterId,
-  userId: '33333333-3333-4333-8333-333333333333',
   name: 'Tess',
   tags: [],
   partnerLinks: [],

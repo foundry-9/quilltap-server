@@ -2,47 +2,15 @@
  * Search and Replace Feature Types
  *
  * Type definitions for the search and replace functionality
- * across chat messages and memories.
+ * across chat messages and memories. The request and result shapes the
+ * service reads are in lib/search-replace/types.ts.
  */
 
-/**
- * Scope for search and replace operations
- * User-controlled characters use controlledBy: 'user' on the CHARACTER type
- */
-export type SearchReplaceScope =
-  | { type: 'chat'; chatId: string }
-  | { type: 'character'; characterId: string };
-
-/**
- * Request payload for search and replace operations
- */
-export interface SearchReplaceRequest {
-  scope: SearchReplaceScope;
-  searchText: string;
-  replaceText: string;
-  includeMessages: boolean;
-  includeMemories: boolean;
-}
-
-/**
- * Preview counts before executing a search/replace
- */
-export interface SearchReplacePreview {
-  messageMatches: number;
-  memoryMatches: number;
-  affectedChats: number;
-  affectedMemories: number;
-}
-
-/**
- * Result of a search/replace execution
- */
-export interface SearchReplaceResult {
-  messagesUpdated: number;
-  memoriesUpdated: number;
-  chatsAffected: number;
-  errors: string[];
-}
+import type {
+  SearchReplaceScope,
+  SearchReplacePreview,
+  SearchReplaceResult,
+} from '@/lib/search-replace/types';
 
 /**
  * Wizard step definition

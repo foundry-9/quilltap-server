@@ -358,7 +358,7 @@ describe('wardrobe tool handlers', () => {
       )
 
       expect(result.success).toBe(true)
-      expect(resolveWardrobeLocation).toHaveBeenCalledWith('character', 'char-1', repos, 'user-1')
+      expect(resolveWardrobeLocation).toHaveBeenCalledWith('character', 'char-1', repos)
       expect(location.create).toHaveBeenCalledWith(
         expect.objectContaining({ imagePrompt: 'crimson silk scarf', title: 'Scarf' })
       )

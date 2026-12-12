@@ -1,7 +1,7 @@
 'use client'
 
 import { Tooltip } from '@/components/ui/Tooltip'
-import type { Message } from '../../types'
+import type { Message } from '@/components/chat/types'
 
 /**
  * A small, unobtrusive indicator on any Salon message that carries a resolved

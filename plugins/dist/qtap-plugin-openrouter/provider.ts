@@ -5,8 +5,8 @@
  * Supports 100+ models including GPT-4, Claude, Gemini, Llama and more
  *
  * Every text send and stream speaks Chat Completions over a direct fetch,
- * built by one body builder; the SDK is used only for `models.list` and the
- * key check.
+ * built by one body builder; the model list and the key check are bounded
+ * fetches too (openrouter-api.ts).
  *
  * Prompt caching: the per-character cache key goes out as `session_id` (sticky
  * provider routing from the first request, not only after a hit), as
@@ -15,35 +15,29 @@
  * go on the stable parts of the prompt (cache-breakpoints.ts).
  */
 
-import { OpenRouter } from '@openrouter/sdk';
 import type {
   TextProvider,
   LLMMessage,
   LLMParams,
   LLMResponse,
   StreamChunk,
-} from './types';
+  TokenUsage,
+  CacheUsage,
+} from '@quilltap/plugin-sdk';
 import { applyClaudeCacheBreakpoints } from './cache-breakpoints';
+import { OPENROUTER_API_BASE, listOpenRouterModels, openRouterHeaders } from './openrouter-api';
 import {
   buildRequestAbortSignal,
   createPluginLogger,
-  getQuilltapUserAgent,
+  normalizeCacheUsage,
   openWithFirstByteTimeout,
   resolveRequestTimeoutMs,
-} from '@quilltap/plugin-utils';
+} from '@quilltap/plugin-sdk/runtime';
 
 const logger = createPluginLogger('qtap-plugin-openrouter');
 
-const CHAT_COMPLETIONS_URL = 'https://openrouter.ai/api/v1/chat/completions';
+const CHAT_COMPLETIONS_URL = `${OPENROUTER_API_BASE}/chat/completions`;
 
-/**
- * The reasoning text carried by one streamed Chat Completions delta.
- * `delta.reasoning` (a plain string) is what OpenRouter emits in practice;
- * the documented form is `delta.reasoning_details`, typed entries of which
- * `reasoning.text` and `reasoning.summary` carry readable text and
- * `reasoning.encrypted` is skipped. `reasoning` wins when both are present,
- * so the same text is never counted twice.
- */
 /**
  * The routing-relevant fields of a Chat Completions body, for debug logs:
  * never the messages or the key, only what decides where and how the request
@@ -68,6 +62,24 @@ function describeChatCompletionsBody(body: Record<string, any>): Record<string, 
   };
 }
 
+/**
+ * The payload of one server-sent-events `data:` line, or null for any other
+ * line (comments, `event:`, `id:`, blank lines). The space after the colon is
+ * optional, as the SSE format allows.
+ */
+function sseDataPayload(line: string): string | null {
+  if (!line.startsWith('data:')) return null;
+  return line.slice(5).trim();
+}
+
+/**
+ * The reasoning text carried by one streamed Chat Completions delta.
+ * `delta.reasoning` (a plain string) is what OpenRouter emits in practice;
+ * the documented form is `delta.reasoning_details`, typed entries of which
+ * `reasoning.text` and `reasoning.summary` carry readable text and
+ * `reasoning.encrypted` is skipped. `reasoning` wins when both are present,
+ * so the same text is never counted twice.
+ */
 export function reasoningDeltaText(delta: any): string {
   if (!delta) return '';
   if (typeof delta.reasoning === 'string' && delta.reasoning) return delta.reasoning;
@@ -129,40 +141,42 @@ export function isAnthropicRoutedModel(model: string | undefined): boolean {
   return typeof model === 'string' && /^~?anthropic\//.test(model);
 }
 
-type OpenRouterCacheUsage = {
-  cacheReadInputTokens?: number;
-  cachedTokens?: number;
-  cacheCreationInputTokens?: number;
-};
+type OpenRouterCacheUsage = CacheUsage;
 
 /**
  * The one reader of an OpenRouter Chat Completions `usage` object (send and
  * stream report the same snake_case shape). Cache reads are
  * `prompt_tokens_details.cached_tokens`, writes `cache_write_tokens` (only
- * models with explicit caching and write pricing). Reads are excluded from
- * prompt/total so cached input is not charged against budgets or cost;
- * cacheUsage still reports them for display.
+ * models with explicit caching and write pricing). `normalizeCacheUsage`
+ * takes the reads out of prompt and total, so cached input is not charged
+ * against budgets or cost; cacheUsage still reports them for display.
  */
 export function readOpenRouterUsage(raw: any): {
-  usage: { promptTokens: number; completionTokens: number; totalTokens: number };
+  usage: TokenUsage;
   cacheUsage?: OpenRouterCacheUsage;
 } {
-  const read = Number(raw?.prompt_tokens_details?.cached_tokens) || 0;
-  const written = Number(raw?.prompt_tokens_details?.cache_write_tokens) || 0;
-  const cacheUsage: OpenRouterCacheUsage | undefined = read > 0 || written > 0
-    ? {
-        ...(read > 0 ? { cacheReadInputTokens: read, cachedTokens: read } : {}),
-        ...(written > 0 ? { cacheCreationInputTokens: written } : {}),
-      }
-    : undefined;
-  return {
-    usage: {
-      promptTokens: Math.max(0, (raw?.prompt_tokens ?? 0) - read),
-      completionTokens: raw?.completion_tokens ?? 0,
-      totalTokens: Math.max(0, (raw?.total_tokens ?? 0) - read),
-    },
-    ...(cacheUsage ? { cacheUsage } : {}),
-  };
+  return normalizeCacheUsage({
+    prompt: raw?.prompt_tokens,
+    completion: raw?.completion_tokens,
+    total: raw?.total_tokens,
+    cacheReads: Number(raw?.prompt_tokens_details?.cached_tokens) || 0,
+    cacheWrites: Number(raw?.prompt_tokens_details?.cache_write_tokens) || 0,
+  });
+}
+
+/**
+ * Drop the tool calls that carry no function name: one cannot be executed,
+ * so every OpenAI-style provider drops it, with a debug log.
+ */
+function withoutNamelessToolCalls<T extends { function?: { name?: string } }>(calls: T[], where: string): T[] {
+  const named = calls.filter((call) => Boolean(call?.function?.name));
+  if (named.length < calls.length) {
+    logger.debug('OpenRouter: dropped tool calls with no function name', {
+      context: `OpenRouterProvider.${where}`,
+      dropped: calls.length - named.length,
+    });
+  }
+  return named;
 }
 
 /**
@@ -348,7 +362,9 @@ export class OpenRouterProvider implements TextProvider {
           parameters: tool.function?.parameters || tool.parameters,
         },
       }));
-      body.tool_choice = 'auto';
+      // The caller's choice (`auto`, `none`, `required` or a named function),
+      // already in Chat Completions shape; the model's own choice otherwise.
+      body.tool_choice = params.toolChoice ?? 'auto';
     }
 
     // Web search on Chat Completions is the `web` plugin.
@@ -422,13 +438,7 @@ export class OpenRouterProvider implements TextProvider {
   }
 
   private chatCompletionsHeaders(apiKey: string): Record<string, string> {
-    return {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${apiKey}`,
-      'HTTP-Referer': process.env.BASE_URL || 'http://localhost:3000',
-      'X-Title': 'Quilltap',
-      'User-Agent': getQuilltapUserAgent(),
-    };
+    return openRouterHeaders(apiKey);
   }
 
   /**
@@ -477,15 +487,28 @@ export class OpenRouterProvider implements TextProvider {
 
     const data = await response.json();
     const choice = data.choices?.[0];
+    if (Array.isArray(choice?.message?.tool_calls)) {
+      choice.message.tool_calls = withoutNamelessToolCalls(choice.message.tool_calls, 'sendViaChatCompletions');
+    }
     const content = choice?.message?.content;
     const contentStr = typeof content === 'string' ? content : '';
-    const finishReason = choice?.finish_reason || 'stop';
-    const reasoningContent = choice?.message?.reasoning;
+    // The stream's rules: tool calls win, then an OpenAI-schema refusal
+    // (`message.refusal`), then the provider's own finish reason.
+    const refusal = typeof choice?.message?.refusal === 'string' ? choice.message.refusal : '';
+    const hasToolCalls = Array.isArray(choice?.message?.tool_calls) && choice.message.tool_calls.length > 0;
+    const finishReason = !hasToolCalls && refusal
+      ? 'refusal'
+      : (choice?.finish_reason || 'stop');
+    // `message.reasoning` (a string) or the documented `reasoning_details`
+    // entries, read as the stream reads each delta.
+    const reasoningContent = reasoningDeltaText(choice?.message);
 
     const { usage, cacheUsage } = readOpenRouterUsage(data.usage);
     logger.debug('OpenRouter Chat Completions send finished', {
       context: 'OpenRouterProvider.sendViaChatCompletions',
       finishReason,
+      refused: !!refusal,
+      reasoningChars: reasoningContent.length,
       usage,
       cacheUsage,
       cost: data.usage?.cost,
@@ -498,14 +521,14 @@ export class OpenRouterProvider implements TextProvider {
       raw: data,
       attachmentResults,
       ...(cacheUsage ? { cacheUsage } : {}),
-      ...(reasoningContent && typeof reasoningContent === 'string' ? { reasoningContent } : {}),
+      ...(reasoningContent ? { reasoningContent } : {}),
     };
   }
 
   /**
    * Every streaming turn — plain, tool, image — goes through the direct Chat
-   * Completions fetch. The SDK's OpenResponses streaming helper was removed upstream in
-   * @openrouter/sdk 1.5.57 (#145).
+   * Completions fetch. The OpenRouter SDK's OpenResponses streaming helper was
+   * removed upstream in its 1.5.57 release (#145).
    */
   async *streamMessage(
     params: LLMParams,
@@ -579,16 +602,22 @@ export class OpenRouterProvider implements TextProvider {
 
       while (true) {
         const { done, value } = await reader.read();
-        if (done) break;
 
-        buffer += decoder.decode(value, { stream: true });
+        // Each `data:` line is read on its own (OpenRouter writes one event
+        // per line). When the body ends, the last line is read even without
+        // its newline, so a final usage or finish event is not lost.
+        buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
         const lines = buffer.split('\n');
-        buffer = lines.pop() || '';
+        buffer = done ? '' : (lines.pop() || '');
+        if (done && lines.length > 0 && lines[lines.length - 1].trim() !== '') {
+          logger.debug('OpenRouter stream ended on a line with no newline; reading it', {
+            context: 'OpenRouterProvider.streamViaChatCompletions',
+          });
+        }
 
         for (const line of lines) {
-          if (!line.startsWith('data: ')) continue;
-          const data = line.slice(6).trim();
-          if (data === '[DONE]') continue;
+          const data = sseDataPayload(line);
+          if (data === null || data === '[DONE]') continue;
 
           let chunk: any;
           try {
@@ -651,9 +680,11 @@ export class OpenRouterProvider implements TextProvider {
             rawProviderUsage = chunk.usage as Record<string, unknown>;
           }
         }
+
+        if (done) break;
       }
 
-      const finalToolCalls = toolCalls.filter(Boolean);
+      const finalToolCalls = withoutNamelessToolCalls(toolCalls.filter(Boolean), 'streamViaChatCompletions');
       const finalFinishReason = finalToolCalls.length > 0
         ? 'tool_calls'
         : refusalText
@@ -705,12 +736,7 @@ export class OpenRouterProvider implements TextProvider {
 
   async validateApiKey(apiKey: string): Promise<boolean> {
     try {
-      const client = new OpenRouter({
-        apiKey,
-        httpReferer: process.env.BASE_URL || 'http://localhost:3000',
-        appTitle: getQuilltapUserAgent(),
-      });
-      await client.models.list();
+      await listOpenRouterModels(apiKey, 'keyCheck');
       return true;
     } catch (error) {
       logger.error(
@@ -724,23 +750,8 @@ export class OpenRouterProvider implements TextProvider {
 
   async getAvailableModels(apiKey: string): Promise<string[]> {
     try {
-      const client = new OpenRouter({
-        apiKey,
-        httpReferer: process.env.BASE_URL || 'http://localhost:3000',
-        appTitle: getQuilltapUserAgent(),
-      });
-
-      // @openrouter/sdk 0.13 changed models.list() to return a paginated
-      // async-iterable; the model array now lives at page.result.data (was
-      // response.data in 0.12). Iterate pages so we capture every model.
-      const pages = await client.models.list();
-      const models: string[] = [];
-      for await (const page of pages) {
-        for (const m of (page.result?.data ?? []) as Array<{ id: string }>) {
-          models.push(m.id);
-        }
-      }
-      return models;
+      const models = await listOpenRouterModels(apiKey);
+      return models.map((m) => m.id);
     } catch (error) {
       logger.error(
         'Failed to fetch OpenRouter models',

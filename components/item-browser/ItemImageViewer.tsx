@@ -28,7 +28,7 @@
 import { useState } from 'react'
 import { useQueryClient, type QueryKey } from '@tanstack/react-query'
 import { FullScreenImageViewer } from '@/components/images/FullScreenImageViewer'
-import { SaveImageDialog } from '@/app/salon/[id]/components/SaveImageDialog'
+import { SaveImageDialog } from '@/components/chat/SaveImageDialog'
 import { downloadImageUrl } from '@/lib/download-utils'
 import { copyImageToClipboard } from '@/lib/clipboard-utils'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
@@ -42,6 +42,7 @@ import { disguiseImagesUrl } from '@/lib/disguises/container'
 import { disguiseRequest } from '@/lib/disguises/request'
 import type { ItemKind } from '@/lib/folder-browser/item-kind'
 import type { WardrobeContainer } from '@/lib/wardrobe/wardrobe-container'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface KindSpec {
   /** The filename stem when a title has nothing usable in it. */
@@ -65,21 +66,21 @@ const KIND_SPECS: Record<ItemKind, KindSpec> = {
     fallbackStem: 'inventory_object',
     label: 'inventory picture',
     deleteMissing: (itemId, container, fileId) =>
-      inventoryRequest(inventoryImagesUrl(container, itemId, 'delete-image'), 'POST', { fileId }),
+      inventoryRequest(inventoryImagesUrl(container, itemId, 'delete-image'), 'POST', { linkId: fileId }),
     refreshKey: queryKeys.inventory.all,
   },
   atlas: {
     fallbackStem: 'atlas_entry',
     label: 'atlas picture',
     deleteMissing: (entryId, container, fileId) =>
-      atlasRequest(atlasImagesUrl(container, entryId, 'delete-image'), 'POST', { fileId }),
+      atlasRequest(atlasImagesUrl(container, entryId, 'delete-image'), 'POST', { linkId: fileId }),
     refreshKey: queryKeys.atlas.all,
   },
   disguises: {
     fallbackStem: 'disguise',
     label: 'disguise portrait',
     deleteMissing: (disguiseId, container, fileId) =>
-      disguiseRequest(disguiseImagesUrl(container, disguiseId, 'delete-image'), 'POST', { fileId }),
+      disguiseRequest(disguiseImagesUrl(container, disguiseId, 'delete-image'), 'POST', { linkId: fileId }),
     refreshKey: queryKeys.disguises.all,
   },
 }
@@ -134,7 +135,7 @@ export function ItemImageViewer({
       if (done) showSuccessToast(done)
     } catch (error) {
       console.error(`Failed to ${verb} ${spec.label}:`, {
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
       showErrorToast(verb === 'copy' ? 'Failed to copy image to clipboard' : `Failed to ${verb} image`)
     }

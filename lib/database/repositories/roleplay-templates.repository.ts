@@ -29,7 +29,6 @@ import { TypedQueryFilter, QueryOptions } from '../interfaces';
 const BUILT_IN_TEMPLATES: Omit<RoleplayTemplate, 'id' | 'createdAt' | 'updatedAt'>[] = [
   // Standard is the default/recommended option
   {
-    userId: null,
     name: 'Standard',
     description: 'Traditional roleplay formatting with *actions* in asterisks and "dialogue" in quotes.',
     systemPrompt: `[SYSTEM INSTRUCTION: STANDARD ROLEPLAY FORMATTING]
@@ -85,7 +84,6 @@ You must adhere to the following standard roleplay syntax for all outputs.
   },
   // Quilltap RP - bracket-based formatting (migrated from plugin)
   {
-    userId: null,
     name: 'Quilltap RP',
     description: 'Custom formatting protocol with dialogue as bare text, actions in [brackets], thoughts in {braces}, and OOC with // prefix.',
     systemPrompt: `[SYSTEM INSTRUCTION: INTERACTION FORMATTING PROTOCOL]
@@ -134,7 +132,8 @@ You must adhere to the following custom syntax for all outputs. Do NOT use stand
 /**
  * Roleplay Templates Repository
  * Manages RoleplayTemplate entities including built-in and user-created templates
- * Note: Uses AbstractBaseRepository because userId can be null for built-in templates
+ * Note: built-in templates are told apart by `isBuiltIn`; the table's legacy
+ * `userId` column is NULL for them and for every new user template
  */
 export class RoleplayTemplatesRepository extends AbstractBaseRepository<RoleplayTemplate> {
   private seedingPromise: Promise<void> | null = null;
@@ -304,51 +303,25 @@ export class RoleplayTemplatesRepository extends AbstractBaseRepository<Roleplay
   }
 
   /**
-   * Find roleplay templates by user ID (user-created templates only)
+   * The user-created roleplay templates (`isBuiltIn` false)
    */
-  async findByUserId(userId: string): Promise<RoleplayTemplate[]> {
+  async findUserCreated(): Promise<RoleplayTemplate[]> {
     return this.safeQuery(
-      () => this.findByFilter({ userId }),
-      'Error finding roleplay templates by user ID',
-      { userId },
+      () => this.findByFilter({ isBuiltIn: false }),
+      'Error finding user-created roleplay templates',
+      {},
       []
     );
   }
 
   /**
-   * Find all templates available to a user (built-in + user's own templates)
+   * A user-created roleplay template by name (built-ins are never matched)
    */
-  async findAllForUser(userId: string): Promise<RoleplayTemplate[]> {
+  async findUserCreatedByName(name: string): Promise<RoleplayTemplate | null> {
     return this.safeQuery(
-      async () => {
-        return await this.findByFilter({
-          $or: [
-            { isBuiltIn: true },
-            { userId },
-          ],
-        } as TypedQueryFilter<RoleplayTemplate>);
-      },
-      'Error finding all roleplay templates for user',
-      { userId },
-      []
-    );
-  }
-
-  /**
-   * Find roleplay template by name for a specific user
-   */
-  async findByName(userId: string, name: string): Promise<RoleplayTemplate | null> {
-    return this.safeQuery(
-      async () => {
-        const template = await this.findOneByFilter({ userId, name });
-
-        if (!template) {
-          return null;
-        }
-        return template;
-      },
-      'Error finding roleplay template by name',
-      { userId, name },
+      () => this.findOneByFilter({ isBuiltIn: false, name }),
+      'Error finding user-created roleplay template by name',
+      { name },
       null
     );
   }

@@ -72,8 +72,7 @@ function parseSendDate(sendDate: number | string): Date {
  */
 export function importSTChat(
   stChat: STChat,
-  characterId: string,
-  userId: string
+  characterId: string
 ) {
   // If there are swipes, we need to create additional message records
   const allMessages: any[] = []

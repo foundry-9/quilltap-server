@@ -109,6 +109,8 @@ Quilltap unpacks the bundle and puts back every memory, letter and photo in its 
 
 If rehydration is interrupted, the character simply stays archived with the bundle intact. Click **Rehydrate** again and it picks up where it left off.
 
+If the character was archived before Quilltap 4.17, rehydrating also updates the pictures of their clothing, objects, Atlas entries and disguises to the way 4.17 identifies stored files. A picture whose image file is gone stays as it was and shows nothing. If this update fails, the character is still rehydrated and the result lists a warning. Choose the missing pictures again on each item.
+
 ### Archives and Your Passphrase
 
 The bundle is encrypted with your instance passphrase, or with Quilltap's internal key if you have not set one.
@@ -117,7 +119,7 @@ The bundle is encrypted with your instance passphrase, or with Quilltap's intern
 - A bundle that was sealed under an older passphrase opens only with that older passphrase. Quilltap says so plainly when you try.
 - **Delete All Data** and a replace-mode restore can leave the archive bundles in place if you leave their checkbox ticked. A bundle left that way is a loose file. You can import it, but you can no longer rehydrate it, because the character's record is gone. See [Delete All Data](system-delete-data.md).
 
-From the command line, `quilltap db characters export <name>` writes an archived character's bundle out as a plain `.qtap` file. See [CLI Documentation](cli-docs.md).
+From the command line, `quilltap characters export <name>` writes an archived character's bundle out as a plain `.qtap` file. See [CLI Documentation](cli-docs.md).
 
 ## Delete a Character
 
@@ -127,19 +129,23 @@ To delete a character:
 
 1. Click the trash icon on their card on the Characters page, or open their page and click **⋯** then **Delete…**.
 2. Wait for the dialog to list what the character has. It shows:
-   - **Exclusive chats**: chats in which this is the only AI-controlled character. Chats with other characters, or with a character you play, are not exclusive.
+   - **Exclusive chats**: chats in which this is the only AI-controlled character. Chats with other characters, or with a character you play (some apps call this a persona), are not exclusive.
    - **Exclusive images**: images used nowhere else.
    - The number of memories.
-3. Keep or clear the **Delete exclusive chats** and **Delete exclusive images** boxes. Both start ticked. Clear a box to keep those chats or images.
-4. Click **Delete Character**.
+3. Tick **Delete exclusive chats** or **Delete exclusive images** if you want those to go too. Both boxes start unticked, so by default only the character and their memories are deleted, and the chats and images are kept.
+4. Click the red button. Its label names everything that will be deleted, and changes as you tick the boxes:
+   - **Delete character** when no box is ticked.
+   - **Delete character and 3 chats** when only the chats box is ticked.
+   - **Delete character and 12 images** when only the images box is ticked.
+   - **Delete character, 3 chats and 12 images** when both are ticked.
 
-Memories are always deleted with the character. If the dialog says "Failed to load preview", **Delete Character** removes only the character. Every chat and image is kept, because the dialog could not show you what was there.
+**Cancel** is selected when the dialog opens, so pressing Enter cancels. Memories are always deleted with the character; the dialog's text says so, and the button does not count them. If the dialog says "Failed to load preview", the button reads **Delete character** and removes only the character. Every chat and image is kept, because the dialog could not show you what was there.
 
 ### What Deleting Leaves Behind
 
 - Other characters' memories of the deleted character stay.
 - Text in other characters that mentions the deleted one is not changed. Edit it yourself if it matters.
-- The character's vault stays in the Scriptorium. Quilltap renames it to the form "Name Version … Store" (with a timestamp in place of the dots) so that a new character with the same name can have the plain name. Delete it in the Scriptorium if you want it gone. See [Scriptorium](scriptorium.md).
+- The character's vault stays in the Scriptorium. Quilltap renames it to the form "Name Version … Store" (with a timestamp in place of the dots) so that a new character with the same name can have the plain name. Delete it in the Scriptorium if you want it gone. See [Scriptorium](mount-points.md).
 
 ## Choose Who Sits Opposite a Character
 
@@ -147,7 +153,7 @@ Quilltap has no fixed "partnership" between characters. It has two features that
 
 ### The Default Conversation Partner
 
-An AI-controlled character can name the character you usually play opposite them. A conversation partner must be one of your own characters, one that you play yourself.
+An AI-controlled character can name the character you usually play opposite them. A conversation partner must be a character you play.
 
 1. Open the character's page and click **Chat Defaults**.
 2. In the **Conversation partner** card, choose a character, or **No default partner**.

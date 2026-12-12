@@ -10,12 +10,12 @@
  *   often as it starts a process, and must not spread `process.env`.
  * - The background-job child (`processor-host.ts`) is the one exception: it
  *   opens the databases and is forked with the full environment on purpose.
+ * - A module the npm CLI also runs (through the generated core bundle) cannot
+ *   import this door, so it takes the environment as an argument. Each such
+ *   module names its server caller, which must call `childProcessEnv(`.
  * - The door itself drops the withheld variables, including when a caller
  *   tries to hand one on.
  */
-
-import fs from 'fs'
-import path from 'path'
 
 jest.mock('@/lib/logger', () => {
   const l = { child: jest.fn(), debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }
@@ -24,14 +24,22 @@ jest.mock('@/lib/logger', () => {
 })
 
 import { childProcessEnv, CHILD_ENV_WITHHELD_KEYS } from '@/lib/process/child-env'
+import { readSourceFiles, stripComments } from '../../../helpers/source-tree'
 
-const ROOT = path.resolve(__dirname, '../../../..')
 const SCAN_ROOTS = ['lib', 'app']
 const ROOT_FILES = ['proxy.ts', 'instrumentation.ts', 'instrumentation-node.ts']
-const SKIP_DIRS = new Set(['node_modules', '.next', '__tests__', 'dist', 'build'])
 
 /** Full environment on purpose: the job child opens the databases. */
 const EXEMPT = new Set(['lib/background-jobs/host/processor-host.ts'])
+
+/**
+ * Takes the environment as an argument (it is in the CLI's core bundle, which
+ * may not import the logger `childProcessEnv` uses), mapped to the server
+ * module that hands it `childProcessEnv()`.
+ */
+const ENV_INJECTED = new Map([
+  ['lib/database/backends/sqlite/instance-lock-core.ts', 'lib/database/backends/sqlite/instance-lock.ts'],
+])
 
 const PROCESS_IMPORT =
   /from\s+['"](node:)?child_process['"]|require\(\s*['"](node:)?child_process['"]\s*\)|import\(\s*['"](node:)?child_process['"]\s*\)|from\s+['"]node-pty['"]|import\(\s*['"]node-pty['"]\s*\)|require\(\s*['"]node-pty['"]\s*\)/
@@ -40,34 +48,18 @@ const PROCESS_CALL =
   /(?<![.\w])(?:spawn|spawnSync|exec|execSync|execFile|execFileSync|fork|ptySpawn|execAsync|execFileAsync)\s*\(/g
 const ENV_SPREAD = /\.\.\.\s*process\.env\b/
 
-function walk(dir: string, out: string[]): void {
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (entry.isDirectory()) {
-      if (!SKIP_DIRS.has(entry.name)) walk(path.join(dir, entry.name), out)
-    } else if (/\.(ts|tsx|js|mjs|cjs)$/.test(entry.name) && !/\.test\.(ts|tsx)$/.test(entry.name)) {
-      out.push(path.join(dir, entry.name))
-    }
-  }
-}
-
-function sourceFiles(): string[] {
-  const out: string[] = []
-  for (const root of SCAN_ROOTS) walk(path.join(ROOT, root), out)
-  for (const file of ROOT_FILES) {
-    const full = path.join(ROOT, file)
-    if (fs.existsSync(full)) out.push(full)
-  }
-  return out
-}
-
-/** Comments out of the way, so a mention in prose is not a call. */
-function code(text: string): string {
-  return text.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^:])\/\/[^\n]*/g, '$1')
+/** Comments are stripped, so a mention in prose is not a call. */
+function sourceFiles() {
+  return readSourceFiles({
+    roots: [...SCAN_ROOTS, ...ROOT_FILES],
+    extensions: ['.ts', '.tsx', '.js', '.mjs', '.cjs'],
+    includeTests: true,
+    exclude: [/(^|\/)(dist|build|__tests__)\//, /\.test\.tsx?$/],
+  }).map(({ rel, text }) => ({ rel, text: stripComments(text) }))
 }
 
 describe('child process environment chokepoint', () => {
   const starters = sourceFiles()
-    .map((full) => ({ rel: path.relative(ROOT, full).split(path.sep).join('/'), text: code(fs.readFileSync(full, 'utf8')) }))
     .filter(({ text }) => PROCESS_IMPORT.test(text))
 
   it('finds the modules that start processes (the scan is not empty)', () => {
@@ -77,7 +69,7 @@ describe('child process environment chokepoint', () => {
   it('every module that starts a process builds its environment with childProcessEnv', () => {
     const offenders: string[] = []
     for (const { rel, text } of starters) {
-      if (EXEMPT.has(rel)) continue
+      if (EXEMPT.has(rel) || ENV_INJECTED.has(rel)) continue
       // A method named `spawn` (the PTY manager's own) is a declaration, not a call.
       const calls = (text.match(PROCESS_CALL) ?? []).length - (text.match(/\basync\s+spawn\s*\(/g) ?? []).length
       const doors = (text.match(/\bchildProcessEnv\s*\(/g) ?? []).length
@@ -85,6 +77,20 @@ describe('child process environment chokepoint', () => {
       if (ENV_SPREAD.test(text)) offenders.push(`${rel}: spreads process.env`)
     }
     expect(offenders).toEqual([])
+  })
+
+  it('a module that takes its environment as an argument starts processes only with it, and its server caller builds it with childProcessEnv', () => {
+    const files = new Map(sourceFiles().map(({ rel, text }) => [rel, text]))
+    for (const [rel, caller] of ENV_INJECTED) {
+      const text = files.get(rel)
+      expect(text).toBeDefined()
+      expect(starters.map((s) => s.rel)).toContain(rel)
+      expect(ENV_SPREAD.test(text!)).toBe(false)
+      // Every process start passes the argument through: `{ ...options, env }`.
+      const calls = (text!.match(PROCESS_CALL) ?? []).length
+      expect((text!.match(/\{\s*\.\.\.options,\s*env\s*\}/g) ?? []).length).toBe(calls)
+      expect(files.get(caller)).toMatch(/\bchildProcessEnv\s*\(/)
+    }
   })
 
   it('the exemption list holds only modules that still start processes', () => {

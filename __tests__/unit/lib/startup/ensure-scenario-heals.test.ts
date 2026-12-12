@@ -46,5 +46,5 @@ it.each([
   ['groups', ensureGroupScenariosForAllGroups],
 ])('counts provisioned, healed and failed %s separately', async (_label, heal) => {
   await expect(heal()).resolves.toEqual({ total: 4, provisioned: 1, healed: 1, failed: 1 })
-  expect(mockResolveScenarioLocation).toHaveBeenCalledWith(expect.any(String), 'a', expect.anything(), expect.any(String), { ensure: true })
+  expect(mockResolveScenarioLocation).toHaveBeenCalledWith(expect.any(String), 'a', expect.anything(), { ensure: true })
 })

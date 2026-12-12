@@ -16,11 +16,12 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getErrorMessage } from '@/lib/error-utils';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 import { enqueueWardrobeItemImageGeneration } from '@/lib/background-jobs/queue-service';
 import { resolveWardrobeImageProfile } from '@/lib/image-gen/profile-resolution';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
-import type { ChatSettings } from '@/lib/schemas/settings.types';
+import type { InstanceSettings } from '@/lib/schemas/settings.types';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 const LOG_CONTEXT = 'wardrobe.tool-image-generation';
 
@@ -33,7 +34,7 @@ export interface WardrobeToolImageResult {
 
 /** The operator's switch, read the one way. Absent settings read as off. */
 export function wardrobeToolImagesEnabled(
-  settings: Pick<ChatSettings, 'wardrobeImageSettings'> | null | undefined,
+  settings: Pick<InstanceSettings, 'wardrobeImageSettings'> | null | undefined,
 ): boolean {
   return settings?.wardrobeImageSettings?.generateFromTools === true;
 }
@@ -58,13 +59,13 @@ export interface QueueWardrobeToolImageArgs {
  * never throws — a picture is never worth failing the garment over.
  */
 export async function maybeQueueWardrobeToolImage(
-  repos: Pick<RepositoryContainer, 'chatSettings' | 'imageProfiles'>,
+  repos: Pick<RepositoryContainer, 'imageProfiles'>,
   args: QueueWardrobeToolImageArgs,
 ): Promise<WardrobeToolImageResult | undefined> {
-  const { userId, chatId, characterId, itemId, requested, defaultWhenEnabled, callerContext } = args;
+  const { chatId, characterId, itemId, requested, defaultWhenEnabled, callerContext } = args;
 
   try {
-    const settings = await repos.chatSettings.findByUserId(userId);
+    const settings = await getInstanceSettings();
     const enabled = wardrobeToolImagesEnabled(settings);
     const wanted = requested ?? (enabled && defaultWhenEnabled);
 
@@ -89,7 +90,7 @@ export async function maybeQueueWardrobeToolImage(
       };
     }
 
-    const profile = await resolveWardrobeImageProfile(userId, repos);
+    const profile = await resolveWardrobeImageProfile(repos);
     if (!profile) {
       return {
         status: 'no-image-profile',
@@ -97,7 +98,7 @@ export async function maybeQueueWardrobeToolImage(
       };
     }
 
-    const { jobId, isNew } = await enqueueWardrobeItemImageGeneration(userId, {
+    const { jobId, isNew } = await enqueueWardrobeItemImageGeneration({
       chatId,
       characterId,
       itemId,
@@ -126,7 +127,7 @@ export async function maybeQueueWardrobeToolImage(
       callerContext,
       itemId,
       error: getErrorMessage(error),
-    }, error instanceof Error ? error : undefined);
+    }, toError(error));
     return { status: 'failed', message: 'No picture was made: queueing the picture failed.' };
   }
 }

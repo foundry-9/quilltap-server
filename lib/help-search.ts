@@ -17,6 +17,7 @@ import { getRepositories } from '@/lib/repositories/factory'
 import { ensureHelpDocsSynced } from '@/lib/help/help-doc-sync'
 import { helpDocSlug } from '@/lib/help/help-doc-slug'
 import type { HelpDocument, HelpDocumentWithEmbedding, HelpSearchResult } from './help-search.types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /**
  * Help Search class
@@ -206,7 +207,7 @@ export class HelpSearch {
     } catch (error) {
       logger.warn('Section-level help scoring failed; falling back to whole-document scores', {
         context: 'help-search',
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
 

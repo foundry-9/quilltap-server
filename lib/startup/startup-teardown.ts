@@ -27,6 +27,7 @@ import {
   registerProvisionalDatabaseTeardown,
   tearDownAndExit,
 } from '@/lib/process-lifecycle';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const log = logger.child({ module: 'startup-teardown' });
 
@@ -41,7 +42,7 @@ function closeStartupHoldings(reason: string): void {
   } catch (error) {
     log.error('Error closing the migration connection', {
       reason,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
   try {
@@ -49,7 +50,7 @@ function closeStartupHoldings(reason: string): void {
   } catch (error) {
     log.error('Error releasing the instance lock', {
       reason,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 }

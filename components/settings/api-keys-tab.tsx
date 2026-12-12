@@ -11,19 +11,21 @@ import LoadingState from '@/components/ui/LoadingState'
 import ErrorAlert from '@/components/ui/ErrorAlert'
 import EmptyState from '@/components/ui/EmptyState'
 import { ApiKeyModal } from './api-keys/ApiKeyModal'
-import { ApiKeyCard, type ApiKeyListItem } from './api-keys/ApiKeyCard'
+import { ApiKeyCard } from './api-keys/ApiKeyCard'
+import type { ApiKeyListRow } from '@/lib/api/contract/responses/api-keys'
 import { useApiKeyActions } from './api-keys/hooks/useApiKeyActions'
 import { ExportKeysDialog } from './api-keys/ExportKeysDialog'
 import { ImportKeysDialog } from './api-keys/ImportKeysDialog'
+import { compareTitles } from '@/lib/utils/title-sort'
 
-const EMPTY_KEYS: ApiKeyListItem[] = []
+const EMPTY_KEYS: ApiKeyListRow[] = []
 
 export default function ApiKeysTab() {
   const [isExportDialogOpen, setIsExportDialogOpen] = useState(false)
   const [isImportDialogOpen, setIsImportDialogOpen] = useState(false)
 
   const queryClient = useQueryClient()
-  const { data, isLoading, error: loadError } = useApiKeysQuery<ApiKeyListItem>()
+  const { data, isLoading, error: loadError } = useApiKeysQuery<ApiKeyListRow>()
   // A key written here refreshes every list that shows keys (the by-provider
   // card, the profile modals' pickers, the attention strip).
   const mutateKeys = useCallback(
@@ -70,7 +72,7 @@ export default function ApiKeysTab() {
     return <LoadingState message="Loading API keys..." />
   }
 
-  const sortedKeys = apiKeys.toSorted((a, b) => a.label.localeCompare(b.label))
+  const sortedKeys = apiKeys.toSorted((a, b) => compareTitles(a.label, b.label))
 
   return (
     <div>

@@ -23,7 +23,7 @@ import type { GenerationModeration } from '@/lib/schemas/file.types';
 import { findUncensoredImages } from '@/lib/photos/uncensored-images';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { loadWearablePool } from '@/lib/wardrobe/pool';
-import { wardrobeImageThumbnailUrl, wardrobeImageUrl } from '@/lib/wardrobe/item-images';
+import { isPictureRef, pictureIdOf, resolveItemPictures, wardrobeImageThumbnailUrl, wardrobeImageUrl } from '@/lib/wardrobe/item-images';
 import {
   wardrobeOriginLabel,
   type WardrobeContainerScope,
@@ -68,7 +68,7 @@ export interface ListWardrobeGalleryImagesOutput {
 export const OWN_WARDROBE_LABEL = 'Own wardrobe';
 
 export async function listWardrobeGalleryImages(
-  repos: Pick<RepositoryContainer, 'characters' | 'wardrobe' | 'projects' | 'chats' | 'files'>,
+  repos: Pick<RepositoryContainer, 'characters' | 'wardrobe' | 'projects' | 'chats' | 'files' | 'docMountLinkAliases' | 'docMountFileLinks'>,
   characterId: string,
 ): Promise<ListWardrobeGalleryImagesOutput> {
   const character = await repos.characters.findById(characterId);
@@ -91,7 +91,12 @@ export async function listWardrobeGalleryImages(
   if (items.length === 0) return { entries: [], total: 0 };
 
   const itemsById = new Map(items.map((item) => [item.id, item]));
-  const files = await repos.files.findByLinkedToAny(items.map((item) => item.id));
+  // Each picture by its link (recorded, or through its row's alias).
+  const files = await resolveItemPictures(
+    repos,
+    (await repos.files.findByLinkedToAny(items.map((item) => item.id)))
+      .filter((file) => file.category === 'IMAGE' && file.source === 'GENERATED'),
+  );
 
   const uncensored = await findUncensoredImages(repos, files.map((f) => f.sha256));
 
@@ -100,11 +105,13 @@ export async function listWardrobeGalleryImages(
     if (file.category !== 'IMAGE' || file.source !== 'GENERATED') continue;
     const item = file.linkedTo.map((id) => itemsById.get(id)).find(Boolean);
     if (!item) continue;
+    // A picture is named by its link id (`pictureIdOf`).
+    const pictureId = pictureIdOf(file);
     entries.push({
-      fileId: file.id,
+      fileId: pictureId,
       fileName: file.originalFilename,
-      url: wardrobeImageUrl(file.id),
-      thumbnailUrl: wardrobeImageThumbnailUrl(file.id),
+      url: wardrobeImageUrl(pictureId),
+      thumbnailUrl: wardrobeImageThumbnailUrl(pictureId),
       mimeType: file.mimeType ?? null,
       fileSizeBytes: file.size,
       width: file.width ?? null,
@@ -117,7 +124,7 @@ export async function listWardrobeGalleryImages(
       scope: item.origin.scope,
       locationLabel: wardrobeOriginLabel(item.origin) ?? OWN_WARDROBE_LABEL,
       itemArchived: !!item.archivedAt,
-      isCurrentItemImage: item.imageFileId === file.id,
+      isCurrentItemImage: isPictureRef(file, item.imageFileId),
       generationModeration: uncensored.get(file.sha256) ?? null,
     });
   }

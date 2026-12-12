@@ -24,6 +24,7 @@ import { createHash } from 'crypto';
 import YAML from 'yaml';
 import type { SceneState } from '@/lib/schemas/chat.types';
 import { parseFrontmatter } from '@/lib/doc-edit/markdown-parser';
+import { slugify } from '@/lib/utils/slug';
 
 const SLUG_MAX_LENGTH = 60;
 const SLUG_FALLBACK = 'kept';
@@ -244,20 +245,11 @@ export function buildSlugAndFilename(input: BuildSlugAndFilenameInput): BuildSlu
   const slugSource = (input.caption?.trim()
     ? input.caption
     : firstWordsOf(input.generationPrompt ?? '', PROMPT_SLUG_WORD_COUNT)) ?? '';
-  const slug = slugify(slugSource) || SLUG_FALLBACK;
+  const slug = slugify(slugSource, { maxLength: SLUG_MAX_LENGTH, fallback: SLUG_FALLBACK });
   const extension = extensionForMime(input.mimeType);
   const safeTimestamp = input.keptAt.replace(/:/g, '-');
   const filename = `${safeTimestamp}-${slug}.${extension}`;
   return { slug, filename, extension };
-}
-
-function slugify(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, SLUG_MAX_LENGTH)
-    .replace(/-+$/g, '');
 }
 
 function firstWordsOf(text: string, wordCount: number): string {

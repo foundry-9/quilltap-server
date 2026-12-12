@@ -15,7 +15,7 @@ import { logger } from '@/lib/logger';
 import { badRequest, notFound } from '@/lib/api/responses';
 import { generateCharacterVoicedAnnouncement } from '@/lib/services/announcer/character-voiced';
 import { resolveAnnouncementAudience } from '@/lib/services/announcer/audience';
-import { insertAnnouncementPreviewSchema } from '../schemas';
+import { insertAnnouncementPreviewSchema } from '@/lib/api/contract/schemas/chats';
 import type { RequestContext } from '@/lib/api/middleware';
 
 export async function handleAnnouncementPreview(

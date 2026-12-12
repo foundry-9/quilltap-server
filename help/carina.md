@@ -79,6 +79,8 @@ It does not receive the chat history, project context or other characters' messa
 
 The answerer uses its own default connection profile if it has one. Otherwise it uses your default profile. If you have no default, Quilltap uses the first profile whose provider supports web search. If none of these exist, you get an error (see "If something goes wrong").
 
+A Carina answer uses that profile's settings, with one change: its length is capped at 8,192 tokens (a token is roughly three-quarters of a word), even if the profile allows more. A profile set lower keeps its own limit. The profile itself is not changed. Reasoning counts against this limit on some models, so a model that thinks for a long time may leave less room for the answer.
+
 ## When the answerer does not know
 
 A roleplay character is expected to know its own business. It looks first: if its memories or a tool have the answer, you get that answer as it stands. If both are silent and nothing established says otherwise, it supplies the detail a person in its position would have (a date, a name, a figure) rather than saying "I don't know". Because it cannot see the chat, it makes no claims about what anyone in the chat has said or done. What it makes up is remembered afterward, so the same question gets the same answer next time. If an invented answer ever conflicts with your story, tell the story the true way and the character will go along with it.
@@ -112,7 +114,7 @@ A Carina line opens when either side is an answerer.
 - If the one being asked is an answerer, anyone can ask them.
 - If the one asking is an answerer (a character with the setting turned on), they can ask any character, even one that is not an answerer.
 - If neither is an answerer, the line stays closed and your `@Name` line is treated as ordinary text, or the tool returns an error.
-- **You** are an exception. When you type `@Name` yourself, the line always opens, to any character, whether or not your persona or the character has the setting on.
+- **You** are an exception. When you type `@Name` yourself, the line always opens, to any character, whether or not a character you play (some apps call this a persona) or the character you address has the setting on.
 
 If two characters share a name, an answerer is preferred. Otherwise the oldest matching character is used.
 
@@ -129,7 +131,7 @@ If two characters share a name, an answerer is preferred. Otherwise the oldest m
 - **It is not on any roster.** It is not in Aurora and not in a participant list.
 - **It has the Console's full powers**, including read-only database queries and access to your document stores.
 - **Its model is your choice.** In Settings, under **Games & Tools**, open the **Brahma Console** card and set **Engine for @Brahma in the Salon**. A project can override this with the **Inline Brahma Engine** setting on its **Model Behavior** card.
-- **Not everyone can ask it.** The line opens for you, for your own user-controlled persona, and for characters with **system transparency**. For anyone else, it behaves as if no such answerer exists.
+- **Not everyone can ask it.** The line opens for you, for a character you play, and for characters with **system transparency**. For anyone else, it behaves as if no such answerer exists.
 - **Limited turns.** In a turn restricted to looking things up (a Storyteller turn, or a capped turn in an autonomous room), asking Brahma is refused. Other answerers work under the same limit as the turn that asked.
 - **Your character wins.** If you have a character named "Brahma", `@Brahma` goes to your character.
 
@@ -144,6 +146,8 @@ When a Carina question fails, a system message from Prospero (the part of Quillt
 **"Prospero notes that (name) lacks a connection to any LLM provider."** Neither the character nor you have a usable connection profile. Set a default profile in Settings (see [Connection Profiles](connection-profiles.md)).
 
 **"Prospero reports that (name) was unable to respond."** The model call failed or returned nothing. The reason is shown after the message. Try again, or give that character a different default profile.
+
+**"…the reply dissolved into gibberish and was set aside unposted."** The model's answer fell apart partway through into nonsense, with words that switch alphabets in the middle. This usually happens when the profile's **Temperature** is set high (above about 1.0). The bad answer is not posted and the character forms no memory of it. Lower the temperature on the answerer's connection profile, or give the character a different default profile, and ask again. The same message ending with "fell into a loop" means the answer kept repeating the same words. This check applies to character answerers, not to `@Brahma`.
 
 **"Prospero must decline…"** The question was asked during a turn that is limited to looking things up, which cannot start a Carina query. Ask again outside that turn.
 

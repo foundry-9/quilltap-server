@@ -54,7 +54,7 @@ it('the first group in membership order wins a same-id collision (was: the last)
     { group: { id: 'g-first', name: 'First' }, mountPointIds: ['mp-first'] },
     { group: { id: 'g-second', name: 'Second' }, mountPointIds: ['mp-second'] },
   ])
-  const first = (await resolveInventoryLocation('group', 'g-first', repos(), 'user-1')) as InventoryLocation
+  const first = (await resolveInventoryLocation('group', 'g-first', repos())) as InventoryLocation
   const id = await twin(first, 'mp-second', ['compass', 'sextant'])
 
   const pool = await loadInventoryPool(repos(), { characterId: 'c-viv' })
@@ -65,7 +65,7 @@ it('the first group in membership order wins a same-id collision (was: the last)
 
 it("the project's official store wins over a linked store (was: the last linked)", async () => {
   state.projectMounts.set('project-1', ['mp-project', 'mp-linked'])
-  const project = (await resolveInventoryLocation('project', 'project-1', repos(), 'user-1')) as InventoryLocation
+  const project = (await resolveInventoryLocation('project', 'project-1', repos())) as InventoryLocation
   const id = await twin(project, 'mp-linked', ['lantern', 'candle'])
 
   const pool = await loadInventoryPool(repos(), { characterId: 'c-viv', projectId: 'project-1' })

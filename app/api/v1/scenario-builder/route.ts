@@ -28,6 +28,8 @@ import { runScenarioBuilder } from '@/lib/services/scenario-builder/scenario-bui
 import { resolveWebCapabilities } from '@/lib/tools/web-capabilities'
 import { streamAgentRun } from '@/lib/api/agent-run-stream'
 import { profileAllowsTools } from '@/lib/services/console-engine/tool-profile'
+import { API } from '@/lib/api/contract';
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = rootLogger.child({ context: 'ScenarioBuilder' })
 
@@ -49,7 +51,7 @@ async function handleBuild(req: NextRequest, context: RequestContext): Promise<N
 
   // Profile: must be the user's, and must allow tools — the builder is a tool loop.
   const connectionProfile = await repos.connections.findById(body.connectionProfileId)
-  if (!connectionProfile || connectionProfile.userId !== user.id) {
+  if (!connectionProfile) {
     logger.debug('Scenario Builder profile not found for user', { profileId: body.connectionProfileId })
     return notFound('Connection profile')
   }
@@ -65,7 +67,7 @@ async function handleBuild(req: NextRequest, context: RequestContext): Promise<N
     return badRequest(describeProfileApiKeyFailure(keyResolution.reason))
   }
 
-  // Cast: keep only ids this user can read. `repos.characters` is user-scoped.
+  // Cast: keep only ids that name an existing character.
   const characterIds: string[] = []
   for (const id of [...new Set(body.characterIds)]) {
     try {
@@ -74,7 +76,7 @@ async function handleBuild(req: NextRequest, context: RequestContext): Promise<N
     } catch (error) {
       logger.warn('Scenario Builder dropped an unreadable cast id', {
         characterId: id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }
@@ -94,7 +96,7 @@ async function handleBuild(req: NextRequest, context: RequestContext): Promise<N
     } catch (error) {
       logger.warn('Scenario Builder dropped an unreadable group id', {
         groupId: id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }
@@ -103,7 +105,7 @@ async function handleBuild(req: NextRequest, context: RequestContext): Promise<N
   let chat: { id: string; scenarioText?: string | null; contextSummary?: string | null } | null = null
   if (body.chatId) {
     const found = await repos.chats.findById(body.chatId)
-    if (!found || found.userId !== user.id) {
+    if (!found) {
       return notFound('Chat')
     }
     if (found.chatType !== 'salon' && found.chatType !== 'autonomous') {
@@ -158,16 +160,16 @@ async function handleCapabilities(_req: NextRequest, context: RequestContext): P
     return successResponse(capabilities)
   } catch (error) {
     logger.error('Scenario Builder capabilities lookup failed', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return errorResponse('Failed to read Scenario Builder capabilities', 500)
   }
 }
 
 export const GET = createContextHandler(
-  withCollectionActionDispatch({ capabilities: handleCapabilities }),
+  withCollectionActionDispatch(API['/api/v1/scenario-builder'].GET, { capabilities: handleCapabilities }),
 )
 
 export const POST = createContextHandler(
-  withCollectionActionDispatch({ build: handleBuild }),
+  withCollectionActionDispatch(API['/api/v1/scenario-builder'].POST, { build: handleBuild }),
 )

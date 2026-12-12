@@ -10,8 +10,7 @@
  * @jest-environment node
  */
 
-import fs from 'fs'
-import path from 'path'
+import { readSourceFiles } from '../../../helpers/source-tree'
 
 import {
   BRAHMA_ACCURACY_RULE,
@@ -58,7 +57,6 @@ describe('the Brahma brief', () => {
 })
 
 describe('console code stays off the story latitude', () => {
-  const ROOT = process.cwd()
   const CONSOLE_DIRS = [
     'lib/brahma-console',
     'lib/services/brahma-console',
@@ -73,29 +71,15 @@ describe('console code stays off the story latitude', () => {
   ]
   const FORBIDDEN = /story-character-section|carina\/reference-query|['"]\.\/reference-query['"]/
 
-  function walk(dir: string, out: string[]): void {
-    if (!fs.existsSync(dir)) return
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (entry.name === 'node_modules' || entry.name === '__tests__') continue
-      const full = path.join(dir, entry.name)
-      if (entry.isDirectory()) walk(full, out)
-      else if (/\.(ts|tsx)$/.test(entry.name)) out.push(full)
-    }
-  }
-
   it('imports neither the section nor the Carina reference-query block', () => {
-    const files: string[] = []
-    for (const dir of CONSOLE_DIRS) walk(path.join(ROOT, dir), files)
+    const files = readSourceFiles({ roots: CONSOLE_DIRS, includeTests: true, exclude: [/(^|\/)__tests__\//] })
     expect(files.length).toBeGreaterThan(0)
 
     const offenders = files
-      .filter((file) =>
-        fs
-          .readFileSync(file, 'utf8')
-          .split('\n')
-          .some((line) => /\b(import|require)\b/.test(line) && FORBIDDEN.test(line)),
+      .filter(({ text }) =>
+        text.split('\n').some((line) => /\b(import|require)\b/.test(line) && FORBIDDEN.test(line)),
       )
-      .map((file) => path.relative(ROOT, file))
+      .map(({ rel }) => rel)
 
     expect(offenders).toEqual([])
   })

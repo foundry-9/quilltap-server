@@ -3,12 +3,15 @@
  *
  * GET /api/v1/models - List available models
  * GET /api/v1/models?provider=openai - Filter models by provider
- * POST /api/v1/models - Fetch models from a specific provider
+ * POST /api/v1/models - List a provider's models for one kind of profile (`capability`: chat, the default; image; embedding)
+ * POST /api/v1/models?action=probe - Ask a provider whether it answers, for one kind of profile
  * POST /api/v1/models?action=server-state - What a provider's own server holds (llama.cpp router)
  * POST /api/v1/models?action=load - Load a model into the server's memory
  * POST /api/v1/models?action=unload - Unload a model (or pause its download)
  * POST /api/v1/models?action=download - Ask the server to download a model
  * POST /api/v1/models?action=remove - Delete a model from the server's cache
+ *
+ * Lists and probes go through the provider door (`lib/plugins/provider-door.ts`).
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -26,10 +29,22 @@ import {
   badRequest,
   errorResponse,
 } from '@/lib/api/responses';
-import { providerRegistry } from '@/lib/plugins/provider-registry';
-import { createLLMProvider } from '@/lib/llm';
 import { resolveProviderTarget } from '@/lib/plugins/provider-target';
+import {
+  listProviderModels,
+  probeProvider,
+  type ProviderCapability,
+  type ProviderModelList,
+} from '@/lib/plugins/provider-door';
 import { z } from 'zod';
+import { API } from '@/lib/api/contract';
+import {
+  listProviderModelsSchema,
+  modelActionSchema,
+  probeProviderSchema,
+  providerTargetSchema,
+} from '@/lib/api/contract/schemas/models';
+import { getErrorMessage } from '@/lib/error-utils';
 
 // ============================================================================
 // GET Handler
@@ -67,115 +82,81 @@ export const GET = createContextHandler(async (req, context) => {
 // POST Handler
 // ============================================================================
 
-// A provider addressed directly: every POST on this route names one.
-const providerTargetSchema = z
-  .object({
-    provider: z.string().min(1, 'Provider is required'),
-    apiKeyId: z.string().nullable().optional(),
-    baseUrl: z.string().nullable().optional(),
-  })
-  .strict();
-
 /**
  * POST /api/v1/models
- * Fetch available models from a specific provider
+ * List a provider's models, or act on its model server
  */
 export const POST = createContextHandler((req: NextRequest, ctx: RequestContext) =>
   dispatchAction(
     req,
+    API['/api/v1/models'].POST,
     {
+      probe: () => handleProbe(req, ctx),
       'server-state': () => handleServerState(req, ctx),
       load: () => handleModelAction('load', req, ctx),
       unload: () => handleModelAction('unload', req, ctx),
       download: () => handleModelAction('download', req, ctx),
       remove: () => handleModelAction('remove', req, ctx),
     },
-    () => handleFetchModels(req, ctx)
+    () => handleListModels(req, ctx)
   )
 );
 
-async function handleFetchModels(req: NextRequest, { user, repos }: RequestContext) {
-  const body = await req.json();
-  const target = await resolveProviderTarget(repos, user.id, providerTargetSchema.parse(body));
-  if (!target.ok) return errorResponse(target.message, target.status);
-  const { provider, apiKey: decryptedKey, baseUrl } = target;
-  logger.debug('[Models v1] Fetching models from provider', { provider, hasBaseUrl: !!baseUrl });
+/**
+ * The list as this route answers it. A chat list keeps the four fields it
+ * has always had; an image or embedding list adds where it came from and,
+ * for images, the plugin's own list and LoRA support.
+ */
+function listBody(capability: ProviderCapability, list: ProviderModelList) {
+  const base = {
+    provider: list.provider,
+    models: list.models,
+    modelsWithInfo: list.modelsWithInfo,
+    count: list.count,
+  };
+  if (capability === 'chat') return base;
+  return {
+    ...base,
+    source: list.source,
+    ...(list.supportedModels ? { supportedModels: list.supportedModels } : {}),
+    ...(list.loraSupport ? { loraSupport: list.loraSupport } : {}),
+    ...(list.fetchError ? { fetchError: list.fetchError } : {}),
+  };
+}
 
-  // Create LLM provider instance
-  const llmProvider = await createLLMProvider(provider, baseUrl);
-
-  // Get available models
-  const models = await llmProvider.getAvailableModels(decryptedKey);
-
-  // Get model metadata if supported
-  const modelMetadata = llmProvider.getModelsWithMetadata
-    ? await llmProvider.getModelsWithMetadata(decryptedKey)
-    : [];
-
-  // Get static model info from the plugin
-  const plugin = providerRegistry.getProvider(provider);
-  const staticModelInfo = plugin?.getModelInfo?.() || [];
-
-  // Build response with model info
-  const modelsWithInfo = models.map(modelId => {
-    const metadata = modelMetadata.find(m => m.id === modelId)
-      || (llmProvider.getModelMetadata ? llmProvider.getModelMetadata(modelId) : undefined);
-    const staticInfo = staticModelInfo.find(m => m.id === modelId);
-    return {
-      id: modelId,
-      displayName: metadata?.displayName,
-      warnings: metadata?.warnings,
-      deprecated: metadata?.deprecated,
-      experimental: metadata?.experimental,
-      missingCapabilities: metadata?.missingCapabilities,
-      maxOutputTokens: staticInfo?.maxOutputTokens,
-      contextWindow: staticInfo?.contextWindow,
-      // Thinking facts travel with the model so the connection-profile editor
-      // can seed the multi-character prefill box the way the server would
-      // (bug 85). `thinksByDefault` is the load-bearing one: a model that
-      // reasons unasked is one the user never opted into.
-      supportsThinking: staticInfo?.supportsThinking,
-      thinksByDefault: staticInfo?.thinksByDefault,
-    };
+async function handleListModels(req: NextRequest, { repos }: RequestContext) {
+  const { capability = 'chat', ...input } = listProviderModelsSchema.parse(await req.json());
+  const result = await listProviderModels(repos, { capability, ...input });
+  if (!result.ok) return errorResponse(result.message, result.status);
+  logger.debug('[Models v1] Listed provider models', {
+    capability,
+    provider: result.list.provider,
+    count: result.list.count,
+    source: result.list.source,
   });
+  return successResponse(listBody(capability, result.list));
+}
 
-  // Cache the fetched models in the database
-  try {
-    await repos.providerModels.upsertModelsForProvider(
-      provider,
-      modelsWithInfo.map(m => ({
-        modelId: m.id,
-        displayName: m.displayName,
-        contextWindow: m.contextWindow,
-        maxOutputTokens: m.maxOutputTokens,
-        deprecated: m.deprecated,
-        experimental: m.experimental,
-      })),
-      'chat',
-      baseUrl
-    );
-  } catch (cacheError) {
-    logger.warn('[Models v1] Failed to cache models', {
-      provider,
-      error: cacheError instanceof Error ? cacheError.message : String(cacheError),
-    });
+/**
+ * POST /api/v1/models?action=probe
+ * A refused request is a 4xx `{ error }`; a provider that was asked answers
+ * 200 with `ok` saying whether it passed.
+ */
+async function handleProbe(req: NextRequest, { repos }: RequestContext) {
+  const { capability = 'chat', ...input } = probeProviderSchema.parse(await req.json());
+  const result = await probeProvider(repos, { capability, ...input });
+  if (!result.ok) return errorResponse(result.message, result.status);
+  logger.debug('[Models v1] Probe answered', { capability, provider: result.provider, passed: result.passed });
+  if (!result.passed) {
+    return successResponse({ ok: false, capability, provider: result.provider, error: result.error });
   }
-
-  return successResponse({
-    provider,
-    models,
-    modelsWithInfo,
-    count: models.length,
-  });
+  const { ok: _ok, passed: _passed, provider, ...details } = result;
+  return successResponse({ ok: true, capability, provider, ...details });
 }
 
 // ============================================================================
 // Model management (a provider's own server: llama.cpp in router mode)
 // ============================================================================
-
-const modelActionSchema = providerTargetSchema
-  .extend({ model: z.string().trim().min(1, 'Model is required').max(500) })
-  .strict();
 
 type ModelServerTarget = { provider: string; apiKey: string; baseUrl: string | undefined };
 
@@ -186,13 +167,13 @@ type ModelServerTarget = { provider: string; apiKey: string; baseUrl: string | u
  */
 async function resolveModelServer(
   input: z.infer<typeof providerTargetSchema>,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<ModelServerTarget | NextResponse> {
   const provider = input.provider.toUpperCase();
   if (!providerManagesModels(provider)) {
     return badRequest(`${provider} does not manage models`);
   }
-  const target = await resolveProviderTarget(repos, user.id, input);
+  const target = await resolveProviderTarget(repos, input);
   if (!target.ok) return errorResponse(target.message, target.status);
   return { provider: target.provider, apiKey: target.apiKey, baseUrl: target.baseUrl };
 }
@@ -210,7 +191,7 @@ async function handleServerState(req: NextRequest, ctx: RequestContext) {
     const state = await describeModelServer(target.provider, target.apiKey, target.baseUrl);
     return successResponse({ provider: target.provider, ...state });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = getErrorMessage(error);
     logger.warn('[Models v1] Could not read model server state', { provider: target.provider, error: message });
     return badRequest(message);
   }
@@ -230,7 +211,7 @@ async function handleModelAction(action: ModelManagementAction, req: NextRequest
     logger.info('[Models v1] Model action accepted', { provider: target.provider, action, model: input.model });
     return successResponse({ success: true, provider: target.provider, action, model: input.model });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = getErrorMessage(error);
     logger.warn('[Models v1] Model action failed', { provider: target.provider, action, model: input.model, error: message });
     return badRequest(message);
   }

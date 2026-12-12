@@ -37,6 +37,7 @@ import {
   type InventoryItemFile,
   type InventoryRecord,
 } from '@/lib/schemas/inventory.types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FILE_KEYS = new Set(INVENTORY_FILE_KEYS);
@@ -85,7 +86,7 @@ export function parseInventoryItemFile(
     json = JSON.parse(doc.content ?? '');
   } catch (error) {
     warn('Inventory file is not valid JSON; skipped', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return null;
   }

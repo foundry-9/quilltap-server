@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react'
 import { WizardStepIndicator } from '@/components/ui/WizardStepIndicator'
 import { WIZARD_STEPS, STEP_LABELS, type WizardStep } from './useProviderWizardState'
+import { FirstRunStep, type FirstRunStepNumber } from './FirstRunStep'
 
 const INDICATOR_STEPS = WIZARD_STEPS.map((step) => ({ key: step, label: STEP_LABELS[step] }))
 
@@ -12,6 +13,8 @@ interface WizardLayoutProps {
   footer?: ReactNode
   title?: string
   subtitle?: string
+  /** First run's step line, drawn above the wizard's own steps; absent outside first run. */
+  firstRunStep?: FirstRunStepNumber
 }
 
 /**
@@ -24,10 +27,12 @@ export function WizardLayout({
   footer,
   title,
   subtitle,
+  firstRunStep,
 }: WizardLayoutProps) {
   return (
     <div className="qt-auth-page flex items-center justify-center min-h-screen p-4">
       <div className="qt-card max-w-2xl w-full p-6 space-y-6">
+        {firstRunStep && <FirstRunStep step={firstRunStep} />}
         <WizardStepIndicator steps={INDICATOR_STEPS} current={WIZARD_STEPS.indexOf(currentStep)} />
 
         {(title || subtitle) && (

@@ -8,8 +8,9 @@
  * option, builds a job row by hand, or when `EnqueueJobOptions` regains a
  * `priority` field. To rank a job differently, change the table or pass `lane`.
  */
-import { readdirSync, readFileSync, statSync } from 'fs'
+import { readFileSync } from 'fs'
 import { join } from 'path'
+import { readSourceFiles } from '../../helpers/source-tree'
 
 const ROOT = join(__dirname, '..', '..', '..')
 const DOORS = new Set(['lib/background-jobs/job-lanes.ts', 'lib/background-jobs/queue-service.ts'])
@@ -19,20 +20,7 @@ const NUMERIC_PRIORITY = /\bpriority\s*:\s*(-?\d|options\??\.priority)/
 /** A job row inserted directly rather than through an enqueue helper. */
 const DIRECT_INSERT = /backgroundJobs\.(create|createBatch)\(/
 
-function sourceFiles(dir: string): string[] {
-  const out: string[] = []
-  for (const name of readdirSync(dir)) {
-    if (name === 'node_modules' || name === '__tests__' || name === '__mocks__') continue
-    const full = join(dir, name)
-    if (statSync(full).isDirectory()) out.push(...sourceFiles(full))
-    else if (/\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name)) out.push(full)
-  }
-  return out
-}
-
-const files = [...sourceFiles(join(ROOT, 'lib')), ...sourceFiles(join(ROOT, 'app'))]
-  .map((full) => ({ full, rel: full.slice(ROOT.length + 1).split('\\').join('/') }))
-  .filter(({ rel }) => !DOORS.has(rel))
+const files = readSourceFiles({ roots: ['lib', 'app'] }).filter(({ rel }) => !DOORS.has(rel))
 
 describe('job priorities are written only through the lane table', () => {
   it('finds source files to check', () => {
@@ -41,8 +29,8 @@ describe('job priorities are written only through the lane table', () => {
 
   it('no file outside the doors writes a numeric priority', () => {
     const offending: string[] = []
-    for (const { full, rel } of files) {
-      readFileSync(full, 'utf-8').split('\n').forEach((line, i) => {
+    for (const { rel, text } of files) {
+      text.split('\n').forEach((line, i) => {
         if (NUMERIC_PRIORITY.test(line) && !/\bsort\s*:/.test(line)) offending.push(`${rel}:${i + 1}: ${line.trim()}`)
       })
     }
@@ -51,10 +39,7 @@ describe('job priorities are written only through the lane table', () => {
 
   it('a file that inserts job rows itself builds them with newJobRow', () => {
     const offending = files
-      .filter(({ full }) => {
-        const text = readFileSync(full, 'utf-8')
-        return DIRECT_INSERT.test(text) && !/\bnewJobRow\(/.test(text)
-      })
+      .filter(({ text }) => DIRECT_INSERT.test(text) && !/\bnewJobRow\(/.test(text))
       .map(({ rel }) => rel)
     expect(offending).toEqual([])
   })

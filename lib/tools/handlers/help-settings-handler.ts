@@ -16,7 +16,9 @@ import {
   HelpSettingsCategory,
   validateHelpSettingsInput,
 } from '../help-settings-tool'
-import { readConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
+import { readConciergeSettings } from '@/lib/concierge/resolver'
+import { getInstanceSettings } from '@/lib/instance-settings'
+import { getErrorMessage, toError } from '@/lib/error-utils'
 
 const logger_ = logger.child({ module: 'help-settings-handler' })
 
@@ -92,15 +94,13 @@ function sanitizeImageProfile(profile: Record<string, unknown>): Record<string, 
  * Fetch settings for a specific category
  */
 async function fetchCategorySettings(
-  category: HelpSettingsCategory,
-  userId: string
+  category: HelpSettingsCategory
 ): Promise<Record<string, unknown>> {
   const repos = getRepositories()
 
   switch (category) {
     case 'chat': {
-      const settings = await repos.chatSettings.findByUserId(userId)
-      if (!settings) return { message: 'No chat settings configured yet' }
+      const settings = await getInstanceSettings()
 
       return {
         tokenDisplaySettings: settings.tokenDisplaySettings,
@@ -120,8 +120,7 @@ async function fetchCategorySettings(
     }
 
     case 'concierge': {
-      const settings = await repos.chatSettings.findByUserId(userId)
-      if (!settings) return { message: 'No chat settings configured yet' }
+      const settings = await getInstanceSettings()
 
       return {
         conciergeSettings: readConciergeSettings(settings),
@@ -129,7 +128,7 @@ async function fetchCategorySettings(
     }
 
     case 'connections': {
-      const profiles = await repos.connections.findByUserId(userId)
+      const profiles = await repos.connections.findAll()
       return {
         count: profiles.length,
         profiles: profiles.map(p => sanitizeConnectionProfile(p as unknown as Record<string, unknown>)),
@@ -137,7 +136,7 @@ async function fetchCategorySettings(
     }
 
     case 'embeddings': {
-      const profiles = await repos.embeddingProfiles.findByUserId(userId)
+      const profiles = await repos.embeddingProfiles.findAll()
       return {
         count: profiles.length,
         profiles: profiles.map(p => sanitizeEmbeddingProfile(p as unknown as Record<string, unknown>)),
@@ -145,8 +144,8 @@ async function fetchCategorySettings(
     }
 
     case 'images': {
-      const profiles = await repos.imageProfiles.findByUserId(userId)
-      const settings = await repos.chatSettings.findByUserId(userId)
+      const profiles = await repos.imageProfiles.findAll()
+      const settings = await getInstanceSettings()
       return {
         count: profiles.length,
         profiles: profiles.map(p => sanitizeImageProfile(p as unknown as Record<string, unknown>)),
@@ -156,7 +155,7 @@ async function fetchCategorySettings(
     }
 
     case 'appearance': {
-      const settings = await repos.chatSettings.findByUserId(userId)
+      const settings = await getInstanceSettings()
       return {
         themePreference: settings?.themePreference || null,
         avatarDisplayMode: settings?.avatarDisplayMode || null,
@@ -167,8 +166,8 @@ async function fetchCategorySettings(
     }
 
     case 'templates': {
-      const templates = await repos.roleplayTemplates.findByUserId(userId)
-      const settings = await repos.chatSettings.findByUserId(userId)
+      const templates = await repos.roleplayTemplates.findUserCreated()
+      const settings = await getInstanceSettings()
       return {
         count: templates.length,
         templates: templates.map(t => ({
@@ -182,7 +181,7 @@ async function fetchCategorySettings(
     }
 
     case 'system': {
-      const settings = await repos.chatSettings.findByUserId(userId)
+      const settings = await getInstanceSettings()
       return {
         llmLoggingSettings: settings?.llmLoggingSettings || null,
         timezone: settings?.timezone || null,
@@ -191,11 +190,11 @@ async function fetchCategorySettings(
 
     case 'overview': {
       const [connections, embeddings, images, templates, settings] = await Promise.all([
-        repos.connections.findByUserId(userId),
-        repos.embeddingProfiles.findByUserId(userId),
-        repos.imageProfiles.findByUserId(userId),
-        repos.roleplayTemplates.findByUserId(userId),
-        repos.chatSettings.findByUserId(userId),
+        repos.connections.findAll(),
+        repos.embeddingProfiles.findAll(),
+        repos.imageProfiles.findAll(),
+        repos.roleplayTemplates.findUserCreated(),
+        getInstanceSettings(),
       ])
 
       return {
@@ -249,7 +248,7 @@ export async function executeHelpSettingsTool(
 
     const { category } = parsed
 
-    const data = await fetchCategorySettings(category, context.userId)
+    const data = await fetchCategorySettings(category)
 
     return {
       success: true,
@@ -259,14 +258,14 @@ export async function executeHelpSettingsTool(
   } catch (error) {
     logger_.error('Help settings tool execution failed', {
       userId: context.userId,
-    }, error instanceof Error ? error : undefined)
+    }, toError(error))
 
     return {
       success: false,
       category: typeof input === 'object' && input !== null && 'category' in input
         ? String((input as Record<string, unknown>).category) as HelpSettingsCategory
         : 'overview',
-      error: error instanceof Error ? error.message : 'Unknown error during settings lookup',
+      error: getErrorMessage(error, 'Unknown error during settings lookup'),
     }
   }
 }

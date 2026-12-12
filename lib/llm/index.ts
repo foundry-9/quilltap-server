@@ -28,14 +28,13 @@ export type {
 
 // Attachment support utilities
 export {
-  getSupportedMimeTypes,
-  supportsFileAttachments,
-  supportsMimeType,
-  getSupportedFileTypes,
-  getAttachmentSupportDescription,
+  attachmentMimeTypes,
+  categorizeMimeTypes,
+  describeMimeTypes,
+  profileMimeTypes,
+  describeProfileAttachmentSupport,
   getFileExtensionForMimeType,
   MIME_TYPE_CATEGORIES,
-  PROVIDER_ATTACHMENT_CAPABILITIES,
 } from './attachment-support'
 
 // Connection profile utilities
@@ -49,12 +48,6 @@ export {
   groupProfilesByAttachmentSupport,
   type ConnectionProfileWithAttachmentSupport,
 } from './connection-profile-utils'
-
-// Image generation support
-export {
-  supportsImageGeneration,
-  getImageCapableProviders,
-} from './image-capable'
 
 // Model classes
 export type { ModelClass } from './model-classes'

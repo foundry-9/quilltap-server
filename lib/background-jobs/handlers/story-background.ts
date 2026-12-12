@@ -7,6 +7,7 @@
 
 import { BackgroundJob } from '@/lib/schemas/types';
 import { getRepositories } from '@/lib/repositories/factory';
+import { resolveProfileApiKey } from '@/lib/profiles/resolve-api-key';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import {
   getLanternBackgroundsStore,
@@ -37,12 +38,12 @@ import {
 } from '@/lib/image-gen/aesthetic';
 import {
   resolveConciergeSettings,
-} from '@/lib/services/dangerous-content/resolver.service';
+} from '@/lib/concierge/resolver';
 import {
   generateImageWithConciergeFailover,
   getConciergeTrail,
 } from '@/lib/services/dangerous-content/image-failover';
-import { shouldUseUncensoredRoute } from '@/lib/services/dangerous-content/chat-override';
+import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override';
 import { resolveImageProviderForDangerousContent } from '@/lib/services/dangerous-content/provider-routing.service';
 import { decodeProviderImage, makeLoggedImageAttempt, type ImageAttempt } from '@/lib/image-gen/image-attempt';
 import { createGeneratedFileRow, type StoredImageBytes } from '@/lib/files/generated-file-row';
@@ -62,6 +63,8 @@ import { loadOutwardCast, outwardOf, ROOM_VIEWER, type OutwardCharacter } from '
 import { figureInCast, type DepictedFigure } from '@/lib/image-gen/depicted-figure';
 import { isHumanoid, pickPhysicalDescription } from '@/lib/characters/physical-description';
 import { loadImageAtlasView, resolveAtlasImageReferences, type KnownThing } from '@/lib/atlas/image-reference';
+import { getInstanceSettings } from '@/lib/instance-settings';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -156,8 +159,10 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
     throw new Error(`Image profile not found: ${payload.imageProfileId}`);
   }
 
-  // 3. Validate profile has an API key
-  if (!imageProfile.apiKeyId) {
+  // 3. Validate profile has an API key (or needs none)
+  // The key the profile sends: its stored key, or '' when its provider needs none.
+  const imageKey = await resolveProfileApiKey(repos, imageProfile);
+  if (!imageKey.ok && imageKey.reason === 'no-key') {
     logger.warn('[StoryBackground] Image profile has no API key, skipping generation', {
       context: 'background-jobs.story-background',
       jobId: job.id,
@@ -165,15 +170,14 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
     });
     return;
   }
-
-  const apiKey = await repos.connections.findApiKeyByIdAndUserId(imageProfile.apiKeyId, job.userId);
-  if (!apiKey?.key_value) {
+  if (!imageKey.ok) {
     logger.warn('[StoryBackground] API key not found or invalid, skipping generation', {
       context: 'background-jobs.story-background',
       jobId: job.id,
     });
     return;
   }
+  const imageApiKey = imageKey.apiKey;
 
   // 4. Load character data for descriptions
   const characters = await Promise.all(
@@ -215,12 +219,12 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
   }
 
   // 5. Get user's chat settings for cheap LLM configuration
-  const chatSettings = await repos.chatSettings.findByUserId(job.userId);
+  const chatSettings = await getInstanceSettings();
 
   // 6. Get cheap LLM selection for prompt crafting. The standard cheap LLM
   // makes the initial attempt at story backgrounds (the Concierge desk's
   // imagePromptProfileId is used as a retry fallback if the safe provider returns empty).
-  const resolvedCheapLLM = await resolveCheapLLMSelectionForUser(repos, job.userId, chatSettings);
+  const resolvedCheapLLM = await resolveCheapLLMSelectionForUser(repos, chatSettings);
 
   if (!resolvedCheapLLM) {
     logger.warn('[StoryBackground] No connection profiles available for prompt crafting', {
@@ -234,7 +238,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
   let cheapLLMSelection: CheapLLMSelection | null = resolvedCheapLLM.selection;
 
   // Resolve the Concierge policy early (needed for uncensored routing and appearance sanitization)
-  const conciergePolicy = resolveConciergeSettings(chatSettings ?? null, chat);
+  const conciergePolicy = resolveConciergeSettings(chatSettings, chat);
   const isDangerousChat = shouldUseUncensoredRoute(chat);
   const hasUncensoredImageProvider = Boolean(conciergePolicy.desk.imageProfileId);
   // The scene is cleaned — concealment in the crafter, sanitization of the
@@ -259,9 +263,9 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
   let forcedUnderstudy: ImageUnderstudy | null = null;
   if (payload.forceUncensored) {
     const gate = await resolveImageRetryUnderstudy({
-      userId: job.userId,
+      userId: SINGLE_USER_ID,
       chat,
-      chatSettings: chatSettings ?? null,
+      chatSettings,
       // The chat's own painter, and every painter the refused backdrop's
       // trail names — in an Unmoderated chat that is the desk the scene went
       // straight to, which must not be handed it again.
@@ -397,7 +401,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
             speakerNames: sceneSpeakerNames,
           },
           cheapLLMSelection,
-          job.userId,
+          SINGLE_USER_ID,
           payload.chatId
         )
       : Promise.resolve(null),
@@ -408,7 +412,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
           recentMessages,
           scenePromptForAppearance,
           appearanceLLMSelection,
-          job.userId,
+          SINGLE_USER_ID,
           payload.chatId,
           sceneStateData
         ).catch(error => {
@@ -466,7 +470,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
         recentMessages,
         scenePromptForAppearance,
         uncensoredLLMSelection,
-        job.userId,
+        SINGLE_USER_ID,
         payload.chatId,
         sceneStateData
       );
@@ -510,7 +514,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
         // under a Moderated chat's pre-screen.
         forcedUnderstudy !== null || paintsOnUncensoredProfile || routesDirectToDesk,
         cheapLLMSelection,
-        job.userId,
+        SINGLE_USER_ID,
         payload.chatId,
         // This crafter carries the concealment guidance, so an undressed
         // character is flagged for draping rather than re-dressed — the
@@ -587,7 +591,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
   // painter first when an uncensored one is to hand. A chat whose own image
   // profile is already uncensored stays on it.
   let primaryImageProfile: ImageProfile = imageProfile;
-  let primaryImageKey: string = apiKey.key_value;
+  let primaryImageKey: string = imageApiKey;
   if (forcedUnderstudy) {
     primaryImageProfile = forcedUnderstudy.profile;
     primaryImageKey = forcedUnderstudy.apiKey;
@@ -600,9 +604,9 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
   } else if (routesDirectToDesk) {
     const route = await resolveImageProviderForDangerousContent(
       imageProfile,
-      apiKey.key_value,
+      imageApiKey,
       conciergePolicy,
-      job.userId,
+      SINGLE_USER_ID,
     );
     if (route.rerouted) {
       primaryImageProfile = route.imageProfile;
@@ -625,7 +629,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
   try {
     const atlasView = await loadImageAtlasView(repos, { chat, path: 'story-background' });
     if (atlasView.entries.length > 0) {
-      const people = await repos.characters.findByUserId(job.userId);
+      const people = await repos.characters.findAll();
       // Every seat's outward names are people's, not things — a disguise
       // that shares a term with an Atlas entry is someone in the room. The
       // depicted cast above holds only the present characters, so the whole
@@ -680,7 +684,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
       ...(knownThings.length > 0 && { knownThings }),
     },
     cheapLLMSelection,
-    job.userId,
+    SINGLE_USER_ID,
     payload.chatId
   );
 
@@ -727,7 +731,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
           ...(knownThings.length > 0 && { knownThings }),
         },
         uncensoredLLMSelection,
-        job.userId,
+        SINGLE_USER_ID,
         payload.chatId
       );
 
@@ -783,7 +787,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
     for (const p of chat.participants ?? []) {
       if (p.characterId && !isParticipantPresent(p.status)) excludedIds.add(p.characterId);
     }
-    const userCharacters = await repos.characters.findByUserId(job.userId);
+    const userCharacters = await repos.characters.findAll();
     nonParticipantCharacters = userCharacters
       .filter(c => !excludedIds.has(c.id))
       .map(c => outwardOf(c, ROOM_VIEWER));
@@ -861,7 +865,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
         ...(knownThings.length > 0 && { knownThings }),
       },
       selection,
-      job.userId,
+      SINGLE_USER_ID,
       payload.chatId
     );
     const firstSelection = uncensoredLLMSelection ?? cheapLLMSelection;
@@ -879,7 +883,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
         // or failed. Ask the uncensored text understudy — the desk's text
         // profile, else any uncensored-compatible one — before giving up.
         const textUnderstudy = await resolveUncensoredTextUnderstudy({
-          userId: job.userId,
+          userId: SINGLE_USER_ID,
           conciergePolicy,
           exclude: firstSelection.connectionProfileId ? [firstSelection.connectionProfileId] : [],
         });
@@ -944,7 +948,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
       : firstPrompt;
     sentPrompt = prompt;
     return makeLoggedImageAttempt({
-      userId: job.userId,
+      userId: SINGLE_USER_ID,
       logType: 'IMAGE_GENERATION',
       prompt,
       primaryProfileId: imageProfile.id,
@@ -963,7 +967,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
       { profile: primaryImageProfile, apiKey: primaryImageKey },
       attemptBackground,
       {
-        userId: job.userId,
+        userId: SINGLE_USER_ID,
         chatId: payload.chatId,
         purpose: 'lantern',
         conciergePolicy,
@@ -1038,6 +1042,10 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
   }
   const { buffer, mimeType, filename: originalFilename } = decoded;
   const fileId = crypto.randomUUID();
+  // The link the store write creates: what the chat (and a 'latest_chat'
+  // project) binds and the notice carries (refactor 4.17, Phase 3). The
+  // bridges run over host-RPC in the job child, so it is real.
+  let linkId: string;
 
   // Build linkedTo array with chat and character IDs
   const linkedTo = [payload.chatId, ...payload.characterIds];
@@ -1050,7 +1058,6 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
     // backgrounds must land in the global Lantern Backgrounds mount; no disk
     // fallback — fail rather than leak generated bytes into _general/.
     let fileFolderPath: string | null;
-    let usedLantern = false;
     // The bridges transcode bitmap uploads to WebP; the FileEntry must
     // record the post-transcode mime, size and hash, not the input's.
     let stored: StoredImageBytes;
@@ -1080,29 +1087,13 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
       });
       stored = written;
       fileFolderPath = null;
-      usedLantern = true;
-    }
-
-    // Legacy folder records only matter for the project-mount tree; the
-    // Lantern mount manages its own folder hierarchy in doc_mount_folders.
-    // find-or-create at the repository chokepoint: this runs in the forked
-    // child, where the call is buffered whole and replayed on the parent's RW
-    // connection, so the return value is the synthetic `undefined` (bug 114).
-    if (!usedLantern) {
-      await repos.folders.ensureByPath({
-        userId: job.userId,
-        path: '/story-backgrounds/',
-        name: 'story-backgrounds',
-        parentFolderId: null,
-        projectId: folderProjectId,
-      });
     }
 
     // No label: createGeneratedFileRow leaves `description` null (bug 132) —
     // the prompt is the account of record.
     await createGeneratedFileRow(repos, {
       id: fileId,
-      userId: job.userId,
+      userId: SINGLE_USER_ID,
       originalFilename,
       stored,
       width: decoded.width,
@@ -1118,10 +1109,16 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
       generationModeration: failover.moderation,
     });
 
+    if (!stored.linkId) {
+      throw new Error('The storage bridge reported no link for the stored background');
+    }
+    linkId = stored.linkId;
+
     logger.info('[StoryBackground] Image saved successfully', {
       context: 'background-jobs.story-background',
       jobId: job.id,
       fileId,
+      linkId,
     });
   } catch (error) {
     logger.error('[StoryBackground] Failed to save image', {
@@ -1133,7 +1130,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
 
   // 12. Update chat with the new background image ID
   await repos.chats.update(payload.chatId, {
-    storyBackgroundImageId: fileId,
+    storyBackgroundImageId: linkId,
     lastBackgroundGeneratedAt: new Date().toISOString(),
   });
 
@@ -1142,7 +1139,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
     const project = await repos.projects.findById(payload.projectId);
     if (project && project.backgroundDisplayMode === 'latest_chat') {
       await repos.projects.update(payload.projectId, {
-        storyBackgroundImageId: fileId,
+        storyBackgroundImageId: linkId,
       });
 
     }
@@ -1153,11 +1150,12 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
     jobId: job.id,
     chatId: payload.chatId,
     fileId,
+    linkId,
   });
 
   await postLanternImageNotification({
     chatId: payload.chatId,
-    fileId,
+    linkId,
     kind: { kind: 'background' },
     prompt: sentPrompt,
     // A "Try uncensored" backdrop answered first time still says who sent it.

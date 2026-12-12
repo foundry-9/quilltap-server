@@ -95,19 +95,19 @@ describe('resolveResearchScope', () => {
 
 describe('resolveStoreArg', () => {
   it('resolves a store by name, case-insensitively', async () => {
-    const result = await resolveStoreArg(EVERYTHING, 'estate lore', 'u')
+    const result = await resolveStoreArg(EVERYTHING, 'estate lore')
     expect(result).toEqual({ ok: true, store: LORE })
   })
 
   it('resolves owner shorthand through resolveOwnerStore', async () => {
     mockOwnerStore.mockResolvedValue({ mountPointId: 'mp-amy' })
-    const result = await resolveStoreArg(EVERYTHING, 'character: amy', 'u')
-    expect(mockOwnerStore).toHaveBeenCalledWith('character', 'char-amy', mockRepos, 'u', expect.anything())
+    const result = await resolveStoreArg(EVERYTHING, 'character: amy')
+    expect(mockOwnerStore).toHaveBeenCalledWith('character', 'char-amy', mockRepos, expect.anything())
     expect(result).toEqual({ ok: true, store: VAULT })
   })
 
   it('treats a store outside the pool as not found and offers the nearest names in reach', async () => {
-    const result = await resolveStoreArg(POOL, 'Amy Character Vault', 'u')
+    const result = await resolveStoreArg(POOL, 'Amy Character Vault')
     expect(result.ok).toBe(false)
     expect(!result.ok && result.error).toMatch(/^No store "Amy Character Vault" in reach\. Nearest: "Estate Lore"\./)
   })

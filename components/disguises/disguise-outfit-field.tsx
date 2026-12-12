@@ -18,6 +18,7 @@ import { useId, useMemo, useState } from 'react'
 import { GENERAL_CONTAINER, type WardrobeContainer } from '@/lib/wardrobe/wardrobe-container'
 import { useWardrobeTier, type TierItem } from '@/lib/hooks/use-wardrobe-tier'
 import { compareTitles } from '@/lib/utils/title-sort'
+import { foldName as fold } from '@/lib/utils/fold-name'
 import { DISGUISE_OUTFIT_MAX, DISGUISE_OUTFIT_REF_MAX } from '@/lib/schemas/disguise.types'
 
 export interface DisguiseOutfitFieldProps {
@@ -27,8 +28,6 @@ export interface DisguiseOutfitFieldProps {
   onChange: (refs: string[]) => void
   disabled?: boolean
 }
-
-const fold = (term: string): string => term.trim().toLocaleLowerCase()
 
 /** Append `ref` unless it is empty, already present (any case) or past the cap. */
 export function addOutfitRef(refs: readonly string[], ref: string): string[] {

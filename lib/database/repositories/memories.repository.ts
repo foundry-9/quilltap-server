@@ -1873,7 +1873,7 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
    * Find every distinct characterId that owns at least one memory.
    *
    * Used by the reindex-all fan-out instead of the characters repository:
-   * `characters.findAll`/`findByUserId` silently DROP characters whose vault
+   * `characters.findAll` silently DROPS characters whose vault
    * is unavailable, which would leave those characters' memories permanently
    * un-re-embedded after a profile switch. Memories are the ground truth for
    * "who needs re-embedding".

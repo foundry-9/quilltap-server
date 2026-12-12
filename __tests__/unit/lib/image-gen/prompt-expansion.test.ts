@@ -15,6 +15,7 @@ import {
   preparePromptExpansion,
 } from '@/lib/image-gen/prompt-expansion'
 import { getRepositories } from '@/lib/repositories/factory'
+import { logger } from '@/lib/logger'
 
 const mockGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>
 
@@ -112,7 +113,7 @@ const mockRepos = {
     findById: jest.fn(),
   },
   characters: {
-    findByUserId: jest.fn(),
+    findAll: jest.fn(),
     findById: jest.fn(),
     findByIds: jest.fn(),
   },
@@ -121,10 +122,11 @@ const mockRepos = {
 describe('image prompt expansion utilities', () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    jest.restoreAllMocks()
     mockGetRepositories.mockReturnValue(mockRepos as any)
     mockRepos.chats.findById.mockResolvedValue(mockChat)
     // All characters including user-controlled ones (formerly personas)
-    mockRepos.characters.findByUserId.mockResolvedValue([mockCharacter, mockUserCharacter])
+    mockRepos.characters.findAll.mockResolvedValue([mockCharacter, mockUserCharacter])
     // findById returns the appropriate character based on ID
     mockRepos.characters.findById.mockImplementation((id: string) => {
       if (id === mockCharacter.id) return Promise.resolve(mockCharacter)
@@ -149,7 +151,6 @@ describe('image prompt expansion utilities', () => {
   it('resolves "{{me}}" to the calling participant', async () => {
     const resolved = await resolvePlaceholders(
       [{ placeholder: '{{me}}', name: 'me' }],
-      userId,
       mockChat.id,
       'participant-1'
     )
@@ -158,6 +159,85 @@ describe('image prompt expansion utilities', () => {
     expect(resolved[0].type).toBe('character')
     expect(resolved[0].entityId).toBe(mockUserCharacter.id)
     expect(resolved[0].descriptions?.[0].shortPrompt).toBe('short desc')
+  })
+
+  describe('{{user}} for an impersonated caller (#633)', () => {
+    // Both seats belong to the model by the column; the human is speaking as
+    // participant-1 through the impersonation overlay.
+    const allLlmChat = {
+      ...mockChat,
+      participants: mockChat.participants.map(p => ({ ...p, controlledBy: 'llm' })),
+      impersonatingParticipantIds: ['participant-1'],
+    }
+
+    it('resolves to a seat the model is still playing', async () => {
+      mockRepos.chats.findById.mockResolvedValue(allLlmChat)
+
+      const resolved = await resolvePlaceholders([{ placeholder: '{{user}}', name: 'user' }], mockChat.id, 'participant-1')
+
+      expect(resolved[0].entityId).toBe(mockCharacter.id)
+    })
+
+    it('resolves to the impersonated seat when the model-played seat asks', async () => {
+      mockRepos.chats.findById.mockResolvedValue(allLlmChat)
+
+      const resolved = await resolvePlaceholders([{ placeholder: '{{user}}', name: 'user' }], mockChat.id, 'participant-2')
+
+      expect(resolved[0].entityId).toBe(mockUserCharacter.id)
+    })
+
+    it('still resolves to the model seat for a caller who owns their seat', async () => {
+      const resolved = await resolvePlaceholders([{ placeholder: '{{user}}', name: 'user' }], mockChat.id, 'participant-1')
+
+      expect(resolved[0].entityId).toBe(mockCharacter.id)
+    })
+  })
+
+  describe('{{me}} with no caller (#591)', () => {
+    // An LLM seat first and the user's seat second, so the fallback and the
+    // user's own character are different people.
+    const llmFirstChat = {
+      ...mockChat,
+      participants: [mockChat.participants[1], mockChat.participants[0]],
+    }
+    /** The expansion's own fallback warnings (the cast may warn of other things). */
+    const fallbackWarnings = (warn: jest.SpyInstance) =>
+      warn.mock.calls.filter(([message]) => String(message).includes('no caller'))
+
+    it('falls back to the first character and says so at warn', async () => {
+      mockRepos.chats.findById.mockResolvedValue(llmFirstChat)
+      const warn = jest.spyOn(logger, 'warn')
+
+      const resolved = await resolvePlaceholders([{ placeholder: '{{me}}', name: 'me' }], mockChat.id)
+
+      expect(resolved[0].entityId).toBe(mockCharacter.id)
+      expect(fallbackWarnings(warn)).toEqual([[
+        expect.stringContaining('no caller'),
+        expect.objectContaining({ chatId: mockChat.id, placeholder: '{{me}}', participantId: 'participant-2' }),
+      ]])
+    })
+
+    it('does not warn when a caller is named', async () => {
+      mockRepos.chats.findById.mockResolvedValue(llmFirstChat)
+      const warn = jest.spyOn(logger, 'warn')
+
+      const resolved = await resolvePlaceholders([{ placeholder: '{{me}}', name: 'me' }], mockChat.id, 'participant-1')
+
+      expect(resolved[0].entityId).toBe(mockUserCharacter.id)
+      expect(fallbackWarnings(warn)).toEqual([])
+    })
+
+    it('does not warn for a prompt with no {{me}}, {{I}} or {{char}}', async () => {
+      mockRepos.chats.findById.mockResolvedValue(llmFirstChat)
+      const warn = jest.spyOn(logger, 'warn')
+
+      await resolvePlaceholders(
+        [{ placeholder: '{{Mirel}}', name: 'Mirel' }, { placeholder: '{{user}}', name: 'user' }],
+        mockChat.id,
+      )
+
+      expect(fallbackWarnings(warn)).toEqual([])
+    })
   })
 
   it('matches characters by name (including user-controlled characters)', async () => {
@@ -184,7 +264,7 @@ describe('image prompt expansion utilities', () => {
   it('resolves a {{Name}} against the room cast before the workspace', async () => {
     // A workspace namesake listed first must not take the seat's place.
     const namesake = { ...mockCharacter, id: 'char-namesake', physicalDescription: { ...mockDescription, shortPrompt: 'namesake' } }
-    mockRepos.characters.findByUserId.mockResolvedValue([namesake, mockCharacter, mockUserCharacter])
+    mockRepos.characters.findAll.mockResolvedValue([namesake, mockCharacter, mockUserCharacter])
 
     const resolved = await resolvePlaceholders(
       [{ placeholder: '{{Mirel}}', name: 'Mirel' }],
@@ -196,7 +276,7 @@ describe('image prompt expansion utilities', () => {
     expect(resolved[0].name).toBe('Mirel')
     expect(resolved[0].descriptions?.[0].shortPrompt).toBe('short desc')
     expect(resolved[0].outward?.knownCharacterId).toBe(mockCharacter.id)
-    expect(mockRepos.characters.findByUserId).not.toHaveBeenCalled()
+    expect(mockRepos.characters.findAll).not.toHaveBeenCalled()
   })
 
   it('resolves a seat by its alias, as the room knows it', async () => {
@@ -217,7 +297,7 @@ describe('image prompt expansion utilities', () => {
 
   it('falls back to the workspace for a name no seat answers to', async () => {
     const stranger = { ...mockCharacter, id: 'char-stranger', name: 'Odile' }
-    mockRepos.characters.findByUserId.mockResolvedValue([mockCharacter, mockUserCharacter, stranger])
+    mockRepos.characters.findAll.mockResolvedValue([mockCharacter, mockUserCharacter, stranger])
 
     const resolved = await resolvePlaceholders(
       [{ placeholder: '{{Odile}}', name: 'Odile' }],
@@ -258,14 +338,14 @@ describe('image prompt expansion utilities', () => {
   })
 
   it('returns passthrough context when no placeholders exist', async () => {
-    const context = await preparePromptExpansion('Describe the sky', userId, 'OPENAI')
+    const context = await preparePromptExpansion('Describe the sky', 'OPENAI')
     expect(context.hasPlaceholders).toBe(false)
     expect(context.originalPrompt).toBe('Describe the sky')
     expect(context.targetLength).toBeGreaterThan(0)
   })
 
   it('prepares expansion data when placeholders are detected', async () => {
-    const context = await preparePromptExpansion('Draw {{Mirel}} beside {{me}}', userId, 'OPENAI', mockChat.id, 'participant-1')
+    const context = await preparePromptExpansion('Draw {{Mirel}} beside {{me}}', 'OPENAI', mockChat.id, 'participant-1')
     expect(context.hasPlaceholders).toBe(true)
     expect(context.placeholders?.length).toBe(2)
     expect(context.placeholders?.[0].tiers.short).toBe('short desc')

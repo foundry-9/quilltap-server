@@ -28,13 +28,14 @@ type QueueData = {
     completed: number
     dead: number
     paused: number
+    held?: number
     activeTotal: number
   }
   jobs: Array<{
     id: string
     type: string
     typeName: string
-    status: 'PENDING' | 'PROCESSING' | 'FAILED' | 'PAUSED'
+    status: 'PENDING' | 'PROCESSING' | 'FAILED' | 'PAUSED' | 'HELD'
     priority: number
     attempts: number
     maxAttempts: number
@@ -44,6 +45,7 @@ type QueueData = {
     estimatedTokens: number
     chatId?: string
     characterName?: string
+    awaitingTurn?: boolean
   }>
   totalEstimatedTokens: number
   processorStatus: { running: boolean; processing: boolean }
@@ -316,5 +318,38 @@ describe('TasksQueueCard', () => {
       )
     })
     expect(deletes()).toHaveLength(1)
+  })
+
+  it('shows a held job as waiting for the next turn, with no Pause, and lets it be deleted (#598)', async () => {
+    const confirm = showConfirmation as jest.Mock
+    confirm.mockResolvedValueOnce(true)
+    const fetchMock = await renderQueueCard([{
+      ...defaultQueue,
+      stats: { ...defaultQueue.stats, pending: 0, held: 1, activeTotal: 1 },
+      jobs: [{
+        ...defaultQueue.jobs[0],
+        id: 'job-held',
+        type: 'CHARACTER_AVATAR_GENERATION',
+        typeName: 'Avatar Generation',
+        status: 'HELD',
+        priority: 400,
+        awaitingTurn: true,
+        characterName: 'Wilhelmina Fogg',
+      }],
+    }])
+
+    expect(await screen.findByText('Waiting for the next turn')).toBeInTheDocument()
+    expect(screen.queryByTitle('Pause')).not.toBeInTheDocument()
+    expect(screen.queryByTitle('Resume')).not.toBeInTheDocument()
+
+    await act(async () => {
+      fireEvent.click(screen.getByTitle('Delete'))
+    })
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/v1/system/jobs/job-held',
+        expect.objectContaining({ method: 'DELETE' }),
+      )
+    })
   })
 })

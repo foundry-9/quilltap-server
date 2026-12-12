@@ -38,6 +38,7 @@ import { isOperatorWhisperSend } from './whisper-send'
 import { createTurnStatusEmitter, encodeChainCompleteEvent, safeEnqueue } from './streaming.service'
 import type { SubmissionLedger } from './turn-stream'
 import type { ProcessMessageResult, SendMessageOptions } from './types'
+import { getInstanceSettings } from '@/lib/instance-settings'
 
 const logger = createServiceLogger('TurnHolds')
 
@@ -175,7 +176,7 @@ export async function maybePauseForUserSeatTurn(params: {
     chatId,
     userId,
     chat,
-    chatSettings: await repos.chatSettings.findByUserId(userId),
+    chatSettings: await getInstanceSettings(),
     content: options.content ?? '',
     fileIds: options.fileIds,
     attachedFiles: await findAttachedFiles(repos, chatId, options.fileIds),

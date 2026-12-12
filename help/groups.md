@@ -12,7 +12,7 @@ Groups are on the **Characters** page, in a **Groups** section above the charact
 
 ## What a Group gives its members
 
-Every Group has an official document store of its own, which Quilltap creates when you create the Group. A document store is a folder of files that characters can read and search (see [The Scriptorium](scriptorium.md)). The Group's store can hold:
+Every Group has an official document store of its own, which Quilltap creates when you create the Group. A document store is a folder of files that characters can read and search (see [The Scriptorium](mount-points.md)). The Group's store can hold:
 
 - **A description** (`description.md`): a few lines about what the Group is. It is for you.
 - **Standing instructions** (`instructions.md`): optional text added to the system prompt of every member in every chat. The system prompt is the hidden text that tells the model who it is playing and how to behave. Where the description tells you what the Group is for, the instructions tell the members how to act. Write them to the character in the second person, for example: "You have known the others here for years; you do not explain yourselves to each other." They can run to 10,000 characters and use the same placeholders as other prompts, such as `{{char}}` and `{{user}}`. They also apply when a member is asked a one-off question with an `@Name?` aside (see [Carina](carina.md)), but not in the Help chat or the Brahma Console.
@@ -29,7 +29,7 @@ You can also link any other document store from the Scriptorium to a Group. Memb
 
 A Group's stores are available to a character only because that character is a member. When a character takes a turn, Quilltap gathers the stores of every Group that character belongs to, and nothing more. Another character in the same chat who is not in the Group cannot see any of it, and standing in the same room as a member does not unlock anything.
 
-This is deliberate. Two characters in one chat can be working from different shelves, and each Group's material stays with its own members. Standing instructions work the same way: a non-member in the chat neither sees nor follows them.
+This is deliberate. Two characters in one chat can be working from different document stores, and each Group's material stays with its own members. Standing instructions work the same way: a non-member in the chat neither sees nor follows them.
 
 There is one exception, in the new-chat form. If any character you invite belongs to a Group, that Group's scenarios are offered in the **Scenario** menu under a heading **Group Scenarios: (Group name)**. That is only a menu of starting points. It does not give anyone access to anything. **Browse all scenarios…** in the same menu lists every Group's scenarios, member or not. A scenario you pick is copied into the chat. No Group knowledge comes with it. See [The Scenario Browser](scenario-browser.md).
 
@@ -84,10 +84,10 @@ A Group garment marked as **default** is put on every member at the start of a c
 
 ## How a Group's knowledge reaches a chat
 
-When a member speaks, Quilltap searches the Group's Knowledge in the background and brings in whatever is relevant, the same way it does for a character's own vault or a project's files.
+When a member speaks, Quilltap searches the Group's Knowledge in the background and brings in whatever is relevant, the same way it does for a character's own vault (the document store Quilltap keeps for that character) or a project's files.
 
 - **Store names.** At the start of a chat, and now and then as it continues, each member receives a private note from the Prospero system listing the stores they can reach by membership, including their own vault. It tells them the exact names to use with document tools. Non-members never see it.
-- **Attaching files.** When you attach a file in a chat, Groups that your chat persona belongs to appear under **Group Files** in the file picker, above your Projects. The **Open Document** picker has a **Group Files** section too, listing the stores your characters reach by membership.
+- **Attaching files.** When you attach a file in a chat, Groups that the character you play in the chat (some apps call this a persona) belongs to appear under **Group Files** in the file picker, above your Projects. The **Open Document** picker has a **Group Files** section too, listing the stores your characters reach by membership.
 - **Searching.** A character can limit a search to their Groups' stores by passing `scope: "group"` to the `search` or `doc_list_files` tool.
 - **Memory.** A character's Commonplace Book gives extra attention to the members of their Groups, even when those members are not in the chat. The smaller the Group, the closer it counts. A household of four ranks as closer than a club of forty, so give a family or a crew a Group of its own. See [Recall Relevance](memory-recall-relevance.md).
 
@@ -96,7 +96,7 @@ Any member can add, edit or delete files in the Group's store and its linked sto
 ## Delete a Group
 
 1. Click the trash button on the Group's card.
-2. Confirm. The confirmation names the Group, because deleting cannot be undone.
+2. Click **Delete group** in the confirmation. The confirmation names the Group, because deleting cannot be undone.
 
 Deleting a Group removes its memberships and unlinks its linked stores. The Group's own store and its files are not deleted. They stay in the Scriptorium in case you want them.
 
@@ -121,7 +121,7 @@ Characters with help tools enabled can navigate directly to this page:
 ## Related Pages
 
 - [Projects Overview](projects.md) — the file-and-chat counterpart to Groups
-- [The Scriptorium](scriptorium.md) — where document stores are made and managed
+- [The Scriptorium](mount-points.md) — where document stores are made and managed
 - [The Scenario Builder](scenario-builder.md) — asking the Host to draft a scene
 - [The Wardrobe](wardrobe.md) — wardrobe tiers and shared garments
 - [Chat State](chat-state.md) — the state levels, including the Group level

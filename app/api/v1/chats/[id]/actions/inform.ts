@@ -24,7 +24,7 @@ import { postInformRecord } from '@/lib/services/announcer/writer';
 import { resolveAnnouncementAudience } from '@/lib/services/announcer/audience';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { getErrorMessage } from '@/lib/error-utils';
-import { informSchema, cancelInformSchema } from '../schemas';
+import { informSchema, cancelInformSchema } from '@/lib/api/contract/schemas/chats';
 import type { RequestContext } from '@/lib/api/middleware';
 
 /**

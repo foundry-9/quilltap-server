@@ -2,14 +2,15 @@
 
 import { Icon } from '@/components/ui/icon'
 import { BaseModal, ModalTitle } from '@/components/ui/BaseModal'
-import type { FullJobDetail } from './types'
+import type { BackgroundJob } from '@/lib/schemas/job.types'
 import { isHeldForNextTurn } from '@/lib/schemas/job.types'
 import { jobStatusColor } from './job-status'
 import { laneDisplayForPriority } from '@/lib/background-jobs/job-lanes'
 import { Spinner } from '@/components/ui/Spinner'
 
 interface TaskDetailsProps {
-  job: FullJobDetail
+  /** The job as `GET /api/v1/system/jobs/[id]` answers it: the stored row. */
+  job: BackgroundJob
   isOpen: boolean
   jobActionLoading: string | null
   onClose: () => void
@@ -47,7 +48,7 @@ export function TaskDetails({
             <button
               onClick={onDelete}
               disabled={jobActionLoading === job.id}
-              className="qt-button qt-button-destructive"
+              className="qt-button qt-button-secondary hover:qt-text-destructive"
             >
               {jobActionLoading === job.id ? (
                 <Spinner className="w-4 h-4" />
@@ -83,7 +84,7 @@ export function TaskDetails({
           <div>
             <span className="qt-text-xs">Status</span>
             <div className={`font-medium ${jobStatusColor(job.status)}`}>
-              {job.status}
+              {isHeldForNextTurn(job) ? 'Waiting for the next turn' : job.status}
             </div>
           </div>
           <div>

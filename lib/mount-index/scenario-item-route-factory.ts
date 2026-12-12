@@ -22,7 +22,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, dispatchAction } from '@/lib/api/middleware';
-import { withActionDispatch } from '@/lib/api/middleware/actions';
+import type { ScenarioItemRoute } from '@/lib/api/contract/families/scenarios';
 import type { RequestContext } from '@/lib/api/middleware/context';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
@@ -43,6 +43,7 @@ import {
   resolveScenarioLocation,
   type StoreScenarioLocation,
 } from '@/lib/scenarios/location';
+import { toError } from '@/lib/error-utils';
 
 /**
  * The tiered item routes' config shape (`ItemRouteConfigBase`: scope, log
@@ -50,12 +51,17 @@ import {
  * the three store tiers, plus the scenario routes' own label and heal. The
  * owner id is read from `params.id`; General has none.
  */
-export interface ScenarioItemRouteConfig extends ItemRouteConfigBase<'project' | 'group' | 'general'> {
+export interface ScenarioRouteConfig extends ItemRouteConfigBase<'project' | 'group' | 'general'> {
   /** Capitalised owner label — `'Group'` / `'Project'` / `'General'`. Feeds
    *  `notFound(...)` bodies and, lower-cased, the error strings and log messages. */
   ownerLabel: 'Group' | 'Project' | 'General';
   /** Extra idempotent folder heals once the store is known for a write (the group tier's `Knowledge/`). */
   afterEnsure?: (mountPointId: string) => Promise<void>;
+}
+
+/** A single-scenario route's config: the shared shape and its registry entry, built by `scenarioItemRoute`. */
+export interface ScenarioItemRouteConfig extends ScenarioRouteConfig {
+  contract: ScenarioItemRoute;
 }
 
 /** `{ scenarioPath }`, plus `{ id }` for the project and group endpoints. */
@@ -92,12 +98,12 @@ export function createScenarioItemHandlers<P extends ItemParams>(config: Scenari
    */
   async function loadLocation(
     ownerId: string | undefined,
-    { user, repos }: RequestContext,
+    { repos }: RequestContext,
     forWrite = false,
   ): Promise<{ ok: true; location: StoreScenarioLocation } | { ok: false; response: NextResponse }> {
-    let location = await resolveScenarioLocation(scope, ownerId, repos, user.id);
+    let location = await resolveScenarioLocation(scope, ownerId, repos);
     if (location && forWrite) {
-      location = await resolveScenarioLocation(scope, ownerId, repos, user.id, { ensure: true });
+      location = await resolveScenarioLocation(scope, ownerId, repos, { ensure: true });
       if (location && afterEnsure) await afterEnsure(location.mountPointId);
     }
     if (location) return { ok: true, location };
@@ -140,7 +146,7 @@ export function createScenarioItemHandlers<P extends ItemParams>(config: Scenari
         logger.error(
           `${logTag} Failed to read ${owner} scenario`,
           { [logIdKey]: id ?? null, scenarioPath },
-          error instanceof Error ? error : undefined,
+          toError(error),
         );
         return serverError(`Failed to read ${owner} scenario`);
       }
@@ -186,7 +192,7 @@ export function createScenarioItemHandlers<P extends ItemParams>(config: Scenari
         logger.error(
           `${logTag} Failed to update ${owner} scenario`,
           { [logIdKey]: id ?? null, scenarioPath },
-          error instanceof Error ? error : undefined,
+          toError(error),
         );
         return serverError(`Failed to update ${owner} scenario`);
       }
@@ -203,7 +209,7 @@ export function createScenarioItemHandlers<P extends ItemParams>(config: Scenari
       const id: string | undefined = params.id;
       try {
         const includeArchived = readIncludeArchived(req);
-        return await dispatchAction(req, {
+        return await dispatchAction(req, config.contract.POST, {
           rename: async () => {
             const resolved = resolveScenarioPath(scenarioPath, SCENARIOS_FOLDER);
             if (!resolved.ok) return badRequest(resolved.error);
@@ -234,7 +240,7 @@ export function createScenarioItemHandlers<P extends ItemParams>(config: Scenari
         logger.error(
           `${logTag} Failed to rename ${owner} scenario`,
           { [logIdKey]: id ?? null, scenarioPath },
-          error instanceof Error ? error : undefined,
+          toError(error),
         );
         return serverError(`Failed to rename ${owner} scenario`);
       }
@@ -245,9 +251,9 @@ export function createScenarioItemHandlers<P extends ItemParams>(config: Scenari
   // DELETE — delete a scenario file
   // ==========================================================================
 
-  // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
+  // No actions on DELETE: an `?action=` is the request wrapper's 400, never a deletion.
   const DELETE = createContextParamsHandler<P>(
-    withActionDispatch<P>({}, async (req: NextRequest, ctx: RequestContext, params) => {
+    async (req: NextRequest, ctx: RequestContext, params) => {
       const { scenarioPath } = params;
       const id: string | undefined = params.id;
       try {
@@ -277,11 +283,11 @@ export function createScenarioItemHandlers<P extends ItemParams>(config: Scenari
         logger.error(
           `${logTag} Failed to delete ${owner} scenario`,
           { [logIdKey]: id ?? null, scenarioPath },
-          error instanceof Error ? error : undefined,
+          toError(error),
         );
         return serverError(`Failed to delete ${owner} scenario`);
       }
-    }),
+    },
   );
 
   return { GET, PUT, POST, DELETE };
@@ -291,7 +297,7 @@ export function createScenarioItemHandlers<P extends ItemParams>(config: Scenari
 // Collection endpoints — list + create
 // ============================================================================
 
-export type ScenarioCollectionRouteConfig = ScenarioItemRouteConfig;
+export type ScenarioCollectionRouteConfig = ScenarioRouteConfig;
 
 /**
  * Build the list (GET) and create (POST) bodies for one scope's collection
@@ -312,7 +318,7 @@ export function createScenarioCollectionBodies<P extends Record<string, string>>
 
   async function ensureLocation(
     ownerId: string | undefined,
-    { user, repos }: RequestContext,
+    { repos }: RequestContext,
     forWrite: boolean,
   ): Promise<{ ok: true; location: StoreScenarioLocation } | { ok: false; response: NextResponse }> {
     if (scope !== 'general' && ownerId) {
@@ -322,7 +328,7 @@ export function createScenarioCollectionBodies<P extends Record<string, string>>
       if (!row) return { ok: false, response: notFound(ownerLabel) };
     }
     // Only a writer provisions (#136); a read probe takes the store as it is.
-    const location = await resolveScenarioLocation(scope, ownerId, repos, user.id, { ensure: forWrite });
+    const location = await resolveScenarioLocation(scope, ownerId, repos, { ensure: forWrite });
     if (!location) {
       if (!forWrite) {
         logger.debug(`${logTag} No ${owner} store yet; no scenarios`, { [logIdKey]: ownerId ?? null });
@@ -352,7 +358,7 @@ export function createScenarioCollectionBodies<P extends Record<string, string>>
       logger.error(
         `${logTag} Failed to list ${owner} scenarios`,
         { [logIdKey]: id ?? null },
-        error instanceof Error ? error : undefined,
+        toError(error),
       );
       return serverError(`Failed to list ${owner} scenarios`);
     }
@@ -385,7 +391,7 @@ export function createScenarioCollectionBodies<P extends Record<string, string>>
       logger.error(
         `${logTag} Failed to create ${owner} scenario`,
         { [logIdKey]: id ?? null },
-        error instanceof Error ? error : undefined,
+        toError(error),
       );
       return serverError(`Failed to create ${owner} scenario`);
     }

@@ -11,7 +11,7 @@ import { AbstractBaseRepository } from './base.repository';
 import { TypedQueryFilter, DatabaseCollection } from '../interfaces';
 import { rawQuery, registerBlobColumns } from '../manager';
 import { findTableShapeProblem } from '../table-shape';
-import { extractErrorMessage } from './safe-query';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * Help Document Chunks Repository
@@ -51,7 +51,7 @@ export class HelpDocChunksRepository extends AbstractBaseRepository<HelpDocChunk
         this.schema,
       );
     } catch (error) {
-      return `${this.collectionName} in main database: ${extractErrorMessage(error)}`;
+      return `${this.collectionName} in main database: ${getErrorMessage(error)}`;
     }
   }
 

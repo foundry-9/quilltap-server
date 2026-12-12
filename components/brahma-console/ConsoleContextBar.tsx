@@ -14,7 +14,7 @@
 
 import { useMemo, useState } from 'react'
 import { Icon } from '@/components/ui/icon'
-import type { IconName } from '@/components/ui/icons/icon-registry'
+import type { IconName } from '@/lib/icons/registry'
 import { ConsoleContextDialog } from './ConsoleContextDialog'
 import type { ContextChip } from './console-context-chips'
 import type { PendingContextItem } from './hooks/useBrahmaConsoleSession'

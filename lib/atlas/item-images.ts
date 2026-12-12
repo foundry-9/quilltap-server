@@ -60,7 +60,7 @@ export const atlasEntryImages = createItemImages<AtlasRecord, AtlasRecord, Atlas
   buildPrompt: buildAtlasEntryImagePrompt,
   noProfileMessage: 'No image profile is configured. Set one in Settings → Images before generating pictures of Atlas entries.',
   errorNames: { noProfile: 'NoAtlasImageProfileError', generation: 'AtlasImageGenerationError' },
-  resolveLocation: (scope, containerId, repos, userId) => resolveAtlasLocation(scope, containerId, repos, userId),
+  resolveLocation: (scope, containerId, repos) => resolveAtlasLocation(scope, containerId, repos),
   find: (location, entryId) => location.findEntry(entryId),
   resolveItem: async (_repos, _location, record) => record,
 });
@@ -71,7 +71,7 @@ export const NoAtlasImageProfileError = atlasEntryImages.NoProfileError;
 export const AtlasImageGenerationError = atlasEntryImages.GenerationError;
 
 /** The entry's pictures, as the gallery shows them. */
-export function listAtlasEntryImageSummaries(repos: Pick<RepositoryContainer, 'files'>, entryId: string): Promise<AtlasImageSummary[]> {
+export function listAtlasEntryImageSummaries(repos: Pick<RepositoryContainer, 'files' | 'docMountLinkAliases' | 'docMountFileLinks'>, entryId: string): Promise<AtlasImageSummary[]> {
   return atlasEntryImages.listShown(repos, { id: entryId } as AtlasRecord);
 }
 

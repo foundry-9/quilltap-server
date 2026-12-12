@@ -69,7 +69,7 @@ export function ImageGenerationCard({
             }}
             className="qt-input w-full max-w-xs"
           >
-            <option value="inherit">Inherit from global</option>
+            <option value="inherit">Not set (off)</option>
             <option value="enabled">Enabled by default</option>
             <option value="disabled">Disabled by default</option>
           </select>
@@ -79,7 +79,7 @@ export function ImageGenerationCard({
         <div className="p-3 rounded-lg qt-border qt-bg-surface">
           <h4 id={`${fieldId}-f1`} className="qt-label qt-text mb-1">Default Image Profile</h4>
           <p className="qt-text-xs qt-text-secondary mb-2">
-            Image generation profile for new chats in this project. Overrides both the global default and character defaults.
+            Image generation profile for new chats in this project. Overrides both the global default and character defaults, and paints the story backgrounds of any chat here that has no profile of its own, ahead of the Story Backgrounds card&apos;s choice.
           </p>
           <select
             aria-labelledby={`${fieldId}-f1`}
@@ -114,7 +114,7 @@ export function ImageGenerationCard({
             }}
             className="qt-input w-full max-w-xs"
           >
-            <option value="inherit">Inherit from global</option>
+            <option value="inherit">Not set (off)</option>
             <option value="enabled">Announce to characters</option>
             <option value="disabled">Keep silent</option>
           </select>

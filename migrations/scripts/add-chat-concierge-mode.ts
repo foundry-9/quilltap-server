@@ -10,7 +10,7 @@
  * - conciergeModeReason (TEXT, default NULL) — 'manual' | 'refusals' | 'classifier' | 'migration'
  *
  * then backfills every chat from the legacy pair with the table in
- * `deriveConciergeModeFromLegacy` (`lib/services/dangerous-content/chat-override.ts`):
+ * `deriveConciergeModeFromLegacy` (`lib/concierge/chat-override.ts`):
  *
  *   conciergeOverride 'UNCENSORED'        → unmoderated, operator, migration
  *   conciergeOverride 'OFF'               → locked, operator, migration
@@ -35,7 +35,7 @@ import {
   querySQLite,
   executeSQLite,
 } from '../lib/database-utils';
-import { deriveConciergeModeFromLegacy } from '../../lib/services/dangerous-content/chat-override';
+import { deriveConciergeModeFromLegacy } from '../../lib/concierge/chat-override';
 
 const MIGRATION_ID = 'add-chat-concierge-mode-v1';
 

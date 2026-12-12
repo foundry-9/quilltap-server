@@ -6,6 +6,7 @@
 
 import { logger } from '@/lib/logger';
 import type { QuilltapExport } from '@/lib/export/types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const moduleLogger = logger.child({ module: 'import:quilltap-import-service' });
 
@@ -19,10 +20,10 @@ export function parseExportFile(jsonString: string): QuilltapExport {
     return data;
   } catch (error) {
     moduleLogger.error('Failed to parse export file', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     throw new Error(
-      `Invalid export file: ${error instanceof Error ? error.message : String(error)}`
+      `Invalid export file: ${getErrorMessage(error)}`
     );
   }
 }

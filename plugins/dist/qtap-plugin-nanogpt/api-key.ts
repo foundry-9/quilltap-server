@@ -7,8 +7,8 @@
  * answers 401 for a key NanoGPT does not recognise.
  */
 
-import { createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
-import { NANOGPT_CHECK_TIMEOUT_MS, nanogptUrl } from './models';
+import { callSignal, createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-sdk/runtime';
+import { nanogptUrl } from './models';
 
 const logger = createPluginLogger('qtap-plugin-nanogpt');
 
@@ -26,7 +26,7 @@ export async function validateNanoGPTApiKey(apiKey: string, baseUrl?: string): P
         Authorization: `Bearer ${apiKey}`,
         'User-Agent': getQuilltapUserAgent(),
       },
-      signal: AbortSignal.timeout(NANOGPT_CHECK_TIMEOUT_MS),
+      signal: callSignal('keyCheck'),
     });
     const rejected = response.status === 401 || response.status === 403;
     logger.debug('Checked NanoGPT API key', {

@@ -5,6 +5,8 @@
  */
 
 import { describe, it, expect } from '@jest/globals'
+import { PLUGIN_ERROR_CODES } from '@quilltap/plugin-sdk'
+import { pluginError } from '@quilltap/plugin-sdk/runtime'
 
 // Define error class types inline
 interface LLMProviderErrorType extends Error {
@@ -23,20 +25,11 @@ interface ContentLimitErrorType extends LLMProviderErrorType {
   maxValue?: number
 }
 
-interface RateLimitErrorType extends LLMProviderErrorType {
-  retryAfter?: number
-}
-
 type ContentLimitType = 'pdf_pages' | 'image_size' | 'file_size' | 'unknown'
 
 // Import using require
 const {
   LLMProviderError,
-  APIKeyError,
-  RateLimitError,
-  NetworkError,
-  ModelNotFoundError,
-  InvalidRequestError,
   TokenLimitError,
   ContentLimitError,
   isTokenLimitError,
@@ -46,11 +39,6 @@ const {
   parseContentLimitError,
 } = require('@/lib/llm/errors') as {
   LLMProviderError: new (provider: string, message: string, originalError?: Error) => LLMProviderErrorType
-  APIKeyError: new (provider: string, message?: string) => LLMProviderErrorType
-  RateLimitError: new (provider: string, retryAfter?: number) => RateLimitErrorType
-  NetworkError: new (provider: string, message?: string) => LLMProviderErrorType
-  ModelNotFoundError: new (provider: string, model: string) => LLMProviderErrorType
-  InvalidRequestError: new (provider: string, message: string) => LLMProviderErrorType
   TokenLimitError: new (provider: string, requestedTokens?: number, maxTokens?: number, message?: string) => TokenLimitErrorType
   ContentLimitError: new (provider: string, limitType: ContentLimitType, limitValue?: number, maxValue?: number, message?: string) => ContentLimitErrorType
   isTokenLimitError: (error: unknown) => boolean
@@ -73,63 +61,6 @@ describe('LLM Error Types', () => {
       const originalError = new Error('Original')
       const error = new LLMProviderError('Anthropic', 'Wrapped', originalError)
       expect(error.originalError).toBe(originalError)
-    })
-  })
-
-  describe('APIKeyError', () => {
-    it('creates error with default message', () => {
-      const error = new APIKeyError('OpenAI')
-      expect(error.name).toBe('APIKeyError')
-      expect(error.provider).toBe('OpenAI')
-      expect(error.message).toBe('Invalid or missing API key')
-    })
-
-    it('creates error with custom message', () => {
-      const error = new APIKeyError('Anthropic', 'API key expired')
-      expect(error.message).toBe('API key expired')
-    })
-  })
-
-  describe('RateLimitError', () => {
-    it('creates error with default message', () => {
-      const error = new RateLimitError('OpenAI')
-      expect(error.name).toBe('RateLimitError')
-      expect(error.provider).toBe('OpenAI')
-      expect(error.message).toBe('Rate limit exceeded')
-    })
-
-    it('stores retryAfter value', () => {
-      const error = new RateLimitError('OpenAI', 60)
-      expect(error.retryAfter).toBe(60)
-    })
-  })
-
-  describe('NetworkError', () => {
-    it('creates error with default message', () => {
-      const error = new NetworkError('OpenAI')
-      expect(error.name).toBe('NetworkError')
-      expect(error.message).toBe('Network error occurred')
-    })
-
-    it('creates error with custom message', () => {
-      const error = new NetworkError('Anthropic', 'Connection timeout')
-      expect(error.message).toBe('Connection timeout')
-    })
-  })
-
-  describe('ModelNotFoundError', () => {
-    it('creates error with model name', () => {
-      const error = new ModelNotFoundError('OpenAI', 'gpt-5')
-      expect(error.name).toBe('ModelNotFoundError')
-      expect(error.message).toBe('Model "gpt-5" not found or not available')
-    })
-  })
-
-  describe('InvalidRequestError', () => {
-    it('creates error with message', () => {
-      const error = new InvalidRequestError('OpenAI', 'Invalid temperature value')
-      expect(error.name).toBe('InvalidRequestError')
-      expect(error.message).toBe('Invalid temperature value')
     })
   })
 
@@ -263,9 +194,9 @@ describe('Error Detection Functions', () => {
     })
 
     it('returns false for non-recoverable errors', () => {
-      expect(isRecoverableRequestError(new APIKeyError('OpenAI'))).toBe(false)
-      expect(isRecoverableRequestError(new RateLimitError('OpenAI'))).toBe(false)
-      expect(isRecoverableRequestError(new NetworkError('OpenAI'))).toBe(false)
+      expect(isRecoverableRequestError(pluginError(PLUGIN_ERROR_CODES.AUTH, 'Invalid or missing API key'))).toBe(false)
+      expect(isRecoverableRequestError(pluginError(PLUGIN_ERROR_CODES.RATE_LIMIT, 'Rate limit exceeded'))).toBe(false)
+      expect(isRecoverableRequestError(pluginError(PLUGIN_ERROR_CODES.NETWORK, 'Network error occurred'))).toBe(false)
       expect(isRecoverableRequestError(new Error('Unknown error'))).toBe(false)
     })
   })

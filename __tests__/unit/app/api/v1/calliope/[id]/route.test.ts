@@ -78,7 +78,7 @@ const base = `/api/v1/calliope/${CHAT}`
 
 beforeEach(() => {
   jest.clearAllMocks()
-  chats = { [CHAT]: { id: CHAT, userId: 'u1', chatType: 'calliope', themeDraftId: 'd1', title: 'T' } }
+  chats = { [CHAT]: { id: CHAT, chatType: 'calliope', themeDraftId: 'd1', title: 'T' } }
   repos = {
     chats: {
       findById: jest.fn(async (id: string) => chats[id] ?? null),
@@ -87,7 +87,7 @@ beforeEach(() => {
       updateMessage: jest.fn(),
       delete: jest.fn(async () => true),
     },
-    connections: { findById: jest.fn(async () => ({ id: PROFILE, userId: 'u1' })) },
+    connections: { findById: jest.fn(async () => ({ id: PROFILE })) },
   }
   ;(globalThis as any).__ctx = { user: { id: 'u1' }, repos }
   readStored.mockImplementation((e: any) =>
@@ -135,18 +135,16 @@ describe('PATCH', () => {
   })
 
   it('set-model refuses a profile with tool use switched off', async () => {
-    repos.connections.findById.mockResolvedValue({ id: PROFILE, userId: 'u1', allowToolUse: false } as never)
+    repos.connections.findById.mockResolvedValue({ id: PROFILE, allowToolUse: false } as never)
     const res = await PATCH(jsonReq(`${base}?action=set-model`, 'PATCH', { connectionProfileId: PROFILE }), params())
     expect(res.status).toBe(400)
     expect((await res.json()).error).toMatch(/tool use switched off/)
     expect(repos.chats.update).not.toHaveBeenCalled()
   })
 
-  it('set-model 400s on a non-UUID, an unknown profile, or another user\'s profile', async () => {
+  it('set-model 400s on a non-UUID or an unknown profile', async () => {
     expect((await PATCH(jsonReq(`${base}?action=set-model`, 'PATCH', { connectionProfileId: 'x' }), params())).status).toBe(400)
     repos.connections.findById.mockResolvedValue(null)
-    expect((await PATCH(jsonReq(`${base}?action=set-model`, 'PATCH', { connectionProfileId: PROFILE }), params())).status).toBe(400)
-    repos.connections.findById.mockResolvedValue({ id: PROFILE, userId: 'other' })
     expect((await PATCH(jsonReq(`${base}?action=set-model`, 'PATCH', { connectionProfileId: PROFILE }), params())).status).toBe(400)
     expect(repos.chats.update).not.toHaveBeenCalled()
   })
@@ -275,10 +273,8 @@ describe('DELETE', () => {
     expect(repos.chats.delete).toHaveBeenCalledWith(CHAT)
   })
 
-  it('500s when delete fails and 404s for a foreign chat', async () => {
+  it('500s when delete fails', async () => {
     repos.chats.delete.mockResolvedValue(false)
     expect((await DELETE(jsonReq(base, 'DELETE'), params())).status).toBe(500)
-    chats[CHAT].userId = 'other'
-    expect((await DELETE(jsonReq(base, 'DELETE'), params())).status).toBe(404)
   })
 })

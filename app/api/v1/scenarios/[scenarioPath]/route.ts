@@ -21,8 +21,10 @@
  */
 
 import { createScenarioItemHandlers } from '@/lib/mount-index/scenario-item-route-factory';
+import { API } from '@/lib/api/contract';
 
 export const { GET, PUT, POST, DELETE } = createScenarioItemHandlers<{ scenarioPath: string }>({
+  contract: API['/api/v1/scenarios/[scenarioPath]'],
   scope: 'general',
   ownerLabel: 'General',
   logTag: '[General v1]',

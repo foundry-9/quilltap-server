@@ -23,7 +23,6 @@ export const PluginConfigSchema = z.object({
   id: UUIDSchema,
 
   /** User who owns this configuration */
-  userId: z.string().min(1),
 
   /** Plugin name (e.g., "qtap-plugin-curl") */
   pluginName: z.string().min(1).max(200),

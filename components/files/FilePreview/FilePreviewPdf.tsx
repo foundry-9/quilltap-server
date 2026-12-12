@@ -10,6 +10,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { FilePreviewRendererProps } from './types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 // PDF.js types
 interface PDFDocumentProxy {
@@ -87,7 +88,7 @@ export default function FilePreviewPdf({
         // Use warn instead of error - this is handled gracefully via error state
         console.warn('[FilePreviewPdf] Failed to load PDF', {
           fileId: file.id,
-          error: err instanceof Error ? err.message : String(err),
+          error: getErrorMessage(err),
           errorType: err?.constructor?.name || typeof err,
         })
         setError('Failed to load PDF. Try downloading instead.')
@@ -159,7 +160,7 @@ export default function FilePreviewPdf({
         console.warn('[FilePreviewPdf] Failed to render page', {
           fileId: file.id,
           page: currentPage,
-          error: err instanceof Error ? err.message : String(err),
+          error: getErrorMessage(err),
           errorType: err?.constructor?.name || typeof err,
         })
       }

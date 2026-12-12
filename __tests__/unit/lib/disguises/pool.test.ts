@@ -44,7 +44,7 @@ import { loadDisguisePool } from '@/lib/disguises/pool'
 
 const repos = () => getFakeRepos() as never
 const at = async (scope: 'character' | 'group' | 'project' | 'general', id: string | null) =>
-  (await resolveDisguiseLocation(scope, id, repos(), 'user-1', { ensure: false })) as DisguiseLocation
+  (await resolveDisguiseLocation(scope, id, repos(), { ensure: false })) as DisguiseLocation
 const make = (loc: DisguiseLocation, name: string, identity: string) =>
   createDisguise(loc, { name, aliases: [], outfit: [], metadata: {}, identity } as never)
 

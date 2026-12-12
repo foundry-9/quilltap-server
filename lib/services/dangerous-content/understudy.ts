@@ -5,10 +5,15 @@
  *
  *   1. the explicitly configured profile (the policy's `desk.textProfileId` /
  *      `desk.imageProfileId`), if the user owns it, it is not excluded,
- *      and its key decrypts;
+ *      and it has a usable key;
  *   2. otherwise the user's `isDangerousCompatible` profiles not excluded
  *      (text: attachment-capable first), first with a usable key;
  *   3. otherwise nobody.
+ *
+ * A usable key is what `resolveProfileApiKey` answers, for text and images
+ * alike: the profile's stored key, or `''` when its provider needs none (a
+ * local server). A provider that needs a key, or that no installed plugin
+ * answers to, has no usable key without one.
  *
  * Before this module the pre-flight reroute scanned and the post-hoc reroute
  * did not, so a user who ticked "Uncensored-compatible" on a profile but left
@@ -26,10 +31,13 @@
 
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { getRepositories } from '@/lib/repositories/factory'
+import { resolveProfileApiKey, type StoredKeyedProfile } from '@/lib/profiles/resolve-api-key'
+import { connectionProfileBase } from '@/lib/profiles/kind-descriptors'
+import type { ProfileKeyRule } from '@/lib/profiles/usability'
 import { getErrorMessage } from '@/lib/error-utils'
 import { profileCanReceiveAttachment } from '@/lib/llm/image-transport'
 import type { ConnectionProfile, ImageProfile } from '@/lib/schemas/types'
-import type { ResolvedConciergePolicy } from './resolver.service'
+import type { ResolvedConciergePolicy } from '@/lib/concierge/resolver'
 
 const logger = createServiceLogger('ConciergeUnderstudy')
 
@@ -49,12 +57,6 @@ export interface TextUnderstudyLookup extends UnderstudyLookup {
    * attachment decision against whichever profile comes back.
    */
   turnAttachmentMimeTypes?: string[]
-  /**
-   * An extra eligibility test, applied to the explicit pick and the scan
-   * alike. The legacy image dialog uses it to keep to connection profiles
-   * whose provider can draw.
-   */
-  filter?: (profile: ConnectionProfile) => boolean
 }
 
 export interface TextUnderstudy {
@@ -67,14 +69,18 @@ export interface ImageUnderstudy {
   apiKey: string
 }
 
-async function decryptKey(
-  profile: { id: string; apiKeyId?: string | null },
-  userId: string,
+/**
+ * The key an understudy candidate sends — its stored key, or '' when its
+ * provider needs none (`resolveProfileApiKey`, under the kind's key rule) —
+ * or null when it has none to send.
+ */
+async function candidateKey<P extends StoredKeyedProfile>(
+  profile: P,
+  rule?: ProfileKeyRule<P>,
 ): Promise<string | null> {
   try {
-    if (!profile.apiKeyId) return null
-    const apiKey = await getRepositories().connections.findApiKeyByIdAndUserId(profile.apiKeyId, userId)
-    return apiKey?.key_value ? apiKey.key_value : null
+    const key = await resolveProfileApiKey(getRepositories(), profile, rule)
+    return key.ok ? key.apiKey : null
   } catch (error) {
     logger.warn('Could not decrypt an understudy candidate\'s API key', {
       profileId: profile.id,
@@ -115,22 +121,20 @@ function profileCanCarryTurn(profile: ConnectionProfile, mimeTypes: string[]): b
 export async function resolveUncensoredTextUnderstudy(
   lookup: TextUnderstudyLookup,
 ): Promise<TextUnderstudy | null> {
-  const { userId, conciergePolicy, exclude = [], turnAttachmentMimeTypes = [], filter } = lookup
+  const { userId, conciergePolicy, exclude = [], turnAttachmentMimeTypes = [] } = lookup
   const excluded = new Set(exclude)
   const repos = getRepositories()
 
   const eligible = (p: ConnectionProfile): boolean =>
-    p.userId === userId &&
     !excluded.has(p.id) &&
-    p.transport !== 'courier' &&
-    (filter ? filter(p) : true)
+    p.transport !== 'courier'
 
   try {
     const explicitId = conciergePolicy.desk.textProfileId
     if (explicitId && !excluded.has(explicitId)) {
       const explicit = await repos.connections.findById(explicitId)
       if (explicit && eligible(explicit)) {
-        const apiKey = await decryptKey(explicit, userId)
+        const apiKey = await candidateKey(explicit, connectionProfileBase)
         if (apiKey !== null) {
           logger.debug('Text understudy: the configured uncensored profile', {
             profileId: explicit.id,
@@ -169,7 +173,7 @@ export async function resolveUncensoredTextUnderstudy(
     }
 
     for (const profile of [...canCarry, ...cannotCarry]) {
-      const apiKey = await decryptKey(profile, userId)
+      const apiKey = await candidateKey(profile, connectionProfileBase)
       if (apiKey !== null) {
         logger.debug('Text understudy: a discovered uncensored-compatible profile', {
           profileId: profile.id,
@@ -207,8 +211,8 @@ export async function resolveUncensoredImageUnderstudy(
     const explicitId = conciergePolicy.desk.imageProfileId
     if (explicitId && !excluded.has(explicitId)) {
       const explicit = await repos.imageProfiles.findById(explicitId)
-      if (explicit && explicit.userId === userId) {
-        const apiKey = await decryptKey(explicit, userId)
+      if (explicit) {
+        const apiKey = await candidateKey(explicit)
         if (apiKey !== null) {
           logger.debug('Image understudy: the configured uncensored profile', {
             profileId: explicit.id,
@@ -233,11 +237,11 @@ export async function resolveUncensoredImageUnderstudy(
 
     const all = await repos.imageProfiles.findAll()
     const compatible = all.filter(
-      (p) => p.userId === userId && p.isDangerousCompatible === true && !excluded.has(p.id),
+      (p) => p.isDangerousCompatible === true && !excluded.has(p.id),
     )
 
     for (const profile of compatible) {
-      const apiKey = await decryptKey(profile, userId)
+      const apiKey = await candidateKey(profile)
       if (apiKey !== null) {
         logger.debug('Image understudy: a discovered uncensored-compatible profile', {
           profileId: profile.id,

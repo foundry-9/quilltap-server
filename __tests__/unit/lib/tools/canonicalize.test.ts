@@ -1,5 +1,5 @@
 import { canonicalizeUniversalTool, canonicalizeUniversalTools } from '@/lib/tools/canonicalize'
-import type { UniversalTool } from '@/lib/plugins/interfaces/tool-plugin'
+import type { UniversalTool } from '@quilltap/plugin-sdk'
 
 function makeTool(name: string, parameters: Record<string, unknown> = { type: 'object', properties: {}, required: [] }): UniversalTool {
   return {

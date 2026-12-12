@@ -86,7 +86,7 @@ describe('quilltap db --lock-clean', () => {
 
       // …and the refusal itself is unchanged — deliberate conservatism from
       // bug 126, not something this fix relaxes.
-      expect(status).toBe(1);
+      expect(status).toBe(5); // LOCKED
       expect(lockExists()).toBe(true);
     });
 
@@ -98,7 +98,8 @@ describe('quilltap db --lock-clean', () => {
       expect(output).toContain('Lock heartbeat is still fresh (82s ago). Cannot clean.');
       // Waiting is the remedy the old text omitted entirely.
       expect(output).toMatch(/wait it out/i);
-      expect(output).toMatch(/--lock-override/);
+      // The remedy names the new spelling (`db --lock-override` is an alias of it).
+      expect(output).toMatch(/lock override --write/);
     });
 
     it('states the window the check really uses, not a hardcoded guess', () => {
@@ -129,7 +130,7 @@ describe('quilltap db --lock-clean', () => {
 
     const { output, status } = lockClean();
 
-    expect(status).toBe(1);
+    expect(status).toBe(5); // LOCKED
     expect(output).toContain('Lock is held by a live Quilltap process');
     expect(output).toMatch(/stop the running instance/i);
     expect(lockExists()).toBe(true);

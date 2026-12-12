@@ -26,12 +26,9 @@ jest.mock('@/lib/hooks/use-document-stores', () => ({
   useDocumentStoresQuery: () => ({ data: [], isLoading: false }),
 }))
 
-jest.mock('@/components/document-browser/DocumentStoreBrowser', () => ({
-  DocumentStoreBrowser: () => <div>store browser</div>,
-}))
-
-jest.mock('@/components/document-browser/ProjectStoreBrowser', () => ({
-  ProjectStoreBrowser: () => <div>project browser</div>,
+jest.mock('@/components/library/LibraryBrowser', () => ({
+  LibraryBrowser: ({ view }: { view: { source: { store: { id?: string } } } }) =>
+    view.source.store.id ? <div>store browser</div> : <div>project browser</div>,
 }))
 
 const BLOB_URL = '/api/v1/mount-points/mp-1/blobs/photos/conservatory.webp'

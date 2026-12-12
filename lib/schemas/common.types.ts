@@ -32,7 +32,9 @@ export type Provider = z.infer<typeof ProviderEnum>;
 export const ImageProviderEnum = z.string().min(1, 'Image provider is required');
 export type ImageProvider = z.infer<typeof ImageProviderEnum>;
 
-export const EmbeddingProfileProviderEnum = z.enum(['OPENAI', 'OLLAMA', 'LLAMA_CPP', 'OPENROUTER', 'NANOGPT', 'BUILTIN']);
+// Open, like the text and image providers: a third-party plugin may provide
+// embeddings (#511). Whether one is installed is the routes' check, not the schema's.
+export const EmbeddingProfileProviderEnum = z.string().trim().min(1, 'Embedding provider is required');
 export type EmbeddingProfileProvider = z.infer<typeof EmbeddingProfileProviderEnum>;
 
 export const RoleEnum = z.enum(['SYSTEM', 'USER', 'ASSISTANT', 'TOOL']);

@@ -17,6 +17,7 @@
 
 import { isComposite } from '@/lib/schemas/wardrobe.types';
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
+import { compareTitles } from '@/lib/utils/title-sort';
 
 /**
  * The composed outfits in a wearable pool, title-sorted for the pull-down.
@@ -29,7 +30,7 @@ import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
 export function selectComposedOutfits<T extends WardrobeItem>(items: T[]): T[] {
   return items
     .filter((item) => isComposite(item))
-    .sort((a, b) => a.title.localeCompare(b.title));
+    .sort((a, b) => compareTitles(a.title, b.title));
 }
 
 /**

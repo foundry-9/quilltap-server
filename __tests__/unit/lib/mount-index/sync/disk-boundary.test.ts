@@ -14,20 +14,27 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from '@jest/globals';
-import { promises as fs, readdirSync, readFileSync } from 'fs';
+import { promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';
+import { readSourceFiles } from '../../../../helpers/source-tree';
 import { DiskPathEscapeError, readDiskFile } from '@/lib/mount-index/sync/apply-disk';
 
-const SYNC_DIR = path.join(process.cwd(), 'lib/mount-index/sync');
 const DISK_ADAPTER_MODULES = new Set(['apply-disk.ts', 'walk-disk.ts', 'manifest.ts']);
 const FS_IMPORT = /from ['"](node:)?fs(\/promises)?['"]|import\(['"](node:)?fs(\/promises)?['"]\)|require\(['"](node:)?fs(\/promises)?['"]\)/;
 
 describe('sync engine disk boundary', () => {
   it('only the disk adapter modules import fs', () => {
-    const offenders = readdirSync(SYNC_DIR)
-      .filter((name) => name.endsWith('.ts') && !DISK_ADAPTER_MODULES.has(name))
-      .filter((name) => FS_IMPORT.test(readFileSync(path.join(SYNC_DIR, name), 'utf-8')));
+    // The sync modules sit directly in the folder; its subfolders are not scanned.
+    const offenders = readSourceFiles({
+      roots: ['lib/mount-index/sync'],
+      extensions: ['.ts'],
+      includeTests: true,
+      exclude: [/^lib\/mount-index\/sync\/[^/]+\//],
+    })
+      .filter(({ rel }) => !DISK_ADAPTER_MODULES.has(path.basename(rel)))
+      .filter(({ text }) => FS_IMPORT.test(text))
+      .map(({ rel }) => path.basename(rel));
     expect(offenders).toEqual([]);
   });
 

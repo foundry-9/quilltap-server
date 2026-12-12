@@ -21,7 +21,6 @@
 import type { NextRequest } from 'next/server';
 import { createContextParamsHandler } from '@/lib/api/middleware';
 import type { RequestContext } from '@/lib/api/middleware/context';
-import { dispatchAction } from '@/lib/api/middleware/actions';
 import { logger } from '@/lib/logger';
 import { notFound, successResponse } from '@/lib/api/responses';
 import { fileOpFailure } from '@/lib/api/file-op-failure';
@@ -93,7 +92,7 @@ export const GET = createContextParamsHandler<Params>(
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 // (`path` is a catch-all array, so `withActionDispatch`'s string params don't fit.)
 export const DELETE = createContextParamsHandler<Params>(
-  async (req: NextRequest, { user }: RequestContext, { id, path }) => dispatchAction(req, {}, async () => {
+  async (req: NextRequest, _ctx: RequestContext, { id, path }) => {
     try {
       const relativePath = joinPath(path);
       // Blob or text document, the path leaves through the files route's
@@ -108,18 +107,17 @@ export const DELETE = createContextParamsHandler<Params>(
       logger.info('[Mount Points v1] Deleted blob', {
         mountPointId: id,
         relativePath,
-        userId: user.id,
       });
       return successResponse({ success: true });
     } catch (error) {
       return fileOpFailure(error, 'delete blob', { mountPointId: id, path });
     }
-  })
+  }
 );
 
 // No actions on PATCH: an unknown `?action=` is a 400 and changes nothing.
 export const PATCH = createContextParamsHandler<Params>(
-  async (req: NextRequest, { user, repos }: RequestContext, { id, path }) => dispatchAction(req, {}, async () => {
+  async (req: NextRequest, { repos }: RequestContext, { id, path }) => {
     try {
       const relativePath = joinPath(path);
       // Same rules as `PATCH .../files/<path>`: the field is required, capped,
@@ -145,11 +143,10 @@ export const PATCH = createContextParamsHandler<Params>(
       logger.info('[Mount Points v1] Updated blob description', {
         mountPointId: id,
         relativePath,
-        userId: user.id,
       });
       return successResponse({ blob: updated });
     } catch (error) {
       return fileOpFailure(error, 'update blob description', { mountPointId: id, path });
     }
-  })
+  }
 );

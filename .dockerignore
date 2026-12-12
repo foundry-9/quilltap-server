@@ -27,6 +27,11 @@ packages
 # (the regular Dockerfile copies from a builder stage that has the repo cloned in).
 !packages/quilltap
 packages/quilltap/node_modules
+# The plugin SDK's source is compiled into the host (tsconfig `paths`) and
+# into the bundled plugins (scripts/lib/plugin-build.ts), so the builder
+# stage needs it.
+!packages/plugin-sdk
+packages/plugin-sdk/node_modules
 __tests__
 stories
 website

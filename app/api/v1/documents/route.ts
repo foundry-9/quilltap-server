@@ -54,6 +54,7 @@ import {
 import { getErrorMessage } from '@/lib/error-utils';
 import { MAX_RECENT_DOCUMENTS, STANDALONE_CHAT_ID } from '@/lib/chat-documents/constants';
 import { recordedMountPoint, storeNameLookup } from '@/lib/chat-documents/store-ref';
+import { API } from '@/lib/api/contract';
 
 // ============================================================================
 // Schemas
@@ -372,13 +373,13 @@ async function handleDeleteDocument(
 // ============================================================================
 
 export const GET = createContextHandler(
-  withCollectionActionDispatch({
+  withCollectionActionDispatch(API['/api/v1/documents'].GET, {
     'accessible-stores': handleAccessibleStores,
   })
 );
 
 export const POST = createContextHandler(
-  withCollectionActionDispatch({
+  withCollectionActionDispatch(API['/api/v1/documents'].POST, {
     'recent-documents': handleRecentDocuments,
     'open-document': handleOpenDocument,
     'read-document': handleReadDocument,

@@ -8,7 +8,7 @@
 
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { Tag } from '@/lib/schemas/types';
-import { resolveCharacterAvatar } from '@/lib/photos/resolve-character-avatar';
+import { resolveStoredFileImage } from '@/lib/files/stored-file-ref';
 
 /**
  * Enriched API key info for responses
@@ -182,10 +182,8 @@ export async function enrichWithDefaultImage(
     return null;
   }
 
-  // Post-Phase-3 the id is a doc_mount_file_links id. resolveCharacterAvatar
-  // tries the link table first and falls back to the legacy files table,
-  // so this stays correct for fresh imports / pre-migration data.
-  const resolved = await resolveCharacterAvatar(imageId, repos);
+  // A link id, or a `files.id` not yet rewritten (resolved through its link).
+  const resolved = await resolveStoredFileImage(imageId, repos);
 
   if (!resolved) {
     return null;

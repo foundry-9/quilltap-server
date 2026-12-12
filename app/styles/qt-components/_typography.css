@@ -26,6 +26,16 @@
   }
 
   /**
+   * The house name after a page title's plain label ("Settings · The Foundry"),
+   * drawn by PageTitle. Quieter than the label: muted, normal weight, at the
+   * heading's own size.
+   */
+  .qt-page-title-house {
+    font-weight: 400;
+    color: var(--color-muted-foreground);
+  }
+
+  /**
    * Page subtitle - supporting text below page title
    * Use for: page descriptions, instructions
    */

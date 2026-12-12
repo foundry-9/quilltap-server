@@ -29,6 +29,8 @@ import { memoryIndex } from '../index-store'
 import { invalidateFrozenArchive } from '../recall/archive'
 import { withAdmissionLock } from './admit'
 import { linkBothWays } from './links'
+import { isJobChild } from '@/lib/process/runtime'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const log = logger.child({ module: 'memory:admission:staleness' })
 
@@ -61,10 +63,6 @@ export interface SupersedeStaleResult {
   /** Rows moved cold. */
   superseded: string[]
   skipped: Array<{ staleId: string; reason: StaleMoveSkip }>
-}
-
-function isJobChild(): boolean {
-  return process.env.QUILLTAP_JOB_CHILD === '1'
 }
 
 /** Why `stale` may not go cold under `by`, or null when it may. */
@@ -155,7 +153,7 @@ export async function supersedeStaleMemoriesOnHost(request: SupersedeStaleReques
     } catch (error) {
       log.debug('Could not tell the job child to drop its memory index cache', {
         characterId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }

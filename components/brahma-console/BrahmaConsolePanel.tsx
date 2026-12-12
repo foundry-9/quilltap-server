@@ -37,6 +37,10 @@ import type { BrahmaConsoleSession, PendingContextItem } from './hooks/useBrahma
 import type { ConsoleAttachmentView } from './ConsoleMessageAttachments'
 import type { ConsoleContextRef } from '@/lib/schemas/chat.types'
 import type { ResolvedConsoleContext } from '@/lib/brahma-console/writing-context'
+import { DestructiveActions } from '@/components/ui/DestructiveActions'
+import { pickProfileId } from '@/lib/profiles/pick'
+import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface PastChat {
   id: string
@@ -238,7 +242,7 @@ export function BrahmaConsolePanel({ session, active, children }: BrahmaConsoleP
         }
       } else {
         const data = await res.json().catch(() => ({}))
-        setContextError(typeof data.error === 'string' ? data.error : 'The Console could not open a conversation.')
+        setContextError(errorSentence(data) ?? 'The Console could not open a conversation.')
       }
     } catch (error) {
       console.error('Failed to create Brahma Console chat:', error)
@@ -351,7 +355,7 @@ export function BrahmaConsolePanel({ session, active, children }: BrahmaConsoleP
       setChatDetail(prev => (prev ? { ...prev, contextRefs: result.contextRefs, context: result.context } : prev))
     } catch (error) {
       setChatDetail(previous)
-      setContextError(error instanceof Error ? error.message : 'The context could not be changed.')
+      setContextError(getErrorMessage(error, 'The context could not be changed.'))
     } finally {
       setContextSaving(false)
     }
@@ -383,7 +387,7 @@ export function BrahmaConsolePanel({ session, active, children }: BrahmaConsoleP
   // first tool-enabled one when the default allows no tools (the server's
   // own choice: the persona's fallback, `findToolEnabledProfileOrDefault`).
   const pickerActiveId = activeConnectionProfileId
-    ?? (currentChatId ? null : (profiles.find(p => p.isDefault) ?? profiles[0])?.id ?? null)
+    ?? (currentChatId ? null : pickProfileId(profiles, { lastResort: 'first' }))
 
   const writingControl = !inConversation ? (
     <button
@@ -557,14 +561,13 @@ export function BrahmaConsolePanel({ session, active, children }: BrahmaConsoleP
         maxWidth="md"
         overlayClassName="qt-console-modal-layer"
         footer={
-          <div className="flex justify-end gap-2">
-            <button type="button" className="qt-button-secondary" onClick={() => setPendingDelete(null)} disabled={deleting}>
-              Keep it
-            </button>
-            <button type="button" className="qt-button-destructive" onClick={() => void confirmDelete()} disabled={deleting}>
-              {deleting ? 'Deleting…' : 'Delete'}
-            </button>
-          </div>
+          <DestructiveActions
+            confirmLabel="Delete conversation"
+            onConfirm={() => void confirmDelete()}
+            onCancel={() => setPendingDelete(null)}
+            busy={deleting}
+            busyLabel="Deleting…"
+          />
         }
       >
         <p className="text-sm">

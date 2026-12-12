@@ -51,11 +51,13 @@ Backgrounds are made by a background job, so they do not slow the chat down. You
 Quilltap picks the first of these that exists and has an API key:
 
 1. The chat's own **Image Provider** (in the **Chat** drawer of the chat sidebar).
-2. The **Image Generation Profile** chosen on the Story Backgrounds card.
-3. The default image profile of the chat's project.
+2. The **Default Image Profile** of the chat's project, if the chat is in a project.
+3. The **Image Generation Profile** chosen on the Story Backgrounds card.
 4. Your default image profile.
 
-The card's help text mentions "the character's image profile". Characters do not take part in this choice.
+The choice is made each time a background is painted, so a change to the project's profile or to the card reaches existing chats right away. Characters do not take part in this choice.
+
+If you want a project chat to use the card's profile instead of the project's, choose that profile in the chat's own **Image Provider**, or clear the project's **Default Image Profile**.
 
 ## Getting good results
 

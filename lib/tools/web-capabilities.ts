@@ -19,6 +19,7 @@ import type { getRepositories } from '@/lib/repositories/factory'
 import { isWebSearchConfigured } from '@/lib/tools/handlers/web-search-handler'
 import { profileUsesNativeWebSearch, type NativeWebSearchProfile } from '@/lib/llm/native-web-search'
 import type { ConnectionProfile } from '@/lib/schemas/types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('WebCapabilities')
 
@@ -41,14 +42,14 @@ export async function resolveWebCapabilities(
   let curlConfigured = false
   try {
     if (toolRegistry.hasPlugin('curl')) {
-      const config = await repos.pluginConfigs.findByUserAndPlugin(userId, CURL_PLUGIN_NAME)
+      const config = await repos.pluginConfigs.findByPlugin(CURL_PLUGIN_NAME)
       const patterns = (config?.config as { allowedUrlPatterns?: unknown } | undefined)?.allowedUrlPatterns
       curlConfigured = Array.isArray(patterns) && patterns.length > 0
     }
   } catch (error) {
     logger.warn('Curl capability lookup failed; treating curl as unavailable', {
       userId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
   logger.debug('Resolved web capabilities', { webSearchConfigured, curlConfigured })

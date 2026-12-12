@@ -1,0 +1,339 @@
+{
+  "provider": "google",
+  "case": "function-call",
+  "model": "gemini-3-pro-preview",
+  "stream": {
+    "requests": [
+      {
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-pro-preview:streamGenerateContent?alt=sse",
+        "method": "POST",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "Quilltap/<version>",
+          "x-goog-api-key": "test-google-key"
+        },
+        "body": {
+          "contents": [
+            {
+              "parts": [
+                {
+                  "text": "When is high water at Gullhaven and at Saltmere?"
+                }
+              ],
+              "role": "user"
+            }
+          ],
+          "systemInstruction": {
+            "parts": [
+              {
+                "text": "You are a patient lighthouse keeper."
+              }
+            ],
+            "role": "user"
+          },
+          "safetySettings": [
+            {
+              "category": "HARM_CATEGORY_HATE_SPEECH",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_HARASSMENT",
+              "threshold": "BLOCK_NONE"
+            }
+          ],
+          "tools": [
+            {
+              "functionDeclarations": [
+                {
+                  "name": "get_tide",
+                  "description": "The tide table for a harbour",
+                  "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                      "harbour": {
+                        "type": "STRING",
+                        "description": "The harbour"
+                      }
+                    },
+                    "required": [
+                      "harbour"
+                    ]
+                  }
+                }
+              ]
+            }
+          ],
+          "generationConfig": {
+            "temperature": 0.7,
+            "topP": 1,
+            "maxOutputTokens": 8192,
+            "thinkingConfig": {
+              "thinkingLevel": "high",
+              "includeThoughts": true
+            }
+          }
+        },
+        "hasSignal": false
+      }
+    ],
+    "chunks": [
+      {
+        "content": "",
+        "done": false,
+        "reasoningContent": "Two harbours to look up."
+      },
+      {
+        "content": "",
+        "done": true,
+        "usage": {
+          "promptTokens": 60,
+          "completionTokens": 20,
+          "totalTokens": 110
+        },
+        "attachmentResults": {
+          "sent": [],
+          "failed": []
+        },
+        "rawResponse": {
+          "candidates": [
+            {
+              "content": {
+                "parts": [
+                  {
+                    "functionCall": {
+                      "name": "get_tide",
+                      "args": {
+                        "harbour": "Gullhaven"
+                      }
+                    },
+                    "thoughtSignature": "c2lnLWZjLWE="
+                  },
+                  {
+                    "functionCall": {
+                      "name": "get_tide",
+                      "args": {
+                        "harbour": "Saltmere"
+                      }
+                    }
+                  }
+                ],
+                "role": "model"
+              },
+              "finishReason": "STOP",
+              "index": 0
+            }
+          ],
+          "modelVersion": "scripted",
+          "responseId": "resp-stream-1",
+          "usageMetadata": {
+            "promptTokenCount": 60,
+            "candidatesTokenCount": 20,
+            "totalTokenCount": 110,
+            "promptTokensDetails": [
+              {
+                "modality": "TEXT",
+                "tokenCount": 60
+              }
+            ],
+            "thoughtsTokenCount": 30
+          },
+          "sdkHttpResponse": {
+            "headers": {
+              "content-type": "text/event-stream",
+              "x-scripted": "stream"
+            }
+          }
+        },
+        "rawProviderUsage": {
+          "promptTokenCount": 60,
+          "candidatesTokenCount": 20,
+          "totalTokenCount": 110,
+          "promptTokensDetails": [
+            {
+              "modality": "TEXT",
+              "tokenCount": 60
+            }
+          ],
+          "thoughtsTokenCount": 30
+        },
+        "thoughtSignature": "c2lnLWZjLWE=",
+        "reasoningContent": "Two harbours to look up."
+      }
+    ]
+  },
+  "send": {
+    "requests": [
+      {
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-pro-preview:generateContent",
+        "method": "POST",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "Quilltap/<version>",
+          "x-goog-api-key": "test-google-key",
+          "x-server-timeout": "300"
+        },
+        "body": {
+          "contents": [
+            {
+              "parts": [
+                {
+                  "text": "When is high water at Gullhaven and at Saltmere?"
+                }
+              ],
+              "role": "user"
+            }
+          ],
+          "systemInstruction": {
+            "parts": [
+              {
+                "text": "You are a patient lighthouse keeper."
+              }
+            ],
+            "role": "user"
+          },
+          "safetySettings": [
+            {
+              "category": "HARM_CATEGORY_HATE_SPEECH",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_HARASSMENT",
+              "threshold": "BLOCK_NONE"
+            }
+          ],
+          "tools": [
+            {
+              "functionDeclarations": [
+                {
+                  "name": "get_tide",
+                  "description": "The tide table for a harbour",
+                  "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                      "harbour": {
+                        "type": "STRING",
+                        "description": "The harbour"
+                      }
+                    },
+                    "required": [
+                      "harbour"
+                    ]
+                  }
+                }
+              ]
+            }
+          ],
+          "generationConfig": {
+            "temperature": 0.7,
+            "topP": 1,
+            "maxOutputTokens": 8192,
+            "thinkingConfig": {
+              "thinkingLevel": "high",
+              "includeThoughts": true
+            }
+          }
+        },
+        "hasSignal": true
+      }
+    ],
+    "response": {
+      "content": "",
+      "finishReason": "STOP",
+      "usage": {
+        "promptTokens": 60,
+        "completionTokens": 20,
+        "totalTokens": 110
+      },
+      "raw": {
+        "sdkHttpResponse": {
+          "headers": {
+            "content-type": "application/json; charset=UTF-8",
+            "x-scripted": "send"
+          }
+        },
+        "candidates": [
+          {
+            "content": {
+              "parts": [
+                {
+                  "text": "Two harbours to look up.",
+                  "thought": true
+                },
+                {
+                  "functionCall": {
+                    "name": "get_tide",
+                    "args": {
+                      "harbour": "Gullhaven"
+                    }
+                  },
+                  "thoughtSignature": "c2lnLWZjLWI="
+                },
+                {
+                  "functionCall": {
+                    "name": "get_tide",
+                    "args": {
+                      "harbour": "Saltmere"
+                    }
+                  }
+                }
+              ],
+              "role": "model"
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "modelVersion": "scripted",
+        "responseId": "resp-send-1",
+        "usageMetadata": {
+          "promptTokenCount": 60,
+          "candidatesTokenCount": 20,
+          "totalTokenCount": 110,
+          "promptTokensDetails": [
+            {
+              "modality": "TEXT",
+              "tokenCount": 60
+            }
+          ],
+          "thoughtsTokenCount": 30
+        },
+        "functionCalls": [
+          {
+            "name": "get_tide",
+            "args": {
+              "harbour": "Gullhaven"
+            }
+          },
+          {
+            "name": "get_tide",
+            "args": {
+              "harbour": "Saltmere"
+            }
+          }
+        ]
+      },
+      "attachmentResults": {
+        "sent": [],
+        "failed": []
+      },
+      "thoughtSignature": "c2lnLWZjLWI=",
+      "reasoningContent": "Two harbours to look up."
+    }
+  }
+}

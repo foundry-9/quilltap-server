@@ -1,0 +1,491 @@
+{
+  "provider": "anthropic",
+  "case": "attachments",
+  "model": "claude-test-default",
+  "stream": {
+    "clients": [
+      {
+        "apiKey": "sk-ant-test",
+        "timeout": 300000,
+        "maxRetries": 2,
+        "quilltapUserAgent": true
+      }
+    ],
+    "calls": [
+      {
+        "create": {
+          "model": "claude-test-default",
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Read these."
+                },
+                {
+                  "type": "image",
+                  "source": {
+                    "type": "base64",
+                    "media_type": "image/png",
+                    "data": "iVBORw=="
+                  }
+                },
+                {
+                  "type": "image",
+                  "source": {
+                    "type": "base64",
+                    "media_type": "image/webp",
+                    "data": "UklGRg=="
+                  }
+                },
+                {
+                  "type": "document",
+                  "source": {
+                    "type": "base64",
+                    "media_type": "application/pdf",
+                    "data": "JVBERg=="
+                  }
+                },
+                {
+                  "type": "document",
+                  "source": {
+                    "type": "text",
+                    "media_type": "text/plain",
+                    "data": "The ledger is in the vault."
+                  }
+                },
+                {
+                  "type": "document",
+                  "source": {
+                    "type": "text",
+                    "media_type": "text/plain",
+                    "data": "Hi"
+                  }
+                },
+                {
+                  "type": "document",
+                  "source": {
+                    "type": "text",
+                    "media_type": "text/plain",
+                    "data": "Ledger"
+                  }
+                },
+                {
+                  "type": "document",
+                  "source": {
+                    "type": "text",
+                    "media_type": "text/plain",
+                    "data": "hello"
+                  }
+                },
+                {
+                  "type": "document",
+                  "source": {
+                    "type": "text",
+                    "media_type": "text/plain",
+                    "data": "Plain words, no codes."
+                  }
+                },
+                {
+                  "type": "document",
+                  "source": {
+                    "type": "text",
+                    "media_type": "text/plain",
+                    "data": "SGVsbG8=\nd29ybGQ="
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "document",
+                  "source": {
+                    "type": "base64",
+                    "media_type": "application/pdf",
+                    "data": "JVBERi0="
+                  }
+                },
+                {
+                  "type": "document",
+                  "source": {
+                    "type": "text",
+                    "media_type": "text/plain",
+                    "data": "6�^"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "I attach the inventory."
+                },
+                {
+                  "type": "image",
+                  "source": {
+                    "type": "base64",
+                    "media_type": "image/png",
+                    "data": "iVBORw0="
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "document",
+                  "source": {
+                    "type": "base64",
+                    "media_type": "application/pdf",
+                    "data": "JVBERi1="
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "image",
+                  "source": {
+                    "type": "base64",
+                    "media_type": "image/png",
+                    "data": "iVBORw1="
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Only unsupported."
+                }
+              ]
+            }
+          ],
+          "max_tokens": 4096,
+          "stream": true,
+          "system": "You are a patient archivist."
+        }
+      }
+    ],
+    "chunks": [
+      {
+        "content": "Read.",
+        "done": false
+      },
+      {
+        "content": "",
+        "done": true,
+        "usage": {
+          "promptTokens": 120,
+          "completionTokens": 30,
+          "totalTokens": 150
+        },
+        "attachmentResults": {
+          "sent": [
+            "att-png",
+            "att-webp",
+            "att-pdf",
+            "att-txt-b64",
+            "att-txt-b64-unpadded",
+            "att-txt-word",
+            "att-txt-hello",
+            "att-txt-plain",
+            "att-txt-newline",
+            "att-asst-pdf",
+            "att-asst-png",
+            "att-asst-txt",
+            "att-asst-only-doc",
+            "att-bare-png"
+          ],
+          "failed": [
+            {
+              "id": "att-zip",
+              "error": "Unsupported file type: application/zip. Anthropic supports: image/jpeg, image/png, image/gif, image/webp, application/pdf, text/plain"
+            },
+            {
+              "id": "att-empty",
+              "error": "File data not loaded"
+            },
+            {
+              "id": "att-url",
+              "error": "File data not loaded"
+            },
+            {
+              "id": "att-docx",
+              "error": "Unsupported file type: application/msword. Anthropic supports: image/jpeg, image/png, image/gif, image/webp, application/pdf, text/plain"
+            }
+          ]
+        },
+        "rawResponse": {
+          "id": "msg_s1",
+          "type": "message",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Read."
+            }
+          ],
+          "model": "claude-test-served",
+          "stop_reason": "end_turn",
+          "usage": {
+            "input_tokens": 120,
+            "output_tokens": 30
+          }
+        },
+        "rawProviderUsage": {
+          "input_tokens": 120,
+          "output_tokens": 30
+        }
+      }
+    ]
+  },
+  "send": {
+    "clients": [
+      {
+        "apiKey": "sk-ant-test",
+        "timeout": 300000,
+        "maxRetries": 2,
+        "quilltapUserAgent": true
+      }
+    ],
+    "calls": [
+      {
+        "create": {
+          "model": "claude-test-default",
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Read these."
+                },
+                {
+                  "type": "image",
+                  "source": {
+                    "type": "base64",
+                    "media_type": "image/png",
+                    "data": "iVBORw=="
+                  }
+                },
+                {
+                  "type": "image",
+                  "source": {
+                    "type": "base64",
+                    "media_type": "image/webp",
+                    "data": "UklGRg=="
+                  }
+                },
+                {
+                  "type": "document",
+                  "source": {
+                    "type": "base64",
+                    "media_type": "application/pdf",
+                    "data": "JVBERg=="
+                  }
+                },
+                {
+                  "type": "document",
+                  "source": {
+                    "type": "text",
+                    "media_type": "text/plain",
+                    "data": "The ledger is in the vault."
+                  }
+                },
+                {
+                  "type": "document",
+                  "source": {
+                    "type": "text",
+                    "media_type": "text/plain",
+                    "data": "Hi"
+                  }
+                },
+                {
+                  "type": "document",
+                  "source": {
+                    "type": "text",
+                    "media_type": "text/plain",
+                    "data": "Ledger"
+                  }
+                },
+                {
+                  "type": "document",
+                  "source": {
+                    "type": "text",
+                    "media_type": "text/plain",
+                    "data": "hello"
+                  }
+                },
+                {
+                  "type": "document",
+                  "source": {
+                    "type": "text",
+                    "media_type": "text/plain",
+                    "data": "Plain words, no codes."
+                  }
+                },
+                {
+                  "type": "document",
+                  "source": {
+                    "type": "text",
+                    "media_type": "text/plain",
+                    "data": "SGVsbG8=\nd29ybGQ="
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "document",
+                  "source": {
+                    "type": "base64",
+                    "media_type": "application/pdf",
+                    "data": "JVBERi0="
+                  }
+                },
+                {
+                  "type": "document",
+                  "source": {
+                    "type": "text",
+                    "media_type": "text/plain",
+                    "data": "6�^"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "I attach the inventory."
+                },
+                {
+                  "type": "image",
+                  "source": {
+                    "type": "base64",
+                    "media_type": "image/png",
+                    "data": "iVBORw0="
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "document",
+                  "source": {
+                    "type": "base64",
+                    "media_type": "application/pdf",
+                    "data": "JVBERi1="
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "image",
+                  "source": {
+                    "type": "base64",
+                    "media_type": "image/png",
+                    "data": "iVBORw1="
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Only unsupported."
+                }
+              ]
+            }
+          ],
+          "max_tokens": 4096,
+          "system": "You are a patient archivist."
+        }
+      }
+    ],
+    "response": {
+      "content": "Read.",
+      "finishReason": "end_turn",
+      "usage": {
+        "promptTokens": 120,
+        "completionTokens": 30,
+        "totalTokens": 150
+      },
+      "raw": {
+        "id": "msg_n1",
+        "type": "message",
+        "role": "assistant",
+        "model": "claude-test-served",
+        "content": [
+          {
+            "type": "text",
+            "text": "Read."
+          }
+        ],
+        "stop_reason": "end_turn",
+        "stop_sequence": null,
+        "usage": {
+          "input_tokens": 120,
+          "output_tokens": 30
+        }
+      },
+      "attachmentResults": {
+        "sent": [
+          "att-png",
+          "att-webp",
+          "att-pdf",
+          "att-txt-b64",
+          "att-txt-b64-unpadded",
+          "att-txt-word",
+          "att-txt-hello",
+          "att-txt-plain",
+          "att-txt-newline",
+          "att-asst-pdf",
+          "att-asst-png",
+          "att-asst-txt",
+          "att-asst-only-doc",
+          "att-bare-png"
+        ],
+        "failed": [
+          {
+            "id": "att-zip",
+            "error": "Unsupported file type: application/zip. Anthropic supports: image/jpeg, image/png, image/gif, image/webp, application/pdf, text/plain"
+          },
+          {
+            "id": "att-empty",
+            "error": "File data not loaded"
+          },
+          {
+            "id": "att-url",
+            "error": "File data not loaded"
+          },
+          {
+            "id": "att-docx",
+            "error": "Unsupported file type: application/msword. Anthropic supports: image/jpeg, image/png, image/gif, image/webp, application/pdf, text/plain"
+          }
+        ]
+      }
+    }
+  }
+}

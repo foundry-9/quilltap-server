@@ -9,6 +9,8 @@
 import { useState } from 'react'
 import { Icon } from '@/components/ui/icon'
 import { BaseModal, ModalTitle } from '@/components/ui/BaseModal'
+import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface RehydrateBundleDialogProps {
   characterName: string
@@ -35,12 +37,12 @@ export function RehydrateBundleDialog({
       const res = await fetch(`/api/v1/files/${bundleFileId}`, { method: 'DELETE' })
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
-        throw new Error(data.error || 'Failed to discard the bundle')
+        throw new Error(errorSentence(data) ?? 'Failed to discard the bundle')
       }
       onDeleted?.()
       onClose()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to discard the bundle')
+      setError(getErrorMessage(err, 'Failed to discard the bundle'))
     } finally {
       setWorking(false)
     }

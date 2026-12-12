@@ -51,8 +51,8 @@
 import crypto from 'crypto'
 import { getRepositories } from '@/lib/repositories/factory'
 import { logger } from '@/lib/logger'
-import { getMemoryConsolidationSettings, type MemoryConsolidationSettings } from '@/lib/instance-settings'
-import type { Character, ChatMetadata, ChatSettings, ConnectionProfile, Memory } from '@/lib/schemas/types'
+import { getMemoryConsolidationSettings, type MemoryConsolidationSettings, getInstanceSettings, type InstanceSettings } from '@/lib/instance-settings'
+import type { Character, ChatMetadata, ConnectionProfile, Memory } from '@/lib/schemas/types'
 import {
   buildCheapLLMConfig,
   resolveUncensoredCheapLLMSelection,
@@ -61,8 +61,8 @@ import {
 } from '@/lib/llm/cheap-llm'
 import { selectCheapLLMFromProfiles } from '@/lib/llm/cheap-llm-user-selection'
 import { resolveMaxTokens } from '@/lib/llm/model-context-data'
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
-import { getConciergeState, shouldUseUncensoredRoute } from '@/lib/services/dangerous-content/chat-override'
+import { resolveConciergeSettings } from '@/lib/concierge/resolver'
+import { getConciergeState, shouldUseUncensoredRoute } from '@/lib/concierge/chat-override'
 import { generateEmbeddingForUser } from '@/lib/embedding/embedding-service'
 import { embeddingTextFor, lexicalEmbeddingTextFor } from './index-store'
 import { applyConsolidationWrites, type AppliedConsolidation } from './admission/consolidation-writes'
@@ -93,6 +93,8 @@ import {
   renderSelfCanonBlock,
 } from './cheap-llm-tasks/canon'
 import type { UncensoredFallbackOptions } from './cheap-llm-tasks/types'
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const log = logger.child({ module: 'memory:consolidation' })
 
@@ -301,17 +303,16 @@ function toClusterItem(memory: Memory & { embedding: Float32Array }): ClusterIte
 interface ModelRoute {
   base: CheapLLMSelection
   availableProfiles: ConnectionProfile[]
-  chatSettings: ChatSettings | null
+  chatSettings: InstanceSettings | null
 }
 
 /** The configured consolidation profile, else the user's cheap LLM. */
 async function resolveModelRoute(
   settings: MemoryConsolidationSettings,
-  userId: string,
 ): Promise<ModelRoute | null> {
   const repos = getRepositories()
-  const chatSettings = await repos.chatSettings.findByUserId(userId)
-  const availableProfiles = await repos.connections.findByUserId(userId)
+  const chatSettings = await getInstanceSettings()
+  const availableProfiles = await repos.connections.findAll()
 
   if (settings.connectionProfileId) {
     const profile = availableProfiles.find((p) => p.id === settings.connectionProfileId)
@@ -457,7 +458,7 @@ async function describeBuckets(
       log.debug('Subject canon unavailable for consolidation; continuing without it', {
         characterId: holder.id,
         subjectId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
       canon.set(bucket.key, null)
     }
@@ -551,7 +552,7 @@ export async function consolidate(
   const { holder, rowIndex, buckets, stats } = input
   const characterId = holder.id
   const clusterReports: ConsolidationClusterReport[] = []
-  const userId = opts.userId ?? holder.userId
+  const userId = opts.userId ?? SINGLE_USER_ID
 
   const finish = (extra: Partial<ConsolidationReport> = {}): ConsolidationReport => {
     stats.durationMs = Date.now() - startedMs
@@ -572,11 +573,11 @@ export async function consolidate(
   // The clustered vectors are the default profile's; cluster on its scale.
   let embeddingProvider: string | null = null
   try {
-    embeddingProvider = (await getRepositories().embeddingProfiles.findDefault(userId))?.provider ?? null
+    embeddingProvider = (await getRepositories().embeddingProfiles.findDefault())?.provider ?? null
   } catch (error) {
     log.debug('Could not read the default embedding profile; clustering on the neural scale', {
       characterId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
   settings.clusterThreshold = resolveClusterThreshold(settings, embeddingProvider, opts.settings?.clusterThreshold)
@@ -650,7 +651,7 @@ export async function consolidate(
   const outcomeBucketKey: string[] = []
   let route: ModelRoute | null = null
   if (selection.selected.length > 0) {
-    route = await resolveModelRoute(settings, userId)
+    route = await resolveModelRoute(settings)
     if (!route) {
       log.warn('Consolidation has clusters to fold but no model to fold them with', { characterId })
     }
@@ -812,7 +813,6 @@ export async function consolidate(
             narrativeTime: digest.narrativeTime,
             entities: digest.entities,
           }, memoryTimeZone),
-          userId,
           undefined,
           { priority: 'background', lexicalText: lexicalEmbeddingTextFor(digest) },
         )
@@ -822,7 +822,7 @@ export async function consolidate(
         failed.add(digest.clusterIndex)
         log.warn('Digest embedding failed; its cluster is skipped', {
           characterId,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         })
       }
     }

@@ -22,6 +22,8 @@ import {
   HelpSearchResult,
   validateHelpSearchInput,
 } from '../help-search-tool'
+import { truncateText } from '@/lib/utils/truncate-text'
+import { getErrorMessage, toError } from '@/lib/error-utils'
 
 /**
  * Character budgets for the context block handed to the model.
@@ -38,7 +40,7 @@ const DOC_EXCERPT_CHARS = 1000
 
 /** Truncate to a character budget, marking the cut. */
 function truncate(text: string, maxChars: number): string {
-  return text.length > maxChars ? `${text.substring(0, maxChars)}...` : text
+  return truncateText(text, maxChars, { ellipsis: '...' })
 }
 
 /**
@@ -67,13 +69,12 @@ export class HelpSearchError extends Error {
  */
 async function semanticSearch(
   query: string,
-  limit: number,
-  userId: string
+  limit: number
 ): Promise<HelpSearchResult[]> {
   const helpSearch = getHelpSearch()
 
   // Generate embedding for the query using the user's profile
-  const embeddingResult = await generateEmbeddingForUser(query, userId)
+  const embeddingResult = await generateEmbeddingForUser(query)
 
   // Pass the query through so HelpSearch can apply its literal-phrase boost
   // alongside the embedding score (see lib/embedding/literal-boost.ts).
@@ -169,14 +170,14 @@ export async function executeHelpSearchTool(
 
     // Try semantic search first using the user's embedding profile
     try {
-      results = await semanticSearch(query, limit, context.userId)
+      results = await semanticSearch(query, limit)
       searchMethod = 'semantic'
     } catch (error) {
       // Fall back to keyword search on embedding error
       logger.warn('Semantic help search failed, falling back to keyword search', {
         context: 'help-search-handler',
         userId: context.userId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
       results = await keywordSearch(query, limit)
       searchMethod = 'keyword'
@@ -200,11 +201,11 @@ export async function executeHelpSearchTool(
     logger.error('Help search tool execution failed', {
       context: 'help-search-handler',
       userId: context.userId,
-    }, error instanceof Error ? error : undefined)
+    }, toError(error))
 
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Unknown error during help search',
+      error: getErrorMessage(error, 'Unknown error during help search'),
       totalFound: 0,
       query: typeof input === 'object' && input !== null && 'query' in input
         ? String((input as Record<string, unknown>).query)

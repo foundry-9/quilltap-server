@@ -2,7 +2,7 @@
  * Shared types for cheap LLM task modules.
  */
 
-import type { ResolvedConciergePolicy } from '@/lib/services/dangerous-content/resolver.service'
+import type { ResolvedConciergePolicy } from '@/lib/concierge/resolver'
 import type { ConnectionProfile } from '@/lib/schemas/types'
 import type { TargetingTags } from '../candidate'
 import type { KnownThing } from '@/lib/atlas/image-reference'

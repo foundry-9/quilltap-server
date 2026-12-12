@@ -137,7 +137,7 @@ export async function executeLogReadTool(input: unknown, context: LogToolContext
 
   let characterId: string | undefined;
   if (parsed.character) {
-    const character = await resolveCharacterByNameOrId(context.userId, parsed.character);
+    const character = await resolveCharacterByNameOrId(parsed.character);
     if (!character) {
       return { success: false, error: `No character named "${parsed.character}" was found.` };
     }

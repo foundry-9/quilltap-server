@@ -1,13 +1,18 @@
 #compdef quilltap
 
 # Zsh completion for quilltap
-
+#
+# Written by `quilltap completion zsh`. This template is the plumbing: the
+# global options, the command list and one function per command are generated
+# from the CLI's command catalogue into the marker lines below
+# (lib/cli/completion.js).
+#
 # Position is worked out by _arguments, never by counting words. A hard-coded
-# `CURRENT == 2` test means the verb only completes when it sits immediately
-# after the subcommand, so `quilltap docs --instance Friday <TAB>` offers
-# nothing at all. Every function below hands its option list *and* its
-# positional specs to one `_arguments -C` call and branches on $state, so flags
-# may appear anywhere the CLI itself accepts them.
+# word-index test means the verb only completes when it sits immediately after
+# the subcommand, so `quilltap docs --instance Sandbox <TAB>` offers nothing at
+# all. Every generated function hands its option list *and* its positional
+# specs to one `_arguments` call, and a command with commands below it
+# branches on $state, so flags may appear anywhere the CLI itself accepts them.
 
 local ret=1
 
@@ -23,39 +28,22 @@ _quilltap() {
   _quilltap_line=("${words[@]}")
   _quilltap_cword=$CURRENT
 
+  # Every command's function adds these to its own options: a global flag may
+  # sit before, between or after the command words.
   global_options=(
-    '(-d --data-dir)'{-d,--data-dir}'[Data directory]:directory:_directories'
-    '(-i --instance)'{-i,--instance}'[Use a registered instance]:instance:_quilltap_instance_names'
-    '(-p --port)'{-p,--port}'[Port to listen on]:port:'
-    '--host[Address to bind (default 127.0.0.1)]:address:'
-    '(-o --open)'{-o,--open}'[Open browser after server starts]'
-    '(-v --version)'{-v,--version}'[Show version number]'
-    '(-h --help)'{-h,--help}'[Show help message]'
-    '--update[Force re-download of application files]'
-    '--passphrase[Database passphrase]:passphrase:'
+#@QUILLTAP:global-options@
   )
 
   subcommands=(
-    'db:Query encrypted databases'
-    'docs:Inspect, read, and export document mounts'
-    'sync:Mirror a database-backed store to a directory'
-    'themes:Manage theme bundles'
-    'instances:Register or inspect named Quilltap instances'
-    'memories:Search, browse, and graph memories'
-    'memory-diff:Dump existing memories and dry-run re-extraction'
-    'recall-replay:Replay a turn'\''s memory recall, old vs episodic ranking'
-    'anchor-probe:Probe whether episodic anchor lines suppress reinforcement at admission'
-    'logs:Tail or print an instance log file'
-    'migrations:Inspect migration status'
-    'maintenance:Run retention/cleanup sweeps'
-    'file-verify:Force-download cloud-evicted data files'
-    'completion:Generate shell completion scripts'
+#@QUILLTAP:subcommands@
   )
 
   # (-) on both positionals stops the top-level _arguments from swallowing a
   # flag typed *after* the subcommand: without it `quilltap docs --instance
-  # Friday <TAB>` parses --instance as a global option, leaving the rest-arg
-  # array empty and the subcommand dispatch with nothing to dispatch on.
+  # Sandbox <TAB>` parses --instance as a global option, leaving the rest-arg
+  # array empty and the subcommand dispatch with nothing to dispatch on. Each
+  # generated function with commands below it does the same with '(-)1: :->cmd'
+  # and '(-)*::arg:->rest'.
   _arguments -C \
     "${global_options[@]}" \
     '(-): :->subcommand' \
@@ -73,678 +61,28 @@ _quilltap() {
   return ret
 }
 
-_quilltap_subcommand() {
-  local subcommand="$words[1]"
+#@QUILLTAP:nodes@
 
-  case "$subcommand" in
-    db)
-      _quilltap_db
-      ;;
-    docs)
-      _quilltap_docs
-      ;;
-    sync)
-      _quilltap_sync
-      ;;
-    themes)
-      _quilltap_themes
-      ;;
-    instances)
-      _quilltap_instances
-      ;;
-    memories)
-      _quilltap_memories
-      ;;
-    memory-diff)
-      _quilltap_memory_diff
-      ;;
-    recall-replay)
-      _quilltap_recall_replay
-      ;;
-    anchor-probe)
-      _quilltap_anchor_probe
-      ;;
-    logs)
-      _quilltap_logs
-      ;;
-    migrations)
-      _quilltap_migrations
-      ;;
-    maintenance)
-      _quilltap_maintenance
-      ;;
-    file-verify)
-      _quilltap_file_verify
-      ;;
-    completion)
-      _quilltap_completion
-      ;;
-  esac
-}
-
-_quilltap_db() {
-  local curcontext="$curcontext" state line
-  typeset -A opt_args
-  local -a subverbs db_opts
-
-  subverbs=(
-    'schema:Show database schema'
-    'find:Find entities by name'
-    'chats:Find chats'
-    'messages:Find messages in a chat'
-    'logs:Get LLM request logs'
-    'message:Get a single message'
-    'log:Get a single LLM log entry'
-    'memories:List memories for a character'
-    'characters:Per-character vault status report'
-    'optimize:Optimize database'
-    'backup:Backup database'
-    'integrity:Check database integrity'
-  )
-
-  db_opts=(
-    '(-i --instance)'{-i,--instance}'[Registered instance name]:instance:_quilltap_instance_names'
-    '(-d --data-dir)'{-d,--data-dir}'[Data directory]:directory:_directories'
-    '--passphrase[Database passphrase]:passphrase:'
-    '--json[JSON output]'
-    '--limit[Result limit]:limit:'
-    '--grep[Substring search]:text:'
-    '--character[Character name or id]:character:'
-    '--project[Project name or id]:project:'
-    '--about[Subject character]:character:'
-    '--source[Memory source]:source:(AUTO MANUAL CONSOLIDATED)'
-    '--tier[Memory tier]:tier:(hot cold)'
-    '--chat[Chat name or id]:chat:'
-    '--message[Message id]:id:'
-    '--rendered[Render rich content]'
-    '--field[Log field]:field:(request response both)'
-    '--tail[Tail N rows]:n:'
-    '--last[Last N items]:n:'
-    '--full[Full output]'
-    '--from[Participant filter]:participant:'
-    '--type[Filter by type]:type:'
-    '--out[Output directory]:path:_files -/'
-    '--id[Single character by name or id]:character:'
-    '--diverged[Only characters whose DB and vault differ]'
-    '--blocked[Only characters with vault issues]'
-    '--tables[List tables (low-level)]'
-    '--count[Count rows in table]:table:'
-    '--repl[Open SQL REPL (read-only unless --write)]'
-    '--write[Open database read-write (lock-gated; refuses if an instance holds the lock)]'
-    '--llm-logs[Target llm-logs database]'
-    '--mount-points[Target mount-index database]'
-    '--lock-status[Show instance lock status]'
-    '--lock-clean[Clean stale lock]'
-    '--lock-override[Override active lock]'
-    '(-h --help)'{-h,--help}'[Show help]'
-  )
-
-  # (-) again: a flag typed after the verb belongs to the verb's own
-  # _arguments call below, not to this one.
-  _arguments -C $db_opts \
-    '(-): :->verb' \
-    '(-)*::arg:->rest'
-
-  case "$state" in
-    verb)
-      _describe -t commands 'db subcommand' subverbs
-      ;;
-    rest)
-      case "$line[1]" in
-        characters)
-          _quilltap_db_characters
-          ;;
-        *)
-          # Nothing to complete positionally, but the flags still apply.
-          _arguments $db_opts
-          ;;
-      esac
-      ;;
-  esac
-}
-
-_quilltap_db_characters() {
-  local curcontext="$curcontext" state line
-  typeset -A opt_args
-  local -a char_verbs char_opts
-
-  char_verbs=(
-    'status:Per-character vault status report'
-    'archives:List archived characters and ARCHIVE bundles'
-    'archive:Archive a character (runs through the server)'
-    'rehydrate:Wake an archived character (runs through the server)'
-    'export:Write a plaintext .qtap for a character'
-  )
-
-  char_opts=(
-    '(-i --instance)'{-i,--instance}'[Registered instance name]:instance:_quilltap_instance_names'
-    '(-d --data-dir)'{-d,--data-dir}'[Data directory]:directory:_directories'
-    '--passphrase[Database passphrase]:passphrase:'
-    '--json[JSON output]'
-    '--limit[Result limit]:limit:'
-    '--diverged[Only characters whose DB and vault differ]'
-    '--blocked[Only characters with vault issues]'
-    '--id[Single character by name or id]:character:'
-    '--write[Perform the archive/rehydrate write]'
-    '(-p --port)'{-p,--port}'[Server port]:port:'
-    '--out[Output .qtap path]:path:_files'
-    '(-h --help)'{-h,--help}'[Show help]'
-  )
-
-  _arguments -C $char_opts \
-    '1: :->cverb' \
-    '*: :'
-
-  case "$state" in
-    cverb)
-      _describe -t commands 'characters subcommand' char_verbs
-      ;;
-  esac
-}
-
-_quilltap_docs() {
-  local curcontext="$curcontext" state line
-  typeset -A opt_args
-  local -a subverbs docs_opts
-
-  subverbs=(
-    'list:List all mount points'
-    'show:Details for one mount point'
-    'files:List files in a mount'
-    'ls:ls-style listing'
-    'dir:Directory listing'
-    'tree:ASCII tree view of a folder'
-    'read:Print file contents'
-    'export:Export mount to directory'
-    'scan:Trigger rescan'
-    'find:Substring search'
-    'grep:Pattern search inside text'
-    'status:Per-mount status'
-    'docker-mounts:Bind mounts needed under Docker'
-    'reindex:Re-extract and re-chunk'
-    'embed:Enqueue embedding jobs'
-    'write:Write a file'
-    'delete:Delete a file'
-    'mkdir:Create folder'
-    'move:Move file'
-    'copy:Copy file'
-    'link:Hard-link a file into another mount'
-    'rmdir:Remove a folder'
-    'mvdir:Rename or move a folder'
-  )
-
-  docs_opts=(
-    '(-i --instance)'{-i,--instance}'[Registered instance name]:instance:_quilltap_instance_names'
-    '(-d --data-dir)'{-d,--data-dir}'[Data directory]:directory:_directories'
-    '--passphrase[Database passphrase]:passphrase:'
-    '(-p --port)'{-p,--port}'[Server port]:port:'
-    '--json[JSON output]'
-    '--uri[Show canonical qtap:// URIs as the locator]'
-    '--mount[Mount name or id]:mount:_quilltap_mount_names'
-    '--folder[Folder filter]:folder:'
-    '--force[Force operation]'
-    '--rendered[Render rich content]'
-    '--base64[Base64 transfer for binary files]'
-    '--links[Include link details]'
-    '--type[Filter by type]:type:(file folder)'
-    '--ext[Extension filter]:ext:'
-    '--limit[Result limit]:n:'
-    '--max[Maximum results]:n:'
-    '--context[Context lines]:n:'
-    '--top[Top N results]:n:'
-    '--threshold[Similarity threshold]:value:'
-    '--ignore-case[Case-insensitive search]'
-    '-l[Paths only]'
-    '--wait[Wait for completion]'
-    '(-R --recursive)'{-R,--recursive}'[Recursive listing]'
-    '--sort[Sort field]:field:(name time size links)'
-    '(-r --reverse)'{-r,--reverse}'[Reverse sort order]'
-    '--depth[Maximum traversal depth]:n:'
-    '--max-nodes[Maximum nodes in graph]:n:'
-    '--long[Long-form output]'
-    '--semantic[Use semantic search]'
-    '--format[For docker-mounts: output shape]:format:(args json)'
-    '(-h --help)'{-h,--help}'[Show help]'
-  )
-
-  _arguments -C $docs_opts \
-    '1: :->verb' \
-    '2: :->pos2' \
-    '3: :->pos3' \
-    '4: :->pos4' \
-    '*: :'
-
-  case "$state" in
-    verb)
-      _describe -t commands 'docs subcommand' subverbs
-      ;;
-    pos2|pos3|pos4)
-      _quilltap_docs_positional ${state#pos}
-      ;;
-  esac
-}
-
-# `quilltap sync <store> <path>` — a store, then a local directory.
-_quilltap_sync() {
-  local -a sync_opts
-  sync_opts=(
-    '(-i --instance)'{-i,--instance}'[Registered instance name]:instance:_quilltap_instance_names'
-    '(-d --data-dir)'{-d,--data-dir}'[Data directory]:directory:_directories'
-    '--passphrase[Database passphrase]:passphrase:'
-    '(-p --port)'{-p,--port}'[Server port]:port:'
-    '--json[Machine-readable plan and results]'
-    '--dry-run[Plan and print; change nothing]'
-    '--direction[Which side may change]:direction:(both to-disk to-store)'
-    '--prefer[How to resolve a conflict]:prefer:(newer store disk)'
-    '--no-delete[Never propagate a deletion]'
-    '--no-manifest[Ignore .quilltap-sync.json]'
-    '(-h --help)'{-h,--help}'[Show help]'
-  )
-
-  _arguments -C $sync_opts \
-    '1: :->store' \
-    '2: :->target' \
-    '*: :'
-
-  case "$state" in
-    store)
-      _quilltap_mount_names
-      ;;
-    target)
-      _directories
-      ;;
-  esac
-}
-
-# Which docs positionals name a document store, and which name a local path.
-# `move`/`copy`/`link` take <srcMount> <srcPath> <dstMount> <dstPath>, so a
-# store is wanted at both 2 and 4; everything else that takes a store takes it
-# first. `$line` comes from the caller's _arguments -C.
-_quilltap_docs_positional() {
-  local -i n=$1
-  local verb="$line[1]"
-  local -a store_verbs
-  store_verbs=(
-    show files ls dir tree read export scan reindex embed
-    write delete mkdir rmdir mvdir move copy link
-  )
-
-  if (( n == 2 )) && (( ${store_verbs[(I)$verb]} )); then
-    _quilltap_mount_names
-    return
-  fi
-
-  case "$verb" in
-    move|copy|link)
-      (( n == 4 )) && _quilltap_mount_names
-      ;;
-    export)
-      # `docs export <mount> <outputDir>` — the second one is a local directory.
-      (( n == 3 )) && _directories
-      ;;
-    write)
-      # `docs write <mount> <path> [file]` — the optional source is local.
-      (( n == 4 )) && _files
-      ;;
-  esac
-}
-
-_quilltap_themes() {
-  local curcontext="$curcontext" state line
-  typeset -A opt_args
-  local -a subverbs themes_opts
-
-  subverbs=(
-    'list:List available themes'
-    'install:Install a theme'
-    'uninstall:Uninstall a theme'
-    'validate:Validate a theme bundle'
-    'export:Export a theme'
-    'create:Create a new theme'
-    'search:Search theme registries'
-    'update:Update installed themes'
-    'registry:Manage registries'
-  )
-
-  themes_opts=(
-    '(-i --instance)'{-i,--instance}'[Registered instance name]:instance:_quilltap_instance_names'
-    '(-d --data-dir)'{-d,--data-dir}'[Data directory]:directory:_directories'
-    '(-o --output)'{-o,--output}'[Output path]:path:_files'
-    '(-h --help)'{-h,--help}'[Show help]'
-  )
-
-  # (-) again: a flag typed after the verb belongs to the verb's own
-  # _arguments call below, not to this one.
-  _arguments -C $themes_opts \
-    '(-): :->verb' \
-    '(-)*::arg:->rest'
-
-  case "$state" in
-    verb)
-      _describe -t commands 'themes subcommand' subverbs
-      ;;
-    rest)
-      case "$line[1]" in
-        registry)
-          _quilltap_themes_registry
-          ;;
-        install|validate)
-          _arguments $themes_opts '1:theme bundle:_files -g "*.qtap-theme(-.)"'
-          ;;
-        *)
-          _arguments $themes_opts
-          ;;
-      esac
-      ;;
-  esac
-}
-
-_quilltap_themes_registry() {
-  local curcontext="$curcontext" state line
-  typeset -A opt_args
-  local -a registry_verbs registry_opts
-
-  registry_verbs=(
-    'list:List registries'
-    'add:Add a registry'
-    'remove:Remove a registry'
-    'refresh:Refresh registries'
-    'keygen:Generate Ed25519 key'
-    'sign:Sign a registry or bundle'
-  )
-
-  # themesCommand() parses -d/-i/-o/-h anywhere in the argv, including after
-  # `registry`, so they belong in this list too.
-  registry_opts=(
-    '(-k --key)'{-k,--key}'[Signing key path]:path:_files'
-    '(-n --name)'{-n,--name}'[Registry name]:name:'
-    '(-o --output)'{-o,--output}'[Output path]:path:_files'
-    '(-i --instance)'{-i,--instance}'[Registered instance name]:instance:_quilltap_instance_names'
-    '(-d --data-dir)'{-d,--data-dir}'[Data directory]:directory:_directories'
-    '(-h --help)'{-h,--help}'[Show help]'
-  )
-
-  _arguments -C $registry_opts \
-    '1: :->rverb' \
-    '*: :'
-
-  case "$state" in
-    rverb)
-      _describe -t commands 'registry subcommand' registry_verbs
-      ;;
-  esac
-}
-
-_quilltap_instances() {
-  local curcontext="$curcontext" state line
-  typeset -A opt_args
-  local -a subverbs inst_opts
-
-  subverbs=(
-    'list:List registered instances'
-    'ls:List registered instances'
-    'show:Show instance details'
-    'path:Show instances.json path'
-    'where:Show instances.json path'
-    'add:Register a new instance'
-    'create:Register a new instance'
-    'remove:Unregister an instance'
-    'rm:Unregister an instance'
-    'delete:Unregister an instance'
-    'set-passphrase:Set instance passphrase'
-    'passphrase:Set instance passphrase'
-    'default:Set/show/clear the default instance'
-    'rename:Rename an instance (preserves passphrase)'
-    'restore-key:Rebuild the .dbkey from the pepper'
-    'rebuild-key:Rebuild the .dbkey from the pepper'
-  )
-
-  inst_opts=(
-    '--names-only[Print one name per line (for completion)]'
-    '--json[JSON output]'
-    '--clear[Clear value (for default)]'
-    '--passphrase[Passphrase for the rebuilt .dbkey]:passphrase:'
-    '--no-passphrase[Rebuild the .dbkey with no passphrase]'
-    '(-d --data-dir)'{-d,--data-dir}'[Instance root to rebuild in]:directory:_files -/'
-    '--force[Write even with no encrypted database to prove the pepper against]'
-    '(-y --yes)'{-y,--yes}'[Skip confirmation prompts]'
-    '(-h --help)'{-h,--help}'[Show help]'
-  )
-
-  _arguments -C $inst_opts \
-    '1: :->verb' \
-    '2: :->name' \
-    '*: :'
-
-  case "$state" in
-    verb)
-      _describe -t commands 'instances subcommand' subverbs
-      ;;
-    name)
-      case "$line[1]" in
-        show|remove|rm|delete|set-passphrase|passphrase|default|rename|restore-key|rebuild-key)
-          _quilltap_instance_names
-          ;;
-      esac
-      ;;
-  esac
-}
-
-_quilltap_memories() {
-  local curcontext="$curcontext" state line
-  typeset -A opt_args
-  local -a subverbs mem_opts
-
-  subverbs=(
-    'ls:List memories'
-    'find:Substring search'
-    'grep:Pattern search with snippets'
-    'show:Show full record'
-    'tree:ASCII walk of graph'
-    'status:Per-character rollup'
-    'validate:Health check'
-    'keystone:Mark or unmark a keystone (standing fact) via the running server'
-    'maintain:Run memory maintenance (fold, consolidate, demote, retire, mirror)'
-  )
-
-  mem_opts=(
-    '--instance[Registered instance name]:instance:_quilltap_instance_names'
-    '(-d --data-dir)'{-d,--data-dir}'[Data directory]:directory:_directories'
-    '--passphrase[Database passphrase]:passphrase:'
-    '(-p --port)'{-p,--port}'[Server port]:port:'
-    '--json[JSON output]'
-    '--character[Character name or id]:character:'
-    '--about[Subject of memory]:character:'
-    '--source[Memory source]:source:(AUTO MANUAL CONSOLIDATED)'
-    '--tier[Memory tier]:tier:(hot cold)'
-    '--dry-run[Maintain: rehearse and print the report, write nothing]'
-    '--phases[Maintain: comma-separated phases]:phases:_sequence compadd - fold-near-duplicates consolidate demote retire mirror'
-    '--cap[Maintain: hot-row cap for demotion]:n:'
-    '--repair[Validate: repair the graph on the running server (dry run without --write)]'
-    '--write[Validate --repair / keystone: apply the change]'
-    '--keystone[Only keystones]'
-    '--off[Keystone: unmark instead of mark]'
-    '--chat[Chat id or title]:chat:'
-    '--project[Project name or id]:project:'
-    '--since[Since timestamp]:date:'
-    '--until[Until timestamp]:date:'
-    '--min-importance[Minimum importance]:value:'
-    '--min-reinforced[Minimum reinforcement]:value:'
-    '--has-embedding[Only memories with embeddings]'
-    '--no-embedding[Only memories without embeddings]'
-    '--sort[Sort field]:field:(reinforced importance created accessed reinforcement-count links)'
-    '(-r --reverse)'{-r,--reverse}'[Reverse sort]'
-    '--limit[Result limit]:n:'
-    '--full-titles[Show full titles]'
-    '--in[Restrict find-in field]:field:'
-    '--no-related[Hide related neighbors]'
-    '--list[List-only output]'
-    '(-i --ignore-case)'{-i,--ignore-case}'[Case-insensitive (memories reserves -i for this, not --instance)]'
-    '(-l --paths-only)'{-l,--paths-only}'[Paths only]'
-    '--max[Maximum results]:n:'
-    '--context[Context lines]:n:'
-    '--depth[Walk depth]:n:'
-    '--max-nodes[Maximum nodes]:n:'
-    '--semantic[Semantic search]'
-    '--top[Top N results]:n:'
-    '--threshold[Similarity threshold]:value:'
-    '(-h --help)'{-h,--help}'[Show help]'
-  )
-
-  _arguments -C $mem_opts \
-    '1: :->verb' \
-    '*: :'
-
-  case "$state" in
-    verb)
-      _describe -t commands 'memories subcommand' subverbs
-      ;;
-  esac
-}
-
-_quilltap_memory_diff() {
-  _arguments \
-    '(-h --help)'{-h,--help}'[Show help]' \
-    '(-i --instance)'{-i,--instance}'[Use instance]:instance:_quilltap_instance_names' \
-    '(-d --data-dir)'{-d,--data-dir}'[Data directory]:directory:_directories' \
-    '--passphrase[Database passphrase]:passphrase:' \
-    '(-p --port)'{-p,--port}'[Server port]:port:' \
-    '--concurrency[Concurrency limit]:n:' \
-    '--out[Output file]:path:_files' \
-    '*: :'
-}
-
-_quilltap_recall_replay() {
-  _arguments \
-    '(-h --help)'{-h,--help}'[Show help]' \
-    '(-i --instance)'{-i,--instance}'[Use instance]:instance:_quilltap_instance_names' \
-    '(-d --data-dir)'{-d,--data-dir}'[Data directory]:directory:_directories' \
-    '--passphrase[Database passphrase]:passphrase:' \
-    '--turn[interchange to replay]:turn:' \
-    '--char[character id]:char:' \
-    '--limit[rows per path]:limit:' \
-    '--memory-budget[memory token budget]:tokens:' \
-    '--tuning[new-path tuning JSON]:json:' \
-    '--tuning-file[new-path tuning JSON file]:file:_files' \
-    '--signals-from[reuse signals from a saved replay]:file:_files' \
-    '--as-of[search the corpus as it stood at the turn]' \
-    '--port[server port]:port:' \
-    '--json[raw JSON output]' \
-    '*: :'
-}
-
-_quilltap_anchor_probe() {
-  _arguments \
-    '(-h --help)'{-h,--help}'[Show help]' \
-    '(-i --instance)'{-i,--instance}'[Use instance]:instance:_quilltap_instance_names' \
-    '(-d --data-dir)'{-d,--data-dir}'[Data directory]:directory:_directories' \
-    '--passphrase[Database passphrase]:passphrase:' \
-    '--limit[recent memories to sample]:limit:' \
-    '--port[server port]:port:' \
-    '--json[raw JSON output]' \
-    '*: :'
-}
-
-_quilltap_logs() {
-  _arguments \
-    '(-h --help)'{-h,--help}'[Show help]' \
-    '(-i --instance)'{-i,--instance}'[Use instance]:instance:_quilltap_instance_names' \
-    '(-d --data-dir)'{-d,--data-dir}'[Data directory]:directory:_directories' \
-    '--passphrase[Database passphrase]:passphrase:' \
-    '--stream[Which log stream]:stream:(combined error stdout stderr startup)' \
-    '--tail[Last N lines (0=full)]:n:' \
-    '(-f --follow)'{-f,--follow}'[Stream new lines]' \
-    '--grep[Regex filter]:pattern:' \
-    '*: :'
-}
-
-_quilltap_file_verify() {
-  _arguments \
-    '(-h --help)'{-h,--help}'[Show help]' \
-    '(-i --instance)'{-i,--instance}'[Use instance]:instance:_quilltap_instance_names' \
-    '(-d --data-dir)'{-d,--data-dir}'[Data directory]:directory:_directories' \
-    '--passphrase[Database passphrase]:passphrase:' \
-    '--all[read every top-level file, not just dataless ones]' \
-    '--stall-ms[per-chunk stall threshold in ms]:ms:' \
-    '--json[machine-readable output]' \
-    '*: :'
-}
-
-_quilltap_migrations() {
-  local curcontext="$curcontext" state line
-  typeset -A opt_args
-  local -a subverbs mig_opts
-
-  subverbs=(
-    'status:Migration status'
-    'pending:List pending migrations'
-    'run:Run pending migrations (use --dry-run)'
-  )
-
-  mig_opts=(
-    '(-i --instance)'{-i,--instance}'[Registered instance name]:instance:_quilltap_instance_names'
-    '(-d --data-dir)'{-d,--data-dir}'[Data directory]:directory:_directories'
-    '--passphrase[Database passphrase]:passphrase:'
-    '--dry-run[Dry run]'
-    '--json[JSON output]'
-    '(-h --help)'{-h,--help}'[Show help]'
-  )
-
-  _arguments -C $mig_opts \
-    '1: :->verb' \
-    '*: :'
-
-  case "$state" in
-    verb)
-      _describe -t commands 'migrations subcommand' subverbs
-      ;;
-  esac
-}
-
-_quilltap_maintenance() {
-  local curcontext="$curcontext" state line
-  typeset -A opt_args
-  local -a subverbs maint_opts
-
-  subverbs=(
-    'status:Show dry-run retention counts'
-    'run:Run retention/cleanup sweeps (lock-gated)'
-  )
-
-  maint_opts=(
-    '(-i --instance)'{-i,--instance}'[Registered instance name]:instance:_quilltap_instance_names'
-    '(-d --data-dir)'{-d,--data-dir}'[Data directory]:directory:_directories'
-    '--passphrase[Database passphrase]:passphrase:'
-    '--json[JSON output]'
-    '(-h --help)'{-h,--help}'[Show help]'
-  )
-
-  _arguments -C $maint_opts \
-    '1: :->verb' \
-    '*: :'
-
-  case "$state" in
-    verb)
-      _describe -t commands 'maintenance subcommand' subverbs
-      ;;
-  esac
-}
-
-_quilltap_completion() {
-  local curcontext="$curcontext" state line
-  typeset -A opt_args
-
-  _arguments -C \
-    '(-h --help)'{-h,--help}'[Show help]' \
-    '1: :(bash zsh fish)' \
-    '*: :'
+# `help <words>`: the commands below the ones already named.
+_quilltap_help_words() {
+  local node="" w _qt_r=""
+  local -a cands expl
+  for w in "${(@)words[2,CURRENT-1]}"; do
+    [[ "$w" == -* ]] && continue
+    _quilltap_child "$node" "$w" || return 1
+    node="$_qt_r"
+  done
+  _quilltap_children "$node"
+  cands=(${=_qt_r})
+  (( $#cands )) || return 1
+  _wanted commands expl 'command' compadd -a cands
 }
 
 # ---------------------------------------------------------------------------
 # Lookup helpers
 #
 # These shell out to quilltap itself, so they have to be told which instance
-# the user is addressing — otherwise `--instance Friday` completes mount names
+# the user is addressing — otherwise `--instance Sandbox` completes mount names
 # from the default instance. _quilltap_ctx_flags rebuilds the addressing flags
 # from the command line being typed and the helpers pass them straight through.
 # ---------------------------------------------------------------------------
@@ -754,7 +92,7 @@ _quilltap_ctx_flags() {
   local -i i=2
   while (( i <= $#_quilltap_line )); do
     case "$_quilltap_line[i]" in
-      -i|--instance|-d|--data-dir|--passphrase)
+      -i|--instance|-d|--data-dir|--passphrase-file|--passphrase)
         # The word under the cursor is a half-typed value, not an answer.
         if (( i + 1 <= $#_quilltap_line && i + 1 != _quilltap_cword )) \
           && [[ -n "$_quilltap_line[i+1]" ]]; then

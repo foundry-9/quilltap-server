@@ -13,7 +13,8 @@ import {
   ApiKey,
   ApiKeySchema,
 } from '@/lib/schemas/types';
-import { TaggableBaseRepository, CreateOptions } from './base.repository';
+import { CreateOptions } from './base.repository';
+import { DefaultableProfileRepository } from './defaultable-profile.repository';
 import { TypedQueryFilter, UpdateSpec } from '../interfaces';
 import { getCollection, ensureCollection } from '../manager';
 import { acceptsSamplingParameters } from '@/lib/plugins/provider-validation';
@@ -51,38 +52,20 @@ function sanitizeParametersForProvider(
 
 /**
  * Connection Profiles Repository
- * Manages both ConnectionProfile and ApiKey entities
+ * Manages both ConnectionProfile and ApiKey entities. The name rule,
+ * `findDefault` and `makeDefault` are the profile base's
+ * ({@link DefaultableProfileRepository}); a failed finder read answers null,
+ * as this repository's own `findDefault` did. The API-key methods stay here
+ * (refactor 4.17 profile kernel, decision 18).
  */
-export class ConnectionProfilesRepository extends TaggableBaseRepository<ConnectionProfile> {
+export class ConnectionProfilesRepository extends DefaultableProfileRepository<ConnectionProfile> {
   constructor() {
-    super('connection_profiles', ConnectionProfileSchema);
+    super('connection_profiles', ConnectionProfileSchema, { noun: 'connection profile', onFinderFailure: 'null' });
   }
 
   // ============================================================================
   // CONNECTION PROFILE OPERATIONS
   // ============================================================================
-
-  /**
-   * Find default connection profile for user
-   */
-  async findDefault(userId: string): Promise<ConnectionProfile | null> {
-    return this.safeQuery(
-      async () => {
-        const profile = await this.findOneByFilter({
-          userId,
-          isDefault: true,
-        });
-
-        if (!profile) {
-          return null;
-        }
-        return profile;
-      },
-      'Error finding default connection profile',
-      { userId },
-      null
-    );
-  }
 
   /**
    * Create a new connection profile
@@ -104,14 +87,13 @@ export class ConnectionProfilesRepository extends TaggableBaseRepository<Connect
 
         logger.info('Connection profile created successfully', {
           profileId: profile.id,
-          userId: data.userId,
           provider: data.provider,
         });
 
         return profile;
       },
       'Error creating connection profile',
-      { userId: data.userId, name: data.name, provider: data.provider }
+      { name: data.name, provider: data.provider }
     );
   }
 
@@ -261,20 +243,19 @@ export class ConnectionProfilesRepository extends TaggableBaseRepository<Connect
   }
 
   /**
-   * Get all API keys for a specific user
+   * Get all API keys
    */
-  async getApiKeysByUserId(userId: string): Promise<ApiKey[]> {
+  async getApiKeys(): Promise<ApiKey[]> {
     return this.safeQuery(
       async () => {
         const collection = await this.getApiKeysCollection();
-        const docs = await collection.find({ userId });
+        const docs = await collection.find({});
         const validated = docs
           .map((doc) => {
             const result = ApiKeySchema.safeParse(doc);
             if (!result.success) {
               logger.warn('API key validation failed', {
                 keyId: (doc as any).id,
-                userId,
                 error: result.error.message,
               });
               return null;
@@ -284,8 +265,8 @@ export class ConnectionProfilesRepository extends TaggableBaseRepository<Connect
           .filter((key) => key !== null) as ApiKey[];
         return validated;
       },
-      'Error finding API keys by user ID',
-      { userId },
+      'Error finding API keys',
+      {},
       []
     );
   }
@@ -313,31 +294,11 @@ export class ConnectionProfilesRepository extends TaggableBaseRepository<Connect
   }
 
   /**
-   * Find API key by ID and verify ownership
+   * Create a new API key (its legacy owner column is filled at insert)
    */
-  async findApiKeyByIdAndUserId(id: string, userId: string): Promise<ApiKey | null> {
-    return this.safeQuery(
-      async () => {
-        const collection = await this.getApiKeysCollection();
-        const doc = await collection.findOne({ id, userId });
-
-        if (!doc) {
-          return null;
-        }
-
-        const validated = ApiKeySchema.parse(doc);
-        return validated;
-      },
-      'Error finding API key by ID and user ID',
-      { keyId: id, userId },
-      null
-    );
-  }
-
-  /**
-   * Create a new API key
-   */
-  async createApiKey(data: Omit<ApiKey, 'id' | 'createdAt' | 'updatedAt'>): Promise<ApiKey> {
+  async createApiKey(
+    data: Omit<ApiKey, 'id' | 'createdAt' | 'updatedAt'>
+  ): Promise<ApiKey> {
     return this.safeQuery(
       async () => {
         const id = this.generateId();

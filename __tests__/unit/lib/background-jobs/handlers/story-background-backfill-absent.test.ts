@@ -16,8 +16,8 @@ import { handleStoryBackgroundGeneration } from '@/lib/background-jobs/handlers/
 import { getRepositories } from '@/lib/repositories/factory'
 import { createImageProvider } from '@/lib/llm/plugin-factory'
 import { convertToWebP } from '@/lib/files/webp-conversion'
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
-import { shouldUseUncensoredRoute } from '@/lib/services/dangerous-content/chat-override'
+import { resolveConciergeSettings } from '@/lib/concierge/resolver'
+import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override'
 import { getCheapLLMProvider, resolveUncensoredCheapLLMSelection } from '@/lib/llm/cheap-llm'
 import {
   craftStoryBackgroundPrompt,
@@ -42,10 +42,10 @@ jest.mock('@/lib/logger', () => {
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
 jest.mock('@/lib/llm/plugin-factory', () => ({ createImageProvider: jest.fn() }))
 jest.mock('@/lib/files/webp-conversion', () => ({ convertToWebP: jest.fn() }))
-jest.mock('@/lib/services/dangerous-content/resolver.service', () => ({
+jest.mock('@/lib/concierge/resolver', () => ({
   resolveConciergeSettings: jest.fn(),
 }))
-jest.mock('@/lib/services/dangerous-content/chat-override', () => ({
+jest.mock('@/lib/concierge/chat-override', () => ({
   shouldUseUncensoredRoute: jest.fn(),
 }))
 jest.mock('@/lib/services/dangerous-content/understudy', () => ({
@@ -82,7 +82,6 @@ jest.mock('@/lib/services/lantern-notifications/writer', () => ({
   postLanternImageNotification: jest.fn().mockResolvedValue(undefined),
 }))
 
-const USER = 'user-1'
 const CHAT_ID = 'chat-1'
 const WEBP_BYTES = Buffer.from('converted webp bytes')
 
@@ -125,7 +124,6 @@ const GREGSON = character('char-gregson', 'Mrs Gregson')
 function makeJob() {
   return {
     id: 'job-1',
-    userId: USER,
     payload: {
       chatId: CHAT_ID,
       characterIds: [ALICE.id],
@@ -163,7 +161,7 @@ beforeEach(() => {
     },
     characters: {
       findById: jest.fn().mockResolvedValue(ALICE),
-      findByUserId: jest.fn().mockResolvedValue([ALICE, BERTRAM, GREGSON]),
+      findAll: jest.fn().mockResolvedValue([ALICE, BERTRAM, GREGSON]),
     },
     imageProfiles: {
       findById: jest.fn().mockResolvedValue({
@@ -172,12 +170,11 @@ beforeEach(() => {
       }),
     },
     connections: {
-      findApiKeyByIdAndUserId: jest.fn().mockResolvedValue({ key_value: 'sk-test' }),
-      findByUserId: jest.fn().mockResolvedValue([
+      findApiKeyById: jest.fn().mockResolvedValue({ key_value: 'sk-test' }),
+      findAll: jest.fn().mockResolvedValue([
         { id: 'p1', isDefault: true, provider: 'openai', modelName: 'm' },
       ]),
     },
-    chatSettings: { findByUserId: jest.fn().mockResolvedValue(null) },
     files: { create: jest.fn().mockResolvedValue({ id: 'file-1' }) },
   } as never)
 
@@ -213,7 +210,7 @@ beforeEach(() => {
 
   mockWriteLantern.mockResolvedValue({
     storageKey: 'mount-blob:mock-lantern:blob-1', mountPointId: 'mock-lantern',
-    blobId: 'blob-1', relativePath: 'generated/story.webp',
+    blobId: 'blob-1', linkId: 'link-1', relativePath: 'generated/story.webp',
     storedMimeType: 'image/webp', sizeBytes: WEBP_BYTES.length, sha256: 'unused',
   } as never)
 })
@@ -242,8 +239,8 @@ describe('story-background back-fill — whose name it is', () => {
   // The back-fill asks the name roster, as every other reader of names does:
   // a longer name is read whole, and a name is matched whatever its letters.
   function withWorkspace(...extra: Array<ReturnType<typeof character>>) {
-    const repos = mockGetRepositories() as unknown as { characters: { findByUserId: jest.Mock } }
-    repos.characters.findByUserId.mockResolvedValue([ALICE, BERTRAM, GREGSON, ...extra])
+    const repos = mockGetRepositories() as unknown as { characters: { findAll: jest.Mock } }
+    repos.characters.findAll.mockResolvedValue([ALICE, BERTRAM, GREGSON, ...extra])
   }
 
   it('does not summon a character whose name is part of a longer one in the prompt', async () => {

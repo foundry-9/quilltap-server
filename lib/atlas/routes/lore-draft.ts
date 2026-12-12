@@ -39,7 +39,7 @@ const projectOf = (target: { scope: string; id?: string | null }): string | null
   target.scope === 'project' ? target.id ?? null : null
 
 /** GET `?action=lore-defaults&scope=&id=` — the profile Brahma would use for a draft filed there. */
-export async function handleAtlasLoreDefaults(req: NextRequest, { user, repos }: RequestContext): Promise<NextResponse> {
+export async function handleAtlasLoreDefaults(req: NextRequest, { repos }: RequestContext): Promise<NextResponse> {
   const params = req.nextUrl.searchParams
   const scope = AtlasScopeSchema.safeParse(params.get('scope') ?? 'general')
   if (!scope.success) return badRequest('scope must be character, group, project or general')
@@ -49,7 +49,6 @@ export async function handleAtlasLoreDefaults(req: NextRequest, { user, repos }:
 
   const profile = await resolveBrahmaConnectionProfileForProject(
     repos,
-    user.id,
     projectOf({ scope: scope.data, id: id?.success ? id.data : null }),
     { surface: 'atlas-lore' },
   )
@@ -71,8 +70,8 @@ export async function handleAtlasLoreDraft(req: NextRequest, { user, repos }: Re
   // The model: the one chosen, else Brahma's own (project → global → default).
   const connectionProfile = body.connectionProfileId
     ? await repos.connections.findById(body.connectionProfileId)
-    : await resolveBrahmaConnectionProfileForProject(repos, user.id, projectOf(target), { surface: 'atlas-lore' })
-  if (!connectionProfile || connectionProfile.userId !== user.id) {
+    : await resolveBrahmaConnectionProfileForProject(repos, projectOf(target), { surface: 'atlas-lore' })
+  if (!connectionProfile) {
     logger.debug('Atlas lore draft profile not found for user', { profileId: body.connectionProfileId ?? null })
     return notFound('Connection profile')
   }

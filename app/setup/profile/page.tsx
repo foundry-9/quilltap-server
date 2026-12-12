@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { ARCHETYPES, DEFAULT_ARCHETYPE_ID, createUserProfile } from '@/components/setup-wizard/user-profile';
+import { FirstRunStep } from '@/components/setup-wizard/FirstRunStep';
 
 export default function ProfileSetupPage() {
   const [name, setName] = useState('');
@@ -43,6 +44,7 @@ export default function ProfileSetupPage() {
     <div className="qt-auth-page flex items-center justify-center min-h-screen p-4">
       <div className="qt-card max-w-lg w-full p-6 space-y-6">
         <div>
+          <FirstRunStep step={2} />
           <h1 className="qt-heading-2">Set Up Your Profile</h1>
           <p className="qt-text-muted mt-1">
             Tell us a bit about yourself so your characters know who they&apos;re talking to.

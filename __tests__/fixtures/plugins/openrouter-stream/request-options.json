@@ -1,0 +1,473 @@
+{
+  "provider": "openrouter",
+  "case": "request-options",
+  "model": "anthropic/claude-opus-4.5",
+  "stream": {
+    "requests": [
+      {
+        "url": "https://openrouter.ai/api/v1/chat/completions",
+        "method": "POST",
+        "headers": {
+          "authorization": "Bearer sk-or-test",
+          "content-type": "application/json",
+          "http-referer": "https://quilltap.example.test",
+          "user-agent": "Quilltap/<version>",
+          "x-title": "Quilltap"
+        },
+        "body": {
+          "messages": [
+            {
+              "role": "system",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "You are Hortensia Gearwright, an inventor.",
+                  "cache_control": {
+                    "type": "ephemeral",
+                    "ttl": "1h"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "system",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Earlier, the workshop flooded."
+                }
+              ]
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Good evening."
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Look at the plans."
+                }
+              ]
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "I see them.",
+                  "cache_control": {
+                    "type": "ephemeral",
+                    "ttl": "1h"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Read these."
+                },
+                {
+                  "type": "image_url",
+                  "image_url": {
+                    "url": "data:image/png;base64,iVBORw=="
+                  }
+                },
+                {
+                  "type": "image_url",
+                  "image_url": {
+                    "url": "https://images.example.test/c.jpg"
+                  }
+                }
+              ]
+            }
+          ],
+          "stream": true,
+          "temperature": 0.2,
+          "max_tokens": 2000,
+          "top_p": 0.8,
+          "stop": [
+            "###",
+            "END"
+          ],
+          "user": "qt-character-0123456789",
+          "prompt_cache_key": "qt-character-0123456789",
+          "session_id": "qt-character-0123456789",
+          "tools": [
+            {
+              "type": "function",
+              "function": {
+                "name": "get_weather",
+                "description": "The weather in a town",
+                "parameters": {
+                  "type": "object",
+                  "properties": {
+                    "town": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "town"
+                  ]
+                }
+              }
+            },
+            {
+              "type": "function",
+              "function": {
+                "name": "roll_dice",
+                "description": "Roll some dice",
+                "parameters": {
+                  "type": "object",
+                  "properties": {
+                    "sides": {
+                      "type": "number"
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "tool_choice": "required",
+          "plugins": [
+            {
+              "id": "web",
+              "max_results": 5
+            }
+          ],
+          "response_format": {
+            "type": "json_schema",
+            "json_schema": {
+              "name": "plans",
+              "strict": true,
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "verdict": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "models": [
+            "anthropic/claude-opus-4.5",
+            "anthropic/claude-sonnet-4.5",
+            "openai/gpt-5"
+          ],
+          "provider": {
+            "order": [
+              "Anthropic",
+              "Amazon Bedrock"
+            ],
+            "allow_fallbacks": false,
+            "require_parameters": true,
+            "data_collection": "deny",
+            "ignore": [
+              "Google Vertex"
+            ],
+            "only": [
+              "Anthropic",
+              "Amazon Bedrock"
+            ]
+          },
+          "reasoning": {
+            "effort": "high",
+            "exclude": false
+          }
+        },
+        "hasSignal": true
+      }
+    ],
+    "chunks": [
+      {
+        "content": "{\"verdict\":\"sound\"}",
+        "done": false
+      },
+      {
+        "content": "",
+        "done": true,
+        "usage": {
+          "promptTokens": 120,
+          "completionTokens": 30,
+          "totalTokens": 150
+        },
+        "attachmentResults": {
+          "sent": [
+            "att-1",
+            "att-3"
+          ],
+          "failed": [
+            {
+              "id": "att-2",
+              "error": "OpenRouter application/pdf attachments are not yet implemented"
+            },
+            {
+              "id": "att-4",
+              "error": "Image attachment missing data and url"
+            }
+          ]
+        },
+        "rawResponse": {
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "finishReason": "stop",
+              "delta": {}
+            }
+          ],
+          "usage": {
+            "promptTokens": 120,
+            "completionTokens": 30,
+            "totalTokens": 150
+          }
+        },
+        "rawProviderUsage": {
+          "prompt_tokens": 120,
+          "completion_tokens": 30,
+          "total_tokens": 150
+        }
+      }
+    ]
+  },
+  "send": {
+    "requests": [
+      {
+        "url": "https://openrouter.ai/api/v1/chat/completions",
+        "method": "POST",
+        "headers": {
+          "authorization": "Bearer sk-or-test",
+          "content-type": "application/json",
+          "http-referer": "https://quilltap.example.test",
+          "user-agent": "Quilltap/<version>",
+          "x-title": "Quilltap"
+        },
+        "body": {
+          "messages": [
+            {
+              "role": "system",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "You are Hortensia Gearwright, an inventor.",
+                  "cache_control": {
+                    "type": "ephemeral",
+                    "ttl": "1h"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "system",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Earlier, the workshop flooded."
+                }
+              ]
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Good evening."
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Look at the plans."
+                }
+              ]
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "I see them.",
+                  "cache_control": {
+                    "type": "ephemeral",
+                    "ttl": "1h"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Read these."
+                },
+                {
+                  "type": "image_url",
+                  "image_url": {
+                    "url": "data:image/png;base64,iVBORw=="
+                  }
+                },
+                {
+                  "type": "image_url",
+                  "image_url": {
+                    "url": "https://images.example.test/c.jpg"
+                  }
+                }
+              ]
+            }
+          ],
+          "stream": false,
+          "temperature": 0.2,
+          "max_tokens": 2000,
+          "top_p": 0.8,
+          "stop": [
+            "###",
+            "END"
+          ],
+          "user": "qt-character-0123456789",
+          "prompt_cache_key": "qt-character-0123456789",
+          "session_id": "qt-character-0123456789",
+          "tools": [
+            {
+              "type": "function",
+              "function": {
+                "name": "get_weather",
+                "description": "The weather in a town",
+                "parameters": {
+                  "type": "object",
+                  "properties": {
+                    "town": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "town"
+                  ]
+                }
+              }
+            },
+            {
+              "type": "function",
+              "function": {
+                "name": "roll_dice",
+                "description": "Roll some dice",
+                "parameters": {
+                  "type": "object",
+                  "properties": {
+                    "sides": {
+                      "type": "number"
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "tool_choice": "required",
+          "plugins": [
+            {
+              "id": "web",
+              "max_results": 5
+            }
+          ],
+          "response_format": {
+            "type": "json_schema",
+            "json_schema": {
+              "name": "plans",
+              "strict": true,
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "verdict": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "models": [
+            "anthropic/claude-opus-4.5",
+            "anthropic/claude-sonnet-4.5",
+            "openai/gpt-5"
+          ],
+          "provider": {
+            "order": [
+              "Anthropic",
+              "Amazon Bedrock"
+            ],
+            "allow_fallbacks": false,
+            "require_parameters": true,
+            "data_collection": "deny",
+            "ignore": [
+              "Google Vertex"
+            ],
+            "only": [
+              "Anthropic",
+              "Amazon Bedrock"
+            ]
+          },
+          "reasoning": {
+            "effort": "high",
+            "exclude": false
+          }
+        },
+        "hasSignal": true
+      }
+    ],
+    "response": {
+      "content": "{\"verdict\":\"sound\"}",
+      "finishReason": "stop",
+      "usage": {
+        "promptTokens": 120,
+        "completionTokens": 30,
+        "totalTokens": 150
+      },
+      "raw": {
+        "id": "gen-2",
+        "object": "chat.completion",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "{\"verdict\":\"sound\"}"
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 120,
+          "completion_tokens": 30,
+          "total_tokens": 150
+        }
+      },
+      "attachmentResults": {
+        "sent": [
+          "att-1",
+          "att-3"
+        ],
+        "failed": [
+          {
+            "id": "att-2",
+            "error": "OpenRouter application/pdf attachments are not yet implemented"
+          },
+          {
+            "id": "att-4",
+            "error": "Image attachment missing data and url"
+          }
+        ]
+      }
+    }
+  }
+}

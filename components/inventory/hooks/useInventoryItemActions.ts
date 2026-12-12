@@ -25,6 +25,8 @@ import { containerOfOrigin, type InventoryContainer } from '@/lib/inventory/cont
 import { InventoryRequestError, useInventoryMutations } from '@/lib/hooks/use-inventory'
 import { inventoryLabel } from '@/lib/inventory/resolve'
 import { useItemOverlays } from '@/components/item-browser/useItemOverlays'
+import type { ConfirmFn } from '@/lib/alert'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export type InventoryEditorState =
   | { kind: 'create'; mode: 'item' | 'kit' | 'archetype'; folder: string }
@@ -33,7 +35,7 @@ export type InventoryEditorState =
 export interface InventoryItemActionsOptions {
   /** The tier being browsed. */
   container: InventoryContainer | null
-  requestConfirmation: (message: string) => Promise<boolean>
+  requestConfirmation: ConfirmFn
   requestAlert: (message: string, buttons?: string[]) => Promise<string | undefined>
 }
 
@@ -66,7 +68,7 @@ export function describeInventoryRefusal(error: unknown, fallback: string): stri
     }
     return error.message
   }
-  return error instanceof Error ? error.message : fallback
+  return getErrorMessage(error, fallback)
 }
 
 export function useInventoryItemActions({ container, requestConfirmation, requestAlert }: InventoryItemActionsOptions) {
@@ -85,9 +87,10 @@ export function useInventoryItemActions({ container, requestConfirmation, reques
 
   const detach = useCallback(
     async (item: ResolvedInventoryItem) => {
-      const ok = await requestConfirmation(
-        `This object will stop following "${item.parentName ?? 'its archetype'}". Its current values are kept; later edits to the archetype will not reach it.`,
-      )
+      const ok = await requestConfirmation({
+        body: `This object will stop following "${item.parentName ?? 'its archetype'}". Its current values are kept; later edits to the archetype will not reach it.`,
+        confirmLabel: 'Detach',
+      })
       if (!ok) return
       try {
         await mutations.detach(addressOf(item), item.id)
@@ -104,7 +107,12 @@ export function useInventoryItemActions({ container, requestConfirmation, reques
       const at = addressOf(item)
       const label = inventoryLabel(item)
       try {
-        if (!(await requestConfirmation(`Delete "${label}"? Its pictures go with it.`))) return
+        const confirmed = await requestConfirmation({
+          body: `Delete "${label}"? Its pictures go with it, and it cannot be undone.`,
+          confirmLabel: 'Delete object',
+          tone: 'danger',
+        })
+        if (!confirmed) return
         await mutations.remove(at, item.id)
         showSuccessToast(`"${label}" is gone from the table`)
       } catch (error) {
@@ -127,11 +135,12 @@ export function useInventoryItemActions({ container, requestConfirmation, reques
         const holders = ((error.details.holders as Array<{ ownerName?: string | null }> | undefined) ?? [])
           .map((h) => h.ownerName ?? 'somewhere')
           .join(', ')
-        const choice = await requestAlert(
-          `${plural(count, 'object')} ${count === 1 ? 'derives' : 'derive'} from "${label}" (held by ${holders}). Detach them all — each keeps its current values and stands on its own — and delete the archetype?`,
-          ['Detach all and delete', 'Cancel'],
-        )
-        if (choice !== 'Detach all and delete') return
+        const confirmed = await requestConfirmation({
+          body: `${plural(count, 'object')} ${count === 1 ? 'derives' : 'derive'} from "${label}" (held by ${holders}). Detach them all — each keeps its current values and stands on its own — and delete the archetype?`,
+          confirmLabel: 'Detach all and delete',
+          tone: 'danger',
+        })
+        if (!confirmed) return
         try {
           await mutations.remove(at, item.id, true)
           showSuccessToast(`"${label}" is gone; ${plural(count, 'object')} now stand on their own`)

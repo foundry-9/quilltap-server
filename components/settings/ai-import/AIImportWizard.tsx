@@ -7,6 +7,7 @@
  * Steps: Source Material -> Configuration -> Generation -> Review & Import
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { useCallback, useRef } from 'react';
 import { useAIImport } from './hooks/useAIImport';
 import {
@@ -542,9 +543,7 @@ function ReviewStep({
           )}
           {basics?.description && (
             <p className="qt-text-small qt-text-muted mt-2">
-              {basics.description.length > 200
-                ? basics.description.substring(0, 200) + '...'
-                : basics.description}
+              {truncateText(basics.description, 200, { ellipsis: '...' })}
             </p>
           )}
         </div>

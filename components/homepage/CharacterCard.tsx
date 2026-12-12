@@ -20,7 +20,7 @@ import { useNewChatModalOptional } from '@/components/providers/new-chat-provide
 import { useQuickHide } from '@/components/providers/quick-hide-provider'
 import { ProviderModelBadge } from '@/components/ui/ProviderModelBadge'
 import { useConnectionProfiles } from '@/hooks/useConnectionProfiles'
-import type { HomepageCharacter } from './types'
+import type { HomepageCharacter } from '@/lib/services/home-data.types'
 
 /** How long the pointer rests before the card opens, so a pass across the wall opens nothing. */
 const HOVER_OPEN_DELAY_MS = 180

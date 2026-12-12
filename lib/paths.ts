@@ -16,7 +16,8 @@
  * ├── files/       - User file storage (default mount point)
  * ├── logs/        - Application logs
  * ├── plugins/
- * │   └── npm/     - npm-installed plugins
+ * │   ├── npm/     - npm-installed plugins
+ * │   └── dev/     - local development plugins (symlinks followed)
  * └── themes/       - Theme bundles (.qtap-theme)
  *     └── .cache/   - Registry cache
  *
@@ -41,6 +42,7 @@
 import path from 'path';
 import os from 'os';
 import fs from 'fs';
+import { expandHome, platformAppDir } from './paths/instance-root';
 
 // ============================================================================
 // Types
@@ -172,25 +174,11 @@ export function getPlatform(): Platform {
  * @returns Platform-specific default base directory path
  */
 export function getPlatformDefaultBaseDir(): string {
-  const platform = getPlatform();
-  const homeDir = os.homedir();
-
-  switch (platform) {
-    case 'docker':
-      return '/app/quilltap';
-
-    case 'darwin':
-      return path.join(homeDir, 'Library', 'Application Support', 'Quilltap');
-
-    case 'win32':
-      // Use APPDATA if available, otherwise fall back to home directory
-      const appData = process.env.APPDATA || path.join(homeDir, 'AppData', 'Roaming');
-      return path.join(appData, 'Quilltap');
-
-    case 'linux':
-    default:
-      return path.join(homeDir, '.quilltap');
+  if (getPlatform() === 'docker') {
+    return '/app/quilltap';
   }
+  // The OS folders are shared with the CLI (lib/paths/instance-root.ts).
+  return platformAppDir(process.platform, process.env, os.homedir());
 }
 
 export type BaseDataDirSource = 'environment' | 'platform-default';
@@ -237,10 +225,8 @@ export function getBaseDataDirWithSource(): BaseDataDirInfo {
   const envOverride = process.env.QUILLTAP_DATA_DIR;
 
   if (envOverride) {
-    // Expand ~ to home directory
-    const resolvedPath = envOverride.startsWith('~')
-      ? path.join(os.homedir(), envOverride.slice(1))
-      : envOverride;
+    // Expand ~ to home directory, as the CLI does (lib/paths/instance-root.ts)
+    const resolvedPath = expandHome(envOverride, os.homedir());
 
     return {
       path: resolvedPath,
@@ -393,6 +379,18 @@ export function getNpmPluginsDir(): string {
 }
 
 /**
+ * Get the development plugins directory path
+ *
+ * A plugin author links (or copies) a built plugin folder here to try it in
+ * this instance. It is the only plugin folder where symlinks are followed.
+ *
+ * @returns Development plugins directory path (<base>/plugins/dev)
+ */
+export function getDevPluginsDir(): string {
+  return path.join(getPluginsDir(), 'dev');
+}
+
+/**
  * Get the host-side data directory path for display purposes
  *
  * In Docker, QUILLTAP_HOST_DATA_DIR preserves the original host path
@@ -428,6 +426,7 @@ export function getHostDataDir(): string {
  * - <base>/files
  * - <base>/logs
  * - <base>/plugins/npm
+ * - <base>/plugins/dev
  *
  * @throws {Error} If directory creation fails
  */
@@ -437,6 +436,7 @@ export function ensureDataDirectoriesExist(): void {
     getFilesDir(),
     getLogsDir(),
     getNpmPluginsDir(),
+    getDevPluginsDir(),
     getThemesDir(),
   ];
 

@@ -11,7 +11,17 @@ jest.mock('@/lib/logger', () => {
   mock.child.mockReturnValue(mock)
   return { logger: mock }
 })
-const files: Record<string, Array<{ id: string }>> = {}
+// Listed rows carry their resolved link (`linkId`), as `listWardrobeItemImages` answers them.
+const files: Record<string, Array<{ id: string; mountLinkId?: string | null; linkId?: string | null }>> = {}
+const mockWriteImage = jest.fn()
+jest.mock('@/lib/file-storage/wardrobe-image-bridge', () => ({
+  writeWardrobeItemImage: (...args: unknown[]) => mockWriteImage(...args),
+  deleteWardrobeItemImageLink: jest.fn(async () => true),
+}))
+const mockCreateRow = jest.fn()
+jest.mock('@/lib/files/generated-file-row', () => ({
+  createGeneratedFileRow: (...args: unknown[]) => mockCreateRow(...args),
+}))
 jest.mock('@/lib/wardrobe/item-images', () => ({
   ...jest.requireActual('@/lib/wardrobe/item-images'),
   listWardrobeItemImages: jest.fn(async (_repos: unknown, itemId: string) => files[itemId] ?? []),
@@ -73,7 +83,7 @@ it("names its error classes for the family", () => {
 })
 
 it('deleting the current picture makes the next-newest current; a foreign one is refused', async () => {
-  files['t1'] = [{ id: 'new' }, { id: 'old' }]
+  files['t1'] = [{ id: 'new', linkId: 'new' }, { id: 'old', linkId: 'old' }]
   const loc = location()
   const home = { location: loc, record: { id: 't1', imageFileId: 'new' }, item: { id: 't1' } }
   expect(await images.remove(repos, home, 'new')).toBe('old')
@@ -81,8 +91,42 @@ it('deleting the current picture makes the next-newest current; a foreign one is
   await expect(images.remove(repos, home, 'stranger')).rejects.toBeInstanceOf(ForeignItemImageError)
 })
 
+it('a new picture is current by the link the bridge wrote, never the row id (refactor 4.17)', async () => {
+  mockWriteImage.mockResolvedValue({
+    storageKey: 'mount-blob:mp-1:blob-9',
+    linkId: 'link-9',
+    blobId: 'blob-9',
+    leafName: '20261209-generated.webp',
+    relativePath: 'Toys/images/t1/20261209-generated.webp',
+    storedMimeType: 'image/webp',
+    sha256: 'sha-9',
+    sizeBytes: 9,
+  })
+  mockCreateRow.mockResolvedValue({ id: 'file-row-9', mountLinkId: 'link-9' })
+  const loc = location()
+  const home = { location: loc, record: { id: 't1', imageFileId: null }, item: { id: 't1' } }
+
+  const result = await images.add(repos, home, { userId: 'user-1', kind: 'uploaded', content: Buffer.from('x'), contentType: 'image/webp' })
+
+  expect(result.linkId).toBe('link-9')
+  expect(mockCreateRow).toHaveBeenCalledWith(repos, expect.objectContaining({ stored: expect.objectContaining({ linkId: 'link-9' }) }))
+  expect(loc.update).toHaveBeenCalledWith('t1', { imageFileId: 'link-9' })
+  expect(loc.update).not.toHaveBeenCalledWith('t1', { imageFileId: 'file-row-9' })
+})
+
+it('set-current records the link id whichever id it was chosen by', async () => {
+  files['t1'] = [{ id: 'file-a', mountLinkId: 'link-a', linkId: 'link-a' }, { id: 'file-b', linkId: null }]
+  const loc = location()
+  const home = { location: loc, record: { id: 't1', imageFileId: null }, item: { id: 't1' } }
+  expect(await images.setCurrent(repos, home, 'file-a')).toBe('link-a')
+  expect(loc.update).toHaveBeenCalledWith('t1', { imageFileId: 'link-a' })
+  // A picture no link holds (refactor 4.17 Phase 5) is never chosen.
+  await expect(images.setCurrent(repos, home, 'file-b')).rejects.toBeInstanceOf(ForeignItemImageError)
+  expect(loc.update).toHaveBeenCalledTimes(1)
+})
+
 it('resolves a home in the named tier', async () => {
-  const home = await images.resolveHome(repos, 'user-1', 'general', null, 't9')
+  const home = await images.resolveHome(repos, 'general', null, 't9')
   expect(home?.record).toEqual({ id: 't9' })
   expect(home?.item).toEqual({ id: 't9' })
 })

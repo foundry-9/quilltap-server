@@ -11,14 +11,14 @@
 import { createContext, useContext } from 'react'
 import type { CharacterPageSection } from '@/lib/characters/page-sections'
 import type { ConnectionProfileInfo } from '@/hooks/useConnectionProfiles'
-import type { CharacterAutosave } from './hooks/useCharacterAutosave'
+import type { CharacterAutosave } from '@/components/characters/hooks/useCharacterAutosave'
 import type {
   Character,
   CharacterStats,
   CharacterVaultSummary,
   GroupBadge,
   UserControlledCharacter,
-} from './types'
+} from '@/components/characters/types'
 
 export interface CharacterPageContextValue {
   characterId: string

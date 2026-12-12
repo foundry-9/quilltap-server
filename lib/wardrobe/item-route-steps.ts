@@ -21,6 +21,7 @@ import {
   assertItemImageChoice,
   cleanupItemImages,
 } from '@/lib/wardrobe/item-images';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export { cleanupItemImages };
 
@@ -32,9 +33,11 @@ export async function imageChoiceError(
   repos: Parameters<typeof assertItemImageChoice>[0],
   itemId: string,
   imageFileId: string | null | undefined,
+  /** What the item stores now: sending it back unchanged is always accepted. */
+  stored?: string | null,
 ): Promise<string | null> {
   try {
-    await assertItemImageChoice(repos, itemId, imageFileId);
+    await assertItemImageChoice(repos, itemId, imageFileId, stored);
     return null;
   } catch (error) {
     if (error instanceof ForeignWardrobeImageError) {
@@ -68,7 +71,7 @@ export async function cleanupEquippedRefs(
   } catch (cleanupError) {
     logger.warn(`${logTag} Cleanup of equipped references had issues, proceeding with delete`, {
       ...meta,
-      cleanupError: cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
+      cleanupError: getErrorMessage(cleanupError),
     });
   }
 
@@ -78,7 +81,7 @@ export async function cleanupEquippedRefs(
   } catch (ledgerError) {
     logger.warn(`${logTag} Cleanup of wear-ledger rows had issues, proceeding with delete`, {
       ...meta,
-      ledgerError: ledgerError instanceof Error ? ledgerError.message : String(ledgerError),
+      ledgerError: getErrorMessage(ledgerError),
     });
   }
 }

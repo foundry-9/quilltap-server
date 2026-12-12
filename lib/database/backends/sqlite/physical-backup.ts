@@ -18,11 +18,13 @@
  * @module lib/database/backends/sqlite/physical-backup
  */
 
-import { Database as DatabaseType } from 'better-sqlite3';
+import Database, { Database as DatabaseType } from 'better-sqlite3';
 import fs from 'fs';
 import path from 'path';
 import { logger } from '@/lib/logger';
 import { getBackupsDir } from '@/lib/paths';
+import { getErrorMessage } from '@/lib/error-utils';
+import { MAIN_DATABASE_CONNECTION, prepareConnection } from './prepare-connection';
 
 const moduleLogger = logger.child({ module: 'database:physical-backup' });
 
@@ -281,7 +283,7 @@ async function createBackup(spec: BackupSpec, db: DatabaseType): Promise<string 
   } catch (error) {
     moduleLogger.error(spec.words.failed, {
       destination: backupPath,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
 
     // Clean up partial file on failure
@@ -293,7 +295,7 @@ async function createBackup(spec: BackupSpec, db: DatabaseType): Promise<string 
     } catch (cleanupError) {
       moduleLogger.error(spec.words.cleanupFailed, {
         path: backupPath,
-        error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
+        error: getErrorMessage(cleanupError),
       });
     }
 
@@ -458,7 +460,7 @@ export async function applyRetentionPolicy(): Promise<void> {
           } catch (error) {
             moduleLogger.warn('Failed to delete old backup', {
               filename: backup.filename,
-              error: error instanceof Error ? error.message : String(error),
+              error: getErrorMessage(error),
             });
           }
         }
@@ -480,8 +482,70 @@ export async function applyRetentionPolicy(): Promise<void> {
     }
   } catch (error) {
     moduleLogger.error('Failed to apply retention policy', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     // Never throw — retention policy failure should not affect startup
   }
+}
+
+// ============================================================================
+// Reading a main-database backup
+// ============================================================================
+
+/** The main-database backups in the backups folder, newest first. */
+export function listMainDatabaseBackups(): string[] {
+  const backupsDir = getBackupsDir();
+  if (!fs.existsSync(backupsDir)) return [];
+  return fs
+    .readdirSync(backupsDir)
+    .filter((name) => parseBackupFilename(name) !== null)
+    .sort((a, b) => b.localeCompare(a));
+}
+
+/** Why a main-database backup could not be opened. */
+export class BackupOpenError extends Error {
+  constructor(
+    message: string,
+    readonly reason: 'bad-name' | 'not-found' | 'unreadable',
+  ) {
+    super(message);
+    this.name = 'BackupOpenError';
+  }
+}
+
+/**
+ * Open one main-database backup, by its file name in the backups folder,
+ * read-only and keyed like the live database (a backup is a `VACUUM INTO`
+ * copy, so it carries the same key). Only a bare file name that matches the
+ * main-database backup pattern is accepted: no path, no other database's
+ * backup. The caller closes the handle.
+ *
+ * @throws {BackupOpenError} for a bad name, a missing file, or a file the
+ *   key does not open (a backup taken before the key last changed).
+ */
+export function openMainDatabaseBackupReadonly(fileName: string): DatabaseType {
+  if (path.basename(fileName) !== fileName || parseBackupFilename(fileName) === null) {
+    throw new BackupOpenError(
+      `"${fileName}" is not the name of a main-database backup (quilltap-YYYY-MM-DDTHHmmss.db in the backups folder)`,
+      'bad-name',
+    );
+  }
+  const filePath = path.join(getBackupsDir(), fileName);
+  if (!fs.existsSync(filePath)) {
+    throw new BackupOpenError(`There is no backup named "${fileName}" in the backups folder`, 'not-found');
+  }
+  const db = new Database(filePath, { readonly: true, fileMustExist: true });
+  try {
+    prepareConnection(db, MAIN_DATABASE_CONNECTION);
+    db.pragma('query_only = ON');
+  } catch (error) {
+    db.close();
+    moduleLogger.warn('Could not open a main-database backup', { fileName, error: getErrorMessage(error) });
+    throw new BackupOpenError(
+      `The backup "${fileName}" could not be opened with this instance's key (it may predate a key change)`,
+      'unreadable',
+    );
+  }
+  moduleLogger.debug('Opened a main-database backup read-only', { fileName });
+  return db;
 }

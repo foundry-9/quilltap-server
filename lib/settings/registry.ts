@@ -16,7 +16,7 @@
  * @module lib/settings/registry
  */
 
-import type { IconName } from '@/components/ui/icons/icon-registry'
+import type { IconName } from '@/lib/icons/registry'
 import { DEFAULT_SUBSYSTEM_DEFINITIONS, type SubsystemId } from '@/lib/foundry/subsystem-defaults'
 
 /** A card's persona is a Foundry subsystem, so theme overrides and images apply to every badge. */
@@ -226,9 +226,9 @@ export const SETTINGS_CARDS: readonly SettingsCard[] = [
     id: 'composition-mode',
     group: 'composer-display',
     title: 'Composition Mode',
-    description: 'Whether new chats start in composition mode',
+    description: 'Whether new chats start in composition mode, and what Return does on a touch screen',
     persona: 'salon',
-    keywords: ['composition', 'draft', 'compose', 'new chat'],
+    keywords: ['composition', 'draft', 'compose', 'new chat', 'touch', 'phone', 'tablet', 'return', 'enter', 'keyboard'],
     help: 'chat-settings-composer',
   },
   {
@@ -340,6 +340,15 @@ export const SETTINGS_CARDS: readonly SettingsCard[] = [
     persona: 'salon',
     keywords: ['retention', 'stale', 'cleanup', 'disk', 'space', 'old chats'],
     help: 'data-retention',
+  },
+  {
+    id: 'character-log',
+    group: 'context-memory',
+    title: 'The Log',
+    description: "How long the characters' Log keeps its lines",
+    persona: 'commonplace-book',
+    keywords: ['log', 'ledger', 'log entries', 'retention', 'keep'],
+    help: 'the-log',
   },
   {
     id: 'memory-extraction-grain',

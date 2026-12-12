@@ -8,27 +8,15 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, exists } from '@/lib/api/middleware';
-import { withActionDispatch } from '@/lib/api/middleware/actions';
-import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { notFound, successResponse, badRequest } from '@/lib/api/responses';
-import { TagVisualStyleSchema } from '@/lib/schemas/common.types';
-
-// ============================================================================
-// Schemas
-// ============================================================================
-
-const updateTagSchema = z.object({
-  name: z.string().min(1).max(50).optional(),
-  quickHide: z.boolean().optional(),
-  visualStyle: TagVisualStyleSchema.nullable().optional(),
-});
+import { updateTagSchema } from '@/lib/api/contract/schemas/tags';
 
 // ============================================================================
 // GET Handler
 // ============================================================================
 
-export const GET = createContextParamsHandler<{ id: string }>(async (req, { user, repos }, { id }) => {
+export const GET = createContextParamsHandler<{ id: string }>(async (req, { repos }, { id }) => {
   const tag = await repos.tags.findById(id);
 
   if (!exists(tag)) {
@@ -73,7 +61,7 @@ export const GET = createContextParamsHandler<{ id: string }>(async (req, { user
 // PUT Handler
 // ============================================================================
 
-export const PUT = createContextParamsHandler<{ id: string }>(async (req, { user, repos }, { id }) => {
+export const PUT = createContextParamsHandler<{ id: string }>(async (req, { repos }, { id }) => {
   const existingTag = await repos.tags.findById(id);
 
   if (!exists(existingTag)) {
@@ -85,7 +73,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(async (req, { user
 
   // If name is being changed, ensure it doesn't conflict
   if (validatedData.name && validatedData.name !== existingTag.name) {
-    const existingByName = await repos.tags.findByName(user.id, validatedData.name);
+    const existingByName = await repos.tags.findByName(validatedData.name);
     if (existingByName && existingByName.id !== id) {
       return badRequest('A tag with this name already exists');
     }
@@ -94,7 +82,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(async (req, { user
   // Update - the repository will automatically handle nameLower if name is provided
   const tag = await repos.tags.update(id, validatedData);
 
-  logger.info('[Tags v1] Tag updated', { tagId: id, userId: user.id });
+  logger.info('[Tags v1] Tag updated', { tagId: id });
 
   return successResponse({ tag });
 });
@@ -104,7 +92,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(async (req, { user
 // ============================================================================
 
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
-export const DELETE = createContextParamsHandler<{ id: string }>(withActionDispatch<{ id: string }>({}, async (req, { user, repos }, { id }) => {
+export const DELETE = createContextParamsHandler<{ id: string }>(async (req, { repos }, { id }) => {
   const existingTag = await repos.tags.findById(id);
 
   if (!exists(existingTag)) {
@@ -163,7 +151,7 @@ export const DELETE = createContextParamsHandler<{ id: string }>(withActionDispa
   // Delete the tag
   await repos.tags.delete(id);
 
-  logger.info('[Tags v1] Tag deleted', { tagId: id, userId: user.id });
+  logger.info('[Tags v1] Tag deleted', { tagId: id });
 
   return successResponse({ success: true });
-}));
+});

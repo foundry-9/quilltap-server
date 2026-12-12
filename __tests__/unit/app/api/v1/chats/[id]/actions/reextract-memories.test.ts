@@ -103,7 +103,7 @@ describe('reextract-memories', () => {
 
     expect(res.status).toBe(200);
     expect(enqueueRegenerate).toHaveBeenCalledTimes(1);
-    expect(enqueueRegenerate).toHaveBeenCalledWith('user-1', { chatId: CHAT_ID, connectionProfileId: PROFILE_ID });
+    expect(enqueueRegenerate).toHaveBeenCalledWith({ chatId: CHAT_ID, connectionProfileId: PROFILE_ID });
     expect(ensureProcessorRunning).toHaveBeenCalled();
     expect(body).toMatchObject({ success: true, chatId: CHAT_ID, jobId: 'job-1', turnCount: 1 });
     // The wipe belongs to the job, never the request.

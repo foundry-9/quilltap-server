@@ -8,18 +8,29 @@
 
 import { logger } from '@/lib/logger'
 import { getRepositories } from '@/lib/repositories/factory'
+import { defaultInstanceSettings, getInstanceSettings } from '@/lib/instance-settings'
 import {
   resolveDefaultBackgroundRoute,
   warnIfParallelCallsOnLocal,
 } from '@/lib/llm/local-parallel-calls'
 import type { ConnectionProfile } from '@/lib/schemas/types'
+import { scanBundledLocalProviders } from '../../../helpers/bundled-local-providers'
 
 jest.mock('@/lib/logger', () => ({
   logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
 }))
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}))
 jest.mock('@/lib/plugins/provider-registry', () => ({
   providerRegistry: { validateApiKey: jest.fn() },
   getCheapModelConfig: jest.fn(() => ({ defaultModel: 'hosted-cheap' })),
+}))
+// The cheap-LLM ladder leaves out a local profile whose plugin is not loaded
+// (#628); the registry above is a stand-in, so every provider counts as loaded.
+jest.mock('@/lib/plugins/provider-catalogue', () => ({
+  providerServes: jest.fn(() => true),
 }))
 
 const warn = jest.mocked(logger.warn)
@@ -39,6 +50,12 @@ function profile(id: string, provider: string, over: Partial<ConnectionProfile> 
 }
 
 const local = (id: string) => ({ isLocal: true, provider: 'OLLAMA', modelName: 'llama', connectionProfileId: id })
+
+// Which providers run locally is read from the scanned plugin manifests;
+// this file scans none, so it is told what the bundled ones declare.
+beforeAll(() => {
+  scanBundledLocalProviders()
+})
 
 beforeEach(() => {
   warn.mockClear()
@@ -69,9 +86,11 @@ describe('warnIfParallelCallsOnLocal', () => {
 describe('resolveDefaultBackgroundRoute', () => {
   function stubRepos(profiles: ConnectionProfile[], cheapLLMSettings: Record<string, unknown> | null) {
     jest.mocked(getRepositories).mockReturnValue({
-      connections: { findByUserId: jest.fn(async () => profiles) },
-      chatSettings: { findByUserId: jest.fn(async () => (cheapLLMSettings ? { cheapLLMSettings } : null)) },
+      connections: { findAll: jest.fn(async () => profiles) },
     } as never)
+    jest.mocked(getInstanceSettings).mockResolvedValue(
+      (cheapLLMSettings ? { cheapLLMSettings } : defaultInstanceSettings()) as never,
+    )
   }
 
   it('reports a local background model chosen as the global cheap default', async () => {
@@ -79,7 +98,7 @@ describe('resolveDefaultBackgroundRoute', () => {
     const ollama = profile('ollama', 'OLLAMA', { baseUrl: 'http://localhost:11434' })
     stubRepos([hosted, ollama], { strategy: 'PROVIDER_CHEAPEST', defaultCheapProfileId: 'ollama', fallbackToLocal: false })
 
-    await expect(resolveDefaultBackgroundRoute('user-1')).resolves.toEqual({
+    await expect(resolveDefaultBackgroundRoute()).resolves.toEqual({
       isLocal: true,
       provider: 'OLLAMA',
       modelName: 'ollama-model',
@@ -89,19 +108,19 @@ describe('resolveDefaultBackgroundRoute', () => {
 
   it('reports a hosted background model as not local', async () => {
     stubRepos([profile('hosted', 'OPENAI', { isDefault: true })], { strategy: 'PROVIDER_CHEAPEST', fallbackToLocal: false })
-    const route = await resolveDefaultBackgroundRoute('user-1')
+    const route = await resolveDefaultBackgroundRoute()
     expect(route?.isLocal).toBe(false)
   })
 
   it('answers null with no profiles, and on a failed read', async () => {
     stubRepos([], null)
-    await expect(resolveDefaultBackgroundRoute('user-1')).resolves.toBeNull()
+    await expect(resolveDefaultBackgroundRoute()).resolves.toBeNull()
 
     jest.mocked(getRepositories).mockReturnValue({
-      connections: { findByUserId: jest.fn(async () => { throw new Error('locked') }) },
-      chatSettings: { findByUserId: jest.fn(async () => null) },
+      connections: { findAll: jest.fn(async () => { throw new Error('locked') }) },
     } as never)
-    await expect(resolveDefaultBackgroundRoute('user-1')).resolves.toBeNull()
+    jest.mocked(getInstanceSettings).mockResolvedValue(defaultInstanceSettings())
+    await expect(resolveDefaultBackgroundRoute()).resolves.toBeNull()
     expect(warn).toHaveBeenCalledWith('[Parallel Calls] Could not resolve the default background route', { error: 'locked' })
   })
 })

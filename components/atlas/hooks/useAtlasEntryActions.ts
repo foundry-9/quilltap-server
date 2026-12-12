@@ -18,6 +18,7 @@ import { GENERAL_ATLAS_CONTAINER, containerOfAtlasOrigin, type AtlasContainer } 
 import { AtlasRequestError, useAtlasMutations } from '@/lib/hooks/use-atlas'
 import { useItemOverlays } from '@/components/item-browser/useItemOverlays'
 import { describeItemRefusal } from '@/components/item-browser/item-tier'
+import type { ConfirmFn } from '@/lib/alert'
 
 export type AtlasEditorState =
   /** `draft`: a new entry prefilled from the lore wizard. */
@@ -27,7 +28,7 @@ export type AtlasEditorState =
 export interface AtlasEntryActionsOptions {
   /** The tier being browsed. */
   container: AtlasContainer | null
-  requestConfirmation: (message: string) => Promise<boolean>
+  requestConfirmation: ConfirmFn
   requestAlert: (message: string, buttons?: string[]) => Promise<string | undefined>
 }
 
@@ -64,7 +65,12 @@ export function useAtlasEntryActions({ container, requestConfirmation, requestAl
   const remove = useCallback(
     async (entry: AtlasEntryWithOrigin) => {
       try {
-        if (!(await requestConfirmation(`Strike "${entry.name}" from the Atlas? Its pictures go with it, and nobody will be told of it again.`))) return
+        const confirmed = await requestConfirmation({
+          body: `Strike "${entry.name}" from the Atlas? Its pictures go with it, and nobody will be told of it again.`,
+          confirmLabel: 'Delete entry',
+          tone: 'danger',
+        })
+        if (!confirmed) return
         await mutations.remove(addressOf(entry), entry.id)
         showSuccessToast(`"${entry.name}" has been struck from the Atlas`)
       } catch (error) {

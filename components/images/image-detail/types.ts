@@ -15,9 +15,8 @@ export interface ImageData {
   /**
    * When the image originates from a character/user vault gallery (Phase 3+
    * photos), `id` is a doc_mount_file_links id and `linkId` is set to the
-   * same value. The save-to-gallery action sends `{ linkId }` instead of
-   * `{ fileId }` so the server re-links from the existing blob rather than
-   * looking up a non-existent images-v2 FileEntry.
+   * same value. The save-to-gallery action always sends `{ linkId }`, with
+   * this or `id`: a stored file is named by its link id (refactor 4.17).
    */
   linkId?: string
   filename: string

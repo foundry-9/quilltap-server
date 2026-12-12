@@ -23,7 +23,7 @@ The header stays at the top as you scroll. It shows:
 
 - **← Back to Characters**, which returns to the Aurora list.
 - **The avatar.** Click it for a menu: **Choose from photos…** (pick from the character's gallery), **Upload…**, or **Generate portrait…** (opens the [Wardrobe](wardrobe.md) dialog, where portraits are painted in whatever the character is wearing). A generated portrait is filed with the character's photos. To make it the avatar, choose it with **Choose from photos…**.
-- **The name**, then the **title**, **pronouns**, **age** (only if you set a birthday), and a **Roleplay** or **Assistant** badge. Extra badges appear for **NPC**, **User-controlled**, **Carina**, and **Archived** when they apply.
+- **The name**, then the **title**, **pronouns**, **age** (only if you set a birthday), and a **Roleplay** or **Assistant** badge. Extra badges appear for **NPC**, **Played by you**, **Carina**, and **Archived** when they apply.
 - **Alias and group chips.** Group membership is changed on the group's own page (see [Groups](groups.md)). Hover a group chip to see its **Manage ↗** link.
 - **A line of counts:** memories, conversations, wardrobe items, inventory objects (and how many are carried by default), archetypes, kits, photos, scenarios, knowledge, core, and character files. Each count is a link to the place where those things live.
 - **Start Chat**, the main button. It begins a new chat with this character.
@@ -137,7 +137,7 @@ The Dossier card has a **Template tools** bar. A button appears only when it has
 - **Name → `{{char}}`** replaces the character's own name with the placeholder. The button shows the character's actual name, such as "Ariadne → `{{char}}`".
 - **Partner → `{{user}}`** does the same for the character's default conversation partner, and shows that partner's name. It only appears if you picked a partner on **Chat Defaults**.
 - **`{{char}}` → Name** puts the character's name back in place of the placeholder.
-- **`{{user}}` → name…** opens a dialog with a list of your user-controlled characters. Choose one and every `{{user}}` becomes that character's name. The character you are editing is not on the list, and the button does not appear if you have no other user-controlled character.
+- **`{{user}}` → name…** opens a dialog with a list of the characters you play (some apps call these personas). Choose one and every `{{user}}` becomes that character's name. The character you are editing is not on the list, and the button does not appear if you play no other character.
 
 Each tool changes the whole character: Dossier text, every scenario, the first message, example dialogues, every system prompt, and the physical description text and image prompts. The change is saved immediately. If nothing needs replacing, you see "No replacements needed."
 
@@ -145,13 +145,13 @@ Each tool changes the whole character: Dossier text, every scenario, the first m
 
 **Progressions** are timed spans a character carries, such as a pregnancy, a recharging weapon, or a sentence being served. See [Progressions](character-progressions.md).
 
-**The Vault card** is read-only. It names the character's vault, links to it in the Scriptorium, and shows counts for the **Core**, **Knowledge**, **Scenarios**, **Subprompts**, and **Mail** folders. It also says how many of the character's managed files are present and lists any that are missing. A missing file is written again the next time its field is saved.
+**The Vault card** is read-only. It names the character's vault (the document store Quilltap keeps for that character), links to it in the Scriptorium, and shows counts for the **Core**, **Knowledge**, **Scenarios**, **Subprompts**, and **Mail** folders. It also says how many of the character's managed files are present and lists any that are missing. A missing file is written again the next time its field is saved.
 
 **The Metadata card** lists the keys in the character's `metadata.json` fact sheet and has an **Edit metadata.json…** button. The button opens the file as JSON in a dialog with its own **Save**. The content must be a JSON object (`{ … }`). Anything else is refused with a reason and nothing is saved. The `progressions` key is reserved: a file that contains it is refused, because progressions are edited on the Progressions card, and the editor leaves that key alone when you save. The button is greyed out until the character has a vault.
 
 ## The character's vault
 
-Each character has a private vault in the Scriptorium (see [The Scriptorium](scriptorium.md)). A vault is a small document store that holds files mirroring the fields on the character's page. The page and the vault are the same data: every save on the page updates the matching file, and edits you make to a file in the Scriptorium show up on the page.
+Each character has a private vault in the Scriptorium (see [The Scriptorium](mount-points.md)). A vault is a small document store that holds files mirroring the fields on the character's page. The page and the vault are the same data: every save on the page updates the matching file, and edits you make to a file in the Scriptorium show up on the page.
 
 | Vault file | What it holds |
 |---|---|
@@ -245,7 +245,7 @@ notice small details others miss. Stay in character as Sarah always.
 
 **Scenarios** are named scenes, each with a title and Markdown text. A character can have any number of them, such as one for the tavern and one for the road.
 
-- Click **+ Add Scenario** to open a dialog with a title and a body. Both are required before you can save. The pencil on a row opens the same dialog. The bin deletes the scenario.
+- Click **+ Add Scenario** to open a dialog with a title and a body. Both are required before you can save. The pencil on a row opens the same dialog. The bin asks first, in a small box with a **Delete scenario** button, then deletes the scenario.
 - The **star** on a row makes it the default scenario, which a new chat opens on unless you pick another. Click it again to clear the default.
 - **Archive** a scenario you are done with instead of deleting it. It stays on the card with an **Archived** badge and a **Restore** button, but it disappears from the starting-scenario drop-downs in chats until someone ticks **Show archived**. Existing chats that already used it are not affected.
 - If you delete the default scenario, the character has no default until you star another.
@@ -268,7 +268,7 @@ notice small details others miss. Stay in character as Sarah always.
 
 A character has exactly one physical description. It helps the AI keep the character's looks consistent and gives image generators something accurate to paint. The card has no **Save** button. Text fields save as the Dossier fields do, and **Humanoid** saves when you click it.
 
-**Clear** (it asks you to confirm with **Remove** or **Keep**) empties the whole description: the full text and every prompt. It leaves the **Humanoid** setting as it was.
+**Clear** (it asks first, in a small box with **Delete description** and **Cancel**) empties the whole description: the full text and every prompt. It leaves the **Humanoid** setting as it was.
 
 Each prompt box shows a character counter:
 
@@ -334,7 +334,7 @@ Rules that always hold:
 These settings are what the New Chat dialog fills in for this character. Each saves when you change it.
 
 - **Connection profile**: the provider and model a new chat starts on. Choose **User Acts As Character** to play the character yourself. A chat can choose another profile.
-- **Conversation partner**: the user-controlled character who stands in for you in a new chat. It is greyed out while you play this character yourself.
+- **Conversation partner**: the character you play who stands in for you in a new chat. It is greyed out while you play this character yourself.
 - **Image generation profile**: the image profile chats with this character use. Optional.
 - **Timestamps**: whether and how the current time is put into the prompt, for a new chat in which this is the only character.
 - **Agent mode**: whether the model uses tools in several passes and checks its work before answering. See [Agent Mode](agent-mode.md).
@@ -350,6 +350,8 @@ The default system prompt and default scenario are not set here. Use the stars o
 - **LLM logs** are collapsed at the bottom until you open them. They record the model calls made for this character.
 
 Conversations and Memories start collapsed, with counts beside the headings. Click a heading to open it. Lists are paged (10 conversations or 30 memories at a time) with **← Previous** and **Next →**. A search or filter takes you back to page one.
+
+The **Search conversations** box on **Conversations** finds chats whose title contains your words, or whose messages do. It searches what you and the characters said, including messages Quilltap's system staff posted in the chat; it does not search tool results or system notes. Upper and lower case count as the same for the plain letters A to Z only, so an accented letter such as "É" matches only "É", not "é".
 
 ## Bulk edits
 

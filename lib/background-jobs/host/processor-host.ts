@@ -49,6 +49,8 @@ import { dispatchHostRpc } from './host-rpc-dispatcher';
 import { applyChildActivityDelta, resetChildActivity } from '../activity-registry';
 import { applyChildAgentRun, resetChildAgentRuns } from '@/lib/agent-runs/registry';
 import { registerShutdownDrain } from '@/lib/process-lifecycle';
+import { startupState } from '@/lib/startup/startup-state';
+import { isJobChild, jobChildEnvironment } from '@/lib/process/runtime';
 
 const log = logger.child({ module: 'jobs:processor-host' });
 
@@ -202,7 +204,7 @@ function spawnChild(): ChildProcess {
   const child = fork(entry, [], {
     env: {
       ...process.env,
-      QUILLTAP_JOB_CHILD: '1',
+      ...jobChildEnvironment(),
     },
     // Inherit tsx's loader flags so the child can execute the .ts entry file.
     execArgv: process.execArgv,
@@ -479,7 +481,7 @@ export function ensureProcessorRunning(): void {
   // that calls `ensureProcessorRunning`) must be no-ops — otherwise the
   // child tries to fork a grandchild, start its own dispatcher, and
   // claim jobs against its readonly DB.
-  if (process.env.QUILLTAP_JOB_CHILD === '1') return;
+  if (isJobChild()) return;
 
   const state = getState();
   if (state.shuttingDown) return;
@@ -510,6 +512,15 @@ export function ensureProcessorRunning(): void {
       log.debug('Deferring background-job child until the encryption key is resolved');
       return;
     }
+    // The child loads the plugins for itself, with the saved on/off choices
+    // it reads from the database. Until this process's start-up has run its
+    // migrations that database is not ready to be read, so the child waits:
+    // start-up starts the processor when it reaches its schedulers, and the
+    // jobs queued meanwhile are claimed then.
+    if (startupState.areStartupMigrationsPending()) {
+      log.debug('Deferring background-job child until start-up has run its database migrations');
+      return;
+    }
     spawnChild();
     startDispatcher();
   }
@@ -525,7 +536,7 @@ export function ensureProcessorRunning(): void {
  * against the crash budget. Resolves once the child is gone.
  */
 export function stopProcessor(): Promise<void> {
-  if (process.env.QUILLTAP_JOB_CHILD === '1') return Promise.resolve();
+  if (isJobChild()) return Promise.resolve();
 
   const state = getState();
   if (state.stopping) return state.stopping;
@@ -582,7 +593,7 @@ export function stopProcessor(): Promise<void> {
  * with the key.
  */
 export async function suspendProcessor(): Promise<void> {
-  if (process.env.QUILLTAP_JOB_CHILD === '1') return;
+  if (isJobChild()) return;
 
   const state = getState();
   state.suspended = true;
@@ -598,7 +609,7 @@ export async function suspendProcessor(): Promise<void> {
  * itself starts the processor once the key arrives).
  */
 export function resumeProcessor(): void {
-  if (process.env.QUILLTAP_JOB_CHILD === '1') return;
+  if (isJobChild()) return;
 
   const state = getState();
   if (!state.suspended) return;
@@ -608,7 +619,7 @@ export function resumeProcessor(): void {
 }
 
 export function isProcessorRunning(): boolean {
-  if (process.env.QUILLTAP_JOB_CHILD === '1') return false;
+  if (isJobChild()) return false;
   const state = getState();
   return !!state.child && !state.child.killed;
 }
@@ -619,7 +630,7 @@ export function getProcessorStatus(): {
   inFlight: number;
   childCrashed: boolean;
 } {
-  if (process.env.QUILLTAP_JOB_CHILD === '1') {
+  if (isJobChild()) {
     return { running: false, processing: false, inFlight: 0, childCrashed: false };
   }
   const state = getState();
@@ -633,7 +644,7 @@ export function getProcessorStatus(): {
 }
 
 export function wakeProcessor(): void {
-  if (process.env.QUILLTAP_JOB_CHILD === '1') return;
+  if (isJobChild()) return;
   ensureProcessorRunning();
 }
 

@@ -35,27 +35,38 @@ In the dialog:
 
 1. Choose the characters. The picker is hidden when you start from a character. Press **+ Add another character** to show it and add more.
 2. Choose a **Connection Profile** for each LLM-controlled character. It is required.
-3. Adjust any other options you want (see the next section).
-4. Press **Start Chat**.
+3. Optionally choose a character to **Play As**, and a project to file the chat under.
+4. Press **More options** if you want to change anything else (see the next section).
+5. Press **Start Chat**.
 
 The dialog closes at once and the chat opens. Starting a chat is free, but the opening line and every reply after it are paid calls to your provider (see [Connection Profiles](connection-profiles.md)). If the character has a **First Message**, an opening line the character sends when a chat begins, Quilltap says it word for word, with `{{user}}` and `{{char}}` replaced by names. Otherwise the character writes an opening line.
 
 ## The New Chat dialog options
 
-Most options can be changed later in the Chat Sidebar. The ones you can set before the first message are:
+The dialog always shows four things: the character picker, the **Connection Profile**, **Play As (Optional)** and **File this chat under a project**. Everything else is folded under **More options**. Press it to open or close the fold. Quilltap remembers whether you left it open, in this browser, for the next time you start a chat.
 
+The always-shown options are:
+
+- **Connection Profile.** The AI provider and model the character uses. When the picker is showing, each character's profile is chosen beside the character instead.
+- **Play As (Optional).** Choose a character that you will write yourself. See "Playing as a character" below.
+- **File this chat under a project.** Choose a project or **None (General)**. When you start from a project, the dialog shows the project instead of a list.
+
+**More options** holds, in this order:
+
+- **Make this an autonomous room.** Turns the chat into an autonomous room. This is unavailable while any character is set to **Play As**. While it is ticked, **More options** stays open, because the room's own settings are in it. Untick it and the fold goes back to how you left it.
 - **System Prompt.** For a single character with more than one system prompt, choose which one to use. **Use Default** keeps the character's default. A system prompt is the standing instructions a model is given about who it is and how to behave.
 - **Subprompts.** Smaller instruction fragments for the character. See [Character Subprompts](character-subprompts.md).
-- **Play As (Optional).** Choose a character that you will write yourself. See "Playing as a character" below.
 - **Roleplay Template.** The formatting style for prose, dialogue and asides. It starts at the project's template, or your default from Settings, or **No Template**. The option that would have been chosen is marked **(default)**. This control appears only if you have roleplay templates. See [Roleplay Templates](roleplay-templates.md).
 - **Image Generation Profile (Optional).** Which image provider this chat uses. If you leave it, the chat takes the project's image profile, then the leading character's, then the profile marked as the default in Settings. Choose none to start without image generation.
 - **The Concierge.** How refused replies are handled. See "Moderation posture" below.
 - **Starting Scenario (Optional).** The scene the chat begins in. See "Scenes" below.
+- **Starting Outfit** and **Arrives as.** How each character is dressed when the chat begins, and, for each character who can reach a disguise, whether they start the chat as themself or wearing a disguise. See [Wardrobe](wardrobe.md) and [Disguises](disguises.md).
 - **Auto-generate character avatars.** Makes new portraits when outfits change. This uses your image provider, which may cost money.
-- **Reality Injection Mode.** The timestamp settings. These control whether, how and in what time zone the current date and time is shown to the characters, and whether the chat runs on a fictional clock.
-- **File this chat under a project.** Choose a project or **None (General)**.
-- **Arrives as.** Under the Starting Outfit, for each character who can reach a disguise: whether they start the chat as themself or wearing a disguise. See [Disguises](disguises.md).
-- **Make this an autonomous room.** Turns the chat into an autonomous room. This is unavailable while any character is set to **Play As**.
+- **Date and time.** The timestamp settings. These control whether, how and in what time zone the current date and time is shown to the characters, and whether the chat runs on a fictional clock. See [Chat Settings](chat-settings.md). For an autonomous room this card is replaced by the **Autonomous Room** card.
+
+Options in the fold count whether you open it or not: the chat starts with whatever they hold. Some may already be filled in for you, for example a project's scenario or roleplay template, or a character's chat defaults. While **More options** is closed, a line under it names every folded option that holds something, for example "Set inside: Roleplay Template, Starting Scenario". Most options can be changed later in the Chat Sidebar.
+
+If you have typed starting-scenario notes, or typed in a date-and-time field such as a custom format, a fictional start or a time zone, pressing **Escape** asks "Discard changes?" before the dialog closes. Click **Keep editing** to go back to the form. **Cancel** at the bottom of the dialog closes it without asking. A click outside the dialog never closes it.
 
 ## Playing as a character
 
@@ -64,7 +75,7 @@ By default you take part as yourself, with no character. The models then know no
 1. In the New Chat dialog, add that character to the cast, as you would any other.
 2. Open **Play As (Optional)** and choose the character.
 
-If you pick a character you play (one with **You play this character** turned on) while no one is set to **Play As**, it takes the **Play As** seat for you. With a **Play As** character already chosen, or in an autonomous room, it joins the cast as an AI-played character.
+If you pick a character you play (some apps call this a persona), one with **You play this character** turned on, while no one is set to **Play As**, it takes the **Play As** seat for you. With a **Play As** character already chosen, or in an autonomous room, it joins the cast as an AI-played character.
 
 If the AI character you chose has a default conversation partner, that partner is set to **Play As** for you. This happens whether you open the dialog from Home or with **Start Chat** on a character's page. See [Character Management](character-management.md).
 
@@ -128,6 +139,19 @@ The composer is where you type.
 - A single line break stays a line break, and a blank line starts a new paragraph.
 - To write a code block, start a line with three backticks and a space. Press **Shift+Enter** for each new line. When you are done, press **Shift+Enter** once more for an empty line, then **Enter**. The empty line is removed and you continue in a normal paragraph, unsent.
 
+## Chats on a phone or in a narrow pane
+
+When a chat is narrower than 640 pixels, its layout changes to fit. This happens on a phone, in a narrow browser window, and in a narrow pane of a split tabbed workspace (see [Tabbed Workspace](tabbed-workspace.md)).
+
+- **Messages.** Each message's portrait, name and model badge sit in a line above the message, and the message uses the full width of the chat.
+- **Composer.** The message box takes the width beside the **Send**, raise-hand and **Stop** buttons. The other composer buttons (the attach, image, announcement, letter, dice and **Inform the cast** buttons, the composition-mode and terminal buttons, and your "speaking as" portrait with its established-fact button) move behind one **Tools** button (a wrench icon) to the left of the message box. Tap **Tools** to open them in a panel at the bottom of the screen. Choosing one closes the panel. Tap the close button or press **Escape** to close it without choosing.
+- **Return key.** On a phone or tablet keyboard, **Return** adds a new line and the **Send** button sends. You can change this. See [Composer Settings](chat-settings-composer.md).
+
+When the whole window is narrower than 640 pixels, two more things change:
+
+- The Chat Sidebar's strip of avatars is not shown. Tap the **Participants** button in the toolbar at the top right to open the sidebar over the chat. See [Chat Sidebar](chat-participants.md).
+- The LLM Inspector opens across the full width of the screen.
+
 ## The chat header
 
 - **Title.** It links to the chat's own address, which is handy for opening it in a new tab. By default Quilltap names the chat for you.
@@ -150,7 +174,7 @@ The Chat Sidebar on the right holds the controls for this one chat. Its drawers 
 
 If you press **Enter** while a reply is still coming in, Quilltap does not send your message. It shows "One moment — the room is still speaking. Your remark waits in the composer." Your text stays where it is. The **Nudge**, **Continue** and **Skip** controls give the same answer if used too early.
 
-If a send fails before the message is saved, for example because a connection profile has no API key, a red notice appears. Your words go back into the composer, with any attachments, so you can fix the problem and send again. If the message was saved before the failure, it stays in the transcript and the composer is left empty. Use **Resend** on that message instead of typing it again.
+If a send fails before the message is saved, for example because a connection profile has no API key, a red notice appears. Your words go back into the composer, with any attachments, so you can fix the problem and send again. If the message was saved before the failure, it stays in the transcript and the composer is left empty, and a line under the message gives the reason, next to the **Resend** button. Use **Resend** on that message instead of typing it again. The line goes away when you resend, send another message or reload. Error notices stay in the corner until you close them.
 
 ## Messages and actions
 
@@ -173,7 +197,7 @@ To change a chat's scene after it has started, see "Changing the scene" below.
 Open **Conversations** and choose **Chats** to see your chats as cards. Chats hidden by Quick-hide (a hidden character tag, or **Dangerous Chats**) are not shown. A card shows the title, who is in it, the date, the project and tags, a message count and a memory count. Click a card to open the chat. Other badges on a card:
 
 - The memory badge deletes the chat's extracted memories and extracts them again when clicked.
-- The document badge shows whether the chat's searchable transcript is rendered and indexed. Click it to render it again. See [The Scriptorium](scriptorium.md).
+- The document badge shows whether the chat's searchable transcript is rendered and indexed. Click it to render it again. See [Conversation Records and Search](scriptorium.md).
 - A Concierge mark appears if the chat is not Moderated.
 - **Autonomous** marks an autonomous room.
 - A link button copies a direct link to the chat.
@@ -193,8 +217,8 @@ To go back to automatic naming, reopen **Rename** and tick **Use automatic namin
 
 ## Deleting a chat
 
-1. On the **Chats** page, press the red **Delete chat** button on the chat's card.
-2. Confirm in the dialog that asks "Are you sure you want to delete this chat?"
+1. On the **Chats** page, press the trash icon at the right end of the chat's card. Its name is **Delete chat**. It is a plain icon that turns red when you point at it; it only opens the confirmation and does not delete anything by itself.
+2. In the confirmation, click **Delete chat**. **Cancel** is selected when it opens, so pressing Enter cancels.
 
 Deleting a chat is permanent, and the confirmation does not ask about memories. Deleting a chat does not delete the memories already extracted from it, so they stay in the characters' Commonplace Books. To remove the memories extracted from a chat on purpose, use **Delete Memories** in the **Edit Content** drawer before you delete the chat. See [Memory Maintenance](memory-maintenance.md) for how memories are managed.
 
@@ -259,7 +283,7 @@ Quilltap then:
 
 The old chat is not deleted. The new chat becomes the main thread.
 
-You can also turn the chat into an autonomous room here. Remove your own character, turn on the autonomous controls, and press **Continue**. An autonomous room needs at least two LLM-controlled characters and no human-controlled one, and the dialog checks this.
+You can also turn the chat into an autonomous room here. Remove the character you play, turn on the autonomous controls, and press **Continue**. An autonomous room needs at least two LLM-controlled characters and no character you play, and the dialog checks this.
 
 ## Merging another conversation in
 
@@ -276,7 +300,7 @@ Each newcomer joins as an LLM-controlled character. If the other chat had a char
 
 As a chat grows, the Librarian folds older messages into a running summary so they still fit in the model's context window. The context window is the amount of text a model can read at once. If you find the summary is wrong, for example a wrong name or a misremembered event, the error is carried forward each time the summary is updated.
 
-To fix it, expand **Organize** in the Chat Sidebar and press **Rebuild Summary…**, then confirm. This deletes the summary, its markers and the record of how far it had read. The Librarian then rebuilds it from the first message in small batches.
+To fix it, expand **Organize** in the Chat Sidebar and press **Rebuild Summary…**, then click **Rebuild summary** in the confirmation. This deletes the summary, its markers and the record of how far it had read. The Librarian then rebuilds it from the first message in small batches.
 
 - For a while the chat has no summary. It fills back in over the next several exchanges.
 - The messages themselves are not touched.
@@ -319,7 +343,7 @@ If the live connection drops, nothing is lost. When it comes back, open windows 
 - Check your internet connection and the provider's status.
 - On one of the character's messages, use **View LLM request/response logs** in its action bar to see the exact error. See [Message Actions](chat-message-actions.md).
 
-**My message vanished.** If the send failed, your text returns to the composer. If it was saved, it stays in the transcript with **Resend** available.
+**My message vanished.** If the send failed, your text returns to the composer. If it was saved, it stays in the transcript with **Resend** available and a line under it saying why the reply failed.
 
 **The chat is slow.**
 - A very long chat gives the model a lot to read. Consider **Continue Elsewhere**.

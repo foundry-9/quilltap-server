@@ -20,9 +20,10 @@ import {
 
 describe('buildSendMessageOptions', () => {
   it('forwards every send field and pins continueMode off', () => {
+    // The body names its attachments by link id (`linkIds`); the turn carries them as `fileIds`.
     const parsed = {
       content: 'Good evening.',
-      fileIds: ['file-1', 'file-2'],
+      linkIds: ['link-1', 'link-2'],
       pendingToolResults: [{ toolCallId: 'tc-1', result: 'ok' }],
       targetParticipantIds: ['p-1'],
       speakingAsParticipantId: 'p-9',
@@ -30,7 +31,7 @@ describe('buildSendMessageOptions', () => {
 
     expect(buildSendMessageOptions(parsed, { browserUserAgent: 'Firefox/1' })).toEqual({
       content: 'Good evening.',
-      fileIds: ['file-1', 'file-2'],
+      fileIds: ['link-1', 'link-2'],
       pendingToolResults: [{ toolCallId: 'tc-1', result: 'ok' }],
       targetParticipantIds: ['p-1'],
       speakingAsParticipantId: 'p-9',

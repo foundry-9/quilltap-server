@@ -39,7 +39,6 @@ function profile(provider: string, apiKeyId: string | null): EmbeddingProfile {
   const now = new Date().toISOString()
   return {
     id: 'p-1',
-    userId: 'u-1',
     name: 'p',
     provider,
     apiKeyId,
@@ -55,50 +54,66 @@ function profile(provider: string, apiKeyId: string | null): EmbeddingProfile {
 
 describe('embedding API key resolution', () => {
   const generate = jest.fn()
-  const findApiKeyByIdAndUserId = jest.fn()
+  const findApiKeyById = jest.fn()
 
   beforeEach(() => {
     jest.clearAllMocks()
     generate.mockResolvedValue({ embedding: [0.6, 0.8], model: 'nomic-embed-text', dimensions: 2 })
     mockCreate.mockReturnValue({ generateEmbedding: generate })
     mockGetProvider.mockImplementation((name: string) => (CONFIGS[name] ? { config: CONFIGS[name] } : null))
-    mockGetRepositories.mockReturnValue({ connections: { findApiKeyByIdAndUserId } })
-    findApiKeyByIdAndUserId.mockResolvedValue({ key_value: 'sekrit' })
+    mockGetRepositories.mockReturnValue({ connections: { findApiKeyById } })
+    findApiKeyById.mockResolvedValue({ key_value: 'sekrit' })
   })
 
   const keySent = () => generate.mock.calls[0][2]
 
   it('accepts llama.cpp as an embedding provider', () => {
-    expect(EmbeddingProfileProviderEnum.options).toContain('LLAMA_CPP')
+    // The provider is an open string now (#511); a bundled name still parses.
+    expect(EmbeddingProfileProviderEnum.safeParse('LLAMA_CPP')).toMatchObject({ success: true, data: 'LLAMA_CPP' })
   })
 
   it('sends the key a llama.cpp profile names', async () => {
-    await generateEmbedding('hello', profile('LLAMA_CPP', 'k1'), 'u-1')
+    await generateEmbedding('hello', profile('LLAMA_CPP', 'k1'))
     expect(keySent()).toBe('sekrit')
     expect(mockCreate).toHaveBeenCalledWith('LLAMA_CPP', 'http://localhost:9932')
   })
 
   it('sends no key for a llama.cpp profile that names none', async () => {
-    await generateEmbedding('hello', profile('LLAMA_CPP', null), 'u-1')
+    await generateEmbedding('hello', profile('LLAMA_CPP', null))
     expect(keySent()).toBe('')
-    expect(findApiKeyByIdAndUserId).not.toHaveBeenCalled()
+    expect(findApiKeyById).not.toHaveBeenCalled()
   })
 
   it('fails, rather than go out unauthenticated, when the named key is gone', async () => {
-    findApiKeyByIdAndUserId.mockResolvedValue(null)
-    await expect(generateEmbedding('hello', profile('LLAMA_CPP', 'k1'), 'u-1')).rejects.toThrow('No API key found')
+    findApiKeyById.mockResolvedValue(null)
+    await expect(generateEmbedding('hello', profile('LLAMA_CPP', 'k1'))).rejects.toThrow('No API key found')
     expect(generate).not.toHaveBeenCalled()
   })
 
   it('never looks a key up for Ollama, which accepts none', async () => {
-    await generateEmbedding('hello', profile('OLLAMA', 'stray'), 'u-1')
+    await generateEmbedding('hello', profile('OLLAMA', 'stray'))
     expect(keySent()).toBe('')
-    expect(findApiKeyByIdAndUserId).not.toHaveBeenCalled()
+    expect(findApiKeyById).not.toHaveBeenCalled()
   })
 
   it('still demands a key where one is required', async () => {
-    await expect(generateEmbedding('hello', profile('OPENAI', null), 'u-1')).rejects.toThrow('No API key found')
-    await generateEmbedding('hello', profile('OPENAI', 'k1'), 'u-1')
+    await expect(generateEmbedding('hello', profile('OPENAI', null))).rejects.toThrow('No API key found')
+    await generateEmbedding('hello', profile('OPENAI', 'k1'))
     expect(keySent()).toBe('sekrit')
+  })
+
+  it('sends a key the caller already resolved, without looking one up', async () => {
+    await generateEmbedding('hello', profile('OPENAI', 'k1'), { resolvedApiKey: 'invented-resolved-value' })
+    expect(keySent()).toBe('invented-resolved-value')
+    expect(findApiKeyById).not.toHaveBeenCalled()
+  })
+
+  it('applies the same rules to a resolved key: none for Ollama, required for OpenAI', async () => {
+    await generateEmbedding('hello', profile('OLLAMA', 'stray'), { resolvedApiKey: 'invented-resolved-value' })
+    expect(keySent()).toBe('')
+    await expect(
+      generateEmbedding('hello', profile('OPENAI', null), { resolvedApiKey: '' }),
+    ).rejects.toThrow('No API key found')
+    expect(findApiKeyById).not.toHaveBeenCalled()
   })
 })

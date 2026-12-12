@@ -18,6 +18,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { getArchivedCharacterVaultMountPointIds } from './character-vault';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('MountIndex:SearchableStores');
 
@@ -47,7 +48,7 @@ export async function resolveSearchableStores(
   } catch (error) {
     logger.error(
       'Could not resolve archived character vaults; leaving every character vault out of the search',
-      { error: error instanceof Error ? error.message : String(error) },
+      { error: getErrorMessage(error) },
     );
     for (const mp of enabled) {
       if (mp.storeType === 'character') excluded.add(mp.id);

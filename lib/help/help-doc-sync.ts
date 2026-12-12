@@ -14,6 +14,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { getRepositories } from '@/lib/repositories/factory'
 import { buildHelpDocChunks } from '@/lib/help/help-doc-chunking'
 import { logger } from '@/lib/logger'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const HELP_DIR = join(process.cwd(), 'help')
 
@@ -60,7 +61,7 @@ function findMarkdownFiles(dir: string): string[] {
     logger.error('[HelpDocSync] Error reading directory', {
       context: 'findMarkdownFiles',
       dir,
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     })
   }
 
@@ -236,7 +237,7 @@ export async function syncHelpDocs(): Promise<HelpDocSyncResult> {
       logger.error('[HelpDocSync] Failed to sync file', {
         context: 'syncHelpDocs',
         filePath,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }
@@ -281,7 +282,7 @@ export async function syncHelpDocs(): Promise<HelpDocSyncResult> {
           context: 'syncHelpDocs',
           docId: doc.id,
           path: doc.path,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         })
       }
     }
@@ -312,7 +313,7 @@ export interface HelpDocReconcileResult {
  * Bring the help index in line with the help files on disk, and queue the
  * embedding work that leaves it complete.
  *
- * Runs at every startup (instrumentation Phase 3.66) and is the only help
+ * Runs at every startup (the `reconcile-help-docs` start-up phase) and is the only help
  * reconcile: {@link ensureHelpDocsSynced} shares the same once-per-process
  * run. The steps are cheap when nothing changed — every file is read and
  * hashed, and the index is checked with one row read of `help_docs` and one
@@ -400,7 +401,7 @@ export async function ensureHelpDocsSynced(): Promise<void> {
   } catch (error) {
     logger.warn('[HelpDocSync] Help doc reconcile failed; serving help from the existing index', {
       context: 'ensureHelpDocsSynced',
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
 }
@@ -450,7 +451,7 @@ async function enqueueHelpDocEmbeddings(docIds: string[]): Promise<void> {
 
     let enqueued = 0
     for (const docId of docIds) {
-      const { isNew } = await enqueueEmbeddingGenerate(userId, {
+      const { isNew } = await enqueueEmbeddingGenerate({
         entityType: 'HELP_DOC',
         entityId: docId,
         profileId: defaultProfile.id,
@@ -468,7 +469,7 @@ async function enqueueHelpDocEmbeddings(docIds: string[]): Promise<void> {
     // and listable in the Guide, which is the caller's actual dependency.
     logger.error('[HelpDocSync] Failed to enqueue help doc embeddings', {
       context: 'enqueueHelpDocEmbeddings',
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
 }

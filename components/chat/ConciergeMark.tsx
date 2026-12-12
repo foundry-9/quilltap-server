@@ -25,7 +25,7 @@ import {
   describeConciergeState,
   type ConciergeStateDescription,
 } from '@/lib/services/dangerous-content/concierge-state-presentation'
-import type { ConciergeProvenance, ConciergeState } from '@/lib/services/dangerous-content/chat-override'
+import type { ConciergeProvenance, ConciergeState } from '@/lib/concierge/chat-override'
 import type { ConciergeModeReason } from '@/lib/schemas/chat.types'
 
 /**

@@ -21,7 +21,7 @@ jest.mock('@/components/layout/queue-status-badges', () => ({
 }))
 
 import { useSSEStreaming } from '@/app/salon/[id]/hooks/useSSEStreaming'
-import type { Message } from '@/app/salon/[id]/types'
+import type { Message } from '@/components/chat/types'
 import type { RouteAttempt } from '@/lib/schemas/chat.types'
 import type { StreamFrame } from '@/lib/chat/stream-frames'
 import { doneFrame } from '../../helpers/salon-stream-golden'

@@ -9,7 +9,7 @@
  * @module projects/project-store/overlay
  */
 
-import { getRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/locator';
 import { createDocumentStoreOverlay } from '@/lib/database/document-store-overlay';
 import type { Project, ProjectProperties } from '@/lib/schemas/project.types';
 import {

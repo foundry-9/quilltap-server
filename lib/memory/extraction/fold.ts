@@ -26,6 +26,7 @@ import { emptyPassResult, mergePassResult, runPass, type ExtractionPass, type Pa
 import { foldPassRange, isFoldEligibleMessage, sliceFoldWindow, stretchWindow } from './window'
 import { otherFoldPass } from './passes/other-fold'
 import { episodeFoldPass } from './passes/episode-fold'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** One prompt reads at most this many eligible messages; a wider window is read in consecutive slices of it. */
 export const FOLD_MAX_WINDOW_MESSAGES = 60
@@ -89,7 +90,7 @@ async function advance(ctx: ExtractionContext, pass: FoldCursorPass, messageId: 
     logger.warn('[Memory] Failed to advance extraction cursor', {
       chatId: ctx.chat.id,
       pass,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
 }
@@ -214,7 +215,7 @@ export async function runFoldPass(
       pass: passName,
       slicesRead: result.slices,
       cursorAdvancedTo: result.cursorAdvancedTo,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     result.skippedReason = 'error'
     // The slice that threw and those after it are unread; a catch-up job that

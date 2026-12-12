@@ -27,6 +27,12 @@ jest.mock('@/lib/export/markdown-transcript', () => ({
 import { handleExportMarkdown } from '@/app/api/v1/chats/[id]/actions/export-markdown';
 import { buildMarkdownTranscript, transcriptFilename } from '@/lib/export/markdown-transcript';
 import { BRAHMA_CARINA_ANSWERER_ID } from '@/lib/services/carina/brahma-answerer';
+import { defaultInstanceSettings, getInstanceSettings } from '@/lib/instance-settings';
+
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}));
 
 const buildTranscript = buildMarkdownTranscript as jest.MockedFunction<typeof buildMarkdownTranscript>;
 const filename = transcriptFilename as jest.MockedFunction<typeof transcriptFilename>;
@@ -60,9 +66,9 @@ function makeCtx(options: {
     repos: {
       chats: { findById: jest.fn(async () => chat), getMessages },
       characters: { findByIds },
-      chatSettings: { findByUserId: jest.fn(async () => chatSettings) },
     },
   } as never;
+  jest.mocked(getInstanceSettings).mockResolvedValue((chatSettings ?? defaultInstanceSettings()) as never);
 
   return { ctx, findByIds, getMessages };
 }
@@ -201,15 +207,22 @@ describe('handleExportMarkdown', () => {
     );
   });
 
-  it('falls back to "User" and null timestamp settings when neither is set', async () => {
+  it('falls back to "User" and the default timestamp settings when neither is set', async () => {
     const { ctx } = makeCtx({ user: { id: 'user-1', name: null }, chatSettings: null });
 
     await handleExportMarkdown('chat-1', ctx);
 
+    // No settings saved reads as the defaults: timestamps off, no time zone.
     expect(buildTranscript).toHaveBeenCalledWith(
       expect.objectContaining({
         userName: 'User',
-        defaultTimestampConfig: null,
+        defaultTimestampConfig: {
+          mode: 'NONE',
+          format: 'FRIENDLY',
+          useFictionalTime: false,
+          autoPrepend: true,
+          intervalMinutes: 15,
+        },
         chatSettingsTimezone: null,
       })
     );

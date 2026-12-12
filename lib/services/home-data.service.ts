@@ -21,7 +21,8 @@ import type {
   HomepageProject,
   HomepageCharacter,
   HomepageCharacterLatestChat,
-} from '@/components/homepage'
+} from './home-data.types'
+import { compareTitles } from '@/lib/utils/title-sort'
 
 /** Chats sent to the home page: more than it shows, so quick-hide has spares. */
 const RECENT_CHAT_LIMIT = 12
@@ -53,9 +54,9 @@ export async function getHomeData(
 
   // Fetch data in parallel for the homepage sections
   const [allChatsRaw, allProjects, allCharacters, allFiles] = await Promise.all([
-    userId ? repos.chats.findByUserId(userId) : [],
+    userId ? repos.chats.findAll() : [],
     userId ? repos.projects.findAll() : [],
-    userId ? repos.characters.findByUserId(userId) : [],
+    userId ? repos.characters.findAll() : [],
     userId ? repos.files.findAll() : [],
   ])
 
@@ -225,7 +226,7 @@ export async function getHomeData(
       if (aChats !== bChats) {
         return bChats - aChats
       }
-      return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
+      return compareTitles(a.name, b.name)
     })
     .slice(0, CHARACTER_LIMIT)
 

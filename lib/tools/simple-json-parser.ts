@@ -15,6 +15,11 @@
  *                 opening tag, retry `jsonrepair`. Last resort for emissions
  *                 that drop the closing tag entirely.
  *
+ * Tiers 1 and 2 are one call to `parseLLMJsonDetailed` (`lib/llm/llm-json.ts`,
+ * the one door for model JSON) in its `toolCallPayload` mode, which reads the
+ * body exactly as these tiers always have: `JSON.parse`, then `jsonrepair`
+ * with no gate. Stage `strict` is tier `strict`; any other is `repaired`.
+ *
  * Opening-tag drift is tolerated: `<tool_call>`, `<toolcall>`, `<tool>`,
  * `<call>`, and `<function_call>` are all accepted aliases. The closing tag
  * must match the opening tag's exact form; a missing closing tag is recoverable
@@ -27,9 +32,9 @@
  * Only the first block in a response is honoured (one tool call per turn).
  */
 
-import { jsonrepair } from 'jsonrepair'
-
 import { logger } from '@/lib/logger'
+import { parseLLMJsonDetailed, type ParseLLMJsonOptions } from '@/lib/llm/llm-json'
+import { llmJsonDebug } from '@/lib/llm/llm-json-log'
 import { FORMER_TOOL_NAMES } from './former-names'
 
 /** Which tier of the parser produced a result. Surfaced for observability. */
@@ -204,31 +209,25 @@ function findBalancedBraceEnd(text: string, startIdx: number): number {
   return -1
 }
 
-interface RawParse {
-  payload: string
-  tier: SimpleJsonParserTier
+/** How a `<tool_call>` body is read: the tool-call mode, with a debug line on a rescue. */
+const TOOL_CALL_JSON: ParseLLMJsonOptions = {
+  ...llmJsonDebug('simple-json-parser'),
+  toolCallPayload: true,
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
 }
 
 /** Try the three tiers, in order. Returns the parsed object plus the tier hit. */
 function parseLenient(rawBody: string, fullBlock: string): { object: Record<string, unknown>; tier: SimpleJsonParserTier } | null {
-  // Tier 1 — strict
+  // Tiers 1 and 2 — strict, then repaired
   const stripped = rawBody.trim()
   if (stripped) {
     try {
-      const parsed = JSON.parse(stripped)
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        return { object: parsed as Record<string, unknown>, tier: 'strict' }
-      }
-    } catch {
-      // fall through to tier 2
-    }
-
-    // Tier 2 — repaired
-    try {
-      const repaired = jsonrepair(stripped)
-      const parsed = JSON.parse(repaired)
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        return { object: parsed as Record<string, unknown>, tier: 'repaired' }
+      const { value, stage } = parseLLMJsonDetailed<unknown>(stripped, TOOL_CALL_JSON)
+      if (isPlainObject(value)) {
+        return { object: value, tier: stage === 'strict' ? 'strict' : 'repaired' }
       }
     } catch {
       // fall through to tier 3
@@ -243,10 +242,9 @@ function parseLenient(rawBody: string, fullBlock: string): { object: Record<stri
     if (braceEnd !== -1) {
       const candidate = fullBlock.slice(braceStart, braceEnd)
       try {
-        const repaired = jsonrepair(candidate)
-        const parsed = JSON.parse(repaired)
-        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-          return { object: parsed as Record<string, unknown>, tier: 'brace' }
+        const { value } = parseLLMJsonDetailed<unknown>(candidate, TOOL_CALL_JSON)
+        if (isPlainObject(value)) {
+          return { object: value, tier: 'brace' }
         }
       } catch {
         // give up

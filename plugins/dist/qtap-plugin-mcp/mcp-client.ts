@@ -15,7 +15,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
-import { rewriteLocalhostUrl, createPluginLogger } from '@quilltap/plugin-utils';
+import { rewriteLocalhostUrl, createPluginLogger } from '@quilltap/plugin-sdk/runtime';
 import { sanitizeCustomHeaders } from './security';
 import * as http from 'node:http';
 import * as https from 'node:https';

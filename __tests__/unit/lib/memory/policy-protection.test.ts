@@ -12,7 +12,6 @@ import { describe, it, expect, beforeEach } from '@jest/globals'
 
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(),
-  getUserRepositories: jest.fn(),
 }))
 
 jest.mock('@/lib/database/manager', () => ({

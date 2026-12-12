@@ -13,23 +13,24 @@ import { ImportWizard } from '@/components/import/import-wizard'
 import { ChatCard } from '@/components/chat/ChatCard'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { notifyQueueChange } from '@/components/layout/queue-status-badges'
+import { useOpenTasksQueueAction } from '@/components/tools/tasks-queue/hooks/useOpenTasksQueueAction'
 import {
   confirmAndDeleteChat,
   confirmAndReextractChatMemories,
   transformSalonChatToCardData,
-  type SalonChatShape,
 } from '@/lib/chat-utils'
+import type { ChatListResponse } from '@/lib/api/contract/responses/chats'
+import type { AutonomousRoomListResponse } from '@/lib/api/contract/responses/system'
 import { useSubsystemBackgroundStyle } from '@/components/providers/theme-provider'
 import { useChatSettingsQuery } from '@/hooks/useChatSettingsQuery'
+import { PageTitle } from '@/components/layout/PageTitle'
+import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
-type Chat = SalonChatShape
-
-interface AutonomousRoomsListResponse {
-  rooms: Array<{ id: string }>
-}
 
 export function SalonListView() {
   const queryClient = useQueryClient()
+  const openTasksQueue = useOpenTasksQueueAction('CONVERSATION_RENDER')
   const [importDialogOpen, setImportDialogOpen] = useState(false)
   const [highlightedChatId, setHighlightedChatId] = useState<string | null>(null)
   const importedChatRef = useRef<HTMLDivElement>(null)
@@ -46,7 +47,7 @@ export function SalonListView() {
   const { data: chatsData, isLoading: chatsLoading, error: chatsError, refetch: mutateChats } = useQuery({
     queryKey: queryKeys.chats.list({ includeAutonomous: effectiveIncludeAutonomous }),
     queryFn: ({ signal }) =>
-      apiFetch<{ chats: Chat[] }>(
+      apiFetch<ChatListResponse>(
         effectiveIncludeAutonomous ? '/api/v1/chats?includeAutonomous=true' : '/api/v1/chats',
         { signal }
       ),
@@ -59,7 +60,7 @@ export function SalonListView() {
   // the management endpoint is already user-scoped.
   const { data: autonomousRoomsData } = useQuery({
     queryKey: queryKeys.system.autonomousRooms,
-    queryFn: ({ signal }) => apiFetch<AutonomousRoomsListResponse>('/api/v1/system/autonomous-rooms', { signal }),
+    queryFn: ({ signal }) => apiFetch<AutonomousRoomListResponse>('/api/v1/system/autonomous-rooms', { signal }),
     enabled: !effectiveIncludeAutonomous,
   })
   const hasHiddenAutonomous = !effectiveIncludeAutonomous && (autonomousRoomsData?.rooms?.length ?? 0) > 0
@@ -74,7 +75,7 @@ export function SalonListView() {
     [profilesData]
   )
   const loading = chatsLoading || charactersLoading || profilesLoading
-  const error = chatsError ? (chatsError instanceof Error ? chatsError.message : 'An error occurred') : null
+  const error = chatsError ? (getErrorMessage(chatsError, 'An error occurred')) : null
 
   const visibleChats = useMemo(
     () => chats.filter(chat => {
@@ -126,16 +127,16 @@ export function SalonListView() {
       const data = await res.json()
 
       if (res.ok) {
-        showSuccessToast('Conversation rendering queued')
+        showSuccessToast('Conversation rendering queued', { action: openTasksQueue })
         notifyQueueChange()
         await mutateChats()
       } else {
-        showErrorToast(data.error || 'Failed to queue conversation rendering')
+        showErrorToast(errorSentence(data) ?? 'Failed to queue conversation rendering')
       }
     } catch (err) {
-      showErrorToast(err instanceof Error ? err.message : 'Failed to render conversation')
+      showErrorToast(getErrorMessage(err, 'Failed to render conversation'))
     }
-  }, [mutateChats])
+  }, [mutateChats, openTasksQueue])
 
   /**
    * Handle import completion from the new wizard
@@ -179,7 +180,7 @@ export function SalonListView() {
       `}</style>
 
       <div className="mb-8 flex flex-wrap items-center justify-between gap-4 border-b qt-border-default/60 pb-6">
-        <h1 className="qt-heading-1 leading-tight">Chats</h1>
+        <PageTitle kind="salon-list" className="qt-heading-1 leading-tight" />
         <div className="flex flex-wrap gap-3">
           <button
             onClick={() => setImportDialogOpen(true)}

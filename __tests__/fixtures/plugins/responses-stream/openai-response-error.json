@@ -1,0 +1,72 @@
+{
+  "provider": "openai",
+  "case": "response-error",
+  "model": "gpt-4.1",
+  "stream": {
+    "requests": [
+      {
+        "body": {
+          "model": "gpt-4.1",
+          "input": [
+            {
+              "type": "message",
+              "role": "user",
+              "content": [
+                {
+                  "type": "input_text",
+                  "text": "What is the date on the ledger?"
+                }
+              ]
+            }
+          ],
+          "store": false,
+          "max_output_tokens": 4096,
+          "instructions": "You are a patient archivist.",
+          "top_p": 1,
+          "stream": true
+        }
+      }
+    ],
+    "client": {
+      "apiKey": "sk-test-key",
+      "timeout": 300000,
+      "maxRetries": 2,
+      "quilltapUserAgent": true
+    },
+    "chunks": [],
+    "error": "OpenAI API error: The archive is closed."
+  },
+  "send": {
+    "requests": [
+      {
+        "body": {
+          "model": "gpt-4.1",
+          "input": [
+            {
+              "type": "message",
+              "role": "user",
+              "content": [
+                {
+                  "type": "input_text",
+                  "text": "What is the date on the ledger?"
+                }
+              ]
+            }
+          ],
+          "store": false,
+          "max_output_tokens": 4096,
+          "instructions": "You are a patient archivist.",
+          "top_p": 1,
+          "stream": false
+        }
+      }
+    ],
+    "client": {
+      "apiKey": "sk-test-key",
+      "timeout": 300000,
+      "maxRetries": 2,
+      "quilltapUserAgent": true
+    },
+    "error": "OpenAI API error: The archive is closed."
+  }
+}

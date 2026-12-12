@@ -50,7 +50,7 @@ The line under the list says what a replace would do with the rows that are tick
 
 1. Click **Replace…**.
 2. Read the confirmation. It says how many occurrences in how many records will be rewritten.
-3. Click **Confirm**.
+3. Click **Replace all**. **Cancel** is selected when the confirmation opens, so pressing Enter cancels.
 
 A progress bar shows which kind of record is being rewritten and how far along it is. The inputs and checkboxes are locked until the replace finishes. Only one replace can run at a time.
 
@@ -140,4 +140,4 @@ Characters with help tools enabled can navigate directly to this page:
 - [Backup & Restore](system-backup-restore.md) — make a backup before a large replace
 - [Managing Tasks](system-tasks-queue.md) — watch the re-embedding jobs
 - [Embedding Profiles](embedding-profiles.md) — the model that makes embeddings
-- [The Scriptorium](scriptorium.md) — your document stores
+- [The Scriptorium](mount-points.md) — your document stores

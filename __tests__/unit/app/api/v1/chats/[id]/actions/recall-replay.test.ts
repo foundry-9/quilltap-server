@@ -29,6 +29,12 @@ jest.mock('@/lib/llm/cheap-llm', () => ({
 import { handleRecallReplay } from '@/app/api/v1/chats/[id]/actions/recall-replay';
 import { runRecallReplay } from '@/lib/memory/recall/replay';
 import { getCheapLLMProvider } from '@/lib/llm/cheap-llm';
+import { defaultInstanceSettings, getInstanceSettings } from '@/lib/instance-settings';
+
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}));
 
 const runReplay = runRecallReplay as jest.MockedFunction<typeof runRecallReplay>;
 const resolveCheapLLM = getCheapLLMProvider as jest.MockedFunction<typeof getCheapLLMProvider>;
@@ -54,12 +60,13 @@ function makeCtx(options: {
     profiles = [PROFILE_A, PROFILE_B],
   } = options;
 
+  const repos = {
+    connections: { findAll: jest.fn(async () => profiles) },
+  };
+  jest.mocked(getInstanceSettings).mockResolvedValue((chatSettings ?? defaultInstanceSettings()) as never);
   return {
     user: { id: 'user-1' },
-    repos: {
-      chatSettings: { findByUserId: jest.fn(async () => chatSettings) },
-      connections: { findByUserId: jest.fn(async () => profiles) },
-    },
+    repos,
   } as never;
 }
 
@@ -204,7 +211,7 @@ describe('handleRecallReplay', () => {
   });
 
   describe('preconditions', () => {
-    it('400s when chat settings are missing', async () => {
+    it('runs on the default settings when none have been saved', async () => {
       const res = await handleRecallReplay(
         jsonReq({}),
         'chat-1',
@@ -212,9 +219,9 @@ describe('handleRecallReplay', () => {
         makeCtx({ chatSettings: null })
       );
 
-      expect(res.status).toBe(400);
-      await expect(res.json()).resolves.toEqual({ error: 'Chat settings not found.' });
-      expect(runReplay).not.toHaveBeenCalled();
+      expect(res.status).toBe(200);
+      await expect(res.json()).resolves.toEqual(REPLAY_RESULT);
+      expect(runReplay).toHaveBeenCalledTimes(1);
     });
 
     it('400s when no connection profiles are configured', async () => {
@@ -247,8 +254,17 @@ describe('handleRecallReplay', () => {
     });
   });
 
-  it('uses a generic message when the replay rejects with a non-Error', async () => {
+  it('reports a thrown string as its own message', async () => {
     runReplay.mockRejectedValue('kaboom');
+
+    const res = await handleRecallReplay(jsonReq({}), 'chat-1', chat(), makeCtx());
+
+    expect(res.status).toBe(400);
+    await expect(res.json()).resolves.toEqual({ error: 'kaboom' });
+  });
+
+  it('uses a generic message when the replay rejects with no message', async () => {
+    runReplay.mockRejectedValue(undefined);
 
     const res = await handleRecallReplay(jsonReq({}), 'chat-1', chat(), makeCtx());
 

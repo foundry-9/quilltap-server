@@ -10,7 +10,7 @@ Quilltap is an AI workspace for writers, worldbuilders and roleplayers. You crea
 
 ## What You Will Do
 
-The first time you open Quilltap it takes you through these steps in order:
+The first time you open Quilltap it takes you through these steps in order. The first three screens are marked **Step 1 of 3**, **Step 2 of 3** and **Step 3 of 3**:
 
 1. **Encryption key.** Quilltap creates a key that protects your stored data and your API keys. You can add an optional passphrase.
 2. **Your profile.** You enter your name and choose a role, so characters know who they are talking to.
@@ -49,22 +49,29 @@ To watch your spending, open **Settings**, go to the **Composer & Display** grou
 
 ## Step 1: The Encryption Key
 
-The first screen is titled **Welcome to Quilltap**. Quilltap generates an encryption key to protect the data it stores, including your API keys. You do not have to do anything except choose whether to add a passphrase. (Quilltap's screens call this key the "encryption pepper". It is the same thing.)
+The first screen is titled **Welcome to Quilltap**. Quilltap generates an encryption key to protect the data it stores, including your API keys. You do not have to do anything except choose whether to add a passphrase. (Quilltap calls this key your recovery key, because it is what you need to recover your data.)
 
 - **Passphrase (optional).** If you type one, you must also type it again in **Confirm passphrase**, and it must be at least 8 characters. Quilltap then asks for the passphrase on its unlock screen every time it starts. If you leave the field empty, Quilltap starts without asking.
 - Click **Set Up with Passphrase** or **Set Up without Passphrase**.
 
-Quilltap then shows the key on a **Setup Complete** screen, with a **Copy** button. **Save the key somewhere safe**, such as a password manager. It is shown only once. If you ever need to recover your data without a passphrase, you will need to supply it as the `ENCRYPTION_MASTER_PEPPER` environment variable. Click **Continue to Quilltap** when you have saved it.
+Quilltap then shows the recovery key on a screen titled **Save your recovery key**, marked **Step 1 of 3**. It is shown only once. **Save the recovery key somewhere safe**, such as a password manager or a place that is not this computer. The screen gives you two ways to take it:
+
+- **Copy** puts the key on your clipboard. If the browser refuses to copy, the screen says so. Use **Download as file**, or select the key with the mouse and copy it yourself.
+- **Download as file** saves a text file named `quilltap-recovery-key.txt`. The file holds the key, the date it was created and one line saying what it is for. Quilltap builds the file in your browser; the key is not sent anywhere. Move the file somewhere safe, because anyone who has it and your data can open the data.
+
+**Details** opens a note on the environment variable: if you ever need to recover your data without a passphrase, you will need to supply the key as the `ENCRYPTION_MASTER_PEPPER` environment variable.
+
+When you have saved the key, tick **I've saved it**. **Continue to Quilltap** stays greyed out until you do. It takes you to the next step.
 
 If you start Quilltap with that environment variable already set, the first screen is **Secure Your Encryption Key** instead. It offers **Store Key File**, which saves the key in an encrypted file so Quilltap can start without the variable in future (with an optional passphrase), and **Skip for Now**.
 
-Quilltap re-encrypts its databases when you submit the form. If the databases do not reopen on the first try, the screen asks you to stop and restart Quilltap once and offers **Continue Anyway**. Your key and data are safe in that case. Restarting is the fix.
+Quilltap re-encrypts its databases when you submit the form. If the databases do not reopen on the first try, the key screen also asks you to stop and restart Quilltap once, and its button reads **Continue Anyway** instead of **Continue to Quilltap**. It too waits for **I've saved it**. Your key and data are safe in that case. Restarting is the fix.
 
-If you set a passphrase, you will see an unlock screen each time Quilltap starts, and nothing works until you enter it. If you forget the passphrase, the key from the **Setup Complete** screen is the way back in, and with neither your data cannot be recovered. You can change or remove the passphrase later: open **Settings**, go to the **Security** group and open the **Encryption Passphrase** card. See [Database Protection](database-protection.md).
+If you set a passphrase, you will see an unlock screen each time Quilltap starts, and nothing works until you enter it. If you forget the passphrase, the key from the **Save your recovery key** screen is the way back in, and with neither your data cannot be recovered. You can change or remove the passphrase later: open **Settings**, go to the **Security** group and open the **Encryption Passphrase** card. See [Database Protection](database-protection.md).
 
 ## Step 2: Your Profile
 
-The **Set Up Your Profile** screen asks two questions.
+The **Set Up Your Profile** screen, marked **Step 2 of 3**, asks two questions.
 
 1. **What should we call you?** Enter your name. Characters greet you by it, and the home page uses it in its greeting.
 2. **How would you describe your role?** Choose one. The choice gives characters a short description of you. **The Resident** is selected by default.
@@ -78,7 +85,7 @@ Click **Continue**. Quilltap creates a character that you control, and it become
 
 ## Quick Setup: The Short Way
 
-Quick Setup is a one-page alternative to the profile screen and the six-step wizard. Use it when you already have an API key, or a key file exported from another Quilltap, and want to reach the home page fast. To open it, click **Take the Express Route** near the top of the **Set Up Your Profile** screen. The page is titled **The Express Route**.
+Quick Setup is a one-page alternative to the profile screen and the six-step wizard. Use it when you already have an API key, or a key file exported from another Quilltap, and want to reach the home page fast. To open it, click **Take the Express Route** near the top of the **Set Up Your Profile** screen. The page is titled **The Express Route** and marked **Step 3 of 3**, because it covers the profile and the AI setup together.
 
 1. **What should we call you?** Enter your name. Quick Setup gives you the role **The Resident**. You can change your name and description later from Aurora (the characters area).
 2. **Your Credentials.** Give Quilltap at least one key from a provider that can chat. There are two ways, and you can use both.
@@ -99,7 +106,7 @@ Quick Setup leaves out some things. Do them later in **Settings**, or use the fu
 
 ## Step 3: Connect an AI Provider
 
-The next screen is the AI Stack Setup Wizard. It is the quickest way to connect a provider, so use it rather than setting things up by hand. The wizard has six steps: Providers, API Keys, Models, Embeddings, Images and Confirm. [AI Stack Setup Wizard](setup-wizard.md) describes each one.
+The next screen is the AI Stack Setup Wizard, marked **Step 3 of 3** above its own row of steps. It is the quickest way to connect a provider, so use it rather than setting things up by hand. The wizard has six steps: Providers, API Keys, Models, Embeddings, Images and Confirm. [AI Stack Setup Wizard](setup-wizard.md) describes each one.
 
 Before you start, decide on a provider and get an API key from it. The next two sections help you choose and show how to get a key. Then:
 

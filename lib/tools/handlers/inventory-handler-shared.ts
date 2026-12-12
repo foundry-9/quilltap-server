@@ -11,6 +11,7 @@
  */
 
 import { logger } from '@/lib/logger';
+import { getErrorMessage } from '@/lib/error-utils';
 import { getRepositories } from '@/lib/repositories/factory';
 import type { InventoryRecord, ResolvedInventoryItem } from '@/lib/schemas/inventory.types';
 import { InventoryOffRosterError, InventoryRefusal } from '@/lib/inventory/errors';
@@ -106,7 +107,7 @@ export async function loadOwnRecord(
   context: InventoryToolContext,
   itemId: string,
 ): Promise<{ vault: InventoryLocation; record: InventoryRecord } | null> {
-  const vault = await resolveInventoryLocation('character', context.characterId, repos, context.userId);
+  const vault = await resolveInventoryLocation('character', context.characterId, repos);
   const record = vault ? await vault.findItem(itemId) : null;
   return vault && record ? { vault, record } : null;
 }
@@ -151,10 +152,10 @@ export function sharedInventoryItemReadOnlyMessage(item: Pick<ResolvedInventoryI
   );
 }
 
-/** A refusal's own words, or a generic message for anything else. */
+/** A refusal's own words; anything else through the error door, with `fallback` when it carries no text. */
 export function errorMessageOf(error: unknown, fallback: string): string {
   if (error instanceof InventoryRefusal) return error.message;
-  return error instanceof Error ? error.message : fallback;
+  return getErrorMessage(error, fallback);
 }
 
 /** The one debug line every handler writes (refusals log at info). */

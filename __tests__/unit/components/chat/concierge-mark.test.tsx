@@ -11,7 +11,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { ConciergeMark, ConciergeTooltipBody } from '@/components/chat/ConciergeMark'
 import { ChatCard, type ChatCardData } from '@/components/chat/ChatCard'
 import { describeConciergeState } from '@/lib/services/dangerous-content/concierge-state-presentation'
-import type { ConciergeState } from '@/lib/services/dangerous-content/chat-override'
+import type { ConciergeState } from '@/lib/concierge/chat-override'
 
 jest.mock('next/link', () => {
   return function MockLink({ children, href, className, onClick }: any) {

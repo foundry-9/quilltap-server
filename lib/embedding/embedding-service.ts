@@ -10,11 +10,13 @@
 import { logger } from '@/lib/logger'
 import { getRepositories } from '@/lib/repositories/factory'
 import { providerRegistry } from '@/lib/plugins/provider-registry'
-import { isLocalEmbeddingProvider } from '@quilltap/plugin-types'
+import { isLocalEmbeddingProvider } from '@quilltap/plugin-sdk'
 import { providerAcceptsApiKey } from '@/lib/llm/api-key-support'
-import type { EmbeddingProfile, EmbeddingProfileProvider } from '@/lib/schemas/types'
+import type { EmbeddingProfile } from '@/lib/schemas/types'
 import { trackActivity } from '@/lib/background-jobs/activity-registry'
 import { processSingleton } from '@/lib/utils/process-singleton'
+import { QUERY_STOP_WORDS } from '@/lib/text/stop-words'
+import { getErrorMessage, toError } from '@/lib/error-utils'
 
 /**
  * Result of an embedding operation.
@@ -31,7 +33,7 @@ export interface EmbeddingResult {
   /** Number of dimensions */
   dimensions: number
   /** Provider used */
-  provider: EmbeddingProfileProvider
+  provider: string
 }
 
 /**
@@ -95,6 +97,16 @@ export interface EmbeddingCallOptions {
   lexicalText?: string
 }
 
+/** Per-call options for {@link generateEmbedding}. */
+export interface GenerateEmbeddingOptions extends Pick<EmbeddingCallOptions, 'lexicalText'> {
+  /**
+   * The API key, already resolved by the caller (the provider door's probe
+   * resolves it through `resolveProviderTarget`). Absent, the profile's own
+   * stored key is read.
+   */
+  resolvedApiKey?: string
+}
+
 /** Interactive embeddings in flight, process-wide so every bundle copy of this module agrees (bug 235). */
 const interactive = processSingleton('embedding.interactivePending', () => ({ pending: 0 }))
 
@@ -107,9 +119,9 @@ async function waitForInteractiveQuiet(): Promise<void> {
 /**
  * Get the default embedding profile for a user
  */
-export async function getDefaultEmbeddingProfile(userId: string): Promise<EmbeddingProfile | null> {
+export async function getDefaultEmbeddingProfile(): Promise<EmbeddingProfile | null> {
   const repos = getRepositories()
-  return repos.embeddingProfiles.findDefault(userId)
+  return repos.embeddingProfiles.findDefault()
 }
 
 /**
@@ -124,13 +136,12 @@ export async function getEmbeddingProfile(profileId: string): Promise<EmbeddingP
  * Get the decrypted API key for an embedding profile
  */
 async function getApiKeyForProfile(
-  profile: EmbeddingProfile,
-  userId: string
+  profile: EmbeddingProfile
 ): Promise<string | null> {
   if (!profile.apiKeyId) return null
 
   const repos = getRepositories()
-  const apiKey = await repos.connections.findApiKeyByIdAndUserId(profile.apiKeyId, userId)
+  const apiKey = await repos.connections.findApiKeyById(profile.apiKeyId)
 
   if (!apiKey) return null
 
@@ -143,7 +154,7 @@ async function getApiKeyForProfile(
 async function generateApiEmbedding(
   text: string,
   profile: EmbeddingProfile,
-  userId: string
+  resolvedApiKey?: string
 ): Promise<EmbeddingResult> {
   const providerName = profile.provider
 
@@ -157,10 +168,14 @@ async function generateApiEmbedding(
   let apiKey = ''
   const plugin = providerRegistry.getProvider(providerName)
   const keyRequired = plugin?.config.requiresApiKey === true
-  const keyOffered = !!profile.apiKeyId && !!plugin && providerAcceptsApiKey(plugin.config)
+  // A caller that has already resolved the key (the provider door's probe,
+  // through `resolveProviderTarget`) passes it; otherwise the profile's own
+  // stored key is read here.
+  const keyNamed = resolvedApiKey !== undefined ? !!resolvedApiKey : !!profile.apiKeyId
+  const keyOffered = keyNamed && !!plugin && providerAcceptsApiKey(plugin.config)
 
   if (keyRequired || keyOffered) {
-    const key = await getApiKeyForProfile(profile, userId)
+    const key = resolvedApiKey !== undefined ? resolvedApiKey : await getApiKeyForProfile(profile)
     if (!key) {
       throw new EmbeddingError(`No API key found for ${providerName} embedding profile`, providerName)
     }
@@ -262,9 +277,9 @@ async function generateBuiltinEmbedding(
       throw error
     }
     throw new EmbeddingError(
-      `Built-in embedding failed: ${error instanceof Error ? error.message : String(error)}`,
+      `Built-in embedding failed: ${getErrorMessage(error)}`,
       'BUILTIN',
-      error instanceof Error ? error : undefined
+      toError(error)
     )
   }
 }
@@ -275,8 +290,7 @@ async function generateBuiltinEmbedding(
 export async function generateEmbedding(
   text: string,
   profile: EmbeddingProfile,
-  userId: string,
-  opts: Pick<EmbeddingCallOptions, 'lexicalText'> = {}
+  opts: GenerateEmbeddingOptions = {}
 ): Promise<EmbeddingResult> {
   try {
     // Built-in provider has special handling for vocabulary state
@@ -285,15 +299,15 @@ export async function generateEmbedding(
     }
 
     // All other providers use the API-based flow
-    return generateApiEmbedding(text, profile, userId)
+    return generateApiEmbedding(text, profile, opts.resolvedApiKey)
   } catch (error) {
     if (error instanceof EmbeddingError) {
       throw error
     }
     throw new EmbeddingError(
-      `Embedding failed for provider ${profile.provider}: ${error instanceof Error ? error.message : String(error)}`,
+      `Embedding failed for provider ${profile.provider}: ${getErrorMessage(error)}`,
       profile.provider,
-      error instanceof Error ? error : undefined
+      toError(error)
     )
   }
 }
@@ -307,7 +321,6 @@ export async function generateEmbedding(
  */
 export async function generateEmbeddingForUser(
   text: string,
-  userId: string,
   profileId?: string,
   opts: EmbeddingCallOptions = {}
 ): Promise<EmbeddingResult> {
@@ -315,12 +328,11 @@ export async function generateEmbeddingForUser(
   // interactive quiet — an embedding minted to answer a search counts as much
   // as one minted by an indexing job. Re-entrant by kind, so an embedding job
   // is not counted twice.
-  return trackActivity('embedding', () => runEmbeddingForUser(text, userId, profileId, opts))
+  return trackActivity('embedding', () => runEmbeddingForUser(text, profileId, opts))
 }
 
 async function runEmbeddingForUser(
   text: string,
-  userId: string,
   profileId?: string,
   opts: EmbeddingCallOptions = {}
 ): Promise<EmbeddingResult> {
@@ -344,7 +356,7 @@ async function runEmbeddingForUser(
     }
 
     if (!profile) {
-      profile = await getDefaultEmbeddingProfile(userId)
+      profile = await getDefaultEmbeddingProfile()
       profileSource = profileId ? 'default (explicit not found)' : 'default'
     }
 
@@ -352,7 +364,7 @@ async function runEmbeddingForUser(
       throw new EmbeddingError('No embedding profile configured')
     }
 
-    return await generateEmbedding(text, profile, userId, { lexicalText: opts.lexicalText })
+    return await generateEmbedding(text, profile, { lexicalText: opts.lexicalText })
   } finally {
     if (priority === 'interactive') {
       interactive.pending--
@@ -375,31 +387,12 @@ export function extractSearchTerms(text: string): FallbackSearchResult {
     cleanText = cleanText.replace(phrase, '')
   }
 
-  // Common stop words to filter out
-  const stopWords = new Set([
-    'a', 'an', 'the', 'is', 'are', 'was', 'were', 'be', 'been', 'being',
-    'have', 'has', 'had', 'do', 'does', 'did', 'will', 'would', 'could', 'should',
-    'may', 'might', 'must', 'shall', 'can', 'need', 'dare', 'ought', 'used',
-    'to', 'of', 'in', 'for', 'on', 'with', 'at', 'by', 'from', 'as', 'into',
-    'through', 'during', 'before', 'after', 'above', 'below', 'between',
-    'and', 'but', 'or', 'nor', 'so', 'yet', 'both', 'either', 'neither',
-    'not', 'only', 'own', 'same', 'than', 'too', 'very', 'just', 'also',
-    'i', 'me', 'my', 'myself', 'we', 'our', 'ours', 'ourselves',
-    'you', 'your', 'yours', 'yourself', 'yourselves',
-    'he', 'him', 'his', 'himself', 'she', 'her', 'hers', 'herself',
-    'it', 'its', 'itself', 'they', 'them', 'their', 'theirs', 'themselves',
-    'what', 'which', 'who', 'whom', 'this', 'that', 'these', 'those',
-    'am', 'been', 'being', 'here', 'there', 'when', 'where', 'why', 'how',
-    'all', 'each', 'few', 'more', 'most', 'other', 'some', 'such', 'no',
-    'any', 'if', 'then', 'because', 'while', 'although', 'though', 'once',
-  ])
-
-  // Extract keywords (words longer than 2 chars, not stop words)
+  // Extract keywords (words longer than 2 chars, not query stop words)
   const words = cleanText
     .toLowerCase()
     .replace(/[^\w\s]/g, ' ')
     .split(/\s+/)
-    .filter(word => word.length > 2 && !stopWords.has(word))
+    .filter(word => word.length > 2 && !QUERY_STOP_WORDS.has(word))
 
   // Remove duplicates and sort by length (longer words often more meaningful)
   const keywords = [...new Set(words)].sort((a, b) => b.length - a.length)
@@ -592,8 +585,8 @@ export function textSimilarity(
 /**
  * Check if embedding is available for a user
  */
-export async function isEmbeddingAvailable(userId: string): Promise<boolean> {
-  const profile = await getDefaultEmbeddingProfile(userId)
+export async function isEmbeddingAvailable(): Promise<boolean> {
+  const profile = await getDefaultEmbeddingProfile()
   return profile !== null
 }
 
@@ -601,19 +594,16 @@ export async function isEmbeddingAvailable(userId: string): Promise<boolean> {
  * Invalidate all embeddings for a profile
  * Marks all embedding statuses as PENDING so they will be re-embedded
  *
- * @param userId The user ID
  * @param profileId The embedding profile ID
  * @returns Number of embeddings invalidated
  */
 export async function invalidateAllEmbeddings(
-  userId: string,
   profileId: string
 ): Promise<number> {
   const repos = getRepositories()
 
   logger.info('Invalidating all embeddings for profile', {
     context: 'embedding-service.invalidateAllEmbeddings',
-    userId,
     profileId,
   })
 
@@ -622,7 +612,6 @@ export async function invalidateAllEmbeddings(
 
   logger.info('Embeddings invalidated', {
     context: 'embedding-service.invalidateAllEmbeddings',
-    userId,
     profileId,
     invalidatedCount,
   })

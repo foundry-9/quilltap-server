@@ -15,6 +15,7 @@ import { logger } from '@/lib/logger';
 import { exists } from '@/lib/api/middleware';
 import { notFound, serverError, successResponse } from '@/lib/api/responses';
 import type { RequestContext } from '@/lib/api/middleware';
+import { toError } from '@/lib/error-utils';
 
 interface StatefulEntity {
   id: string;
@@ -55,7 +56,7 @@ export function createSetStateHandler(cfg: StateHandlerConfig) {
   return async function handleSetState(
     req: NextRequest,
     entityId: string,
-    { user, repos }: RequestContext,
+    { repos }: RequestContext,
   ): Promise<NextResponse> {
     const repo = cfg.selectRepo(repos);
     const entity = await repo.findById(entityId);
@@ -69,7 +70,6 @@ export function createSetStateHandler(cfg: StateHandlerConfig) {
 
     logger.info(`[${cfg.entityName}s v1] State updated`, {
       [cfg.idLogKey]: entityId,
-      userId: user.id,
       stateKeys: Object.keys(validated.state),
     });
 
@@ -83,7 +83,7 @@ export function createSetStateHandler(cfg: StateHandlerConfig) {
 export function createResetStateHandler(cfg: StateHandlerConfig) {
   return async function handleResetState(
     entityId: string,
-    { user, repos }: RequestContext,
+    { repos }: RequestContext,
   ): Promise<NextResponse> {
     try {
       const repo = cfg.selectRepo(repos);
@@ -97,7 +97,6 @@ export function createResetStateHandler(cfg: StateHandlerConfig) {
 
       logger.info(`[${cfg.entityName}s v1] State reset`, {
         [cfg.idLogKey]: entityId,
-        userId: user.id,
       });
 
       return successResponse({ success: true, previousState });
@@ -105,7 +104,7 @@ export function createResetStateHandler(cfg: StateHandlerConfig) {
       logger.error(
         `[${cfg.entityName}s v1] Error resetting state`,
         { [cfg.idLogKey]: entityId },
-        error instanceof Error ? error : undefined,
+        toError(error),
       );
       return serverError('Failed to reset state');
     }

@@ -295,6 +295,14 @@
     outline-offset: 2px;
   }
 
+  /* The provider's mark beside the title and summary */
+  .qt-settings-provider-card-identity {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-width: 0;
+  }
+
   .qt-settings-provider-card-title {
     font-weight: 600;
     font-size: 1rem;

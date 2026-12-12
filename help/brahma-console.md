@@ -24,13 +24,13 @@ The floating Console sits above everything else, including dialogs and forms. If
 
 Hiding the window does not stop a reply that is still arriving. Open the window again and you are back in the same conversation.
 
-**A workspace tab.** Open **Conversations** and choose **Brahma Console**. The Console opens as a tab, which is more comfortable for a long session. The tab and the floating window each remember their own conversation, so they can hold two different conversations at once. See [The Tabbed Workspace](tabbed-workspace.md).
+**A workspace tab.** Open **Conversations** and choose **Console**. The Console opens as a tab titled "Console · Brahma", which is more comfortable for a long session. The tab and the floating window each remember their own conversation, so they can hold two different conversations at once. See [The Tabbed Workspace](tabbed-workspace.md).
 
 ## You need a connection profile first
 
-The Console talks to a model through a connection profile. A connection profile is a saved set of details for one model: the provider (the company or service that runs it), the model name and your API key (the secret that lets Quilltap use your account with that provider). The Console only runs on a profile with **Allow tool use** ticked. Its work is done with tools (database queries, searches and the web), so the model picker lists only those profiles. If your default profile has tool use off, a new conversation opens on the first profile that allows it.
+The Console talks to a model through a connection profile. A connection profile is a saved set of details for one model: the provider (the company or service that runs it), the model name and your API key (the secret that lets Quilltap use your account with that provider). The Console only runs on a profile with **Allow tool use** ticked. Its work is done with tools (database queries, searches and the web), so the model picker lists only those profiles. If your default profile has tool use off, a new conversation opens on the first profile that allows it, in the order your connection profiles are listed (see [Connection Profiles](connection-profiles.md)).
 
-If you have no such profile, the Console shows a note saying it needs one. Add a profile in Settings, or tick **Allow tool use** on one you have (see [Connection Profiles](connection-profiles.md)), then come back. The **Brahma Console** row in the **Conversations** menu is greyed out until you have one (it shows "Needs a connection profile that allows tools"). The floating button is never greyed out.
+If you have no such profile, the Console shows a note saying it needs one. Add a profile in Settings, or tick **Allow tool use** on one you have (see [Connection Profiles](connection-profiles.md)), then come back. The **Console** row in the **Conversations** menu is greyed out until you have one (it shows "Needs a connection profile that allows tools"). The floating button is never greyed out.
 
 ## Starting, resuming and deleting conversations
 
@@ -39,7 +39,7 @@ A fresh Console opens on a list headed **Recent Console Conversations**, with a 
 - **Start a new conversation** by typing in the message box and sending.
 - **Resume an old one** by clicking its title. A pencil mark beside a title means it is a Writing Assistant conversation. A paperclip with a number means it has attached files.
 - **Go back to the list** from inside a conversation with the clock button in the title bar (**Past conversations**). The plus button (**New conversation**) also returns you to the list, where you can start fresh.
-- **Delete a conversation** with the small close button that appears when you point at its row. Quilltap asks **Delete this conversation?** and tells you how many attached files will be deleted with it.
+- **Delete a conversation** with the small close button that appears when you point at its row. Quilltap asks **Delete this conversation?** and tells you how many attached files will be deleted with it. Click **Delete conversation** to go ahead, or **Cancel**, which is selected when the question opens.
 - **Copy a message.** Every message has a small copy button under it. It copies the message as Markdown and shows a check mark when done.
 
 ## Choosing the model
@@ -69,7 +69,7 @@ The Console has no memory of its own and does not take part in a character's mem
 
 For the questions people ask most, the Console has ready-made lookups. You do not call them yourself. The Console picks the right one.
 
-- **lookup_character** gives a character's name, aliases, pronouns, core description, vault outline, groups, projects, wardrobe size, memory count and the chats they have been in.
+- **lookup_character** gives a character's name, aliases, pronouns, core description, vault outline (a vault is the document store Quilltap keeps for a character), groups, projects, wardrobe size, memory count and the chats they have been in.
 - **lookup_memories** searches characters' memories by meaning. You can limit it to one character, to memories about one person, or to a range of dates. Each result shows who holds the memory, when it happened and which conversation it came from.
 - **lookup_messages** searches the text of all conversations. It can be limited to one chat, to chats a character attended, or to a character's own lines. It can also count hits per conversation, which is the quickest way to answer "where did they talk about the airship?"
 - **read_messages** fetches the lines around a hit so the Console can confirm what was said.
@@ -87,7 +87,7 @@ Quilltap keeps its data in databases. The Console can read them directly, so you
 
 - **It can only read.** Any attempt to change, add or delete data is refused before it runs. Of the SQLite PRAGMA commands (the ones that describe a database's structure), only the inspection ones are allowed. Asking it to explore is safe.
 - **Some tables are off limits.** It cannot read the tables that hold your API keys, the account record or plugin settings. It can still see what columns those tables have.
-- **There are three databases**: the main database (characters, chats, messages, memories, profiles, projects), the LLM log (every model call with its tokens, cost and duration) and the document index (the document stores, plus the full text of every character, project and group vault). A single query reaches one database. For a question that spans databases, the Console carries a result from one query into the next.
+- **There are three databases**: the main database (characters, chats, messages, memories, profiles, projects), the LLM log (every model call with its tokens, cost and duration) and the document index (the document stores, plus the full text of every character's vault and every project and group store). A single query reaches one database. For a question that spans databases, the Console carries a result from one query into the next.
 - **Mistakes help it correct itself.** If it names a table or column that does not exist, the database replies with the real names and, if the table lives in another database, says which one.
 - **Document text.** In the document index, a view named `qt_documents` gives one row per file with its store, path and text.
 
@@ -129,7 +129,7 @@ With the Writing Assistant on, a bar of sources sits under the title bar. Click 
 
 - **Conversations.** Search by title. Each result shows its cast and when it was last active. Naming a conversation also adds the character vaults of everyone in it, shown as smaller chips under it. An archived character is listed but brings no vault.
 - **Projects.** Every document store linked to the project.
-- **Document stores.** Any store in the Scriptorium (see [The Scriptorium](scriptorium.md)).
+- **Document stores.** Any store in the Scriptorium (see [The Scriptorium](mount-points.md)).
 - **Quilltap General.** One checkbox.
 
 Each source is a chip with a cross to remove it. You can change the list at any time, even mid-conversation, and the change applies from the next answer. A source that has since been deleted appears struck through and can be removed. An empty list is allowed: the model then writes from its own knowledge.
@@ -143,7 +143,7 @@ Each answer is the piece itself, in Markdown, with no greeting, no account of wh
 Each card has these controls:
 
 - **Copy the Markdown** copies the text exactly as stored.
-- **Download** saves a `.md` file named after the conversation. A second piece is named with `-2`, a third with `-3`.
+- **Download** saves a `.md` file named after the conversation, in lowercase letters and digits with hyphens and accents removed ("Crème Brûlée Notes" becomes `creme-brulee-notes.md`). A second piece is named with `-2`, a third with `-3`. A title with no such letters gives `console-output.md`.
 - **Save to a document store** opens a dialog. Choose a store, a folder and a file name, and the piece is saved as a Markdown document. If a file of that name already exists, you can overwrite it or pick another name.
 - **Rendered** and **Source** switch between the formatted piece and the exact Markdown that will be copied and saved.
 
@@ -161,7 +161,7 @@ While Brahma works on a question asked this way, a progress panel appears just a
 
 Consulted this way, Brahma keeps its database and document powers but has no continuity. Each question stands alone, with no memory of the scene or of any earlier question, and nothing is remembered afterward. It is told which conversation it was called from (the title only, not what was said), so "here" and "right now" make sense. A question like "What does Riya have equipped?" is answered from that conversation's current state.
 
-These powers are not given to everyone. `@Brahma` works for you, for your own user-controlled persona, and for characters you have given **system transparency** (see [Character System Transparency](character-system-transparency.md)). For anyone else, Brahma does not answer at all.
+These powers are not given to everyone. `@Brahma` works for you, for a character you play (some apps call this a persona), and for characters you have given **system transparency** (see [Character System Transparency](character-system-transparency.md)). For anyone else, Brahma does not answer at all.
 
 ## Settings for the Console
 
@@ -169,7 +169,7 @@ Open **Settings**, go to **Games & Tools**, and open the **Brahma Console** card
 
 **Let the Console take up to N turns.** A hard question is answered in steps: a query, a document read, another query. Each step is a turn. This setting caps the turns for one question, and when the cap is reached the Console must report what it has so far. The default is 10, the minimum is 1, and there is no maximum. For a large archive, 20 to 25 works well. Raise it if the Console keeps running out of turns in the middle of a deep search. Lower it if you prefer quick answers from what is close at hand. The same cap applies to the floating Console, the tab and `@Brahma` in the Salon. A high cap costs nothing on questions that finish quickly. If the model asks the same question twice, Quilltap stops it at once regardless of the cap.
 
-**Engine for @Brahma in the Salon.** The Salon line has no model picker, so this setting names the connection profile that answers. **Use my default profile** (the default) uses your default profile. A project can override this for its own chats with the **Inline Brahma Engine** setting on the **Model Behavior** card (see [Project Settings](project-settings.md)). The order is: the project's choice, then this setting, then your default profile. If the chosen profile has been deleted, Quilltap moves down the list instead of failing. Only profiles with **Allow tool use** ticked are listed, and a chosen profile that later has it unticked is passed over the same way. If your default profile has tool use off, the first profile that allows it answers; if no profile allows it, `@Brahma` does not answer. The same engine is offered first when Brahma drafts an entry for the Atlas.
+**Engine for @Brahma in the Salon.** The Salon line has no model picker, so this setting names the connection profile that answers. **Use my default profile** (the default) uses your default profile. A project can override this for its own chats with the **Inline Brahma Engine** setting on the **Model Behavior** card (see [Project Settings](project-settings.md)). The order is: the project's choice, then this setting, then your default profile. If the chosen profile has been deleted, Quilltap moves down the list instead of failing. Only profiles with **Allow tool use** ticked are listed, and a chosen profile that later has it unticked is passed over the same way. If your default profile has tool use off, the first profile that allows it (in your Settings list order) answers; if no profile allows it, `@Brahma` does not answer. The same engine is offered first when Brahma drafts an entry for the Atlas.
 
 ## How the Console works through a question
 
@@ -208,7 +208,7 @@ Models that handle tools well find answers in a few steps. A small or "flash" mo
 
 ## In-Chat Navigation
 
-To direct the user to the home page (the floating Console button sits at the bottom left of every page, and **Conversations** then **Brahma Console** opens it as a workspace tab):
+To direct the user to the home page (the floating Console button sits at the bottom left of every page, and **Conversations** then **Console** opens it as a workspace tab):
 
 `help_navigate(url: "/")`
 
@@ -221,7 +221,7 @@ To take the user straight to the Console's settings (the turn cap and the engine
 - [Help Chat](help-chat.md) — The help character, by contrast
 - [The Rail and Its Menus](navigation.md) — Where the Console menu entry lives
 - [Connection Profiles](connection-profiles.md) — Set up the models the Console can use
-- [The Scriptorium](scriptorium.md) — The document stores the Console can read and write
+- [The Scriptorium](mount-points.md) — The document stores the Console can read and write
 - [Carina](carina.md) — Reaching the Console by name (`@Brahma`) from a Salon chat
 - [Project Settings](project-settings.md) — A project's own engine for `@Brahma`
 - [The Tabbed Workspace](tabbed-workspace.md) — Using the Console as a tab

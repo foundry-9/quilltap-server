@@ -41,6 +41,7 @@ The path also appears in the footer at the bottom of the page. Click it to copy 
 | `files/` | Uploaded files, images and attachments. |
 | `logs/` | Application logs for troubleshooting. |
 | `plugins/npm/` | Plugins installed from npm. |
+| `plugins/dev/` | Plugins you place by hand, such as one you are writing. Quilltap follows symbolic links here. See [Plugins](plugins.md). |
 | `themes/` | Installed theme bundles. |
 
 Keep `quilltap.dbkey` safe and back it up with the databases. Without it the databases cannot be opened. If you set a passphrase, you need that too; see [Database Protection](database-protection.md).
@@ -68,8 +69,8 @@ The **Open in File Browser** button does not work inside a container. Open the f
 You can run Quilltap's command-line tool inside the container:
 
 ```
-docker exec quilltap quilltap db --lock-status
-docker exec quilltap quilltap db --tables
+docker exec quilltap quilltap lock status
+docker exec quilltap quilltap db tables
 ```
 
 ## Back up the folder

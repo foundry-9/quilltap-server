@@ -6,27 +6,29 @@ url: /scriptorium
 
 > **[Open this page in Quilltap](/scriptorium)**
 
-`quilltap sync` keeps a document store (a library of files that characters can read, in the Scriptorium) and an ordinary folder on your computer in step with each other. Use it when you want to write in your own text editor, but have your characters read the same files. Edit a file in your editor and the next run copies it into the store. Edit it in the Scriptorium and the next run copies it out to the folder.
+`quilltap stores sync` keeps a document store (a library of files that characters can read, in the Scriptorium) and an ordinary folder on your computer in step with each other. Use it when you want to write in your own text editor, but have your characters read the same files. Edit a file in your editor and the next run copies it into the store. Edit it in the Scriptorium and the next run copies it out to the folder.
 
 ```text
-quilltap sync Lore ~/Documents/lore --dry-run   # show what would happen
-quilltap sync Lore ~/Documents/lore             # do it
+quilltap stores sync Lore ~/Documents/lore --dry-run   # show what would happen
+quilltap stores sync Lore ~/Documents/lore             # do it
 ```
 
 If you changed the same file in both places since the last run, the tool does not guess. It reports a conflict and leaves both sides as they were.
 
+Before version 4.17 the command was `quilltap sync`. That spelling still works until version 4.19.0, and prints a one-line note on standard error naming `quilltap stores sync`. `quilltap docs sync` also works, because `docs` is another name for `stores`.
+
 ## Before you start
 
-- **The Quilltap server must be running.** The store's files are written through the server, so that they are re-indexed and made searchable. If it is not running, the tool says it cannot sync without the server. Pass `--port` if the server uses a port other than 3000.
-- **The store must be database-backed.** Stores that live in Quilltap's own database work. A store that already points at a folder on disk (a filesystem or Obsidian store) is refused, because it already is a folder. Use `quilltap docs list` to see each store's type, and see the Document Stores page for the store types.
+- **The Quilltap server must be running.** The store's files are written through the server, so that they are re-indexed and made searchable. If it is not running, the tool says so, changes nothing and exits with status 6. It finds the server through the port the instance's server recorded in its lock when it started, unless you pass `--port` or `--server-url`, and it checks that the server is the one holding the instance. It never guesses a port.
+- **The store must be database-backed.** Stores that live in Quilltap's own database work. A store that already points at a folder on disk (a filesystem or Obsidian store) is refused, because it already is a folder. Use `quilltap stores list` to see each store's type, and see the Document Stores page for the store types.
 - **The store must exist.** The tool never creates a store. If the name is wrong it prints "No document store found". The folder, on the other hand, is created for you if it is missing, except in a dry run.
-- **The folder is found by the server, not by your terminal.** In the usual setup both are the same computer and you will not notice. If you run Quilltap in Docker, the folder must be inside a path that is shared into the container. `quilltap docs docker-mounts` lists the shares your stores need. A folder outside a shared path is refused, even in a dry run, because files written there would disappear when the container is recreated.
+- **The folder is found by the server, not by your terminal.** In the usual setup both are the same computer and you will not notice. If you run Quilltap in Docker, the folder must be inside a path that is shared into the container. `quilltap stores docker-mounts` lists the shares your stores need. A folder outside a shared path is refused, even in a dry run, because files written there would disappear when the container is recreated.
 
 Always start with `--dry-run` the first time. It prints the plan and changes nothing.
 
 ## Naming the store
 
-Give the store name or its id, as in `quilltap sync Lore ...`. Names are not case-sensitive. If two stores have the same name, the tool lists them with their ids and asks you to use the id. A store that has been renamed still answers to its old name, until another store is given that name; the tool prints a note naming the store it found. The id never changes, so use it in a scheduled sync. You can also write the store as `qtap://Lore/`, with nothing after the store name. A path inside the store, or `qtap://self/...` (which needs a character), is not accepted.
+Give the store name or its id, as in `quilltap stores sync Lore ...`. Names are not case-sensitive, accented letters included, and spaces before or after the name are ignored. If two stores have the same name, the tool lists them with their ids and asks you to use the id. A store that has been renamed still answers to its old name, until another store is given that name; the tool prints a note naming the store it found. The id never changes, so use it in a scheduled sync. You can also write the store as `qtap://Lore/`, with nothing after the store name. A path inside the store, or `qtap://self/...` (which needs a character), is not accepted.
 
 ## How it decides what to copy
 
@@ -42,7 +44,7 @@ Folders are synced too, including empty ones.
 ## Options
 
 ```text
-quilltap sync <store|qtap://store/> <path> [options]
+quilltap stores sync <store|qtap://store/> <path> [options]
 ```
 
 | Flag | What it does |
@@ -52,9 +54,11 @@ quilltap sync <store|qtap://store/> <path> [options]
 | `--prefer <which>` | Which side wins when file contents differ: `newer` (default), `store` or `disk`. `store` or `disk` also settles conflicts. |
 | `--no-delete` | Never carry a deletion to the other side. |
 | `--no-manifest` | Ignore the record of the last run and treat this as a first run. |
-| `--json` | Print the plan and results as JSON. |
-| `-p, --port <n>` | Server port. The default is 3000. |
-| `-i, --instance <name>`, `-d, --data-dir <path>`, `--passphrase <pass>` | Choose the instance. These are used only to find the store by name. |
+| `--json` | Print the plan and results as JSON (in `data`, or in `error.details` when the run failed or left a conflict). |
+| `-p, --port <n>` | Server port. The default is the port recorded in the instance's lock by its running server. A value that is not a port number (1 to 65535) stops the command with exit status 2. |
+| `-i, --instance <name>`, `-d, --data-dir <path>`, `--passphrase-file <path>` | Choose the instance. These are used only to find the store by name. |
+
+`-p`, `-i`, `-d` and `--passphrase-file` can go anywhere on the line. The other options go after `stores sync`. An option it does not take, or a third word after the store and the folder, stops the command with exit status 2 before anything is copied. `quilltap help stores sync` (or `quilltap stores sync --help`) prints the options. With `--read-only` (or the `QUILLTAP_READONLY` environment variable) the command is refused, even with `--dry-run`, because it is a command that writes.
 
 `--prefer store` and `--prefer disk` are absolute. They settle every difference in favor of the side you name, without looking at modification times.
 
@@ -93,7 +97,7 @@ Sync copies bytes exactly. A `.png` you add in the folder is stored as a `.png` 
 
 The tool never reads or writes search chunks or embeddings. After a file changes in the store, the store does its normal re-indexing. For a PDF or Word file that includes extracting the text again, so the new version is searchable as soon as the sync finishes.
 
-If two files in the store are hard-linked (one document with two paths, made with `quilltap docs link`), a change to one is carried to the other, and the report shows an extra line for it. If both paths are changed differently on disk in the same run, both are reported as conflicts.
+If two files in the store are hard-linked (one document with two paths, made with `quilltap stores link`), a change to one is carried to the other, and the report shows an extra line for it. If both paths are changed differently on disk in the same run, both are reported as conflicts.
 
 A character's vault is a store too. Its core files (`properties.json`, the five required `.md` files, and `Wardrobe/instructions.md`) are never deleted by a sync. The tool reports a conflict instead. A vault belonging to an archived character cannot be synced at all until the character is brought back.
 
@@ -121,17 +125,21 @@ The action lines go to standard output. Warnings and the one-line summary go to 
 | --- | --- |
 | 0 | Success, or nothing to do. |
 | 1 | An error, or at least one action failed. |
-| 2 | At least one conflict is unresolved. |
+| 2 | The command line has a mistake (an unknown option, a bad `--port`, an extra word), or the store is not database-backed. |
+| 3 | No store has that name. |
+| 4 | Two stores share that name; use the UUID. |
+| 6 | The Quilltap server could not be reached. |
+| 7 | At least one conflict is unresolved. |
 
-A dry run uses the same codes, so a script can check for a clean plan before running the real sync.
+A dry run uses the same codes, so a script can check for a clean plan before running the real sync. A mistake in the command line prints `Error:` and changes nothing; a conflict prints the report.
 
 ## Resolving a conflict
 
 When a conflict is reported, look at both versions. Then choose a winner and run again:
 
 ```text
-quilltap sync Lore ~/Documents/lore --prefer disk    # the file on disk is right
-quilltap sync Lore ~/Documents/lore --prefer store   # the file in the store is right
+quilltap stores sync Lore ~/Documents/lore --prefer disk    # the file on disk is right
+quilltap stores sync Lore ~/Documents/lore --prefer store   # the file in the store is right
 ```
 
 ## If something goes wrong
@@ -142,7 +150,7 @@ quilltap sync Lore ~/Documents/lore --prefer store   # the file in the store is 
 
 **"A sync ... is already running", or "wait for that to finish".** Only one sync can run for a store at a time, and a store cannot be synced while it is being converted or scanned. Wait for the other task to finish.
 
-**The folder is rejected under Docker.** It is not on a path shared into the container. Use `quilltap docs docker-mounts` to see the paths to share.
+**The folder is rejected under Docker.** It is not on a path shared into the container. Use `quilltap stores docker-mounts` to see the paths to share.
 
 **Files exist on one side but never appear on the other.** Check three things: whether the name starts with a dot, whether `--direction` limits the run to one way, and whether the report has a `skip` line for the file.
 

@@ -61,7 +61,7 @@ You need an API key first, unless your provider needs none (Ollama on your own c
 1. Open **Settings**, go to the **Connections** group and open the **Providers** card.
 2. If the provider has a card, open it and choose **+ Add**, then **API key**. If not, use **Add an API key** on the **Add a provider** card at the end of the list. See [API Keys](api-keys-settings.md) for details.
 3. Click **Test** on the new key to check it works.
-4. On the provider's card, choose **+ Add**, then **Connection profile**. The form opens with that provider already chosen. If the provider has exactly one key, that key is chosen too. (In the **By kind** view, **+ Add Profile** opens the same form with no provider chosen.)
+4. On the provider's card, choose **+ Add**, then **Connection profile**. The form opens with that provider already chosen. If the provider has exactly one key, that key is chosen too. (In the **By kind** view, **+ Add Profile** opens the same form with OpenAI chosen; pick your provider from **Provider**.)
 5. Fill in the form (the next sections describe each field).
 6. Click **Create Profile**.
 
@@ -69,7 +69,7 @@ If you are new, fill in only the name, provider, key and model, click **Test Mes
 
 If you would rather be walked through the key, model and profile in one guided sequence, use the Setup Wizard. See [Setup Wizard](setup-wizard.md).
 
-An **+ Add** entry is greyed out when the provider cannot do that kind of work: **Connection profile** on a search-only provider, **Image profile** on a provider that makes no images, or **API key** on one that takes no key.
+An **+ Add** entry is greyed out when the provider cannot do that kind of work: **Connection profile** on a search-only provider, **Image profile** on a provider that makes no images, or **API key** on one that takes no key. A card for a provider whose plugin is no longer installed offers only **API key**.
 
 ## The profile form: basics
 
@@ -78,11 +78,13 @@ The form is titled **Create Connection Profile** (or **Edit Connection Profile**
 - **Transport** chooses **API (provider-backed)**, where Quilltap calls the model directly, or **The Courier (manual / clipboard)**. See "The Courier transport" below.
 - **Name** is required and must be unique.
 - **Provider** is the service to use. The list shows the providers installed in your copy of Quilltap that can chat.
-- **API Key** lists the keys stored for the chosen provider. It is marked required for providers that need one. For a provider where a key is optional (OpenAI Compatible), the first choice reads "None — the endpoint needs no key". The field does not appear for providers that take no key at all, such as Ollama.
-- **Base URL** appears only for providers that need an address: Ollama, llama.cpp and OpenAI Compatible. Choosing one of them fills in a typical local address.
-- **Model** is required. After you click **Fetch Models** it becomes a searchable list. Before that, you can type a model name, and the box suggests some.
+- **API Key** lists the keys stored for the chosen provider. It is marked required for providers that need one. If you have exactly one key stored for such a provider, the form chooses it for you when it opens, and when you pick a provider before any key has been chosen. If you change **Provider** after a key has been chosen, the field goes blank and you choose the new provider's key yourself; the form remembers your earlier choice and shows it again if you switch back. If you have no key for the provider, a note under the field says so. For a provider where a key is optional (OpenAI Compatible), the first choice reads "None — the endpoint needs no key", and no key is chosen for you. The field does not appear for providers that take no key at all, such as Ollama.
+- **Base URL** appears only for providers that need an address: Ollama, llama.cpp and OpenAI Compatible. Choosing one of them fills in a typical local address. If you switch between them, the filled-in address changes to the new provider's; an address you typed yourself is kept.
+- **Model** is required, and a new profile starts with it empty: **Create Profile** stays greyed out until you give one. After you click **Fetch Models** it becomes a searchable list. Before that, type the model name yourself.
 
-Under **Provider** the form also shows a "Non-image attachments" line that says how that provider handles documents and text files.
+Under **Provider** the form also shows a "Non-image attachments" line that lists the other kinds of file the provider can be sent, such as PDF documents and text files, or "None". Whether the profile sends images is the separate image checkbox.
+
+While you type a name another connection profile has, a note under **Name** says so and **Create Profile** stays greyed out. If you close the form with the **×** button or the Escape key after changing something, Quilltap asks whether to discard your changes first. A click outside the form does not close it while it holds changes. **Cancel** always closes it without saving.
 
 Changing the **Provider** also changes which keys and base URL apply. The API key and base URL belong to the provider they were chosen under. If you move the dropdown to a different provider, the old key and base URL are set aside and not sent or saved. If you move back, your earlier choices are still there. Saving a profile removes any key or base URL left over from the wrong provider.
 
@@ -140,7 +142,7 @@ Max Tokens and Top P are sent on every kind of reply, including the first reply 
 
 ## The profile checkboxes
 
-- **Set as default profile** marks this profile **Default**. To change the default, tick this box on another profile.
+- **Set as default connection profile** marks this profile **Default**. To change the default, tick this box on another profile. It is the last checkbox in the form, below the provider's own options.
 - **Mark as cheap LLM (for cost-effective tasks)** marks the profile **Cheap**. Quilltap prefers cheap profiles for background work. The **Default Cheap** badge appears on the one Quilltap picks for that. See [Chat Settings: AI Services](chat-settings-ai-services.md) for how background work chooses a profile.
 - **Uncensored-compatible (suitable for dangerous/sensitive content routing)** tells the Concierge that this profile may be used when content would be refused elsewhere. The card shows an **Uncensored** badge. See [The Concierge](the-concierge.md).
 - **Allow tool use** is described in its own section below.
@@ -153,11 +155,13 @@ Max Tokens and Top P are sent on every kind of reply, including the first reply 
 - **Model Class** groups models by capability and shows a tier. It is used when Quilltap picks a stand-in from your other profiles (see "Fallback" below). Auto-Configure sets it for you.
 - **Max Context (tokens)** overrides the model's context window, which is the amount of text (the conversation, memories and instructions together) the model can read at once. Leave it blank to use the provider's figure.
 
+When Max Context is blank, Quilltap looks the window up in this order and uses the first figure it finds: the provider plugin's figure for that exact model, then Quilltap's own table of older models, then the plugin's figure for the provider as a whole, then Quilltap's figure for the provider, and finally 8,192 tokens. The model name must match an entry exactly, apart from capital letters, a `:latest` tag on an Ollama model (`mistral:latest` is the same model as `mistral`), and a vendor prefix such as `openai/`. A longer or dated name, such as `gpt-4o-2024-08-06`, is not taken to be the shorter entry, so it gets the provider's figure. If the window Quilltap uses is wrong for your model, fill in Max Context.
+
 ## Edit or delete a profile
 
 To edit, click the profile's row on its provider card, or **Edit** in the **By kind** list. Change what you need and click **Update Profile**. A change affects future messages, not earlier ones.
 
-To delete, switch the **Providers** card to **By kind**, open **Connection Profiles**, and use the delete control on the profile's card. It asks "Delete this profile?" before it deletes. Chats and characters that used the profile will need another profile assigned. The provider's row view does not have a delete button.
+To delete, switch the **Providers** card to **By kind**, open **Connection Profiles**, and use the delete control on the profile's card. It asks "Delete this profile?" before it deletes; click **Delete profile** to go ahead. Chats and characters that used the profile will need another profile assigned. The provider's row view does not have a delete button.
 
 ## Choose a profile in a chat
 
@@ -193,12 +197,14 @@ New profiles start ticked or unticked depending on what the provider says it sup
 
 When tool use is allowed, **Tool format** decides how tool calls travel between Quilltap and the model.
 
-- **Auto (recommended)** uses the provider's native tool calling for models that support it and Simple JSON for the rest.
+- **Auto (recommended)** uses the provider's native tool calling for models that support it and Simple JSON for the rest. To decide, Quilltap checks the provider's own list of its models (for Ollama, what each installed model says it can do), then the provider plugin's model table, then its own tables. A model none of them knows is tried with native tool calling.
 - **Native function calling** forces the provider's own tool protocol. If the model cannot do it, Quilltap falls back to Simple JSON.
 - **Simple JSON (<tool_call>…)** has the model write the call inside a `<tool_call>` block. Quilltap then stops the model at the closing tag so it cannot go on to invent a result. This is meant for smaller and local models without native tool calling.
 - **Text-block ([[TOOL ...]]) — legacy** is an older format kept for compatibility. You rarely need it.
 
 If you are unsure, leave it on **Auto**.
+
+If the provider rejects a reply request because the model does not support tools, Quilltap sends the request again at once with Simple JSON, so the character keeps its tools. The status line in the chat reads "Retrying with text tools for" the character's name. This happens on **Auto** and on **Native function calling**. Quilltap then remembers, for one hour, that this model on this provider and server refuses native tool calling, and later replies in that hour start with Simple JSON. After the hour, or after Quilltap restarts, it tries native tool calling again. To skip the retry for good, set **Tool format** to **Simple JSON**.
 
 ## Keep tool results in full for (turns)
 
@@ -224,7 +230,7 @@ If a turn falls back to another profile, that profile's own setting applies.
 New profiles start unticked. Before Quilltap 4.16, profiles started ticked for most models, and the setup wizard and the profile form ticked the box on their own. So when you upgrade to 4.16, Quilltap unticks every profile that was ticked. If you want the firmer anchor on a profile, tick the box again; your choice is kept from then on. Some models do not handle a ticked box:
 
 - **Claude**, whether reached directly through Anthropic or through OpenRouter, NanoGPT or an OpenAI-compatible proxy. Recent Claude models reject a pre-started reply and return an error on every reply. The form warns you if you tick it for such a model.
-- **Models that reason before they answer.** DeepSeek's V4 models, for example, reject a pre-started reply. A local model on Ollama or llama.cpp opens its reasoning at the very start of its turn, so a pre-started reply leaves no room for thinking, and no thinking appears. The form warns you here too.
+- **Models that reason before they answer.** DeepSeek's V4 models, for example, reject a pre-started reply. A local model on Ollama or llama.cpp opens its reasoning at the very start of its turn, so a pre-started reply leaves no room for thinking, and no thinking appears. The form warns you here too, including for a Z.AI profile with **Thinking Mode** set to **Enabled**, or left at **(model default)** on a GLM-4.5 or GLM-4.6 model. A newer GLM model left at **(model default)** may also think, but the form cannot tell, so it shows no warning; set **Thinking Mode** to **Disabled** if you tick the box for one.
 - **Some open models served through a gateway** answer a pre-started reply with garbage, such as `<｜begin▁of▁sentence｜>` followed by unrelated text.
 
 A backup or `.qtap` bundle from before the checkbox existed comes in unticked.
@@ -243,7 +249,7 @@ When it is unticked, images you attach are sent to your **Image Description Prof
 
 When the box is ticked, **Most images per request** appears, set to **4** by default (the limit is 1 to 50). Some models refuse a request that has too many pictures, and the whole turn fails. A turn can collect more pictures than you might expect: your attachments, anything you sent while the character was away, and each portrait or backdrop the Lantern has painted since the character last spoke.
 
-When there are more than the limit, Quilltap sends the highest priority ones and describes the rest in words. Priority is: what you attached this turn, then what you sent while the character was away, then Lantern images, newest first within each group. A Lantern image is described for free, from the prompt that made it. A picture that cannot be described cheaply, such as a vault portrait with no prompt on file, is left out with the note "[image omitted: over the request budget]".
+When there are more than the limit, Quilltap sends the highest priority ones and describes the rest in words. Priority is: what you attached this turn, then what you sent while the character was away, then Lantern images, newest first within each group. A Lantern image is described for free, from the prompt that made it. A picture that cannot be described cheaply, such as a portrait from a character's vault (the document store Quilltap keeps for that character) with no prompt on file, is left out with the note "[image omitted: over the request budget]".
 
 There is also a total size limit per request, about 3 MB of images (4 MB once encoded), because some gateways reject a large request outright. The same priority order decides which pictures travel. If a turn falls back to another profile, that profile's limits apply.
 
@@ -302,12 +308,14 @@ Sometimes a provider starts a reply and then sends part of it garbled, for examp
 
 It does not fire for a prompt that is too long for the model (it has its own recovery, and another provider would refuse the same prompt) or for a model that does not support tools (Quilltap retries the same profile without tools instead).
 
+For DeepSeek, NanoGPT, Z.AI (GLM), OpenAI-Compatible and other providers built on the same OpenAI-style connection, Quilltap reads the kind of failure from the error the provider sends back, not only from its wording. A rejected key or a key without access (HTTP 401 or 403), a model the provider does not have (404), a rate limit (429) and a connection that fails or times out all fire a fallback.
+
 ## The Courier transport
 
 A profile with **Transport** set to **The Courier (manual / clipboard)** makes no API calls. Quilltap prepares each request as Markdown for you to copy to an outside chat program (a desktop app or web page) and paste the reply back. You need no API key. The form shows:
 
 - **Which LLM will you carry to? (informational)**, a free-text note that appears on the placeholder message so you remember where to paste. Quilltap does not call or check it.
-- **Set as default profile** and **Mark as cheap LLM** checkboxes.
+- **Mark as cheap LLM** and, at the end of the form, **Set as default connection profile** checkboxes.
 - **Delta mode after first turn**. After the character's first paste-back in a chat, only what is new since the last reply is rendered. The outside LLM remembers the rest. A full-context version stays available on the message if the outside conversation loses track.
 
 Courier profiles have no tools, web search or image uploads. They cannot be used as an understudy. Memories, character details, scene state and wardrobe are still included in the prompt. See [The Courier](the-courier.md) for the full workflow.
@@ -447,7 +455,7 @@ Each model shows what it is doing:
 - **Warming up**: being loaded into memory.
 - **In memory**: ready to answer. **Unload** frees the memory it uses.
 
-**Use in Profile** puts a model's name into the profile's **Model** field. **Delete** removes a model's files from the server after you confirm. To use it again you must download it again.
+**Use in Profile** puts a model's name into the profile's **Model** field. **Delete** removes a model's files from the server after you confirm with **Remove model**. To use it again you must download it again.
 
 You do not have to load a model by hand. By default the server loads a model the first time a profile uses it, and that first reply waits while the model loads. The line at the bottom of the window says how many models the server keeps in memory at once (four by default, set with `--models-max` when you start the server).
 
@@ -475,6 +483,10 @@ Open the provider's card, find the key and click **Test**. Check with the provid
 ### The model is not found
 
 The provider may have retired the model. Click **Fetch Models** and choose one from the current list, then click **Update Profile**.
+
+### The Provider field shows an error and a Retry button
+
+Quilltap could not load the list of installed providers, so the form has nothing to offer in the **Provider** list. This can happen while Quilltap is still starting up or if the server stopped answering for a moment. Click **Retry**. If the error comes back, reload the page, and check that Quilltap is still running.
 
 ### Save is refused or the name is rejected
 

@@ -502,19 +502,10 @@ export interface BaseEntity {
 }
 
 /**
- * User-owned entity interface
- * Most entities are scoped to a user
- */
-export interface UserOwnedEntity extends BaseEntity {
-  /** Owner user ID */
-  userId: string;
-}
-
-/**
  * Taggable entity interface
  * Entities that support tagging
  */
-export interface TaggableEntity extends UserOwnedEntity {
+export interface TaggableEntity extends BaseEntity {
   /** Array of tag IDs */
   tags: string[];
 }

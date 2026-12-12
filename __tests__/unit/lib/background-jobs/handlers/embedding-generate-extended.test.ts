@@ -48,6 +48,7 @@ import { getRepositories } from '@/lib/repositories/factory'
 import { generateEmbeddingForUser } from '@/lib/embedding/embedding-service'
 import { requireMountIndexDb } from '@/lib/database/backends/sqlite/mount-index-guard'
 import type { BackgroundJob } from '@/lib/schemas/types'
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 
 const mockGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>
 const mockGenerateEmbeddingForUser = generateEmbeddingForUser as jest.MockedFunction<typeof generateEmbeddingForUser>
@@ -60,7 +61,6 @@ const mockRequireMountIndexDb = requireMountIndexDb as jest.MockedFunction<typeo
 function makeJob(entityType: string, entityId: string = 'entity-1'): BackgroundJob {
   return {
     id: 'job-1',
-    userId: 'user-1',
     type: 'EMBEDDING_GENERATE',
     status: 'pending',
     payload: {
@@ -146,7 +146,6 @@ describe('handleEmbeddingGenerate — HELP_DOC entity type', () => {
     expect(mockGenerateEmbeddingForUser).toHaveBeenCalledTimes(2)
     expect(mockGenerateEmbeddingForUser).toHaveBeenCalledWith(
       'Welcome › Section 0\n\nBody 0.',
-      'user-1',
       'profile-1',
       { priority: 'background' }
     )
@@ -160,8 +159,7 @@ describe('handleEmbeddingGenerate — HELP_DOC entity type', () => {
     expect(repos.embeddingStatus.markAsEmbedded).toHaveBeenCalledWith(
       'HELP_DOC',
       'doc-1',
-      'profile-1',
-      'user-1'
+      'profile-1'
     )
   })
 
@@ -274,8 +272,7 @@ describe('handleEmbeddingGenerate — HELP_DOC entity type', () => {
       'HELP_DOC',
       'missing-doc',
       'profile-1',
-      expect.stringContaining('not found'),
-      'user-1'
+      expect.stringContaining('not found')
     )
   })
 
@@ -294,8 +291,7 @@ describe('handleEmbeddingGenerate — HELP_DOC entity type', () => {
       'HELP_DOC',
       'doc-1',
       'profile-1',
-      'Embedding API unavailable',
-      'user-1'
+      'Embedding API unavailable'
     )
     expect(repos.helpDocs.updateEmbedding).not.toHaveBeenCalled()
   })
@@ -324,7 +320,6 @@ describe('handleEmbeddingGenerate — MOUNT_CHUNK entity type', () => {
 
     expect(mockGenerateEmbeddingForUser).toHaveBeenCalledWith(
       chunk.content,
-      'user-1',
       'profile-1',
       { priority: 'background' }
     )
@@ -332,8 +327,7 @@ describe('handleEmbeddingGenerate — MOUNT_CHUNK entity type', () => {
     expect(repos.embeddingStatus.markAsEmbedded).toHaveBeenCalledWith(
       'MOUNT_CHUNK',
       'chunk-1',
-      'profile-1',
-      'user-1'
+      'profile-1'
     )
   })
 
@@ -348,8 +342,7 @@ describe('handleEmbeddingGenerate — MOUNT_CHUNK entity type', () => {
       'MOUNT_CHUNK',
       'missing-chunk',
       'profile-1',
-      expect.stringContaining('not found'),
-      'user-1'
+      expect.stringContaining('not found')
     )
   })
 
@@ -387,8 +380,7 @@ describe('handleEmbeddingGenerate — MOUNT_CHUNK entity type', () => {
       'MOUNT_CHUNK',
       'chunk-empty',
       'profile-1',
-      expect.stringContaining('Empty input'),
-      'user-1'
+      expect.stringContaining('Empty input')
     )
     expect(repos.docMountChunks.updateEmbedding).not.toHaveBeenCalled()
   })
@@ -411,8 +403,7 @@ describe('handleEmbeddingGenerate — MOUNT_CHUNK entity type', () => {
       'MOUNT_CHUNK',
       'chunk-1',
       'profile-1',
-      expect.stringContaining('NaN'),
-      'user-1'
+      expect.stringContaining('NaN')
     )
     expect(repos.docMountChunks.updateEmbedding).not.toHaveBeenCalled()
   })
@@ -432,8 +423,7 @@ describe('handleEmbeddingGenerate — MOUNT_CHUNK entity type', () => {
       'MOUNT_CHUNK',
       'chunk-1',
       'profile-1',
-      'Provider timeout',
-      'user-1'
+      'Provider timeout'
     )
     expect(repos.docMountChunks.updateEmbedding).not.toHaveBeenCalled()
   })

@@ -20,7 +20,7 @@ export function ActionBar({ preview, summary, canReplace, replace, running }: Pr
       <p className="qt-text" id="sr-summary">{text}</p>
       <button
         type="button"
-        className="qt-button qt-button-destructive"
+        className="qt-button qt-button-primary"
         disabled={!canReplace || running}
         aria-describedby="sr-summary"
         onClick={() => void replace()}

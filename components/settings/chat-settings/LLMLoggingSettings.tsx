@@ -65,15 +65,15 @@ export function LLMLoggingSettingsComponent({
         <div className={`p-4 border qt-border-default rounded ${!loggingSettings.enabled ? 'opacity-50' : ''}`}>
           <div className="flex items-center justify-between">
             <div className="flex-1">
-              <div className="font-medium">Log Retention</div>
+              <div className="font-medium">Keep LLM logs for</div>
               <div className="qt-text-small">
-                Automatically delete logs older than this many days. Set to 0 for unlimited retention.
+                Automatically delete LLM logs older than this many days. Set to 0 to keep them all.
               </div>
             </div>
             <div className="flex items-center gap-2 ml-4">
               <input
                 type="number"
-                aria-label="Log retention in days"
+                aria-label="Keep LLM logs for, in days"
                 min={0}
                 max={365}
                 value={retentionDraft}

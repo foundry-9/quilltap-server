@@ -49,10 +49,14 @@ import {
 } from '@/lib/process-lifecycle';
 import { generateDDL, classifySchemaColumns } from '../../schema-translator';
 import { buildSelectQuery, buildCountQuery, buildUpdateQuery, buildDeleteQuery } from './query-translator';
-import { documentToRow, fromJsonSafe, blobToEmbedding } from './json-columns';
+import { documentToRow, blobToEmbedding } from './json-columns';
+import { parseJsonOr } from '@/lib/utils/safe-json';
 import { blobToText } from '@/lib/database/text-compression';
 import { parseLegacyEmbeddingText } from '@/lib/embedding/float32-conversion';
 import { logger } from '@/lib/logger';
+import { needsLegacyOwner, withLegacyOwner } from '@/lib/database/legacy-owner-columns';
+import { isJobChild } from '@/lib/process/runtime';
+import { getErrorMessage } from '@/lib/error-utils';
 
 // ============================================================================
 // SQLite Collection Implementation
@@ -135,7 +139,7 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
     } catch (error) {
       logger.error('SQLite findOne error', {
         table: this.name,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       throw error;
     }
@@ -153,7 +157,7 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
     } catch (error) {
       logger.error('SQLite find error', {
         table: this.name,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       throw error;
     }
@@ -165,7 +169,9 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
   async insertOne(document: T): Promise<InsertResult> {
     try {
       const doc = document as Record<string, unknown>;
-      const row = documentToRow(doc, Array.from(this.jsonColumns), this.blobColumns, this.compressedColumns);
+      // A legacy owner column no schema declares is filled here (lib/database/legacy-owner-columns.ts).
+      const owned = withLegacyOwner(doc, this.name, needsLegacyOwner(this.db, this.name));
+      const row = documentToRow(owned, Array.from(this.jsonColumns), this.blobColumns, this.compressedColumns);
 
       const columns = Object.keys(row);
       const placeholders = columns.map(() => '?').join(', ');
@@ -181,7 +187,7 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
     } catch (error) {
       logger.error('SQLite insertOne error', {
         table: this.name,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       throw error;
     }
@@ -197,7 +203,9 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
 
     try {
       const insertedIds: string[] = [];
-      const firstDoc = documents[0] as Record<string, unknown>;
+      // A legacy owner column no schema declares is filled here (lib/database/legacy-owner-columns.ts).
+      const stampOwner = needsLegacyOwner(this.db, this.name);
+      const firstDoc = withLegacyOwner(documents[0] as Record<string, unknown>, this.name, stampOwner);
       const columns = Object.keys(documentToRow(firstDoc, Array.from(this.jsonColumns), this.blobColumns, this.compressedColumns));
       const placeholders = columns.map(() => '?').join(', ');
 
@@ -206,7 +214,7 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
 
       const insertAll = this.db.transaction((docs: T[]) => {
         for (const document of docs) {
-          const doc = document as Record<string, unknown>;
+          const doc = withLegacyOwner(document as Record<string, unknown>, this.name, stampOwner);
           const row = documentToRow(doc, Array.from(this.jsonColumns), this.blobColumns, this.compressedColumns);
           stmt.run(...Object.values(row));
           insertedIds.push(doc.id as string);
@@ -218,7 +226,7 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
     } catch (error) {
       logger.error('SQLite insertMany error', {
         table: this.name,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       throw error;
     }
@@ -246,7 +254,7 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
     } catch (error) {
       logger.error('SQLite updateOne error', {
         table: this.name,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       throw error;
     }
@@ -268,7 +276,7 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
     } catch (error) {
       logger.error('SQLite updateMany error', {
         table: this.name,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       throw error;
     }
@@ -319,7 +327,7 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
     } catch (error) {
       logger.error('SQLite findOneAndUpdate error', {
         table: this.name,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       throw error;
     }
@@ -347,7 +355,7 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
     } catch (error) {
       logger.error('SQLite deleteOne error', {
         table: this.name,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       throw error;
     }
@@ -368,7 +376,7 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
     } catch (error) {
       logger.error('SQLite deleteMany error', {
         table: this.name,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       throw error;
     }
@@ -387,7 +395,7 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
     } catch (error) {
       logger.error('SQLite countDocuments error', {
         table: this.name,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       throw error;
     }
@@ -425,7 +433,7 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
         if (text === null) {
           result[key] = undefined;
         } else if (this.jsonColumns.has(key)) {
-          const parsed = fromJsonSafe(text);
+          const parsed = parseJsonOr<unknown>(text, null);
           if (parsed === null && text !== '' && text !== 'null') {
             logger.warn('Corrupted JSON in compressed column', {
               table: this.name,
@@ -470,9 +478,9 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
         if (value === null) {
           result[key] = undefined;  // null JSON object → undefined for .optional() schemas
         } else if (typeof value === 'string') {
-          // Use fromJsonSafe to handle corrupted/truncated JSON gracefully
+          // parseJsonOr handles corrupted/truncated JSON gracefully
           // Returns null for empty strings or parse failures - convert to undefined for .optional() schemas
-          const parsed = fromJsonSafe(value);
+          const parsed = parseJsonOr<unknown>(value, null);
           if (parsed === null && value !== '' && value !== 'null') {
             // Non-empty string that failed to parse - likely corrupted data
             logger.warn('Corrupted JSON in column, using default', {
@@ -646,7 +654,7 @@ export class SQLiteBackend implements DatabaseBackend {
       // pass — and the process's shutdown. Run here, every fork scanned three
       // databases, started three timers and could write a backup or delete
       // old ones (#404).
-      if (process.env.QUILLTAP_JOB_CHILD === '1') {
+      if (isJobChild()) {
         this.openSiblings({ upkeep: false });
         logger.info('SQLite backend connected read-only in the job child', { path: this.config.path });
         return;
@@ -666,7 +674,7 @@ export class SQLiteBackend implements DatabaseBackend {
         .then(() => applyRetentionPolicy())
         .catch((error) => {
           logger.error('Startup physical backup or retention policy failed', {
-            error: error instanceof Error ? error.message : String(error),
+            error: getErrorMessage(error),
           });
         });
 
@@ -678,7 +686,7 @@ export class SQLiteBackend implements DatabaseBackend {
     } catch (error) {
       this._state = 'error';
       logger.error('Failed to connect SQLite backend', {
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       throw error;
     }
@@ -705,13 +713,13 @@ export class SQLiteBackend implements DatabaseBackend {
           // Create a physical backup of the sibling DB (async, non-blocking)
           sibling.createPhysicalBackup(siblingDb).catch((error) => {
             logger.error(sibling.words.backupFailed, {
-              error: error instanceof Error ? error.message : String(error),
+              error: getErrorMessage(error),
             });
           });
         }
       } catch (error) {
         logger.error(sibling.words.initFailed, {
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
         // Do NOT rethrow — main DB is fine, only this sibling is affected
       }
@@ -761,7 +769,7 @@ export class SQLiteBackend implements DatabaseBackend {
         closeFailures.push(sibling.words.name);
         logger.error(sibling.words.closeFailed, {
           reason,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
       }
     }
@@ -774,7 +782,7 @@ export class SQLiteBackend implements DatabaseBackend {
       closeFailures.push('main');
       logger.error('Error closing the main database', {
         reason,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
     this.db = null;
@@ -786,7 +794,7 @@ export class SQLiteBackend implements DatabaseBackend {
       } catch (error) {
         logger.error('Error releasing the instance lock', {
           reason,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
       }
     } else {
@@ -942,7 +950,7 @@ export class SQLiteBackend implements DatabaseBackend {
     } catch (error) {
       logger.error('Failed to ensure collection', {
         table: name,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       throw error;
     }
@@ -965,7 +973,7 @@ export class SQLiteBackend implements DatabaseBackend {
       return result.map(r => r.name);
     } catch (error) {
       logger.error('Failed to list collections', {
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       throw error;
     }
@@ -996,7 +1004,7 @@ export class SQLiteBackend implements DatabaseBackend {
     } catch (error) {
       logger.error('Raw query failed', {
         query,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       throw error;
     }
@@ -1045,7 +1053,7 @@ export class SQLiteBackend implements DatabaseBackend {
       return {
         healthy: false,
         latencyMs: Date.now() - startTime,
-        message: error instanceof Error ? error.message : String(error),
+        message: getErrorMessage(error),
       };
     }
   }

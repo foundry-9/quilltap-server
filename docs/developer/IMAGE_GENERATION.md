@@ -25,9 +25,8 @@ Pick one of these image generation services:
   - Sign up: https://platform.openai.com/signup
   - Get API key: https://platform.openai.com/api-keys
 
-- **Google Imagen** - Great for diverse styles and landscapes
-  - Sign up: https://cloud.google.com
-  - Enable Imagen API in Google Cloud Console
+- **Google Gemini** - The Gemini image models
+  - Get an API key: https://aistudio.google.com
 
 - **Grok (xAI)** - Best for creative and experimental
   - Sign up: https://console.x.ai
@@ -72,7 +71,7 @@ Pick one of these image generation services:
 | Provider | Best For | Models | Key Parameters |
 |----------|----------|--------|---|
 | **OpenAI** | Photo-realistic, detailed | gpt-image-2.5-sunburst, gpt-image-2.5-flare, gpt-image-2, gpt-image-1.5, gpt-image-1, gpt-image-1-mini, dall-e-3, dall-e-2 | Quality, Size, Background, Output Format, Compression, Moderation (Style: DALL-E 3 only) |
-| **Google Imagen** | Natural, diverse | imagen-4.0, imagen-3.0 | Aspect Ratio, Negative Prompt |
+| **Google Gemini** | Natural, diverse | gemini-2.5-flash-image, gemini-3-pro-image-preview | Aspect Ratio |
 | **Grok (xAI)** | Creative, experimental | grok-imagine-image, grok-imagine-image-pro | Aspect Ratio |
 
 ---
@@ -148,27 +147,26 @@ Background: transparent
 Output Format: png
 ```
 
-#### Google Imagen
+#### Google Gemini
 
-**Supported Models**:
-- `imagen-4.0-generate-001` - Latest
-- `imagen-3.0-generate-002` - Stable
-- `imagen-3.0-fast-generate-001` - Faster generation
+**Supported Models** (built-in list; **Fetch Models** lists every Gemini image model the key can reach):
+- `gemini-2.5-flash-image` - The default when a request names no model
+- `gemini-3-pro-image-preview`
+
+Google has shut Imagen down; `imagen-4` and `imagen-4-fast` are no longer listed, and a profile that still names one fails with Google's "not found" error.
 
 **Parameters**:
 
 | Parameter | Options | Effect |
 |-----------|---------|--------|
 | **Aspect Ratio** | 1:1, 16:9, 9:16, 4:3, 3:2 | Image proportions |
-| **Negative Prompt** | Text | Things to avoid in the image |
 
 **Example Profile**:
 ```
-Name: Imagen 4 Fast
-Provider: Google Imagen
-Model: imagen-3.0-fast-generate-001
+Name: Gemini Widescreen
+Provider: Google Gemini
+Model: gemini-2.5-flash-image
 Aspect Ratio: 16:9
-Negative Prompt: blurry, low quality, distorted
 ```
 
 #### Grok (xAI)
@@ -335,7 +333,7 @@ in the style of classic fantasy art"
 ```
 - DALL-E 3 HD (high quality, detailed)
 - DALL-E 2 Fast (quick, experimental)
-- Imagen 4 Widescreen (for landscapes)
+- Gemini Widescreen (for landscapes)
 ```
 
 #### 2. Set Default Profile Wisely
@@ -353,7 +351,7 @@ Choose one that works well for your most common use case:
 #### 4. Understand Provider Strengths
 
 - **OpenAI (DALL-E)**: Best for photorealism and detailed renderings
-- **Google Imagen**: Great for natural-looking images and diverse styles
+- **Google Gemini**: Great for natural-looking images and diverse styles
 - **Grok**: Creative and experimental, good for unique interpretations
 
 #### 5. Monitor API Usage
@@ -516,13 +514,13 @@ Request validation failed. Check prompt, profileId, and options.
 ```
 The selected profile's provider doesn't support image generation.
 
-### 404 Not Found
+### 400 Not an image profile
 ```json
 {
-  "error": "Connection profile not found"
+  "error": "Image profile not found"
 }
 ```
-The specified profileId doesn't exist or doesn't belong to the user.
+The specified profileId names no image profile. A connection profile's id is refused the same way, with a message saying it is a connection profile, not an image profile.
 
 ### 500 Internal Server Error
 ```json
@@ -785,7 +783,7 @@ result.images.forEach((img) => {
 |-------|-------|----------|
 | "Unauthorized" | No session | Ensure user is logged in |
 | "Validation error" | Invalid input | Check prompt (1-4000 chars), profileId is valid UUID |
-| "Connection profile not found" | Wrong profileId | Use correct profile UUID |
+| "Image profile not found" / "is a connection profile, not an image profile" | Wrong profileId | Use an image profile's UUID |
 | "Provider does not support" | Wrong provider | Use an image-capable provider (OpenAI, Google, Grok) |
 | "Rate limit exceeded" | Too many requests | Wait before retrying |
 | "Invalid API key" | Decryption failed | Check provider API key configuration |
@@ -829,7 +827,7 @@ Weaving differs by pipeline:
 ├────────────────┬──────────────────────────────────────┤
 │  Database      │ Models: ImageProfile, ImageProfileTag │
 ├────────────────┼──────────────────────────────────────┤
-│  Providers     │ OpenAI, Google Imagen, Grok          │
+│  Providers     │ OpenAI, Google Gemini, Grok          │
 ├────────────────┼──────────────────────────────────────┤
 │  Tool System   │ generate_image tool + registry       │
 ├────────────────┼──────────────────────────────────────┤
@@ -1101,7 +1099,7 @@ All appearance resolution and sanitization calls are wrapped in try/catch blocks
 
 ### Provider
 **What**: Image generation service (OpenAI, Google, Grok)
-**Supported**: OpenAI, Google Imagen, Grok (xAI)
+**Supported**: OpenAI, Google Gemini, Grok (xAI)
 
 ### Per-Chat Profile
 **What**: Profile selected for specific chat
@@ -1146,7 +1144,7 @@ Currently unlimited (depends on provider rate limits):
 
 **Typical Costs**:
 - OpenAI DALL-E 3 HD: ~$0.08 per 1024x1024 image
-- Google Imagen: ~$0.02-0.03 per image
+- Google Gemini: Pricing varies (check with Google)
 - Grok: Pricing varies (check with xAI)
 
 ---
@@ -1173,7 +1171,7 @@ Currently unlimited (depends on provider rate limits):
 | Provider | Best For | Models |
 |----------|----------|--------|
 | OpenAI | Photo-realistic | dall-e-3, dall-e-2 |
-| Google Imagen | Natural, diverse | imagen-4.0, imagen-3.0 |
+| Google Gemini | Natural, diverse | gemini-2.5-flash-image, gemini-3-pro-image-preview |
 | Grok | Creative | grok-imagine-image, grok-imagine-image-pro |
 
 ### Common Workflows

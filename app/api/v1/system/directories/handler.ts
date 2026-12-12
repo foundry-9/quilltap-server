@@ -16,6 +16,7 @@ import * as os from 'os';
 import { successResponse, errorResponse, badRequest } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import { getBaseDataDir, isDockerEnvironment } from '@/lib/paths';
+import { toError } from '@/lib/error-utils';
 
 /** List the subdirectories of `?path=` (default: the home directory, or the instance root in Docker). */
 export async function handleListDirectory(req: NextRequest) {
@@ -79,7 +80,7 @@ export async function handleListDirectory(req: NextRequest) {
     });
   } catch (error) {
     logger.error('[Browse Directory] Error browsing directory', {},
-      error instanceof Error ? error : undefined);
+      toError(error));
     return errorResponse('Failed to browse directory', 500);
   }
 }

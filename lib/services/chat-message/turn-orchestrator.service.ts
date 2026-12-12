@@ -22,6 +22,7 @@ import {
   safeEnqueue,
 } from './streaming.service'
 import { triggerTurnMemoryExtraction } from './memory-trigger.service'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /**
  * Guards on a multi-character chain: how many turns it may run and for how
@@ -330,7 +331,7 @@ export async function persistTurnParticipantId(
     logger.warn('[TurnOrchestrator] Failed to persist turn participant ID', {
       chatId,
       participantId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
 }
@@ -537,7 +538,7 @@ export async function executeTurnChain({
         chatId,
         chainDepth,
         userId,
-        error: chainError instanceof Error ? chainError.message : String(chainError),
+        error: getErrorMessage(chainError),
       })
 
       // Safety stop: pause so a failing provider cannot be re-polled turn after

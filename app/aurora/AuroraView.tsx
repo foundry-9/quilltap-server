@@ -16,6 +16,7 @@ import { getAvatarClasses } from '@/lib/avatar-styles'
 import { useQuickHide } from '@/components/providers/quick-hide-provider'
 import { CharacterDeleteDialog } from '@/components/character-delete-dialog'
 import { deleteCharacter, deletionSummary, type CharacterDeleteOptions } from '@/components/characters/delete-character'
+import type { CharacterListRow } from '@/lib/api/contract/responses/characters'
 import { characterAvatarSrc } from '@/lib/characters/avatar-src'
 import { ProviderModelBadge } from '@/components/ui/ProviderModelBadge'
 import { useConnectionProfiles } from '@/hooks/useConnectionProfiles'
@@ -29,6 +30,9 @@ import { BaseModal, ModalTitle } from '@/components/ui/BaseModal'
 import { useInTabDrilldown } from '@/components/workspace/useInTabDrilldown'
 import { useDisguisesDialogOptional } from '@/components/providers/disguises-dialog-provider'
 import { workspaceInPlaceProps } from '@/components/workspace/WorkspaceLinkInterceptor'
+import { compareTitles } from '@/lib/utils/title-sort'
+import { PageTitle } from '@/components/layout/PageTitle'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const AIImportWizard = dynamic(() => import('@/components/settings/ai-import/AIImportWizard'), {
   loading: () => <p className="qt-text-muted p-8 text-center">Loading wizard...</p>,
@@ -46,32 +50,6 @@ const GroupDetailView = dynamic(
   { ssr: false, loading: () => <p className="qt-text-muted p-8 text-center">Loading group…</p> }
 )
 
-interface Character {
-  id: string
-  name: string
-  title?: string | null
-  description: string
-  avatarUrl?: string
-  defaultImageId?: string
-  defaultImage?: {
-    id: string
-    filepath: string
-    url?: string
-  }
-  isFavorite: boolean
-  controlledBy: 'llm' | 'user'
-  canBeCarina?: boolean
-  npc: boolean
-  archivedAt?: string | null
-  defaultPartnerName?: string | null
-  createdAt: string
-  tags?: string[]
-  defaultConnectionProfileId?: string | null
-  _count: {
-    chats: number
-  }
-}
-
 export interface AuroraViewProps {
   /** Deep-link target: open with this group's editor shown (workspace tab only). */
   initialGroupId?: string
@@ -84,7 +62,7 @@ export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
   const [aiImportDialogOpen, setAIImportDialogOpen] = useState(false)
   const [resetBuiltinsDialogOpen, setResetBuiltinsDialogOpen] = useState(false)
   const [resetBuiltinsInProgress, setResetBuiltinsInProgress] = useState(false)
-  const [deleteDialogCharacter, setDeleteDialogCharacter] = useState<Character | null>(null)
+  const [deleteDialogCharacter, setDeleteDialogCharacter] = useState<CharacterListRow | null>(null)
   const [createGroupDialogOpen, setCreateGroupDialogOpen] = useState(false)
   const [newGroupName, setNewGroupName] = useState('')
   const [newGroupDescription, setNewGroupDescription] = useState('')
@@ -113,7 +91,7 @@ export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
     () => queryKeys.characters.list(showArchived ? { archived: 'include' } : undefined),
     [showArchived]
   )
-  const { data, isLoading: loading, error: loadError } = useCharactersList<Character>(
+  const { data, isLoading: loading, error: loadError } = useCharactersList<CharacterListRow>(
     showArchived ? { archived: 'include' } : undefined,
   )
   // Cache writer for the handlers below: with an updater it edits the cached
@@ -121,11 +99,11 @@ export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
   // revalidates unless `{ revalidate: false }`; with no args it revalidates.
   const mutateCharacters = useCallback(
     async (
-      updater?: (prev: { characters: Character[] } | undefined) => { characters: Character[] } | undefined,
+      updater?: (prev: { characters: CharacterListRow[] } | undefined) => { characters: CharacterListRow[] } | undefined,
       opts?: { revalidate?: boolean }
     ): Promise<void> => {
       if (updater) {
-        queryClient.setQueryData<{ characters: Character[] }>(charactersListKey, updater)
+        queryClient.setQueryData<{ characters: CharacterListRow[] }>(charactersListKey, updater)
         if (opts?.revalidate !== false) {
           // Prefix invalidation so the other archived-filter variant refreshes too.
           await queryClient.invalidateQueries({ queryKey: queryKeys.characters.all })
@@ -137,7 +115,7 @@ export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
     [queryClient, charactersListKey]
   )
   const characters = useMemo(() => data ?? [], [data])
-  const error = loadError ? (loadError instanceof Error ? loadError.message : 'An error occurred') : null
+  const error = loadError ? getErrorMessage(loadError, 'An error occurred') : null
 
   const visibleCharacters = useMemo(
     () => characters
@@ -162,12 +140,12 @@ export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
           return b._count.chats - a._count.chats
         }
         // 4. Then alphabetically by name (case-insensitive)
-        return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
+        return compareTitles(a.name, b.name)
       }),
     [characters, shouldHideByIds]
   )
 
-  const openDeleteDialog = (character: Character) => {
+  const openDeleteDialog = (character: CharacterListRow) => {
     setDeleteDialogCharacter(character)
   }
 
@@ -180,7 +158,7 @@ export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
       setDeleteDialogCharacter(null)
       showSuccessToast(deletionSummary(result, 'Character'))
     } catch (err) {
-      showErrorToast(err instanceof Error ? err.message : 'Failed to delete character')
+      showErrorToast(getErrorMessage(err, 'Failed to delete character'))
     }
   }
 
@@ -203,7 +181,7 @@ export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
         { revalidate: false }
       )
     } catch (err) {
-      showErrorToast(err instanceof Error ? err.message : failureMessage)
+      showErrorToast(getErrorMessage(err, failureMessage))
     }
   }
 
@@ -244,7 +222,7 @@ export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
         else router.push(`/aurora/groups/${newGroup.id}`)
       }
     } catch (err) {
-      showErrorToast(err instanceof Error ? err.message : 'Failed to create group')
+      showErrorToast(getErrorMessage(err, 'Failed to create group'))
     } finally {
       setCreatingGroup(false)
     }
@@ -273,7 +251,7 @@ export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
       showSuccessToast('Character imported successfully!')
     } catch (err) {
       showErrorToast('Failed to import character. Make sure it\'s a valid SillyTavern PNG or JSON file.')
-      console.error('Failed to import character', { error: err instanceof Error ? err.message : String(err) })
+      console.error('Failed to import character', { error: getErrorMessage(err) })
     }
   }
 
@@ -294,8 +272,8 @@ export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
       setResetBuiltinsDialogOpen(false)
       showSuccessToast('Built-in characters reset successfully.')
     } catch (err) {
-      showErrorToast(err instanceof Error ? err.message : 'Failed to reset built-in characters')
-      console.error('Failed to reset built-in characters', { error: err instanceof Error ? err.message : String(err) })
+      showErrorToast(getErrorMessage(err, 'Failed to reset built-in characters'))
+      console.error('Failed to reset built-in characters', { error: getErrorMessage(err) })
     } finally {
       setResetBuiltinsInProgress(false)
     }
@@ -354,7 +332,7 @@ export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
   return (
     <div className="character-page qt-page-container qt-text" style={bgStyle}>
       <div className="flex flex-wrap items-center justify-between gap-4 border-b qt-border-default/60 pb-6">
-        <h1 className="qt-page-title">Characters</h1>
+        <PageTitle kind="aurora" className="qt-page-title" />
         <div className="flex flex-wrap gap-3">
           <button
             onClick={() => setShowArchived((v) => !v)}
@@ -517,7 +495,7 @@ export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
                     <button
                       onClick={(e) => toggleControlledBy(e, character.id)}
                       className={`transition hover:scale-110 ${character.controlledBy === 'user' ? 'qt-text-favorite' : 'qt-text-secondary'}`}
-                      title={character.controlledBy === 'user' ? 'Switch to LLM control' : 'Switch to user control'}
+                      title={character.controlledBy === 'user' ? 'Switch to LLM control' : 'Play this character yourself'}
                       aria-label={`You play ${character.name}`}
                       aria-pressed={character.controlledBy === 'user'}
                     >
@@ -572,7 +550,7 @@ export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
                 )}
                 <button
                   onClick={() => openDeleteDialog(character)}
-                  className="character-card__action qt-button-destructive qt-shadow-sm"
+                  className="character-card__action qt-button-secondary qt-shadow-sm hover:qt-text-destructive"
                   title="Delete this character"
                   aria-label={`Delete ${character.name}`}
                 >

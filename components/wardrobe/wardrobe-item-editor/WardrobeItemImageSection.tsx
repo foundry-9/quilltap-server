@@ -51,6 +51,8 @@ import {
   type WardrobeItemImageSummary,
   type WardrobeItemImagesResponse,
 } from '@/lib/wardrobe/item-images-client'
+import { pickProfileId } from '@/lib/profiles/pick'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** Types accepted by Upload — the same set as Import from image. */
 export const WARDROBE_IMAGE_ACCEPT = 'image/jpeg,image/png,image/webp,image/gif'
@@ -148,12 +150,10 @@ function ActiveImageSection({
   const { data: designatedProfileId = null } = useChatSettingsQuery(selectDesignatedProfileId)
 
   // Preselect the designated profile (or the user's default) in the picker.
-  const preselectedProfileId = useMemo(() => {
-    if (designatedProfileId && profiles.some((p) => p.id === designatedProfileId)) {
-      return designatedProfileId
-    }
-    return (profiles.find((p) => p.isDefault) ?? profiles[0])?.id ?? null
-  }, [designatedProfileId, profiles])
+  const preselectedProfileId = useMemo(
+    () => pickProfileId(profiles, { preferredId: designatedProfileId, lastResort: 'first' }),
+    [designatedProfileId, profiles],
+  )
   // Until the operator picks, the picker shows the preselection.
   const effectivePickedProfileId = pickedProfileId ?? preselectedProfileId
 
@@ -202,7 +202,7 @@ function ActiveImageSection({
         setPickerOpen(true)
         return
       }
-      showErrorToast(error instanceof Error ? error.message : 'Failed to generate a picture')
+      showErrorToast(getErrorMessage(error, 'Failed to generate a picture'))
     },
   })
 
@@ -215,7 +215,7 @@ function ActiveImageSection({
       await afterChange()
     },
     onError: (error) => {
-      showErrorToast(error instanceof Error ? error.message : 'Failed to upload the picture')
+      showErrorToast(getErrorMessage(error, 'Failed to upload the picture'))
     },
   })
 
@@ -223,7 +223,7 @@ function ActiveImageSection({
     mutationFn: (fileId: string) => setCurrentWardrobeItemImage(item.id, container, fileId),
     onSuccess: afterChange,
     onError: (error) => {
-      showErrorToast(error instanceof Error ? error.message : 'Failed to change the picture')
+      showErrorToast(getErrorMessage(error, 'Failed to change the picture'))
     },
   })
 
@@ -234,7 +234,7 @@ function ActiveImageSection({
       await afterChange()
     },
     onError: (error) => {
-      showErrorToast(error instanceof Error ? error.message : 'Failed to delete the picture')
+      showErrorToast(getErrorMessage(error, 'Failed to delete the picture'))
     },
   })
 
@@ -263,7 +263,12 @@ function ActiveImageSection({
   }
 
   const handleDelete = async (fileId: string): Promise<void> => {
-    if (!(await showConfirmation('Take this picture down for good? It cannot be rehung.'))) return
+    const confirmed = await showConfirmation({
+      body: 'Take this picture down for good? It cannot be rehung.',
+      confirmLabel: 'Delete picture',
+      tone: 'danger',
+    })
+    if (!confirmed) return
     deleteMutation.mutate(fileId)
   }
 

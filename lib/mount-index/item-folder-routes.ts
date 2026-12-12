@@ -26,7 +26,7 @@
  * Response keys stay per kind (`wardrobeItems` vs `items`) — the factories
  * own their list and item bodies; only the preamble is shared.
  *
- * A route factory spreads `folderActions` into its `withActionDispatch` map.
+ * A route factory spreads `folderActions` into its `withActionDispatch` table.
  * Item filing (`move-items` / `copy-items`) stays per kind: the wardrobe's
  * outfits bring their components, the Inventory's copies are gated by
  * `canCopy`.
@@ -159,13 +159,22 @@ export interface ItemRouteConfigBase<S extends string = ItemTierScope> {
 export interface ItemRouteConfig<P, S extends string = ItemTierScope> extends ItemRouteConfigBase<S> {
   /** The owner id from the route params; null for General. */
   paramsToId: (params: P) => string | null;
-  /**
-   * Collection actions only one tier's route answers — the General route's
-   * cross-tier `move-to-tier` / `copy-to-tier`, for one — added to the
-   * factory's own `?action=` table. Never used to override a shared action.
-   */
-  extraGetActions?: Record<string, ItemRouteActionHandler<P>>;
-  extraPostActions?: Record<string, ItemRouteActionHandler<P>>;
+}
+
+/**
+ * A collection route's config: the shared shape, its registry entry, and the
+ * handlers for the actions only that tier's route answers — the General
+ * route's cross-tier `move-to-tier` / `copy-to-tier`, for one — added to the
+ * factory's own `?action=` table. `G` and `Po` are those extra names on GET and
+ * POST, read from `contract` (built by the family's helper in
+ * `lib/api/contract/families/`), so the handlers must match it. Never used to
+ * override a shared action.
+ */
+export interface ItemCollectionRouteConfig<P, S extends string, C, G extends string, Po extends string>
+  extends ItemRouteConfig<P, S> {
+  contract: C;
+  extraGetActions?: Record<G, ItemRouteActionHandler<P>>;
+  extraPostActions?: Record<Po, ItemRouteActionHandler<P>>;
 }
 
 /** A collection action handler a route adds to its factory's table. */
@@ -211,7 +220,7 @@ export function itemRefusalErrors(config: ItemRefusalErrorsConfig): ItemErrorKin
     noun: config.noun,
     refusals: (error) => {
       if (error instanceof config.refusal) {
-        return errorResponse(error.message, error.status, { code: error.code, ...error.details });
+        return errorResponse(error.message, error.status, { details: { code: error.code, ...error.details } });
       }
       const extra = config.extra?.(error);
       if (extra) return extra;
@@ -238,7 +247,7 @@ export function itemErrorResponse(kind: ItemErrorKind, error: unknown): NextResp
   // `ItemMovedElsewhereError`): its own status and code.
   if (error instanceof ItemRefusal) {
     logger.debug(`[Item routes] ${kind.noun} refusal`, { code: error.code, status: error.status });
-    return errorResponse(error.message, error.status, { code: error.code, ...error.details });
+    return errorResponse(error.message, error.status, { details: { code: error.code, ...error.details } });
   }
   if (error instanceof ItemFolderPathError) return badRequest(error.message);
   if (error instanceof ItemNotInLocationError) return badRequest(error.message);
@@ -281,7 +290,6 @@ export interface ItemRouteKind<L extends ItemFolderLocation> {
     scope: ItemTierScope,
     id: string | null,
     repos: RepositoryContainer,
-    userId: string,
     opts: { ensure?: boolean },
   ) => Promise<L | null>;
   errors: ItemErrorKind;
@@ -306,7 +314,7 @@ export function itemRoutePreamble<P, L extends ItemFolderLocation>(
    * it.
    */
   async function resolveLocation(ctx: RequestContext, params: P, ensure: boolean): Promise<ResolvedLocation<L>> {
-    const location = await kind.resolve(scope, config.paramsToId(params), ctx.repos, ctx.user.id, { ensure });
+    const location = await kind.resolve(scope, config.paramsToId(params), ctx.repos, { ensure });
     if (location) return { ok: true, location };
     logger.debug(`${logTag} No ${noun} location`, { scope, ensure, context: noun });
     if (scope === 'general') {
@@ -322,7 +330,7 @@ export function itemRoutePreamble<P, L extends ItemFolderLocation>(
    */
   async function probe(ctx: RequestContext, params: P): Promise<ProbedLocation<L>> {
     const id = config.paramsToId(params);
-    const location = await kind.resolve(scope, id, ctx.repos, ctx.user.id, { ensure: false });
+    const location = await kind.resolve(scope, id, ctx.repos, { ensure: false });
     if (location) return { ok: true, location };
     if (scope === 'general') {
       logger.debug(`${logTag} General not provisioned; nothing to read`, { context: noun });

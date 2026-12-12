@@ -26,6 +26,7 @@ import { lookupGroupToolInputSchema, lookupProjectToolInputSchema } from '../loo
 import { lookupAtlasToolInputSchema, lookupWardrobeToolInputSchema } from '../lookup-wardrobe-tool'
 import { lookupChatStateToolInputSchema } from '../lookup-chat-state-tool'
 import { lookupChatState } from '@/lib/research/chat-state'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('ResearchKitHandler')
 
@@ -75,7 +76,7 @@ async function run(
     })
     return outcome.ok ? { success: true, text: outcome.text } : { success: false, error: outcome.error }
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
+    const message = getErrorMessage(error)
     logger.warn('Research kit call failed', { tool, error: message })
     return { success: false, error: `${tool} failed: ${message}` }
   }

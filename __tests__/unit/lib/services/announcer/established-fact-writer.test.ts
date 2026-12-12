@@ -5,7 +5,7 @@
  */
 
 import { postEstablishedFact } from '@/lib/services/announcer/writer'
-import { insertAnnouncementSchema } from '@/app/api/v1/chats/[id]/schemas'
+import { insertAnnouncementSchema } from '@/lib/api/contract/schemas/chats'
 
 jest.mock('@/lib/logger', () => {
   const logger: Record<string, unknown> = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }
@@ -58,7 +58,7 @@ describe('postEstablishedFact', () => {
 
   it('enqueues the memory job for the posted row', async () => {
     const message = await postEstablishedFact({ chatId: CHAT_ID, userId: 'user-1', contentMarkdown: 'A fact.' })
-    expect(mockEnqueue).toHaveBeenCalledWith('user-1', { chatId: CHAT_ID, messageId: message!.id })
+    expect(mockEnqueue).toHaveBeenCalledWith({ chatId: CHAT_ID, messageId: message!.id })
   })
 
   it('stands when the enqueue fails', async () => {

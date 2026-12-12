@@ -46,6 +46,7 @@ import {
   type AdmissionDecision,
   type AdmissionNeighbour,
 } from './admission'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('AnchorGateProbe')
 
@@ -136,7 +137,7 @@ export async function runAnchorGateProbe(input: RunAnchorGateProbeInput): Promis
   // `lexicalText` mirrors admission: a lexical profile embeds that instead.
   const embed = async (text: string, lexicalText?: string): Promise<Float32Array> => {
     embeddingsGenerated++
-    const result = await generateEmbeddingForUser(text, input.userId, input.embeddingProfileId, {
+    const result = await generateEmbeddingForUser(text, input.embeddingProfileId, {
       priority: 'background',
       ...(lexicalText !== undefined ? { lexicalText } : {}),
     })
@@ -273,7 +274,7 @@ export async function runAnchorGateProbe(input: RunAnchorGateProbeInput): Promis
     } catch (error) {
       logger.warn('Probe failed for row; continuing', {
         memoryId: memory.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
     rows.push(row)

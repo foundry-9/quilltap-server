@@ -44,7 +44,7 @@ You can set this for all new chats and override it for any one chat. These setti
 
 1. In the chat, open the sidebar and find the **Visibility** card.
 2. Set **Thinking** to one of three choices:
-   - **Inherit**. Follow the default above.
+   - **Inherit**. Follow the default above. The choice shows what that gives, for example **Inherit (show, from Settings)**.
    - **Show**. Always show thinking in this chat.
    - **Hide**. Never show thinking in this chat.
 

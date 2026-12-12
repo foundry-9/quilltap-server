@@ -8,7 +8,8 @@ const FOCUSABLE =
 /**
  * Keyboard focus for a modal surface (WCAG 2.4.3 / 2.1.2):
  * - on open, moves focus into the dialog (unless something inside — an
- *   `autoFocus` field — already took it);
+ *   `autoFocus` field — already took it), to a `[data-autofocus]` control
+ *   when there is one, else to the dialog itself;
  * - keeps Tab / Shift+Tab cycling inside it (attach the returned handler as
  *   the dialog's `onKeyDown`);
  * - on close or unmount, hands focus back to whatever held it before.
@@ -38,7 +39,13 @@ export function useDialogFocus(
     if (!isOpen) return;
     const frame = requestAnimationFrame(() => {
       const dialog = dialogRef.current;
-      if (dialog && !dialog.contains(document.activeElement)) dialog.focus();
+      if (dialog && !dialog.contains(document.activeElement)) {
+        // A control marked `data-autofocus` (Cancel in a confirmation) wins
+        // over the dialog itself: React's autoFocus fires once, at mount, and
+        // misses when the element was not yet in the document.
+        const preferred = dialog.querySelector<HTMLElement>('[data-autofocus]:not([disabled])');
+        (preferred ?? dialog).focus();
+      }
     });
     return () => {
       cancelAnimationFrame(frame);

@@ -17,6 +17,7 @@
 
 import { memo, useCallback, useId, useState } from 'react'
 import { BaseModal, ModalTitle } from '@/components/ui/BaseModal'
+import { DestructiveActions } from '@/components/ui/DestructiveActions'
 import { Icon } from '@/components/ui/icon'
 import {
   PRIMITIVE_TYPES,
@@ -31,7 +32,7 @@ import {
 } from '@/lib/themes/engine/client'
 import { ValueControl } from './controls'
 import { useEditorSelector, type EditorStore } from './editor-store'
-import { primitiveRowView, primitiveStarter, valueProblem, type EditorSnapshot, type PrimitiveRowView } from './model'
+import { primitiveRowView, primitiveStarter, valueProblem, type EditorSnapshot, type PrimitiveRowView } from '@/lib/themes/editor-model'
 import type { EditFn } from './TokenRow'
 
 type PrimitiveType = ThemePrimitive['type']
@@ -157,14 +158,7 @@ function RemoveDialog({ view, onClose, onConfirm }: { view: PrimitiveRowView | n
         )}
         <p className="qt-text-xs qt-text-muted">Undo brings it back, should you think better of it.</p>
       </div>
-      <div className="flex gap-2 justify-end">
-        <button type="button" className="qt-button qt-button-secondary" onClick={onClose}>
-          Keep it
-        </button>
-        <button type="button" className="qt-button qt-button-destructive" onClick={onConfirm}>
-          Remove the primitive
-        </button>
-      </div>
+      <DestructiveActions confirmLabel="Remove primitive" onConfirm={onConfirm} onCancel={onClose} />
     </BaseModal>
   )
 }

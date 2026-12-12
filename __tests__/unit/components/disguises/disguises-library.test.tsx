@@ -113,7 +113,9 @@ describe('deleting a disguise', () => {
     await act(async () => {
       await result.current.remove(ORLOV)
     })
-    expect(requestConfirmation).toHaveBeenCalledWith(expect.stringMatching(/2 letters are waiting for it/))
+    expect(requestConfirmation).toHaveBeenCalledWith(
+      expect.objectContaining({ body: expect.stringMatching(/2 letters are waiting for it/), confirmLabel: 'Delete disguise', tone: 'danger' }),
+    )
     expect(requests).toContainEqual({
       url: `/api/v1/projects/${PROJECT_ID}/disguises/${ORLOV.id}?action=held-mail`,
       method: 'GET',

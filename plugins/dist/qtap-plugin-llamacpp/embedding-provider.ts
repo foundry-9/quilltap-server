@@ -9,21 +9,17 @@
  * Shapes and limits here were measured against build b12774.
  */
 
-import { assertFiniteEmbedding, createPluginLogger } from '@quilltap/plugin-utils';
-import type { EmbeddingOptions, EmbeddingProvider, EmbeddingResult } from './types';
+import { assertFiniteEmbedding, createPluginLogger } from '@quilltap/plugin-sdk/runtime';
+import type { EmbeddingOptions, EmbeddingProvider, EmbeddingResult } from '@quilltap/plugin-sdk';
 import {
   describeHttpError,
   listModelIds,
   llamaCppRequest,
-  METADATA_TIMEOUT_MS,
   normalizeBaseUrl,
   readErrorBody,
 } from './server-info';
 
 const logger = createPluginLogger('qtap-plugin-llamacpp');
-
-/** How long one embedding request may take. */
-const EMBEDDING_TIMEOUT_MS = 120_000;
 
 /** How many times an over-long input is shortened before giving up. */
 const MAX_TRUNCATION_ATTEMPTS = 4;
@@ -70,7 +66,7 @@ export class LlamaCppEmbeddingProvider implements EmbeddingProvider {
       method: 'POST',
       apiKey,
       body: { model, input: text },
-      timeoutMs: EMBEDDING_TIMEOUT_MS,
+      call: 'embedding',
       allowErrorStatus: true,
     });
   }
@@ -187,7 +183,7 @@ export class LlamaCppEmbeddingProvider implements EmbeddingProvider {
     try {
       const response = await llamaCppRequest(this.baseUrl, '/health', {
         apiKey,
-        timeoutMs: METADATA_TIMEOUT_MS,
+        call: 'keyCheck',
         allowErrorStatus: true,
       });
       logger.debug('llama.cpp embedding server health', {

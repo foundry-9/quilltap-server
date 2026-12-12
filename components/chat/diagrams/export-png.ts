@@ -28,6 +28,7 @@
  */
 
 import { naturalSvgSize } from './lightbox-geometry'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
 
@@ -173,7 +174,7 @@ function fontAsDataUrl(url: string): Promise<string | null> {
       .catch((err: unknown) => {
         console.warn('[diagrams] Could not embed a font for PNG export', {
           url,
-          error: err instanceof Error ? err.message : String(err),
+          error: getErrorMessage(err),
         })
         fontDataUrls.delete(url)
         return null
@@ -406,7 +407,7 @@ export async function rasterizePreparedSvg(prepared: PreparedSvg, options: PngEx
       reject(
         new DiagramExportError(
           'tainted',
-          `The browser refused to export this drawing (${err instanceof Error ? err.message : String(err)})`,
+          `The browser refused to export this drawing (${getErrorMessage(err)})`,
         ),
       )
     }

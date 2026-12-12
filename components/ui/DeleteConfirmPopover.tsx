@@ -6,8 +6,12 @@
  * A confirmation popover for delete actions positioned absolutely.
  * The caller manages positioning with a relative parent.
  *
- * Accessible as a small dialog: Cancel takes focus on open, Escape closes it,
- * and focus returns to whatever held it before (the Delete toggle).
+ * The inline form of a destructive confirmation (the dialog form is
+ * `showConfirmation({ tone: 'danger' })` / `DestructiveActions`): a quiet
+ * toggle opens it, and its red button names what goes ("Delete profile").
+ *
+ * Accessible as a small alert dialog: Cancel takes focus on open, Escape
+ * closes it, and focus returns to whatever held it before (the toggle).
  */
 
 import { useEffect, useRef } from 'react'
@@ -21,10 +25,18 @@ export interface DeleteConfirmPopoverProps {
   onConfirm: () => void
   /** Message to display (defaults to "Delete this item?") */
   message?: string
+  /** The plain verb (+ noun) on the red button: "Delete profile". Never "Confirm" or "OK". */
+  confirmLabel: string
   /** Whether a delete operation is in progress */
   isDeleting?: boolean
   /** Id for the popover, so the toggle can point at it with aria-controls */
   id?: string
+  /**
+   * Which edge of the relative parent it hangs from: `start` (the default)
+   * over its left edge, `end` below it on the right, for a toggle at the end
+   * of a row.
+   */
+  align?: 'start' | 'end'
 }
 
 export function DeleteConfirmPopover({
@@ -32,8 +44,10 @@ export function DeleteConfirmPopover({
   onCancel,
   onConfirm,
   message = 'Delete this item?',
+  confirmLabel,
   isDeleting = false,
   id,
+  align = 'start',
 }: DeleteConfirmPopoverProps) {
   const cancelRef = useRef<HTMLButtonElement>(null)
   const onCancelRef = useRef(onCancel)
@@ -63,10 +77,10 @@ export function DeleteConfirmPopover({
   }
 
   return (
-    <div className="absolute top-0 left-0 z-50">
+    <div className={align === 'end' ? 'absolute right-0 top-full z-50' : 'absolute top-0 left-0 z-50'}>
       <div
         id={id}
-        role="dialog"
+        role="alertdialog"
         aria-label={message}
         className="qt-popover mt-2 min-w-48"
       >
@@ -95,7 +109,7 @@ export function DeleteConfirmPopover({
                 Deleting...
               </span>
             ) : (
-              'Delete'
+              confirmLabel
             )}
           </button>
         </div>

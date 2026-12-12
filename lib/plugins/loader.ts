@@ -1,0 +1,970 @@
+/**
+ * The plugin loader: the one place a plugin module is required and the one
+ * place the capability registries are filled.
+ *
+ * Start-up, install, upgrade, uninstall and the on/off switch all end in the
+ * same load: scan the three plugin folders, overlay the saved on/off choices,
+ * fill the plugin registry, then fill every capability registry from the
+ * enabled plugins through one table ({@link CAPABILITY_ROWS}). A registry is
+ * always initialised, an empty list included, so a plugin switched off or
+ * removed leaves it. A capability export that leaves every registry has its
+ * optional `dispose()` called.
+ *
+ * - {@link initializePlugins} is the idempotent start-up entry: the first call
+ *   loads, later calls join or return that load.
+ * - While the saved on/off choices cannot be read (the instance is locked, or
+ *   this process's start-up has not run its database migrations) a load fills
+ *   the theme registry only, which the unlock page needs, and evaluates no
+ *   plugin module. A full load whose read of the choices fails does the same.
+ *   The first {@link initializePlugins} once the choices can be read does the
+ *   full load with them in hand, so a plugin saved as off is never
+ *   evaluated.
+ * - {@link reloadPlugins} loads again (after the plugins or their switches
+ *   changed), re-seeds the built-in prompt templates and tells whoever listens
+ *   ({@link setPluginReloadListener}; the job child, through
+ *   `lib/startup/plugin-initialization.ts`, which this domain module may not
+ *   import).
+ * - {@link loadPluginModule} is the one require of a plugin's main file, and
+ *   {@link loadPluginRouteHandler} of its API route handler files, both
+ *   through `lib/cli-core/plugins/load-module.ts`, which lends the host's
+ *   modules.
+ *
+ * Its state lives in a `processSingleton`, so every bundle copy of this module
+ * shares one load (refactor-4-17-plugin-contract.md §5.5).
+ *
+ * @module plugins/loader
+ */
+
+import { checkExportShape, type ProviderPlugin } from '@quilltap/plugin-sdk';
+import { logger } from '@/lib/logger';
+import { getErrorMessage } from '@/lib/error-utils';
+import { withTimeout } from '@/lib/promise-timeout';
+import { processSingleton } from '@/lib/utils/process-singleton';
+import { getRepositories } from '@/lib/repositories/factory';
+import { initializeThemeRegistry, themeRegistry } from '@/lib/themes/theme-registry';
+import { fileStorageManager } from '@/lib/file-storage/manager';
+import {
+  loadPluginModuleFile,
+  readPluginExport,
+  resolvePluginMain,
+} from '@/lib/cli-core/plugins/load-module';
+import type { PluginCapability } from '@/lib/schemas/plugin-manifest';
+import { scanPlugins, type LoadedPlugin, type PluginLoadError } from './manifest-loader';
+import { pluginRegistry } from './registry';
+import { applyStoredPluginEnablement, canReadStoredPluginEnablement } from './enablement';
+import { registerPluginRoutes, getPluginRouteRegistry, pluginRouteRegistry } from './route-loader';
+import { initializeProviderRegistry, providerRegistry } from './provider-registry';
+import { initializeToolRegistry, toolRegistry } from './tool-registry';
+import { initializeSearchProviderRegistry, searchProviderRegistry } from './search-provider-registry';
+import { initializeModerationProviderRegistry, moderationProviderRegistry } from './moderation-provider-registry';
+import { initializeSystemPromptRegistry, systemPromptRegistry } from './system-prompt-registry';
+import { provideHostServicesToPlugins, withdrawHostServicesFromPlugins } from './host-services';
+import { isJobChild } from '@/lib/process/runtime';
+
+const CONTEXT = 'plugin-loader';
+
+/**
+ * After a full load could not read the saved on/off choices, how long the next
+ * full attempt waits. Calls inside the interval get the theme-only state.
+ */
+export const PLUGIN_CHOICES_RETRY_MS = 5_000;
+
+/** How long a plugin's `dispose()` may take before the load goes on without it. */
+const DISPOSE_TIMEOUT_MS = 5_000;
+
+// ============================================================================
+// TYPES
+// ============================================================================
+
+export interface PluginInitializationResult {
+  success: boolean;
+  /**
+   * Set when the load filled the theme registry only and loaded no plugin
+   * (the saved on/off choices could not be read). The plugins are not loaded
+   * as asked; they load at the next full load.
+   */
+  themesOnly?: true;
+  stats: {
+    total: number;
+    enabled: number;
+    disabled: number;
+    errors: number;
+  };
+  warnings: Array<{
+    plugin: string;
+    warnings: string[];
+  }>;
+  errors: Array<{
+    plugin: string;
+    error: string;
+    /** Where a plugin the scan refused was found. */
+    source?: PluginLoadError['source'];
+    /** A refused plugin's package name. */
+    packageName?: string;
+  }>;
+}
+
+/** A plugin's failure to load, by plugin name. */
+export interface PluginLoadFailure {
+  plugin: string;
+  error: string;
+}
+
+/**
+ * What a load does: `full` scans the plugins, reads the saved on/off choices
+ * and loads the enabled plugins' modules; `themes` (while the choices cannot
+ * be read) fills the theme registry and touches no plugin.
+ */
+type LoadKind = 'full' | 'themes';
+
+/** Called after every {@link reloadPlugins}. */
+export type PluginReloadListener = () => void | Promise<void>;
+
+/**
+ * One capability registry: which manifest capabilities feed it, which export
+ * of the plugin module it takes, and how it is filled.
+ */
+interface CapabilityRow {
+  /** The registry's name, for logs. */
+  registry: string;
+  /** A plugin declaring any of these is offered to the registry (once). */
+  capabilities: readonly PluginCapability[];
+  /** The module export the registry takes. */
+  exportName: 'plugin' | 'moderationPlugin';
+  /**
+   * Fill the registry with the exports of the enabled plugins; called even
+   * when empty. `owners` names each export's plugin (its manifest name), for
+   * a registry that must find what is stored under that name.
+   */
+  initialize(exports: unknown[], owners: ReadonlyMap<object, string>): Promise<void>;
+}
+
+// ============================================================================
+// THE CAPABILITY TABLE
+// ============================================================================
+
+/**
+ * The capability registries, in load order. `API_ROUTES` has no export: its
+ * routes come from the manifest and are registered by `registerPluginRoutes`
+ * before these rows run. Which export a capability is read from, and the
+ * shape it must have, are the contract's (`CAPABILITY_EXPORTS`,
+ * `checkExportShape`); the registry each feeds is the host's.
+ */
+const CAPABILITY_ROWS: readonly CapabilityRow[] = [
+  {
+    registry: 'provider',
+    capabilities: ['LLM_PROVIDER', 'EMBEDDING_PROVIDER', 'IMAGE_PROVIDER'],
+    exportName: 'plugin',
+    initialize: (exports) => initializeProviderRegistry(exports as Parameters<typeof initializeProviderRegistry>[0]),
+  },
+  {
+    registry: 'tool',
+    capabilities: ['TOOL_PROVIDER'],
+    exportName: 'plugin',
+    initialize: (exports, owners) => initializeToolRegistry(exports as Parameters<typeof initializeToolRegistry>[0], owners),
+  },
+  {
+    registry: 'search provider',
+    capabilities: ['SEARCH_PROVIDER'],
+    exportName: 'plugin',
+    initialize: (exports, owners) =>
+      initializeSearchProviderRegistry(exports as Parameters<typeof initializeSearchProviderRegistry>[0], owners),
+  },
+  {
+    registry: 'moderation provider',
+    capabilities: ['MODERATION_PROVIDER'],
+    exportName: 'moderationPlugin',
+    initialize: (exports) =>
+      initializeModerationProviderRegistry(exports as Parameters<typeof initializeModerationProviderRegistry>[0]),
+  },
+  {
+    registry: 'system prompt',
+    capabilities: ['SYSTEM_PROMPT'],
+    exportName: 'plugin',
+    initialize: (exports) =>
+      initializeSystemPromptRegistry(exports as Parameters<typeof initializeSystemPromptRegistry>[0]),
+  },
+];
+
+// ============================================================================
+// STATE
+// ============================================================================
+
+/** A route handler file the loader has required, and whose plugin it belongs to. */
+interface RouteHandlerEntry {
+  /** The plugin's module key (path and version). */
+  pluginKey: string;
+  /** A development plugin's: dropped at every load, since it is rebuilt under one version. */
+  linked: boolean;
+  module: unknown;
+}
+
+interface LoaderState {
+  /** The last full load finished and every registry is filled. A theme-only load never sets it. */
+  initialized: boolean;
+  /** The last load started; later loads queue behind it. */
+  loading: Promise<PluginInitializationResult> | null;
+  /** What the last load started does (or did); null before any load. */
+  loadingKind: LoadKind | null;
+  /** Loaded modules by plugin path and version (development plugins are never kept). */
+  modules: Map<string, unknown>;
+  /**
+   * Loaded API route handler files by plugin path, version and file. A
+   * development plugin's are kept only until the next load.
+   */
+  routeHandlers: Map<string, RouteHandlerEntry>;
+  /** Each capability export now held by a registry, with its plugin's name. */
+  active: Map<object, string>;
+  /**
+   * Why each plugin the last registry fill could not take failed (its module
+   * did not load, or lacked the export a capability needs), by plugin name.
+   */
+  loadFailures: Map<string, string[]>;
+  /** Told after every reload, by key. */
+  listeners: Map<string, PluginReloadListener>;
+  /** Counts queued loads; each load knows its number. */
+  loadSeq?: number;
+  /**
+   * The number of the earliest load a reload's tail (the prompt re-seed and
+   * the listeners) is owed to, or null. The first full load with that number
+   * or a later one runs it; a load queued before the reload does not.
+   */
+  reloadTailOwedFrom?: number | null;
+  /** When a full load last failed to read the saved choices (`Date.now()`), or null. */
+  choicesReadFailedAt?: number | null;
+}
+
+const state = processSingleton<LoaderState>('plugins.loader.state', () => ({
+  initialized: false,
+  loading: null,
+  loadingKind: null,
+  modules: new Map(),
+  routeHandlers: new Map(),
+  active: new Map(),
+  loadFailures: new Map(),
+  listeners: new Map(),
+}));
+
+// ============================================================================
+// MODULES
+// ============================================================================
+
+function moduleCacheKey(plugin: LoadedPlugin): string {
+  return `${plugin.pluginPath}@${plugin.packageVersion ?? plugin.manifest.version}`;
+}
+
+/**
+ * Require a plugin's main file: the one require of a plugin module.
+ *
+ * Every plugin gets the host's lent modules. A plugin outside the app (npm,
+ * dev) is read afresh from disk; a bundled one goes through Node's cache.
+ * Modules are kept by plugin path and version, so a reload after a switch
+ * re-uses the loaded module and an upgrade loads the new one. A development
+ * plugin is never kept: its author rebuilds it under the same version.
+ *
+ * @throws Whatever the require throws
+ */
+export function loadPluginModule(plugin: LoadedPlugin): unknown {
+  const key = moduleCacheKey(plugin);
+  const keep = plugin.source !== 'linked';
+  if (keep && state.modules.has(key)) {
+    logger.debug('Re-using loaded plugin module', { context: CONTEXT, plugin: plugin.manifest.name, key });
+    return state.modules.get(key);
+  }
+
+  const modulePath = resolvePluginMain(plugin.pluginPath, plugin.manifest.main);
+  const fresh = plugin.source !== 'included';
+  logger.debug('Loading plugin module', {
+    context: CONTEXT,
+    plugin: plugin.manifest.name,
+    source: plugin.source,
+    modulePath,
+    fresh,
+  });
+  const pluginModule = loadPluginModuleFile(modulePath, {
+    fresh,
+    log: (message, meta) => logger.debug(message, { context: CONTEXT, plugin: plugin.manifest.name, ...meta }),
+  });
+  if (keep) state.modules.set(key, pluginModule);
+  return pluginModule;
+}
+
+/**
+ * Require one of a plugin's API route handler files (the manifest's
+ * `apiRoutes[].handler`), through the same require as its main module
+ * (#581): the handler is lent the host's modules, a plugin outside the app
+ * is read afresh from disk, and the file is kept by plugin path, version and
+ * file, so an upgrade is served its new handler. A development plugin's
+ * handler is kept until the next load, which drops it, as a reload reads its
+ * main module afresh.
+ *
+ * @throws Whatever the require throws
+ */
+export function loadPluginRouteHandler(plugin: LoadedPlugin, handlerPath: string): unknown {
+  // `??=`: a state object made by an older copy of this module (a
+  // dev server's hot reload keeps the process singleton) has no map yet.
+  state.routeHandlers ??= new Map();
+  const pluginKey = moduleCacheKey(plugin);
+  const key = `${pluginKey}#${handlerPath}`;
+  const kept = state.routeHandlers.get(key);
+  if (kept) {
+    logger.debug('Re-using loaded plugin route handler', { context: CONTEXT, plugin: plugin.manifest.name, handlerPath });
+    return kept.module;
+  }
+
+  const fresh = plugin.source !== 'included';
+  logger.debug('Loading plugin route handler', {
+    context: CONTEXT,
+    plugin: plugin.manifest.name,
+    source: plugin.source,
+    handlerPath,
+    fresh,
+  });
+  const handlerModule = loadPluginModuleFile(handlerPath, {
+    fresh,
+    log: (message, meta) => logger.debug(message, { context: CONTEXT, plugin: plugin.manifest.name, ...meta }),
+  });
+  state.routeHandlers.set(key, { pluginKey, linked: plugin.source === 'linked', module: handlerModule });
+  return handlerModule;
+}
+
+/**
+ * Forget kept modules and route handlers whose plugin (at that version) the
+ * scan no longer found, and every development plugin's route handlers.
+ */
+function pruneModuleCache(plugins: LoadedPlugin[]): void {
+  const current = new Set(plugins.map(moduleCacheKey));
+  for (const key of state.modules.keys()) {
+    if (current.has(key)) continue;
+    state.modules.delete(key);
+    logger.debug('Dropped a loaded plugin module that is no longer installed', { context: CONTEXT, key });
+  }
+  state.routeHandlers ??= new Map();
+  for (const [key, entry] of state.routeHandlers) {
+    if (current.has(entry.pluginKey) && !entry.linked) continue;
+    state.routeHandlers.delete(key);
+    logger.debug('Dropped a loaded plugin route handler', {
+      context: CONTEXT,
+      key,
+      reason: entry.linked ? 'development plugin' : 'no longer installed',
+    });
+  }
+}
+
+/** The enabled plugins declaring any of these capabilities, each once, in capability order. */
+function enabledPluginsFor(capabilities: readonly PluginCapability[]): LoadedPlugin[] {
+  const seen = new Set<string>();
+  const plugins: LoadedPlugin[] = [];
+  for (const capability of capabilities) {
+    for (const plugin of pluginRegistry.getEnabledByCapability(capability)) {
+      if (seen.has(plugin.manifest.name)) continue;
+      seen.add(plugin.manifest.name);
+      plugins.push(plugin);
+    }
+  }
+  return plugins;
+}
+
+// ============================================================================
+// WHAT EACH ROW TAKES FROM A MODULE
+// ============================================================================
+
+/** The provider parts and the capability each needs. */
+const PROVIDER_PARTS = [
+  ['text', 'LLM_PROVIDER'],
+  ['image', 'IMAGE_PROVIDER'],
+  ['embedding', 'EMBEDDING_PROVIDER'],
+] as const;
+
+/**
+ * Each contract-1 provider export's registry view, so a reload hands over the
+ * same object. One map per process, like the loader's state: a reload through
+ * another bundle copy must find the view `state.active` holds, or it would
+ * count that view as departed and dispose it.
+ */
+const providerViews = processSingleton('plugins.loader.providerViews', () => new WeakMap<object, ProviderPlugin>());
+
+/**
+ * A contract-1 provider export as the provider registry gets it: only the
+ * parts the manifest declares. A part present without its capability is left
+ * out with a warning (`checkExportShape` has already refused a capability
+ * without its part).
+ */
+function providerView(plugin: LoadedPlugin, exported: ProviderPlugin): ProviderPlugin {
+  const known = providerViews.get(exported);
+  if (known) return known;
+  const undeclared = PROVIDER_PARTS.filter(([part, capability]) => exported[part] && !plugin.capabilities.includes(capability));
+  if (undeclared.length === 0) {
+    providerViews.set(exported, exported);
+    return exported;
+  }
+  logger.warn('Plugin provides a part its manifest does not declare; the part is ignored', {
+    context: CONTEXT,
+    plugin: plugin.manifest.name,
+    parts: undeclared.map(([part, capability]) => `${part} (${capability})`),
+  });
+  const view: ProviderPlugin = { ...exported };
+  for (const [part] of undeclared) delete view[part];
+  providerViews.set(exported, view);
+  return view;
+}
+
+/**
+ * The export one registry row takes from a plugin's module, in the form the
+ * registry holds, or an error.
+ *
+ * The module must have the shape every capability the plugin declares in this
+ * row needs (`checkExportShape`); a module that does not is a load error.
+ */
+function exportForRow(
+  row: CapabilityRow,
+  plugin: LoadedPlugin,
+  pluginModule: unknown,
+): { exported: unknown } | { error: string } {
+  for (const capability of row.capabilities) {
+    if (!plugin.capabilities.includes(capability)) continue;
+    const check = checkExportShape(capability, pluginModule);
+    if (!check.ok) return { error: check.error };
+  }
+  const exported = readPluginExport(pluginModule, row.exportName);
+  return { exported: row.registry === 'provider' ? providerView(plugin, exported as ProviderPlugin) : exported };
+}
+
+// ============================================================================
+// REGISTRIES
+// ============================================================================
+
+/**
+ * Fill every capability registry from the enabled plugins in the plugin
+ * registry. Each enabled plugin's module is required once, however many rows
+ * it feeds; a module that fails to load is reported and the others load. Every
+ * registry is initialised, an empty list included. An export that was in a
+ * registry and is in none now has its `dispose()` called.
+ *
+ * @returns The plugins whose module failed to load
+ */
+export async function syncRegistries(): Promise<PluginLoadFailure[]> {
+  const failures: PluginLoadFailure[] = [];
+  const modules = new Map<string, unknown | null>();
+
+  const moduleOf = (plugin: LoadedPlugin): unknown | null => {
+    const name = plugin.manifest.name;
+    if (modules.has(name)) return modules.get(name) ?? null;
+    let pluginModule: unknown | null = null;
+    try {
+      pluginModule = loadPluginModule(plugin);
+    } catch (error) {
+      const message = getErrorMessage(error);
+      logger.error('Failed to load plugin module', { context: CONTEXT, plugin: name, error: message });
+      failures.push({ plugin: name, error: `Failed to load plugin module: ${message}` });
+    }
+    modules.set(name, pluginModule);
+    return pluginModule;
+  };
+
+  // API_ROUTES: the routes come from each enabled plugin's manifest.
+  registerPluginRoutes();
+  const routeRegistry = getPluginRouteRegistry();
+  logger.debug('Plugin API routes registered', {
+    context: CONTEXT,
+    totalRoutes: routeRegistry.totalRoutes,
+    uniquePaths: routeRegistry.uniquePaths,
+  });
+
+  const nowActive = new Map<object, string>();
+  const refused = new Set<string>();
+  for (const row of CAPABILITY_ROWS) {
+    const exports: unknown[] = [];
+    const owners = new Map<object, string>();
+    for (const plugin of enabledPluginsFor(row.capabilities)) {
+      const name = plugin.manifest.name;
+      if (refused.has(name)) continue;
+      const pluginModule = moduleOf(plugin);
+      if (pluginModule === null) continue;
+      const taken = exportForRow(row, plugin, pluginModule);
+      if ('error' in taken) {
+        logger.error('Plugin module does not have the shape its capabilities need', {
+          context: CONTEXT,
+          plugin: name,
+          registry: row.registry,
+          error: taken.error,
+        });
+        failures.push({ plugin: name, error: taken.error });
+        refused.add(name);
+        continue;
+      }
+      const exported = taken.exported;
+      exports.push(exported);
+      if (exported && typeof exported === 'object') {
+        nowActive.set(exported, plugin.manifest.name);
+        owners.set(exported, plugin.manifest.name);
+      }
+    }
+    await row.initialize(exports, owners);
+    logger.info('Capability registry initialized', { context: CONTEXT, registry: row.registry, plugins: exports.length });
+  }
+
+  await disposeDeparted(nowActive);
+  state.loadFailures = new Map();
+  for (const failure of failures) {
+    state.loadFailures.set(failure.plugin, [...(state.loadFailures.get(failure.plugin) ?? []), failure.error]);
+  }
+  logger.debug('Registry fill finished', { context: CONTEXT, failedPlugins: [...state.loadFailures.keys()] });
+  return failures;
+}
+
+/**
+ * Call `dispose()` on every capability export that was in a registry and is
+ * in none now (switched off, uninstalled, replaced by an upgrade). A failure
+ * or a slow dispose is logged and does not hold the load.
+ */
+async function disposeDeparted(nowActive: Map<object, string>): Promise<void> {
+  const departed = [...state.active].filter(([exported]) => !nowActive.has(exported));
+  state.active = nowActive;
+  for (const [exported, plugin] of departed) {
+    const dispose = (exported as { dispose?: unknown }).dispose;
+    if (typeof dispose !== 'function') continue;
+    logger.debug('Disposing a plugin export that left its registries', { context: CONTEXT, plugin });
+    try {
+      await withTimeout(
+        Promise.resolve((dispose as () => unknown).call(exported)),
+        DISPOSE_TIMEOUT_MS,
+        `dispose() did not finish within ${DISPOSE_TIMEOUT_MS} ms`,
+      );
+    } catch (error) {
+      logger.warn('Plugin dispose failed', { context: CONTEXT, plugin, error: getErrorMessage(error) });
+    }
+  }
+}
+
+// ============================================================================
+// THE LOAD
+// ============================================================================
+
+/**
+ * The kind of load the instance can have now: theme-only while the saved
+ * on/off choices cannot be read (the instance is locked, or this process's
+ * start-up has not run its database migrations).
+ */
+function loadKindNow(): LoadKind {
+  return canReadStoredPluginEnablement() ? 'full' : 'themes';
+}
+
+/** Run a load of this kind after any load already under way. */
+function queueLoad(kind: LoadKind): Promise<PluginInitializationResult> {
+  const previous = state.loading;
+  const seq = (state.loadSeq ?? 0) + 1;
+  state.loadSeq = seq;
+  const load: Promise<PluginInitializationResult> = (
+    previous ? previous.then(() => undefined, () => undefined) : Promise.resolve()
+  ).then(() => runLoad(load, kind, seq));
+  state.loading = load;
+  state.loadingKind = kind;
+  logger.debug('Plugin load queued', { context: CONTEXT, kind, behindAnother: previous !== null });
+  return load;
+}
+
+/**
+ * Run one queued load. A full load queued just before the choices became
+ * unreadable (a lock) runs as a theme-only load, and is recorded as one, so
+ * the next caller once they can be read loads the plugins.
+ */
+function runLoad(
+  load: Promise<PluginInitializationResult>,
+  queuedAs: LoadKind,
+  seq: number,
+): Promise<PluginInitializationResult> {
+  const kind: LoadKind = queuedAs === 'full' ? loadKindNow() : queuedAs;
+  if (kind !== queuedAs) {
+    logger.debug('The saved choices became unreadable after a full load was queued; loading themes only', { context: CONTEXT });
+    if (state.loading === load) state.loadingKind = kind;
+  }
+  if (kind !== 'full') return performThemeOnlyLoad();
+  return performLoad(load).then(async (result) => {
+    if (state.initialized) await runOwedReloadTail(result, seq);
+    return result;
+  });
+}
+
+/**
+ * Run a reload's tail after a full load: outside the job child, re-seed the
+ * built-in prompt templates (a system-prompt plugin changes the shipped set),
+ * then tell every reload listener (the job child, which reloads its own).
+ * Runs only when a tail is owed to this load (a reload queued at or before
+ * it), and once: the debt is cleared before anything awaits. It runs inside the load, so every caller that awaits the
+ * load sees it done. A listener must not wait on a plugin reload itself.
+ */
+async function runOwedReloadTail(result: PluginInitializationResult, seq: number): Promise<void> {
+  const owedFrom = state.reloadTailOwedFrom ?? null;
+  if (owedFrom === null || seq < owedFrom) return;
+  state.reloadTailOwedFrom = null;
+
+  if (!isJobChild()) {
+    await reseedBuiltInPrompts();
+  }
+
+  for (const [key, listener] of state.listeners) {
+    try {
+      await listener();
+    } catch (error) {
+      logger.warn('A plugin reload listener failed', { context: CONTEXT, listener: key, error: getErrorMessage(error) });
+    }
+  }
+
+  logger.debug('Plugins reloaded', {
+    context: CONTEXT,
+    success: result.success,
+    errors: result.errors.length,
+    listeners: state.listeners.size,
+  });
+}
+
+/**
+ * The load while the saved choices cannot be read: the theme registry (the
+ * default theme and every installed theme bundle, which are data), for the
+ * unlock page and the start-up screens. No plugin is scanned, no module is evaluated, no capability or route
+ * is registered, and the loader is not marked initialized.
+ */
+async function performThemeOnlyLoad(): Promise<PluginInitializationResult> {
+  const result: PluginInitializationResult = {
+    success: false,
+    stats: pluginRegistry.getStats(),
+    warnings: [],
+    errors: [],
+  };
+  try {
+    await initializeThemeRegistry();
+    result.success = true;
+    result.themesOnly = true;
+    logger.info('Themes loaded; plugins load once the saved on/off choices can be read', { context: CONTEXT });
+  } catch (error) {
+    logger.error('Failed to load themes in a theme-only load', { context: CONTEXT, error: getErrorMessage(error) });
+    result.errors.push({ plugin: 'system', error: getErrorMessage(error) });
+  }
+  return result;
+}
+
+async function performLoad(load: Promise<PluginInitializationResult>): Promise<PluginInitializationResult> {
+  const startTime = Date.now();
+  const result: PluginInitializationResult = {
+    success: false,
+    stats: { total: 0, enabled: 0, disabled: 0, errors: 0 },
+    warnings: [],
+    errors: [],
+  };
+
+  try {
+    // Provide the host's services before loading any plugin: the logger that
+    // routes plugin logs into Quilltap's own log, and the app version plugins
+    // use to identify themselves in API calls. A plugin creates its logger at
+    // module load, so this has to come first.
+    provideHostServicesToPlugins();
+
+    // Put back any plugin whose install or upgrade was interrupted mid-swap,
+    // and clear leftover staging folders, before the scan reads the folders.
+    try {
+      const { recoverInterruptedPluginInstalls } = await import('@/lib/plugins/installer');
+      await recoverInterruptedPluginInstalls();
+    } catch (recoveryError) {
+      logger.warn('Could not recover interrupted plugin installs, continuing', {
+        context: CONTEXT,
+        error: getErrorMessage(recoveryError),
+      });
+    }
+
+    const scanResult = await scanPlugins();
+    result.errors = scanResult.errors.map((err) => ({
+      plugin: err.pluginName,
+      error: err.error,
+      source: err.source,
+      packageName: err.packageName,
+    }));
+
+    // A manifest's declared `permissions` are a declaration, not a sandbox:
+    // nothing is enforced, so nothing is warned about at load (#582).
+    const validatedPlugins: LoadedPlugin[] = [...scanResult.plugins];
+    logger.debug('Plugins scanned', { context: CONTEXT, plugins: validatedPlugins.length, refused: result.errors.length });
+    pruneModuleCache(validatedPlugins);
+
+    // The operator's saved on/off choices win over each manifest's default.
+    // A load that cannot read them loads no plugin module: it becomes a
+    // theme-only load, the registries stay as they were, and the next call
+    // tries again.
+    try {
+      await applyStoredPluginEnablement(validatedPlugins);
+      state.choicesReadFailedAt = null;
+    } catch (error) {
+      logger.warn('The saved plugin on/off choices could not be read; loading themes only', {
+        context: CONTEXT,
+        error: getErrorMessage(error),
+      });
+      if (state.loading === load) state.loadingKind = 'themes';
+      state.choicesReadFailedAt = Date.now();
+      const themesOnly = await performThemeOnlyLoad();
+      themesOnly.themesOnly = true;
+      themesOnly.success = false;
+      themesOnly.errors.push({
+        plugin: 'system',
+        error: `The saved plugin on/off choices could not be read, so no plugin was loaded: ${getErrorMessage(error)}`,
+      });
+      return themesOnly;
+    }
+
+    await pluginRegistry.initialize({
+      plugins: validatedPlugins,
+      errors: result.errors.map((e) => ({
+        pluginName: e.plugin,
+        pluginPath: '',
+        error: e.error,
+        source: e.source,
+        packageName: e.packageName,
+      })),
+      localProviderNames: scanResult.localProviderNames,
+    });
+
+    const stats = pluginRegistry.getStats();
+    result.stats = stats;
+
+    const enabledPlugins = pluginRegistry.getEnabled();
+    if (enabledPlugins.length > 0) {
+      logger.info('Enabled plugins:', {
+        context: CONTEXT,
+        plugins: enabledPlugins.map((p) => ({
+          name: p.manifest.name,
+          version: p.manifest.version,
+          capabilities: p.capabilities,
+        })),
+      });
+    }
+
+    result.errors.push(...(await syncRegistries()));
+
+    // The theme registry: the default theme and every .qtap-theme bundle.
+    await initializeThemeRegistry();
+
+    try {
+      await fileStorageManager.initialize();
+    } catch (error) {
+      const errorMsg = getErrorMessage(error);
+      logger.error('Failed to initialize file storage manager', { context: CONTEXT, error: errorMsg });
+      result.warnings.push({ plugin: 'file-storage', warnings: [`File storage initialization failed: ${errorMsg}`] });
+    }
+
+    // Initialized only once every registry is filled, so a second caller never
+    // returns early into a half-built registry.
+    result.success = true;
+    state.initialized = true;
+
+    logger.info('Plugin system initialized', {
+      context: CONTEXT,
+      duration: `${Date.now() - startTime}ms`,
+      total: stats.total,
+      enabled: stats.enabled,
+      disabled: stats.disabled,
+      errors: result.errors.length,
+      warnings: result.warnings.length,
+    });
+    return result;
+  } catch (error) {
+    logger.error('Failed to initialize plugin system', { context: CONTEXT, error: getErrorMessage(error) });
+    result.success = false;
+    result.errors.push({ plugin: 'system', error: getErrorMessage(error) });
+    return result;
+  }
+}
+
+/** The loaded state, for a caller after a full load. */
+function currentResult(): PluginInitializationResult {
+  return {
+    success: true,
+    stats: pluginRegistry.getStats(),
+    warnings: [],
+    errors: pluginRegistry.getErrors(),
+  };
+}
+
+/**
+ * Initialize the plugin system. Idempotent: the first call loads; a call
+ * during the load joins it; a call after it returns the current state.
+ *
+ * While the saved choices cannot be read (the instance is locked, or this
+ * process's start-up has not run its database migrations) the load is
+ * theme-only (see {@link performThemeOnlyLoad}) and later calls while that
+ * lasts return it. The first call once they can be read (start-up's own, or
+ * any route's that comes first) does the full load, behind the theme-only one
+ * if it is still running. A full load whose read fails is theme-only too, and
+ * the next call tries again.
+ *
+ * @param forceRescan - The same as {@link reloadPlugins}.
+ */
+export async function initializePlugins(forceRescan: boolean = false): Promise<PluginInitializationResult> {
+  if (forceRescan) return reloadPlugins();
+
+  if (state.initialized) return currentResult();
+
+  // A load with no kind was started by an older copy of this module (a dev
+  // server's hot reload keeps the process singleton), which loaded in full.
+  if (state.loading && state.loadingKind !== 'themes') return state.loading;
+
+  if (state.loading) {
+    if (loadKindNow() === 'themes') return state.loading;
+    // The last full load could not read the choices: wait out the retry
+    // interval before scanning and reading again.
+    const failedAt = state.choicesReadFailedAt ?? null;
+    if (failedAt !== null && Date.now() - failedAt < PLUGIN_CHOICES_RETRY_MS) {
+      logger.debug('The saved choices could not be read recently; not retrying yet', {
+        context: CONTEXT,
+        retryInMs: PLUGIN_CHOICES_RETRY_MS - (Date.now() - failedAt),
+      });
+      return state.loading;
+    }
+    // Readable since the theme-only load: wait for it, then load in full
+    // unless another caller already queued (or finished) the full load.
+    await state.loading.catch(() => undefined);
+    if (state.initialized) return currentResult();
+    if (state.loadingKind === 'full') return state.loading;
+    logger.debug('Saved choices readable: loading plugins after the theme-only load', { context: CONTEXT });
+    return queueLoad('full');
+  }
+
+  const kind = loadKindNow();
+  logger.debug('Loading plugins for the first time', { context: CONTEXT, kind });
+  return queueLoad(kind);
+}
+
+/**
+ * Reload the plugins after they or their on/off switches changed (the
+ * switch, install, upgrade, uninstall, a rollback, an import that switched a
+ * plugin off): rescan, re-read the saved choices, re-fill every capability
+ * registry (an empty one included), dispose what left. Runs after any load
+ * already under way. Then, outside the job child, re-seeds the built-in
+ * prompt templates (a system-prompt plugin changes the shipped set), and
+ * tells every reload listener (the job child, which reloads its own).
+ *
+ * While the saved choices cannot be read, or when the read fails, the reload
+ * is theme-only: the capability registries are left as they are, the loader
+ * is no longer initialized, and the next {@link initializePlugins} that can
+ * read them loads the plugins.
+ */
+export async function reloadPlugins(): Promise<PluginInitializationResult> {
+  const kind = loadKindNow();
+  logger.info('Reloading plugins', { context: CONTEXT, kind });
+  state.initialized = false;
+  const load = queueLoad(kind);
+  // The tail (re-seed, listeners) runs at the end of this load if it is full,
+  // else of the first full load after it, whichever call that comes through.
+  // Set before anything awaits, so the load cannot finish first.
+  state.reloadTailOwedFrom ??= state.loadSeq ?? 0;
+  const result = await load;
+
+  if (result.themesOnly) {
+    logger.debug('Theme-only reload; prompts and listeners wait for the next full load', { context: CONTEXT });
+  }
+  return result;
+}
+
+/**
+ * Be told after every {@link reloadPlugins}. One listener per key: a second
+ * call with the same key (a module evaluated again in another bundle)
+ * replaces the first.
+ */
+export function setPluginReloadListener(key: string, listener: PluginReloadListener): void {
+  state.listeners.set(key, listener);
+  logger.debug('Plugin reload listener set', { context: CONTEXT, listener: key });
+}
+
+/**
+ * Re-reconcile the built-in prompt templates after the plugins were
+ * reloaded. A failure is logged and does not fail the reload.
+ */
+export async function reseedBuiltInPrompts(): Promise<void> {
+  try {
+    logger.debug('Re-seeding built-in prompt templates after plugin reload', { context: CONTEXT });
+    await getRepositories().promptTemplates.seedSamplePrompts();
+  } catch (error) {
+    logger.warn('Failed to re-seed built-in prompt templates', { context: CONTEXT, error: getErrorMessage(error) });
+  }
+}
+
+// ============================================================================
+// STATE ACCESS
+// ============================================================================
+
+/**
+ * Whether the last full load finished: the plugins are loaded with the saved
+ * on/off choices. A theme-only load does not count, so a caller that loads
+ * when this is false gets the full load once the choices can be read.
+ */
+export function isPluginSystemInitialized(): boolean {
+  return state.initialized;
+}
+
+/** The loader's state, for the system plugins endpoint. */
+export function getPluginSystemState() {
+  return {
+    initialized: state.initialized,
+    inProgress: state.loading !== null && !state.initialized,
+    registry: pluginRegistry.exportState(),
+  };
+}
+
+/**
+ * Errors a capability registry recorded against a loaded plugin after the
+ * load (a tool refused because its name is reserved for a built-in tool), by
+ * plugin name, for the plugin's card in Settings.
+ */
+export function getPluginCapabilityErrors(): Map<string, string[]> {
+  const errors = new Map<string, string[]>();
+  for (const [exported, pluginName] of state.active) {
+    const error = toolRegistry.getErrorForPlugin(exported);
+    if (error) errors.set(pluginName, [...(errors.get(pluginName) ?? []), error]);
+  }
+  if (errors.size > 0) {
+    logger.debug('Plugin capability errors read for the plugin list', { context: CONTEXT, plugins: [...errors.keys()] });
+  }
+  return errors;
+}
+
+/**
+ * Why each enabled plugin that the last load could not take did not load (its
+ * module failed to load, or lacked an export its capabilities need), by plugin
+ * name. A plugin in this map is registered and switched on but provides
+ * nothing; the plugin list reports it (`quilltap plugins ls`).
+ */
+export function getPluginLoadFailures(): Map<string, string[]> {
+  // `?? []`: a state object made by an older copy of this module (a dev
+  // server's hot reload keeps the process singleton) has no map yet.
+  const failures = new Map([...(state.loadFailures ?? [])].map(([name, errors]) => [name, [...errors]]));
+  if (failures.size > 0) {
+    logger.debug('Plugin load failures read for the plugin list', { context: CONTEXT, plugins: [...failures.keys()] });
+  }
+  return failures;
+}
+
+/**
+ * Reset the plugin system (for tests): forget the load and the kept modules,
+ * empty every registry and withdraw the host services. Reload listeners stay.
+ */
+export function resetPluginSystem(): void {
+  state.initialized = false;
+  state.loading = null;
+  state.loadingKind = null;
+  state.reloadTailOwedFrom = null;
+  state.choicesReadFailedAt = null;
+  state.modules.clear();
+  state.routeHandlers = new Map();
+  state.active.clear();
+  state.loadFailures = new Map();
+  pluginRegistry.reset();
+  pluginRouteRegistry.routes.clear();
+  pluginRouteRegistry.initialized = false;
+  pluginRouteRegistry.skipValidation = false;
+  themeRegistry.reset();
+  providerRegistry.reset();
+  toolRegistry.reset();
+  searchProviderRegistry.reset();
+  moderationProviderRegistry.reset();
+  systemPromptRegistry.reset();
+  withdrawHostServicesFromPlugins();
+  logger.debug('Plugin system reset', { context: CONTEXT });
+}

@@ -13,6 +13,8 @@ import type { RequestContext } from '@/lib/api/middleware';
 import { isHelpLikeChatType, type ChatMetadata } from '@/lib/schemas/types';
 import { applyAutoTitle } from '@/lib/chat/auto-title';
 import { loadSpeakerNames } from '@/lib/chat/speaker-names';
+import { getInstanceSettings } from '@/lib/instance-settings';
+import { toError } from '@/lib/error-utils';
 
 /**
  * Regenerate a chat's title using LLM
@@ -24,12 +26,12 @@ export async function handleRegenerateTitle(
 ): Promise<NextResponse> {
   try {
 
-    const chatSettings = await repos.chatSettings.findByUserId(user.id);
+    const chatSettings = await getInstanceSettings();
     if (!chatSettings?.cheapLLMSettings) {
       return badRequest('Cheap LLM settings not configured');
     }
 
-    const availableProfiles = await repos.connections.findByUserId(user.id);
+    const availableProfiles = await repos.connections.findAll();
     if (availableProfiles.length === 0) {
       return badRequest('No connection profiles available');
     }
@@ -99,7 +101,7 @@ export async function handleRegenerateTitle(
 
     return NextResponse.json({ success: true, title: newTitle });
   } catch (error) {
-    logger.error('[Chats v1] Error regenerating title', { chatId }, error instanceof Error ? error : undefined);
+    logger.error('[Chats v1] Error regenerating title', { chatId }, toError(error));
     return serverError('Failed to regenerate title');
   }
 }

@@ -31,6 +31,7 @@ import {
   wardrobeItemNotFoundMessage,
   type WardrobeToolContext,
 } from './wardrobe-handler-shared';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 /** Every wardrobe tool runs in the same context (see `WardrobeToolContext`). */
 export type WardrobeArchiveToolContext = WardrobeToolContext;
@@ -74,7 +75,7 @@ export async function executeWardrobeArchiveTool(
       return buildFailureResponse(sharedWardrobeItemReadOnlyMessage(item.title, 'archived'));
     }
 
-    const location = await resolveWardrobeLocation('character', context.characterId, repos, context.userId);
+    const location = await resolveWardrobeLocation('character', context.characterId, repos);
     if (!location) {
       return buildFailureResponse(`Failed to archive wardrobe item "${item.title}"`);
     }
@@ -130,9 +131,9 @@ export async function executeWardrobeArchiveTool(
       userId: context.userId,
       chatId: context.chatId,
       characterId: context.characterId,
-    }, error instanceof Error ? error : undefined);
+    }, toError(error));
     return buildFailureResponse(
-      error instanceof Error ? error.message : 'Unknown error during wardrobe archive',
+      getErrorMessage(error, 'Unknown error during wardrobe archive'),
     );
   }
 }

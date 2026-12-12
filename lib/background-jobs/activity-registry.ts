@@ -35,6 +35,7 @@ import { publishRealtime } from '@/lib/realtime/bus';
 
 import { ACTIVITY_KINDS, emptyActivityCounts, type ActivityKind } from './activity-kinds';
 import type { ChildActivityMessage } from './ipc-types';
+import { isJobChildWithParent } from '@/lib/process/runtime';
 
 interface ActivityState {
   /** In-flight counts for work running in *this* process. */
@@ -70,13 +71,8 @@ function state(): ActivityState {
  */
 const BLIP_THRESHOLD_MS = 250;
 
-/** True when this module is running inside the forked job-runner child. */
-function isJobChild(): boolean {
-  return process.env.QUILLTAP_JOB_CHILD === '1' && typeof process.send === 'function';
-}
-
 function mirrorToParent(kind: ActivityKind, delta: 1 | -1 | 'blip'): void {
-  if (!isJobChild()) return;
+  if (!isJobChildWithParent()) return;
   const msg: ChildActivityMessage = { type: 'activity', kind, delta };
   try {
     process.send!(msg);

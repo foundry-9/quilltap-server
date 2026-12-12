@@ -56,7 +56,6 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { z } from 'zod';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
 import { withActionDispatch } from '@/lib/api/middleware/actions';
 import { badRequest, notFound, successResponse } from '@/lib/api/responses';
@@ -73,12 +72,15 @@ import { collectToolVocabulary, type ToolVocabulary } from '@/lib/pascal/tool-vo
 import { runCustomTool } from '@/lib/pascal/run-service';
 import { resolveToolPresetPool } from '@/lib/pascal/tool-preset-pool';
 import { postProsperoCustomToolError } from '@/lib/services/prospero-notifications/writer';
+import { compareTitles } from '@/lib/utils/title-sort';
 import {
   handleInterventionPreview,
   handleInterventionReask,
   handleInterventionResolve,
   handleListInterventions,
 } from './interventions';
+import { API } from '@/lib/api/contract';
+import { customToolRunSchema } from '@/lib/api/contract/schemas/chats';
 
 const HANDLER = 'api.v1.chats.custom-tools';
 
@@ -331,7 +333,7 @@ async function handleList(
 
   // Sorted by what the popup shows, not by the identity behind it — a list
   // ordered on a key the reader cannot see reads as unordered.
-  tools.sort((a, b) => a.title.localeCompare(b.title) || (a.characterLabel ?? '').localeCompare(b.characterLabel ?? ''));
+  tools.sort((a, b) => compareTitles(a.title, b.title) || (a.characterLabel ?? '').localeCompare(b.characterLabel ?? ''));
 
   const errors = [...errorsByKey.values()];
 
@@ -436,21 +438,12 @@ async function handlePresets(
 // POST ?action=run — the deal
 // ---------------------------------------------------------------------------
 
-const runSchema = z.object({
-  tool: z.string().min(1, 'A tool name is required'),
-  parameters: z.record(z.string(), z.unknown()).nullish(),
-  /** Whisper the run: the operator alone sees it, no character does. */
-  private: z.boolean().optional(),
-  /** Whose perspective to resolve from — required only when a tool has variants. */
-  asCharacterId: z.string().nullish(),
-});
-
 async function handleRun(
   req: NextRequest,
   ctx: RequestContext,
   { id }: { id: string },
 ): Promise<NextResponse> {
-  const body = runSchema.parse(await req.json());
+  const body = customToolRunSchema.parse(await req.json());
 
   const chat = await ctx.repos.chats.findById(id);
   if (!chat) return notFound('Chat');
@@ -580,11 +573,11 @@ async function handleRun(
 }
 
 export const GET = createContextParamsHandler<{ id: string }>(
-  withActionDispatch({ interventions: handleListInterventions, presets: handlePresets }, handleList),
+  withActionDispatch(API['/api/v1/chats/[id]/custom-tools'].GET, { interventions: handleListInterventions, presets: handlePresets }, handleList),
 );
 
 export const POST = createContextParamsHandler<{ id: string }>(
-  withActionDispatch({
+  withActionDispatch(API['/api/v1/chats/[id]/custom-tools'].POST, {
     run: handleRun,
     'intervention-preview': handleInterventionPreview,
     'intervention-reask': handleInterventionReask,

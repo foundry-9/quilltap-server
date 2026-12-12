@@ -22,6 +22,8 @@
  */
 
 import { logger } from '@/lib/logger';
+import { isJobChild } from '@/lib/process/runtime';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * Re-chunk a just-written database document and every member of its
@@ -34,7 +36,7 @@ export async function reindexAfterDatabaseWrite(
   mountPointId: string,
   relativePath: string
 ): Promise<void> {
-  if (process.env.QUILLTAP_JOB_CHILD === '1') return;
+  if (isJobChild()) return;
 
   // Chunk the just-written content so it is immediately searchable.
   // reindexSingleFile reads the content back out of doc_mount_documents and
@@ -46,7 +48,7 @@ export async function reindexAfterDatabaseWrite(
     logger.warn('Failed to chunk database document after write', {
       mountPointId,
       relativePath,
-      error: chunkErr instanceof Error ? chunkErr.message : String(chunkErr),
+      error: getErrorMessage(chunkErr),
     });
   }
 
@@ -61,7 +63,7 @@ export async function reindexAfterDatabaseWrite(
     logger.warn('Failed to re-index hard-link group after database write', {
       mountPointId,
       relativePath,
-      error: groupErr instanceof Error ? groupErr.message : String(groupErr),
+      error: getErrorMessage(groupErr),
     });
   }
 }

@@ -5,7 +5,7 @@
  * and plugin state management.
  */
 
-import type { ToolEffect } from '@quilltap/plugin-types';
+import type { ToolEffect } from '@quilltap/plugin-sdk';
 
 // ============================================================================
 // Configuration Types
@@ -157,27 +157,6 @@ export interface MCPContentBlock {
 export interface MCPToolCallResult {
   content: MCPContentBlock[];
   isError?: boolean;
-}
-
-// ============================================================================
-// SSE Types
-// ============================================================================
-
-/**
- * Parsed SSE event from MCP server
- */
-export interface SSEEvent {
-  /** Event type (optional) */
-  event?: string;
-
-  /** Event data (JSON string) */
-  data: string;
-
-  /** Event ID (optional) */
-  id?: string;
-
-  /** Retry timeout in ms (optional) */
-  retry?: number;
 }
 
 // ============================================================================

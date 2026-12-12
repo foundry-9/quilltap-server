@@ -12,7 +12,7 @@ describe('Environment Validation', () => {
     originalEnv = { ...process.env };
 
     // Set up minimum required environment variables
-    process.env.NODE_ENV = 'test';
+    (process.env as Record<string, string | undefined>).NODE_ENV = 'test';
     process.env.BASE_URL = 'http://localhost:3000';
     process.env.GOOGLE_CLIENT_ID = 'test-client-id';
     process.env.GOOGLE_CLIENT_SECRET = 'test-client-secret';
@@ -65,7 +65,7 @@ describe('Environment Validation', () => {
     const validEnvs = ['development', 'production', 'test'];
 
     for (const env of validEnvs) {
-      process.env.NODE_ENV = env;
+      (process.env as Record<string, string | undefined>).NODE_ENV = env;
       jest.resetModules();
 
       const { validateEnv } = await import('@/lib/env');

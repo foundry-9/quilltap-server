@@ -18,6 +18,7 @@
 
 import fs from 'fs'
 import path from 'path'
+import { readSourceFiles, stripComments as code } from '../../../helpers/source-tree'
 
 const ROOT = process.cwd()
 const SCAN_DIRS = ['lib', 'app']
@@ -43,28 +44,9 @@ const PASS_THROUGH = new Set([
   'lib/services/agent-loop/tool-loop-core.ts',
 ])
 
-function walk(dir: string, out: string[]): void {
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === 'node_modules' || entry.name === '__tests__') continue
-    const full = path.join(dir, entry.name)
-    if (entry.isDirectory()) walk(full, out)
-    else if (/\.(ts|tsx)$/.test(entry.name)) out.push(full)
-  }
-}
-
-function sourceFiles(): Array<{ rel: string; text: string }> {
-  const files: string[] = []
-  for (const dir of SCAN_DIRS) walk(path.join(ROOT, dir), files)
-  return files.map((file) => {
-    const rel = path.relative(ROOT, file).split(path.sep).join('/')
-    return { rel, text: fs.readFileSync(file, 'utf8') }
-  })
-}
-
-/** Strip line and block comments so a mention in prose never counts as a call. */
-function code(text: string): string {
-  return text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
-}
+// Comments are stripped (`code`) so a mention in prose never counts as a call.
+const sourceFiles = () =>
+  readSourceFiles({ roots: SCAN_DIRS, includeTests: true, exclude: [/(^|\/)__tests__\//] })
 
 describe('tool permit chokepoint', () => {
   const files = sourceFiles()

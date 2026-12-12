@@ -23,7 +23,8 @@ jest.mock('@/components/ui/Avatar', () => ({
   },
 }))
 
-import { ParticipantCard, type ParticipantData } from '@/components/chat/ParticipantCard'
+import { ParticipantCard } from '@/components/chat/ParticipantCard'
+import type { ParticipantData } from '@/lib/chat/turn-manager/types'
 import { MemoryCascadeDialog } from '@/components/ui/MemoryCascadeDialog'
 import { WhisperDialog } from '@/components/chat/WhisperDialog'
 import { showErrorToast } from '@/lib/toast'

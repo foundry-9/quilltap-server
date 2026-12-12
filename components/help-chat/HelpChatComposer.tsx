@@ -30,10 +30,14 @@ interface HelpChatComposerProps {
    * hand-offs). A new `nonce` replaces what is there; the same one does nothing.
    */
   seed?: { text: string; nonce: number } | null
+  /** Text to start with when the composer mounts (a kept draft); a `seed` wins. */
+  initialText?: string
+  /** Hears the composer's text after every change, including the clear on send. */
+  onTextChange?: (text: string) => void
 }
 
-export function HelpChatComposer({ onSend, disabled, placeholder = 'Ask a question...', inputRef, attachments, seed }: HelpChatComposerProps) {
-  const [content, setContent] = useState(seed?.text ?? '')
+export function HelpChatComposer({ onSend, disabled, placeholder = 'Ask a question...', inputRef, attachments, seed, initialText, onTextChange }: HelpChatComposerProps) {
+  const [content, setContent] = useState(seed?.text ?? initialText ?? '')
   // A new seed replaces the text (adjusted during render, not in an effect).
   const [seedNonce, setSeedNonce] = useState(seed?.nonce ?? null)
   if (seed && seed.nonce !== seedNonce) {
@@ -59,12 +63,13 @@ export function HelpChatComposer({ onSend, disabled, placeholder = 'Ask a questi
       onSend(trimmed)
     }
     setContent('')
+    onTextChange?.('')
     // Reset textarea height
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto'
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- textareaRef is a stable ref
-  }, [content, canSend, onSend, attachments, readyIds])
+  }, [content, canSend, onSend, attachments, readyIds, onTextChange])
 
   // Bring a seeded message into view: grow the box to fit and put the caret at its end.
   useEffect(() => {
@@ -75,7 +80,8 @@ export function HelpChatComposer({ onSend, disabled, placeholder = 'Ask a questi
     el.style.height = Math.min(el.scrollHeight, 120) + 'px'
     el.focus()
     el.setSelectionRange(el.value.length, el.value.length)
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- textareaRef is a stable ref
+    onTextChange?.(el.value)
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- textareaRef is a stable ref; onTextChange is heard only when a seed lands
   }, [seedNonce])
 
   const handleKeyDown = useCallback((e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -121,7 +127,7 @@ export function HelpChatComposer({ onSend, disabled, placeholder = 'Ask a questi
     <textarea
       ref={textareaRef}
       value={content}
-      onChange={e => { setContent(e.target.value); handleInput() }}
+      onChange={e => { setContent(e.target.value); onTextChange?.(e.target.value); handleInput() }}
       onKeyDown={handleKeyDown}
       onPaste={attachments ? handlePaste : undefined}
       placeholder={placeholder}

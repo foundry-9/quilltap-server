@@ -488,7 +488,7 @@ describe('remapBackupData() - project FK remapping', () => {
       ],
     }
 
-    const result = remapBackupData(data, 'target-user', remapper)
+    const result = remapBackupData(data, remapper)
     const [seated, unseated] = result.logEntries ?? []
 
     expect(seated.id).not.toBe('entry-1')
@@ -509,7 +509,7 @@ describe('remapBackupData() - project FK remapping', () => {
       docMountPoints: [{ id: 'vault-old' }, { id: 'pstore-old' }, { id: 'gstore-old' }] as unknown as BackupData['docMountPoints'],
     }
 
-    const result = remapBackupData(data, 'target-user', remapper)
+    const result = remapBackupData(data, remapper)
     const [vault, projectStore, groupStore] = (result.docMountPoints ?? []).map((mp) => mp.id)
 
     expect(vault).not.toBe('vault-old')
@@ -536,7 +536,7 @@ describe('remapBackupData() - project FK remapping', () => {
       ] as unknown as BackupData['chats'],
     }
 
-    const result = remapBackupData(data, 'target-user', remapper)
+    const result = remapBackupData(data, remapper)
 
     expect(result.chats[0].scenarioSource).toEqual({
       mountPointId: result.docMountPoints?.[0].id,
@@ -563,7 +563,7 @@ describe('remapBackupData() - project FK remapping', () => {
       ] as unknown as BackupData['chats'],
     }
 
-    const result = remapBackupData(data, 'target-user', remapper)
+    const result = remapBackupData(data, remapper)
     const chat = result.chats[0] as unknown as Record<string, string>
     const [seatA, seatB] = result.chats[0].participants.map((p) => p.id)
 
@@ -583,7 +583,7 @@ describe('remapBackupData() - project FK remapping', () => {
       ] as unknown as BackupData['chats'],
     }
 
-    const result = remapBackupData(data, 'target-user', remapper)
+    const result = remapBackupData(data, remapper)
     const chat = result.chats[0] as unknown as Record<string, unknown>
 
     expect(chat.cycleOrderParticipantIds).toBe('not json')
@@ -598,7 +598,7 @@ describe('remapBackupData() - project FK remapping', () => {
       projects: [{ id: 'proj-old', defaultImageProfileId: 'img-old' }] as unknown as Project[],
     }
 
-    const result = remapBackupData(data, 'target-user', remapper)
+    const result = remapBackupData(data, remapper)
 
     const newImageProfileId = remapper.getMapping()['img-old']
     expect(newImageProfileId).toBeDefined()
@@ -618,7 +618,7 @@ describe('remapBackupData() - project FK remapping', () => {
       projects: [{ id: 'proj-old', defaultRoleplayTemplateId: 'tmpl-old' }] as unknown as Project[],
     }
 
-    const result = remapBackupData(data, 'target-user', remapper)
+    const result = remapBackupData(data, remapper)
 
     const newTemplateId = remapper.getMapping()['tmpl-old']
     expect(newTemplateId).toBeDefined()
@@ -632,7 +632,7 @@ describe('remapBackupData() - project FK remapping', () => {
       projects: [{ id: 'proj-old', defaultImageProfileId: null }] as unknown as Project[],
     }
 
-    const result = remapBackupData(data, 'target-user', remapper)
+    const result = remapBackupData(data, remapper)
 
     expect(result.projects[0].defaultImageProfileId).toBeNull()
   })
@@ -650,7 +650,7 @@ describe('remapBackupData() - project FK remapping', () => {
       ] as unknown as BackupData['connectionProfiles'],
     }
 
-    const result = remapBackupData(data, 'target-user', remapper)
+    const result = remapBackupData(data, remapper)
 
     const newB = remapper.getMapping()['prof-b']
     expect(newB).toBeDefined()
@@ -671,7 +671,7 @@ describe('remapBackupData() - project FK remapping', () => {
       ] as unknown as BackupData['connectionProfiles'],
     }
 
-    const result = remapBackupData(data, 'target-user', remapper)
+    const result = remapBackupData(data, remapper)
 
     expect(result.connectionProfiles[0].fallbackProfileId).toBe(result.connectionProfiles[1].id)
   })
@@ -685,7 +685,7 @@ describe('remapBackupData() - project FK remapping', () => {
       ] as unknown as BackupData['connectionProfiles'],
     }
 
-    const result = remapBackupData(data, 'target-user', remapper)
+    const result = remapBackupData(data, remapper)
 
     expect(result.connectionProfiles[0].fallbackProfileId).toBeNull()
   })
@@ -726,7 +726,7 @@ describe('remapBackupData() - group FK remapping', () => {
       ] as unknown as BackupData['groupCharacterMembers'],
     }
 
-    const result = remapBackupData(data, 'target-user', remapper)
+    const result = remapBackupData(data, remapper)
 
     const newGroupId = remapper.getMapping()['group-old']
     const newCharacterId = remapper.getMapping()['char-old']
@@ -752,7 +752,7 @@ describe('remapBackupData() - group FK remapping', () => {
       ] as unknown as BackupData['groupDocMountLinks'],
     }
 
-    const result = remapBackupData(data, 'target-user', remapper)
+    const result = remapBackupData(data, remapper)
 
     const newGroupId = remapper.getMapping()['group-old']
     const newMountId = remapper.getMapping()['mount-old']
@@ -821,7 +821,7 @@ describe('remapBackupData() - wardrobe wear ledger', () => {
       wardrobeWear: [ledgerRow(FRONTMATTER_ITEM)] as unknown as BackupData['wardrobeWear'],
     }
 
-    const result = remapBackupData(data, 'target-user', remapper)
+    const result = remapBackupData(data, remapper)
     const mapping = remapper.getMapping()
     const row = result.wardrobeWear![0]
 
@@ -852,7 +852,7 @@ describe('remapBackupData() - wardrobe wear ledger', () => {
       wardrobeWear: [ledgerRow(oldItemId, { wearerCharacterId: null, lastWornChatId: null })] as unknown as BackupData['wardrobeWear'],
     }
 
-    const result = remapBackupData(data, 'target-user', remapper)
+    const result = remapBackupData(data, remapper)
     const newMountId = result.docMountPoints![0].id
     const expected = wardrobeItemIdForDocument({ mountPointId: newMountId, relativePath: 'Wardrobe/Hat.md', content })
 
@@ -870,7 +870,7 @@ describe('remapBackupData() - wardrobe wear ledger', () => {
       wardrobeWear: [ledgerRow('legacy-item')] as unknown as BackupData['wardrobeWear'],
     }
 
-    const result = remapBackupData(data, 'target-user', remapper)
+    const result = remapBackupData(data, remapper)
 
     expect(result.wardrobeWear![0].itemId).toBe(result.wardrobeItems![0].id)
     expect(result.wardrobeWear![0].itemId).not.toBe('legacy-item')
@@ -919,7 +919,7 @@ describe('wardrobe item pictures in a new-account restore', () => {
 
   it("keeps a picture row's item link on the item's (unchanged) id, remapping only other links", () => {
     const remapper = new UuidRemapper()
-    const result = remapBackupData(backup(), 'target-user', remapper)
+    const result = remapBackupData(backup(), remapper)
     const file = result.files[0]
     const mapping = remapper.getMapping()
 
@@ -933,7 +933,7 @@ describe('wardrobe item pictures in a new-account restore', () => {
     const remapper = new UuidRemapper()
     const original = backup()
     const fixes = planWardrobeImagePointerFixes(original, remapper)
-    const result = remapBackupData(original, 'target-user', remapper)
+    const result = remapBackupData(original, remapper)
 
     expect(fixes).toEqual([
       {
@@ -987,7 +987,7 @@ describe('remapBackupData() - consolidation references', () => {
       ] as unknown as BackupData['memories'],
     }
 
-    const result = remapBackupData(data, 'target-user', remapper)
+    const result = remapBackupData(data, remapper)
     const map = remapper.getMapping()
     const [digest, m1, m2] = result.memories
 
@@ -1006,7 +1006,7 @@ describe('remapBackupData() - consolidation references', () => {
       memories: [{ id: 'old', characterId: 'c' }] as unknown as BackupData['memories'],
     }
 
-    const result = remapBackupData(data, 'target-user', remapper)
+    const result = remapBackupData(data, remapper)
 
     expect(result.memories[0]).not.toHaveProperty('supersededById')
     expect(result.memories[0]).not.toHaveProperty('consolidatedFrom')
@@ -1027,7 +1027,7 @@ describe('remapBackupData() - consolidation references', () => {
       ] as unknown as BackupData['chats'],
     }
 
-    const result = remapBackupData(data, 'target-user', remapper)
+    const result = remapBackupData(data, remapper)
     const chat = result.chats[0] as unknown as { otherExtractionWatermarkMessageId: string; messages: Array<{ id: string }> }
 
     expect(chat.messages[0].id).toBe(remapper.getMapping()['msg-old'])
@@ -1049,7 +1049,7 @@ describe('remapBackupData() - consolidation references', () => {
       ] as unknown as BackupData['chats'],
     }
 
-    const result = remapBackupData(data, 'target-user', remapper)
+    const result = remapBackupData(data, remapper)
     const chat = result.chats[0] as unknown as { episodeExtractionWatermarkMessageId: string; messages: Array<{ id: string }> }
 
     expect(chat.messages[0].id).toBe(remapper.getMapping()['msg-old'])
@@ -1071,7 +1071,7 @@ describe('remapBackupData() - consolidation references', () => {
       ] as unknown as BackupData['chats'],
     }
 
-    const result = remapBackupData(data, 'target-user', remapper)
+    const result = remapBackupData(data, remapper)
     const chat = result.chats[0] as unknown as { turnExtractionWatermarkMessageId: string; messages: Array<{ id: string }> }
 
     expect(chat.messages[0].id).toBe(remapper.getMapping()['msg-old'])
@@ -1127,7 +1127,7 @@ describe('remapBackupData() - wardrobe items filed in subfolders', () => {
       wardrobeWear: [{ id: 'wear-old', itemId: oldItemId, characterId: null, chatId: null }] as unknown as BackupData['wardrobeWear'],
     }
 
-    const result = remapBackupData(data, 'target-user', remapper)
+    const result = remapBackupData(data, remapper)
     const newMount = remapper.getMapping()['mount-old']
     const newItemId = wardrobeItemIdForDocument({
       mountPointId: newMount,
@@ -1184,7 +1184,7 @@ describe('remapBackupData() - outfit history', () => {
       wardrobeHistory: rows,
     } as unknown as BackupData
 
-    const result = remapBackupData(data, 'target-user', remapper)
+    const result = remapBackupData(data, remapper)
     const out = result.wardrobeHistory ?? []
 
     const newChatId = result.chats[0].id
@@ -1234,7 +1234,6 @@ describe('remapBackupData() - chat equipped outfit (bug 252)', () => {
         'char-a': { ...empty, top: ['item-unknown'] },
         'char-b': { ...empty, footwear: ['item-other'] },
       }),
-      'target-user',
       remapper
     )
 
@@ -1272,7 +1271,7 @@ describe('remapBackupData() - chat equipped outfit (bug 252)', () => {
       }
     )
 
-    const result = remapBackupData(data, 'target-user', remapper)
+    const result = remapBackupData(data, remapper)
     const charA = result.characters[0].id
     const outfit = result.chats[0].equippedOutfit as Record<string, Record<string, string[]>>
     const newDerived = wardrobeItemIdForDocument({
@@ -1298,7 +1297,6 @@ describe('remapBackupData() - chat equipped outfit (bug 252)', () => {
           isCurrent: true, createdAt: '2026-10-16T00:00:00.000Z',
         }],
       } as unknown as Partial<BackupData>),
-      'target-user',
       remapper
     )
 
@@ -1309,8 +1307,8 @@ describe('remapBackupData() - chat equipped outfit (bug 252)', () => {
 
   it('leaves a chat with no outfit alone', () => {
     const remapper = new UuidRemapper()
-    expect(remapBackupData(backup(null), 'target-user', remapper).chats[0].equippedOutfit).toBeNull()
-    expect(remapBackupData(backup(undefined), 'target-user', new UuidRemapper()).chats[0].equippedOutfit)
+    expect(remapBackupData(backup(null), remapper).chats[0].equippedOutfit).toBeNull()
+    expect(remapBackupData(backup(undefined), new UuidRemapper()).chats[0].equippedOutfit)
       .toBeUndefined()
   })
 })
@@ -1337,7 +1335,6 @@ describe('remapBackupData() - other character-keyed chat columns (bug 252)', () 
     const remapper = new UuidRemapper()
     const result = remapBackupData(
       backup({ characterAvatars: { 'char-a': { imageId: 'file-old', generatedAt: 't', afterMessageCount: 2 } } }),
-      'target-user',
       remapper
     )
     const charA = result.characters[0].id
@@ -1352,7 +1349,6 @@ describe('remapBackupData() - other character-keyed chat columns (bug 252)', () 
     const remapper = new UuidRemapper()
     const result = remapBackupData(
       backup({ courierCheckpoints: { 'char-a': { lastResolvedMessageId: 'msg-old', resolvedAt: 't' } } }),
-      'target-user',
       remapper
     )
     const charA = result.characters[0].id
@@ -1367,7 +1363,6 @@ describe('remapBackupData() - other character-keyed chat columns (bug 252)', () 
     const remapper = new UuidRemapper()
     const result = remapBackupData(
       backup({ equippedOutfit: { 'char-a': { top: ['x'] }, 'char-deleted': { top: ['y'] } } }),
-      'target-user',
       remapper
     )
     expect(Object.keys(result.chats[0].equippedOutfit as object)).toEqual([result.characters[0].id])
@@ -1377,7 +1372,6 @@ describe('remapBackupData() - other character-keyed chat columns (bug 252)', () 
     const remapper = new UuidRemapper()
     const result = remapBackupData(
       backup({ pendingOutfitNotifications: { 'char-a': { text: 'changed' } } }),
-      'target-user',
       remapper
     )
     expect(result.chats[0].pendingOutfitNotifications).toEqual({ [result.characters[0].id]: { text: 'changed' } })

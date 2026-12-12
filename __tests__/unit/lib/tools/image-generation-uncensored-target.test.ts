@@ -6,6 +6,10 @@
  */
 
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}))
 jest.mock('@/lib/llm/plugin-factory', () => ({ createImageProvider: jest.fn() }))
 jest.mock('@/lib/plugins/provider-registry', () => ({ getImageProviderConstraints: jest.fn(() => null) }))
 jest.mock('@/lib/background-jobs/activity-registry', () => ({
@@ -81,51 +85,50 @@ jest.mock('@/lib/image-gen/prompt-expansion', () => {
 
 import { executeImageGenerationTool } from '@/lib/tools/handlers/image-generation-handler'
 import { getRepositories } from '@/lib/repositories/factory'
+import { getInstanceSettings } from '@/lib/instance-settings'
 import { createImageProvider } from '@/lib/llm/plugin-factory'
 import { sanitizeAppearancesIfNeeded } from '@/lib/image-gen/appearance-resolution'
 
 const USER = 'user-1'
 const CHAT = 'chat-1'
 const HOUSE = {
-  id: '11111111-1111-4111-8111-111111111111', userId: USER, name: 'House Painter',
+  id: '11111111-1111-4111-8111-111111111111', name: 'House Painter',
   provider: 'GOOGLE', modelName: 'gemini-2.5-flash-image', apiKeyId: 'key-house',
   isDangerousCompatible: false, parameters: {},
 }
 const KESTREL = {
-  id: '22222222-2222-4222-8222-222222222222', userId: USER, name: 'Kestrel Studio',
+  id: '22222222-2222-4222-8222-222222222222', name: 'Kestrel Studio',
   provider: 'GROK', modelName: 'grok-2-image', apiKeyId: 'key-kestrel',
   isDangerousCompatible: true, parameters: {},
 }
 const MERLIN = {
-  id: '33333333-3333-4333-8333-333333333333', userId: USER, name: 'Merlin Atelier',
+  id: '33333333-3333-4333-8333-333333333333', name: 'Merlin Atelier',
   provider: 'OPENAI', modelName: 'merlin-image', apiKeyId: 'key-merlin',
   isDangerousCompatible: true, parameters: {},
 }
 
 function wire(conciergeMode: 'moderated' | 'unmoderated' | 'locked' = 'moderated') {
+  jest.mocked(getInstanceSettings).mockResolvedValue({
+    conciergeSettings: {
+      enabled: true,
+      uncensoredImageProfileId: MERLIN.id,
+      autoSwitchAfterRefusals: 2,
+      newChatsStartAs: 'moderated',
+      display: { mode: 'SHOW', showWarningBadges: true },
+      preScreen: {
+        enabled: true, threshold: 0.7, scanTextChat: true, scanImagePrompts: true,
+        scanImageGeneration: false, summaryClassification: false,
+      },
+    },
+  } as never)
   ;(getRepositories as jest.Mock).mockReturnValue({
     imageProfiles: {
       findById: jest.fn(async (id: string) => [HOUSE, KESTREL, MERLIN].find(p => p.id === id) ?? null),
       findAll: jest.fn(async () => [HOUSE, KESTREL, MERLIN]),
     },
     connections: {
-      findApiKeyByIdAndUserId: jest.fn(async (id: string) => ({ id, key_value: `sk-${id}` })),
-      findByUserId: jest.fn(async () => []),
-    },
-    chatSettings: {
-      findByUserId: jest.fn(async () => ({
-        conciergeSettings: {
-          enabled: true,
-          uncensoredImageProfileId: MERLIN.id,
-          autoSwitchAfterRefusals: 2,
-          newChatsStartAs: 'moderated',
-          display: { mode: 'SHOW', showWarningBadges: true },
-          preScreen: {
-            enabled: true, threshold: 0.7, scanTextChat: true, scanImagePrompts: true,
-            scanImageGeneration: false, summaryClassification: false,
-          },
-        },
-      })),
+      findApiKeyById: jest.fn(async (id: string) => ({ id, key_value: `sk-${id}` })),
+      findAll: jest.fn(async () => []),
     },
     chats: {
       findById: jest.fn(async () => ({ id: CHAT, participants: [], conciergeMode, isDangerousChat: false })),

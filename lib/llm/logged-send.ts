@@ -15,6 +15,7 @@ import { logLLMCall, type LogLLMCallParams } from '@/lib/services/llm-logging.se
 import { logger } from '@/lib/logger';
 import type { LLMParams, LLMResponse, TextProvider } from '@/lib/llm/base';
 import type { LLMLogType } from '@/lib/schemas/llm-log.types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const moduleLogger = logger.child({ module: 'logged-send' });
 
@@ -104,7 +105,7 @@ export async function sendLoggedLLMMessage(
     }).catch((err) => {
       moduleLogger.warn('[LoggedSend] Failed to log LLM call', {
         label: log.label,
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
     });
   }

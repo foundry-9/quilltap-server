@@ -10,6 +10,7 @@ import { successResponse, serverError } from '@/lib/api/responses';
 import { enqueueChatDangerClassification } from '@/lib/background-jobs/queue-service';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadataBase } from '@/lib/schemas/types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * Reset danger classification and re-queue for this chat
@@ -19,7 +20,7 @@ export async function handleReclassifyDanger(
   chat: ChatMetadataBase,
   ctx: RequestContext
 ): Promise<NextResponse> {
-  const { user, repos } = ctx;
+  const { repos } = ctx;
 
   try {
     // Clear the classifier's telemetry. This never moves the chat's Concierge
@@ -41,7 +42,7 @@ export async function handleReclassifyDanger(
 
     if (participant?.connectionProfileId) {
       // Enqueue a new classification job
-      const result = await enqueueChatDangerClassification(user.id, {
+      const result = await enqueueChatDangerClassification({
         chatId,
         connectionProfileId: participant.connectionProfileId,
       });
@@ -68,7 +69,7 @@ export async function handleReclassifyDanger(
   } catch (error) {
     logger.error('[ChatDangerClassification] Failed to reclassify', {
       chatId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return serverError('Failed to reset danger classification');
   }

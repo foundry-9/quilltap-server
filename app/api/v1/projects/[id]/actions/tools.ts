@@ -8,7 +8,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { exists } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { notFound, successResponse } from '@/lib/api/responses';
-import { updateToolSettingsSchema } from '../schemas';
+import { updateToolSettingsSchema } from '@/lib/api/contract/schemas/projects';
 import type { RequestContext } from '@/lib/api/middleware';
 
 /**
@@ -17,7 +17,7 @@ import type { RequestContext } from '@/lib/api/middleware';
 export async function handleUpdateToolSettings(
   req: NextRequest,
   projectId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   const project = await repos.projects.findById(projectId);
   if (!exists(project)) {

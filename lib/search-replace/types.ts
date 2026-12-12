@@ -4,6 +4,9 @@
  * Client-safe types only. The request is validated by the schema in the
  * route (`app/api/v1/search-replace/route.ts`).
  *
+ * Also the scoped search and replace's request and result (one chat or one
+ * character: `search-replace-service.ts`, the Salon's and Aurora's modal).
+ *
  * @module search-replace/types
  */
 
@@ -94,3 +97,44 @@ export type GlobalReplaceProgressEvent =
   | { kind: 'target'; targetId: ReplaceTargetId; label: string; index: number; total: number; ts: number }
   /** Records of the running class handled so far. */
   | { kind: 'progress'; targetId: ReplaceTargetId; done: number; total: number; ts: number };
+
+// ---- The scoped search and replace (one chat or one character) ----
+
+/**
+ * Scope for search and replace operations
+ * User-controlled characters use controlledBy: 'user' on the CHARACTER type
+ */
+export type SearchReplaceScope =
+  | { type: 'chat'; chatId: string }
+  | { type: 'character'; characterId: string };
+
+/**
+ * Request payload for search and replace operations
+ */
+export interface SearchReplaceRequest {
+  scope: SearchReplaceScope;
+  searchText: string;
+  replaceText: string;
+  includeMessages: boolean;
+  includeMemories: boolean;
+}
+
+/**
+ * Preview counts before executing a search/replace
+ */
+export interface SearchReplacePreview {
+  messageMatches: number;
+  memoryMatches: number;
+  affectedChats: number;
+  affectedMemories: number;
+}
+
+/**
+ * Result of a search/replace execution
+ */
+export interface SearchReplaceResult {
+  messagesUpdated: number;
+  memoriesUpdated: number;
+  chatsAffected: number;
+  errors: string[];
+}

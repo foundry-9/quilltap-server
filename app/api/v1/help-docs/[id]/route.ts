@@ -9,6 +9,7 @@ import { createContextHandler, type RequestContext } from '@/lib/api/middleware'
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { successResponse, notFound, serverError } from '@/lib/api/responses';
 import { getHelpSearch } from '@/lib/help-search';
+import { toError } from '@/lib/error-utils';
 
 const logger = createServiceLogger('HelpDocRoute');
 
@@ -54,7 +55,7 @@ export const GET = createContextHandler(async (request: NextRequest, _context: R
       },
     });
   } catch (error) {
-    logger.error('[HelpDoc] Error getting document', {}, error instanceof Error ? error : undefined);
+    logger.error('[HelpDoc] Error getting document', {}, toError(error));
     return serverError('Failed to get help document');
   }
 });

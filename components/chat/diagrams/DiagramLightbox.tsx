@@ -35,6 +35,7 @@ import {
   type Size,
   type View,
 } from './lightbox-geometry'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export interface DiagramLightboxProps {
   /** The drawn diagram's markup, exactly as shown in the message. */
@@ -334,7 +335,7 @@ export function DiagramLightbox({ svg, label, onClose }: DiagramLightboxProps) {
         setTimeout(() => setCopyState((s) => (s === 'copied' ? 'idle' : s)), 2000)
       })
       .catch((err: unknown) => {
-        console.error('Failed to copy diagram as PNG', { error: err instanceof Error ? err.message : String(err) })
+        console.error('Failed to copy diagram as PNG', { error: getErrorMessage(err) })
         showErrorToast(failureMessage(err))
         setCopyState('idle')
       })

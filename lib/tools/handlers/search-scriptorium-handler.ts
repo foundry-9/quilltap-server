@@ -36,6 +36,8 @@ import {
   validateSearchScriptoriumInput,
 } from '../search-scriptorium-tool'
 import type { ChatMetadata } from '@/lib/schemas/types'
+import { truncateText } from '@/lib/utils/truncate-text';
+import { getErrorMessage, toError } from '@/lib/error-utils'
 
 const logger = createServiceLogger('SearchScriptoriumHandler')
 
@@ -259,7 +261,7 @@ export async function executeSearchScriptoriumTool(
         // Verify character exists and belongs to user
         const character = await repos.characters.findById(characterId)
 
-        if (character && character.userId === context.userId) {
+        if (character) {
           // Census: every memory dated in the window, whatever the query or
           // aboutCharacter matched (all tiers — the tool sees the archive).
           if (timeWindow) {
@@ -335,7 +337,7 @@ export async function executeSearchScriptoriumTool(
       } catch (error) {
         logger.warn('Memory search failed, continuing with other sources', {
           context: 'search-scriptorium-handler',
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         })
       }
     }
@@ -349,7 +351,6 @@ export async function executeSearchScriptoriumTool(
         // Generate embedding for the query
         const embeddingResult = await generateEmbeddingForUser(
           query,
-          context.userId,
           context.embeddingProfileId
         )
 
@@ -375,9 +376,7 @@ export async function executeSearchScriptoriumTool(
 
         for (const cr of conversationResults) {
           results.push({
-            content: cr.content.length > 500
-              ? cr.content.substring(0, 500) + '...'
-              : cr.content,
+            content: truncateText(cr.content, 500, { ellipsis: '...' }),
             sourceType: 'conversation',
             relevanceScore: cr.score,
             metadata: {
@@ -408,7 +407,6 @@ export async function executeSearchScriptoriumTool(
         try {
           const embeddingResult = await generateEmbeddingForUser(
             query,
-            context.userId,
             context.embeddingProfileId
           )
 
@@ -447,7 +445,6 @@ export async function executeSearchScriptoriumTool(
         try {
           const embeddingResult = await generateEmbeddingForUser(
             query,
-            context.userId,
             context.embeddingProfileId
           )
 
@@ -468,9 +465,7 @@ export async function executeSearchScriptoriumTool(
                   if (knowledgeChunkIds.has(kr.chunkId)) continue
                   knowledgeChunkIds.add(kr.chunkId)
                   results.push({
-                    content: kr.content.length > 500
-                      ? kr.content.substring(0, 500) + '...'
-                      : kr.content,
+                    content: truncateText(kr.content, 500, { ellipsis: '...' }),
                     sourceType: 'knowledge',
                     relevanceScore: kr.score,
                     metadata: {
@@ -495,7 +490,7 @@ export async function executeSearchScriptoriumTool(
         } catch (error) {
           logger.warn('Knowledge search embedding failed, skipping all tiers', {
             context: 'search-scriptorium-handler',
-            error: error instanceof Error ? error.message : String(error),
+            error: getErrorMessage(error),
           })
         }
       }
@@ -509,9 +504,7 @@ export async function executeSearchScriptoriumTool(
         continue
       }
       results.push({
-        content: dr.content.length > 500
-          ? dr.content.substring(0, 500) + '...'
-          : dr.content,
+        content: truncateText(dr.content, 500, { ellipsis: '...' }),
         sourceType: 'document',
         relevanceScore: dr.score,
         metadata: {
@@ -581,11 +574,11 @@ export async function executeSearchScriptoriumTool(
       context: 'search-scriptorium-handler',
       userId: context.userId,
       characterId: context.characterId,
-    }, error instanceof Error ? error : undefined)
+    }, toError(error))
 
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Unknown error during search',
+      error: getErrorMessage(error, 'Unknown error during search'),
       totalFound: 0,
       query: typeof input === 'object' && input !== null && 'query' in input
         ? String((input as Record<string, unknown>).query)

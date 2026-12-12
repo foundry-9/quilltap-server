@@ -62,7 +62,7 @@ import {
   type EditorLevel,
   type EditorMode,
   type SectionView,
-} from './model'
+} from '@/lib/themes/editor-model'
 import {
   exportThemeDraft,
   installThemeDraft,

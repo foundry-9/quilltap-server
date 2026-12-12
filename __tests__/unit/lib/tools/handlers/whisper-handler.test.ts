@@ -471,33 +471,6 @@ describe('executeWhisperTool', () => {
     expect(result.error).toBe('Chat not found')
   })
 
-  it('returns error when chat belongs to different user', async () => {
-    const mockChat = {
-      id: 'chat-1',
-      userId: 'different-user',
-      participants: [
-        { id: 'caller-p', type: 'CHARACTER', characterId: 'char-caller', isActive: true, status: 'active', controlledBy: 'llm' },
-      ],
-    }
-
-    const mockRepos = {
-      chats: {
-        findById: jest.fn().mockResolvedValue(mockChat),
-        addMessage: jest.fn().mockResolvedValue('msg-1'),
-      },
-      characters: { findById: jest.fn().mockResolvedValue(null) },
-    }
-    mockGetRepositories.mockReturnValue(withFindByIds(mockRepos) as any)
-
-    const result = await executeWhisperTool(
-      { target: 'Alice', message: 'Secret message' },
-      context
-    )
-
-    expect(result.success).toBe(false)
-    expect(result.error).toBe('Chat not found')
-  })
-
   it('sanitizes message when markers are present', async () => {
     const mockChat = {
       id: 'chat-1',

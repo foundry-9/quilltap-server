@@ -1,11 +1,19 @@
 'use client'
 
 import { useCallback } from 'react'
-import { useFormState } from '@/hooks/useFormState'
 import { useAsyncOperation } from '@/hooks/useAsyncOperation'
 import { fetchJson } from '@/lib/fetch-helpers'
+import { apiErrorMessage } from '@/lib/query/fetcher'
+import { useFetchProviderModels, useProviderProbe, type ProviderProbeInput } from '@/lib/hooks/use-provider-models'
 import { DEFAULT_MULTI_CHARACTER_PREFILL } from '@/lib/llm/multi-character-prefill'
 import { providerAcceptsApiKey, providerRequiresApiKey } from '@/lib/llm/api-key-support'
+import { useProfileDraft } from '@/components/profiles/use-profile-draft'
+import { useSaveProfile } from '@/components/profiles/use-save-profile'
+import {
+  outboundApiKeyId as sharedOutboundApiKeyId,
+  outboundBaseUrl as sharedOutboundBaseUrl,
+  providerRow,
+} from '@/components/profiles/provider-facts'
 import type { ApiKey, ProfileFormData, ConnectionProfile, ProviderConfig } from '../types'
 import { initialFormState } from '../types'
 import {
@@ -13,12 +21,12 @@ import {
   parseToolResultVerbatimTurns,
   resolveMaxImagesPerRequest,
   resolveToolResultVerbatimTurns,
-} from '@/lib/llm/connection-profile-utils'
+} from '@/lib/llm/profile-limits'
 import { DEFAULT_MAX_IMAGES_PER_REQUEST, DEFAULT_TOOL_RESULT_VERBATIM_TURNS } from '@/lib/schemas/profile.types'
 import type { AutoConfigureResult } from '@/lib/services/auto-configure.service'
 import type { ModelInfo } from '../../model-selector'
 
-/** `?action=test-connection` and `?action=test-message` answer with a line to show. */
+/** A probe (`POST /api/v1/models?action=probe`) that passed answers with a line to show. */
 export interface ProfileCheckResult {
   message?: string
 }
@@ -34,11 +42,83 @@ export interface AutoConfigureResponse {
   suggestions: AutoConfigureResult
 }
 
+/**
+ * Run a chat probe and give back the line to show, or throw the sentence to
+ * show: the server's refusal, or the provider's own failure.
+ */
+async function runProbe(
+  probe: (input: ProviderProbeInput) => Promise<{ ok: boolean; message?: string; error?: string }>,
+  input: ProviderProbeInput,
+  fallback: string,
+): Promise<ProfileCheckResult> {
+  let result: { ok: boolean; message?: string; error?: string }
+  try {
+    result = await probe(input)
+  } catch (err) {
+    throw new Error(apiErrorMessage(err, fallback))
+  }
+  if (!result.ok) throw new Error(result.error || fallback)
+  return { message: result.message }
+}
+
 /** A sampling field as a number, or null when it is unset or unparseable. */
 function finiteOrNull(value: number | null | undefined, parse: (raw: string) => number): number | null {
   if (value === null || value === undefined) return null
   const parsed = parse(String(value))
   return Number.isFinite(parsed) ? parsed : null
+}
+
+/**
+ * A stored connection profile as the editor's draft: what the dialog opens
+ * with when it edits one.
+ */
+export function profileToFormData(profile: ConnectionProfile): ProfileFormData {
+  // Build the provider-options `parameters` map for the schema renderer.
+  // Strip top-level form-managed keys (temperature/max_tokens/top_p)
+  // and translate the legacy OpenRouter nested `providerPreferences`
+  // shape into the flat keys the new schema exposes.
+  const rawParams: Record<string, unknown> = { ...(profile.parameters ?? {}) }
+  const TOP_LEVEL_KEYS = ['temperature', 'max_tokens', 'top_p'] as const
+  for (const key of TOP_LEVEL_KEYS) delete rawParams[key]
+  const legacyPrefs = rawParams.providerPreferences as
+    | { dataCollection?: 'allow' | 'deny'; order?: string[] }
+    | undefined
+  if (legacyPrefs?.dataCollection === 'deny' && rawParams.enableZDR === undefined) {
+    rawParams.enableZDR = true
+  }
+  delete rawParams.providerPreferences
+
+  return {
+    name: profile.name,
+    transport: profile.transport ?? 'api',
+    courierDeltaMode: profile.courierDeltaMode ?? true,
+    provider: profile.provider,
+    apiKeyId: profile.apiKeyId || '',
+    baseUrl: profile.baseUrl || '',
+    modelName: profile.modelName,
+    // Absent stays absent: the provider's own default applies (#256).
+    temperature: profile.parameters?.temperature ?? null,
+    maxTokens: profile.parameters?.max_tokens ?? null,
+    topP: profile.parameters?.top_p ?? null,
+    isDefault: profile.isDefault,
+    isCheap: profile.isCheap ?? false,
+    isDangerousCompatible: profile.isDangerousCompatible ?? false,
+    allowToolUse: profile.allowToolUse ?? true,
+    pseudoToolMode: profile.pseudoToolMode ?? 'auto',
+    // Null means the profile predates the field (or arrived by import);
+    // it resolves to the default, as the server does.
+    multiCharacterPrefill: profile.multiCharacterPrefill ?? DEFAULT_MULTI_CHARACTER_PREFILL,
+    supportsImageUpload: profile.supportsImageUpload ?? false,
+    maxImagesPerRequest: String(resolveMaxImagesPerRequest(profile)),
+    toolResultVerbatimTurns: String(resolveToolResultVerbatimTurns(profile)),
+    allowWebSearch: profile.allowWebSearch ?? false,
+    useNativeWebSearch: profile.useNativeWebSearch ?? false,
+    modelClass: profile.modelClass ?? '',
+    fallbackProfileId: profile.fallbackProfileId ?? '',
+    allowTierFallback: profile.allowTierFallback ?? false,
+    maxContext: profile.maxContext ? String(profile.maxContext) : '',
+    parameters: rawParams,
+  }
 }
 
 /** What the form needs to know about a provider (defaults when it is unknown). */
@@ -59,19 +139,26 @@ export interface ProviderRequirements {
  * needs it to tell a key it could currently *show* from one it merely still
  * holds (Bug 76). An empty list means "not loaded", never "no keys exist".
  */
-export function useProfileForm(providers: ProviderConfig[], apiKeys: ApiKey[] = []) {
-  const form = useFormState<ProfileFormData>(initialFormState)
+export function useProfileForm(
+  providers: ProviderConfig[],
+  apiKeys: ApiKey[] = [],
+  opening: ProfileFormData = initialFormState,
+) {
+  const form = useProfileDraft<ProfileFormData>(opening)
 
-  const saveOp = useAsyncOperation<unknown>()
+  const saveOp = useSaveProfile('connection')
   const connectOp = useAsyncOperation<ProfileCheckResult | undefined>()
   const fetchModelsOp = useAsyncOperation<FetchModelsResult | undefined>()
   const testMessageOp = useAsyncOperation<ProfileCheckResult | undefined>()
   const autoConfigureOp = useAsyncOperation<AutoConfigureResponse | undefined>()
+  const fetchProviderModels = useFetchProviderModels('chat')
+  const connectProbe = useProviderProbe('chat')
+  const testMessageProbe = useProviderProbe('chat')
 
   // Get provider config requirements - returns defaults if provider not found
   const getProviderRequirements = useCallback(
     (providerName: string): ProviderRequirements => {
-      const provider = providers.find((p) => p.name === providerName)
+      const provider = providerRow(providers, providerName)
       return {
         requiresApiKey: providerRequiresApiKey(provider?.configRequirements),
         acceptsApiKey: providerAcceptsApiKey(provider?.configRequirements),
@@ -108,8 +195,8 @@ export function useProfileForm(providers: ProviderConfig[], apiKeys: ApiKey[] = 
   /**
    * The base URL as it is allowed to leave the form.
    *
-   * A provider that does not require one hides the field (`ProfileModal`'s
-   * `showBaseUrl` gate), so whatever is still sitting in form state belongs to
+   * A provider that does not require one hides the field (the editor shell's
+   * address gate), so whatever is still sitting in form state belongs to
    * a provider the user has since moved off — most often the `localhost:11434`
    * that selecting Ollama auto-filled. Sending it points every probe, and the
    * saved row, at the wrong endpoint with nothing on screen to explain it, and
@@ -120,11 +207,10 @@ export function useProfileForm(providers: ProviderConfig[], apiKeys: ApiKey[] = 
    * the list has not loaded, or its fetch failed — so the stored value is left
    * alone there rather than clearing a working profile on a failed fetch.
    */
-  const outboundBaseUrl = useCallback((): string => {
-    const known = providers.find((p) => p.name === form.formData.provider)
-    if (known && !known.configRequirements?.requiresBaseUrl) return ''
-    return form.formData.baseUrl || ''
-  }, [providers, form.formData.provider, form.formData.baseUrl])
+  const outboundBaseUrl = useCallback(
+    (): string => sharedOutboundBaseUrl(form.formData.provider, form.formData.baseUrl, providers),
+    [providers, form.formData.provider, form.formData.baseUrl],
+  )
 
   /**
    * The api key as it is allowed to leave the form. The exact twin of
@@ -150,78 +236,9 @@ export function useProfileForm(providers: ProviderConfig[], apiKeys: ApiKey[] = 
    * key, and the stricter reading silently dropped it on the way to the wire
    * (Bug 81).
    */
-  const outboundApiKeyId = useCallback((): string => {
-    const stored = form.formData.apiKeyId || ''
-    if (!stored) return ''
-
-    const known = providers.find((p) => p.name === form.formData.provider)
-    if (known && !providerAcceptsApiKey(known.configRequirements)) return ''
-
-    // The select's own option filter, asked as a question.
-    if (apiKeys.length > 0) {
-      const displayable = apiKeys.some(
-        (key) => key.id === stored && key.provider === form.formData.provider
-      )
-      if (!displayable) return ''
-    }
-
-    return stored
-  }, [providers, apiKeys, form.formData.provider, form.formData.apiKeyId])
-
-  const resetForm = useCallback(() => {
-    form.resetForm()
-  }, [form])
-
-  const loadProfileIntoForm = useCallback(
-    (profile: ConnectionProfile) => {
-      // Build the provider-options `parameters` map for the schema renderer.
-      // Strip top-level form-managed keys (temperature/max_tokens/top_p)
-      // and translate the legacy OpenRouter nested `providerPreferences`
-      // shape into the flat keys the new schema exposes.
-      const rawParams: Record<string, unknown> = { ...(profile.parameters ?? {}) }
-      const TOP_LEVEL_KEYS = ['temperature', 'max_tokens', 'top_p'] as const
-      for (const key of TOP_LEVEL_KEYS) delete rawParams[key]
-      const legacyPrefs = rawParams.providerPreferences as
-        | { dataCollection?: 'allow' | 'deny'; order?: string[] }
-        | undefined
-      if (legacyPrefs?.dataCollection === 'deny' && rawParams.enableZDR === undefined) {
-        rawParams.enableZDR = true
-      }
-      delete rawParams.providerPreferences
-
-      form.setFormData({
-        name: profile.name,
-        transport: (profile as { transport?: 'api' | 'courier' }).transport ?? 'api',
-        courierDeltaMode: (profile as { courierDeltaMode?: boolean }).courierDeltaMode ?? true,
-        provider: profile.provider,
-        apiKeyId: profile.apiKeyId || '',
-        baseUrl: profile.baseUrl || '',
-        modelName: profile.modelName,
-        // Absent stays absent: the provider's own default applies (#256).
-        temperature: profile.parameters?.temperature ?? null,
-        maxTokens: profile.parameters?.max_tokens ?? null,
-        topP: profile.parameters?.top_p ?? null,
-        isDefault: profile.isDefault,
-        isCheap: profile.isCheap ?? false,
-        isDangerousCompatible: profile.isDangerousCompatible ?? false,
-        allowToolUse: profile.allowToolUse ?? true,
-        pseudoToolMode: profile.pseudoToolMode ?? 'auto',
-        // Null means the profile predates the field (or arrived by import);
-        // it resolves to the default, as the server does.
-        multiCharacterPrefill: profile.multiCharacterPrefill ?? DEFAULT_MULTI_CHARACTER_PREFILL,
-        supportsImageUpload: profile.supportsImageUpload ?? false,
-        maxImagesPerRequest: String(resolveMaxImagesPerRequest(profile)),
-        toolResultVerbatimTurns: String(resolveToolResultVerbatimTurns(profile)),
-        allowWebSearch: profile.allowWebSearch ?? false,
-        useNativeWebSearch: profile.useNativeWebSearch ?? false,
-        modelClass: profile.modelClass ?? '',
-        fallbackProfileId: profile.fallbackProfileId ?? '',
-        allowTierFallback: profile.allowTierFallback ?? false,
-        maxContext: profile.maxContext ? String(profile.maxContext) : '',
-        parameters: rawParams,
-      })
-    },
-    [form]
+  const outboundApiKeyId = useCallback(
+    (): string => sharedOutboundApiKeyId(form.formData.provider, form.formData.apiKeyId, providers, apiKeys),
+    [providers, apiKeys, form.formData.provider, form.formData.apiKeyId],
   )
 
   const buildRequestBody = useCallback(() => {
@@ -332,22 +349,12 @@ export function useProfileForm(providers: ProviderConfig[], apiKeys: ApiKey[] = 
           throw new Error('API Key is required for this provider')
         }
 
-        // Test the connection
-        const fetchResult = await fetchJson<ProfileCheckResult>('/api/v1/connection-profiles?action=test-connection', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            provider: form.formData.provider,
-            apiKeyId: outboundApiKeyId() || undefined,
-            baseUrl: outboundBaseUrl() || undefined,
-          }),
-        })
-
-        if (!fetchResult.ok) {
-          throw new Error(fetchResult.error || 'Connection test failed')
-        }
-
-        return fetchResult.data
+        // Test the connection (the provider door's chat probe)
+        return runProbe(connectProbe.mutateAsync, {
+          provider: form.formData.provider,
+          apiKeyId: outboundApiKeyId() || undefined,
+          baseUrl: outboundBaseUrl() || undefined,
+        }, 'Connection test failed')
       })
 
       if (result && onSuccess) {
@@ -356,7 +363,7 @@ export function useProfileForm(providers: ProviderConfig[], apiKeys: ApiKey[] = 
 
       return result
     },
-    [form.formData, connectOp, getProviderRequirements, outboundBaseUrl, outboundApiKeyId]
+    [form.formData, connectOp, connectProbe.mutateAsync, getProviderRequirements, outboundBaseUrl, outboundApiKeyId]
   )
 
   const handleFetchModels = useCallback(
@@ -368,21 +375,15 @@ export function useProfileForm(providers: ProviderConfig[], apiKeys: ApiKey[] = 
           throw new Error('Base URL is required for this provider')
         }
 
-        const fetchResult = await fetchJson<FetchModelsResult>('/api/v1/models', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
+        try {
+          return await fetchProviderModels({
             provider: form.formData.provider,
             apiKeyId: outboundApiKeyId() || undefined,
             baseUrl: outboundBaseUrl() || undefined,
-          }),
-        })
-
-        if (!fetchResult.ok) {
-          throw new Error(fetchResult.error || 'Failed to fetch models')
+          })
+        } catch (err) {
+          throw new Error(apiErrorMessage(err, 'Failed to fetch models'))
         }
-
-        return fetchResult.data
       })
 
       if (result && onSuccess) {
@@ -391,7 +392,7 @@ export function useProfileForm(providers: ProviderConfig[], apiKeys: ApiKey[] = 
 
       return result
     },
-    [form.formData, fetchModelsOp, getProviderRequirements, outboundBaseUrl, outboundApiKeyId]
+    [form.formData, fetchModelsOp, fetchProviderModels, getProviderRequirements, outboundBaseUrl, outboundApiKeyId]
   )
 
   const handleTestMessage = useCallback(
@@ -402,23 +403,13 @@ export function useProfileForm(providers: ProviderConfig[], apiKeys: ApiKey[] = 
           throw new Error('Model name is required')
         }
 
-        const fetchResult = await fetchJson<ProfileCheckResult>('/api/v1/connection-profiles?action=test-message', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            provider: form.formData.provider,
-            apiKeyId: outboundApiKeyId() || undefined,
-            baseUrl: outboundBaseUrl() || undefined,
-            modelName: form.formData.modelName,
-            parameters: outboundSamplingParameters(),
-          }),
-        })
-
-        if (!fetchResult.ok) {
-          throw new Error(fetchResult.error || 'Test message failed')
-        }
-
-        return fetchResult.data
+        return runProbe(testMessageProbe.mutateAsync, {
+          provider: form.formData.provider,
+          apiKeyId: outboundApiKeyId() || undefined,
+          baseUrl: outboundBaseUrl() || undefined,
+          modelName: form.formData.modelName,
+          parameters: outboundSamplingParameters(),
+        }, 'Test message failed')
       })
 
       if (result && onSuccess) {
@@ -427,7 +418,7 @@ export function useProfileForm(providers: ProviderConfig[], apiKeys: ApiKey[] = 
 
       return result
     },
-    [form.formData, testMessageOp, outboundBaseUrl, outboundApiKeyId, outboundSamplingParameters]
+    [form.formData, testMessageOp, testMessageProbe.mutateAsync, outboundBaseUrl, outboundApiKeyId, outboundSamplingParameters]
   )
 
   const handleAutoConfigure = useCallback(
@@ -470,33 +461,16 @@ export function useProfileForm(providers: ProviderConfig[], apiKeys: ApiKey[] = 
     [form.formData, autoConfigureOp, outboundBaseUrl, outboundApiKeyId]
   )
 
+  const { save } = saveOp
   const handleSubmit = useCallback(
     async (editingId: string | null, onSuccess?: () => void) => {
-      const result = await saveOp.execute(async () => {
-        const method = editingId ? 'PUT' : 'POST'
-        const url = editingId ? `/api/v1/connection-profiles/${editingId}` : '/api/v1/connection-profiles'
-        const requestBody = buildRequestBody()
-
-        const fetchResult = await fetchJson<unknown>(url, {
-          method,
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(requestBody),
-        })
-
-        if (!fetchResult.ok) {
-          throw new Error(fetchResult.error || 'Failed to save profile')
-        }
-
-        return fetchResult.data
-      })
-
+      const result = await save(editingId, buildRequestBody())
       if (result && onSuccess) {
         onSuccess()
       }
-
       return result
     },
-    [saveOp, buildRequestBody]
+    [save, buildRequestBody]
   )
 
   return {
@@ -507,8 +481,6 @@ export function useProfileForm(providers: ProviderConfig[], apiKeys: ApiKey[] = 
     testMessageOp,
     autoConfigureOp,
     getProviderRequirements,
-    resetForm,
-    loadProfileIntoForm,
     buildRequestBody,
     handleConnect,
     handleFetchModels,

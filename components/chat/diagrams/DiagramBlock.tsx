@@ -21,11 +21,13 @@ import { Icon } from '@/components/ui/icon'
 import { CodeBlockWithCopy } from '@/components/chat/CodeBlockWithCopy'
 import { ThemeContext } from '@/components/providers/theme/ThemeProvider'
 import type { DiagramEngine, DiagramStyle } from '@/lib/markdown/diagrams'
+import { createCache } from '@/lib/utils/cache'
 import { renderMermaid } from './render-mermaid'
 import { renderGraphviz } from './render-graphviz'
 import { renderSvg } from './render-svg'
 import { openDiagramLightbox } from './diagram-lightbox-host'
 import type { RenderedDiagram } from './types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export interface DiagramBlockProps {
   engine: DiagramEngine
@@ -59,25 +61,10 @@ const RENDERERS: Record<
  * Rendered SVG by (engine, style, theme, source). The Salon transcript is
  * virtualized, so rows unmount and remount as they scroll: a remount that
  * finds its drawing here shows it at once, with no placeholder and no change
- * of height under the virtualizer. Bounded, oldest first out.
+ * of height under the virtualizer. Bounded, least recently used first out.
  */
 const RENDER_CACHE_LIMIT = 64
-const renderCache = new Map<string, string>()
-
-function cachePeek(key: string): string | null {
-  return renderCache.get(key) ?? null
-}
-
-function cacheSet(key: string, svg: string): void {
-  // Re-inserting moves the key to the young end.
-  renderCache.delete(key)
-  renderCache.set(key, svg)
-  while (renderCache.size > RENDER_CACHE_LIMIT) {
-    const oldest = renderCache.keys().next().value
-    if (oldest === undefined) break
-    renderCache.delete(oldest)
-  }
-}
+const renderCache = createCache<string>('diagrams.renders', { maxEntries: RENDER_CACHE_LIMIT })
 
 /** Test seam: forget every cached drawing. */
 export function clearDiagramRenderCache(): void {
@@ -106,13 +93,13 @@ export function DiagramBlock({ engine, language, source, style, streaming = fals
   // the last finished render is shown — for an older key that means the
   // previous drawing stays up while a re-render (a theme change) is under way,
   // so the row doesn't collapse to the placeholder and back.
-  const cached = cachePeek(cacheKey)
+  const cached = renderCache.get(cacheKey) ?? null
   const current = result && result.key === cacheKey ? result : null
   const errorMessage = !cached && current && 'error' in current ? current.error : null
   const svg = cached ?? (result && 'svg' in result ? result.svg : null)
 
   useEffect(() => {
-    if (streaming || cachePeek(cacheKey)) return
+    if (streaming || renderCache.peek(cacheKey)) return
 
     let cancelled = false
     // One frame's grace: on a theme switch the new tokens land in the page's
@@ -122,11 +109,11 @@ export function DiagramBlock({ engine, language, source, style, streaming = fals
       if (!host) return
       RENDERERS[engine](source, { style, host })
         .then(({ svg: drawn }) => {
-          cacheSet(cacheKey, drawn)
+          renderCache.set(cacheKey, drawn)
           if (!cancelled) setResult({ key: cacheKey, svg: drawn })
         })
         .catch((err: unknown) => {
-          const message = err instanceof Error ? err.message : String(err)
+          const message = getErrorMessage(err)
           console.warn('[diagrams] Diagram could not be drawn', { engine, error: message })
           if (!cancelled) setResult({ key: cacheKey, error: message })
         })
@@ -148,7 +135,7 @@ export function DiagramBlock({ engine, language, source, style, streaming = fals
       await navigator.clipboard.writeText(source)
       flashCopied('source')
     } catch (err) {
-      console.error('Failed to copy diagram source', { error: err instanceof Error ? err.message : String(err) })
+      console.error('Failed to copy diagram source', { error: getErrorMessage(err) })
     }
   }
 
@@ -158,7 +145,7 @@ export function DiagramBlock({ engine, language, source, style, streaming = fals
       await navigator.clipboard.writeText(svg)
       flashCopied('svg')
     } catch (err) {
-      console.error('Failed to copy diagram SVG', { error: err instanceof Error ? err.message : String(err) })
+      console.error('Failed to copy diagram SVG', { error: getErrorMessage(err) })
     }
   }
 

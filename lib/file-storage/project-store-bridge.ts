@@ -29,6 +29,7 @@ import {
   sanitizeLeafName,
 } from './bridge-path-helpers';
 import { writeStoreBlob, type StoredBlob } from './store-blob';
+import { getErrorMessage } from '@/lib/error-utils';
 
 interface ProjectStoreTarget {
   mountPointId: string;
@@ -118,7 +119,7 @@ export async function getProjectDocumentStore(
     // the caller's "no linked database-backed document store" can be traced.
     logger.warn('Failed to resolve the project\'s document store', {
       projectId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return null;
   }

@@ -6,7 +6,7 @@ import { DisguisePlaceholderAvatar } from './DisguisePlaceholderAvatar'
 import { PendingToolCalls } from './PendingToolCalls'
 import { ThinkingBlock } from '@/components/chat/ThinkingBlock'
 import type { StreamingToolBatch } from '../hooks/useSSEStreaming'
-import type { CharacterData } from '../types'
+import type { CharacterData } from '@/components/chat/types'
 import type { RenderingPattern, DialogueDetection } from '@/lib/schemas/template.types'
 
 /**

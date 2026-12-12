@@ -9,6 +9,9 @@
  * @module components/setup-wizard/user-profile
  */
 
+import { errorSentence } from '@/lib/api/contract/errors'
+import type { CharacterCreatedResponse, CharacterListResponse } from '@/lib/api/contract/responses/characters'
+
 export interface Archetype {
   id: string
   label: string
@@ -44,7 +47,7 @@ export const DEFAULT_ARCHETYPE_ID = 'resident'
 export async function hasUserCharacter(): Promise<boolean> {
   const res = await fetch('/api/v1/characters?controlledBy=user&limit=1')
   if (!res.ok) throw new Error('Failed to check for an existing profile')
-  const data = await res.json()
+  const data = (await res.json()) as CharacterListResponse
   return (data.characters || []).length > 0
 }
 
@@ -67,10 +70,10 @@ export async function createUserProfile(name: string, archetype: Archetype): Pro
 
   if (!createRes.ok) {
     const data = await createRes.json().catch(() => ({}))
-    throw new Error(data.error || 'Failed to create your profile.')
+    throw new Error(errorSentence(data) ?? 'Failed to create your profile.')
   }
 
-  const { character } = await createRes.json()
+  const { character } = (await createRes.json()) as CharacterCreatedResponse
   const userCharacterId = character.id
 
   // The account's display name is what the home page greets; without this
@@ -86,10 +89,10 @@ export async function createUserProfile(name: string, archetype: Archetype): Pro
   // LLM-controlled characters. Failures are non-critical.
   const charsRes = await fetch('/api/v1/characters?controlledBy=llm').catch(() => null)
   if (charsRes?.ok) {
-    const charsData = await charsRes.json()
+    const charsData = (await charsRes.json()) as CharacterListResponse
     const llmCharacters = charsData.characters || []
     await Promise.allSettled(
-      llmCharacters.map((c: { id: string }) =>
+      llmCharacters.map((c) =>
         fetch(`/api/v1/characters/${c.id}?action=set-default-partner`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },

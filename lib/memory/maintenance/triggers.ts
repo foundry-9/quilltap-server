@@ -14,6 +14,7 @@ import { getRepositories } from '@/lib/repositories/factory'
 import { logger } from '@/lib/logger'
 import { resolveMemorySettings } from '../settings'
 import { noteEnqueued, shouldEnqueue, takeWatermarkCheck } from './ledger'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const log = logger.child({ module: 'memory:maintenance:triggers' })
 
@@ -78,7 +79,7 @@ export async function maybeEnqueueMaintenance(characterIds: readonly string[], n
       if (!character || character.archivedAt) continue
 
       const { enqueueMemoryMaintenance } = await import('@/lib/background-jobs/queue-service')
-      const jobId = await enqueueMemoryMaintenance(character.userId, { characterId, reason: 'watermark', phases })
+      const jobId = await enqueueMemoryMaintenance({ characterId, reason: 'watermark', phases })
       // The id is always a waiting job carrying these phases (a running job
       // never absorbs a request), so the throttles may start now.
       noteEnqueued(characterId, phases, nowMs)
@@ -88,7 +89,7 @@ export async function maybeEnqueueMaintenance(characterIds: readonly string[], n
   } catch (error) {
     log.warn('Maintenance watermark check failed (non-fatal)', {
       characterIds,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
   return enqueued

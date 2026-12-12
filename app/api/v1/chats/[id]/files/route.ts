@@ -10,7 +10,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, dispatchAction, getFilePath, type RequestContext } from '@/lib/api/middleware';
-import { uploadChatFile, type ConflictResolution } from '@/lib/chat-files-v2';
+import { uploadChatFile, type ConflictResolution } from '@/lib/chat-files';
 import { logger } from '@/lib/logger';
 import { notFound, badRequest, serverError, successResponse } from '@/lib/api/responses';
 import { postLibrarianAttachAnnouncement } from '@/lib/services/librarian-notifications/writer';
@@ -19,12 +19,14 @@ import { isPhotosRelativePath } from '@/lib/photos/photos-paths';
 import { buildAttachDescriptionFromKeptImage } from '@/lib/photos/keep-image-markdown';
 import { nativeTextAttachmentMime } from '@/lib/mount-index/path-utils';
 import type { RepositoryContainer } from '@/lib/database/repositories';
-import { z } from 'zod';
 import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
 import type { FileAttachment } from '@/lib/llm/base';
 import type { ChatMetadata } from '@/lib/schemas/types';
 import { resolveMessageAttachmentEntries } from '@/lib/photos/chat-gallery';
 import { RequestBodyParseError } from '@/lib/api/request-body';
+import { API } from '@/lib/api/contract';
+import { AttachMountFileSchema } from '@/lib/api/contract/schemas/chats';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * POST /api/v1/chats/[id]/files - Upload a file or attach a store file
@@ -34,11 +36,6 @@ import { RequestBodyParseError } from '@/lib/api/request-body';
  *                               (JSON body: { mountPointId, relativePath })
  *   (default)                 - Upload a new file via FormData
  */
-/** `?action=attach-mount-file` body: a file in a document store. A malformed body is the middleware's 400. */
-const AttachMountFileSchema = z.object({
-  mountPointId: z.string({ error: 'mountPointId is required' }).min(1, 'mountPointId is required'),
-  relativePath: z.string({ error: 'relativePath is required' }).min(1, 'relativePath is required'),
-});
 
 export const POST = createContextParamsHandler<{ id: string }>(
   async (req: NextRequest, { user, repos }, { id: chatId }) => {
@@ -51,6 +48,7 @@ export const POST = createContextParamsHandler<{ id: string }>(
 
     return dispatchAction(
       req,
+      API['/api/v1/chats/[id]/files'].POST,
       {
         'attach-mount-file': () => handleAttachMountFile(req, repos, user.id, chatId),
       },
@@ -101,9 +99,9 @@ async function handleUploadFile(
       // Normal upload result - type is narrowed to ChatFileUploadResult
       const successResult = uploadResult as { id: string; filename: string; filepath: string; mimeType: string; size: number };
 
-      // Get the file entry from repository to determine correct filepath
-      const fileEntry = await repos.files.findById(successResult.id);
-      const filepath = fileEntry ? getFilePath(fileEntry) : successResult.filepath;
+      // `id` is the stored file's link id and `filepath` its stable URL
+      // (`storedFileUrl`), both from the upload itself.
+      const filepath = successResult.filepath;
 
       logger.info('[Chats v1 Files] File uploaded', {
         chatId,
@@ -177,7 +175,7 @@ function chatFilePayload(entry: {
  *
  * No mount-link table is involved — the announcement message *is* the
  * attachment record. The existing assistant-attachment walker surfaces it to
- * the LLM, and the resolver in chat-files-v2 turns the id into bytes.
+ * the LLM, and the resolver in `lib/chat-files.ts` turns the id into bytes.
  */
 /**
  * Ensure an image blob has a description in `doc_mount_blobs.description`,
@@ -208,7 +206,7 @@ async function ensureImageDescription(
   } catch (err) {
     logger.warn('[Chats v1 Files] Failed to read blob bytes for description', {
       blobId: blob.id,
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
     return '';
   }
@@ -245,7 +243,7 @@ async function ensureImageDescription(
   } catch (err) {
     logger.warn('[Chats v1 Files] Failed to persist generated description', {
       blobId: blob.id,
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
   }
   return description;
@@ -416,7 +414,7 @@ async function handleAttachMountFile(
  * GET /api/v1/chats/[id]/files - List files for a chat (includes uploaded files and generated images)
  */
 export const GET = createContextParamsHandler<{ id: string }>(
-  async (req: NextRequest, { user, repos }, { id: chatId }) => {
+  async (req: NextRequest, { repos }, { id: chatId }) => {
     try {
       // Verify chat belongs to user
       const chat = await repos.chats.findById(chatId);
@@ -455,14 +453,16 @@ export const GET = createContextParamsHandler<{ id: string }>(
       // `lib/photos/chat-gallery.ts` alongside the chat gallery's own passes,
       // so this listing and the gallery can never disagree about which
       // attachments a message carries.
-      const seenIds = new Set(allFiles.map((f) => f.id));
+      // A message attachment written from 4.17 names the link a row records
+      // (`mountLinkId`), not the row: both ids count as seen.
+      const seenIds = new Set(chatFiles.flatMap((f) => (f.mountLinkId ? [f.id, f.mountLinkId] : [f.id])));
       // A message read that fails costs the mount-file attachments and nothing
       // else; the linked files are already in hand and are the better half of
       // the answer. This listing has always degraded rather than 500'd here.
       const events = await repos.chats.getMessages(chatId).catch((err: unknown) => {
         logger.warn('[Chats v1 Files] Failed to read messages for attachment walk', {
           chatId,
-          error: err instanceof Error ? err.message : String(err),
+          error: getErrorMessage(err),
         });
         return [];
       });
@@ -483,7 +483,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
       }
       logger.debug('[Chats v1 Files] Resolved mount-file attachments', {
         chatId,
-        linkedFiles: seenIds.size,
+        linkedFiles: chatFiles.length,
         mountAttachments: mountAttachments.length,
       });
 

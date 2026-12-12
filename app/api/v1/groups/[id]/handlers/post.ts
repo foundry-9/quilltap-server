@@ -8,6 +8,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { handleAddMember } from '../actions';
 import type { RequestContext } from '@/lib/api/middleware';
+import { API } from '@/lib/api/contract';
 
 
 /**
@@ -18,7 +19,7 @@ export async function handlePost(
   ctx: RequestContext,
   groupId: string
 ): Promise<NextResponse> {
-  return dispatchAction(req, {
+  return dispatchAction(req, API['/api/v1/groups/[id]'].POST, {
     addMember: () => handleAddMember(req, groupId, ctx),
   });
 }

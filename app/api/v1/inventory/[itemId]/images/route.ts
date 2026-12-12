@@ -11,8 +11,8 @@
  *   `inherited` (read-only).
  * POST …?action=generate      body { imageProfileId? } → { image, current, prompt, profile, rerouted, trail }
  * POST …?action=upload        multipart `file` (+ `kind`)  → { image, current }
- * POST …?action=set-current   body { fileId }          → { current }
- * POST …?action=delete-image  body { fileId }          → { current }
+ * POST …?action=set-current   body { linkId }          → { current }
+ * POST …?action=delete-image  body { linkId }          → { current }
  * GET  …?action=save-targets                           → { albums }
  * POST …?action=save-to-store body { fileId, mountPointId, caption? }
  *
@@ -37,8 +37,10 @@ import {
 } from '@/lib/inventory/item-image-generation';
 import { inventoryErrorResponse } from '@/lib/inventory/routes/responses';
 import { createItemImagesRoute } from '@/lib/mount-index/item-images-route';
+import { API } from '@/lib/api/contract';
 
 export const { GET, POST } = createItemImagesRoute<InventoryItemHome>({
+  contract: API['/api/v1/inventory/[itemId]/images'],
   logTag: '[Inventory Images v1]',
   context: 'inventory',
   messages: {

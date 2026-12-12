@@ -56,8 +56,8 @@ describe('InstanceLockGate', () => {
     expect(screen.getByText('a Docker container')).toBeInTheDocument()
     expect(screen.getByText('27')).toBeInTheDocument()
     expect(screen.getByText('2656f2de3f8a')).toBeInTheDocument()
-    expect(screen.getByText('npx quilltap db --lock-status')).toBeInTheDocument()
-    expect(screen.getByText('npx quilltap db --lock-override')).toBeInTheDocument()
+    expect(screen.getByText('npx quilltap lock status')).toBeInTheDocument()
+    expect(screen.getByText('npx quilltap lock override --write')).toBeInTheDocument()
   })
 
   it('shows the reason, and no placeholder holder, when the lock file could not be read', () => {

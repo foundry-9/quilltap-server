@@ -39,7 +39,7 @@ Copying a built-in is the easiest way to start your own. Novel is built entirely
 
 ## Creating a template
 
-1. In **My Templates**, click **Create Template**. The form opens in a window. Clicking outside the window does not close it, so you will not lose your work by accident.
+1. In **My Templates**, click **Create Template**. The form opens in a window. Clicking outside the window does not close it, so a stray click will not lose your work. Pressing Escape closes the form without asking and discards what you typed. See Dialogs, Confirmations and Messages for how dialogs treat unsaved work.
 2. Fill in the fields described below.
 3. Click **Create Template**.
 
@@ -116,7 +116,7 @@ A rule's span can contain another rule's span, up to a few layers deep, so empha
 Each card under **My Templates** has **Preview**, **Edit** and a delete control. It has no **Copy as New** button, so to duplicate one of your own templates, create a new one and copy its text across.
 
 - **Edit** opens the same form. Click **Save Changes** when done. Changes apply to every chat that uses the template, starting with the next reply.
-- **Delete** asks "Are you sure you want to delete this template?" in a small box. Deletion is permanent. A chat that used the deleted template then has no template instructions, so choose another for it.
+- **Delete** asks "Delete this template?" in a small box. Click **Delete template** to go ahead. Deletion is permanent. A chat that used the deleted template then has no template instructions, so choose another for it.
 
 ## Making a good template
 
@@ -156,3 +156,4 @@ Characters with help tools enabled can navigate directly to this page:
 - [The Composer and Your Typing](chat-settings-composer.md) — the toolbar buttons your delimiters create
 - [Project Settings](project-settings.md) — a project's own default template
 - [Themes](themes.md) — the style classes that built-in styles use
+- [Dialogs, Confirmations and Messages](dialogs-and-messages.md) — closing dialogs and keeping unsaved work

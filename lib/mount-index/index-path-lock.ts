@@ -21,13 +21,13 @@
  */
 
 import { createServiceLogger } from '@/lib/logging/create-logger';
-import { createKeyedWriteChain } from '@/lib/database/repositories/keyed-write-chain';
+import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import { processSingleton } from '@/lib/utils/process-singleton';
 import { foldStorePath } from './store-path-fold';
 
 const logger = createServiceLogger('MountIndex:IndexPathLock');
 
-const runSerialized = createKeyedWriteChain('mount-index.indexPath');
+const runSerialized = createKeyedLock('mount-index.indexPath');
 
 /** How many indexers hold or wait for each key, for the wait log alone. */
 const inFlight = processSingleton('mount-index.indexPath.inFlight', () => new Map<string, number>());

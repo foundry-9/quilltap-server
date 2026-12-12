@@ -10,8 +10,10 @@
  */
 
 import { createWardrobeItemHandlers } from '@/lib/wardrobe/routes/wardrobe-route-factory';
+import { API } from '@/lib/api/contract';
 
 export const { GET, PUT, DELETE } = createWardrobeItemHandlers<{ id: string; itemId: string }>({
+  contract: API['/api/v1/groups/[id]/wardrobe/[itemId]'],
   scope: 'group',
   paramsToId: ({ id }) => id,
   logTag: '[Groups v1]',

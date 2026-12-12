@@ -35,7 +35,8 @@ export function buildSendMessageOptions(
 ): SendMessageOptions {
   return {
     content: parsed.content,
-    fileIds: parsed.fileIds,
+    // The body's `linkIds` (stored files by link id) are the turn's attachments.
+    fileIds: parsed.linkIds,
     pendingToolResults: parsed.pendingToolResults,
     targetParticipantIds: parsed.targetParticipantIds,
     speakingAsParticipantId: parsed.speakingAsParticipantId,

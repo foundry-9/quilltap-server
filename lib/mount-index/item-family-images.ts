@@ -6,8 +6,10 @@
  *
  * Each picture's bytes are a blob link under `<Family>/images/<id>/` in the
  * item's own tier mount, plus a `files` row (`linkedTo: [id]`, category
- * IMAGE). The history is `files.findByLinkedTo(id)`; the item's file carries
- * only the current pick, `imageFileId`. The generic steps (listing, the choice
+ * IMAGE) that records the link as `mountLinkId`. The history is
+ * `files.findByLinkedTo(id)`; the item's file carries only the current pick,
+ * `imageFileId`, which names the picture by its link id from 4.17 (an item
+ * written before then holds the row's `files.id`, which still matches). The generic steps (listing, the choice
  * check, removal, transfer carry) are the wardrobe's, called with the
  * family's images folder. An item with a parent (an Inventory instance) and
  * no pictures of its own shows its parent's, marked `inherited` (read-only).
@@ -33,8 +35,9 @@ import { createGeneratedFileRow } from '@/lib/files/generated-file-row';
 import { resolveAesthetic, getProjectOfficialMountPointId } from '@/lib/image-gen/aesthetic';
 import { withArtDirection } from '@/lib/image-gen/avatar-prompt';
 import { resolveWardrobeImageProfile } from '@/lib/image-gen/profile-resolution';
+import { resolveProfileApiKey } from '@/lib/profiles/resolve-api-key';
 import { decodeProviderImage, makeLoggedImageAttempt } from '@/lib/image-gen/image-attempt';
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service';
+import { resolveConciergeSettings } from '@/lib/concierge/resolver';
 import { generateImageWithConciergeFailover, getConciergeTrail } from '@/lib/services/dangerous-content/image-failover';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { RouteAttempt } from '@/lib/schemas/chat.types';
@@ -47,13 +50,18 @@ import {
   commitMovedImages,
   discardMovedImages,
   ForeignWardrobeImageError,
+  isPictureRef,
   listWardrobeItemImages,
+  nextCurrentPicture,
+  pictureIdOf,
+  type ItemPicture,
   removeImageFile,
   toWardrobeImageSummary,
   type PendingImageMove,
   type WardrobeItemImageSummary,
 } from '@/lib/wardrobe/item-images';
 import type { ItemImagesScope } from '@/lib/mount-index/item-images-route';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 export { ForeignWardrobeImageError as ForeignItemImageError };
 
@@ -101,7 +109,7 @@ export interface ItemImagesConfig<R extends { id: string; imageFileId?: string |
   /** An item's parent whose pictures show through when it has none (the Inventory's archetype). */
   parentOf?(item: I): string | null | undefined;
   /** Resolve a tier for a read (never provisions). */
-  resolveLocation(scope: ItemImagesScope, containerId: string | null | undefined, repos: RepositoryContainer, userId: string): Promise<L | null>;
+  resolveLocation(scope: ItemImagesScope, containerId: string | null | undefined, repos: RepositoryContainer): Promise<L | null>;
   /** Find a record in a tier. */
   find(location: L, id: string): Promise<R | null>;
   /** The item as the family shows it. */
@@ -162,11 +170,11 @@ export function createItemImages<
   }
 
   /** The item's own pictures, newest first. */
-  const list = (repos: Pick<RepositoryContainer, 'files'>, itemId: string): Promise<FileEntry[]> =>
+  const list = (repos: Pick<RepositoryContainer, 'files' | 'docMountLinkAliases' | 'docMountFileLinks'>, itemId: string): Promise<ItemPicture[]> =>
     listWardrobeItemImages(repos, itemId);
 
   /** The pictures to show: the item's own, or — with none and a parent — the parent's, `inherited`. */
-  async function listShown(repos: Pick<RepositoryContainer, 'files'>, item: I): Promise<ItemImageSummary[]> {
+  async function listShown(repos: Pick<RepositoryContainer, 'files' | 'docMountLinkAliases' | 'docMountFileLinks'>, item: I): Promise<ItemImageSummary[]> {
     const own = await list(repos, item.id);
     const parentId = config.parentOf?.(item);
     if (own.length > 0 || !parentId) return own.map(toWardrobeImageSummary);
@@ -181,11 +189,11 @@ export function createItemImages<
   }
 
   /** Refuse an `imageFileId` that is not one of the item's own pictures. */
-  const assertChoice = (repos: Pick<RepositoryContainer, 'files'>, itemId: string, fileId: string | null | undefined) =>
-    assertItemImageChoice(repos, itemId, fileId);
+  const assertChoice = (repos: Pick<RepositoryContainer, 'files' | 'docMountFileLinks' | 'docMountLinkAliases'>, itemId: string, fileId: string | null | undefined, stored?: string | null) =>
+    assertItemImageChoice(repos, itemId, fileId, stored);
 
   /** Store a new picture for the item and make it current. */
-  async function add(repos: RepositoryContainer, home: Home, input: AddItemImageInput): Promise<{ file: FileEntry; record: R | null }> {
+  async function add(repos: RepositoryContainer, home: Home, input: AddItemImageInput): Promise<{ file: FileEntry; linkId: string; record: R | null }> {
     const mountPointId = await home.location.writableMountPointId();
     const written = await writeWardrobeItemImage({
       mountPointId,
@@ -211,37 +219,47 @@ export function createItemImages<
         revisedPrompt: input.generationRevisedPrompt ?? null,
       },
     });
-    const record = await home.location.update(home.record.id, { imageFileId: file.id });
+    // The item binds the link the bridge wrote (refactor 4.17, Phase 3); the
+    // row records the same link as `mountLinkId`.
+    const record = await home.location.update(home.record.id, { imageFileId: written.linkId });
     logger.info(`${tags.images} Added ${noun} picture`, {
       context: LOG_CONTEXT,
       scope: home.location.scope,
       [idKey]: home.record.id,
       fileId: file.id,
+      linkId: written.linkId,
       kind: input.kind,
       sizeBytes: written.sizeBytes,
     });
-    return { file, record };
+    return { file, linkId: written.linkId, record };
   }
 
   /** Make one of the item's own pictures current. */
   async function setCurrent(repos: RepositoryContainer, home: Home, fileId: string): Promise<string> {
-    await assertChoice(repos, home.record.id, fileId);
+    const chosen = (await list(repos, home.record.id)).find((f) => isPictureRef(f, fileId));
+    // A picture no link holds (its bytes are gone) is listed but never chosen.
+    if (!chosen || !chosen.linkId) {
+      logger.debug(`${tags.images} Refused to make a ${noun} picture current`, { context: LOG_CONTEXT, [idKey]: home.record.id, fileId, own: !!chosen });
+      throw new ForeignWardrobeImageError(home.record.id, fileId);
+    }
     await home.location.writableMountPointId();
-    await home.location.update(home.record.id, { imageFileId: fileId });
-    logger.debug(`${tags.images} Set current ${noun} picture`, { context: LOG_CONTEXT, [idKey]: home.record.id, fileId });
-    return fileId;
+    // Whichever id it was chosen by, the item records the picture's link id.
+    const pictureId = pictureIdOf(chosen);
+    await home.location.update(home.record.id, { imageFileId: pictureId });
+    logger.debug(`${tags.images} Set current ${noun} picture`, { context: LOG_CONTEXT, [idKey]: home.record.id, fileId, pictureId });
+    return pictureId;
   }
 
   /** Delete one of the item's pictures; the next-newest becomes current. */
   async function remove(repos: RepositoryContainer, home: Home, fileId: string): Promise<string | null> {
     const images = await list(repos, home.record.id);
-    const target = images.find((f) => f.id === fileId);
+    const target = images.find((f) => isPictureRef(f, fileId));
     if (!target) throw new ForeignWardrobeImageError(home.record.id, fileId);
     await home.location.writableMountPointId();
     await removeImageFile(repos, home.record.id, target, imagesFolder);
     let current = home.record.imageFileId ?? null;
-    if (current === fileId || (current && !images.some((f) => f.id === current))) {
-      current = images.find((f) => f.id !== fileId)?.id ?? null;
+    if (isPictureRef(target, current) || (current && !images.some((f) => isPictureRef(f, current)))) {
+      current = nextCurrentPicture(images, target);
       await home.location.update(home.record.id, { imageFileId: current });
     }
     logger.info(`${tags.images} Deleted ${noun} picture`, { context: LOG_CONTEXT, [idKey]: home.record.id, fileId, current });
@@ -251,12 +269,11 @@ export function createItemImages<
   /** Find an item in the named tier, or null. A read: nothing is provisioned. */
   async function resolveHome(
     repos: RepositoryContainer,
-    userId: string,
     scope: ItemImagesScope,
     containerId: string | null | undefined,
     itemId: string,
   ): Promise<Home | null> {
-    const location = await config.resolveLocation(scope, containerId, repos, userId);
+    const location = await config.resolveLocation(scope, containerId, repos);
     if (!location) return null;
     const record = await config.find(location, itemId);
     if (!record) return null;
@@ -272,10 +289,11 @@ export function createItemImages<
     // Refuse a tombstone before spending a provider call.
     await home.location.writableMountPointId();
 
-    const profile = (await resolveWardrobeImageProfile(userId, repos, args.imageProfileId)) as ImageProfile | null;
-    if (!profile || !profile.apiKeyId) throw new NoProfileError();
-    const apiKey = await repos.connections.findApiKeyByIdAndUserId(profile.apiKeyId, userId);
-    if (!apiKey?.key_value) throw new NoProfileError();
+    const profile = (await resolveWardrobeImageProfile(repos, args.imageProfileId)) as ImageProfile | null;
+    if (!profile) throw new NoProfileError();
+    // The key the profile sends: its stored key, or '' when its provider needs none.
+    const key = await resolveProfileApiKey(repos, profile);
+    if (!key.ok) throw new NoProfileError();
 
     const projectMount = home.location.scope === 'project' ? await getProjectOfficialMountPointId(home.location.id) : null;
     const prompt = withArtDirection(
@@ -289,7 +307,7 @@ export function createItemImages<
       profileId: profile.id,
     });
 
-    const conciergePolicy = resolveConciergeSettings((await repos.chatSettings.findByUserId(userId)) ?? null, null);
+    const conciergePolicy = resolveConciergeSettings(await getInstanceSettings(), null);
     const attempt = makeLoggedImageAttempt({
       userId,
       logType: config.logType,
@@ -307,7 +325,7 @@ export function createItemImages<
     let failover;
     try {
       failover = await generateImageWithConciergeFailover(
-        { profile, apiKey: apiKey.key_value },
+        { profile, apiKey: key.apiKey },
         attempt,
         { userId, chatId: null, chat: null, purpose: 'dialog', conciergePolicy, primaryVia: 'primary' },
       );
@@ -327,7 +345,7 @@ export function createItemImages<
     if (!decoded) {
       throw new GenerationError('The image provider returned no picture', failover.trail.length ? failover.trail : null, false);
     }
-    const { file } = await add(repos, home, {
+    const { file, linkId } = await add(repos, home, {
       userId,
       kind: 'generated',
       content: decoded.buffer,
@@ -342,11 +360,13 @@ export function createItemImages<
       context: GEN_CONTEXT,
       [idKey]: home.record.id,
       fileId: file.id,
+      linkId,
       profileId: failover.profile.id,
       rerouted: failover.rerouted,
     });
     return {
-      fileId: file.id,
+      // The new picture's link id: what the item now records as current.
+      fileId: linkId,
       prompt,
       profile: { id: failover.profile.id, name: failover.profile.name },
       rerouted: failover.rerouted,

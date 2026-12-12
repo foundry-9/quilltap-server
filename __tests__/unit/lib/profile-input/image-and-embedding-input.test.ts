@@ -55,7 +55,8 @@ describe('embedding profile input', () => {
   })
 
   it.each([
-    [{ provider: 'ACME' }],
+    // Any provider name parses (#511); whether one is installed is the routes' check.
+    [{ provider: '   ' }],
     [{ dimensions: 0 }],
     [{ dimensions: 'big' }],
     [{ truncateToDimensions: 1.5 }],

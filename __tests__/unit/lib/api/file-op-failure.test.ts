@@ -23,14 +23,11 @@ jest.mock('@/lib/mount-index/database-store', () => {
   return { DatabaseStoreError }
 })
 
-import fs from 'fs'
-import path from 'path'
+import { readSourceFiles } from '../../../helpers/source-tree'
 import { fileOpFailure } from '@/lib/api/file-op-failure'
 import { FileOpError } from '@/lib/mount-index/file-op-error'
 import { DatabaseStoreError } from '@/lib/mount-index/database-store'
 import { logger } from '@/lib/logger'
-
-const ROOT = path.resolve(__dirname, '../../../..')
 
 describe('fileOpFailure', () => {
   beforeEach(() => jest.clearAllMocks())
@@ -73,13 +70,14 @@ describe('fileOpFailure', () => {
   })
 
   it('is the only place a mount-point route maps a file-op error', () => {
-    const dir = path.join(ROOT, 'app/api/v1/mount-points')
-    const routes = (fs.readdirSync(dir, { recursive: true }) as string[])
-      .filter((rel) => rel.endsWith('route.ts'))
+    const routes = readSourceFiles({
+      roots: ['app/api/v1/mount-points'],
+      extensions: ['.ts'],
+      includeTests: true,
+    }).filter(({ rel }) => rel.endsWith('route.ts'))
     expect(routes.length).toBeGreaterThan(3)
-    for (const rel of routes) {
-      const src = fs.readFileSync(path.join(dir, rel), 'utf-8')
-      expect({ rel, handRolled: /fileOpStatus\(/.test(src) }).toEqual({ rel, handRolled: false })
+    for (const { rel, text } of routes) {
+      expect({ rel, handRolled: /fileOpStatus\(/.test(text) }).toEqual({ rel, handRolled: false })
     }
   })
 })

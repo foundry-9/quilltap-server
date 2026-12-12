@@ -1,14 +1,9 @@
 /**
  * Tool Registry
- * Manages available tools and provides provider-specific tool definitions
- *
- * NOTE: Registered plugins provide toolFormat via the provider registry.
- * The toProviderFormat method now queries the registry first, falling back
- * to the hardcoded switch statement for unknown providers.
+ * Manages available tools and provides provider-specific tool definitions.
+ * Which format a provider wants is its plugin's `tools.format`
+ * (`getToolFormat`, `lib/plugins/provider-registry.ts`).
  */
-
-import { Provider } from '@/lib/schemas/types';
-import { getToolFormat } from '@/lib/plugins/provider-registry';
 
 /**
  * Tool metadata and execution context
@@ -98,55 +93,6 @@ export class ToolRegistry {
       description: tool.description,
       parameters: tool.parameters,
     }));
-  }
-
-  /**
-   * Get tools in the format expected by a specific provider
-   * First checks the plugin registry for the tool format, then falls back
-   * to hardcoded switch statement for unknown providers.
-   */
-  toProviderFormat(provider: Provider) {
-    // First try the plugin registry
-    const toolFormat = getToolFormat(provider);
-
-    // If registry returned a format (not the default), use it
-    switch (toolFormat) {
-      case 'openai':
-        return this.toOpenAIFormat();
-      case 'anthropic':
-        return this.toAnthropicFormat();
-      case 'google':
-        return this.toGoogleFormat();
-    }
-
-    // Fallback for unknown providers (shouldn't reach here if registry has data)
-    switch (provider) {
-      case 'OPENAI':
-      case 'OPENAI_COMPATIBLE':
-        return this.toOpenAIFormat();
-
-      case 'ANTHROPIC':
-        return this.toAnthropicFormat();
-
-      case 'GROK':
-        // xAI uses OpenAI-compatible format
-        return this.toOpenAIFormat();
-
-      case 'OLLAMA':
-        // Ollama often uses OpenAI-compatible format
-        return this.toOpenAIFormat();
-
-      case 'OPENROUTER':
-        // OpenRouter uses OpenAI format for function calling
-        return this.toOpenAIFormat();
-
-      case 'GOOGLE':
-        // Google uses a similar format to Anthropic
-        return this.toGoogleFormat();
-
-      default:
-        return [];
-    }
   }
 
   /**

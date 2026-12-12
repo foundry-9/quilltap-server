@@ -48,6 +48,7 @@ import { buildDisguiseLedger, disguiseLedgerRow, nextEntryIndex, type DisguiseLe
 import { loadDisguiseLedger } from './ledger-loader'
 import { admitRevealMemories } from './reveal-memories'
 import { checkRoomFor, resolveDisguiseInReach, WearRefusal } from './wear-room'
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 
 const CONTEXT = 'disguises'
 
@@ -85,7 +86,7 @@ export async function sourceWearingFor(
 
 export async function applyDisguiseSelections(
   repos: RepositoryContainer,
-  chat: Pick<ChatMetadataBase, 'id' | 'participants' | 'projectId' | 'userId'>,
+  chat: Pick<ChatMetadataBase, 'id' | 'participants' | 'projectId'>,
   seats: readonly ArrivingDisguiseSeat[],
   opts: {
     source: DisguiseLedgerSource
@@ -116,7 +117,7 @@ export async function applyDisguiseSelections(
         if (!selection.disguise) continue
         const resolved = await resolveDisguiseInReach({
           repos,
-          userId: chat.userId,
+          userId: SINGLE_USER_ID,
           wearer: { id: seat.characterId },
           projectId: chat.projectId ?? null,
           ref: selection.disguise,
@@ -188,7 +189,7 @@ export async function applyDisguiseSelections(
  */
 export async function followUpDisguisedArrivals(
   repos: RepositoryContainer,
-  chat: Pick<ChatMetadataBase, 'id' | 'participants' | 'projectId' | 'userId'>,
+  chat: Pick<ChatMetadataBase, 'id' | 'participants' | 'projectId'>,
   recorded: ReadonlyMap<string, ChatDisguiseTimelineRow>,
   characterFor?: (participantId: string) => Character | null | undefined,
 ): Promise<void> {
@@ -217,7 +218,7 @@ export async function followUpDisguisedArrivals(
           .map((p) => ({ participantId: p.id, characterId: p.characterId!, controlledBy: p.controlledBy }))
         if (learners.length > 0) {
           await admitRevealMemories(repos, {
-            userId: chat.userId,
+            userId: SINGLE_USER_ID,
             chatId: chat.id,
             projectId: chat.projectId ?? null,
             wearerId: character.id,

@@ -22,6 +22,7 @@ import { showConfirmation } from '@/lib/alert'
 import type { ItemImageSummary } from '@/lib/mount-index/item-family-images'
 import type { WardrobeContainer } from '@/lib/wardrobe/wardrobe-container'
 import { ItemImageViewer } from './ItemImageViewer'
+import { errorSentence } from '@/lib/api/contract/errors'
 
 /** What one kind's pictures section reads, writes and says. */
 export interface ItemPicturesSpec {
@@ -84,15 +85,20 @@ export function ItemPicturesSection({ spec, container, itemId, itemTitle }: Item
       const form = new FormData()
       form.set('file', file)
       const res = await fetch(spec.imagesUrl(container, itemId, 'upload'), { method: 'POST', body: form })
-      if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? 'Upload failed')
+      if (!res.ok) throw new Error(errorSentence(await res.json().catch(() => null)) ?? 'Upload failed')
     })
   const imageAction = (label: string, action: string, body: Record<string, unknown>) =>
     void run(label, () => spec.request(spec.imagesUrl(container, itemId, action), 'POST', body))
   // A deleted picture is gone for good — a generated one would have to be
   // drawn (and paid for) again — so ask first, as the Wardrobe does (#311).
   const deleteImage = async (fileId: string) => {
-    if (!(await showConfirmation('Take this picture down for good? It cannot be rehung.'))) return
-    imageAction('delete', 'delete-image', { fileId })
+    const confirmed = await showConfirmation({
+      body: 'Take this picture down for good? It cannot be rehung.',
+      confirmLabel: 'Delete picture',
+      tone: 'danger',
+    })
+    if (!confirmed) return
+    imageAction('delete', 'delete-image', { linkId: fileId })
   }
   const inherited = images.some((image) => image.inherited)
   const headingId = spec.headingIdPrefix ? `${spec.headingIdPrefix}-${itemId}` : undefined
@@ -158,7 +164,7 @@ export function ItemPicturesSection({ spec, container, itemId, itemTitle }: Item
                     type="button"
                     className="qt-button-ghost qt-button-sm"
                     disabled={image.fileId === current || busy !== null}
-                    onClick={() => imageAction('current', 'set-current', { fileId: image.fileId })}
+                    onClick={() => imageAction('current', 'set-current', { linkId: image.fileId })}
                   >
                     {image.fileId === current ? 'Current' : 'Use'}
                   </button>

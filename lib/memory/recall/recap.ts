@@ -15,6 +15,7 @@
  * - When a character is added to an existing chat
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { getRepositories } from '@/lib/repositories/factory'
 import { formatMemoryAge, memoryEventStamp } from '@/lib/memory/time'
 import { summarizeMemoryRecap, type UncensoredFallbackOptions } from '@/lib/memory/cheap-llm-tasks'
@@ -31,6 +32,7 @@ import {
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
 import type { Memory } from '@/lib/schemas/types'
 import { logger } from '@/lib/logger'
+import { getErrorMessage, toError } from '@/lib/error-utils'
 
 /**
  * Linear ramp from `min` (at `minTokens` of context or less) to `max` (at
@@ -62,7 +64,7 @@ export function rampLimit(
 function truncateGist(text: string, maxChars = 280): string {
   const trimmed = text.trim()
   if (trimmed.length <= maxChars) return trimmed
-  return trimmed.slice(0, maxChars - 1).trimEnd() + '…'
+  return truncateText(trimmed, maxChars, { trimEnd: true })
 }
 
 // Recap conversation lists (recent + relevant): each ramps on the shared
@@ -135,7 +137,7 @@ export async function buildConversationRecallLists(
     } catch (error) {
       recapLogger.warn('Failed to build relevant-conversations list', {
         characterId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }
@@ -151,7 +153,7 @@ export async function buildConversationRecallLists(
     } catch (error) {
       recapLogger.warn('Failed to build recent-conversations list', {
         characterId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }
@@ -395,7 +397,7 @@ export async function generateMemoryRecap(req: MemoryRecapRequest): Promise<Memo
       characterId,
       characterName,
       elapsed,
-    }, error instanceof Error ? error : undefined)
+    }, toError(error))
 
     return { content: '', memoriesUsed: 0, memoryIds: [] }
   }

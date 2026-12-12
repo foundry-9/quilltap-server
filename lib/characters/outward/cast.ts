@@ -28,6 +28,7 @@ import type { DisguiseLedger, Wearing } from '@/lib/disguises/ledger'
 import { loadDisguiseLedger } from '@/lib/disguises/ledger-loader'
 import type { OutwardCharacter, OutwardViewer } from './types'
 import { ROOM_VIEWER } from './types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const CONTEXT = 'characters.outward.cast'
 
@@ -276,7 +277,7 @@ export async function loadOutwardCast(
       logger.warn('Could not read the cast; seats without a character are left out', {
         context: CONTEXT,
         chatId: chat.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }
@@ -317,7 +318,7 @@ export async function loadUserBinding(
     logger.warn('Could not resolve the {{user}} binding; leaving it unbound', {
       context: CONTEXT,
       chatId: chat.id,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return null
   }

@@ -3,26 +3,20 @@
   "name": "qtap-plugin-openrouter",
   "title": "OpenRouter Provider",
   "description": "Provides access to 100+ models including GPT-4, Claude, Gemini, Llama and more via OpenRouter API",
-  "version": "1.0.87",
+  "version": "4.17.0",
   "author": {
     "name": "Foundry-9 LLC",
     "email": "charles.sebold@foundry-9.com",
     "url": "https://foundry-9.com"
   },
   "license": "MIT",
-  "compatibility": {
-    "quilltapVersion": ">=1.7.0",
-    "nodeVersion": ">=18.0.0"
-  },
   "capabilities": [
     "LLM_PROVIDER",
-    "IMAGE_PROVIDER"
+    "IMAGE_PROVIDER",
+    "EMBEDDING_PROVIDER"
   ],
   "category": "PROVIDER",
   "main": "index.js",
-  "typescript": true,
-  "frontend": "REACT",
-  "styling": "TAILWIND",
   "enabledByDefault": true,
   "status": "STABLE",
   "keywords": [
@@ -41,11 +35,6 @@
     "displayName": "OpenRouter",
     "description": "OpenRouter provides access to 100+ models including GPT-4, Claude, Gemini, Llama and more with unified pricing",
     "abbreviation": "ORT",
-    "colors": {
-      "bg": "bg-orange-100",
-      "text": "text-orange-800",
-      "icon": "text-orange-600"
-    },
     "requiresApiKey": true,
     "requiresBaseUrl": false,
     "apiKeyLabel": "OpenRouter API Key",
@@ -72,5 +61,7 @@
     ],
     "userData": false,
     "database": false
-  }
+  },
+  "contract": 1,
+  "sdkVersion": "1.1.0"
 }

@@ -3,6 +3,7 @@
 import { useMemo } from 'react'
 import { Cron } from 'croner'
 import type { NewChatAutonomousState } from './types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 // ============================================================================
 // AutonomousRoomCard — schedule, budget, visibility, destructive-tool inputs
@@ -33,7 +34,7 @@ function tryCronNextRun(expr: string): { ok: true; next: Date | null } | { ok: f
     const next = job.nextRun(new Date())
     return { ok: true, next: next ?? null }
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : 'invalid cron' }
+    return { ok: false, error: getErrorMessage(err, 'invalid cron') }
   }
 }
 

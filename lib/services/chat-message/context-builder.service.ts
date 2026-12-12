@@ -5,9 +5,12 @@
  * including message formatting, file attachments, and context management.
  */
 
+import { findFileRowForId } from '@/lib/files/stored-file-ref'
+import { truncateText } from '@/lib/utils/truncate-text'
 import { isOffSceneMentionIntroduction } from '@/lib/services/host-notifications/off-scene-kinds'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { buildContext, type BuiltContext } from '@/lib/chat/context-manager'
+import type { TurnTranscript } from '@/lib/chat/context/turn-transcript'
 import type { MessageWithParticipant } from '@/lib/chat/context/message-attribution'
 import type { ContextCompressionResult } from '@/lib/chat/context/compression'
 import type { PreRecall } from '@/lib/memory/recall/assemble'
@@ -16,7 +19,7 @@ import type { UncensoredFallbackOptions } from '@/lib/memory/cheap-llm-tasks'
 import type { ContextCompressionSettings } from '@/lib/schemas/settings.types'
 import { formatMessagesForProvider } from '@/lib/llm/message-formatter'
 import { profileUsesNamePrefill } from '@/lib/llm/multi-character-prefill'
-import { loadChatFilesForLLM } from '@/lib/chat-files-v2'
+import { loadChatFilesForLLM } from '@/lib/chat-files'
 import { applyImageTransportBudget, tagForTransport } from '@/lib/chat/image-transport-budget'
 import { getErrorMessage } from '@/lib/error-utils'
 import {
@@ -52,6 +55,7 @@ import {
 } from '@/lib/chat/context/doc-references-section';
 import { resolveToolResultVerbatimTurns } from '@/lib/llm/connection-profile-utils'
 import { DEFAULT_TOOL_RESULT_VERBATIM_TURNS } from '@/lib/schemas/profile.types'
+import { resolveChatSetting } from '@/lib/settings/chat-ladder'
 
 const logger = createServiceLogger('ContextBuilderService')
 
@@ -150,6 +154,12 @@ export interface BuildMessageContextOptions {
   /** The storyteller bid or plan section, appended as the last trailing section. */
   storytellerSection?: string
   /**
+   * A rebuild of a turn already built once (the text-tool retry): the first
+   * build's `builtContext.transcript`, so the rebuild's gates and cadences
+   * decide as the first build's did. See `BuildContextOptions.transcript`.
+   */
+  transcript?: TurnTranscript
+  /**
    * Swipe re-apply: the message being re-rolled plus every id in its swipe
    * group. Passed through to `buildContext`, where it makes the inform block
    * carry the rows those generations consumed and no pending row at all.
@@ -198,15 +208,23 @@ export async function findAttachedFiles(
 ): Promise<AttachedFile[]> {
   if (!fileIds || fileIds.length === 0) return []
   const chatFiles = await repos.files.findByLinkedTo(chatId)
-  return chatFiles
-    .filter(file => fileIds.includes(file.id))
-    .map(file => ({
-      id: file.id,
-      filepath: `api/files/${file.id}`,
-      filename: file.originalFilename,
-      mimeType: file.mimeType,
-      size: file.size,
-    }))
+  // A requested id is the upload's link id (what an upload answers with from
+  // 4.17) or, from an older client, the row's own id; the attached file keeps
+  // the id that was sent.
+  const attached = chatFiles.flatMap(file => {
+    const id = fileIds.find(requested => requested === file.id || (!!file.mountLinkId && requested === file.mountLinkId))
+    return id
+      ? [{
+          id,
+          filepath: `api/files/${id}`,
+          filename: file.originalFilename,
+          mimeType: file.mimeType,
+          size: file.size,
+        }]
+      : []
+  })
+  logger.debug('Attached files found for the turn', { chatId, requested: fileIds.length, found: attached.length })
+  return attached
 }
 
 /**
@@ -492,15 +510,16 @@ export function collectUnseenUserAttachmentsForCharacter(
  * Is a description of this image on file, so that describing it past the
  * request budget costs no vision call? Mirrors the reuse check in
  * `generateImageDescription`: a generated image's (revised) prompt, or a
- * stored description. A vault-stored image arrives with a mount-link id that
- * the `files` table does not hold, so it answers false. Never throws.
+ * stored description. The id is a link: its row is the one that records it,
+ * or whose alias names it (`findFileRowForId`); a vault-stored image no row
+ * describes answers false. Never throws.
  */
 async function hasPersistedImageDescription(
   repos: ReturnType<typeof getRepositories>,
   fileId: string,
 ): Promise<boolean> {
   try {
-    const entry = await repos.files.findById(fileId)
+    const entry = await findFileRowForId(fileId, repos)
     return !!(
       entry?.generationRevisedPrompt?.trim() ||
       entry?.generationPrompt?.trim() ||
@@ -740,9 +759,9 @@ function renderToolResultContent(
     if (toolData.arguments !== undefined && toolData.arguments !== null) {
       try {
         const raw = JSON.stringify(toolData.arguments)
-        compactArgs = raw.length > 200 ? raw.slice(0, 200) + '…' : raw
+        compactArgs = truncateText(raw, 200)
       } catch {
-        compactArgs = String(toolData.arguments).slice(0, 200)
+        compactArgs = truncateText(String(toolData.arguments), 200, { ellipsis: '' })
       }
     }
     return `[Tool Result: ${toolName}] (args: ${compactArgs}) — result elided (>${verbatimTurns} turns old); call again to re-read.`
@@ -1063,7 +1082,7 @@ export async function buildMessageContext(
           // blocking the turn; the announcement passes through as it did before.
           logger.warn('[Context] Could not resolve announcer name', {
             characterId: id,
-            error: error instanceof Error ? error.message : String(error),
+            error: getErrorMessage(error),
           })
         }
       }),
@@ -1290,8 +1309,9 @@ export async function buildMessageContext(
   // opening whispers already sit in history, which is why it is named outright.
   const shouldGenerateRecap = requestMemoryRecap ?? (options.purpose === 'opening' || isCharacterFirstResponse)
 
-  // Get timestamp config from chat or user defaults
-  const timestampConfig = chat.timestampConfig || chatSettings?.defaultTimestampConfig || null
+  // The chat's timestamp config, else the instance's (the ladder's `timestampConfig`
+  // row at use: no request, and no character, so chat → instance)
+  const timestampConfig = resolveChatSetting('timestampConfig', { chat, instance: chatSettings }).value
 
   // Resolve timezone from fallback chain: per-chat → Salon settings → QUILLTAP_TIMEZONE env var → system default
   const timezone = resolveTimezone(
@@ -1359,6 +1379,8 @@ export async function buildMessageContext(
     // Storyteller: a bid's dry build, and the bid or plan section.
     purpose: options.purpose,
     storytellerSection: options.storytellerSection,
+    // A rebuild reads the chat as the first build did.
+    transcript: options.transcript,
     // Documents the operator pointed at, for a seat that can read them itself.
     docReferencesSection: docReferences.section,
     // Swipe re-apply: deliver the informs the re-rolled line's generation saw.

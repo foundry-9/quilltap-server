@@ -2,6 +2,8 @@ import { handleContextSummary } from '@/lib/background-jobs/handlers/context-sum
 import { getRepositories } from '@/lib/repositories/factory';
 import { generateContextSummary } from '@/lib/chat/context-summary';
 import { enqueueChatDangerClassification } from '@/lib/background-jobs/queue-service';
+import { getInstanceSettings } from '@/lib/instance-settings';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 jest.mock('@/lib/logger', () => ({
   logger: {
@@ -11,6 +13,11 @@ jest.mock('@/lib/logger', () => ({
     error: jest.fn(),
     child: jest.fn().mockReturnThis(),
   },
+}));
+
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
 }));
 
 jest.mock('@/lib/repositories/factory', () => ({
@@ -31,12 +38,12 @@ jest.mock('@/lib/background-jobs/queue-service', () => ({
 
 
 const mockGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>;
+const mockGetInstanceSettings = jest.mocked(getInstanceSettings);
 const mockGenerateContextSummary = generateContextSummary as jest.MockedFunction<typeof generateContextSummary>;
 const mockEnqueueDangerClassification = enqueueChatDangerClassification as jest.MockedFunction<typeof enqueueChatDangerClassification>;
 
 const buildJob = (overrides: Record<string, unknown> = {}) => ({
   id: 'job-1',
-  userId: 'user-1',
   type: 'CONTEXT_SUMMARY' as const,
   status: 'PROCESSING' as const,
   payload: {
@@ -79,6 +86,14 @@ let repositories: any;
 beforeEach(() => {
   jest.clearAllMocks();
 
+  mockGetInstanceSettings.mockResolvedValue({
+    cheapLLMSettings: {
+      strategy: 'PROVIDER_CHEAPEST',
+      fallbackToLocal: true,
+    },
+    conciergeSettings: conciergeSettings(),
+  } as never);
+
   repositories = {
     chats: {
       findById: jest.fn().mockResolvedValue({
@@ -92,22 +107,13 @@ beforeEach(() => {
       ]),
       update: jest.fn().mockResolvedValue(undefined),
     },
-    chatSettings: {
-      findByUserId: jest.fn().mockResolvedValue({
-        cheapLLMSettings: {
-          strategy: 'PROVIDER_CHEAPEST',
-          fallbackToLocal: true,
-        },
-        conciergeSettings: conciergeSettings(),
-      }),
-    },
     connections: {
       findById: jest.fn().mockResolvedValue({
         id: 'profile-1',
         provider: 'OPENAI',
         modelName: 'gpt-4o-mini',
       }),
-      findByUserId: jest.fn().mockResolvedValue([{
+      findAll: jest.fn().mockResolvedValue([{
         id: 'profile-1',
         provider: 'OPENAI',
         modelName: 'gpt-4o-mini',
@@ -135,16 +141,15 @@ describe('Context Summary → Danger Classification Chaining', () => {
     await handleContextSummary(buildJob());
 
     expect(mockEnqueueDangerClassification).toHaveBeenCalledWith(
-      'user-1',
       { chatId: 'chat-1', connectionProfileId: 'profile-1' },
       { lane: 'foreground' }
     );
   });
 
   it('does not chain if summary classification is off', async () => {
-    repositories.chatSettings.findByUserId.mockResolvedValue({
+    mockGetInstanceSettings.mockResolvedValue({
       conciergeSettings: conciergeSettings({ summaryClassification: false }),
-    });
+    } as never);
 
     await handleContextSummary(buildJob());
 
@@ -152,9 +157,9 @@ describe('Context Summary → Danger Classification Chaining', () => {
   });
 
   it('does not chain if the Concierge is off duty', async () => {
-    repositories.chatSettings.findByUserId.mockResolvedValue({
+    mockGetInstanceSettings.mockResolvedValue({
       conciergeSettings: conciergeSettings({ enabled: false }),
-    });
+    } as never);
 
     await handleContextSummary(buildJob());
 
@@ -188,7 +193,6 @@ describe('Context Summary → Danger Classification Chaining', () => {
     await handleContextSummary({ ...buildJob(), priority: 100 });
 
     expect(mockEnqueueDangerClassification).toHaveBeenCalledWith(
-      expect.anything(),
       expect.anything(),
       { lane: 'backfill' }
     );

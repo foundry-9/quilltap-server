@@ -9,17 +9,20 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
-import { withActionDispatch, dispatchAction } from '@/lib/api/middleware/actions';
+import { dispatchAction } from '@/lib/api/middleware/actions';
 import { ensureProcessorRunning } from '@/lib/background-jobs';
+import { publishRealtime } from '@/lib/realtime/bus';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
-import { notFound, forbidden, badRequest, serverError } from '@/lib/api/responses';
+import { notFound, forbidden, badRequest, serverError, successResponse } from '@/lib/api/responses';
+import type { BackgroundJobResponse } from '@/lib/api/contract/responses/system';
+import { API } from '@/lib/api/contract';
 
 /**
  * GET /api/v1/system/jobs/[id] - Get detailed information about a specific job
  */
 export const GET = createContextParamsHandler<{ id: string }>(
-  async (req: NextRequest, { user, repos }: RequestContext, { id }) => {
+  async (req: NextRequest, { repos }: RequestContext, { id }) => {
     try {
 
       const job = await repos.backgroundJobs.findById(id);
@@ -28,7 +31,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
         return notFound('Job');
       }
 
-      return NextResponse.json({ job });
+      return successResponse<BackgroundJobResponse>({ job });
     } catch (error) {
       const errorMessage = getErrorMessage(error);
       logger.error('[System Jobs v1] Error in GET', { error: errorMessage });
@@ -42,7 +45,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
  */
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string }>(
-  withActionDispatch<{ id: string }>({}, async (req: NextRequest, { user, repos }: RequestContext, { id }) => {
+  async (req: NextRequest, { repos }: RequestContext, { id }) => {
     try {
 
       const job = await repos.backgroundJobs.findById(id);
@@ -61,14 +64,18 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
         return serverError('Failed to delete job');
       }
 
-      logger.info('[System Jobs v1] Job deleted', { jobId: id, userId: user.id });
+      // The toolbar chips count this job (running, or failed and waiting): tell
+      // them it is gone, as every other queue chokepoint does.
+      publishRealtime('jobs');
+
+      logger.info('[System Jobs v1] Job deleted', { jobId: id, type: job.type, status: job.status });
       return NextResponse.json({ success: true });
     } catch (error) {
       const errorMessage = getErrorMessage(error);
       logger.error('[System Jobs v1] Error in DELETE', { error: errorMessage });
       return serverError(errorMessage);
     }
-  })
+  }
 );
 
 /**
@@ -76,14 +83,14 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
  */
 export const POST = createContextParamsHandler<{ id: string }>(
   async (req: NextRequest, ctx: RequestContext, { id }) =>
-    dispatchAction(req, {
+    dispatchAction(req, API['/api/v1/system/jobs/[id]'].POST, {
       pause: () => handleJobStatusChange(ctx, id, 'pause'),
       resume: () => handleJobStatusChange(ctx, id, 'resume'),
     })
 );
 
 async function handleJobStatusChange(
-  { user, repos }: RequestContext,
+  { repos }: RequestContext,
   id: string,
   action: 'pause' | 'resume'
 ): Promise<NextResponse> {
@@ -117,9 +124,12 @@ async function handleJobStatusChange(
         return serverError(`Failed to ${action} job`);
       }
 
+      // A paused job leaves the chips' running and failed counts; a resumed one
+      // rejoins them.
+      publishRealtime('jobs');
+
       logger.info('[System Jobs v1] Job action completed', {
         jobId: id,
-        userId: user.id,
         action,
         newStatus: updatedJob.status,
       });

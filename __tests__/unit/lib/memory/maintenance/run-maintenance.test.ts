@@ -37,6 +37,7 @@ jest.mock('@/lib/memory/maintenance/fold-near-duplicates', () => ({
   foldNearDuplicateGroups: jest.fn(),
 }))
 
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 import type { Memory } from '@/lib/schemas/types'
 import { getRepositories } from '@/lib/repositories/factory'
 import { resolveMemorySettings } from '@/lib/memory/settings'
@@ -130,8 +131,8 @@ beforeEach(() => {
   corpus = []
   jest.mocked(getRepositories).mockReturnValue({
     characters: {
-      findByIdRaw: jest.fn(async () => ({ id: HOLDER, name: 'Friday', userId: 'user-1', archivedAt: null })),
-      findById: jest.fn(async () => ({ id: HOLDER, name: 'Friday', userId: 'user-1' })),
+      findByIdRaw: jest.fn(async () => ({ id: HOLDER, name: 'Friday', archivedAt: null })),
+      findById: jest.fn(async () => ({ id: HOLDER, name: 'Friday' })),
     },
     memories: {
       findByCharacterIdInBatches: jest.fn(async function* () {
@@ -305,7 +306,7 @@ describe('fold-near-duplicates', () => {
     )
     expect(report.fold!.groups).toEqual([{ survivorId: 'keep', absorbedIds: ['dup'], minCosine: expect.any(Number) }])
     expect(report.fold!.folded).toBe(1)
-    expect(foldNearDuplicateGroups).toHaveBeenCalledWith({ characterId: HOLDER, groups: report.fold!.groups, userId: 'user-1' })
+    expect(foldNearDuplicateGroups).toHaveBeenCalledWith({ characterId: HOLDER, groups: report.fold!.groups, userId: SINGLE_USER_ID })
     // The demotion that follows sees the corpus without the folded row.
     expect(report.demote!.demotable).toBe(3)
   })

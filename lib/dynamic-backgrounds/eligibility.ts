@@ -18,7 +18,7 @@
 
 import { logger } from '@/lib/logger';
 import { findUncensoredImages, type UncensoredImagesRepos } from '@/lib/photos/uncensored-images';
-import { getConciergeState } from '@/lib/services/dangerous-content/chat-override';
+import { getConciergeState } from '@/lib/concierge/chat-override';
 import type { ChatMetadata } from '@/lib/schemas/chat.types';
 import type { DynamicBackgroundsSettings } from '@/lib/schemas/settings.types';
 import type { FileEntry } from '@/lib/schemas/types';

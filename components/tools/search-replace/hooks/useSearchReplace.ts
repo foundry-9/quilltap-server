@@ -10,10 +10,14 @@ import type {
   SearchReplaceScope,
   SearchReplacePreview,
   SearchReplaceResult,
+} from '@/lib/search-replace/types';
+import type {
   SearchReplaceState,
   UseSearchReplaceReturn,
 } from '../types';
 import { WIZARD_STEPS } from '../types';
+import { errorSentence } from '@/lib/api/contract/errors';
+import { getErrorMessage } from '@/lib/error-utils';
 
 interface UseSearchReplaceOptions {
   /** The modal's open flag: the wizard starts over whenever it closes */
@@ -99,7 +103,7 @@ export function useSearchReplace(options: UseSearchReplaceOptions): UseSearchRep
 
       if (!response.ok) {
         const data = await response.json();
-        throw new Error(data.error || 'Failed to fetch preview');
+        throw new Error(errorSentence(data) ?? 'Failed to fetch preview');
       }
 
       const data: SearchReplacePreview = await response.json();
@@ -107,7 +111,7 @@ export function useSearchReplace(options: UseSearchReplaceOptions): UseSearchRep
       setField('preview', data);
     } catch (err) {
       if (previewAbortRef.current !== controller) return;
-      const message = err instanceof Error ? err.message : 'Failed to fetch preview';
+      const message = getErrorMessage(err, 'Failed to fetch preview');
       setField('previewError', message);
       console.error('[useSearchReplace] Preview fetch error', { error: message });
     } finally {
@@ -180,7 +184,7 @@ export function useSearchReplace(options: UseSearchReplaceOptions): UseSearchRep
 
       if (!response.ok) {
         const data = await response.json();
-        throw new Error(data.error || 'Failed to execute search/replace');
+        throw new Error(errorSentence(data) ?? 'Failed to execute search/replace');
       }
 
       const data: SearchReplaceResult = await response.json();
@@ -188,7 +192,7 @@ export function useSearchReplace(options: UseSearchReplaceOptions): UseSearchRep
 
       onComplete?.(data);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to execute search/replace';
+      const message = getErrorMessage(err, 'Failed to execute search/replace');
       setState((prev) => ({ ...prev, error: message, currentStep: 'results' }));
       console.error('[useSearchReplace] Execute error', { error: message });
     } finally {

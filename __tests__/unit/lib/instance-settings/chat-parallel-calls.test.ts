@@ -23,7 +23,7 @@ import {
   getChatParallelCallsSettings,
   setChatParallelCallsSettings,
   getCharacterGenerationSettings,
-  NON_PORTABLE_INSTANCE_SETTING_KEYS,
+  isPortableInstanceSettingKey,
 } from '@/lib/instance-settings'
 
 const mockRawQuery = jest.mocked(rawQuery)
@@ -77,6 +77,6 @@ describe('chatParallelCalls instance setting', () => {
   })
 
   it('is portable: it travels with an instance-settings export', () => {
-    expect(NON_PORTABLE_INSTANCE_SETTING_KEYS.has('chatParallelCalls')).toBe(false)
+    expect(isPortableInstanceSettingKey('chatParallelCalls')).toBe(true)
   })
 })

@@ -13,6 +13,9 @@ import {
   paneOfTab,
   isActiveInItsPane,
   isSplit,
+  focusedActiveTab,
+  focusedPaneId,
+  isTabShown,
   type WorkspaceAction,
 } from '@/lib/workspace/workspace-reducer'
 import {
@@ -21,6 +24,7 @@ import {
   MIN_SPLIT_RATIO,
   type WorkspaceState,
 } from '@/lib/workspace/types'
+import { DEFAULT_TAB_META, defaultTabMeta } from '@/lib/workspace/tab-meta'
 
 function reduce(state: WorkspaceState, ...actions: WorkspaceAction[]): WorkspaceState {
   return actions.reduce(workspaceReducer, state)
@@ -118,7 +122,8 @@ describe('OPEN_TAB', () => {
       open('ignored', 'settings', { payload: { tab: 'memory' }, title: 'Memory' })
     )
     expect(s.tabs.a.payload).toEqual({ tab: 'memory' })
-    expect(s.tabs.a.title).toBe('Memory')
+    // The title follows where the link points; an opener's own title does not rename a tab.
+    expect(s.tabs.a.title).toBe(defaultTabMeta('settings', { tab: 'memory' }).title)
     expect(s.panes.left.order).toEqual(['home', 'a'])
   })
 
@@ -303,6 +308,56 @@ describe('CLOSE_TAB', () => {
     const s = createInitialState('home')
     expect(workspaceReducer(s, { type: 'CLOSE_TAB', id: 'nope', homeFallbackId: 'h2' })).toBe(s)
   })
+
+  describe('closing an active child tab brings its parent forward (#615)', () => {
+    type OpenTab = Extract<WorkspaceAction, { type: 'OPEN_TAB' }>
+    const openTab = (id: string, kind: OpenTab['kind'], extra: Partial<OpenTab> = {}): OpenTab => ({ type: 'OPEN_TAB', id, kind, ...extra })
+
+    function chatWithChild(childKind: 'terminal' | 'document'): WorkspaceState {
+      return reduce(
+        createInitialState('home'),
+        openTab('s', 'salon', { payload: { chatId: 'c1' } }),
+        openTab('a', 'aurora'),
+        openTab('b', 'prospero'),
+        openTab('t', childKind, { payload: { chatId: 'c1' }, parentTabId: 's' })
+      )
+    }
+
+    it('activates the parent chat when its terminal closes', () => {
+      let s = chatWithChild('terminal')
+      expect(s.panes.left.activeTabId).toBe('t')
+      s = workspaceReducer(s, { type: 'CLOSE_TAB', id: 't', homeFallbackId: 'h2' })
+      expect(s.panes.left.activeTabId).toBe('s')
+      expect(s.panes.left.order).toEqual(['home', 's', 'a', 'b'])
+    })
+
+    it('activates the parent chat when its document closes', () => {
+      let s = chatWithChild('document')
+      s = workspaceReducer(s, { type: 'CLOSE_TAB', id: 't', homeFallbackId: 'h2' })
+      expect(s.panes.left.activeTabId).toBe('s')
+    })
+
+    it('keeps the positional rule when the parent is in the other pane', () => {
+      let s = reduce(
+        createInitialState('home'),
+        openTab('s', 'salon', { payload: { chatId: 'c1' }, pane: 'right' }),
+        openTab('a', 'aurora', { pane: 'left' }),
+        openTab('b', 'prospero', { pane: 'left' }),
+        openTab('t', 'terminal', { payload: { chatId: 'c1' }, parentTabId: 's', pane: 'left' })
+      )
+      expect(s.panes.left.order).toEqual(['home', 'a', 'b', 't'])
+      s = workspaceReducer(s, { type: 'CLOSE_TAB', id: 't', homeFallbackId: 'h2' })
+      expect(s.panes.left.activeTabId).toBe('b')
+      expect(s.panes.right!.activeTabId).toBe('s')
+    })
+
+    it('leaves the active tab alone when an inactive child closes', () => {
+      let s = chatWithChild('terminal')
+      s = workspaceReducer(s, { type: 'SET_ACTIVE', pane: 'left', id: 'a' })
+      s = workspaceReducer(s, { type: 'CLOSE_TAB', id: 't', homeFallbackId: 'h2' })
+      expect(s.panes.left.activeTabId).toBe('a')
+    })
+  })
 })
 
 describe('selectors', () => {
@@ -313,5 +368,119 @@ describe('selectors', () => {
     expect(paneOfTab(s, 'ghost')).toBeNull()
     expect(isActiveInItsPane(s, 'a')).toBe(true)
     expect(isActiveInItsPane(s, 'home')).toBe(true)
+  })
+})
+
+// Typed builders for the title/selector cases below (the `open` helper above
+// infers its `kind` parameter as `never`, a baselined type error).
+type OpenAction = Extract<WorkspaceAction, { type: 'OPEN_TAB' }>
+function openTyped(
+  id: string,
+  kind: OpenAction['kind'],
+  extra: Partial<Omit<OpenAction, 'type' | 'id' | 'kind'>> = {}
+): OpenAction {
+  return { type: 'OPEN_TAB', id, kind, ...extra }
+}
+
+describe('SET_TAB_TITLE (#470)', () => {
+  it('renames a tab', () => {
+    const s = reduce(
+      createInitialState('home'),
+      openTyped('a', 'salon', { payload: { chatId: 'c1' } }),
+      { type: 'SET_TAB_TITLE', id: 'a', title: 'The Lighthouse Keeper' }
+    )
+    expect(s.tabs.a.title).toBe('The Lighthouse Keeper')
+  })
+
+  it('is a no-op (same state object) when the title is unchanged', () => {
+    const s = reduce(createInitialState('home'), openTyped('a', 'salon', { payload: { chatId: 'c1' } }))
+    const next = workspaceReducer(s, { type: 'SET_TAB_TITLE', id: 'a', title: s.tabs.a.title })
+    expect(next).toBe(s)
+  })
+
+  it('is a no-op for a tab that is gone', () => {
+    const s = createInitialState('home')
+    expect(workspaceReducer(s, { type: 'SET_TAB_TITLE', id: 'ghost', title: 'X' })).toBe(s)
+  })
+
+  it('re-opening an existing tab with a title does not rename it', () => {
+    const s = reduce(
+      createInitialState('home'),
+      openTyped('a', 'document-standalone', { payload: { docKey: 'k' }, title: 'notes.md' }),
+      { type: 'SET_TAB_TITLE', id: 'a', title: 'Field Notes' },
+      openTyped('ignored', 'document-standalone', { payload: { docKey: 'k' }, title: 'notes.md' })
+    )
+    expect(s.tabs.a.title).toBe('Field Notes')
+  })
+
+  it('a settings deep link re-titles its existing tab by where it points', () => {
+    const s = reduce(
+      createInitialState('home'),
+      openTyped('a', 'settings', { payload: { tab: 'system' } }),
+      openTyped('ignored', 'settings', { payload: { persona: 'brahma' } })
+    )
+    expect(s.tabs.a.title).toBe(defaultTabMeta('settings', { persona: 'brahma' }).title)
+    expect(s.tabs.a.title).not.toBe(DEFAULT_TAB_META.settings.title)
+  })
+})
+
+describe('focusedActiveTab', () => {
+  it('is the active tab of the focused pane, in a split', () => {
+    let s = reduce(
+      createInitialState('home'),
+      openTyped('a', 'aurora'),
+      openTyped('b', 'prospero', { pane: 'right' })
+    )
+    expect(focusedActiveTab(s)?.id).toBe('b')
+    s = workspaceReducer(s, { type: 'SET_FOCUSED_PANE', pane: 'left' })
+    expect(focusedActiveTab(s)?.id).toBe('a')
+  })
+
+  it('is the home tab of a fresh workspace', () => {
+    expect(focusedActiveTab(createInitialState('home'))?.kind).toBe('home')
+  })
+
+  it('is null when the focused pane has no active tab', () => {
+    const s = createInitialState('home')
+    expect(focusedActiveTab({ ...s, panes: { ...s.panes, left: { order: [], activeTabId: null } } })).toBeNull()
+  })
+})
+
+describe('isTabShown (the narrow layout)', () => {
+  function splitState(): WorkspaceState {
+    return reduce(
+      createInitialState('home'),
+      openTyped('a', 'aurora'),
+      openTyped('b', 'prospero', { pane: 'right' })
+    )
+  }
+
+  it('is its pane\'s active tab when wide, for both panes of a split', () => {
+    const s = splitState()
+    expect(isTabShown(s, 'a', false)).toBe(true)
+    expect(isTabShown(s, 'b', false)).toBe(true)
+    expect(isTabShown(s, 'home', false)).toBe(false)
+  })
+
+  it('is only the focused pane\'s active tab when narrow and split', () => {
+    let s = splitState()
+    expect(s.focusedPane).toBe('right')
+    expect(isTabShown(s, 'b', true)).toBe(true)
+    expect(isTabShown(s, 'a', true)).toBe(false)
+    s = workspaceReducer(s, { type: 'SET_FOCUSED_PANE', pane: 'left' })
+    expect(isTabShown(s, 'a', true)).toBe(true)
+    expect(isTabShown(s, 'b', true)).toBe(false)
+  })
+
+  it('is the active tab when narrow and unsplit', () => {
+    const s = reduce(createInitialState('home'), openTyped('a', 'aurora'))
+    expect(isTabShown(s, 'a', true)).toBe(true)
+    expect(isTabShown(s, 'home', true)).toBe(false)
+  })
+
+  it('treats a focused right pane that is gone as the left', () => {
+    const s = { ...createInitialState('home'), focusedPane: 'right' as const }
+    expect(focusedPaneId(s)).toBe('left')
+    expect(isTabShown(s, 'home', true)).toBe(true)
   })
 })

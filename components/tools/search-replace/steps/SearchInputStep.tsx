@@ -7,7 +7,7 @@
  */
 
 import { useId } from 'react';
-import type { SearchReplacePreview } from '../types';
+import type { SearchReplacePreview } from '@/lib/search-replace/types';
 
 interface SearchInputStepProps {
   searchText: string;

@@ -13,8 +13,8 @@ jest.mock('@/lib/mount-index/character-vault', () => ({
   ensureCharacterVault: jest.fn(async () => ({ mountPointId: 'vault-1', created: false })),
 }));
 jest.mock('@/lib/mount-index/item-folder-ops', () => {
-  const { createKeyedWriteChain } = jest.requireActual('@/lib/database/repositories/keyed-write-chain');
-  return { runSerialized: createKeyedWriteChain('held-mail-release-test') };
+  const { createKeyedLock } = jest.requireActual('@/lib/utils/keyed-lock');
+  return { runSerialized: createKeyedLock('held-mail-release-test') };
 });
 jest.mock('../mailbox', () => ({
   deliverLetter: jest.fn(),
@@ -28,7 +28,7 @@ import { dispatchHostRpc } from '@/lib/background-jobs/host/host-rpc-dispatcher'
 import type { HeldMailRow } from '@/lib/schemas/held-mail.types';
 
 const DISGUISE = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
-const wearer = { id: 'char-w', name: 'Wendell', userId: 'u1', characterDocumentMountPointId: 'vault-1' };
+const wearer = { id: 'char-w', name: 'Wendell', characterDocumentMountPointId: 'vault-1' };
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 

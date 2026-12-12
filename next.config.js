@@ -3,10 +3,11 @@ const nextConfig = {
   // Standalone output for Docker deployments
   output: 'standalone',
 
-  // `next build` type-checks with a config that leaves tests out (`npx tsc`
-  // against tsconfig.json is what checks them). Colocated tests import helpers
-  // from the root __tests__/, which .dockerignore keeps out of the image build,
-  // so type-checking them there failed the Docker build.
+  // `next build` type-checks with a config that leaves tests out. `npx tsc`
+  // checks the tests colocated under lib/, components/ and app/;
+  // `npm run typecheck:tests` checks __tests__/ and scripts/. Colocated tests
+  // import helpers from the root __tests__/, which .dockerignore keeps out of
+  // the image build, so type-checking them there failed the Docker build.
   typescript: {
     tsconfigPath: 'tsconfig.build.json',
   },
@@ -21,7 +22,6 @@ const nextConfig = {
   // don't need to be listed here. Only packages used directly by the main app
   // (not plugins) need to be in serverExternalPackages.
   serverExternalPackages: [
-    '@openrouter/sdk',  // Used by lib/llm/pricing-fetcher.ts (dynamically imported, optional)
     'zod',              // Used throughout the app
     'better-sqlite3',   // Native module for SQLite database
     'node-pty',         // Native module for terminal control
@@ -34,11 +34,10 @@ const nextConfig = {
   ],
 
   // Include dependencies in standalone output for Docker deployments
-  // NOTE: Plugin SDK dependencies are now bundled into plugins, so we only need
-  // to include packages that the main app uses directly.
+  // NOTE: A plugin bundles its own third-party code; what the host lends a
+  // plugin at load (zod, and openai for the lent SDK) must be listed here.
   outputFileTracingIncludes: {
     '/*': [
-      './node_modules/@openrouter/**/*',
       './node_modules/zod/**/*',
       './node_modules/yaml/**/*',
       './node_modules/better-sqlite3/**/*',
@@ -72,6 +71,13 @@ const nextConfig = {
       './node_modules/fast-deep-equal/**/*',
       './node_modules/@swc/helpers/**/*',
       './node_modules/pako/**/*',
+      // The host's copy of the plugin SDK (plugins/dist/_sdk/, lent to every
+      // plugin) requires `openai` from the app in its `/openai-compatible`
+      // entry, and no host code imports `openai`, so tracing never finds it.
+      // Only its CommonJS files and package.json files (3.6 MB of 35 MB; it
+      // has no dependencies of its own). refactor-4-17-first-party-plugins.md §5.4.
+      './node_modules/openai/**/*.js',
+      './node_modules/openai/**/package.json',
       './first-startup/**/*',
       './themes/bundled/**/*',
     ],
@@ -261,7 +267,7 @@ const nextConfig = {
     config.ignoreWarnings = config.ignoreWarnings || [];
     // Pattern for "Critical dependency" warnings from dynamic require usage
     config.ignoreWarnings.push({
-      module: /lib\/startup\/plugin-initialization\.ts/,
+      module: /lib\/cli-core\/plugins\/load-module\.ts/,
       message: /Critical dependency/,
     });
     config.ignoreWarnings.push({
@@ -274,7 +280,7 @@ const nextConfig = {
     });
     // createRequire with dynamic argument (process.cwd()) — webpack can't parse it but it works at runtime
     config.ignoreWarnings.push({
-      module: /lib\/startup\/plugin-initialization\.ts/,
+      module: /lib\/cli-core\/plugins\/load-module\.ts/,
       message: /module\.createRequire failed parsing argument/,
     });
     config.ignoreWarnings.push({
@@ -283,7 +289,7 @@ const nextConfig = {
     });
     // Also catch "Can't resolve" patterns
     config.ignoreWarnings.push({
-      module: /lib\/startup\/plugin-initialization\.ts/,
+      module: /lib\/cli-core\/plugins\/load-module\.ts/,
       message: /Can't resolve/,
     });
     config.ignoreWarnings.push({

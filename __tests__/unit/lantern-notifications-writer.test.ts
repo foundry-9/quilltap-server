@@ -51,7 +51,7 @@ describe('postLanternImageNotification', () => {
     mockGetRepositories.mockReturnValue(makeRepos({ chat: null, addMessage }))
     await postLanternImageNotification({
       chatId: 'c1',
-      fileId: 'f1',
+      linkId: 'f1',
       kind: { kind: 'background' },
     })
     expect(addMessage).not.toHaveBeenCalled()
@@ -66,7 +66,7 @@ describe('postLanternImageNotification', () => {
     }))
     await postLanternImageNotification({
       chatId: 'c1',
-      fileId: 'f1',
+      linkId: 'f1',
       kind: { kind: 'background' },
     })
     expect(addMessage).not.toHaveBeenCalled()
@@ -84,7 +84,7 @@ describe('postLanternImageNotification', () => {
 
     await postLanternImageNotification({
       chatId: 'c1',
-      fileId: 'f1',
+      linkId: 'f1',
       kind: { kind: 'avatar', characterName: 'Algernon' },
     })
 
@@ -114,7 +114,7 @@ describe('postLanternImageNotification', () => {
 
     await postLanternImageNotification({
       chatId: 'c1',
-      fileId: 'f1',
+      linkId: 'f1',
       kind: { kind: 'background' },
     })
 
@@ -131,7 +131,7 @@ describe('postLanternImageNotification', () => {
 
     await postLanternImageNotification({
       chatId: 'c1',
-      fileId: 'f1',
+      linkId: 'f1',
       kind: { kind: 'character-image', requesterName: 'Bertie Wooster' },
     })
 
@@ -149,7 +149,7 @@ describe('postLanternImageNotification', () => {
 
     await postLanternImageNotification({
       chatId: 'c1',
-      fileId: 'f1',
+      linkId: 'f1',
       kind: { kind: 'avatar', characterName: 'Algernon' },
       prompt: 'Algernon in a velvet smoking jacket',
     })
@@ -170,7 +170,7 @@ describe('postLanternImageNotification', () => {
 
     await postLanternImageNotification({
       chatId: 'c1',
-      fileId: 'f1',
+      linkId: 'f1',
       kind: { kind: 'background' },
       prompt: 'a moonlit conservatory in bloom',
     })
@@ -190,7 +190,7 @@ describe('postLanternImageNotification', () => {
 
     await postLanternImageNotification({
       chatId: 'c1',
-      fileId: 'f1',
+      linkId: 'f1',
       kind: { kind: 'background' },
     })
 
@@ -217,7 +217,7 @@ describe('postLanternImageNotification', () => {
       }))
       await postLanternImageNotification({
         chatId: 'c1',
-        fileId: 'photo-uuid-xyz',
+        linkId: 'photo-uuid-xyz',
         kind: c.kind,
         prompt: c.prompt,
       })
@@ -237,7 +237,7 @@ describe('postLanternImageNotification', () => {
     await expect(
       postLanternImageNotification({
         chatId: 'c1',
-        fileId: 'f1',
+        linkId: 'f1',
         kind: { kind: 'background' },
       })
     ).resolves.toBeUndefined()

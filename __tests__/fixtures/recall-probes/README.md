@@ -14,6 +14,8 @@ hard on O3), related expansion, the anti-repetition ring, cross-project scope
 under both policies, the fresh-event boost, cold rows and the text fallback (O4's
 query embeds at a different length).
 
+O4 recaptured 2026-12-07 for S2.P5 (one query stop-word list; "they" no longer counts), with the owner's sign-off.
+
 `__tests__/unit/lib/memory/recall/probe-fixture.test.ts` runs the Phase E stages
 over it and asserts every row — id, order, cosine, salience, multiplier labels
 and blended score — and the gold-at-head total. A tuning change is a separate

@@ -75,12 +75,19 @@ LOG_FILE_MAX_FILES="10"
 ```
 lib/logging/
 ├── README.md              # This file
+├── create-logger.ts       # createLogger / createServiceLogger / createPluginLogger
+├── level.ts               # LogLevel enum and LOG_LEVELS order (imports nothing)
 └── transports/
     ├── base.ts           # LogTransport interface and LogData type
     ├── console.ts        # Console transport (stdout/stderr)
     ├── file.ts           # File transport with rotation
+    ├── parent-channel.ts # Job-child transport: sends entries to the parent
     └── index.ts          # Export barrel
 ```
+
+`LogLevel` lives in `level.ts` so the transports can name a level without
+importing `lib/logger.ts`, which imports them. `lib/logger.ts` re-exports it;
+code outside `lib/logging/` keeps importing `LogLevel` from `@/lib/logger`.
 
 ## Transports
 
@@ -104,6 +111,15 @@ Writes logs to files with automatic rotation:
   files (terminal transcripts, `quilltap-stdout/stderr.log`, `startup.log`,
   `embedded-server.log`, etc.) are never touched.
 - Newline-delimited JSON format for easy parsing
+- One transport per log directory per process: the logger gets it from
+  `getFileTransport(dir, maxFileSize, maxFiles)`, a `processSingleton`, so
+  every bundle copy of the module shares one byte counter (#475). Never
+  construct a `FileTransport` for the live log directory directly.
+- Each file (`combined`, `error`) has one serial write queue, so lines keep
+  their order and a burst cannot start several rotations. Before rotating,
+  the queue checks the file's real size and appends instead if the line fits.
+- The background-job child builds no file transport: its only transport is
+  the parent channel, and the parent writes its records.
 
 ## Adding New Transports
 

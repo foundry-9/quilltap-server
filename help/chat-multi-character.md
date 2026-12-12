@@ -44,7 +44,7 @@ When a character joins, whether at the start or later, you choose what they are 
 If you do not choose, Quilltap picks a sensible one for each character:
 
 1. A character who was dressed in a previous conversation keeps **Same as last conversation**.
-2. A character marked to choose their own attire (the `canChooseOutfit` flag in their vault's `properties.json`) gets **Let character choose**.
+2. A character marked to choose their own attire (the `canChooseOutfit` flag in `properties.json` in their vault, the document store Quilltap keeps for that character) gets **Let character choose**.
 3. A character with at least one garment marked default gets **Use defaults**.
 4. Anyone else gets **Compose outfit**, with the slots shown so you can see they are empty.
 
@@ -127,7 +127,7 @@ Files and images you attach to a message reach every character, in full. The fir
 
 ## Control Modes and Participation Status
 
-Each character is either AI-controlled (the default) or user-controlled (you type their lines). To take over a character, click the person icon on their card; the steps are in [Chat Sidebar](chat-participants.md).
+Each character is either AI-controlled (the default) or a character you play (some apps call this a persona), whose lines you type. To take over a character, click the person icon on their card; the steps are in [Chat Sidebar](chat-participants.md).
 
 Each character also has a status of **Active**, **Silent** or **Absent**, set from the dropdown on their card. A silent character gets turns but only observes. An absent character is skipped. Removing a character takes them out of the chat; they can be added back later as a fresh participant. When a character's status changes, the other AI characters are told in their next turn, so they can react. The details are in [Chat Sidebar](chat-participants.md).
 

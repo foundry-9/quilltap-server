@@ -3,7 +3,9 @@
 import { useCallback, useRef, useState } from 'react'
 import { useRealtimeTopic } from '@/hooks/useRealtime'
 import { isProvisionalMessage, reconcileTranscript } from './transcript-reconcile'
-import type { Chat, Message } from '../types'
+import type { Chat, Message } from '@/components/chat/types'
+import type { ChatMemoryCountResponse } from '@/lib/api/contract/responses/memories'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export interface SwipeState {
   current: number
@@ -235,7 +237,7 @@ export function useChatData(chatId: string) {
       runPendingSweep()
     } catch (err) {
       lastReadOkRef.current = false
-      setError(err instanceof Error ? err.message : 'An error occurred')
+      setError(getErrorMessage(err, 'An error occurred'))
     } finally {
       setLoading(false)
       // Open the gate whether or not the read succeeded. On success the hinted
@@ -286,7 +288,7 @@ export function useChatData(chatId: string) {
       // socket's own reconnect catch-up, or the next mount will try again.
       lastReadOkRef.current = false
       console.error('Failed to refresh chat transcript:', {
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       })
     }
   }, [chatId, applyTranscriptRows, isStaleVersion, runPendingSweep])
@@ -335,11 +337,11 @@ export function useChatData(chatId: string) {
       // back the stale count on the very refetch meant to correct it.
       const res = await fetch(`/api/v1/memories?chatId=${chatId}`, { cache: 'no-store' })
       if (res.ok) {
-        const data = await res.json()
+        const data = (await res.json()) as ChatMemoryCountResponse
         setChatMemoryCount(data.memoryCount || 0)
       }
     } catch (err) {
-      console.error('Failed to fetch chat memory count:', { error: err instanceof Error ? err.message : String(err) })
+      console.error('Failed to fetch chat memory count:', { error: getErrorMessage(err) })
     }
   }, [chatId])
 

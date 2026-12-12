@@ -12,20 +12,14 @@
  * - Model management for a router: download, load, unload and delete
  */
 
-import type { EmbeddingModelInfo, ProviderOptionsSchema, TextProviderPlugin } from './types';
+import type { ProviderOptionsSchema } from '@quilltap/plugin-sdk';
+import { createPluginLogger, defineProvider } from '@quilltap/plugin-sdk/runtime';
 import { LlamaCppProvider, LLAMA_CPP_SUPPORTED_MIME_TYPES } from './provider';
 import { fetchLlamaCppModelCatalog } from './model-catalog';
 import { LlamaCppEmbeddingProvider } from './embedding-provider';
 import { modelManagement } from './model-management';
 import { DEFAULT_REQUEST_TIMEOUT_SECONDS } from './profile-options';
 import { LLAMA_CPP_DEFAULT_BASE_URL, normalizeBaseUrl } from './server-info';
-import {
-  createPluginLogger,
-  parseOpenAIToolCalls,
-  type OpenAIToolDefinition,
-  type ToolCallRequest,
-} from '@quilltap/plugin-utils';
-import { hasAnyXMLToolMarkers, parseAllXMLAsToolCalls, stripAllXMLToolMarkers } from '@quilltap/plugin-utils/tools';
 
 const logger = createPluginLogger('qtap-plugin-llamacpp');
 
@@ -36,11 +30,6 @@ const metadata = {
   providerName: 'LLAMA_CPP',
   displayName: 'llama.cpp',
   description: "Local models served by llama.cpp's llama-server",
-  colors: {
-    bg: 'bg-orange-100',
-    text: 'text-orange-800',
-    icon: 'text-orange-600',
-  },
   abbreviation: 'LCP',
 } as const;
 
@@ -61,12 +50,10 @@ const config = {
 } as const;
 
 /**
- * Supported capabilities
+ * What the chat provider supports beyond plain chat. The parts the plugin
+ * exports (text and embedding) say what it offers.
  */
 const capabilities = {
-  chat: true,
-  imageGeneration: false,
-  embeddings: true,
   webSearch: false,
   // llama-server applies the model's Jinja chat template by default and parses
   // native tool calls out of it. The per-profile "Allow tool use" checkbox
@@ -276,17 +263,16 @@ const optionsSchema: ProviderOptionsSchema = {
 };
 
 /**
- * The llama.cpp Provider Plugin
- * Implements the LLMProviderPlugin interface for Quilltap
+ * The llama.cpp Provider Plugin.
+ *
+ * Tools go in the OpenAI format, which is what llama-server takes, and a
+ * model whose template lacks tool support and writes the call out as XML is
+ * read too.
  */
-export const plugin: TextProviderPlugin = {
+export const plugin = defineProvider({
+  pluginName: 'qtap-plugin-llamacpp',
   metadata,
-
-  /**
-   * Download, load, unload and delete models on a router. Its presence is
-   * what gives the connection-profile editor its Manage Models window.
-   */
-  modelManagement,
+  config,
 
   icon: {
     viewBox: '0 0 24 24',
@@ -299,148 +285,80 @@ export const plugin: TextProviderPlugin = {
     ],
   },
 
-  config,
-
-  capabilities,
-
-  attachmentSupport,
-
-  // Runtime configuration
-  messageFormat,
-  charsPerToken: 3.5,
-  toolFormat: 'openai',
-  cheapModels,
-  defaultContextWindow: 8192, // Conservative until the catalog reports the real one
-
-  /**
-   * Connection-profile options schema rendered by the host's profile editor.
-   */
-  getProviderOptionsSchema: () => optionsSchema,
-
-  /**
-   * Which profile option decides whether a turn will be a thinking turn.
-   * The host needs the answer to pick the multi-character turn anchor:
-   * llama-server continues a trailing assistant message as a prefill, and a
-   * prefilled turn never opens the reasoning block (measured on b12774 — the
-   * reply comes back with no `reasoning_content` at all). No `thinksByDefault`
-   * fallback applies, because an unticked box here means thinking is switched
-   * off on the wire, not left to the model.
-   */
-  thinkingTurnRule: {
-    optionKey: 'enable_thinking',
-    enabledValues: [true],
-    disabledValues: [false],
-  },
-
-  /**
-   * Factory method to create a llama.cpp provider instance
-   */
-  createProvider: (baseUrl?: string) => new LlamaCppProvider(baseUrl),
-
-  /**
-   * Factory method to create a llama.cpp embedding provider instance. The
-   * address is that of a server started with `--embeddings`, which is a
-   * different server from the one a chat profile uses.
-   */
-  createEmbeddingProvider: (baseUrl?: string) => new LlamaCppEmbeddingProvider(baseUrl),
-
-  /**
-   * No static list: an embedding server serves the one model it was started
-   * with, which the profile editor reads with Fetch Installed Models.
-   */
-  getEmbeddingModels: (): EmbeddingModelInfo[] => [],
-
-  /**
-   * Get the list of models the server offers: one for a single-model server,
-   * every configured model for a router.
-   */
-  getAvailableModels: async (apiKey: string, baseUrl?: string) => {
-    return new LlamaCppProvider(baseUrl).getAvailableModels(apiKey);
-  },
-
-  /**
-   * Live, detailed model list (context window, tools, vision, thinking).
-   * Throws on failure so the host does not cache a partial list.
-   */
-  getModelCatalog: async (apiKey: string, baseUrl?: string) => {
-    const url = normalizeBaseUrl(baseUrl);
-    logger.debug('Fetching llama.cpp model catalog', { context: 'plugin.getModelCatalog', baseUrl: url });
-    return fetchLlamaCppModelCatalog(url, apiKey);
-  },
+  provider: (baseUrl?: string) => new LlamaCppProvider(baseUrl),
 
   /**
    * Validate the connection. Returns false when the server refuses the key
    * and throws — with a message the profile editor shows — when the server
-   * is unreachable or still loading its model.
+   * is unreachable or still loading its model. Given here because the kit's
+   * own check answers false for every failure, which would hide that message.
    */
   validateApiKey: async (apiKey: string, baseUrl?: string) => {
+    logger.debug('Checking llama.cpp connection', { context: 'plugin.validateApiKey', baseUrl: normalizeBaseUrl(baseUrl) });
     return new LlamaCppProvider(baseUrl).validateApiKey(apiKey);
   },
 
-  /**
-   * Tools arrive in OpenAI format, which is what llama-server takes.
-   */
-  formatTools: (
-    tools: (OpenAIToolDefinition | Record<string, unknown>)[],
-  ): OpenAIToolDefinition[] => {
-    const formattedTools: OpenAIToolDefinition[] = [];
-    for (const tool of tools) {
-      if (!('function' in tool)) {
-        logger.warn('Skipping tool with invalid format', { context: 'plugin.formatTools' });
-        continue;
-      }
-      formattedTools.push(tool as OpenAIToolDefinition);
-    }
-    return formattedTools;
+  text: {
+    capabilities,
+    attachmentSupport,
+    messageFormat,
+    charsPerToken: 3.5,
+    cheapModels,
+    defaultContextWindow: 8192, // Conservative until the catalog reports the real one
+
+    /**
+     * Connection-profile options schema rendered by the host's profile editor.
+     */
+    getProviderOptionsSchema: () => optionsSchema,
+
+    /**
+     * Which profile option decides whether a turn will be a thinking turn.
+     * The host needs the answer to pick the multi-character turn anchor:
+     * llama-server continues a trailing assistant message as a prefill, and a
+     * prefilled turn never opens the reasoning block (measured on b12774 — the
+     * reply comes back with no `reasoning_content` at all). No `thinksByDefault`
+     * fallback applies, because an unticked box here means thinking is switched
+     * off on the wire, not left to the model.
+     */
+    thinkingTurnRule: {
+      optionKey: 'enable_thinking',
+      enabledValues: [true],
+      disabledValues: [false],
+    },
+
+    /**
+     * Live, detailed model list (context window, tools, vision, thinking).
+     * Throws on failure so the host does not cache a partial list.
+     */
+    getModelCatalog: async (apiKey: string, baseUrl?: string) => {
+      const url = normalizeBaseUrl(baseUrl);
+      logger.debug('Fetching llama.cpp model catalog', { context: 'plugin.getModelCatalog', baseUrl: url });
+      return fetchLlamaCppModelCatalog(url, apiKey);
+    },
+
+    /**
+     * Download, load, unload and delete models on a router. Its presence is
+     * what gives the connection-profile editor its Manage Models window.
+     */
+    modelManagement,
+
+    // llama-server takes tools in the OpenAI format.
+    tools: { format: 'openai' },
   },
 
-  /**
-   * Parse tool calls from a llama-server response (OpenAI format)
-   */
-  parseToolCalls: (response: any): ToolCallRequest[] => {
-    try {
-      return parseOpenAIToolCalls(response);
-    } catch (error) {
-      logger.error(
-        'Error parsing tool calls from llama.cpp response',
-        { context: 'plugin.parseToolCalls' },
-        error instanceof Error ? error : undefined
-      );
-      return [];
-    }
-  },
+  embedding: {
+    /**
+     * The address is that of a server started with `--embeddings`, which is
+     * a different server from the one a chat profile uses.
+     */
+    createProvider: (baseUrl?: string) => new LlamaCppEmbeddingProvider(baseUrl),
 
-  /**
-   * Detect spontaneous XML tool call markers in text responses. Checks all
-   * XML formats, since a model whose template lacks tool support will often
-   * write the call out as text instead.
-   */
-  hasTextToolMarkers(text: string): boolean {
-    return hasAnyXMLToolMarkers(text);
+    /**
+     * No static list: an embedding server serves the one model it was started
+     * with, which the profile editor reads with Fetch Installed Models.
+     */
+    getModels: () => [],
   },
-
-  /**
-   * Parse spontaneous XML tool calls from text responses
-   */
-  parseTextToolCalls(text: string): ToolCallRequest[] {
-    try {
-      return parseAllXMLAsToolCalls(text);
-    } catch (error) {
-      logger.error(
-        'Error parsing text tool calls',
-        { context: 'llamacpp.parseTextToolCalls' },
-        error instanceof Error ? error : undefined
-      );
-      return [];
-    }
-  },
-
-  /**
-   * Strip spontaneous XML tool call markers from text responses
-   */
-  stripTextToolMarkers(text: string): string {
-    return stripAllXMLToolMarkers(text);
-  },
-};
+});
 
 export default plugin;

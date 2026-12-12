@@ -1,0 +1,158 @@
+/**
+ * #524: DELETE /api/v1/chat-files/[id] and its `?action=tag` took the first
+ * `linkedTo` entry that was 36 characters long (every UUID is) as the chat id.
+ * `linkedTo` can hold message ids as well, so an attachment whose first link
+ * was a message, or a chat since deleted, answered 401 — the wrong status in an
+ * app with no login — and the file could not be removed.
+ *
+ * The route now tries each `linkedTo` entry as a chat and uses the first that
+ * resolves; when none does, it answers 404 for the chat.
+ */
+
+import { describe, it, expect, beforeEach } from '@jest/globals'
+
+let mockCtx: any
+
+jest.mock('@/lib/logger', () => ({
+  logger: {
+    info: jest.fn(),
+    warn: jest.fn(),
+    error: jest.fn(),
+    debug: jest.fn(),
+    child: jest.fn(() => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() })),
+  },
+}))
+
+jest.mock('@/lib/api/middleware', () => ({
+  createContextParamsHandler: (handler: (req: any, ctx: any, params: any) => Promise<any>) =>
+    async (req: any, routeCtx: any) => handler(req, mockCtx, await routeCtx.params),
+}))
+
+const mockDeleteFile = jest.fn(async () => undefined)
+jest.mock('@/lib/file-storage/manager', () => ({
+  fileStorageManager: { deleteFile: (...args: unknown[]) => mockDeleteFile(...(args as [])) },
+}))
+
+import { DELETE, POST } from '@/app/api/v1/chat-files/[id]/route'
+
+const FILE_ID = '11111111-1111-4111-8111-111111111111'
+const MESSAGE_ID = '22222222-2222-4222-8222-222222222222'
+const CHAT_ID = '33333333-3333-4333-8333-333333333333'
+const GONE_CHAT_ID = '44444444-4444-4444-8444-444444444444'
+const CHARACTER_ID = '55555555-5555-4555-8555-555555555555'
+
+function request(method: 'DELETE' | 'POST', action?: string, body?: unknown): any {
+  const url = `http://localhost/api/v1/chat-files/${FILE_ID}${action ? `?action=${action}` : ''}`
+  return { url, nextUrl: new URL(url), method, json: async () => body }
+}
+
+const routeCtx = { params: Promise.resolve({ id: FILE_ID }) }
+
+function setup(linkedTo: string[]) {
+  const fileEntry = { id: FILE_ID, linkedTo, tags: [], storageKey: 'files/a.png' }
+  mockCtx = {
+    user: { id: 'user-1' },
+    repos: {
+      files: {
+        findById: jest.fn(async (id: string) => (id === FILE_ID ? fileEntry : null)),
+        // The route finds the row by its id or by the link id an attachment holds.
+        findByIdOrMountLinkId: jest.fn(async (id: string) => (id === FILE_ID ? fileEntry : null)),
+        delete: jest.fn(async () => true),
+        addTag: jest.fn(async () => fileEntry),
+      },
+      docMountLinkAliases: {
+        findLegacyFileIdsByLinkId: jest.fn(async () => [] as string[]),
+      },
+      chats: {
+        findById: jest.fn(async (id: string) => (id === CHAT_ID ? { id: CHAT_ID } : null)),
+      },
+      characters: {
+        findById: jest.fn(async (id: string) => (id === CHARACTER_ID ? { id: CHARACTER_ID } : null)),
+      },
+    },
+  }
+}
+
+describe('chat-files: which linkedTo entry is the chat (#524)', () => {
+  beforeEach(() => {
+    mockDeleteFile.mockClear()
+  })
+
+  it('DELETE removes the file when a message id comes before the chat id', async () => {
+    setup([MESSAGE_ID, CHAT_ID])
+
+    const res: any = await DELETE(request('DELETE'), routeCtx as any)
+
+    expect(res.status).toBe(200)
+    expect(mockCtx.repos.files.delete).toHaveBeenCalledWith(FILE_ID)
+    expect(mockDeleteFile).toHaveBeenCalledTimes(1)
+  })
+
+  it('DELETE answers 404 when no linkedTo entry is a chat, and deletes nothing', async () => {
+    setup([MESSAGE_ID, GONE_CHAT_ID])
+
+    const res: any = await DELETE(request('DELETE'), routeCtx as any)
+
+    expect(res.status).toBe(404)
+    expect(mockCtx.repos.files.delete).not.toHaveBeenCalled()
+    expect(mockDeleteFile).not.toHaveBeenCalled()
+  })
+
+  it('the tag action finds the chat behind a message id', async () => {
+    setup([MESSAGE_ID, CHAT_ID])
+
+    const res: any = await POST(
+      request('POST', 'tag', { tagType: 'CHARACTER', tagId: CHARACTER_ID }),
+      routeCtx as any,
+    )
+
+    expect(res.status).toBe(200)
+    expect(mockCtx.repos.files.addTag).toHaveBeenCalledWith(FILE_ID, CHARACTER_ID)
+  })
+
+  it('the tag action answers 404 when no linkedTo entry is a chat', async () => {
+    setup([MESSAGE_ID])
+
+    const res: any = await POST(
+      request('POST', 'tag', { tagType: 'CHARACTER', tagId: CHARACTER_ID }),
+      routeCtx as any,
+    )
+
+    expect(res.status).toBe(404)
+    expect(mockCtx.repos.files.addTag).not.toHaveBeenCalled()
+  })
+})
+
+describe('chat-files: a row written before 4.17, named by its alias link (#599)', () => {
+  const LINK_ID = '66666666-6666-4666-8666-666666666666'
+  const linkCtx = { params: Promise.resolve({ id: LINK_ID }) }
+
+  beforeEach(() => {
+    mockDeleteFile.mockClear()
+    setup([CHAT_ID])
+    // The row records no link and is not found by the link id; only its alias names it.
+    mockCtx.repos.files.findByIdOrMountLinkId = jest.fn(async (id: string) =>
+      id === FILE_ID ? mockCtx.repos.files.findById(id) : null)
+    mockCtx.repos.docMountLinkAliases.findLegacyFileIdsByLinkId = jest.fn(async (id: string) =>
+      id === LINK_ID ? [FILE_ID] : [])
+  })
+
+  it('DELETE finds the row through the alias and removes that row and its bytes only', async () => {
+    const res: any = await DELETE(request('DELETE'), linkCtx as any)
+
+    expect(res.status).toBe(200)
+    expect(mockCtx.repos.files.delete).toHaveBeenCalledTimes(1)
+    expect(mockCtx.repos.files.delete).toHaveBeenCalledWith(FILE_ID)
+    expect(mockDeleteFile).toHaveBeenCalledTimes(1)
+  })
+
+  it('the tag action tags the row behind the alias', async () => {
+    const res: any = await POST(
+      request('POST', 'tag', { tagType: 'CHARACTER', tagId: CHARACTER_ID }),
+      linkCtx as any,
+    )
+
+    expect(res.status).toBe(200)
+    expect(mockCtx.repos.files.addTag).toHaveBeenCalledWith(FILE_ID, CHARACTER_ID)
+  })
+})

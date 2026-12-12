@@ -12,7 +12,6 @@
  * - Added files without DB records are created as 'orphaned' status
  * - Changed files get their sha256/size/mtime updated
  * - Removed files have their DB records deleted (after checking sha256 match elsewhere)
- * - Directories are tracked via folder records
  *
  * The _thumbnails/ directory is ignored.
  *
@@ -34,6 +33,8 @@ import {
   type RecursiveWatcher,
 } from '@/lib/files/recursive-watcher';
 import { stat } from 'fs/promises';
+import { processSingleton } from '@/lib/utils/process-singleton';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createLogger('file-storage:watcher');
 
@@ -41,14 +42,21 @@ const logger = createLogger('file-storage:watcher');
 // STATE
 // ============================================================================
 
-let watcher: RecursiveWatcher | null = null;
-
 /** Buffer for pending unlink events to detect file moves (unlink + add pair) */
 interface PendingUnlink {
   record: any;
   timer: NodeJS.Timeout;
 }
-const pendingUnlinks = new Map<string, PendingUnlink>();
+
+/**
+ * The running watcher and its pending unlinks, one per process: start-up
+ * starts the watcher in one bundle copy and the shutdown hook may stop it
+ * through another.
+ */
+const state = processSingleton('file-storage.watcher', () => ({
+  watcher: null as RecursiveWatcher | null,
+  pendingUnlinks: new Map<string, PendingUnlink>(),
+}));
 const PENDING_UNLINK_MS = 3000;
 
 // ============================================================================
@@ -161,7 +169,7 @@ async function dropRecordOfGoneFile(
     logger.warn('Could not read character file references; keeping the record of a file that left', {
       fileId: record.id,
       storageKey,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return false;
   }
@@ -208,11 +216,11 @@ async function handleFileAdd(filesDir: string, relativePath: string): Promise<vo
     const folderPath = deriveFolderPathFromStorageKey(relativePath);
 
     // Check pending unlinks for a SHA-256 match (file move: unlink + add)
-    for (const [oldKey, pending] of pendingUnlinks.entries()) {
+    for (const [oldKey, pending] of state.pendingUnlinks.entries()) {
       if (pending.record.sha256 === sha256) {
         // Found a match — this is a move, not a delete + create
         clearTimeout(pending.timer);
-        pendingUnlinks.delete(oldKey);
+        state.pendingUnlinks.delete(oldKey);
 
         await repos.files.update(pending.record.id, {
           storageKey: relativePath,
@@ -239,10 +247,10 @@ async function handleFileAdd(filesDir: string, relativePath: string): Promise<vo
     if (movedRecord) {
       // The record's old path may still be waiting out its deferred delete;
       // it has moved, so the delete must not land.
-      for (const [oldKey, pending] of pendingUnlinks.entries()) {
+      for (const [oldKey, pending] of state.pendingUnlinks.entries()) {
         if (pending.record.id === movedRecord.id) {
           clearTimeout(pending.timer);
-          pendingUnlinks.delete(oldKey);
+          state.pendingUnlinks.delete(oldKey);
         }
       }
       // Update existing record with new storageKey (file was moved on disk)
@@ -261,7 +269,6 @@ async function handleFileAdd(filesDir: string, relativePath: string): Promise<vo
 
     // Create new record as orphaned
     await repos.files.create({
-      userId,
       sha256,
       originalFilename: name,
       mimeType,
@@ -284,7 +291,7 @@ async function handleFileAdd(filesDir: string, relativePath: string): Promise<vo
   } catch (error) {
     logger.warn('Error handling file add event', {
       relativePath,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 }
@@ -333,7 +340,7 @@ async function handleFileChange(filesDir: string, relativePath: string): Promise
   } catch (error) {
     logger.warn('Error handling file change event', {
       relativePath,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 }
@@ -361,7 +368,7 @@ async function handleFileUnlink(relativePath: string): Promise<boolean> {
 
     // Defer the deletion — stash in pending buffer
     const timer = setTimeout(async () => {
-      pendingUnlinks.delete(relativePath);
+      state.pendingUnlinks.delete(relativePath);
       try {
         if (await dropRecordOfGoneFile(repos, existing, relativePath)) {
           logger.info('Deleted file record after on-disk removal (deferred)', {
@@ -373,65 +380,19 @@ async function handleFileUnlink(relativePath: string): Promise<boolean> {
       } catch (err) {
         logger.warn('Error executing deferred file deletion', {
           relativePath,
-          error: err instanceof Error ? err.message : String(err),
+          error: getErrorMessage(err),
         });
       }
     }, PENDING_UNLINK_MS);
 
-    pendingUnlinks.set(relativePath, { record: existing, timer });
+    state.pendingUnlinks.set(relativePath, { record: existing, timer });
     return true;
   } catch (error) {
     logger.warn('Error handling file unlink event', {
       relativePath,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return false;
-  }
-}
-
-/**
- * Handle directory addition — create folder record if needed
- */
-async function handleDirAdd(relativePath: string): Promise<void> {
-  if (shouldIgnore(relativePath)) return;
-
-  try {
-    const repos = await getRepos();
-    const userId = await getSingleUserId();
-
-    // Parse projectId and folderPath from the relative path
-    const parts = relativePath.split('/');
-    const projectOrGeneral = parts[0];
-    const projectId = UUID_REGEX.test(projectOrGeneral) ? projectOrGeneral : null;
-
-    if (parts.length < 2) {
-      // Top-level project directory — no folder record needed
-      return;
-    }
-
-    const folderName = parts[parts.length - 1];
-    const folderPath = '/' + parts.slice(1).join('/') + '/';
-
-    // Find-or-create through the repository chokepoint. The watcher can see
-    // the same directory arrive more than once, and a job may be creating
-    // the very same folder row concurrently (bug 114).
-    await repos.folders.ensureByPath({
-      userId,
-      path: folderPath,
-      name: folderName,
-      parentFolderId: null,
-      projectId,
-    });
-
-    logger.info('Ensured folder record for directory on disk', {
-      folderPath,
-      projectId,
-    });
-  } catch (error) {
-    logger.warn('Error handling directory add event', {
-      relativePath,
-      error: error instanceof Error ? error.message : String(error),
-    });
   }
 }
 
@@ -445,7 +406,7 @@ async function handleDirUnlink(relativePath: string): Promise<void> {
     const repos = await getRepos();
     const userId = await getSingleUserId();
     const prefix = relativePath + '/';
-    const doomed = (await repos.files.findByUserId(userId))
+    const doomed = (await repos.files.findAll())
       .map((f) => f.storageKey)
       .filter((key): key is string => typeof key === 'string' && key.startsWith(prefix));
     if (doomed.length === 0) return;
@@ -460,28 +421,25 @@ async function handleDirUnlink(relativePath: string): Promise<void> {
   } catch (error) {
     logger.warn('Error handling directory removal', {
       relativePath,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 }
 
 /**
  * A folder arrived by rename (created, or moved in). The native watch reports
- * the folder alone, so record it and everything beneath it.
+ * the folder alone, so record every file beneath it. Folders themselves have
+ * no record: a file's folder is its storage key's path.
  */
 async function handleDirArrival(filesDir: string, relativePath: string): Promise<void> {
-  await handleDirAdd(relativePath);
   const entries = await scanDirectory(filesDir, relativePath);
   logger.debug('Folder arrived in the files directory', {
     relativePath,
     entries: entries.length,
   });
   for (const entry of entries) {
-    if (entry.isDirectory) {
-      await handleDirAdd(entry.relativePath);
-    } else {
-      await handleFileAdd(filesDir, entry.relativePath);
-    }
+    if (entry.isDirectory) continue;
+    await handleFileAdd(filesDir, entry.relativePath);
   }
 }
 
@@ -524,7 +482,7 @@ async function snapshotFiles(filesDir: string): Promise<Map<string, PolledFile>>
  * Watches the files directory for changes and syncs with the database.
  */
 export function startWatcher(): void {
-  if (watcher) {
+  if (state.watcher) {
     logger.warn('File watcher already running, skipping start');
     return;
   }
@@ -534,7 +492,7 @@ export function startWatcher(): void {
   logger.info('Starting filesystem watcher', { filesDir });
 
   try {
-    watcher = createRecursiveWatcher({
+    state.watcher = createRecursiveWatcher({
       root: filesDir,
       normalize: toStorageKey,
       ignore: shouldIgnore,
@@ -550,14 +508,14 @@ export function startWatcher(): void {
     // Startup reconciliation and Sync Now still work without a watcher.
     logger.warn('Filesystem watcher could not start', {
       filesDir,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return;
   }
 
   logger.info('Filesystem watcher started successfully', {
     filesDir,
-    polling: watcher.mode === 'polling',
+    polling: state.watcher.mode === 'polling',
   });
 }
 
@@ -565,7 +523,7 @@ export function startWatcher(): void {
  * Stop the filesystem watcher.
  *
  * The watch closes and every timer clears before anything awaits, so the
- * shutdown hook in `instrumentation.ts` has stopped all disk reactions before
+ * shutdown hook (`lib/startup/watcher-shutdown.ts`) has stopped all disk reactions before
  * the database handlers close their connections. Pending deferred deletes are
  * flushed unless `flushPendingDeletes` is false — at process shutdown the
  * database is closing under us, and the next startup reconciliation removes a
@@ -574,18 +532,18 @@ export function startWatcher(): void {
 export async function stopWatcher(
   options: { flushPendingDeletes?: boolean } = {}
 ): Promise<void> {
-  if (!watcher) {
+  if (!state.watcher) {
     return;
   }
 
   logger.info('Stopping filesystem watcher');
 
-  watcher.close();
-  watcher = null;
+  state.watcher.close();
+  state.watcher = null;
 
-  const pending = Array.from(pendingUnlinks.entries());
+  const pending = Array.from(state.pendingUnlinks.entries());
   for (const [, entry] of pending) clearTimeout(entry.timer);
-  pendingUnlinks.clear();
+  state.pendingUnlinks.clear();
 
   if (options.flushPendingDeletes !== false && pending.length > 0) {
     const repos = await getRepos();
@@ -595,7 +553,7 @@ export async function stopWatcher(
       } catch (err) {
         logger.warn('Error flushing pending unlink deletion', {
           storageKey,
-          error: err instanceof Error ? err.message : String(err),
+          error: getErrorMessage(err),
         });
       }
     }

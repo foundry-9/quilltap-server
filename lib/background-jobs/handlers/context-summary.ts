@@ -17,8 +17,11 @@ import { generateContextSummary } from '@/lib/chat/context-summary';
 import { throwIfLostToTimeout } from '@/lib/memory/cheap-llm-tasks';
 import { enqueueChatDangerClassification } from '../queue-service';
 import { laneOfJob } from '../job-lanes';
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service';
+import { resolveConciergeSettings } from '@/lib/concierge/resolver';
 import type { ContextSummaryPayload } from '../queue-service';
+import { getInstanceSettings } from '@/lib/instance-settings';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * Handle a context summary update job
@@ -37,15 +40,12 @@ export async function handleContextSummary(job: BackgroundJob): Promise<void> {
     throw new Error(`Connection profile not found: ${payload.connectionProfileId}`);
   }
 
-  const chatSettings = await repos.chatSettings.findByUserId(job.userId);
-  if (!chatSettings) {
-    throw new Error(`Chat settings not found for user: ${job.userId}`);
-  }
+  const chatSettings = await getInstanceSettings();
 
-  const availableProfiles = await repos.connections.findByUserId(job.userId);
+  const availableProfiles = await repos.connections.findAll();
 
   const result = await generateContextSummary({
-    userId: job.userId,
+    userId: SINGLE_USER_ID,
     chatId: payload.chatId,
     connectionProfile,
     cheapLLMSettings: chatSettings.cheapLLMSettings,
@@ -85,7 +85,6 @@ export async function handleContextSummary(job: BackgroundJob): Promise<void> {
       });
     } else {
       await enqueueChatDangerClassification(
-        job.userId,
         {
           chatId: payload.chatId,
           connectionProfileId: payload.connectionProfileId,
@@ -98,7 +97,7 @@ export async function handleContextSummary(job: BackgroundJob): Promise<void> {
     logger.warn('[ContextSummary] Failed to chain danger classification job', {
       jobId: job.id,
       chatId: payload.chatId,
-      error: chainError instanceof Error ? chainError.message : String(chainError),
+      error: getErrorMessage(chainError),
     });
   }
 }

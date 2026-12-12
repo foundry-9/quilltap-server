@@ -10,20 +10,17 @@
  * - Embeddings support through compatible models
  */
 
-import type { TextProviderPlugin, EmbeddingModelInfo, ProviderOptionsSchema } from './types';
+import type { EmbeddingModelInfo, ModelInfo, ProviderOptionsSchema } from '@quilltap/plugin-sdk';
+import { createPluginLogger, defineProvider } from '@quilltap/plugin-sdk/runtime';
 import { OllamaProvider } from './provider';
 import { fetchOllamaModelCatalog } from './model-catalog';
 import { DEFAULT_REQUEST_TIMEOUT_SECONDS } from './profile-options';
 import { OllamaEmbeddingProvider } from './embedding-provider';
-import {
-  createPluginLogger,
-  parseOpenAIToolCalls,
-  type OpenAIToolDefinition,
-  type ToolCallRequest,
-} from '@quilltap/plugin-utils';
-import { hasAnyXMLToolMarkers, parseAllXMLAsToolCalls, stripAllXMLToolMarkers } from '@quilltap/plugin-utils/tools';
 
 const logger = createPluginLogger('qtap-plugin-ollama');
+
+/** Where an Ollama server listens unless told otherwise. */
+const OLLAMA_DEFAULT_BASE_URL = 'http://localhost:11434';
 
 /**
  * Plugin metadata configuration
@@ -32,11 +29,6 @@ const metadata = {
   providerName: 'OLLAMA',
   displayName: 'Ollama',
   description: 'Local Ollama LLM models for offline AI inference',
-  colors: {
-    bg: 'bg-gray-100',
-    text: 'text-gray-800',
-    icon: 'text-gray-600',
-  },
   abbreviation: 'OLL',
 } as const;
 
@@ -47,16 +39,14 @@ const config = {
   requiresApiKey: false,
   requiresBaseUrl: true,
   baseUrlLabel: 'Ollama Base URL',
-  baseUrlDefault: 'http://localhost:11434',
+  baseUrlDefault: OLLAMA_DEFAULT_BASE_URL,
 } as const;
 
 /**
- * Supported capabilities
+ * What the chat provider supports beyond plain chat. The parts the plugin
+ * exports (text and embedding) say what it offers.
  */
 const capabilities = {
-  chat: true,
-  imageGeneration: false,
-  embeddings: true,
   webSearch: false,
   // The provider forwards native tool definitions and normalizes tool_calls,
   // and modern local models (Qwen3 family, Llama 3.x, …) handle them. The
@@ -218,12 +208,96 @@ const optionsSchema: ProviderOptionsSchema = {
   ],
 };
 
+
 /**
- * The Ollama Provider Plugin
- * Implements the LLMProviderPlugin interface for Quilltap
+ * Static information about common Ollama models, for when the server is not
+ * asked.
  */
-export const plugin: TextProviderPlugin = {
+const staticModelInfo: readonly ModelInfo[] = [
+  {
+    id: 'llama2',
+    name: 'Llama 2',
+    contextWindow: 4096,
+    maxOutputTokens: 2048,
+    supportsImages: false,
+    supportsTools: false,
+  },
+  {
+    id: 'neural-chat',
+    name: 'Neural Chat',
+    contextWindow: 4096,
+    maxOutputTokens: 2048,
+    supportsImages: false,
+    supportsTools: false,
+  },
+  {
+    id: 'mistral',
+    name: 'Mistral',
+    contextWindow: 8192,
+    maxOutputTokens: 2048,
+    supportsImages: false,
+    supportsTools: false,
+  },
+  {
+    id: 'llava',
+    name: 'LLaVA (Vision)',
+    contextWindow: 4096,
+    maxOutputTokens: 2048,
+    supportsImages: true,
+    supportsTools: false,
+  },
+  {
+    id: 'dolphin-mixtral',
+    name: 'Dolphin Mixtral',
+    contextWindow: 32768,
+    maxOutputTokens: 4096,
+    supportsImages: false,
+    supportsTools: false,
+  },
+];
+
+/**
+ * Embedding models Ollama offers, as static information. The server's own
+ * list (Fetch Installed Models) names whatever has been pulled.
+ */
+const embeddingModels: readonly EmbeddingModelInfo[] = [
+  {
+    id: 'nomic-embed-text',
+    name: 'Nomic Embed Text',
+    dimensions: 768,
+    description: 'High-quality open embedding model. Good balance of speed and accuracy.',
+  },
+  {
+    id: 'mxbai-embed-large',
+    name: 'MixedBread Embed Large',
+    dimensions: 1024,
+    description: 'Large embedding model with excellent performance.',
+  },
+  {
+    id: 'all-minilm',
+    name: 'All MiniLM',
+    dimensions: 384,
+    description: 'Fast and lightweight. Good for quick semantic search.',
+  },
+  {
+    id: 'snowflake-arctic-embed',
+    name: 'Snowflake Arctic Embed',
+    dimensions: 1024,
+    description: 'State-of-the-art retrieval embedding model.',
+  },
+];
+
+/**
+ * The Ollama Provider Plugin.
+ *
+ * Ollama needs no key: the key check asks whether the server answers, and
+ * the model list is whatever has been pulled. Tools go in the OpenAI format,
+ * and a model that writes a call out as XML is read too.
+ */
+export const plugin = defineProvider({
+  pluginName: 'qtap-plugin-ollama',
   metadata,
+  config,
 
   icon: {
     viewBox: '0 0 24 24',
@@ -232,280 +306,57 @@ export const plugin: TextProviderPlugin = {
     ],
   },
 
-  config,
+  provider: (baseUrl?: string) => new OllamaProvider(baseUrl || OLLAMA_DEFAULT_BASE_URL),
 
-  capabilities,
+  text: {
+    capabilities,
+    attachmentSupport,
+    messageFormat,
+    charsPerToken: 3.5,
+    cheapModels,
+    defaultContextWindow: 8192, // Conservative default for local models
 
-  attachmentSupport,
+    /**
+     * Connection-profile options schema rendered by the host's profile editor.
+     */
+    getProviderOptionsSchema: () => optionsSchema,
 
-  // Runtime configuration
-  messageFormat,
-  charsPerToken: 3.5,
-  toolFormat: 'openai', // Ollama uses OpenAI-compatible format
-  cheapModels,
-  defaultContextWindow: 8192, // Conservative default for local models
+    /**
+     * Which profile option decides whether a turn will be a thinking turn.
+     * The host needs the answer to pick the multi-character turn anchor: Ollama
+     * opens a thinking model's reasoning block from the chat template at the
+     * start of the assistant turn, so a `[Name]` prefill means the block is
+     * never opened and the reasoning is lost entirely (bug 68). No
+     * `thinksByDefault` fallback applies here — Ollama's models are whatever the
+     * user has pulled, so an unticked box is the only honest answer, and a
+     * thinking-off profile rightly keeps the stronger prefill anchor.
+     */
+    thinkingTurnRule: {
+      optionKey: 'enable_thinking',
+      enabledValues: [true],
+      disabledValues: [false],
+    },
 
-  /**
-   * Connection-profile options schema rendered by the host's profile editor.
-   */
-  getProviderOptionsSchema: () => optionsSchema,
+    /**
+     * Live, detailed model list (context window, tools, vision, thinking).
+     * Throws on failure so the host does not cache a partial list.
+     */
+    getModelCatalog: async (_apiKey: string, baseUrl?: string) => {
+      const url = baseUrl || OLLAMA_DEFAULT_BASE_URL;
+      logger.debug('Fetching Ollama model catalog', { context: 'plugin.getModelCatalog', baseUrl: url });
+      return fetchOllamaModelCatalog(url);
+    },
 
-  /**
-   * Which profile option decides whether a turn will be a thinking turn.
-   * The host needs the answer to pick the multi-character turn anchor: Ollama
-   * opens a thinking model's reasoning block from the chat template at the
-   * start of the assistant turn, so a `[Name]` prefill means the block is
-   * never opened and the reasoning is lost entirely (bug 68). No
-   * `thinksByDefault` fallback applies here — Ollama's models are whatever the
-   * user has pulled, so an unticked box is the only honest answer, and a
-   * thinking-off profile rightly keeps the stronger prefill anchor.
-   */
-  thinkingTurnRule: {
-    optionKey: 'enable_thinking',
-    enabledValues: [true],
-    disabledValues: [false],
+    getModelInfo: () => staticModelInfo.map((model) => ({ ...model })),
+
+    // Ollama takes tools in the OpenAI format.
+    tools: { format: 'openai' },
   },
 
-  /**
-   * Factory method to create an Ollama LLM provider instance
-   * Requires baseUrl parameter for Ollama server connection
-   */
-  createProvider: (baseUrl?: string) => {
-    const url = baseUrl || config.baseUrlDefault;
-    return new OllamaProvider(url);
+  embedding: {
+    createProvider: (baseUrl?: string) => new OllamaEmbeddingProvider(baseUrl || OLLAMA_DEFAULT_BASE_URL),
+    getModels: () => embeddingModels.map((model) => ({ ...model })),
   },
-
-  /**
-   * Ollama does not support image generation
-   */
-  createImageProvider: (baseUrl?: string) => {
-    throw new Error('Ollama does not support image generation');
-  },
-
-  /**
-   * Factory method to create an Ollama embedding provider instance
-   */
-  createEmbeddingProvider: (baseUrl?: string) => {
-    const url = baseUrl || config.baseUrlDefault;
-    return new OllamaEmbeddingProvider(url);
-  },
-
-  /**
-   * Get list of available models from Ollama server
-   * No API key required, uses baseUrl to connect to local/remote Ollama instance
-   */
-  getAvailableModels: async (apiKey: string, baseUrl?: string) => {
-    const url = baseUrl || config.baseUrlDefault;
-    try {
-      const provider = new OllamaProvider(url);
-      const models = await provider.getAvailableModels(apiKey);
-      return models;
-    } catch (error) {
-      logger.error('Failed to fetch Ollama models', { context: 'plugin.getAvailableModels', baseUrl: url }, error instanceof Error ? error : undefined);
-      return [];
-    }
-  },
-
-  /**
-   * Live, detailed model list (context window, tools, vision, thinking).
-   * Throws on failure so the host does not cache a partial list.
-   */
-  getModelCatalog: async (apiKey: string, baseUrl?: string) => {
-    const url = baseUrl || config.baseUrlDefault;
-    logger.debug('Fetching Ollama model catalog', { context: 'plugin.getModelCatalog', baseUrl: url });
-    return fetchOllamaModelCatalog(url);
-  },
-
-  /**
-   * Validate Ollama server connection
-   * Ollama doesn't use API keys, just verifies server is reachable
-   */
-  validateApiKey: async (apiKey: string, baseUrl?: string) => {
-    const url = baseUrl || config.baseUrlDefault;
-    try {
-      const provider = new OllamaProvider(url);
-      const isValid = await provider.validateApiKey(apiKey);
-      return isValid;
-    } catch (error) {
-      logger.error('Error validating Ollama server', { context: 'plugin.validateApiKey', baseUrl: url }, error instanceof Error ? error : undefined);
-      return false;
-    }
-  },
-
-  /**
-   * Get static model information
-   * Returns cached information about common Ollama models
-   */
-  getModelInfo: () => {
-    return [
-      {
-        id: 'llama2',
-        name: 'Llama 2',
-        contextWindow: 4096,
-        maxOutputTokens: 2048,
-        supportsImages: false,
-        supportsTools: false,
-      },
-      {
-        id: 'neural-chat',
-        name: 'Neural Chat',
-        contextWindow: 4096,
-        maxOutputTokens: 2048,
-        supportsImages: false,
-        supportsTools: false,
-      },
-      {
-        id: 'mistral',
-        name: 'Mistral',
-        contextWindow: 8192,
-        maxOutputTokens: 2048,
-        supportsImages: false,
-        supportsTools: false,
-      },
-      {
-        id: 'llava',
-        name: 'LLaVA (Vision)',
-        contextWindow: 4096,
-        maxOutputTokens: 2048,
-        supportsImages: true,
-        supportsTools: false,
-      },
-      {
-        id: 'dolphin-mixtral',
-        name: 'Dolphin Mixtral',
-        contextWindow: 32768,
-        maxOutputTokens: 4096,
-        supportsImages: false,
-        supportsTools: false,
-      },
-    ];
-  },
-
-  /**
-   * Get embedding models supported by Ollama
-   * Returns static information about available embedding models
-   */
-  getEmbeddingModels: (): EmbeddingModelInfo[] => {
-    return [
-      {
-        id: 'nomic-embed-text',
-        name: 'Nomic Embed Text',
-        dimensions: 768,
-        description: 'High-quality open embedding model. Good balance of speed and accuracy.',
-      },
-      {
-        id: 'mxbai-embed-large',
-        name: 'MixedBread Embed Large',
-        dimensions: 1024,
-        description: 'Large embedding model with excellent performance.',
-      },
-      {
-        id: 'all-minilm',
-        name: 'All MiniLM',
-        dimensions: 384,
-        description: 'Fast and lightweight. Good for quick semantic search.',
-      },
-      {
-        id: 'snowflake-arctic-embed',
-        name: 'Snowflake Arctic Embed',
-        dimensions: 1024,
-        description: 'State-of-the-art retrieval embedding model.',
-      },
-    ];
-  },
-
-  /**
-   * Render the Ollama icon
-   */
-
-  /**
-   * Format tools from OpenAI format to OpenAI format
-   * Ollama uses OpenAI format, with Grok constraints applied if needed
-   *
-   * @param tools Array of tools in OpenAI format
-   * @returns Array of tools in OpenAI format
-   */
-  formatTools: (
-    tools: (OpenAIToolDefinition | Record<string, unknown>)[],
-  ): OpenAIToolDefinition[] => {
-    try {
-      const formattedTools: OpenAIToolDefinition[] = [];
-
-      for (const tool of tools) {
-        // Validate tool has function property (OpenAI format)
-        if (!('function' in tool)) {
-          logger.warn('Skipping tool with invalid format', {
-            context: 'plugin.formatTools',
-          });
-          continue;
-        }
-
-        // Tools already in OpenAI format, pass through
-        formattedTools.push(tool as OpenAIToolDefinition);
-      }
-      return formattedTools;
-    } catch (error) {
-      logger.error(
-        'Error formatting tools for Ollama',
-        { context: 'plugin.formatTools' },
-        error instanceof Error ? error : undefined
-      );
-      return [];
-    }
-  },
-
-  /**
-   * Parse tool calls from Ollama response format
-   * Extracts tool calls from Ollama API responses (OpenAI format)
-   *
-   * @param response Ollama API response object
-   * @returns Array of tool call requests
-   */
-  parseToolCalls: (response: any): ToolCallRequest[] => {
-    try {
-      const toolCalls = parseOpenAIToolCalls(response);
-      return toolCalls;
-    } catch (error) {
-      logger.error(
-        'Error parsing tool calls from Ollama response',
-        { context: 'plugin.parseToolCalls' },
-        error instanceof Error ? error : undefined
-      );
-      return [];
-    }
-  },
-
-  /**
-   * Detect spontaneous XML tool call markers in Ollama text responses
-   * Checks all XML formats since local models are unpredictable
-   */
-  hasTextToolMarkers(text: string): boolean {
-    return hasAnyXMLToolMarkers(text);
-  },
-
-  /**
-   * Parse spontaneous XML tool calls from Ollama text responses
-   */
-  parseTextToolCalls(text: string): ToolCallRequest[] {
-    try {
-      const results = parseAllXMLAsToolCalls(text);
-      return results;
-    } catch (error) {
-      logger.error(
-        'Error parsing text tool calls',
-        { context: 'ollama.parseTextToolCalls' },
-        error instanceof Error ? error : undefined
-      );
-      return [];
-    }
-  },
-
-  /**
-   * Strip spontaneous XML tool call markers from Ollama text responses
-   */
-  stripTextToolMarkers(text: string): string {
-    return stripAllXMLToolMarkers(text);
-  },
-};
+});
 
 export default plugin;

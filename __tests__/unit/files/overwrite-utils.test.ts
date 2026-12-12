@@ -34,7 +34,6 @@ jest.mock('@/lib/logging/create-logger', () => ({
 function makeFileEntry(overrides: Partial<FileEntry> = {}): FileEntry {
   return {
     id: 'file-001',
-    userId: 'user-001',
     originalFilename: 'notes.txt',
     mimeType: 'text/plain',
     size: 100,
@@ -83,7 +82,7 @@ describe('findAndPrepareOverwrite', () => {
 
     expect(result).toBeNull();
     expect(repos.files.findByFilenameInScope).toHaveBeenCalledWith(
-      'user-001', 'proj-001', '/', 'notes.txt'
+      'proj-001', '/', 'notes.txt'
     );
     expect(fileStorageManager.deleteFile).not.toHaveBeenCalled();
   });
@@ -121,7 +120,9 @@ describe('findAndPrepareOverwrite', () => {
     });
 
     expect(result).not.toBeNull();
-    expect(cleanupThumbnails).toHaveBeenCalledWith(existingImage);
+    // Thumbnails are cached under the id they were asked for: the row's, and
+    // the link it records.
+    expect(cleanupThumbnails).toHaveBeenCalledWith(existingImage.id, existingImage.mountLinkId);
   });
 
   it('does not clean up thumbnails for non-image files', async () => {
@@ -188,7 +189,7 @@ describe('findAndPrepareOverwrite', () => {
 
     expect(result).toBeNull();
     expect(repos.files.findByFilenameInScope).toHaveBeenCalledWith(
-      'user-001', 'proj-001', '/subfolder/', 'notes.txt'
+      'proj-001', '/subfolder/', 'notes.txt'
     );
   });
 
@@ -204,7 +205,7 @@ describe('findAndPrepareOverwrite', () => {
 
     expect(result).toBeNull();
     expect(repos.files.findByFilenameInScope).toHaveBeenCalledWith(
-      'user-001', 'proj-002', '/', 'notes.txt'
+      'proj-002', '/', 'notes.txt'
     );
   });
 
@@ -224,7 +225,7 @@ describe('findAndPrepareOverwrite', () => {
     expect(result).not.toBeNull();
     expect(result!.fileId).toBe('file-001');
     expect(repos.files.findByFilenameInScope).toHaveBeenCalledWith(
-      'user-001', null, '/', 'notes.txt'
+      null, '/', 'notes.txt'
     );
   });
 

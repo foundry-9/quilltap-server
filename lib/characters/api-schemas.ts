@@ -28,7 +28,6 @@ import { patchSchemaOf } from '@/lib/schemas/patch-schema';
  */
 const SERVER_OWNED = {
   id: true,
-  userId: true,
   createdAt: true,
   updatedAt: true,
   archivedAt: true,
@@ -67,7 +66,6 @@ export const CharacterWritableSchema = CharacterSchema.omit({ ...SERVER_OWNED, .
   physicalDescription: PhysicalDescriptionWriteSchema.nullable().optional(),
   defaultConnectionProfileId: emptyAsNull(UUIDSchema.nullable().optional()),
   defaultImageProfileId: emptyAsNull(UUIDSchema.nullable().optional()),
-  defaultRoleplayTemplateId: emptyAsNull(UUIDSchema.nullable().optional()),
   defaultPartnerId: emptyAsNull(UUIDSchema.nullable().optional()),
 });
 

@@ -38,7 +38,7 @@ export const GET = createContextHandler(async (req: NextRequest) => {
   return successResponse({ content });
 });
 
-export const PUT = createContextHandler(async (req: NextRequest, { user }) => {
+export const PUT = createContextHandler(async (req: NextRequest) => {
   const kind = parseAestheticKind(req);
   if (!kind) {
     return badRequest('Query param "kind" must be "lantern" or "aurora"');
@@ -55,7 +55,6 @@ export const PUT = createContextHandler(async (req: NextRequest, { user }) => {
     mountPointId: mountId,
     length: content.trim().length,
     deleted: content.trim().length === 0,
-    userId: user.id,
   });
   return successResponse({ success: true });
 });

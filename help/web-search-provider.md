@@ -14,7 +14,7 @@ There are three places, from widest to narrowest. The narrowest choice that is s
 
 1. **Everywhere.** Open **Settings**, choose **Games & Tools**, and open the **Web Search Provider** card. The default is **Automatic (the first one with a key)**.
 2. **A project.** On the project's page, open the **Model Behavior** card and find **Web Search Provider**. The default is **Inherit from global setting**.
-3. **A chat.** In the Salon (Quilltap's chat screen), open the right-hand sidebar, open the **Visibility** section, and find **Web Search**. The default is **Inherit**.
+3. **A chat.** In the Salon (Quilltap's chat screen), open the right-hand sidebar, open the **Visibility** section, and find **Web Search**. The default is **Inherit**. The **Inherit** choice names the provider the chat would get and where the choice comes from, for example **Inherit (Brave, from project Harbour Lights)**, **Inherit (Serper, from Settings)** or **Inherit (automatic, default)**. If that provider cannot run when a search happens, the next one is tried as usual.
 
 A choice saves as soon as you pick it. It takes effect on the next search.
 
@@ -35,6 +35,8 @@ A choice that cannot run is skipped. This happens when its API key was deleted o
 
 When nothing is chosen anywhere, Quilltap uses the first provider that can run. That was the only behavior before this setting existed.
 
+Each result reaches the character as a title, a web address and a short summary, with the page's publish date when the provider gives one. A full date appears in your computer's date format. A provider sometimes gives a relative date or other text instead, such as "2 days ago", and that appears as written. Serper and Brave both follow this rule.
+
 Searches made outside a Salon chat, such as in the Brahma Console or the Scenario Builder, have no chat or project choice to read. They use the **Web Search Provider** card's choice, then the automatic order.
 
 ## Native web search is separate
@@ -46,6 +48,8 @@ Some connection profiles (a saved choice of provider, model and options) have **
 **The list has only Automatic or Inherit.** No search provider has an active API key. Add a key on the **Providers** card. If the card says no search provider plugin is installed, check the **Plugins** card under **Data & Maintenance**.
 
 **A search used a different provider than the one I chose.** The chosen provider was skipped or failed. Check that its key is still active and has credit. The Quilltap log names each provider that failed and why.
+
+**A search takes 30 seconds and then fails.** The search provider accepted the request but did not answer. Quilltap stops waiting after 30 seconds, reports the search as failed and tries the next provider on the list. Check the provider's status page.
 
 **The character says web search is not configured.** No provider can run. The **Search Web** tool is only offered when at least one provider has a key, and when the connection profile has **Allow web search tool** turned on. See [Connection Profiles](connection-profiles.md).
 

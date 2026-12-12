@@ -18,7 +18,9 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 
 const engine = require('../theme-engine.generated');
-const { themesCommand } = require('../theme-commands');
+const { runLine } = require('./helpers/invoke');
+const { validate: checkSchema } = require('./helpers/schema-validate');
+const { loadSchemas } = require('../cli/catalogue/schemas');
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const BUNDLED_THEMES = path.join(REPO_ROOT, 'themes/bundled');
@@ -57,27 +59,14 @@ async function makeBundle(name = 'theme', manifest = MANIFEST) {
   return out;
 }
 
-/** Run a themes subcommand; returns its exit code and printed output. */
+/**
+ * Run a themes subcommand through the real dispatcher; returns its exit code,
+ * its printed output (stdout then stderr) and the envelope under --json.
+ */
 async function run(args) {
-  const lines = [];
-  const log = jest.spyOn(console, 'log').mockImplementation((...a) => lines.push(a.join(' ')));
-  const err = jest.spyOn(console, 'error').mockImplementation((...a) => lines.push(a.join(' ')));
-  const exit = jest.spyOn(process, 'exit').mockImplementation((code) => {
-    throw Object.assign(new Error('exit'), { exitCode: code });
-  });
-  let code = 0;
-  try {
-    await themesCommand([...args, '--data-dir', dataDir]);
-  } catch (e) {
-    if (e.exitCode === undefined) throw e;
-    code = e.exitCode;
-  } finally {
-    log.mockRestore();
-    err.mockRestore();
-    exit.mockRestore();
-  }
+  const res = await runLine(['themes', ...args, '--data-dir', dataDir]);
   // Strip colour codes so assertions read the words.
-  return { code, output: lines.join('\n').replace(/\x1b\[[0-9;]*m/g, '') };
+  return { code: res.code, output: `${res.stdout}\n${res.stderr}`.replace(/\x1b\[[0-9;]*m/g, ''), json: res.json, stderr: res.stderr };
 }
 
 function themesDir() {
@@ -115,7 +104,7 @@ describe('the bundled theme engine', () => {
     expect(result.errors).toContain('Symbolic links are not allowed in theme bundles: hosts.txt');
 
     const installed = await run(['install', out]);
-    expect(installed.code).toBe(1);
+    expect(installed.code).toBe(8); // PROBLEMS_FOUND
     expect(fs.existsSync(path.join(themesDir(), 'cli-test-theme'))).toBe(false);
   });
 
@@ -149,15 +138,17 @@ describe('quilltap themes validate', () => {
 
   it('refuses a version 1 bundle with the earlier-theme message', async () => {
     const { code, output } = await run(['validate', V1_FIXTURE]);
-    expect(code).toBe(1);
+    expect(code).toBe(8); // PROBLEMS_FOUND
     expect(output).toContain(engine.earlierThemeMessage('Version 1 Sample'));
     expect(output).toContain('Only version 2 theme bundles are accepted.');
   });
 
   it('reports a missing path', async () => {
     const { code, output } = await run(['validate', path.join(tempDir, 'nope.qtap-theme')]);
-    expect(code).toBe(1);
-    expect(output).toContain('Bundle file not found or not readable');
+    expect(code).toBe(3); // NOT_FOUND
+    // One error, on stderr (the review's #10): no report for a path with nothing at it.
+    expect(output).toContain('No theme bundle at');
+    expect(output).not.toContain('Invalid theme bundle');
   });
 });
 
@@ -174,7 +165,7 @@ describe('quilltap themes install / uninstall / export', () => {
     const out = path.join(tempDir, 'v1.qtap-theme');
     zip(V1_FIXTURE, out);
     const { code, output } = await run(['install', out]);
-    expect(code).toBe(1);
+    expect(code).toBe(8); // PROBLEMS_FOUND
     expect(output).toContain(engine.earlierThemeMessage('Version 1 Sample'));
     expect(fs.existsSync(path.join(themesDir(), 'v1-sample'))).toBe(false);
     expect(fs.existsSync(path.join(themesDir(), 'themes-index.json'))).toBe(false);
@@ -194,7 +185,7 @@ describe('quilltap themes install / uninstall / export', () => {
     await fsp.cp(V1_FIXTURE, path.join(themesDir(), 'v1-sample'), { recursive: true });
     const out = path.join(tempDir, 'v1-out.qtap-theme');
     const { code, output } = await run(['export', 'v1-sample', '--output', out]);
-    expect(code).toBe(1);
+    expect(code).toBe(8); // PROBLEMS_FOUND
     expect(output).toContain(engine.earlierThemeMessage('Version 1 Sample'));
     expect(fs.existsSync(out)).toBe(false);
   });
@@ -205,11 +196,181 @@ describe('quilltap themes install / uninstall / export', () => {
     await fsp.writeFile(path.join(outside, 'theme.json'), JSON.stringify(MANIFEST));
 
     const uninstalled = await run(['uninstall', '../precious']);
-    expect(uninstalled.code).toBe(1);
+    expect(uninstalled.code).toBe(3); // NOT_FOUND
     expect(fs.existsSync(outside)).toBe(true);
 
     const exported = await run(['export', '../precious', '--output', path.join(tempDir, 'x.qtap-theme')]);
-    expect(exported.code).toBe(1);
+    expect(exported.code).toBe(3); // NOT_FOUND
+  });
+});
+
+describe('--json: the envelope and the exit-code table', () => {
+  const schemas = loadSchemas();
+
+  function expectData(res, schemaName) {
+    expect(res.code).toBe(0);
+    expect(res.json).toMatchObject({ ok: true });
+    expect(checkSchema(schemas[schemaName], res.json.data)).toEqual([]);
+    return res.json.data;
+  }
+
+  it('list, install, export and uninstall return their records', async () => {
+    expect(expectData(await run(['list', '--json']), 'ThemeList')).toEqual([]);
+
+    const installed = expectData(await run(['install', await makeBundle(), '--json']), 'ThemeInstalled');
+    expect(installed).toMatchObject({ id: 'cli-test-theme', name: 'CLI Test Theme', version: '1.0.0' });
+
+    const listed = expectData(await run(['list', '--json']), 'ThemeList');
+    expect(listed).toEqual([expect.objectContaining({ id: 'cli-test-theme', name: 'CLI Test Theme', version: '1.0.0', source: 'file' })]);
+
+    const out = path.join(tempDir, 'out.qtap-theme');
+    expect(expectData(await run(['export', 'cli-test-theme', '-o', out, '--json']), 'ThemeExported')).toEqual({ id: 'cli-test-theme', output: out });
+
+    expect(expectData(await run(['uninstall', 'cli-test-theme', '--json']), 'ThemeUninstalled')).toMatchObject({ id: 'cli-test-theme' });
+  });
+
+  it('prints nothing but the envelope on stdout', async () => {
+    const res = await runLine(['themes', 'validate', await makeBundle(), '--json']);
+    expect(() => JSON.parse(res.stdout)).not.toThrow();
+    expect(res.json.data).toMatchObject({ valid: true, manifest: expect.objectContaining({ id: 'cli-test-theme' }) });
+    expect(checkSchema(schemas.ThemeValidation, res.json.data)).toEqual([]);
+  });
+
+  it('an invalid bundle is PROBLEMS_FOUND with the report as details', async () => {
+    const res = await run(['validate', V1_FIXTURE, '--json']);
+    expect(res.code).toBe(8);
+    expect(res.json.error.code).toBe('PROBLEMS_FOUND');
+    expect(res.json.error.details).toMatchObject({ valid: false, refused: true });
+    expect(checkSchema(schemas.ThemeValidation, res.json.error.details)).toEqual([]);
+  });
+
+  it('an unknown theme is NOT_FOUND', async () => {
+    const res = await run(['uninstall', 'no-such-theme', '--json']);
+    expect(res.code).toBe(3);
+    expect(res.json.error).toMatchObject({ code: 'NOT_FOUND', message: 'Theme "no-such-theme" not found.' });
+  });
+
+  it('a missing argument is MISSING_ARGUMENT (2)', async () => {
+    const res = await run(['registry', 'remove']);
+    expect(res.code).toBe(2);
+    expect(res.stderr).toContain('Error: registry remove requires a registry name');
+    expect(res.stderr).toContain('Usage: quilltap themes registry remove <name>');
+  });
+
+  it('registry add, list and remove; a taken name is CONFLICT (7)', async () => {
+    const url = 'https://themes.example.com/index.json';
+    const added = expectData(await run(['registry', 'add', url, '--name', 'example', '--json']), 'ThemeRegistry');
+    expect(added).toEqual({ name: 'example', url, enabled: true, publicKey: null, lastFetched: null });
+
+    const again = await run(['registry', 'add', url, '--name', 'example']);
+    expect(again.code).toBe(7);
+    expect(again.stderr).toContain('Error: A registry named "example" already exists.');
+    expect(again.stderr).toContain('Hint: Use "quilltap themes registry remove example" first');
+
+    expect(expectData(await run(['registry', 'list', '--json']), 'ThemeRegistryList')).toEqual([added]);
+    expect(expectData(await run(['registry', 'remove', 'example', '--json']), 'ThemeRegistry')).toEqual(added);
+    expect((await run(['registry', 'remove', 'example'])).code).toBe(3);
+  });
+
+  it('registry refresh and search; a registry that fails is ERROR (1) after the rest are saved', async () => {
+    const good = 'https://good.example.com/index.json';
+    const bad = 'https://bad.example.com/index.json';
+    await run(['registry', 'add', good, '--name', 'good']);
+    await run(['registry', 'add', bad, '--name', 'bad']);
+    const fetchSpy = jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
+      if (url === bad) return { ok: false, status: 503 };
+      const body = { themes: [{ id: 'brass-lamp', name: 'Brass Lamp', version: '2.0.0', description: 'A warm parlour glow' }] };
+      return { ok: true, status: 200, text: async () => JSON.stringify(body) };
+    });
+    try {
+      const res = await run(['registry', 'refresh', '--json']);
+      expect(res.code).toBe(1);
+      expect(res.json.error.code).toBe('ERROR');
+      expect(checkSchema(schemas.ThemeRegistryRefresh, res.json.error.details)).toEqual([]);
+      expect(res.json.error.details).toEqual([
+        { name: 'good', url: good, ok: true, themeCount: 1, error: null },
+        { name: 'bad', url: bad, ok: false, themeCount: null, error: 'HTTP 503' },
+      ]);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+
+    const found = expectData(await run(['search', 'parlour', '--json']), 'ThemeSearchResults');
+    expect(found).toEqual([expect.objectContaining({ id: 'brass-lamp', registry: 'good' })]);
+  });
+
+  it('update of a theme that is not installed is NOT_FOUND', async () => {
+    await fsp.mkdir(path.join(themesDir(), '.cache'), { recursive: true });
+    const res = await run(['update', 'no-such-theme', '--json']);
+    expect(res.code).toBe(3);
+    expect(res.json.error.message).toBe('Theme "no-such-theme" is not installed.');
+  });
+
+  it('search with no cached registry data returns no rows and a warning', async () => {
+    const res = await run(['search', 'anything', '--json']);
+    expect(expectData(res, 'ThemeSearchResults')).toEqual([]);
+    expect(res.json.warnings).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'NO_REGISTRY_CACHE' })]));
+  });
+
+  it('registry keygen and sign; a bad key is BAD_VALUE (2)', async () => {
+    const keys = expectData(await run(['registry', 'keygen', '--json']), 'ThemeRegistryKeys');
+    expect(keys.privateKey).toMatch(/^ed25519:/);
+
+    const regDir = path.join(tempDir, 'registry');
+    await fsp.mkdir(regDir, { recursive: true });
+    await fsp.writeFile(path.join(regDir, 'index.json'), '{"themes":[]}');
+    const signed = expectData(await run(['registry', 'sign', regDir, '--key', keys.privateKey, '--json']), 'ThemeRegistrySignature');
+    expect(signed).toMatchObject({ dir: regDir, fileCount: 1 });
+
+    const notAKey = path.join(tempDir, 'not-a-key.txt');
+    await fsp.writeFile(notAKey, 'hello');
+    const bad = await run(['registry', 'sign', regDir, '--key', notAKey]);
+    expect(bad.code).toBe(2);
+    expect(bad.stderr).toContain('Error: Invalid key format. Expected "ed25519:<base64>".');
+  });
+});
+
+describe('registry keygen and sign address no instance (#566)', () => {
+  let savedEnv;
+  let homedirSpy;
+  let scratchHome;
+
+  beforeEach(() => {
+    savedEnv = { HOME: process.env.HOME, QUILLTAP_DATA_DIR: process.env.QUILLTAP_DATA_DIR, APPDATA: process.env.APPDATA };
+    scratchHome = path.join(tempDir, 'empty-home');
+    fs.mkdirSync(scratchHome);
+    process.env.HOME = scratchHome;
+    process.env.APPDATA = path.join(scratchHome, 'AppData', 'Roaming');
+    delete process.env.QUILLTAP_DATA_DIR;
+    homedirSpy = jest.spyOn(os, 'homedir').mockReturnValue(scratchHome);
+  });
+
+  afterEach(() => {
+    homedirSpy.mockRestore();
+    for (const [key, value] of Object.entries(savedEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+
+  it('writes and signs with an empty home folder, with no instance warning', async () => {
+    const keyDir = path.join(tempDir, 'keys');
+    const keygen = await runLine(['themes', 'registry', 'keygen', '--output', keyDir, '--json']);
+    expect(keygen.code).toBe(0);
+    expect(keygen.json.instance).toBeNull();
+    expect(keygen.json.warnings.map((w) => w.code)).not.toContain('DEFAULT_INSTANCE');
+    expect(fs.readdirSync(keyDir).length).toBeGreaterThan(0);
+
+    const regDir = path.join(tempDir, 'registry');
+    await fsp.mkdir(regDir, { recursive: true });
+    await fsp.writeFile(path.join(regDir, 'index.json'), '{"themes":[]}');
+    const sign = await runLine(['themes', 'registry', 'sign', regDir, '--key', keygen.json.data.privateKeyPath, '--json']);
+    expect(sign.code).toBe(0);
+    expect(sign.json.instance).toBeNull();
+    expect(sign.json.warnings.map((w) => w.code)).not.toContain('DEFAULT_INSTANCE');
+
+    // Nothing was created under the empty home: no registry, no platform default.
+    expect(fs.readdirSync(scratchHome)).toEqual([]);
   });
 });
 
@@ -237,5 +398,116 @@ describe('icon overrides', () => {
     const result = await iconBundle(icons);
     expect(result.valid).toBe(false);
     expect(result.errors.join(' ')).toContain(message);
+  });
+});
+
+describe('which instance `themes` addresses (#505)', () => {
+  let scratchHome;
+  let homedirSpy;
+  let savedEnv;
+
+  /** Run a themes subcommand with exactly these arguments (no --data-dir added). */
+  async function runBare(args) {
+    const res = await runLine(['themes', ...args]);
+    return { code: res.code, output: `${res.stdout}\n${res.stderr}`.replace(/\x1b\[[0-9;]*m/g, '') };
+  }
+
+  beforeEach(() => {
+    savedEnv = {
+      QUILLTAP_DATA_DIR: process.env.QUILLTAP_DATA_DIR,
+      APPDATA: process.env.APPDATA,
+      HOME: process.env.HOME,
+    };
+    delete process.env.QUILLTAP_DATA_DIR;
+    scratchHome = path.join(tempDir, 'home');
+    fs.mkdirSync(scratchHome, { recursive: true });
+    process.env.HOME = scratchHome;
+    process.env.APPDATA = path.join(scratchHome, 'AppData', 'Roaming');
+    // Under Jest on macOS os.homedir() ignores a test's HOME, so the registry
+    // (and the platform default) are pointed at the scratch folder directly.
+    homedirSpy = jest.spyOn(os, 'homedir').mockReturnValue(scratchHome);
+
+    const { getInstancesPath } = require('../instances');
+    const { platformAppDir } = require('../cli-core.generated');
+    for (const p of [getInstancesPath(), platformAppDir(process.platform, process.env, os.homedir())]) {
+      if (!path.resolve(p).startsWith(tempDir + path.sep)) {
+        throw new Error(`Refusing to run: ${p} is outside the test folder ${tempDir}`);
+      }
+    }
+  });
+
+  afterEach(() => {
+    homedirSpy.mockRestore();
+    for (const [key, value] of Object.entries(savedEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+
+  function registerScratchInstances() {
+    const { upsertInstance, setDefaultInstance } = require('../instances');
+    const alpha = path.join(tempDir, 'alpha');
+    const beta = path.join(tempDir, 'beta');
+    fs.mkdirSync(alpha, { recursive: true });
+    fs.mkdirSync(beta, { recursive: true });
+    upsertInstance('Alpha', { instancePath: alpha });
+    upsertInstance('Beta', { instancePath: beta });
+    setDefaultInstance('Alpha');
+    return { alpha, beta };
+  }
+
+  it('installs into and lists the registered default instance when no flag names one', async () => {
+    const { alpha, beta } = registerScratchInstances();
+    const bundle = await makeBundle();
+
+    const installed = await runBare(['install', bundle]);
+    expect(installed.code).toBe(0);
+    expect(fs.existsSync(path.join(alpha, 'themes', MANIFEST.id, 'theme.json'))).toBe(true);
+    expect(fs.existsSync(path.join(beta, 'themes'))).toBe(false);
+    expect(fs.existsSync(path.join(scratchHome, 'Library', 'Application Support', 'Quilltap', 'themes'))).toBe(false);
+    expect(fs.existsSync(path.join(scratchHome, '.quilltap', 'themes'))).toBe(false);
+
+    const listed = await runBare(['list']);
+    expect(listed.code).toBe(0);
+    expect(listed.output).toContain(MANIFEST.id);
+  });
+
+  it('agrees with the resolver every other subcommand uses', async () => {
+    registerScratchInstances();
+    const { resolveDataDirAndPassphrase } = require('../db-helpers');
+    const { dataDir: resolvedData } = resolveDataDirAndPassphrase({});
+    const bundle = await makeBundle();
+
+    expect((await runBare(['install', bundle])).code).toBe(0);
+    expect(fs.existsSync(path.join(path.dirname(resolvedData), 'themes', MANIFEST.id))).toBe(true);
+  });
+
+  it('--instance and --data-dir still win over the default', async () => {
+    const { alpha, beta } = registerScratchInstances();
+    const bundle = await makeBundle();
+
+    expect((await runBare(['install', bundle, '--instance', 'Beta'])).code).toBe(0);
+    expect(fs.existsSync(path.join(beta, 'themes', MANIFEST.id))).toBe(true);
+
+    expect((await runBare(['install', bundle, '--data-dir', dataDir])).code).toBe(0);
+    expect(fs.existsSync(path.join(dataDir, 'themes', MANIFEST.id))).toBe(true);
+    expect(fs.existsSync(path.join(alpha, 'themes'))).toBe(false);
+  });
+
+  it('QUILLTAP_DATA_DIR still wins over the default', async () => {
+    const { alpha } = registerScratchInstances();
+    process.env.QUILLTAP_DATA_DIR = dataDir;
+    const bundle = await makeBundle();
+
+    expect((await runBare(['install', bundle])).code).toBe(0);
+    expect(fs.existsSync(path.join(dataDir, 'themes', MANIFEST.id))).toBe(true);
+    expect(fs.existsSync(path.join(alpha, 'themes'))).toBe(false);
+  });
+
+  it('refuses --instance together with --data-dir', async () => {
+    registerScratchInstances();
+    const result = await runBare(['list', '--instance', 'Beta', '--data-dir', dataDir]);
+    expect(result.code).toBe(2); // FLAG_CONFLICT, a usage error
+    expect(result.output).toContain('not both');
   });
 });

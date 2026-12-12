@@ -43,7 +43,7 @@ function backup(): BackupData {
   return {
     manifest: {} as BackupData['manifest'],
     characters: [{
-      id: CHARACTER, name: 'Ada', tags: [], defaultRoleplayTemplateId: TEMPLATE,
+      id: CHARACTER, name: 'Ada', tags: [],
       archiveFileId: ARCHIVE_FILE, archivedAvatarFileId: FILE,
     }],
     chats: [{
@@ -94,14 +94,13 @@ function backup(): BackupData {
 
 describe('restore remaps through the id-field table', () => {
   const remapper = new UuidRemapper()
-  const result = remapBackupData(backup(), 'target-user', remapper)
+  const result = remapBackupData(backup(), remapper)
   const map = remapper.getMapping()
   const chat = result.chats[0] as unknown as Record<string, any>
 
   it('#190: roleplay template pointers follow the template; a built-in keeps its fixed id', () => {
     expect(result.roleplayTemplates[0].id).toBe(map[TEMPLATE])
     expect(chat.participants[0].roleplayTemplateId).toBe(map[TEMPLATE])
-    expect((result.characters[0] as unknown as Record<string, unknown>).defaultRoleplayTemplateId).toBe(map[TEMPLATE])
     expect(chat.roleplayTemplateId).toBe(STANDARD)
   })
 

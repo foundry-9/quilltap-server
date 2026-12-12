@@ -8,7 +8,8 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getUserRepositories, getRepositories } from '@/lib/repositories/factory';
+import { getErrorMessage } from '@/lib/error-utils';
+import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import type {
   Character,
   ChatMetadata,
@@ -32,8 +33,21 @@ import type { ChatInform } from '@/lib/schemas/chat-inform.types';
 import type { IdMappingState } from './types';
 import { remapImportedMessageId } from './message-id-remap';
 import { remapCharacterKeyedChatFields } from '@/lib/chat/character-keyed-fields';
+import { resolveStoredFile, storedFileUrl } from '@/lib/files/stored-file-ref';
+import type { MessageEvent } from '@/lib/schemas/chat.types';
 
 const moduleLogger = logger.child({ module: 'import:quilltap-import-service' });
+
+/**
+ * Whether an avatar id the import did not remap still names a stored file
+ * here: a link that exists. A retired `files.id` does not (refactor 4.17
+ * Phase 5); a bundle's own `files.id`s arrive through `idMaps.storedFiles`.
+ */
+async function namesStoredFile(id: string, repos: RepositoryContainer): Promise<boolean> {
+  const named = !!(await resolveStoredFile(id, repos));
+  moduleLogger.debug('Unmapped avatar id checked against the links here', { id, named });
+  return named;
+}
 
 /**
  * What one imported `chat_informs` row resolved to: either an insertable
@@ -171,7 +185,7 @@ async function discardScaffoldVault(
       await storeRepos.docMountPoints.update(importedVaultId, { name: scaffold.name });
     }
   } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error);
+    const msg = getErrorMessage(error);
     warnings.push(`Failed to remove the placeholder vault for an imported character: ${msg}`);
     moduleLogger.warn('Failed to discard scaffold vault', {
       characterId,
@@ -202,6 +216,7 @@ export function importResolver(idMaps: IdMappingState, local: LocalIds = {}): Id
     project: idMaps.projects,
     group: idMaps.groups,
     mountPoint: idMaps.mountPoints,
+    docMountFileLink: idMaps.storedFiles,
   };
   return (target, id) => {
     const mapped = maps[target]?.get(id);
@@ -213,7 +228,7 @@ export function importResolver(idMaps: IdMappingState, local: LocalIds = {}): Id
 }
 
 /** Load the ids of the targets whose fields clear when unresolved. */
-async function loadLocalIds(repos: ReturnType<typeof getUserRepositories>): Promise<LocalIds> {
+async function loadLocalIds(repos: RepositoryContainer): Promise<LocalIds> {
   const globalRepos = getRepositories();
   const load = async (target: IdTarget, read: () => Promise<Array<{ id: string }>>): Promise<[IdTarget, ReadonlySet<string> | null]> => {
     try {
@@ -221,7 +236,7 @@ async function loadLocalIds(repos: ReturnType<typeof getUserRepositories>): Prom
     } catch (error) {
       moduleLogger.warn('Could not read local rows for reconciliation; their pointers are kept', {
         target,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       return [target, null];
     }
@@ -239,8 +254,63 @@ async function loadLocalIds(repos: ReturnType<typeof getUserRepositories>): Prom
 /** Everything reconciliation remaps through the table: not messages, which follow at create. */
 const RECONCILE_TARGETS: ReadonlySet<IdTarget> = new Set<IdTarget>([
   'character', 'chat', 'participant', 'tag', 'connectionProfile', 'imageProfile', 'embeddingProfile',
-  'roleplayTemplate', 'project', 'group', 'memory', 'file', 'folder', 'mountPoint', 'terminalSession',
+  'roleplayTemplate', 'project', 'group', 'memory', 'file', 'docMountFileLink', 'mountPoint', 'terminalSession',
 ]);
+
+/** Only the stored-file references: what the message pass remaps. */
+const STORED_FILE_TARGETS: ReadonlySet<IdTarget> = new Set<IdTarget>(['docMountFileLink']);
+
+/**
+ * Translate the stored-file references in the messages of the chats this
+ * import wrote (`attachments`, `pendingExternalAttachments[].fileId`) through
+ * `idMaps.storedFiles` (refactor 4.17 file identity §5.9). A message is
+ * created before the file library lands (the files remap their `linkedTo`
+ * through the chats), so its attachments can only follow their files here.
+ * An id the map does not hold is kept (the id-field table's `keep`); with an
+ * empty map there is nothing to do and no message is read. A Courier
+ * descriptor whose id moved gets the new id's `downloadUrl`. Returns the
+ * number of messages rewritten.
+ */
+async function reconcileMessageAttachments(
+  repos: RepositoryContainer,
+  chatIds: readonly string[],
+  storedFiles: ReadonlyMap<string, string>,
+  resolve: IdResolver,
+  warnings: string[],
+): Promise<number> {
+  if (chatIds.length === 0 || storedFiles.size === 0) {
+    moduleLogger.debug('No imported message attachments to reconcile', { chats: chatIds.length, storedFiles: storedFiles.size });
+    return 0;
+  }
+  const options = { side: 'import' as const, targets: STORED_FILE_TARGETS };
+  let rewritten = 0;
+  for (const chatId of chatIds) {
+    try {
+      const events = await repos.chats.getMessages(chatId);
+      for (const event of events) {
+        if (event.type !== 'message') continue;
+        const message = event as MessageEvent;
+        if ((message.attachments?.length ?? 0) === 0 && (message.pendingExternalAttachments?.length ?? 0) === 0) continue;
+        const { row, changed } = remapEntity('message', message, resolve, options);
+        if (!row || changed.size === 0) continue;
+        const patch = changedFields(row, changed) as Partial<MessageEvent>;
+        if (patch.pendingExternalAttachments) {
+          const before = new Map((message.pendingExternalAttachments ?? []).map((entry, i) => [i, entry.fileId]));
+          patch.pendingExternalAttachments = patch.pendingExternalAttachments.map((entry, i) =>
+            before.get(i) === entry.fileId ? entry : { ...entry, downloadUrl: storedFileUrl(entry.fileId) },
+          );
+        }
+        await repos.chats.updateMessage(chatId, message.id, patch);
+        rewritten++;
+      }
+    } catch (error) {
+      warnings.push(`Failed to reconcile the attachments of an imported chat's messages: ${getErrorMessage(error)}`);
+      moduleLogger.warn('Failed to reconcile message attachments', { chatId, error: getErrorMessage(error) });
+    }
+  }
+  moduleLogger.debug('Reconciled imported message attachments', { chats: chatIds.length, rewritten });
+  return rewritten;
+}
 
 /**
  * Rewrite every relationship of the rows this import wrote, now that every
@@ -252,8 +322,7 @@ const RECONCILE_TARGETS: ReadonlySet<IdTarget> = new Set<IdTarget>([
  * Rows the import skipped are the instance's own and are left alone.
  */
 export async function reconcileRelationships(
-  userId: string,
-  repos: ReturnType<typeof getUserRepositories>,
+  repos: RepositoryContainer,
   idMaps: IdMappingState,
   warnings: string[],
   options: {
@@ -265,7 +334,7 @@ export async function reconcileRelationships(
     wardrobeItemIds?: ReadonlyMap<string, string>;
   } = {}
 ): Promise<void> {
-  moduleLogger.info('Starting post-import reconciliation', { userId });
+  moduleLogger.info('Starting post-import reconciliation');
 
   const resolve = importResolver(idMaps, await loadLocalIds(repos));
   const tableOptions = { side: 'import' as const, targets: RECONCILE_TARGETS };
@@ -292,11 +361,11 @@ export async function reconcileRelationships(
       moduleLogger.debug('Reconciled imported row', { entity, id, fields: [...changed] });
     } catch (error) {
       warnings.push(
-        `Failed to reconcile ${noun} relationships: ${error instanceof Error ? error.message : String(error)}`
+        `Failed to reconcile ${noun} relationships: ${getErrorMessage(error)}`
       );
       moduleLogger.warn(`Failed to reconcile ${noun}`, {
         id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   };
@@ -347,17 +416,17 @@ export async function reconcileRelationships(
         }
       }
 
-      // Remap avatar ids through the imported document-store link map. These
-      // values are doc_mount_file_links.id values in the source instance's
-      // vault. If the source used a legacy files.id, leave it unchanged;
-      // otherwise null it with a warning so the character never keeps a
-      // dangling reference after import.
+      // Remap avatar ids through `idMaps.storedFiles`: a link id of the
+      // source instance's vault, or a pre-4.17 bundle's `files.id`. An id the
+      // map does not hold is kept only when it is a link here already
+      // (`resolveStoredFile`); otherwise it is nulled with a warning so the
+      // character never keeps a dangling reference after import.
       if (character.defaultImageId) {
-        const remappedDefaultImageId = remapId(character.defaultImageId, idMaps.docMountFileLinks);
+        const remappedDefaultImageId = remapId(character.defaultImageId, idMaps.storedFiles);
         if (remappedDefaultImageId) {
           updates.defaultImageId = remappedDefaultImageId;
           hasUpdates = true;
-        } else if (!(await repos.files.findById(character.defaultImageId))) {
+        } else if (!(await namesStoredFile(character.defaultImageId, repos))) {
           warnings.push(
             `Character "${character.name}" defaultImageId could not be remapped and was cleared: ${character.defaultImageId}`
           );
@@ -370,12 +439,12 @@ export async function reconcileRelationships(
         let overridesChanged = remap.changed.has('avatarOverrides');
         const remapped = await Promise.all(
           character.avatarOverrides.map(async (override) => {
-            const remappedImageId = remapId(override.imageId, idMaps.docMountFileLinks);
+            const remappedImageId = remapId(override.imageId, idMaps.storedFiles);
             if (remappedImageId) {
               overridesChanged = true;
               return { ...override, imageId: remappedImageId };
             }
-            if (await repos.files.findById(override.imageId)) {
+            if (await namesStoredFile(override.imageId, repos)) {
               return override;
             }
             warnings.push(
@@ -413,12 +482,12 @@ export async function reconcileRelationships(
     } catch (error) {
       warnings.push(
         `Failed to reconcile character relationships: ${
-          error instanceof Error ? error.message : String(error)
+          getErrorMessage(error)
         }`
       );
       moduleLogger.warn('Failed to reconcile character', {
         characterId: newId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -441,7 +510,7 @@ export async function reconcileRelationships(
       const keyed = remapCharacterKeyedChatFields(chat, {
         characterId: (id) => idMaps.characters.get(id) ?? id,
         wardrobeItemId: (id) => options.wardrobeItemIds?.get(id) ?? id,
-        fileId: (id) => idMaps.docMountFileLinks.get(id) ?? id,
+        fileId: (id) => idMaps.storedFiles.get(id) ?? id,
         messageId: (id) => id,
       });
       if (keyed.unreadable.length > 0) {
@@ -521,15 +590,19 @@ export async function reconcileRelationships(
     } catch (error) {
       warnings.push(
         `Failed to reconcile chat relationships: ${
-          error instanceof Error ? error.message : String(error)
+          getErrorMessage(error)
         }`
       );
       moduleLogger.warn('Failed to reconcile chat', {
         chatId: newId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
+
+  // Messages' attachments follow their files (the file library lands after
+  // the chats, so this is the first moment the map is whole).
+  await reconcileMessageAttachments(repos, writtenOf(idMaps.chats), idMaps.storedFiles, resolve, warnings);
 
   // Projects, profiles and templates: the table says it all.
   for (const id of writtenOf(idMaps.projects)) {

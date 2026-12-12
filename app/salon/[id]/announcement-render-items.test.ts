@@ -6,7 +6,7 @@ import {
   renderItemMessageIds,
   type RenderItem,
 } from './announcement-render-items'
-import type { Message } from './types'
+import type { Message } from '@/components/chat/types'
 import type { GreenRoomState } from './hooks/useGreenRoom'
 
 let seq = 0

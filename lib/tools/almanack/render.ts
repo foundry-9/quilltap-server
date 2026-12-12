@@ -634,7 +634,7 @@ function renderLedgers(push: Push, data: AlmanackReportData): void {
   }
   push(`- **Archived**: ${data.characterBreakdown.archived}`);
   push(`- **NPCs**: ${data.characterBreakdown.npcs}`);
-  push(`- **User-controlled personas**: ${data.characterBreakdown.userControlled}`);
+  push(`- **Characters you play**: ${data.characterBreakdown.userControlled}`);
   push(`- **With a default partner**: ${data.characterBreakdown.withDefaultPartner}`);
   push(`- **Carina answerers**: ${data.characterBreakdown.carinaAnswerers}`);
   push(`- **Permitted to see the Staff**: ${data.characterBreakdown.systemTransparent}`);

@@ -31,7 +31,7 @@
  */
 
 import type { CSSProperties } from 'react';
-import type { IconName } from '@/components/ui/icons/icon-registry';
+import type { IconName } from '@/lib/icons/registry';
 
 export type { IconName };
 

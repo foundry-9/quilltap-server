@@ -78,7 +78,7 @@ beforeEach(() => {
 afterEach(() => mockDb.close());
 
 async function claimedJob(): Promise<{ id: string; attempts: number }> {
-  const id = await enqueueTitleUpdate(USER, { chatId: `chat-${Math.random()}`, connectionProfileId: PROFILE, currentInterchange: 2 });
+  const id = await enqueueTitleUpdate({ chatId: `chat-${Math.random()}`, connectionProfileId: PROFILE, currentInterchange: 2 });
   const claimed = await repo.claimNextJob();
   expect(claimed?.id).toBe(id);
   return { id, attempts: claimed!.attempts };

@@ -33,10 +33,11 @@
 import { logger } from '@/lib/logger'
 import { getRepositories } from '@/lib/repositories/factory'
 import type { EmbeddingProfile } from '@/lib/schemas/types'
-import { processSingleton } from '@/lib/utils/process-singleton'
+import { createKeyedLock } from '@/lib/utils/keyed-lock'
 import { isLexicalEmbeddingProvider } from './cosine-scale'
 // Direct module, not the index-store barrel (it imports the embedding service).
 import { LEXICAL_TEXT_SHAPE_VERSION } from '@/lib/memory/index-store/embedding-text'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export { LEXICAL_TEXT_SHAPE_VERSION }
 
@@ -123,8 +124,9 @@ export interface RefitDecision {
   heldBy?: 'nothing-to-fit' | RefitInHand
 }
 
-/** The tail of the check-then-enqueue chain (process-wide, so concurrent callers queue). */
-const refitChain = processSingleton('embedding.builtinRefitChain', () => ({ tail: Promise.resolve() as Promise<unknown> }))
+/** The check-then-enqueue queue (process-wide, so concurrent callers queue). One key. */
+const refitLock = createKeyedLock('embedding.builtinRefitChain')
+const REFIT_KEY = 'refit'
 
 /**
  * Enqueue a refit-with-reindex for `profile` when one is due — or always,
@@ -136,7 +138,7 @@ const refitChain = processSingleton('embedding.builtinRefitChain', () => ({ tail
  * read the grown corpus when it runs; a running one may have read it already.
  */
 export async function enqueueRefitIfDue(
-  profile: Pick<EmbeddingProfile, 'id' | 'userId'>,
+  profile: Pick<EmbeddingProfile, 'id'>,
   opts: { force?: boolean; source: string },
 ): Promise<RefitDecision> {
   const run = async (): Promise<RefitDecision> => {
@@ -162,13 +164,11 @@ export async function enqueueRefitIfDue(
       return { reason, enqueued: false, heldBy: inHand }
     }
     const { enqueueEmbeddingRefit } = await import('@/lib/background-jobs/queue-service')
-    await enqueueEmbeddingRefit(profile.userId, { profileId: profile.id, triggerReindex: true })
+    await enqueueEmbeddingRefit({ profileId: profile.id, triggerReindex: true })
     log.info('TF-IDF vocabulary refit enqueued', { profileId: profile.id, reason, source: opts.source })
     return { reason, enqueued: true }
   }
-  const result = refitChain.tail.then(run, run)
-  refitChain.tail = result.catch(() => undefined)
-  return result
+  return refitLock(REFIT_KEY, run)
 }
 
 export interface BuiltinRefitCheck {
@@ -196,7 +196,7 @@ export async function checkBuiltinRefit(): Promise<BuiltinRefitCheck> {
     }
   } catch (error) {
     log.warn('TF-IDF refit check failed', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return { profileId: null, reason: null, enqueued: false }
   }

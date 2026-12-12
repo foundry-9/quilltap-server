@@ -20,7 +20,12 @@ describe('SearchDialog stale answers', () => {
     mockFetch.mockReset()
     mockFetch.mockImplementation(async (url: string) => {
       const q = new URL(url, 'http://localhost').searchParams.get('q')
-      const body = (results: unknown[]) => ({ results, totalCount: results.length, query: q, types: [], hasMore: false })
+      const body = (results: unknown[]) => ({
+        query: q,
+        groups: [{ type: 'characters', total: results.length, results, hasMore: false }],
+        totalCount: results.length,
+        countsByType: { characters: results.length },
+      })
       if (q === 'old') {
         await new Promise((resolve) => setTimeout(resolve, 80))
         return { ok: true, status: 200, json: async () => body([result('1', 'Stale Gatsby')]) }
@@ -35,6 +40,7 @@ describe('SearchDialog stale answers', () => {
 
     const input = screen.getByPlaceholderText(/search chats/i)
     fireEvent.change(input, { target: { value: 'new' } })
+    // No results for "new" are shown yet, so Enter searches rather than opens.
     fireEvent.keyDown(input, { key: 'Enter' })
 
     await waitFor(() => expect(screen.getAllByText('Fresh Carraway').length).toBeGreaterThan(0))

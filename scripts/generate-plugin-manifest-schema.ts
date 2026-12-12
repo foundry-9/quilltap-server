@@ -1,11 +1,15 @@
 #!/usr/bin/env tsx
 /**
- * Generates JSON Schema from Zod schema for plugin manifest
+ * Generates the published JSON Schema for the plugin manifest from the
+ * contract's Zod schema (`PluginManifestSchema` in `@quilltap/plugin-sdk`).
+ *
+ * `--check` generates in memory, compares with the committed file and exits 1
+ * when it is stale, writing nothing (`npm run lint` runs it).
  */
 
 import { toJSONSchema } from 'zod';
-import { PluginManifestSchema } from '../lib/schemas/plugin-manifest';
-import { writeFileSync } from 'node:fs';
+import { PluginManifestSchema } from '../packages/plugin-sdk/src/index';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const jsonSchema = toJSONSchema(PluginManifestSchema, {
@@ -14,6 +18,18 @@ const jsonSchema = toJSONSchema(PluginManifestSchema, {
 
 const outputPath = join(__dirname, '../public/schemas/plugin-manifest.schema.json');
 
-writeFileSync(outputPath, JSON.stringify(jsonSchema, null, 2), 'utf-8');
+const output = JSON.stringify(jsonSchema, null, 2);
 
-console.log(`✅ Generated JSON Schema at: ${outputPath}`);
+if (process.argv.includes('--check')) {
+  const committed = existsSync(outputPath) ? readFileSync(outputPath, 'utf-8') : null;
+  if (committed !== output) {
+    console.error(
+      `check-plugin-manifest-schema: public/schemas/plugin-manifest.schema.json is ${committed === null ? 'missing' : 'stale'}: run \`npm run generate:schemas\`.`,
+    );
+    process.exit(1);
+  }
+  console.log('check-plugin-manifest-schema: public/schemas/plugin-manifest.schema.json is current.');
+} else {
+  writeFileSync(outputPath, output, 'utf-8');
+  console.log(`✅ Generated JSON Schema at: ${outputPath}`);
+}

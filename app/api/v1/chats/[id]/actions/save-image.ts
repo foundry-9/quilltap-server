@@ -31,6 +31,7 @@ import { savedImageResponse, saveImageErrorResponse } from '@/lib/photos/save-im
 import { resolveSaveAttribution } from '@/lib/photos/save-attribution';
 import { listChatGallery } from '@/lib/photos/chat-gallery';
 import type { RequestContext } from '@/lib/api/middleware';
+import { toError } from '@/lib/error-utils';
 
 /**
  * Save any image the chat's gallery holds into a chosen photo album.
@@ -110,7 +111,7 @@ export async function handleSaveGalleryImage(
     logger.error(
       '[SaveGalleryImage] failed',
       { chatId },
-      error instanceof Error ? error : undefined,
+      toError(error),
     );
     return serverError('Failed to save image');
   }

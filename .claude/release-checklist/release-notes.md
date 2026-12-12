@@ -68,7 +68,7 @@ Read the previous two minor releases' notes in full (`docs/releases/X.(Y-1).0.md
 
 ### Deliver
 
-Write the draft to `docs/releases/X.Y.0.md`, or edit it there if it already exists. Set `pubDate` and the signature date to the expected release date (ask if unknown), and tell the human it's a draft for their review. On `main`, don't commit it — [tag-for-release](../commands/tag-for-release.md) commits it with the release. On any other branch (a worktree, a cloud session) the coordinator commits it to that branch with the rest of the checklist work, so it isn't lost; it reaches the release when the branch is merged.
+Write the draft to `docs/releases/X.Y.0.md`, or edit it there if it already exists. Set `pubDate` and the signature date to the expected release date (ask if unknown), and tell the human it's a draft for their review. Keep `draft: false` in the frontmatter: [tag-for-release](../commands/tag-for-release.md) never changes it, so a `true` left here ships the release marked as a draft. Don't commit it yourself. On `main`, the coordinator commits it once the human has approved it, ahead of the tag. On any other branch (a worktree, a cloud session) the coordinator commits it to that branch with the rest of the checklist work, so it isn't lost; it reaches the release when the branch is merged.
 
 ## Report
 

@@ -54,10 +54,10 @@ beforeEach(() => {
 
 describe('NanoGPT thinkingTurnRule', () => {
   it('partitions exactly the values the options schema offers', () => {
-    const rule = plugin.thinkingTurnRule;
+    const rule = plugin.text?.thinkingTurnRule;
     expect(rule?.optionKey).toBe('reasoning_effort');
 
-    const schema = plugin.getProviderOptionsSchema?.();
+    const schema = plugin.text?.getProviderOptionsSchema?.();
     const field = schema?.groups
       .flatMap((g) => g.fields)
       .find((f) => f.key === rule?.optionKey);

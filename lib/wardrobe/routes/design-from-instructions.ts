@@ -43,7 +43,7 @@ const logger = rootLogger.child({ context: 'WardrobeDesign' })
 /** GET `?action=design-defaults` — the usual model, and what of the web is reachable. */
 export async function handleWardrobeDesignDefaults(_req: NextRequest, { user, repos }: RequestContext): Promise<NextResponse> {
   const [defaultProfile, capabilities] = await Promise.all([
-    repos.connections.findDefault(user.id),
+    repos.connections.findDefault(),
     resolveWebCapabilities(repos, user.id),
   ])
   const body: WardrobeDesignDefaults = {
@@ -70,21 +70,21 @@ export async function handleWardrobeDesign(req: NextRequest, { user, repos }: Re
   // nothing may be designed for it (and nothing provisions its vault).
   if (target.scope === 'character' && target.id) {
     const row = await repos.characters.findByIdRaw(target.id)
-    if (!row || row.userId !== user.id || row.archivedAt) {
+    if (!row || row.archivedAt) {
       logger.debug('Wardrobe design refused: character missing or archived', { archived: !!row?.archivedAt })
       return notFound('Wardrobe')
     }
   }
 
   // A read probe: never provisions a store for a design that may be discarded.
-  const location = await resolveWardrobeLocation(target.scope, target.id, repos, user.id)
+  const location = await resolveWardrobeLocation(target.scope, target.id, repos)
   if (!location) {
     logger.debug('Wardrobe design target did not resolve', { scope: target.scope })
     return notFound('Wardrobe')
   }
 
   const connectionProfile = await repos.connections.findById(body.connectionProfileId)
-  if (!connectionProfile || connectionProfile.userId !== user.id) {
+  if (!connectionProfile) {
     logger.debug('Wardrobe design profile not found for user', { profileId: body.connectionProfileId })
     return notFound('Connection profile')
   }

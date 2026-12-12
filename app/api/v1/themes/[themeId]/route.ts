@@ -19,11 +19,14 @@ import { compiledThemeCss } from '@/lib/themes/engine/compile';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
+import { API } from '@/lib/api/contract';
+import { createContextFreeHandler } from '@/lib/api/middleware';
+import { toError } from '@/lib/error-utils';
 
 
 async function ensureInitialized() {
   if (!isPluginSystemInitialized()) {
-    logger.info('Plugin system not initialized, initializing now', {
+    logger.debug('Plugin system not initialized, initializing now', {
       context: 'theme-item-api',
     });
     await initializePlugins();
@@ -112,7 +115,7 @@ async function handleExport(themeId: string): Promise<Response> {
     logger.error('Failed to export theme', {
       context: 'GET /api/v1/themes/[themeId]?action=export',
       themeId,
-    }, error instanceof Error ? error : undefined);
+    }, toError(error));
     return serverError('Failed to export theme');
   } finally {
     await fs.rm(tempDir, { recursive: true, force: true });
@@ -138,16 +141,17 @@ async function handleDefaultGet(themeId: string): Promise<Response> {
   return successResponse({ theme });
 }
 
-export async function GET(
+export const GET = createContextFreeHandler(async (
   request: NextRequest,
   { params }: { params: Promise<{ themeId: string }> }
-) {
+) => {
   try {
     await ensureInitialized();
     const { themeId } = await params;
 
     return await dispatchAction(
       request,
+      API['/api/v1/themes/[themeId]'].GET,
       {
         tokens: () => handleGetTokens(themeId),
         export: () => handleExport(themeId),
@@ -158,35 +162,35 @@ export async function GET(
     logger.error(
       'Failed to get theme',
       { context: 'GET /api/v1/themes/[themeId]' },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError('Failed to retrieve theme');
   }
-}
+});
 
 /**
  * DELETE /api/v1/themes/:themeId
  * Uninstall a bundle theme (refuses to delete plugin or default themes)
  */
-export async function DELETE(
+export const DELETE = createContextFreeHandler(async (
   request: NextRequest,
   { params }: { params: Promise<{ themeId: string }> }
-) {
+) => {
   try {
     await ensureInitialized();
     const { themeId } = await params;
 
     // No actions on DELETE: an unknown `?action=` is a 400, never an uninstall.
-    return await dispatchAction(request, {}, () => handleUninstall(themeId));
+    return await handleUninstall(themeId);
   } catch (error) {
     logger.error(
       'Failed to delete theme',
       { context: 'DELETE /api/v1/themes/[themeId]' },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError('Failed to uninstall theme');
   }
-}
+});
 
 /** Uninstall a bundle theme, or forget a refused one. */
 async function handleUninstall(themeId: string): Promise<Response> {
@@ -197,11 +201,6 @@ async function handleUninstall(themeId: string): Promise<Response> {
   }
   const name = theme?.name ?? refused!.name;
 
-  if (refused && refused.source !== 'bundle') {
-    return badRequest(
-      `“${name}” arrives with a plugin; it departs when the plugin is removed from the Plugins card.`
-    );
-  }
   if (theme && theme.source !== 'bundle') {
     return badRequest(
       `Cannot uninstall ${theme.source} theme "${theme.name}". Only bundle themes can be uninstalled.`

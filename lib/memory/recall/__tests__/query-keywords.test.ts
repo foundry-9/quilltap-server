@@ -118,4 +118,22 @@ describe('extractMemorySearchKeywords — keyword + turn-guess parsing', () => {
     expect(r.temporal).toBeUndefined();
     expect(r.context).toBeUndefined();
   });
+
+  // jsonrepair reads line-separated text as a list of strings; the model-JSON
+  // door's repaired stage refuses prose, so none of it becomes a keyword.
+  it.each([
+    ['a two-line refusal', 'I am sorry\nI cannot help with that'],
+    ['a comma list in prose', 'Keywords: rain, harbour'],
+    ['an object and a closing line', '{"keywords": ["rain"]}\nHope that helps!'],
+  ])('returns an empty extraction for %s', async (_label, response) => {
+    nextResponse = response;
+    const r = await runKeywords();
+    expect(r.keywords).toEqual([]);
+  });
+
+  it('reads a fenced reply with an upper-case language tag', async () => {
+    nextResponse = '```JSON\n{"keywords": ["harbour", "lantern"]}\n```';
+    const r = await runKeywords();
+    expect(r.keywords).toEqual(['harbour', 'lantern']);
+  });
 });

@@ -21,6 +21,7 @@ import { useAtlasDialogOptional } from '@/components/providers/atlas-dialog-prov
 import { useNewChatModalOptional } from '@/components/providers/new-chat-provider'
 import { findNavItem, isNavItemId, type NavGroupId, type NavItemId } from '@/lib/navigation/registry'
 import { activatorFor, navAvailability, type NavActivatorContext, type NavAvailability, type NavPanelId } from './activators'
+import { useNarrowDrawerOptional } from '../narrow-drawer'
 
 /** A flyout: one of the four menus, a panel, or the profile menu. */
 export type NavMenuId = NavGroupId | NavPanelId | 'profile-menu'
@@ -66,6 +67,12 @@ export function NavRailProvider({ children }: { children: ReactNode }) {
   const atlasDialog = useAtlasDialogOptional()
   const newChat = useNewChatModalOptional()
   const queryClient = useQueryClient()
+  // On a narrow viewport the rail is a drawer; a choice in it closes it.
+  const closeDrawer = useNarrowDrawerOptional()?.close
+  const closeDrawerRef = useRef(closeDrawer)
+  useEffect(() => {
+    closeDrawerRef.current = closeDrawer
+  }, [closeDrawer])
 
   const [openMenu, setOpenMenu] = useState<OpenNavMenu | null>(null)
   const [showDocumentPicker, setShowDocumentPicker] = useState(false)
@@ -124,8 +131,10 @@ export function NavRailProvider({ children }: { children: ReactNode }) {
     if (!item) return
     if (navAvailability(id, current).disabled) return
     // A panel replaces the flyout it was chosen from; anything else closes it.
+    // The drawer (narrow) closes with it; a panel opens above the drawer.
     if (item.target.type !== 'action' || (item.target.action !== 'themes' && item.target.action !== 'quick-hide')) {
       setOpenMenu(null)
+      closeDrawerRef.current?.()
     }
     void Promise.resolve(activatorFor(item)({ ...current, item })).catch((error) => {
       console.error('[nav] Activator failed', { id, error })

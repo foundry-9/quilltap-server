@@ -23,6 +23,23 @@ Moving the processor into a child process means the HTTP event loop is free rega
 
 The parent owns the only read-write SQLite connections (main, mount index, LLM logs), the instance lock at `<dataDir>/data/quilltap.lock`, and the only file logger. The child opens its own read-only encrypted connection to each of the three databases, using the same `ENCRYPTION_MASTER_PEPPER` from inherited environment. Connecting the backend in the child does nothing else: no integrity checks, no checkpoint timers, no startup backups or retention pass, no journal-mode pragma and no process handlers — all of that is the parent's (#404). A dedicated-database repository first reached in the child runs no DDL and neither first-access hook (`onTableEnsured`, `afterTableReady`); the parent runs them on its own first access.
 
+### Am I the job child?
+
+Code asks through `lib/process/runtime.ts`, never by reading the variable itself. The parent forks the child with `{ ...process.env, ...jobChildEnvironment() }` (`host/processor-host.ts`), which sets `QUILLTAP_JOB_CHILD=1`; after that:
+
+| Question | Function |
+|---|---|
+| Am I the job child? | `isJobChild()` (`QUILLTAP_JOB_CHILD === '1'`) |
+| Can I post to the parent? | `hasParentChannel()` (`process.send` exists) |
+| Both — I am the child and can mirror state to the parent (the activity and agent-run mirrors) | `isJobChildWithParent()` |
+| Which process is this? | `runtimeRole()`: `'server'`, `'job-child'` or `'browser'` |
+
+Every answer is read at the call, so a test can set or clear the variable per case; a module that wants the answer fixed at load (the realtime bus) stores the result of a call. `runtime.ts` imports nothing, so the logger, the browser bundle and the core layer can load it. `__tests__/unit/lib/process/runtime-chokepoint.test.ts` fails on `process.env.QUILLTAP_JOB_CHILD` (dotted or bracketed), a `QUILLTAP_JOB_CHILD:` key or `typeof process.send` anywhere in `lib/`, `app/`, `components/`, `hooks/` or the root entry files outside `runtime.ts`; comments may name the variable.
+
+### Start-up
+
+The child runs two start-up phases (`lib/startup/phases/child.ts`, role `job-child`) through the same runner as the server's table ([platform.md, "Start-up phases"](rules/platform.md#start-up-phases)): `connect-databases`, then `load-plugins`. `initializeChildRuntime(steps)` (`child/child-startup.ts`) builds them over its two injected steps and runs them with its own logger; `child-entry.ts` passes it to `startPluginInitialization`, so every job waits for both (`whenPluginsReady`). Connecting the backend comes first because it is what opens the mount-index and LLM-logs databases. Each phase has its own error-level catch ("Failed to connect the database backend in child; jobs needing it will fail", "Failed to initialize plugin registry in child; LLM/embedding handlers will fail until restart"), so a failed connect still lets the plugin load run and `initializeChildRuntime` never rejects. The runner logs `Startup phase started` / `Startup phase finished` for each at debug, through the child's logger. The child imports only the runner (`lib/startup/phases/runner.ts`), never `lib/startup/run-phases.ts`: the child is bundled whole, and the server's table would bring every start-up module into its bundle.
+
 ## IPC protocol
 
 Parent → child:
@@ -32,6 +49,7 @@ Parent → child:
 | `job` | `{ job }` | Dispatch a claimed job (the whole `BackgroundJob` row, `attempts` included) to the child |
 | `invalidate` | `{ target: 'vectorStore' \| 'mountPoint', key }` | Tell the child to drop a cached entry after the parent applied a related write |
 | `memory-index-patch` | `{ characterId, entries: { id, embedding, tier }[] }` | Patch the child's memory-index cache with rows the parent just wrote (admission over host-RPC), rather than dropping it |
+| `plugins-changed` | `{}` | The plugins or their on/off switches changed (the switch, install, uninstall): reload the child's plugin registries with its own `reloadPlugins()`. Sent after every `reloadPlugins()` in the parent (`lib/plugins/loader.ts`), through the reload listener `lib/startup/plugin-initialization.ts` sets. Jobs arriving meanwhile wait behind the readiness gate (`reloadPluginsBehindGate`, `child/plugin-readiness.ts`) |
 | `shutdown` | `{}` | Drain in-flight, exit cleanly (process shutdown and Stop Queue alike) |
 | `host-rpc-response` | `{ requestId, ok, result?, error? }` | Reply to a child `host-rpc` request; correlated by `requestId` |
 
@@ -77,9 +95,18 @@ What the lanes do not do, by decision:
 - **No ageing.** A lower lane runs only when no higher-lane job is claimable. On an instance whose higher lanes never empty (as many running rooms as slots, say), backfill waits indefinitely; it shows as a Mem or Emb chip that does not fall.
 - **Indexing outranks room turns and live memory**, so a first scan of a large store delays both until its embeddings drain.
 
-A FAILED job keeps its priority and returns to its lane when its backoff expires. When the dispatcher starts, `normalizeJobPriorities()` re-ranks any queued row (PENDING, FAILED, PAUSED) whose priority is not a lane value, such as rows an older build stamped 10, 0, −1 or −2, to its type's default lane; the claim loop waits for that pass. Design of record: [features/complete/jobs-4-15-priority-lanes.md](features/complete/jobs-4-15-priority-lanes.md).
+A FAILED job keeps its priority and returns to its lane when its backoff expires. When the dispatcher starts, `normalizeJobPriorities()` re-ranks any queued row (PENDING, FAILED, PAUSED, HELD) whose priority is not a lane value, such as rows an older build stamped 10, 0, −1 or −2, to its type's default lane; the claim loop waits for that pass. Design of record: [features/complete/jobs-4-15-priority-lanes.md](features/complete/jobs-4-15-priority-lanes.md).
 
 **Trade-off of the flat cap**: the cap counts jobs of every lane together, so slots already in use are not freed for higher-lane work. A full slate of running maintenance jobs holds every slot until one finishes, whatever is queued behind them. This is accepted: maintenance is rarely concurrent in normal operation, and the chat path does not depend on any background job to assemble its prompt.
+
+### Held jobs
+
+A job held for its chat's next turn has the status `HELD` (#598). Today only automatic avatar refreshes are held: `triggerAvatarGenerationIfEnabled` enqueues `CHARACTER_AVATAR_GENERATION` with `awaitingTurn: true`, and `enqueueCharacterAvatarGeneration` writes it `HELD` (`EnqueueJobOptions.held`, through `newJobRow`) with an ordinary `scheduledAt` (its creation time), deduplicated with the `'held'` absorption rule, so a later refresh for the same chat and character collapses into the held job and into nothing else. The claimer takes only PENDING and FAILED, so a held job never starts and needs no date filter. Nothing that sweeps the queue touches one: it is not counted by `getActiveCountsByKind` / `getActiveCountsByType` (the toolbar chips), not reset at start-up or as stuck (those take PROCESSING only), not reaped (COMPLETED and DEAD only), not armed by `findNextScheduledAt`, and not pausable. It survives a restart as it is.
+
+- **Release** (`releaseHeldAvatarRefreshes`, at the start of a turn in `processMessage` and of a swipe regeneration) reads the chat's HELD avatar jobs and moves each to PENDING, scheduled now, through `backgroundJobs.markReleasedFromHold` (a compare-and-set on HELD, so a job cancelled since the read stays DEAD). It runs in the parent for a Salon turn and in the child when an autonomous room's turn job reaches `processMessage`; there the write is buffered and returns `undefined`, so the function reports the count from its read. An autonomous room never holds a refresh, so in practice the child's release finds nothing.
+- **Enqueue** runs where the wardrobe or Inventory change runs: in the parent for a Salon turn or a route, and in the child for an autonomous turn's tools, where `triggerAvatarGenerationIfEnabled` returns before enqueuing (autonomous rooms do not refresh avatars). In the child the dedup read cannot see a held job the same job just buffered.
+- **Cancel** (`cancelHeldAvatarRefreshes`, from the chat DELETE handler and `executeCascadeDelete`) runs in the parent only; `backgroundJobs.cancel` takes PENDING, FAILED and HELD.
+- A refresh held when the chat's avatar generation is switched off stays HELD until the next turn releases it, and the handler then finishes it without drawing (`payload.awaitingTurn` with the setting off, or an autonomous chat). Deleting the chat cancels it.
 
 ## Batched writes and read-your-writes
 
@@ -191,10 +218,10 @@ Three consequences worth knowing before adding a seventh:
 | embedding-reapply-profile | No | Yes (pure rewrite; a vector already at the target is left alone) | None in the child. The parent takes a `VACUUM INTO` backup of each database, rewrites the vectors a page per transaction and vacuums | None buffered: the handler reads the profile and asks the parent over host-RPC (`reapplyEmbeddingProfile` → `runEmbeddingProfileReapply`, `lib/embedding/reapply-profile.ts`). The parent drops its memory-index and mount-chunk caches; the child drops its own when the call returns (#430) |
 | title-update | No | Yes (deterministic) | LLM call (before-batch) | `chats.update`, enqueue story-background |
 | llm-log-cleanup | No | Yes (delete-by-date) | None | `llmLogs.cleanupOldLogs`, `logEntries.cleanupOldEntries` |
-| **story-background** | No | **Requires deferred-file-write** | LLM appearance + prompt + image generation; file upload (before-batch) | `folders.create`, `folders.findByPath`, `files.create`, `chats.update`, `projects.update`, `__finalizeFile` |
+| **story-background** | No | **Requires deferred-file-write** | LLM appearance + prompt + image generation; file upload (before-batch) | `files.create`, `chats.update`, `projects.update`, `__finalizeFile` |
 | chat-danger-classification | No | Yes (sticky classification) | LLM call (before-batch) | `createSystemEvent`, `chats.update`, enqueue concierge announcement |
 | scene-state-tracking | No | Yes (deterministic derivation) | LLM call (before-batch) | `createSystemEvent`, `chats.update` |
-| **character-avatar** | No | **Requires deferred-file-write** | Danger classification LLM, image generation, file upload (before-batch) | `folders.create`, `folders.findByPath`, `files.create`, `chats.update`, `characters.update`, `__finalizeFile` |
+| **character-avatar** | No | **Requires deferred-file-write** | Danger classification LLM, image generation, file upload (before-batch) | `files.create`, `chats.update`, `characters.update`, `__finalizeFile` |
 | character-headshoulders-backfill | No | Yes (idempotent overwrite; skips if already set) | Cheap-LLM `generateField` (before-batch) | `characters.update` (→ `linkDocumentContent` ×2 via `writeDatabaseDocument` — text docs only, no deferred file) |
 | conversation-render | No | Yes (deterministic upsert) | None | `chats.update`, `conversationChunks.upsert`, enqueue embedding-generate |
 | wardrobe-announcement | No | Yes (deterministic) | None | `postOutfitChangeWhisper` (notify) |
@@ -215,7 +242,6 @@ Three consequences worth knowing before adding a seventh:
 **Write overrides**:
 - Document Mode's open-document rows: `chatDocuments.openDocument`, `closeDocumentById`, `closeDocument`, `renameFilePath`. Each reads the chat's rows and then writes one, so it is buffered whole and replayed by the parent. `doc_open_document` discards the return; a later `findOpenForChat` / `findByChatId` in the same job answers through the open-document overlay (see [Batched writes and read-your-writes](#batched-writes-and-read-your-writes), #417).
 - `storytellerRounds.recordBid`, `connections.recordApiKeyUsage`: parent-only in practice, classified so neither can be taken for a read.
-- `folders.ensureByPath`: find-or-create, buffered whole so the parent's read-your-writes and unique index make it idempotent (bug 114); in-child callers discard the return.
 - `memories.appendReinforcementFootnotes` (a footnote delta applied against the live row at commit, bug 231).
 - `chats.announceTranscriptChange` (the transcript counter's bump and its realtime hint).
 - `wardrobeWear.commitEquippedOutfit` (the equip chokepoint, buffered whole so the parent diffs the new slots against the *true* prior state and credits wears there; a child-side diff would read a stale snapshot and double-count; callers discard the return) and `wardrobeWear.foldWearerIntoUnattributed` (character-delete cleanup).
@@ -232,7 +258,7 @@ An override never restates the prefix rule: the guard test below fails on one th
 
 **Child-unsupported (tailored throw, NOT a buffered write)**: `linkFilesystemFile` (doc-mount file links). It find-or-creates a file + link row and returns ids that its in-child callers (`scanner.processMountFile`, `reindexSingleFile`'s filesystem branch — reached only via `doc_copy`/`doc_move` to a *filesystem* mount and the fire-and-forget post-edit reindex) immediately consume to insert chunk rows. A buffered write can't supply the parent-generated link id, so the chunks would dangle and the link's `chunkCount` would lie. It is listed in `CHILD_UNSUPPORTED_METHODS` so the proxy throws a tailored message instead of inviting a naive `'write'` override; the throw is always caught by those best-effort callers (file written, left unindexed). Making the filesystem-mount reindex work in the child would require host-RPC (run the link + chunk inserts on the parent so the real id is returned), the same pattern `FileStorageManager.uploadFile` already uses — this remains a follow-up.
 
-The analogous image-bridge writers `writeCharacterAvatarToVault` / `writeLanternBackgroundToMountStore` consumed `linkBlobContent`'s `blobId`/`linkId` on their project-less vault paths and had the same root cause. **These are now fixed via host-RPC** (4.7-dev): each bridge short-circuits to `callHost('writeCharacterAvatarToVault' | 'writeLanternBackgroundToMountStore', input)` when `QUILLTAP_JOB_CHILD === '1'`, so the whole write (including the sha-deduped blob/link inserts and the server-computed `storageKey`) runs on the parent's RW connection and the real ids come back synchronously. Because the short-circuit lives **inside the bridge** rather than at the call sites, every in-child caller is covered — not just the `character-avatar`/`story-background` handlers but also the `generate_image` tool handler when a character invokes it during an autonomous turn. Parent-side callers (startup seed, HTTP routes) skip the short-circuit because `QUILLTAP_JOB_CHILD` is unset there, so there is no re-dispatch loop. See `host/host-rpc-dispatcher.ts`.
+The analogous image-bridge writers `writeCharacterAvatarToVault` / `writeLanternBackgroundToMountStore` consumed `linkBlobContent`'s `blobId`/`linkId` on their project-less vault paths and had the same root cause. **These are now fixed via host-RPC** (4.7-dev): each bridge short-circuits to `callHost('writeCharacterAvatarToVault' | 'writeLanternBackgroundToMountStore', input)` in the job child (`isJobChild()`), so the whole write (including the sha-deduped blob/link inserts and the server-computed `storageKey`) runs on the parent's RW connection and the real ids come back synchronously. Because the short-circuit lives **inside the bridge** rather than at the call sites, every in-child caller is covered — not just the `character-avatar`/`story-background` handlers but also the `generate_image` tool handler when a character invokes it during an autonomous turn. Parent-side callers (startup seed, HTTP routes) skip the short-circuit because `QUILLTAP_JOB_CHILD` is unset there, so there is no re-dispatch loop. See `host/host-rpc-dispatcher.ts`.
 
 `doc_write_blob` takes the same road (#427). Its handler runs every gate in whichever process the tool was called in, then hands the bytes to `writeDocToolBlob` (`lib/file-storage/doc-tool-blob-bridge.ts`), which short-circuits to `callHost('writeDocToolBlob', input)` in the child. The reason here is the ingest pipeline rather than an id: `storeMountFile` transcodes, extracts a PDF's or DOCX's text, chunks it and fires the store's event, all on real rows, and the tool reports the path, size and sha256 of what was stored. The write commits at once and is not undone if the turn's batch later fails; a document write buffered earlier in the same turn lands after it, at commit. The dispatcher turns the structured-cloned bytes back into a `Buffer` before calling the bridge.
 
@@ -272,7 +298,7 @@ calls `publishRealtime`. Separate concern from the caches above (that one is abo
 in-memory state, this one about every tab's query cache), same moment: the writes have committed and
 are readable.
 
-The child never publishes. `publishRealtime` is a no-op when `QUILLTAP_JOB_CHILD=1`, so shared modules
+The child never publishes. `publishRealtime` is a no-op in the job child (`isJobChild()`), so shared modules
 that run on both sides — `queue-service`, `activity-registry` — need no guard of their own. A handler's
 changes reach the socket through the parent: the write batch here, `topicsForCompletedJob(job.type,
 job.payload)` on `markCompleted`, and `applyChildActivityDelta` for the mirrored activity spans.

@@ -17,8 +17,10 @@ import { NextRequest } from 'next/server';
 import { createContextHandler } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { successResponse, serverError } from '@/lib/api/responses';
+import type { AvailableTool, ToolListResponse } from '@/lib/api/contract/responses/tools';
 import { toolRegistry } from '@/lib/plugins/tool-registry';
-import type { UniversalTool } from '@/lib/plugins/interfaces/tool-plugin';
+import { loadSavedToolConfigs } from '@/lib/plugins/tool-configs';
+import type { UniversalTool } from '@quilltap/plugin-sdk';
 import { isWebSearchConfigured } from '@/lib/tools/handlers/web-search-handler';
 import {
   BUILT_IN_TOOL_PICKER,
@@ -26,27 +28,7 @@ import {
   toolAvailability,
   type ToolAvailabilityContext,
 } from '@/lib/tools/tool-picker';
-
-export interface AvailableTool {
-  id: string;
-  name: string;
-  description: string;
-  source: 'built-in' | 'plugin';
-  category?: string;
-  pluginName?: string;
-  /** Subgroup identifier within the plugin (e.g., MCP server name) */
-  subgroupId?: string;
-  /** Human-readable subgroup name */
-  subgroupDisplayName?: string;
-  /** Whether the tool is actually available in the current context (only set when chatId provided) */
-  available?: boolean;
-  /** Reason why the tool is unavailable (only set when available is false) */
-  unavailableReason?: string;
-  /** Whether the tool can be invoked directly by the user (false for internal-only tools) */
-  userInvocable?: boolean;
-  /** JSON Schema for the tool's parameters (only included when includeSchemas=true) */
-  parameters?: Record<string, unknown>;
-}
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 /**
  * GET /api/v1/tools
@@ -77,7 +59,7 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
     if (chatId) {
       try {
         const chat = await repos.chats.findById(chatId);
-        if (chat && chat.userId === user.id) {
+        if (chat) {
           // Check for image profile on character participant
           const characterParticipant = chat.participants.find(
             p => p.type === 'CHARACTER' && p.isActive
@@ -119,7 +101,7 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
             } catch (charError) {
               logger.warn('[Tools v1] Failed to load character for wardrobe check', {
                 characterId: characterParticipant.characterId,
-                error: charError instanceof Error ? charError.message : String(charError),
+                error: getErrorMessage(charError),
               });
             }
           }
@@ -151,7 +133,7 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
       } catch (chatError) {
         logger.warn('[Tools v1] Failed to load chat for availability check', {
           chatId,
-          error: chatError instanceof Error ? chatError.message : String(chatError),
+          error: getErrorMessage(chatError),
         });
       }
     }
@@ -159,17 +141,16 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
     // Add plugin tools from the tool registry
     const pluginToolConfigs = new Map<string, Record<string, unknown>>();
 
-    // Load user's plugin configurations to get properly configured tools
+    // Load user's plugin configurations to get properly configured tools,
+    // keyed by each plugin's registry key through the plugin that owns it (#578)
     try {
-      const userPluginConfigs = await repos.pluginConfigs.findByUserId(user.id);
-      for (const config of userPluginConfigs) {
-        const toolName = config.pluginName.replace(/^qtap-plugin-/, '');
-        pluginToolConfigs.set(toolName, config.config);
+      for (const [pluginKey, config] of await loadSavedToolConfigs()) {
+        pluginToolConfigs.set(pluginKey, config);
       }
     } catch (configError) {
       logger.warn('[Tools v1] Failed to load user plugin configs', {
         userId: user.id,
-        error: configError instanceof Error ? configError.message : String(configError),
+        error: getErrorMessage(configError),
       });
     }
 
@@ -182,7 +163,8 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
 
     for (const plugin of allPlugins) {
       const pluginName = plugin.metadata.toolName;
-      const config = pluginToolConfigs.get(pluginName) || {};
+      // Its own saved settings, or its own defaults; never another plugin's
+      const config = toolRegistry.configFor(pluginName, pluginToolConfigs);
 
       // Check if plugin is configured (if it requires configuration)
       if (plugin.isConfigured && !plugin.isConfigured(config)) {
@@ -197,15 +179,9 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
       });
 
       try {
-        // Get tool definitions using the same method the registry uses internally
-        let pluginToolDefs: UniversalTool[] = [];
-        if (typeof plugin.getToolDefinitions === 'function') {
-          pluginToolDefs = await plugin.getToolDefinitions(config);
-        } else if (typeof plugin.getMultipleToolDefinitions === 'function') {
-          pluginToolDefs = await plugin.getMultipleToolDefinitions(config);
-        } else if (typeof plugin.getToolDefinition === 'function') {
-          pluginToolDefs = [plugin.getToolDefinition()];
-        }
+        // Gathered through the registry, which drops (and records on the
+        // plugin's card) any tool named after a built-in one
+        const pluginToolDefs: UniversalTool[] = await toolRegistry.gatherToolDefinitions(plugin, config);
 
         for (const toolDef of pluginToolDefs) {
           const toolName = toolDef.function.name;
@@ -236,7 +212,7 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
       } catch (error) {
         logger.error('[Tools v1] Error getting tools from plugin', {
           pluginName,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
       }
     }
@@ -257,7 +233,8 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
       if (typeof plugin.getToolHierarchy === 'function') {
         try {
           const pluginName = plugin.metadata.toolName;
-          const config = pluginToolConfigs.get(pluginName) || {};
+          // Its own saved settings, or its own defaults; never another plugin's
+          const config = toolRegistry.configFor(pluginName, pluginToolConfigs);
           const hierarchy = await plugin.getToolHierarchy(config);
 
           // Merge hierarchy info into the corresponding tools
@@ -272,7 +249,7 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
         } catch (hierarchyError) {
           logger.warn('[Tools v1] Failed to get tool hierarchy from plugin', {
             pluginName: plugin.metadata.toolName,
-            error: hierarchyError instanceof Error ? hierarchyError.message : String(hierarchyError),
+            error: getErrorMessage(hierarchyError),
           });
         }
       }
@@ -295,12 +272,12 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
       });
     }
 
-    return successResponse({
+    return successResponse<ToolListResponse>({
       tools,
       count: tools.length,
     });
   } catch (error) {
-    logger.error('[Tools v1] Error listing tools', {}, error instanceof Error ? error : undefined);
+    logger.error('[Tools v1] Error listing tools', {}, toError(error));
     return serverError('Failed to list available tools');
   }
 });

@@ -2,13 +2,24 @@
  * Google Provider Implementation for Quilltap Plugin
  *
  * Provides chat completion functionality using Google's Generative AI API
- * Uses the new @google/genai SDK (replacing deprecated @google/generative-ai)
- * Supports Gemini models with multimodal capabilities (text + images)
+ * over `fetch` (`gemini-api.ts`, which does on the wire what `@google/genai`
+ * did). Supports Gemini models with multimodal capabilities (text + images)
  */
 
-import { GoogleGenAI } from '@google/genai';
-import type { TextProvider, LLMParams, LLMResponse, StreamChunk, LLMMessage, ModelMetadata } from './types';
-import { createPluginLogger, getQuilltapUserAgent, resolveRequestTimeoutMs } from '@quilltap/plugin-utils';
+import type { TextProvider, LLMParams, LLMResponse, StreamChunk, LLMMessage, ModelMetadata } from '@quilltap/plugin-sdk';
+import {
+  buildRequestAbortSignal,
+  createPluginLogger,
+  normalizeCacheUsage,
+  resolveRequestTimeoutMs,
+} from '@quilltap/plugin-sdk/runtime';
+import {
+  checkKeyWithModelList,
+  generateContent,
+  listModels,
+  streamGenerateContent,
+  type GenerateContentConfig,
+} from './gemini-api';
 
 const logger = createPluginLogger('qtap-plugin-google');
 
@@ -61,6 +72,16 @@ export const UNSUPPORTED_SCHEMA_FIELDS = [
   'const',
   'contentMediaType',
   'contentEncoding',
+  // Zod's .positive() / .gt() / .lt() emit exclusive bounds (wardrobe_history's
+  // `limit`), which Gemini refuses as an unknown field and 400s the whole
+  // tool-enabled turn. `minimum` / `maximum` stay: Gemini takes those.
+  'exclusiveMinimum',
+  'exclusiveMaximum',
+  'multipleOf',
+  'uniqueItems',
+  'readOnly',
+  'writeOnly',
+  'deprecated',
 ];
 
 /**
@@ -191,7 +212,12 @@ export class GoogleProvider implements TextProvider {
 
   /**
    * Extract thought signature from Google Gemini response
-   * Gemini 3 thinking models return thoughtSignature in the first part of the response
+   * Gemini puts `thoughtSignature` on the part it belongs to, beside the
+   * content: on the (first) function-call part when the model calls a tool,
+   * on the first part for Gemini 2.5, and on the final part of a plain reply
+   * for Gemini 3 — not necessarily the first part (#545). A signed call part
+   * wins, since that is the signature Gemini requires back; otherwise the
+   * first part that carries one.
    * This must be stored and passed back for multi-turn function calling conversations
    */
   private extractThoughtSignature(response: any): string | undefined {
@@ -206,13 +232,17 @@ export class GoogleProvider implements TextProvider {
         return undefined;
       }
 
-      // The thoughtSignature is typically on the first part
-      const firstPart = parts[0];
-      if (firstPart?.thoughtSignature) {
-        return firstPart.thoughtSignature;
+      const signedCall = parts.find((part: any) => part?.functionCall && part.thoughtSignature);
+      if (signedCall) {
+        return signedCall.thoughtSignature;
       }
 
-      // Also check for functionCall parts which may have signatures
+      const signed = parts.find((part: any) => part?.thoughtSignature);
+      if (signed) {
+        return signed.thoughtSignature;
+      }
+
+      // Also check inside functionCall parts which may have signatures
       for (const part of parts) {
         if (part?.functionCall?.thoughtSignature) {
           return part.functionCall.thoughtSignature;
@@ -249,12 +279,39 @@ export class GoogleProvider implements TextProvider {
   }
 
   /**
+   * Put the function-call parts that arrived on earlier streamed chunks onto
+   * the final raw response, ahead of the last chunk's own parts, so the host
+   * (which reads a turn's tool calls from the final chunk's `rawResponse`)
+   * sees every call of the stream, each with its thought signature (#544).
+   * Leaves the response untouched when every call came on the last chunk.
+   */
+  private withEarlierCalls(raw: Record<string, any>, earlierCallParts: any[]): Record<string, any> {
+    if (earlierCallParts.length === 0) return raw;
+    logger.debug('Carrying function calls from earlier streamed chunks onto the final response', {
+      context: 'GoogleProvider.streamMessage',
+      earlierCallCount: earlierCallParts.length,
+    });
+    const candidates = Array.isArray(raw.candidates) && raw.candidates.length > 0 ? [...raw.candidates] : [{ index: 0 }];
+    const first = candidates[0] ?? {};
+    const content = first.content ?? {};
+    candidates[0] = {
+      ...first,
+      content: {
+        ...content,
+        parts: [...earlierCallParts, ...(Array.isArray(content.parts) ? content.parts : [])],
+        role: content.role ?? 'model',
+      },
+    };
+    return { ...raw, candidates };
+  }
+
+  /**
    * Extract text content from Gemini response
    * For thinking models, we need to filter out thought parts and get actual response text
    */
   private extractTextFromResponse(response: any, modelName: string): string {
     try {
-      // Try the SDK's text property first (new SDK provides this directly)
+      // Try the response's text getter first (the non-thought text parts)
       if (response?.text) {
         return response.text;
       }
@@ -280,7 +337,7 @@ export class GoogleProvider implements TextProvider {
           finishReason: firstCandidate?.finishReason,
         });
 
-        // Try to extract text if it's directly on content (SDK variation)
+        // Try to extract text if it's directly on content (a response variation)
         if (content?.text) {
           return content.text;
         }
@@ -347,17 +404,30 @@ export class GoogleProvider implements TextProvider {
       });
     }
 
-    // For thinking models with tools, check for legacy messages without thought signatures
-    // Gemini 3 requires thought signatures on ALL model responses when tools are enabled
+    // A thinking model with tools rejects a replayed function call that has
+    // lost its thought signature: the signature must go back on the call part
+    // it arrived with. A plain-text model turn needs none, so a character's
+    // stored first message, a reply from another provider or an earlier
+    // Console turn leaves the tools in place (#641). Only an assistant turn
+    // replayed with function-call parts and no signature withholds them.
     if (!shouldDisableTools && isThinking && hasTools) {
       const assistantMessages = nonSystemMessages.filter(m => m.role === 'assistant');
-      const assistantWithoutSig = assistantMessages.filter(m => !m.thoughtSignature);
+      const unsignedCallTurns = assistantMessages.filter(
+        m => Array.isArray(m.toolCalls) && m.toolCalls.length > 0 && !m.thoughtSignature
+      );
 
-      if (assistantWithoutSig.length > 0) {
+      if (unsignedCallTurns.length > 0) {
         shouldDisableTools = true;
-        logger.warn('Disabling tools for thinking model due to legacy messages without thought signatures', {
+        logger.warn('Disabling tools for thinking model: replayed function calls have no thought signature', {
           context: 'GoogleProvider.formatMessagesForGoogle',
-          legacyMessageCount: assistantWithoutSig.length,
+          unsignedCallTurns: unsignedCallTurns.length,
+          totalAssistantMessages: assistantMessages.length,
+          modelName,
+        });
+      } else {
+        logger.debug('Thinking model keeps its tools: no unsigned function-call turns in history', {
+          context: 'GoogleProvider.formatMessagesForGoogle',
+          unsignedTextTurns: assistantMessages.filter(m => !m.thoughtSignature).length,
           totalAssistantMessages: assistantMessages.length,
           modelName,
         });
@@ -431,14 +501,12 @@ export class GoogleProvider implements TextProvider {
       if (msg.role === 'assistant' && msg.toolCalls && msg.toolCalls.length > 0) {
         // Add text content first if present
         if (msg.content) {
-          const textPart: any = { text: msg.content };
-          if (msg.thoughtSignature) {
-            textPart.thoughtSignature = msg.thoughtSignature;
-          }
-          parts.push(textPart);
+          parts.push({ text: msg.content });
         }
 
-        // Add function calls
+        // Add function calls. The turn's signature goes back on the first
+        // call part, where Gemini put it (#545).
+        let signatureReplayed = false;
         for (const toolCall of msg.toolCalls) {
           let args: Record<string, unknown>;
           try {
@@ -449,12 +517,17 @@ export class GoogleProvider implements TextProvider {
             args = {};
           }
 
-          parts.push({
+          const callPart: any = {
             functionCall: {
               name: toolCall.function.name,
               args,
             },
-          });
+          };
+          if (msg.thoughtSignature && !signatureReplayed) {
+            callPart.thoughtSignature = msg.thoughtSignature;
+            signatureReplayed = true;
+          }
+          parts.push(callPart);
         }
 
         contents.push({
@@ -524,10 +597,6 @@ export class GoogleProvider implements TextProvider {
   }
 
   async sendMessage(params: LLMParams, apiKey: string): Promise<LLMResponse> {
-    // A caller-supplied budget is a ceiling; without one the SDK default would
-    // let a silent endpoint hold a turn open indefinitely.
-    const ai = new GoogleGenAI({ apiKey, httpOptions: { headers: { 'User-Agent': getQuilltapUserAgent() }, timeout: resolveRequestTimeoutMs(params) } });
-
     // Build tools configuration
     const tools: any[] = [];
 
@@ -556,7 +625,7 @@ export class GoogleProvider implements TextProvider {
     const { contents, systemInstruction, shouldDisableTools, attachmentResults } = this.formatMessagesForGoogle(params.messages, params.model, hasTools);
 
     // Build config object
-    const config: any = {
+    const config: GenerateContentConfig = {
       // Safety settings - set to minimum blocking
       safetySettings: SAFETY_CATEGORIES.map(category => ({
         category,
@@ -608,10 +677,17 @@ export class GoogleProvider implements TextProvider {
     }
 
     try {
-      const response = await ai.models.generateContent({
+      // A caller-supplied budget is a ceiling; without one the default (five
+      // minutes) applies, so a silent endpoint cannot hold a turn open
+      // indefinitely. It bounds each request's whole exchange, the answer's
+      // body included (a resumed generation's later requests get it afresh).
+      const response = await generateContent({
+        apiKey,
         model: params.model,
         contents,
         config,
+        makeSignal: () => buildRequestAbortSignal(params),
+        timeoutMs: resolveRequestTimeoutMs(params),
       });
 
       // Extract text using our helper that handles thinking models correctly
@@ -648,23 +724,22 @@ export class GoogleProvider implements TextProvider {
         // Ignore extraction errors
       }
 
-      const cachedTokens = usage?.cachedContentTokenCount
-      const cacheUsage = cachedTokens !== undefined && cachedTokens > 0
-        ? { cacheReadInputTokens: cachedTokens, cachedTokens }
-        : undefined
+      // Gemini folds cachedContentTokenCount into promptTokenCount;
+      // normalizeCacheUsage takes the cache reads out of prompt and total so
+      // cached input is not charged against budgets or cost, and reports them
+      // in cacheUsage for display.
+      const { usage: tokenUsage, cacheUsage } = normalizeCacheUsage({
+        prompt: usage?.promptTokenCount,
+        completion: usage?.candidatesTokenCount,
+        total: usage?.totalTokenCount,
+        cacheReads: usage?.cachedContentTokenCount,
+      });
 
       return {
         content: text,
         finishReason,
-        usage: {
-          // Exclude cache-read tokens from prompt/total so cached input is not
-          // charged against budgets or cost; cacheUsage still reports them for
-          // display. (Gemini folds cachedContentTokenCount into promptTokenCount.)
-          promptTokens: Math.max(0, (usage?.promptTokenCount ?? 0) - (cachedTokens ?? 0)),
-          completionTokens: usage?.candidatesTokenCount ?? 0,
-          totalTokens: Math.max(0, (usage?.totalTokenCount ?? 0) - (cachedTokens ?? 0)),
-        },
-        // Convert SDK response class to plain object for Zod validation
+        usage: tokenUsage,
+        // The response as a plain object (no getters) for Zod validation
         raw: {
           ...JSON.parse(JSON.stringify(response)),
           functionCalls: response.functionCalls ? response.functionCalls.map((fc: any) => ({ name: fc.name, args: fc.args })) : undefined,
@@ -685,19 +760,6 @@ export class GoogleProvider implements TextProvider {
   }
 
   async *streamMessage(params: LLMParams, apiKey: string): AsyncGenerator<StreamChunk> {
-    // Only an explicit caller budget is honored on the streaming path. Unlike
-    // the OpenAI SDK, whose timeout stops at the response headers, this one is
-    // documented as "timeout for the request" — imposing a default here could
-    // cut off a long generation mid-answer. Background work, which is what the
-    // budget exists for, never streams.
-    const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: {
-        headers: { 'User-Agent': getQuilltapUserAgent() },
-        ...(params.requestTimeoutMs ? { timeout: params.requestTimeoutMs } : {}),
-      },
-    });
-
     // Build tools configuration
     const tools: any[] = [];
 
@@ -726,7 +788,7 @@ export class GoogleProvider implements TextProvider {
     const { contents, systemInstruction, shouldDisableTools, attachmentResults } = this.formatMessagesForGoogle(params.messages, params.model, hasTools);
 
     // Build config object
-    const config: any = {
+    const config: GenerateContentConfig = {
       // Safety settings - set to minimum blocking
       safetySettings: SAFETY_CATEGORIES.map(category => ({
         category,
@@ -775,10 +837,19 @@ export class GoogleProvider implements TextProvider {
     }
 
     try {
-      const response = await ai.models.generateContentStream({
+      // Only an explicit caller budget is honored on the streaming path, and
+      // it bounds each request's whole exchange, the streamed body included (a
+      // resumed generation's later requests get it afresh) — imposing a
+      // default here could cut off a long generation mid-answer. Background
+      // work, which is what the budget exists for, never streams.
+      const hasBudget = typeof params.requestTimeoutMs === 'number' && params.requestTimeoutMs > 0;
+      const response = await streamGenerateContent({
+        apiKey,
         model: params.model,
         contents,
         config,
+        makeSignal: () => (hasBudget ? buildRequestAbortSignal(params) : undefined),
+        timeoutMs: hasBudget ? params.requestTimeoutMs : undefined,
       });
 
       let totalStreamedContent = '';
@@ -797,7 +868,16 @@ export class GoogleProvider implements TextProvider {
       // response carries it for the host's finish-reason reader.
       let promptFeedback: any = null;
 
+      // Function-call parts from every chunk before the last: Gemini may send
+      // a call on any chunk, and only the last chunk becomes `rawResponse`.
+      const earlierCallParts: any[] = [];
+
       for await (const chunk of response) {
+        if (lastResponse) {
+          for (const part of lastResponse.candidates?.[0]?.content?.parts ?? []) {
+            if (part?.functionCall) earlierCallParts.push(JSON.parse(JSON.stringify(part)));
+          }
+        }
         lastResponse = chunk;
         if ((chunk as any)?.promptFeedback?.blockReason) {
           promptFeedback = (chunk as any).promptFeedback;
@@ -837,9 +917,19 @@ export class GoogleProvider implements TextProvider {
         }
       }
 
-      // Extract usage and thought signature from last chunk
+      // The final raw response: the last chunk, with a blocked prompt's
+      // feedback and any calls from earlier chunks carried onto it.
+      const finalRaw = lastResponse
+        ? this.withEarlierCalls(
+            this.withBlockReason(JSON.parse(JSON.stringify(lastResponse)), promptFeedback),
+            earlierCallParts
+          )
+        : undefined;
+
+      // Extract usage from the last chunk, and the thought signature from the
+      // final raw response (a signed call may have come on an earlier chunk)
       const usage = lastResponse?.usageMetadata;
-      const thoughtSignature = this.extractThoughtSignature(lastResponse);
+      const thoughtSignature = this.extractThoughtSignature(finalRaw);
 
 
       // For thinking models, if we didn't get any content during streaming,
@@ -849,29 +939,29 @@ export class GoogleProvider implements TextProvider {
         finalContent = this.extractTextFromResponse(lastResponse, params.model);
       }
 
-      const cachedTokens = usage?.cachedContentTokenCount
-      const cacheUsage = cachedTokens !== undefined && cachedTokens > 0
-        ? { cacheReadInputTokens: cachedTokens, cachedTokens }
-        : undefined
+      // Gemini folds cachedContentTokenCount into promptTokenCount;
+      // normalizeCacheUsage takes the cache reads out of prompt and total so
+      // cached input is not charged against budgets or cost, and reports them
+      // in cacheUsage for display.
+      const { usage: tokenUsage, cacheUsage } = normalizeCacheUsage({
+        prompt: usage?.promptTokenCount,
+        completion: usage?.candidatesTokenCount,
+        total: usage?.totalTokenCount,
+        cacheReads: usage?.cachedContentTokenCount,
+      });
 
       yield {
         content: finalContent,
         done: true,
-        usage: {
-          // Cache-read tokens excluded from prompt/total (see sendMessage).
-          promptTokens: Math.max(0, (usage?.promptTokenCount ?? 0) - (cachedTokens ?? 0)),
-          completionTokens: usage?.candidatesTokenCount ?? 0,
-          totalTokens: Math.max(0, (usage?.totalTokenCount ?? 0) - (cachedTokens ?? 0)),
-        },
+        usage: tokenUsage,
         attachmentResults,
-        // Convert SDK response class to plain object for Zod validation. A
+        // The response as a plain object (no getters) for Zod validation. A
         // blocked prompt's `promptFeedback` is carried over, and its
         // blockReason stands in as the candidate's finish reason when there
         // is no candidate — the host reads `candidates[0].finishReason`.
-        rawResponse: lastResponse
-          ? this.withBlockReason(JSON.parse(JSON.stringify(lastResponse)), promptFeedback)
-          : undefined,
-        // usage lives in usageMetadata on the Google SDK response — preserve the
+        // Function calls from earlier chunks ride on it too (#544).
+        rawResponse: finalRaw,
+        // usage lives in usageMetadata on the Gemini response — preserve the
         // full provider-shape sub-object (incl. cachedContentTokenCount) for
         // cache-instrumentation diagnostics.
         rawProviderUsage: usage ? JSON.parse(JSON.stringify(usage)) as Record<string, unknown> : null,
@@ -891,12 +981,9 @@ export class GoogleProvider implements TextProvider {
 
   async validateApiKey(apiKey: string): Promise<boolean> {
     try {
-      const ai = new GoogleGenAI({ apiKey, httpOptions: { headers: { 'User-Agent': getQuilltapUserAgent() } } });
-      // Try to generate simple content to validate the API key
-      await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
-        contents: 'test',
-      });
+      // Listing models proves the key without naming a model that may retire
+      // or be unavailable to the key's project, and costs nothing (#485)
+      await checkKeyWithModelList(apiKey);
       return true;
     } catch (error) {
       logger.error('Google API key validation failed', { context: 'GoogleProvider.validateApiKey' }, error instanceof Error ? error : undefined);
@@ -906,13 +993,10 @@ export class GoogleProvider implements TextProvider {
 
   async getAvailableModels(apiKey: string): Promise<string[]> {
     try {
-      const ai = new GoogleGenAI({ apiKey, httpOptions: { headers: { 'User-Agent': getQuilltapUserAgent() } } });
-
-      // Use the models.list() API to get available models dynamically
+      // Every page of the models.list API, each within the model-list budget
       const modelList: string[] = [];
-      const pager = await ai.models.list();
 
-      for await (const model of pager) {
+      for await (const model of listModels(apiKey)) {
         // Filter for models that support generateContent
         if (model.supportedActions?.includes('generateContent')) {
           // Extract model ID from the full name (e.g., "models/gemini-2.5-flash" -> "gemini-2.5-flash")
@@ -940,8 +1024,6 @@ export class GoogleProvider implements TextProvider {
           'gemini-2.5-flash',
           'gemini-2.5-pro',
           'gemini-2.5-flash-image',
-          'imagen-4',
-          'imagen-4-fast',
         ];
       }
 
@@ -956,8 +1038,6 @@ export class GoogleProvider implements TextProvider {
         'gemini-2.5-flash',
         'gemini-2.5-pro',
         'gemini-2.5-flash-image',
-        'imagen-4',
-        'imagen-4-fast',
       ];
     }
   }
@@ -1087,8 +1167,6 @@ export class GoogleProvider implements TextProvider {
       'gemini-2.5-flash-image',
       'gemini-2.0-flash',
       'gemini-pro-latest',
-      'imagen-4',
-      'imagen-4-fast',
     ];
 
     return modelsWithWarnings

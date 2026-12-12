@@ -18,8 +18,9 @@ import { listPortableInstanceSettings } from '@/lib/instance-settings';
 import { previewExport } from '@/lib/export/quilltap-export-service';
 import { isFileExcludedFromExport } from '@/lib/export/excluded-files';
 import { createNdjsonStream, QTAP_NDJSON_CONTENT_TYPE } from '@/lib/export/ndjson-writer';
-import { getUserRepositories, getRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/factory';
 import type { ExportEntityType } from '@/lib/export/types';
+import { toError } from '@/lib/error-utils';
 
 // ============================================================================
 // Schemas
@@ -94,7 +95,7 @@ export async function handleExport(req: NextRequest, context: RequestContext) {
       includeMemories: includeMemories || false,
     });
 
-    const stream = createNdjsonStream(user.id, {
+    const stream = createNdjsonStream({
       type,
       scope: scope || 'all',
       selectedIds: selectedIds ?? undefined,
@@ -118,7 +119,7 @@ export async function handleExport(req: NextRequest, context: RequestContext) {
     logger.error(
       '[System Tools v1] Export failed',
       { userId: user.id },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError('Failed to create export');
   }
@@ -133,7 +134,7 @@ export async function handleExportEntities(req: NextRequest, context: RequestCon
   try {
     logger.debug('[System Tools v1] Fetching entities for export', { userId: user.id, type });
 
-    const repos = getUserRepositories(user.id);
+    const repos = getRepositories();
     const globalRepos = getRepositories();
 
     let entities: Array<{ id: string; name: string; memoryCount?: number }> = [];
@@ -181,9 +182,7 @@ export async function handleExportEntities(req: NextRequest, context: RequestCon
 
       case 'roleplay-templates': {
         const templates = await globalRepos.roleplayTemplates.findAll();
-        const userTemplates = templates.filter(
-          (t) => !t.isBuiltIn && t.userId === user.id
-        );
+        const userTemplates = templates.filter((t) => !t.isBuiltIn);
         entities = userTemplates.map((t) => ({ id: t.id, name: t.name }));
         break;
       }
@@ -242,9 +241,7 @@ export async function handleExportEntities(req: NextRequest, context: RequestCon
 
       case 'prompt-templates': {
         const templates = await globalRepos.promptTemplates.findAll();
-        const userTemplates = templates.filter(
-          (t) => !t.isBuiltIn && t.userId === user.id
-        );
+        const userTemplates = templates.filter((t) => !t.isBuiltIn);
         entities = userTemplates.map((t) => ({ id: t.id, name: t.name }));
         break;
       }
@@ -260,7 +257,7 @@ export async function handleExportEntities(req: NextRequest, context: RequestCon
       }
 
       case 'plugin-configs': {
-        const configs = await globalRepos.pluginConfigs.findByUserId(user.id);
+        const configs = await globalRepos.pluginConfigs.findAll();
         entities = configs.map((c) => ({ id: c.id, name: c.pluginName }));
         break;
       }
@@ -289,7 +286,7 @@ export async function handleExportEntities(req: NextRequest, context: RequestCon
     logger.error(
       '[System Tools v1] Failed to fetch entities for export',
       { userId: user.id },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError('Failed to fetch entities');
   }
@@ -320,7 +317,7 @@ export async function handleExportPreview(req: NextRequest, context: RequestCont
       includeMemories,
     });
 
-    const preview = await previewExport(user.id, {
+    const preview = await previewExport({
       type,
       scope,
       selectedIds,
@@ -331,7 +328,7 @@ export async function handleExportPreview(req: NextRequest, context: RequestCont
     logger.error(
       '[System Tools v1] Export preview failed',
       { userId: user.id },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError('Failed to preview export');
   }

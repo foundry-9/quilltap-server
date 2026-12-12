@@ -11,7 +11,7 @@
  * 3. If decryption succeeds, re-encrypts with SINGLE_USER_ID
  *
  * Can also be run manually:
- *   npx ts-node migrations/scripts/reencrypt-api-keys.ts --old-user-id <uuid>
+ *   npx tsx migrations/scripts/reencrypt-api-keys.ts --old-user-id <uuid>
  */
 
 import { logger } from '../lib/logger';

@@ -8,23 +8,16 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextHandler } from '@/lib/api/middleware';
-import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { created, successResponse } from '@/lib/api/responses';
-
-// ============================================================================
-// Schemas
-// ============================================================================
-
-const createTagSchema = z.object({
-  name: z.string().min(1, 'Tag name is required').max(50),
-});
+import { compareTitles } from '@/lib/utils/title-sort';
+import { createTagSchema } from '@/lib/api/contract/schemas/tags';
 
 // ============================================================================
 // GET Handler
 // ============================================================================
 
-export const GET = createContextHandler(async (req: NextRequest, { user, repos }) => {
+export const GET = createContextHandler(async (req: NextRequest, { repos }) => {
   const searchParams = req.nextUrl.searchParams;
   const search = searchParams.get('search');
 
@@ -38,7 +31,7 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
   }
 
   // Sort by name
-  tags.sort((a, b) => a.name.localeCompare(b.name));
+  tags.sort((a, b) => compareTitles(a.name, b.name));
 
   // Get usage counts for each tag across all taggable entity types
   const [allCharacters, allChats, allConnections, allImageProfiles, allEmbeddingProfiles, allFiles] = await Promise.all([
@@ -87,14 +80,14 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
 // POST Handler
 // ============================================================================
 
-export const POST = createContextHandler(async (req: NextRequest, { user, repos }) => {
+export const POST = createContextHandler(async (req: NextRequest, { repos }) => {
   const body = await req.json();
   const validatedData = createTagSchema.parse(body);
 
   const nameLower = validatedData.name.toLowerCase();
 
   // Check if tag already exists (case-insensitive)
-  const existingTag = await repos.tags.findByName(user.id, validatedData.name);
+  const existingTag = await repos.tags.findByName(validatedData.name);
 
   if (existingTag) {// Return existing tag instead of creating duplicate
     return successResponse({ tag: existingTag });
@@ -102,14 +95,12 @@ export const POST = createContextHandler(async (req: NextRequest, { user, repos 
 
   // Create tag
   const tag = await repos.tags.create({
-    userId: user.id,
     name: validatedData.name,
     nameLower,
     quickHide: false,
   });
 
   logger.info('[Tags v1] Tag created', {
-    userId: user.id,
     tagId: tag.id,
     tagName: tag.name,
   });

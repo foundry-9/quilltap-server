@@ -10,6 +10,8 @@
  * @module components/settings/cards/provider-groups
  */
 
+import { compareTitles } from '@/lib/utils/title-sort'
+
 export type ProviderProfileKind = 'connection' | 'image' | 'embedding'
 
 /** The order kinds are listed in, inside a provider card and its Add menu. */
@@ -103,9 +105,9 @@ export function groupByProvider<
 
   const kindRank = (kind: ProviderProfileKind) => PROVIDER_PROFILE_KINDS.indexOf(kind)
   for (const group of groups.values()) {
-    group.keys.sort((a, b) => a.label.localeCompare(b.label))
+    group.keys.sort((a, b) => compareTitles(a.label, b.label))
     group.profiles.sort(
-      (a, b) => kindRank(a.kind) - kindRank(b.kind) || a.profile.name.localeCompare(b.profile.name)
+      (a, b) => kindRank(a.kind) - kindRank(b.kind) || compareTitles(a.profile.name, b.profile.name)
     )
   }
 

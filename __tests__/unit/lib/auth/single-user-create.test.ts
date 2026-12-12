@@ -12,6 +12,7 @@ jest.mock('@/lib/logger', () => ({
 
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositoriesSafe: jest.fn(),
+  getRepositories: jest.fn(),
 }))
 
 import { getOrCreateSingleUser, SINGLE_USER_ID } from '@/lib/auth/single-user'
@@ -21,15 +22,15 @@ describe('getOrCreateSingleUser on a fresh instance', () => {
   it('creates the user under the fixed id, passed where create reads it', async () => {
     const create = jest.fn().mockResolvedValue({})
     const migrateUserId = jest.fn()
-    ;(getRepositoriesSafe as jest.Mock).mockResolvedValue({
+    const repos = {
       users: {
         findById: jest.fn().mockResolvedValue(null),
         findByEmail: jest.fn().mockResolvedValue(null),
         create,
         migrateUserId,
       },
-      chatSettings: { updateForUser: jest.fn().mockResolvedValue(undefined) },
-    })
+    }
+    ;(getRepositoriesSafe as jest.Mock).mockResolvedValue(repos)
 
     const user = await getOrCreateSingleUser()
 

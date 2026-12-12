@@ -222,7 +222,7 @@ describe.each(['wardrobe', 'inventory'] as const)('itemRoutePreamble (%s)', (nou
 
     expect(found).toEqual({ ok: true, location: null });
     expect(resolve).toHaveBeenCalledTimes(1);
-    expect(resolve).toHaveBeenCalledWith('project', 'p-1', expect.anything(), 'user-1', { ensure: false });
+    expect(resolve).toHaveBeenCalledWith('project', 'p-1', expect.anything(), { ensure: false });
   });
 
   it('the read probe 404s a missing owner and answers null for an unprovisioned General', async () => {
@@ -253,7 +253,7 @@ describe.each(['wardrobe', 'inventory'] as const)('itemRoutePreamble (%s)', (nou
       { id: 'g-1' },
     );
     await expect(none.json()).resolves.toEqual({ folders: [] });
-    expect(resolve).toHaveBeenCalledWith('group', 'g-1', expect.anything(), 'user-1', { ensure: false });
+    expect(resolve).toHaveBeenCalledWith('group', 'g-1', expect.anything(), { ensure: false });
   });
 
   it('resolveLocation passes ensure through and labels the owner on a miss', async () => {
@@ -262,7 +262,7 @@ describe.each(['wardrobe', 'inventory'] as const)('itemRoutePreamble (%s)', (nou
 
     const miss = await resolveLocation(preambleCtx(), { id: 'g-1' }, true);
 
-    expect(resolve).toHaveBeenCalledWith('group', 'g-1', expect.anything(), 'user-1', { ensure: true });
+    expect(resolve).toHaveBeenCalledWith('group', 'g-1', expect.anything(), { ensure: true });
     expect(miss.ok).toBe(false);
     if (!miss.ok) expect(miss.response.status).toBe(404);
   });

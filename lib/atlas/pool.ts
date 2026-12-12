@@ -29,6 +29,7 @@ import { GENERAL_ATLAS_ORIGIN, type AtlasLocation } from '@/lib/atlas/location';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { AtlasEntryWithOrigin, AtlasOrigin, AtlasRecord } from '@/lib/schemas/atlas.types';
 import { isParticipantPresent, type ParticipantStatus } from '@/lib/schemas/chat.types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** An entry with the tier it was read from. Every pool entry carries both. */
 export type PooledAtlasEntry = AtlasRecord & { origin: AtlasOrigin; mountPointId: string };
@@ -87,7 +88,7 @@ async function projectOrigin(
       logger.warn('[AtlasPool] Project name lookup failed', {
         projectId,
         context: 'atlas',
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -110,7 +111,7 @@ async function ownTierOf(
     logger.warn('[AtlasPool] Character lookup failed; no character tier', {
       characterId,
       context: 'atlas',
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return null;
   }

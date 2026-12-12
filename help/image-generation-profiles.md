@@ -15,7 +15,9 @@ Image generation works like this. Quilltap sends a written description (a "promp
 - An account with one of the supported image providers, and an API key from it (an API key is a password-like string that lets Quilltap use your account).
 - An image profile that uses that key.
 
-The supported providers are OpenAI, Google, Grok (xAI), OpenRouter, Z.AI and NanoGPT. Midjourney, Stable Diffusion and local engines such as ComfyUI are not supported.
+The supported providers are OpenAI, Google, Grok (xAI), OpenRouter, Z.AI and NanoGPT. Midjourney, Stable Diffusion and local engines such as ComfyUI are not supported by the plugins that come with Quilltap.
+
+Every image provider that comes with Quilltap needs an API key. A plugin you install yourself can say that its image provider needs no key, for example one that sends requests to an image program on your own computer. A profile for such a provider works without a key. Quilltap does not include a plugin like this.
 
 ## Finding your image profiles
 
@@ -27,7 +29,7 @@ Image profiles are stored with the providers that make the pictures.
 
 Under the provider's keys, every profile that uses that provider is listed: connection profiles, image profiles and embedding profiles together. Image profiles have an **Image** badge. Click a row to open it.
 
-To see only image profiles, click **By kind** at the top of the Providers card and open **Image Profiles**. This list has a **New Profile** button, **Edit** and **Delete** buttons on each profile, and badges for **Default** and **Uncensored**. A link straight to this page opens **By kind** with **Image Profiles** already open. Quilltap remembers which view you chose last, on this browser.
+To see only image profiles, click **By kind** at the top of the Providers card and open **Image Profiles**. This list has a **New Profile** button, **Edit** and **Delete** buttons on each profile, a badge with the provider's icon and name, and badges for **Default** and **Uncensored**. A link straight to this page opens **By kind** with **Image Profiles** already open. Quilltap remembers which view you chose last, on this browser.
 
 ## Creating a profile
 
@@ -52,33 +54,37 @@ See [API Keys](api-keys-settings.md) for details.
 
 ### Step 3: Create the profile
 
-1. On the provider's card, click **+ Add** and choose **Image profile**. The form opens with the provider selected, its first model filled in, and, if the provider has exactly one key, that key chosen. The **Image profile** entry is greyed out for a provider that makes no pictures, such as Ollama. From **By kind**, the **New Profile** button opens the same form with OpenAI selected, and you choose the provider yourself.
+1. On the provider's card, click **+ Add** and choose **Image profile**. The form opens with the provider selected, its first model filled in, and, if the provider has exactly one key, that key chosen. The **Image profile** entry is greyed out for a provider that makes no pictures, such as Ollama. From **By kind**, the **New Profile** button opens the same form with OpenAI selected, and you choose the provider yourself. Whenever the chosen provider needs a key and you have exactly one stored for it, that key is chosen for you.
 2. Fill in the form (described below).
-3. Click **Create**. When editing an existing profile the button reads **Update**.
+3. Click **Create Profile**. When editing an existing profile the button reads **Update Profile**. The button stays greyed out until the form has a name and a model.
+
+If you close the form with the **×** button or the Escape key after changing something, Quilltap asks whether to discard your changes first. A click outside the form does not close it while it holds changes. **Cancel** always closes it without saving.
 
 The form is titled **Create Image Profile** (or **Edit Image Profile**).
 
 ## The profile form
 
-- **Profile Name.** Any name you like, for example "DALL-E HD".
-- **Provider.** The image service.
-- **API Key.** One of your stored keys for that provider. The **Validate** button next to it checks the key.
-- **Model.** Which image model to use. The list starts with the plugin's built-in models. Choose a key and click **Fetch Models** to ask the provider which image models your key can reach. A green count means the list came from the provider. If the provider cannot be reached, a note says you are seeing the built-in list. Only models that make images are listed.
+- **Name.** Any name you like, for example "DALL-E HD", as long as no other image profile has it. While you type a name another image profile has, a note under the field says so and **Create Profile** stays greyed out. See "Profile names must be unique" below.
+- **Provider.** The image service. Changing it starts the profile over on that provider: its first built-in model, no options, and no key unless the provider has exactly one.
+- **API Key.** One of your stored keys for that provider. If you have none for it, a note under the field says so. A provider that needs a key cannot be saved without one: **Create Profile** then shows "API key is required" under the field. If the provider's plugin says it needs no key, this field is either hidden or offers **None — the endpoint needs no key**, and you can save the profile without a key.
+- **Base URL.** Appears only for a provider whose plugin needs an address, such as a plugin for an image program on your own computer. No image provider that comes with Quilltap needs one, so you will not normally see it. Choosing such a provider fills in the address its plugin suggests.
+- **Model.** Which image model to use. The list starts with the plugin's built-in models; with many models it becomes a box you can type into to search. Choose a key and click **Fetch Models** (to the right of the field's label) to ask the provider which image models your key can reach. For a provider whose plugin needs no key, Quilltap asks the provider for its models without one. A green count means the list came from the provider. If the provider cannot be reached, a note says you are seeing the built-in list. Only models that make images are listed. When there is no list at all, type the model's name.
+- **Test.** Asks the provider for its image models with the chosen key and shows "API key is valid" or the provider's error. It is greyed out until you choose a key, for a provider that needs one. It does not make a picture, so it costs nothing.
 - **Options for the model.** The fields below the model change with the model you choose. See the next section.
 - **LoRA Adapters (Optional).** Appears only for models that accept them. See the LoRA section.
-- **Set as default profile for image generation.** Tick it to make this the default profile.
 - **Uncensored-compatible.** Tick it if this profile will paint content that stricter providers refuse. The Concierge uses this tick to choose a profile when another provider refuses a picture. See [The Concierge](the-concierge.md).
+- **Set as default image profile.** Tick it to make this the default profile.
 
 Models you can pick, by provider:
 
 - **OpenAI:** gpt-image-2.5-sunburst, gpt-image-2.5-flare, gpt-image-2, gpt-image-1.5, gpt-image-1, gpt-image-1-mini, and the older dall-e-3 and dall-e-2.
-- **Google:** Imagen models and image-capable Gemini models.
+- **Google:** gemini-2.5-flash-image and gemini-3-pro-image-preview at first, and every Gemini image model your key can reach after **Fetch Models**.
 - **Grok:** grok-imagine-image, grok-imagine-image-pro, grok-2-image.
 - **OpenRouter:** whichever image-output models OpenRouter routes at the moment.
 - **Z.AI:** cogview-4-250304, glm-image.
 - **NanoGPT:** hidream, the flux-2 family, recraft-v3 and gpt-image-1.5 at first, with about two hundred more after **Fetch Models**.
 
-Creating a profile does not call the image service, so it costs nothing. To check that it works, use **Test** on the key, then ask for a picture in a chat. That picture is billed by your provider.
+Creating a profile does not call the image service, so it costs nothing. To check that it works, click **Test** in the form (or **Test** on the key's row), then ask for a picture in a chat. That picture is billed by your provider.
 
 ## Options that depend on the model
 
@@ -88,7 +94,16 @@ Quilltap asks each provider's plugin which options the chosen model really uses,
 - **A blank option means "let the model decide".** The greyed number you see is the default that will apply.
 - Options you may see include **Default Size**, **Quality**, **Style** (where the provider offers it), and **Inference Steps** and **Guidance Scale** (for open-weight models that use them).
 
-A provider whose plugin does not describe its options yet shows a fixed set of fields instead.
+Some providers have only a few options. Google shows **Default Aspect Ratio**. Z.AI shows **Default Size**, with Z.AI's recommended sizes. Grok has no options here; you steer a Grok picture with the prompt. OpenRouter shows no options.
+
+The options always come from the provider's plugin. A provider whose plugin lists no options shows none. If Quilltap cannot fetch the options, the form says so; click **Retry** to ask again. Your saved values are not changed while the options are missing.
+
+### How long a prompt can be
+
+Sometimes a cheap model (the inexpensive model Quilltap uses for background tasks) writes the final prompt for the image provider: for every story background, and for a picture from the image tool or the **Generate Image** page whose prompt names a character with a placeholder such as `{{Ariadne}}`. Quilltap tells it how long the prompt may be:
+
+- For pictures from the image tool and the **Generate Image** page, the limit is the one the provider's plugin declares: 8,000 characters for Grok and 4,000 for Z.AI. A provider that declares none, such as OpenAI, Google, NanoGPT or OpenRouter, gets 4,000 characters. A longer prompt is cut at the limit.
+- For story backgrounds, the prompt is kept under 1,200 characters, or under the provider's own limit if that is smaller.
 
 ### Picture shape: portrait, landscape, square
 
@@ -170,22 +185,30 @@ Each model has a limit, and the panel shows your count, such as "2 of 3". **Add 
 
 For NanoGPT, the `flux-2-dev-lora` models take four adapters, the Flux 2 Klein, Z-Image and Krea families take three, and the `flux-lora` and Pruna families take one. If NanoGPT lists a LoRA-capable model whose format Quilltap does not know, the panel offers a single adapter, but Quilltap does not guess at the request format and writes a note in the logs.
 
+## Profile names must be unique
+
+Two image profiles cannot have the same name. The check ignores capital letters and extra spaces at the ends, so "Flux" and "  flux " count as the same name. If you try to save a name another image profile already has, the form shows a message like "An image profile named "flux" already exists" and nothing is saved. Choose a different name and save again. A connection profile or an embedding profile may share a name with an image profile; the rule applies within each kind.
+
+If an import or restore brings in an image profile whose name is already used here, Quilltap adds a number, for example "Flux (2)".
+
+When you upgrade to Quilltap 4.17, any image profiles that already share a name are renamed the same way. The oldest one keeps its name, and each later one gets a number, for example "Flux" and "flux (2)". Nothing else about the profiles changes, and chats and characters that use them keep using them.
+
 ## Editing and deleting a profile
 
 To edit a profile:
 
 1. Click its row on the provider's card, or **Edit** on its card in **By kind**.
 2. Change the name, key, model, options or LoRAs. When you change the model, the options rearrange to fit it.
-3. Click **Update**.
+3. Click **Update Profile**.
 
-To delete a profile, go to **By kind**, open **Image Profiles**, click **Delete** on the profile and confirm. Deleting is not done from the By provider view. A chat that used the deleted profile will need another one.
+To delete a profile, go to **By kind**, open **Image Profiles**, click **Delete** on the profile, then **Delete profile** in the small box that asks first. Deleting is not done from the By provider view. A chat that used the deleted profile will need another one.
 
 ## The default profile
 
-Tick **Set as default profile for image generation** on a profile to make it the default. The **By kind** list shows a **Default** badge on it. Quilltap uses the default in these places:
+Tick **Set as default image profile** on a profile to make it the default. The **By kind** list shows a **Default** badge on it. Quilltap uses the default in these places:
 
 - **New chats.** A new chat starts with the project's default image profile if it has one, otherwise the main character's, otherwise your default profile. A chat's own profile is what the image tool uses from then on, so a chat created with no image profile cannot make pictures until you choose one.
-- **Story backgrounds.** Quilltap picks the chat's own profile first, then the default set under **Story Backgrounds** in Settings, then the project's default image profile, and last your default profile.
+- **Story backgrounds.** Quilltap picks the chat's own profile first, then the project's default image profile, then the default set under **Story Backgrounds** in Settings, and last your default profile. This is decided each time a background is painted, so existing chats follow a change at once.
 - **Character avatars and wardrobe pictures.** These use your default profile when no more specific one is chosen. The **Wardrobe Images** card in the Images group can name a different profile for wardrobe pictures. See [Wardrobe Images](wardrobe-images.md).
 
 Characters creating pictures with the image tool in a chat use that chat's own image profile, not the default.
@@ -206,7 +229,17 @@ Ask a character for a picture in the chat, for example "Generate a portrait of a
 Two other ways to make pictures:
 
 - The **Generate image** camera button in the composer, which opens a standalone image dialog.
-- The **Generate Image** page (button on the home page), where you choose an image profile, write a prompt and generate. Placeholders such as `{{me}}` and `{{char}}` can be inserted into the prompt.
+- The **Generate Image** page (button on the home page), where you choose an image profile, write a prompt and generate. The search box under the prompt inserts a character by name, such as `{{Ariadne}}`. The page is not part of a chat, so `{{me}}`, `{{I}}` and `{{char}}` stand for no one there; name the character instead.
+
+### Placeholders in the chat's image dialog
+
+The **Generate image** button in a chat opens a dialog with a **Quick Insert** list beside the prompt. The first button carries the name of the character you play in this chat and inserts `{{me}}`. The other buttons insert the chat's other characters by name, such as `{{Ariadne}}`. Characters removed from the chat, or away from it, are not listed. Each placeholder is replaced with that character's appearance before the picture is drawn.
+
+- `{{me}}`, `{{I}}` and `{{char}}` all mean the character you play in this chat. If you play more than one, it is the first one, the one the `{{me}}` button names. If you play none and are impersonating a character (speaking for one of the chat's characters yourself), it is that character, and the `{{me}}` button names it. A character you played that has been removed from the chat no longer counts.
+- When you play a character, `{{user}}` means the first character the model plays in the chat.
+- If you play no character in the chat and are impersonating none, `{{me}}` falls back to the first character in the chat.
+
+When a character asks for a picture with the image tool, `{{me}}` means that character instead.
 
 ### Things named in the prompt
 
@@ -223,10 +256,11 @@ Pictures stay in the chat history, can be downloaded, used as attachments in oth
 - Good all-round quality and text inside pictures.
 - Sizes: any size up to 3840x2160 for GPT Image 2 and 2.5. 1024x1024, 1024x1536 and 1536x1024 for earlier GPT Image models. 1024x1792 and 1792x1024 for DALL-E 3.
 
-### Google (Imagen and Gemini)
+### Google (Gemini)
 
-- Imagen 4 models and image-capable Gemini models, such as gemini-2.5-flash-image.
-- Strong photorealism and aspect-ratio control. Imagen supports negative prompts.
+- The Gemini image models, such as gemini-2.5-flash-image. A profile that names no model uses gemini-2.5-flash-image.
+- Aspect-ratio control. There is no negative prompt; to keep something out of a picture, describe the scene you want instead.
+- Google has shut down its Imagen models. A profile still set to imagen-4 or imagen-4-fast fails with Google's "not found" error. Choose a Gemini image model for it.
 
 ### Grok (xAI)
 
@@ -269,11 +303,23 @@ The chat has no image profile. Open the chat sidebar, find **Image Provider** an
 
 ### The chat does not offer my image profile
 
-The profile may not exist yet, its API key may be missing (the profile list shows a missing-key warning), or the chat may point at a profile you have since deleted. Create or repair the profile, then choose it under **Image Provider** in the chat sidebar.
+The profile may not exist yet, its API key may be missing (the profile list shows a missing-key warning for a provider that needs a key), or the chat may point at a profile you have since deleted. Create or repair the profile, then choose it under **Image Provider** in the chat sidebar.
+
+### Saving says the name already exists
+
+Another image profile already has that name, ignoring capital letters and extra spaces. Choose a different name. If you are not sure which profile has it, look at the **Image Profiles** list in **By kind**.
+
+### Saving says "API key provider does not match profile provider"
+
+The profile names a key that was stored for a different provider. A profile can only use a key stored for its own provider. Open the profile, choose a key for the provider in the **Provider** field under **API Key**, and save again. If you have no key for that provider, add one first (see [API Keys](api-keys-settings.md)).
+
+### The Provider field shows an error and a Retry button
+
+Quilltap could not load the list of installed image providers, so the form has nothing to offer in the **Provider** list. This can happen while Quilltap is still starting up or if the server stopped answering for a moment. Click **Retry**. If the error comes back, reload the page, and check that Quilltap is still running.
 
 ### The key does not work
 
-- Click **Test** on the key row in the provider's card, or **Validate** in the profile form.
+- Click **Test** on the key row in the provider's card, or **Test** in the profile form.
 - Check on the provider's site that the key is active and allowed to make images.
 - Make sure the key belongs to the same provider as the profile. The profile list shows a missing-key warning if a profile has lost its key.
 
@@ -283,7 +329,7 @@ The built-in list may be out of date. Select the key and click **Fetch Models** 
 
 ### Other common errors
 
-The toast and the notice above the composer show the provider's own message. Typical ones:
+The toast and the notice above the composer show the provider's own message. When a picture from the chat's **Generate image** dialog or the **Generate Image** page fails, the toast shows the provider's reason, for example that the model is no longer available. Typical ones:
 
 - "Invalid API key": the key is wrong or expired.
 - "Insufficient credits": the provider account is out of money.
@@ -299,6 +345,8 @@ The toast and the notice above the composer show the provider's own message. Typ
 ### Generation is slow
 
 Large sizes, high quality and busy providers all take longer. Try a faster model, a smaller size, or a quieter time of day.
+
+Quilltap waits up to five minutes for a picture. If the provider has not answered by then, the request ends with a timeout error and no picture. This usually means the provider is having an outage. Check its status page and try again later.
 
 ### A LoRA seems to have no effect
 

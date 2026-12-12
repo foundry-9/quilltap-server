@@ -46,6 +46,7 @@ import { buildAtlasLoreSystemPrompt, buildAtlasLoreUserMessage } from '@/lib/atl
 import { parseAtlasLoreDraft } from '@/lib/atlas/lore-draft/parse'
 import type { AtlasLoreDraft } from '@/lib/atlas/lore-draft/request-schema'
 import { researchOnlyTextBlockToolOptions } from '@/lib/services/chat-message/text-block-tool-options'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('AtlasLoreDraft')
 
@@ -83,11 +84,10 @@ function targetLabelOf(scope: AtlasScope, ownerName: string | null): string {
 /** The tier's label and the names its live entries already answer to. Never throws. */
 async function describeTarget(
   repos: RunAtlasLoreDraftOptions['repos'],
-  userId: string,
   target: AtlasLoreDraftInput['target'],
 ): Promise<{ label: string; takenNames: string[] }> {
   try {
-    const location = await resolveAtlasLocation(target.scope, target.id, repos, userId)
+    const location = await resolveAtlasLocation(target.scope, target.id, repos)
     if (!location) return { label: targetLabelOf(target.scope, null), takenNames: [] }
     const entries = await location.readEntries(false)
     const takenNames = entries.flatMap((e) => [e.name, ...(e.aliases ?? [])])
@@ -99,7 +99,7 @@ async function describeTarget(
     logger.warn('Could not read the target atlas for a lore draft; going on without its names', {
       scope: target.scope,
       id: target.id,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return { label: targetLabelOf(target.scope, null), takenNames: [] }
   }
@@ -122,7 +122,7 @@ export async function runAtlasLoreDraft(
   const chatId = randomUUID()
 
   try {
-    const target = await describeTarget(repos, userId, input.target)
+    const target = await describeTarget(repos, input.target)
     const maxAgentTurns = await resolveBrahmaMaxAgentTurns()
 
     logger.debug('Atlas lore draft starting', {
@@ -263,7 +263,7 @@ export async function runAtlasLoreDraft(
       logger.debug('Atlas lore draft aborted by the client (during a throw)', { chatId })
       return
     }
-    const detail = error instanceof Error ? error.message : String(error)
+    const detail = getErrorMessage(error)
     logger.error('Atlas lore draft failed', { chatId, error: detail })
     controller.enqueue(
       encodeErrorEvent(

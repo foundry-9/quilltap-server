@@ -1,6 +1,7 @@
 import { getBrahmaConsoleSettings } from '@/lib/instance-settings'
 import { DEFAULT_BRAHMA_MAX_AGENT_TURNS } from '@/lib/schemas/settings.types'
 import { logger } from '@/lib/logger'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** Fallback agent-turn budget when the setting is unset or unreadable (10). */
 export { DEFAULT_BRAHMA_MAX_AGENT_TURNS }
@@ -25,7 +26,7 @@ export async function resolveBrahmaMaxAgentTurns(): Promise<number> {
     logger.warn('Brahma Console turn budget unreadable; using default', {
       context: 'brahma-console.turn-budget',
       default: DEFAULT_BRAHMA_MAX_AGENT_TURNS,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return DEFAULT_BRAHMA_MAX_AGENT_TURNS
   }

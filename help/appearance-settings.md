@@ -57,7 +57,7 @@ Click **Design a theme** at the top of the **Theme** section to open Calliope's 
 
 ### Themes That Cannot Be Used
 
-Some themes are made for an earlier version of Quilltap, such as version 1 theme bundles and themes supplied by a plugin. Quilltap cannot use them. They appear below the theme cards under **Garments Left at the Door**, with an explanation and a **Read the Themes help page** button. Bundles also get an **Uninstall** button. Nothing is deleted unless you click it. If the theme you were using is one of these, Quilltap goes back to the Default theme and tells you once. See [Themes](themes.md).
+Theme bundles in the old version 1 format were made for an earlier version of Quilltap, and Quilltap cannot use them. They appear below the theme cards under **Garments Left at the Door**, with an explanation, a **Read the Themes help page** button (it opens the Themes page in the **Help** dialog) and an **Uninstall** button. **Uninstall** asks first, and nothing is deleted unless you confirm with the red **Uninstall theme** button. If the theme you were using is one of these, Quilltap goes back to the Default theme and tells you once. See [Themes](themes.md).
 
 ## Dynamic Backgrounds
 
@@ -98,7 +98,7 @@ The **Tags** card lets you change how each tag looks, such as its emoji, bold, i
 
 ### A theme I installed is missing
 
-Look under **Garments Left at the Door** below the theme cards. A theme made for an earlier version, or supplied by a plugin, is listed there instead of among the usable themes. If you installed a bundle yourself and it is not listed at all, install it again. A failed install shows the reason.
+Look under **Garments Left at the Door** below the theme cards. A theme made for an earlier version is listed there instead of among the usable themes. If you installed a bundle yourself and it is not listed at all, install it again. A failed install shows the reason.
 
 ### Light and dark mode do not change
 

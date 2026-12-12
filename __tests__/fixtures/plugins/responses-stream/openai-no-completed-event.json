@@ -1,0 +1,131 @@
+{
+  "provider": "openai",
+  "case": "no-completed-event",
+  "model": "gpt-4.1",
+  "stream": {
+    "requests": [
+      {
+        "body": {
+          "model": "gpt-4.1",
+          "input": [
+            {
+              "type": "message",
+              "role": "user",
+              "content": [
+                {
+                  "type": "input_text",
+                  "text": "What is the date on the ledger?"
+                }
+              ]
+            }
+          ],
+          "store": false,
+          "max_output_tokens": 4096,
+          "instructions": "You are a patient archivist.",
+          "top_p": 1,
+          "stream": true
+        }
+      }
+    ],
+    "client": {
+      "apiKey": "sk-test-key",
+      "timeout": 300000,
+      "maxRetries": 2,
+      "quilltapUserAgent": true
+    },
+    "chunks": [
+      {
+        "content": "Half an ",
+        "done": false
+      },
+      {
+        "content": "",
+        "done": false,
+        "reasoningContent": "Thinking"
+      },
+      {
+        "content": "answer",
+        "done": false
+      },
+      {
+        "content": "",
+        "done": true,
+        "usage": {
+          "promptTokens": 0,
+          "completionTokens": 0,
+          "totalTokens": 0
+        },
+        "attachmentResults": {
+          "sent": [],
+          "failed": []
+        }
+      }
+    ]
+  },
+  "send": {
+    "requests": [
+      {
+        "body": {
+          "model": "gpt-4.1",
+          "input": [
+            {
+              "type": "message",
+              "role": "user",
+              "content": [
+                {
+                  "type": "input_text",
+                  "text": "What is the date on the ledger?"
+                }
+              ]
+            }
+          ],
+          "store": false,
+          "max_output_tokens": 4096,
+          "instructions": "You are a patient archivist.",
+          "top_p": 1,
+          "stream": false
+        }
+      }
+    ],
+    "client": {
+      "apiKey": "sk-test-key",
+      "timeout": 300000,
+      "maxRetries": 2,
+      "quilltapUserAgent": true
+    },
+    "response": {
+      "content": "The ledger reads the ninth.",
+      "finishReason": "stop",
+      "usage": {
+        "promptTokens": 120,
+        "completionTokens": 30,
+        "totalTokens": 150
+      },
+      "raw": {
+        "id": "resp_1",
+        "object": "chat.completion",
+        "created": 1767225600,
+        "model": "model-from-server",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "The ledger reads the ninth."
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 120,
+          "completion_tokens": 30,
+          "total_tokens": 150
+        }
+      },
+      "attachmentResults": {
+        "sent": [],
+        "failed": []
+      }
+    }
+  }
+}

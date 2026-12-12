@@ -6,18 +6,11 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { z } from 'zod';
+import { runToolChoicesQuerySchema } from '@/lib/api/contract/schemas/chats';
 import { badRequest, notFound, successResponse } from '@/lib/api/responses';
 import type { RequestContext } from '@/lib/api/middleware';
 import { resolveToolFormChoices } from '@/lib/tools/operator-form/resolve';
 import { resolveRunCharacter } from './run-tool';
-
-/** The query of `?action=run-tool-choices`. `args` is the form's current values, as JSON. */
-const runToolChoicesQuerySchema = z.object({
-  tool: z.string().min(1).max(200),
-  characterId: z.string().min(1).max(200).optional(),
-  args: z.string().max(20_000).optional(),
-});
 
 /**
  * The choices Run Tool offers for a built-in tool's parameters — the objects a

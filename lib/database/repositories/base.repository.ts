@@ -9,9 +9,10 @@ import { z } from 'zod';
 import { DatabaseCollection, TypedQueryFilter, QueryOptions, UpdateSpec, BaseEntity } from '../interfaces';
 import { getDatabaseAsync, ensureCollection } from '../manager';
 import { logger } from '@/lib/logger';
-import { safeQuery as standaloneSafeQuery, extractErrorMessage } from './safe-query';
+import { safeQuery as standaloneSafeQuery } from './safe-query';
+import { getErrorMessage } from '@/lib/error-utils';
 import { isUniqueConstraintError } from '../sqlite-errors';
-import { createKeyedWriteChain } from './keyed-write-chain';
+import { createKeyedLock } from '@/lib/utils/keyed-lock';
 
 // ============================================================================
 // Types
@@ -98,7 +99,7 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
   protected readonly schema: z.ZodType;
   private collectionInitialized = false;
   /** Built on first use by {@link upsertChain}. */
-  private upsertChainRunner?: ReturnType<typeof createKeyedWriteChain>;
+  private upsertChainRunner?: ReturnType<typeof createKeyedLock>;
 
   constructor(collectionName: string, schema: z.ZodType) {
     this.collectionName = collectionName;
@@ -172,7 +173,7 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
     } catch (error) {
       logger.error('Data validation failed', {
         collection: this.collectionName,
-        error: extractErrorMessage(error),
+        error: getErrorMessage(error),
       });
       throw error;
     }
@@ -492,7 +493,7 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
    * singleton).
    */
   private upsertChain() {
-    this.upsertChainRunner ??= createKeyedWriteChain(`upsert-by-key.${this.collectionName}`);
+    this.upsertChainRunner ??= createKeyedLock(`upsert-by-key.${this.collectionName}`);
     return this.upsertChainRunner;
   }
 
@@ -724,30 +725,27 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
 }
 
 // ============================================================================
-// User-Owned Base Repository
+// Taggable Base Repository
 // ============================================================================
 
-import { UserOwnedEntity } from '../interfaces';
+import { TaggableEntity } from '../interfaces';
 
 /**
- * Base repository for user-owned entities
+ * Base repository for taggable entities (chats, files and the three profile
+ * kinds).
  */
-export abstract class UserOwnedBaseRepository<T extends UserOwnedEntity> extends AbstractBaseRepository<T> {
+export abstract class TaggableBaseRepository<T extends TaggableEntity> extends AbstractBaseRepository<T> {
   /**
-   * Find entities by user ID
-   */
-  async findByUserId(userId: string): Promise<T[]> {
-    return this.findByFilter({ userId } as TypedQueryFilter<T>);
-  }
-
-  /**
-   * {@link findByUserId} without the fallback: a failed read throws instead
-   * of answering `[]`.
+   * Every row, or a throw when the read fails: the strict enumerator, for a
+   * caller that must not mistake "could not be read" for "none" (Search &
+   * Replace). Rows that fail validation are dropped, as in `findAll`.
    *
    * @throws whatever the underlying query threw
    */
-  async findByUserIdOrThrow(userId: string): Promise<T[]> {
-    return this.findByFilterOrThrow({ userId } as TypedQueryFilter<T>);
+  async findAllOrThrow(): Promise<T[]> {
+    const rows = await this._findAllOrThrow();
+    logger.debug('Read every row (strict)', { collection: this.collectionName, found: rows.length });
+    return rows;
   }
 
   /**
@@ -760,18 +758,7 @@ export abstract class UserOwnedBaseRepository<T extends UserOwnedEntity> extends
 
     return this.findByFilter({ id: { $in: ids } } as TypedQueryFilter<T>);
   }
-}
 
-// ============================================================================
-// Taggable Base Repository
-// ============================================================================
-
-import { TaggableEntity } from '../interfaces';
-
-/**
- * Base repository for taggable entities
- */
-export abstract class TaggableBaseRepository<T extends TaggableEntity> extends UserOwnedBaseRepository<T> {
   /**
    * Find entities by tag ID
    */

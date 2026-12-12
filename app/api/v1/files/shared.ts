@@ -1,21 +1,31 @@
 import { randomUUID } from 'crypto';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import type { RequestContext } from '@/lib/api/middleware';
-import { getFilePath } from '@/lib/api/middleware/file-path';
+import { storedFileUrl } from '@/lib/files/stored-file-ref';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import { writeUserUploadToMountStore } from '@/lib/file-storage/user-uploads-bridge';
 import { resolveEffectiveFolderPath, normalizeFolderPath, validateFolderPath } from '@/lib/files/folder-utils';
 import { findAndPrepareOverwrite } from '@/lib/files/overwrite-utils';
 import { logger } from '@/lib/logger';
 import type { FileCategory } from '@/lib/schemas/file.types';
+import type { StoredFileEntry } from '@/lib/api/contract/responses/files';
 
-export function serializeFileEntry(file: any) {
+/**
+ * A `files` row as the Files API answers with it. `id` is the stored file's
+ * link id and `fileId` the row's own id. The link is the one the row records
+ * (`mountLinkId`, which every write since 4.17's Phase 3 records), else
+ * `linkId` when the caller resolved it (`linkIdsForFileRows`: a row written
+ * before then, through its alias). A row no link holds answers with its row
+ * id in both.
+ */
+export function serializeFileEntry(file: any, linkId?: string | null): StoredFileEntry {
+  const id: string = file.mountLinkId || linkId || file.id;
   return {
-    id: file.id,
-    userId: file.userId,
+    id,
+    fileId: file.id,
     originalFilename: file.originalFilename,
     filename: file.originalFilename,
-    filepath: getFilePath(file),
+    filepath: storedFileUrl(id),
     mimeType: file.mimeType,
     size: file.size,
     category: file.category,
@@ -33,8 +43,9 @@ export function serializeFileEntry(file: any) {
 export function normalizeAndValidateFolderPath(rawFolderPath?: string | null):
   | { success: true; folderPath: string }
   | { success: false; error: string } {
-  const folderPath = normalizeFolderPath(rawFolderPath || '/');
-  const validation = validateFolderPath(folderPath);
+  // Validate what the caller sent before normalizing, so a `..` segment is
+  // refused rather than silently dropped (#537).
+  const validation = validateFolderPath(rawFolderPath || '/');
 
   if (!validation.isValid) {
     return {
@@ -45,7 +56,7 @@ export function normalizeAndValidateFolderPath(rawFolderPath?: string | null):
 
   return {
     success: true,
-    folderPath,
+    folderPath: normalizeFolderPath(rawFolderPath || '/'),
   };
 }
 
@@ -158,7 +169,6 @@ export async function saveFileEntry(options: SaveFileEntryOptions): Promise<{
   }
 
   const fileEntry = await options.ctx.repos.files.create({
-    userId: options.ctx.user.id,
     originalFilename: sanitizedFilename,
     mimeType: storedMimeType,
     size: storedSize,

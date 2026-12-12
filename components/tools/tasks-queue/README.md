@@ -7,8 +7,7 @@ This directory contains a refactored version of the tasks queue management card 
 - **types.ts** - TypeScript interfaces and types
   - `QueueStats` - Statistics about the queue
   - `ProcessorStatus` - Status of the queue processor
-  - `JobDetail` - Details of a single job
-  - `FullJobDetail` - Extended job details with payload
+  - `JobDetail` - One job as the queue listing reports it
   - `QueueData` - Complete queue data structure
 
 - **hooks/useTasksQueue.ts** - Custom hook for queue management

@@ -14,8 +14,8 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, dispatchAction } from '@/lib/api/middleware';
-import { withActionDispatch } from '@/lib/api/middleware/actions';
 import { badRequest, notFound, serverError, successResponse, created, validationError } from '@/lib/api/responses';
+import type { MessageDeleteResponse } from '@/lib/api/contract/responses/messages';
 import {
   regenerateMessageAsSwipe,
   streamSwipeRegeneration,
@@ -26,26 +26,13 @@ import {
   assessMessageEditImpact,
   regenerateEditedMessageMemories,
 } from '@/lib/services/chat-message/message-edit-impact';
-import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import type { ChatEvent, MessageEvent, ChatMetadata, ChatParticipant } from '@/lib/schemas/types';
 import { MemoryCascadeActionEnum } from '@/lib/schemas/settings.types';
 import { readJsonBody } from '@/lib/api/request-body';
-
-// Validation schemas
-const editMessageSchema = z.object({
-  content: z.string().min(1, 'Content is required'),
-  /** Retire the memories the old text formed and extract them again from the new. */
-  regenerateMemories: z.boolean().optional(),
-});
-
-const swipeActionSchema = z.object({
-  swipeIndex: z.int().min(0).optional(), // For switching swipes
-});
-
-const reattributeActionSchema = z.object({
-  newParticipantId: z.uuid('New participant ID is required'),
-});
+import { API } from '@/lib/api/contract';
+import { editMessageSchema, reattributeActionSchema, swipeActionSchema } from '@/lib/api/contract/schemas/messages';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 // =============================================================================
 // Helper: Find message across user's chats
@@ -60,7 +47,6 @@ interface MessageSearchResult {
 
 async function findMessageInUserChats(
   repos: any,
-  userId: string,
   messageId: string
 ): Promise<MessageSearchResult | null> {
   // Resolve the owning chat with a single indexed lookup on the message id,
@@ -72,9 +58,7 @@ async function findMessageInUserChats(
   }
 
   const chat = await repos.chats.findById(chatId);
-  // Enforce the same per-user ownership the previous account-wide scan gave us:
-  // a message is only reachable through chats the requesting user owns.
-  if (!chat || chat.userId !== userId) {
+  if (!chat) {
     return null;
   }
 
@@ -99,20 +83,21 @@ async function findMessageInUserChats(
 // =============================================================================
 
 export const GET = createContextParamsHandler<{ id: string }>(
-  async (req, { user, repos }, { id: messageId }) =>
+  async (req, { repos }, { id: messageId }) =>
     dispatchAction(
       req,
-      { 'edit-impact': () => handleEditImpact(repos, user.id, messageId) },
+      API['/api/v1/messages/[id]'].GET,
+      { 'edit-impact': () => handleEditImpact(repos, messageId) },
       async () => {
         try {
-          const result = await findMessageInUserChats(repos, user.id, messageId);
+          const result = await findMessageInUserChats(repos, messageId);
           if (!result) {
             return notFound('Message');
           }
 
           return successResponse({ message: result.message });
         } catch (error) {
-          logger.error('[Messages API v1] Error fetching message', {}, error instanceof Error ? error : undefined);
+          logger.error('[Messages API v1] Error fetching message', {}, toError(error));
           return serverError('Failed to fetch message');
         }
       }
@@ -129,12 +114,12 @@ function messageEventsOf(result: MessageSearchResult): MessageEvent[] {
  * so it can warn that a model already read the old text and offer to
  * regenerate the memories that text formed.
  */
-async function handleEditImpact(repos: any, userId: string, messageId: string): Promise<NextResponse> {
-  const result = await findMessageInUserChats(repos, userId, messageId);
+async function handleEditImpact(repos: any, messageId: string): Promise<NextResponse> {
+  const result = await findMessageInUserChats(repos, messageId);
   if (!result) {
     return notFound('Message');
   }
-  const impact = await assessMessageEditImpact(result.chat, messageEventsOf(result), result.message, userId);
+  const impact = await assessMessageEditImpact(result.chat, messageEventsOf(result), result.message);
   return successResponse({ impact });
 }
 
@@ -143,10 +128,10 @@ async function handleEditImpact(repos: any, userId: string, messageId: string): 
 // =============================================================================
 
 export const PUT = createContextParamsHandler<{ id: string }>(
-  async (req, { user, repos }, { id: messageId }) => {
+  async (req, { repos }, { id: messageId }) => {
     const body = await req.json();
     const { content, regenerateMemories } = editMessageSchema.parse(body);
-    const result = await findMessageInUserChats(repos, user.id, messageId);
+    const result = await findMessageInUserChats(repos, messageId);
     if (!result) {
       return notFound('Message');
     }
@@ -194,7 +179,6 @@ export const PUT = createContextParamsHandler<{ id: string }>(
           result.chat,
           messageEventsOf(result),
           result.message,
-          user.id,
         );
         memoriesRetired = regen.memoriesRetired;
         memoryJobId = regen.jobId;
@@ -204,7 +188,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(
         logger.error(
           '[Messages API v1] Failed to regenerate memories for edited message',
           { messageId, chatId: result.chat.id },
-          error instanceof Error ? error : undefined
+          toError(error)
         );
       }
     }
@@ -219,7 +203,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(
 
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string }>(
-  withActionDispatch<{ id: string }>({}, async (req, { user, repos }, { id: messageId }) => {
+  async (req, { repos }, { id: messageId }) => {
     try {
       // Parse query params for memory handling
       const { searchParams } = req.nextUrl;
@@ -230,7 +214,7 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
       }
       const memoryAction = parsedMemoryAction?.data ?? null;
       const skipConfirmation = searchParams.get('skipConfirmation') === 'true';
-const result = await findMessageInUserChats(repos, user.id, messageId);
+const result = await findMessageInUserChats(repos, messageId);
       if (!result) {
         return notFound('Message');
       }
@@ -253,7 +237,7 @@ const result = await findMessageInUserChats(repos, user.id, messageId);
       const memoryCount = await repos.memories.countBySourceMessageIds(messageIdsToDelete);
 
       // If memories exist and no action specified, return info for confirmation dialog
-      if (memoryCount > 0 && !memoryAction && !skipConfirmation) {return successResponse({
+      if (memoryCount > 0 && !memoryAction && !skipConfirmation) {return successResponse<MessageDeleteResponse>({
           requiresConfirmation: true,
           memoryCount,
           messageIds: messageIdsToDelete,
@@ -298,15 +282,15 @@ const result = await findMessageInUserChats(repos, user.id, messageId);
         memoriesDeleted,
       });
 
-      return successResponse({
+      return successResponse<MessageDeleteResponse>({
         success: true,
         memoriesDeleted,
       });
     } catch (error) {
-      logger.error('[Messages API v1] Error deleting message', {}, error instanceof Error ? error : undefined);
+      logger.error('[Messages API v1] Error deleting message', {}, toError(error));
       return serverError('Failed to delete message');
     }
-  })
+  }
 );
 
 // =============================================================================
@@ -315,7 +299,7 @@ const result = await findMessageInUserChats(repos, user.id, messageId);
 
 export const POST = createContextParamsHandler<{ id: string }>(
   async (req, { user, repos }, { id: messageId }) =>
-    dispatchAction(req, {
+    dispatchAction(req, API['/api/v1/messages/[id]'].POST, {
       swipe: () => handleSwipeAction(req, { user, repos }, messageId),
       reattribute: () => handleReattributeAction(req, { user, repos }, messageId),
     })
@@ -343,7 +327,7 @@ async function handleSwipeAction(
 
   // If swipeIndex is provided, this is a switch operation (like PUT)
   if (parsed.data.swipeIndex !== undefined) {
-    return handleSwitchSwipe(repos, user.id, messageId, parsed.data.swipeIndex);
+    return handleSwitchSwipe(repos, messageId, parsed.data.swipeIndex);
   }
 
   // Otherwise, generate a new swipe. `stream=1` narrates it as it happens —
@@ -361,13 +345,12 @@ async function handleSwipeAction(
  */
 async function resolveSwipeTarget(
   repos: any,
-  userId: string,
   messageId: string
 ): Promise<
   | { ok: true; result: MessageSearchResult }
   | { ok: false; response: NextResponse }
 > {
-  const result = await findMessageInUserChats(repos, userId, messageId);
+  const result = await findMessageInUserChats(repos, messageId);
   if (!result) {
     return { ok: false, response: notFound('Message') };
   }
@@ -402,7 +385,7 @@ async function handleGenerateSwipeStreaming(
   userId: string,
   messageId: string
 ): Promise<NextResponse> {
-  const target = await resolveSwipeTarget(repos, userId, messageId);
+  const target = await resolveSwipeTarget(repos, messageId);
   if (!target.ok) return target.response;
   const { result } = target;
 
@@ -426,7 +409,7 @@ async function handleGenerateSwipe(
   userId: string,
   messageId: string
 ): Promise<NextResponse> {
-  const target = await resolveSwipeTarget(repos, userId, messageId);
+  const target = await resolveSwipeTarget(repos, messageId);
   if (!target.ok) return target.response;
   const { result } = target;
 
@@ -450,21 +433,20 @@ async function handleGenerateSwipe(
     logger.error(
       '[Messages API v1] Swipe generation failed',
       { messageId, chatId: result.chat.id },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError(
-      error instanceof Error ? error.message : 'Failed to generate alternative response'
+      getErrorMessage(error, 'Failed to generate alternative response')
     );
   }
 }
 
 async function handleSwitchSwipe(
   repos: any,
-  userId: string,
   messageId: string,
   swipeIndex: number
 ): Promise<NextResponse> {
-  const result = await findMessageInUserChats(repos, userId, messageId);
+  const result = await findMessageInUserChats(repos, messageId);
   if (!result) {
     return notFound('Message');
   }
@@ -490,12 +472,12 @@ async function handleSwitchSwipe(
 
 async function handleReattributeAction(
   req: NextRequest,
-  { user, repos }: { user: { id: string }; repos: any },
+  { repos }: { user: { id: string }; repos: any },
   messageId: string
 ): Promise<NextResponse> {
   const body = await req.json();
   const { newParticipantId } = reattributeActionSchema.parse(body);
-  const result = await findMessageInUserChats(repos, user.id, messageId);
+  const result = await findMessageInUserChats(repos, messageId);
   if (!result) {
     return notFound('Message');
   }
@@ -528,7 +510,7 @@ async function handleReattributeAction(
       logger.error('[Messages API v1] Failed to delete memories during re-attribution', {
         messageId,
         memoryCount: memoriesFromMessage.length,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }

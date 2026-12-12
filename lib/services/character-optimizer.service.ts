@@ -22,7 +22,7 @@ import { logger } from '@/lib/logger';
 import { sortBySalience } from '@/lib/memory/scoring';
 import { getCharacterGenerationSettings } from '@/lib/instance-settings';
 import { mapLimited } from '@/lib/utils/map-limited';
-import { parseLLMJson, stripCodeFences } from '@/lib/llm/llm-json';
+import { parseLLMJson } from '@/lib/llm/llm-json';
 import {
   FIELD_SEMANTICS_PREAMBLE,
   FULL_FIELD_SEMANTICS,
@@ -46,6 +46,7 @@ import { writeDatabaseDocument } from '@/lib/mount-index/database-store';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { Character, CharacterScenario, CharacterSystemPrompt, ConnectionProfile, Memory } from '@/lib/schemas/types';
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 // ============================================================================
 // Types
@@ -878,7 +879,7 @@ export async function runCharacterOptimizer(
     onProgress({ type: 'step_start', step: 'loading' });
 
     const character = await repos.characters.findById(characterId);
-    if (!character || character.userId !== userId) {
+    if (!character) {
       throw new Error('Character not found');
     }
     // An archived character is a tombstone: the optimizer would write its
@@ -912,9 +913,9 @@ export async function runCharacterOptimizer(
           // Try semantic search first, fall back to text search
           let usedSemantic = false;
           try {
-            const embeddingAvailable = await isEmbeddingAvailable(userId);
+            const embeddingAvailable = await isEmbeddingAvailable();
             if (embeddingAvailable) {
-              const embeddingResult = await generateEmbeddingForUser(searchQuery, userId, undefined, { priority: 'background' });
+              const embeddingResult = await generateEmbeddingForUser(searchQuery, undefined, { priority: 'background' });
               const results = await memoryIndex.search(characterId, embeddingResult.embedding, { limit: 500, hotOnly: true });
               const matchedIds = new Set(results.map(r => r.id));
               const aboutSelf = await repos.memories.findByCharacterAboutCharacter(characterId, characterId);
@@ -924,7 +925,7 @@ export async function runCharacterOptimizer(
           } catch (err) {
             logger.warn('[CharacterOptimizer] Semantic search failed, falling back to text search', {
               characterId,
-              error: err instanceof Error ? err.message : String(err),
+              error: getErrorMessage(err),
             });
           }
           if (!usedSemantic) {
@@ -1002,14 +1003,14 @@ export async function runCharacterOptimizer(
     onProgress({ type: 'step_start', step: 'analyzing' });
 
     const profile = await repos.connections.findById(connectionProfileId);
-    if (!profile || profile.userId !== userId) {
+    if (!profile) {
       throw new Error('Connection profile not found');
     }
 
     // Get API key
     let apiKey = '';
     if (profile.apiKeyId) {
-      const keyRecord = await repos.connections.findApiKeyByIdAndUserId(profile.apiKeyId, userId);
+      const keyRecord = await repos.connections.findApiKeyById(profile.apiKeyId);
       if (keyRecord) {
         apiKey = keyRecord.key_value;
       }
@@ -1057,7 +1058,7 @@ export async function runCharacterOptimizer(
         characterId,
         rawLength: analysisRaw.length,
         rawTail: analysisRaw.slice(-200),
-        error: parseError instanceof Error ? parseError.message : String(parseError),
+        error: getErrorMessage(parseError),
       });
       throw parseError;
     }
@@ -1145,7 +1146,7 @@ export async function runCharacterOptimizer(
         logger.warn('[CharacterOptimizer] Sub-step LLM call failed; continuing', {
           characterId,
           subStep: label,
-          error: callError instanceof Error ? callError.message : String(callError),
+          error: getErrorMessage(callError),
         });
         onProgress({ type: 'substep_complete', step: 'generating', subStep, partialSuggestions: [] });
         return [];
@@ -1168,7 +1169,7 @@ export async function runCharacterOptimizer(
           characterId,
           subStep: label,
           rawTail: raw.slice(-200),
-          error: parseError instanceof Error ? parseError.message : String(parseError),
+          error: getErrorMessage(parseError),
         });
         parsed = [];
       }
@@ -1226,7 +1227,7 @@ export async function runCharacterOptimizer(
         logger.error(
           '[CharacterOptimizer] Sub-step failed unexpectedly; continuing',
           { characterId, subStep: subStep.label },
-          subStepError instanceof Error ? subStepError : undefined,
+          toError(subStepError),
         );
         onProgress({ type: 'substep_complete', step: 'generating', subStep, partialSuggestions: [] });
         return [];
@@ -1301,7 +1302,7 @@ export async function runCharacterOptimizer(
       suggestionsFilePath,
     });
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : 'Character optimization failed';
+    const errorMessage = getErrorMessage(error, 'Character optimization failed');
     logger.error('[CharacterOptimizer] Optimization failed', {
       characterId,
       userId,

@@ -2,7 +2,7 @@ import { render, screen, fireEvent } from '@testing-library/react'
 import React from 'react'
 
 jest.mock('@/lib/toast', () => ({ showErrorToast: jest.fn(), showSuccessToast: jest.fn() }))
-jest.mock('@/lib/chat/use-patch-chat', () => ({
+jest.mock('@/lib/hooks/use-patch-chat', () => ({
   usePatchChat: () => ({ patch: jest.fn(), isSaving: () => false }),
 }))
 

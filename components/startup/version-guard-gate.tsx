@@ -51,7 +51,7 @@ export function VersionGuardGate() {
               — the CLI will not write while a running server holds the instance lock —
               then run:<br />
               <code className="qt-code-inline text-xs mt-1 inline-block">
-                npx quilltap db --write &quot;UPDATE instance_settings SET value = &apos;{versionBlock.currentVersion}&apos; WHERE key = &apos;highest_app_version&apos;;&quot;
+                npx quilltap db sql &quot;UPDATE instance_settings SET value = &apos;{versionBlock.currentVersion}&apos; WHERE key = &apos;highest_app_version&apos;;&quot; --write
               </code>
               <br />
               <span className="text-xs">

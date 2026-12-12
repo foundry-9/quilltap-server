@@ -7,16 +7,16 @@
  * localhost and a hosted endpoint behind a bearer token — and the single flag
  * had to read `false`, which removed the key field from the form entirely.
  *
- * Driven like its Bug 76 twin: the real modal over the real `useProfileForm`,
- * real dropdown gestures, `fetchJson` captured, so the assertions are on the
+ * Driven like its Bug 76 twin: the real editor over the real `useProfileForm`,
+ * real dropdown gestures, `fetchJson` (saves) and `fetch` (probes) captured, so the assertions are on the
  * bytes that leave the form.
  */
 
-import { render, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { renderWithQuery } from '../../../helpers/renderWithQuery'
 import React from 'react'
-import { ProfileModal } from '@/components/settings/connection-profiles/ProfileModal'
-import { useProfileForm } from '@/components/settings/connection-profiles/hooks/useProfileForm'
+import { ConnectionProfileEditor } from '@/components/profiles/ConnectionProfileEditor'
 import type { ApiKey, ProviderConfig } from '@/components/settings/connection-profiles/types'
 
 jest.mock('@/lib/fetch-helpers', () => ({
@@ -62,53 +62,16 @@ const API_KEYS: ApiKey[] = [
   { id: 'key-oac', label: 'Together key', provider: 'OPENAI_COMPATIBLE', isActive: true },
 ] as unknown as ApiKey[]
 
-/** The tab's own wiring of the hook into the modal, minus the list around it. */
+/** The connection editor as the editor host mounts it, minus the host around it. */
 function Harness() {
-  const {
-    form,
-    saveOp,
-    connectOp,
-    fetchModelsOp,
-    testMessageOp,
-    autoConfigureOp,
-    getProviderRequirements,
-    resetForm,
-    handleConnect,
-    handleFetchModels,
-    handleTestMessage,
-    handleAutoConfigure,
-    handleSubmit,
-  } = useProfileForm(PROVIDERS, API_KEYS)
-
   return (
-    <ProfileModal
-      isOpen
-      onClose={() => {}}
-      onSuccess={() => {}}
+    <ConnectionProfileEditor
       profile={null}
-      apiKeys={API_KEYS}
       providers={PROVIDERS}
-      takenNames={new Set()}
-      form={{
-        formData: form.formData,
-        setField: form.setField,
-        handleChange: form.handleChange,
-        resetForm,
-      }}
-      operations={{
-        saveLoading: saveOp.loading,
-        connectLoading: connectOp.loading,
-        connectError: connectOp.error,
-        fetchModelsLoading: fetchModelsOp.loading,
-        testMessageLoading: testMessageOp.loading,
-        autoConfigureLoading: autoConfigureOp.loading,
-        handleConnect,
-        handleFetchModels,
-        handleTestMessage,
-        handleAutoConfigure,
-        handleSubmit,
-        getProviderRequirements,
-      }}
+      apiKeys={API_KEYS}
+      profiles={[]}
+      onClose={() => {}}
+      onSaved={() => {}}
     />
   )
 }
@@ -133,11 +96,17 @@ describe('ProfileModal optional api key (Bug 81)', () => {
       }
       return { ok: true, data: { message: 'ok', id: 'profile-1' } }
     })
+    // Probes and model lists go through the provider door's hooks (global fetch).
+    ;(global.fetch as jest.Mock).mockImplementation(async (url: string) => ({
+      ok: true,
+      status: 200,
+      json: async () => (String(url).includes('action=probe') ? { ok: true, message: 'ok' } : { models: [], modelsWithInfo: [] }),
+    }))
   })
 
   it('renders the key field unstarred for a provider that accepts but does not require one', async () => {
     const user = userEvent.setup()
-    render(<Harness />)
+    renderWithQuery(<Harness />)
 
     await user.selectOptions(screen.getByLabelText('Provider *'), 'OPENAI_COMPATIBLE')
 
@@ -147,7 +116,7 @@ describe('ProfileModal optional api key (Bug 81)', () => {
 
   it('still hides the field for a provider that accepts no key at all', async () => {
     const user = userEvent.setup()
-    render(<Harness />)
+    renderWithQuery(<Harness />)
 
     await user.selectOptions(screen.getByLabelText('Provider *'), 'OLLAMA')
 
@@ -157,7 +126,7 @@ describe('ProfileModal optional api key (Bug 81)', () => {
 
   it('sends the attached key to a hosted OpenAI-compatible endpoint', async () => {
     const user = userEvent.setup()
-    render(<Harness />)
+    renderWithQuery(<Harness />)
 
     await user.selectOptions(screen.getByLabelText('Provider *'), 'OPENAI_COMPATIBLE')
     await user.selectOptions(screen.getByLabelText('API Key'), 'key-oac')
@@ -165,17 +134,17 @@ describe('ProfileModal optional api key (Bug 81)', () => {
 
     await waitFor(() => {
       expect(
-        bodiesFor(fetchJsonMock, '/api/v1/connection-profiles?action=test-connection')
+        bodiesFor(global.fetch as jest.Mock, '/api/v1/models?action=probe')
       ).toHaveLength(1)
     })
-    const [body] = bodiesFor(fetchJsonMock, '/api/v1/connection-profiles?action=test-connection')
+    const [body] = bodiesFor(global.fetch as jest.Mock, '/api/v1/models?action=probe')
     expect(body.provider).toBe('OPENAI_COMPATIBLE')
     expect(body.apiKeyId).toBe('key-oac')
   })
 
   it('saves without a key, because the field is optional rather than merely present', async () => {
     const user = userEvent.setup()
-    render(<Harness />)
+    renderWithQuery(<Harness />)
 
     await user.selectOptions(screen.getByLabelText('Provider *'), 'OPENAI_COMPATIBLE')
     await user.type(screen.getByLabelText('Name *'), 'Local llama.cpp')
@@ -193,7 +162,7 @@ describe('ProfileModal optional api key (Bug 81)', () => {
 
   it('does not carry an OpenAI-compatible key onto a provider that takes none', async () => {
     const user = userEvent.setup()
-    render(<Harness />)
+    renderWithQuery(<Harness />)
 
     await user.selectOptions(screen.getByLabelText('Provider *'), 'OPENAI_COMPATIBLE')
     await user.selectOptions(screen.getByLabelText('API Key'), 'key-oac')

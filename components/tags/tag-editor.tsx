@@ -14,6 +14,7 @@ import { showErrorToast } from '@/lib/toast';
 import { useClickOutside } from '@/hooks/useClickOutside';
 import { TagBadge } from '@/components/tags/tag-badge';
 import { useTagsQuery } from '@/lib/hooks/use-tags';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export interface Tag {
   id: string;
@@ -121,7 +122,7 @@ export function TagEditor({ entityType, entityId, onTagsChange }: TagEditorProps
       setShowSuggestions(false);
       setIsAddingTag(false);
     } catch (error) {
-      console.error('Error adding tag:', { error: error instanceof Error ? error.message : String(error) });
+      console.error('Error adding tag:', { error: getErrorMessage(error) });
       showErrorToast('Failed to add tag. Please try again.');
     } finally {
       setLoading(false);
@@ -146,7 +147,7 @@ export function TagEditor({ entityType, entityId, onTagsChange }: TagEditorProps
       const newTags = tags.filter((t) => t.id !== tagId);
       setTags(newTags);
     } catch (error) {
-      console.error('Error removing tag:', { error: error instanceof Error ? error.message : String(error) });
+      console.error('Error removing tag:', { error: getErrorMessage(error) });
       showErrorToast('Failed to remove tag. Please try again.');
     } finally {
       setLoading(false);

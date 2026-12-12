@@ -15,6 +15,7 @@
  * `onChange` with the full next set.
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { useId, useMemo, useState } from 'react'
 import { Icon } from '@/components/ui/icon'
 import { SubpromptEditorModal } from './SubpromptEditorModal'
@@ -32,6 +33,11 @@ export interface SubpromptPickerProps {
   defaultOpen?: boolean
 }
 
+/** The comparison key for a subprompt id: the server matches ids case-insensitively. */
+function idKey(id: string): string {
+  return id.toLowerCase()
+}
+
 export function SubpromptPicker({
   characterId,
   characterName,
@@ -46,18 +52,22 @@ export function SubpromptPicker({
   const listId = useId()
   const { subprompts, isLoading } = useCharacterSubprompts(characterId, { enabled: open || selectedIds.length > 0 })
 
-  const selected = useMemo(() => new Set(selectedIds), [selectedIds])
-  const known = useMemo(() => new Set(subprompts.map((s) => s.id)), [subprompts])
-  const activeCount = subprompts.filter((s) => selected.has(s.id)).length
+  // Ids are compared case-insensitively, as the server matches them
+  // (resolveSelectedSubprompts lowercases both sides): a stored id that differs
+  // from the file's only in case still reaches the model, so it shows ticked.
+  const selected = useMemo(() => new Set(selectedIds.map(idKey)), [selectedIds])
+  const known = useMemo(() => new Set(subprompts.map((s) => idKey(s.id))), [subprompts])
+  const activeCount = subprompts.filter((s) => selected.has(idKey(s.id))).length
 
   const toggle = (id: string, on: boolean) => {
-    if (on === selected.has(id)) return
-    const next = on ? [...selectedIds, id] : selectedIds.filter((x) => x !== id)
+    const key = idKey(id)
+    if (on === selected.has(key)) return
+    const next = on ? [...selectedIds, id] : selectedIds.filter((x) => idKey(x) !== key)
     onChange(next)
   }
 
   const handleCreated = (saved: SubpromptRecord, mode: 'created' | 'updated') => {
-    if (mode === 'created' && !selected.has(saved.id)) {
+    if (mode === 'created' && !selected.has(idKey(saved.id))) {
       onChange([...selectedIds, saved.id])
     }
   }
@@ -105,12 +115,12 @@ export function SubpromptPicker({
             <label
               key={s.id}
               className={`flex items-start gap-2 px-1 py-0.5 rounded cursor-pointer ${disabled ? 'opacity-60 cursor-not-allowed' : ''}`}
-              title={s.content.slice(0, 200)}
+              title={truncateText(s.content, 200, { ellipsis: '' })}
             >
               <input
                 type="checkbox"
                 className="qt-checkbox mt-0.5"
-                checked={selected.has(s.id)}
+                checked={selected.has(idKey(s.id))}
                 onChange={(e) => toggle(s.id, e.target.checked)}
                 disabled={disabled}
                 aria-label={`Subprompt ${s.title}`}
@@ -119,7 +129,7 @@ export function SubpromptPicker({
             </label>
           ))}
           {/* Ids ticked on that no longer match a file — still shown so they can be unticked. */}
-          {selectedIds.filter((id) => !known.has(id) && !isLoading).map((id) => (
+          {selectedIds.filter((id) => !known.has(idKey(id)) && !isLoading).map((id) => (
             <label key={`missing-${id}`} className="flex items-start gap-2 px-1 py-0.5 rounded cursor-pointer" title="This subprompt no longer exists in the vault">
               <input
                 type="checkbox"

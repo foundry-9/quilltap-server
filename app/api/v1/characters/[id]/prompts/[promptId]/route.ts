@@ -6,23 +6,18 @@
  * DELETE /api/v1/characters/[id]/prompts/[promptId] - Delete a system prompt
  */
 
-import { z } from 'zod';
+import { updatePromptSchema } from '@/lib/api/contract/schemas/characters';
 import { createContextParamsHandler, exists } from '@/lib/api/middleware';
-import { withActionDispatch } from '@/lib/api/middleware/actions';
 import { logger } from '@/lib/logger';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { CharacterArchivedError } from '@/lib/characters/archive-guard';
 import { notFound, serverError, successResponse } from '@/lib/api/responses';
-
-const updatePromptSchema = z.object({
-  name: z.string().min(1).max(100).optional(),
-  content: z.string().min(1).optional(),
-  isDefault: z.boolean().optional(),
-});
+import type { CharacterPromptResponse } from '@/lib/api/contract/responses/characters';
+import { toError } from '@/lib/error-utils';
 
 // GET /api/v1/characters/[id]/prompts/[promptId]
 export const GET = createContextParamsHandler<{ id: string; promptId: string }>(
-  async (request, { user, repos }, { id: characterId, promptId }) => {
+  async (request, { repos }, { id: characterId, promptId }) => {
     try {const character = await repos.characters.findById(characterId);
 
       if (!exists(character)) {
@@ -35,12 +30,11 @@ export const GET = createContextParamsHandler<{ id: string; promptId: string }>(
         logger.warn('[Characters v1] System prompt not found on character', {
           characterId,
           promptId,
-          userId: user.id,
         });
         return notFound('Prompt');
       }return successResponse({ prompt });
     } catch (error) {
-      logger.error('[Characters v1] Error fetching character system prompt', { characterId, promptId }, error instanceof Error ? error : undefined);
+      logger.error('[Characters v1] Error fetching character system prompt', { characterId, promptId }, toError(error));
       return serverError('Failed to fetch character prompt');
     }
   }
@@ -48,7 +42,7 @@ export const GET = createContextParamsHandler<{ id: string; promptId: string }>(
 
 // PUT /api/v1/characters/[id]/prompts/[promptId]
 export const PUT = createContextParamsHandler<{ id: string; promptId: string }>(
-  async (request, { user, repos }, { id: characterId, promptId }) => {
+  async (request, { repos }, { id: characterId, promptId }) => {
     const body = await request.json();
     const validated = updatePromptSchema.parse(body);// Verify character exists and belongs to user
     const character = await repos.characters.findById(characterId);
@@ -63,7 +57,6 @@ export const PUT = createContextParamsHandler<{ id: string; promptId: string }>(
       logger.warn('[Characters v1] System prompt not found for update', {
         characterId,
         promptId,
-        userId: user.id,
       });
       return notFound('Prompt');
     }
@@ -79,7 +72,6 @@ export const PUT = createContextParamsHandler<{ id: string; promptId: string }>(
       logger.error('[Characters v1] Failed to update system prompt', {
         characterId,
         promptId,
-        userId: user.id,
       });
       return serverError('Failed to update system prompt');
     }
@@ -91,14 +83,14 @@ export const PUT = createContextParamsHandler<{ id: string; promptId: string }>(
     });
 
     publishRealtime('characters', characterId);
-    return successResponse({ prompt });
+    return successResponse<CharacterPromptResponse>({ prompt });
   }
 );
 
 // DELETE /api/v1/characters/[id]/prompts/[promptId]
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string; promptId: string }>(
-  withActionDispatch<{ id: string; promptId: string }>({}, async (request, { user, repos }, { id: characterId, promptId }) => {
+  async (request, { repos }, { id: characterId, promptId }) => {
     try {// Verify character exists and belongs to user
       const character = await repos.characters.findById(characterId);
 
@@ -112,7 +104,6 @@ export const DELETE = createContextParamsHandler<{ id: string; promptId: string 
         logger.warn('[Characters v1] System prompt not found for deletion', {
           characterId,
           promptId,
-          userId: user.id,
         });
         return notFound('Prompt');
       }
@@ -123,7 +114,6 @@ export const DELETE = createContextParamsHandler<{ id: string; promptId: string 
         logger.error('[Characters v1] Failed to delete system prompt', {
           characterId,
           promptId,
-          userId: user.id,
         });
         return serverError('Failed to delete system prompt');
       }
@@ -137,8 +127,8 @@ export const DELETE = createContextParamsHandler<{ id: string; promptId: string 
       return successResponse({ success: true });
     } catch (error) {
       if (error instanceof CharacterArchivedError) throw error;
-      logger.error('[Characters v1] Error deleting character system prompt', { characterId, promptId }, error instanceof Error ? error : undefined);
+      logger.error('[Characters v1] Error deleting character system prompt', { characterId, promptId }, toError(error));
       return serverError('Failed to delete character prompt');
     }
-  })
+  }
 );

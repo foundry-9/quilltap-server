@@ -9,7 +9,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getUserRepositories, getRepositories } from '@/lib/repositories/factory';
+import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import type {
   ExportedDocumentStore,
   ExportedDocumentStoreDocument,
@@ -20,6 +20,7 @@ import { type ImportOptions, type IdMappingState, type DocumentStoreImportCounts
 import { nextUniqueMountPointName } from '@/lib/mount-index/unique-mount-point-name';
 import { emptyStore } from '@/lib/mount-index/delete-store-cascade';
 import { normaliseRelativePath } from '@/lib/mount-index/path-utils';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * A path a bundle supplies, in the store's own form. A bundle is a file from
@@ -59,7 +60,7 @@ export async function importDocumentStores(
   blobs: ExportedDocumentStoreBlob[],
   projectLinks: ExportedProjectDocMountLink[],
   options: ImportOptions,
-  _userRepos: ReturnType<typeof getUserRepositories>,
+  _userRepos: RepositoryContainer,
   idMaps: IdMappingState,
   warnings: string[]
 ): Promise<DocumentStoreImportCounts> {
@@ -199,7 +200,7 @@ export async function importDocumentStores(
       idMap.set(mp.id, created.id);
       counts.mountPoints++;
     } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
+      const msg = getErrorMessage(error);
       warnings.push(`Failed to import mount point "${mp.name}": ${msg}`);
       moduleLogger.warn('Failed to import mount point', { name: mp.name, error: msg });
     }
@@ -227,7 +228,7 @@ export async function importDocumentStores(
     try {
       folderPath = bundledStorePath(folder.path);
     } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
+      const msg = getErrorMessage(error);
       logger.warn('Skipped a bundled folder with a path that cannot be stored', {
         context: 'import-document-stores',
         mountPointId: targetMountId,
@@ -278,7 +279,7 @@ export async function importDocumentStores(
       rememberFolder(created.id);
       counts.folders++;
     } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
+      const msg = getErrorMessage(error);
       warnings.push(`Failed to import folder "${folderPath}": ${msg}`);
     }
   }
@@ -324,7 +325,7 @@ export async function importDocumentStores(
     // Skip-if-present rehydrate (spec §6/F4): this link survived the prune —
     // the live row wins over the bundle's copy.
     if (options.preserveIds && doc.linkId && idMaps.preserveIdsSkips.has(doc.linkId)) {
-      idMaps.docMountFileLinks.set(doc.linkId, doc.linkId);
+      idMaps.storedFiles.set(doc.linkId, doc.linkId);
       continue;
     }
 
@@ -348,7 +349,7 @@ export async function importDocumentStores(
           : {}),
       });
       if (doc.linkId) {
-        idMaps.docMountFileLinks.set(doc.linkId, link.id);
+        idMaps.storedFiles.set(doc.linkId, link.id);
       }
       if (doc.linkGroupId) {
         const existing = membersByExportedGroup.get(doc.linkGroupId);
@@ -357,7 +358,7 @@ export async function importDocumentStores(
       }
       counts.documents++;
     } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
+      const msg = getErrorMessage(error);
       warnings.push(`Failed to import document "${doc.relativePath}": ${msg}`);
     }
   }
@@ -371,7 +372,7 @@ export async function importDocumentStores(
       try {
         await globalRepos.docMountFileLinks.bindLinkGroup(anchor, memberId);
       } catch (error) {
-        const msg = error instanceof Error ? error.message : String(error);
+        const msg = getErrorMessage(error);
         warnings.push(`Failed to restore hard link for group "${exportedGroupId}": ${msg}`);
       }
     }
@@ -385,7 +386,7 @@ export async function importDocumentStores(
     // Skip-if-present rehydrate (spec §6/F4): the avatar blob and its link
     // survived the prune — the live rows win over the bundle's copy.
     if (options.preserveIds && blob.linkId && idMaps.preserveIdsSkips.has(blob.linkId)) {
-      idMaps.docMountFileLinks.set(blob.linkId, blob.linkId);
+      idMaps.storedFiles.set(blob.linkId, blob.linkId);
       continue;
     }
 
@@ -414,7 +415,7 @@ export async function importDocumentStores(
           : {}),
       });
       if (blob.linkId) {
-        idMaps.docMountFileLinks.set(blob.linkId, created.linkId);
+        idMaps.storedFiles.set(blob.linkId, created.linkId);
       }
       // Restore the extractedText sidecar on imports from 4.3-dev+ exports.
       // Older exports omit these fields; keep the blob in the default 'none'
@@ -433,7 +434,7 @@ export async function importDocumentStores(
       }
       counts.blobs++;
     } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
+      const msg = getErrorMessage(error);
       warnings.push(`Failed to import blob "${blob.relativePath}": ${msg}`);
     }
   }
@@ -467,7 +468,7 @@ export async function importDocumentStores(
       existingLinkKeys.add(key);
       counts.projectLinks++;
     } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
+      const msg = getErrorMessage(error);
       warnings.push(
         `Failed to link project ${targetProjectId} to mount point ${targetMountId}: ${msg}`
       );

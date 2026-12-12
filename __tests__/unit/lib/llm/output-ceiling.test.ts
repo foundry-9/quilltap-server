@@ -31,7 +31,8 @@ import {
   CONTEXT_MARGIN_MIN_TOKENS,
   MIN_OUTPUT_ROOM_TOKENS,
 } from '@/lib/llm/output-ceiling';
-import type { LLMParams, TextProvider } from '@quilltap/plugin-types';
+import type { LLMParams, TextProvider } from '@quilltap/plugin-sdk';
+import { scanBundledLocalProviders } from '../../../helpers/bundled-local-providers';
 
 function params(maxTokens?: number): LLMParams {
   return { messages: [{ role: 'user', content: 'hi' }], model: 'glm-5.3-flash', maxTokens } as LLMParams;
@@ -48,6 +49,12 @@ function fakeProvider() {
   } as unknown as TextProvider;
   return { provider, sendMessage, streamMessage };
 }
+
+// Which providers run locally is read from the scanned plugin manifests;
+// this file scans none, so it is told what the bundled ones declare.
+beforeAll(() => {
+  scanBundledLocalProviders();
+});
 
 beforeEach(() => {
   clearOutputCeilingCache();

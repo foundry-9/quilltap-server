@@ -177,7 +177,7 @@ export async function storeConsoleAttachment(input: {
 }): Promise<ConsoleAttachment> {
   const repos = input.repos ?? getRepositories()
   const { folder } = input
-  const general = await resolveOwnerStore('general', null, repos, input.userId, {
+  const general = await resolveOwnerStore('general', null, repos, {
     ensure: { folder, onFolderFailure: 'swallow' },
     archived: 'allow',
     context: `${folder.toLowerCase()}-attachments`,

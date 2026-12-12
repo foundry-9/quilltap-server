@@ -15,7 +15,7 @@ import { ConciergeMark } from '@/components/chat/ConciergeMark'
 import { formatMessageTime } from '@/lib/format-time'
 import { chatActivityAt } from '@/lib/chat/chat-activity'
 import { activeCast, castNames, messageCountLabel } from './chat-cast'
-import type { RecentChat } from './types'
+import type { RecentChat } from '@/lib/services/home-data.types'
 
 interface ResumeCardProps {
   chat: RecentChat

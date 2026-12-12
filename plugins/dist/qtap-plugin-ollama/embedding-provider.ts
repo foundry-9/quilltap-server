@@ -15,9 +15,8 @@
  * unbounded KV-cache.
  */
 
-import { assertFiniteEmbedding, createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
-import type { EmbeddingProvider, EmbeddingResult, EmbeddingOptions } from './types';
-import { OLLAMA_METADATA_TIMEOUT_MS } from './profile-options';
+import { assertFiniteEmbedding, callSignal, createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-sdk/runtime';
+import type { EmbeddingProvider, EmbeddingResult, EmbeddingOptions } from '@quilltap/plugin-sdk';
 
 const logger = createPluginLogger('qtap-plugin-ollama');
 
@@ -98,6 +97,7 @@ export class OllamaEmbeddingProvider implements EmbeddingProvider {
         'User-Agent': getQuilltapUserAgent(),
       },
       body: JSON.stringify(requestPayload),
+      signal: callSignal('embedding'),
     });
 
     // Older Ollama servers predate /api/embed — fall back to the legacy endpoint.
@@ -126,6 +126,12 @@ export class OllamaEmbeddingProvider implements EmbeddingProvider {
     const embedding = Array.isArray(data.embeddings) ? data.embeddings[0] : undefined;
 
     assertFiniteEmbedding(embedding, 'Ollama');
+    logger.debug('Ollama embedding generated', {
+      context: 'OllamaEmbeddingProvider.generateEmbedding',
+      model,
+      numCtx,
+      dimensions: embedding.length,
+    });
 
     return {
       embedding,
@@ -151,6 +157,7 @@ export class OllamaEmbeddingProvider implements EmbeddingProvider {
         'User-Agent': getQuilltapUserAgent(),
       },
       body: JSON.stringify({ model, prompt: text }),
+      signal: callSignal('embedding'),
     });
 
     if (!response.ok) {
@@ -224,7 +231,7 @@ export class OllamaEmbeddingProvider implements EmbeddingProvider {
           'User-Agent': getQuilltapUserAgent(),
         },
         body: JSON.stringify({ model }),
-        signal: AbortSignal.timeout(OLLAMA_METADATA_TIMEOUT_MS),
+        signal: callSignal('modelList'),
       });
 
       if (!response.ok) {
@@ -317,7 +324,7 @@ export class OllamaEmbeddingProvider implements EmbeddingProvider {
         headers: {
           'User-Agent': getQuilltapUserAgent(),
         },
-        signal: AbortSignal.timeout(OLLAMA_METADATA_TIMEOUT_MS),
+        signal: callSignal('modelList'),
       });
 
       if (!response.ok) {
@@ -328,7 +335,11 @@ export class OllamaEmbeddingProvider implements EmbeddingProvider {
       // Return all models - Ollama doesn't distinguish embedding models in the API
       // Users need to know which models support embeddings
       const models = data.models?.map((m: { name: string }) => m.name) || [];
-
+      logger.debug('Listed Ollama models for embeddings', {
+        context: 'OllamaEmbeddingProvider.getAvailableModels',
+        baseUrl: this.baseUrl,
+        count: models.length,
+      });
       return models;
     } catch (error) {
       logger.error('Failed to fetch Ollama models', {
@@ -350,7 +361,12 @@ export class OllamaEmbeddingProvider implements EmbeddingProvider {
         headers: {
           'User-Agent': getQuilltapUserAgent(),
         },
-        signal: AbortSignal.timeout(OLLAMA_METADATA_TIMEOUT_MS),
+        signal: callSignal('keyCheck'),
+      });
+      logger.debug('Ollama embedding server checked', {
+        context: 'OllamaEmbeddingProvider.isAvailable',
+        baseUrl: this.baseUrl,
+        status: response.status,
       });
       return response.ok;
     } catch {

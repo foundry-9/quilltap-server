@@ -14,7 +14,7 @@
 
 import { parseFontStack, tokenModes, type ThemeTokensDocument } from '@/lib/themes/engine/client'
 import type { DraftDetail } from '../use-theme-drafts'
-import type { EditorFilter } from '../model'
+import type { EditorFilter } from '@/lib/themes/editor-model'
 
 type DraftFile = DraftDetail['files'][number]
 

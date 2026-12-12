@@ -49,7 +49,7 @@ A count of what is in the main database (characters, chats, memories, tags, proj
 - Salon records: Storyteller rounds, Informs, annotations, outfit history, how often wardrobe items have been worn, and avatar and disguise changes.
 - Autonomous rooms by run state, how many are scheduled and how many are overdue, and which budgets are set.
 - The Commonplace Book (character memory) by kind, source and context, and how many memories have an event time, extracted entities or an embedding. It also counts memories folded into a digest (the cold tier), the digests themselves, and keystones.
-- Characters: vault-linked or not, archived, non-player characters, your own personas, and which characters may answer Carina questions.
+- Characters: vault-linked or not (a vault is the document store Quilltap keeps for a character), archived, non-player characters, characters you play (some apps call these personas), and which characters may answer Carina questions.
 - Every feature setting and its current value, including how background work picks its model, the composer options and the defaults for autonomous rooms.
 - Instance settings, including the stale-chat retention window and how many chats the next maintenance sweep would touch (see [Data Retention](data-retention.md)), the memory consolidation and maintenance settings, and how many taboo phrases you have set. The phrases themselves are not printed.
 - Background jobs by status and type, with failures and their latest errors.

@@ -28,7 +28,6 @@ const now = new Date().toISOString()
 
 const makeCharacter = (id: string, overrides: Partial<Character> = {}): Character => ({
   id,
-  userId: 'user-1',
   name: `Character ${id}`,
   title: null,
   description: null,

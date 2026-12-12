@@ -6,7 +6,7 @@
  * Calliope conversation (`handlers/theme-assist-handler.ts`).
  */
 
-import type { UniversalTool } from '@/lib/plugins/interfaces';
+import type { UniversalTool } from '@quilltap/plugin-sdk';
 import { themeReadDraftToolDefinition } from './theme-read-draft-tool';
 import { themeLookupTokensToolDefinition } from './theme-lookup-tokens-tool';
 import { themeLookupHooksToolDefinition } from './theme-lookup-hooks-tool';

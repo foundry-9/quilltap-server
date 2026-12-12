@@ -10,6 +10,7 @@ import addFormats from 'ajv-formats';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { logger } from '@/lib/logger';
+import { getErrorMessage } from '@/lib/error-utils';
 
 // ============================================================================
 // Types
@@ -42,9 +43,9 @@ function loadSchema(): object {
     return cachedSchema!;
   } catch (error) {
     logger.error('[QtapSchemaValidator] Failed to load schema', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
-    throw new Error(`Failed to load qtap-export schema: ${error instanceof Error ? error.message : String(error)}`);
+    throw new Error(`Failed to load qtap-export schema: ${getErrorMessage(error)}`);
   }
 }
 
@@ -98,7 +99,7 @@ export function validateQtapExport(data: unknown): ValidationResult {
 
     return { valid: false, errors };
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : String(error);
+    const errorMessage = getErrorMessage(error);
     logger.error('[QtapSchemaValidator] Validation error', { error: errorMessage });
     return { valid: false, errors: [`Schema validation error: ${errorMessage}`] };
   }

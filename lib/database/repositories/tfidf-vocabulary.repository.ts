@@ -96,14 +96,13 @@ export class TfidfVocabularyRepository extends AbstractBaseRepository<TfidfVocab
           context: 'TfidfVocabularyRepository.create',
           id: validated.id,
           profileId: data.profileId,
-          userId: data.userId,
           vocabularySize: data.vocabularySize,
         });
 
         return validated;
       },
       'Error creating TF-IDF vocabulary',
-      { context: 'TfidfVocabularyRepository.create', profileId: data.profileId, userId: data.userId }
+      { context: 'TfidfVocabularyRepository.create', profileId: data.profileId }
     );
   }
 

@@ -43,7 +43,7 @@ type WardrobeLocation = import('@/lib/wardrobe/location').WardrobeLocation
 const published = () => (publishRealtime as jest.Mock).mock.calls.filter(([topic]) => topic === 'wardrobe').length
 
 async function general(): Promise<WardrobeLocation> {
-  return (await resolveWardrobeLocation('general', null, {} as never, 'user-1')) as WardrobeLocation
+  return (await resolveWardrobeLocation('general', null, {} as never)) as WardrobeLocation
 }
 
 beforeEach(() => {

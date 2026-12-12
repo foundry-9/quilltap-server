@@ -44,10 +44,28 @@ jest.mock('@/migrations/lib/database-utils', () => ({
 const mockReadFileSync = jest.fn<(path: string, encoding: string) => string>();
 const mockExistsSync = jest.fn<(path: string) => boolean>().mockReturnValue(false);
 const mockWriteFileSync = jest.fn();
+// The key file is written atomically (#562): a temporary file opened beside
+// it (mode 0600), written through its descriptor, flushed, renamed over the
+// key file, and the folder flushed. `lstatSync` reports no symlink and this
+// process as the owner; `accessSync` lets the write through; `fchmodSync`
+// takes the exact 0600.
+const mockOpenSync = jest.fn<(path: string, flags: string, mode?: number) => number>(() => 3);
+const mockRenameSync = jest.fn();
 jest.mock('fs', () => ({
   readFileSync: (...args: unknown[]) => mockReadFileSync(args[0] as string, args[1] as string),
   existsSync: (...args: unknown[]) => mockExistsSync(args[0] as string),
   writeFileSync: (...args: unknown[]) => mockWriteFileSync(...args),
+  // The key-file core's writer creates the data folder when it is missing.
+  mkdirSync: jest.fn(),
+  lstatSync: () => ({ isSymbolicLink: () => false, uid: process.geteuid?.(), gid: process.getegid?.() }),
+  accessSync: jest.fn(),
+  constants: { W_OK: 2 },
+  fchmodSync: jest.fn(),
+  openSync: (...args: unknown[]) => mockOpenSync(args[0] as string, args[1] as string, args[2] as number),
+  fsyncSync: jest.fn(),
+  closeSync: jest.fn(),
+  renameSync: (...args: unknown[]) => mockRenameSync(...args),
+  rmSync: jest.fn(),
 }));
 
 // Mock dbkey path functions
@@ -377,7 +395,9 @@ describe('Version Guard', () => {
         mockGetSQLiteDatabase.mockReturnValue(db);
         setAppVersion('3.4.0');
         mockExistsSync.mockReturnValue(false);
-        mockWriteFileSync.mockClear();
+        // Reset, not clear: a test below makes the write throw, and the next
+        // test must write again (the rename after it counts, #562).
+        mockWriteFileSync.mockReset();
       });
 
       it('should write minServerVersion to both .dbkey files when they exist', async () => {
@@ -398,13 +418,19 @@ describe('Version Guard', () => {
         // a file alive that nothing ever read.
         expect(mockWriteFileSync).toHaveBeenCalledTimes(1);
 
-        const [mainPath, mainContent, mainOpts] = mockWriteFileSync.mock.calls[0];
-        expect(mainPath).toBe(MOCK_DBKEY_PATH);
+        // Written to a temporary file opened 0600 beside the key file, then
+        // renamed over it (#562).
+        const [tempPath, flags, mode] = mockOpenSync.mock.calls[0];
+        expect(tempPath).toMatch(/^\/mock\/data\/\.quilltap\.dbkey\.[0-9a-f-]{36}\.qtwrite$/);
+        expect(flags).toBe('wx');
+        expect(mode).toBe(0o600);
+        const [, mainContent] = mockWriteFileSync.mock.calls[0];
         const mainData = JSON.parse(mainContent as string);
         expect(mainData.minServerVersion).toBe('3.4.0');
         expect(mainData.version).toBe(1);
         expect(mainData.algorithm).toBe('aes-256-gcm');
-        expect((mainOpts as { mode: number }).mode).toBe(0o600);
+        expect(mockRenameSync).toHaveBeenCalledTimes(1);
+        expect(mockRenameSync.mock.calls[0]).toEqual([tempPath, MOCK_DBKEY_PATH]);
       });
 
       it('should skip .dbkey files that do not exist', async () => {
@@ -456,9 +482,10 @@ describe('Version Guard', () => {
 
         await versionGuard.storeCurrentVersion();
 
-        // Only the main .dbkey should be written
+        // Only the main .dbkey should be written (renamed into place, #562)
         expect(mockWriteFileSync).toHaveBeenCalledTimes(1);
-        expect(mockWriteFileSync.mock.calls[0][0]).toBe(MOCK_DBKEY_PATH);
+        expect(mockRenameSync).toHaveBeenCalledTimes(1);
+        expect(mockRenameSync.mock.calls[0][1]).toBe(MOCK_DBKEY_PATH);
       });
     });
   });

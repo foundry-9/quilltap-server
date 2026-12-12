@@ -42,7 +42,14 @@ const LOCALHOST_HOSTS = new Set([
 
 let cachedGatewayHost: string | null | undefined; // undefined = not yet resolved
 
-const rewriteLogger = logger.child({ module: 'host-rewrite' });
+// Made on first use, not at import: modules that only import this one (the
+// provider registry, and through it the provider catalogue's readers) load
+// without asking anything of the logger.
+let rewriteLoggerInstance: ReturnType<typeof logger.child> | null = null;
+function rewriteLogger(): ReturnType<typeof logger.child> {
+  rewriteLoggerInstance ??= logger.child({ module: 'host-rewrite' });
+  return rewriteLoggerInstance;
+}
 
 /**
  * Check if running in an environment that needs URL rewriting.
@@ -70,7 +77,7 @@ function resolveHostGateway(): string | null {
   // Strategy 1: Explicit env var override
   const envIP = process.env.QUILLTAP_HOST_IP;
   if (envIP) {
-    rewriteLogger.info('Host gateway from QUILLTAP_HOST_IP', { host: envIP });
+    rewriteLogger().info('Host gateway from QUILLTAP_HOST_IP', { host: envIP });
     cachedGatewayHost = envIP;
     return cachedGatewayHost;
   }
@@ -86,12 +93,12 @@ function resolveHostGateway(): string | null {
   // fallback: it is only the Docker bridge interface, and services listening
   // on the host's localhost are NOT reachable through it.
   if (isDockerEnvironment()) {
-    rewriteLogger.info('Docker environment detected — using host.docker.internal as gateway hostname');
+    rewriteLogger().info('Docker environment detected — using host.docker.internal as gateway hostname');
     cachedGatewayHost = 'host.docker.internal';
     return cachedGatewayHost;
   }
 
-  rewriteLogger.warn('Could not resolve host gateway — localhost URLs will not be rewritten');
+  rewriteLogger().warn('Could not resolve host gateway — localhost URLs will not be rewritten');
   cachedGatewayHost = null;
   return cachedGatewayHost;
 }
@@ -141,7 +148,7 @@ export function rewriteLocalhostUrl(url: string): string {
   parsed.hostname = gatewayHost;
   const rewritten = parsed.toString();
 
-  rewriteLogger.debug('Rewrote localhost URL', {
+  rewriteLogger().debug('Rewrote localhost URL', {
     original: url,
     rewritten,
     gatewayHost,

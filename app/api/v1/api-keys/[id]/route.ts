@@ -9,8 +9,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
-import { withActionDispatch, dispatchAction } from '@/lib/api/middleware/actions';
-import { getUserRepositories } from '@/lib/repositories/factory';
+import { dispatchAction } from '@/lib/api/middleware/actions';
 import { maskApiKey } from '@/lib/encryption';
 import { Provider } from '@/lib/schemas/types';
 import { providerRegistry } from '@/lib/plugins/provider-registry';
@@ -19,6 +18,8 @@ import { logger } from '@/lib/logger';
 import { z } from 'zod';
 import { ApiKeyTestSchema, ApiKeyUpdateSchema } from '@/lib/api-keys/api-key-input';
 import { notFound, badRequest, serverError } from '@/lib/api/responses';
+import { API } from '@/lib/api/contract';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 /**
  * Test API key validity using the provider plugin's validateApiKey method.
@@ -48,7 +49,7 @@ async function testProviderApiKey(
     logger.error('[API Keys v1] Key validation failed', { provider }, error as Error);
     return {
       valid: false,
-      error: error instanceof Error ? error.message : 'Unknown error',
+      error: getErrorMessage(error),
     };
   }
 }
@@ -57,7 +58,7 @@ async function testProviderApiKey(
  * GET /api/v1/api-keys/[id] - Get a specific API key (masked)
  */
 export const GET = createContextParamsHandler<{ id: string }>(
-  async (req, { user, repos }, { id }) => {
+  async (req, { repos }, { id }) => {
     try {
 
       const apiKey = await repos.connections.findApiKeyById(id);
@@ -80,7 +81,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
         },
       });
     } catch (error) {
-      logger.error('[API Keys v1] Error fetching key', { keyId: id }, error instanceof Error ? error : undefined);
+      logger.error('[API Keys v1] Error fetching key', { keyId: id }, toError(error));
       return serverError('Failed to fetch API key');
     }
   }
@@ -90,7 +91,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
  * PUT /api/v1/api-keys/[id] - Update an API key
  */
 export const PUT = createContextParamsHandler<{ id: string }>(
-  async (req, { user, repos }, { id }) => {
+  async (req, { repos }, { id }) => {
     try {
 
       // Verify key exists
@@ -130,7 +131,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(
     } catch (error) {
       // A validation failure is the middleware's 400, not a 500 (#166).
       if (error instanceof z.ZodError) throw error;
-      logger.error('[API Keys v1] Error updating key', { keyId: id }, error instanceof Error ? error : undefined);
+      logger.error('[API Keys v1] Error updating key', { keyId: id }, toError(error));
       return serverError('Failed to update API key');
     }
   }
@@ -141,7 +142,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(
  */
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string }>(
-  withActionDispatch<{ id: string }>({}, async (req, { user, repos }, { id }) => {
+  async (req, { repos }, { id }) => {
     try {
 
       // Verify key exists
@@ -161,28 +162,28 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
 
       return NextResponse.json({ success: true });
     } catch (error) {
-      logger.error('[API Keys v1] Error deleting key', { keyId: id }, error instanceof Error ? error : undefined);
+      logger.error('[API Keys v1] Error deleting key', { keyId: id }, toError(error));
       return serverError('Failed to delete API key');
     }
-  })
+  }
 );
 
 /**
  * POST /api/v1/api-keys/[id]?action=test - Test if an API key is valid
  */
 export const POST = createContextParamsHandler<{ id: string }>(
-  async (req, ctx, { id }) => dispatchAction(req, { test: () => handleTestKey(req, ctx, id) })
+  async (req, ctx, { id }) => dispatchAction(req, API['/api/v1/api-keys/[id]'].POST, { test: () => handleTestKey(req, ctx, id) })
 );
 
 async function handleTestKey(
   req: NextRequest,
-  { user, repos }: RequestContext,
+  { repos }: RequestContext,
   id: string
 ): Promise<NextResponse> {
     try {
 
       // Get the API key
-      const apiKey = await repos.connections.findApiKeyByIdAndUserId(id, user.id);
+      const apiKey = await repos.connections.findApiKeyById(id);
 
       if (!apiKey) {
         return notFound('API key');
@@ -223,7 +224,7 @@ async function handleTestKey(
       );
     } catch (error) {
       if (error instanceof z.ZodError) throw error;
-      logger.error('[API Keys v1] Error testing key', { keyId: id }, error instanceof Error ? error : undefined);
+      logger.error('[API Keys v1] Error testing key', { keyId: id }, toError(error));
       return serverError('Failed to test API key');
     }
 }

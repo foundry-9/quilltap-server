@@ -94,7 +94,7 @@ describe('resolveRespondingParticipant — first-responder selection', () => {
     const chat = buildChat([p1, p2])
     const repos = buildRepos(new Map([['char-1', makeChar('char-1')], ['char-2', makeChar('char-2')]]))
 
-    const result = await resolveRespondingParticipant(repos, chat, 'user-1')
+    const result = await resolveRespondingParticipant(repos, chat)
     expect(result.characterParticipant.id).toBe('p2')
   })
 
@@ -104,7 +104,7 @@ describe('resolveRespondingParticipant — first-responder selection', () => {
     const chat = buildChat([p1, p2])
     const repos = buildRepos(new Map([['char-1', makeChar('char-1')], ['char-2', makeChar('char-2')]]))
 
-    const result = await resolveRespondingParticipant(repos, chat, 'user-1', 'p2')
+    const result = await resolveRespondingParticipant(repos, chat, 'p2')
     expect(result.characterParticipant.id).toBe('p2')
   })
 
@@ -113,7 +113,7 @@ describe('resolveRespondingParticipant — first-responder selection', () => {
     const chat = buildChat([participant])
     const repos = buildRepos(new Map([['char-1', makeChar('char-1', 0.5, '2026-08-10T00:00:00.000Z')]]))
 
-    await expect(resolveRespondingParticipant(repos, chat, 'user-1')).rejects.toThrow(CharacterArchivedError)
+    await expect(resolveRespondingParticipant(repos, chat)).rejects.toThrow(CharacterArchivedError)
   })
 
   it('uses weighted selection for multiple LLM candidates and respects spokenThisCycle', async () => {
@@ -132,7 +132,7 @@ describe('resolveRespondingParticipant — first-responder selection', () => {
     // (never p1) across many trials.
     const picks = new Set<string>()
     for (let i = 0; i < 20; i++) {
-      const result = await resolveRespondingParticipant(repos, chat, 'user-1')
+      const result = await resolveRespondingParticipant(repos, chat)
       picks.add(result.characterParticipant.id)
     }
     expect(picks.has('p1')).toBe(false)
@@ -151,7 +151,7 @@ describe('resolveRespondingParticipant — first-responder selection', () => {
     ]))
 
     for (let i = 0; i < 20; i++) {
-      const result = await resolveRespondingParticipant(repos, chat, 'user-1')
+      const result = await resolveRespondingParticipant(repos, chat)
       expect(result.characterParticipant.controlledBy).not.toBe('user')
     }
   })
@@ -169,13 +169,13 @@ describe('resolveRespondingParticipant — first-responder selection', () => {
     ]))
 
     // Speaking As Revenant → the saved user message is attributed to Revenant.
-    const speakingAsRevenant = await resolveRespondingParticipant(repos, chat, 'user-1', undefined, false, 'u-revenant')
+    const speakingAsRevenant = await resolveRespondingParticipant(repos, chat, undefined, false, 'u-revenant')
     expect(speakingAsRevenant.userParticipantId).toBe('u-revenant')
     // Abigail still responds (the LLM character).
     expect(speakingAsRevenant.characterParticipant.id).toBe('p-abigail')
 
     // No selection → falls back to the first user-controlled participant (Jackie).
-    const noSelection = await resolveRespondingParticipant(repos, chat, 'user-1')
+    const noSelection = await resolveRespondingParticipant(repos, chat)
     expect(noSelection.userParticipantId).toBe('u-jackie')
   })
 })

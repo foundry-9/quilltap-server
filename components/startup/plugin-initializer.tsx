@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect } from 'react'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /**
  * Component that triggers plugin initialization on mount
@@ -75,6 +76,6 @@ async function initializePlugins(): Promise<void> {
       console.error('Plugin initialization failed', { error: result.error })
     }
   } catch (error) {
-    console.error('Error initializing plugins', { error: error instanceof Error ? error.message : String(error) })
+    console.error('Error initializing plugins', { error: getErrorMessage(error) })
   }
 }

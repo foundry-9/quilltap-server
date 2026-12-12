@@ -73,7 +73,7 @@ describe('resolveMemorySettings', () => {
 
   it('with nothing stored, every value is its schema default', async () => {
     primeDefaults()
-    const settings = await resolveMemorySettings('u1')
+    const settings = await resolveMemorySettings()
     expect(settings.extraction.limits).toEqual(MEMORY_SETTING_DEFAULTS.extractionLimits)
     expect(settings.extraction.mode).toEqual(MEMORY_SETTING_DEFAULTS.extractionMode)
     expect(settings.recall).toMatchObject(MEMORY_SETTING_DEFAULTS.recall)

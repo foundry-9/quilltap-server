@@ -3,24 +3,17 @@
   "name": "qtap-plugin-curl",
   "title": "curl Tool",
   "description": "HTTP request tool for LLMs to fetch web content and API responses",
-  "version": "1.0.47",
+  "version": "4.17.0",
   "author": {
     "name": "Foundry-9 LLC",
     "url": "https://github.com/foundry-9"
   },
   "license": "MIT",
-  "compatibility": {
-    "quilltapVersion": ">=2.5.0",
-    "nodeVersion": ">=18.0.0"
-  },
   "capabilities": [
     "TOOL_PROVIDER"
   ],
   "category": "TOOLS",
   "main": "index.js",
-  "typescript": true,
-  "frontend": "NONE",
-  "styling": "NONE",
   "enabledByDefault": true,
   "status": "STABLE",
   "keywords": [
@@ -83,5 +76,7 @@
     "type": "git",
     "url": "https://github.com/foundry-9/quilltap-server.git",
     "directory": "plugins/dist/qtap-plugin-curl"
-  }
+  },
+  "contract": 1,
+  "sdkVersion": "1.1.0"
 }

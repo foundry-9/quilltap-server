@@ -10,7 +10,7 @@ import { renderHook, act, waitFor } from '@testing-library/react'
 import React from 'react'
 
 import { useSSEStreaming } from '@/app/salon/[id]/hooks/useSSEStreaming'
-import type { Message } from '@/app/salon/[id]/types'
+import type { Message } from '@/components/chat/types'
 import { showInfoToast } from '@/lib/toast'
 
 jest.mock('@/lib/toast', () => ({

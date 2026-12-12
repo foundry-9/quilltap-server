@@ -51,7 +51,7 @@ describe('TabStrip keyboard access', () => {
     expect(tab.contains(close)).toBe(false)
     expect(close).toHaveAttribute('aria-hidden', 'true')
     expect(close).toHaveAttribute('tabindex', '-1')
-    expect(tab).toHaveAttribute('aria-keyshortcuts', 'Delete')
+    expect(tab).toHaveAttribute('aria-keyshortcuts', 'Delete Backspace')
     fireEvent.click(close)
     expect(onClose).toHaveBeenCalledWith('a')
   })
@@ -76,6 +76,20 @@ describe('TabStrip keyboard access', () => {
     expect(onSelect).toHaveBeenLastCalledWith('a')
     fireEvent.keyDown(second, { key: 'Delete' })
     expect(onClose).toHaveBeenCalledWith('b')
+  })
+
+  it('closes with Backspace, the key a Mac labels delete (#519)', () => {
+    const { onClose } = renderStrip('b')
+    const [, second] = screen.getAllByRole('tab')
+    fireEvent.keyDown(second, { key: 'Backspace' })
+    expect(onClose).toHaveBeenCalledWith('b')
+    expect(second).toHaveAttribute('aria-keyshortcuts', 'Delete Backspace')
+  })
+
+  it('shows the full title on hover, since a long title is cut off', () => {
+    renderStrip('a')
+    const tab = screen.getByRole('tab', { name: 'Second' })
+    expect(tab).toHaveAttribute('title', 'Second')
   })
 
   it('selects on click', () => {

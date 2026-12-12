@@ -26,6 +26,7 @@ import { scanDirectory, computeSha256, detectMimeType } from './scanner';
 import { preservesContentDigest } from './digest-policy';
 import { isMountBlobStorageKey } from './mount-blob-key';
 import { isFileRecordReferenced, loadCharacterFileReferences } from './record-references';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createLogger('file-storage:reconciliation');
 
@@ -71,7 +72,7 @@ export async function reconcileFilesystem(): Promise<void> {
     filesOnDisk = filesOnlyScanned.length;
 
     // Step 2: Load all file DB records
-    const allDbFiles = await repos.files.findByUserId(userId);
+    const allDbFiles = await repos.files.findAll();
 
     // Build lookup maps
     const dbByStorageKey = new Map<string, any>();
@@ -129,7 +130,7 @@ export async function reconcileFilesystem(): Promise<void> {
             errors++;
             logger.warn('Failed to update file record during reconciliation', {
               storageKey: scannedFile.relativePath,
-              error: err instanceof Error ? err.message : String(err),
+              error: getErrorMessage(err),
             });
           }
         }
@@ -211,7 +212,6 @@ export async function reconcileFilesystem(): Promise<void> {
 
         // No match — create orphaned record
         await repos.files.create({
-          userId,
           sha256,
           originalFilename: scannedFile.name,
           mimeType,
@@ -230,7 +230,7 @@ export async function reconcileFilesystem(): Promise<void> {
         errors++;
         logger.warn('Failed to process unmatched disk file during reconciliation', {
           storageKey: scannedFile.relativePath,
-          error: err instanceof Error ? err.message : String(err),
+          error: getErrorMessage(err),
         });
       }
     }
@@ -246,7 +246,7 @@ export async function reconcileFilesystem(): Promise<void> {
       referencedFileIds = await loadCharacterFileReferences(repos);
     } catch (err) {
       logger.warn('Could not read character file references; keeping every record whose file is missing', {
-        error: err instanceof Error ? err.message : String(err),
+        error: getErrorMessage(err),
       });
     }
 
@@ -277,7 +277,7 @@ export async function reconcileFilesystem(): Promise<void> {
         errors++;
         logger.warn('Failed to delete stale record during reconciliation', {
           fileId: dbRecord.id,
-          error: err instanceof Error ? err.message : String(err),
+          error: getErrorMessage(err),
         });
       }
     }
@@ -301,13 +301,13 @@ export async function reconcileFilesystem(): Promise<void> {
   } catch (error) {
     const durationMs = Date.now() - startTime;
     logger.error('Filesystem reconciliation failed', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
       durationMs,
     });
     startupProgress.publish({
       rawLabel: 'subsystem:reconcile:complete',
       level: 'warn',
-      detail: error instanceof Error ? error.message : String(error),
+      detail: getErrorMessage(error),
     });
   }
 }

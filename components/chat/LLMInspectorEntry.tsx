@@ -1,5 +1,6 @@
 'use client'
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { useState } from 'react'
 import type { LLMLog, LLMLogType } from '@/lib/schemas/types'
 import { Icon } from '@/components/ui/icon'
@@ -297,7 +298,7 @@ function ExpandableContent({ content }: { content: string }) {
   return (
     <div>
       <pre className="font-mono whitespace-pre-wrap overflow-auto max-h-60 p-2 qt-bg-surface-alt rounded">
-        {expanded || !needsTruncation ? content : content.slice(0, UI_TRUNCATE_LENGTH) + '...'}
+        {expanded || !needsTruncation ? content : truncateText(content, UI_TRUNCATE_LENGTH, { ellipsis: '...' })}
       </pre>
       {needsTruncation && (
         <button
@@ -331,7 +332,7 @@ function MessageContentBlock({ role, contentLength, hasAttachments, children }: 
         </span>
       </div>
       <p className="qt-text whitespace-pre-wrap break-words">
-        {expanded || !needsTruncation ? children : children.slice(0, UI_TRUNCATE_LENGTH) + '...'}
+        {expanded || !needsTruncation ? children : truncateText(children, UI_TRUNCATE_LENGTH, { ellipsis: '...' })}
       </p>
       {needsTruncation && (
         <button

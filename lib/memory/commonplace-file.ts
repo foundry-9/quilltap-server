@@ -19,6 +19,7 @@
  * @module memory/commonplace-file
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { estimateTokens } from '@/lib/tokens/token-counter'
 import { sanitizeFileName } from '@/lib/mount-index/character-vault'
 import { memoryDateStamp, type MemoryClock } from './time/clock'
@@ -163,6 +164,6 @@ export function truncateToTokenBudget(text: string, budgetTokens: number): strin
   if (kept.length > 0) return kept.join('\n')
   // A single over-long first line: cut it by proportion.
   const ratio = budgetTokens / Math.max(1, estimateTokens(text))
-  const cut = text.slice(0, Math.max(0, Math.floor(text.length * ratio) - 1)).trimEnd()
+  const cut = truncateText(text, Math.floor(text.length * ratio) - 1, { ellipsis: '', trimEnd: true })
   return cut.length > 0 ? `${cut}…` : null
 }

@@ -21,22 +21,21 @@ It opens the main database in read-only mode, so you can run it safely while the
 ```text
 quilltap migrations status          # counts, the latest migration, and the not-yet-recorded list
 quilltap migrations pending         # only the not-yet-recorded list
-quilltap migrations run --dry-run   # what the next start would run
 ```
 
-`quilltap migrations run` without `--dry-run` refuses and exits with status 1. There is no way to apply migrations from the command line.
+Before version 4.17, `quilltap migrations run --dry-run` showed what the next start would run. That spelling still works until version 4.19.0: it runs `quilltap migrations pending` and prints a one-line note on standard error. `quilltap migrations run` without `--dry-run` refuses, points you at `migrations pending`, and exits with status 2. There is no way to apply migrations from the command line.
 
-All three commands accept these options:
+Both commands accept these options. `--json` and the instance flags can go anywhere on the line. A flag a command does not take, or one placed before the command's words, stops it with exit status 2 and a message that says what went wrong.
 
 | Flag | Meaning |
 | --- | --- |
 | `-i, --instance <name>` | Use an instance from your registry. |
 | `-d, --data-dir <path>` | Use a specific instance folder. Do not combine with `--instance`. |
-| `--passphrase <pass>` | The instance passphrase, if it has one. If you leave it out and one is needed, the tool uses the passphrase stored for a registered instance, then `QUILLTAP_DB_PASSPHRASE`, and otherwise asks for it. |
+| `--passphrase-file <path>` | A file that holds the instance passphrase, if it has one. If you leave it out and one is needed, the tool uses the passphrase stored for a registered instance, then `QUILLTAP_DB_PASSPHRASE`, and otherwise asks for it. |
 | `--json` | Print JSON, for scripts. |
-| `-h, --help` | Show the help text. |
+| `-h, --help` | Show the help text. `quilltap help migrations status` prints the same. |
 
-Without `--instance` or `--data-dir`, the tool uses the `QUILLTAP_DATA_DIR` environment variable if it is set. Otherwise it uses your default registered instance, then your operating system's standard location.
+Without `--instance` or `--data-dir`, the tool uses the `QUILLTAP_DATA_DIR` environment variable if it is set. Otherwise it uses your default registered instance, then your operating system's standard location. If your default instance's folder no longer exists, the tool prints a warning and uses the standard location. [Managing Instances with quilltap instances](cli-instances.md) has the full rules.
 
 ## Reading the output
 
@@ -45,7 +44,7 @@ Without `--instance` or `--data-dir`, the tool uses the `QUILLTAP_DATA_DIR` envi
 ```text
 Migrations in source:     278
 Recorded as applied:      277
-Not yet recorded:         1  (may include migrations whose shouldRun() returns false on this instance)
+Not yet recorded:         1  (some may have been checked at a start and had nothing to do)
 Most recent applied:      <migration id> at 2026-01-14T09:22:10.100Z
 
 Not yet recorded as applied:
@@ -54,11 +53,11 @@ Not yet recorded as applied:
 
 - **Migrations in source** is the number of migrations that this version of Quilltap contains.
 - **Recorded as applied** is the number the instance's database has recorded as done. If the instance has recorded migrations that the current version no longer contains, the tool adds "retired from active list" and the count. Retired migrations are normal and need no action.
-- **Not yet recorded** is the number of migrations in the source that the database has no record of. The server decides at startup whether each of them actually has work to do. A migration may be on this list and still be skipped, because its own check finds nothing to change on this instance. The command-line tool does not run those checks, so it cannot tell "will run" from "will be skipped". That is why `run --dry-run` says "would run on next startup" for everything on the list.
+- **Not yet recorded** is the number of migrations in the source that the database has no record of. The server decides at startup whether each of them actually has work to do. A migration may be on this list and still be skipped, because its own check finds nothing to change on this instance. Quilltap records a migration only when it runs it, so a skipped one stays on this list after every start. The command-line tool does not run those checks, so it cannot tell "will run at the next start" from "was checked and had nothing to do".
 
-`pending` prints only the not-yet-recorded list, or "No pending migrations." `run --dry-run` prints the same list under the heading "Dry run: N migrations would run on next startup", or "All migrations have been applied."
+`pending` prints only the not-yet-recorded list, under a note that some of them may have been checked at a start and had nothing to do, or "No pending migrations." `run --dry-run` prints the same.
 
-With `--json`, `status` reports `sourceTotal`, `recordedApplied`, `pending`, `retired`, `pendingList`, `retiredList` and `mostRecent`.
+With `--json`, `status` reports, in `data`, `sourceTotal`, `recordedApplied`, `pending`, `retired`, `pendingList`, `retiredList` and `mostRecent`.
 
 A brand-new instance that has never been started has no migration record yet. Every migration shows as not yet recorded until the first start.
 

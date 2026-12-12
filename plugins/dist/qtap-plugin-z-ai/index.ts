@@ -10,19 +10,11 @@
  * - Image generation using CogView-4 and GLM-Image
  */
 
-import type { TextProviderPlugin, ImageProviderConstraints, ProviderOptionsSchema } from './types';
+import type { ImageProviderConstraints, ProviderOptionsSchema } from '@quilltap/plugin-sdk';
+import { defineProvider } from '@quilltap/plugin-sdk/runtime';
 import { ZAIProvider } from './provider';
 import { ZAIImageProvider } from './image-provider';
-import { STATIC_MODELS, STATIC_CHAT_MODEL_IDS } from './models';
-import {
-  createPluginLogger,
-  parseOpenAIToolCalls,
-  type OpenAIToolDefinition,
-  type ToolCallRequest,
-} from '@quilltap/plugin-utils';
-import { hasAnyXMLToolMarkers, parseAllXMLAsToolCalls, stripAllXMLToolMarkers } from '@quilltap/plugin-utils/tools';
-
-const logger = createPluginLogger('qtap-plugin-z-ai');
+import { STATIC_MODELS } from './models';
 
 /**
  * Image generation constraints for Z.AI's CogView / GLM-Image models.
@@ -58,11 +50,6 @@ const metadata = {
   providerName: 'Z_AI',
   displayName: 'Z.AI (GLM)',
   description: 'Z.AI GLM models with chat, vision, tool use, web search, and CogView image generation',
-  colors: {
-    bg: 'bg-emerald-100',
-    text: 'text-emerald-800',
-    icon: 'text-emerald-600',
-  },
   abbreviation: 'ZAI',
 } as const;
 
@@ -72,10 +59,8 @@ const config = {
   apiKeyLabel: 'Z.AI API Key',
 } as const;
 
+/** What the chat provider supports beyond plain chat. The parts the plugin exports (text and image) say what it offers. */
 const capabilities = {
-  chat: true,
-  imageGeneration: true,
-  embeddings: false,
   webSearch: true,
   toolUse: true,
 } as const;
@@ -150,8 +135,42 @@ const optionsSchema: ProviderOptionsSchema = {
   ],
 };
 
-export const plugin: TextProviderPlugin = {
+/**
+ * Image-profile options: the default size, with Z.AI's recommended sizes, as
+ * the host's hand-written image panel offered them, so that panel can be
+ * retired. The host lifts `size` onto `ImageGenParams.size`.
+ */
+const imageOptionsSchema: ProviderOptionsSchema = {
+  groups: [
+    {
+      title: 'Z.AI Image Options',
+      fields: [
+        {
+          key: 'size',
+          label: 'Default Size',
+          type: 'enum',
+          default: '1024x1024',
+          helpText: "Z.AI's recommended sizes for CogView and GLM-Image",
+          enumValues: [
+            { value: '1024x1024', label: 'Square (1024x1024)' },
+            { value: '1280x1280', label: 'Square (1280x1280)' },
+            { value: '1568x1056', label: 'Landscape (1568x1056)' },
+            { value: '1664x928', label: 'Wide (1664x928)' },
+            { value: '1472x1104', label: 'Landscape (1472x1104)' },
+            { value: '1056x1568', label: 'Portrait (1056x1568)' },
+            { value: '928x1664', label: 'Tall (928x1664)' },
+            { value: '1104x1472', label: 'Portrait (1104x1472)' },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
+export const plugin = defineProvider({
+  pluginName: 'qtap-plugin-z-ai',
   metadata,
+  config,
 
   icon: {
     viewBox: '0 0 24 24',
@@ -161,129 +180,53 @@ export const plugin: TextProviderPlugin = {
     ],
   },
 
-  config,
+  // The provider unions the live list with the static chat catalog itself.
+  provider: () => new ZAIProvider(),
 
-  capabilities,
+  text: {
+    capabilities,
+    attachmentSupport,
+    messageFormat,
+    charsPerToken: 3.5,
+    cheapModels,
+    defaultContextWindow: 131072,
 
-  attachmentSupport,
+    /**
+     * Connection-profile options schema rendered by the host's profile editor.
+     */
+    getProviderOptionsSchema: () => optionsSchema,
 
-  messageFormat,
-  charsPerToken: 3.5,
-  toolFormat: 'openai',
-  cheapModels,
-  defaultContextWindow: 131072,
+    /**
+     * Static model info. Context windows below are per Z.AI's published
+     * specifications where available; vision models have a reduced context
+     * window relative to text-only siblings.
+     */
+    getModelInfo: () => STATIC_MODELS,
 
-  /**
-   * Connection-profile options schema rendered by the host's profile editor.
-   */
-  getProviderOptionsSchema: () => optionsSchema,
+    /**
+     * Which profile option decides whether a turn will be a thinking turn, so
+     * the profile editor can warn that a reasoning model handles the
+     * multi-character `[Name]` prefill badly (#483). `(model default)` — the
+     * empty string — leaves the answer to the model's `thinksByDefault` flag.
+     */
+    thinkingTurnRule: {
+      optionKey: 'thinking',
+      enabledValues: ['enabled'],
+      disabledValues: ['disabled'],
+    },
 
-  createProvider: (_baseUrl?: string) => {
-    return new ZAIProvider();
+    /**
+     * Z.AI uses the OpenAI function-tool format. Its native web_search tool is
+     * attached separately at send time when params.webSearchEnabled is true.
+     */
+    tools: { format: 'openai' },
   },
 
-  createImageProvider: (_baseUrl?: string) => {
-    return new ZAIImageProvider();
+  image: {
+    createProvider: () => new ZAIImageProvider(),
+    getConstraints: (): ImageProviderConstraints => Z_AI_IMAGE_CONSTRAINTS,
+    getOptionsSchema: (): ProviderOptionsSchema => imageOptionsSchema,
   },
-
-  getAvailableModels: async (apiKey: string, _baseUrl?: string) => {
-    try {
-      const provider = new ZAIProvider();
-      return await provider.getAvailableModels(apiKey);
-    } catch (error) {
-      logger.error(
-        'Failed to fetch Z.AI models',
-        { context: 'plugin.getAvailableModels' },
-        error instanceof Error ? error : undefined
-      );
-      return [...STATIC_CHAT_MODEL_IDS].sort();
-    }
-  },
-
-  validateApiKey: async (apiKey: string, _baseUrl?: string) => {
-    try {
-      const provider = new ZAIProvider();
-      return await provider.validateApiKey(apiKey);
-    } catch (error) {
-      logger.error(
-        'Error validating Z.AI API key',
-        { context: 'plugin.validateApiKey' },
-        error instanceof Error ? error : undefined
-      );
-      return false;
-    }
-  },
-
-  /**
-   * Static model info. Context windows below are per Z.AI's published
-   * specifications where available; vision models have a reduced context
-   * window relative to text-only siblings.
-   */
-  getModelInfo: () => STATIC_MODELS,
-
-  /**
-   * Z.AI uses OpenAI-compatible function tool format — pass through as-is.
-   * Z.AI's native web_search tool is attached separately at send time
-   * when params.webSearchEnabled is true.
-   */
-  formatTools: (
-    tools: (OpenAIToolDefinition | Record<string, unknown>)[]
-  ): OpenAIToolDefinition[] => {
-    try {
-      const formatted: OpenAIToolDefinition[] = [];
-      for (const tool of tools) {
-        if (!('function' in tool)) {
-          logger.warn('Skipping tool with invalid format', { context: 'plugin.formatTools' });
-          continue;
-        }
-        formatted.push(tool as OpenAIToolDefinition);
-      }
-      return formatted;
-    } catch (error) {
-      logger.error(
-        'Error formatting tools for Z.AI',
-        { context: 'plugin.formatTools' },
-        error instanceof Error ? error : undefined
-      );
-      return [];
-    }
-  },
-
-  parseToolCalls: (response: unknown): ToolCallRequest[] => {
-    try {
-      return parseOpenAIToolCalls(response);
-    } catch (error) {
-      logger.error(
-        'Error parsing tool calls from Z.AI response',
-        { context: 'plugin.parseToolCalls' },
-        error instanceof Error ? error : undefined
-      );
-      return [];
-    }
-  },
-
-  getImageProviderConstraints: (): ImageProviderConstraints => Z_AI_IMAGE_CONSTRAINTS,
-
-  hasTextToolMarkers(text: string): boolean {
-    return hasAnyXMLToolMarkers(text);
-  },
-
-  parseTextToolCalls(text: string): ToolCallRequest[] {
-    try {
-      return parseAllXMLAsToolCalls(text);
-    } catch (error) {
-      logger.error(
-        'Error parsing text tool calls',
-        { context: 'z-ai.parseTextToolCalls' },
-        error instanceof Error ? error : undefined
-      );
-      return [];
-    }
-  },
-
-  stripTextToolMarkers(text: string): string {
-    return stripAllXMLToolMarkers(text);
-  },
-};
+});
 
 export default plugin;

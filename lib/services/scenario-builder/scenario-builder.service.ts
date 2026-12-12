@@ -42,6 +42,7 @@ import {
   type ScenarioBuilderMode,
 } from '@/lib/scenario-builder/system-prompt'
 import { researchOnlyTextBlockToolOptions } from '@/lib/services/chat-message/text-block-tool-options'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('ScenarioBuilder')
 
@@ -257,7 +258,7 @@ export async function runScenarioBuilder(
       logger.debug('Scenario Builder run aborted by the client (during a throw)', { chatId })
       return
     }
-    const detail = error instanceof Error ? error.message : String(error)
+    const detail = getErrorMessage(error)
     logger.error('Scenario Builder run failed', { chatId, error: detail })
     controller.enqueue(
       encodeErrorEvent(

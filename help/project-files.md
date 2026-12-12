@@ -46,7 +46,7 @@ A file you upload goes into the top folder of the store. If a file with the same
 
 ### Getting Files From Elsewhere
 
-To bring in a file that is already in Quilltap, such as one on the general Files shelves:
+To bring in a file that is already in Quilltap, such as one in Quilltap Uploads (the store behind the Files page):
 
 1. Find the file in its store (open **Library** and choose **Files** or **The Scriptorium**).
 2. Open the file's **⋮** menu and choose **Move to…** to move it, or **Copy to…** to keep a copy where it is.
@@ -85,7 +85,7 @@ A character in a project chat uses the file tools of the Scriptorium:
 - `doc_list_files` lists what is in a folder.
 - `doc_read_file` reads a file. Other `doc_*` tools read a single heading or the frontmatter of a Markdown file.
 - `doc_grep` searches the text of files for a word or phrase.
-- `search_scriptorium` searches by meaning, so "healing magic" can find a page about "restorative spells".
+- `search` searches by meaning, so "healing magic" can find a page about "restorative spells".
 - `doc_write_file`, `doc_str_replace` and related tools create and edit files.
 
 Reading a file puts its text into the character's context (the text the model can see). A very large file uses a lot of that space and costs more tokens (the pieces of text a model is billed by). Split large documents into focused files so a character can read just the part it needs.
@@ -155,8 +155,8 @@ Characters with help tools enabled can navigate directly to this page:
 - [Project Chats](project-chats.md) — Conversations in projects
 - [Project Characters](project-characters.md) — Who may use the files
 - [Project Settings](project-settings.md) — Instructions and defaults
-- [The Scriptorium](scriptorium.md) — Document stores in general
-- [Files Management](files.md) — The general file shelves
+- [The Scriptorium](mount-points.md) — Document stores in general
+- [Files Management](files.md) — Quilltap Uploads, your files that belong to no project
 - [File Uploads](file-uploads.md) — All the ways to add a file
 - [Files with AI](files-with-ai.md) — The tools characters use on files
 - [System Backup and Restore](system-backup-restore.md) — Recovering lost data

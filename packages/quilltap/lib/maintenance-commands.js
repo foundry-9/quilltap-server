@@ -21,99 +21,53 @@
  * the server's daily tick. `maintenance status` reports a stale-chat count so
  * you can see the backlog, but it does not estimate the per-asset reap.
  *
- * Retention windows below MIRROR the TypeScript source of truth at
- * `lib/background-jobs/maintenance/retention-constants.ts`. Keep them in sync.
+ * The retention windows are the server's own
+ * (`lib/background-jobs/maintenance/retention-windows.ts`, from the core
+ * bundle), and `status` reads the stale-chat window from the instance's
+ * `dataRetention` setting with the server's `staleChatDaysFromSetting`.
  */
 
 const fs = require('fs');
 const path = require('path');
 const {
-  resolveDataDirAndPassphrase,
   printDefaultInstanceHint,
   openMainDb,
   openMountIndexDb,
   loadDbKey,
+  cliCore,
 } = require('./db-helpers');
 const { acquireWriteLock, releaseWriteLock } = require('./lock-helpers');
-
-// Mirror of lib/background-jobs/maintenance/retention-constants.ts
-const COMPLETED_JOB_RETENTION_DAYS = 7;
-const DEAD_JOB_RETENTION_DAYS = 30;
-const STALE_CHAT_RETENTION_DAYS = 30;
-const CLOSED_TERMINAL_RETENTION_DAYS = 30;
-const DAY_MS = 24 * 60 * 60 * 1000;
+const { out } = require('./cli/output');
+const { CliError } = require('./cli/errors');
 
 const LAST_SWEEP_KEY = 'lastMaintenanceSweepAt';
+const DATA_RETENTION_KEY = 'dataRetention';
 
 function cutoffIso(days, now = Date.now()) {
-  return new Date(now - days * DAY_MS).toISOString();
-}
-
-// ---------- argument parsing ----------
-
-function parseFlags(args) {
-  const flags = {
-    dataDir: '',
-    instance: '',
-    passphrase: '',
-    json: false,
-    help: false,
-  };
-  const positional = [];
-  let i = 0;
-  while (i < args.length) {
-    const a = args[i];
-    switch (a) {
-      case '-d': case '--data-dir': flags.dataDir = args[++i]; break;
-      case '-i': case '--instance': flags.instance = args[++i]; break;
-      case '--passphrase': flags.passphrase = args[++i]; break;
-      case '--json': flags.json = true; break;
-      case '-h': case '--help': flags.help = true; break;
-      default:
-        if (!a.startsWith('-')) positional.push(a);
-        else console.error(`unknown flag: ${a}`);
-        break;
-    }
-    i++;
-  }
-  return { flags, positional };
-}
-
-function printHelp() {
-  console.log(`Usage: quilltap maintenance <command> [options]
-
-Commands:
-  run                       Run the cleanup sweeps once (lock-gated; refuses
-                            while the server holds the lock). Reaps finished
-                            background jobs, closed terminal sessions + their
-                            transcripts, and orphaned mount-index files.
-  status                    Read-only: show the last sweep time and a dry-run
-                            count of what would be reaped.
-
-Note: the stale-chat asset collapse (superseded story-backgrounds & avatars)
-runs only on the server's daily tick, not from this CLI.
-
-Options:
-  -d, --data-dir <path>     Use a specific data directory (instance root)
-  -i, --instance <name>     Use a named instance
-  --passphrase <pass>       Provide passphrase (prompts if needed)
-  --json                    Output as JSON
-  -h, --help                Show this help message
-
-Examples:
-  quilltap maintenance status
-  quilltap maintenance status --instance Friday --json
-  quilltap maintenance run --instance Friday
-`);
+  return cliCore().retentionCutoff(days, now).toISOString();
 }
 
 // ---------- shared plumbing ----------
 
+/** The instance and its key, read once per run (the preview and the run share them). */
 async function resolveAndKey(flags) {
-  const resolved = resolveDataDirAndPassphrase(flags);
-  printDefaultInstanceHint(resolved);
-  const pepper = await loadDbKey(resolved.dataDir, resolved.passphrase);
-  return { resolved, pepper };
+  if (!flags.key) {
+    const resolved = flags.ctx.instance();
+    printDefaultInstanceHint(resolved);
+    const pepper = await loadDbKey(resolved.dataDir, resolved.passphrase);
+    flags.key = { resolved, pepper };
+  }
+  return flags.key;
+}
+
+/**
+ * A failure to reach the database as a CliError: one from the instance or
+ * database doors passes through (NOT_FOUND, INPUT_REQUIRED, DB_OPEN_FAILED…);
+ * anything else is DB_OPEN_FAILED.
+ */
+function openFailure(err) {
+  if (err instanceof CliError) return err;
+  return new CliError('DB_OPEN_FAILED', `Cannot open the database: ${err.message}`);
 }
 
 function readLastSweep(mainDb) {
@@ -125,6 +79,23 @@ function readLastSweep(mainDb) {
   } catch {
     return null;
   }
+}
+
+/**
+ * The instance's stale-chat window in days: its `dataRetention` setting read
+ * by the server's own rule, 30 when the row is missing or unreadable.
+ */
+function readStaleChatDays(mainDb) {
+  let raw = null;
+  try {
+    const row = mainDb
+      .prepare('SELECT "value" FROM "instance_settings" WHERE "key" = ?')
+      .get(DATA_RETENTION_KEY);
+    raw = row && typeof row.value === 'string' ? row.value : null;
+  } catch {
+    raw = null;
+  }
+  return cliCore().staleChatDaysFromSetting(raw);
 }
 
 function countOrphanedFiles(dataDir, pepper) {
@@ -149,6 +120,11 @@ function countOrphanedFiles(dataDir, pepper) {
 
 // ---------- command handlers ----------
 
+/**
+ * `data`: `{ lastMaintenanceSweepAt, reapableJobs: { completed, dead },
+ * closedTerminalSessions, orphanedMountIndexFiles, staleChats, staleChatDays,
+ * note }`.
+ */
 async function handleStatus(flags) {
   let resolved;
   let pepper;
@@ -157,15 +133,20 @@ async function handleStatus(flags) {
     ({ resolved, pepper } = await resolveAndKey(flags));
     mainDb = openMainDb(resolved.dataDir, pepper, { readonly: true });
   } catch (err) {
-    console.error(`Error opening database: ${err.message}`);
-    process.exit(1);
+    throw openFailure(err);
   }
 
+  const {
+    COMPLETED_JOB_RETENTION_DAYS,
+    DEAD_JOB_RETENTION_DAYS,
+    CLOSED_TERMINAL_RETENTION_DAYS,
+  } = cliCore();
+  const staleChatDays = readStaleChatDays(mainDb);
   const now = Date.now();
   const completedCutoff = cutoffIso(COMPLETED_JOB_RETENTION_DAYS, now);
   const deadCutoff = cutoffIso(DEAD_JOB_RETENTION_DAYS, now);
   const terminalCutoff = cutoffIso(CLOSED_TERMINAL_RETENTION_DAYS, now);
-  const staleCutoff = cutoffIso(STALE_CHAT_RETENTION_DAYS, now);
+  const staleCutoff = cutoffIso(staleChatDays, now);
 
   const reapableCompleted = mainDb
     .prepare(
@@ -196,36 +177,32 @@ async function handleStatus(flags) {
 
   const orphanedFiles = countOrphanedFiles(resolved.dataDir, pepper);
 
-  if (flags.json) {
-    console.log(
-      JSON.stringify(
-        {
-          lastMaintenanceSweepAt: lastSweep,
-          reapableJobs: { completed: reapableCompleted, dead: reapableDead },
-          closedTerminalSessions: closedTerminals,
-          orphanedMountIndexFiles: orphanedFiles,
-          staleChats,
-          note:
-            'Stale-chat asset collapse runs on the server tick, not the CLI. ' +
-            'staleChats is informational.',
-        },
-        null,
-        2
-      )
-    );
-  } else {
-    console.log(`Last maintenance sweep:        ${lastSweep || '(never)'}`);
-    console.log(`Reapable COMPLETED jobs:       ${reapableCompleted}  (older than ${COMPLETED_JOB_RETENTION_DAYS}d)`);
-    console.log(`Reapable DEAD jobs:            ${reapableDead}  (older than ${DEAD_JOB_RETENTION_DAYS}d)`);
-    console.log(`Closed terminal sessions:      ${closedTerminals}  (older than ${CLOSED_TERMINAL_RETENTION_DAYS}d)`);
-    console.log(
+  const data = {
+    lastMaintenanceSweepAt: lastSweep,
+    reapableJobs: { completed: reapableCompleted, dead: reapableDead },
+    closedTerminalSessions: closedTerminals,
+    orphanedMountIndexFiles: orphanedFiles,
+    staleChats,
+    staleChatDays,
+    note:
+      'Stale-chat asset collapse runs on the server tick, not the CLI. ' +
+      'staleChats is informational.',
+  };
+  const o = out();
+  if (!o.json) {
+    o.line(`Last maintenance sweep:        ${lastSweep || '(never)'}`);
+    o.line(`Reapable COMPLETED jobs:       ${reapableCompleted}  (older than ${COMPLETED_JOB_RETENTION_DAYS}d)`);
+    o.line(`Reapable DEAD jobs:            ${reapableDead}  (older than ${DEAD_JOB_RETENTION_DAYS}d)`);
+    o.line(`Closed terminal sessions:      ${closedTerminals}  (older than ${CLOSED_TERMINAL_RETENTION_DAYS}d)`);
+    o.line(
       `Orphaned mount-index files:    ${orphanedFiles === null ? '(no mount-index db)' : orphanedFiles}`
     );
-    console.log(`Stale chats:                   ${staleChats}  (no activity for ${STALE_CHAT_RETENTION_DAYS}d)`);
-    console.log('');
-    console.log('Note: the stale-chat asset collapse runs on the server\'s daily tick,');
-    console.log('not from this CLI. `maintenance run` reaps jobs, terminals, and orphans.');
+    o.line(`Stale chats:                   ${staleChats}  (no activity for ${staleChatDays}d)`);
+    o.line('');
+    o.line('Note: the stale-chat asset collapse runs on the server\'s daily tick,');
+    o.line('not from this CLI. `maintenance run --write` reaps jobs, terminals, and orphans.');
   }
+  return data;
 }
 
 /**
@@ -261,22 +238,33 @@ function sweepOrphanedMountFiles(mountsDb) {
   return sweep();
 }
 
+/**
+ * `data`: `{ completedJobs, deadJobs, terminalRows, terminalTranscripts,
+ * orphanedFiles }`, what the sweep removed.
+ */
 async function handleRun(flags) {
+  const ctx = flags.ctx;
+  // Destructive (§5.5): without --write, the preview is what `maintenance
+  // status` prints, and the guard decides.
+  if (!ctx.flags.write) {
+    const preview = await handleStatus(flags);
+    if (!(await ctx.confirmWrite(preview))) return ctx.dryRun(preview);
+  }
+
   let resolved;
   let pepper;
   try {
     ({ resolved, pepper } = await resolveAndKey(flags));
   } catch (err) {
-    console.error(`Error opening database: ${err.message}`);
-    process.exit(1);
+    throw openFailure(err);
   }
 
   // Lock-gated: refuse while a running server (or another writer) holds it.
   try {
     acquireWriteLock(resolved.dataDir);
   } catch (err) {
-    console.error(err.message);
-    process.exit(1);
+    if (err instanceof CliError) throw err;
+    throw new CliError(err.locked ? 'LOCKED' : 'ERROR', err.message);
   }
 
   const summary = {
@@ -292,6 +280,11 @@ async function handleRun(flags) {
   try {
     mainDb = openMainDb(resolved.dataDir, pepper, { readonly: false });
 
+    const {
+      COMPLETED_JOB_RETENTION_DAYS,
+      DEAD_JOB_RETENTION_DAYS,
+      CLOSED_TERMINAL_RETENTION_DAYS,
+    } = cliCore();
     const now = Date.now();
     const completedCutoff = cutoffIso(COMPLETED_JOB_RETENTION_DAYS, now);
     const deadCutoff = cutoffIso(DEAD_JOB_RETENTION_DAYS, now);
@@ -345,7 +338,9 @@ async function handleRun(flags) {
         summary.terminalTranscripts++;
       } catch (e) {
         if (e.code !== 'ENOENT') {
-          console.error(`  warning: could not unlink transcript ${transcriptPath}: ${e.message}`);
+          out().warn('TRANSCRIPT_NOT_REMOVED', `could not unlink transcript ${transcriptPath}: ${e.message}`, {
+            text: `  warning: could not unlink transcript ${transcriptPath}: ${e.message}`,
+          });
         }
       }
     }
@@ -367,57 +362,43 @@ async function handleRun(flags) {
       )
       .run(LAST_SWEEP_KEY, new Date().toISOString());
   } catch (err) {
-    console.error(`Error during maintenance run: ${err.message}`);
     if (mountsDb) try { mountsDb.close(); } catch {}
     if (mainDb) try { mainDb.close(); } catch {}
     releaseWriteLock(resolved.dataDir);
-    process.exit(1);
+    throw new CliError('ERROR', `Maintenance run failed: ${err.message}`);
   }
 
   if (mountsDb) try { mountsDb.close(); } catch {}
   if (mainDb) try { mainDb.close(); } catch {}
   releaseWriteLock(resolved.dataDir);
 
-  if (flags.json) {
-    console.log(JSON.stringify(summary, null, 2));
-  } else {
-    console.log('Maintenance run complete:');
-    console.log(`  Reaped COMPLETED jobs:       ${summary.completedJobs}`);
-    console.log(`  Reaped DEAD jobs:            ${summary.deadJobs}`);
-    console.log(`  Reaped terminal sessions:    ${summary.terminalRows}`);
-    console.log(`  Removed transcript files:    ${summary.terminalTranscripts}`);
-    console.log(`  Swept orphaned mount files:  ${summary.orphanedFiles}`);
-    console.log('');
-    console.log('(Stale-chat asset collapse runs on the server tick, not here.)');
+  const o = out();
+  if (!o.json) {
+    o.line('Maintenance run complete:');
+    o.line(`  Reaped COMPLETED jobs:       ${summary.completedJobs}`);
+    o.line(`  Reaped DEAD jobs:            ${summary.deadJobs}`);
+    o.line(`  Reaped terminal sessions:    ${summary.terminalRows}`);
+    o.line(`  Removed transcript files:    ${summary.terminalTranscripts}`);
+    o.line(`  Swept orphaned mount files:  ${summary.orphanedFiles}`);
+    o.line('');
+    o.line('(Stale-chat asset collapse runs on the server tick, not here.)');
   }
+  return summary;
 }
 
-// ---------- main entry point ----------
+// ---------- handlers ----------
 
-async function maintenanceCommand(args) {
-  const { flags, positional } = parseFlags(args);
-
-  if (flags.help || positional.length === 0) {
-    printHelp();
-    return;
-  }
-
-  const verb = positional[0];
-  switch (verb) {
-    case 'status':
-      await handleStatus(flags);
-      break;
-    case 'run':
-      await handleRun(flags);
-      break;
-    default:
-      console.error(`unknown maintenance command: ${verb}`);
-      console.error('Use "quilltap maintenance --help" for usage.');
-      process.exit(1);
-  }
+/** The options a maintenance verb reads, with the dispatcher's context. */
+function options(input, ctx) {
+  return { ctx };
 }
+
+const handlers = {
+  status: (input, ctx) => handleStatus(options(input, ctx)),
+  run: (input, ctx) => handleRun(options(input, ctx)),
+};
 
 module.exports = {
-  maintenanceCommand,
+  handlers,
   sweepOrphanedMountFiles,
 };

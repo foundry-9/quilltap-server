@@ -68,7 +68,6 @@ const dirStat = { isSymbolicLink: () => false, isFile: () => false, isDirectory:
 const enoent = Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
 
 let filesRepo: Record<string, jest.Mock>
-let foldersRepo: Record<string, jest.Mock>
 let charactersRepo: Record<string, jest.Mock>
 
 async function fire(eventType: 'rename' | 'change', relativePath: string): Promise<void> {
@@ -85,14 +84,13 @@ beforeEach(() => {
   filesRepo = {
     findByStorageKey: jest.fn().mockResolvedValue(null),
     findBySha256: jest.fn().mockResolvedValue([]),
-    findByUserId: jest.fn().mockResolvedValue([]),
+    findAll: jest.fn().mockResolvedValue([]),
     create: jest.fn().mockResolvedValue(undefined),
     update: jest.fn().mockResolvedValue(undefined),
     delete: jest.fn().mockResolvedValue(undefined),
   }
-  foldersRepo = { ensureByPath: jest.fn().mockResolvedValue(undefined) }
   charactersRepo = { findAllRaw: jest.fn().mockResolvedValue([]) }
-  mockGetRepositories.mockReturnValue({ files: filesRepo, folders: foldersRepo, characters: charactersRepo })
+  mockGetRepositories.mockReturnValue({ files: filesRepo, characters: charactersRepo })
   mockStat.mockResolvedValue({ size: 100 })
   mockSha.mockResolvedValue('digest')
   mockScan.mockResolvedValue([])
@@ -145,7 +143,7 @@ describe('files watcher domain', () => {
     // A folder has no file record of its own; what lies beneath it does.
     filesRepo.findByStorageKey.mockImplementation(async (key: string) =>
       key === 'proj/Lore' ? null : { id: key, storageKey: key })
-    filesRepo.findByUserId.mockResolvedValue([
+    filesRepo.findAll.mockResolvedValue([
       { id: 'proj/Lore/a.png', storageKey: 'proj/Lore/a.png' },
       { id: 'proj/Lore/deep/b.png', storageKey: 'proj/Lore/deep/b.png' },
       { id: 'proj/Lore2/c.png', storageKey: 'proj/Lore2/c.png' },
@@ -159,7 +157,7 @@ describe('files watcher domain', () => {
     expect(deleted).not.toContain('proj/Lore2/c.png')
   })
 
-  it('records a folder that arrived, and everything in it', async () => {
+  it('records every file in a folder that arrived, and no row for the folder', async () => {
     mockLstat.mockResolvedValue(dirStat)
     mockScan.mockResolvedValue([
       { relativePath: 'proj/Imported/sub', isDirectory: true },
@@ -169,10 +167,7 @@ describe('files watcher domain', () => {
     await fire('rename', 'proj/Imported')
 
     expect(mockScan).toHaveBeenCalledWith('/mock/files', 'proj/Imported')
-    expect(foldersRepo.ensureByPath.mock.calls.map(c => c[0].path)).toEqual([
-      '/Imported/',
-      '/Imported/sub/',
-    ])
+    expect(filesRepo.create).toHaveBeenCalledTimes(1)
     expect(filesRepo.create).toHaveBeenCalledWith(
       expect.objectContaining({ storageKey: 'proj/Imported/sub/a.png' })
     )
@@ -303,7 +298,7 @@ describe('what the files watcher gained from the shared core', () => {
 
     await fire('rename', 'proj/a.png')
 
-    expect(filesRepo.findByUserId).not.toHaveBeenCalled()
+    expect(filesRepo.findAll).not.toHaveBeenCalled()
   })
 
   it('falls back to polling when recursive watch is unavailable', async () => {

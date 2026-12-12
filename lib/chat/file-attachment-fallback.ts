@@ -6,19 +6,23 @@
  * 2. Images → Use image description LLM to generate description
  */
 
+import { findFileRowForId } from '@/lib/files/stored-file-ref'
+import { truncateText } from '@/lib/utils/truncate-text'
 import { providerCanTransportImages, profileCanReceiveAttachment } from '@/lib/llm/image-transport'
+import { imageTransportingProviderNames } from '@/lib/plugins/provider-catalogue'
 import { buildFallbackChain } from '@/lib/llm/fallback'
 import { trackActivity } from '@/lib/background-jobs/activity-registry'
 import { getErrorMessage } from '@/lib/error-utils'
 import { resolveVisionProfile, sendVisionRequest } from '@/lib/llm/vision-request'
 
 import type { ConnectionProfile } from '@/lib/schemas/types'
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
+import { resolveConciergeSettings } from '@/lib/concierge/resolver'
 import { profileParams } from '@/lib/llm/cheap-llm'
 import { isTruncatedFinishReason } from '@/lib/llm/extract-finish-reason'
 import { resolveSamplingParams } from '@/lib/llm/sampling-params'
 import type { FileAttachment } from '@/lib/llm/base'
 import { logger } from '@/lib/logger'
+import { getInstanceSettings } from '@/lib/instance-settings'
 
 /**
  * Hard ceiling on a single vision-description call. Uncensored describers can
@@ -38,10 +42,9 @@ const IMAGE_DESCRIPTION_INSTRUCTION =
  * images, cheap first — it runs on every unseen image.
  */
 async function getImageDescriptionProfile(
-  repos: any,
-  userId: string
+  repos: any
 ): Promise<ConnectionProfile | null> {
-  return resolveVisionProfile(repos, userId, { prefer: 'cheap', configured: 'honour' })
+  return resolveVisionProfile(repos, { prefer: 'cheap', configured: 'honour' })
 }
 
 /**
@@ -55,10 +58,9 @@ async function getImageDescriptionProfile(
  */
 async function getUncensoredImageDescriptionProfile(
   repos: any,
-  userId: string,
   chatId?: string | null
 ): Promise<ConnectionProfile | null> {
-  const chatSettings = await repos.chatSettings.findByUserId(userId)
+  const chatSettings = await getInstanceSettings()
   // With a chat in hand its state decides (Locked and exempt chats have an
   // empty desk); without one — a file described outside any chat — only the
   // global on-duty switch does.
@@ -67,7 +69,6 @@ async function getUncensoredImageDescriptionProfile(
   const id = policy.desk.visionProfileId
   if (!id) {
     logger.debug('Uncensored vision fallback unavailable for this chat', {
-      userId,
       chatId: chatId ?? null,
       conciergeSource: policy.source,
     })
@@ -170,7 +171,7 @@ function decodeTextFromBase64(data: string): string {
     // Decode base64 to UTF-8 string
     return Buffer.from(data, 'base64').toString('utf-8')
   } catch (error) {
-    throw new Error(`Failed to decode text file: ${error instanceof Error ? error.message : 'Unknown error'}`)
+    throw new Error(`Failed to decode text file: ${getErrorMessage(error)}`)
   }
 }
 
@@ -205,7 +206,7 @@ export async function convertTextFileToInline(
 
     return {
       type: 'unsupported',
-      error: `Failed to process text file: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      error: `Failed to process text file: ${getErrorMessage(error)}`,
       processingMetadata: {
         originalFilename: file.filename,
         originalMimeType: file.mimeType,
@@ -293,17 +294,20 @@ async function describeImageWithProfile(
             file,
             `Image description profile (${imageDescProfile.provider} ${imageDescProfile.modelName}) does not support image files`
           )
-        case 'plugin-cannot-send':
-          // The provider list below names every entry in
-          // PROVIDER_ATTACHMENT_CAPABILITIES (lib/llm/attachment-support.ts)
-          // that carries an image/* MIME type — keep it in step with that map
-          // (bug 97; __tests__/unit/lib/llm/image-transport.test.ts holds the
-          // two sources together).
+        case 'plugin-cannot-send': {
+          // The providers named are the installed plugins whose attachment
+          // declaration carries an image/* MIME type (the provider catalogue).
+          const transporting = imageTransportingProviderNames()
+          logger.debug('[FileAttachmentFallback] Describer plugin cannot send images', {
+            provider: imageDescProfile.provider,
+            transporting,
+          })
           return unsupportedResult(
             imageDescProfile,
             file,
-            `Image description profile (${imageDescProfile.provider} ${imageDescProfile.modelName}) cannot send images — the ${imageDescProfile.provider} plugin does not forward image attachments. Pick a describer on a provider that does (OpenAI, Anthropic, Google, Grok, OpenRouter, NanoGPT, Z.AI).`
+            `Image description profile (${imageDescProfile.provider} ${imageDescProfile.modelName}) cannot send images — the ${imageDescProfile.provider} plugin does not forward image attachments. Pick a describer on a provider that does${transporting.length > 0 ? ` (${transporting.join(', ')})` : ''}.`
           )
+        }
         case 'image-not-received':
           return unsupportedResult(
             imageDescProfile,
@@ -366,7 +370,7 @@ async function describeImageWithProfile(
       return unsupportedResult(
         imageDescProfile,
         file,
-        `The image description profile responded with: "${trimmedContent.substring(0, 100)}...". This appears to be an error rather than an image description. The model may not support images or there's a parameter mismatch. Try using gpt-4o-mini, a Claude Haiku model, or gemini-2.0-flash.`
+        `The image description profile responded with: "${truncateText(trimmedContent, 100, { ellipsis: '' })}...". This appears to be an error rather than an image description. The model may not support images or there's a parameter mismatch. Try using gpt-4o-mini, a Claude Haiku model, or gemini-2.0-flash.`
       )
     }
 
@@ -394,7 +398,7 @@ async function describeImageWithProfile(
     return unsupportedResult(
       imageDescProfile,
       file,
-      `Failed to generate image description: ${error instanceof Error ? error.message : 'Unknown error'}`
+      `Failed to generate image description: ${getErrorMessage(error)}`
     )
   }
 }
@@ -430,7 +434,9 @@ async function runGenerateImageDescription(
   // that. User uploads may have been auto-described earlier (FileEntry.description).
   // Either way, this takes the vision call off the inline reply path entirely.
   try {
-    const entry = file.id ? await repos.files.findById(file.id) : null
+    // The attachment id is a link id: the row that records it, or whose alias
+    // names it (most rows written before 4.17).
+    const entry = file.id ? await findFileRowForId(file.id, repos) : null
     const reused =
       entry?.generationRevisedPrompt?.trim() ||
       entry?.generationPrompt?.trim() ||
@@ -464,7 +470,7 @@ async function runGenerateImageDescription(
   }
 
   // Get image description profile
-  const imageDescProfile = await getImageDescriptionProfile(repos, userId)
+  const imageDescProfile = await getImageDescriptionProfile(repos)
 
   if (!imageDescProfile) {
     return {
@@ -506,7 +512,7 @@ async function runGenerateImageDescription(
 
   // Primary and its understudies failed/refused. If an uncensored fallback is
   // configured and it's a *different* profile, give it a shot.
-  const fallbackProfile = await getUncensoredImageDescriptionProfile(repos, userId, options.chatId)
+  const fallbackProfile = await getUncensoredImageDescriptionProfile(repos, options.chatId)
   if (!fallbackProfile || fallbackProfile.id === imageDescProfile.id) {
     return withAttemptTrail(primaryResult, attemptTrail)
   }

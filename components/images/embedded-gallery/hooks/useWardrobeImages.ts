@@ -8,6 +8,7 @@ import { showErrorToast } from '@/lib/toast'
 import { triggerDownload } from '@/lib/download-utils'
 import type { GenerationModeration } from '@/lib/schemas/file.types'
 import type { WardrobeGalleryImage } from '../types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface WardrobeGalleryImageEntry {
   fileId: string
@@ -93,7 +94,7 @@ export function useWardrobeImages(characterId: string) {
         const blob = await res.blob()
         await triggerDownload(blob, image.filename)
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error)
+        const message = getErrorMessage(error)
         showErrorToast('Failed to download image')
         console.error('Error downloading wardrobe picture', { characterId, imageId: image.id, error: message })
       }

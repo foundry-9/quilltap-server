@@ -54,7 +54,7 @@ const { buildRouteTrail } =
 
 import type { ConnectionProfile } from '@/lib/schemas/types'
 import type { StreamingState } from '@/lib/services/chat-message/types'
-import { resolveConciergeSettings, type ResolvedConciergePolicy } from '@/lib/services/dangerous-content/resolver.service'
+import { resolveConciergeSettings, type ResolvedConciergePolicy } from '@/lib/concierge/resolver'
 
 function makeProfile(overrides: Partial<ConnectionProfile> = {}): ConnectionProfile {
   return {
@@ -85,7 +85,7 @@ function makeRepos(profiles: ConnectionProfile[]) {
   return {
     connections: {
       findById: async (id: string) => profiles.find((p) => p.id === id) ?? null,
-      findByUserId: async (userId: string) => profiles.filter((p) => p.userId === userId),
+      findAll: async () => profiles,
       findApiKeyById: async (id: string) => ({ key_value: `key-for-${id}` }),
     },
   }

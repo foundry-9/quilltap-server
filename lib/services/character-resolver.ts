@@ -21,11 +21,11 @@ import type { Character } from '@/lib/schemas/character.types';
  * receive mail, and skipping them here lets a live character sharing the name
  * (archive → recreate is a legitimate path to that) win the resolution.
  */
-export async function findCharactersByName(userId: string, name: string): Promise<Character[]> {
+export async function findCharactersByName(name: string): Promise<Character[]> {
   const wanted = name.trim().toLowerCase();
   if (!wanted) return [];
   const repos = getRepositories();
-  const candidates = await repos.characters.findByUserId(userId);
+  const candidates = await repos.characters.findAll();
   return candidates
     .filter((c) => !c.archivedAt && c.name.trim().toLowerCase() === wanted)
     .sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? ''));
@@ -42,13 +42,12 @@ export async function findCharactersByName(userId: string, name: string): Promis
  * named "archived; rehydrate" message instead of a generic not-found.
  */
 export async function resolveCharacterByNameOrId(
-  userId: string,
   token: string,
 ): Promise<Character | null> {
   const trimmed = token.trim();
   if (!trimmed) return null;
   const repos = getRepositories();
-  const candidates = await repos.characters.findByUserId(userId);
+  const candidates = await repos.characters.findAll();
 
   const byId = candidates.find((c) => c.id === trimmed);
   if (byId) return byId;

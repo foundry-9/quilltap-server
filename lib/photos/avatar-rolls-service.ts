@@ -34,15 +34,22 @@ import { invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache';
 import type { getRepositories } from '@/lib/database/repositories';
 import type { FileEntry } from '@/lib/schemas/types';
 import { getPhotoLinkSummaryBySha256, type PhotoLinker } from './photo-link-summary';
-import { buildMountFileUrl, buildLegacyFileUrl } from './resolve-character-avatar';
+import { buildMountFileUrl, findFileRowForId, linkIdsForFileRows, storedFileUrl } from '@/lib/files/stored-file-ref';
 import { saveFileToCharacterGallery } from './character-gallery-service';
 import type { GenerationModeration } from '@/lib/schemas/file.types';
 import { withGenerationModeration } from './uncensored-images';
 
 /** One developed plate, as the gallery renders it. */
 export interface AvatarRollEntry {
-  /** `files.id` — the canonical id for a roll, and what a chat binds to. */
+  /** `files.id` — the roll's cache row. */
   fileId: string;
+  /**
+   * The roll as a stored file: its own link (the one its row records, or for
+   * an older row the one holding its bytes outside the album). What a chat
+   * binds from 4.17, and what promote, keep and delete send. Null when no
+   * such link survives; `fileId` is sent instead.
+   */
+  linkId: string | null;
   /**
    * The mount-index link holding the roll's own bytes (`character-avatars/…`
    * or `images/history/…`), when one survives. Null for a roll whose only
@@ -116,23 +123,31 @@ export async function listAvatarRolls(
   // asking per roll would be one query per thumbnail.
   const chatUsage = await countChatAvatarUsage(characterId, repos);
 
+  // Each roll's own link: recorded, or through its row's alias (one read).
+  const ownLinkIds = await linkIdsForFileRows(page, repos);
+
   const entries: AvatarRollEntry[] = [];
   for (const file of page) {
     const { rollLink, albumLink } = await classifyRollLinks(
       file,
       vault?.mountPointId ?? null,
-      repos
+      repos,
+      ownLinkIds.get(file.id) ?? null
     );
     const displayLink = rollLink ?? albumLink;
 
+    const refIds = rollRefIds(file, rollLink);
     entries.push({
       fileId: file.id,
+      linkId: rollLink?.linkId ?? null,
       rollLinkId: rollLink?.linkId ?? null,
       albumLinkId: albumLink?.linkId ?? null,
       fileName: file.originalFilename,
       url: displayLink
         ? buildMountFileUrl(displayLink.mountPointId, displayLink.relativePath)
-        : buildLegacyFileUrl(file.id),
+        // No link holds the bytes any more: the files route, which answers
+        // for a row id too and says 404 when the bytes are gone.
+        : storedFileUrl(file.id),
       mimeType: file.mimeType ?? null,
       fileSizeBytes: file.size,
       width: file.width ?? null,
@@ -142,9 +157,9 @@ export async function listAvatarRolls(
       generationModel: file.generationModel ?? null,
       sha256: file.sha256,
       isPortrait:
-        character.defaultImageId === file.id ||
+        (!!character.defaultImageId && refIds.includes(character.defaultImageId)) ||
         (!!albumLink && character.defaultImageId === albumLink.linkId),
-      usedInChatCount: chatUsage.get(file.id) ?? 0,
+      usedInChatCount: refIds.reduce((sum, id) => sum + (chatUsage.get(id) ?? 0), 0),
     });
   }
 
@@ -157,7 +172,7 @@ export async function listAvatarRolls(
 
 export interface AvatarRollActionInput {
   characterId: string;
-  /** `files.id` of the roll. */
+  /** The roll's link id (`AvatarRollEntry.linkId`), or its `files.id`. */
   fileId: string;
   repos: ReturnType<typeof getRepositories>;
 }
@@ -183,7 +198,7 @@ export async function saveAvatarRollToAlbum(
     return { linkId: albumLink.linkId, alreadyInAlbum: true };
   }
 
-  const saved = await saveFileToCharacterGallery({ characterId, fileId, repos });
+  const saved = await saveFileToCharacterGallery({ characterId, fileId: file.id, repos });
   logger.info('[AvatarRolls] Roll copied into the photo album', {
     context: 'photos.avatar-rolls',
     characterId,
@@ -197,11 +212,9 @@ export async function saveAvatarRollToAlbum(
  * Make a roll the character's portrait.
  *
  * The roll is copied into the album first, and `defaultImageId` is pointed at
- * the *album* link rather than the `files` row. Post-Phase-3 every avatar
- * pointer is a `doc_mount_file_links.id`; `resolveCharacterAvatar` still
- * tolerates a legacy `files.id` for un-migrated imports, but minting a fresh
- * one here would push the album's own delete path (which scrubs pointers by
- * link id) back out of step.
+ * the *album* link rather than the roll's own: every avatar pointer is a
+ * `doc_mount_file_links.id`, and the album's own delete path scrubs pointers
+ * by link id.
  */
 export async function setAvatarRollAsPortrait(
   input: AvatarRollActionInput
@@ -268,19 +281,21 @@ export async function deleteAvatarRoll(
     vault?.mountPointId ?? null,
     repos
   );
+  // A pointer at the roll holds its row id (before 4.17) or its own link.
+  const refIds = rollRefIds(file, rollLink);
 
   // 1. Chats displaying this plate.
-  const chatsScrubbed = await scrubChatAvatars(characterId, fileId, repos);
+  const chatsScrubbed = await scrubChatAvatars(characterId, refIds, repos);
 
-  // 2. The character's own pointers. `defaultImageId` can name either shape:
-  //    the roll's `files` row (a legacy pointer) or the album link we are
-  //    deliberately leaving in place — only the former is cleared.
+  // 2. The character's own pointers. `defaultImageId` can name the roll (its
+  //    row or its own link) or the album link we are deliberately leaving in
+  //    place — only the former is cleared.
   if (character) {
     const updates: { defaultImageId?: string | null; avatarOverrides?: typeof character.avatarOverrides } = {};
-    if (character.defaultImageId === fileId) {
+    if (character.defaultImageId && refIds.includes(character.defaultImageId)) {
       updates.defaultImageId = null;
     }
-    const remainingOverrides = (character.avatarOverrides ?? []).filter(o => o.imageId !== fileId);
+    const remainingOverrides = (character.avatarOverrides ?? []).filter(o => !refIds.includes(o.imageId));
     if (remainingOverrides.length !== (character.avatarOverrides ?? []).length) {
       updates.avatarOverrides = remainingOverrides;
     }
@@ -299,12 +314,12 @@ export async function deleteAvatarRoll(
   }
 
   // 4. The cache row itself.
-  await repos.files.delete(fileId);
+  await repos.files.delete(file.id);
 
   logger.info('[AvatarRolls] Roll deleted', {
     context: 'photos.avatar-rolls',
     characterId,
-    fileId,
+    fileId: file.id,
     rollLinkId: rollLink?.linkId ?? null,
     keptInAlbum: !!albumLink,
     blobRemoved,
@@ -344,12 +359,25 @@ function isRoll(file: FileEntry): boolean {
   return !!file.generationKey && file.category === 'IMAGE';
 }
 
+/** The ids a pointer at this roll may hold: its row id, its recorded link, its own link. */
+function rollRefIds(file: FileEntry, rollLink: PhotoLinker | null): string[] {
+  return Array.from(new Set([file.id, file.mountLinkId, rollLink?.linkId].filter((id): id is string => !!id)));
+}
+
 async function findRoll(
   characterId: string,
   fileId: string,
   repos: ReturnType<typeof getRepositories>
 ): Promise<FileEntry | null> {
-  const file = await repos.files.findById(fileId);
+  // A link id (what the gallery sends from 4.17; for an older roll, its
+  // alias's link) or the row's own id.
+  const file = await findFileRowForId(fileId, repos);
+  logger.debug('[AvatarRolls] Roll lookup', {
+    context: 'photos.avatar-rolls',
+    characterId,
+    id: fileId,
+    fileId: file?.id ?? null,
+  });
   if (!file || !isRoll(file) || !file.tags?.includes(characterId)) {
     return null;
   }
@@ -379,18 +407,26 @@ async function requireRoll(
 async function classifyRollLinks(
   file: FileEntry,
   vaultMountPointId: string | null,
-  repos: ReturnType<typeof getRepositories>
+  repos: ReturnType<typeof getRepositories>,
+  /** The roll's link when the caller has resolved it (recorded or aliased); looked up here otherwise. */
+  knownLinkId?: string | null
 ): Promise<{ rollLink: PhotoLinker | null; albumLink: PhotoLinker | null }> {
   if (!file.sha256) {
     return { rollLink: null, albumLink: null };
   }
+  const ownLinkId = knownLinkId !== undefined
+    ? knownLinkId
+    : (await linkIdsForFileRows([file], repos)).get(file.id) ?? null;
 
   const summary = await getPhotoLinkSummaryBySha256(file.sha256, repos);
   const storageMountPointId = file.storageKey
     ? parseMountBlobStorageKey(file.storageKey)?.mountPointId ?? null
     : null;
 
+  // The link the row records (or its alias names, for a row written before
+  // rows recorded their link) is the roll's own when it still holds the bytes.
   const rollLink =
+    (ownLinkId ? summary.linkers.find(l => l.linkId === ownLinkId && !l.isPhotoAlbum) : undefined) ??
     summary.linkers.find(
       l => !l.isPhotoAlbum && (!storageMountPointId || l.mountPointId === storageMountPointId)
     ) ?? null;
@@ -428,14 +464,15 @@ async function countChatAvatarUsage(
  */
 async function scrubChatAvatars(
   characterId: string,
-  fileId: string,
+  refIds: readonly string[],
   repos: ReturnType<typeof getRepositories>
 ): Promise<number> {
   const chats = await repos.chats.findByCharacterId(characterId);
   let scrubbed = 0;
 
   for (const chat of chats) {
-    if (readBoundAvatarId(chat.characterAvatars, characterId) !== fileId) continue;
+    const bound = readBoundAvatarId(chat.characterAvatars, characterId);
+    if (!bound || !refIds.includes(bound)) continue;
 
     const existing = chat.characterAvatars as Record<string, unknown>;
     const next: Record<string, unknown> = { ...existing };

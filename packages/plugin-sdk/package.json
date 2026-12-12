@@ -1,0 +1,103 @@
+{
+  "name": "@quilltap/plugin-sdk",
+  "version": "1.1.0",
+  "description": "The Quilltap plugin SDK: the plugin contract, the runtime helpers, the OpenAI-compatible base class and the test host",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "module": "dist/index.mjs",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    },
+    "./runtime": {
+      "import": {
+        "types": "./dist/runtime.d.mts",
+        "default": "./dist/runtime.mjs"
+      },
+      "require": {
+        "types": "./dist/runtime.d.ts",
+        "default": "./dist/runtime.js"
+      }
+    },
+    "./openai-compatible": {
+      "import": {
+        "types": "./dist/openai-compatible.d.mts",
+        "default": "./dist/openai-compatible.mjs"
+      },
+      "require": {
+        "types": "./dist/openai-compatible.d.ts",
+        "default": "./dist/openai-compatible.js"
+      }
+    },
+    "./testing": {
+      "import": {
+        "types": "./dist/testing.d.mts",
+        "default": "./dist/testing.mjs"
+      },
+      "require": {
+        "types": "./dist/testing.d.ts",
+        "default": "./dist/testing.js"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist/",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsup",
+    "prebuild": "node scripts/check-no-local-deps.mjs && node scripts/generate-version.mjs",
+    "clean": "rm -rf dist",
+    "typecheck": "tsc --noEmit",
+    "pretypecheck": "node scripts/generate-version.mjs",
+    "prepack": "npm run clean && npm run build && node scripts/check-package.mjs"
+  },
+  "peerDependencies": {
+    "openai": "^7.0.0",
+    "zod": "^4.0.0"
+  },
+  "peerDependenciesMeta": {
+    "openai": {
+      "optional": true
+    }
+  },
+  "keywords": [
+    "quilltap",
+    "plugin",
+    "sdk",
+    "llm",
+    "ai",
+    "provider",
+    "tools"
+  ],
+  "author": {
+    "name": "Foundry-9 LLC",
+    "url": "https://github.com/foundry-9"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/foundry-9/quilltap-server.git",
+    "directory": "packages/plugin-sdk"
+  },
+  "homepage": "https://github.com/foundry-9/quilltap-server/tree/main/packages/plugin-sdk#readme",
+  "bugs": {
+    "url": "https://github.com/foundry-9/quilltap-server/issues"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

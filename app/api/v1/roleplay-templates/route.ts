@@ -9,27 +9,28 @@
 
 import { NextRequest } from 'next/server';
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
-import { dispatchAction } from '@/lib/api/middleware/actions';
 import { successResponse, errorResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import { generateTemplateRenderingPatterns } from '@/lib/chat/annotations';
 import { RoleplayTemplateCreateSchema } from '@/lib/roleplay-templates/template-input';
+import { compareTitles } from '@/lib/utils/title-sort';
+import { toError } from '@/lib/error-utils';
 
 /**
  * GET /api/v1/roleplay-templates
  * List all roleplay templates available to the authenticated user
  * Returns both built-in templates and user-created templates
  */
-export const GET = createContextHandler(async (req, { user, repos }) => {
+export const GET = createContextHandler(async (req, { repos }) => {
   try {// Get all templates available to user (built-in + user's own)
-    const templates = await repos.roleplayTemplates.findAllForUser(user.id);// Sort: built-in first, then by name
+    const templates = await repos.roleplayTemplates.findAll();// Sort: built-in first, then by name
     templates.sort((a, b) => {
       // Built-in templates first
       if (a.isBuiltIn !== b.isBuiltIn) {
         return a.isBuiltIn ? -1 : 1;
       }
       // Then alphabetically by name
-      return a.name.localeCompare(b.name);
+      return compareTitles(a.name, b.name);
     });
 
     return successResponse(templates);
@@ -40,7 +41,7 @@ export const GET = createContextHandler(async (req, { user, repos }) => {
         endpoint: '/api/v1/roleplay-templates',
         method: 'GET',
       },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return errorResponse('Failed to fetch roleplay templates', 500);
   }
@@ -56,14 +57,14 @@ export const GET = createContextHandler(async (req, { user, repos }) => {
  *   systemPrompt: string
  * }
  */
-async function handleCreateRoleplayTemplate(req: NextRequest, { user, repos }: RequestContext) {
+async function handleCreateRoleplayTemplate(req: NextRequest, { repos }: RequestContext) {
   // A malformed body is the middleware's 400 (rethrown below).
   const input = RoleplayTemplateCreateSchema.parse(await req.json());
   try {
     const { name, narrationDelimiters } = input;
 
     // Check for duplicate name among user's own templates
-    const existingTemplate = await repos.roleplayTemplates.findByName(user.id, name);
+    const existingTemplate = await repos.roleplayTemplates.findUserCreatedByName(name);
     if (existingTemplate) {
       return errorResponse('A roleplay template with this name already exists', 409);
     }
@@ -91,7 +92,6 @@ async function handleCreateRoleplayTemplate(req: NextRequest, { user, repos }: R
 
     // Create template
     const template = await repos.roleplayTemplates.create({
-      userId: user.id,
       name,
       description: input.description ?? null,
       systemPrompt: input.systemPrompt,
@@ -106,7 +106,6 @@ async function handleCreateRoleplayTemplate(req: NextRequest, { user, repos }: R
     });
 
     logger.info('Roleplay template created', {
-      userId: user.id,
       templateId: template.id,
       templateName: template.name,
     });
@@ -119,13 +118,13 @@ async function handleCreateRoleplayTemplate(req: NextRequest, { user, repos }: R
         endpoint: '/api/v1/roleplay-templates',
         method: 'POST',
       },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return errorResponse('Failed to create roleplay template', 500);
   }
 }
 
-// An unknown ?action= is a 400 from the dispatcher, never a create (#219).
+// An undeclared ?action= is the request wrapper's 400, never a create (#219, #521).
 export const POST = createContextHandler((req: NextRequest, ctx: RequestContext) =>
-  dispatchAction(req, {}, () => handleCreateRoleplayTemplate(req, ctx))
+  handleCreateRoleplayTemplate(req, ctx)
 );

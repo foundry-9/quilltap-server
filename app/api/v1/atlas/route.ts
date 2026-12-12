@@ -17,8 +17,10 @@ import type { NextRequest } from 'next/server';
 import { createAtlasCollectionHandlers } from '@/lib/atlas/routes/atlas-route-factory';
 import { handleAtlasTransfer } from '@/lib/atlas/routes/transfer';
 import { handleAtlasLoreDefaults, handleAtlasLoreDraft } from '@/lib/atlas/routes/lore-draft';
+import { API } from '@/lib/api/contract';
 
-const handlers = createAtlasCollectionHandlers<Record<string, never>>({
+const handlers = createAtlasCollectionHandlers({
+  contract: API['/api/v1/atlas'],
   scope: 'general',
   paramsToId: () => null,
   logTag: '[Atlas General v1]',

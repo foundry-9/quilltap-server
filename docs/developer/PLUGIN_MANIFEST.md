@@ -1,676 +1,309 @@
-# Plugin Manifest Schema Documentation
+# Plugin Manifest Reference (contract 1)
 
-This document describes the complete schema for Quilltap plugin `manifest.json` files.
+Every Quilltap plugin has a `manifest.json` in its root folder. It names the plugin, says which capabilities it provides, carries the settings the host shows for it, and records the plugin contract the plugin was built against.
 
-## Overview
+**The schema is the source of truth.** It is a Zod schema, `PluginManifestSchema`, in `packages/plugin-sdk/src/contract/manifest.ts`, published as `@quilltap/plugin-sdk`. The host validates every manifest with it, the `PluginManifest` type is inferred from it, and `public/schemas/plugin-manifest.schema.json` is generated from it (`npm run generate:schemas`; `npm run lint` fails when the file is stale). The tables below are written by hand from the schema; when they and the schema disagree, the schema wins. Set `"$schema"` to the JSON schema's URL for editor completion.
 
-Every Quilltap plugin must include a `manifest.json` file in its root directory. This file describes the plugin's metadata, capabilities, requirements, and configuration.
+Related guides: [PROVIDER_PLUGIN_DEVELOPMENT.md](PROVIDER_PLUGIN_DEVELOPMENT.md), [TOOL_PLUGIN_DEVELOPMENT.md](TOOL_PLUGIN_DEVELOPMENT.md), [SEARCH_PLUGIN_DEVELOPMENT.md](SEARCH_PLUGIN_DEVELOPMENT.md), [SYSTEM_PROMPT_PLUGIN_DEVELOPMENT.md](SYSTEM_PROMPT_PLUGIN_DEVELOPMENT.md), [PLUGIN_INITIALIZATION.md](PLUGIN_INITIALIZATION.md) (how the host loads a plugin), and the [SDK README](../../packages/plugin-sdk/README.md).
 
-## Schema Location
+## How the host reads a manifest
 
-The authoritative schema is defined in TypeScript using Zod at:
+- The top level is **strict**: a key the schema does not name is an error, and the plugin does not load. Objects inside it (`providerConfig`, `permissions`, and so on) drop unknown keys silently.
+- A manifest that carries `contract` is judged by this schema and then by `assessContract` (see [The contract stamp](#the-contract-stamp)). A failure is the plugin's load error, shown on its "Not loaded" card in Settings > Plugins.
+- A manifest without `contract` was built for the retired contract 0 and is refused with `CONTRACT_MISSING`, wherever it was found. See [From contract 0](#from-contract-0).
+- Capabilities are not decoration: each one is checked against the plugin module's exports at load. See [Capabilities](#capabilities).
 
-- **Schema**: `lib/schemas/plugin-manifest.ts`
-- **Loader**: `lib/plugins/manifest-loader.ts`
-- **JSON Schema**: `public/schemas/plugin-manifest.schema.json`
+## Top-level fields
 
-## Validation
+"Required" means the schema rejects the manifest without it. A field with a default may be left out of `manifest.json`; the host applies the default.
 
-The manifest is validated at runtime using Zod schemas. Invalid manifests will prevent the plugin from loading.
+| Field | Type | Required | Default | Notes |
+|---|---|---|---|---|
+| `$schema` | string | no | | Editor hint only. |
+| `contract` | positive integer | no (the build writes it) | | The plugin contract the plugin was built against. Never write it by hand. |
+| `sdkVersion` | semver string | no (the build writes it) | | The `@quilltap/plugin-sdk` version the plugin was built against. Never write it by hand. |
+| `name` | string | yes | | `qtap-plugin-<lowercase letters, digits, hyphens>`, or `@scope/qtap-plugin-...`. Must equal the `name` in `package.json`. |
+| `title` | string | yes | | 1-100 characters. Shown in Settings > Plugins. |
+| `description` | string | yes | | 1-500 characters. |
+| `version` | semver string | yes | | `1.2.3`, with an optional prerelease (`-beta.1`) and build (`+001`). |
+| `author` | string or object | yes | | A string, or `{ name (1-100, required), email?, url? }`. |
+| `license` | string | no | `"MIT"` | SPDX identifier. |
+| `main` | string | no | `"index.js"` | The built JavaScript file, relative to the plugin folder. It must exist; the host does not compile anything. |
+| `homepage` | URL | no | | |
+| `repository` | URL or object | no | | A URL, or `{ type, url, directory? }`. |
+| `bugs` | URL or object | no | | A URL, or `{ url, email? }`. |
+| `capabilities` | array of capability names | no | `[]` | See [Capabilities](#capabilities). |
+| `apiRoutes` | array | no | `[]` | Routes for the `API_ROUTES` capability. See [`apiRoutes`](#apiroutes). |
+| `configSchema` | array | no | `[]` | The plugin's settings form. See [`configSchema` and `defaultConfig`](#configschema-and-defaultconfig). |
+| `defaultConfig` | object | no | `{}` | Default values for the settings, keyed by `configSchema` key. |
+| `providerConfig` | object | no | | Identity and requirements of an LLM, image or embedding provider. |
+| `toolConfig` | object | no | | Identity of a tool plugin. |
+| `searchProviderConfig` | object | no | | Identity of a search provider. |
+| `moderationProviderConfig` | object | no | | Identity of a moderation provider. |
+| `systemPromptConfig` | object | no | | Summary of a system prompt collection. |
+| `permissions` | object | no | all empty or `false` | What the plugin says it needs. See [`permissions`](#permissions). |
+| `keywords` | string array | no | `[]` | Search terms. Add `quilltap-plugin` to a published plugin so npm search finds it. |
+| `icon` | string | no | | A file path inside the plugin. The host does not read it today; a plugin's runtime icon is the `icon` (`PluginIconData`) on its export. |
+| `screenshots` | string array | no | `[]` | URLs or file paths. |
+| `category` | enum | no | `"OTHER"` | `PROVIDER`, `THEME`, `TEMPLATE`, `INTEGRATION`, `UTILITY`, `ENHANCEMENT`, `DATABASE`, `STORAGE`, `AUTHENTICATION`, `TOOLS`, `OTHER`. A label for listings; it changes nothing at load. |
+| `enabledByDefault` | boolean | no | `false` | Whether the plugin starts switched on. The user's own on/off choice in Settings > Plugins overrides it. |
+| `status` | enum | no | `"STABLE"` | `STABLE`, `BETA`, `ALPHA`, `DEPRECATED`. |
 
-## Required Fields
+The generated JSON schema lists `license`, `main`, `capabilities` and `keywords` as required, because it describes the manifest after defaults are applied. The host accepts a manifest that leaves them out.
 
-### `name` (string, required)
+### The contract stamp
 
-- **Format**: Must start with `qtap-plugin-` followed by lowercase letters, numbers, or hyphens
-- **Example**: `"qtap-plugin-my-provider"`
-- **Purpose**: Unique identifier for the plugin
+`contract` and `sdkVersion` are written by the plugin's build, not by its author: `stampManifest` from `@quilltap/plugin-sdk` writes both into `manifest.json`, and `stampPackageJson` writes `"quilltap": { "contract": 1, "sdkVersion": "..." }` into `package.json`. `CONTRACT_VERSION` equals the SDK's major version, so contract 1 means `@quilltap/plugin-sdk` 1.x. The kit's `build.mjs` does both stamps (see [Developing](#developing-and-checking-a-manifest)).
 
-### `title` (string, required)
+The `package.json` stamp matters as much as the manifest's: when Quilltap installs from npm it reads each published version's `package.json` stamp from the registry before downloading anything, and it picks the newest version that passes.
 
-- **Max length**: 100 characters
-- **Example**: `"My Custom LLM Provider"`
-- **Purpose**: Human-readable plugin name displayed in UI
+`assessContract` refuses a plugin with one of these codes; each message is the plugin's load error:
 
-### `description` (string, required)
+| Code | Cause | Message ends |
+|---|---|---|
+| `CONTRACT_MISSING` | No stamp | "Rebuild it against @quilltap/plugin-sdk (contract 1)." |
+| `CONTRACT_MISMATCH` | A different contract number | "Update Quilltap." when the plugin is newer, "Rebuild it against @quilltap/plugin-sdk 1.x." when older |
+| `SDK_TOO_NEW` | Built against a newer SDK than the one Quilltap lends | "Update Quilltap." |
 
-- **Max length**: 500 characters
-- **Example**: `"Integrates with CustomAI's API for text generation"`
-- **Purpose**: Brief description of plugin functionality
+A plugin built against an older SDK of the same major loads: Quilltap 4.17 lends `@quilltap/plugin-sdk` 1.1.0, and a plugin stamped `"sdkVersion": "1.0.0"` loads and runs on it, since a minor version only adds. A plugin stamped 1.1.0 is refused (`SDK_TOO_NEW`) by a Quilltap that lends 1.0.0.
 
-### `version` (string, required)
-
-- **Format**: Semantic versioning (semver) with optional pre-release and build metadata
-- **Examples**:
-  - `"1.0.0"`
-  - `"2.1.3-beta.1"`
-  - `"1.0.0-alpha+001"`
-- **Purpose**: Plugin version for compatibility and update tracking
-
-### `author` (string | object, required)
-
-- **String format**: `"Name <email> (url)"`
-- **Object format**:
-
-  ```json
-  {
-    "name": "Author Name",
-    "email": "author@example.com",
-    "url": "https://example.com"
-  }
-  ```
-
-- **Purpose**: Plugin author information
-
-### `main` (string, required)
-
-- **Default**: `"index.js"`
-- **Example**: `"dist/plugin.js"`
-- **Purpose**: Entry point file for the plugin
-
-### `compatibility` (object, required)
-
-- **Required fields**:
-  - `quilltapVersion`: Minimum Quilltap version (e.g., `">=1.7.0"`)
-  - `quilltapMaxVersion` (optional): Maximum Quilltap version (e.g., `"<=2.0.0"`)
-  - `nodeVersion` (optional): Minimum Node.js version (e.g., `">=18.0.0"`)
-- **Example**:
-
-  ```json
-  {
-    "compatibility": {
-      "quilltapVersion": ">=1.7.0",
-      "quilltapMaxVersion": "<=2.0.0",
-      "nodeVersion": ">=18.0.0"
-    }
-  }
-  ```
-
-## Optional Fields
-
-### `license` (string, optional)
-
-- **Default**: `"MIT"`
-- **Format**: SPDX license identifier
-- **Examples**: `"MIT"`, `"Apache-2.0"`, `"GPL-3.0"`, `"ISC"`
-
-### `homepage` (string, optional)
-
-- **Format**: Valid URL
-- **Example**: `"https://github.com/user/qtap-plugin-example"`
-
-### `repository` (string | object, optional)
-
-- **String format**: Repository URL
-- **Object format**:
-
-  ```json
-  {
-    "type": "git",
-    "url": "https://github.com/user/qtap-plugin-example.git"
-  }
-  ```
-
-### `bugs` (string | object, optional)
-
-- **String format**: Bug tracker URL
-- **Object format**:
-
-  ```json
-  {
-    "url": "https://github.com/user/qtap-plugin-example/issues",
-    "email": "bugs@example.com"
-  }
-  ```
+`compatibility.quilltapVersion` and `quilltapMaxVersion` no longer exist. The stamp replaces them, and the schema rejects `compatibility`.
 
 ## Capabilities
 
-### `capabilities` (array, optional)
+`capabilities` lists what the plugin provides. There are eight. For each, the plugin module must export what the host reads (`CAPABILITY_EXPORTS` and `checkExportShape` in the SDK define this, and the loader and `quilltap plugins validate` both apply it).
 
-- **Default**: `[]`
-- **Purpose**: Declares what functionality the plugin provides
-- **Available capabilities** (22 types):
-  - `CHAT_COMMANDS` - Custom chat commands
-  - `MESSAGE_PROCESSORS` - Message transformation
-  - `UI_COMPONENTS` - React components
-  - `DATA_STORAGE` - Database tables/storage
-  - `API_ROUTES` - API endpoints
-  - `AUTH_METHODS` - ~~Authentication methods~~ (deprecated, single-user mode only)
-  - `WEBHOOKS` - Webhook handlers
-  - `BACKGROUND_TASKS` - Background jobs
-  - `CUSTOM_MODELS` - Data models
-  - `FILE_HANDLERS` - File operations
-  - `NOTIFICATIONS` - Notification system
-  - `BACKEND_INTEGRATIONS` - External service integrations
-  - `LLM_PROVIDER` - LLM chat provider
-  - `IMAGE_PROVIDER` - Image generation
-  - `EMBEDDING_PROVIDER` - Embedding generation
-  - `THEME` - UI theme
-  - `DATABASE_BACKEND` - Database replacement/augmentation
-  - `UPGRADE_MIGRATION` - Database migration runner
-  - `TOOL_PROVIDER` - LLM tools (e.g., curl, calculators)
-  - `SEARCH_PROVIDER` - Web search backend (e.g., Serper, Bing, DuckDuckGo)
-  - `MODERATION_PROVIDER` - Content moderation (e.g., OpenAI moderation endpoint)
-  - `SYSTEM_PROMPT` - System prompt templates for characters
+| Capability | Module export | The export must have | Manifest block | Feeds |
+|---|---|---|---|---|
+| `LLM_PROVIDER` | `plugin` | `metadata`, `config`, `validateApiKey`, and a `text` part (`createProvider`, `getAvailableModels`) | `providerConfig` | Provider registry (chat models) |
+| `EMBEDDING_PROVIDER` | `plugin` | `metadata`, `config`, `validateApiKey`, and an `embedding` part (`createProvider`) | `providerConfig` | Provider registry (embeddings) |
+| `IMAGE_PROVIDER` | `plugin` | `metadata`, `config`, `validateApiKey`, and an `image` part (`createProvider`) | `providerConfig` | Provider registry (image generation) |
+| `TOOL_PROVIDER` | `plugin` | `metadata`, `getToolDefinitions`, `executeByName`, `validateInput`, `formatResults` (functions) | `toolConfig` | Tool registry |
+| `SEARCH_PROVIDER` | `plugin` | `metadata`, `config`, `executeSearch`, `formatResults` | `searchProviderConfig` | Search provider registry (the `search_web` tool's backends) |
+| `MODERATION_PROVIDER` | `moderationPlugin` | `metadata`, `config`, `moderate` | `moderationProviderConfig` | Moderation provider registry (the Concierge) |
+| `SYSTEM_PROMPT` | `plugin` | `metadata`, `prompts` (an array) | `systemPromptConfig` | System prompt registry |
+| `API_ROUTES` | none | `apiRoutes` in the manifest, with each handler file present | `apiRoutes` | Plugin route registry |
 
-**Example**:
+Rules the host applies:
 
-```json
-{
-  "capabilities": ["LLM_PROVIDER", "IMAGE_PROVIDER"]
-}
-```
+- A capability whose export or part is missing is a load error for the plugin.
+- A provider part (`text`, `image`, `embedding`) present without its capability flag is ignored, with a warning in the log. `quilltap plugins validate` reports it as an error.
+- One module provides one family: provider, tool, search provider, or system prompt. A module may export both `plugin` (a provider) and `moderationPlugin`.
+- The export names are `plugin` and `moderationPlugin`; a bundle compiled from ESM may place them on `default`, and the host reads either.
+- Any capability export may also have `dispose(): Promise<void>`. The host calls it, with a five-second limit, when the export leaves its registry (the plugin is switched off, uninstalled, or replaced by an upgrade).
 
-### `functionality` (object, optional, deprecated)
+There is no `THEME`, `UI_COMPONENTS`, or other capability: the schema's enum has exactly these eight, and a manifest naming another fails validation.
 
-Legacy boolean flags for capabilities. Use `capabilities` array instead.
+## `providerConfig`
 
-## Provider Configuration
+For plugins with `LLM_PROVIDER`, `EMBEDDING_PROVIDER` or `IMAGE_PROVIDER`.
 
-### `providerConfig` (object, optional)
+| Field | Type | Required | Default | Notes |
+|---|---|---|---|---|
+| `providerName` | string | yes | | Internal id: `[A-Z][A-Z0-9_]*`, for example `OPENAI`. |
+| `displayName` | string | yes | | 1-100 characters. |
+| `description` | string | yes | | 1-500 characters. |
+| `abbreviation` | string | yes | | 2-4 characters, `[A-Z0-9]`. Drawn when the provider has no icon. |
+| `requiresApiKey` | boolean | no | `true` | A provider with `false` is called with `''` as its key. |
+| `acceptsApiKey` | boolean | no | follows `requiresApiKey` | For a provider that may hold a key but does not need one (a self-hosted gateway). |
+| `requiresBaseUrl` | boolean | no | `false` | |
+| `runsLocally` | boolean | no | `false` | The provider runs on the user's own machine (Ollama, llama.cpp): free, slower, serving whatever model is loaded. Declare it for such a provider. The host reads it from the manifest of every installed plugin at the plugin scan, whether the plugin is switched on or not, and it is the only thing that makes a provider local (`isLocalProvider`, `lib/llm/local-providers.ts`); the host keeps no list of its own. |
+| `maxOutputTokens` | positive integer | no | | The most `max_tokens` the provider accepts on any model. The plugin clamps to it, and a startup check warns about connection profiles set above it. Omit when there is no single ceiling. |
+| `apiKeyLabel` | string | no | `"API Key"` | 1-100 characters. |
+| `baseUrlLabel` | string | no | `"Base URL"` | 1-100 characters. |
+| `baseUrlDefault` | URL | no | | |
+| `capabilities` | object | no | | `{ chat?, imageGeneration?, embeddings?, webSearch? }`, each a boolean. What the provider supports, for the UI. |
+| `attachmentSupport` | object | no | | `{ supported (default false), mimeTypes (default []), description? }`. |
 
-For plugins with `LLM_PROVIDER` capability, this section defines provider-specific configuration.
+## `toolConfig`
 
-**Schema**:
+For `TOOL_PROVIDER`. A plugin may provide several tools through `getToolDefinitions`; `toolConfig` describes the plugin as a whole.
 
-```json
-{
-  "providerConfig": {
-    "providerName": "MY_PROVIDER",
-    "displayName": "My Provider",
-    "description": "Description of the provider",
-    "abbreviation": "MYP",
-    "colors": {
-      "bg": "bg-blue-100",
-      "text": "text-blue-800",
-      "icon": "text-blue-600"
-    },
-    "requiresApiKey": true,
-    "requiresBaseUrl": false,
-    "apiKeyLabel": "API Key",
-    "baseUrlLabel": "Base URL",
-    "baseUrlDefault": "https://api.example.com",
-    "baseUrlPlaceholder": "https://api.example.com/v1",
-    "capabilities": {
-      "chat": true,
-      "imageGeneration": false,
-      "embeddings": false,
-      "webSearch": false
-    },
-    "attachmentSupport": {
-      "supported": true,
-      "mimeTypes": ["image/jpeg", "image/png", "application/pdf"],
-      "description": "Images and PDFs supported"
-    }
-  }
-}
-```
+| Field | Type | Required | Default | Notes |
+|---|---|---|---|---|
+| `toolName` | string | yes | | `[a-z][a-z0-9_]*`, at most 50 characters. A tool name the host reserves for a built-in tool is refused when the tool registry loads. |
+| `displayName` | string | yes | | 1-100 characters. |
+| `description` | string | yes | | 1-1000 characters. |
+| `requiresConfiguration` | boolean | no | `false` | The tool needs its settings filled in before use. |
+| `enabledByDefault` | boolean | no | `true` | Whether the tool is on when the plugin is installed. Distinct from the top-level `enabledByDefault`. |
 
-**Fields**:
+## `searchProviderConfig`
 
-| Field | Type | Required | Description |
-|-------|------|----------|-------------|
-| `providerName` | string | Yes | Internal ID (e.g., 'OPENAI', 'ANTHROPIC') |
-| `displayName` | string | Yes | Human-readable name for UI |
-| `description` | string | No | Short description |
-| `abbreviation` | string | Yes | 2-4 character abbreviation for icon |
-| `colors.bg` | string | Yes | Tailwind background color class |
-| `colors.text` | string | Yes | Tailwind text color class |
-| `colors.icon` | string | Yes | Tailwind icon color class |
-| `requiresApiKey` | boolean | Yes | Whether the provider **must** have an API key before a connection profile is valid. |
-| `acceptsApiKey` | boolean | No | Whether the provider **may** hold an API key at all — the question that decides whether it appears in the Add-New-API-Key dropdown and whether the profile form shows the key selector. **Omit it and it means "the same answer as `requiresApiKey`"**, which is right for every provider that is wholly hosted or wholly local. Set it only where the two differ: `OPENAI_COMPATIBLE` declares `requiresApiKey: false, acceptsApiKey: true`, because the same provider serves an unauthenticated llama.cpp on localhost and a hosted endpoint behind a bearer token, and the key must be offered without being demanded. |
-| `requiresBaseUrl` | boolean | Yes | Whether provider needs a custom URL |
-| `apiKeyLabel` | string | No | Custom label for API key field |
-| `baseUrlLabel` | string | No | Custom label for base URL field |
-| `baseUrlDefault` | string | No | Default base URL value |
-| `baseUrlPlaceholder` | string | No | Placeholder for base URL input |
-| `capabilities.chat` | boolean | Yes | Supports chat completions |
-| `capabilities.imageGeneration` | boolean | Yes | Supports image generation |
-| `capabilities.embeddings` | boolean | Yes | Supports text embeddings |
-| `capabilities.webSearch` | boolean | Yes | Supports web search |
-| `attachmentSupport.supported` | boolean | Yes | Supports file attachments |
-| `attachmentSupport.mimeTypes` | string[] | Yes | Supported MIME types |
-| `attachmentSupport.description` | string | No | Human-readable description |
+For `SEARCH_PROVIDER`.
 
-### `systemPromptConfig` (object, optional)
+| Field | Type | Required | Default |
+|---|---|---|---|
+| `providerName` | string, `[A-Z][A-Z0-9_]*` | yes | |
+| `displayName` | string, 1-100 | yes | |
+| `description` | string, 1-500 | yes | |
+| `abbreviation` | string, 2-4, `[A-Z0-9]` | yes | |
+| `requiresApiKey` | boolean | no | `true` |
+| `apiKeyLabel` | string, 1-100 | no | |
+| `requiresBaseUrl` | boolean | no | `false` |
+| `baseUrlDefault` | URL | no | |
 
-For plugins with `SYSTEM_PROMPT` capability, this section provides metadata about the prompt collection. The actual prompt content is loaded from `.md` files in the plugin's `prompts/` directory at runtime.
+## `moderationProviderConfig`
 
-**Schema**:
+For `MODERATION_PROVIDER`. The fields are the same as `searchProviderConfig`.
 
-```json
-{
-  "systemPromptConfig": {
-    "promptCount": 10,
-    "description": "System prompts for Claude, GPT-4o, and other models",
-    "tags": ["companion", "romantic", "claude", "gpt"]
-  }
-}
-```
+## `systemPromptConfig`
 
-**Fields**:
+For `SYSTEM_PROMPT`. The prompts themselves come from the module's `prompts` array, not the manifest.
 
-| Field | Type | Required | Description |
-|-------|------|----------|-------------|
-| `promptCount` | number | Yes | Number of system prompts provided (min: 1) |
-| `description` | string | No | Short description of the collection (max 500 characters) |
-| `tags` | string[] | No | Optional categorization tags |
+| Field | Type | Required | Default | Notes |
+|---|---|---|---|---|
+| `promptCount` | integer, at least 1 | yes | | How many prompts the plugin provides. |
+| `description` | string, at most 500 | no | | |
+| `tags` | string array | no | `[]` | |
 
-**Notes**:
-- Prompt content lives in `.md` files, not in the manifest
-- Filenames are prompt names (e.g., `CLAUDE_COMPANION.md` → prompt name `CLAUDE_COMPANION`)
-- Prompts are identified as `pluginShortName/promptName` (e.g., `default-system-prompts/CLAUDE_COMPANION`)
-- See [System Prompt Plugin Development Guide](./SYSTEM_PROMPT_PLUGIN_DEVELOPMENT.md) for full details
+## `configSchema` and `defaultConfig`
 
----
+`configSchema` is an array of field definitions. The host renders them as the plugin's settings form in Settings > Plugins and stores the values per plugin; the plugin receives them as the `config` argument its entry points take (a tool's `getToolDefinitions(config)`, for example). `defaultConfig` supplies initial values keyed by field `key`.
 
-## Technical Details
+| Field | Type | Required | Default | Notes |
+|---|---|---|---|---|
+| `key` | string | yes | | `[a-z][a-zA-Z0-9]*`. |
+| `label` | string | yes | | 1-100 characters. |
+| `type` | enum | yes | | `text`, `number`, `boolean`, `select`, `textarea`, `password`, `url`, `email`. |
+| `default` | any | no | | |
+| `required` | boolean | no | `false` | |
+| `description` | string | no | | Help text. |
+| `options` | array of `{ label, value }` | no | | For `select`. |
+| `pattern` | string | no | | A regular expression the value must match. |
+| `min`, `max` | number | no | | For `number`. |
+| `secret` | boolean | no | | The value is a credential, or contains one. Use it on a field whose `type` is not `password`. |
 
-### `frontend` (string, optional)
+Every `password` field and every `secret: true` field is removed from exports and backups (`lib/plugins/config-secrets.ts`). When a plugin's manifest cannot be found, its whole stored config is withheld.
 
-- **Default**: `"REACT"`
-- **Options**: `REACT`, `PREACT`, `VUE`, `SVELTE`, `NONE`
+## `permissions`
 
-### `styling` (string, optional)
+A declaration of what the plugin says it needs. It is **not enforced**: a plugin is ordinary code running in Quilltap's process, and nothing sandboxes it. Quilltap does not show it in the app (not on the plugin's card, not in the install result) and does not log it at load. `quilltap plugins validate` prints it, so the author can check it. Declare honestly, and repeat the list in the plugin's own README, which is where a user will look.
 
-- **Default**: `"TAILWIND"`
-- **Options**: `TAILWIND`, `BOOTSTRAP`, `MATERIAL_UI`, `CSS_MODULES`, `STYLED_COMPONENTS`, `NONE`
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `fileSystem` | string array | `[]` | Paths, relative to the data directory. |
+| `network` | string array | `[]` | Hosts or URLs the plugin contacts. |
+| `environment` | string array | `[]` | Environment variables it reads. |
+| `database` | boolean | `false` | It touches the database. |
+| `userData` | boolean | `false` | It touches user data. |
 
-### `typescript` (boolean, optional)
+## `apiRoutes`
 
-- **Default**: `true`
-- **Purpose**: Indicates if plugin is written in TypeScript
+For `API_ROUTES`. Each entry declares one route and its handler file.
 
-## Hooks
+| Field | Type | Required | Default | Notes |
+|---|---|---|---|---|
+| `path` | string | yes | | Must start with `/api/`. |
+| `methods` | array | yes | | One or more of `GET`, `POST`, `PUT`, `PATCH`, `DELETE`. |
+| `handler` | string | yes | | A file path relative to the plugin folder, exporting a function per method. The file must exist, or the route is skipped with an error in the log. |
+| `requiresAuth` | boolean | no | `true` | Quilltap has one user and no login, so nothing is refused; it decides only the `userId` the handler is passed. |
+| `description` | string | no | | |
 
-### `hooks` (array, optional)
+The host serves a declared path `/api/<rest>` at `/api/plugin-routes/<rest>`. Routes are registered again on every plugin reload.
 
-Registers hooks to extend Quilltap's behavior.
+A handler runs only on a started, unlocked instance: until start-up finishes the request waits, while the instance is locked it is answered `423`, and while it needs first-run setup `503`, before the handler is loaded or called. The handler file is a CommonJS module (the same as the main file), required by the plugin loader on the route's first request, so it is lent the same modules as the main file: the SDK's entries and `zod` come from Quilltap, and anything else must be bundled. It is kept until the plugin's version changes (an upgrade is served the new file), or, for a plugin linked with `quilltap plugins link`, until the next reload. Each verb is an export named for it (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`) and is called as `handler(request, context)`: `request` is the Next.js request, and `context` is `{ params: { path }, plugin, apiPath, userId }`, where `path` is the request path's segments after `/api/plugin-routes/`, `plugin` the manifest name, `apiPath` the declared path, and `userId` the single user's id (an empty string when the route declares `requiresAuth: false`). It returns a `Response`. A file that fails to load, or a verb it does not export, is answered `503`; a handler that throws, `500`.
 
-**Schema**:
+## Examples
+
+A tool plugin (bundled `qtap-plugin-curl`, trimmed):
 
 ```json
 {
-  "hooks": [
-    {
-      "name": "chat.beforeSend",
-      "handler": "./hooks/before-send.js",
-      "priority": 50,
-      "enabled": true
-    }
-  ]
-}
-```
-
-**Fields**:
-
-- `name` (string, required): Hook identifier
-- `handler` (string, required): Path to handler file (relative to plugin root)
-- `priority` (number, 0-100): Execution priority (lower runs first, default: 50)
-- `enabled` (boolean): Whether hook is active (default: true)
-
-## API Routes
-
-### `apiRoutes` (array, optional)
-
-Defines new API endpoints provided by the plugin.
-
-**Schema**:
-
-```json
-{
-  "apiRoutes": [
-    {
-      "path": "/api/plugin/my-endpoint",
-      "methods": ["GET", "POST"],
-      "handler": "./routes/my-endpoint.js",
-      "requiresAuth": true,
-      "description": "Custom endpoint"
-    }
-  ]
-}
-```
-
-**Fields**:
-
-- `path` (string, required): Route path (must start with `/api/`)
-- `methods` (array, required): HTTP methods (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`)
-- `handler` (string, required): Path to handler file
-- `requiresAuth` (boolean): Requires authentication (default: true)
-- `description` (string, optional): Route description
-
-## UI Components
-
-### `components` (array, optional)
-
-Registers React components for use in Quilltap's UI.
-
-**Schema**:
-
-```json
-{
-  "components": [
-    {
-      "id": "my-component",
-      "name": "My Component",
-      "path": "./components/MyComponent.tsx",
-      "slots": ["chat.sidebar", "settings.panel"],
-      "propsSchema": {}
-    }
-  ]
-}
-```
-
-**Fields**:
-
-- `id` (string, required): Component identifier (lowercase, hyphens allowed)
-- `name` (string, required): Display name
-- `path` (string, required): Path to component file
-- `slots` (array, optional): Where component can be used
-- `propsSchema` (object, optional): JSON Schema for component props
-
-## Database Models
-
-### `models` (array, optional)
-
-Defines database tables/models added by the plugin.
-
-**Schema**:
-
-```json
-{
-  "models": [
-    {
-      "name": "CustomData",
-      "schemaPath": "./schemas/custom-data.ts",
-      "collectionName": "custom-data",
-      "description": "Stores custom plugin data"
-    }
-  ]
-}
-```
-
-**Fields**:
-
-- `name` (string, required): Model name (PascalCase)
-- `schemaPath` (string, required): Path to Zod schema file
-- `collectionName` (string, required): Database collection/table name (lowercase, hyphens/underscores)
-- `description` (string, optional): Model description
-
-## Configuration
-
-### `configSchema` (array, optional)
-
-Defines configuration fields exposed in the UI.
-
-**Schema**:
-
-```json
-{
-  "configSchema": [
-    {
-      "key": "apiKey",
-      "label": "API Key",
-      "type": "password",
-      "default": "",
-      "required": true,
-      "description": "Your API key"
-    },
-    {
-      "key": "maxRequests",
-      "label": "Max Requests",
-      "type": "number",
-      "default": 100,
-      "min": 1,
-      "max": 1000,
-      "description": "Maximum requests per hour"
-    },
-    {
-      "key": "mode",
-      "label": "Mode",
-      "type": "select",
-      "options": [
-        { "label": "Fast", "value": "fast" },
-        { "label": "Balanced", "value": "balanced" }
-      ]
-    }
-  ]
-}
-```
-
-**Field types**: `text`, `number`, `boolean`, `select`, `textarea`, `password`, `url`, `email`
-
-### `defaultConfig` (object, optional)
-
-Default configuration values.
-
-## Permissions
-
-### `permissions` (object, optional)
-
-Declares required permissions.
-
-**Schema**:
-
-```json
-{
-  "permissions": {
-    "fileSystem": ["user-data/plugins", "exports"],
-    "network": ["api.example.com", "cdn.example.com"],
-    "environment": ["API_KEY", "SECRET_TOKEN"],
-    "database": true,
-    "userData": true
-  }
-}
-```
-
-**Fields**:
-
-- `fileSystem` (array): Allowed file system paths (relative to data directory)
-- `network` (array): Allowed network domains/URLs
-- `environment` (array): Required environment variables
-- `database` (boolean): Requires database access
-- `userData` (boolean): Requires user data access
-
-### `sandboxed` (boolean, optional)
-
-- **Default**: `true`
-- **Purpose**: Whether plugin runs in sandboxed environment
-
-## Metadata
-
-### `keywords` (array, optional)
-
-- **Default**: `[]`
-- **Purpose**: Search/discovery keywords
-- **Example**: `["ai", "llm", "provider", "openai"]`
-
-### `icon` (string, optional)
-
-- **Purpose**: Path to plugin icon (relative to plugin root)
-- **Example**: `"assets/icon.png"`
-
-### `screenshots` (array, optional)
-
-- **Default**: `[]`
-- **Purpose**: URLs or file paths to screenshots
-- **Example**: `["screenshots/main.png", "screenshots/settings.png"]`
-
-### `category` (string, optional)
-
-- **Default**: `"OTHER"`
-- **Options**: `PROVIDER`, `THEME`, `INTEGRATION`, `UTILITY`, `ENHANCEMENT`, `DATABASE`, `STORAGE`, `AUTHENTICATION`, `OTHER`
-
-### `enabledByDefault` (boolean, optional)
-
-- **Default**: `false`
-- **Purpose**: Whether plugin is enabled when installed
-
-### `status` (string, optional)
-
-- **Default**: `"STABLE"`
-- **Options**: `STABLE`, `BETA`, `ALPHA`, `DEPRECATED`
-
-### `requiresRestart` (boolean, optional)
-
-- **Default**: Inferred from capabilities
-- **Purpose**: Whether this plugin requires a server restart to activate
-
-If not specified, this field is automatically inferred based on the plugin's capabilities:
-- `AUTH_METHODS` → requires restart
-- `DATABASE_BACKEND` → requires restart
-- `UPGRADE_MIGRATION` → requires restart
-
-Set this field explicitly to override the inferred value.
-
-**Important for hosted deployments:** Plugins that require a restart cannot be installed as user-only on hosted (non-self-managed) deployments. They must be installed site-wide, and the server will automatically restart after installation.
-
-## Complete Example: LLM Provider Plugin
-
-```json
-{
-  "$schema": "../../../public/schemas/plugin-manifest.schema.json",
-  "name": "qtap-plugin-custom-llm",
-  "title": "Custom LLM Provider",
-  "description": "Integration with CustomAI's API for advanced text generation",
-  "version": "1.2.3",
-  "author": {
-    "name": "Jane Developer",
-    "email": "jane@example.com",
-    "url": "https://example.com"
-  },
+  "$schema": "https://raw.githubusercontent.com/foundry-9/quilltap-server/main/public/schemas/plugin-manifest.schema.json",
+  "name": "qtap-plugin-curl",
+  "title": "curl Tool",
+  "description": "HTTP request tool for LLMs to fetch web content and API responses",
+  "version": "4.17.0",
+  "author": { "name": "Foundry-9 LLC", "url": "https://github.com/foundry-9" },
   "license": "MIT",
   "main": "index.js",
-  "homepage": "https://github.com/jane/qtap-plugin-custom-llm",
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/jane/qtap-plugin-custom-llm.git"
-  },
-  "compatibility": {
-    "quilltapVersion": ">=1.7.0",
-    "nodeVersion": ">=18.0.0"
-  },
-  "capabilities": ["LLM_PROVIDER"],
-  "category": "PROVIDER",
-  "frontend": "REACT",
-  "styling": "TAILWIND",
-  "typescript": true,
+  "capabilities": ["TOOL_PROVIDER"],
+  "category": "TOOLS",
   "enabledByDefault": true,
   "status": "STABLE",
-  "keywords": ["llm", "ai", "custom", "provider"],
-  "providerConfig": {
-    "providerName": "CUSTOM_AI",
-    "displayName": "Custom AI",
-    "description": "Custom AI provider for text generation",
-    "abbreviation": "CAI",
-    "colors": {
-      "bg": "bg-indigo-100",
-      "text": "text-indigo-800",
-      "icon": "text-indigo-600"
-    },
-    "requiresApiKey": true,
-    "requiresBaseUrl": false,
-    "apiKeyLabel": "CustomAI API Key",
-    "capabilities": {
-      "chat": true,
-      "imageGeneration": false,
-      "embeddings": false,
-      "webSearch": false
-    },
-    "attachmentSupport": {
-      "supported": false,
-      "mimeTypes": [],
-      "description": "No file attachments supported"
-    }
+  "toolConfig": {
+    "toolName": "curl",
+    "displayName": "curl",
+    "description": "Make HTTP requests to fetch web content, APIs, or other network resources.",
+    "requiresConfiguration": true,
+    "enabledByDefault": true
   },
-  "permissions": {
-    "network": ["api.customai.com"],
-    "userData": false,
-    "database": false
-  }
+  "configSchema": [
+    { "key": "allowedUrlPatterns", "label": "Allowed URL Patterns", "type": "textarea", "default": "" },
+    { "key": "maxResponseSize", "label": "Max Response Size (bytes)", "type": "number", "default": 102400, "min": 1024, "max": 1048576 }
+  ],
+  "permissions": { "network": ["*"] },
+  "contract": 1,
+  "sdkVersion": "1.1.0"
 }
 ```
 
-## Complete Example: Upgrade Migration Plugin
+A local provider (bundled `qtap-plugin-ollama`, trimmed). It declares two capabilities, so its module's `plugin` export needs `text` and `embedding` parts:
 
 ```json
 {
-  "name": "qtap-plugin-upgrade",
-  "title": "Quilltap Upgrade",
-  "description": "Handles database migrations and upgrades between Quilltap versions",
-  "version": "1.0.0",
-  "author": {
-    "name": "Foundry-9 LLC",
-    "email": "charles.sebold@foundry-9.com"
-  },
-  "license": "MIT",
-  "main": "index.js",
-  "compatibility": {
-    "quilltapVersion": ">=1.7.0"
-  },
-  "capabilities": ["UPGRADE_MIGRATION"],
-  "category": "UTILITY",
+  "name": "qtap-plugin-ollama",
+  "title": "Ollama Provider",
+  "description": "Provides local Ollama LLM models and embeddings",
+  "version": "4.17.0",
+  "author": { "name": "Foundry-9 LLC" },
+  "capabilities": ["LLM_PROVIDER", "EMBEDDING_PROVIDER"],
+  "category": "PROVIDER",
   "enabledByDefault": true,
-  "status": "STABLE"
+  "providerConfig": {
+    "providerName": "OLLAMA",
+    "displayName": "Ollama",
+    "description": "Local Ollama LLM models for offline AI inference",
+    "abbreviation": "OLL",
+    "requiresApiKey": false,
+    "requiresBaseUrl": true,
+    "runsLocally": true,
+    "baseUrlLabel": "Ollama Base URL",
+    "baseUrlDefault": "http://localhost:11434",
+    "capabilities": { "chat": true, "embeddings": true }
+  },
+  "permissions": { "network": ["localhost:11434"] },
+  "contract": 1,
+  "sdkVersion": "1.1.0"
 }
 ```
 
-## Complete Example: System Prompt Plugin
+A system prompt plugin (bundled `qtap-plugin-default-system-prompts`, trimmed):
 
 ```json
 {
   "name": "qtap-plugin-default-system-prompts",
   "title": "Default System Prompts",
-  "description": "Built-in system prompt templates for various LLM models and use cases",
-  "version": "1.0.0",
-  "author": {
-    "name": "Foundry-9 LLC",
-    "email": "charles.sebold@foundry-9.com"
-  },
-  "license": "MIT",
-  "main": "index.js",
-  "compatibility": {
-    "quilltapVersion": ">=2.5.0"
-  },
+  "description": "Built-in system prompt templates",
+  "version": "4.17.0",
+  "author": { "name": "Foundry-9 LLC" },
   "capabilities": ["SYSTEM_PROMPT"],
   "category": "TEMPLATE",
   "enabledByDefault": true,
-  "status": "STABLE",
-  "keywords": ["system-prompt", "prompt", "template", "companion", "romantic"],
-  "systemPromptConfig": {
-    "promptCount": 10,
-    "description": "System prompts for Claude, GPT-4o, GPT-5, DeepSeek, and Mistral Large",
-    "tags": ["companion", "romantic", "claude", "gpt", "deepseek", "mistral"]
-  }
+  "systemPromptConfig": { "promptCount": 22, "tags": ["companion", "roleplay"] },
+  "contract": 1,
+  "sdkVersion": "1.1.0"
 }
 ```
 
----
+## Developing and checking a manifest
 
-## Validation
+- `quilltap plugins create <tool|provider|search|moderation|system-prompt> [dir]` writes a starter manifest, a `build.mjs` that stamps `manifest.json` and `package.json`, and tests.
+- `quilltap plugins validate [dir]` checks the manifest against the schema (with the path of each problem), runs `assessContract`, compares the `package.json` stamp with the manifest's, loads the plugin and checks each capability's export. It runs the plugin's code, so use it only on folders you trust.
+- In code, `PluginManifestSchema`, `safeValidateManifest`, `stampManifest` and `assessContract` come from `@quilltap/plugin-sdk`.
 
-Use the provided utilities to validate manifests:
+## From contract 0
 
-```typescript
-import { validatePluginManifest, safeValidatePluginManifest } from '@/lib/plugins';
+A manifest written for `@quilltap/plugin-types` and `@quilltap/plugin-utils` changes like this.
 
-// Throws on error
-const manifest = validatePluginManifest(data);
+| Was | Now |
+|---|---|
+| `compatibility.quilltapVersion`, `quilltapMaxVersion`, `nodeVersion` | Delete `compatibility`. The build stamps `contract` and `sdkVersion` (`stampManifest`, `stampPackageJson`). |
+| `functionality` (a list of names the host mapped to capabilities) | Delete it. List `capabilities` directly. |
+| Capabilities beyond the eight (`THEME`, `UI_COMPONENTS`, `CHAT_COMMANDS`, `DATABASE_BACKEND`, and the rest) | Gone. The schema accepts only the eight. A theme is a `.qtap-theme` bundle, not a plugin. |
+| `frontend`, `styling`, `typescript`, `hooks`, `components`, `models`, `sandboxed`, `requiresRestart` | Delete them. A top-level key the schema does not name is an error. Plugins load without a restart. |
+| `providerConfig.colors` and other presentation fields | Use the runtime `icon` (`PluginIconData`) on the provider export; `abbreviation` is the fallback. |
+| A flat `TextProviderPlugin` export | A `ProviderPlugin` with `text`, `image` and `embedding` parts; `defineProvider` from `@quilltap/plugin-sdk/runtime` builds one. |
+| Copying the plugin into `plugins/installed` or `plugins/site` | `quilltap plugins link <dir>`, or install from npm. |
 
-// Returns result object
-const result = safeValidatePluginManifest(data);
-if (result.success) {
-  console.log(result.data);
-} else {
-  console.error(result.errors);
-}
-```
-
-## See Also
-
-- [Plugin Developer Guide](../plugins/README.md)
-- [LLM Provider Guide](../plugins/LLM-PROVIDER-GUIDE.md)
-- [Plugin Initialization](./PLUGIN_INITIALIZATION.md)
-- [Plugin Manifest Schema](../public/schemas/plugin-manifest.schema.json)
-- [System Prompt Plugin Development](./SYSTEM_PROMPT_PLUGIN_DEVELOPMENT.md)
-- [Roleplay Template Plugin Development](./TEMPLATE_PLUGIN_DEVELOPMENT.md)
+For the code-side changes (imports, tool methods, errors, tests), see the migration table in [PLUGIN_INITIALIZATION.md](PLUGIN_INITIALIZATION.md#moving-a-plugin-from-quilltapplugin-types--plugin-utils-to-contract-1).

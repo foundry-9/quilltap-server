@@ -20,11 +20,13 @@
 
 import { buildCheapLLMConfig, getCheapLLMProvider, resolveUncensoredCheapLLMSelection, type CheapLLMSelection } from '@/lib/llm/cheap-llm'
 import { resolveMaxTokens } from '@/lib/llm/model-context-data'
-import { shouldUseUncensoredRoute } from '@/lib/services/dangerous-content/chat-override'
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
-import type { ChatMetadata, ChatSettings, ConnectionProfile } from '@/lib/schemas/types'
+import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override'
+import { resolveConciergeSettings } from '@/lib/concierge/resolver'
+import type { ChatMetadata, ConnectionProfile } from '@/lib/schemas/types'
 import type { UncensoredFallbackOptions } from '../cheap-llm-tasks/types'
 import { logger } from '@/lib/logger'
+import type { InstanceSettings } from '@/lib/instance-settings'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export interface ExtractionRoute {
   cheapLLM: CheapLLMSelection
@@ -39,7 +41,7 @@ export interface ExtractionRoute {
 export interface ResolveExtractionRouteInput {
   chat: ChatMetadata
   connectionProfile: ConnectionProfile
-  chatSettings: ChatSettings | null
+  chatSettings: InstanceSettings | null
   availableProfiles: ConnectionProfile[]
 }
 
@@ -58,7 +60,7 @@ export function resolveExtractionRoute(input: ResolveExtractionRouteInput): Extr
   } catch (error) {
     logger.warn('[Memory] Could not resolve the Concierge policy for extraction; running without the uncensored fallback', {
       chatId: chat.id,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
 

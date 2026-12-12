@@ -18,6 +18,7 @@ jest.mock('@/lib/logger', () => {
   return { logger: { ...l, child: jest.fn(() => l) } }
 })
 
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 import { getRepositories } from '@/lib/repositories/factory'
 import { getMemoryExtractionModeSettings } from '@/lib/instance-settings'
 import { executeCheapLLMTask } from '@/lib/memory/cheap-llm-tasks/core-execution'
@@ -158,7 +159,7 @@ describe("findFoldCatchupCandidates('other-fold')", () => {
     primeRepos([chatRow()], history(4), { 'chat-1': { 'other-fold': 'h2' } })
     const sel = await findFoldCatchupCandidates('other-fold', { now: NOW })
     expect(sel).toEqual({
-      candidates: [{ chatId: 'chat-1', userId: 'u1', anchorMessageId: 'h4', connectionProfileId: 'prof-1' }],
+      candidates: [{ chatId: 'chat-1', userId: SINGLE_USER_ID, anchorMessageId: 'h4', connectionProfileId: 'prof-1' }],
       deferred: 0,
     })
   })
@@ -218,7 +219,7 @@ describe("findFoldCatchupCandidates('episode-fold')", () => {
 
     const sel = await findFoldCatchupCandidates('episode-fold', { now: NOW })
 
-    expect(sel.candidates).toEqual([{ chatId: 'chat-1', userId: 'u1', anchorMessageId: 'h16', connectionProfileId: 'prof-1' }])
+    expect(sel.candidates).toEqual([{ chatId: 'chat-1', userId: SINGLE_USER_ID, anchorMessageId: 'h16', connectionProfileId: 'prof-1' }])
   })
 
   it('selects regardless of the OTHER mode', async () => {

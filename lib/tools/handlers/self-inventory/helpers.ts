@@ -24,10 +24,6 @@ export interface SelfInventoryToolContext {
 
 export const HIGH_IMPORTANCE_THRESHOLD = 0.7 as const;
 
-export function getErrorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-
 export function roundPercent(n: number): number {
   return Math.round(n * 10) / 10;
 }

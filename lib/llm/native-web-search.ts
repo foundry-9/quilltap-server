@@ -22,6 +22,7 @@
 import { createLLMProvider } from '@/lib/llm'
 import { logger } from '@/lib/logger'
 import type { ConnectionProfile } from '@/lib/schemas/types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** The fields of a connection profile the answer depends on. */
 export type NativeWebSearchProfile = Pick<ConnectionProfile, 'provider' | 'useNativeWebSearch'> & {
@@ -51,7 +52,7 @@ export async function profileUsesNativeWebSearch(profile: NativeWebSearchProfile
   } catch (error) {
     logger.warn('[NativeWebSearch] Provider lookup failed; treating native web search as off', {
       provider: profile.provider,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return false
   }

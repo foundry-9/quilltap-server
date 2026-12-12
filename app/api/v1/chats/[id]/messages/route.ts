@@ -8,6 +8,7 @@
  * LLM responses.
  */
 
+import { requireLinkIdsField } from '@/lib/api/stored-file-field';
 import { NextRequest } from 'next/server';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
@@ -46,6 +47,13 @@ export const POST = createContextParamsHandler<{ id: string }>(
     const options = isContinueMode
       ? buildContinueMessageOptions(continueMessageSchema.parse(body), { browserUserAgent })
       : buildSendMessageOptions(sendMessageSchema.parse(body), { browserUserAgent });
+
+    // Attachments are stored references: link ids and nothing else (refactor
+    // 4.17 Phase 5). A retired `files.id` is a 400 naming the field.
+    if (options.fileIds && options.fileIds.length > 0) {
+      const check = await requireLinkIdsField(options.fileIds, 'linkIds', repos);
+      if (!check.ok) return check.response;
+    }
 
     const stream = await handleSendMessage(repos, id, user.id, options);
     return sseStreamResponse(stream);

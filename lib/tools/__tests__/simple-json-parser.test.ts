@@ -157,6 +157,37 @@ describe('parseSimpleJsonCalls — repaired tier', () => {
   })
 })
 
+describe('parseSimpleJsonCalls — bodies read through parseLLMJsonDetailed keep their jsonrepair result', () => {
+  // Since refactor 4.17 Phase 8 the tiers call the model-JSON door in its
+  // tool-call mode; these pin what jsonrepair alone made of each body.
+  it('a dangling key reads as null, at the repaired tier', () => {
+    const response = '<tool_call>{"name":"rng","arguments":{"type":"d20","count":</tool_call>'
+    const results = parseSimpleJsonCalls(response)
+
+    expect(results).toHaveLength(1)
+    expect(results[0].arguments).toEqual({ type: 'd20', count: null })
+    expect(results[0].parserTier).toBe('repaired')
+  })
+
+  it('a fenced body is a repaired read, not a strict one', () => {
+    const response = '<tool_call>```json\n{"name":"rng","arguments":{"type":"d6"}}\n```</tool_call>'
+    const results = parseSimpleJsonCalls(response)
+
+    expect(results).toHaveLength(1)
+    expect(results[0].arguments).toEqual({ type: 'd6' })
+    expect(results[0].parserTier).toBe('repaired')
+  })
+
+  it('a raw newline inside a string is a repaired read', () => {
+    const response = '<tool_call>{"name":"create_note","arguments":{"text":"line one\nline two"}}</tool_call>'
+    const results = parseSimpleJsonCalls(response)
+
+    expect(results).toHaveLength(1)
+    expect(results[0].arguments).toEqual({ text: 'line one\nline two' })
+    expect(results[0].parserTier).toBe('repaired')
+  })
+})
+
 describe('parseSimpleJsonCalls — brace tier', () => {
   it('parses when the closing tag is missing but body is well-formed (tier 1 via $-anchor)', () => {
     const response = '<tool_call>{"name":"search","arguments":{"query":"x"}}'

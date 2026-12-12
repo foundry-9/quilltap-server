@@ -1,16 +1,14 @@
 /**
  * Input pieces shared by the three profile kinds' request schemas
  * (connection, image, embedding): the forms an editor sends for "cleared" and
- * for a number, the identity fields every profile has, and the one database
- * check every kind makes of a named API key.
+ * for a number, and the identity fields every profile has. The one database
+ * check every kind makes of a named API key is `lib/profiles/key-reference.ts`.
  *
  * @module schemas/profile-input
  */
 
 import { z } from 'zod';
 import { UUIDSchema } from '@/lib/schemas/common.types';
-import type { RequestContext } from '@/lib/api/middleware';
-import { logger } from '@/lib/logger';
 
 /** `''` means "cleared": an editor sends an empty field as an empty string. */
 export function emptyToNull(value: unknown): unknown {
@@ -34,19 +32,3 @@ export const profileIdentityInputShape = {
   apiKeyId: z.preprocess(emptyToNull, UUIDSchema.nullable().optional()),
   baseUrl: z.preprocess(emptyToNull, z.string().nullable().optional()),
 };
-
-/**
- * Whether a named API key exists. Returns `false` only for a key that was
- * named and is not there; an absent or cleared key is fine.
- */
-export async function apiKeyExists(
-  apiKeyId: string | null | undefined,
-  repos: RequestContext['repos'],
-): Promise<boolean> {
-  if (!apiKeyId) return true;
-  const key = await repos.connections.findApiKeyById(apiKeyId);
-  if (!key) {
-    logger.debug('[Profile input] Named API key not found', { apiKeyId });
-  }
-  return Boolean(key);
-}

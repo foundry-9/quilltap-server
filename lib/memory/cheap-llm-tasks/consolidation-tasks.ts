@@ -26,6 +26,7 @@
  * @module memory/cheap-llm-tasks/consolidation-tasks
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { z } from 'zod'
 import type { LLMMessage } from '@/lib/llm/base'
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
@@ -35,6 +36,7 @@ import { IMPORTANCE_FACT_NOT_TELLING_NOTE, IMPORTANCE_WORK_CEILING_NOTE } from '
 import { memoryDateStamp } from '@/lib/memory/time/clock'
 import { executeCheapLLMTask } from './core-execution'
 import type { CheapLLMTaskResult, UncensoredFallbackOptions } from './types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** Task type recorded on the LLM log and the activity registry. */
 export const CONSOLIDATION_TASK_TYPE = 'memory-consolidation'
@@ -325,7 +327,7 @@ function voiceLine(input: ConsolidationCallInput): string {
 
 function oneLine(text: string): string {
   const flat = text.replace(/\s*\n\s*/g, ' ').trim()
-  return flat.length > MEMBER_CONTENT_CHAR_CAP ? `${flat.slice(0, MEMBER_CONTENT_CHAR_CAP)}…` : flat
+  return truncateText(flat, MEMBER_CONTENT_CHAR_CAP)
 }
 
 /** Build the user message for one cluster. Exported for tests and the dry-run report. */
@@ -380,7 +382,7 @@ export function parseConsolidationResponse(
   } catch (error) {
     return {
       ok: false,
-      reason: `unparseable JSON: ${error instanceof Error ? error.message : String(error)}`,
+      reason: `unparseable JSON: ${getErrorMessage(error)}`,
     }
   }
   return validateConsolidationOutput(raw, inputHandles)

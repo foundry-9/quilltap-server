@@ -16,6 +16,7 @@ import {
   getMountIndexDatabasePath,
   isDockerEnvironment,
 } from '@/lib/paths';
+import { getErrorMessage } from '@/lib/error-utils';
 
 // ============================================================================
 // Configuration Schema
@@ -424,7 +425,7 @@ export function validateDatabaseReady(): { ready: boolean; error?: string } {
   } catch (error) {
     return {
       ready: false,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     };
   }
 }

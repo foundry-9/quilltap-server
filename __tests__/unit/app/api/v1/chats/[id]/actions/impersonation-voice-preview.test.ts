@@ -26,11 +26,11 @@ jest.mock('@/lib/subprompts/subprompts', () => ({
   resolveSelectedSubprompts: jest.fn(async () => []),
 }))
 
-jest.mock('@/lib/services/dangerous-content/chat-override', () => ({
+jest.mock('@/lib/concierge/chat-override', () => ({
   shouldUseUncensoredRoute: jest.fn(() => false),
 }))
 
-jest.mock('@/lib/services/dangerous-content/resolver.service', () => ({
+jest.mock('@/lib/concierge/resolver', () => ({
   resolveConciergeSettings: jest.fn(() => ({ routeDirect: true, source: 'chat-unmoderated' })),
 }))
 
@@ -40,8 +40,9 @@ jest.mock('@/lib/services/dangerous-content/provider-routing.service', () => ({
 
 import { handleImpersonationVoicePreview } from '@/app/api/v1/chats/[id]/actions/impersonation-voice-preview'
 import { generateInSceneVoicedLine } from '@/lib/services/announcer/in-scene-voiced'
-import { shouldUseUncensoredRoute } from '@/lib/services/dangerous-content/chat-override'
+import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override'
 import { resolveProviderForDangerousContent } from '@/lib/services/dangerous-content/provider-routing.service'
+import { getRepositories } from '@/lib/repositories/factory'
 
 const mockGenerate = generateInSceneVoicedLine as jest.Mock
 const mockShouldUseUncensoredRoute = shouldUseUncensoredRoute as jest.Mock
@@ -93,11 +94,10 @@ function makeCtx(over: { character?: AnyRecord | null; instanceDefault?: AnyReco
     over.character === undefined
       ? { id: CHAR_ID, name: 'Evangeline', systemPrompts: [], defaultConnectionProfileId: P_CHARDEFAULT }
       : over.character
-  return {
+  const ctx = {
     user: { id: 'user-1' },
     repos: {
       characters: { findById: jest.fn(async () => character) },
-      chatSettings: { findByUserId: jest.fn(async () => ({})) },
       connections: {
         findById: jest.fn(async (id: string) => PROFILES[id] ?? null),
         findDefault: jest.fn(async () =>
@@ -106,6 +106,9 @@ function makeCtx(over: { character?: AnyRecord | null; instanceDefault?: AnyReco
       },
     },
   } as never
+  // Code below the handler reaches the same repositories through getRepositories().
+  jest.mocked(getRepositories).mockReturnValue((ctx as { repos: never }).repos)
+  return ctx
 }
 
 function makeReq(body: AnyRecord) {

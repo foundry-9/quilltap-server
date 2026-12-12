@@ -1,0 +1,479 @@
+{
+  "$comment": "GET /api/v1/providers and the two ?action=list-providers answers at d71639ce0 (before the provider catalogue), with the bundled plugins loaded in __tests__/helpers/moved-bundled-plugins.ts order. icon and optionsSchema are the first 16 hex digits of the sha256 of their JSON. Pinned by __tests__/unit/app/api/v1/providers/providers-route.test.ts.",
+  "providers": {
+    "count": 14,
+    "providers": [
+      {
+        "id": "BUILTIN",
+        "name": "BUILTIN",
+        "displayName": "Built-in (TF-IDF)",
+        "description": "Offline embeddings using TF-IDF with BM25 enhancement - no API keys required",
+        "abbreviation": "TF",
+        "icon": null,
+        "type": "llm",
+        "capabilities": {
+          "chat": false,
+          "imageGeneration": false,
+          "embeddings": true,
+          "webSearch": false
+        },
+        "configRequirements": {
+          "requiresApiKey": false,
+          "requiresBaseUrl": false
+        },
+        "optionsSchema": null,
+        "thinkingTurnRule": null,
+        "managesModels": false
+      },
+      {
+        "id": "LLAMA_CPP",
+        "name": "LLAMA_CPP",
+        "displayName": "llama.cpp",
+        "description": "Local models served by llama.cpp's llama-server",
+        "abbreviation": "LCP",
+        "icon": "443115d74513d02d",
+        "type": "llm",
+        "capabilities": {
+          "chat": true,
+          "imageGeneration": false,
+          "embeddings": true,
+          "webSearch": false,
+          "toolUse": true
+        },
+        "configRequirements": {
+          "requiresApiKey": false,
+          "acceptsApiKey": true,
+          "requiresBaseUrl": true,
+          "apiKeyLabel": "API Key (optional)",
+          "baseUrlLabel": "llama-server Base URL",
+          "baseUrlPlaceholder": "http://localhost:9931",
+          "baseUrlDefault": "http://localhost:9931"
+        },
+        "optionsSchema": "b4414aeef033d456",
+        "thinkingTurnRule": {
+          "optionKey": "enable_thinking",
+          "enabledValues": [
+            true
+          ],
+          "disabledValues": [
+            false
+          ]
+        },
+        "managesModels": true
+      },
+      {
+        "id": "OLLAMA",
+        "name": "OLLAMA",
+        "displayName": "Ollama",
+        "description": "Local Ollama LLM models for offline AI inference",
+        "abbreviation": "OLL",
+        "icon": "e7e0bcb0e36a7e26",
+        "type": "llm",
+        "capabilities": {
+          "chat": true,
+          "imageGeneration": false,
+          "embeddings": true,
+          "webSearch": false,
+          "toolUse": true
+        },
+        "configRequirements": {
+          "requiresApiKey": false,
+          "requiresBaseUrl": true,
+          "baseUrlLabel": "Ollama Base URL",
+          "baseUrlDefault": "http://localhost:11434"
+        },
+        "optionsSchema": "82c73835f8422452",
+        "thinkingTurnRule": {
+          "optionKey": "enable_thinking",
+          "enabledValues": [
+            true
+          ],
+          "disabledValues": [
+            false
+          ]
+        },
+        "managesModels": false
+      },
+      {
+        "id": "DEEPSEEK",
+        "name": "DEEPSEEK",
+        "displayName": "DeepSeek",
+        "description": "DeepSeek V4 chat and reasoning models",
+        "abbreviation": "DSK",
+        "icon": "de409c62544fa7a4",
+        "type": "llm",
+        "capabilities": {
+          "chat": true,
+          "imageGeneration": false,
+          "embeddings": false,
+          "webSearch": false,
+          "toolUse": true
+        },
+        "configRequirements": {
+          "requiresApiKey": true,
+          "requiresBaseUrl": false,
+          "apiKeyLabel": "DeepSeek API Key"
+        },
+        "optionsSchema": "c61c781bf7c83f09",
+        "thinkingTurnRule": {
+          "optionKey": "thinking",
+          "enabledValues": [
+            "enabled"
+          ],
+          "disabledValues": [
+            "disabled"
+          ]
+        },
+        "managesModels": false
+      },
+      {
+        "id": "NANOGPT",
+        "name": "NANOGPT",
+        "displayName": "NanoGPT",
+        "description": "NanoGPT pay-as-you-go gateway: chat, image generation, and embeddings behind one API key",
+        "abbreviation": "NGPT",
+        "icon": "a6449e10c848ceb3",
+        "type": "llm",
+        "capabilities": {
+          "chat": true,
+          "imageGeneration": true,
+          "embeddings": true,
+          "webSearch": true,
+          "toolUse": true
+        },
+        "configRequirements": {
+          "requiresApiKey": true,
+          "requiresBaseUrl": false,
+          "apiKeyLabel": "NanoGPT API Key"
+        },
+        "optionsSchema": "41e28a41e95142fc",
+        "thinkingTurnRule": {
+          "optionKey": "reasoning_effort",
+          "enabledValues": [
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "disabledValues": [
+            "none"
+          ]
+        },
+        "managesModels": false
+      },
+      {
+        "id": "OPENAI_COMPATIBLE",
+        "name": "OPENAI_COMPATIBLE",
+        "displayName": "OpenAI-Compatible",
+        "description": "OpenAI-compatible API provider for local and remote LLM services",
+        "abbreviation": "OAC",
+        "icon": "11534b1e095af8fb",
+        "type": "llm",
+        "capabilities": {
+          "chat": true,
+          "imageGeneration": false,
+          "embeddings": false,
+          "webSearch": false,
+          "toolUse": false
+        },
+        "configRequirements": {
+          "requiresApiKey": false,
+          "acceptsApiKey": true,
+          "requiresBaseUrl": true,
+          "apiKeyLabel": "API Key (optional)",
+          "baseUrlLabel": "Base URL",
+          "baseUrlPlaceholder": "http://localhost:8080/v1",
+          "baseUrlDefault": "http://localhost:8080/v1"
+        },
+        "optionsSchema": "60c6040180972e30",
+        "thinkingTurnRule": null,
+        "managesModels": false
+      },
+      {
+        "id": "Z_AI",
+        "name": "Z_AI",
+        "displayName": "Z.AI (GLM)",
+        "description": "Z.AI GLM models with chat, vision, tool use, web search, and CogView image generation",
+        "abbreviation": "ZAI",
+        "icon": "484fe9883577effb",
+        "type": "llm",
+        "capabilities": {
+          "chat": true,
+          "imageGeneration": true,
+          "embeddings": false,
+          "webSearch": true,
+          "toolUse": true
+        },
+        "configRequirements": {
+          "requiresApiKey": true,
+          "requiresBaseUrl": false,
+          "apiKeyLabel": "Z.AI API Key"
+        },
+        "optionsSchema": "a9b7fb530196131f",
+        "thinkingTurnRule": {
+          "optionKey": "thinking",
+          "enabledValues": [
+            "enabled"
+          ],
+          "disabledValues": [
+            "disabled"
+          ]
+        },
+        "managesModels": false
+      },
+      {
+        "id": "ANTHROPIC",
+        "name": "ANTHROPIC",
+        "displayName": "Anthropic",
+        "description": "Anthropic Claude models with support for image and PDF analysis",
+        "abbreviation": "ANT",
+        "icon": "f605d30476c5b21f",
+        "type": "llm",
+        "capabilities": {
+          "chat": true,
+          "imageGeneration": false,
+          "embeddings": false,
+          "webSearch": false,
+          "toolUse": true,
+          "samplingParameters": false
+        },
+        "configRequirements": {
+          "requiresApiKey": true,
+          "requiresBaseUrl": false,
+          "apiKeyLabel": "Anthropic API Key"
+        },
+        "optionsSchema": "59072f8a201e4118",
+        "thinkingTurnRule": null,
+        "managesModels": false
+      },
+      {
+        "id": "GOOGLE",
+        "name": "GOOGLE",
+        "displayName": "Google Gemini",
+        "description": "Google Gemini models including text and image generation via Generative AI API",
+        "abbreviation": "GGL",
+        "icon": "ee3b4bc0f4e785f9",
+        "type": "llm",
+        "capabilities": {
+          "chat": true,
+          "imageGeneration": true,
+          "embeddings": false,
+          "webSearch": true,
+          "toolUse": false
+        },
+        "configRequirements": {
+          "requiresApiKey": true,
+          "requiresBaseUrl": false,
+          "apiKeyLabel": "Google Generative AI API Key"
+        },
+        "optionsSchema": null,
+        "thinkingTurnRule": null,
+        "managesModels": false
+      },
+      {
+        "id": "GROK",
+        "name": "GROK",
+        "displayName": "Grok (xAI)",
+        "description": "Grok models by xAI with chat, vision, and image generation capabilities",
+        "abbreviation": "XAI",
+        "icon": "7a25e1108443894d",
+        "type": "llm",
+        "capabilities": {
+          "chat": true,
+          "imageGeneration": true,
+          "embeddings": false,
+          "webSearch": true,
+          "toolUse": true
+        },
+        "configRequirements": {
+          "requiresApiKey": true,
+          "requiresBaseUrl": false,
+          "apiKeyLabel": "Grok API Key"
+        },
+        "optionsSchema": "1494bf278c539e3f",
+        "thinkingTurnRule": null,
+        "managesModels": false
+      },
+      {
+        "id": "OPENAI",
+        "name": "OPENAI",
+        "displayName": "OpenAI",
+        "description": "OpenAI GPT models, embeddings and GPT Image generation",
+        "abbreviation": "OAI",
+        "icon": "89c9715c44543aef",
+        "type": "llm",
+        "capabilities": {
+          "chat": true,
+          "imageGeneration": true,
+          "embeddings": true,
+          "webSearch": true,
+          "toolUse": true
+        },
+        "configRequirements": {
+          "requiresApiKey": true,
+          "requiresBaseUrl": false,
+          "apiKeyLabel": "OpenAI API Key"
+        },
+        "optionsSchema": "12a7cd3abaf98703",
+        "thinkingTurnRule": null,
+        "managesModels": false
+      },
+      {
+        "id": "OPENROUTER",
+        "name": "OPENROUTER",
+        "displayName": "OpenRouter",
+        "description": "OpenRouter provides access to 100+ models including GPT-4, Claude, Gemini, Llama and more with unified pricing",
+        "abbreviation": "ORT",
+        "icon": "948dbb92d61ec3ce",
+        "type": "llm",
+        "capabilities": {
+          "chat": true,
+          "imageGeneration": true,
+          "embeddings": true,
+          "webSearch": true,
+          "toolUse": false
+        },
+        "configRequirements": {
+          "requiresApiKey": true,
+          "requiresBaseUrl": false,
+          "apiKeyLabel": "OpenRouter API Key"
+        },
+        "optionsSchema": "7e012069b60c97b5",
+        "thinkingTurnRule": null,
+        "managesModels": false
+      },
+      {
+        "id": "BRAVE",
+        "name": "BRAVE",
+        "displayName": "Brave Web Search",
+        "description": "Web search results via the Brave Search API",
+        "abbreviation": "BRV",
+        "icon": "474794bd26d01f40",
+        "type": "search",
+        "configRequirements": {
+          "requiresApiKey": true,
+          "requiresBaseUrl": false,
+          "apiKeyLabel": "Brave Search API Key"
+        },
+        "optionsSchema": null
+      },
+      {
+        "id": "SERPER",
+        "name": "SERPER",
+        "displayName": "Serper Web Search",
+        "description": "Google search results via the Serper.dev API",
+        "abbreviation": "SRP",
+        "icon": "474794bd26d01f40",
+        "type": "search",
+        "configRequirements": {
+          "requiresApiKey": true,
+          "requiresBaseUrl": false,
+          "apiKeyLabel": "Serper API Key"
+        },
+        "optionsSchema": null
+      }
+    ]
+  },
+  "imageListProviders": {
+    "providers": [
+      {
+        "value": "NANOGPT",
+        "label": "NanoGPT",
+        "defaultModels": [
+          "hidream",
+          "flux-2-flash",
+          "flux-2-dev",
+          "flux-2-pro",
+          "recraft-v3",
+          "gpt-image-1.5",
+          "flux-2-dev-lora",
+          "flux-2-klein-4b",
+          "flux-2-klein-9b",
+          "wavespeed-ai/flux-2-klein-base-4b",
+          "wavespeed-ai/flux-2-klein-base-9b",
+          "z-image-turbo-lora",
+          "wavespeed-ai/krea-v2/turbo-lora",
+          "pruna-ai/p-image/text-to-image-lora",
+          "pruna-ai/p-image/edit-lora",
+          "flux-lora"
+        ],
+        "apiKeyProvider": "NANOGPT",
+        "legacyNames": []
+      },
+      {
+        "value": "Z_AI",
+        "label": "Z.AI (GLM)",
+        "defaultModels": [
+          "cogview-4-250304",
+          "glm-image"
+        ],
+        "apiKeyProvider": "Z_AI",
+        "legacyNames": []
+      },
+      {
+        "value": "GOOGLE",
+        "label": "Google Gemini",
+        "defaultModels": [
+          "gemini-2.5-flash-image",
+          "gemini-3-pro-image-preview"
+        ],
+        "apiKeyProvider": "GOOGLE",
+        "legacyNames": [
+          "GOOGLE_IMAGEN"
+        ]
+      },
+      {
+        "value": "GROK",
+        "label": "Grok (xAI)",
+        "defaultModels": [
+          "grok-imagine-image",
+          "grok-imagine-image-pro",
+          "grok-2-image"
+        ],
+        "apiKeyProvider": "GROK",
+        "legacyNames": []
+      },
+      {
+        "value": "OPENAI",
+        "label": "OpenAI",
+        "defaultModels": [
+          "gpt-image-2.5-sunburst",
+          "gpt-image-2.5-flare",
+          "gpt-image-2",
+          "gpt-image-1.5",
+          "gpt-image-1-mini",
+          "gpt-image-1",
+          "dall-e-3",
+          "dall-e-2"
+        ],
+        "apiKeyProvider": "OPENAI",
+        "legacyNames": []
+      },
+      {
+        "value": "OPENROUTER",
+        "label": "OpenRouter",
+        "defaultModels": [
+          "google/gemini-2.0-flash-exp:free",
+          "google/gemini-2.5-flash-preview-05-20",
+          "google/gemini-2.5-flash-preview-native-image",
+          "google/gemini-3-pro-image-preview"
+        ],
+        "apiKeyProvider": "OPENROUTER",
+        "legacyNames": []
+      }
+    ],
+    "count": 6
+  },
+  "embeddingListProviders": {
+    "providers": [
+      "BUILTIN",
+      "LLAMA_CPP",
+      "OLLAMA",
+      "NANOGPT",
+      "OPENAI",
+      "OPENROUTER"
+    ]
+  }
+}

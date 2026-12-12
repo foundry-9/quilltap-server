@@ -13,7 +13,7 @@
  *   tab in place. Standalone Document Mode touches no `chat_documents` row, so
  *   no conversation is told of the open or of any edit.
  * - **Outside the workspace shell** → push the result's own URL, which is the
- *   same standalone deep link `WorkspaceIntent` consumes on arrival.
+ *   same standalone deep link `WorkspaceAddress` applies on arrival.
  *
  * Modified clicks (⌘/ctrl/shift/alt, middle button) are left alone so the
  * browser opens the anchor's href — the silent standalone link — in a new tab.
@@ -24,13 +24,15 @@
  * @module lib/hooks/use-open-document-from-search
  */
 
+import { focusedActiveTab } from '@/lib/workspace/workspace-reducer'
 import { useCallback, useMemo, type MouseEvent } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { useWorkspaceOptional } from '@/components/providers/workspace-provider'
-import { openDocumentInChat } from '@/lib/documents/open-document-in-chat'
+import { openDocumentInChat } from '@/lib/hooks/open-document-in-chat'
 import { showErrorToast } from '@/lib/toast'
 import { standaloneDocKey, type DocumentStandaloneTabPayload, type WorkspaceState } from '@/lib/workspace/types'
-import type { DocumentSearchResultItem } from '@/components/search/types'
+import type { DocumentSearchResultItem } from '@/lib/schemas/search.types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** The workspace-focused Salon, plus the tab it lives in. */
 export interface ActiveSalon {
@@ -53,8 +55,7 @@ export function resolveActiveSalon(
   pathname: string | null,
 ): ActiveSalon | null {
   if (state) {
-    const activeTabId = state.panes[state.focusedPane]?.activeTabId ?? null
-    const tab = activeTabId ? state.tabs[activeTabId] : undefined
+    const tab = focusedActiveTab(state)
     if (tab && tab.kind === 'salon') {
       const chatId = (tab.payload as { chatId?: unknown } | undefined)?.chatId
       if (typeof chatId === 'string' && chatId.length > 0) {
@@ -119,7 +120,7 @@ export function useOpenDocumentFromSearch(): (
           parentTabId: activeSalon.tabId ?? undefined,
         },
       ).catch((error) => {
-        showErrorToast(error instanceof Error ? error.message : 'Failed to open document')
+        showErrorToast(getErrorMessage(error, 'Failed to open document'))
       })
       return
     }

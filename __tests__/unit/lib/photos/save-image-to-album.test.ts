@@ -8,7 +8,7 @@
  * record a sha that won't match the servable bytes.
  */
 
-jest.mock('@/lib/images-v2', () => ({
+jest.mock('@/lib/images', () => ({
   getImageById: jest.fn(),
   readImageBuffer: jest.fn(),
   ingestImageBuffer: jest.fn(),
@@ -43,7 +43,7 @@ jest.mock('@/lib/photos/chunk-extracted-text', () => ({
 }));
 
 import { saveImageToAlbum, SaveImageToAlbumError } from '@/lib/photos/save-image-to-album';
-import { getImageById, readImageBuffer } from '@/lib/images-v2';
+import { getImageById, readImageBuffer } from '@/lib/images';
 import { getRepositories } from '@/lib/repositories/factory';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 
@@ -80,7 +80,12 @@ function buildRepos(photoLinks: Array<{ sha256: string; relativePath: string; id
       linkBlobContent: jest.fn().mockResolvedValue({ link: { id: 'new-link' } }),
     },
     docMountBlobs: { readDataByFileId: jest.fn() },
-    files: { findBySha256: jest.fn() },
+    // The row is found by its id or by the link id it records; here the
+    // fixture's row answers for its id.
+    files: {
+      findBySha256: jest.fn(),
+      findByIdOrMountLinkId: jest.fn(async (id: string) => (id === fileEntry.id ? fileEntry : null)),
+    },
     chats: { findById: jest.fn() },
   };
 }

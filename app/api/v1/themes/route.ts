@@ -18,6 +18,15 @@ import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { successResponse, badRequest, serverError, created } from '@/lib/api/responses';
 import { dispatchAction } from '@/lib/api/middleware/actions';
+import { API } from '@/lib/api/contract';
+import {
+  addSourceSchema,
+  installFromUrlSchema,
+  installRegistrySchema,
+  removeSourceSchema,
+} from '@/lib/api/contract/schemas/themes';
+import { createContextFreeHandler } from '@/lib/api/middleware';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 // Dynamic imports prevent Turbopack from tracing the extensive filesystem
 // operations in the plugin/theme systems into the NFT list
 const getPluginInit = () => import('@/lib/startup/plugin-initialization');
@@ -25,27 +34,9 @@ const getThemeRegistry = () => import('@/lib/themes/theme-registry');
 const getBundleLoader = () => import('@/lib/themes/bundle-loader');
 const getRegistryClient = () => import('@/lib/themes/registry-client');
 
-
 // ============================================================================
 // Request bodies
 // ============================================================================
-
-const requiredString = (field: string) =>
-  z.string({ error: `Missing or invalid "${field}" field` }).min(1, `Missing or invalid "${field}" field`);
-
-const urlString = requiredString('url').refine((value) => URL.canParse(value), 'Invalid URL format');
-
-const installFromUrlSchema = z.object({ url: urlString });
-const addSourceSchema = z.object({
-  url: urlString,
-  name: z.string().optional(),
-  publicKey: z.string().optional(),
-});
-const removeSourceSchema = z.object({ name: requiredString('name') });
-const installRegistrySchema = z.object({
-  themeId: requiredString('themeId'),
-  registryUrl: requiredString('registryUrl'),
-});
 
 /**
  * Read an action's JSON body against its schema. The answer is the parsed
@@ -71,7 +62,7 @@ async function readBody<T>(request: NextRequest, schema: z.ZodType<T>): Promise<
 async function ensureInitialized() {
   const { isPluginSystemInitialized, initializePlugins } = await getPluginInit();
   if (!isPluginSystemInitialized()) {
-    logger.info('Plugin system not initialized, initializing now', {
+    logger.debug('Plugin system not initialized, initializing now', {
       context: 'themes-api',
     });
     await initializePlugins();
@@ -82,12 +73,13 @@ async function ensureInitialized() {
  * GET /api/v1/themes
  * Returns list of available themes or handles registry actions
  */
-export async function GET(request: NextRequest) {
+export const GET = createContextFreeHandler(async (request: NextRequest) => {
   try {
     await ensureInitialized();
 
     return await dispatchAction(
       request,
+      API['/api/v1/themes'].GET,
       {
         registry: () => handleGetRegistry(request),
         'registry-sources': () => handleGetRegistrySources(),
@@ -99,11 +91,11 @@ export async function GET(request: NextRequest) {
     logger.error(
       'Failed to get themes',
       { context: 'GET /api/v1/themes' },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError('Failed to retrieve themes');
   }
-}
+});
 
 /**
  * Default GET: list installed themes
@@ -175,11 +167,11 @@ async function handleGetUpdates() {
  * POST /api/v1/themes
  * Dispatches based on ?action= query parameter
  */
-export async function POST(request: NextRequest) {
+export const POST = createContextFreeHandler(async (request: NextRequest) => {
   try {
     await ensureInitialized();
 
-    return await dispatchAction(request, {
+    return await dispatchAction(request, API['/api/v1/themes'].POST, {
       install: () => handleInstall(request),
       'install-from-url': () => handleInstallFromUrl(request),
       'add-source': () => handleAddSource(request),
@@ -191,11 +183,11 @@ export async function POST(request: NextRequest) {
     logger.error(
       'Failed to process theme action',
       { context: 'POST /api/v1/themes' },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError('Failed to process theme action');
   }
-}
+});
 
 /**
  * Handle POST ?action=install
@@ -213,7 +205,7 @@ async function handleInstall(request: NextRequest) {
   } catch (err) {
     logger.warn('Failed to parse form data', {
       context: 'POST /api/v1/themes?action=install',
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
     return badRequest('Failed to parse form data');
   }
@@ -310,7 +302,7 @@ async function handleAddSource(request: NextRequest) {
       source,
     });
   } catch (error) {
-    return badRequest(error instanceof Error ? error.message : 'Failed to add source');
+    return badRequest(getErrorMessage(error, 'Failed to add source'));
   }
 }
 

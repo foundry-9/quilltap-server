@@ -76,18 +76,17 @@ interface ResolvedPricing {
  */
 async function resolvePricing(
   provider: Provider,
-  modelName: string,
-  userId: string
+  modelName: string
 ): Promise<ResolvedPricing | null> {
   if (provider === 'OPENROUTER') {
-    const openRouterPricing = await fetchModelPricing('OPENROUTER', modelName, userId);
+    const openRouterPricing = await fetchModelPricing('OPENROUTER', modelName);
     if (openRouterPricing) return { pricing: openRouterPricing, source: 'openrouter' };
   }
 
   const registryPricing = getModelPricingFromRegistry(provider, modelName);
   if (registryPricing) return { pricing: registryPricing, source: 'registry' };
 
-  const fetchedPricing = await fetchModelPricing(provider, modelName, userId);
+  const fetchedPricing = await fetchModelPricing(provider, modelName);
   if (fetchedPricing) return { pricing: fetchedPricing, source: 'fallback' };
 
   // OpenRouter public pricing as final fallback for providers without pricing
@@ -132,10 +131,9 @@ export async function estimateMessageCost(
   provider: Provider,
   modelName: string,
   promptTokens: number,
-  completionTokens: number,
-  userId: string
+  completionTokens: number
 ): Promise<CostEstimateResult> {
-  return estimateCallCost(provider, modelName, { promptTokens, completionTokens }, userId);
+  return estimateCallCost(provider, modelName, { promptTokens, completionTokens });
 }
 
 /**
@@ -145,11 +143,10 @@ export async function estimateMessageCost(
 export async function estimateCallCost(
   provider: Provider,
   modelName: string,
-  tokens: { promptTokens: number; completionTokens: number; cacheReadTokens?: number; cacheWriteTokens?: number },
-  userId: string
+  tokens: { promptTokens: number; completionTokens: number; cacheReadTokens?: number; cacheWriteTokens?: number }
 ): Promise<CostEstimateResult> {
   try {
-    const resolved = await resolvePricing(provider, modelName, userId);
+    const resolved = await resolvePricing(provider, modelName);
     if (!resolved) return { cost: null, source: 'unavailable' };
 
     const hasCache = (tokens.cacheReadTokens ?? 0) > 0 || (tokens.cacheWriteTokens ?? 0) > 0;
@@ -188,7 +185,6 @@ export async function estimateRunSpendUSD(
     cacheReadTokens: number;
     cacheWriteTokens: number;
   }>,
-  userId: string,
 ): Promise<{ spendUSD: number; unpricedModels: string[] }> {
   let spendUSD = 0;
   const unpricedModels: string[] = [];
@@ -202,7 +198,6 @@ export async function estimateRunSpendUSD(
         cacheReadTokens: usage.cacheReadTokens,
         cacheWriteTokens: usage.cacheWriteTokens,
       },
-      userId,
     );
     if (estimate.cost == null) {
       unpricedModels.push(`${usage.provider}/${usage.modelName}`);
@@ -222,8 +217,7 @@ export async function estimateRunSpendUSD(
  * Get the cost breakdown for a chat, including all messages and system events
  */
 export async function getChatCostBreakdown(
-  chatId: string,
-  userId: string
+  chatId: string
 ): Promise<ChatCostBreakdown> {
   try {
     const { getRepositories } = await import('@/lib/repositories/factory');
@@ -283,8 +277,7 @@ export async function getChatCostBreakdown(
  * This is more expensive as it iterates through all messages
  */
 export async function getDetailedChatCostBreakdown(
-  chatId: string,
-  userId: string
+  chatId: string
 ): Promise<ChatCostBreakdown> {
   try {
     const { getRepositories } = await import('@/lib/repositories/factory');

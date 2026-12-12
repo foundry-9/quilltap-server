@@ -11,6 +11,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { handleAddCharacter, handleAddChat, handleAddFile, handleUpdateToolSettings } from '../actions';
 import type { RequestContext } from '@/lib/api/middleware';
+import { API } from '@/lib/api/contract';
 
 
 /**
@@ -21,7 +22,7 @@ export async function handlePost(
   ctx: RequestContext,
   projectId: string
 ): Promise<NextResponse> {
-  return dispatchAction(req, {
+  return dispatchAction(req, API['/api/v1/projects/[id]'].POST, {
     'add-character': () => handleAddCharacter(req, projectId, ctx),
     'add-chat': () => handleAddChat(req, projectId, ctx),
     'add-file': () => handleAddFile(req, projectId, ctx),

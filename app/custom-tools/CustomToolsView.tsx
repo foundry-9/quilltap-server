@@ -14,6 +14,8 @@ import { useState } from 'react'
 import type { CustomToolsTabPayload } from '@/lib/workspace/types'
 import { WorkbenchLibrary } from '@/components/custom-tools/WorkbenchLibrary'
 import { WorkbenchEditor } from '@/components/custom-tools/WorkbenchEditor'
+import { useTabTitle } from '@/components/workspace/useTabTitle'
+import { entityTabTitle } from '@/lib/workspace/tab-meta'
 
 /** What the surface is showing. */
 type WorkbenchMode =
@@ -31,6 +33,9 @@ function initialMode(payload: CustomToolsTabPayload | undefined): WorkbenchMode 
 
 export function CustomToolsView({ payload }: Readonly<{ payload?: CustomToolsTabPayload }>) {
   const [mode, setMode] = useState<WorkbenchMode>(() => initialMode(payload))
+  // Back at the library, the tab is the Workbench again; the builder names it
+  // after the definition it holds.
+  useTabTitle(mode.view === 'library' ? entityTabTitle('custom-tools', null) : null)
 
   if (mode.view === 'library') {
     return (

@@ -16,14 +16,14 @@ jest.mock('@/lib/plugins/provider-registry', () => ({
     getProvider: jest.fn(),
   },
 }))
-jest.mock('@quilltap/plugin-types', () => ({
+jest.mock('@quilltap/plugin-sdk', () => ({
   isLocalEmbeddingProvider: jest.fn(),
 }))
 
 import * as embeddingService from '@/lib/embedding/embedding-service'
 import { getRepositories } from '@/lib/repositories/factory'
 import { providerRegistry } from '@/lib/plugins/provider-registry'
-import { isLocalEmbeddingProvider } from '@quilltap/plugin-types'
+import { isLocalEmbeddingProvider } from '@quilltap/plugin-sdk'
 import type { EmbeddingProfile } from '@/lib/schemas/types'
 
 const {
@@ -49,18 +49,16 @@ const mockRepos = {
   embeddingProfiles: {
     findDefault: jest.fn(),
     findById: jest.fn(),
-    findByUserId: jest.fn(),
+    findAll: jest.fn(),
   },
   connections: {
     findApiKeyById: jest.fn(),
-    findApiKeyByIdAndUserId: jest.fn(),
   },
 }
 
 function makeProfile(overrides: Partial<EmbeddingProfile> = {}): EmbeddingProfile {
   return {
     id: 'profile-1',
-    userId,
     name: 'Default Embedding',
     provider: 'OPENAI',
     apiKeyId: 'key-1',
@@ -91,15 +89,15 @@ describe('embedding service', () => {
     mockGetRepositories.mockReturnValue(mockRepos as any)
     mockRepos.embeddingProfiles.findDefault.mockResolvedValue(null)
     mockRepos.embeddingProfiles.findById.mockResolvedValue(null)
-    mockRepos.embeddingProfiles.findByUserId.mockResolvedValue([])
+    mockRepos.embeddingProfiles.findAll.mockResolvedValue([])
     mockRepos.connections.findApiKeyById.mockResolvedValue(null)
-    mockRepos.connections.findApiKeyByIdAndUserId.mockResolvedValue(null)
+    mockRepos.connections.findApiKeyById.mockResolvedValue(null)
     mockIsLocalEmbeddingProvider.mockReturnValue(false)
   })
 
   it('calls OpenAI embeddings API when provider is OPENAI', async () => {
     const profile = makeProfile()
-    mockRepos.connections.findApiKeyByIdAndUserId.mockResolvedValue({
+    mockRepos.connections.findApiKeyById.mockResolvedValue({
       key_value: 'sk-test',
     })
 
@@ -109,7 +107,7 @@ describe('embedding service', () => {
     mockCreateEmbeddingProvider.mockReturnValue(mockProvider as any)
     mockGetProvider.mockReturnValue({ config: { requiresApiKey: true } } as any)
 
-    const embedding = await generateEmbedding('hello world', profile, userId)
+    const embedding = await generateEmbedding('hello world', profile)
 
     expect(mockCreateEmbeddingProvider).toHaveBeenCalledWith('OPENAI', profile.baseUrl)
     expect(mockProvider.generateEmbedding).toHaveBeenCalledWith(
@@ -134,7 +132,7 @@ describe('embedding service', () => {
     mockCreateEmbeddingProvider.mockReturnValue(mockProvider as any)
     mockGetProvider.mockReturnValue({ config: { requiresApiKey: false } } as any)
 
-    const embedding = await generateEmbedding('text to embed', profile, userId)
+    const embedding = await generateEmbedding('text to embed', profile)
 
     expect(mockCreateEmbeddingProvider).toHaveBeenCalledWith('OLLAMA', profile.baseUrl)
     expect(embedding.provider).toBe('OLLAMA')
@@ -148,7 +146,7 @@ describe('embedding service', () => {
       generateEmbedding: jest.fn(),
     } as any)
 
-    await expect(generateEmbedding('missing key', profile, userId)).rejects.toThrow('No API key found')
+    await expect(generateEmbedding('missing key', profile)).rejects.toThrow('No API key found')
   })
 
   it('selects explicit profile IDs before using defaults', async () => {
@@ -160,7 +158,7 @@ describe('embedding service', () => {
     mockCreateEmbeddingProvider.mockReturnValue(mockProvider as any)
     mockGetProvider.mockReturnValue({ config: { requiresApiKey: false } } as any)
 
-    const result = await generateEmbeddingForUser('text', userId, profile.id)
+    const result = await generateEmbeddingForUser('text', profile.id)
     expect(Array.from(result.embedding)).toEqual([expect.closeTo(0.6, 5), expect.closeTo(0.8, 5)])
     expect(mockRepos.embeddingProfiles.findDefault).not.toHaveBeenCalled()
   })
@@ -169,7 +167,7 @@ describe('embedding service', () => {
     const profile = makeProfile()
     mockRepos.embeddingProfiles.findDefault.mockResolvedValue(profile)
 
-    mockRepos.connections.findApiKeyByIdAndUserId.mockResolvedValue({
+    mockRepos.connections.findApiKeyById.mockResolvedValue({
       key_value: 'sk-test',
     })
 
@@ -201,17 +199,17 @@ describe('embedding service', () => {
   it('reports embedding availability for the current user', async () => {
     const profile = makeProfile()
     mockRepos.embeddingProfiles.findDefault.mockResolvedValueOnce(profile)
-    expect(await isEmbeddingAvailable(userId)).toBe(true)
+    expect(await isEmbeddingAvailable()).toBe(true)
 
     mockRepos.embeddingProfiles.findDefault.mockResolvedValueOnce(null)
-    expect(await isEmbeddingAvailable(userId)).toBe(false)
+    expect(await isEmbeddingAvailable()).toBe(false)
   })
 
   it('exposes helper accessors for profiles', async () => {
     const profile = makeProfile()
     mockRepos.embeddingProfiles.findById.mockResolvedValue(profile)
 
-    expect(await getDefaultEmbeddingProfile(userId)).toBeNull()
+    expect(await getDefaultEmbeddingProfile()).toBeNull()
     expect(await getEmbeddingProfile(profile.id)).toBe(profile)
   })
 })

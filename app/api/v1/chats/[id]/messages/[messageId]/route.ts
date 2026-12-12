@@ -17,7 +17,6 @@
  */
 
 import { NextRequest } from 'next/server';
-import { z } from 'zod';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
 import { withActionDispatch } from '@/lib/api/middleware/actions';
 import { logger } from '@/lib/logger';
@@ -41,6 +40,10 @@ import {
 } from '@/lib/photos/save-image-to-album';
 import { resolveSaveAttribution } from '@/lib/photos/save-attribution';
 import { savedImageResponse, saveImageErrorResponse } from '@/lib/photos/save-image-response';
+import { API } from '@/lib/api/contract';
+import { resolveExternalTurnSchema } from '@/lib/api/contract/schemas/chats';
+import { getInstanceSettings } from '@/lib/instance-settings';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 /**
  * Handle overriding danger flags on a message
@@ -48,7 +51,7 @@ import { savedImageResponse, saveImageErrorResponse } from '@/lib/photos/save-im
  */
 async function handleOverrideDangerFlag(
   _req: NextRequest,
-  { user, repos }: RequestContext,
+  { repos }: RequestContext,
   { id, messageId }: { id: string; messageId: string }
 ) {
   try {
@@ -82,7 +85,6 @@ async function handleOverrideDangerFlag(
     logger.info('[DangerousContent] Danger flags overridden by user', {
       chatId: id,
       messageId,
-      userId: user.id,
       flagCount: dangerFlags.length,
     });
 
@@ -91,15 +93,11 @@ async function handleOverrideDangerFlag(
     logger.error('[DangerousContent] Failed to override danger flags', {
       chatId: id,
       messageId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return serverError('Failed to override danger flags');
   }
 }
-
-const resolveExternalTurnSchema = z.object({
-  replyContent: z.string().min(1, 'Reply content is required'),
-});
 
 /**
  * Resolve a Courier (manual / clipboard) placeholder turn.
@@ -186,7 +184,7 @@ async function handleResolveExternalTurn(
       }
     }
 
-    const chatSettings = await repos.chatSettings.findByUserId(user.id);
+    const chatSettings = await getInstanceSettings();
     const memoryChatSettings: MemoryChatSettings = {
       cheapLLMSettings: chatSettings?.cheapLLMSettings,
     };
@@ -235,7 +233,7 @@ async function handleResolveExternalTurn(
     logger.error('[Courier] Failed to resolve external turn', {
       chatId: id,
       messageId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return serverError('Failed to resolve external turn');
   }
@@ -248,7 +246,7 @@ async function handleResolveExternalTurn(
  */
 async function handleCancelExternalTurn(
   _req: NextRequest,
-  { user, repos }: RequestContext,
+  { repos }: RequestContext,
   { id, messageId }: { id: string; messageId: string }
 ) {
   try {
@@ -272,7 +270,6 @@ async function handleCancelExternalTurn(
     logger.info('[Courier] External turn cancelled', {
       chatId: id,
       messageId,
-      userId: user.id,
     });
 
     return successResponse({ cancelled: true, messageId });
@@ -280,7 +277,7 @@ async function handleCancelExternalTurn(
     logger.error('[Courier] Failed to cancel external turn', {
       chatId: id,
       messageId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return serverError('Failed to cancel external turn');
   }
@@ -358,8 +355,8 @@ async function handleSaveImage(
     logger.error('[SaveImage] failed', {
       chatId: id,
       messageId,
-      error: error instanceof Error ? error.message : String(error),
-    }, error instanceof Error ? error : undefined);
+      error: getErrorMessage(error),
+    }, toError(error));
     return serverError('Failed to save image');
   }
 }
@@ -396,7 +393,7 @@ async function handleRetryUncensored(
     return badRequest('Staff and system messages cannot be regenerated');
   }
 
-  const chatSettings = await repos.chatSettings.findByUserId(user.id);
+  const chatSettings = await getInstanceSettings();
   const gate = await resolveTextRetryUnderstudy({
     repos,
     userId: user.id,
@@ -443,14 +440,14 @@ async function handleRetryUncensored(
     logger.error('[DangerousContent] Uncensored retry failed', {
       chatId: id,
       messageId,
-      error: error instanceof Error ? error.message : String(error),
-    }, error instanceof Error ? error : undefined);
-    return serverError(error instanceof Error ? error.message : 'Failed to retry uncensored');
+      error: getErrorMessage(error),
+    }, toError(error));
+    return serverError(getErrorMessage(error, 'Failed to retry uncensored'));
   }
 }
 
 export const POST = createContextParamsHandler<{ id: string; messageId: string }>(
-  withActionDispatch({
+  withActionDispatch(API['/api/v1/chats/[id]/messages/[messageId]'].POST, {
     'override-danger-flag': handleOverrideDangerFlag,
     'resolve-external-turn': handleResolveExternalTurn,
     'cancel-external-turn': handleCancelExternalTurn,

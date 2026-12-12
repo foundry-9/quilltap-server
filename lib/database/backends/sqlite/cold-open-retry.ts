@@ -13,6 +13,7 @@
 
 import { sleepSync } from '@/lib/utils/sleep';
 import type { logger } from '@/lib/logger';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** Backoff between attempts; the attempt budget is one more than its length. */
 export const COLD_OPEN_RETRY_BACKOFF_MS: readonly number[] = [200, 600, 1500];
@@ -50,7 +51,7 @@ export function openWithColdOpenRetry<T>(
           attempt: i + 1,
           maxAttempts,
           backoffMs: backoff,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
         sleepSync(backoff);
       }

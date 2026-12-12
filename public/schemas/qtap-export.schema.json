@@ -218,7 +218,7 @@
             "required": ["files"],
             "properties": {
               "files": { "type": "array", "items": { "$ref": "#/$defs/ExportedFile" } },
-              "folders": { "type": "array", "items": { "$ref": "#/$defs/ExportedFolder" } }
+              "folders": { "type": "array", "items": { "$ref": "#/$defs/ExportedFolder" }, "description": "Written by files exports before 4.17 only (rows of the legacy folders table, since dropped). Import-only: the importer ignores it." }
             },
             "additionalProperties": false
           }
@@ -389,7 +389,7 @@
         "wardrobeWear": { "type": "integer", "minimum": 0 },
         "heldMail": { "type": "integer", "minimum": 0 },
         "files": { "type": "integer", "minimum": 0 },
-        "folders": { "type": "integer", "minimum": 0 },
+        "folders": { "type": "integer", "minimum": 0, "description": "Written before 4.17 only: the count of legacy file-library folder rows. No longer written." },
         "promptTemplates": { "type": "integer", "minimum": 0 },
         "providerModels": { "type": "integer", "minimum": 0 },
         "pluginConfigs": { "type": "integer", "minimum": 0 },
@@ -405,11 +405,11 @@
     "ExportedCharacter": {
       "type": "object",
       "description": "A character with optional resolved relationship metadata. Fields prefixed with '_' are informational and not used during import.",
-      "required": ["id", "userId", "name", "createdAt", "updatedAt"],
+      "required": ["id", "name", "createdAt", "updatedAt"],
       "additionalProperties": true,
       "properties": {
         "id": { "$ref": "#/$defs/UUID" },
-        "userId": { "$ref": "#/$defs/UUID" },
+        "userId": { "$ref": "#/$defs/UUID", "description": "Legacy owner id, written by versions before 4.17. Optional; ignored on import." },
         "name": { "type": "string" },
         "title": { "type": "string" },
         "identity": { "type": "string" },
@@ -543,11 +543,11 @@
     "ExportedChat": {
       "type": "object",
       "description": "A chat with its messages and optional resolved participant info. Fields prefixed with '_' are informational.",
-      "required": ["id", "userId", "title", "participants", "messages", "createdAt", "updatedAt"],
+      "required": ["id", "title", "participants", "messages", "createdAt", "updatedAt"],
       "additionalProperties": true,
       "properties": {
         "id": { "$ref": "#/$defs/UUID" },
-        "userId": { "$ref": "#/$defs/UUID" },
+        "userId": { "$ref": "#/$defs/UUID", "description": "Legacy owner id, written by versions before 4.17. Optional; ignored on import." },
         "title": { "type": "string" },
         "participants": {
           "type": "array",
@@ -902,7 +902,7 @@
         "selectedSubpromptIds": {
           "type": "array",
           "items": { "type": "string", "minLength": 1, "maxLength": 120 },
-          "description": "Ids (vault file names sans .md) of the character's Subprompts/*.md in play for this seat. Omitted or empty means none."
+          "description": "Ids of the character's Subprompts/*.md in play for this seat: each file's frontmatter id, else its file name sans .md. Omitted or empty means none."
         },
         "status": {
           "enum": ["active", "silent", "absent", "removed"],
@@ -1284,7 +1284,7 @@
       "additionalProperties": true,
       "properties": {
         "id": { "$ref": "#/$defs/UUID" },
-        "userId": { "$ref": "#/$defs/UUID" },
+        "userId": { "$ref": "#/$defs/UUID", "description": "Legacy owner id, written by versions before 4.17. Optional; ignored on import." },
         "name": { "type": "string", "minLength": 1, "maxLength": 100 },
         "description": { "type": "string" },
         "systemPrompt": { "type": "string", "minLength": 1 },
@@ -1334,12 +1334,12 @@
     "SanitizedConnectionProfile": {
       "type": "object",
       "description": "A connection profile with the API key reference removed for security. The '_apiKeyLabel' field preserves the key's display name for reference.",
-      "required": ["id", "userId", "name", "provider", "modelName", "createdAt", "updatedAt"],
+      "required": ["id", "name", "provider", "modelName", "createdAt", "updatedAt"],
       "additionalProperties": true,
       "not": { "required": ["apiKeyId"] },
       "properties": {
         "id": { "$ref": "#/$defs/UUID" },
-        "userId": { "$ref": "#/$defs/UUID" },
+        "userId": { "$ref": "#/$defs/UUID", "description": "Legacy owner id, written by versions before 4.17. Optional; ignored on import." },
         "name": { "type": "string" },
         "provider": { "type": "string", "minLength": 1 },
         "modelName": { "type": "string" },
@@ -1427,12 +1427,12 @@
     "SanitizedImageProfile": {
       "type": "object",
       "description": "An image generation profile with the API key reference removed for security.",
-      "required": ["id", "userId", "name", "provider", "modelName", "createdAt", "updatedAt"],
+      "required": ["id", "name", "provider", "modelName", "createdAt", "updatedAt"],
       "additionalProperties": true,
       "not": { "required": ["apiKeyId"] },
       "properties": {
         "id": { "$ref": "#/$defs/UUID" },
-        "userId": { "$ref": "#/$defs/UUID" },
+        "userId": { "$ref": "#/$defs/UUID", "description": "Legacy owner id, written by versions before 4.17. Optional; ignored on import." },
         "name": { "type": "string" },
         "provider": { "type": "string", "minLength": 1 },
         "modelName": { "type": "string" },
@@ -1456,16 +1456,17 @@
     "SanitizedEmbeddingProfile": {
       "type": "object",
       "description": "An embedding profile with the API key reference removed for security.",
-      "required": ["id", "userId", "name", "provider", "modelName", "createdAt", "updatedAt"],
+      "required": ["id", "name", "provider", "modelName", "createdAt", "updatedAt"],
       "additionalProperties": true,
       "not": { "required": ["apiKeyId"] },
       "properties": {
         "id": { "$ref": "#/$defs/UUID" },
-        "userId": { "$ref": "#/$defs/UUID" },
+        "userId": { "$ref": "#/$defs/UUID", "description": "Legacy owner id, written by versions before 4.17. Optional; ignored on import." },
         "name": { "type": "string" },
         "provider": {
-          "enum": ["OPENAI", "OLLAMA", "LLAMA_CPP", "OPENROUTER", "NANOGPT", "BUILTIN"],
-          "description": "Embedding provider type"
+          "type": "string",
+          "minLength": 1,
+          "description": "Embedding provider name: a bundled provider or any installed plugin that provides embeddings"
         },
         "modelName": { "type": "string" },
         "baseUrl": { "type": ["string", "null"] },
@@ -1492,11 +1493,11 @@
     "Tag": {
       "type": "object",
       "description": "A user-defined tag for categorization.",
-      "required": ["id", "userId", "name", "nameLower", "createdAt", "updatedAt"],
+      "required": ["id", "name", "nameLower", "createdAt", "updatedAt"],
       "additionalProperties": true,
       "properties": {
         "id": { "$ref": "#/$defs/UUID" },
-        "userId": { "$ref": "#/$defs/UUID" },
+        "userId": { "$ref": "#/$defs/UUID", "description": "Legacy owner id, written by versions before 4.17. Optional; ignored on import." },
         "name": { "type": "string" },
         "nameLower": { "type": "string" },
         "quickHide": { "type": "boolean" },
@@ -1823,7 +1824,6 @@
         "webSearchProviderName": { "type": ["string", "null"], "description": "Search provider (its providerName, e.g. SERPER or BRAVE) the search_web tool runs on in this project's chats. NULL = inherit the instance-wide choice, then automatic. A chat's own choice wins over this; a provider that cannot run falls through." },
         "defaultAlertCharactersOfLanternImages": { "type": ["boolean", "null"] },
         "state": { "type": "object" },
-        "storyBackgroundsEnabled": { "type": ["boolean", "null"] },
         "staticBackgroundImageId": { "type": ["string", "null"] },
         "storyBackgroundImageId": { "type": ["string", "null"] },
         "backgroundDisplayMode": { "enum": ["latest_chat", "project", "static", "theme"], "description": "How the project displays a background. 'project' and 'static' were retired in 4.9 (neither ever produced an image) and remain valid here only so pre-4.9 exports still validate; importers normalize both to 'theme'." },
@@ -1997,7 +1997,7 @@
 
     "ExportedFolder": {
       "type": "object",
-      "description": "A folder in the general file library. `id` travels so children and files can be matched to their parent inside the archive; the importer re-mints IDs and resolves parents by path, reusing a folder that already exists at the same path rather than duplicating it.",
+      "description": "Pre-4.17, import-only: a row of the legacy file-library folders table, which files exports carried before the table was dropped in 4.17. Nothing writes it now, and the importer ignores it; a file's folder travels as its own folderPath.",
       "required": ["id", "path", "name"],
       "additionalProperties": false,
       "properties": {
@@ -2071,7 +2071,7 @@
       "additionalProperties": true,
       "properties": {
         "id": { "$ref": "#/$defs/UUID" },
-        "userId": { "$ref": "#/$defs/UUID" },
+        "userId": { "$ref": "#/$defs/UUID", "description": "Legacy owner id, written by versions before 4.17. Optional; ignored on import." },
         "name": { "type": "string", "minLength": 1 },
         "description": { "type": ["string", "null"] },
         "isBuiltIn": { "const": false },
@@ -2126,12 +2126,26 @@
 
     "ExportedInstanceSetting": {
       "type": "object",
-      "description": "One row of the instance_settings key/value table — the 'move my setup' export. Keys meaningful only inside the exporting instance are withheld by the writer: the three mount-point pointers (lanternBackgroundsMountPointId, userUploadsMountPointId, generalMountPointId), lastMaintenanceSweepAt, and the version-guard key highest_app_version. Import overwrites the receiving instance's values by key.",
+      "description": "One row of the instance_settings key/value table — the 'move my setup' export. From 4.17 only the keys the instance-settings registry declares portable travel (class 'preference': the settings folded from the old chat_settings row, such as timezone, conciergeSettings, themePreference and the composer, display and pascal groups; class 'setting': memory, retention, taboo, web search and the like). A 'state' key (store pointers, lastMaintenanceSweepAt, highest_app_version, builtInRoleplayTemplateRekeys, one-shot upgrade markers) and any key the registry does not name never travel, and import skips one an older archive carries. Import validates each value against its key's schema (a value that fails is skipped with a warning), swaps the ids inside it for the receiving instance's rows of the names in `refs`, and overwrites the receiving instance's value by key.",
       "required": ["key", "value"],
       "additionalProperties": false,
       "properties": {
         "key": { "type": "string", "minLength": 1 },
-        "value": { "type": "string" }
+        "value": { "type": "string", "description": "The value as stored: a JSON document." },
+        "refs": {
+          "type": "array",
+          "description": "Optional and additive (4.17): for every id inside `value`, the name of the row it named on the exporting instance. On import the receiving instance's row of that kind whose name matches (trimmed, any case) supplies the id; with no match the field is cleared to its default with a warning to import profiles first. A built-in roleplay template id is kept as it is. Per-character cap overrides are kept only for character ids the receiving instance has. Absent when the value names nothing, and in archives from before 4.17, whose ids are kept where the receiving instance has them and cleared otherwise.",
+          "items": {
+            "type": "object",
+            "required": ["path", "kind", "name"],
+            "additionalProperties": false,
+            "properties": {
+              "path": { "type": "string", "description": "Where the id sits in the value: a field path ('' when the value itself is the id), or for a map keyed by id (tagStyles, memoryMaintenance.perCharacterCapOverrides) the entry's path, '<path>.<id>' or '<id>' when the value is the map." },
+              "kind": { "type": "string", "enum": ["connectionProfile", "imageProfile", "roleplayTemplate", "tag", "character"] },
+              "name": { "type": "string" }
+            }
+          }
+        }
       }
     }
   }

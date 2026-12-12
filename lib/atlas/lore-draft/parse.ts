@@ -15,6 +15,7 @@
  * @module atlas/lore-draft/parse
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { parseFrontmatter } from '@/lib/doc-edit/markdown-parser'
 import { ATLAS_MAX_ALIASES, normalizeAtlasAliases } from '@/lib/schemas/atlas.types'
 import { atlasKnowledgeOfBody } from '@/lib/atlas/vault-readers'
@@ -52,7 +53,7 @@ function readAliases(value: unknown): string[] {
   return text ? text.split(',').map((s) => s.trim()).filter(Boolean) : []
 }
 
-const clip = (text: string, max: number): string => (text.length > max ? text.slice(0, max).trim() : text)
+const clip = (text: string, max: number): string => truncateText(text, max, { ellipsis: '', trimEnd: true })
 
 export function parseAtlasLoreDraft(answer: string, subject: string): ParsedAtlasLoreDraft {
   const text = normalizeAnswer(answer)

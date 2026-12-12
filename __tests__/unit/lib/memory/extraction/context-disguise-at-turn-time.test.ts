@@ -14,6 +14,7 @@
  */
 
 import { getRepositories } from '@/lib/repositories/factory'
+import { getInstanceSettings } from '@/lib/instance-settings'
 import { resolveMemorySettings } from '@/lib/memory/settings'
 import { buildExtractionContext } from '@/lib/memory/extraction'
 import type { ChatDisguiseTimelineRow } from '@/lib/schemas/chat-disguise-timeline.types'
@@ -32,6 +33,10 @@ jest.mock('@/lib/logger', () => {
 })
 
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}))
 
 jest.mock('@/lib/memory/settings', () => ({
   resolveMemorySettings: jest.fn(),
@@ -41,7 +46,7 @@ jest.mock('@/lib/memory/time/calendar-refresh', () => ({
   refreshMemoryTimeZone: jest.fn(async () => 'UTC'),
 }))
 
-jest.mock('@/lib/services/dangerous-content/resolver.service', () => ({
+jest.mock('@/lib/concierge/resolver', () => ({
   resolveConciergeSettings: jest.fn(() => ({
     onDuty: true,
     routeDirect: false,
@@ -169,13 +174,13 @@ function transcriptAt(turnTimestamp: string | null): TurnTranscript {
 }
 
 function prime(rows: ChatDisguiseTimelineRow[]) {
+  jest.mocked(getInstanceSettings).mockResolvedValue({ cheapLLMSettings: { strategy: 'PROVIDER_CHEAPEST' } } as never)
   jest.mocked(getRepositories).mockReturnValue({
     chats: { findById: jest.fn(async () => CHAT), getMessages: jest.fn(async () => []) },
     connections: {
       findById: jest.fn(async () => PROFILE),
-      findByUserId: jest.fn(async () => [PROFILE]),
+      findAll: jest.fn(async () => [PROFILE]),
     },
-    chatSettings: { findByUserId: jest.fn(async () => ({ cheapLLMSettings: { strategy: 'PROVIDER_CHEAPEST' } })) },
     characters: {
       findById: jest.fn(async (id: string) => CHARACTERS[id] ?? null),
       findByIdRaw: jest.fn(async (id: string) => CHARACTERS[id] ?? null),

@@ -36,6 +36,8 @@ import { logger } from '@/lib/logger';
 import { createScenarioCollectionBodies } from '@/lib/mount-index/scenario-item-route-factory';
 import { lookupScenarioRef } from '@/lib/scenarios/location';
 import { listScenariosEverywhere } from '@/lib/scenarios/everywhere';
+import { API } from '@/lib/api/contract';
+import { toError } from '@/lib/error-utils';
 
 const { list, create } = createScenarioCollectionBodies<Record<string, never>>({
   scope: 'general',
@@ -44,21 +46,21 @@ const { list, create } = createScenarioCollectionBodies<Record<string, never>>({
   logIdKey: 'ownerId',
 });
 
-async function handleEverywhere(req: NextRequest, { user, repos }: RequestContext) {
+async function handleEverywhere(req: NextRequest, { repos }: RequestContext) {
   try {
-    const sources = await listScenariosEverywhere(repos, user.id, { includeArchived: readIncludeArchived(req) });
+    const sources = await listScenariosEverywhere(repos, { includeArchived: readIncludeArchived(req) });
     return successResponse({ sources });
   } catch (error) {
-    logger.error('[General v1] Failed to list scenarios everywhere', {}, error instanceof Error ? error : undefined);
+    logger.error('[General v1] Failed to list scenarios everywhere', {}, toError(error));
     return serverError('Failed to list scenarios');
   }
 }
 
-async function handleRead(req: NextRequest, { user, repos }: RequestContext) {
+async function handleRead(req: NextRequest, { repos }: RequestContext) {
   const mountPointId = req.nextUrl.searchParams.get('mountPointId');
   const path = req.nextUrl.searchParams.get('path');
   if (!mountPointId || !path) return badRequest('mountPointId and path are required');
-  const lookup = await lookupScenarioRef({ mountPointId, path }, repos, user.id);
+  const lookup = await lookupScenarioRef({ mountPointId, path }, repos);
   if (lookup.status === 'refused') return badRequest(`Invalid scenario ref: ${lookup.reason}`);
   if (lookup.status === 'missing') return notFound('Scenario');
   const { location, scenario } = lookup;
@@ -69,6 +71,6 @@ async function handleRead(req: NextRequest, { user, repos }: RequestContext) {
 }
 
 export const GET = createContextHandler(
-  withCollectionActionDispatch({ everywhere: handleEverywhere, read: handleRead }, list),
+  withCollectionActionDispatch(API['/api/v1/scenarios'].GET, { everywhere: handleEverywhere, read: handleRead }, list),
 );
 export const POST = createContextHandler((req, ctx) => create(req, ctx, {}));

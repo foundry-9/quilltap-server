@@ -16,16 +16,20 @@
  *   GET    /models/sse             events, including `download_progress`
  *
  * The object exported as `modelManagement` implements `ProviderModelManager`
- * from `@quilltap/plugin-types`, and is set on the plugin in `index.ts`.
+ * from `@quilltap/plugin-sdk`, and is set on the plugin's text part in `index.ts`.
  */
 
-import { createPluginLogger } from '@quilltap/plugin-utils';
-import type { ManagedModel, ManagedModelStatus, ProviderModelManager } from '@quilltap/plugin-types';
+import { createPluginLogger } from '@quilltap/plugin-sdk/runtime';
+import type { ManagedModel, ManagedModelStatus, ProviderModelManager } from '@quilltap/plugin-sdk';
 import { buildHeaders, fetchProps, llamaCppRequest, normalizeBaseUrl } from './server-info';
 
 const logger = createPluginLogger('qtap-plugin-llamacpp');
 
-/** How long a management call (not a download — that runs on the server) may take. */
+/**
+ * How long a management call (not a download — that runs on the server) may
+ * take. The SDK's call-budget table has no kind for asking a server to load,
+ * unload, fetch or delete a model, so this plugin keeps its own.
+ */
 const MANAGEMENT_TIMEOUT_MS = 30_000;
 
 /** How long to listen to the event stream for progress on running downloads. */
@@ -163,7 +167,12 @@ async function send(
   body?: Record<string, unknown>
 ): Promise<unknown> {
   logger.debug('llama.cpp management call', { context: 'modelManagement.send', baseUrl, method, path });
-  const response = await llamaCppRequest(baseUrl, path, { method, apiKey, body, timeoutMs: MANAGEMENT_TIMEOUT_MS });
+  const response = await llamaCppRequest(baseUrl, path, {
+    method,
+    apiKey,
+    body,
+    signal: AbortSignal.timeout(MANAGEMENT_TIMEOUT_MS),
+  });
   return response.json().catch(() => null);
 }
 

@@ -9,8 +9,9 @@
  *   Throw the plate away, scrubbing every pointer at it first. An album copy
  *   of the same bytes is never a casualty.
  *
- * `[fileId]` is the `files.id` returned by `GET .../avatar-rolls` — the id a
- * chat binds when the wardrobe avatar job reuses a cached configuration.
+ * `[fileId]` is the roll's `linkId` returned by `GET .../avatar-rolls` — the
+ * id a chat binds when the wardrobe avatar job reuses a cached configuration —
+ * or, from a client that still holds one, its `files.id`.
  *
  * Backed by `lib/photos/avatar-rolls-service.ts`.
  */
@@ -26,6 +27,8 @@ import {
   deleteAvatarRoll,
 } from '@/lib/photos/avatar-rolls-service';
 import type { RequestContext } from '@/lib/api/middleware';
+import { API } from '@/lib/api/contract';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 type Params = { id: string; fileId: string };
 
@@ -40,7 +43,7 @@ function respondToError(
   params: Params,
   fallback: string
 ): NextResponse {
-  const message = error instanceof Error ? error.message : fallback;
+  const message = getErrorMessage(error, fallback);
   if (message.startsWith('Character not found')) {
     return notFound('Character');
   }
@@ -58,7 +61,7 @@ function respondToError(
   logger.error(
     '[Characters/AvatarRolls v1] Avatar roll action failed',
     { userId: ctx.user.id, characterId: params.id, fileId: params.fileId },
-    error instanceof Error ? error : undefined
+    toError(error)
   );
   return serverError(message);
 }
@@ -90,7 +93,7 @@ const handleSetAvatar: ActionHandler<Params> = async (_req, ctx, params) => {
 };
 
 export const POST = createContextParamsHandler<Params>(
-  withActionDispatch<Params>({
+  withActionDispatch(API['/api/v1/characters/[id]/avatar-rolls/[fileId]'].POST, {
     'save-to-album': handleSaveToAlbum,
     'set-avatar': handleSetAvatar,
   })
@@ -98,7 +101,7 @@ export const POST = createContextParamsHandler<Params>(
 
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<Params>(
-  withActionDispatch<Params>({}, async (_req, ctx, { id, fileId }) => {
+  async (_req, ctx, { id, fileId }) => {
     try {
       if (!id) return badRequest('Missing character id');
       if (!fileId) return badRequest('Missing avatar roll id');
@@ -114,5 +117,5 @@ export const DELETE = createContextParamsHandler<Params>(
     } catch (error) {
       return respondToError(error, ctx, { id, fileId }, 'Failed to delete the avatar roll');
     }
-  })
+  }
 );

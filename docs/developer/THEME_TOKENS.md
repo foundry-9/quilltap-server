@@ -2,7 +2,7 @@
 
 <!-- GENERATED FILE — DO NOT EDIT BY HAND. Source: lib/themes/registry/. Regenerate with `npm run generate:theme-tokens-doc`. -->
 
-Every token a theme's `tokens.json` may set — 715 tokens in 50 groups. A theme stores only what it changes: a value for both modes, or `{ "value": …, "dark": … }`. Defaults may reference other tokens with `var()`. The registry lives in `lib/themes/registry/`; the authoring guide is [THEME_DEVELOPMENT.md](THEME_DEVELOPMENT.md) and the structural hooks are in [THEME_HOOKS.md](THEME_HOOKS.md).
+Every token a theme's `tokens.json` may set — 717 tokens in 50 groups. A theme stores only what it changes: a value for both modes, or `{ "value": …, "dark": … }`. Defaults may reference other tokens with `var()`. The registry lives in `lib/themes/registry/`; the authoring guide is [THEME_DEVELOPMENT.md](THEME_DEVELOPMENT.md) and the structural hooks are in [THEME_HOOKS.md](THEME_HOOKS.md).
 
 **Visibility:** `standard` tokens are the ones themes set often; `advanced` ones rarely; `internal` ones are app plumbing a theme should leave alone.
 
@@ -552,7 +552,7 @@ Group id `sidebar`, 9 tokens.
 
 ## Left sidebar (app navigation)
 
-Group id `left-sidebar`, 11 tokens.
+Group id `left-sidebar`, 13 tokens.
 
 | Token | Type | Default | Dark default | By choice | Visibility | What it is |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -567,6 +567,8 @@ Group id `left-sidebar`, 11 tokens.
 | `--qt-left-sidebar-section-title-fg` | color | `var(--color-sidebar-muted)` |  |  | standard | Left sidebar section title text colour |
 | `--qt-left-sidebar-item-icon-size` | length | `1.125rem` |  | density=comfortable: `1.25rem` | standard | Left sidebar item icon size |
 | `--qt-left-sidebar-z` | z-index | `50` |  |  | advanced | Left sidebar z-index |
+| `--qt-narrow-drawer-width` | length | `min(20rem, 85vw)` |  |  | standard | Narrow drawer width. How wide the left rail is when it opens as a drawer on a narrow screen (below 640 pixels). |
+| `--qt-narrow-scrim-bg` | color | `var(--qt-overlay-medium-bg)` |  |  | standard | Narrow drawer scrim. The shade over the page behind the left rail's drawer on a narrow screen. |
 
 ## App header
 

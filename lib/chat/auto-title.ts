@@ -19,10 +19,11 @@
 
 import { getRepositories } from '@/lib/repositories/factory'
 import { isHelpLikeChatType, isParticipantPresent, type ChatMetadata } from '@/lib/schemas/chat.types'
-import type { ChatSettings } from '@/lib/schemas/types'
 import { resolveImageProfileForChat } from '@/lib/image-gen/profile-resolution'
 import { enqueueStoryBackgroundGeneration } from '@/lib/background-jobs/queue-service'
 import { logger } from '@/lib/logger'
+import type { InstanceSettings } from '@/lib/instance-settings'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export type AutoTitleSource = 'title-check' | 'summary-fold' | 'regenerate'
 
@@ -33,7 +34,7 @@ export interface ApplyAutoTitleOptions {
   chatId: string
   title: string
   /** Settings for the story-background gate; null skips the background. */
-  chatSettings: ChatSettings | null
+  chatSettings: InstanceSettings | null
   /** Written alongside the title (or alone, when the title is refused). */
   extraPatch?: Partial<ChatMetadata>
   /**
@@ -49,7 +50,7 @@ export interface ApplyAutoTitleOptions {
  * made while the LLM call was in flight still wins.
  */
 export async function applyAutoTitle(opts: ApplyAutoTitleOptions): Promise<AutoTitleOutcome> {
-  const { userId, chatId, chatSettings, source, clearManualRename = false } = opts
+  const { chatId, chatSettings, source, clearManualRename = false } = opts
   const extraPatch: Partial<ChatMetadata> | undefined = clearManualRename
     ? { ...opts.extraPatch, isManuallyRenamed: false }
     : opts.extraPatch
@@ -90,7 +91,7 @@ export async function applyAutoTitle(opts: ApplyAutoTitleOptions): Promise<AutoT
   // Story backgrounds are for normal chats only — help chats are skipped
   // here, autonomous rooms inside queueStoryBackgroundIfEnabled.
   if (chatSettings && !isHelpLikeChatType(chat.chatType)) {
-    await queueStoryBackgroundIfEnabled(userId, { ...chat, title }, chatSettings, title)
+    await queueStoryBackgroundIfEnabled({ ...chat, title }, chatSettings, title)
   }
 
   return 'applied'
@@ -100,9 +101,8 @@ export async function applyAutoTitle(opts: ApplyAutoTitleOptions): Promise<AutoT
  * Queue a story background generation job if the feature is enabled
  */
 export async function queueStoryBackgroundIfEnabled(
-  userId: string,
   chat: ChatMetadata,
-  chatSettings: ChatSettings,
+  chatSettings: InstanceSettings,
   newTitle: string
 ): Promise<void> {
 
@@ -122,7 +122,7 @@ export async function queueStoryBackgroundIfEnabled(
 
   // Determine the image profile to use
   const repos = getRepositories()
-  const imageProfileId = await resolveImageProfileForChat(userId, chat, chatSettings, repos)
+  const imageProfileId = await resolveImageProfileForChat(chat, chatSettings, repos)
   if (!imageProfileId) {
     return
   }
@@ -142,7 +142,7 @@ export async function queueStoryBackgroundIfEnabled(
 
   // Queue the story background generation job
   try {
-    const { jobId, isNew } = await enqueueStoryBackgroundGeneration(userId, {
+    const { jobId, isNew } = await enqueueStoryBackgroundGeneration({
       chatId: chat.id,
       imageProfileId,
       characterIds,
@@ -161,7 +161,7 @@ export async function queueStoryBackgroundIfEnabled(
   } catch (error) {
     logger.warn('[Auto Title] Failed to queue story background generation', {
       chatId: chat.id,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
   }
 }

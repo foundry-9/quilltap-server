@@ -251,7 +251,7 @@ describe('Writing Assistant mode', () => {
     const repos = makeMockRepos(WRITING)
     await drain(await handleBrahmaConsoleMessage(repos as never, 'chat-1', 'user-1', { content: 'write it' }))
 
-    expect(resolveConsoleContext).toHaveBeenCalledWith(repos, 'user-1', [{ kind: 'general' }])
+    expect(resolveConsoleContext).toHaveBeenCalledWith(repos, [{ kind: 'general' }])
     const system = (jest.mocked(streamMessage).mock.calls[0][0] as { messages: Array<{ role: string; content: string }> }).messages[0]
     expect(system.role).toBe('system')
     expect(system.content).toContain(BRAHMA_WRITING_ASSISTANT_BRIEF)

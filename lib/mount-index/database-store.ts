@@ -19,7 +19,7 @@
 import path from 'path';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { sha256OfString } from '@/lib/utils/sha256';
-import { getRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/locator';
 import type { DocMountFile, DocMountFileLinkWithContent, DocMountPoint } from '@/lib/schemas/mount-index.types';
 import {
   emitDocumentDeleted,
@@ -32,7 +32,9 @@ import { isInsideStoreFolder, sameStorePath } from './store-path-fold';
 import { inventoryWritesAreLinted, isTitleLintFolder, isTitleLintPath } from '@/lib/inventory/lint-scope';
 import type { InventoryDocumentChange } from '@/lib/inventory/title-lint-documents';
 import { guardStoreWriteById } from './store-write-guard';
+import { ensureFolderPath, folderHasContents } from './folder-paths';
 import type { StoreWriteVerb } from './capabilities';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('MountIndex:DatabaseStore');
 
@@ -302,7 +304,6 @@ export async function writeDatabaseDocument(
   const afterLint = await lintInventoryChange({ kind: 'write', mountPointId, relativePath: rel, content });
 
   // Ensure folder exists and get its ID
-  const { ensureFolderPath } = await import('@/lib/mount-index/folder-paths');
   const folderPath = path.dirname(rel);
   const folderId = folderPath !== '.' ? await ensureFolderPath(mountPointId, folderPath) : null;
 
@@ -495,7 +496,6 @@ async function lintArrival(file: FoundDatabaseFile, to: DatabaseFileLocation): P
 
 /** The folder a destination path sits in, made if it is not there. */
 async function destinationFolderId(mountPointId: string, rel: string): Promise<string | null> {
-  const { ensureFolderPath } = await import('@/lib/mount-index/folder-paths');
   const dir = path.dirname(rel);
   return dir !== '.' ? ensureFolderPath(mountPointId, dir) : null;
 }
@@ -784,7 +784,6 @@ export async function createDatabaseFolder(
 ): Promise<{ folderId: string; path: string }> {
   const rel = normaliseRelativePath(folderPath);
   await guardDatabaseStoreWrite(mountPointId, 'createFolder', 'createDatabaseFolder', rel);
-  const { ensureFolderPath } = await import('@/lib/mount-index/folder-paths');
 
   const folderId = await ensureFolderPath(mountPointId, rel);
   const resultPath = rel || '';
@@ -810,7 +809,6 @@ export async function deleteDatabaseFolder(
   }
 
   // Check if it has contents
-  const { folderHasContents } = await import('@/lib/mount-index/folder-paths');
   const hasContents = await folderHasContents(mountPointId, folder.id);
   if (hasContents) {
     throw new DatabaseStoreError(
@@ -869,7 +867,6 @@ export async function moveDatabaseFolder(
   const afterLint = await lintInventoryChange({ kind: 'move-folder', mountPointId, fromPath: sourceFolder.path, toPath: toRel });
 
   // Ensure parent of destination exists
-  const { ensureFolderPath } = await import('@/lib/mount-index/folder-paths');
   const destDir = path.dirname(toRel);
   if (destDir !== '.') {
     await ensureFolderPath(mountPointId, destDir);
@@ -962,7 +959,6 @@ export async function backfillFolderRowsForMountPoint(
   mountPointId: string
 ): Promise<{ foldersCreated: number; filesUpdated: number }> {
   const repos = getRepositories();
-  const { ensureFolderPath } = await import('@/lib/mount-index/folder-paths');
 
   let foldersCreated = 0;
   let filesUpdated = 0;
@@ -997,7 +993,7 @@ export async function backfillFolderRowsForMountPoint(
   } catch (error) {
     logger.error('Failed to backfill folder rows for mount point', {
       mountPointId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     throw error;
   }
@@ -1073,7 +1069,7 @@ export async function rescanDatabaseMountPoint(mountPoint: DocMountPoint): Promi
         logger.warn('Failed to re-chunk database document during rescan', {
           mountPointId: mountPoint.id,
           relativePath: link.relativePath,
-          error: err instanceof Error ? err.message : String(err),
+          error: getErrorMessage(err),
         });
       }
     }

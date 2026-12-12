@@ -293,7 +293,7 @@ describe('executeHelpSearchTool', () => {
       const result = await executeHelpSearchTool(input, context)
 
       expect(result.success).toBe(true)
-      expect(mockedGenerateEmbeddingForUser).toHaveBeenCalledWith('embedding profiles', 'user-semantic')
+      expect(mockedGenerateEmbeddingForUser).toHaveBeenCalledWith('embedding profiles')
       // cosineSimilarity is used in the search path
       expect(mockedCosineSimilarity).toHaveBeenCalled()
     })

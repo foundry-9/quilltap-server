@@ -10,8 +10,7 @@
  * `lib/image-gen/`.
  */
 
-import fs from 'fs'
-import path from 'path'
+import { readSourceFiles } from '../../../helpers/source-tree'
 
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(),
@@ -83,8 +82,8 @@ describe('renderLabelledTranscript', () => {
     )).toBe('User: a\nCharacter: b')
   })
 
-  it('truncates at a fixed cap with ...', () => {
-    expect(renderLabelledTranscript([{ role: 'user', content: 'abcdefgh' }], NAMES, { maxChars: 3 }))
+  it('truncates at a fixed cap with ..., the ellipsis inside the cap', () => {
+    expect(renderLabelledTranscript([{ role: 'user', content: 'abcdefgh' }], NAMES, { maxChars: 6 }))
       .toBe('User: abc...')
     expect(renderLabelledTranscript([{ role: 'user', content: 'abc' }], NAMES, { maxChars: 3 }))
       .toBe('User: abc')
@@ -96,8 +95,8 @@ describe('renderLabelledTranscript', () => {
       maxChars: (i, total) => (i >= Math.max(0, total - 10) ? 500 : 150),
     })
     const rendered = text.split('\n\n')
-    expect(rendered[0]).toBe(`User: ${lines[0].content.substring(0, 150)}...`)
-    expect(rendered[1]).toBe(`User: ${lines[1].content.substring(0, 150)}...`)
+    expect(rendered[0]).toBe(`User: ${lines[0].content.substring(0, 147)}...`)
+    expect(rendered[1]).toBe(`User: ${lines[1].content.substring(0, 147)}...`)
     expect(rendered[2]).toBe(`User: ${lines[2].content}`)
     expect(rendered[11]).toBe(`User: ${lines[11].content}`)
   })
@@ -142,28 +141,14 @@ describe('the visible conversation keeps its seats', () => {
 // Grep-test: no role-labelled transcript under lib/memory/ or lib/image-gen/
 // ---------------------------------------------------------------------------
 
-const ROOT = process.cwd()
 const SCANNED_DIRS = ['lib/memory', 'lib/image-gen']
 
-function sourceFiles(): string[] {
-  const out: string[] = []
-  const walk = (dir: string) => {
-    if (!fs.existsSync(dir)) return
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (entry.name === 'node_modules' || entry.name === '__tests__' || entry.name.startsWith('.')) continue
-      const full = path.join(dir, entry.name)
-      if (entry.isDirectory()) walk(full)
-      else if (/\.tsx?$/.test(entry.name) && !/\.test\./.test(entry.name)) out.push(full)
-    }
-  }
-  for (const dir of SCANNED_DIRS) walk(path.join(ROOT, dir))
-  return out
-}
+const sourceFiles = () => readSourceFiles({ roots: SCANNED_DIRS })
 
 function filesMatching(pattern: RegExp): string[] {
   return sourceFiles()
-    .filter((file) => pattern.test(fs.readFileSync(file, 'utf8')))
-    .map((file) => path.relative(ROOT, file).split(path.sep).join('/'))
+    .filter(({ text }) => pattern.test(text))
+    .map(({ rel }) => rel)
     .sort()
 }
 

@@ -17,7 +17,7 @@ import {
   addParticipantSchema,
   chatUpdateRequestSchema,
   withManualRenameFlag,
-} from './schemas';
+} from '@/lib/api/contract/schemas/chats';
 import {
   postHostAddAnnouncement,
   postHostStatusChangeAnnouncement,
@@ -31,6 +31,7 @@ import {
   compileAllIdentityStacks,
   compileIdentityStackForParticipant,
 } from '@/lib/services/system-prompt-compiler/compiler';
+import { getErrorMessage } from '@/lib/error-utils';
 
 type Repos = RepositoryContainer;
 
@@ -150,7 +151,6 @@ export async function enrichParticipant(participant: ChatParticipantBase, repos:
 export async function handleParticipantUpdate(
   chatId: string,
   data: z.infer<typeof updateParticipantSchema>,
-  userId: string,
   repos: Repos
 ): Promise<{ chat: ChatMetadata } | { error: string; status: number }> {
   const { participantId, ...participantData } = data;
@@ -337,7 +337,7 @@ export async function handleParticipantUpdate(
     } catch (error) {
       logger.warn('[Chats v1] Failed to recompile identity stacks after participant update', {
         chatId, participantId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -357,10 +357,10 @@ function sameIdSet(a: readonly string[], b: readonly string[]): boolean {
  * missing or stale. Prefers the user's marked default, then the first profile
  * the user has. Returns null if the user has no profiles at all.
  */
-async function resolveFallbackConnectionProfile(userId: string, repos: Repos) {
-  const userDefault = await repos.connections.findDefault(userId);
+async function resolveFallbackConnectionProfile(repos: Repos) {
+  const userDefault = await repos.connections.findDefault();
   if (userDefault) return userDefault;
-  const all = await repos.connections.findByUserId(userId);
+  const all = await repos.connections.findAll();
   return all[0] ?? null;
 }
 
@@ -371,7 +371,6 @@ export async function handleAddParticipant(
   chatId: string,
   data: z.infer<typeof addParticipantSchema>,
   currentParticipantCount: number,
-  userId: string,
   repos: Repos
 ): Promise<{ chat: ChatMetadata } | { error: string; status: number }> {
   if (!data.characterId) {
@@ -390,7 +389,7 @@ export async function handleAddParticipant(
 
   if (!isUserControlled) {
     if (!resolvedConnectionProfileId) {
-      const fallback = await resolveFallbackConnectionProfile(userId, repos);
+      const fallback = await resolveFallbackConnectionProfile(repos);
       if (!fallback) {
         return { error: 'connectionProfileId is required for LLM-controlled CHARACTER participants', status: 400 };
       }
@@ -403,7 +402,7 @@ export async function handleAddParticipant(
     } else {
       const profile = await repos.connections.findById(resolvedConnectionProfileId);
       if (!profile) {
-        const fallback = await resolveFallbackConnectionProfile(userId, repos);
+        const fallback = await resolveFallbackConnectionProfile(repos);
         if (!fallback) {
           return { error: 'Connection profile not found and no fallback profile available', status: 404 };
         }
@@ -484,7 +483,6 @@ export async function processChatUpdates(
   chatId: string,
   existingChat: ChatMetadata,
   validatedData: z.infer<typeof chatUpdateRequestSchema>,
-  userId: string,
   repos: Repos
 ): Promise<{ chat: ChatMetadata } | { error: string; status: number }> {
   let updatedChat = existingChat;
@@ -550,7 +548,7 @@ export async function processChatUpdates(
   }
 
   if (validatedData.updateParticipant) {
-    const result = await handleParticipantUpdate(chatId, validatedData.updateParticipant, userId, repos);
+    const result = await handleParticipantUpdate(chatId, validatedData.updateParticipant, repos);
     if ('error' in result) return result;
     updatedChat = result.chat;
   }
@@ -560,7 +558,6 @@ export async function processChatUpdates(
       chatId,
       validatedData.addParticipant,
       updatedChat.participants.length,
-      userId,
       repos
     );
     if ('error' in result) return result;
@@ -592,7 +589,7 @@ export async function processChatUpdates(
           } catch (error) {
             logger.warn('[Chats v1] Failed to compile identity stack for added participant', {
               chatId, participantId: newParticipant.id,
-              error: error instanceof Error ? error.message : String(error),
+              error: getErrorMessage(error),
             });
           }
         }
@@ -693,6 +690,6 @@ export async function recordStatusChangeEvent(
   try {
     await repos.chats.addMessage(chatId, systemEvent);
   } catch (error) {
-    logger.error('[Chats v1] Failed to record status change event', { chatId, error: error instanceof Error ? error.message : String(error) });
+    logger.error('[Chats v1] Failed to record status change event', { chatId, error: getErrorMessage(error) });
   }
 }

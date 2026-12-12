@@ -8,7 +8,7 @@
  * @module lib/image-gen/lora-scale
  */
 
-import type { ImageLoraSupport } from '@quilltap/plugin-types';
+import type { ImageLoraSupport } from '@quilltap/plugin-sdk';
 
 /**
  * Scale bounds used when a plugin declares `loraSupport` but no `scale` block.

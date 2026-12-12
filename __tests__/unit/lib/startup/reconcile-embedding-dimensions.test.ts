@@ -184,7 +184,7 @@ describe('reconcileEmbeddingDimensions', () => {
 
     expect(result.mismatched.memories).toBe(2); // m-old + m-null; not good/failed/orphan
     expect(result.reindexEnqueued).toBe(true);
-    expect(enqueueEmbeddingReindexAll).toHaveBeenCalledWith(USER_ID, {
+    expect(enqueueEmbeddingReindexAll).toHaveBeenCalledWith({
       profileId: PROFILE_ID,
       scope: 'mismatched-dim',
     });

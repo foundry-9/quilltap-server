@@ -17,16 +17,21 @@ import type {
   SearchProviderPlugin,
   SearchProviderMetadata,
   SearchProviderConfigRequirements,
-} from '@quilltap/plugin-types';
+} from '@quilltap/plugin-sdk';
 import { AbstractProviderRegistry, type ProviderRegistryBaseState } from './abstract-provider-registry';
-import type { PluginManifest } from '@/lib/schemas/plugin-manifest';
-import { extractPluginExport } from './dynamic-loader';
 
 // ============================================================================
 // TYPES
 // ============================================================================
 
-export type SearchProviderRegistryState = ProviderRegistryBaseState<SearchProviderPlugin>;
+export interface SearchProviderRegistryState extends ProviderRegistryBaseState<SearchProviderPlugin> {
+  /**
+   * The plugin that owns each registered search provider, by `providerName`:
+   * its manifest name, so the host can read the manifest's
+   * `searchProviderConfig`. Filled by the loader.
+   */
+  owners: Map<string, string>;
+}
 
 // ============================================================================
 // GLOBAL STATE PERSISTENCE
@@ -52,8 +57,52 @@ class SearchProviderRegistry extends AbstractProviderRegistry<SearchProviderPlug
       initialized: false,
       providers: new Map(),
       errors: new Map(),
+      owners: new Map(),
       lastInitTime: null,
     };
+  }
+
+  /**
+   * Initialise the registry with the enabled search provider plugins.
+   *
+   * @param providers The search provider plugins
+   * @param owners Each plugin's manifest name, keyed by the plugin object (the
+   *   loader's map)
+   */
+  override async initialize(
+    providers: SearchProviderPlugin[],
+    owners?: ReadonlyMap<object, string>
+  ): Promise<void> {
+    await super.initialize(providers);
+    const recorded = new Map<string, string>();
+    for (const provider of providers) {
+      const owner = owners?.get(provider);
+      if (owner && this.state.providers.get(provider.metadata.providerName) === provider) {
+        recorded.set(provider.metadata.providerName, owner);
+      }
+    }
+    this.searchState.owners = recorded;
+    this.registryLogger.debug('Search provider owners recorded', {
+      providers: this.state.providers.size,
+      owned: recorded.size,
+    });
+  }
+
+  /**
+   * The manifest name of the plugin that registered a search provider, or
+   * null when the registry was filled without one.
+   *
+   * @param providerName The provider's `metadata.providerName`
+   */
+  getOwningPluginName(providerName: string): string | null {
+    // `?.`: a state object made by an older copy of this module (a dev
+    // server's hot reload keeps it on globalThis) has no owners map.
+    return this.searchState.owners?.get(providerName) ?? null;
+  }
+
+  /** The state with this registry's own field (the base class types only the shared ones). */
+  private get searchState(): SearchProviderRegistryState {
+    return this.state as SearchProviderRegistryState;
   }
 
   /**
@@ -66,25 +115,6 @@ class SearchProviderRegistry extends AbstractProviderRegistry<SearchProviderPlug
    */
   isSearchConfigured(): boolean {
     return this.isConfigured();
-  }
-
-  /**
-   * Hot-load a search provider plugin from disk after installation
-   *
-   * Loads a search provider plugin module and registers it with the registry
-   * without requiring a full server restart.
-   *
-   * @param pluginPath Path to the installed plugin directory
-   * @param manifest The validated plugin manifest
-   * @returns true if search provider was loaded and registered, false otherwise
-   */
-  hotLoadSearchProviderPlugin(pluginPath: string, manifest: PluginManifest): boolean {
-    return this.hotLoadProviderPluginBase(
-      pluginPath,
-      manifest,
-      ['SEARCH_PROVIDER'],
-      (pluginModule) => extractPluginExport(pluginModule) as SearchProviderPlugin | undefined,
-    );
   }
 }
 
@@ -199,9 +229,13 @@ export function isSearchConfigured(): boolean {
  * Initialize the search provider registry
  *
  * @param providers Array of search provider plugins to register
+ * @param owners Each plugin's manifest name, keyed by the plugin object
  */
-export async function initializeSearchProviderRegistry(providers: SearchProviderPlugin[]): Promise<void> {
-  return searchProviderRegistry.initialize(providers);
+export async function initializeSearchProviderRegistry(
+  providers: SearchProviderPlugin[],
+  owners?: ReadonlyMap<object, string>
+): Promise<void> {
+  return searchProviderRegistry.initialize(providers, owners);
 }
 
 /**
@@ -229,15 +263,4 @@ export function getSearchProviderRegistryErrors() {
  */
 export function isSearchProviderRegistryInitialized(): boolean {
   return searchProviderRegistry.isInitialized();
-}
-
-/**
- * Hot-load a search provider plugin from disk after installation
- *
- * @param pluginPath Path to the installed plugin directory
- * @param manifest The validated plugin manifest
- * @returns true if search provider was loaded and registered
- */
-export function hotLoadSearchProviderPlugin(pluginPath: string, manifest: PluginManifest): boolean {
-  return searchProviderRegistry.hotLoadSearchProviderPlugin(pluginPath, manifest);
 }

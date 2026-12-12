@@ -7,7 +7,7 @@
 import Link from 'next/link'
 import { formatMessageTime } from '@/lib/format-time'
 import { Icon } from '@/components/ui/icon'
-import type { HomepageProject } from './types'
+import type { HomepageProject } from '@/lib/services/home-data.types'
 
 interface ProjectItemProps {
   project: HomepageProject

@@ -12,8 +12,8 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { getCheapLLMProvider, CheapLLMConfig, type CheapLLMSelection, resolveUncensoredCheapLLMSelection, selectionFromProfile } from '@/lib/llm/cheap-llm';
 import { updateSceneState, extractRoomConversation, throwIfLostToTimeout } from '@/lib/memory/cheap-llm-tasks';
 import { createSystemEvent } from '@/lib/services/system-events.service';
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service';
-import { shouldUseUncensoredRoute } from '@/lib/services/dangerous-content/chat-override';
+import { resolveConciergeSettings } from '@/lib/concierge/resolver';
+import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override';
 import { classifyContent } from '@/lib/services/dangerous-content/gatekeeper.service';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { loadSpeakerNames } from '@/lib/chat/speaker-names';
@@ -24,6 +24,9 @@ import { resolveProjectMountPointIds } from '@/lib/mount-index/tiered-mount-pool
 import type { EquippedSlots } from '@/lib/schemas/wardrobe.types';
 import { isHumanoid, pickPhysicalDescription } from '@/lib/characters/physical-description';
 import { loadOutwardCast, ROOM_VIEWER, type OutwardCharacter } from '@/lib/characters/outward';
+import { getInstanceSettings } from '@/lib/instance-settings';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('SceneStateTrackingHandler');
 
@@ -45,8 +48,8 @@ export async function handleSceneStateTracking(job: BackgroundJob): Promise<void
   const validCharacters = characters.filter(c => c !== null);
 
   // 3. Get chat settings for cheap LLM
-  const chatSettings = await repos.chatSettings.findByUserId(job.userId);
-  const availableProfiles = await repos.connections.findByUserId(job.userId);
+  const chatSettings = await getInstanceSettings();
+  const availableProfiles = await repos.connections.findAll();
 
   // 4. Get connection profile (with fallback)
   let connectionProfile = await repos.connections.findById(payload.connectionProfileId);
@@ -139,7 +142,7 @@ export async function handleSceneStateTracking(job: BackgroundJob): Promise<void
         const classification = await classifyContent(
           sampleText,
           cheapLLMSelection,
-          job.userId,
+          SINGLE_USER_ID,
           conciergePolicy,
           payload.chatId
         );
@@ -160,7 +163,7 @@ export async function handleSceneStateTracking(job: BackgroundJob): Promise<void
       logger.warn('[SceneStateTracking] Content pre-classification failed, using standard provider', {
         jobId: job.id,
         chatId: payload.chatId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -214,7 +217,7 @@ export async function handleSceneStateTracking(job: BackgroundJob): Promise<void
       logger.warn('[SceneStateTracking] Failed to load equipped wardrobe for character', {
         jobId: job.id,
         characterId: char!.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
 
@@ -276,7 +279,7 @@ export async function handleSceneStateTracking(job: BackgroundJob): Promise<void
   let result = await updateSceneState(
     sceneStateInput,
     cheapLLMSelection,
-    job.userId,
+    SINGLE_USER_ID,
     payload.chatId,
     uncensoredFallback
   );
@@ -298,7 +301,7 @@ export async function handleSceneStateTracking(job: BackgroundJob): Promise<void
     const retryResult = await updateSceneState(
       sceneStateInput,
       uncensoredLLMSelection,
-      job.userId,
+      SINGLE_USER_ID,
       payload.chatId
     );
 

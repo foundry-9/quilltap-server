@@ -11,7 +11,7 @@ import {
   refusalMessage,
   type DocumentSaverOptions,
   type DocumentWriteOutcome,
-} from '@/app/salon/[id]/hooks/document-saver'
+} from '@/components/chat/hooks/document-saver'
 
 type Doc = { filePath: string; mtime?: number }
 type Saved = { mtime?: number }

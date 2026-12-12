@@ -25,6 +25,10 @@ import {
 import { consoleProfileRefusal } from '@/lib/services/console-engine/engine'
 
 // ── Mocks ─────────────────────────────────────────────────────────────────
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}))
 jest.mock('@/lib/plugins/provider-validation', () => ({
   requiresApiKey: jest.fn().mockReturnValue(false),
   acceptsApiKey: jest.fn().mockReturnValue(false),
@@ -96,22 +100,22 @@ import {
 } from '@/lib/services/chat-message/memory-trigger.service'
 import { estimateMessageCost } from '@/lib/services/cost-estimation.service'
 import { resolveBrahmaMaxAgentTurns } from '../turn-budget'
+import { getRepositories } from '@/lib/repositories/factory'
+import { getInstanceSettings } from '@/lib/instance-settings'
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 const MOCK_PROFILE = {
   id: 'conn-1',
-  userId: 'user-1',
   provider: 'openai',
   modelName: 'gpt-4o',
   allowWebSearch: false,
 }
 
 function makeMockRepos(overrides: Record<string, unknown> = {}) {
-  return {
+  const repos = {
     chats: {
       findById: jest.fn().mockResolvedValue({
         id: 'chat-1',
-        userId: 'user-1',
         chatType: 'brahma',
         consoleConnectionProfileId: 'conn-1',
         participants: [],
@@ -124,11 +128,11 @@ function makeMockRepos(overrides: Record<string, unknown> = {}) {
       findDefault: jest.fn().mockResolvedValue(MOCK_PROFILE),
       findApiKeyById: jest.fn().mockResolvedValue({ id: 'key-1', key_value: 'sk-test' }),
     },
-    chatSettings: {
-      findByUserId: jest.fn().mockResolvedValue({ cheapLLMSettings: { enabled: true } }),
-    },
     ...overrides,
   }
+  jest.mocked(getInstanceSettings).mockResolvedValue({ cheapLLMSettings: { enabled: true } } as never)
+  jest.mocked(getRepositories).mockReturnValue(repos as never)
+  return repos
 }
 
 async function drain(stream: ReadableStream<Uint8Array>): Promise<void> {
@@ -159,6 +163,8 @@ describe('handleBrahmaConsoleMessage — memory omission', () => {
     const repos = makeMockRepos()
     const stream = await handleBrahmaConsoleMessage(repos as never, 'chat-1', 'user-1', { content: 'hi there' })
     await drain(stream)
+    // The after-turn tasks are fire-and-forget: let them settle before looking.
+    await new Promise<void>((resolve) => setImmediate(resolve))
 
     expect(triggerContextSummaryCheck).toHaveBeenCalledTimes(1)
     expect(triggerTurnMemoryExtraction).not.toHaveBeenCalled()
@@ -203,7 +209,7 @@ describe('handleBrahmaConsoleMessage — memory omission', () => {
   it('rejects a non-brahma chat', async () => {
     const repos = makeMockRepos({
       chats: {
-        findById: jest.fn().mockResolvedValue({ id: 'chat-1', userId: 'user-1', chatType: 'salon', participants: [] }),
+        findById: jest.fn().mockResolvedValue({ id: 'chat-1', chatType: 'salon', participants: [] }),
         addMessage: jest.fn(),
         getMessages: jest.fn().mockResolvedValue([]),
       },
@@ -333,7 +339,7 @@ describe('handleBrahmaConsoleMessage — tool-call threading', () => {
 
     const repos = makeMockRepos({
       chats: {
-        findById: jest.fn().mockResolvedValue({ id: 'chat-1', userId: 'user-1', chatType: 'brahma', consoleConnectionProfileId: 'conn-1', participants: [] }),
+        findById: jest.fn().mockResolvedValue({ id: 'chat-1', chatType: 'brahma', consoleConnectionProfileId: 'conn-1', participants: [] }),
         addMessage: jest.fn().mockResolvedValue(undefined),
         getMessages: jest.fn().mockResolvedValue([
           { type: 'message', role: 'USER', content: 'earlier question', id: 'm1' },
@@ -478,36 +484,23 @@ describe('handleBrahmaConsoleMessage — budget exhaustion (Bug 47)', () => {
 describe('resolveBrahmaConnectionProfile', () => {
   it('returns the pinned profile when it exists and the user owns it', async () => {
     const repos = makeMockRepos()
-    const profile = await resolveBrahmaConnectionProfile(repos as never, 'user-1', 'conn-1')
+    const profile = await resolveBrahmaConnectionProfile(repos as never, 'conn-1')
     expect(profile?.id).toBe('conn-1')
     expect(repos.connections.findDefault).not.toHaveBeenCalled()
   })
 
-  it('falls back to the default profile when the pinned one belongs to another user', async () => {
-    const repos = makeMockRepos({
-      connections: {
-        findById: jest.fn().mockResolvedValue({ ...MOCK_PROFILE, userId: 'someone-else' }),
-        findDefault: jest.fn().mockResolvedValue(MOCK_PROFILE),
-        findApiKeyById: jest.fn(),
-      },
-    })
-    const profile = await resolveBrahmaConnectionProfile(repos as never, 'user-1', 'conn-1')
-    expect(repos.connections.findDefault).toHaveBeenCalledWith('user-1')
-    expect(profile?.id).toBe('conn-1')
-  })
-
   it('falls back to the default profile when none is pinned', async () => {
     const repos = makeMockRepos()
-    const profile = await resolveBrahmaConnectionProfile(repos as never, 'user-1', null)
+    const profile = await resolveBrahmaConnectionProfile(repos as never, null)
     expect(repos.connections.findById).not.toHaveBeenCalled()
-    expect(repos.connections.findDefault).toHaveBeenCalledWith('user-1')
+    expect(repos.connections.findDefault).toHaveBeenCalled()
     expect(profile?.id).toBe('conn-1')
   })
 })
 
 describe('the Console runs only on tool-enabled profiles', () => {
-  const NO_TOOLS = { ...MOCK_PROFILE, id: 'conn-plain', allowToolUse: false }
-  const WITH_TOOLS = { ...MOCK_PROFILE, id: 'conn-tools', allowToolUse: true }
+  const NO_TOOLS = { ...MOCK_PROFILE, id: 'conn-plain', name: 'Plain', allowToolUse: false }
+  const WITH_TOOLS = { ...MOCK_PROFILE, id: 'conn-tools', name: 'Tools', allowToolUse: true }
 
   it('refuses a profile with tool use switched off, and no other', () => {
     expect(consoleProfileRefusal(BRAHMA_CONSOLE_PERSONA, NO_TOOLS as never)).toMatch(/tool use switched off/)
@@ -530,29 +523,29 @@ describe('the Console runs only on tool-enabled profiles', () => {
   })
 
   it('opens on the default profile when it allows tools', async () => {
-    const findByUserId = jest.fn()
-    const repos = { connections: { findDefault: jest.fn().mockResolvedValue(WITH_TOOLS), findByUserId } }
-    expect((await BRAHMA_CONSOLE_PERSONA.defaultConnectionProfile(repos as never, 'user-1'))?.id).toBe('conn-tools')
-    expect(findByUserId).not.toHaveBeenCalled()
+    const findAll = jest.fn()
+    const repos = { connections: { findDefault: jest.fn().mockResolvedValue(WITH_TOOLS), findAll } }
+    expect((await BRAHMA_CONSOLE_PERSONA.defaultConnectionProfile(repos as never))?.id).toBe('conn-tools')
+    expect(findAll).not.toHaveBeenCalled()
   })
 
   it('passes over a no-tools default for the first profile that allows tools', async () => {
     const repos = {
       connections: {
         findDefault: jest.fn().mockResolvedValue(NO_TOOLS),
-        findByUserId: jest.fn().mockResolvedValue([NO_TOOLS, WITH_TOOLS]),
+        findAll: jest.fn().mockResolvedValue([NO_TOOLS, WITH_TOOLS]),
       },
     }
-    expect((await BRAHMA_CONSOLE_PERSONA.defaultConnectionProfile(repos as never, 'user-1'))?.id).toBe('conn-tools')
+    expect((await BRAHMA_CONSOLE_PERSONA.defaultConnectionProfile(repos as never))?.id).toBe('conn-tools')
   })
 
   it('returns the no-tools default when nothing allows tools, to be refused', async () => {
     const repos = {
       connections: {
         findDefault: jest.fn().mockResolvedValue(NO_TOOLS),
-        findByUserId: jest.fn().mockResolvedValue([NO_TOOLS]),
+        findAll: jest.fn().mockResolvedValue([NO_TOOLS]),
       },
     }
-    expect((await BRAHMA_CONSOLE_PERSONA.defaultConnectionProfile(repos as never, 'user-1'))?.id).toBe('conn-plain')
+    expect((await BRAHMA_CONSOLE_PERSONA.defaultConnectionProfile(repos as never))?.id).toBe('conn-plain')
   })
 })

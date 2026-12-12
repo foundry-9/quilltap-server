@@ -15,11 +15,9 @@
 import path from 'path';
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
-import { withActionDispatch, dispatchAction } from '@/lib/api/middleware/actions';
+import { dispatchAction } from '@/lib/api/middleware/actions';
 import { createServiceLogger } from '@/lib/logging/create-logger';
-import { z } from 'zod';
 import type { ChatMetadata } from '@/lib/schemas/types';
-import { ConsoleContextRefSchema } from '@/lib/schemas/chat.types';
 import { badRequest, conflict, errorResponse, notFound, serverError, successResponse } from '@/lib/api/responses';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { resolveConsoleContext, dedupeContextRefs } from '@/lib/brahma-console/writing-context';
@@ -34,38 +32,10 @@ import { getErrorMessage } from '@/lib/error-utils';
 import { BRAHMA_CONSOLE_PERSONA } from '@/lib/services/brahma-console/orchestrator.service';
 import { resolveConsolePinnedProfile } from '@/lib/services/console-engine/engine';
 import { verifyBrahmaChat, validateConsoleContextRefs } from '../_shared';
+import { API } from '@/lib/api/contract';
+import { renameSchema, saveOutputSchema, setContextSchema, setModelSchema } from '@/lib/api/contract/schemas/brahma-console';
 
 const logger = createServiceLogger('BrahmaConsoleItemRoute');
-
-
-// ============================================================================
-// Schemas
-// ============================================================================
-
-const renameSchema = z.object({
-  title: z.string().min(1, 'Title is required'),
-});
-
-const setModelSchema = z.object({
-  connectionProfileId: z.string().uuid('A connection profile id is required'),
-});
-
-const setContextSchema = z
-  .object({
-    context: z.array(ConsoleContextRefSchema).max(200),
-  })
-  .strict();
-
-const saveOutputSchema = z
-  .object({
-    messageId: z.string().min(1),
-    mountPointId: z.string().uuid(),
-    /** Folder inside the store; '' is the top. */
-    folderPath: z.string().max(1000).default(''),
-    filename: z.string().min(1).max(255),
-    onConflict: z.enum(['fail', 'overwrite']).optional(),
-  })
-  .strict();
 
 // ============================================================================
 // Handler Functions
@@ -76,7 +46,7 @@ async function handleGet(
   context: RequestContext,
   id: string
 ): Promise<NextResponse> {
-  const { user, repos } = context;
+  const { repos } = context;
 
   const result = await verifyBrahmaChat(id, context);
   if (result instanceof NextResponse) return result;
@@ -94,7 +64,7 @@ async function handleGet(
       consoleMode: chat.consoleMode ?? null,
       // Resolved here so the client renders chips from one read and never
       // resolves names itself.
-      context: writing ? await resolveConsoleContext(repos, user.id, chat.consoleContext) : null,
+      context: writing ? await resolveConsoleContext(repos, chat.consoleContext) : null,
       contextRefs: writing ? (chat.consoleContext ?? []) : null,
       messageCount: messages.length,
       createdAt: chat.createdAt,
@@ -140,7 +110,7 @@ async function handleSetModel(
   context: RequestContext,
   id: string
 ): Promise<NextResponse> {
-  const { user, repos } = context;
+  const { repos } = context;
 
   const result = await verifyBrahmaChat(id, context);
   if (result instanceof NextResponse) return result;
@@ -149,7 +119,7 @@ async function handleSetModel(
   const { connectionProfileId } = setModelSchema.parse(body);
 
   // The profile must exist, belong to this user and allow tools.
-  const pinned = await resolveConsolePinnedProfile(BRAHMA_CONSOLE_PERSONA, repos, user.id, connectionProfileId);
+  const pinned = await resolveConsolePinnedProfile(BRAHMA_CONSOLE_PERSONA, repos, connectionProfileId);
   if (!pinned.ok) {
     logger.debug('Brahma Console model switch refused', { chatId: id, connectionProfileId, reason: pinned.message });
     return badRequest(pinned.message);
@@ -177,7 +147,7 @@ async function handleSetContext(
   context: RequestContext,
   id: string
 ): Promise<NextResponse> {
-  const { user, repos } = context;
+  const { repos } = context;
 
   const result = await verifyBrahmaChat(id, context);
   if (result instanceof NextResponse) return result;
@@ -201,7 +171,7 @@ async function handleSetContext(
 
   return successResponse({
     contextRefs: refs,
-    context: await resolveConsoleContext(repos, user.id, refs),
+    context: await resolveConsoleContext(repos, refs),
   });
 }
 
@@ -362,6 +332,7 @@ export const PATCH = createContextParamsHandler<{ id: string }>(
   async (req, context, { id }) =>
     dispatchAction(
       req,
+      API['/api/v1/brahma-console/[id]'].PATCH,
       {
         'set-model': () => handleSetModel(req, context, id),
         'set-context': () => handleSetContext(req, context, id),
@@ -372,12 +343,12 @@ export const PATCH = createContextParamsHandler<{ id: string }>(
 
 export const POST = createContextParamsHandler<{ id: string }>(
   async (req, context, { id }) =>
-    dispatchAction(req, { 'save-output': () => handleSaveOutput(req, context, id) })
+    dispatchAction(req, API['/api/v1/brahma-console/[id]'].POST, { 'save-output': () => handleSaveOutput(req, context, id) })
 );
 
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string }>(
-  withActionDispatch<{ id: string }>({}, async (req, context, { id }) => {
+  async (req, context, { id }) => {
     return handleDelete(req, context, id);
-  })
+  }
 );

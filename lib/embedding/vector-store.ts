@@ -17,6 +17,7 @@ import { cosineSimilarity } from './embedding-service'
 import { logger } from '@/lib/logger'
 import { getRepositories } from '@/lib/repositories/factory'
 import { processSingleton } from '@/lib/utils/process-singleton'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /**
  * Metadata associated with a vector entry
@@ -139,7 +140,7 @@ export class CharacterVectorStore implements ICharacterVectorStore {
       logger.error('Error loading vector index from memory rows', {
         context: 'CharacterVectorStore.load',
         characterId: this.characterId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
       this.entries.clear()
       this.lengthCounts.clear()

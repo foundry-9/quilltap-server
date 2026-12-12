@@ -12,6 +12,7 @@ import {
   SubmitFinalResponseToolOutput,
   validateSubmitFinalResponseInput,
 } from '../submit-final-response-tool'
+import { getErrorMessage, toError } from '@/lib/error-utils'
 
 /**
  * Context required for submit final response execution
@@ -74,14 +75,12 @@ export async function executeSubmitFinalResponseTool(
     logger.error(
       '[SubmitFinalResponse] Tool execution error',
       { chatId: context.chatId },
-      error instanceof Error ? error : undefined
+      toError(error)
     )
     return {
       success: false,
       message:
-        error instanceof Error
-          ? error.message
-          : 'Unknown error submitting final response',
+        getErrorMessage(error, 'Unknown error submitting final response'),
     }
   }
 }

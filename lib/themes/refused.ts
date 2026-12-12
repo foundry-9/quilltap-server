@@ -2,8 +2,7 @@
  * Themes made for an earlier Quilltap, recognised only to be refused.
  *
  * Quilltap loads version 2 `.qtap-theme` bundles and nothing else. A version 1
- * bundle found among the installed themes, or a theme declared by a plugin, is
- * not registered: it is recorded here so the Appearance card can say what
+ * bundle found among the installed themes is not registered: it is recorded here so the Appearance card can say what
  * happened and offer to uninstall it. Nothing is deleted on the operator's
  * behalf. Install refuses the same bundles with the same message before
  * anything is written.
@@ -17,7 +16,7 @@
 export const CURRENT_THEME_FORMAT_VERSION = 2;
 
 /** Why a theme was turned away. */
-export type ThemeRefusalReason = 'earlier-format' | 'plugin-theme';
+export type ThemeRefusalReason = 'earlier-format';
 
 /** A theme that was found but not registered. */
 export interface RefusedTheme {
@@ -25,10 +24,8 @@ export interface RefusedTheme {
   name: string;
   version: string;
   reason: ThemeRefusalReason;
-  /** Where it came from: an installed bundle (uninstallable here) or a plugin. */
-  source: 'bundle' | 'plugin';
-  /** For a plugin theme, the plugin that declared it. */
-  pluginName?: string;
+  /** Where it came from: an installed bundle (uninstallable here). */
+  source: 'bundle';
   /** The operator-facing explanation. */
   message: string;
 }

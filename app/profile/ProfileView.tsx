@@ -11,6 +11,7 @@ import {
   DataDirectorySection,
   UserProfile,
 } from '@/components/profile'
+import { PageTitle } from '@/components/layout/PageTitle'
 
 /**
  * Profile view (single-user mode). Rendered by the `/profile` route and as a
@@ -70,7 +71,7 @@ export function ProfileView() {
         >
           ← Back to Home
         </Link>
-        <h1 className="qt-heading-1">Profile</h1>
+        <PageTitle kind="profile" className="qt-heading-1" />
         <p className="qt-text-muted mt-2">
           Manage your profile settings
         </p>

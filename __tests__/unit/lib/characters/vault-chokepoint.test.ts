@@ -14,10 +14,8 @@
  * @jest-environment node
  */
 
-import fs from 'fs'
-import path from 'path'
+import { readSourceFiles, stripComments as code } from '../../../helpers/source-tree'
 
-const ROOT = process.cwd()
 const SCAN_DIRS = ['lib', 'app', 'components', 'hooks']
 const VAULT_DIR = 'lib/characters/vault/'
 
@@ -38,28 +36,8 @@ const LAYOUT_CONSTANTS = [
   'CHARACTER_EXAMPLE_DIALOGUES_MD_PATH', 'CHARACTER_PHYSICAL_DESCRIPTION_MD_PATH', 'CHARACTER_PHYSICAL_PROMPTS_JSON_PATH',
 ]
 
-function walk(dir: string, out: string[]): void {
-  if (!fs.existsSync(dir)) return
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === 'node_modules' || entry.name === '__tests__') continue
-    const full = path.join(dir, entry.name)
-    if (entry.isDirectory()) walk(full, out)
-    else if (/\.(ts|tsx)$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) out.push(full)
-  }
-}
-
-function sourceFiles(): Array<{ rel: string; text: string }> {
-  const files: string[] = []
-  for (const dir of SCAN_DIRS) walk(path.join(ROOT, dir), files)
-  return files
-    .map((file) => path.relative(ROOT, file).split(path.sep).join('/'))
-    .map((rel) => ({ rel, text: fs.readFileSync(path.join(ROOT, rel), 'utf8') }))
-}
-
-/** Source with comments removed, so a docblock naming a file is not a spelling. */
-function code(text: string): string {
-  return text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
-}
+// Comments are stripped (`code`), so a docblock naming a file is not a spelling.
+const sourceFiles = () => readSourceFiles({ roots: SCAN_DIRS })
 
 const outsideVault = () => sourceFiles().filter(({ rel }) => !rel.startsWith(VAULT_DIR))
 
@@ -89,9 +67,7 @@ describe('the character vault layout is spelled once', () => {
 
   it('(c) the whole-character projection has exactly its two sanctioned callers', () => {
     const callers: string[] = []
-    const files = [...sourceFiles(), ...fs.readdirSync(path.join(ROOT, 'migrations/scripts'))
-      .filter((f) => f.endsWith('.ts'))
-      .map((f) => ({ rel: `migrations/scripts/${f}`, text: fs.readFileSync(path.join(ROOT, 'migrations/scripts', f), 'utf8') }))]
+    const files = [...sourceFiles(), ...readSourceFiles({ roots: ['migrations/scripts'], extensions: ['.ts'], includeTests: true })]
     for (const { rel, text } of files) {
       const count = (code(text).match(/\bwriteCharacterVaultManagedFields\(/g) ?? []).length
       const declared = rel === `${VAULT_DIR}write.ts` ? 1 : 0

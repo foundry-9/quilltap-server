@@ -32,6 +32,9 @@ import { Icon } from '@/components/ui/icon';
 import { useSubsystemBackgroundStyle } from '@/components/providers/theme-provider';
 import { useOnTabActivated } from '@/components/workspace/workspace-tab-context';
 import { BaseModal, ModalTitle } from '@/components/ui/BaseModal';
+import { PageTitle } from '@/components/layout/PageTitle';
+import { errorSentence } from '@/lib/api/contract/errors';
+import { getErrorMessage } from '@/lib/error-utils';
 
 interface PhotoLinker {
   linkId: string;
@@ -229,13 +232,18 @@ export function PhotosView() {
 
   const handleDelete = useCallback(
     async (linkId: string) => {
-      if (!(await showConfirmation('Remove this photo from this album? Other albums that link the same image will keep their copy.'))) return;
+      const confirmed = await showConfirmation({
+        body: 'Remove this photo from this album? Other albums that link the same image will keep their copy.',
+        confirmLabel: 'Remove from album',
+        tone: 'danger',
+      });
+      if (!confirmed) return;
       setDeleting(linkId);
       try {
         const res = await fetch(photoDeleteUrl(album, linkId), { method: 'DELETE' });
         if (!res.ok) {
           const json = await res.json().catch(() => ({}));
-          throw new Error(json?.error || `Failed to delete (${res.status})`);
+          throw new Error(errorSentence(json) ?? `Failed to delete (${res.status})`);
         }
         queryClient.setQueryData<InfiniteData<ListResponse, number>>(listKey, (prev) =>
           prev && {
@@ -249,7 +257,7 @@ export function PhotosView() {
         );
         if (selected?.linkId === linkId) setSelected(null);
       } catch (err) {
-        setDeleteError(err instanceof Error ? err.message : 'Failed to delete');
+        setDeleteError(getErrorMessage(err, 'Failed to delete'));
       } finally {
         setDeleting(null);
       }
@@ -276,9 +284,13 @@ export function PhotosView() {
     >
       <header className="flex flex-wrap items-end justify-between gap-6 border-b qt-border-default/60 pb-6">
         <div className="max-w-2xl space-y-2">
-          <h1 className="qt-page-title">
-            {album ? (album.kind === 'character' ? `${album.name}\u2019s Photos` : album.name) : 'My Photos'}
-          </h1>
+          {album ? (
+            <h1 className="qt-page-title">
+              {album.kind === 'character' ? `${album.name}\u2019s Photos` : album.name}
+            </h1>
+          ) : (
+            <PageTitle kind="photos" className="qt-page-title" />
+          )}
           <p className="qt-text-small">
             {album?.kind === 'character'
               ? `The pictures ${album.name} keeps in their own vault \u2014 kept photographs and promoted portraits alike.`
@@ -511,7 +523,7 @@ function PhotoDetailModal({
     try {
       await downloadFetchedFile(entry.blobUrl, entry.fileName);
     } catch (err) {
-      console.error('Failed to download photo:', { error: err instanceof Error ? err.message : String(err) });
+      console.error('Failed to download photo:', { error: getErrorMessage(err) });
       showErrorToast('Failed to download photo');
     } finally {
       setDownloading(false);
@@ -523,7 +535,7 @@ function PhotoDetailModal({
       await copyImageToClipboard(entry.blobUrl);
       showSuccessToast('Image copied to clipboard');
     } catch (err) {
-      console.error('Failed to copy photo to clipboard:', { error: err instanceof Error ? err.message : String(err) });
+      console.error('Failed to copy photo to clipboard:', { error: getErrorMessage(err) });
       showErrorToast('Failed to copy image to clipboard');
     }
   }, [entry.blobUrl]);
@@ -622,7 +634,7 @@ function PhotoDetailModal({
       <footer className="flex flex-wrap items-center justify-between gap-3 border-t qt-border-default/60 px-6 py-4">
         <button
           type="button"
-          className="qt-button qt-button-destructive"
+          className="qt-button qt-button-secondary hover:qt-text-destructive"
           onClick={onDelete}
           disabled={deleting}
         >

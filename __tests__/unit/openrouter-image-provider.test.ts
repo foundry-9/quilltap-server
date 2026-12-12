@@ -1,27 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals'
 
-// jest.config.ts maps '@openrouter/sdk' to __mocks__/@openrouter/sdk.ts. An
-// inline jest.mock factory here registers against the raw specifier, while the
-// subject's own import is rewritten to the manual mock — so the provider would
-// call a different jest.fn() than the one configured, and every assertion would
-// silently exercise the error path. Configure the manual mock's handle instead.
-import { __mocks__ as openRouterMocks } from '@openrouter/sdk'
-
-const { mockModelsList } = openRouterMocks as unknown as {
-  mockModelsList: jest.Mock
-}
-
-jest.mock('@quilltap/plugin-utils', () => ({
-  __esModule: true,
-  createPluginLogger: () => ({
-    debug: jest.fn(),
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn(),
-  }),
-  getQuilltapUserAgent: () => 'Quilltap/Test',
-}))
-
 import { OpenRouterImageProvider } from '@/plugins/dist/qtap-plugin-openrouter/image-provider'
 
 const FALLBACK_IMAGE_MODELS = [
@@ -176,45 +154,67 @@ describe('OpenRouterImageProvider', () => {
     expect(provider.supportedModels).toEqual(FALLBACK_IMAGE_MODELS)
   })
 
-  it('discovers image models across every page of the paginated response', async () => {
-    // models.list() resolves to a PageIterator: async-iterable, with the model
-    // array at page.result.data. Reading `response.data` instead yields
-    // undefined, which is how discovery silently returned nothing and always
-    // fell through to the fallback list. Two pages, so a single-page read
-    // can't pass this either.
-    mockModelsList.mockResolvedValue({
-      async *[Symbol.asyncIterator]() {
-        yield {
-          result: {
-            data: [
-              { id: 'vendor/paints', output_modalities: ['image'] },
-              { id: 'vendor/talks', output_modalities: ['text'] },
-            ],
-          },
-        }
-        yield {
-          result: {
-            data: [
-              { id: 'vendor/draws', architecture: { outputModality: 'image' } },
-              { id: 'vendor/sketches', supported_generation_methods: ['image'] },
-            ],
-          },
-        }
+  /** A `GET /models` answer listing these models. */
+  function modelList(data: unknown[]) {
+    return { ok: true, status: 200, json: async () => ({ data }), text: async () => '' }
+  }
+
+  /**
+   * One model as OpenRouter's `GET /models` documents it
+   * (https://openrouter.ai/docs/api-reference/models/get-models): the output
+   * types are `architecture.output_modalities`, an array (#538). No
+   * `/models` answer is recorded in the fixtures; these are built from the
+   * documented model object.
+   */
+  function documentedModel(id: string, inputs: string[], outputs: string[]) {
+    return {
+      id,
+      canonical_slug: id,
+      name: id,
+      created: 1767225600,
+      description: 'An invented model',
+      context_length: 32768,
+      architecture: {
+        modality: `${inputs.join('+')}->${outputs.join('+')}`,
+        input_modalities: inputs,
+        output_modalities: outputs,
+        tokenizer: 'Other',
+        instruct_type: null,
       },
-    })
+      pricing: { prompt: '0.000001', completion: '0.000004', image: '0.00004' },
+      top_provider: { context_length: 32768, max_completion_tokens: 8192, is_moderated: false },
+      per_request_limits: null,
+      supported_parameters: ['max_tokens', 'temperature'],
+    }
+  }
+
+  it('discovers image models from the documented architecture.output_modalities field', async () => {
+    // Model discovery reads `GET /models` over a direct, bounded fetch (the
+    // OpenRouter SDK is gone, refactor 4.17 spec 2 Phase 4).
+    fetchMock.mockResolvedValue(modelList([
+      documentedModel('vendor/paints', ['text', 'image'], ['image', 'text']),
+      documentedModel('vendor/talks', ['text'], ['text']),
+      documentedModel('vendor/sees', ['text', 'image'], ['text']),
+      documentedModel('vendor/draws', ['text'], ['image']),
+    ]))
 
     const models = await provider.getAvailableModels(apiKey)
 
-    expect(models).toEqual(['vendor/paints', 'vendor/draws', 'vendor/sketches'])
+    expect(models).toEqual(['vendor/paints', 'vendor/draws'])
     expect(models).not.toEqual(FALLBACK_IMAGE_MODELS)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe('https://openrouter.ai/api/v1/models')
+    expect(init.method).toBe('GET')
+    expect(init.headers).toMatchObject({ Authorization: `Bearer ${apiKey}`, 'X-Title': 'Quilltap' })
+    expect(init.signal).toBeDefined()
   })
 
   it('throws when the API reports no image models, so callers can label the fallback honestly', async () => {
-    mockModelsList.mockResolvedValue({
-      async *[Symbol.asyncIterator]() {
-        yield { result: { data: [{ id: 'vendor/talks', output_modalities: ['text'] }] } }
-      },
-    })
+    fetchMock.mockResolvedValue(modelList([
+      documentedModel('vendor/talks', ['text'], ['text']),
+      documentedModel('vendor/sees', ['text', 'image'], ['text']),
+    ]))
 
     await expect(provider.getAvailableModels(apiKey)).rejects.toThrow(
       'no image-output models'
@@ -222,7 +222,7 @@ describe('OpenRouterImageProvider', () => {
   })
 
   it('throws when discovery is unavailable, so callers can label the fallback honestly', async () => {
-    mockModelsList.mockRejectedValue(new Error('network unavailable'))
+    fetchMock.mockRejectedValue(new Error('network unavailable'))
 
     await expect(provider.getAvailableModels(apiKey)).rejects.toThrow('network unavailable')
   })
@@ -231,6 +231,6 @@ describe('OpenRouterImageProvider', () => {
     const models = await provider.getAvailableModels()
 
     expect(models).toEqual(FALLBACK_IMAGE_MODELS)
-    expect(mockModelsList).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })

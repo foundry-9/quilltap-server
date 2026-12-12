@@ -14,6 +14,7 @@ import { enqueueEmbeddingGenerate } from '@/lib/background-jobs/queue-service';
 import { isEmbeddingProfileReady } from '@/lib/embedding/profile-readiness';
 import { themeDraftPathTester } from '@/lib/themes/drafts/location';
 import { createKeyedCoalescer } from '@/lib/utils/coalesce-by-key';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('MountIndex:EmbeddingScheduler');
 
@@ -78,7 +79,7 @@ async function runEmbeddingPass(mountPointId: string): Promise<number> {
       logger.warn('Failed to clear embeddings for embed:false link', {
         mountPointId,
         linkId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -143,7 +144,7 @@ async function runEmbeddingPass(mountPointId: string): Promise<number> {
 
   for (const chunk of unembeddedChunks) {
     try {
-      const result = await enqueueEmbeddingGenerate(userId, {
+      const result = await enqueueEmbeddingGenerate({
         entityType: 'MOUNT_CHUNK',
         entityId: chunk.id,
         profileId: defaultProfile.id,
@@ -155,7 +156,7 @@ async function runEmbeddingPass(mountPointId: string): Promise<number> {
     } catch (error) {
       logger.warn('Failed to enqueue embedding job for mount chunk', {
         chunkId: chunk.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }

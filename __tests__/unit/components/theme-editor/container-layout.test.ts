@@ -8,27 +8,21 @@
  * container variants (`@lg:` and the like) are the way.
  */
 
-import fs from 'fs'
-import path from 'path'
+import { readSourceFiles } from '../../../helpers/source-tree'
 
-const ROOT = path.join(process.cwd(), 'components', 'theme-editor')
 const VIEWPORT_VARIANT = /(?<![@\w-])(?:max-)?(?:sm|md|lg|xl|2xl):[a-z-[]/g
-
-function sources(dir: string): string[] {
-  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const full = path.join(dir, entry.name)
-    if (entry.isDirectory()) return sources(full)
-    return /\.(tsx?|css)$/.test(entry.name) ? [full] : []
-  })
-}
 
 describe('theme editor layout', () => {
   it('uses no viewport breakpoint', () => {
     const offenders: string[] = []
-    for (const file of sources(ROOT)) {
-      const text = fs.readFileSync(file, 'utf8')
+    const files = readSourceFiles({
+      roots: ['components/theme-editor'],
+      extensions: ['.ts', '.tsx', '.css'],
+      includeTests: true,
+    })
+    for (const { rel, text } of files) {
       for (const match of text.matchAll(VIEWPORT_VARIANT)) {
-        offenders.push(`${path.relative(process.cwd(), file)}: ${match[0]}`)
+        offenders.push(`${rel}: ${match[0]}`)
       }
     }
     expect(offenders).toEqual([])

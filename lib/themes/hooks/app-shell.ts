@@ -63,6 +63,25 @@ export const APP_SHELL_HOOKS: readonly HookDef[] = [
     since: 1,
   },
   {
+    className: 'qt-narrow-menu-button',
+    surface: 'app-shell',
+    label: 'Menu button (narrow screens)',
+    description:
+      'The first thing in the page toolbar\'s left group on a narrow screen (below 640 pixels): it opens and closes the left rail as a drawer. Not drawn at wider widths.',
+    within: ['qt-page-toolbar-left'],
+    states: [{ kind: 'aria', attribute: 'aria-expanded', values: ['true', 'false'], label: 'The drawer is open' }],
+    since: 2,
+  },
+  {
+    className: 'qt-narrow-drawer-scrim',
+    surface: 'app-shell',
+    label: 'Drawer scrim (narrow screens)',
+    description:
+      'The shade over the page behind the open drawer on a narrow screen; a click on it closes the drawer. Its colour is `--qt-narrow-scrim-bg`.',
+    within: ['qt-app-layout'],
+    since: 2,
+  },
+  {
     className: 'qt-page-toolbar-center',
     surface: 'app-shell',
     label: 'Page toolbar, centre group',

@@ -12,7 +12,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
 import { notFound, successResponse, badRequest } from '@/lib/api/responses';
-import { updateGroupSchema, addMemberSchema, removeMemberSchema } from '../schemas';
+import { updateGroupSchema, addMemberSchema, removeMemberSchema } from '@/lib/api/contract/schemas/groups';
 import type { RequestContext } from '@/lib/api/middleware';
 
 /**

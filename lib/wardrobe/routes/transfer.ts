@@ -21,6 +21,7 @@ import {
   transferWardrobeItem,
   wardrobeTransferRequestSchema,
 } from '@/lib/wardrobe/transfers'
+import { toError } from '@/lib/error-utils'
 
 /**
  * Transfer one item. `mode` comes from the action (`move-to-tier` /
@@ -45,12 +46,12 @@ export function handleWardrobeTransfer(mode: 'move' | 'copy') {
       // A move that lost a race to another move of the same item (409).
       if (error instanceof ItemRefusal) {
         logger.info('[WardrobeTransfers v1] Transfer refused', { code: error.code })
-        return errorResponse(error.message, error.status, { code: error.code, ...error.details })
+        return errorResponse(error.message, error.status, { details: { code: error.code, ...error.details } })
       }
       if (error instanceof CharacterArchivedError) {
         return conflict('An archived character\'s wardrobe cannot be changed')
       }
-      logger.error('[WardrobeTransfers v1] Failed to transfer item', {}, error instanceof Error ? error : undefined)
+      logger.error('[WardrobeTransfers v1] Failed to transfer item', {}, toError(error))
       return serverError('Failed to transfer wardrobe item')
     }
   }

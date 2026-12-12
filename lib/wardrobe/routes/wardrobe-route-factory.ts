@@ -68,10 +68,13 @@ import {
 import { fileItemsToFolder, FolderFilingRequestError } from '@/lib/wardrobe/folder-filing';
 import {
   itemRoutePreamble,
+  type ItemCollectionRouteConfig,
   type ItemErrorKind,
+  type ItemRouteActionHandler,
   type ItemRouteConfig,
   type ItemRouteKind,
 } from '@/lib/mount-index/item-folder-routes';
+import type { WardrobeCollectionRoute, WardrobeItemRoute } from '@/lib/api/contract/families/wardrobe';
 import { draftFromItem, draftToPayload } from '@/lib/wardrobe/item-draft';
 import { nextCopyTitle } from '@/lib/mount-index/item-rules';
 import { cleanupEquippedRefs, cleanupItemImages, imageChoiceError } from '@/lib/wardrobe/item-route-steps';
@@ -95,8 +98,17 @@ import {
 type Params = Record<string, string>;
 type Repos = RequestContext['repos'];
 
-/** A wardrobe route file's config: the shared item-route shape. */
-export type WardrobeRouteConfig<P extends Params> = ItemRouteConfig<P, WardrobeScope>;
+/** A wardrobe collection route's config: the shared item-route shape and its registry entry, built by `wardrobeCollectionRoute`. */
+export type WardrobeCollectionRouteConfig<P extends Params, G extends string, Po extends string> = ItemCollectionRouteConfig<
+  P,
+  WardrobeScope,
+  WardrobeCollectionRoute<G, Po>,
+  G,
+  Po
+>;
+
+/** A wardrobe item route's config: the shared item-route shape and its registry entry. */
+export type WardrobeItemRouteConfig<P extends Params> = ItemRouteConfig<P, WardrobeScope> & { contract: WardrobeItemRoute };
 
 /** The wardrobe's own refusals, beside the folder and tombstone ones every kind shares. */
 export const WARDROBE_ITEM_ERRORS: ItemErrorKind = {
@@ -140,7 +152,11 @@ async function serializeOne(item: WardrobeItem, origin: WardrobeOrigin, repos: R
 // Collection — GET (list) / POST (create), each with ?action=instructions
 // ============================================================================
 
-export function createWardrobeCollectionHandlers<P extends Params>(config: WardrobeRouteConfig<P>) {
+export function createWardrobeCollectionHandlers<
+  P extends Params = Record<string, never>,
+  G extends string = never,
+  Po extends string = never,
+>(config: WardrobeCollectionRouteConfig<P, G, Po>) {
   const { scope, logTag, logIdKey } = config;
   const preamble = itemRoutePreamble(WARDROBE_ROUTE_KIND, config);
   const { labels, resolveLocation, probe, errorResponse } = preamble;
@@ -376,8 +392,11 @@ export function createWardrobeCollectionHandlers<P extends Params>(config: Wardr
   }
 
 
+  const extraGet = (config.extraGetActions ?? {}) as Record<G, ItemRouteActionHandler<P>>;
+  const extraPost = (config.extraPostActions ?? {}) as Record<Po, ItemRouteActionHandler<P>>;
+
   const GET = createContextParamsHandler<P>(
-    withActionDispatch<P>({ instructions: handleGetInstructions, folders: handleGetFolders, ...config.extraGetActions }, async (req, ctx, params) => {
+    withActionDispatch(config.contract.GET, { instructions: handleGetInstructions, folders: handleGetFolders, ...extraGet }, async (req, ctx, params) => {
       // A read probe never provisions: a tier with no store yet lists as empty.
       const probed = await probe(ctx, params);
       if (!probed.ok) return probed.response;
@@ -402,7 +421,7 @@ export function createWardrobeCollectionHandlers<P extends Params>(config: Wardr
   );
 
   const POST = createContextParamsHandler<P>(
-    withActionDispatch<P>({
+    withActionDispatch(config.contract.POST, {
       instructions: handlePostInstructions,
       ...folderActions,
       'move-items': handleMoveItems,
@@ -411,7 +430,7 @@ export function createWardrobeCollectionHandlers<P extends Params>(config: Wardr
       'pronoun-guidance': handlePronounGuidance,
       'optimize-image-prompts': handleOptimize,
       'apply-image-prompts': handleApply,
-      ...config.extraPostActions,
+      ...extraPost,
     }, async (req, ctx, params) => {
       // Parse before resolving: an invalid body must never provision a store.
       const body = createWardrobeSchema.parse(await req.json());
@@ -449,7 +468,7 @@ export function createWardrobeCollectionHandlers<P extends Params>(config: Wardr
 // ============================================================================
 
 export function createWardrobeItemHandlers<P extends Params & { itemId: string }>(
-  config: WardrobeRouteConfig<P>,
+  config: WardrobeItemRouteConfig<P>,
 ) {
   const { logTag, logIdKey } = config;
   const { labels, resolveLocation, errorResponse } = itemRoutePreamble(WARDROBE_ROUTE_KIND, config);
@@ -483,7 +502,7 @@ export function createWardrobeItemHandlers<P extends Params & { itemId: string }
   }
 
   const GET = createContextParamsHandler<P>(
-    withActionDispatch<P>({ 'wear-history': handleGetWearHistory }, async (_req, ctx, params) => {
+    withActionDispatch(config.contract.GET, { 'wear-history': handleGetWearHistory }, async (_req, ctx, params) => {
       const found = await findItem(ctx, params);
       if (!found.ok) return found.response;
       return successResponse({
@@ -499,7 +518,7 @@ export function createWardrobeItemHandlers<P extends Params & { itemId: string }
 
     const { archived, ...fields } = updateWardrobeSchema.parse(await req.json());
 
-    const imageError = await imageChoiceError(ctx.repos, current.id, fields.imageFileId);
+    const imageError = await imageChoiceError(ctx.repos, current.id, fields.imageFileId, current.imageFileId ?? null);
     if (imageError) return badRequest(imageError);
 
     let item: WardrobeItem | null;
@@ -525,8 +544,8 @@ export function createWardrobeItemHandlers<P extends Params & { itemId: string }
     return successResponse({ wardrobeItem: await serializeOne(item, location.origin, ctx.repos) });
   });
 
-  // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
-  const DELETE = createContextParamsHandler<P>(withActionDispatch<P>({}, async (_req, ctx, params) => {
+  // No actions on DELETE: an `?action=` is the request wrapper's 400, never a deletion.
+  const DELETE = createContextParamsHandler<P>(async (_req, ctx, params) => {
     const found = await findItem(ctx, params);
     if (!found.ok) return found.response;
     const { location } = found;
@@ -553,7 +572,7 @@ export function createWardrobeItemHandlers<P extends Params & { itemId: string }
 
     logger.info(`${logTag} Deleted wardrobe item`, { ...meta, mountPointId: location.mountPointId });
     return successResponse({ success: true });
-  }));
+  });
 
   return { GET, PUT, DELETE };
 }

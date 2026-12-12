@@ -18,9 +18,12 @@ import { logger } from '@/lib/logger';
 import { enqueueAutonomousRoomTurn } from '../queue-service';
 import { startScheduledAutonomousRun } from './autonomous-run-start';
 import { computeNextRunFromCron } from '@/lib/services/chat-message/autonomous-room-cron';
+import { getInstanceSettings, type InstanceSettings } from '@/lib/instance-settings';
+import { resolveChatSetting } from '@/lib/settings/chat-ladder';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const HANDLER = 'background-jobs.autonomous-room-schedule-tick';
-const DEFAULT_FRESHNESS_WINDOW_MS = 12 * 60 * 60 * 1000; // 12h
 
 /**
  * Grace window for the self-heal sweep. A run that just started has a
@@ -29,8 +32,9 @@ const DEFAULT_FRESHNESS_WINDOW_MS = 12 * 60 * 60 * 1000; // 12h
  */
 const WEDGE_GRACE_MS = 60 * 1000; // 60s
 
-function freshnessWindowFor(chat: ChatMetadataBase, fallbackMs: number): number {
-  return chat.scheduleFreshnessWindowMs ?? fallbackMs;
+/** The room's freshness window, on the chat-setting ladder (chat → instance → 12 h). */
+function freshnessWindowFor(chat: ChatMetadataBase, instance: InstanceSettings): number {
+  return resolveChatSetting('freshnessWindowMs', { chat, instance }).value;
 }
 
 /**
@@ -54,14 +58,13 @@ function nextCronFireFrom(cronExpr: string, anchor: Date): string | null {
 
 export async function handleAutonomousRoomScheduleTick(job: BackgroundJob): Promise<void> {
   const repos = getRepositories();
-  const userId = job.userId;
-  const chatSettings = await repos.chatSettings.findByUserId(userId);
-  const defaultFreshnessMs = chatSettings?.autonomousRoomSettings?.defaultFreshnessWindowMs ?? DEFAULT_FRESHNESS_WINDOW_MS;
+  const userId = SINGLE_USER_ID;
+  const chatSettings = await getInstanceSettings();
 
   // Enumerate user-owned autonomous chats with a cron and a non-terminal
   // run state. Stopped / running rooms are skipped — the scheduler only
   // touches idle/paused/budgetExhausted rooms.
-  const userChats = await repos.chats.findByUserId(userId);
+  const userChats = await repos.chats.findAll();
   const autonomousChats = userChats.filter(
     (c) => c.chatType === 'autonomous' && c.scheduleCron && c.runState !== 'running' && c.runState !== 'stopped',
   );
@@ -92,7 +95,7 @@ export async function handleAutonomousRoomScheduleTick(job: BackgroundJob): Prom
       continue;
     }
     dueCount++;
-    const window = freshnessWindowFor(chat, defaultFreshnessMs);
+    const window = freshnessWindowFor(chat, chatSettings);
     const overdueBy = now - nextRunMs;
 
     if (overdueBy > window) {
@@ -157,7 +160,7 @@ export async function handleAutonomousRoomScheduleTick(job: BackgroundJob): Prom
   }
 
   // Defense-in-depth: re-engage any room left `running` with nothing in flight.
-  const healedCount = await healWedgedRuns(userId);
+  const healedCount = await healWedgedRuns();
 
   logger.info('Autonomous-room scheduler tick complete', {
     context: HANDLER,
@@ -189,9 +192,9 @@ export async function handleAutonomousRoomScheduleTick(job: BackgroundJob): Prom
  * double-enqueue is harmless: the turn handler's stale/concurrency guards let at
  * most one turn proceed.
  */
-export async function healWedgedRuns(userId: string): Promise<number> {
+export async function healWedgedRuns(): Promise<number> {
   const repos = getRepositories();
-  const userChats = await repos.chats.findByUserId(userId);
+  const userChats = await repos.chats.findAll();
   const running = userChats.filter(
     (c) => c.chatType === 'autonomous' && c.runState === 'running',
   );
@@ -209,7 +212,7 @@ export async function healWedgedRuns(userId: string): Promise<number> {
     if (inFlight.some((j) => j.type === 'AUTONOMOUS_ROOM_TURN')) continue;
 
     try {
-      const jobId = await enqueueAutonomousRoomTurn(userId, {
+      const jobId = await enqueueAutonomousRoomTurn({
         chatId: chat.id,
         runId: chat.currentRunId,
       });
@@ -226,7 +229,7 @@ export async function healWedgedRuns(userId: string): Promise<number> {
         context: HANDLER,
         chatId: chat.id,
         runId: chat.currentRunId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }

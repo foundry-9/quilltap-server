@@ -9,8 +9,10 @@
 import { queueStoryBackgroundIfEnabled } from '@/lib/chat/auto-title'
 import { handleRegenerateBackground } from '@/app/api/v1/chats/[id]/actions/story-background'
 import { enqueueStoryBackgroundGeneration } from '@/lib/background-jobs/queue-service'
-import type { ChatMetadata, ChatSettings } from '@/lib/schemas/types'
+import type { ChatMetadata, InstanceSettings } from '@/lib/schemas/types'
 import type { RequestContext } from '@/lib/api/middleware'
+import { getRepositories } from '@/lib/repositories/factory'
+import { getInstanceSettings } from '@/lib/instance-settings'
 
 jest.mock('@/lib/logger', () => ({
   logger: {
@@ -20,6 +22,10 @@ jest.mock('@/lib/logger', () => ({
 }))
 
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn(() => ({})) }))
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}))
 jest.mock('@/lib/memory/cheap-llm-tasks', () => ({
   considerTitleUpdate: jest.fn(),
   considerHelpChatTitleUpdate: jest.fn(),
@@ -30,10 +36,10 @@ jest.mock('@/lib/llm/cheap-llm', () => ({
   getCheapLLMProvider: jest.fn(),
   resolveUncensoredCheapLLMSelection: jest.fn(),
 }))
-jest.mock('@/lib/services/dangerous-content/resolver.service', () => ({
+jest.mock('@/lib/concierge/resolver', () => ({
   resolveConciergeSettings: jest.fn(() => ({ onDuty: false, state: 'moderated', failoverAllowed: false, routeDirect: false, preScreen: { enabled: false, threshold: 0.7, scanTextChat: false, scanImagePrompts: false, scanImageGeneration: false, customClassificationPrompt: null }, summaryClassification: false, autoSwitchAfterRefusals: 0, desk: { textProfileId: null, imageProfileId: null, visionProfileId: null, imagePromptProfileId: null }, display: { mode: 'SHOW', showWarningBadges: false }, newChatsStartAs: 'moderated', source: 'off-duty' })),
 }))
-jest.mock('@/lib/services/dangerous-content/chat-override', () => ({
+jest.mock('@/lib/concierge/chat-override', () => ({
   shouldUseUncensoredRoute: () => false,
 }))
 jest.mock('@/lib/services/system-events.service', () => ({
@@ -72,31 +78,34 @@ const chat = {
 
 const chatSettings = {
   storyBackgroundsSettings: { enabled: true },
-} as unknown as ChatSettings
+} as unknown as InstanceSettings
 
 const ctx = {
   user: { id: 'user-1' },
-  repos: { chatSettings: { findByUserId: jest.fn(async () => chatSettings) } },
+  repos: {},
 } as unknown as RequestContext
 
 describe('story-background enqueue participant filtering', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     mockEnqueue.mockResolvedValue({ jobId: 'job-1', isNew: true })
+    // The route reads the settings through getInstanceSettings().
+    jest.mocked(getInstanceSettings).mockResolvedValue(chatSettings)
+    jest.mocked(getRepositories).mockReturnValue(ctx.repos as never)
   })
 
   it('auto-trigger enqueues only present (active/silent) characters', async () => {
-    await queueStoryBackgroundIfEnabled('user-1', chat, chatSettings, 'A Quiet Evening')
+    await queueStoryBackgroundIfEnabled(chat, chatSettings, 'A Quiet Evening')
 
     expect(mockEnqueue).toHaveBeenCalledTimes(1)
-    expect(mockEnqueue.mock.calls[0][1].characterIds).toEqual(['char-active', 'char-silent'])
+    expect(mockEnqueue.mock.calls[0][0].characterIds).toEqual(['char-active', 'char-silent'])
   })
 
   it('manual regeneration enqueues only present (active/silent) characters', async () => {
     await handleRegenerateBackground('chat-1', chat, ctx)
 
     expect(mockEnqueue).toHaveBeenCalledTimes(1)
-    expect(mockEnqueue.mock.calls[0][1].characterIds).toEqual(['char-active', 'char-silent'])
+    expect(mockEnqueue.mock.calls[0][0].characterIds).toEqual(['char-active', 'char-silent'])
   })
 
   it('does not enqueue at all when every participant has left the scene', async () => {
@@ -105,7 +114,7 @@ describe('story-background enqueue participant filtering', () => {
       participants: participants.filter(p => p.status === 'absent' || p.status === 'removed'),
     } as unknown as ChatMetadata
 
-    await queueStoryBackgroundIfEnabled('user-1', emptyScene, chatSettings, 'A Quiet Evening')
+    await queueStoryBackgroundIfEnabled(emptyScene, chatSettings, 'A Quiet Evening')
 
     expect(mockEnqueue).not.toHaveBeenCalled()
   })

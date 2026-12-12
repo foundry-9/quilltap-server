@@ -35,6 +35,7 @@ import { mountBlobExists } from '@/lib/file-storage/store-blob';
 import type { FileEntry } from '@/lib/schemas/types';
 import { isUncensoredGeneration } from '@/lib/schemas/file.types';
 import type { getRepositories } from '@/lib/repositories/factory';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** Inputs for the v0 key the collapse migration groups pre-cache rows on. */
 export interface LegacyAvatarCacheKeyInput {
@@ -124,7 +125,7 @@ export async function lookupCachedAvatar(
     logger.warn('[AvatarCache] Lookup failed, treating as a miss', {
       context: 'wardrobe.avatar-cache',
       characterId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return null;
   }

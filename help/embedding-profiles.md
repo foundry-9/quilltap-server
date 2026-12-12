@@ -16,8 +16,8 @@ The Commonplace Book (a character's long-term memory) needs a default embedding 
 
 Embedding profiles live in **Settings** under the **Connections** group, on the **Providers** card. There are two views, chosen with the buttons at the top of the card.
 
-- **By provider** (the default) shows one card per provider. Open the card for the provider that does your embedding (OpenAI, Ollama (Local), llama.cpp (Local), NanoGPT, OpenRouter, or Built-in (TF-IDF)). Its profiles are listed under **Profiles**, and embedding profiles carry an **Embedding** badge. Click a row to open that profile.
-- **By kind** shows four lists: **API Keys**, **Connection Profiles**, **Image Profiles** and **Embedding Profiles**. The Embedding Profiles list shows each profile with its model, dimensions, API key or base URL, and how many items are embedded. It also has the buttons for editing, deleting and re-embedding.
+- **By provider** (the default) shows one card per provider. Open the card for the provider that does your embedding (OpenAI, Ollama, llama.cpp, NanoGPT, OpenRouter, or Built-in (TF-IDF)). Its profiles are listed under **Profiles**, and embedding profiles carry an **Embedding** badge. Click a row to open that profile.
+- **By kind** shows four lists: **API Keys**, **Connection Profiles**, **Image Profiles** and **Embedding Profiles**. The Embedding Profiles list shows each profile with a badge for its provider (the provider's icon and name), its model, dimensions, API key or base URL, and how many items are embedded. It also has the buttons for editing, deleting and re-embedding.
 
 Quilltap remembers your choice of view in this browser. A link to this page opens **By kind** with the Embedding Profiles list already open.
 
@@ -34,6 +34,10 @@ Quilltap remembers your choice of view in this browser. A link to this page open
 
 Embedding prices are separate from chat prices and are usually very small. The provider's own price list has the current rates.
 
+### Providers from plugins
+
+A plugin can add a provider that does embeddings. When you install one, its provider is listed too, in the **Provider** list of the embedding profile form next to the providers above, and you set up a profile for it the same way. The plugin's own documentation says what it needs, such as an API key or a server address. See [Plugins](plugins.md) for installing one.
+
 The models Quilltap lists out of the box:
 
 - **OpenAI**: Text Embedding 3 Small (1536 dimensions, the cheaper choice), Text Embedding 3 Large (3072 dimensions, more accurate) and Ada 002 (an older model; 3 Small is the better choice).
@@ -46,24 +50,35 @@ A "dimension" here is just the length of the list of numbers. Bigger is not alwa
 ## Create an embedding profile
 
 1. If the provider needs a key, add one first. On the provider's card choose **+ Add**, then **API key**. See [API Keys](api-keys-settings.md).
-2. On the provider's card, choose **+ Add**, then **Embedding profile**. The form opens with the provider already chosen, and with its key if the provider holds exactly one. The entry is greyed out for a provider that offers no embeddings. In the **By kind** view, use the button on the Embedding Profiles list (**Create First Profile** when the list is empty) and pick the provider yourself.
+2. On the provider's card, choose **+ Add**, then **Embedding profile**. The form opens with the provider already chosen, and with its key if the provider holds exactly one. The entry is greyed out for a provider that offers no embeddings. In the **By kind** view, use the button on the Embedding Profiles list (**Create First Profile** when the list is empty). The form opens on the first provider in the list; pick the one you want.
 3. Fill in the form:
-   - **Profile Name** (required): any name that is not already used by another embedding profile.
-   - **Provider** (required). Changing it clears the key and model fields.
-   - **API Key**: for providers that need one. If none are listed, add a key for that provider first. For llama.cpp the field is **API Key (optional)**: leave it on "None — the server needs no key" unless you started the server with `--api-key`.
-   - **Base URL**: for Ollama and llama.cpp. Leave it empty to use the default, `http://localhost:11434` for Ollama and `http://localhost:9931` for llama.cpp.
-   - **Model** (required, except for Built-in): choose from the list, or type a model name. For Ollama and llama.cpp, click **Fetch Installed Models** to list what the server has.
+   - **Name** (required): any name that is not already used by another embedding profile. While you type a name another embedding profile has, a note under the field says so and **Create Profile** stays greyed out. See "Profile names must be unique" below.
+   - **Provider** (required). Changing it clears the key and model fields. If the new provider needs a key and you have exactly one stored for it, that key is chosen for you.
+   - **API Key**: for providers that take one. It is marked required when the provider needs a key. If none are stored for that provider, a note under the field says so; add a key for that provider first. For llama.cpp the key is optional: leave it on "None — the endpoint needs no key" unless you started the server with `--api-key`.
+   - **Base URL**: for Ollama and llama.cpp. Choosing the provider fills in its usual address, `http://localhost:11434` for Ollama and `http://localhost:9931` for llama.cpp, and switching between the two changes it to match. Change it if your server runs elsewhere; an address you typed yourself is kept when you switch.
+   - **Model** (required; not shown for Built-in): choose from the list, or type a model name when there is no list. A line under the field gives the chosen model's name, length and description when Quilltap knows them. For Ollama and llama.cpp, click **Fetch Installed Models** to list what the server has.
+   - **Test** (under **Model**): embeds one short line of text with the chosen provider, key and model, and shows whether it worked and, if so, the length of the vector that came back. It is greyed out until you choose a model, and a key if the provider needs one. Testing a paid provider costs a very small amount.
    - **Dimensions (optional)**: the length of the vectors. Choosing a known model fills this in. Leave it empty to use the model's own length.
    - **Set as default embedding profile**: tick it to make this the profile Quilltap uses.
 4. Click **Create Profile**.
 
+If you close the form with the **×** button or the Escape key after changing something, Quilltap asks whether to discard your changes first. A click outside the form does not close it while it holds changes. **Cancel** always closes it without saving.
+
 If you ticked the default box, Quilltap starts embedding your content with the new profile straight away. See "One embedding standard per instance" below.
+
+## Profile names must be unique
+
+Two embedding profiles cannot have the same name. The check ignores capital letters and extra spaces at the ends, so "Local Index" and "local index " count as the same name. If you try to save a name another embedding profile already has, the form shows a message like "An embedding profile named "local index" already exists" and nothing is saved. Choose a different name and save again. The rule applies within each kind, so an embedding profile may share a name with a connection or image profile.
+
+If an import or restore brings in an embedding profile whose name is already used here, Quilltap adds a number, for example "Local Index (2)".
+
+When you upgrade to Quilltap 4.17, any embedding profiles that already share a name are renamed the same way. The oldest one keeps its name, and each later one gets a number. Nothing else about the profiles changes, and the default profile stays the default.
 
 ## Set up Ollama for embeddings
 
 1. Install Ollama from ollama.com and start it.
 2. Download an embedding model, for example `ollama pull nomic-embed-text`.
-3. Create an Ollama embedding profile as described above. Leave **Base URL** empty if Ollama runs on the same computer, then click **Fetch Installed Models** and choose your model.
+3. Create an Ollama embedding profile as described above. Keep the **Base URL** the form fills in if Ollama runs on the same computer, then click **Fetch Installed Models** and choose your model.
 
 If Quilltap runs in Docker, `localhost` inside the container is the container itself, not your computer. See [Connection Profiles](connection-profiles.md) for how to reach Ollama from Docker.
 
@@ -148,7 +163,7 @@ A new Built-in profile shows "Vocabulary not yet fitted. Add some memories to ge
 ## Delete an embedding profile
 
 1. Switch the Providers card to **By kind** and find the profile in the Embedding Profiles list.
-2. Click **Delete** and confirm. The confirmation reads "Delete this profile?".
+2. Click **Delete**. A small box asks "Delete this profile?". Click **Delete profile**.
 
 Deleting is only done from the **By kind** list. Make another profile the default before you delete the current default, so memory search keeps working.
 
@@ -164,7 +179,17 @@ Deleting is only done from the **By kind** list. Make another profile the defaul
 
 **An OpenAI key does not work.** Use **Test** on the key row. An invalid result usually means a typo, a revoked key, or an account with no credit. Embeddings are billed separately from chat, so confirm that your OpenAI account has credit.
 
+**The Provider field shows an error and a Retry button.** Quilltap could not load the list of installed providers, so the form has nothing to offer in the **Provider** list. This can happen while Quilltap is still starting up or if the server stopped answering for a moment. Click **Retry**. If the error comes back, reload the page, and check that Quilltap is still running.
+
+**Saving says a profile with that name already exists.** Another embedding profile already has that name, ignoring capital letters and extra spaces. Choose a different name.
+
+**Saving says "API key provider does not match profile provider".** The profile names a key that was stored for a different provider. A profile can only use a key stored for its own provider. Open the profile, choose a key for its provider under **API Key**, and save again.
+
+**Saving says "Provider NAME is not available".** No installed plugin offers embeddings under that provider name. This happens when the plugin that supplied the provider was removed or failed to load. Reinstall or turn on the plugin (see [Plugins](plugins.md)), or choose another provider in the profile.
+
 **Memory search returns poor results.** The usual causes are the Built-in profile (weak matching), a small model, or a re-embed that has not finished. Check the **Emb** badge for pending work. Switching to a stronger model makes the biggest difference.
+
+**An embedding task fails with a timeout error.** The provider accepted the request but did not answer in time, so Quilltap stopped waiting. Quilltap waits two minutes for each embedding request, whichever provider does it. Listing a provider's embedding models stops after 15 seconds. The task is retried on its own while it has attempts left (see [Managing Tasks](system-tasks-queue.md)). If it keeps failing, check that the provider, or your local server, is running and answering.
 
 **The embedded count stays at zero.** Check that a default profile exists and that its key is valid. The Embedding Profiles list shows `Embedded: x/y`, with counts of pending and failed items. For Built-in, the vocabulary needs memories to learn from.
 
@@ -191,3 +216,4 @@ Characters with help tools enabled can navigate directly to this page:
 - [Chat Settings — The Staff Behind the Scenes](chat-settings-ai-services.md) — the Cheap LLM and other background-task settings
 - [Memory Maintenance](memory-maintenance.md) — consolidation settings, including the Built-in threshold
 - [Provider Recommendations](provider-recommendations.md) — which provider to pick for each job
+- [Plugins](plugins.md) — install a plugin that adds an embedding provider

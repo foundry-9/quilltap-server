@@ -17,7 +17,7 @@
 #   * State changes go through the HTTP PUT API — the exact code path the
 #     Chat Sidebar uses (applyConciergeFlip). The Next.js server is the sole
 #     DB writer, so we never write to the encrypted DB directly.
-#   * Assertions are READ-ONLY quilltap CLI queries (`db --json`).
+#   * Assertions are READ-ONLY quilltap CLI queries (`db sql --json`; rows are the envelope's .data).
 #   * The pill in the Salon header is a pure derivation of `conciergeMode`
 #     (NULL reads as 'moderated') — verifying that column, plus its
 #     provenance pair `conciergeModeSetBy` / `conciergeModeReason`, verifies
@@ -50,10 +50,10 @@
 #   --no-jest          Skip the CT-2 jest guard suites
 #   --no-ct3           Skip CT-3 (which creates and then deletes throwaway chats)
 #   --keep             Don't restore the chat's original state at the end
-#   --ct4-profile <id> CT-4: an image-capable CONNECTION profile whose provider
-#                      refuses --ct4-prompt (the legacy image route draws from
-#                      connection profiles). Needs Auto-Route and an
-#                      "Uncensored-compatible" image-capable profile to reroute to.
+#   --ct4-profile <id> CT-4: an IMAGE profile whose provider refuses
+#                      --ct4-prompt (the Generate with AI route draws from
+#                      image profiles). Needs Auto-Route and an
+#                      "Uncensored-compatible" image profile to reroute to.
 #   --ct4-prompt <txt> CT-4: a prompt that profile's provider refuses
 #   -h, --help         This help
 # ---------------------------------------------------------------------------
@@ -108,9 +108,9 @@ section() { printf "\n%s== %s ==%s\n" "$C_HDR" "$1" "$C_RST"; }
 die()     { printf "%sERROR:%s %s\n" "$C_BAD" "$C_RST" "$1" >&2; exit 1; }
 
 # ----- CLI / query helpers (read-only) -------------------------------------
-q()  { node "$CLI_JS" db --instance "$INSTANCE" --json "$1" 2>/dev/null; }
+q()  { node "$CLI_JS" db sql --instance "$INSTANCE" --json "$1" 2>/dev/null; }
 # scalar query: every query must alias its single column as `v`
-qv() { local out; out="$(q "$1" | jq -r '.[0].v // "null"')"; [ "$out" = "null" ] && out="null"; printf '%s' "$out"; }
+qv() { local out; out="$(q "$1" | jq -r '.data[0].v // "null"')"; [ "$out" = "null" ] && out="null"; printf '%s' "$out"; }
 
 mode_of()  { local v; v="$(qv "SELECT conciergeMode AS v FROM chats WHERE id='$CHAT'")"; [ "$v" = "null" ] && v="moderated"; printf '%s' "$v"; }
 setby_of() { qv "SELECT conciergeModeSetBy AS v FROM chats WHERE id='$CHAT'"; }
@@ -347,8 +347,8 @@ run_ct3() {
 }
 
 # ----- CT-4: a refused picture on a Moderated chat is rerouted -------------
-# Drives the legacy image route (POST /api/v1/images?action=generate), which
-# now runs through generateImageWithConciergeFailover. Opt-in, because it needs
+# Drives the Generate with AI route (POST /api/v1/images?action=generate), which
+# runs through generateImageWithConciergeFailover with an image profile. Opt-in, because it needs
 # a real provider that actually refuses the prompt — there is no way to force a
 # refusal from outside. The deterministic half is the jest suites below.
 run_ct4() {
@@ -370,10 +370,11 @@ run_ct4() {
     return
   fi
   n="$(qv "SELECT COUNT(*) AS v FROM chat_messages WHERE chatId='$CHAT' AND systemSender='concierge' AND systemKind='refusal' AND qt_text(content) LIKE '%across the street%' AND createdAt > '$m'")"
-  if [ "$code" = "200" ] && [ "$n" -ge 1 ] 2>/dev/null; then
+  # The generate action answers 201 Created (#636); accept 200 from an older server.
+  if { [ "$code" = "201" ] || [ "$code" = "200" ]; } && [ "$n" -ge 1 ] 2>/dev/null; then
     ok "CT-4: rerouted — the picture was drawn by the uncensored understudy"
   else
-    bad "CT-4: refused but not rerouted (HTTP $code) — check Auto-Route and an \"Uncensored-compatible\" image-capable profile"
+    bad "CT-4: refused but not rerouted (HTTP $code) — check Auto-Route and an \"Uncensored-compatible\" image profile"
   fi
 }
 
@@ -382,8 +383,8 @@ run_jest() {
   section "CT-2 guard suites (read-only, deterministic)"
   local suites=(
     "__tests__/unit/lib/services/dangerous-content/manual-flip.test.ts"
-    "__tests__/unit/lib/services/dangerous-content/chat-override.test.ts"
-    "__tests__/unit/lib/services/dangerous-content/resolver.test.ts"
+    "__tests__/unit/lib/concierge/chat-override.test.ts"
+    "__tests__/unit/lib/concierge/resolver.test.ts"
     "__tests__/unit/background-jobs/chat-danger-classification.test.ts"
     "__tests__/unit/lib/services/dangerous-content/refusal.test.ts"
     "__tests__/unit/lib/services/dangerous-content/understudy.test.ts"

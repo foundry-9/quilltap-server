@@ -45,7 +45,7 @@ Keys with no field in the editor can be set by hand in the profile's parameters:
 
 A `llama-server` started with no `-m` runs as a router: it keeps a cache of models and loads them on demand. For such a server the profile editor's **Manage Models** button lists the cache and can download a model by its Hugging Face name (`user/model` or `user/model:quant`), load it, unload it, pause and resume a download, and delete it.
 
-The plugin implements `ProviderModelManager` from `@quilltap/plugin-types` (`describe`, `load`, `unload`, `download`, `remove`) and sets it as `plugin.modelManagement`. It uses the router's `/models`, `/models/load`, `/models/unload` and `/models/sse` routes. A server started with one model reports that it has nothing to manage.
+The plugin implements `ProviderModelManager` from `@quilltap/plugin-sdk` (`describe`, `load`, `unload`, `download`, `remove`) and sets it as `plugin.text.modelManagement`. It uses the router's `/models`, `/models/load`, `/models/unload` and `/models/sse` routes. A server started with one model reports that it has nothing to manage.
 
 ## Embeddings
 

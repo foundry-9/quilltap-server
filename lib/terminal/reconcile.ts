@@ -11,6 +11,7 @@ import { ptyManager } from './pty-manager';
 import { getRepositories } from '@/lib/repositories/factory';
 import { postArielSessionClosedAnnouncement } from '@/lib/services/ariel-notifications';
 import { logger } from '@/lib/logger';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const reconcileLogger = logger.child({ module: 'terminal-reconcile' });
 
@@ -54,7 +55,7 @@ export async function reconcileTerminalSessionsForChat(chatId: string): Promise<
   } catch (err) {
     reconcileLogger.warn('[TerminalReconcile] Reconciliation failed', {
       chatId,
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     });
     return 0;
   }

@@ -1,7 +1,7 @@
 'use client'
 
 import { HighlightedText } from './search-results'
-import { activateOnKey } from '@/components/ui/activate-on-key'
+import { searchOptionId } from './use-result-navigation'
 import type { ConversationMatch } from '@/lib/chat/conversation-search'
 
 interface ConversationMatchesProps {
@@ -10,6 +10,10 @@ interface ConversationMatchesProps {
   total: number
   query: string
   onSelect: (messageId: string) => void
+  /** The listbox these rows belong to; option ids are built from it. */
+  listboxId: string
+  /** The option the keyboard has made active, or null. */
+  activeOptionId?: string | null
 }
 
 function formatWhen(createdAt: string): string {
@@ -21,9 +25,10 @@ function formatWhen(createdAt: string): string {
 /**
  * The "This conversation" group of the search bar: matches inside the open
  * Salon chat, newest first. Picking one scrolls the transcript to it; it does
- * not navigate, so these are buttons rather than links.
+ * not navigate, so these are not links. Each is an option of the search box's
+ * listbox, reached with the arrow keys like any other result.
  */
-export function ConversationMatches({ matches, total, query, onSelect }: ConversationMatchesProps) {
+export function ConversationMatches({ matches, total, query, onSelect, listboxId, activeOptionId }: ConversationMatchesProps) {
   return (
     <div className="py-2" role="group" aria-label="Matches in this conversation">
       <div className="px-3 py-1 qt-text-xs font-semibold uppercase tracking-wider">
@@ -33,15 +38,19 @@ export function ConversationMatches({ matches, total, query, onSelect }: Convers
         <p className="px-3 py-2 qt-text-small">Not a whisper of &quot;{query}&quot; in this conversation</p>
       ) : (
         <div className="space-y-1">
-          {matches.map(match => (
-            // role="button" on a div, not a <button>: the row is prose, and two
-            // bundled themes set every <button> in tracked capitals.
+          {matches.map(match => {
+            const id = searchOptionId(listboxId, 'conversation', match.messageId)
+            return (
+            // A div, not a <button>: the row is prose, and two bundled themes
+            // set every <button> in tracked capitals.
             <div
               key={match.messageId}
-              role="button"
-              tabIndex={0}
+              id={id}
+              role="option"
+              aria-selected={id === activeOptionId}
+              data-keyboard-active={id === activeOptionId || undefined}
+              tabIndex={-1}
               onClick={() => onSelect(match.messageId)}
-              onKeyDown={activateOnKey}
               className="block w-full text-left p-3 qt-hover-accent rounded-lg transition-colors cursor-pointer"
             >
               <div className="flex items-center gap-2 flex-wrap">
@@ -58,7 +67,8 @@ export function ConversationMatches({ matches, total, query, onSelect }: Convers
                 <HighlightedText text={match.snippet} query={query.trim()} />
               </p>
             </div>
-          ))}
+            )
+          })}
         </div>
       )}
     </div>

@@ -11,6 +11,7 @@ import { showSuccessToast } from '@/lib/toast'
 import { orderGeneratedItemsLeafFirst } from '@/lib/wardrobe/generated-items'
 import { wardrobeCollectionUrl } from '@/lib/wardrobe/wardrobe-container'
 import type { GeneratedWardrobeItem } from '@/components/characters/ai-wizard'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export async function saveGeneratedWardrobeItems(
   characterId: string,
@@ -53,7 +54,7 @@ export async function saveGeneratedWardrobeItems(
         console.error('Failed to save generated wardrobe item', { title: item.title, status: res.status })
       }
     } catch (err) {
-      console.error('Error saving generated wardrobe item', err instanceof Error ? err.message : String(err))
+      console.error('Error saving generated wardrobe item', getErrorMessage(err))
     }
   }
 

@@ -24,8 +24,10 @@ import { createLLMProvider } from '@/lib/llm'
 import { parseLLMJson } from '@/lib/llm/llm-json'
 import { getCheapLLMProvider } from '@/lib/llm/cheap-llm'
 import { REASONING_HEADROOM_TOKENS } from '@/lib/llm/reasoning-headroom'
-import { getUserRepositories } from '@/lib/repositories/user-scoped'
+import { getRepositories } from '@/lib/repositories/factory'
+import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks'
 import { logLLMCall } from '@/lib/services/llm-logging.service'
+import { resolveProviderTarget } from '@/lib/plugins/provider-target'
 
 // ============================================================================
 // Mocks
@@ -63,10 +65,6 @@ jest.mock('@/lib/llm/cheap-llm', () => ({
       : undefined,
 }))
 
-jest.mock('@/lib/repositories/user-scoped', () => ({
-  getUserRepositories: jest.fn(),
-}))
-
 jest.mock('@/lib/services/llm-logging.service', () => ({
   logLLMCall: jest.fn(),
 }))
@@ -80,6 +78,12 @@ jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(),
 }))
 
+// The provider target's own rule (a stored key goes only to the provider it
+// was saved for) is held by provider-target.test.ts; here it is a stand-in.
+jest.mock('@/lib/plugins/provider-target', () => ({
+  resolveProviderTarget: jest.fn(),
+}))
+
 jest.mock('@/lib/plugins/provider-registry', () => ({
   getProviderMetadata: jest.fn((name: string) => ({ displayName: name === 'ANTHROPIC' ? 'Anthropic' : name })),
 }))
@@ -90,9 +94,10 @@ const mockIsWebSearchConfigured = jest.mocked(isWebSearchConfigured)
 const mockCreateLLMProvider = jest.mocked(createLLMProvider)
 const mockParseLLMJson = jest.mocked(parseLLMJson)
 const mockGetCheapLLMProvider = jest.mocked(getCheapLLMProvider)
-const mockGetUserRepositories = jest.mocked(getUserRepositories)
+const mockGetRepositories = jest.mocked(getRepositories)
 const mockLogLLMCall = jest.mocked(logLLMCall)
 const mockLookupModelFacts = jest.mocked(lookupModelFacts)
+const mockResolveProviderTarget = jest.mocked(resolveProviderTarget)
 
 // ============================================================================
 // Fixtures
@@ -168,7 +173,7 @@ describe('autoConfigureProfile', () => {
     mockIsWebSearchConfigured.mockResolvedValue(true)
 
     const mockRepos = createMockRepos()
-    mockGetUserRepositories.mockReturnValue(mockRepos)
+    mockGetRepositories.mockReturnValue(plainRepositoryMocks({}, mockRepos) as never)
 
     mockExecuteWebSearchTool.mockResolvedValue(
       createSuccessfulSearchResult(['https://docs.anthropic.com/specs', 'https://example.com/review'])
@@ -186,6 +191,13 @@ describe('autoConfigureProfile', () => {
     mockLogLLMCall.mockResolvedValue(undefined)
 
     mockLookupModelFacts.mockResolvedValue({ sources: {} })
+
+    mockResolveProviderTarget.mockImplementation(async (_repos, input) => ({
+      ok: true,
+      provider: input.provider.toUpperCase(),
+      apiKey: input.apiKeyId ? 'sk-test-key' : '',
+      baseUrl: input.baseUrl || undefined,
+    }))
   })
 
   // --------------------------------------------------------------------------
@@ -334,7 +346,7 @@ describe('autoConfigureProfile', () => {
     const repos = createMockRepos({
       findDefault: jest.fn().mockResolvedValue(null),
     })
-    mockGetUserRepositories.mockReturnValue(repos)
+    mockGetRepositories.mockReturnValue(plainRepositoryMocks({}, repos) as never)
 
     await expect(autoConfigureProfile(TARGET, TEST_USER_ID)).rejects.toThrow(
       'No default connection profile configured'
@@ -345,7 +357,7 @@ describe('autoConfigureProfile', () => {
     const repos = createMockRepos({
       findDefault: jest.fn().mockResolvedValue(null),
     })
-    mockGetUserRepositories.mockReturnValue(repos)
+    mockGetRepositories.mockReturnValue(plainRepositoryMocks({}, repos) as never)
     mockLookupModelFacts.mockResolvedValue({
       maxContext: 1_000_000,
       maxTokens: 65_536,
@@ -460,7 +472,7 @@ describe('autoConfigureProfile', () => {
       ),
       findAll: jest.fn().mockResolvedValue([defaultProfile, fallbackProfile]),
     })
-    mockGetUserRepositories.mockReturnValue(repos)
+    mockGetRepositories.mockReturnValue(plainRepositoryMocks({}, repos) as never)
 
     const failingSend = jest.fn().mockRejectedValue(new Error('429 rate_limit_exceeded'))
     const succeedingSend = jest.fn().mockResolvedValue({
@@ -555,16 +567,51 @@ describe('autoConfigureProfile', () => {
       })
     })
 
+    it('should load the target key through the provider target, with the provider and base URL the request names', async () => {
+      await autoConfigureProfile(
+        { provider: 'NANOGPT', modelName: 'google/gemini-2.5-pro', baseUrl: 'https://example.test/v1', apiKeyId: 'key-1' },
+        TEST_USER_ID
+      )
+
+      expect(mockResolveProviderTarget).toHaveBeenCalledTimes(1)
+      const [, input, options] = mockResolveProviderTarget.mock.calls[0]
+      expect(input).toEqual({ provider: 'NANOGPT', apiKeyId: 'key-1', baseUrl: 'https://example.test/v1' })
+      expect(options).toEqual({ baseUrlOptional: true, keyOptional: true })
+    })
+
+    it('should send no key, and still answer, when the target refuses a key saved for another provider', async () => {
+      mockResolveProviderTarget.mockResolvedValue({
+        ok: false,
+        status: 400,
+        message: 'API key provider does not match the requested provider',
+      })
+
+      const result = await autoConfigureProfile(
+        { provider: 'NANOGPT', modelName: 'google/gemini-2.5-pro', baseUrl: 'https://example.test/v1', apiKeyId: 'key-1' },
+        TEST_USER_ID
+      )
+
+      expect(mockLookupModelFacts).toHaveBeenCalledWith(expect.objectContaining({ provider: 'NANOGPT', apiKey: '' }))
+      expect(result.maxContext).toBeGreaterThan(0)
+    })
+
+    it('should not ask the provider target when the target names no key', async () => {
+      await autoConfigureProfile({ provider: 'NANOGPT', modelName: 'google/gemini-2.5-pro' }, TEST_USER_ID)
+
+      expect(mockResolveProviderTarget).not.toHaveBeenCalled()
+      expect(mockLookupModelFacts).toHaveBeenCalledWith(expect.objectContaining({ apiKey: '' }))
+    })
+
     it('should hand over the profiles on the same route as the observed-tool evidence', async () => {
       const route = { provider: 'GOOGLE', modelName: 'gemini-2.5-pro', baseUrl: null }
-      mockGetUserRepositories.mockReturnValue(createMockRepos({
+      mockGetRepositories.mockReturnValue(plainRepositoryMocks({}, createMockRepos({
         findAll: jest.fn().mockResolvedValue([
           { ...createMockDefaultProfile(), id: 'g-1', ...route },
           { ...createMockDefaultProfile(), id: 'g-2', ...route, baseUrl: '' },
           { ...createMockDefaultProfile(), id: 'g-other-url', ...route, baseUrl: 'https://proxy.test/v1' },
           { ...createMockDefaultProfile(), id: 'nano', provider: 'NANOGPT', modelName: 'gemini-2.5-pro', baseUrl: null },
         ]),
-      }) as unknown as ReturnType<typeof getUserRepositories>)
+      })) as never)
 
       await autoConfigureProfile({ provider: 'GOOGLE', modelName: 'gemini-2.5-pro' }, TEST_USER_ID)
 

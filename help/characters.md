@@ -6,7 +6,7 @@ url: /aurora
 
 > **[Open this page in Quilltap](/aurora)**
 
-A character in Quilltap is a persona you can chat with. You describe who they are, choose which AI model plays them, and Quilltap gives that model the description every time they speak. Characters also keep their own memories, wardrobe, photos and files, so they stay consistent from one chat to the next.
+A character in Quilltap is a fictional person you can chat with. You describe who they are, choose which AI model plays them, and Quilltap gives that model the description every time they speak. Characters also keep their own memories, wardrobe, photos and files, so they stay consistent from one chat to the next.
 
 Characters live in Aurora, the part of Quilltap that manages them. Open it by clicking **Characters** at the top of the rail (the strip of buttons down the left edge).
 
@@ -60,7 +60,7 @@ The order is fixed. You cannot change it. Cards are sorted by these rules, in th
 2. Non-player characters (NPCs, supporting characters you mark as such) come after regular characters.
 3. Favorites come first.
 4. Characters with more chats come before those with fewer.
-5. Ties are sorted alphabetically.
+5. Ties are sorted alphabetically, ignoring capitals and a leading "The", so "The Doctor" files under D.
 
 The page has no search box, tag filter, sort menu or bulk selection. To find a character quickly, use the search bar at the top of Quilltap (Cmd+K on Mac, Ctrl+K on Windows and Linux), which finds characters by name or description. See [Search](search.md).
 
@@ -70,7 +70,7 @@ Open a character and you see a header and six sections.
 
 ### The Header
 
-The header shows the avatar, name, favorite star, title, pronouns, age (if a birthday is set) and badges for **Roleplay** or **Assistant**, **NPC**, **User-controlled**, **Carina** and **Archived**. Click the avatar to choose a photo, upload one, or generate a portrait.
+The header shows the avatar, name, favorite star, title, pronouns, age (if a birthday is set) and badges for **Roleplay** or **Assistant**, **NPC**, **Played by you**, **Carina** and **Archived**. Click the avatar to choose a photo, upload one, or generate a portrait.
 
 A line of figures counts the character's memories, conversations, wardrobe items, photos, scenarios, knowledge files, core files and managed character files. Click a figure to jump to that part of the page.
 
@@ -101,7 +101,7 @@ Buttons in the header:
 A character is either played by an AI model or by you.
 
 - **AI-controlled** is the default. The model writes the character's replies.
-- **User-controlled** means you write the character's lines. Turn on **You play this character** in **Abilities**, or choose **User Acts As Character** as the connection profile in **Chat Defaults**. A character you play can be chosen as your stand-in in other characters' chats.
+- **Played by you** means you write the character's lines. Turn on **You play this character** in **Abilities**, or choose **User Acts As Character** as the connection profile in **Chat Defaults**. A character you play (some apps call this a persona) can be chosen as your stand-in in other characters' chats.
 
 A character also has a kind. **Roleplay character** is the default: a person in a story. **Assistant** is a character whose job is to do work for you, such as research or drafting. You choose the kind in the **Facts** card.
 
@@ -136,7 +136,7 @@ Two tools in **Bulk edits** change history, and each shows every change before i
 
 **A character is missing from the page.** Check **Show Archived**. Also check the quick-hide control near the foot of the rail: a character is hidden while any of their tags is hidden. See [Organizing Characters](character-organization.md).
 
-**Some of a character's fields look empty or a file is missing.** Open **Details** and look at the **Vault** card. It lists any managed character files that are missing. A missing file is written again the next time you save its field. The vault itself is a folder in the Scriptorium; see [Scriptorium](scriptorium.md).
+**Some of a character's fields look empty or a file is missing.** Open **Details** and look at the **Vault** card. It lists any managed character files that are missing. A missing file is written again the next time you save its field. The vault itself is a folder in the Scriptorium; see [Scriptorium](mount-points.md).
 
 ## In-Chat Navigation
 

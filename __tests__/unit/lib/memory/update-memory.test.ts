@@ -139,7 +139,7 @@ describe('updateMemory (bug 203)', () => {
 
     expect(result.ok).toBe(true)
     // The edited text (not the stored one) is what gets embedded.
-    expect(generateEmbeddingForUser).toHaveBeenCalledWith('old\n\nnew text', 'u1', undefined, { lexicalText: 'old\n\nnew text' })
+    expect(generateEmbeddingForUser).toHaveBeenCalledWith('old\n\nnew text', undefined, { lexicalText: 'old\n\nnew text' })
     expect(memoryIndex.upsert).toHaveBeenCalledWith('holder', [
       { id: 'm1', embedding: NEW_VECTOR, alongside: { content: 'new text' } },
     ])

@@ -15,7 +15,7 @@
 
 import { useState, useSyncExternalStore } from 'react'
 import { jsonEqual } from '@/lib/hooks/use-draft'
-import type { EditorSnapshot } from './model'
+import type { EditorSnapshot } from '@/lib/themes/editor-model'
 
 export interface EditorStore {
   get: () => EditorSnapshot

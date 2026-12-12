@@ -114,7 +114,6 @@ describe('searchVaultConversationSummaries — precomputed embedding', () => {
 
     expect(mockGenerateEmbeddingForUser).toHaveBeenCalledWith(
       'the storm off Lighthouse Point',
-      'user-1',
       'profile-7',
     )
   })

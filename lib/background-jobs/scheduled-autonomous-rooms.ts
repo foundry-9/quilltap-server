@@ -10,9 +10,10 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getRepositories } from '@/lib/repositories/factory';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { enqueueAutonomousRoomScheduleTick } from './queue-service';
 import { createIntervalScheduler } from './interval-scheduler';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const moduleLogger = logger.child({ module: 'scheduled-autonomous-rooms' });
 
@@ -43,21 +44,16 @@ export function stopAutonomousRoomsScheduler(): void {
  * stacked.
  */
 async function runAutonomousRoomsScheduleTick(): Promise<void> {
-  const repos = getRepositories();
-  // The tick scans one user's autonomous rooms, and an instance has one user.
-  // Its settings row is read through the one door, never the whole table: a
-  // stale row for a retired user id is not a user to tick for.
-  const settings = await repos.chatSettings.findForInstance();
-  if (!settings) {
-    moduleLogger.debug('No chat settings saved yet; skipping the autonomous-room schedule tick');
-    return;
-  }
+  // The tick scans one user's autonomous rooms, and an instance has one user:
+  // the single user, never a row's user id (a stale row for a retired user id
+  // is not a user to tick for).
+  moduleLogger.debug('Enqueueing the autonomous-room schedule tick', { userId: SINGLE_USER_ID });
   try {
-    await enqueueAutonomousRoomScheduleTick(settings.userId);
+    await enqueueAutonomousRoomScheduleTick();
   } catch (error) {
     moduleLogger.warn('Failed to enqueue autonomous-room schedule tick for user', {
-      userId: settings.userId,
-      error: error instanceof Error ? error.message : String(error),
+      userId: SINGLE_USER_ID,
+      error: getErrorMessage(error),
     });
   }
 }

@@ -44,12 +44,12 @@ import {
 } from '@/lib/wardrobe/item-image-generation'
 import { CharacterArchivedError } from '@/lib/characters/archive-guard'
 import { getRepositories } from '@/lib/repositories/factory'
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 
 const repos = { sentinel: 'repos' }
 
 const job = {
   id: 'job-1',
-  userId: 'user-1',
   type: 'WARDROBE_ITEM_IMAGE_GENERATION',
   payload: { chatId: 'chat-1', characterId: 'char-1', itemId: 'item-1' },
 } as never
@@ -71,9 +71,9 @@ describe('handleWardrobeItemImageGeneration', () => {
 
   it("draws the item from its owner's wardrobe, under the chat's Concierge state", async () => {
     await handleWardrobeItemImageGeneration(job)
-    expect(mockResolveHome).toHaveBeenCalledWith(repos, 'user-1', 'character', 'char-1', 'item-1')
+    expect(mockResolveHome).toHaveBeenCalledWith(repos, 'character', 'char-1', 'item-1')
     expect(mockGenerate).toHaveBeenCalledWith(repos, {
-      userId: 'user-1',
+      userId: SINGLE_USER_ID,
       home,
       containerId: 'char-1',
       chatId: 'chat-1',

@@ -28,7 +28,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AutosaveEngine } from '@/lib/autosave/autosave-engine'
 import type { MarkdownFieldBinding, TextFieldBinding, ValueBinding } from '@/components/characters/fields/types'
-import { useAutosaveFieldState } from '../hooks/useCharacterAutosave'
+import { useAutosaveFieldState } from '@/components/characters/hooks/useCharacterAutosave'
 
 function sameValue(a: unknown, b: unknown): boolean {
   if (a === b) return true

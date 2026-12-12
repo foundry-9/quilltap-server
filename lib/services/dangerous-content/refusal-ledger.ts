@@ -31,10 +31,13 @@
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { getErrorMessage } from '@/lib/error-utils'
 import { getRepositories } from '@/lib/repositories/factory'
-import { getConciergeState, isClassifierOnDuty } from './chat-override'
+import { createKeyedLock } from '@/lib/utils/keyed-lock'
+import { getConciergeState, isClassifierOnDuty } from '@/lib/concierge/chat-override'
 import { applyConciergeFlip } from './manual-flip'
 import type { RefusalEvidence } from './refusal'
-import { resolveConciergeSettings } from './resolver.service'
+import { resolveConciergeSettings } from '@/lib/concierge/resolver'
+import { getInstanceSettings } from '@/lib/instance-settings'
+import { isJobChild } from '@/lib/process/runtime'
 
 const logger = createServiceLogger('ConciergeRefusalLedger')
 
@@ -79,17 +82,13 @@ export function isRecordableRefusalEvidence(evidence: RefusalEvidence | undefine
   return !!evidence && RECORDABLE_EVIDENCE.has(evidence)
 }
 
-function isJobChild(): boolean {
-  return process.env.QUILLTAP_JOB_CHILD === '1'
-}
-
 /**
  * The auto-switch check in flight per chat, in this process. Two refusals
  * landing together (a text turn and an image job's commit, say) would each
  * read the chat as Moderated before either flip lands and announce twice;
  * chaining them means the second reads the first's outcome.
  */
-const switchChecks = new Map<string, Promise<unknown>>()
+const serialiseSwitchCheck = createKeyedLock('dangerous-content.refusal-ledger.switchChecks')
 
 /**
  * Record one moderation refusal on its chat, and — in the parent — ask
@@ -161,14 +160,7 @@ export async function maybeAutoSwitchAfterRefusal(
     return { switched: false }
   }
 
-  const previous = switchChecks.get(chatId) ?? Promise.resolve()
-  const current = previous.catch(() => undefined).then(() => runAutoSwitchCheck(chatId, lastRefusal))
-  switchChecks.set(chatId, current)
-  try {
-    return await current
-  } finally {
-    if (switchChecks.get(chatId) === current) switchChecks.delete(chatId)
-  }
+  return serialiseSwitchCheck(chatId, () => runAutoSwitchCheck(chatId, lastRefusal))
 }
 
 async function runAutoSwitchCheck(
@@ -189,7 +181,7 @@ async function runAutoSwitchCheck(
       return { switched: false }
     }
 
-    const chatSettings = await repos.chatSettings.findByUserId(chat.userId)
+    const chatSettings = await getInstanceSettings()
     const conciergePolicy = resolveConciergeSettings(chatSettings, chat)
     // 0 when the auto-switch is off, the Concierge is off duty, or the chat
     // is not Moderated — the policy folds all three into the one number.

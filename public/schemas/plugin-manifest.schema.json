@@ -5,6 +5,15 @@
     "$schema": {
       "type": "string"
     },
+    "contract": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
+    "sdkVersion": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+(-[a-zA-Z0-9.-]+)?(\\+[a-zA-Z0-9.-]+)?$"
+    },
     "name": {
       "type": "string",
       "pattern": "^(@[a-z0-9-]+\\/)?qtap-plugin-[a-z0-9-]+$"
@@ -119,189 +128,21 @@
         }
       ]
     },
-    "compatibility": {
-      "type": "object",
-      "properties": {
-        "quilltapVersion": {
-          "type": "string",
-          "pattern": "^>=?\\d+\\.\\d+\\.\\d+(-[a-zA-Z0-9.-]+)?$"
-        },
-        "quilltapMaxVersion": {
-          "type": "string",
-          "pattern": "^<=?\\d+\\.\\d+\\.\\d+(-[a-zA-Z0-9.-]+)?$"
-        },
-        "nodeVersion": {
-          "type": "string",
-          "pattern": "^>=?\\d+\\.\\d+\\.\\d+$"
-        }
-      },
-      "required": [
-        "quilltapVersion"
-      ],
-      "additionalProperties": false
-    },
-    "requires": {
-      "type": "object",
-      "propertyNames": {
-        "type": "string"
-      },
-      "additionalProperties": {
-        "type": "string"
-      }
-    },
-    "peerDependencies": {
-      "type": "object",
-      "propertyNames": {
-        "type": "string"
-      },
-      "additionalProperties": {
-        "type": "string"
-      }
-    },
     "capabilities": {
       "default": [],
       "type": "array",
       "items": {
         "type": "string",
         "enum": [
-          "CHAT_COMMANDS",
-          "MESSAGE_PROCESSORS",
-          "UI_COMPONENTS",
-          "DATA_STORAGE",
-          "API_ROUTES",
-          "AUTH_METHODS",
-          "WEBHOOKS",
-          "BACKGROUND_TASKS",
-          "CUSTOM_MODELS",
-          "FILE_HANDLERS",
-          "NOTIFICATIONS",
-          "BACKEND_INTEGRATIONS",
           "LLM_PROVIDER",
-          "IMAGE_PROVIDER",
           "EMBEDDING_PROVIDER",
-          "THEME",
-          "DATABASE_BACKEND",
-          "UPGRADE_MIGRATION",
+          "IMAGE_PROVIDER",
           "TOOL_PROVIDER",
           "SEARCH_PROVIDER",
           "MODERATION_PROVIDER",
-          "SYSTEM_PROMPT"
+          "SYSTEM_PROMPT",
+          "API_ROUTES"
         ]
-      }
-    },
-    "functionality": {
-      "type": "object",
-      "properties": {
-        "providesChatCommands": {
-          "default": false,
-          "type": "boolean"
-        },
-        "providesMessageProcessors": {
-          "default": false,
-          "type": "boolean"
-        },
-        "providesUIComponents": {
-          "default": false,
-          "type": "boolean"
-        },
-        "providesDataStorage": {
-          "default": false,
-          "type": "boolean"
-        },
-        "providesAPIRoutes": {
-          "default": false,
-          "type": "boolean"
-        },
-        "providesAuthenticationMethods": {
-          "default": false,
-          "type": "boolean"
-        },
-        "providesWebhooks": {
-          "default": false,
-          "type": "boolean"
-        },
-        "providesBackgroundTasks": {
-          "default": false,
-          "type": "boolean"
-        },
-        "providesCustomModels": {
-          "default": false,
-          "type": "boolean"
-        },
-        "providesFileHandlers": {
-          "default": false,
-          "type": "boolean"
-        },
-        "providesNotifications": {
-          "default": false,
-          "type": "boolean"
-        },
-        "providesBackendIntegrations": {
-          "default": false,
-          "type": "boolean"
-        }
-      },
-      "additionalProperties": false
-    },
-    "frontend": {
-      "default": "REACT",
-      "type": "string",
-      "enum": [
-        "REACT",
-        "PREACT",
-        "VUE",
-        "SVELTE",
-        "NONE"
-      ]
-    },
-    "styling": {
-      "default": "TAILWIND",
-      "type": "string",
-      "enum": [
-        "TAILWIND",
-        "BOOTSTRAP",
-        "MATERIAL_UI",
-        "CSS_MODULES",
-        "STYLED_COMPONENTS",
-        "NONE"
-      ]
-    },
-    "typescript": {
-      "default": true,
-      "type": "boolean"
-    },
-    "hooks": {
-      "default": [],
-      "type": "array",
-      "items": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 100
-          },
-          "handler": {
-            "type": "string"
-          },
-          "priority": {
-            "default": 50,
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 100
-          },
-          "enabled": {
-            "default": true,
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "name",
-          "handler",
-          "priority",
-          "enabled"
-        ],
-        "additionalProperties": false
       }
     },
     "apiRoutes": {
@@ -344,75 +185,6 @@
           "methods",
           "handler",
           "requiresAuth"
-        ],
-        "additionalProperties": false
-      }
-    },
-    "components": {
-      "default": [],
-      "type": "array",
-      "items": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]*$"
-          },
-          "name": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 100
-          },
-          "path": {
-            "type": "string"
-          },
-          "slots": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "propsSchema": {
-            "type": "object",
-            "propertyNames": {
-              "type": "string"
-            },
-            "additionalProperties": {}
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "path"
-        ],
-        "additionalProperties": false
-      }
-    },
-    "models": {
-      "default": [],
-      "type": "array",
-      "items": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string",
-            "pattern": "^[A-Z][a-zA-Z0-9]*$"
-          },
-          "schemaPath": {
-            "type": "string"
-          },
-          "collectionName": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-_]*$"
-          },
-          "description": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "schemaPath",
-          "collectionName"
         ],
         "additionalProperties": false
       }
@@ -523,29 +295,6 @@
           "maxLength": 4,
           "pattern": "^[A-Z0-9]+$"
         },
-        "colors": {
-          "type": "object",
-          "properties": {
-            "bg": {
-              "type": "string",
-              "minLength": 1
-            },
-            "text": {
-              "type": "string",
-              "minLength": 1
-            },
-            "icon": {
-              "type": "string",
-              "minLength": 1
-            }
-          },
-          "required": [
-            "bg",
-            "text",
-            "icon"
-          ],
-          "additionalProperties": false
-        },
         "requiresApiKey": {
           "default": true,
           "type": "boolean"
@@ -555,6 +304,9 @@
         },
         "requiresBaseUrl": {
           "default": false,
+          "type": "boolean"
+        },
+        "runsLocally": {
           "type": "boolean"
         },
         "maxOutputTokens": {
@@ -628,177 +380,8 @@
         "displayName",
         "description",
         "abbreviation",
-        "colors",
         "requiresApiKey",
         "requiresBaseUrl"
-      ],
-      "additionalProperties": false
-    },
-    "authProviderConfig": {
-      "type": "object",
-      "properties": {
-        "providerId": {
-          "type": "string",
-          "pattern": "^[a-z][a-z0-9-]*$"
-        },
-        "displayName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 100
-        },
-        "requiredEnvVars": {
-          "minItems": 1,
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "optionalEnvVars": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "buttonColor": {
-          "type": "string"
-        },
-        "buttonTextColor": {
-          "type": "string"
-        },
-        "icon": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "providerId",
-        "displayName",
-        "requiredEnvVars"
-      ],
-      "additionalProperties": false
-    },
-    "themeConfig": {
-      "type": "object",
-      "properties": {
-        "tokensPath": {
-          "default": "tokens.json",
-          "description": "Path to theme tokens JSON file",
-          "type": "string"
-        },
-        "stylesPath": {
-          "description": "Path to component override CSS file",
-          "type": "string"
-        },
-        "supportsDarkMode": {
-          "default": true,
-          "description": "Whether theme provides dark mode colors",
-          "type": "boolean"
-        },
-        "previewImage": {
-          "description": "Theme preview image for theme picker",
-          "type": "string"
-        },
-        "extendsTheme": {
-          "description": "Plugin name of theme to extend",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "tags": {
-          "description": "Tags for theme discovery",
-          "default": [],
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "fonts": {
-          "description": "Custom fonts to load",
-          "default": [],
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "family": {
-                "type": "string",
-                "minLength": 1,
-                "description": "Font family name"
-              },
-              "src": {
-                "type": "string",
-                "minLength": 1,
-                "description": "Font file path relative to plugin"
-              },
-              "weight": {
-                "default": "400",
-                "description": "Font weight",
-                "type": "string"
-              },
-              "style": {
-                "default": "normal",
-                "description": "Font style",
-                "type": "string"
-              },
-              "display": {
-                "default": "swap",
-                "type": "string",
-                "enum": [
-                  "auto",
-                  "block",
-                  "swap",
-                  "fallback",
-                  "optional"
-                ]
-              }
-            },
-            "required": [
-              "family",
-              "src",
-              "weight",
-              "style",
-              "display"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "useModule": {
-          "description": "Use module-based self-contained loading",
-          "default": true,
-          "type": "boolean"
-        },
-        "subsystems": {
-          "description": "Override Foundry subsystem names, descriptions, and images",
-          "type": "object",
-          "propertyNames": {
-            "type": "string"
-          },
-          "additionalProperties": {
-            "type": "object",
-            "properties": {
-              "name": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 100
-              },
-              "description": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 500
-              },
-              "thumbnail": {
-                "type": "string"
-              },
-              "backgroundImage": {
-                "type": "string"
-              }
-            },
-            "additionalProperties": false
-          }
-        }
-      },
-      "required": [
-        "tokensPath",
-        "supportsDarkMode"
       ],
       "additionalProperties": false
     },
@@ -867,29 +450,6 @@
           "maxLength": 4,
           "pattern": "^[A-Z0-9]+$"
         },
-        "colors": {
-          "type": "object",
-          "properties": {
-            "bg": {
-              "type": "string",
-              "minLength": 1
-            },
-            "text": {
-              "type": "string",
-              "minLength": 1
-            },
-            "icon": {
-              "type": "string",
-              "minLength": 1
-            }
-          },
-          "required": [
-            "bg",
-            "text",
-            "icon"
-          ],
-          "additionalProperties": false
-        },
         "requiresApiKey": {
           "default": true,
           "type": "boolean"
@@ -913,7 +473,6 @@
         "displayName",
         "description",
         "abbreviation",
-        "colors",
         "requiresApiKey",
         "requiresBaseUrl"
       ],
@@ -942,29 +501,6 @@
           "maxLength": 4,
           "pattern": "^[A-Z0-9]+$"
         },
-        "colors": {
-          "type": "object",
-          "properties": {
-            "bg": {
-              "type": "string",
-              "minLength": 1
-            },
-            "text": {
-              "type": "string",
-              "minLength": 1
-            },
-            "icon": {
-              "type": "string",
-              "minLength": 1
-            }
-          },
-          "required": [
-            "bg",
-            "text",
-            "icon"
-          ],
-          "additionalProperties": false
-        },
         "requiresApiKey": {
           "default": true,
           "type": "boolean"
@@ -988,7 +524,6 @@
         "displayName",
         "description",
         "abbreviation",
-        "colors",
         "requiresApiKey",
         "requiresBaseUrl"
       ],
@@ -1071,10 +606,6 @@
       ],
       "additionalProperties": false
     },
-    "sandboxed": {
-      "default": true,
-      "type": "boolean"
-    },
     "keywords": {
       "default": [],
       "type": "array",
@@ -1122,9 +653,6 @@
         "ALPHA",
         "DEPRECATED"
       ]
-    },
-    "requiresRestart": {
-      "type": "boolean"
     }
   },
   "required": [
@@ -1135,7 +663,6 @@
     "author",
     "license",
     "main",
-    "compatibility",
     "capabilities",
     "keywords"
   ],

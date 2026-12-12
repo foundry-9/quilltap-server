@@ -172,11 +172,11 @@ describe('getSearchReplacePreview — memories', () => {
       memories: { findMemoriesWithText, countMemoriesWithText: jest.fn(async () => 2) },
     });
 
-    const lower = await getSearchReplacePreview({ ...(request as object), searchText: 'laura' } as never, 'u1');
+    const lower = await getSearchReplacePreview({ ...(request as object), searchText: 'laura' } as never);
     expect(lower.memoryMatches).toBe(0);
     expect(lower.affectedMemories).toBe(0);
 
-    const exact = await getSearchReplacePreview(request, 'u1');
+    const exact = await getSearchReplacePreview(request);
     expect(exact.memoryMatches).toBe(2);
     expect(findMemoriesWithText).toHaveBeenLastCalledWith('char-1', null, 'Laura');
   });

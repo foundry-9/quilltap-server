@@ -26,6 +26,7 @@
 
 import { logger } from '@/lib/logger';
 import { writeStoreBlob, type StoredBlob } from './store-blob';
+import { isJobChild } from '@/lib/process/runtime';
 
 const LOG_CONTEXT = 'file-storage.doc-tool-blob-bridge';
 
@@ -48,7 +49,7 @@ export interface WriteDocToolBlobInput {
  * The result describes the bytes as stored.
  */
 export async function writeDocToolBlob(input: WriteDocToolBlobInput): Promise<StoredBlob> {
-  if (process.env.QUILLTAP_JOB_CHILD === '1') {
+  if (isJobChild()) {
     const { callHost } = await import('@/lib/background-jobs/child/host-rpc-client');
     logger.debug('[DocToolBlobBridge] Routing a doc tool blob write to the parent', {
       context: LOG_CONTEXT,

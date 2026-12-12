@@ -48,7 +48,7 @@ function listCtx(): RequestContext {
     user: { id: 'user-1' },
     repos: {
       characters: {
-        findByUserId: jest.fn().mockResolvedValue([LIVE, ARCHIVED]),
+        findAll: jest.fn().mockResolvedValue([LIVE, ARCHIVED]),
         findById: jest.fn().mockResolvedValue(null),
       },
       chats: { findByCharacterId: jest.fn().mockResolvedValue([]) },

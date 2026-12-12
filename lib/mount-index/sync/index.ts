@@ -22,6 +22,7 @@ import { logger } from '@/lib/logger';
 import { getArchivedCharacterVaultMountPointIds } from '@/lib/mount-index/character-vault';
 import { checkPersistentTarget } from '@/lib/mount-index/persistent-target';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
+import { processSingleton } from '@/lib/utils/process-singleton';
 import {
   applyDiskAction,
   birthtimeIsSettable,
@@ -44,6 +45,7 @@ import {
   type SyncReport,
   type SyncSummary,
 } from './types';
+import { getErrorMessage } from '@/lib/error-utils';
 
 export class SyncRefusedError extends Error {
   constructor(message: string, public readonly code: string) {
@@ -56,9 +58,9 @@ export class SyncRefusedError extends Error {
  * One run per store at a time. A second run interleaved with the first would
  * see the first's half-applied writes as "changed since the plan" and report a
  * storm of conflicts — and on the disk side the two would race for the same
- * temp names.
+ * temp names. One set per process, whichever bundle copy starts the run.
  */
-const inFlight = new Set<string>();
+const inFlight = processSingleton('mount-index.sync.inFlight', () => new Set<string>());
 
 export async function syncMountPoint(
   mountPoint: DocMountPoint,
@@ -254,7 +256,7 @@ async function applyPlan(
         relativePath: action.relativePath,
       });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = getErrorMessage(err);
       action.outcome = 'failed';
       action.error = message;
       warnings.push(`${action.kind} ${action.side} ${action.relativePath}: ${message}`);

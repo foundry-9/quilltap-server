@@ -6,6 +6,9 @@ import { triggerDownload } from '@/lib/download-utils'
 import { copyImageToClipboard } from '@/lib/clipboard-utils'
 import { useShare } from '@/hooks/useShare'
 import type { ImageData, Character, EntityType, CharacterGalleryLink } from '../types'
+import { errorSentence } from '@/lib/api/contract/errors'
+import type { CharacterPhotoSavedResponse } from '@/lib/api/contract/responses/characters'
+import { getErrorMessage } from '@/lib/error-utils'
 
 interface UseImageActionsReturn {
   characterGalleryLinks: CharacterGalleryLink[]
@@ -45,9 +48,10 @@ export function useImageActions(
       try {
         setSavingToGalleryFor((prev) => new Set(prev).add(characterId))
 
-        const payload = image.linkId
-          ? { linkId: image.linkId }
-          : { fileId: image.id }
+        // The picture as a stored file: its link id where the viewer was
+        // given one, else its id (a link id from 4.17, or an older
+        // `files.id`); the route resolves either.
+        const payload = { linkId: image.linkId ?? image.id }
         const response = await fetch(`/api/v1/characters/${characterId}/photos`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -56,10 +60,10 @@ export function useImageActions(
 
         if (!response.ok) {
           const data = await response.json().catch(() => ({}))
-          throw new Error(data.error || 'Failed to save to photo album')
+          throw new Error(errorSentence(data) ?? 'Failed to save to photo album')
         }
 
-        const data = await response.json()
+        const data = (await response.json()) as CharacterPhotoSavedResponse
         const character = characters.find((c) => c.id === characterId)
 
         setCharacterGalleryLinks((prev) => [
@@ -72,7 +76,7 @@ export function useImageActions(
         ])
         showSuccessToast(`Saved to ${character?.name ?? 'character'}'s photo album`)
       } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : 'Failed to save to photo album'
+        const errorMessage = getErrorMessage(error, 'Failed to save to photo album')
         console.error('Save to character gallery failed', { characterId, error: errorMessage })
         showErrorToast(errorMessage)
       } finally {
@@ -101,13 +105,13 @@ export function useImageActions(
 
         if (!response.ok) {
           const data = await response.json().catch(() => ({}))
-          throw new Error(data.error || 'Failed to remove from photo album')
+          throw new Error(errorSentence(data) ?? 'Failed to remove from photo album')
         }
 
         setCharacterGalleryLinks((prev) => prev.filter((l) => l.characterId !== characterId))
         showSuccessToast(`Removed from ${link.characterName}'s photo album`)
       } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : 'Failed to remove from photo album'
+        const errorMessage = getErrorMessage(error, 'Failed to remove from photo album')
         console.error('Remove from character gallery failed', { characterId, error: errorMessage })
         showErrorToast(errorMessage)
       } finally {
@@ -134,18 +138,19 @@ export function useImageActions(
         const response = await fetch(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ imageId: image.id }),
+          // A stored file is named by its link id (refactor 4.17 Phase 5).
+          body: JSON.stringify({ imageId: image.linkId ?? image.id }),
         })
 
         if (!response.ok) {
           const data = await response.json()
-          throw new Error(data.error || 'Failed to set avatar')
+          throw new Error(errorSentence(data) ?? 'Failed to set avatar')
         }
 
         showSuccessToast('Set as avatar for character')
         onAvatarSet?.()
       } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : 'Failed to set avatar'
+        const errorMessage = getErrorMessage(error, 'Failed to set avatar')
         console.error('Set avatar failed', { entityType, entityId, error: errorMessage })
         showErrorToast(errorMessage)
       } finally {
@@ -156,7 +161,7 @@ export function useImageActions(
         })
       }
     },
-    [image.id, onAvatarSet]
+    [image.id, image.linkId, onAvatarSet]
   )
 
   const handleDownload = useCallback(async () => {
@@ -167,7 +172,7 @@ export function useImageActions(
       const blob = await response.blob()
       await triggerDownload(blob, image.filename)
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : String(error)
+      const errorMessage = getErrorMessage(error)
       console.error('Failed to download image', { imageId: image.id, error: errorMessage })
     }
   }, [image.id, image.filename, image.url, image.filepath])
@@ -178,16 +183,16 @@ export function useImageActions(
       const response = await fetch('/api/v1/photos', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        // An album picture has no FileEntry; save it by its link (#260).
-        body: JSON.stringify(image.linkId ? { linkId: image.linkId } : { fileId: image.id }),
+        // Saved by its link (#260); an older `files.id` resolves too.
+        body: JSON.stringify({ linkId: image.linkId ?? image.id }),
       })
       const data = await response.json().catch(() => ({}))
       if (!response.ok) {
-        throw new Error(data?.error || 'Failed to save to gallery')
+        throw new Error(errorSentence(data) ?? 'Failed to save to gallery')
       }
       showSuccessToast('Saved to your gallery')
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to save to gallery'
+      const message = getErrorMessage(error, 'Failed to save to gallery')
       console.error('Save to gallery failed', { imageId: image.id, error: message })
       showErrorToast(message)
     } finally {
@@ -202,7 +207,7 @@ export function useImageActions(
       await copyImageToClipboard(src)
       showSuccessToast('Image copied to clipboard')
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : String(error)
+      const errorMessage = getErrorMessage(error)
       console.error('Failed to copy image to clipboard', { imageId: image.id, error: errorMessage })
       showErrorToast('Failed to copy image to clipboard')
     }

@@ -8,17 +8,13 @@
 import { NextResponse } from 'next/server';
 import { createContextParamsHandler, exists } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
-import { z } from 'zod';
+import { upsertPluginDataSchema } from '@/lib/api/contract/schemas/characters';
 import { notFound, serverError, badRequest, created } from '@/lib/api/responses';
-
-const upsertPluginDataSchema = z.object({
-  pluginName: z.string().min(1).max(200),
-  data: z.unknown(),
-});
+import { toError } from '@/lib/error-utils';
 
 // GET /api/v1/characters/[id]/plugin-data
 export const GET = createContextParamsHandler<{ id: string }>(
-  async (req, { user, repos }, { id }) => {
+  async (req, { repos }, { id }) => {
     try {
       const character = await repos.characters.findById(id);
 
@@ -29,7 +25,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
       const pluginDataMap = await repos.characterPluginData.getPluginDataMap(id);
       return NextResponse.json({ pluginData: pluginDataMap });
     } catch (error) {
-      logger.error('[PluginData v1] Error fetching plugin data', { characterId: id }, error instanceof Error ? error : undefined);
+      logger.error('[PluginData v1] Error fetching plugin data', { characterId: id }, toError(error));
       return serverError('Failed to fetch plugin data');
     }
   }
@@ -37,7 +33,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
 
 // POST /api/v1/characters/[id]/plugin-data
 export const POST = createContextParamsHandler<{ id: string }>(
-  async (req, { user, repos }, { id }) => {
+  async (req, { repos }, { id }) => {
     const character = await repos.characters.findById(id);
 
     if (!exists(character)) {
@@ -79,7 +75,7 @@ export const POST = createContextParamsHandler<{ id: string }>(
       logger.error('[PluginData v1] Error upserting plugin data', {
         characterId: id,
         pluginName,
-      }, error instanceof Error ? error : undefined);
+      }, toError(error));
       return serverError('Failed to save plugin data');
     }
   }

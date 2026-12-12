@@ -152,7 +152,7 @@ describe('slugifySubpromptTitle', () => {
 
 describe('compose + parse round-trip', () => {
   it('keeps the title in frontmatter and the body clean', () => {
-    const raw = composeSubpromptContent('Be terse', 'You answer in one line.\n');
+    const raw = composeSubpromptContent('be-terse', 'Be terse', 'You answer in one line.\n');
     const parsed = parseSubpromptContent('be-terse', raw, '2026-01-01T00:00:00.000Z');
     expect(parsed).toEqual({
       id: 'be-terse',
@@ -179,13 +179,20 @@ describe('listCharacterSubprompts', () => {
     await expect(listCharacterSubprompts(CHAR)).resolves.toEqual([]);
   });
   it('lists only root-level .md files, sorted by title', async () => {
-    vault(VAULT).set(`${SUBPROMPTS_FOLDER}/zed.md`, composeSubpromptContent('Zed', 'z'));
-    vault(VAULT).set(`${SUBPROMPTS_FOLDER}/alpha.md`, composeSubpromptContent('Alpha', 'a'));
-    vault(VAULT).set(`${SUBPROMPTS_FOLDER}/nested/x.md`, composeSubpromptContent('Nested', 'n'));
+    vault(VAULT).set(`${SUBPROMPTS_FOLDER}/zed.md`, composeSubpromptContent('zed', 'Zed', 'z'));
+    vault(VAULT).set(`${SUBPROMPTS_FOLDER}/alpha.md`, composeSubpromptContent('alpha', 'Alpha', 'a'));
+    vault(VAULT).set(`${SUBPROMPTS_FOLDER}/nested/x.md`, composeSubpromptContent('x', 'Nested', 'n'));
     vault(VAULT).set(`${SUBPROMPTS_FOLDER}/notes.txt`, 'nope');
     vault(VAULT).set('manifesto.md', 'nope');
     const list = await listCharacterSubprompts(CHAR);
     expect(list.map((s) => s.id)).toEqual(['alpha', 'zed']);
+  });
+  it('orders the listing by title, ignoring capitals and a leading "The" (#515)', async () => {
+    vault(VAULT).set(`${SUBPROMPTS_FOLDER}/the-weather.md`, composeSubpromptContent('the-weather', 'The Weather', 'w'));
+    vault(VAULT).set(`${SUBPROMPTS_FOLDER}/usage.md`, composeSubpromptContent('usage', 'usage notes', 'u'));
+    vault(VAULT).set(`${SUBPROMPTS_FOLDER}/brevity.md`, composeSubpromptContent('brevity', 'Brevity', 'b'));
+    const list = await listCharacterSubprompts(CHAR);
+    expect(list.map((s) => s.id)).toEqual(['brevity', 'usage', 'the-weather']);
   });
 });
 

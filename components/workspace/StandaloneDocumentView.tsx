@@ -18,22 +18,26 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import DocumentPane from '@/app/salon/[id]/components/DocumentPane'
-import { DocumentViewerPane } from '@/app/salon/[id]/components/DocumentViewerPane'
+import DocumentPane from '@/components/chat/DocumentPane'
+import { DocumentViewerPane } from '@/components/chat/DocumentViewerPane'
 import type { DocumentViewTarget } from '@/lib/folder-browser/document-actions'
-import { UNSAVED_EDITS_MESSAGE, type ActiveDocument } from '@/app/salon/[id]/hooks/useDocumentMode'
+import { UNSAVED_EDITS_MESSAGE, type ActiveDocument } from '@/components/chat/hooks/useDocumentMode'
 import {
   absorbsFirstChange,
   DocumentSaver,
   documentWriteOutcome,
   refusalMessage,
   type DocumentChangeOrigin,
-} from '@/app/salon/[id]/hooks/document-saver'
+} from '@/components/chat/hooks/document-saver'
 import type { DocumentStandaloneTabPayload } from '@/lib/workspace/types'
 import { useWorkspace } from '@/components/providers/workspace-provider'
 import { useCloseSelfTab } from '@/components/workspace/useCloseSelfTab'
 import { useTabCloseGuard } from '@/components/workspace/useTabCloseGuard'
+import { useTabTitle } from '@/components/workspace/useTabTitle'
+import { entityTabTitle } from '@/lib/workspace/tab-meta'
 import { showErrorToast } from '@/lib/toast'
+import { errorSentence } from '@/lib/api/contract/errors'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' }
 
@@ -45,11 +49,12 @@ async function postDocumentsAction(action: string, body: unknown): Promise<Respo
   })
 }
 
-/** Pull the server's `error` field out of a failed response, if present. */
+/** The failed response's sentence (`errorSentence`), if it carries one. */
 async function responseError(res: Response, fallback: string): Promise<string> {
   try {
     const data = await res.json()
-    if (data && typeof data.error === 'string' && data.error.length > 0) return data.error
+    const sentence = errorSentence(data)
+    if (sentence) return sentence
   } catch {
     // Non-JSON body — use the fallback.
   }
@@ -144,11 +149,15 @@ export function StandaloneDocumentView({ payload }: { payload: DocumentStandalon
     })
   }, [saver, adoptDocument])
 
+  // The tab is titled by the open document, and follows a rename.
+  useTabTitle(doc ? entityTabTitle('document-standalone', doc.displayTitle) : null)
+
   /**
-   * Refresh this tab's payload/title in the workspace store. Same-identity
-   * openTab with `focus: false` updates in place — crucial for blank documents,
-   * whose persisted payload must gain the server-picked filePath so a reload
-   * reopens the real file instead of minting another untitled one.
+   * Refresh this tab's payload in the workspace store. Same-identity openTab
+   * with `focus: false` updates in place — crucial for blank documents, whose
+   * persisted payload must gain the server-picked filePath so a reload reopens
+   * the real file instead of minting another untitled one. The title follows
+   * `doc` through `useTabTitle`.
    */
   const refreshTab = useCallback((filePath: string, displayTitle: string, mountPoint?: string | null) => {
     openTab(
@@ -162,7 +171,7 @@ export function StandaloneDocumentView({ payload }: { payload: DocumentStandalon
         // persisted tab reopen its document after the store is renamed.
         ...(mountPoint ? { mountPoint } : {}),
       } satisfies DocumentStandaloneTabPayload,
-      { focus: false, title: displayTitle },
+      { focus: false },
     )
   }, [openTab, payload])
 
@@ -209,7 +218,7 @@ export function StandaloneDocumentView({ payload }: { payload: DocumentStandalon
       })
       .catch((error: unknown) => {
         if (cancelled) return
-        const message = error instanceof Error ? error.message : String(error)
+        const message = getErrorMessage(error)
         console.warn('[StandaloneDocument] Failed to open document', { message, payload })
         setLoadError(message)
       })

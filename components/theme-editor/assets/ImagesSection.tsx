@@ -97,6 +97,7 @@ export function ImagesSection({ detail }: { detail: DraftDetail }) {
       <ConfirmRemoveDialog
         subject={removing}
         title="Remove this picture?"
+        confirmLabel="Remove picture"
         body={removing && <p>{removing} leaves the draft for good.</p>}
         onConfirm={async () => {
           if (!removing) return false

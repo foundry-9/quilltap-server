@@ -15,6 +15,7 @@ import {
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { renderChatConversation } from '@/lib/scriptorium/render-chat';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 const logger = createServiceLogger('UpsertAnnotationHandler');
 
@@ -146,14 +147,14 @@ export async function executeUpsertAnnotationTool(
       userId: context.userId,
       chatId: context.chatId,
       characterName: context.characterName,
-    }, error instanceof Error ? error : undefined);
+    }, toError(error));
 
     return {
       success: false,
       message_index: typeof input === 'object' && input !== null
         ? Number((input as Record<string, unknown>).message_index) || 0
         : 0,
-      error: error instanceof Error ? error.message : 'Unknown error upserting annotation.',
+      error: getErrorMessage(error, 'Unknown error upserting annotation.'),
     };
   }
 }

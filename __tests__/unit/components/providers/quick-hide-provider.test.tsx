@@ -10,7 +10,7 @@
 
 import { act, screen, waitFor } from '@testing-library/react'
 import { QuickHideProvider, useQuickHide } from '@/components/providers/quick-hide-provider'
-import type { ConciergeState } from '@/lib/services/dangerous-content/chat-override'
+import type { ConciergeState } from '@/lib/concierge/chat-override'
 import { renderWithQuery } from '../../../helpers/renderWithQuery'
 
 jest.mock('@/components/providers/session-provider', () => ({

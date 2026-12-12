@@ -23,8 +23,10 @@ import fs from 'fs';
 import path from 'path';
 import type { Database as DatabaseType } from 'better-sqlite3';
 import { logger } from '@/lib/logger';
+import { writeFileAtomicSync } from '@/lib/files/atomic-write';
 import { getDataDir } from '@/lib/paths';
 import { startupProgress } from '@/lib/startup/progress';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const moduleLogger = logger.child({ module: 'startup:daily-db-optimize' });
 
@@ -70,7 +72,7 @@ export function readOptimizeState(statePath: string = getOptimizeStatePath()): O
   } catch (error) {
     moduleLogger.warn('Could not read database optimize state; treating every database as due', {
       statePath,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return {};
   }
@@ -78,11 +80,11 @@ export function readOptimizeState(statePath: string = getOptimizeStatePath()): O
 
 export function writeOptimizeState(state: OptimizeState, statePath: string = getOptimizeStatePath()): void {
   try {
-    fs.writeFileSync(statePath, JSON.stringify(state, null, 2) + '\n', 'utf8');
+    writeFileAtomicSync(statePath, JSON.stringify(state, null, 2) + '\n');
   } catch (error) {
     moduleLogger.warn('Could not write database optimize state; optimize will repeat on next launch', {
       statePath,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 }
@@ -107,7 +109,7 @@ export function optimizeDatabase(db: DatabaseType, label: string): { ok: boolean
       return true;
     } catch (error) {
       const ms = Date.now() - t0;
-      const message = error instanceof Error ? error.message : String(error);
+      const message = getErrorMessage(error);
       steps.push({ name, ok: false, ms, error: message });
       moduleLogger.error('Optimize step failed', { database: label, step: name, ms, error: message });
       return false;
@@ -239,7 +241,7 @@ export async function runDailyDbOptimize(now: Date = new Date()): Promise<void> 
       } catch (error) {
         moduleLogger.warn('Pre-optimize backup threw; optimizing anyway (VACUUM is transactional)', {
           database: spec.label,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
       }
 
@@ -254,7 +256,7 @@ export async function runDailyDbOptimize(now: Date = new Date()): Promise<void> 
         } catch (error) {
           moduleLogger.warn('Post-optimize WAL checkpoint failed', {
             database: spec.label,
-            error: error instanceof Error ? error.message : String(error),
+            error: getErrorMessage(error),
           });
         }
       }
@@ -275,7 +277,7 @@ export async function runDailyDbOptimize(now: Date = new Date()): Promise<void> 
     } catch (error) {
       moduleLogger.error('Database optimize failed; will retry on next launch', {
         database: spec.label,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     } finally {
       if (db && spec.owned) {
@@ -284,7 +286,7 @@ export async function runDailyDbOptimize(now: Date = new Date()): Promise<void> 
         } catch (error) {
           moduleLogger.warn('Error closing database after optimize', {
             database: spec.label,
-            error: error instanceof Error ? error.message : String(error),
+            error: getErrorMessage(error),
           });
         }
       }

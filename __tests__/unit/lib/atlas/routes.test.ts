@@ -42,19 +42,20 @@ import { NextRequest } from 'next/server'
 import { addCharacter, getFakeRepos, pathsIn, resetStore, GENERAL_MP } from '@/__tests__/helpers/inventory-fake-store'
 import { computeAtlasOverlaps, createAtlasCollectionHandlers, createAtlasItemHandlers } from '@/lib/atlas/routes/atlas-route-factory'
 import { handleAtlasTransfer } from '@/lib/atlas/routes/transfer'
+import { atlasCollectionRoute } from '@/lib/api/contract/families/atlas'
 
 type Handler = (req: NextRequest, ctx: unknown, params: unknown) => Promise<Response>
 /** `?action=move-to-tier` / `copy-to-tier`, chosen here from the test body's `action`. */
 const transfer: Handler = async (r, c) =>
   handleAtlasTransfer(((await r.clone().json()) as { action: 'move' | 'copy' }).action)(r, c as never)
-const project = createAtlasCollectionHandlers<{ id: string }>({ scope: 'project', paramsToId: ({ id }) => id, logTag: '[t]', logIdKey: 'projectId' }) as unknown as Record<'GET' | 'POST', Handler>
+const project = createAtlasCollectionHandlers<{ id: string }>({ contract: atlasCollectionRoute(), scope: 'project', paramsToId: ({ id }) => id, logTag: '[t]', logIdKey: 'projectId' }) as unknown as Record<'GET' | 'POST', Handler>
 const projectItem = createAtlasItemHandlers<{ id: string; entryId: string }>({ scope: 'project', paramsToId: ({ id }) => id, logTag: '[t]', logIdKey: 'projectId' }) as unknown as Record<'GET' | 'PUT' | 'DELETE', Handler>
-const general = createAtlasCollectionHandlers<Record<string, never>>({ scope: 'general', paramsToId: () => null, logTag: '[t]', logIdKey: 'generalId' }) as unknown as Record<'GET' | 'POST', Handler>
+const general = createAtlasCollectionHandlers<Record<string, never>>({ contract: atlasCollectionRoute(), scope: 'general', paramsToId: () => null, logTag: '[t]', logIdKey: 'generalId' }) as unknown as Record<'GET' | 'POST', Handler>
 
 const people: Array<{ id: string; name: string; aliases: string[] }> = []
 const ctx = () => {
   const repos = getFakeRepos() as unknown as Record<string, Record<string, unknown>>
-  repos.characters.findByUserId = jest.fn(async () => people)
+  repos.characters.findAll = jest.fn(async () => people)
   return { user: { id: 'user-1', name: 'Op' }, repos }
 }
 const req = (url: string, method = 'GET', body?: unknown) =>
@@ -67,10 +68,12 @@ beforeEach(() => {
   addCharacter('c-a', 'Agatha')
 })
 
-it('answers an unknown action with 400 on every verb', async () => {
+// The item verbs take no actions, so they no longer dispatch: the request
+// wrapper (mocked away here) refuses their `?action=` from the registry, which
+// __tests__/unit/lib/api/contract/unknown-action.test.ts covers.
+it('answers an unknown action with 400 on every dispatching verb', async () => {
   expect((await project.GET(req('/x?action=nonsense'), ctx(), { id: 'project-1' })).status).toBe(400)
   expect((await project.POST(req('/x?action=nonsense', 'POST', {}), ctx(), { id: 'project-1' })).status).toBe(400)
-  expect((await projectItem.DELETE(req('/x?action=nonsense', 'DELETE'), ctx(), { id: 'project-1', entryId: 'e' })).status).toBe(400)
 })
 
 it('creates, lists, edits, refuses a clash with NAME_TAKEN, and deletes', async () => {

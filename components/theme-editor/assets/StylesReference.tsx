@@ -14,7 +14,7 @@ import type { HookDef } from '@/lib/themes/hooks'
 import type { ResolvedTheme, ThemeTokensDocument } from '@/lib/themes/engine/client'
 import type { DraftDetail } from '../use-theme-drafts'
 import { useInspectOptional } from '@/components/theme-inspect/InspectProvider'
-import type { EditorMode } from '../model'
+import type { EditorMode } from '@/lib/themes/editor-model'
 import { filterTokenEntries, hookGroups, hookSelectors, imageEntries, tokenEntries } from './styles-model'
 
 type Tab = 'hooks' | 'tokens' | 'images'

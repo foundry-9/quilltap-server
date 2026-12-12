@@ -20,6 +20,7 @@ import { mapLimited } from '@/lib/utils/map-limited';
 import type { FileEntry } from '@/lib/schemas/types';
 import { MIN_COLLAGE_POOL, type PlannedTile } from './layout';
 import type { CollageSource } from './pools';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const log = logger.child({ module: 'dynamic-backgrounds.compose' });
 
@@ -64,7 +65,7 @@ export async function composeCollage(
       pending = readBytes(source.file).catch((error: unknown) => {
         log.warn('Could not read a collage picture; substituting', {
           fileId: source.fileId,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
         unreadable.add(source.fileId);
         return null;
@@ -95,7 +96,7 @@ export async function composeCollage(
     } catch (error) {
       log.warn('Could not decode a collage picture; substituting', {
         fileId: source.fileId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       unreadable.add(source.fileId);
       return null;
@@ -151,7 +152,7 @@ export async function composeCollage(
   } catch (error) {
     log.warn('Could not compose a collage', {
       tiles: plan.length,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return null;
   }

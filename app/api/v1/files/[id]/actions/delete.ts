@@ -3,10 +3,13 @@ import type { RequestContext } from '@/lib/api/middleware';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import { logger } from '@/lib/logger';
 import { getFileAssociations } from '@/lib/files/get-file-associations';
-import { getRepositories, getUserRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/factory';
 import { canGenerateThumbnail, cleanupThumbnails } from '@/lib/files/thumbnail-utils';
-import { badRequest, forbidden, notFound, serverError, successResponse } from '@/lib/api/responses';
+import { badRequest, notFound, serverError, successResponse } from '@/lib/api/responses';
+import type { FileDeletedResponse } from '@/lib/api/contract/responses/files';
 import { dissociateFileFromAll } from '../shared';
+import { findFileRowForId } from '@/lib/files/stored-file-ref';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 export async function handleDeleteFile(
   request: NextRequest,
@@ -14,19 +17,17 @@ export async function handleDeleteFile(
   fileId: string
 ): Promise<NextResponse> {
   try {
-    const fileEntry = await ctx.repos.files.findById(fileId);
+    // The row describing the file: by its own id, by the link id a
+    // reference holds from 4.17, or (a row written before then, which records
+    // no link) through that link's alias (#599). From here on the row's id is
+    // what is used.
+    const fileEntry = await findFileRowForId(fileId, ctx.repos);
     if (!fileEntry) {
       return notFound('File');
     }
-
-    if (fileEntry.userId !== ctx.user.id) {
-      logger.warn('[Files v1] User tried to delete file they do not own', {
-        fileId,
-        userId: ctx.user.id,
-        ownerId: fileEntry.userId,
-      });
-      return forbidden();
-    }
+    const requestedId = fileId;
+    fileId = fileEntry.id;
+    logger.debug('[Files v1] Delete resolved its file row', { requestedId, fileId, mountLinkId: fileEntry.mountLinkId ?? null });
 
     const force = request.nextUrl.searchParams.get('force') === 'true';
     const dissociate = request.nextUrl.searchParams.get('dissociate') === 'true';
@@ -56,8 +57,11 @@ export async function handleDeleteFile(
     }
 
     if (!force && !dissociate && fileEntry.linkedTo.length > 0) {
-      const userRepos = getUserRepositories(ctx.user.id);
-      const associations = await getFileAssociations(fileId, fileEntry.linkedTo, userRepos);
+      const associations = await getFileAssociations(
+        Array.from(new Set([fileId, requestedId, ...(fileEntry.mountLinkId ? [fileEntry.mountLinkId] : [])])),
+        fileEntry.linkedTo,
+        ctx.repos,
+      );
       const hasRealAssociations =
         associations.characters.length > 0 || associations.messages.length > 0;
 
@@ -82,16 +86,16 @@ export async function handleDeleteFile(
         logger.warn('[Files v1] Failed to delete file from storage', {
           fileId,
           storageKey: fileEntry.storageKey,
-          error: storageError instanceof Error ? storageError.message : 'Unknown error',
+          error: getErrorMessage(storageError),
         });
       }
     }
 
     if (canGenerateThumbnail(fileEntry.mimeType)) {
-      cleanupThumbnails(fileEntry).catch((error) => {
+      cleanupThumbnails(fileEntry.id, fileEntry.mountLinkId, requestedId).catch((error) => {
         logger.warn('[Files v1] Failed to clean up thumbnails', {
           fileId,
-          error: error instanceof Error ? error.message : 'Unknown error',
+          error: getErrorMessage(error),
         });
       });
     }
@@ -107,9 +111,9 @@ export async function handleDeleteFile(
       hadStorageKey: !!fileEntry.storageKey,
     });
 
-    return successResponse({ success: true });
+    return successResponse<FileDeletedResponse>({ success: true });
   } catch (error) {
-    logger.error('[Files v1] Error deleting file', { fileId }, error instanceof Error ? error : undefined);
+    logger.error('[Files v1] Error deleting file', { fileId }, toError(error));
     return serverError('Failed to delete file');
   }
 }

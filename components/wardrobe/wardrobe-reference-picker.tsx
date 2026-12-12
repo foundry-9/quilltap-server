@@ -39,6 +39,7 @@ import { wardrobeOriginLabel, wardrobeReachLabel } from '@/lib/wardrobe/wardrobe
 import { formatWearLine, wearOf } from '@/lib/wardrobe/wear-display'
 import { SlotBadge } from './slot-ui'
 import { WardrobeItemThumbnail } from './wardrobe-item-thumbnail'
+import { compareTitles } from '@/lib/utils/title-sort'
 
 /** How a picked item is written down: by its title (default) or its exact id. */
 export type WardrobeReferenceForm = 'title' | 'id'
@@ -105,7 +106,7 @@ function PickerBody({
 
   const outfits = useMemo(() => selectComposedOutfits(visible), [visible])
   const garmentGroups = useMemo(() => {
-    const garments = selectGarments(visible).sort((a, b) => a.title.localeCompare(b.title))
+    const garments = selectGarments(visible).sort((a, b) => compareTitles(a.title, b.title))
     return WARDROBE_SLOT_TYPES.map((groupSlot) => ({
       slot: groupSlot,
       // A multi-slot garment hangs under its first slot only, every badge shown.

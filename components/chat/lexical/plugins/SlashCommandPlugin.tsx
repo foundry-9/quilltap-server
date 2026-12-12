@@ -47,13 +47,13 @@ import {
   findSlashTrigger,
   rankSlashCommands,
   type ComposerAction,
-  type SlashBuiltInToolSource,
   type SlashCommand,
   type SlashCustomToolSource,
 } from '@/lib/slash-commands'
 import { TypeaheadOption, useTypeaheadShell, toMenuTextMatch } from '../typeahead/useTypeaheadShell'
 import { $textBeforeCursor, $isGluedToPreviousRun } from '../typeahead/trigger-context'
 import type { SlashCommandContext } from '../slash-commands/context'
+import type { ToolListResponse } from '@/lib/api/contract/responses/tools'
 
 /** Rows for a typed query; a bare `/` lists everything and the menu scrolls. */
 const MENU_LIMIT = 12
@@ -90,10 +90,6 @@ function glyphFor(command: SlashCommand): JSX.Element {
   else if (command.payload.kind === 'custom-tool') name = 'wand'
   else name = ACTION_ICONS[command.payload.action] ?? 'dice'
   return <Icon name={name} className="w-4 h-4" />
-}
-
-interface ToolsResponse {
-  tools?: SlashBuiltInToolSource[]
 }
 
 interface CustomToolsResponse {
@@ -174,7 +170,7 @@ function SlashCommandMenu({ context }: Readonly<SlashCommandPluginProps>): JSX.E
   const builtInQuery = useQuery({
     queryKey: queryKeys.tools.byChat(chatId),
     queryFn: ({ signal }) =>
-      apiFetch<ToolsResponse>(`/api/v1/tools?chatId=${chatId}&includeSchemas=true`, { signal }),
+      apiFetch<ToolListResponse>(`/api/v1/tools?chatId=${chatId}&includeSchemas=true`, { signal }),
     enabled: menuOpen,
     staleTime: 60_000,
   })

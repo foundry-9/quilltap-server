@@ -16,7 +16,7 @@
  */
 
 import { tokenize, generateBigrams } from './porter-stemmer';
-import type { LocalEmbeddingProviderState } from '@quilltap/plugin-types';
+import type { LocalEmbeddingProviderState } from '@quilltap/plugin-sdk';
 
 /**
  * BM25 Parameters

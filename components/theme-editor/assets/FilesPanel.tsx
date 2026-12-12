@@ -118,6 +118,7 @@ export function FilesPanel({ detail }: { detail: DraftDetail }) {
       <ConfirmRemoveDialog
         subject={removing}
         title="Remove this file?"
+        confirmLabel="Remove file"
         body={removing && <p>{removing} leaves the draft for good. Nothing in the theme uses it.</p>}
         onConfirm={async () => {
           if (!removing) return false

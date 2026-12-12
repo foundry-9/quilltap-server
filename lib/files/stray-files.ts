@@ -34,6 +34,7 @@ import { normalizeFolderPath } from '@/lib/files/folder-utils';
 import { canGenerateThumbnail, cleanupThumbnails } from '@/lib/files/thumbnail-utils';
 import type { RepositoryContainer } from '@/lib/database/repositories';
 import type { FileEntry } from '@/lib/schemas/file.types';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 
 type StrayRepos = Pick<RepositoryContainer, 'files' | 'characters'>;
 
@@ -72,7 +73,13 @@ interface StrayPartition {
   unique: FileEntry[];
 }
 
-function isLoose(file: FileEntry): boolean {
+/**
+ * Whether a `files` row is a stray: loose bytes under `files/` that Quilltap
+ * did not file (marked `orphaned`, or set aside in the old `/orphans/`
+ * folder). The 4.17 reference settle (`settleLegacyFileReferences`) leaves
+ * these to this module.
+ */
+export function isLoose(file: FileEntry): boolean {
   if (!file.storageKey || isMountBlobStorageKey(file.storageKey)) return false;
   if (file.fileStatus === 'orphaned') return true;
   return !file.projectId && normalizeFolderPath(file.folderPath) === SET_ASIDE_FOLDER;
@@ -108,8 +115,8 @@ async function referencedSets(
   return { ids, hashes };
 }
 
-async function partitionStrayFiles(repos: StrayRepos, userId: string): Promise<StrayPartition> {
-  const allFiles = await repos.files.findByUserId(userId);
+async function partitionStrayFiles(repos: StrayRepos): Promise<StrayPartition> {
+  const allFiles = await repos.files.findAll();
   const loose = allFiles.filter(isLoose);
   if (loose.length === 0) return { referenced: [], duplicates: [], unique: [] };
 
@@ -146,16 +153,16 @@ function surveyOf(partition: StrayPartition): StrayFileSurvey {
 }
 
 /** Count the stray files without touching any. */
-export async function surveyStrayFiles(repos: StrayRepos, userId: string): Promise<StrayFileSurvey> {
-  const survey = surveyOf(await partitionStrayFiles(repos, userId));
-  logger.debug('[StrayFiles] Surveyed', { userId, ...survey });
+export async function surveyStrayFiles(repos: StrayRepos): Promise<StrayFileSurvey> {
+  const survey = surveyOf(await partitionStrayFiles(repos));
+  logger.debug('[StrayFiles] Surveyed', { ...survey });
   return survey;
 }
 
 /** Remove a loose file: its bytes, its thumbnails, its row. */
 async function discardFile(repos: StrayRepos, file: FileEntry): Promise<void> {
   await fileStorageManager.deleteFile(file);
-  if (canGenerateThumbnail(file.mimeType)) await cleanupThumbnails(file);
+  if (canGenerateThumbnail(file.mimeType)) await cleanupThumbnails(file.id, file.mountLinkId);
   await repos.files.delete(file.id);
 }
 
@@ -198,10 +205,9 @@ async function fileIntoUploads(repos: StrayRepos, file: FileEntry): Promise<void
  */
 export async function settleStrayFiles(
   repos: StrayRepos,
-  userId: string,
   mode: StrayFileMode,
 ): Promise<StrayFileOutcome> {
-  const partition = await partitionStrayFiles(repos, userId);
+  const partition = await partitionStrayFiles(repos);
   const outcome: StrayFileOutcome = { ...surveyOf(partition), mode, filed: 0, discarded: 0, kept: 0, errors: [] };
 
   const attempt = async (file: FileEntry, what: string, work: () => Promise<void>): Promise<boolean> => {
@@ -209,8 +215,8 @@ export async function settleStrayFiles(
       await work();
       return true;
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      logger.error(`[StrayFiles] Failed to ${what} a stray file`, { fileId: file.id }, error instanceof Error ? error : undefined);
+      const message = getErrorMessage(error);
+      logger.error(`[StrayFiles] Failed to ${what} a stray file`, { fileId: file.id }, toError(error));
       outcome.errors.push(`${file.originalFilename}: ${message}`);
       return false;
     }
@@ -237,7 +243,6 @@ export async function settleStrayFiles(
   }
 
   logger.info('[StrayFiles] Settled', {
-    userId,
     mode,
     filed: outcome.filed,
     discarded: outcome.discarded,

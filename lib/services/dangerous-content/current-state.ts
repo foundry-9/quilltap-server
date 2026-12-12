@@ -7,7 +7,7 @@
  * that trusts that snapshot would send the refused request to the uncensored
  * desk anyway, which is exactly what Locked promises never happens. The
  * failover chokepoints ask this instead of the snapshot. Server-only (it
- * reads the database); `chat-override.ts` stays client-safe.
+ * reads the database); `lib/concierge/chat-override.ts` stays client-safe.
  *
  * @module services/dangerous-content/current-state
  */
@@ -15,8 +15,9 @@
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { getErrorMessage } from '@/lib/error-utils'
 import { getRepositories } from '@/lib/repositories/factory'
-import { getConciergeState, type ConciergeState } from './chat-override'
-import { readConciergeSettings } from './resolver.service'
+import { getConciergeState, type ConciergeState } from '@/lib/concierge/chat-override'
+import { readConciergeSettings } from '@/lib/concierge/resolver'
+import { getInstanceSettings } from '@/lib/instance-settings'
 
 const logger = createServiceLogger('ConciergeCurrentState')
 
@@ -65,7 +66,7 @@ export async function readCurrentConciergeOnDuty(
 ): Promise<boolean> {
   if (!userId) return snapshot
   try {
-    const settings = await getRepositories().chatSettings.findByUserId(userId)
+    const settings = await getInstanceSettings()
     const onDuty = readConciergeSettings(settings).enabled
     if (onDuty !== snapshot) {
       logger.info('Concierge on-duty switch changed since the request began', { userId, snapshot, current: onDuty })

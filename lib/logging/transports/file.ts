@@ -11,12 +11,25 @@
  * (`combined 2.log`, `combined.log.9 2`), and Finder duplicates
  * (`combined(2).log`). User-owned files (terminal transcripts,
  * quilltap-stdout/stderr, embedded-server, startup, etc.) are left alone.
+ *
+ * One transport per directory per process (#475): the logger asks for it
+ * through {@link getFileTransport}, which keeps it in a `processSingleton`, so
+ * every bundle copy of this module shares one byte counter. Writes to a file
+ * go through one serial queue per stem, so a burst of lines logged without
+ * awaiting cannot start several rotations at once, and lines land in the
+ * order they were logged. Only the server process writes these files; the
+ * job child sends its records to the parent instead.
+ *
+ * This module never logs through the logger (it is the logger's sink); its
+ * own failures go to `console.error`.
  */
 
 import { promises as fs } from 'fs';
-import { join } from 'path';
-import { LogLevel } from '@/lib/logger';
+import path, { join } from 'path';
+import { processSingleton } from '@/lib/utils/process-singleton';
+import { LogLevel } from '@/lib/logging/level';
 import { LogTransport, LogData } from './base';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const STEMS = ['combined', 'error'] as const;
 type Stem = (typeof STEMS)[number];
@@ -52,6 +65,10 @@ export class FileTransport implements LogTransport {
   private maxFiles: number;
   private fileSizes: Map<Stem, number> = new Map();
   private initPromise: Promise<void>;
+  /** The tail of each stem's write queue; every append and rotation waits on it. */
+  private queues: Map<Stem, Promise<void>> = new Map();
+  /** Stems rotated with nothing appended since: a rotation request for one does nothing. */
+  private justRotated: Set<Stem> = new Set();
 
   /**
    * @param logDir Directory where log files will be stored
@@ -67,6 +84,7 @@ export class FileTransport implements LogTransport {
     this.maxFileSize = maxFileSize;
     this.maxFiles = maxFiles;
     this.initPromise = this.initializeDirectory();
+    for (const stem of STEMS) this.queues.set(stem, this.initPromise);
   }
 
   private async initializeDirectory(): Promise<void> {
@@ -85,7 +103,7 @@ export class FileTransport implements LogTransport {
     } catch (error) {
       console.error(
         'Failed to initialize logging directory:',
-        error instanceof Error ? error.message : String(error)
+        getErrorMessage(error)
       );
     }
   }
@@ -119,14 +137,28 @@ export class FileTransport implements LogTransport {
     );
   }
 
-  async write(logData: LogData): Promise<void> {
-    await this.initPromise;
+  /**
+   * Queue one record. The returned promise settles when the line is in
+   * every file it belongs in; the logger does not wait for it, and need not
+   * for order, which each stem's queue keeps.
+   */
+  write(logData: LogData): Promise<void> {
     const line = JSON.stringify(logData) + '\n';
 
-    await this.writeToFile('combined', line);
+    const done = [this.enqueue('combined', line)];
     if (logData.level === LogLevel.ERROR) {
-      await this.writeToFile('error', line);
+      done.push(this.enqueue('error', line));
     }
+    return Promise.all(done).then(() => undefined);
+  }
+
+  /** Append `line` to a stem after everything queued for it before. */
+  private enqueue(stem: Stem, line: string): Promise<void> {
+    const previous = this.queues.get(stem) ?? this.initPromise;
+    // writeToFile never rejects, so one failed write cannot stall the queue.
+    const next = previous.then(() => this.writeToFile(stem, line));
+    this.queues.set(stem, next);
+    return next;
   }
 
   private async writeToFile(stem: Stem, content: string): Promise<void> {
@@ -136,16 +168,35 @@ export class FileTransport implements LogTransport {
 
       const currentSize = this.fileSizes.get(stem) ?? 0;
       if (currentSize + contentSize > this.maxFileSize) {
-        await this.rotateFile(stem);
+        // The counter may be stale (the file was rotated, truncated or
+        // removed outside this transport): trust the file before rotating it.
+        const realSize = await this.activeFileSize(stem);
+        if (realSize !== null && realSize + contentSize <= this.maxFileSize) {
+          this.fileSizes.set(stem, realSize);
+        } else {
+          await this.rotateFile(stem);
+        }
       }
 
       await fs.appendFile(filePath, content, 'utf-8');
+      this.justRotated.delete(stem);
       this.fileSizes.set(stem, (this.fileSizes.get(stem) ?? 0) + contentSize);
     } catch (error) {
       console.error(
         `Failed to write to ${activeLogName(stem)}:`,
-        error instanceof Error ? error.message : String(error)
+        getErrorMessage(error)
       );
+    }
+  }
+
+  /** The active file's size on disk, 0 if it is absent, null if it cannot be read. */
+  private async activeFileSize(stem: Stem): Promise<number | null> {
+    try {
+      const stats = await fs.stat(join(this.logDir, activeLogName(stem)));
+      return stats.size;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') return 0;
+      return null;
     }
   }
 
@@ -154,6 +205,9 @@ export class FileTransport implements LogTransport {
    * slot older (.0 → .1, .1 → .2, …), then rename the active file to .0.
    */
   private async rotateFile(stem: Stem): Promise<void> {
+    // Nothing has been written since the last rotation: rotating again would
+    // only push the newest backup one slot older for nothing.
+    if (this.justRotated.has(stem)) return;
     try {
       const oldestPath = join(
         this.logDir,
@@ -184,11 +238,29 @@ export class FileTransport implements LogTransport {
       }
 
       this.fileSizes.set(stem, 0);
+      this.justRotated.add(stem);
     } catch (error) {
       console.error(
         `Failed to rotate ${activeLogName(stem)}:`,
-        error instanceof Error ? error.message : String(error)
+        getErrorMessage(error)
       );
     }
   }
+}
+
+/**
+ * The process's file transport for `logDir`. Every bundle copy of this module
+ * that asks for the same directory gets the same transport, so one byte
+ * counter and one write queue per file stand behind every logger in the
+ * process. The first caller's size and backup limits win.
+ */
+export function getFileTransport(
+  logDir: string,
+  maxFileSize?: number,
+  maxFiles?: number
+): FileTransport {
+  return processSingleton(
+    'logging.fileTransport:' + path.resolve(logDir),
+    () => new FileTransport(logDir, maxFileSize, maxFiles)
+  );
 }

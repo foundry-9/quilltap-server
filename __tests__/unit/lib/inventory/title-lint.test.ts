@@ -46,7 +46,7 @@ const repos = () => getFakeRepos() as never
 const body = (fields: Partial<InventoryCreateBody>): InventoryCreateBody =>
   ({ kind: 'item', equippedByDefault: false, maxEquipped: 1, canCopy: false, isArchetype: false, parentId: null, itemIds: [], metadata: {}, ...fields }) as InventoryCreateBody
 const loc = async (scope: 'project' | 'character', id: string) =>
-  (await resolveInventoryLocation(scope, id, repos(), 'user-1')) as InventoryLocation
+  (await resolveInventoryLocation(scope, id, repos())) as InventoryLocation
 
 /** The rows the lint wrote (refusals excluded). */
 function lintRows(): Array<Record<string, unknown>> {

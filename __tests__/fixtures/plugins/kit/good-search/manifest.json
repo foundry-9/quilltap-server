@@ -1,0 +1,19 @@
+{
+  "contract": 1,
+  "sdkVersion": "1.0.0",
+  "name": "qtap-plugin-kit-search",
+  "title": "Fixture kit-search",
+  "description": "A plugin kit test fixture.",
+  "version": "1.0.0",
+  "author": "Quilltap tests",
+  "main": "index.js",
+  "capabilities": [
+    "SEARCH_PROVIDER"
+  ],
+  "searchProviderConfig": {
+    "providerName": "KIT_SEARCH",
+    "displayName": "Kit Search",
+    "description": "A fixture search.",
+    "abbreviation": "KS"
+  }
+}

@@ -21,6 +21,8 @@ import { Icon, type IconName } from '@/components/ui/icon'
 import { useThemePreview } from '../hooks/useThemePreview'
 import { ThemePreviewPanel } from './ThemePreviewPanel'
 import { getContrastingTextColor, getMutedTextColor, getSourceBadge } from '../utils/contrast'
+import { compareTitles } from '@/lib/utils/title-sort'
+import { showConfirmation } from '@/lib/alert'
 
 interface ThemePreviewModalProps {
   /** The theme to preview; null = the built-in default theme. */
@@ -36,7 +38,7 @@ interface ThemePreviewModalProps {
 
 /** Case-insensitive name comparator (display-name ordering). */
 function byName(a: { name: string }, b: { name: string }): number {
-  return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
+  return compareTitles(a.name, b.name)
 }
 
 /** Inline checkerboard backing so transparent images read clearly. */
@@ -175,7 +177,16 @@ export function ThemePreviewModal({
               {onUninstall && !isActive && (
                 <button
                   type="button"
-                  onClick={onUninstall}
+                  onClick={async () => {
+                    // Destructive: ask first, through the same door as the
+                    // plugin and refused-theme uninstalls (#613).
+                    const confirmed = await showConfirmation({
+                      body: `Remove ${name} from the wardrobe for good? Its files are deleted; to wear it again you must install it afresh.`,
+                      confirmLabel: 'Uninstall theme',
+                      tone: 'danger',
+                    })
+                    if (confirmed) onUninstall()
+                  }}
                   className="px-2 py-1 rounded border qt-text-label-xs inline-flex items-center gap-1"
                   style={chipStyle}
                   title="Uninstall theme"

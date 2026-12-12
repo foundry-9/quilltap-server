@@ -38,12 +38,14 @@
  */
 
 import { createHash } from 'crypto'
-import type { LLMParams, TextProvider } from '@quilltap/plugin-types'
+import type { LLMParams, TextProvider } from '@quilltap/plugin-sdk'
 import { logger } from '@/lib/logger'
 import { processSingleton } from '@/lib/utils/process-singleton'
+import { createSingleFlight } from '@/lib/utils/single-flight'
 import { getPluginsByCapability } from '@/lib/plugins/registry'
 import { countToolSchemaTokens, estimateTokens } from '@/lib/tokens/token-counter'
 import { isLocalProvider } from './local-providers'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** How long a failed catalog read is remembered before trying again. */
 export const FAILED_LOOKUP_RETRY_MS = 10 * 60 * 1000
@@ -80,15 +82,12 @@ const ceilingCache = processSingleton(
   () => new Map<string, CeilingEntry>()
 )
 
-const inFlight = processSingleton(
-  'llm.outputCeilingInFlight',
-  () => new Map<string, Promise<CeilingEntry>>()
-)
+const lookups = createSingleFlight<CeilingEntry>('llm.outputCeiling')
 
 /** Forget every learned ceiling (tests, and after a plugin reload). */
 export function clearOutputCeilingCache(): void {
   ceilingCache.clear()
-  inFlight.clear()
+  lookups.clear()
 }
 
 /**
@@ -141,7 +140,7 @@ async function lookUp(
     logger.debug('[OutputCeiling] Live catalog unavailable; using the declared ceiling for now', {
       provider,
       model,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     })
     return { ceiling: declared, contextWindow: null, retryAfter: Date.now() + FAILED_LOOKUP_RETRY_MS }
   }
@@ -175,10 +174,7 @@ async function resolveLimits(
     })
   }
 
-  const pending = inFlight.get(key)
-  if (pending) return pending
-
-  const lookup = lookUp(provider, model, apiKey, baseUrl)
+  return lookups.run(key, () => lookUp(provider, model, apiKey, baseUrl)
     .then((entry) => {
       ceilingCache.set(key, entry)
       logger.debug('[OutputCeiling] Learned output ceiling', {
@@ -189,10 +185,7 @@ async function resolveLimits(
         provisional: entry.retryAfter !== undefined,
       })
       return entry
-    })
-    .finally(() => inFlight.delete(key))
-  inFlight.set(key, lookup)
-  return lookup
+    }))
 }
 
 /** A rough count of the tokens a request's input occupies. */

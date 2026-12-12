@@ -32,6 +32,7 @@ import {
   type SpeakerNames,
 } from './speaker-name-book'
 import { ESTABLISHED_FACT_SPEAKER_LABEL, isEstablishedFactAnnouncement } from '@/lib/chat/established-fact'
+import { truncateText } from '@/lib/utils/truncate-text'
 
 export { SpeakerNameBook, nameInForce, everySpeakerName, type NameSpan, type SpeakerNames }
 
@@ -235,8 +236,8 @@ export function renderLabelledTranscript(
     .map((m, i) => {
       const cap = typeof opts.maxChars === 'function' ? opts.maxChars(i, total) : opts.maxChars
       const text =
-        cap !== undefined && Number.isFinite(cap) && cap >= 0 && m.content.length > cap
-          ? m.content.substring(0, cap) + '...'
+        cap !== undefined && Number.isFinite(cap) && cap >= 0
+          ? truncateText(m.content, cap, { ellipsis: '...' })
           : m.content
       const day = m.createdAt && opts.dateStamp ? opts.dateStamp(m.createdAt) : null
       const stamp = day ? `[${day}] ` : ''

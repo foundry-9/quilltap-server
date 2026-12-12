@@ -6,9 +6,19 @@
  * `_thumbnails/{fileId}_{size}.webp` is a derived cache that only ever grew:
  * nothing reaped a thumbnail whose source file left by a route other than an
  * in-app delete (restore, delete-all, out-of-app edit). The sweep deletes every
- * cache entry whose source `files` row is gone, skips (never deletes) names that
- * don't match the canonical shape, and leaves live thumbnails alone.
+ * cache entry whose source is gone — no `files` row and no document-store link
+ * by that id (a thumbnail is cached under the id it was asked for, a link id
+ * from 4.17) — skips (never deletes) names that don't match the canonical
+ * shape, and leaves live thumbnails alone.
  */
+
+/** Repositories where these ids are rows and these are links. */
+function repos(rowIds: string[], linkIds: string[] = []) {
+  return {
+    files: { findByIds: jest.fn(async () => rowIds.map((id) => ({ id }))) },
+    docMountFileLinks: { findByIdsWithContent: jest.fn(async () => linkIds.map((id) => ({ id }))) },
+  };
+}
 
 jest.mock('@/lib/file-storage/manager', () => ({
   fileStorageManager: {
@@ -52,9 +62,7 @@ describe('sweepOrphanedThumbnails', () => {
       `_thumbnails/not-a-uuid.webp`,
     ]);
     // Only the LIVE file row still exists.
-    getRepositories.mockReturnValue({
-      files: { findByIds: jest.fn(async () => [{ id: LIVE }]) },
-    });
+    getRepositories.mockReturnValue(repos([LIVE]));
 
     const result = await sweepOrphanedThumbnails();
 
@@ -65,7 +73,7 @@ describe('sweepOrphanedThumbnails', () => {
 
   it('does nothing on an empty cache', async () => {
     fileStorageManager.listRaw.mockResolvedValue([]);
-    getRepositories.mockReturnValue({ files: { findByIds: jest.fn() } });
+    getRepositories.mockReturnValue(repos([]));
 
     const result = await sweepOrphanedThumbnails();
 
@@ -79,14 +87,30 @@ describe('sweepOrphanedThumbnails', () => {
       `_thumbnails/${LIVE}_300.webp`,
       `_thumbnails/${ORPHAN}_150.webp`,
     ]);
-    const findByIds = jest.fn(async () => [{ id: LIVE }]);
-    getRepositories.mockReturnValue({ files: { findByIds } });
+    const r = repos([LIVE]);
+    getRepositories.mockReturnValue(r);
 
     await sweepOrphanedThumbnails();
 
-    expect(findByIds).toHaveBeenCalledTimes(1);
-    expect(findByIds).toHaveBeenCalledWith(expect.arrayContaining([LIVE, ORPHAN]));
-    expect((findByIds.mock.calls[0][0] as string[]).length).toBe(2);
+    expect(r.files.findByIds).toHaveBeenCalledTimes(1);
+    expect(r.files.findByIds).toHaveBeenCalledWith(expect.arrayContaining([LIVE, ORPHAN]));
+    expect((r.files.findByIds.mock.calls[0][0] as string[]).length).toBe(2);
+    expect(r.docMountFileLinks.findByIdsWithContent).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a thumbnail cached under a link id', async () => {
+    const LINK = '44444444-4444-4444-8444-444444444444';
+    fileStorageManager.listRaw.mockResolvedValue([
+      `_thumbnails/${LINK}_150.webp`,
+      `_thumbnails/${ORPHAN}_150.webp`,
+    ]);
+    getRepositories.mockReturnValue(repos([], [LINK]));
+
+    const result = await sweepOrphanedThumbnails();
+
+    expect(result.deleted).toBe(1);
+    expect(fileStorageManager.deleteRaw).toHaveBeenCalledWith(`_thumbnails/${ORPHAN}_150.webp`);
+    expect(fileStorageManager.deleteRaw).not.toHaveBeenCalledWith(`_thumbnails/${LINK}_150.webp`);
   });
 
   it('keeps sweeping when one delete throws', async () => {
@@ -95,7 +119,7 @@ describe('sweepOrphanedThumbnails', () => {
       `_thumbnails/${ORPHAN}_150.webp`,
       `_thumbnails/${ORPHAN2}_150.webp`,
     ]);
-    getRepositories.mockReturnValue({ files: { findByIds: jest.fn(async () => []) } });
+    getRepositories.mockReturnValue(repos([]));
     fileStorageManager.deleteRaw
       .mockRejectedValueOnce(new Error('EACCES'))
       .mockResolvedValueOnce(undefined);

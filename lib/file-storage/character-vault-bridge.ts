@@ -42,6 +42,8 @@ import { emitDocumentWritten } from '@/lib/mount-index/db-store-events';
 import { buildMountBlobStorageKey } from './mount-blob-key';
 import { sanitizeLeafName } from './bridge-path-helpers';
 import { writeStoreBlob, type StoredBlob } from './store-blob';
+import { isJobChild } from '@/lib/process/runtime';
+import { getErrorMessage } from '@/lib/error-utils';
 
 interface CharacterVaultTarget {
   mountPointId: string;
@@ -71,7 +73,7 @@ export async function getCharacterVaultStore(
     const repos = getRepositories();
     const row = await repos.characters.findByIdRaw(characterId);
     if (!row) return null;
-    const owned = await resolveOwnerStore('character', characterId, repos, row.userId, {
+    const owned = await resolveOwnerStore('character', characterId, repos, {
       archived: 'allow',
       context: 'character-vault-bridge',
     });
@@ -95,7 +97,7 @@ export async function getCharacterVaultStore(
     logger.warn('Failed to resolve character vault store', {
       context: 'file-storage.character-vault-bridge',
       characterId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return null;
   }
@@ -137,7 +139,7 @@ export async function writeCharacterAvatarToVault(
   // persisted into `files.create`; a buffered/synthetic id would dangle. Route
   // the whole write to the parent's RW connection via host-RPC and return the
   // real result. Mirrors `FileStorageManager.uploadFile`.
-  if (process.env.QUILLTAP_JOB_CHILD === '1') {
+  if (isJobChild()) {
     const { callHost } = await import('@/lib/background-jobs/child/host-rpc-client');
     return callHost<StoredBlob>('writeCharacterAvatarToVault', input);
   }

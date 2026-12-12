@@ -29,7 +29,7 @@ import {
 import { applyCharacterFieldUpdates } from '@/components/characters/apply-character-field-updates'
 import { ReverseUserDialog } from '../components/ReverseUserDialog'
 import { useCharacterPage } from '../CharacterPageContext'
-import type { CharacterResponse } from '../hooks/useCharacter'
+import type { CharacterResponse } from '@/lib/api/contract/responses/characters'
 
 type Busy = 'char' | 'user' | 'restore-char' | 'restore-user' | null
 
@@ -155,7 +155,7 @@ export function TemplateTools() {
           type="button"
           disabled={disabled}
           className={userClass}
-          title={`Replace ${literals.userCount} occurrences of {{user}} with a user-controlled character's name`}
+          title={`Replace ${literals.userCount} occurrences of {{user}} with the name of a character you play`}
           onClick={() => setShowReverseUser(true)}
         >
           <Icon name="refresh" className="w-4 h-4" />

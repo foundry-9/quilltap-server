@@ -18,7 +18,9 @@ import { logger } from '@/lib/logger'
 import { getCheapModelConfig } from '@/lib/plugins/provider-registry'
 import { getRepositories } from '@/lib/repositories/factory'
 import { processSingleton } from '@/lib/utils/process-singleton'
+import { createSingleFlight } from '@/lib/utils/single-flight'
 import type { ConnectionProfile } from '@/lib/schemas/types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** How long a resolved model is trusted before it is looked up again. */
 export const CHEAP_MODEL_TTL_MS = 12 * 60 * 60 * 1000
@@ -33,15 +35,15 @@ interface CacheEntry {
 
 interface ResolverState {
   entries: Map<string, CacheEntry>
-  inFlight: Map<string, Promise<string | null>>
 }
 
 const state = processSingleton<ResolverState>('llm.cheapModelResolver', () => ({
   entries: new Map(),
-  inFlight: new Map(),
 }))
 
-type ProfileForResolution = Pick<ConnectionProfile, 'provider' | 'apiKeyId' | 'baseUrl' | 'userId'>
+const lookups = createSingleFlight<string | null>('llm.cheapModelResolver')
+
+type ProfileForResolution = Pick<ConnectionProfile, 'provider' | 'apiKeyId' | 'baseUrl'>
 
 function cacheKey(profile: ProfileForResolution): string {
   return `${profile.provider}|${profile.apiKeyId ?? ''}|${profile.baseUrl ?? ''}`
@@ -59,17 +61,14 @@ function isFresh(entry: CacheEntry, now: number): boolean {
  */
 export function refreshCheapModel(profile: ProfileForResolution): Promise<string | null> {
   const key = cacheKey(profile)
-  const pending = state.inFlight.get(key)
-  if (pending) return pending
-
-  const run = (async (): Promise<string | null> => {
+  return lookups.run(key, async (): Promise<string | null> => {
     const resolver = getCheapModelConfig(profile.provider)?.resolveDefaultModel
     if (!resolver) return null
     let model: string | null = null
     try {
       let apiKey = ''
       if (profile.apiKeyId) {
-        const row = await getRepositories().connections.findApiKeyByIdAndUserId(profile.apiKeyId, profile.userId)
+        const row = await getRepositories().connections.findApiKeyById(profile.apiKeyId)
         apiKey = row?.key_value ?? ''
       }
       if (!apiKey) {
@@ -84,7 +83,7 @@ export function refreshCheapModel(profile: ProfileForResolution): Promise<string
       logger.warn('[CheapModel] Cheap-model lookup failed', {
         context: 'cheap-model-resolver',
         provider: profile.provider,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
       model = null
     }
@@ -95,12 +94,7 @@ export function refreshCheapModel(profile: ProfileForResolution): Promise<string
       model,
     })
     return model
-  })().finally(() => {
-    state.inFlight.delete(key)
   })
-
-  state.inFlight.set(key, run)
-  return run
 }
 
 /**
@@ -120,5 +114,5 @@ export function getResolvedCheapModel(profile: ProfileForResolution): string | n
 /** Test seam: forget every cached answer. */
 export function clearCheapModelCache(): void {
   state.entries.clear()
-  state.inFlight.clear()
+  lookups.clear()
 }

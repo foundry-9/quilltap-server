@@ -3,17 +3,13 @@
   "name": "qtap-plugin-openai",
   "title": "OpenAI Provider",
   "description": "Provides OpenAI GPT models, embeddings and GPT Image generation for Quilltap",
-  "version": "1.0.85",
+  "version": "4.17.0",
   "author": {
     "name": "Foundry-9 LLC",
     "email": "charles.sebold@foundry-9.com",
     "url": "https://foundry-9.com"
   },
   "license": "MIT",
-  "compatibility": {
-    "quilltapVersion": ">=1.7.0",
-    "nodeVersion": ">=18.0.0"
-  },
   "capabilities": [
     "LLM_PROVIDER",
     "IMAGE_PROVIDER",
@@ -22,9 +18,6 @@
   ],
   "category": "PROVIDER",
   "main": "index.js",
-  "typescript": true,
-  "frontend": "REACT",
-  "styling": "TAILWIND",
   "enabledByDefault": true,
   "status": "STABLE",
   "keywords": [
@@ -41,11 +34,6 @@
     "displayName": "OpenAI",
     "description": "OpenAI GPT models, embeddings and GPT Image generation",
     "abbreviation": "OAI",
-    "colors": {
-      "bg": "bg-green-100",
-      "text": "text-green-800",
-      "icon": "text-green-600"
-    },
     "requiresApiKey": true,
     "requiresBaseUrl": false,
     "apiKeyLabel": "OpenAI API Key",
@@ -72,5 +60,7 @@
     ],
     "userData": false,
     "database": false
-  }
+  },
+  "contract": 1,
+  "sdkVersion": "1.1.0"
 }

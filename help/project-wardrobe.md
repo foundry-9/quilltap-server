@@ -16,7 +16,7 @@ Open a project in Prospero (the projects screen) and expand the card titled **Wa
 
 A character's wearable garments come from four places, nearest first:
 
-1. **The character's own vault.** Their personal garments.
+1. **The character's own vault.** Their personal garments, kept in the document store Quilltap keeps for that character.
 2. **Their groups' wardrobes.** Shared garments of the [groups](groups.md) they belong to. These go with the character into every chat.
 3. **The project's wardrobe.** This page.
 4. **Quilltap General.** Shared garments available to every character in every chat. These are also called shared items or archetypes.
@@ -82,4 +82,4 @@ Characters with help tools enabled can navigate directly to this page:
 - [Project Scenarios](project-scenarios.md) — the same tiered idea, for opening scenes
 - [Projects Overview](projects.md) — the main project documentation
 - [Project Files](project-files.md) — the document store where wardrobe files live
-- [The Scriptorium](scriptorium.md) — browsing and editing document stores directly
+- [The Scriptorium](mount-points.md) — browsing and editing document stores directly

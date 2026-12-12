@@ -15,6 +15,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/query/fetcher'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /** One attachment waiting in the composer. */
 export interface PendingConsoleAttachment {
@@ -88,7 +89,7 @@ export function useConsoleAttachments(apiBase: string = BRAHMA_CONSOLE_API): Con
     },
     onError: (error, { key }) => {
       setPending(prev => prev.map(p => (p.key === key
-        ? { ...p, status: 'error', error: error instanceof Error ? error.message : 'Upload failed' }
+        ? { ...p, status: 'error', error: getErrorMessage(error, 'Upload failed') }
         : p)))
     },
   })
@@ -100,7 +101,7 @@ export function useConsoleAttachments(apiBase: string = BRAHMA_CONSOLE_API): Con
       body: JSON.stringify({ fileId }),
     }),
     onError: (error) => {
-      console.error('Failed to discard Console upload', { error: error instanceof Error ? error.message : String(error) })
+      console.error('Failed to discard Console upload', { error: getErrorMessage(error) })
     },
   })
 

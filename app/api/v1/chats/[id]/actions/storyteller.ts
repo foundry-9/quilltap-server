@@ -23,9 +23,8 @@ import {
 } from '@/lib/storyteller/round.service';
 import { handleStorytellerRun, sseStreamResponse } from '@/lib/services/chat-message';
 import { StorytellerAskRequestSchema, StorytellerRunRequestSchema } from '@/lib/schemas/storyteller.types';
+import { StorytellerLieRequestSchema } from '@/lib/api/contract/schemas/chats';
 import type { RequestContext } from '@/lib/api/middleware';
-
-const StorytellerLieRequestSchema = z.object({ roundId: z.string() });
 
 function roundError(error: unknown, action: string, chatId: string): NextResponse {
   if (error instanceof StorytellerRoundError) {

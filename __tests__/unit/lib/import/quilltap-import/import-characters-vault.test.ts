@@ -10,7 +10,8 @@
  */
 
 import { importCharacters } from '@/lib/import/quilltap-import/import-characters';
-import { getUserRepositories, getRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/factory';
+import { plainRepositoryMocks } from '../../../../helpers/plain-repository-mocks';
 
 jest.mock('@/lib/logger', () => ({
   logger: {
@@ -24,7 +25,6 @@ jest.mock('@/lib/logger', () => ({
 }));
 
 jest.mock('@/lib/repositories/factory', () => ({
-  getUserRepositories: jest.fn(),
   getRepositories: jest.fn(),
 }));
 
@@ -40,7 +40,7 @@ function makeIdMaps(): any {
     projects: new Map(),
     groups: new Map(),
     mountPoints: new Map(),
-    docMountFileLinks: new Map(),
+    storedFiles: new Map(),
     characterVaultMounts: new Map(),
     skippedCharacterVaults: new Set(),
     preserveIdsSkips: new Set(),
@@ -66,9 +66,11 @@ function exportedCharacter(overrides: Record<string, unknown> = {}): any {
 }
 
 /** @param existing a character already in the target instance, if any. */
+let userRepos: Record<string, unknown> = {};
+
 function installRepos(existing: Record<string, unknown> | null) {
   const create = jest.fn(async () => ({ id: 'new-char', name: 'Ada' }));
-  (getUserRepositories as jest.Mock).mockReturnValue({
+  userRepos = {
     characters: {
       findAll: jest.fn(async () => (existing ? [existing] : [])),
       findById: jest.fn(async (id: string) =>
@@ -77,7 +79,7 @@ function installRepos(existing: Record<string, unknown> | null) {
       create,
       delete: jest.fn(async () => true),
     },
-  });
+  };
   (getRepositories as jest.Mock).mockReturnValue({
     wardrobe: { create: jest.fn() },
     characterPluginData: { setPluginData: jest.fn() },
@@ -95,11 +97,10 @@ describe('importCharacters — vault bookkeeping', () => {
     const idMaps = makeIdMaps();
 
     const counts = await importCharacters(
-      'user-1',
       [exportedCharacter()],
       { conflictStrategy: 'duplicate', includeMemories: false, includeRelatedEntities: false } as any,
       idMaps,
-      (getUserRepositories as jest.Mock)('user-1'),
+      plainRepositoryMocks({}, userRepos),
       []
     );
 
@@ -113,11 +114,10 @@ describe('importCharacters — vault bookkeeping', () => {
     const idMaps = makeIdMaps();
 
     await importCharacters(
-      'user-1',
       [exportedCharacter({ characterDocumentMountPointId: null })],
       { conflictStrategy: 'duplicate', includeMemories: false, includeRelatedEntities: false } as any,
       idMaps,
-      (getUserRepositories as jest.Mock)('user-1'),
+      plainRepositoryMocks({}, userRepos),
       []
     );
 
@@ -131,11 +131,10 @@ describe('importCharacters — vault bookkeeping', () => {
     const idMaps = makeIdMaps();
 
     const counts = await importCharacters(
-      'user-1',
       [exportedCharacter()],
       { conflictStrategy: 'skip', includeMemories: false, includeRelatedEntities: false } as any,
       idMaps,
-      (getUserRepositories as jest.Mock)('user-1'),
+      plainRepositoryMocks({}, userRepos),
       []
     );
 
@@ -161,7 +160,6 @@ describe('importCharacters — wardrobe item id bookkeeping', () => {
     const idMaps = makeIdMaps();
 
     await importCharacters(
-      'user-1',
       [
         exportedCharacter({
           characterDocumentMountPointId: null,
@@ -180,7 +178,7 @@ describe('importCharacters — wardrobe item id bookkeeping', () => {
       ],
       { conflictStrategy: 'duplicate', includeMemories: false, includeRelatedEntities: false } as any,
       idMaps,
-      (getUserRepositories as jest.Mock)('user-1'),
+      plainRepositoryMocks({}, userRepos),
       []
     );
 

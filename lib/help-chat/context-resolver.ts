@@ -7,6 +7,7 @@
 
 import { getHelpSearch } from '@/lib/help-search'
 import { logger } from '@/lib/logger'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const helpChatLogger = logger.child({ context: 'HelpChat' })
 
@@ -28,7 +29,7 @@ export async function resolveHelpContentForUrl(url: string): Promise<HelpPageCon
     try {
       await helpSearch.loadFromDatabase()
     } catch (error) {
-      helpChatLogger.error('Failed to load help docs from database', { error: error instanceof Error ? error.message : String(error) })
+      helpChatLogger.error('Failed to load help docs from database', { error: getErrorMessage(error) })
       return null
     }
   }

@@ -5,15 +5,26 @@ import { LoadingState } from '@/components/ui/LoadingState'
 import { ErrorAlert } from '@/components/ui/ErrorAlert'
 import { ProfileList } from './ProfileList'
 import { useConnectionProfiles } from './hooks/useConnectionProfiles'
-import { useConnectionProfileModal } from './useConnectionProfileModal'
+import { ProfileEditorHost, useProfileEditor } from '@/components/profiles/ProfileEditorHost'
 import { fetchJson } from '@/lib/fetch-helpers'
 import { showSuccessToast, showErrorToast } from '@/lib/toast'
+import type { ConnectionProfile } from './types'
+import { getErrorMessage } from '@/lib/error-utils'
 
 /**
- * Main connection profiles component
- * Orchestrates profile list, modal, and all operations
+ * The Connection Profiles card ("By kind"): the list and its operations. A
+ * profile opens in the shared profile editor (`useProfileEditor()`).
  */
 export default function ConnectionProfilesTab() {
+  return (
+    <ProfileEditorHost>
+      <ConnectionProfilesList />
+    </ProfileEditorHost>
+  )
+}
+
+function ConnectionProfilesList() {
+  const editor = useProfileEditor()
   // Profile and UI state management
   const {
     profiles,
@@ -24,7 +35,6 @@ export default function ConnectionProfilesTab() {
     error,
     deleting,
     refreshProfiles,
-    refreshAfterSave,
     handleDelete,
     triggerAutoAssociate,
     reorderProfiles,
@@ -40,18 +50,8 @@ export default function ConnectionProfilesTab() {
     triggerAutoAssociate()
   }, [triggerAutoAssociate])
 
-  const handleModalSuccess = useCallback(() => {
-    void refreshAfterSave()
-  }, [refreshAfterSave])
-
-  // The modal, its form and its editing target (shared with the provider view)
-  const { openNew, openEdit, modal } = useConnectionProfileModal({
-    profiles,
-    apiKeys,
-    providers,
-    onSuccess: handleModalSuccess,
-  })
-  const handleOpenModal = useCallback(() => openNew(), [openNew])
+  const handleOpenModal = useCallback(() => editor.openNew('connection'), [editor])
+  const handleEdit = useCallback((profile: ConnectionProfile) => editor.openEdit('connection', profile), [editor])
 
   const handleDeleteClick = useCallback(
     async (profileId: string) => {
@@ -80,7 +80,7 @@ export default function ConnectionProfilesTab() {
         void refreshProfiles()
       }
     } catch (err) {
-      showErrorToast(err instanceof Error ? err.message : 'Auto-configure failed')
+      showErrorToast(getErrorMessage(err, 'Auto-configure failed'))
     } finally {
       setAutoConfiguringId(null)
     }
@@ -116,7 +116,7 @@ export default function ConnectionProfilesTab() {
         providers={providers}
         deleteConfirming={deleteConfirming}
         isDeleting={deleting}
-        onEdit={openEdit}
+        onEdit={handleEdit}
         onDelete={handleDeleteClick}
         onDeleteConfirmChange={setDeleteConfirming}
         onAddClick={handleOpenModal}
@@ -125,9 +125,6 @@ export default function ConnectionProfilesTab() {
         onAutoConfigure={handleAutoConfigureCard}
         autoConfiguringId={autoConfiguringId}
       />
-
-      {/* Profile Modal */}
-      {modal}
     </div>
   )
 }

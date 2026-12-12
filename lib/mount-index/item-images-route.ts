@@ -8,8 +8,8 @@
  * GET  …?action=save-targets                             → { albums }
  * POST …?action=generate      body { imageProfileId? }   → { image, current, prompt, profile, rerouted, trail, … }
  * POST …?action=upload        multipart `file` (+ `kind`: uploaded | imported) → { image, current }
- * POST …?action=set-current   body { fileId }            → { current }
- * POST …?action=delete-image  body { fileId }            → { current }
+ * POST …?action=set-current   body { linkId }            → { current }
+ * POST …?action=delete-image  body { linkId }            → { current }
  * POST …?action=save-to-store body { fileId, mountPointId, caption?, tags? }
  *
  * plus any `extraPostActions` the kind declares (the wardrobe's `link-image`).
@@ -40,28 +40,32 @@ import type { RequestContext } from '@/lib/api/middleware/context';
 import { logger } from '@/lib/logger';
 import { badRequest, conflict, created, errorResponse, notFound, successResponse } from '@/lib/api/responses';
 import { trackActivity } from '@/lib/background-jobs/activity-registry';
-import { validateImageFile } from '@/lib/images-v2';
+import { validateImageFile } from '@/lib/images';
 import { convertToWebP } from '@/lib/files/webp-conversion';
 import { saveImageToAlbum, SaveImageToAlbumError, SaveImageRequestSchema } from '@/lib/photos/save-image-to-album';
 import { savedImageResponse, saveImageErrorResponse } from '@/lib/photos/save-image-response';
 import { listAllPhotoAlbumOptions } from '@/lib/photos/photo-album-options';
 import { getArchivedCharacterVaultMountPointIds } from '@/lib/mount-index/character-vault';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
+import { requireLinkIdField } from '@/lib/api/stored-file-field';
 import type { FileEntry } from '@/lib/schemas/file.types';
+import { pictureIdOf, resolveItemPictures } from '@/lib/wardrobe/item-images';
+import type { ItemImagesRoute } from '@/lib/api/contract/families/item-images';
+import {
+  ItemImagesScopeSchema,
+  itemImageLinkIdBodySchema,
+  itemImagesContainerQuerySchema,
+  itemImagesGenerateBodySchema,
+} from '@/lib/api/contract/schemas/item-families';
+import { getErrorMessage } from '@/lib/error-utils';
 
 type Params = { itemId: string };
 
-export const ItemImagesScopeSchema = z.enum(['character', 'project', 'group', 'general']);
 export type ItemImagesScope = z.infer<typeof ItemImagesScopeSchema>;
 
-const containerQuerySchema = z
-  .object({ scope: ItemImagesScopeSchema, id: z.string().min(1).optional() })
-  .refine((q) => q.scope === 'general' || !!q.id, { message: 'id is required for this scope' });
-const generateBodySchema = z.object({ imageProfileId: z.string().min(1).nullable().optional() });
-export const itemImageFileIdBodySchema = z.object({ fileId: z.string().min(1, 'fileId is required') });
 const uploadKindSchema = z.enum(['uploaded', 'imported']).default('uploaded');
 
-export type ItemImagesContainer = z.infer<typeof containerQuerySchema>;
+export type ItemImagesContainer = z.infer<typeof itemImagesContainerQuerySchema>;
 
 /** A home found in its container: the item, and the container the query named. */
 export interface FoundItemHome<H> {
@@ -81,7 +85,9 @@ export type ItemImagesAction<H> = (
 type ErrorClass<E extends Error = Error> = abstract new (...args: never[]) => E;
 
 /** Everything one kind tells the shared images route. */
-export interface ItemImagesKind<H extends { item: { imageFileId?: string | null } }> {
+export interface ItemImagesKind<H extends { item: { imageFileId?: string | null } }, Po extends string = never> {
+  /** The route's registry entry, built by `itemImagesRoute`; `Po` are the kind's own POST actions. */
+  contract: ItemImagesRoute<Po>;
   /** Log-message prefix, e.g. `'[Wardrobe Images v1]'`. */
   logTag: string;
   /** Log `context`, e.g. `'wardrobe'`. */
@@ -98,7 +104,6 @@ export interface ItemImagesKind<H extends { item: { imageFileId?: string | null 
   };
   resolveHome: (
     repos: RepositoryContainer,
-    userId: string,
     scope: ItemImagesScope,
     id: string | null,
     itemId: string,
@@ -134,12 +139,14 @@ export interface ItemImagesKind<H extends { item: { imageFileId?: string | null 
   deleteImage: (repos: RepositoryContainer, home: H, fileId: string) => Promise<string | null>;
   /** Map a write's refusal to its response; rethrow anything the kind does not own. */
   errorResponse: (error: unknown, meta: Record<string, unknown>) => NextResponse;
-  /** Kind-only POST actions (the wardrobe's `link-image`). */
-  extraPostActions?: Record<string, ItemImagesAction<H>>;
+  /** Kind-only POST actions (the wardrobe's `link-image`), as `contract` declares them. */
+  extraPostActions?: Record<Po, ItemImagesAction<H>>;
 }
 
 /** Build the images route for one kind. */
-export function createItemImagesRoute<H extends { item: { imageFileId?: string | null } }>(kind: ItemImagesKind<H>) {
+export function createItemImagesRoute<H extends { item: { imageFileId?: string | null } }, Po extends string = never>(
+  kind: ItemImagesKind<H, Po>,
+) {
   const { logTag, context, messages } = kind;
 
   /**
@@ -148,15 +155,15 @@ export function createItemImagesRoute<H extends { item: { imageFileId?: string |
    */
   async function findHome(
     req: NextRequest,
-    { user, repos }: RequestContext,
+    { repos }: RequestContext,
     itemId: string,
   ): Promise<{ ok: true; found: FoundItemHome<H> } | { ok: false; response: NextResponse }> {
     const sp = req.nextUrl.searchParams;
-    const parsed = containerQuerySchema.safeParse({ scope: sp.get('scope') ?? undefined, id: sp.get('id') ?? undefined });
+    const parsed = itemImagesContainerQuerySchema.safeParse({ scope: sp.get('scope') ?? undefined, id: sp.get('id') ?? undefined });
     if (!parsed.success) {
       return { ok: false, response: badRequest(parsed.error.issues.map((i) => i.message).join('; ')) };
     }
-    const home = await kind.resolveHome(repos, user.id, parsed.data.scope, parsed.data.id ?? null, itemId);
+    const home = await kind.resolveHome(repos, parsed.data.scope, parsed.data.id ?? null, itemId);
     if (!home) {
       logger.debug(`${logTag} Item not in the named container`, { itemId, scope: parsed.data.scope, context });
       return { ok: false, response: notFound(messages.itemNotFound) };
@@ -185,7 +192,16 @@ export function createItemImagesRoute<H extends { item: { imageFileId?: string |
     const images = await kind.listImages(ctx.repos, found.home, itemId);
     const ids = new Set(images.map((image) => image.fileId));
     const wanted = found.home.item.imageFileId ?? null;
-    const current = wanted && ids.has(wanted) ? wanted : null;
+    // A picture is listed by its link id (`resolveItemPictures`: recorded, or
+    // through its row's alias). An item not yet rewritten holds its row's
+    // `files.id`, reported here as the id that picture is listed by.
+    let current = wanted && ids.has(wanted) ? wanted : null;
+    if (wanted && !current) {
+      const row = await ctx.repos.files.findByIdOrMountLinkId(wanted);
+      const pictureId = row ? pictureIdOf((await resolveItemPictures(ctx.repos, [row]))[0]) : null;
+      current = pictureId && ids.has(pictureId) ? pictureId : null;
+      logger.debug(`${logTag} Current picture named by a row id`, metaOf(itemId, found, { wanted, pictureId, current }));
+    }
     logger.debug(`${logTag} Listed item images`, metaOf(itemId, found, { count: images.length, current }));
     return successResponse({ current, images });
   };
@@ -203,7 +219,7 @@ export function createItemImagesRoute<H extends { item: { imageFileId?: string |
         return badRequest(messages.invalidJson);
       }
     }
-    const parsed = generateBodySchema.safeParse(raw);
+    const parsed = itemImagesGenerateBodySchema.safeParse(raw);
     if (!parsed.success) return badRequest(parsed.error.issues.map((i) => i.message).join('; '));
 
     const containerId = found.query.id ?? null;
@@ -217,7 +233,8 @@ export function createItemImagesRoute<H extends { item: { imageFileId?: string |
           imageProfileId: parsed.data.imageProfileId ?? null,
         }),
       );
-      const file = await ctx.repos.files.findById(result.fileId);
+      // `result.fileId` is the new picture's link id; its row records it.
+      const file = await ctx.repos.files.findByIdOrMountLinkId(result.fileId);
       logger.debug(`${logTag} Generated item image`, { ...meta, fileId: result.fileId });
       return created({
         image: file ? kind.summarize(file) : { fileId: result.fileId, url: result.url },
@@ -235,7 +252,7 @@ export function createItemImagesRoute<H extends { item: { imageFileId?: string |
           // 422 is a content refusal; anything else (auth, rate limit, timeout,
           // an empty answer) is the provider failing, and says so.
           error.refused ? 422 : 502,
-          { trail: error.trail, refused: error.refused },
+          { details: { trail: error.trail, refused: error.refused } },
         );
       }
       return kind.errorResponse(error, meta);
@@ -255,7 +272,7 @@ export function createItemImagesRoute<H extends { item: { imageFileId?: string |
     try {
       validateImageFile(file);
     } catch (error) {
-      return badRequest(error instanceof Error ? error.message : 'Invalid image');
+      return badRequest(getErrorMessage(error, 'Invalid image'));
     }
     const uploadKind = uploadKindSchema.safeParse(form.get('kind') ?? undefined);
     if (!uploadKind.success) return badRequest('kind must be "uploaded" or "imported"');
@@ -271,8 +288,10 @@ export function createItemImagesRoute<H extends { item: { imageFileId?: string |
         width: converted.width ?? null,
         height: converted.height ?? null,
       });
-      logger.info(`${logTag} Uploaded item image`, { ...meta, fileId: stored.id, bytes: stored.size });
-      return created({ image: kind.summarize(stored), current: stored.id });
+      // The item records the picture by the link its row records (4.17).
+      const current = stored.mountLinkId || stored.id;
+      logger.info(`${logTag} Uploaded item image`, { ...meta, fileId: stored.id, linkId: stored.mountLinkId ?? null, bytes: stored.size });
+      return created({ image: kind.summarize(stored), current });
     } catch (error) {
       return kind.errorResponse(error, meta);
     }
@@ -282,9 +301,13 @@ export function createItemImagesRoute<H extends { item: { imageFileId?: string |
   const handleSetCurrent: ItemImagesAction<H> = async (req, ctx, found, itemId) => {
     const meta = metaOf(itemId, found);
     try {
-      const { fileId } = itemImageFileIdBodySchema.parse(await req.json());
-      const current = await kind.setCurrent(ctx.repos, found.home, fileId);
-      logger.info(`${logTag} Set current item image`, { ...meta, fileId });
+      const { linkId } = itemImageLinkIdBodySchema.parse(await req.json());
+      // The item's current picture is a stored reference: a link id and
+      // nothing else (refactor 4.17 Phase 5).
+      const check = await requireLinkIdField(linkId, 'linkId', ctx.repos);
+      if (!check.ok) return check.response;
+      const current = await kind.setCurrent(ctx.repos, found.home, linkId);
+      logger.info(`${logTag} Set current item image`, { ...meta, linkId });
       return successResponse({ current });
     } catch (error) {
       return kind.errorResponse(error, meta);
@@ -295,9 +318,9 @@ export function createItemImagesRoute<H extends { item: { imageFileId?: string |
   const handleDeleteImage: ItemImagesAction<H> = async (req, ctx, found, itemId) => {
     const meta = metaOf(itemId, found);
     try {
-      const { fileId } = itemImageFileIdBodySchema.parse(await req.json());
-      const current = await kind.deleteImage(ctx.repos, found.home, fileId);
-      logger.info(`${logTag} Deleted item image`, { ...meta, fileId, current });
+      const { linkId } = itemImageLinkIdBodySchema.parse(await req.json());
+      const current = await kind.deleteImage(ctx.repos, found.home, linkId);
+      logger.info(`${logTag} Deleted item image`, { ...meta, linkId, current });
       return successResponse({ current });
     } catch (error) {
       return kind.errorResponse(error, meta);
@@ -354,16 +377,16 @@ export function createItemImagesRoute<H extends { item: { imageFileId?: string |
   };
 
   const extra = Object.fromEntries(
-    Object.entries(kind.extraPostActions ?? {}).map(([name, action]) => [name, withHome(action)]),
-  );
+    Object.entries<ItemImagesAction<H>>(kind.extraPostActions ?? {}).map(([name, action]) => [name, withHome(action)]),
+  ) as Record<Po, ReturnType<typeof withHome>>;
 
   const GET = createContextParamsHandler<Params>(
-    withActionDispatch<Params>({ 'save-targets': withHome(handleSaveTargets) }, withHome(handleList)),
+    withActionDispatch(kind.contract.GET, { 'save-targets': withHome(handleSaveTargets) }, withHome(handleList)),
   );
 
   // No default verb: a bare POST is a 400 naming the actions.
   const POST = createContextParamsHandler<Params>(
-    withActionDispatch<Params>({
+    withActionDispatch(kind.contract.POST, {
       generate: withHome(handleGenerate),
       upload: withHome(handleUpload),
       ...extra,

@@ -18,6 +18,7 @@ import { ScenariosIcon } from '@/components/scenarios/ScenariosIcon'
 import { ScenariosManager } from '@/components/scenarios/ScenariosManager'
 import { useOnTabActivated } from '@/components/workspace/workspace-tab-context'
 import { useGeneralScenarios } from './hooks/useGeneralScenarios'
+import { PageTitle } from '@/components/layout/PageTitle'
 
 export function ScenariosView() {
   const mutator = useGeneralScenarios()
@@ -34,7 +35,7 @@ export function ScenariosView() {
         <div className="mb-6 flex items-start gap-3">
           <ScenariosIcon className="w-8 h-8 qt-text-primary mt-1" />
           <div>
-            <h1 className="qt-heading-1">General Scenarios</h1>
+            <PageTitle kind="scenarios" className="qt-heading-1" />
             <p className="qt-text-secondary qt-body mt-2 max-w-2xl">
               Starting scenes you&apos;d like Quilltap to remember for every conversation, no
               matter the project or company kept. They live in the &ldquo;Quilltap

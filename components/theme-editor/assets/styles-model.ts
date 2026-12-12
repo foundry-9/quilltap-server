@@ -15,7 +15,7 @@ import { HOOKS, HOOK_SURFACES, HOOK_SURFACE_TITLES, type HookDef, type HookSurfa
 import { THEME_TOKENS, primitiveVar, type ResolvedTheme, type ThemeTokensDocument } from '@/lib/themes/engine/client'
 import type { CodeEditorMarker } from '@/components/code-editor'
 import type { DraftDetail } from '../use-theme-drafts'
-import type { EditorMode } from '../model'
+import type { EditorMode } from '@/lib/themes/editor-model'
 
 type DraftIssue = DraftDetail['issues'][number]
 

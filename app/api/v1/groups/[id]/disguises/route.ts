@@ -10,8 +10,10 @@
  */
 
 import { createDisguiseCollectionHandlers } from '@/lib/disguises/routes/disguise-route-factory';
+import { API } from '@/lib/api/contract';
 
 export const { GET, POST } = createDisguiseCollectionHandlers<{ id: string }>({
+  contract: API['/api/v1/groups/[id]/disguises'],
   scope: 'group',
   paramsToId: ({ id }) => id,
   logTag: '[Groups Disguises v1]',

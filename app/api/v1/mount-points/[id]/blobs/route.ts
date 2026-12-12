@@ -19,14 +19,14 @@ import path from 'path';
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler } from '@/lib/api/middleware';
 import type { RequestContext } from '@/lib/api/middleware/context';
-import { dispatchAction } from '@/lib/api/middleware/actions';
 import { logger } from '@/lib/logger';
 import { badRequest, created, notFound, serverError } from '@/lib/api/responses';
 import { storeMountFile } from '@/lib/mount-index/store-file';
 import { fileOpFailure } from '@/lib/api/file-op-failure';
+import { toError } from '@/lib/error-utils';
 
 export const GET = createContextParamsHandler<{ id: string }>(
-  async (req: NextRequest, { user, repos }: RequestContext, { id }) => {
+  async (req: NextRequest, { repos }: RequestContext, { id }) => {
     try {
       const mountPoint = await repos.docMountPoints.findById(id);
       if (!mountPoint) return notFound('Mount point');
@@ -39,7 +39,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
       logger.error(
         '[Mount Points v1] Error listing blobs',
         { mountPointId: id },
-        error instanceof Error ? error : undefined
+        toError(error)
       );
       return serverError('Failed to list blobs');
     }
@@ -48,7 +48,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
 
 // No actions on POST: an unknown `?action=` is a 400 and uploads nothing.
 export const POST = createContextParamsHandler<{ id: string }>(
-  async (req: NextRequest, { user, repos }: RequestContext, { id }) => dispatchAction(req, {}, async () => {
+  async (req: NextRequest, { repos }: RequestContext, { id }) => {
     try {
       const mountPoint = await repos.docMountPoints.findById(id);
       if (!mountPoint) return notFound('Mount point');
@@ -97,7 +97,6 @@ export const POST = createContextParamsHandler<{ id: string }>(
           relativePath: result.relativePath,
           fileType: result.fileType,
           sizeBytes: result.sizeBytes,
-          userId: user.id,
         });
         return created({
           document: {
@@ -120,11 +119,10 @@ export const POST = createContextParamsHandler<{ id: string }>(
         storedMimeType: result.storedMimeType,
         sizeBytes: result.sizeBytes,
         fileType: result.fileType,
-        userId: user.id,
       });
       return created({ blob });
     } catch (error) {
       return fileOpFailure(error, 'upload blob', { mountPointId: id });
     }
-  })
+  }
 );

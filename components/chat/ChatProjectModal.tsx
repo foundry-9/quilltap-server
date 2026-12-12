@@ -8,7 +8,7 @@
  */
 
 import { useState, useEffect } from 'react'
-import { usePatchChat } from '@/lib/chat/use-patch-chat'
+import { usePatchChat } from '@/lib/hooks/use-patch-chat'
 import { useProjectsQuery } from '@/lib/hooks/use-projects'
 import { BaseModal } from '@/components/ui/BaseModal'
 

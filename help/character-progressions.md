@@ -34,13 +34,13 @@ An archived character's card is read-only. Rehydrate the character first.
 
 A character can carry at most 32 progressions. At that point the button is greyed out.
 
-To change an entry, click its pencil icon, make your edits and click **Save changes**. To remove one, click its trash icon and confirm with **Delete**. Any custom tool that names it will stop finding it.
+To change an entry, click its pencil icon, make your edits and click **Save changes**. To remove one, click its trash icon and confirm with **Delete progression**. Any custom tool that names it will stop finding it.
 
 ## The Fields
 
 **Name** (up to 80 characters). How the progression is announced, for example "Cannon recharge". You can change it at any time.
 
-**Identifier.** A short token such as `cannon`, made from the name when you create the entry. You can edit it while you create the entry. After you save, it is fixed. Custom tools (see below) use it to find the progression, so it stays the same even if you rename the entry. It must be lowercase, start with a letter and use only letters, digits, `_` and `-`.
+**Identifier.** A short token such as `cannon`, made from the name when you create the entry. Accents are removed, so "Café debt" suggests `cafe-debt`. You can edit it while you create the entry. After you save, it is fixed. Custom tools (see below) use it to find the progression, so it stays the same even if you rename the entry. It must be lowercase, start with a letter and use only letters, digits, `_` and `-`.
 
 **Description** (up to 500 characters). One sentence in the second person, in your own words: "You are carrying a child." It is placed before the default wording so the character knows what the numbers are about.
 
@@ -137,7 +137,7 @@ A pregnancy at six months is obvious to everyone, so public suits it. A curse th
 
 ## Progressions and Custom Tools
 
-Progressions are stored in the character's `metadata.json` file in their vault. [Custom tools](custom-tools.md) (tools you build in Pascal's Workbench) can read and change them. A tool can:
+Progressions are stored in the character's `metadata.json` file in their vault (the document store Quilltap keeps for that character). [Custom tools](custom-tools.md) (tools you build in Pascal's Workbench) can read and change them. A tool can:
 
 - **Read one.** For example `progress.cannon.complete` or `progress.cannon.percent`. The other readable fields include `percent`, `elapsedMs`, `remainingMs`, `state`, `started` and `quantity`.
 - **Be hidden until a progression finishes.** A `fire_cannon` tool gated on `progress.cannon.complete` is not offered to the model while the cannon is charging. The model is never told the tool exists, so it cannot ask for it early.

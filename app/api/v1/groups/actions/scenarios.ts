@@ -24,9 +24,11 @@ import { successResponse } from '@/lib/api/responses';
 import { readIncludeArchived } from '@/lib/api/query-params';
 import { resolveScenarioLocation } from '@/lib/scenarios/location';
 import { groupMountsFor } from '@/lib/mount-index/reach';
+import { compareTitles } from '@/lib/utils/title-sort';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /** GET /api/v1/groups?action=scenarios&characterIds=… */
-export async function handleGroupScenarios(req: NextRequest, { user, repos }: RequestContext) {
+export async function handleGroupScenarios(req: NextRequest, { repos }: RequestContext) {
     const includeArchived = readIncludeArchived(req);
     const raw = req.nextUrl.searchParams.get('characterIds') ?? '';
     const requestedIds = raw
@@ -38,10 +40,9 @@ export async function handleGroupScenarios(req: NextRequest, { user, repos }: Re
       return successResponse({ groupScenarios: [] });
     }
 
-    // Only trust character ids the caller can actually access. `repos.characters`
-    // is user-scoped (returns null for ids the user doesn't own), so resolving
-    // each id here prevents probing arbitrary UUIDs for group membership /
-    // scenario metadata via the unscoped membership table.
+    // Only trust ids that name an existing character: resolving each id here
+    // keeps an arbitrary UUID from reaching the membership table as a probe
+    // for group membership or scenario metadata.
     const characterIds: string[] = [];
     for (const id of requestedIds) {
       const character = await repos.characters.findById(id);
@@ -73,7 +74,7 @@ export async function handleGroupScenarios(req: NextRequest, { user, repos }: Re
     for (const groupId of groupIds) {
       try {
         // A read never provisions (#136): a group with no store yet has no scenarios.
-        const location = await resolveScenarioLocation('group', groupId, repos, user.id);
+        const location = await resolveScenarioLocation('group', groupId, repos);
         if (!location?.id) continue;
 
         const { scenarios, warnings } = await location.list({ includeArchived });
@@ -89,13 +90,13 @@ export async function handleGroupScenarios(req: NextRequest, { user, repos }: Re
       } catch (error) {
         logger.warn('[Groups v1] Failed to load scenarios for a group; skipping', {
           groupId,
-          error: error instanceof Error ? error.message : String(error),
+          error: getErrorMessage(error),
         });
       }
     }
 
     // Stable ordering by group name for a predictable menu.
-    groupScenarios.sort((a, b) => a.groupName.localeCompare(b.groupName));
+    groupScenarios.sort((a, b) => compareTitles(a.groupName, b.groupName));
 
     return successResponse({ groupScenarios });
 }

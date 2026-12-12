@@ -5,37 +5,19 @@
  * OpenRouterProvider text-send tests.
  *
  * Bug 31 regression: the non-streaming send path (regenerate / continuation
- * legs) must carry image attachments to OpenRouter. The @openrouter/sdk
- * chat.send() request path rejects OpenAI content-parts (image_url) messages at
- * client-side validation, so vision sends are routed around it through a direct
- * Chat Completions fetch. Text-only sends now take the same fetch.
+ * legs) must carry image attachments to OpenRouter. The OpenRouter SDK's
+ * chat.send() request path rejected OpenAI content-parts (image_url) messages at
+ * client-side validation, so vision sends were routed around it through a
+ * direct Chat Completions fetch. Every send now takes that fetch, and since
+ * refactor 4.17 (spec 2 Phase 4) the plugin uses no SDK at all.
  *
  * #145: every streaming turn (plain, tool, image) goes through the same direct
  * fetch, and both fetch paths build their body in one place.
  */
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals'
 
-// The subject imports @openrouter/sdk (mapped to the manual mock) and
-// @quilltap/plugin-utils. Mock plugin-utils here so the logger is inert and the
-// timeout/abort helpers are deterministic.
-jest.mock('@quilltap/plugin-utils', () => ({
-  __esModule: true,
-  createPluginLogger: () => ({
-    debug: jest.fn(),
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn(),
-  }),
-  getQuilltapUserAgent: () => 'Quilltap/Test',
-  resolveRequestTimeoutMs: () => 30_000,
-  buildRequestAbortSignal: () => new AbortController().signal,
-}))
-
-import { OpenRouter, __mocks__ as openRouterMocks } from '@openrouter/sdk'
 import { OpenRouterProvider, isAnthropicRoutedModel } from '@/plugins/dist/qtap-plugin-openrouter/provider'
-import type { LLMParams } from '@/plugins/dist/qtap-plugin-openrouter/types'
-
-const { mockChatSend } = openRouterMocks as unknown as { mockChatSend: jest.Mock }
+import type { LLMParams } from '@quilltap/plugin-sdk'
 
 // 1x1 red PNG.
 const PNG_B64 =
@@ -91,8 +73,6 @@ describe('OpenRouterProvider.sendMessage — non-streaming vision (Bug 31)', () 
 
     const res = await provider.sendMessage(imageParams(), 'sk-test')
 
-    // The SDK's validating chat.send() must NOT be used for vision sends.
-    expect(mockChatSend).not.toHaveBeenCalled()
     expect(fetchMock).toHaveBeenCalledTimes(1)
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
@@ -160,7 +140,6 @@ describe('OpenRouterProvider.sendMessage — non-streaming vision (Bug 31)', () 
 
     const res = await provider.sendMessage(params, 'sk-test')
 
-    expect(mockChatSend).not.toHaveBeenCalled()
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(res.content).toBe('hello there')
     expect(res.cacheUsage).toEqual({ cacheReadInputTokens: 900, cachedTokens: 900, cacheCreationInputTokens: 50 })
@@ -262,7 +241,6 @@ describe('OpenRouterProvider.streamMessage — one Chat Completions path (#145)'
       'sk-test',
     ))
 
-    expect(OpenRouter).not.toHaveBeenCalled()
     expect(fetchMock).toHaveBeenCalledTimes(1)
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(url).toBe('https://openrouter.ai/api/v1/chat/completions')

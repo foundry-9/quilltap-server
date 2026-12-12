@@ -14,11 +14,11 @@ There are two ways to post one: as a line in your own voice, or as a fact from n
 
 ## Post a fact in your own voice
 
-The line goes out under your own character, with your name and avatar, worded exactly as you typed it. It is marked as an established fact. Use any of these three ways:
+The line goes out under the character you play (some apps call this a persona), with your name and avatar, worded exactly as you typed it. It is marked as an established fact. Use any of these three ways:
 
 ### Use the portrait button
 
-Next to the composer, your "speaking as" portrait has a small button in its bottom-left corner. Hover over it to see "Deus Ex Machina". Click it to arm the composer, and click it again to cancel. The button stays usable even while a reply is arriving. On very narrow screens the portrait is hidden, and so is the button; use `/deus` or the keyboard shortcut instead.
+Next to the composer, your "speaking as" portrait has a small button in its bottom-left corner. Hover over it to see "Deus Ex Machina". Click it to arm the composer, and click it again to cancel. The button stays usable even while a reply is arriving. When the chat is narrower than 640 pixels (on a phone, or in a narrow pane of a split workspace), the portrait moves behind the composer's **Tools** button: tap **Tools**, then the small button on the portrait.
 
 ### Use the `/deus` command
 

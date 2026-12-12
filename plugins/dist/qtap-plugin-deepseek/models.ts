@@ -18,7 +18,7 @@
  * Setting `thinking` to `disabled` on the profile restores the prefill.
  */
 
-import type { ModelInfo } from './types';
+import type { ModelInfo } from '@quilltap/plugin-sdk';
 
 export const STATIC_MODELS: ModelInfo[] = [
   {

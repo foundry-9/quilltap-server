@@ -91,8 +91,9 @@ To add another registry, use **Add Source**: give it a name and a web address, a
 
 1. Click **Preview** on the theme's card.
 2. Click **Uninstall**.
+3. Quilltap asks first. Click the red **Uninstall theme** button to delete the theme's files, or **Cancel** to keep it.
 
-You cannot uninstall the theme that is currently active, the built-in Default, or a theme supplied by a plugin. Switch to another theme first.
+You cannot uninstall the theme that is currently active or the built-in Default. Switch to another theme first.
 
 ## Export a theme
 
@@ -106,12 +107,9 @@ This works for any theme installed from a bundle, and gives you the bundle as in
 
 ## Themes made for an earlier Quilltap
 
-Quilltap accepts only the current theme format (`"formatVersion": 2` in `theme.json`). Two kinds of theme are no longer accepted:
+Quilltap accepts only the current theme format (`"formatVersion": 2` in `theme.json`). A bundle in the old version 1 format is no longer accepted. Plugins cannot supply themes.
 
-- a bundle in the old version 1 format;
-- a theme supplied by a plugin. The plugin itself still works; only its theme is turned away.
-
-These are not deleted. They are listed under **Garments Left at the Door** on the Appearance page, with the theme's name, where it came from, and a short explanation. A version 1 bundle also has an **Uninstall** button there. A plugin's theme goes away when you remove the plugin on the Plugins card.
+Version 1 bundles are not deleted. They are listed under **Garments Left at the Door** on the Appearance page, with the theme's name, its version, a short explanation and an **Uninstall** button. **Uninstall** asks first; click the red **Uninstall theme** button to delete the theme's files, or **Cancel** to keep them.
 
 If the theme you were wearing was one of these, Quilltap switches to Default and shows a notice once. Your color mode is not affected. To use such a theme again, it has to be remade in the current format, ideally by its author. You can also start a fresh draft in the Atelier, copying any theme you have.
 
@@ -167,7 +165,7 @@ The value `"none"` removes the background for that area completely. A subsystem 
 
 ## Make your own theme
 
-Use the Atelier: open **Studio** and choose **The Atelier**, or click **Design a theme** on the Appearance page. See [Making a Theme](making-a-theme.md) for a guided walk-through.
+Use the Atelier: open **Studio** and choose **Theme Editor**, or click **Design a theme** on the Appearance page. See [Making a Theme](making-a-theme.md) for a guided walk-through.
 
 If you prefer a text editor, this command writes a blank theme folder:
 
@@ -190,6 +188,8 @@ npx quilltap themes export earl-grey --output ./my-export.qtap-theme
 npx quilltap themes create sunset                # writes ./sunset/
 ```
 
+`list`, `install`, `uninstall`, `export` and the registry commands work in one instance's `themes/` folder. Choose the instance with `--instance <name>` or `--data-dir <path>`. Without either, they use the same instance as every other `quilltap` command: `QUILLTAP_DATA_DIR` if it is set, then your registered default instance, then the standard location. See [Managing Instances with quilltap instances](cli-instances.md). `validate` and `create` work on the paths you give them and do not use an instance.
+
 `validate` runs the same checks the app runs on install and reports each problem with its file and line. A bundle in the old format is refused here too. Installing from an address fetches only from public http(s) addresses and within size limits.
 
 ### Registries from the command line
@@ -211,11 +211,13 @@ npx quilltap themes registry keygen --output ./keys
 npx quilltap themes registry sign ./my-registry --key ed25519:PRIVATE_KEY
 ```
 
+These two commands work only on the folders and keys you name. They don't need a Quilltap instance on the computer, and they ignore `--instance` and `--data-dir`.
+
 A registry index is a JSON file listing themes with download addresses, SHA-256 hashes and optional signatures.
 
 ## If something goes wrong
 
-**A theme is not in the list.** Look under **Garments Left at the Door**: themes in the old format and plugin themes are listed there. If you just installed a file, read the message under the **Theme** heading; a failed install gives the reason.
+**A theme is not in the list.** Look under **Garments Left at the Door**: themes in the old format are listed there. If you just installed a file, read the message under the **Theme** heading; a failed install gives the reason.
 
 **My theme went back to Default.** The theme can no longer be loaded: it was uninstalled, or it is in the old format. Quilltap tells you once and keeps using Default until you choose another.
 

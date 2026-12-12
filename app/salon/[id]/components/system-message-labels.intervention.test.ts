@@ -1,5 +1,5 @@
 import { getInterventionSummary } from './system-message-labels'
-import type { Message } from '../types'
+import type { Message } from '@/components/chat/types'
 
 type Meta = NonNullable<Message['pascalMeta']>
 

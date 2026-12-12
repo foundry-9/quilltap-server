@@ -15,7 +15,6 @@ import { replaceInChatMessages } from '@/lib/search-replace/replace-chat-message
 import { rewriteContextSummary } from '@/lib/chat/context-summary';
 import { updateMemory } from '@/lib/memory/admission';
 import { getRepositories } from '@/lib/repositories/factory';
-import { getUserRepositories } from '@/lib/repositories/user-scoped';
 import type { ReplaceTargetId } from '@/lib/search-replace/targets';
 
 jest.mock('@/lib/logger', () => {
@@ -27,7 +26,6 @@ jest.mock('@/lib/logger', () => {
 jest.mock('@/lib/search-replace/replace-chat-messages', () => ({ replaceInChatMessages: jest.fn() }));
 jest.mock('@/lib/chat/context-summary', () => ({ rewriteContextSummary: jest.fn() }));
 jest.mock('@/lib/memory/admission', () => ({ updateMemory: jest.fn() }));
-jest.mock('@/lib/repositories/user-scoped', () => ({ getUserRepositories: jest.fn() }));
 
 const NOW = '2026-12-04T10:00:00.000Z';
 const run = { matcher: createTextMatcher('Old Town', 'New Town'), userId: 'user-1', stopRequested: () => false };
@@ -53,7 +51,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   repos = {
     chats: {
-      findByUserIdOrThrow: jest.fn(async () => []),
+      findAllOrThrow: jest.fn(async () => []),
       findChatIdsWithMessageText: jest.fn(async () => []),
       getMessages: jest.fn(async () => []),
       update: jest.fn(async () => null),
@@ -65,7 +63,7 @@ beforeEach(() => {
     characters: {
       findAllRawOrThrow: jest.fn(async () => []),
       findNamesByIds: jest.fn(async () => new Map()),
-      findByUserId: jest.fn(async () => []),
+      findAll: jest.fn(async () => []),
       update: jest.fn(async () => null),
       updateScenario: jest.fn(async () => null),
       updateSystemPrompt: jest.fn(async () => null),
@@ -86,12 +84,11 @@ beforeEach(() => {
     repos[kind].findAll.mockImplementation(async () => repos[kind].findAllRawOrThrow());
   }
   jest.mocked(getRepositories).mockReturnValue(repos as never);
-  jest.mocked(getUserRepositories).mockReturnValue(repos as never);
 });
 
 describe('messages', () => {
   beforeEach(() => {
-    repos.chats.findByUserIdOrThrow.mockResolvedValue([chat('a'), chat('b'), chat('c', { chatType: 'calliope' })]);
+    repos.chats.findAllOrThrow.mockResolvedValue([chat('a'), chat('b'), chat('c', { chatType: 'calliope' })]);
     repos.chats.findChatIdsWithMessageText.mockResolvedValue(['a', 'c']);
   });
 
@@ -138,7 +135,7 @@ describe('messages', () => {
 
     const outcomes = await messagesHandler.apply(run, wanted('messages', 'staff-messages'), noReport);
 
-    expect(replaceInChatMessages).toHaveBeenCalledWith('a', run.matcher, 'user-1', ['spoken', 'staff']);
+    expect(replaceInChatMessages).toHaveBeenCalledWith('a', run.matcher, ['spoken', 'staff']);
     expect(outcomes[0]).toMatchObject({ id: 'messages', recordsChanged: 3, occurrences: 5, reembedQueued: 1 });
     expect(outcomes[1]).toMatchObject({ id: 'staff-messages', recordsChanged: 0, reembedQueued: 0 });
     expect(noReport).toHaveBeenLastCalledWith('messages', 1, 1);
@@ -165,7 +162,7 @@ describe('messages', () => {
 
 describe('chat titles and running summaries', () => {
   it('counts titles and summaries, and passes over a summary that is only the scenario', async () => {
-    repos.chats.findByUserIdOrThrow.mockResolvedValue([
+    repos.chats.findAllOrThrow.mockResolvedValue([
       chat('a', { title: 'A night in Old Town', contextSummary: 'They walked through Old Town.' }),
       chat('b', { contextSummary: 'Old Town', scenarioText: 'Old Town' }),
     ]);
@@ -176,7 +173,7 @@ describe('chat titles and running summaries', () => {
   });
 
   it('writes the title on the row and the summary through its one writer', async () => {
-    repos.chats.findByUserIdOrThrow.mockResolvedValue([
+    repos.chats.findAllOrThrow.mockResolvedValue([
       chat('a', { title: 'A night in Old Town', contextSummary: 'Old Town, twice: Old Town.' }),
     ]);
     jest.mocked(rewriteContextSummary).mockImplementation(async (_id, rewrite) => {
@@ -192,7 +189,7 @@ describe('chat titles and running summaries', () => {
   });
 
   it('leaves a title alone when only summaries were asked for', async () => {
-    repos.chats.findByUserIdOrThrow.mockResolvedValue([chat('a', { title: 'Old Town' })]);
+    repos.chats.findAllOrThrow.mockResolvedValue([chat('a', { title: 'Old Town' })]);
     await chatRowsHandler.apply(run, wanted('summaries'), noReport);
     expect(repos.chats.update).not.toHaveBeenCalled();
   });
@@ -271,7 +268,7 @@ describe('memories', () => {
 // "could not be rewritten" note instead of reporting "0 changed".
 describe('a failed read is not an empty class', () => {
   it('messages: the chat list read throws', async () => {
-    repos.chats.findByUserIdOrThrow.mockRejectedValue(new Error('database is locked'));
+    repos.chats.findAllOrThrow.mockRejectedValue(new Error('database is locked'));
     await expect(messagesHandler.apply(run, wanted('messages'), noReport)).rejects.toThrow('database is locked');
   });
 
@@ -363,14 +360,14 @@ describe('characters', () => {
   };
 
   it('never rewrites an archived character', async () => {
-    repos.characters.findByUserId.mockResolvedValue([{ ...ada, archivedAt: NOW }]);
+    repos.characters.findAll.mockResolvedValue([{ ...ada, archivedAt: NOW }]);
     const [outcome] = await charactersHandler.apply(run, wanted('characters'), noReport);
     expect(repos.characters.update).not.toHaveBeenCalled();
     expect(outcome.recordsChanged).toBe(0);
   });
 
   it('writes fields, scenarios and prompts each through its own method', async () => {
-    repos.characters.findByUserId.mockResolvedValue([ada]);
+    repos.characters.findAll.mockResolvedValue([ada]);
 
     const [outcome] = await charactersHandler.apply(run, wanted('characters'), noReport);
 

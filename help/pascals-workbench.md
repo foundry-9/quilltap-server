@@ -12,7 +12,7 @@ Pascal is Quilltap's name for the dice-and-games side of the program. When a cus
 
 ## Where to find it
 
-- Open **Objects** in the main menu and choose **Pascal's Workbench**.
+- Open **Objects** in the main menu and choose **Custom Tools**. While it shows the list of tools, the tab and the page are titled "Custom Tools · Pascal's Workbench". With a tool open, the tab shows the tool's name.
 - In **Settings**, open the **Games & Tools** group, find the **Custom Tools** card, and click **Open Pascal's Workbench**.
 - In a chat, open the custom-tools dialog from the composer (the message box). Each tool in the list has an "Open on Pascal's Workbench" button, and **New contrivance…** at the bottom starts a new tool.
 - In the Scriptorium (Quilltap's document stores), a `Tools/*.tool.json` file has an **Open in Pascal's Workbench** row action.
@@ -27,13 +27,13 @@ Use **Search by name, title, or description…** to filter, and tick **Group by 
 
 Each card shows the tool's title, its name, its description and a row of badges:
 
-- The store it lives in, plus what that store is attached to (a project, a group, a character's vault, the General store, or nothing).
+- The store it lives in, plus what that store is attached to (a project, a group, a character's vault (the document store Quilltap keeps for that character), Quilltap General, or nothing).
 - **disabled**, **gated**, **whisper**, **oracle**, and **✦ N phrases** (it listens for trigger phrases). A small hand icon next to the title means the tool holds each roll for you.
 - The roll type (**range**, **dice** or **object dice**), the number of parameters and outcomes.
 - **read** or **write**, the tool's effect. A tool that only rolls and announces is a read. A tool with any side effect (a value written, an outfit changed, an object picked up, a log line) is a write. In [Storyteller Mode](storyteller-mode.md) a character must bid Lookup to run a read tool and Act to run a write tool.
 - **this name is defined in N places**, when the same name exists in several stores.
 
-Each card also has buttons to open, duplicate (a copy opens unsaved, ready to save elsewhere) and delete the file. Delete asks you to confirm and removes the file for good. **reveal in Scriptorium** opens the store.
+Each card also has buttons to open, duplicate (a copy opens unsaved, ready to save elsewhere) and delete the file. Delete asks you to confirm with **Delete tool** and removes the file for good. **reveal in Scriptorium** opens the store.
 
 ## Tools that will not load
 
@@ -45,7 +45,7 @@ When several stores define a tool with the same name, a chat uses the nearest on
 
 ## The editor
 
-Click a card (or **New contrivance**) to open the editor. The form is on the left. The **Form** and **JSON** switch at the top changes between the form and a raw JSON editor, and the dice button hides or shows the proving bench (the test panel on the right, described below). **Library** returns to the list. A dot next to the title means unsaved changes.
+Click a card (or **New contrivance**) to open the editor. The form is on the left. The **Form** and **JSON** switch at the top changes between the form and a raw JSON editor, and the dice button hides or shows the proving bench (the test panel on the right, described below). **Library** returns to the list. A dot next to the title means unsaved changes; with unsaved changes, **Library** asks first, and **Discard changes** leaves them behind while **Keep editing** stays in the editor.
 
 The form has these parts, from top to bottom: the tool itself, who may reach for it, parameters, the roll, the oracle, side effects, and the outcome table. Each is described below. Press **Save** to write the file. **Save As…** writes a copy to another store and leaves the original alone.
 
@@ -53,7 +53,7 @@ The form has these parts, from top to bottom: the tool itself, who may reach for
 
 - **Title** is optional. If you leave it blank, Quilltap shows the name in title case. Up to 80 characters.
 - **Chip label** is optional text that names each run on its chip and in the announcement heading. It can use placeholders such as `{{value}}` and `{{params.name}}`. Up to 160 characters.
-- **Name** is the tool's identity: lowercase, starting with a letter, 1 to 64 characters. Typing a title first suggests a name until you edit the name yourself.
+- **Name** is the tool's identity: lowercase, starting with a letter, 1 to 64 characters. Typing a title first suggests a name until you edit the name yourself. The suggestion drops apostrophes and accents, so "The Baron's Café" suggests `the_barons_cafe`.
 - **Description** (up to 500 characters) says what the tool does in the story. A model reads it to decide when to use the tool, so write it for the model.
 - **Disabled (tombstone)** hides this name from this store and from every farther store. Use it to switch off a tool you inherit from a wider store.
 - **Reveal the odds**: when off, models see only the name, description and parameters, not the numbers behind the table.
@@ -211,5 +211,5 @@ Characters with help tools enabled can navigate directly to the Workbench:
 - [The Inventory](inventory.md) — the objects that characters carry
 - [Wardrobe](wardrobe.md) — the garments that outfit effects change
 - [The Log](the-log.md) — where a log-line effect writes
-- [The Scriptorium](scriptorium.md) — the document stores that hold the `Tools/` folders
+- [The Scriptorium](mount-points.md) — the document stores that hold the `Tools/` folders
 - [Storyteller Mode](storyteller-mode.md) — how read and write effects limit what characters may run

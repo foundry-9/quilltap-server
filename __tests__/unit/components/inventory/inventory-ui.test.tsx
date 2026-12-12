@@ -229,7 +229,9 @@ describe('the warnings', () => {
     const detachMutation = jest.fn(async () => ({}))
     const { result, requestConfirmation } = hook(jest.fn(), detachMutation)
     await act(() => result.current.detach(obj('i-1', { parentId: 'bow', parentName: 'Magic bow' })))
-    expect(requestConfirmation).toHaveBeenCalledWith(expect.stringContaining('stop following "Magic bow"'))
+    expect(requestConfirmation).toHaveBeenCalledWith(
+      expect.objectContaining({ body: expect.stringContaining('stop following "Magic bow"'), confirmLabel: 'Detach' }),
+    )
     expect(detachMutation).toHaveBeenCalled()
   })
 
@@ -241,11 +243,31 @@ describe('the warnings', () => {
         holders: [{ ownerName: 'Vivienne' }, { ownerName: 'Bertie' }],
       }))
       .mockResolvedValueOnce({ success: true })
-    const { result, requestAlert } = hook(remove)
+    const { result, requestConfirmation, requestAlert } = hook(remove)
     await act(() => result.current.remove(obj('bow', { isArchetype: true, origin: PROJECT })))
-    expect(requestAlert).toHaveBeenCalledWith(expect.stringContaining('2 objects derive'), ['Detach all and delete', 'Cancel'])
-    expect(requestAlert.mock.calls[0][0]).toContain('Vivienne, Bertie')
+    // The destructive door, not an alert (#614): a red "Detach all and delete".
+    expect(requestConfirmation).toHaveBeenLastCalledWith({
+      body: expect.stringContaining('2 objects derive'),
+      confirmLabel: 'Detach all and delete',
+      tone: 'danger',
+    })
+    expect(requestConfirmation).toHaveBeenLastCalledWith(
+      expect.objectContaining({ body: expect.stringContaining('Vivienne, Bertie') }),
+    )
+    expect(requestAlert).not.toHaveBeenCalled()
     expect(remove).toHaveBeenLastCalledWith({ scope: 'project', id: 'p-1' }, 'bow', true)
+  })
+
+  it('an archetype in use stays when the detach-and-delete is cancelled', async () => {
+    const remove = jest.fn().mockRejectedValueOnce(new InventoryRequestError('in use', 409, 'ARCHETYPE_IN_USE', {
+      dependents: 1,
+      holders: [{ ownerName: 'Vivienne' }],
+    }))
+    const { result, requestConfirmation } = hook(remove)
+    requestConfirmation.mockImplementation(async (...args: unknown[]) =>
+      (args[0] as { confirmLabel?: string }).confirmLabel !== 'Detach all and delete')
+    await act(() => result.current.remove(obj('bow', { isArchetype: true, origin: PROJECT })))
+    expect(remove).toHaveBeenCalledTimes(1)
   })
 
   it('archived holders block the delete, by name', async () => {

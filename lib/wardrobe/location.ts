@@ -203,10 +203,9 @@ export async function resolveWardrobeLocation(
   scope: WardrobeScope,
   id: string | null | undefined,
   repos: RepositoryContainer,
-  userId: string,
   opts: ResolveWardrobeLocationOptions = {},
 ): Promise<WardrobeLocation | null> {
-  const location = await resolve(scope, id ?? null, repos, userId, opts.ensure === true);
+  const location = await resolve(scope, id ?? null, repos, opts.ensure === true);
   logger.debug('[WardrobeLocation] Resolved wardrobe location', {
     scope,
     id: id ?? null,
@@ -222,10 +221,9 @@ async function resolve(
   scope: WardrobeScope,
   id: string | null,
   repos: RepositoryContainer,
-  userId: string,
   ensure: boolean,
 ): Promise<WardrobeLocation | null> {
-  const store = await resolveOwnerStore(scope, id, repos, userId, {
+  const store = await resolveOwnerStore(scope, id, repos, {
     ensure: ensure ? { folder: SHARED_WARDROBE_FOLDER, onFolderFailure: 'swallow' } : undefined,
     archived: 'allow',
     context: 'wardrobe',

@@ -10,18 +10,27 @@
  * column — the keep-alive constraint holds and a streaming Salon survives every
  * tab switch and the split. See `docs/developer/features/complete/tabbed-workspace.md`.
  *
+ * On a narrow viewport (`useNarrowLayout`) a split shows one pane at a time:
+ * the grid is one column holding the focused pane's chrome and tabs, the other
+ * pane's are hidden (`display: none`, still mounted), and the focused strip
+ * ends with the pane switch. The saved layout is untouched, so widening the
+ * window restores the split as it was. `isTabShown` says which views are on
+ * screen.
+ *
  * @module components/workspace/WorkspaceHost
  */
 
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useWorkspace } from '@/components/providers/workspace-provider'
-import { isActiveInItsPane, paneOfTab } from '@/lib/workspace/workspace-reducer'
-import { DEFAULT_SPLIT_RATIO, type PaneId } from '@/lib/workspace/types'
+import { focusedPaneId, isActiveInItsPane, isTabShown, paneOfTab } from '@/lib/workspace/workspace-reducer'
+import { useNarrowLayout } from '@/hooks/useNarrowLayout'
+import { DEFAULT_SPLIT_RATIO, type PaneId, type WorkspaceState } from '@/lib/workspace/types'
 import { TabStrip } from './TabStrip'
 import { TabView } from './TabView'
 import { WorkspaceDivider } from './WorkspaceDivider'
 import { WorkspaceBackdrop } from './workspace-backdrop'
 import { useWorkspaceShortcuts } from './useWorkspaceShortcuts'
+import { WorkspaceDocumentTitle } from './WorkspaceDocumentTitle'
 
 /** Divider column thickness (px). */
 const DIVIDER_PX = 8
@@ -33,13 +42,27 @@ export function WorkspaceHost() {
   const gridRef = useRef<HTMLDivElement | null>(null)
   const [draggingId, setDraggingId] = useState<string | null>(null)
 
+  const narrow = useNarrowLayout()
   const split = state.panes.right != null
+  // Narrow and split: one pane on screen, in the grid's only column.
+  const onePane = narrow && split
+  const shownPane: PaneId = focusedPaneId(state)
+  const otherPane: PaneId = shownPane === 'left' ? 'right' : 'left'
   const ratio = state.splitRatio
 
   const gridTemplateColumns = useMemo(() => {
-    if (!split) return '1fr'
+    if (!split || onePane) return '1fr'
     return `minmax(0, ${ratio}fr) ${DIVIDER_PX}px minmax(0, ${1 - ratio}fr)`
-  }, [split, ratio])
+  }, [split, onePane, ratio])
+
+  /** A pane's grid column; a pane not on screen keeps its column but is not drawn. */
+  const columnOf = (pane: PaneId) => (onePane || pane === 'left' ? 1 : 3)
+  /** Whether a pane is drawn at all (both are, unless narrow and split). */
+  const paneDrawn = (pane: PaneId) => !onePane || pane === shownPane
+  const otherTabCount = onePane ? (getPaneOrder(state, otherPane)?.length ?? 0) : 0
+  const paneSwitch = onePane ? (
+    <NarrowPaneSwitch count={otherTabCount} onSwitch={() => setFocusedPane(otherPane)} />
+  ) : null
 
   const onDragStartTab = useCallback((id: string) => setDraggingId(id), [])
   const onDragEndTab = useCallback(() => setDraggingId(null), [])
@@ -63,11 +86,18 @@ export function WorkspaceHost() {
       className="qt-workspace"
       style={{ gridTemplateColumns, gridTemplateRows: 'auto minmax(0, 1fr)' }}
     >
+      {/* ---- The browser's title, from the tab in front ---- */}
+      <WorkspaceDocumentTitle />
+
       {/* ---- Single arbitrated background behind both panes ---- */}
       <WorkspaceBackdrop />
 
       {/* ---- Left pane chrome (strip + contextual toolbar) ---- */}
-      <div className="qt-workspace-pane-chrome" data-pane="left" style={{ gridColumn: 1, gridRow: 1 }}>
+      <div
+        className="qt-workspace-pane-chrome"
+        data-pane="left"
+        style={{ gridColumn: 1, gridRow: 1, display: paneDrawn('left') ? undefined : 'none' }}
+      >
         <TabStrip
           pane="left"
           paneState={state.panes.left}
@@ -79,12 +109,16 @@ export function WorkspaceHost() {
           onClose={onCloseTab}
           onMove={moveIntoLeft}
         />
+        {shownPane === 'left' && paneSwitch}
       </div>
 
       {/* ---- Divider + right pane chrome (only when split) ---- */}
       {split && state.panes.right && (
         <>
-          <div style={{ gridColumn: 2, gridRow: '1 / 3' }} className="qt-workspace-divider-cell">
+          <div
+            style={{ gridColumn: 2, gridRow: '1 / 3', display: onePane ? 'none' : undefined }}
+            className="qt-workspace-divider-cell"
+          >
             <WorkspaceDivider
               containerRef={gridRef}
               ratio={ratio}
@@ -92,7 +126,11 @@ export function WorkspaceHost() {
               onReset={onResetRatio}
             />
           </div>
-          <div className="qt-workspace-pane-chrome" data-pane="right" style={{ gridColumn: 3, gridRow: 1 }}>
+          <div
+            className="qt-workspace-pane-chrome"
+            data-pane="right"
+            style={{ gridColumn: columnOf('right'), gridRow: 1, display: paneDrawn('right') ? undefined : 'none' }}
+          >
             <TabStrip
               pane="right"
               paneState={state.panes.right}
@@ -104,6 +142,7 @@ export function WorkspaceHost() {
               onClose={onCloseTab}
               onMove={moveIntoRight}
             />
+            {shownPane === 'right' && paneSwitch}
           </div>
         </>
       )}
@@ -111,15 +150,15 @@ export function WorkspaceHost() {
       {/* ---- Flat, always-mounted content list ---- */}
       {allTabs.map((tab) => {
         const pane: PaneId = paneOfTab(state, tab.id) ?? 'left'
-        const visible = isActiveInItsPane(state, tab.id)
+        const visible = isTabShown(state, tab.id, narrow)
         // Mount (but don't show) a Salon view whenever one of its child
-        // (terminal/document) tabs is visible, so it can portal that pane into
-        // the child even while the Salon tab itself is hidden.
+        // (terminal/document) tabs is its pane's active tab, so it can portal
+        // that pane into the child even while the Salon tab itself is hidden.
         const childActive =
           tab.kind === 'salon' &&
           allTabs.some((t) => t.parentTabId === tab.id && isActiveInItsPane(state, t.id))
         const mounted = visible || childActive
-        const column = pane === 'left' ? 1 : 3
+        const column = columnOf(pane)
         return (
           <div
             key={tab.id}
@@ -141,14 +180,14 @@ export function WorkspaceHost() {
               guard any transient state where a pane has no resolvable view) ---- */}
       {(['left', 'right'] as PaneId[]).map((p) => {
         const ps = p === 'left' ? state.panes.left : state.panes.right
-        if (!ps) return null
+        if (!ps || !paneDrawn(p)) return null
         const hasView = ps.activeTabId != null && state.tabs[ps.activeTabId] != null
         if (hasView) return null
         return (
           <div
             key={`empty-${p}`}
             className="qt-workspace-empty"
-            style={{ gridColumn: p === 'left' ? 1 : 3, gridRow: 2 }}
+            style={{ gridColumn: columnOf(p), gridRow: 2 }}
           >
             <p className="qt-workspace-empty-hint">
               This half of the desk is clear. Drag a tab across, or summon one from the rail.
@@ -174,5 +213,27 @@ export function WorkspaceHost() {
       )}
 
     </div>
+  )
+}
+
+function getPaneOrder(state: WorkspaceState, pane: PaneId): string[] | null {
+  return (pane === 'left' ? state.panes.left : state.panes.right)?.order ?? null
+}
+
+/**
+ * The end of the focused strip on a narrow split: shows the other pane, with
+ * how many tabs it holds. It changes only which pane is focused.
+ */
+function NarrowPaneSwitch({ count, onSwitch }: { count: number; onSwitch: () => void }) {
+  const tabs = `${count} ${count === 1 ? 'tab' : 'tabs'}`
+  return (
+    <button
+      type="button"
+      className="qt-narrow-pane-switch"
+      onClick={onSwitch}
+      aria-label={`Show the other pane (${tabs})`}
+    >
+      Other pane · {tabs}
+    </button>
   )
 }

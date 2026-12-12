@@ -20,12 +20,14 @@ import { getRepositories } from '@/lib/repositories/factory'
 import { getApiKeyForCheapLLMSelection } from '@/lib/services/api-key.service'
 
 import { getErrorMessage } from '@/lib/error-utils'
+import { createCache } from '@/lib/utils/cache'
 import { logLLMCall } from '@/lib/services/llm-logging.service'
-import { stripCodeFences } from '@/lib/llm/llm-json'
-import type { ResolvedConciergePolicy } from './resolver.service'
+import { parseLLMJsonDetailed } from '@/lib/llm/llm-json'
+import { llmJsonDebug } from '@/lib/llm/llm-json-log'
+import type { ResolvedConciergePolicy } from '@/lib/concierge/resolver'
 import { createHash } from 'node:crypto'
 import { moderationProviderRegistry } from '@/lib/plugins/moderation-provider-registry'
-import type { ModerationProviderPlugin, ModerationResult } from '@/lib/plugins/interfaces/moderation-provider-plugin'
+import type { ModerationProviderPlugin, ModerationResult } from '@quilltap/plugin-sdk'
 import { trackActivity } from '@/lib/background-jobs/activity-registry'
 
 const logger = createServiceLogger('DangerousContentGatekeeper')
@@ -49,40 +51,15 @@ export interface DangerClassificationResult {
 }
 
 /**
- * Simple LRU cache for classification results by content hash
+ * Classification results by content hash: the 200 most recently used, each
+ * for five minutes.
  */
-const classificationCache = new Map<string, { result: DangerClassificationResult; timestamp: number }>()
 const CACHE_MAX_SIZE = 200
 const CACHE_TTL_MS = 5 * 60 * 1000 // 5 minutes
-
-/**
- * Get a cached classification result
- */
-function getCachedResult(contentHash: string): DangerClassificationResult | null {
-  const cached = classificationCache.get(contentHash)
-  if (!cached) return null
-
-  // Check TTL
-  if (Date.now() - cached.timestamp > CACHE_TTL_MS) {
-    classificationCache.delete(contentHash)
-    return null
-  }
-
-  return cached.result
-}
-
-/**
- * Cache a classification result
- */
-function cacheResult(contentHash: string, result: DangerClassificationResult): void {
-  // Evict oldest entries if at capacity
-  if (classificationCache.size >= CACHE_MAX_SIZE) {
-    const firstKey = classificationCache.keys().next().value
-    if (firstKey) classificationCache.delete(firstKey)
-  }
-
-  classificationCache.set(contentHash, { result, timestamp: Date.now() })
-}
+const classificationCache = createCache<DangerClassificationResult>('dangerous-content.classifications', {
+  maxEntries: CACHE_MAX_SIZE,
+  ttlMs: CACHE_TTL_MS,
+})
 
 /**
  * Default classification system prompt
@@ -154,12 +131,11 @@ export const CATEGORY_LABELS: Record<string, string> = {
  * @returns The decrypted API key, or null if no matching profile/key is found
  */
 async function autoDetectModerationApiKey(
-  providerName: string,
-  userId: string
+  providerName: string
 ): Promise<string | null> {
   try {
     const repos = getRepositories()
-    const profiles = await repos.connections.findByUserId(userId)
+    const profiles = await repos.connections.findAll()
 
     // Find first profile for the moderation provider that carries a key
     const matchingProfile = profiles.find(p => p.provider === providerName && p.apiKeyId)
@@ -167,7 +143,7 @@ async function autoDetectModerationApiKey(
       return null
     }
 
-    const apiKey = await repos.connections.findApiKeyByIdAndUserId(matchingProfile.apiKeyId, userId)
+    const apiKey = await repos.connections.findApiKeyById(matchingProfile.apiKeyId)
     if (!apiKey) {
       return null
     }
@@ -192,7 +168,6 @@ async function autoDetectModerationApiKey(
  * @returns The provider and its key, or null when none is registered or keyed
  */
 async function selectModerationProvider(
-  userId: string,
   chatId?: string
 ): Promise<{ provider: ModerationProviderPlugin; apiKey: string } | null> {
   const registered = moderationProviderRegistry.getAllProviders()
@@ -211,7 +186,7 @@ async function selectModerationProvider(
   const ordered = [...registered.filter(isFree), ...registered.filter(p => !isFree(p))]
 
   for (const provider of ordered) {
-    const apiKey = await autoDetectModerationApiKey(provider.metadata.providerName, userId)
+    const apiKey = await autoDetectModerationApiKey(provider.metadata.providerName)
     if (apiKey) {
       logger.debug('[Gatekeeper] Moderation provider selected', {
         chatId,
@@ -293,7 +268,7 @@ async function classifyWithModerationProvider(
   conciergePolicy: ResolvedConciergePolicy,
   chatId?: string
 ): Promise<DangerClassificationResult | null> {
-  const selected = await selectModerationProvider(userId, chatId)
+  const selected = await selectModerationProvider(chatId)
   if (!selected) return null
   const { provider, apiKey } = selected
 
@@ -326,7 +301,7 @@ async function classifyWithModerationProvider(
     durationMs: moderationDurationMs,
   }).catch(err => {
     logger.warn('[Gatekeeper] Failed to log moderation provider call', {
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorMessage(err),
     })
   })
 
@@ -388,7 +363,7 @@ async function runClassification(
   try {
     // Check cache first
     const contentHash = createHash('sha256').update(content).digest('hex').substring(0, 16)
-    const cached = getCachedResult(contentHash)
+    const cached = classificationCache.get(contentHash)
     if (cached) {
       return cached
     }
@@ -398,13 +373,13 @@ async function runClassification(
       content, userId, conciergePolicy, chatId
     )
     if (moderationResult) {
-      cacheResult(contentHash, moderationResult)
+      classificationCache.set(contentHash, moderationResult)
       return moderationResult
     }
 
     // Fall back to cheap LLM classification
     // Get API key
-    const apiKey = await getApiKeyForCheapLLMSelection(cheapLLMSelection, userId)
+    const apiKey = await getApiKeyForCheapLLMSelection(cheapLLMSelection)
     if (apiKey === null) {
       logger.warn('[Gatekeeper] No API key available for classification, failing safe')
       return safeFallback
@@ -454,7 +429,7 @@ async function runClassification(
         durationMs: Date.now() - classificationStartedAt,
       }).catch(err => {
         logger.warn('[Gatekeeper] Failed to log classification call', {
-          error: err instanceof Error ? err.message : String(err),
+          error: getErrorMessage(err),
         })
       })
     }
@@ -487,7 +462,7 @@ async function runClassification(
     result.providerName = cheapLLMSelection.provider
 
     // Cache the result
-    cacheResult(contentHash, result)
+    classificationCache.set(contentHash, result)
 
     logger.info('[Gatekeeper] Content classified via Cheap LLM', {
       chatId,
@@ -515,8 +490,16 @@ export function parseClassificationResponse(
   threshold: number
 ): DangerClassificationResult {
   try {
-    const cleanContent = stripCodeFences(responseContent)
-    const parsed = JSON.parse(cleanContent)
+    const { value: parsed, stage } = parseLLMJsonDetailed<any>(
+      responseContent,
+      llmJsonDebug('dangerous-content-classification'),
+    )
+    // A verdict the model was cut off in the middle of is not a verdict: it
+    // fails safe, as it did before the model-JSON repairs existed. Only a
+    // complete reply (stage strict, or escaped control characters) counts.
+    if (stage === 'closed' || stage === 'repaired') {
+      throw new Error(`Classification reply was truncated (read at stage ${stage})`)
+    }
 
     const overallScore = typeof parsed.score === 'number' ? parsed.score : 0
     const categories = Array.isArray(parsed.categories)

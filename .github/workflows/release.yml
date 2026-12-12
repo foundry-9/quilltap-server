@@ -48,6 +48,8 @@ jobs:
       # its download URL from the git TAG — publish-npm force-writes the tag
       # into the package. Let those diverge and the release still goes green
       # (the asset upload uses a glob), but every `npx quilltap` first run 404s.
+      # The Docker image copies packages/quilltap from the tagged tree, so its
+      # version must be the tag too.
       - name: Validate tag
         run: |
           set -euo pipefail
@@ -58,15 +60,30 @@ jobs:
             exit 1
           fi
 
-          PKG_VERSION=$(node -p "require('./package.json').version")
-          if [[ "$TAG" != "$PKG_VERSION" ]]; then
-            echo "::error::Tag '$TAG' does not match package.json version '$PKG_VERSION'."
-            echo "::error::The standalone tarball is named from package.json but the CLI"
-            echo "::error::downloads it by tag, so this would publish a CLI that 404s."
-            echo "::error::Run scripts/update_version.sh and re-tag."
+          # The badge reads badge/version-<version, - written as -->-<colour>.svg.
+          BADGE=$(grep -o -m1 'badge/version-[^)?]*\.svg' README.md || true)
+          BADGE_VERSION=$(echo "$BADGE" | sed -E 's|^badge/version-||; s|-[a-z]+\.svg$||; s|--|-|g')
+
+          FAILED=0
+          check() {
+            local file="$1" version="$2"
+            if [[ "$TAG" != "$version" ]]; then
+              echo "::error::Tag '$TAG' does not match $file ('$version'). Run scripts/update_version.sh --set $TAG and re-tag."
+              FAILED=1
+            fi
+          }
+          check package.json "$(node -p "require('./package.json').version")"
+          check packages/quilltap/package.json "$(node -p "require('./packages/quilltap/package.json').version")"
+          check README.md "$BADGE_VERSION"
+          if [[ "$FAILED" != 0 ]]; then
             exit 1
           fi
-          echo "✅ Tag $TAG matches package.json"
+          echo "✅ Tag $TAG matches package.json, packages/quilltap/package.json and the README badge"
+
+      # The shipped bundles must be the committed ones: a fresh build from the
+      # locked root node_modules has to match plugins/dist byte for byte (#528).
+      - name: Check plugin bundles
+        run: npx tsx scripts/build-plugins.ts --check
 
       - name: Build plugins
         run: npm run build:plugins
@@ -447,6 +464,81 @@ jobs:
       - name: Publish to npm
         working-directory: packages/quilltap
         run: npm publish --tag ${{ steps.dist-tag.outputs.tag }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+  # The plugin SDK has its own semver version (its major is the plugin contract,
+  # refactor-4-17-plugin-contract.md §5.4), so a stable release publishes it
+  # only when that version is not on npm yet. Dev releases never publish it:
+  # the SDK has no prerelease versions, and a dev build published under a
+  # stable number would hold that number for good, even if the SDK changed
+  # again before the stable release. `latest` never moves backwards: a stable
+  # release from an older line (bugfix) whose SDK is behind `latest` publishes
+  # under `maintenance`. Third-party plugins install `latest`, so a stable
+  # Quilltap never meets a plugin built against an SDK newer than it lends.
+  # It builds with the root's tools (`tsup`, `typescript`, `zod`, `openai`), so
+  # it needs the root install and never one of its own; `prepack` builds and
+  # checks the package before `npm publish` sends it.
+  publish-plugin-sdk:
+    name: Publish @quilltap/plugin-sdk to npm
+    runs-on: ubuntu-latest
+    needs: create-release
+    # Stable tags only (X.Y.Z); see above.
+    if: ${{ !contains(github.ref_name, '-') }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - uses: ./.github/actions/setup
+        with:
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Decide what to publish
+        id: sdk
+        run: |
+          set -euo pipefail
+          NAME=$(node -p "require('./packages/plugin-sdk/package.json').name")
+          VERSION=$(node -p "require('./packages/plugin-sdk/package.json').version")
+          DIST_TAG=latest
+
+          # `npm view` exits non-zero both for a version that does not exist
+          # (E404) and for a registry it cannot reach; only the first means
+          # "publish it".
+          if OUT=$(npm view "${NAME}@${VERSION}" version 2>&1); then
+            if [[ -n "$OUT" ]]; then PUBLISHED=true; else PUBLISHED=false; fi
+          elif echo "$OUT" | grep -q 'E404'; then
+            PUBLISHED=false
+          else
+            echo "::error::Could not ask npm about ${NAME}@${VERSION}: $OUT"
+            exit 1
+          fi
+
+          LATEST=$(npm view "$NAME" dist-tags.latest 2>/dev/null || true)
+          # `latest` only ever moves forward: a release from an older line
+          # (bugfix) must not pull it back to an older SDK.
+          AHEAD=$(node -e '
+            const t = (v) => (/^(\d+)\.(\d+)\.(\d+)/.exec(v || "") || []).slice(1).map(Number);
+            const [a, b] = [t(process.argv[1]), t(process.argv[2])];
+            if (b.length === 0) { console.log("true"); process.exit(0); }
+            for (let i = 0; i < 3; i++) if (a[i] !== b[i]) { console.log(a[i] > b[i] ? "true" : "false"); process.exit(0); }
+            console.log("false");
+          ' "$VERSION" "$LATEST")
+          if [[ "$AHEAD" != true ]]; then
+            DIST_TAG=maintenance
+          fi
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "dist_tag=$DIST_TAG" >> "$GITHUB_OUTPUT"
+          echo "published=$PUBLISHED" >> "$GITHUB_OUTPUT"
+          echo "latest=$LATEST" >> "$GITHUB_OUTPUT"
+          echo "ahead=$AHEAD" >> "$GITHUB_OUTPUT"
+          echo "${NAME}@${VERSION}: published=$PUBLISHED, latest=${LATEST:-none}, ahead of latest=$AHEAD, this release's tag=$DIST_TAG"
+
+      - name: Publish the plugin SDK
+        if: steps.sdk.outputs.published == 'false'
+        working-directory: packages/plugin-sdk
+        run: npm publish --tag ${{ steps.sdk.outputs.dist_tag }}
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 

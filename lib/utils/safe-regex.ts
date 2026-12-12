@@ -1,3 +1,5 @@
+import { getErrorMessage } from '@/lib/error-utils';
+
 /**
  * Bounded compilation of user- or model-supplied regular expressions.
  *
@@ -103,7 +105,7 @@ export function compileSafeRegex(
   try {
     return { ok: true, regexp: new RegExp(pattern, flags) };
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = getErrorMessage(error);
     return { ok: false, reason: message.replace(/^Invalid regular expression:\s*/, '') };
   }
 }

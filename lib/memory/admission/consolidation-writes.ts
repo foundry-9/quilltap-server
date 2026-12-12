@@ -53,6 +53,8 @@ import {
 import { withAdmissionLock } from './admit'
 import { linkBothWays } from './links'
 import { withoutEmbedding } from './apply'
+import { isJobChild } from '@/lib/process/runtime'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const log = logger.child({ module: 'memory:admission:consolidation-writes' })
 
@@ -73,10 +75,6 @@ export interface AppliedConsolidation {
   rows: Memory[]
   /** Surviving rows whose links were re-aimed at a digest. */
   linksRewired: number
-}
-
-function isJobChild(): boolean {
-  return process.env.QUILLTAP_JOB_CHILD === '1'
 }
 
 function uniq(ids: Iterable<string>): string[] {
@@ -362,7 +360,7 @@ export async function applyConsolidationPlan(request: ApplyConsolidationRequest)
     } catch (error) {
       log.debug('Could not tell the job child to drop its memory index cache', {
         characterId,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
     }
   }

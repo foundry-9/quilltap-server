@@ -5,11 +5,20 @@
  * Jobs are stored in the database and processed by the job processor.
  */
 
+import type { z } from 'zod';
 import { getRepositories } from '@/lib/repositories/factory';
 import { BackgroundJobType, BackgroundJobTypeEnum, type BackgroundJob, type BackgroundJobStatus } from '@/lib/schemas/types';
-import { HELD_UNTIL_NEXT_TURN, isHeldForNextTurn } from '@/lib/schemas/job.types';
 import { logger } from '@/lib/logger';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import type { EquippedSlots } from '@/lib/schemas/wardrobe.types';
+import type {
+  OperatorJobPayload,
+  OperatorJobType,
+  ConversationRenderPayloadSchema,
+  EmbeddingReapplyProfilePayloadSchema,
+  EmbeddingRefitPayloadSchema,
+  EmbeddingReindexAllPayloadSchema,
+} from '@/lib/schemas/job.types';
 import { MAINTENANCE_PHASES, type MaintenancePhase, type MaintenanceReason, type MaintenanceRunSettings } from '@/lib/memory/maintenance/types';
 import type { QueueStats } from '@/lib/database/repositories';
 import { ensureProcessorRunning } from './processor';
@@ -30,6 +39,7 @@ import {
   DEAD_JOB_RETENTION_DAYS,
   retentionCutoff,
 } from './maintenance/retention-constants';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * Options for creating a job
@@ -41,6 +51,12 @@ export interface EnqueueJobOptions {
   maxAttempts?: number;
   /** When the job should become eligible to run (default: now) */
   scheduledAt?: Date;
+  /**
+   * Write the job HELD for its chat's next turn instead of PENDING: the
+   * claimer never takes it until it is released. Only automatic avatar
+   * refreshes are held (`enqueueCharacterAvatarGeneration`).
+   */
+  held?: boolean;
   /**
    * Skip the per-call dedup scan for enqueue helpers that own a precomputed
    * in-flight set. Set this when bulk-enqueuing many jobs in a tight loop —
@@ -177,11 +193,27 @@ export interface TitleUpdatePayload {
 }
 
 /**
- * Payload for LLM log cleanup job
+ * Payload for the LLM log cleanup job, which prunes two tables in the LLM-logs
+ * database, each on its own retention:
+ *
+ *  - `llmRetentionDays`: the LLM logs (`llm_logs`), pruned only while LLM
+ *    logging is on;
+ *  - `logRetentionDays`: the characters' Log (`log_entries`), pruned whether
+ *    or not LLM logging is on.
+ *
+ * An absent field means "do not prune that table". A payload that names
+ * neither (nor the legacy field) asks the job to read both from settings.
  */
 export interface LLMLogCleanupPayload {
-  userId: string;
-  /** Optional: override the retention days from settings (for manual cleanup) */
+  /** Days to keep LLM logs; absent or 0 = keep them. */
+  llmRetentionDays?: number;
+  /** Days to keep Log lines; absent or 0 = keep them. */
+  logRetentionDays?: number;
+  /**
+   * @deprecated Written by builds before 4.17 (one number for both tables).
+   * Read as `llmRetentionDays` so a job queued before the upgrade still runs;
+   * the Log is no longer pruned on it.
+   */
   retentionDays?: number;
 }
 
@@ -202,43 +234,27 @@ export interface EmbeddingGeneratePayload {
 }
 
 /**
- * Payload for embedding refit job (TF-IDF vocabulary rebuild)
+ * Payload for embedding refit job (TF-IDF vocabulary rebuild). Inferred from
+ * its schema, which `POST /api/v1/system/jobs` also parses with.
  */
-export interface EmbeddingRefitPayload {
-  /** ID of the embedding profile */
-  profileId: string;
-  /** Whether to enqueue reindex jobs after refit */
-  triggerReindex?: boolean;
-}
+export type EmbeddingRefitPayload = z.infer<typeof EmbeddingRefitPayloadSchema>;
 
 /**
- * Payload for embedding reindex all job
+ * Payload for embedding reindex all job. `scope` defaults to `'all'`: wipe and
+ * re-embed every memory, conversation chunk and help doc (the manual
+ * "Re-embed Everything" path after a model swap). `'mismatched-dim'`
+ * re-embeds only rows whose stored embedding dim differs from the profile's
+ * target dim (`truncateToDimensions ?? dimensions`), to clean up orphans a
+ * previous model left without paying for a full reindex; it does not delete
+ * vector stores or cancel in-flight jobs. Inferred from its schema.
  */
-export interface EmbeddingReindexAllPayload {
-  /** ID of the embedding profile */
-  profileId: string;
-  /**
-   * Selection scope. Defaults to `'all'` for backwards compatibility.
-   *
-   * - `'all'` (default): wipe and re-embed every memory, conversation chunk,
-   *   and help doc. This is the path the manual "Re-embed Everything" button
-   *   takes after a model swap.
-   * - `'mismatched-dim'`: only re-embed rows whose stored embedding dim
-   *   differs from the profile's target dim
-   *   (`truncateToDimensions ?? dimensions`). Used to clean up orphans left
-   *   behind by a previous embedding model without paying for a full reindex.
-   *   Does not delete vector stores or cancel in-flight jobs.
-   */
-  scope?: 'all' | 'mismatched-dim';
-}
+export type EmbeddingReindexAllPayload = z.infer<typeof EmbeddingReindexAllPayloadSchema>;
 
 /**
- * Payload for embedding re-apply-profile job (Matryoshka slice + renormalize)
+ * Payload for embedding re-apply-profile job (Matryoshka slice + renormalize).
+ * Inferred from its schema.
  */
-export interface EmbeddingReapplyProfilePayload {
-  /** ID of the embedding profile whose truncateToDimensions + normalizeL2 will be applied */
-  profileId: string;
-}
+export type EmbeddingReapplyProfilePayload = z.infer<typeof EmbeddingReapplyProfilePayloadSchema>;
 
 /**
  * Payload for story background generation job
@@ -296,7 +312,7 @@ export interface CharacterAvatarGenerationPayload {
   force?: boolean;
   /**
    * An automatic refresh held until the chat's next turn: the job is enqueued
-   * with `scheduledAt` at `HELD_UNTIL_NEXT_TURN` and released by
+   * with status `HELD` and released (moved to `PENDING`) by
    * {@link releaseHeldAvatarRefreshes} when a turn is triggered. Every later
    * wardrobe or Inventory change for the character collapses into the one held
    * job (the handler reads the outfit when it runs).
@@ -335,13 +351,11 @@ export interface ChatDangerClassificationEnqueueResult {
 }
 
 /**
- * Payload for conversation render job (Scriptorium)
+ * Payload for conversation render job (Scriptorium). `fullReembed` embeds
+ * every interchange chunk, not just the newest (an on-demand re-render).
+ * Inferred from its schema.
  */
-export interface ConversationRenderPayload {
-  chatId: string;
-  /** If true, embed all interchange chunks (not just the newest). Used for on-demand re-render. */
-  fullReembed?: boolean;
-}
+export type ConversationRenderPayload = z.infer<typeof ConversationRenderPayloadSchema>;
 
 /**
  * Result of enqueueing a conversation render job
@@ -436,11 +450,10 @@ export interface SceneStateTrackingEnqueueResult {
  * not.
  */
 export async function enqueueChatDangerClassification(
-  userId: string,
   payload: ChatDangerClassificationPayload,
   options?: EnqueueJobOptions
 ): Promise<ChatDangerClassificationEnqueueResult> {
-  return enqueueDeduped(userId, 'CHAT_DANGER_CLASSIFICATION', payload, {
+  return enqueueDeduped('CHAT_DANGER_CLASSIFICATION', payload, {
     key: p => p.chatId,
     absorbs: 'pending',
     scope: 'chatId',
@@ -453,11 +466,10 @@ export async function enqueueChatDangerClassification(
  * runs, so a queued job absorbs the request and a running one does not.
  */
 export async function enqueueSceneStateTracking(
-  userId: string,
   payload: SceneStateTrackingPayload,
   options?: EnqueueJobOptions
 ): Promise<SceneStateTrackingEnqueueResult> {
-  return enqueueDeduped(userId, 'SCENE_STATE_TRACKING', payload, {
+  return enqueueDeduped('SCENE_STATE_TRACKING', payload, {
     key: p => p.chatId,
     absorbs: 'pending',
     scope: 'chatId',
@@ -471,11 +483,10 @@ export async function enqueueSceneStateTracking(
  * does not.
  */
 export async function enqueueConversationRender(
-  userId: string,
   payload: ConversationRenderPayload,
   options?: EnqueueJobOptions
 ): Promise<ConversationRenderEnqueueResult> {
-  return enqueueDeduped(userId, 'CONVERSATION_RENDER', payload, {
+  return enqueueDeduped('CONVERSATION_RENDER', payload, {
     key: p => p.chatId,
     absorbs: 'pending',
     scope: 'chatId',
@@ -494,8 +505,18 @@ export async function enqueueConversationRender(
  * - `'active'`: a PROCESSING job absorbs it too. Only where a running job
  *   provably covers a later request (the request names something immutable,
  *   or a second run would repeat the first's work).
+ * - `'held'`: only a job HELD for its chat's next turn absorbs it. For an
+ *   enqueue that is itself held (`options.held`), so a held request collapses
+ *   into the held job and never into one already queued to run.
  */
-export type DedupeAbsorbs = 'pending' | 'active';
+export type DedupeAbsorbs = 'pending' | 'active' | 'held';
+
+/** The statuses whose jobs may absorb an enqueue under each rule. */
+const ABSORBING_STATUSES: Record<DedupeAbsorbs, BackgroundJobStatus[]> = {
+  pending: ['PENDING'],
+  active: ['PENDING', 'PROCESSING'],
+  held: ['HELD'],
+};
 
 export interface DedupeRule<P> {
   /** What makes two jobs "the same", computed on the queued payloads as well. */
@@ -524,7 +545,6 @@ export interface DedupedEnqueueResult {
  * duplicate job is wasteful, a lost one is not recoverable.
  */
 export async function enqueueDeduped<P extends object>(
-  userId: string,
   type: BackgroundJobType,
   payload: P,
   rule: DedupeRule<P>,
@@ -532,10 +552,9 @@ export async function enqueueDeduped<P extends object>(
 ): Promise<DedupedEnqueueResult> {
   if (!options?.skipDedupCheck) {
     try {
-      const statuses: BackgroundJobStatus[] = rule.absorbs === 'active' ? ['PENDING', 'PROCESSING'] : ['PENDING'];
+      const statuses = ABSORBING_STATUSES[rule.absorbs];
       const scopeValue = rule.scope ? (payload as Record<string, unknown>)[rule.scope] : undefined;
       const candidates = await getRepositories().backgroundJobs.findAbsorbers(type, statuses, {
-        userId,
         ...(rule.scope && typeof scopeValue === 'string' ? { payloadField: rule.scope, payloadValue: scopeValue } : {}),
       });
       const wanted = rule.key(payload);
@@ -555,13 +574,13 @@ export async function enqueueDeduped<P extends object>(
       logger.warn(`[${rule.label}] Failed to check for existing jobs during enqueue`, {
         context: 'background-jobs.queue',
         type,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
       // Fall through and enqueue anyway.
     }
   }
 
-  const jobId = await enqueueJob(userId, type, payload as unknown as Record<string, unknown>, options);
+  const jobId = await enqueueJob(type, payload as unknown as Record<string, unknown>, options);
   return { jobId, isNew: true };
 }
 
@@ -572,7 +591,6 @@ export async function enqueueDeduped<P extends object>(
  * Every insert path (`enqueueJob` and the `createBatch` callers) uses it.
  */
 export function newJobRow(
-  userId: string,
   type: BackgroundJobType,
   payload: Record<string, unknown>,
   options?: EnqueueJobOptions,
@@ -587,10 +605,15 @@ export function newJobRow(
       defaultLane,
     });
   }
+  if (options?.held) {
+    logger.debug('Background job written held for its chat\'s next turn', {
+      context: 'background-jobs.queue',
+      type,
+    });
+  }
   return {
-    userId,
     type,
-    status: 'PENDING',
+    status: options?.held ? 'HELD' : 'PENDING',
     payload,
     priority: priorityForLane(lane),
     attempts: 0,
@@ -606,17 +629,16 @@ export function newJobRow(
  * Enqueue a single background job
  */
 export async function enqueueJob(
-  userId: string,
   type: BackgroundJobType,
   payload: Record<string, unknown>,
   options?: EnqueueJobOptions
 ): Promise<string> {
   const repos = getRepositories();
-  const row = newJobRow(userId, type, payload, options);
+  const row = newJobRow(type, payload, options);
 
   const job = await repos.backgroundJobs.create(row);
 
-  logger.info('Background job enqueued', { jobId: job.id, type, userId, lane: options?.lane ?? laneForJob(type, payload) });
+  logger.info('Background job enqueued', { jobId: job.id, type, lane: options?.lane ?? laneForJob(type, payload) });
 
   // Tell every open tab the queue moved. The bus coalesces, so a batch of
   // enqueues arrives as one hint rather than one per job.
@@ -645,11 +667,10 @@ export async function enqueueJob(
  * attempt, not per turn), so a running job stands for the turn.
  */
 export async function enqueueMemoryExtraction(
-  userId: string,
   payload: MemoryExtractionPayload,
   options?: EnqueueJobOptions
 ): Promise<string> {
-  const { jobId } = await enqueueDeduped(userId, 'MEMORY_EXTRACTION', payload, {
+  const { jobId } = await enqueueDeduped('MEMORY_EXTRACTION', payload, {
     key: p => JSON.stringify([
       p.chatId,
       p.turnOpenerMessageId ?? null,
@@ -676,11 +697,10 @@ export async function enqueueMemoryExtraction(
  * exactly as the per-turn extractor already does.
  */
 export async function enqueueCarinaMemoryExtraction(
-  userId: string,
   payload: CarinaMemoryExtractionPayload,
   options?: EnqueueJobOptions
 ): Promise<string> {
-  const { jobId } = await enqueueDeduped(userId, 'CARINA_MEMORY_EXTRACTION', payload, {
+  const { jobId } = await enqueueDeduped('CARINA_MEMORY_EXTRACTION', payload, {
     key: p => p.carinaMessageId,
     absorbs: 'active',
     scope: 'chatId',
@@ -695,11 +715,10 @@ export async function enqueueCarinaMemoryExtraction(
  * so a running job covers it (`'active'`).
  */
 export async function enqueueEstablishedFactMemories(
-  userId: string,
   payload: EstablishedFactMemoriesPayload,
   options?: EnqueueJobOptions
 ): Promise<string> {
-  const { jobId } = await enqueueDeduped(userId, 'ESTABLISHED_FACT_MEMORIES', payload, {
+  const { jobId } = await enqueueDeduped('ESTABLISHED_FACT_MEMORIES', payload, {
     key: p => p.messageId,
     absorbs: 'active',
     scope: 'chatId',
@@ -746,7 +765,6 @@ function widenPayload(prior: MemoryMaintenancePayload, payload: MemoryMaintenanc
  * list of the user's PENDING maintenance jobs, which it keeps up to date.
  */
 async function enqueueMaintenanceAgainst(
-  userId: string,
   payload: MemoryMaintenancePayload,
   pending: BackgroundJob[] | null,
   options?: EnqueueJobOptions
@@ -769,7 +787,6 @@ async function enqueueMaintenanceAgainst(
     return existing.id;
   }
   const id = await enqueueJob(
-    userId,
     'MEMORY_MAINTENANCE',
     normalized as unknown as Record<string, unknown>,
     { ...options, maxAttempts: options?.maxAttempts ?? 1 },
@@ -779,14 +796,14 @@ async function enqueueMaintenanceAgainst(
 }
 
 /** The user's PENDING maintenance jobs, or null when they cannot be read. */
-async function findPendingMaintenance(userId: string, characterId?: string): Promise<BackgroundJob[] | null> {
+async function findPendingMaintenance(characterId?: string): Promise<BackgroundJob[] | null> {
   try {
     // PENDING only: a running maintenance job has already read the corpus.
-    return await getRepositories().backgroundJobs.findAbsorbers('MEMORY_MAINTENANCE', ['PENDING'], { userId });
+    return await getRepositories().backgroundJobs.findAbsorbers('MEMORY_MAINTENANCE', ['PENDING']);
   } catch (error) {
     logger.warn('[Maintenance] Failed to check for pending jobs during enqueue', {
       characterId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     // A duplicate run is wasteful, not harmful.
     return null;
@@ -813,12 +830,11 @@ async function findPendingMaintenance(userId: string, characterId?: string): Pro
  * watermark pass picks up whatever this one left, so attempts default to 1.
  */
 export async function enqueueMemoryMaintenance(
-  userId: string,
   payload: MemoryMaintenancePayload,
   options?: EnqueueJobOptions
 ): Promise<string> {
-  const pending = await findPendingMaintenance(userId, payload.characterId);
-  return enqueueMaintenanceAgainst(userId, payload, pending, options);
+  const pending = await findPendingMaintenance(payload.characterId);
+  return enqueueMaintenanceAgainst(payload, pending, options);
 }
 
 /**
@@ -827,15 +843,14 @@ export async function enqueueMemoryMaintenance(
  * id, new or widened, without duplicates.
  */
 export async function enqueueMemoryMaintenanceMany(
-  userId: string,
   characterIds: readonly string[],
   payload: Omit<MemoryMaintenancePayload, 'characterId'>,
   options?: EnqueueJobOptions
 ): Promise<string[]> {
-  const pending = await findPendingMaintenance(userId);
+  const pending = await findPendingMaintenance();
   const ids: string[] = [];
   for (const characterId of characterIds) {
-    const id = await enqueueMaintenanceAgainst(userId, { ...payload, characterId }, pending, options);
+    const id = await enqueueMaintenanceAgainst({ ...payload, characterId }, pending, options);
     if (id && !ids.includes(id)) ids.push(id);
   }
   return ids;
@@ -846,15 +861,13 @@ export async function enqueueMemoryMaintenanceMany(
  * character). Returns every job id, new or widened.
  */
 export async function enqueueMemoryMaintenanceForUser(
-  userId: string,
   payload: Omit<MemoryMaintenancePayload, 'characterId'>,
   options?: EnqueueJobOptions
 ): Promise<string[]> {
-  const characters = await getRepositories().characters.findByUserId(userId);
+  const characters = await getRepositories().characters.findAll();
   const live = characters.filter(c => !c.archivedAt).map(c => c.id);
-  const ids = await enqueueMemoryMaintenanceMany(userId, live, payload, options);
+  const ids = await enqueueMemoryMaintenanceMany(live, payload, options);
   logger.debug('[Maintenance] User-wide run fanned out per character', {
-    userId,
     reason: payload.reason,
     characters: live.length,
     jobs: ids.length,
@@ -880,11 +893,10 @@ export interface CharacterHeadShouldersBackfillPayload {
  * (provider not yet ready) retries instead of giving up.
  */
 export async function enqueueCharacterHeadShouldersBackfill(
-  userId: string,
   payload: CharacterHeadShouldersBackfillPayload,
   options?: EnqueueJobOptions,
 ): Promise<DedupedEnqueueResult> {
-  return enqueueDeduped(userId, 'CHARACTER_HEADSHOULDERS_BACKFILL', payload, {
+  return enqueueDeduped('CHARACTER_HEADSHOULDERS_BACKFILL', payload, {
     key: p => p.characterId,
     absorbs: 'active',
     label: 'HeadShouldersBackfill',
@@ -902,11 +914,10 @@ export async function enqueueCharacterHeadShouldersBackfill(
  * extraction jobs spawned by the first attempt.
  */
 export async function enqueueMemoryRegenerateChat(
-  userId: string,
   payload: MemoryRegenerateChatPayload,
   options?: EnqueueJobOptions,
 ): Promise<string> {
-  const { jobId } = await enqueueDeduped(userId, 'MEMORY_REGENERATE_CHAT', payload, {
+  const { jobId } = await enqueueDeduped('MEMORY_REGENERATE_CHAT', payload, {
     key: p => p.chatId,
     absorbs: 'active',
     scope: 'chatId',
@@ -926,11 +937,10 @@ export async function enqueueMemoryRegenerateChat(
  * every per-chat wipe.
  */
 export async function enqueueMemoryRegenerateAll(
-  userId: string,
   payload: MemoryRegenerateAllPayload,
   options?: EnqueueJobOptions,
 ): Promise<DedupedEnqueueResult> {
-  return enqueueDeduped(userId, 'MEMORY_REGENERATE_ALL', payload, {
+  return enqueueDeduped('MEMORY_REGENERATE_ALL', payload, {
     key: () => 'all',
     absorbs: 'active',
     label: 'MemoryRegenerateAll',
@@ -951,10 +961,9 @@ export async function enqueueMemoryRegenerateAll(
  * a retry would re-walk every chat.
  */
 export async function enqueueRegenerateConversationSummaries(
-  userId: string,
   options?: EnqueueJobOptions,
 ): Promise<DedupedEnqueueResult> {
-  return enqueueDeduped(userId, 'REGENERATE_CONVERSATION_SUMMARIES', {}, {
+  return enqueueDeduped('REGENERATE_CONVERSATION_SUMMARIES', {}, {
     key: () => 'all',
     absorbs: 'active',
     label: 'RegenerateConversationSummaries',
@@ -965,11 +974,10 @@ export async function enqueueRegenerateConversationSummaries(
  * Enqueue a context summary job
  */
 export async function enqueueContextSummary(
-  userId: string,
   payload: ContextSummaryPayload,
   options?: EnqueueJobOptions
 ): Promise<string> {
-  return enqueueJob(userId, 'CONTEXT_SUMMARY', payload as unknown as Record<string, unknown>, options);
+  return enqueueJob('CONTEXT_SUMMARY', payload as unknown as Record<string, unknown>, options);
 }
 
 /**
@@ -982,11 +990,10 @@ export async function enqueueContextSummary(
  * chat's title cursor past it, and the next checkpoint fires again.
  */
 export async function enqueueTitleUpdate(
-  userId: string,
   payload: TitleUpdatePayload,
   options?: EnqueueJobOptions
 ): Promise<string> {
-  const { jobId } = await enqueueDeduped(userId, 'TITLE_UPDATE', payload, {
+  const { jobId } = await enqueueDeduped('TITLE_UPDATE', payload, {
     key: p => p.chatId,
     absorbs: 'active',
     scope: 'chatId',
@@ -999,11 +1006,10 @@ export async function enqueueTitleUpdate(
  * Enqueue an LLM log cleanup job
  */
 export async function enqueueLLMLogCleanup(
-  userId: string,
   payload: LLMLogCleanupPayload,
   options?: EnqueueJobOptions
 ): Promise<string> {
-  return enqueueJob(userId, 'LLM_LOG_CLEANUP', payload as unknown as Record<string, unknown>, options);
+  return enqueueJob('LLM_LOG_CLEANUP', payload as unknown as Record<string, unknown>, options);
 }
 
 /**
@@ -1019,12 +1025,10 @@ export async function enqueueLLMLogCleanup(
  * processor's automatic retry would muddle that lifecycle.
  */
 export async function enqueueAutonomousRoomTurn(
-  userId: string,
   payload: AutonomousRoomTurnPayload,
   options?: EnqueueJobOptions
 ): Promise<string> {
   return enqueueJob(
-    userId,
     'AUTONOMOUS_ROOM_TURN',
     payload as unknown as Record<string, unknown>,
     { ...options, maxAttempts: options?.maxAttempts ?? 1 },
@@ -1040,10 +1044,9 @@ export async function enqueueAutonomousRoomTurn(
  * already read the schedule, so it does not (`'pending'`).
  */
 export async function enqueueAutonomousRoomScheduleTick(
-  userId: string,
   options?: EnqueueJobOptions
 ): Promise<string> {
-  const { jobId } = await enqueueDeduped(userId, 'AUTONOMOUS_ROOM_SCHEDULE_TICK', {}, {
+  const { jobId } = await enqueueDeduped('AUTONOMOUS_ROOM_SCHEDULE_TICK', {}, {
     key: () => 'tick',
     absorbs: 'pending',
     label: 'AutonomousRoomScheduleTick',
@@ -1099,11 +1102,10 @@ const EMBEDDING_GENERATE_ABSORBS: Record<EmbeddingGeneratePayload['entityType'],
  * type (job-lanes.ts).
  */
 export async function enqueueEmbeddingGenerate(
-  userId: string,
   payload: EmbeddingGeneratePayload,
   options?: EnqueueJobOptions
 ): Promise<EmbeddingGenerateEnqueueResult> {
-  return enqueueDeduped(userId, 'EMBEDDING_GENERATE', payload, {
+  return enqueueDeduped('EMBEDDING_GENERATE', payload, {
     key: p => p.entityId,
     absorbs: EMBEDDING_GENERATE_ABSORBS[payload.entityType],
     scope: 'entityId',
@@ -1120,7 +1122,6 @@ export async function enqueueEmbeddingGenerate(
  * number actually queued.
  */
 export async function enqueueEmbeddingGenerateMany(
-  userId: string,
   payloads: readonly EmbeddingGeneratePayload[],
   options?: EnqueueJobOptions
 ): Promise<string[]> {
@@ -1137,7 +1138,7 @@ export async function enqueueEmbeddingGenerateMany(
   } catch (error) {
     logger.warn('Embedding batch: could not read queued jobs; enqueueing every entity', {
       requested: payloads.length,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
   const queued = new Set<string>();
@@ -1159,7 +1160,7 @@ export async function enqueueEmbeddingGenerateMany(
     return [];
   }
   const jobIds = await repos.backgroundJobs.createBatch(
-    fresh.map((payload) => newJobRow(userId, 'EMBEDDING_GENERATE', payload as unknown as Record<string, unknown>, options))
+    fresh.map((payload) => newJobRow('EMBEDDING_GENERATE', payload as unknown as Record<string, unknown>, options))
   );
   logger.info('Embedding generate batch enqueued', {
     lane: options?.lane ?? 'by entity type',
@@ -1178,22 +1179,20 @@ export async function enqueueEmbeddingGenerateMany(
  * Enqueue an embedding refit job (TF-IDF vocabulary rebuild)
  */
 export async function enqueueEmbeddingRefit(
-  userId: string,
   payload: EmbeddingRefitPayload,
   options?: EnqueueJobOptions
 ): Promise<string> {
-  return enqueueJob(userId, 'EMBEDDING_REFIT', payload as unknown as Record<string, unknown>, options);
+  return enqueueJob('EMBEDDING_REFIT', payload as unknown as Record<string, unknown>, options);
 }
 
 /**
  * Enqueue an embedding reindex all job
  */
 export async function enqueueEmbeddingReindexAll(
-  userId: string,
   payload: EmbeddingReindexAllPayload,
   options?: EnqueueJobOptions
 ): Promise<string> {
-  return enqueueJob(userId, 'EMBEDDING_REINDEX_ALL', payload as unknown as Record<string, unknown>, options);
+  return enqueueJob('EMBEDDING_REINDEX_ALL', payload as unknown as Record<string, unknown>, options);
 }
 
 /**
@@ -1202,11 +1201,10 @@ export async function enqueueEmbeddingReindexAll(
  * truncateToDimensions to migrate the existing corpus.
  */
 export async function enqueueEmbeddingReapplyProfile(
-  userId: string,
   payload: EmbeddingReapplyProfilePayload,
   options?: EnqueueJobOptions
 ): Promise<string> {
-  return enqueueJob(userId, 'EMBEDDING_REAPPLY_PROFILE', payload as unknown as Record<string, unknown>, options);
+  return enqueueJob('EMBEDDING_REAPPLY_PROFILE', payload as unknown as Record<string, unknown>, options);
 }
 
 /**
@@ -1223,11 +1221,10 @@ export interface StoryBackgroundEnqueueResult {
  * not.
  */
 export async function enqueueStoryBackgroundGeneration(
-  userId: string,
   payload: StoryBackgroundGenerationPayload,
   options?: EnqueueJobOptions
 ): Promise<StoryBackgroundEnqueueResult> {
-  return enqueueDeduped(userId, 'STORY_BACKGROUND_GENERATION', payload, {
+  return enqueueDeduped('STORY_BACKGROUND_GENERATION', payload, {
     key: p => p.chatId,
     absorbs: 'pending',
     scope: 'chatId',
@@ -1258,7 +1255,6 @@ export type MemoryExtractionBatchEntry =
     };
 
 export async function enqueueMemoryExtractionBatch(
-  userId: string,
   chatId: string,
   connectionProfileId: string,
   entries: MemoryExtractionBatchEntry[],
@@ -1277,7 +1273,7 @@ export async function enqueueMemoryExtractionBatch(
       typeof entry === 'object' && entry !== null ? entry.extractionAnchorMessageId ?? null : null;
     const extractAfterMessageId =
       typeof entry === 'object' && entry !== null ? entry.extractAfterMessageId ?? null : null;
-    return newJobRow(userId, 'MEMORY_EXTRACTION', {
+    return newJobRow('MEMORY_EXTRACTION', {
       chatId,
       turnOpenerMessageId,
       extractionAnchorMessageId,
@@ -1316,33 +1312,38 @@ export async function getJobStatus(jobId: string) {
 /**
  * Get queue statistics
  */
-export async function getQueueStats(userId?: string): Promise<QueueStats> {
+export async function getQueueStats(): Promise<QueueStats> {
   const repos = getRepositories();
-  return repos.backgroundJobs.getStats(userId);
+  return repos.backgroundJobs.getStats();
 }
 
 /**
  * Get active (PENDING + PROCESSING) job counts grouped by type
  */
-export async function getActiveCountsByType(userId?: string): Promise<Record<string, number>> {
+export async function getActiveCountsByType(): Promise<Record<string, number>> {
   const repos = getRepositories();
-  return repos.backgroundJobs.getActiveCountsByType(userId);
+  return repos.backgroundJobs.getActiveCountsByType();
 }
 
 /**
  * Get active (PENDING + PROCESSING) job counts grouped by activity kind,
- * merged with non-job work currently registered in the activity registry.
+ * merged with non-job work currently registered in the activity registry,
+ * and the failed jobs (FAILED, attempts left) of each kind.
  *
  * This is what the toolbar chips read: a chip stays lit for the whole span of
  * the work it names, whether that work is a queued job or something running
- * inline in a request.
+ * inline in a request, and shows a failure while any of its jobs waits to be
+ * retried. Inline work has no failure count: a failed inline call is reported
+ * where it was made.
  */
-export async function getActivitySnapshot(userId?: string): Promise<{
+export async function getActivitySnapshot(): Promise<{
   active: Record<ActivityKind, number>;
   started: Record<ActivityKind, number>;
+  failed: Record<ActivityKind, number>;
 }> {
   const repos = getRepositories();
-  const jobCounts = await repos.backgroundJobs.getActiveCountsByKind(userId);
+  const jobCounts = await repos.backgroundJobs.getActiveCountsByKind();
+  const failed = await repos.backgroundJobs.getFailedCountsByKind();
   const inline = getActivityCounts();
 
   const active = emptyActivityCounts();
@@ -1350,7 +1351,7 @@ export async function getActivitySnapshot(userId?: string): Promise<{
     active[kind] = jobCounts[kind] + inline[kind];
   }
 
-  return { active, started: getActivityStartTotals() };
+  return { active, started: getActivityStartTotals(), failed };
 }
 
 /**
@@ -1380,22 +1381,24 @@ export async function getPendingJobsForChat(chatId: string) {
  * already built its prompt, so a change made after that point needs a fresh
  * job.
  *
- * An automatic refresh (`awaitingTurn`) is held until the chat's next turn
- * and collapses only onto another held one; a manual regenerate is never
- * absorbed by a held job, which would park the button's request.
+ * An automatic refresh (`awaitingTurn`) is written HELD until the chat's next
+ * turn and collapses only onto another HELD job (`'held'`); a manual
+ * regenerate is never absorbed by a held job, which would park the button's
+ * request, and a held request is never absorbed by a PENDING one.
  */
 export async function enqueueCharacterAvatarGeneration(
-  userId: string,
   payload: CharacterAvatarGenerationPayload,
   options?: EnqueueJobOptions
 ): Promise<DedupedEnqueueResult> {
   const held = payload.awaitingTurn === true;
-  const result = await enqueueDeduped(userId, 'CHARACTER_AVATAR_GENERATION', payload, {
+  const result = await enqueueDeduped('CHARACTER_AVATAR_GENERATION', payload, {
+    // A released held job is PENDING with `awaitingTurn` still set; the key
+    // keeps a manual regenerate from collapsing into it.
     key: p => `${p.characterId}:${p.awaitingTurn === true ? 'held' : 'now'}`,
-    absorbs: 'pending',
+    absorbs: held ? 'held' : 'pending',
     scope: 'chatId',
     label: 'CharacterAvatar',
-  }, held ? { ...options, scheduledAt: new Date(HELD_UNTIL_NEXT_TURN) } : options);
+  }, held ? { ...options, held: true } : options);
   logger.info(result.isNew ? '[CharacterAvatar] Avatar generation job enqueued' : '[CharacterAvatar] Reusing existing pending job', {
     context: 'background-jobs.queue',
     chatId: payload.chatId,
@@ -1406,29 +1409,35 @@ export async function enqueueCharacterAvatarGeneration(
   return result;
 }
 
-/** The chat's avatar refreshes still held for its next turn. */
+/** The chat's avatar refreshes still held for its next turn (status HELD). */
 async function findHeldAvatarRefreshes(chatId: string): Promise<BackgroundJob[]> {
   const jobs = await getRepositories().backgroundJobs.findAbsorbers(
     'CHARACTER_AVATAR_GENERATION',
-    ['PENDING'],
+    ['HELD'],
     { payloadField: 'chatId', payloadValue: chatId },
   );
-  return jobs.filter(isHeldForNextTurn);
+  logger.debug('[CharacterAvatar] Read the avatar refreshes held for the next turn', {
+    context: 'background-jobs.queue',
+    chatId,
+    held: jobs.length,
+  });
+  return jobs;
 }
 
 /**
  * A turn was triggered in this chat: release every avatar refresh held for it
- * so they run now, side by side, and land in the conversation as they finish.
- * Returns how many were released. Never throws.
+ * (HELD → PENDING, scheduled now) so they run now, side by side, and land in
+ * the conversation as they finish. Returns how many were released, counted
+ * from the read: in the job child (an autonomous room's turn) the release is
+ * a buffered write whose return is `undefined`. Never throws.
  */
 export async function releaseHeldAvatarRefreshes(chatId: string): Promise<number> {
   try {
     const held = await findHeldAvatarRefreshes(chatId);
     if (held.length === 0) return 0;
-    const now = new Date().toISOString();
     const repos = getRepositories();
     for (const job of held) {
-      await repos.backgroundJobs.update(job.id, { scheduledAt: now });
+      await repos.backgroundJobs.markReleasedFromHold(job.id);
     }
     logger.info('[CharacterAvatar] Released avatar refreshes held for the next turn', {
       context: 'background-jobs.queue',
@@ -1443,7 +1452,7 @@ export async function releaseHeldAvatarRefreshes(chatId: string): Promise<number
     logger.warn('[CharacterAvatar] Failed to release held avatar refreshes', {
       context: 'background-jobs.queue',
       chatId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return 0;
   }
@@ -1473,7 +1482,7 @@ export async function cancelHeldAvatarRefreshes(chatId: string): Promise<number>
     logger.warn('[CharacterAvatar] Failed to cancel held avatar refreshes', {
       context: 'background-jobs.queue',
       chatId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return 0;
   }
@@ -1487,11 +1496,10 @@ export async function cancelHeldAvatarRefreshes(chatId: string): Promise<number>
  * is enqueued.
  */
 export async function enqueueWardrobeItemImageGeneration(
-  userId: string,
   payload: WardrobeItemImageGenerationPayload,
 ): Promise<DedupedEnqueueResult> {
   // One try: a refusal or a provider failure would only be paid for again.
-  const result = await enqueueDeduped(userId, 'WARDROBE_ITEM_IMAGE_GENERATION', payload, {
+  const result = await enqueueDeduped('WARDROBE_ITEM_IMAGE_GENERATION', payload, {
     key: p => p.itemId,
     absorbs: 'pending',
     scope: 'chatId',
@@ -1532,11 +1540,10 @@ export interface WardrobeOutfitAnnouncementPayload {
  * with no follow-up announcement.
  */
 export async function enqueueWardrobeOutfitAnnouncement(
-  userId: string,
   payload: WardrobeOutfitAnnouncementPayload,
 ): Promise<DedupedEnqueueResult> {
   const scheduledAt = new Date();
-  const result = await enqueueDeduped(userId, 'WARDROBE_OUTFIT_ANNOUNCEMENT', payload, {
+  const result = await enqueueDeduped('WARDROBE_OUTFIT_ANNOUNCEMENT', payload, {
     key: p => p.characterId,
     absorbs: 'pending',
     scope: 'chatId',
@@ -1553,10 +1560,50 @@ export async function enqueueWardrobeOutfitAnnouncement(
 }
 
 /**
+ * Start a job an operator asked for by hand (`POST /api/v1/system/jobs`). Only
+ * the types in `OPERATOR_JOB_PAYLOAD_SCHEMAS` are accepted, each already
+ * parsed by its schema, and each goes through its own enqueue function, so
+ * the type's dedupe rule and attempt limit apply as they do for any other
+ * caller. The record is total over the listed types: a type added to the
+ * list without an entry here is a type error.
+ */
+const OPERATOR_JOB_ENQUEUERS: {
+  [T in OperatorJobType]: (payload: OperatorJobPayload<T>, options?: EnqueueJobOptions) => Promise<string>;
+} = {
+  // No payload: the handler reads both retentions from the saved settings.
+  LLM_LOG_CLEANUP: (_payload, options) => enqueueLLMLogCleanup({}, options),
+  EMBEDDING_REFIT: (payload, options) => enqueueEmbeddingRefit(payload, options),
+  EMBEDDING_REINDEX_ALL: (payload, options) => enqueueEmbeddingReindexAll(payload, options),
+  EMBEDDING_REAPPLY_PROFILE: (payload, options) => enqueueEmbeddingReapplyProfile(payload, options),
+  CONVERSATION_RENDER: async (payload, options) => (await enqueueConversationRender(payload, options)).jobId,
+  REGENERATE_CONVERSATION_SUMMARIES: async (_payload, options) =>
+    (await enqueueRegenerateConversationSummaries(options)).jobId,
+};
+
+/** Queue a hand-started job of a listed type; returns its id (or the id of the queued job that absorbs it). */
+export async function enqueueOperatorJob<T extends OperatorJobType>(
+  type: T,
+  payload: OperatorJobPayload<T>,
+  options?: EnqueueJobOptions,
+): Promise<string> {
+  logger.debug('Operator job requested', {
+    context: 'background-jobs.queue',
+    type,
+    lane: options?.lane ?? 'by job type',
+    maxAttempts: options?.maxAttempts ?? 'by job type',
+  });
+  const enqueue = OPERATOR_JOB_ENQUEUERS[type] as (
+    payload: OperatorJobPayload<T>,
+    options?: EnqueueJobOptions,
+  ) => Promise<string>;
+  return enqueue(payload, options);
+}
+
+/**
  * Reap finished background jobs using the per-status retention windows from
  * `lib/background-jobs/maintenance/retention-constants.ts`: COMPLETED jobs
  * after the short window, DEAD jobs after the longer one. PENDING/PROCESSING/
- * FAILED/PAUSED are left untouched. Called by the daily maintenance tick.
+ * FAILED/PAUSED/HELD are left untouched. Called by the daily maintenance tick.
  */
 export async function cleanupFinishedJobs(): Promise<{ completed: number; dead: number }> {
   const repos = getRepositories();

@@ -25,17 +25,10 @@
     "paths": {
       "@/*": [
         "./*"
+      ],
+      "@quilltap/plugin-sdk": [
+        "./packages/plugin-sdk/src/index.ts"
       ]
-    }
-  },
-  "ts-node": {
-    "transpileOnly": true,
-    "compilerOptions": {
-      "module": "commonjs",
-      "moduleResolution": "node",
-      "paths": {
-        "@/*": ["./*"]
-      }
     }
   },
   "include": [

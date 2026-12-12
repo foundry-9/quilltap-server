@@ -15,7 +15,7 @@ import {
   addParticipantSchema,
   updateParticipantSchema,
   removeParticipantSchema,
-} from '../schemas';
+} from '@/lib/api/contract/schemas/chats';
 import { enrichParticipant, handleAddParticipant, handleParticipantUpdate, handleRemoveParticipant, resolveParticipantCharacterName, resolveSeatNameInForce } from '../helpers';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata } from '@/lib/schemas/types';
@@ -29,6 +29,7 @@ import { seatArrival } from '@/lib/chat/opening/arrival';
 import type { GreenRoomNarrator } from '@/lib/chat/opening/narrator';
 import { openNarrationStream } from '@/lib/chat/opening/narrator-frames';
 import { sseStreamResponse } from '@/lib/services/chat-message';
+import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * Answer an add-participant request with the Green Room's narration of the
@@ -98,7 +99,7 @@ export async function handleStopImpersonate(
   req: NextRequest,
   chatId: string,
   chat: ChatMetadata,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   const body = await req.json();
   const { participantId, newConnectionProfileId } = stopImpersonateSchema.parse(body);
@@ -285,7 +286,7 @@ export async function handleAddParticipantAction(
     }
   }
 
-  const result = await handleAddParticipant(chatId, validatedData, chat.participants.length, user.id, repos);
+  const result = await handleAddParticipant(chatId, validatedData, chat.participants.length, repos);
 
   if ('error' in result) {
     if (result.status === 404) return errorResponse(result.error, 404);
@@ -368,7 +369,7 @@ export async function handleRebuildSystemPromptAction(
   } catch (error) {
     logger.error('[Chats v1] Manual system-prompt rebuild failed', {
       chatId, participantId, characterName,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return serverError('Failed to rebuild system prompt');
   }
@@ -385,7 +386,7 @@ export async function handleRebuildSystemPromptAction(
 export async function handleUpdateParticipantAction(
   req: NextRequest,
   chatId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   const body = await req.json();
   // Support both wrapped ({ updateParticipant: { ... } }) and unwrapped ({ participantId, ... }) formats
@@ -402,7 +403,7 @@ export async function handleUpdateParticipantAction(
 
   const { participantId, ...updateFields } = validatedData;
 
-  const result = await handleParticipantUpdate(chatId, validatedData, user.id, repos);
+  const result = await handleParticipantUpdate(chatId, validatedData, repos);
 
   if ('error' in result) {
     logger.warn('[Chats v1] Participant update failed', {
@@ -504,7 +505,7 @@ export async function handleRemoveParticipantAction(
   } catch (error) {
     logger.warn('[Chats v1] Could not drop pending informs for removed seat', {
       chatId, participantId: validatedData.participantId,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
   }
 

@@ -9,6 +9,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { handlePutDefault, handleSetState, handlePutAesthetic } from '../actions';
 import type { RequestContext } from '@/lib/api/middleware';
+import { API } from '@/lib/api/contract';
 
 
 /**
@@ -21,6 +22,7 @@ export async function handlePut(
 ): Promise<NextResponse> {
   return dispatchAction(
     req,
+    API['/api/v1/projects/[id]'].PUT,
     {
       'set-state': () => handleSetState(req, projectId, ctx),
       aesthetic: () => handlePutAesthetic(req, projectId, ctx),

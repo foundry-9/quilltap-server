@@ -17,7 +17,7 @@ import { $getSelection, $isRangeSelection, type LexicalEditor } from 'lexical'
 import { StylesSection, type StylesStatus } from '@/components/theme-editor/assets/StylesSection'
 import { DraftOperationsContext, useDraftOperationsState } from '@/components/theme-editor/assets/use-draft-operations'
 import { $getCodeBlock, $selectOffsets } from '@/components/code-editor/lexical-text'
-import { analyse } from '@/components/theme-editor/model'
+import { analyse } from '@/lib/themes/editor-model'
 import { cssUrlFor, hookGroups, hookSelectors, stylesheetMarkers, tokenEntries } from '@/components/theme-editor/assets/styles-model'
 import { getHook } from '@/lib/themes/hooks'
 import type { DraftDetail } from '@/lib/themes/drafts/service'
@@ -308,7 +308,7 @@ describe('removing the stylesheet', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Remove the stylesheet' }))
     const dialog = await screen.findByRole('alertdialog')
     expect(within(dialog).getByRole('checkbox', { name: /Throw away styles.css as well/ })).toBeChecked()
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove it' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove stylesheet' }))
     await waitFor(() =>
       expect(drafts.themeDraftAction).toHaveBeenCalledWith('my-theme', 'clear-styles-file', { manifestRevision: 'mrev-1', deleteFile: true }),
     )
@@ -321,7 +321,7 @@ describe('removing the stylesheet', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Remove the stylesheet' }))
     const dialog = await screen.findByRole('alertdialog')
     fireEvent.click(within(dialog).getByRole('checkbox', { name: /Throw away/ }))
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove it' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove stylesheet' }))
     await waitFor(() =>
       expect(drafts.themeDraftAction).toHaveBeenCalledWith('my-theme', 'clear-styles-file', { manifestRevision: 'mrev-1', deleteFile: false }),
     )

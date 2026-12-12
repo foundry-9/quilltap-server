@@ -9,7 +9,11 @@
 
 'use strict';
 
-const { parseFlags } = require('../logs-commands');
+const { options } = require('../logs-commands');
+const { parse } = require('./helpers/invoke');
+
+/** The options `quilltap logs <argv>` hands the command. */
+const parseFlags = (argv) => options(parse(['logs', ...argv]));
 
 describe('logs --tail', () => {
   it('defaults to 100 lines', () => {

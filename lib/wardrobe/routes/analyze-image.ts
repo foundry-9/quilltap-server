@@ -20,6 +20,7 @@ import { z } from 'zod'
 import { successResponse, badRequest, serverError } from '@/lib/api/responses'
 import { analyzeImageForWardrobeItems } from '@/lib/wardrobe/image-analysis'
 import { listVisionProfiles, resolveVisionProfile } from '@/lib/llm/vision-request'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const analyzeImageSchema = z.object({
   image: z.string().min(1, 'Image data is required'),
@@ -31,11 +32,11 @@ const analyzeImageSchema = z.object({
 })
 
 /** GET ?action=analyze-image — the vision profiles the dialog may offer. */
-export async function handleAnalyzeImageProfiles(_req: NextRequest, { repos, user }: RequestContext) {
+export async function handleAnalyzeImageProfiles(_req: NextRequest, { repos }: RequestContext) {
   const [profiles, defaultProfile] = await Promise.all([
-    listVisionProfiles(repos, user.id),
+    listVisionProfiles(repos),
     // The same resolution the POST uses when no profile is chosen.
-    resolveVisionProfile(repos, user.id, { prefer: 'capable', configured: 'skip-incapable' }),
+    resolveVisionProfile(repos, { prefer: 'capable', configured: 'skip-incapable' }),
   ])
 
   logger.debug('[Wardrobe Image Analysis API] Listed vision profiles', {
@@ -90,7 +91,7 @@ export async function handleAnalyzeImage(req: NextRequest, { repos, user }: Requ
       model: result.model,
     })
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Image analysis failed'
+    const message = getErrorMessage(error, 'Image analysis failed')
 
     // User-facing errors (no vision provider, parse failures) are not server errors
     if (message.includes('No vision-capable') ||

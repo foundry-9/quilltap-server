@@ -57,6 +57,7 @@ import {
 import { parseWardrobeProposal } from '@/lib/wardrobe/proposal/parse'
 import type { WardrobeProposal } from '@/lib/wardrobe/proposal/types'
 import { researchOnlyTextBlockToolOptions } from '@/lib/services/chat-message/text-block-tool-options'
+import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('WardrobeDesign')
 
@@ -276,14 +277,14 @@ export async function runWardrobeInstructionDesign(
       logger.warn('Wardrobe design answer could not be read as a proposal', {
         chatId,
         answerLength: result.answer.length,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       })
       controller.enqueue(
         encodeErrorEvent(
           encoder,
           "Aurora's design came back in a shape that could not be read. Try again, or choose another model.",
           'wardrobe_design_unreadable',
-          error instanceof Error ? error.message : String(error),
+          getErrorMessage(error),
         ),
       )
       return
@@ -327,7 +328,7 @@ export async function runWardrobeInstructionDesign(
       logger.debug('Wardrobe design aborted by the client (during a throw)', { chatId })
       return
     }
-    const detail = error instanceof Error ? error.message : String(error)
+    const detail = getErrorMessage(error)
     logger.error('Wardrobe design failed', { chatId, error: detail })
     controller.enqueue(
       encodeErrorEvent(

@@ -24,7 +24,7 @@ jest.mock('@/lib/logger', () => ({
 
 jest.mock('@/lib/api/middleware', () => ({
   createContextHandler: (handler: (req: any, ctx: any) => Promise<any>) => async (req: any) => handler(req, mockCtx),
-  dispatchAction: (_req: unknown, handlers: Record<string, () => Promise<unknown>>, fallback?: () => Promise<unknown>) => {
+  dispatchAction: (_req: unknown, _spec: unknown, handlers: Record<string, () => Promise<unknown>>, fallback?: () => Promise<unknown>) => {
     if (mockAction === null) return fallback ? fallback() : { status: 400 }
     const h = handlers[mockAction]
     return h ? h() : { status: 400 }
@@ -84,7 +84,7 @@ jest.mock('@/lib/memory/anchor-gate-probe', () => ({}))
 jest.mock('@/lib/embedding/embedding-job-scheduler', () => ({}))
 jest.mock('@/lib/embedding/embedding-service', () => ({}))
 jest.mock('@/lib/background-jobs/processor', () => ({}))
-jest.mock('@/lib/services/dangerous-content/resolver.service', () => ({}))
+jest.mock('@/lib/concierge/resolver', () => ({}))
 
 import { GET, POST } from '@/app/api/v1/memories/route'
 
@@ -146,7 +146,7 @@ describe('POST ?action=maintain, the consolidate phase', () => {
     mockEnqueue.mockResolvedValue('job-9')
     const res: any = await POST(req({ characterId: CHAR_ID, phases: ['consolidate'], settings: { maxClustersPerRun: 100 } }))
     expect(res.body).toEqual({ success: true, dryRun: false, jobId: 'job-9', jobIds: ['job-9'] })
-    expect(mockEnqueue).toHaveBeenCalledWith('user-1', {
+    expect(mockEnqueue).toHaveBeenCalledWith({
       characterId: CHAR_ID,
       reason: 'manual',
       phases: ['consolidate', 'mirror'],
@@ -160,7 +160,7 @@ describe('POST ?action=maintain, the consolidate phase', () => {
     mockEnqueue.mockResolvedValue('job-10')
     await POST(req({ characterId: CHAR_ID, phases: ['consolidate'], settings: { consolidation: { clusterThreshold: 0.65 } } }))
     // Bug 244: no other consolidation knob rides along at its default.
-    expect(mockEnqueue).toHaveBeenCalledWith('user-1', {
+    expect(mockEnqueue).toHaveBeenCalledWith({
       characterId: CHAR_ID,
       reason: 'manual',
       phases: ['consolidate', 'mirror'],
@@ -254,7 +254,7 @@ describe('GET list: tier and source filters', () => {
 describe('GET ?action=character-memory-counts (bug 210)', () => {
   it('reports hotTotal / demotable / protected / cold and sorts by the demotable count', async () => {
     mockAction = 'character-memory-counts'
-    mockCtx.repos.characters.findByUserId = jest.fn(async () => [
+    mockCtx.repos.characters.findAll = jest.fn(async () => [
       { id: 'a', name: 'Ariadne' },
       { id: 'b', name: 'Bertram' },
     ])
@@ -285,7 +285,7 @@ describe('POST ?action=maintain', () => {
 
   it('a user-wide dry run is allowed for LLM-free phases and refused when it would consolidate', async () => {
     mockAction = 'maintain'
-    mockCtx.repos.characters.findByUserId = jest.fn(async () => [{ id: 'a' }, { id: 'b', archivedAt: '2026-01-01' }, { id: 'c' }])
+    mockCtx.repos.characters.findAll = jest.fn(async () => [{ id: 'a' }, { id: 'b', archivedAt: '2026-01-01' }, { id: 'c' }])
     mockRunMaintenance.mockImplementation(async (r: { characterId: string }) => ({ characterId: r.characterId }))
     const ok: any = await POST(req({ dryRun: true, phases: ['fold-near-duplicates'] }))
     const body = ok.body ?? (await ok.json())
@@ -300,12 +300,12 @@ describe('POST ?action=maintain', () => {
     mockEnqueue.mockResolvedValue('job-1')
     const one: any = await POST(req({ characterId: CHAR_ID, phases: ['consolidate'] }))
     expect((one.body ?? (await one.json())).jobIds).toEqual(['job-1'])
-    expect(mockEnqueue).toHaveBeenCalledWith('user-1', { characterId: CHAR_ID, reason: 'manual', phases: ['consolidate', 'mirror'] })
+    expect(mockEnqueue).toHaveBeenCalledWith({ characterId: CHAR_ID, reason: 'manual', phases: ['consolidate', 'mirror'] })
 
     mockSweep.mockResolvedValue(['j-a', 'j-b'])
     const all: any = await POST(req({}))
     expect((all.body ?? (await all.json())).jobIds).toEqual(['j-a', 'j-b'])
-    expect(mockSweep).toHaveBeenCalledWith('user-1', { reason: 'manual' })
+    expect(mockSweep).toHaveBeenCalledWith({ reason: 'manual' })
   })
 
   it('rejects an unknown phase', async () => {

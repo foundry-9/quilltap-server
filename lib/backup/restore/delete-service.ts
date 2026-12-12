@@ -9,7 +9,6 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getUserRepositories } from '@/lib/repositories/user-scoped';
 import { getRepositories } from '@/lib/repositories/factory';
 import { retireMemories } from '@/lib/memory/retire';
 import { fileStorageManager } from '@/lib/file-storage/manager';
@@ -17,6 +16,8 @@ import { rawQuery } from '@/lib/database/manager';
 import { getRawMountIndexDatabase, isMountIndexDegraded } from '@/lib/database/backends/sqlite/mount-index-client';
 import type { FileEntry } from '@/lib/schemas/types';
 import { readOwnedCharacters, readOwnedProjects, readOwnedGroups } from '../owned-rows';
+import { deleteInstancePreferences } from '@/lib/instance-settings/restore-rows';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const moduleLogger = logger.child({ module: 'backup:restore-service' });
 
@@ -79,7 +80,7 @@ async function clearFormat3Entities(): Promise<void> {
     } catch (error) {
       moduleLogger.debug('Skipping table truncate (table missing or empty)', {
         table,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -107,6 +108,7 @@ async function clearFormat3Entities(): Promise<void> {
     'project_doc_mount_links',
     'group_doc_mount_links',
     'group_character_members',
+    'doc_mount_link_aliases',
     'doc_mount_points',
   ];
   for (const table of mountTables) {
@@ -115,7 +117,7 @@ async function clearFormat3Entities(): Promise<void> {
     } catch (error) {
       moduleLogger.debug('Skipping mount-index table truncate', {
         table,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -148,31 +150,28 @@ function isArchiveBundle(file: FileEntry): boolean {
  * Also used for the "delete all data" feature
  */
 export async function deleteUserData(
-  userId: string,
   options?: DeleteUserDataOptions
 ): Promise<void> {
   const keepArchives = options?.keepArchivedCharacterBundles !== false;
-  moduleLogger.info('Deleting existing user data for replace mode', { userId, keepArchives });
+  moduleLogger.info('Deleting existing user data for replace mode', { keepArchives });
 
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
   const globalRepos = getRepositories();
 
   // Get all entities to delete
-  const [characters, chats, tags, files, connectionProfiles, imageProfiles, embeddingProfiles, promptTemplates, roleplayTemplates, projects, groups, chatSettings, folders] =
+  const [characters, chats, tags, files, connectionProfiles, imageProfiles, embeddingProfiles, promptTemplates, roleplayTemplates, projects, groups] =
     await Promise.all([
-      readOwnedCharacters(userId).then((owned) => owned.rows),
+      readOwnedCharacters().then((owned) => owned.rows),
       repos.chats.findAll(),
       repos.tags.findAll(),
       repos.files.findAll(),
       repos.connections.findAll(),
       repos.imageProfiles.findAll(),
       repos.embeddingProfiles.findAll(),
-      globalRepos.promptTemplates.findByUserId(userId),
-      globalRepos.roleplayTemplates.findByUserId(userId),
-      readOwnedProjects(userId).then((owned) => owned.rows),
-      readOwnedGroups(userId).then((owned) => owned.rows),
-      globalRepos.chatSettings.findByUserId(userId),
-      globalRepos.folders.findByUserId(userId),
+      globalRepos.promptTemplates.findUserCreated(),
+      globalRepos.roleplayTemplates.findUserCreated(),
+      readOwnedProjects().then((owned) => owned.rows),
+      readOwnedGroups().then((owned) => owned.rows),
     ]);
 
   // Delete memories for each character first, through the deletion chokepoint.
@@ -189,10 +188,13 @@ export async function deleteUserData(
   await retireMemories(memoryIds, { reason: 'restore-replace' });
 
   // Every LLM log of the user in one statement (#202).
-  const llmLogsDeleted = await globalRepos.llmLogs.deleteByUserId(userId);
+  const llmLogsDeleted = await globalRepos.llmLogs.deleteAll();
 
-  // Delete all entities (including user-created templates, projects, and LLM logs)
-  await Promise.all([
+  // Delete all entities (including user-created templates, projects, and LLM
+  // logs), and the instance-wide preferences, which a replace restore writes
+  // afresh from the archive (refactor 4.17 spec 6, §5.4).
+  const [preferencesDeleted] = await Promise.all([
+    deleteInstancePreferences(),
     ...characters.map((c) => repos.characters.delete(c.id)),
     ...chats.map((c) => repos.chats.delete(c.id, { syncVaults: false })),
     ...tags.map((t) => repos.tags.delete(t.id)),
@@ -206,8 +208,6 @@ export async function deleteUserData(
     // by clearFormat3Entities (group_character_members / group_doc_mount_links);
     // the official store mount points go with doc_mount_points there too.
     ...groups.map((g) => repos.groups.delete(g.id)),
-    ...(chatSettings ? [globalRepos.chatSettings.delete(chatSettings.id)] : []),
-    ...folders.map((f) => globalRepos.folders.delete(f.id)),
   ]);
 
   // Delete files from storage. Archived-character bundles are spared when
@@ -227,13 +227,12 @@ export async function deleteUserData(
     } catch (error) {
       moduleLogger.warn('Failed to delete file during cleanup', {
         fileId: file.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
   if (archiveBundlesKept > 0) {
     moduleLogger.info('Spared archived character bundles from wipe', {
-      userId,
       archiveBundlesKept,
     });
   }
@@ -245,7 +244,6 @@ export async function deleteUserData(
   await clearFormat3Entities();
 
   moduleLogger.info('Deleted existing user data', {
-    userId,
     deletedCounts: {
       characters: characters.length,
       chats: chats.length,
@@ -260,8 +258,7 @@ export async function deleteUserData(
       projects: projects.length,
       groups: groups.length,
       llmLogs: llmLogsDeleted,
-      chatSettings: chatSettings ? 1 : 0,
-      folders: folders.length,
+      instancePreferences: preferencesDeleted,
     },
   });
 }
@@ -303,29 +300,28 @@ export interface DeleteSummary {
  * This is a complete account reset
  */
 export async function deleteAllUserData(
-  userId: string,
   options?: DeleteUserDataOptions
 ): Promise<DeleteSummary> {
   const keepArchives = options?.keepArchivedCharacterBundles !== false;
-  moduleLogger.info('Starting complete user data deletion', { userId, keepArchives });
+  moduleLogger.info('Starting complete user data deletion', { keepArchives });
 
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
   const globalRepos = getRepositories();
 
   // First, count everything before deletion
   const [characters, chats, tags, files, connectionProfiles, imageProfiles, embeddingProfiles, apiKeys, promptTemplates, roleplayTemplates, projects] =
     await Promise.all([
-      readOwnedCharacters(userId).then((owned) => owned.rows),
+      readOwnedCharacters().then((owned) => owned.rows),
       repos.chats.findAll(),
       repos.tags.findAll(),
       repos.files.findAll(),
       repos.connections.findAll(),
       repos.imageProfiles.findAll(),
       repos.embeddingProfiles.findAll(),
-      repos.connections.getAllApiKeys(),
-      globalRepos.promptTemplates.findByUserId(userId),
-      globalRepos.roleplayTemplates.findByUserId(userId),
-      readOwnedProjects(userId).then((owned) => owned.rows),
+      repos.connections.getApiKeys(),
+      globalRepos.promptTemplates.findUserCreated(),
+      globalRepos.roleplayTemplates.findUserCreated(),
+      readOwnedProjects().then((owned) => owned.rows),
     ]);
 
   // Count memories
@@ -346,7 +342,7 @@ export async function deleteAllUserData(
   const archiveBundlesCount = files.filter(isArchiveBundle).length;
 
   // Now delete everything using the existing function (includes templates)
-  await deleteUserData(userId, options);
+  await deleteUserData(options);
 
   // Delete API keys
   for (const apiKey of apiKeys) {
@@ -355,7 +351,7 @@ export async function deleteAllUserData(
     } catch (error) {
       moduleLogger.warn('Failed to delete API key', {
         apiKeyId: apiKey.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: getErrorMessage(error),
       });
     }
   }
@@ -388,7 +384,7 @@ export async function deleteAllUserData(
     },
   };
 
-  moduleLogger.info('Complete user data deletion finished', { userId, summary });
+  moduleLogger.info('Complete user data deletion finished', { summary });
 
   return summary;
 }
@@ -396,23 +392,23 @@ export async function deleteAllUserData(
 /**
  * Preview what will be deleted (counts only, no actual deletion)
  */
-export async function previewDeleteAllUserData(userId: string): Promise<DeleteSummary> {
-  const repos = getUserRepositories(userId);
+export async function previewDeleteAllUserData(): Promise<DeleteSummary> {
+  const repos = getRepositories();
   const globalRepos = getRepositories();
 
   const [characters, chats, tags, files, connectionProfiles, imageProfiles, embeddingProfiles, apiKeys, promptTemplates, roleplayTemplates, projects] =
     await Promise.all([
-      readOwnedCharacters(userId).then((owned) => owned.rows),
+      readOwnedCharacters().then((owned) => owned.rows),
       repos.chats.findAll(),
       repos.tags.findAll(),
       repos.files.findAll(),
       repos.connections.findAll(),
       repos.imageProfiles.findAll(),
       repos.embeddingProfiles.findAll(),
-      repos.connections.getAllApiKeys(),
-      globalRepos.promptTemplates.findByUserId(userId),
-      globalRepos.roleplayTemplates.findByUserId(userId),
-      readOwnedProjects(userId).then((owned) => owned.rows),
+      repos.connections.getApiKeys(),
+      globalRepos.promptTemplates.findUserCreated(),
+      globalRepos.roleplayTemplates.findUserCreated(),
+      readOwnedProjects().then((owned) => owned.rows),
     ]);
 
   // Count memories

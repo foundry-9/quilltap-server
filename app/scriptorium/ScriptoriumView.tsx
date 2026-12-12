@@ -12,15 +12,16 @@ import {
   DocumentStoresGrid,
   CreateDocumentStoreDialog,
   EditDocumentStoreDialog,
-  DeleteDocumentStoreDialog,
   ConvertToDatabaseDialog,
   DeconvertToFilesystemDialog,
 } from './components'
 import type { DocumentStore, CreateDocumentStoreData, UpdateDocumentStoreData } from './types'
+import { showConfirmation } from '@/lib/alert'
 import { useSubsystemBackgroundStyle } from '@/components/providers/theme-provider'
 import { useOnTabActivated } from '@/components/workspace/workspace-tab-context'
 import { useInTabDrilldown } from '@/components/workspace/useInTabDrilldown'
 import dynamic from 'next/dynamic'
+import { PageTitle } from '@/components/layout/PageTitle'
 
 // Lazy so the list bundle doesn't pull in the detail (and its file-manager deps)
 // until a store is actually opened in place.
@@ -50,7 +51,6 @@ export function ScriptoriumView({ initialStoreId }: ScriptoriumViewProps = {}) {
 
   const [createDialogOpen, setCreateDialogOpen] = useState(false)
   const [editStore, setEditStore] = useState<DocumentStore | null>(null)
-  const [deleteStoreId, setDeleteStoreId] = useState<string | null>(null)
   const [convertStoreTarget, setConvertStoreTarget] = useState<DocumentStore | null>(null)
   const [deconvertStoreTarget, setDeconvertStoreTarget] = useState<DocumentStore | null>(null)
   const [scanningIds, setScanningIds] = useState<Set<string>>(new Set())
@@ -84,13 +84,20 @@ export function ScriptoriumView({ initialStoreId }: ScriptoriumViewProps = {}) {
     }
   }
 
-  const handleDelete = async () => {
-    if (deleteStoreId) {
-      const success = await deleteStore(deleteStoreId)
-      if (success) {
-        setDeleteStoreId(null)
-      }
-    }
+  const handleDelete = async (storeId: string) => {
+    // A database-backed store keeps its documents only here; a filesystem or
+    // Obsidian store mirrors a folder, which the deletion leaves alone.
+    const isDatabaseBacked = stores.find((store) => store.id === storeId)?.mountType === 'database'
+    const confirmed = await showConfirmation({
+      body:
+        'Delete this document store? All indexed files, text chunks, and embeddings will be permanently removed. ' +
+        (isDatabaseBacked
+          ? 'This store keeps its documents inside Quilltap and nowhere else, so deleting it destroys the only copy of them.'
+          : 'The original files on disk will not be affected.'),
+      confirmLabel: 'Delete document store',
+      tone: 'danger',
+    })
+    if (confirmed) await deleteStore(storeId)
   }
 
   const handleScan = async (storeId: string) => {
@@ -149,8 +156,8 @@ export function ScriptoriumView({ initialStoreId }: ScriptoriumViewProps = {}) {
     <div className="qt-page-container qt-text" style={bgStyle}>
       <div className="flex flex-wrap items-center justify-between gap-4 border-b qt-border-default/60 pb-6">
         <div>
-          <h1 className="qt-page-title">The Scriptorium</h1>
-          <p className="mt-1 qt-text-small">Mount external document directories as searchable knowledge sources</p>
+          <PageTitle kind="scriptorium" className="qt-page-title" />
+          <p className="mt-1 qt-text-small">Your document stores, every one of them searchable: some read a folder on your own machine, the rest are kept inside Quilltap itself</p>
         </div>
         <button
           onClick={() => setCreateDialogOpen(true)}
@@ -165,7 +172,7 @@ export function ScriptoriumView({ initialStoreId }: ScriptoriumViewProps = {}) {
         scanningIds={scanningIds}
         onCreateClick={() => setCreateDialogOpen(true)}
         onEditClick={setEditStore}
-        onDeleteClick={setDeleteStoreId}
+        onDeleteClick={(storeId) => void handleDelete(storeId)}
         onScanClick={handleScan}
         onConvertClick={setConvertStoreTarget}
         onDeconvertClick={setDeconvertStoreTarget}
@@ -186,13 +193,6 @@ export function ScriptoriumView({ initialStoreId }: ScriptoriumViewProps = {}) {
           onSubmit={handleUpdate}
         />
       )}
-
-      <DeleteDocumentStoreDialog
-        open={deleteStoreId !== null}
-        onClose={() => setDeleteStoreId(null)}
-        onConfirm={handleDelete}
-        isDatabaseBacked={stores.find((store) => store.id === deleteStoreId)?.mountType === 'database'}
-      />
 
       <ConvertToDatabaseDialog
         store={convertStoreTarget}

@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { apiErrorMessage } from '@/lib/query/fetcher'
 import { postChatAction } from './chat-actions'
-import type { Chat } from '../types'
+import type { Chat } from '@/components/chat/types'
 import type { SelectLLMProfileDialogState } from './useModalState'
 
 interface UseImpersonationParams {

@@ -81,7 +81,7 @@ function makeLinker(overrides: Record<string, unknown> = {}) {
 }
 
 function makeRepos(overrides: Record<string, any> = {}) {
-  return {
+  const repos: any = {
     characters: {
       findById: jest.fn().mockResolvedValue({
         id: CHARACTER_ID,
@@ -102,6 +102,12 @@ function makeRepos(overrides: Record<string, any> = {}) {
     },
     docMountFileLinks: {
       deleteWithGC: jest.fn().mockResolvedValue({ fileId: 'f-1', fileGC: true }),
+      // Every recorded link here still exists.
+      findByIdsWithContent: jest.fn(async (ids: string[]) => ids.map(id => ({ id }))),
+    },
+    docMountLinkAliases: {
+      findLinkIdsByLegacyFileIds: jest.fn().mockResolvedValue(new Map()),
+      findLegacyFileIdsByLinkId: jest.fn().mockResolvedValue([]),
     },
     docMountPoints: {
       refreshStats: jest.fn().mockResolvedValue(undefined),
@@ -111,6 +117,10 @@ function makeRepos(overrides: Record<string, any> = {}) {
     },
     ...overrides,
   }
+  // A roll is found by its row id or by its own link id; here both answer
+  // through the row mock the cases configure.
+  repos.files.findByIdOrMountLinkId = jest.fn((id: string) => repos.files.findById(id))
+  return repos
 }
 
 beforeEach(() => {
@@ -170,11 +180,48 @@ describe('listAvatarRolls', () => {
     const [entry] = (await listAvatarRolls({ characterId: CHARACTER_ID, repos: repos as any })).entries
 
     expect(entry.rollLinkId).toBe('link-roll-1')
+    // The roll as a stored file: its own link is what a chat binds and what
+    // promote, keep and delete send (refactor 4.17).
+    expect(entry.linkId).toBe('link-roll-1')
     expect(entry.albumLinkId).toBe('link-album-1')
     // The roll's own link is what renders — the album copy is the same bytes.
     expect(entry.url).toBe(
       `/api/v1/mount-points/${PROJECT_MOUNT}/blobs/character-avatars/avatar_Friday_1.webp`
     )
+  })
+
+  it("names a roll whose row records no link by its alias's link, over another link to the same bytes (refactor 4.17 Phase 5)", async () => {
+    const repos = makeRepos()
+    repos.files.findByTag.mockResolvedValue([makeRoll()])
+    repos.docMountLinkAliases.findLinkIdsByLegacyFileIds.mockResolvedValue(new Map([['roll-1', 'link-roll-twin']]))
+    jest.mocked(getPhotoLinkSummaryBySha256).mockResolvedValue({
+      count: 2,
+      linkers: [
+        makeLinker(),
+        makeLinker({ linkId: 'link-roll-twin', relativePath: 'character-avatars/avatar_Friday_1-1.webp' }),
+      ],
+    } as any)
+
+    const [entry] = (await listAvatarRolls({ characterId: CHARACTER_ID, repos: repos as any })).entries
+
+    expect(entry.linkId).toBe('link-roll-twin')
+    expect(repos.docMountLinkAliases.findLinkIdsByLegacyFileIds).toHaveBeenCalledWith(['roll-1'])
+  })
+
+  it('finds a roll by its alias link when its row records none (refactor 4.17 Phase 5)', async () => {
+    const repos = makeRepos()
+    const roll = makeRoll()
+    repos.files.findById.mockImplementation(async (id: string) => (id === 'roll-1' ? roll : null))
+    repos.docMountLinkAliases.findLegacyFileIdsByLinkId.mockImplementation(async (linkId: string) =>
+      linkId === 'link-roll-1' ? ['roll-1'] : [])
+    repos.docMountLinkAliases.findLinkIdsByLegacyFileIds.mockResolvedValue(new Map([['roll-1', 'link-roll-1']]))
+    jest.mocked(getPhotoLinkSummaryBySha256).mockResolvedValue({ count: 1, linkers: [makeLinker()] } as any)
+
+    const result = await deleteAvatarRoll({ characterId: CHARACTER_ID, fileId: 'link-roll-1', repos: repos as any })
+
+    expect(result.deleted).toBe(true)
+    expect(repos.docMountFileLinks.deleteWithGC).toHaveBeenCalledWith('link-roll-1')
+    expect(repos.files.delete).toHaveBeenCalledWith('roll-1')
   })
 
   it('falls back to the files URL when no mount link survives', async () => {
@@ -184,6 +231,7 @@ describe('listAvatarRolls', () => {
     const [entry] = (await listAvatarRolls({ characterId: CHARACTER_ID, repos: repos as any })).entries
 
     expect(entry.rollLinkId).toBeNull()
+    expect(entry.linkId).toBeNull()
     expect(entry.url).toBe('/api/v1/files/roll-1')
   })
 
@@ -350,6 +398,30 @@ describe('deleteAvatarRoll', () => {
       chatsScrubbed: 1,
       keptInAlbum: false,
     })
+  })
+
+  it('takes the roll by its link id and scrubs a chat that bound it by that link (4.17)', async () => {
+    const repos = makeRepos()
+    const roll = makeRoll({ mountLinkId: 'link-roll-1' })
+    repos.files.findById.mockResolvedValue(null)
+    repos.files.findByIdOrMountLinkId = jest.fn(async (id: string) => (id === 'link-roll-1' ? roll : null))
+    repos.characters.findById.mockResolvedValue({
+      id: CHARACTER_ID,
+      name: 'Friday',
+      defaultImageId: null,
+      avatarOverrides: [{ chatId: 'chat-1', imageId: 'link-roll-1' }],
+    })
+    repos.chats.findByCharacterId.mockResolvedValue([
+      { id: 'chat-1', characterAvatars: { [CHARACTER_ID]: { imageId: 'link-roll-1' } } },
+    ])
+    jest.mocked(getPhotoLinkSummaryBySha256).mockResolvedValue({ count: 1, linkers: [makeLinker()] } as any)
+
+    const result = await deleteAvatarRoll({ characterId: CHARACTER_ID, fileId: 'link-roll-1', repos: repos as any })
+
+    expect(repos.chats.update).toHaveBeenCalledWith('chat-1', { characterAvatars: {} })
+    expect(repos.characters.update).toHaveBeenCalledWith(CHARACTER_ID, { avatarOverrides: [] })
+    expect(repos.files.delete).toHaveBeenCalledWith('roll-1')
+    expect(result.deleted).toBe(true)
   })
 
   it('never takes the album copy with it', async () => {

@@ -7,19 +7,21 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
 import { notFound, serverError } from '@/lib/api/responses';
-import { resolveCharacterAvatar } from '@/lib/photos/resolve-character-avatar';
+import { resolveStoredFileImage, storedFileImage } from '@/lib/files/stored-file-ref';
+import { requireLinkIdField } from '@/lib/api/stored-file-field';
 import { getPhotoLinkSummaryBySha256 } from '@/lib/photos/photo-link-summary';
-import { avatarOverrideSchema, removeAvatarSchema } from '../schemas';
+import { avatarOverrideSchema, removeAvatarSchema } from '@/lib/api/contract/schemas/chats';
 import { loadAvatarTimeline } from '@/lib/chat/salon-avatar-loader';
 import { clearChatAvatar, setChatAvatar } from '@/lib/chat/chat-avatar';
 import type { RequestContext } from '@/lib/api/middleware';
+import { toError } from '@/lib/error-utils';
 
 /**
  * Get all avatar overrides for a chat
  */
 export async function handleGetAvatars(
   chatId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   try {
 
@@ -29,7 +31,7 @@ export async function handleGetAvatars(
     }
 
     // Get all characters that have avatar overrides for this chat
-    const allCharacters = await repos.characters.findByUserId(user.id);
+    const allCharacters = await repos.characters.findAll();
 
     // Collect avatar overrides from all characters for this chat
     const enrichedOverrides = await Promise.all(
@@ -37,7 +39,7 @@ export async function handleGetAvatars(
         (character.avatarOverrides || [])
           .filter(override => override.chatId === chatId)
           .map(async (override) => {
-            const resolved = await resolveCharacterAvatar(override.imageId, repos);
+            const resolved = await resolveStoredFileImage(override.imageId, repos);
             const linkSummary = resolved?.sha256
               ? await getPhotoLinkSummaryBySha256(resolved.sha256, repos)
               : null;
@@ -60,7 +62,7 @@ export async function handleGetAvatars(
 
     return NextResponse.json({ data: enrichedOverrides });
   } catch (error) {
-    logger.error('[Chats v1] Error fetching avatar overrides', { chatId }, error instanceof Error ? error : undefined);
+    logger.error('[Chats v1] Error fetching avatar overrides', { chatId }, toError(error));
     return serverError('Failed to fetch avatar overrides');
   }
 }
@@ -71,7 +73,7 @@ export async function handleGetAvatars(
 export async function handleSetAvatar(
   req: NextRequest,
   chatId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   const body = await req.json();
   const { characterId, imageId } = avatarOverrideSchema.parse(body);
@@ -82,14 +84,16 @@ export async function handleSetAvatar(
     return notFound('Character');
   }
 
-  // Verify image exists (either as a vault link or a legacy files row).
-  const resolved = await resolveCharacterAvatar(imageId, repos);
-  if (!resolved) {
-    return notFound('Image');
-  }
+  // The image must be a stored file's link id (refactor 4.17 Phase 5); any
+  // other id is a 400 naming the field. What is bound is that link id.
+  const check = await requireLinkIdField(imageId, 'imageId', repos);
+  if (!check.ok) return check.response;
+  const resolved = storedFileImage(imageId, { linkId: check.link.id, link: check.link, via: 'link' });
+  const boundImageId: string = resolved.linkId;
+  logger.debug('[Chats v1] Avatar override is a stored file', { chatId, characterId, linkId: boundImageId });
 
   // The one door for a hand-set face: timeline row first, then the override.
-  await setChatAvatar(repos, { chatId, characterId, imageId, source: 'operator' });
+  await setChatAvatar(repos, { chatId, characterId, imageId: boundImageId, source: 'operator' });
 
   const linkSummary = resolved.sha256
     ? await getPhotoLinkSummaryBySha256(resolved.sha256, repos)
@@ -97,10 +101,10 @@ export async function handleSetAvatar(
   const override = {
     chatId,
     characterId,
-    imageId,
+    imageId: boundImageId,
     character: { id: character.id, name: character.name },
     image: {
-      id: resolved.id,
+      id: boundImageId,
       filepath: resolved.url,
       url: null,
       sha256: resolved.sha256,
@@ -108,7 +112,7 @@ export async function handleSetAvatar(
     },
   };
 
-  logger.info('[Chats v1] Avatar override set', { chatId, characterId, imageId });
+  logger.info('[Chats v1] Avatar override set', { chatId, characterId, imageId: boundImageId });
 
   return NextResponse.json({ data: override });
 }
@@ -119,7 +123,7 @@ export async function handleSetAvatar(
 export async function handleRemoveAvatar(
   req: NextRequest,
   chatId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   const body = await req.json();
   const { characterId } = removeAvatarSchema.parse(body);
@@ -155,7 +159,7 @@ export async function handleGetAvatarTimeline(
     const segments = await loadAvatarTimeline(chatId, repos);
     return NextResponse.json({ data: segments });
   } catch (error) {
-    logger.error('[Chats v1] Error loading avatar timeline', { chatId }, error instanceof Error ? error : undefined);
+    logger.error('[Chats v1] Error loading avatar timeline', { chatId }, toError(error));
     return serverError('Failed to load avatar timeline');
   }
 }

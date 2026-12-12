@@ -13,8 +13,8 @@ import { CharacterPageContext, type CharacterPageContextValue } from '@/app/auro
 import { DetailsSection } from '@/app/aurora/[id]/sections/DetailsSection'
 import { AbilitiesSection } from '@/app/aurora/[id]/sections/AbilitiesSection'
 import { ChatDefaultsSection } from '@/app/aurora/[id]/sections/ChatDefaultsSection'
-import type { Character } from '@/app/aurora/[id]/types'
-import { validateCharacterDraft } from '@/app/aurora/[id]/hooks/useCharacterAutosave'
+import type { Character } from '@/components/characters/types'
+import { validateCharacterDraft } from '@/components/characters/hooks/useCharacterAutosave'
 
 jest.mock('@/components/markdown-editor/MarkdownLexicalEditor', () => ({
   __esModule: true,

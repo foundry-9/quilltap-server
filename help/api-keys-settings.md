@@ -54,14 +54,16 @@ The form's fields:
 - **Provider** (required): the list includes only providers that can hold a key. Ollama is not listed because it never needs one.
 - **API Key** (required): paste the key. It is encrypted when saved.
 
-After the key is saved, Quilltap looks for profiles of that provider that have no working key and links them to the new one. It shows a message for each profile it connects.
+After the key is saved, Quilltap looks for profiles of that provider that have no working key and links them to the new one. It shows a message for each profile it connects. Connection profiles that use the Courier are left alone, because they never send a key.
 
 ## Test a key
 
 1. Click **Test** on the key's row.
 2. The result appears under the row: **Key is valid**, an error message such as "Key is invalid", or **Connection failed** if Quilltap could not reach the provider at all.
 
-Test a new key right after adding it. An invalid result usually means a typo, an incomplete copy, a revoked key, or an account without credit. **Connection failed** points to your network or a provider outage.
+A test makes one small request to the provider. For a Google (Gemini) key it lists the models the key can use, so it does not run a paid generation and does not depend on any one model being available.
+
+Test a new key right after adding it. An invalid result usually means a typo, an incomplete copy, a revoked key, or, for a provider whose test runs a small request, an account without credit (a Google test only lists models, so it needs no credit). **Connection failed** points to your network or a provider outage.
 
 ## Replace a key
 
@@ -75,7 +77,7 @@ You cannot edit a key. To swap in a new one from the provider:
 ## Delete a key
 
 1. Click the delete button on the key's row.
-2. Confirm. The prompt reads "Delete this API key?".
+2. A small box asks "Delete this API key?". Click **Delete key**.
 
 Deleting a key does not delete the profiles that used it. Those profiles show a **No API Key** badge, and a notice at the top of Settings says that a profile is missing its key or provider. Choose another key for each profile, or add a new key, to fix it.
 
@@ -136,6 +138,8 @@ Providers come from plugins, so the list can grow. See [Plugins](plugins.md).
 **Test says the key is invalid.** Copy the whole key again and watch for stray spaces. Check that the key is for the provider you chose, that it has not been revoked or expired, and that the provider account has credit.
 
 **Test says Connection failed.** Quilltap could not reach the provider. Check your internet connection, any proxy or firewall, and the provider's status page.
+
+**Test runs for a while and then says the key is invalid.** The provider accepted the request but never answered, so Quilltap stopped waiting and reported the key as invalid. Quilltap waits 15 seconds for most providers (OpenAI, Anthropic, Google, Grok, OpenRouter, DeepSeek, NanoGPT, Z.AI, OpenAI-compatible and Ollama) and 10 seconds for llama.cpp, and it does not try again. A web search key (Serper or Brave) is tested with one small search, and Quilltap stops waiting for it after 15 seconds. Check the provider's status page and test the key again later.
 
 **A profile says "No API Key".** Its key was deleted or never set. Open the profile and choose a key.
 

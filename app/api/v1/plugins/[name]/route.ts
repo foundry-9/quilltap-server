@@ -11,19 +11,16 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler } from '@/lib/api/middleware';
 import { pluginRegistry } from '@/lib/plugins/registry';
 import { persistPluginEnablement } from '@/lib/plugins/enablement';
-import { z } from 'zod';
+import { reloadPlugins } from '@/lib/plugins/loader';
+import { toolRegistry } from '@/lib/plugins/tool-registry';
+import { effectivePluginConfig } from '@/lib/plugins/effective-config';
+import { SetEnabledSchema, setConfigSchema } from '@/lib/api/contract/schemas/plugins';
 import { logger } from '@/lib/logger';
-import { notFound, badRequest, serverError, validationError, successResponse } from '@/lib/api/responses';
+import { notFound, badRequest, categoryErrorResponse, serverError, validationError, successResponse } from '@/lib/api/responses';
 import { dispatchAction } from '@/lib/api/middleware/actions';
+import { API } from '@/lib/api/contract';
+import { toError } from '@/lib/error-utils';
 
-
-// ============================================================================
-// Schemas
-// ============================================================================
-
-const setConfigSchema = z.object({
-  config: z.record(z.string(), z.unknown()),
-});
 
 // ============================================================================
 // Action Handlers
@@ -51,21 +48,28 @@ async function handleGetConfig(req: NextRequest, context: any, name: string) {
     const configSchema = plugin.manifest.configSchema || [];
 
     // Get user's current configuration
-    const userConfig = await repos.pluginConfigs.findByUserAndPlugin(user.id, name);
+    const userConfig = await repos.pluginConfigs.findByPlugin(name);
 
-    // Build default config from schema
-    const defaultConfig: Record<string, unknown> = {};
-    for (const field of configSchema) {
-      if (field.default !== undefined) {
-        defaultConfig[field.key] = field.default;
+    // The manifest's defaults, the tool plugin's own defaults, then the
+    // saved settings: the configuration a tool call gets (#602).
+    let pluginDefaults: Record<string, unknown> = {};
+    for (const key of toolRegistry.getToolKeysOwnedBy(name)) {
+      try {
+        pluginDefaults = { ...pluginDefaults, ...toolRegistry.getDefaultConfig(key) };
+      } catch (error) {
+        logger.warn('[Plugins v1] Tool plugin defaults unavailable for config request', {
+          pluginName: name,
+          toolKey: key,
+          error: toError(error).message,
+        });
       }
     }
+    const effectiveConfig = effectivePluginConfig(name, {
+      pluginDefaults,
+      saved: userConfig?.config as Record<string, unknown> | undefined,
+    });
 
-    // Merge default config with user config
-    const effectiveConfig = {
-      ...defaultConfig,
-      ...(userConfig?.config || {}),
-    };return NextResponse.json({
+    return NextResponse.json({
       pluginName: name,
       pluginTitle: plugin.manifest.title,
       configSchema,
@@ -76,7 +80,7 @@ async function handleGetConfig(req: NextRequest, context: any, name: string) {
     logger.error(
       '[Plugins v1] Error getting plugin config',
       { pluginName: name, userId: user.id },
-      error instanceof Error ? error : undefined
+      toError(error)
     );
     return serverError('Failed to get plugin configuration');
   }
@@ -181,18 +185,13 @@ async function handleSetConfig(req: NextRequest, context: any, name: string) {
   }
 
   if (errors.length > 0) {
-    return NextResponse.json(
-      { error: 'Validation failed', details: errors },
-      { status: 400 }
-    );
+    // A category answer: the label in `error`, the field sentences in `message`.
+    logger.debug('[Plugins v1] Plugin configuration refused', { pluginName: name, errors });
+    return categoryErrorResponse('Validation failed', errors.join('; '), 400, { details: errors });
   }
 
   // Upsert the configuration
-  const updatedConfig = await repos.pluginConfigs.upsertForUserPlugin(
-    user.id,
-    name,
-    validatedConfig
-  );
+  const updatedConfig = await repos.pluginConfigs.upsertForPlugin(name, validatedConfig);
 
   logger.info('[Plugins v1] Plugin config updated', {
     pluginName: name,
@@ -218,6 +217,7 @@ export const GET = createContextParamsHandler<{ name: string }>(
     try {
       return await dispatchAction(
         req,
+        API['/api/v1/plugins/[name]'].GET,
         { 'get-config': () => handleGetConfig(req, context, name) },
         async () => {
           if (!pluginRegistry.has(name)) {
@@ -244,7 +244,7 @@ export const GET = createContextParamsHandler<{ name: string }>(
       logger.error(
         '[Plugins v1] Error fetching plugin',
         { pluginName: name, userId: user.id },
-        error instanceof Error ? error : undefined
+        toError(error)
       );
       return serverError('Failed to fetch plugin');
     }
@@ -257,17 +257,12 @@ export const GET = createContextParamsHandler<{ name: string }>(
 
 export const POST = createContextParamsHandler<{ name: string }>(
   async (req: NextRequest, context, { name }) =>
-    dispatchAction(req, { 'set-config': () => handleSetConfig(req, context, name) })
+    dispatchAction(req, API['/api/v1/plugins/[name]'].POST, { 'set-config': () => handleSetConfig(req, context, name) })
 );
 
 // ============================================================================
 // PUT Handler - Enable/Disable Plugin
 // ============================================================================
-
-/** PUT body: switch the plugin on or off. */
-const SetEnabledSchema = z.object({
-  enabled: z.boolean({ error: 'Missing required field: enabled' }),
-});
 
 export const PUT = createContextParamsHandler<{ name: string }>(
   async (req: NextRequest, context, { name }) => {
@@ -300,15 +295,41 @@ export const PUT = createContextParamsHandler<{ name: string }>(
         return notFound('Plugin');
       }
 
-      // Save the choice first, so a restart keeps it; then flip the live registry.
-      await persistPluginEnablement(user.id, pluginName, enabled);
-      if (enabled) {
-        pluginRegistry.enable(pluginName);
-      } else {
-        pluginRegistry.disable(pluginName);
+      // Save the choice first, so a restart keeps it; then reload the plugins,
+      // which reads the saved choices, rebuilds every capability registry
+      // (providers, tools, search, moderation, system prompts, API routes),
+      // re-seeds the built-in prompts and tells the job child (#476).
+      await persistPluginEnablement(pluginName, enabled);
+      logger.debug('[Plugins v1] Plugin choice saved; reloading the plugins', { pluginName, enabled });
+      const reload = await reloadPlugins();
+
+      // The reload could not load the plugins (the saved choices could not be
+      // read): the choice is saved and takes effect at the next full load.
+      if (reload.themesOnly) {
+        logger.warn('[Plugins v1] Plugin choice saved, but the plugins could not be reloaded; it takes effect at the next load', {
+          pluginName,
+          enabled,
+          reloadErrors: reload.errors.map((e) => e.error),
+        });
+        return NextResponse.json(
+          {
+            success: true,
+            pending: true,
+            message: `Your choice is saved, but the plugins could not be reloaded just now. The plugin will be ${enabled ? 'switched on' : 'switched off'} at the next load.`,
+            name: pluginName,
+            enabled,
+          },
+          { status: 202 },
+        );
       }
 
-      logger.info('[Plugins v1] Plugin toggled', { pluginName, enabled, userId: user.id });
+      logger.info('[Plugins v1] Plugin toggled', {
+        pluginName,
+        enabled,
+        userId: user.id,
+        liveEnabled: pluginRegistry.get(pluginName)?.enabled,
+        reloadErrors: reload.errors.length,
+      });
 
       return NextResponse.json({
         success: true,
@@ -320,7 +341,7 @@ export const PUT = createContextParamsHandler<{ name: string }>(
       logger.error(
         '[Plugins v1] Error toggling plugin',
         { pluginName: name, userId: user.id },
-        error instanceof Error ? error : undefined
+        toError(error)
       );
       return serverError('Failed to toggle plugin');
     }

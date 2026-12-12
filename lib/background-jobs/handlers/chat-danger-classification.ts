@@ -22,12 +22,15 @@ import { isModerationExemptChatType } from '@/lib/schemas/chat.types';
 import { getRepositories } from '@/lib/repositories/factory';
 import { getCheapLLMProvider, CheapLLMConfig } from '@/lib/llm/cheap-llm';
 import { classifyContent } from '@/lib/services/dangerous-content/gatekeeper.service';
-import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service';
-import { isClassifierOnDuty } from '@/lib/services/dangerous-content/chat-override';
+import { resolveConciergeSettings } from '@/lib/concierge/resolver';
+import { isClassifierOnDuty } from '@/lib/concierge/chat-override';
 import { maybeSwitchAfterClassification } from '@/lib/services/dangerous-content/classifier-switch';
 import { createSystemEvent } from '@/lib/services/system-events.service';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import type { ChatDangerClassificationPayload } from '../queue-service';
+import { getInstanceSettings } from '@/lib/instance-settings';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
+import { isJobChild } from '@/lib/process/runtime';
 
 const logger = createServiceLogger('ChatDangerClassificationHandler');
 
@@ -132,7 +135,7 @@ export async function handleChatDangerClassification(job: BackgroundJob): Promis
   }
 
   // Get user's chat settings for the Concierge policy
-  const chatSettings = await repos.chatSettings.findByUserId(job.userId);
+  const chatSettings = await getInstanceSettings();
 
   // Resolve the Concierge policy for this chat — the summary classifier runs
   // only when he is on duty, the chat is Moderated, and the user opted in.
@@ -148,7 +151,7 @@ export async function handleChatDangerClassification(job: BackgroundJob): Promis
   }
 
   // Get available profiles for cheap LLM selection
-  const availableProfiles = await repos.connections.findByUserId(job.userId);
+  const availableProfiles = await repos.connections.findAll();
 
   // Get connection profile, falling back to first available if the original was deleted
   let connectionProfile = await repos.connections.findById(payload.connectionProfileId);
@@ -189,7 +192,7 @@ export async function handleChatDangerClassification(job: BackgroundJob): Promis
   const result = await classifyContent(
     classificationInput,
     cheapLLMSelection,
-    job.userId,
+    SINGLE_USER_ID,
     conciergePolicy,
     payload.chatId
   );
@@ -238,7 +241,7 @@ export async function handleChatDangerClassification(job: BackgroundJob): Promis
     dangerClassifiedAtMessageCount: finalMessageCount,
   }, verdict);
 
-  if (verdict && process.env.QUILLTAP_JOB_CHILD !== '1') {
+  if (verdict && !isJobChild()) {
     const { switched } = await maybeSwitchAfterClassification(payload.chatId, verdict);
     logger.debug('[ChatDangerClassification] Dangerous verdict applied in the parent', {
       jobId: job.id,

@@ -42,6 +42,10 @@ import { fileOpFailure } from '@/lib/api/file-op-failure';
 import { joinMountPath, MAX_FILE_DESCRIPTION_LENGTH } from '@/lib/api/mount-file-route';
 import { renderDocxToHtml } from '@/lib/mount-index/converters/docx-html';
 import type { DocMountLinkLocation } from '@/lib/schemas/mount-index.types';
+import { compareTitles } from '@/lib/utils/title-sort';
+import { API } from '@/lib/api/contract';
+import { readQuerySchema } from '@/lib/api/contract/schemas/mount-points';
+import type { MountFileWrittenResponse } from '@/lib/api/contract/responses/mount-points';
 
 type Params = { id: string; path: string[] };
 
@@ -50,13 +54,6 @@ const joinPath = joinMountPath;
 // ============================================================================
 // GET — read file content
 // ============================================================================
-
-const readQuerySchema = z.object({
-  encoding: z.enum(['utf-8', 'base64']).optional(),
-  offset: z.coerce.number().int().min(0).optional(),
-  limit: z.coerce.number().int().min(1).max(100_000).optional(),
-  raw: z.coerce.boolean().optional(),
-});
 
 async function handleRead(req: NextRequest, id: string, path: string[]): Promise<NextResponse> {
   // Raw (still-encoded) join for error-logging context until we can safely
@@ -137,7 +134,7 @@ async function handleLinks(ctx: RequestContext, id: string, path: string[]): Pro
         grouped: Boolean(link.linkGroupId) && l.linkGroupId === link.linkGroupId,
         self: l.id === link.id,
       }))
-      .sort((a, b) => Number(b.self) - Number(a.self) || a.mountPointName.localeCompare(b.mountPointName) || a.relativePath.localeCompare(b.relativePath));
+      .sort((a, b) => Number(b.self) - Number(a.self) || compareTitles(a.mountPointName, b.mountPointName) || compareTitles(a.relativePath, b.relativePath));
     logger.debug('[Mount Points v1] Listed file locations', { mountPointId: id, relativePath, count: locations.length });
     return successResponse({ linkGroupId: link.linkGroupId ?? null, locations });
   } catch (error) {
@@ -166,6 +163,7 @@ export const GET = createContextParamsHandler<Params>(
   async (req: NextRequest, ctx: RequestContext, { id, path }) =>
     dispatchAction(
       req,
+      API['/api/v1/mount-points/[id]/files/[...path]'].GET,
       {
         links: () => handleLinks(ctx, id, path),
         'render-html': () => handleRenderHtml(id, path),
@@ -187,7 +185,7 @@ const writeBodySchema = z.object({
 
 // No actions on PUT: an unknown `?action=` is a 400 and writes nothing.
 export const PUT = createContextParamsHandler<Params>(
-  async (req: NextRequest, { user }: RequestContext, { id, path }) => dispatchAction(req, {}, async () => {
+  async (req: NextRequest, _ctx: RequestContext, { id, path }) => {
     // Raw (still-encoded) join for error-logging context until we can safely
     // decode; joinPath() may throw FileOpError on malformed encoding.
     let relativePath = path.join('/');
@@ -247,10 +245,9 @@ export const PUT = createContextParamsHandler<Params>(
         relativePath: result.relativePath,
         kind: result.kind,
         sizeBytes: result.sizeBytes,
-        userId: user.id,
       });
 
-      return successResponse({
+      return successResponse<MountFileWrittenResponse>({
         mountPointId: result.mountPointId,
         relativePath: result.relativePath,
         kind: result.kind,
@@ -263,7 +260,7 @@ export const PUT = createContextParamsHandler<Params>(
     } catch (error) {
       return fileOpFailure(error, 'write file', { mountPointId: id, relativePath });
     }
-  })
+  }
 );
 
 // ============================================================================
@@ -273,7 +270,7 @@ export const PUT = createContextParamsHandler<Params>(
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 // (`path` is a catch-all array, so `withActionDispatch`'s string params don't fit.)
 export const DELETE = createContextParamsHandler<Params>(
-  async (req: NextRequest, { user }: RequestContext, { id, path }) => dispatchAction(req, {}, async () => {
+  async (req: NextRequest, _ctx: RequestContext, { id, path }) => {
     // Raw (still-encoded) join for error-logging context until we can safely
     // decode; joinPath() may throw FileOpError on malformed encoding.
     let relativePath = path.join('/');
@@ -284,14 +281,13 @@ export const DELETE = createContextParamsHandler<Params>(
         mountPointId: id,
         relativePath,
         deleted: result.deleted,
-        userId: user.id,
       });
       if (!result.deleted) return notFound('File');
       return successResponse(result);
     } catch (error) {
       return fileOpFailure(error, 'delete file', { mountPointId: id, relativePath });
     }
-  })
+  }
 );
 
 // ============================================================================
@@ -309,7 +305,7 @@ const patchBodySchema = z
 
 // No actions on PATCH: an unknown `?action=` is a 400 and changes nothing.
 export const PATCH = createContextParamsHandler<Params>(
-  async (req: NextRequest, { user, repos }: RequestContext, { id, path }) => dispatchAction(req, {}, async () => {
+  async (req: NextRequest, { repos }: RequestContext, { id, path }) => {
     // Raw (still-encoded) join for error-logging context until we can safely
     // decode; joinPath() may throw FileOpError on malformed encoding.
     let relativePath = path.join('/');
@@ -349,7 +345,6 @@ export const PATCH = createContextParamsHandler<Params>(
           mountPointId: id,
           from: relativePath,
           to: currentPath,
-          userId: user.id,
         });
       }
 
@@ -373,5 +368,5 @@ export const PATCH = createContextParamsHandler<Params>(
     } catch (error) {
       return fileOpFailure(error, 'update file', { mountPointId: id, relativePath });
     }
-  })
+  }
 );

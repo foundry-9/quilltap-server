@@ -112,6 +112,16 @@ export interface ThemePreviewImage {
 }
 
 /**
+ * Subsystem display override from active theme
+ */
+export interface SubsystemOverride {
+  name?: string;
+  description?: string;
+  thumbnail?: string;
+  backgroundImage?: string;
+}
+
+/**
  * A theme entry in a registry index
  */
 export const RegistryThemeSchema = z.object({

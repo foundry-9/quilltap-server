@@ -32,7 +32,7 @@ jest.mock('@/lib/api/middleware', () => ({
 // These requests carry no `?action=`, so dispatch always takes the fallback
 // (the plain PUT update).
 jest.mock('@/lib/api/middleware/actions', () => ({
-  dispatchAction: (_req: unknown, _handlers: unknown, fallback: () => Promise<unknown>) => fallback(),
+  dispatchAction: (_req: unknown, _spec: unknown, _handlers: unknown, fallback: () => Promise<unknown>) => fallback(),
 }))
 
 jest.mock('@/lib/api/responses', () => ({
