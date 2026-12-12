@@ -16,7 +16,6 @@ export type { CreateOptions, ValidationResult } from './base.repository';
 export { BackgroundJobsRepository, type QueueStats } from './background-jobs.repository';
 export { CharactersRepository } from './characters.repository';
 export { ChatsRepository } from './chats.repository';
-export { ChatSettingsRepository } from './chat-settings.repository';
 export { ConnectionProfilesRepository } from './connection-profiles.repository';
 export { EmbeddingProfilesRepository } from './embedding-profiles.repository';
 export { FilesRepository } from './files.repository';
@@ -72,7 +71,6 @@ export { TextReplacementRulesRepository, TextReplacementRuleConflictError } from
 import { BackgroundJobsRepository } from './background-jobs.repository';
 import { CharactersRepository } from './characters.repository';
 import { ChatsRepository } from './chats.repository';
-import { ChatSettingsRepository } from './chat-settings.repository';
 import { ConnectionProfilesRepository } from './connection-profiles.repository';
 import { EmbeddingProfilesRepository } from './embedding-profiles.repository';
 import { FilesRepository } from './files.repository';
@@ -128,7 +126,6 @@ export interface RepositoryContainer {
   backgroundJobs: BackgroundJobsRepository;
   characters: CharactersRepository;
   chats: ChatsRepository;
-  chatSettings: ChatSettingsRepository;
   connections: ConnectionProfilesRepository;
   embeddingProfiles: EmbeddingProfilesRepository;
   files: FilesRepository;
@@ -195,7 +192,6 @@ export function createRepositories(): RepositoryContainer {
       backgroundJobs: new BackgroundJobsRepository(),
       characters: new CharactersRepository(),
       chats: chatsRepo,
-      chatSettings: new ChatSettingsRepository(),
       connections: new ConnectionProfilesRepository(),
       embeddingProfiles: new EmbeddingProfilesRepository(),
       files: new FilesRepository(),

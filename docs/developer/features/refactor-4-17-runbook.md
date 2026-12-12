@@ -353,7 +353,7 @@ Each of these waits for a release to be out ([§7](#7-releases)).
 
 | Row | Phase | Needs | Flags | Closes | Done |
 |---|---|---|---|---|---|
-| S6.P7 | The `chat_settings` table is dropped | S6.P3 shipped | M R | | |
+| S6.P7 | The `chat_settings` table is dropped | S6.P3 shipped | M R | | 2026-12-12 |
 | S7.P7 | Link metadata beside the link | S7.P5 shipped | n M R | | |
 | S7.P8 | Readers on the metadata; writers stop writing `files` rows | S7.P7 | n | | |
 | S7.P9 | Library views for pictures | S7.P6, S7.P8 | B | | |
@@ -496,6 +496,8 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-12 — S6.P7 landed, and with it spec 6. `drop-chat-settings-table-v1` (4.18.0) drops the table and its indexes; when the fold is not on the ledger it runs the fold's writes first in the same transaction (shared `migrations/lib/fold-chat-settings-row.ts`). V4test (main database backed up first): the table and 4 indexes gone, "Dropped the chat_settings table (1 row(s))", the 40 `instance_settings` keys identical. Known edge, not handled: an instance whose user still has a pre-2.8 id and skips 4.17 loses its preferences (its row is not under `SINGLE_USER_ID`); every instance that ran 4.17 is unaffected. The owner's instance runs the migration at its next dev-server start.
+- 2026-12-12 — Owner, asked whether to post stage 13a's closing comments: "Yes, post them." Posted on the twelve closed issues (#540, #548, #555, #604, #607, #645, #646, #647, #648, #649, #650, #651), each with its Fix site filled in. #639 stays open with no comment.
 - 2026-12-12 — S13.P11 landed (#645), after a second review, one rework round and the owner's look at the diff ("Yes, land it"); with it stage 13a is done (seven rows; twelve issues closed, #639 kept open by the owner for a later OpenRouter Images API row; #654 filed from S1.P18). Per-pane dialog hosts (`components/workspace/pane-dialog-layer.tsx`), one placement door (`useDialogPlacement`), imperative dialogs routed by `components/ui/dialog-routing.ts`; the modal-shell check refuses a new `document.body` portal outside its allowlist.
 - 2026-12-12 — S13.P11, after its second review: owner decided (1) while the focused tab has a dialog open in its pane, the page toolbar's actions for that tab are disabled, and Escape reaches a pane dialog only when focus is inside that pane; (2) every `FloatingDialog` (Help, Compose Mail, Inform, voice, announcements, the Console) stays window-wide, not only the Console, so #645's check-list item for Compose Mail reads accordingly. The review's two bugs (a no-scope dialog hidden by a tab switch or a closed pane) and two risks go back for one round.
 - 2026-12-12 — S1.P18 landed (#548), after a second review (no bugs; block order and empty-signature risks fixed in the row) and the owner's look at the diff ("Yes, land it"). `thinkingBlocks` is an opaque field on `LLMMessage`, `LLMResponse` and the final `StreamChunk`; the Anthropic plugin records each block's place with its own markers and rebuilds the turn in the model's order; every tool loop threads it through `buildAssistantToolCallMessage`; it is never stored. The plugin's first version landed in 0a02af332.

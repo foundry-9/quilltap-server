@@ -77,8 +77,8 @@ New planned work is filed as a GitHub issue with the Enhancement form, which fol
   - [x] first-party plugins built in-tree; the provider kit — complete 2026-12-08
   - [x] one instance core for the server and the CLI — complete 2026-12-08
   - [x] the CLI as a tool for agents and people — complete 2026-12-09
-  - [ ] profiles: three tables, one code path
-  - [ ] one instance-settings store; one inheritance rule
+  - [x] profiles: three tables, one code path — complete 2026-12-12
+  - [x] one instance-settings store; one inheritance rule — complete 2026-12-12
   - [ ] one identity for a stored file; one Library browser
   - [x] data-model leftovers — complete 2026-12-09
   - [x] the API's contract as data — complete 2026-12-11

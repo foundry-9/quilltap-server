@@ -15,9 +15,9 @@
  * registered: their owner column is nullable, a new user template gets NULL,
  * and a built-in is told apart by `isBuiltIn` alone.
  *
- * `chat_settings` is listed only while it exists: the settings fold freezes
- * it until its drop in 4.18. (`folders` left the list when
- * `drop-legacy-folders-table-v1` dropped the table in 4.17.)
+ * A table leaves the list when it is dropped: `folders` with
+ * `drop-legacy-folders-table-v1` (4.17), `chat_settings` with
+ * `drop-chat-settings-table-v1` (4.18).
  *
  * @module lib/database/legacy-owner-columns
  */
@@ -30,14 +30,13 @@ import { logger } from '@/lib/logger';
 export const LEGACY_OWNER_COLUMN = 'userId';
 
 /**
- * Every table whose `userId` column is `NOT NULL` with no default: the 13 of
+ * Every table whose `userId` column is `NOT NULL` with no default: the 12 of
  * the main database and `llm_logs` in the LLM-logs database.
  */
 export const LEGACY_OWNER_COLUMN_TABLES: ReadonlySet<string> = new Set([
   'api_keys',
   'background_jobs',
   'characters',
-  'chat_settings',
   'chats',
   'connection_profiles',
   'embedding_profiles',

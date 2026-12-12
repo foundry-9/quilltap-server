@@ -3,12 +3,12 @@
  *
  * Instance-wide preferences are read with `getInstanceSettings()` and written
  * with `updateInstanceSettings()` (`lib/instance-settings/`), over
- * `instance_settings` keys. The `chat_settings` row they were folded from is
- * frozen until `drop-chat-settings-table-v1` (4.18): nothing calls its
- * repository, and no SQL names the table outside `migrations/`, so no reader
- * picks up the stale row and no writer changes it. And nothing outside the
- * module spells SQL against `instance_settings`: a raw read or write beside
- * the typed accessors bypasses the registry's schemas and defaults.
+ * `instance_settings` keys. The `chat_settings` table they were folded from
+ * was dropped by `drop-chat-settings-table-v1` (4.18) with its repository, so
+ * nothing may call or name that repository again, and no SQL names the table
+ * outside `migrations/`. And nothing outside the module spells SQL against
+ * `instance_settings`: a raw read or write beside the typed accessors bypasses
+ * the registry's schemas and defaults.
  */
 
 import { readSourceFiles, stripComments } from '../../../helpers/source-tree'
@@ -20,13 +20,15 @@ const MODULE = 'lib/instance-settings/'
 const ROW_REPOSITORY_CALL = /\.\s*chatSettings\s*\.\s*[A-Za-z_]\w*\s*\(|\bchatSettings\s*\.\s*(?:findByUserId|findForInstance|updateForUser)\s*\(/
 const ROW_REPOSITORY_CLASS = /\bChatSettingsRepository\b/
 
-/** Files that may name the row's repository, and why (the module may not: it reads keys). */
-const ROW_ALLOWED: Record<string, string> = {
-  'lib/database/repositories/chat-settings.repository.ts': 'the repository itself',
-  'lib/database/repositories/index.ts': 'the container that builds it for getRepositories(); goes with the table (Phase 7)',
+/** Files that may spell the dropped table's name as a string, and why. */
+const TABLE_NAME_ALLOWED: Record<string, string> = {
+  'lib/database/rehome-owner-rows.ts': "OWNER_TABLES_NOT_REHOMED documents the initial schema's owner tables; nothing queries them",
 }
 
-/** SQL that names the frozen table. */
+/** The dropped table's name as a string literal. */
+const TABLE_NAME = /['"`]chat_settings['"`]/
+
+/** SQL that names the dropped table. */
 const CHAT_SETTINGS_SQL =
   /\b(?:FROM|INTO|UPDATE|JOIN|TABLE(?:\s+IF\s+(?:NOT\s+)?EXISTS)?)\s+"?chat_settings\b/i
 
@@ -58,18 +60,23 @@ describe('instance settings store chokepoint', () => {
     expect(readSourceFiles({ roots: ROOTS }).length).toBeGreaterThan(1000)
   })
 
-  it('no file calls the frozen chat_settings repository', () => {
+  it('no file calls a chat_settings repository', () => {
     // Read with getInstanceSettings(), write with updateInstanceSettings().
-    expect(offendersOf(ROW_REPOSITORY_CALL, ROW_ALLOWED, { moduleExempt: false })).toEqual([])
+    expect(offendersOf(ROW_REPOSITORY_CALL, {}, { moduleExempt: false })).toEqual([])
   })
 
-  it('no file names ChatSettingsRepository but the repository and its container', () => {
-    expect(offendersOf(ROW_REPOSITORY_CLASS, ROW_ALLOWED, { moduleExempt: false })).toEqual([])
+  it('no file names ChatSettingsRepository', () => {
+    expect(offendersOf(ROW_REPOSITORY_CLASS, {}, { moduleExempt: false })).toEqual([])
   })
 
-  it('no file spells SQL against the frozen chat_settings table', () => {
-    // migrations/ (outside these roots) holds the fold and, in 4.18, the drop.
+  it('no file spells SQL against the dropped chat_settings table', () => {
+    // migrations/ (outside these roots) holds the fold and the drop.
     expect(offendersOf(CHAT_SETTINGS_SQL, {}, { moduleExempt: false })).toEqual([])
+  })
+
+  it('nothing builds a chat_settings collection', () => {
+    // getCollection('chat_settings') would create the table again from a schema.
+    expect(offendersOf(TABLE_NAME, TABLE_NAME_ALLOWED, { moduleExempt: false })).toEqual([])
   })
 
   it('no file outside lib/instance-settings/ spells SQL against instance_settings', () => {
@@ -80,8 +87,8 @@ describe('instance settings store chokepoint', () => {
 
   it('every allowance still names something to allow', () => {
     const texts = new Map(readSourceFiles({ roots: ROOTS }).map(({ rel, text }) => [rel, stripComments(text)]))
-    for (const rel of Object.keys(ROW_ALLOWED)) {
-      expect({ rel, names: ROW_REPOSITORY_CLASS.test(texts.get(rel) ?? '') }).toEqual({ rel, names: true })
+    for (const rel of Object.keys(TABLE_NAME_ALLOWED)) {
+      expect({ rel, names: TABLE_NAME.test(texts.get(rel) ?? '') }).toEqual({ rel, names: true })
     }
     for (const rel of Object.keys(SQL_ALLOWED)) {
       expect({ rel, names: INSTANCE_SETTINGS_SQL.test(texts.get(rel) ?? '') }).toEqual({ rel, names: true })
@@ -104,5 +111,8 @@ describe('instance settings store chokepoint', () => {
     expect("const KEY = 'instance_settings_flag'").not.toMatch(INSTANCE_SETTINGS_SQL)
     expect('SELECT * FROM "chat_settings" WHERE "userId" = ?').toMatch(CHAT_SETTINGS_SQL)
     expect("const TABLES = ['chat_settings']").not.toMatch(CHAT_SETTINGS_SQL)
+    expect("const TABLES = ['chat_settings']").toMatch(TABLE_NAME)
+    expect("getCollection('chat_settings')").toMatch(TABLE_NAME)
+    expect('const chatSettings = await getInstanceSettings()').not.toMatch(TABLE_NAME)
   })
 })

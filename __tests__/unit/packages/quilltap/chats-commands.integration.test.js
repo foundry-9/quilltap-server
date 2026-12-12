@@ -299,16 +299,15 @@ describe('characters ls and show', () => {
 });
 
 describe('settings get', () => {
-  it('reads instance_settings only, never the frozen chat_settings table', () => {
+  it('reads instance_settings only', () => {
     const env = json(['settings', 'get']);
     expect(env.status).toBe(0);
     const byKey = Object.fromEntries(env.data.map((e) => [e.key, e]));
     expect(byKey.dataRetention).toEqual({ key: 'dataRetention', value: { staleChatDays: 45 }, source: 'instance_settings' });
     expect(byKey.highest_app_version.value).toBe('4.17.0');
     expect(byKey.timezone).toEqual({ key: 'timezone', value: 'Europe/Lisbon', source: 'instance_settings' });
-    // The fixture's chat_settings rows (folded in 4.17, the table frozen) are not read.
+    // Only stored keys are listed; a preference never saved reads as its default on the server.
     expect(byKey.tagStyles).toBeUndefined();
-    expect(byKey.avatarDisplayMode).toBeUndefined();
     expect(new Set(env.data.map((e) => e.source))).toEqual(new Set(['instance_settings']));
     expect(codes(env)).toEqual([]);
     expect(env.data.map((e) => e.key)).toEqual([...env.data.map((e) => e.key)].sort());
@@ -321,7 +320,7 @@ describe('settings get', () => {
     expect(json(['settings', 'get', 'timezone']).data).toEqual({ key: 'timezone', value: 'Europe/Lisbon', source: 'instance_settings' });
     const missing = json(['settings', 'get', 'nothingLikeThis']);
     expect([missing.status, missing.error.code]).toEqual([3, 'NOT_FOUND']);
-    // A chat_settings column is not a setting any more.
+    // A former chat_settings column (the table is gone since 4.18) is not a setting.
     expect(json(['settings', 'get', 'autoDetectRng']).error.code).toBe('NOT_FOUND');
   });
 });

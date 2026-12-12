@@ -20,7 +20,6 @@ import {
   rehomeOwnerRows,
   type RehomeTableResult,
 } from '../rehome-owner-rows';
-import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * Users Repository
@@ -171,9 +170,9 @@ export class UsersRepository extends AbstractBaseRepository<User> {
    * Every owner table the re-home covers moves through
    * `lib/database/rehome-owner-rows.ts`, with its collision rules (a colliding
    * profile or tag is renamed, a duplicate plugin config deleted, a second
-   * default profile cleared). `chat_settings` (frozen until its drop in 4.18)
-   * moves as it always has, and the user's own primary key last, all in one
-   * transaction on the main database. The LLM logs live in their own database
+   * default profile cleared), and the user's own primary key last, all in one
+   * transaction on the main database. (`chat_settings`, which moved here until
+   * 4.18, was dropped by `drop-chat-settings-table-v1`.) The LLM logs live in their own database
    * and move after it in a transaction of their own; if that database is not
    * open, `rehome-retired-user-rows-v1` moves them at the next start.
    */
@@ -199,21 +198,6 @@ export class UsersRepository extends AbstractBaseRepository<User> {
               log,
             }),
           );
-
-          // chat_settings (one row per owner) moves as before; nothing reads
-          // it since the 4.17 fold into instance settings.
-          try {
-            await getCollection('chat_settings').updateMany(
-              { userId: oldId } as TypedQueryFilter<any>,
-              { $set: { userId: newId } } as UpdateSpec<unknown>
-            );
-          } catch (tableError) {
-            logger.warn('Could not migrate userId in table', {
-              context: 'UsersRepository.migrateUserId',
-              table: 'chat_settings',
-              error: getErrorMessage(tableError),
-            });
-          }
 
           // Finally, update the user's own primary key
           const usersCollection = getCollection('users');

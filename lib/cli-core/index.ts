@@ -115,8 +115,7 @@ export { compareVersions } from '@/lib/utils/semver';
 
 // Chats: which message rows a reader sees (the search index's rule and its
 // wider levels), the index's query plan, the snippet around a hit, the
-// Staff's display names, the one name fold, and the single user's id (the
-// `chat_settings` row the server reads for the instance).
+// Staff's display names, the one name fold, and the single user's id.
 export {
   CHAT_MESSAGE_VISIBILITY_LEVELS,
   chatMessageVisibilitySql,

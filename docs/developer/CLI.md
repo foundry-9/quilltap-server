@@ -383,10 +383,8 @@ default-instance hint, the key, an opener per database), closing them with `clos
   vault aliases), `resolveChat` and `resolveProject` (contains) load the candidates and compare in
   JavaScript, since SQLite's `LOWER()` folds ASCII only (#561; `db find`'s own `LIKE` searches still
   use `LOWER`).
-- **`settings get`** reads `instance_settings` and the instance's `chat_settings` row, which is the
-  single user's (`SINGLE_USER_ID`, `lib/auth/single-user-id.ts` through the core), newest by
-  `updatedAt`, as `chatSettings.findForInstance()` reads it; rows left by retired user ids are never
-  read. The second source is one function, `chatSettingsEntries`, so retiring it is one deletion.
+- **`settings get`** reads `instance_settings` only (since the 4.17 fold; the `chat_settings`
+  table was dropped in 4.18). A key never saved is not listed.
 - **The follow-ups** `settings set`, `jobs retry` and `profiles test` are hidden entries whose
   handler is `notAvailable(command, hint)` (`settings-commands.js`): a `NOT_AVAILABLE` usage error
   (exit 2) that changes nothing, until the server route or probe each needs exists.

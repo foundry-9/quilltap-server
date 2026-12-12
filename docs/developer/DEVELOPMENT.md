@@ -338,7 +338,7 @@ Schemas drift fast and there are 30+ tables across these three databases, so the
 
 - **users** — single-user account
 - **characters / character_plugin_data / wardrobe_items / outfit_presets** — the Aurora character model
-- **chats / chat_messages / chat_settings / chat_documents / conversation_annotations / conversation_chunks** — Salon state
+- **chats / chat_messages / chat_documents / conversation_annotations / conversation_chunks** — Salon state (instance-wide preferences are `instance_settings` keys)
 - **memories** — Commonplace Book entries (with `aboutCharacterId` for cross-character relationships)
 - **projects / folders** — Prospero project tree
 - **files** — file metadata pointing into the local-filesystem file store

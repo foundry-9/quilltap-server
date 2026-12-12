@@ -50,14 +50,17 @@ function ownerOf(table: string, id: string): string | null | undefined {
 }
 
 describe('LEGACY_OWNER_COLUMN_TABLES', () => {
-  it('names the fourteen NOT NULL owner tables and not the template tables', () => {
+  it('names the thirteen NOT NULL owner tables and not the template tables', () => {
     expect([...LEGACY_OWNER_COLUMN_TABLES].sort()).toEqual([
-      'api_keys', 'background_jobs', 'characters', 'chat_settings', 'chats', 'connection_profiles',
+      'api_keys', 'background_jobs', 'characters', 'chats', 'connection_profiles',
       'embedding_profiles', 'embedding_status', 'files', 'image_profiles', 'llm_logs',
       'plugin_configs', 'tags', 'tfidf_vocabularies',
     ]);
     expect(LEGACY_OWNER_COLUMN_TABLES.has('prompt_templates')).toBe(false);
     expect(LEGACY_OWNER_COLUMN_TABLES.has('roleplay_templates')).toBe(false);
+    // Dropped tables leave the list: folders (4.17), chat_settings (4.18).
+    expect(LEGACY_OWNER_COLUMN_TABLES.has('folders')).toBe(false);
+    expect(LEGACY_OWNER_COLUMN_TABLES.has('chat_settings')).toBe(false);
   });
 });
 

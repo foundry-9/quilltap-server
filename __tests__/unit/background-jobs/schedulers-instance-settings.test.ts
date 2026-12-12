@@ -23,8 +23,8 @@
  * `getInstanceSettings()`, over the keys that row folded into
  * (`fold-chat-settings-into-instance-settings-v1`: the single user's row,
  * newest valid, else repaired). These tests fold the rows that way and run the
- * schedulers over the keys; the frozen repository's own read is still checked
- * at the end.
+ * schedulers over the keys. (The table and its repository were dropped in
+ * 4.18, `drop-chat-settings-table-v1`.)
  */
 
 import { readSourceFiles } from '../../helpers/source-tree';
@@ -41,10 +41,7 @@ import {
 } from '@/lib/background-jobs/scheduled-danger-scan';
 import { refreshMemoryTimeZone } from '@/lib/memory/time/calendar-refresh';
 import { resetMemoryTimeZoneCacheForTests } from '@/lib/memory/time/calendar';
-import {
-  ChatSettingsRepository,
-  defaultChatSettings,
-} from '@/lib/database/repositories/chat-settings.repository';
+import { defaultInstanceSettings } from '@/lib/instance-settings/keys';
 import { getRepositories } from '@/lib/repositories/factory';
 import { rawQuery } from '@/lib/database/manager';
 import { legacyRowToKeys, pickInstanceRow } from '@/lib/instance-settings/legacy-row';
@@ -68,27 +65,11 @@ const LEGACY_USER_ID = '11111111-1111-4111-8111-111111111111';
 
 type Row = Record<string, unknown>;
 
-/** An in-memory `chat_settings` table that keeps rows exactly as stored. */
-function fakeCollection(rows: Row[]) {
-  const matches = (row: Row, filter: Row) => Object.entries(filter).every(([k, v]) => row[k] === v);
-  return {
-    async find(filter: Row, options?: { sort?: Record<string, number> }) {
-      const found = rows.filter((row) => matches(row, filter)).map((row) => ({ ...row }));
-      if (options?.sort?.updatedAt === -1) {
-        found.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
-      }
-      return found;
-    },
-    async findOne(filter: Row) {
-      const row = rows.find((r) => matches(r, filter));
-      return row ? { ...row } : null;
-    },
-  };
-}
-
+/** A `chat_settings` row as the retired repository wrote it: every setting at its default. */
 function settingsRow(userId: string, id: string, overrides: Row = {}): Row {
   return {
-    ...defaultChatSettings(userId),
+    userId,
+    ...defaultInstanceSettings(),
     id,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
@@ -110,10 +91,10 @@ function liveRow(overrides: Row = {}): Row {
 
 const summaryClassifierOn = {
   conciergeSettings: {
-    ...(defaultChatSettings(SINGLE_USER_ID).conciergeSettings as Row),
+    ...(defaultInstanceSettings().conciergeSettings as Row),
     enabled: true,
     preScreen: {
-      ...((defaultChatSettings(SINGLE_USER_ID).conciergeSettings as { preScreen: Row }).preScreen),
+      ...((defaultInstanceSettings().conciergeSettings as { preScreen: Row }).preScreen),
       summaryClassification: true,
     },
   },
@@ -123,9 +104,8 @@ let chats: { findAll: jest.Mock };
 let connections: { findAll: jest.Mock };
 
 /**
- * Fold these rows into preference keys as the migration does, and answer the
- * reader's statement with them; point `getRepositories()` at the frozen
- * repository over the same rows.
+ * Fold these rows into preference keys as the migration did, and answer the
+ * reader's statement with them.
  */
 function useRows(rows: Row[]): void {
   const picked = pickInstanceRow(rows.filter((row) => row.userId === SINGLE_USER_ID));
@@ -134,10 +114,7 @@ function useRows(rows: Row[]): void {
     : [];
   jest.mocked(rawQuery).mockImplementation((async (sql: string) =>
     /"instance_settings" WHERE "key" IN/.test(sql) ? stored : []) as never);
-  const repo = new ChatSettingsRepository();
-  const collection = fakeCollection(rows);
-  (repo as unknown as { getCollection: () => Promise<unknown> }).getCollection = async () => collection;
-  jest.mocked(getRepositories).mockReturnValue({ chatSettings: repo, chats, connections } as never);
+  jest.mocked(getRepositories).mockReturnValue({ chats, connections } as never);
 }
 
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -316,17 +293,6 @@ describe('memory calendar timezone', () => {
     useRows([legacyRow({ timezone: 'Asia/Tokyo' }), liveRow()]);
 
     expect(await refreshMemoryTimeZone(1_000)).toBe('Europe/London');
-  });
-});
-
-describe('ChatSettingsRepository.findForInstance', () => {
-  it("answers the single user's row and never another user's", async () => {
-    useRows([legacyRow(), liveRow()]);
-    const settings = await getRepositories().chatSettings.findForInstance();
-    expect(settings?.userId).toBe(SINGLE_USER_ID);
-
-    useRows([legacyRow()]);
-    expect(await getRepositories().chatSettings.findForInstance()).toBeNull();
   });
 });
 

@@ -440,6 +440,8 @@ import { dropLegacyFoldersTableMigration } from './drop-legacy-folders-table-v1'
 import { retargetFileReferencesToLinksMigration } from './retarget-file-references-to-links-v1';
 // Background jobs: avatar refreshes held for the next turn get the HELD status (#598)
 import { convertHeldAvatarJobsToHeldStatusMigration } from './convert-held-avatar-jobs-to-held-status-v1';
+// Instance settings: drop the chat_settings table the 4.17 fold froze (4.17 settings spec, Phase 7)
+import { dropChatSettingsTableMigration } from './drop-chat-settings-table-v1';
 // Message route trail: routeTrail column on chat_messages (every model tried, in order)
 import { addRouteTrailMessageColumnMigration } from './add-route-trail-message-column-v1';
 // Fixed rotation: cycleOrderParticipantIds column on chats (the cycle's drawn speaking order)
@@ -1102,6 +1104,8 @@ export const migrations: Migration[] = [
   retargetFileReferencesToLinksMigration,
   // Background jobs: avatar refreshes held for the next turn get the HELD status (#598)
   convertHeldAvatarJobsToHeldStatusMigration,
+  // Instance settings: the frozen chat_settings table goes
+  dropChatSettingsTableMigration,
 ];
 
 export {
@@ -1608,5 +1612,6 @@ export {
   dropLegacyFoldersTableMigration,
   retargetFileReferencesToLinksMigration,
   convertHeldAvatarJobsToHeldStatusMigration,
+  dropChatSettingsTableMigration,
 };
 

@@ -1,7 +1,7 @@
 /**
  * Re-homing owner rows: moving rows saved under one `userId` to another.
  *
- * Quilltap has one user per instance, but seventeen tables still carry a
+ * Quilltap has one user per instance, but fifteen tables still carry a
  * `userId` owner column, and until 4.17 lists, exports and backups were built
  * by filtering on the single user's id. A row whose owner was any other id —
  * left by a pre-2.8 account, a fold that missed a table, or a restore that
@@ -13,7 +13,8 @@
  * and by `UsersRepository.migrateUserId` (one legacy id folded into the single
  * user). Refactor-4-17-data-model-leftovers §5.7 (U1).
  *
- * Covered: every owner table except `chat_settings` (frozen; dropped in 4.18),
+ * Covered: every owner table except `chat_settings` (frozen by the 4.17
+ * settings fold; `drop-chat-settings-table-v1` dropped it in 4.18),
  * `folders` (read by nothing; `drop-legacy-folders-table-v1` drops it, so on
  * most databases it is no longer there) and `users`. Neither the migration nor
  * `migrateUserId` names a table outside {@link REHOMED_MAIN_OWNER_TABLES} and
@@ -73,8 +74,9 @@ export const REHOMED_MAIN_OWNER_TABLES = [
 export const REHOMED_LLM_LOGS_OWNER_TABLES = ['llm_logs'] as const;
 
 /**
- * Owner tables deliberately left alone: `chat_settings` (frozen until its drop
- * in 4.18), `folders` (dropped by `drop-legacy-folders-table-v1`, which runs
+ * Owner tables deliberately left alone: `chat_settings` (frozen by the 4.17
+ * settings fold, dropped by `drop-chat-settings-table-v1` in 4.18), `folders`
+ * (dropped by `drop-legacy-folders-table-v1`, which runs
  * after the re-home) and `users`. Documentation of the initial schema's owner
  * tables: nothing queries the tables named here.
  */
