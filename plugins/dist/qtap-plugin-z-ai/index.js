@@ -160,7 +160,7 @@ var manifest_default = {
   name: "qtap-plugin-z-ai",
   title: "Z.AI (GLM)",
   description: "Z.AI GLM models and CogView image generation for Quilltap",
-  version: "4.17.0",
+  version: "4.18.0",
   author: {
     name: "Foundry-9 LLC",
     email: "charles.sebold@foundry-9.com",

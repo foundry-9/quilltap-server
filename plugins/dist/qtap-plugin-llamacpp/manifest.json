@@ -3,7 +3,7 @@
   "name": "qtap-plugin-llamacpp",
   "title": "llama.cpp Provider",
   "description": "Connects Quilltap to a llama.cpp server (llama-server) - local models with thinking, images, tools, the full sampler set and embeddings",
-  "version": "4.17.0",
+  "version": "4.18.0",
   "author": {
     "name": "Foundry-9 LLC",
     "email": "charles.sebold@foundry-9.com",
