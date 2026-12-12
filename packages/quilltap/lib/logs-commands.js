@@ -393,11 +393,12 @@ async function logs(input, ctx) {
   const flags = options(input);
   const o = out();
 
-  const { dataDir, usedPlatformDefault } = ctx.instance();
+  const resolved = ctx.instance();
+  const { dataDir } = resolved;
 
-  if (usedPlatformDefault) {
-    printDefaultInstanceHint();
-  }
+  // The helper decides whether the hint applies (platform default, other
+  // instances registered); it needs the resolved instance to decide (#533).
+  printDefaultInstanceHint(resolved);
 
   const logsDir = getLogsDir(dataDir);
 

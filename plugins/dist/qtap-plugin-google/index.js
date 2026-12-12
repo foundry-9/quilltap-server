@@ -635,7 +635,17 @@ var UNSUPPORTED_SCHEMA_FIELDS = [
   "default",
   "const",
   "contentMediaType",
-  "contentEncoding"
+  "contentEncoding",
+  // Zod's .positive() / .gt() / .lt() emit exclusive bounds (wardrobe_history's
+  // `limit`), which Gemini refuses as an unknown field and 400s the whole
+  // tool-enabled turn. `minimum` / `maximum` stay: Gemini takes those.
+  "exclusiveMinimum",
+  "exclusiveMaximum",
+  "multipleOf",
+  "uniqueItems",
+  "readOnly",
+  "writeOnly",
+  "deprecated"
 ];
 function sanitizeSchemaForGoogle(schema) {
   if (!schema || typeof schema !== "object") {

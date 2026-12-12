@@ -92,10 +92,10 @@ module.exports = [
   themeVerb('registry keygen', 'Generate an Ed25519 key pair (for registry operators)', '[--output <dir>]', [],
     [{ name: 'output', short: 'o', type: 'string', value: 'dir', complete: 'dir', summary: 'Where to write the keys' }],
     ['quilltap themes registry keygen --output ./keys'],
-    { handler: ['theme-commands', 'registryKeygen'], output: 'ThemeRegistryKeys' }),
+    { instance: 'none', handler: ['theme-commands', 'registryKeygen'], output: 'ThemeRegistryKeys' }),
   themeVerb('registry sign', 'Sign a registry directory (for registry operators)', '<dir> --key <private-key>',
     [{ name: 'dir', complete: 'dir', summary: 'The registry directory' }],
     [{ name: 'key', short: 'k', type: 'string', value: 'private-key', complete: 'file', summary: 'The Ed25519 private key' }],
     ['quilltap themes registry sign ./registry --key <private-key>'],
-    { handler: ['theme-commands', 'registrySign'], output: 'ThemeRegistrySignature' }),
+    { instance: 'none', handler: ['theme-commands', 'registrySign'], output: 'ThemeRegistrySignature' }),
 ];

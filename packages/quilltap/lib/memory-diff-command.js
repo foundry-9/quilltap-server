@@ -4,8 +4,8 @@ const { palette } = require('./cli/colour');
 const { out } = require('./cli/output');
 const { CliError, CliUsageError, codeForHttpStatus } = require('./cli/errors');
 
-// Escapes for each stream; each is empty when that stream may not carry colour.
-const C = palette(process.stdout);
+// Escapes for stderr, where every coloured line goes; empty when stderr may
+// not carry colour (#568: never the stdout palette for a stderr line).
 const E = palette(process.stderr);
 
 /**
@@ -161,7 +161,7 @@ async function memoryDiff(input, ctx) {
     `/api/v1/chats/${encodeURIComponent(chatId)}` +
     `?action=extract-memories-dry-run&concurrency=${flags.concurrency}`;
   out().note(
-    `${C.bold}Streaming re-extraction${C.reset} (concurrency ${C.cyan}${flags.concurrency}${C.reset}) from ${C.dim}${client.url(route)}${C.reset}`
+    `${E.bold}Streaming re-extraction${E.reset} (concurrency ${E.cyan}${flags.concurrency}${E.reset}) from ${E.dim}${client.url(route)}${E.reset}`
   );
 
   // The answer streams for as long as the re-extraction runs: the time limit
@@ -200,23 +200,23 @@ async function memoryDiff(input, ctx) {
       case 'turn':
         out().note(
           `  [${String(event.index + 1).padStart(String(turnCount).length)}/${turnCount}] ` +
-          `turn ${C.dim}${event.sourceMessageId ?? '?'}${C.reset}: ` +
-          `${C.green}${event.candidatesAdded}${C.reset} candidate(s)`
+          `turn ${E.dim}${event.sourceMessageId ?? '?'}${E.reset}: ` +
+          `${E.green}${event.candidatesAdded}${E.reset} candidate(s)`
         );
         break;
       case 'fold':
         // The fold passes run after every turn, over the history a regenerate
         // would rebuild; their candidates arrive with turnIndex null.
         out().note(
-          `  ${C.cyan}[${event.pass}]${C.reset} ${event.slices} slice(s): ` +
-          `${C.green}${event.candidatesAdded}${C.reset} candidate(s)` +
-          `${event.skippedReason ? ` ${C.dim}(${event.skippedReason})${C.reset}` : ''}`
+          `  ${E.cyan}[${event.pass}]${E.reset} ${event.slices} slice(s): ` +
+          `${E.green}${event.candidatesAdded}${E.reset} candidate(s)` +
+          `${event.skippedReason ? ` ${E.dim}(${event.skippedReason})${E.reset}` : ''}`
         );
         break;
       case 'turn-error':
         // One turn failed; the run carries on with the rest.
         failedTurns++;
-        out().errorLine(`  ${C.red}[${event.index + 1}/${turnCount}] FAILED${C.reset}: ${event.error}`);
+        out().errorLine(`  ${E.red}[${event.index + 1}/${turnCount}] FAILED${E.reset}: ${event.error}`);
         break;
       case 'ping':
         // Server-side heartbeat keeping the connection warm during long
@@ -244,7 +244,7 @@ async function memoryDiff(input, ctx) {
     out().warn(
       'CANDIDATE_COUNT_MISMATCH',
       `server reported ${totalCandidates} total candidates but stream delivered ${candidates.length}`,
-      { text: `  ${C.yellow}note: server reported ${totalCandidates} total candidates but stream delivered ${candidates.length}${C.reset}` },
+      { text: `  ${E.yellow}note: server reported ${totalCandidates} total candidates but stream delivered ${candidates.length}${E.reset}` },
     );
   }
 

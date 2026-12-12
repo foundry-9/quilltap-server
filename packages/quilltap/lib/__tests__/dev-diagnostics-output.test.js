@@ -257,6 +257,36 @@ describe('memory-diff', () => {
     expect(fs.existsSync(path.join(outDir, 'chat-1-extracted.json'))).toBe(true);
   });
 
+  it('colours its stderr lines by stderr, not stdout (#568)', async () => {
+    const saved = { out: process.stdout.isTTY, err: process.stderr.isTTY, noColor: process.env.NO_COLOR };
+    process.stdout.isTTY = true;
+    process.stderr.isTTY = false;
+    delete process.env.NO_COLOR;
+    try {
+      global.fetch = serverAnswering(async () => ndjson([
+        { type: 'start', turnCount: 2 },
+        { type: 'candidate', content: 'a' },
+        { type: 'turn', index: 0, sourceMessageId: 'x', candidatesAdded: 1 },
+        { type: 'fold', pass: 'second', slices: 1, candidatesAdded: 0, skippedReason: 'nothing new' },
+        { type: 'turn-error', index: 1, error: 'model timed out' },
+        { type: 'done', totalCandidates: 3 },
+      ]));
+      let r;
+      await jest.isolateModulesAsync(async () => {
+        r = await require('./helpers/invoke').runLine(['dev', 'memory-diff', 'chat-1', '--out', path.join(root, 'out'), '--data-dir', root, '--port', '3999']);
+      });
+      expect(r.code).toBe(0);
+      expect(r.stderr).toContain('Streaming re-extraction');
+      expect(r.stderr).toContain('FAILED');
+      expect(r.stderr).toContain('server reported 3 total candidates');
+      expect(r.stderr).not.toMatch(/\x1b\[/);
+    } finally {
+      process.stdout.isTTY = saved.out;
+      process.stderr.isTTY = saved.err;
+      if (saved.noColor !== undefined) process.env.NO_COLOR = saved.noColor;
+    }
+  });
+
   it('exits 3 (NOT_FOUND) when the instance has no main database', async () => {
     fs.rmSync(path.join(root, 'data', 'quilltap.db'));
     global.fetch = jest.fn();

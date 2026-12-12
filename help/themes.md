@@ -210,6 +210,8 @@ npx quilltap themes registry keygen --output ./keys
 npx quilltap themes registry sign ./my-registry --key ed25519:PRIVATE_KEY
 ```
 
+These two commands work only on the folders and keys you name. They don't need a Quilltap instance on the computer, and they ignore `--instance` and `--data-dir`.
+
 A registry index is a JSON file listing themes with download addresses, SHA-256 hashes and optional signatures.
 
 ## If something goes wrong

@@ -226,6 +226,20 @@ describe('the subcommands (fallbacks: all)', () => {
   });
 });
 
+describe('#533: quilltap logs and the default-instance hint', () => {
+  itOutsideDocker('prints the hint when it fell back to the platform default with instances registered', async () => {
+    register('Alpha', path.join(tempDir, 'alpha'));
+    delete process.env.QUILLTAP_QUIET_HINTS;
+    const { invoke } = require('./helpers/invoke');
+    // The platform default holds no logs, so the command fails after the hint.
+    await invoke(['logs']).catch(() => {});
+    const hint = stderrLines.filter((l) => l.includes('Hint: using the default instance'));
+    expect(hint).toHaveLength(1);
+    expect(hint[0]).toContain('Alpha');
+    expect(hint[0]).toContain(platformDefaultRoot());
+  });
+});
+
 describe('inside the Docker image', () => {
   beforeEach(() => {
     process.env.DOCKER_CONTAINER = 'true';

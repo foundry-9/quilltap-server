@@ -25,7 +25,7 @@ const config: Config = {
   // stale native SQLCipher binding before the real-binding suites load it.
   globalSetup: '<rootDir>/jest.global-setup.js',
   // Add more setup options before each test is run
-  setupFilesAfterEnv: ['<rootDir>/jest.setup.ts'],
+  setupFilesAfterEnv: ['<rootDir>/jest.setup.ts', '<rootDir>/jest.integration.setup.ts'],
   moduleNameMapper: {
     // The repository locator → a shim that re-exports it from the factory, so
     // a test's factory mock drives the document-store and vault modules too
@@ -40,6 +40,12 @@ const config: Config = {
     '^@/(.*)$': '<rootDir>/$1',
     // The host imports the plugin SDK's contract from source (jest.config.ts).
     '^@quilltap/plugin-sdk$': '<rootDir>/packages/plugin-sdk/src/index.ts',
+    // The integration suites want the real SQLite driver throughout (#572).
+    // The CLI falls back to a bare `better-sqlite3` where its own
+    // node_modules is not installed (CI). The mapping gives that name one
+    // module id wherever it is required from, so jest.integration.setup.ts
+    // can turn off the root `__mocks__` stand-in for it.
+    '^better-sqlite3$': '<rootDir>/node_modules/better-sqlite3',
     '^openid-client$': '<rootDir>/__mocks__/openid-client.ts',
     '^openai$': '<rootDir>/__mocks__/openai.ts',
     '^@anthropic-ai/sdk$': '<rootDir>/__mocks__/@anthropic-ai/sdk.ts',

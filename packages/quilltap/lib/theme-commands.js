@@ -1105,14 +1105,10 @@ const handlers = {
   },
   registryRemove: async (input, ctx) => registryRemove(input.args[0], instanceRoot(ctx)),
   registryRefresh: async (input, ctx) => registryRefresh(instanceRoot(ctx)),
-  registryKeygen: async (input, ctx) => {
-    instanceRoot(ctx);
-    return registryKeygen(input.flags.output);
-  },
-  registrySign: async (input, ctx) => {
-    instanceRoot(ctx);
-    return registrySign(input.args[0], input.flags.key);
-  },
+  // The registry tools work on the files named on the command line only, and
+  // address no instance (#566; `instance: 'none'` in the catalogue).
+  registryKeygen: async (input) => registryKeygen(input.flags.output),
+  registrySign: async (input) => registrySign(input.args[0], input.flags.key),
 };
 
 module.exports = { handlers, createTheme };

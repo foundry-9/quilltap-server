@@ -60,10 +60,10 @@ module.exports = [
   },
   {
     name: 'memories find',
-    summary: 'Find memories whose summary or content contains a pattern',
+    summary: 'Find memories whose summary (or, with --in, content) contains a pattern',
     grammar: '<pattern> [filters] [--in summary|content|both] [--sort <field>] [-r] [--limit N] [--offset N] [--all]',
     args: [{ name: 'pattern', required: true, summary: 'Text to find; quote several words' }],
-    flags: [...FILTERS, { name: 'in', type: 'string', value: 'summary|content|both', complete: ['summary', 'content', 'both'], summary: 'Where to look (default both)' }, ...SORT],
+    flags: [...FILTERS, { name: 'in', type: 'string', value: 'summary|content|both', complete: ['summary', 'content', 'both'], summary: 'Where to look (default summary)' }, ...SORT],
     list: true,
     effect: 'read',
     needsServer: 'never',

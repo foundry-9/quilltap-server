@@ -164,7 +164,7 @@ All three need the server. Use them when the index looks out of date or somethin
 
 - **scan** looks at the store again for new, changed and removed files. Use it after you changed a folder-based store outside Quilltap.
 - **reindex** extracts the text again and re-splits the files into chunks. With a path, it covers that file or everything under that folder. Without `--force`, it only handles files whose extraction is waiting, failed, skipped or not yet attempted. With `--force`, it redoes everything in scope. It finishes before it returns.
-- **embed** queues embedding jobs for chunks that have no embedding. With `--force` it queues every chunk in scope. With `--wait` it follows each job until it is done. Without `--wait` it prints the job ids and returns.
+- **embed** queues embedding jobs for chunks that have no embedding. With `--force` it queues every chunk in scope. With `--wait` it follows each job until it is done. A job whose attempt fails is retried by the server, and `--wait` keeps following it; a job that runs out of attempts counts as failed, and the command then exits with status 1. Without `--wait` it prints the job ids and returns.
 
 ## Docker folders: docker-mounts
 

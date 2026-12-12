@@ -73,6 +73,11 @@ const TWINS: Twin[] = [
     pattern: /process\.env(?:\.QUILLTAP_DATA_DIR\b|\[\s*['"`]QUILLTAP_DATA_DIR['"`]\s*\])(?!\s*=(?!=))/,
     sample: 'if (process.env.QUILLTAP_DATA_DIR) {',
   },
+  // Phase 7: which database holds a table is read from each file's
+  // sqlite_master, not from a hand-kept table list (#571).
+  { phase: 7, what: "a hand-kept table-to-database map (each file's sqlite_master says)", pattern: /\bTABLE_DB\b/, sample: 'const TABLE_DB = {};' },
+  { phase: 7, what: "a hand-kept list of the database domains (each file's sqlite_master says)", pattern: /\bDB_DOMAINS\b/, sample: "const DB_DOMAINS = { main: ['chats'] };" },
+  { phase: 7, what: 'the table-to-database opener over the hand-kept map', pattern: /\bopenDbForTable\b/, sample: 'async function openDbForTable(table, flags) {' },
   // Phase 8: the instance lock's records, verdict, file primitives and claim
   // mutex come from the core's instance-lock-core.ts.
   { phase: 8, what: "a hand-set heartbeat freshness window (the core's HEARTBEAT_FRESH_MS)", pattern: /HEARTBEAT_FRESH_MS\s*=/, sample: 'const HEARTBEAT_FRESH_MS = 5 * 60 * 1000;' },

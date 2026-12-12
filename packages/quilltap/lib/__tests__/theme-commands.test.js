@@ -330,6 +330,50 @@ describe('--json: the envelope and the exit-code table', () => {
   });
 });
 
+describe('registry keygen and sign address no instance (#566)', () => {
+  let savedEnv;
+  let homedirSpy;
+  let scratchHome;
+
+  beforeEach(() => {
+    savedEnv = { HOME: process.env.HOME, QUILLTAP_DATA_DIR: process.env.QUILLTAP_DATA_DIR, APPDATA: process.env.APPDATA };
+    scratchHome = path.join(tempDir, 'empty-home');
+    fs.mkdirSync(scratchHome);
+    process.env.HOME = scratchHome;
+    process.env.APPDATA = path.join(scratchHome, 'AppData', 'Roaming');
+    delete process.env.QUILLTAP_DATA_DIR;
+    homedirSpy = jest.spyOn(os, 'homedir').mockReturnValue(scratchHome);
+  });
+
+  afterEach(() => {
+    homedirSpy.mockRestore();
+    for (const [key, value] of Object.entries(savedEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+
+  it('writes and signs with an empty home folder, with no instance warning', async () => {
+    const keyDir = path.join(tempDir, 'keys');
+    const keygen = await runLine(['themes', 'registry', 'keygen', '--output', keyDir, '--json']);
+    expect(keygen.code).toBe(0);
+    expect(keygen.json.instance).toBeNull();
+    expect(keygen.json.warnings.map((w) => w.code)).not.toContain('DEFAULT_INSTANCE');
+    expect(fs.readdirSync(keyDir).length).toBeGreaterThan(0);
+
+    const regDir = path.join(tempDir, 'registry');
+    await fsp.mkdir(regDir, { recursive: true });
+    await fsp.writeFile(path.join(regDir, 'index.json'), '{"themes":[]}');
+    const sign = await runLine(['themes', 'registry', 'sign', regDir, '--key', keygen.json.data.privateKeyPath, '--json']);
+    expect(sign.code).toBe(0);
+    expect(sign.json.instance).toBeNull();
+    expect(sign.json.warnings.map((w) => w.code)).not.toContain('DEFAULT_INSTANCE');
+
+    // Nothing was created under the empty home: no registry, no platform default.
+    expect(fs.readdirSync(scratchHome)).toEqual([]);
+  });
+});
+
 describe('icon overrides', () => {
   async function iconBundle(icons) {
     const dir = await writeBundleDir(path.join(tempDir, 'icons'), { ...MANIFEST, icons });

@@ -12,6 +12,7 @@ const {
   resolveCharacter,
   resolveCharactersByAlias,
   readVaultAliases,
+  matchByName,
   resolveChat,
   decodeText,
   cliCore,
@@ -300,9 +301,9 @@ function findCharacters(query, { json, bounds, ctx }) {
     } else if (UUID_RE.test(query)) {
       ({ rows, page } = pageOf(db.prepare(`${SELECT_COLS} WHERE id = ?`).all(query), bounds));
     } else {
-      const byName = db
-        .prepare(`${SELECT_COLS} WHERE LOWER(name) LIKE LOWER(?) ORDER BY name`)
-        .all(`%${query}%`);
+      // Names are compared under the server's fold in JavaScript: SQLite's
+      // LOWER() folds ASCII only, so "élodie" missed "Élodie" (#561).
+      const byName = matchByName(db.prepare(`${SELECT_COLS} ORDER BY name`).all(), 'name', query).partial;
       const seen = new Set(byName.map((r) => r.id));
       const all = [...byName];
       // Fold in alias matches from the vault, then re-fetch their rows so the
@@ -339,9 +340,11 @@ function findCharacters(query, { json, bounds, ctx }) {
 
 /**
  * One kind of `find` over a single table: everything (newest or by name), one
- * id, or a LIKE match, a page at a time.
+ * id, or the rows of `listed` whose `field` contains the query under the
+ * server's name fold (SQLite's LOWER() folds ASCII only, #561), a page at a
+ * time.
  */
-function findInTable(db, { json, bounds, query, all, byId, like, count, countLike }) {
+function findInTable(db, { json, bounds, query, all, byId, listed, field, count }) {
   const { limit, offset } = bounds;
   let rows;
   let page;
@@ -351,8 +354,7 @@ function findInTable(db, { json, bounds, query, all, byId, like, count, countLik
   } else if (UUID_RE.test(query)) {
     ({ rows, page } = pageOf(db.prepare(byId).all(query), bounds));
   } else {
-    rows = db.prepare(`${like} LIMIT ? OFFSET ?`).all(`%${query}%`, sqlLimit(limit), offset);
-    page = makePage({ limit, offset, returned: rows.length, total: db.prepare(countLike).get(`%${query}%`).n });
+    ({ rows, page } = pageOf(matchByName(db.prepare(listed).all(), field, query).partial, bounds));
   }
   if (!json) printTable(rows);
   return result(rows, { page });
@@ -365,9 +367,9 @@ function findChats(query, { json, bounds, ctx }) {
       json, bounds, query,
       all: 'SELECT id, title, chatType, messageCount, lastMessageAt FROM chats ORDER BY lastMessageAt DESC',
       byId: 'SELECT id, title, chatType, projectId, messageCount, lastMessageAt FROM chats WHERE id = ?',
-      like: 'SELECT id, title, chatType, projectId, messageCount, lastMessageAt FROM chats WHERE LOWER(title) LIKE LOWER(?) ORDER BY lastMessageAt DESC',
+      listed: 'SELECT id, title, chatType, projectId, messageCount, lastMessageAt FROM chats ORDER BY lastMessageAt DESC',
+      field: 'title',
       count: 'SELECT count(*) AS n FROM chats',
-      countLike: 'SELECT count(*) AS n FROM chats WHERE LOWER(title) LIKE LOWER(?)',
     });
   } finally {
     db.close();
@@ -381,9 +383,9 @@ function findProjects(query, { json, bounds, ctx }) {
       json, bounds, query,
       all: 'SELECT id, name, createdAt FROM projects ORDER BY name',
       byId: 'SELECT id, name, description, createdAt FROM projects WHERE id = ?',
-      like: 'SELECT id, name, createdAt FROM projects WHERE LOWER(name) LIKE LOWER(?) ORDER BY name',
+      listed: 'SELECT id, name, createdAt FROM projects ORDER BY name',
+      field: 'name',
       count: 'SELECT count(*) AS n FROM projects',
-      countLike: 'SELECT count(*) AS n FROM projects WHERE LOWER(name) LIKE LOWER(?)',
     });
   } finally {
     db.close();

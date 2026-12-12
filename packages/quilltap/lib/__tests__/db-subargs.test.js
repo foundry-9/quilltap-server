@@ -73,12 +73,13 @@ describe('a boolean flag does not take the next word', () => {
   // --json is a global flag now: the verb returns its data for the
   // dispatcher's envelope and prints nothing.
   it('db find character --json Lorian searches for Lorian and returns the rows', async () => {
-    const ctx = ctxWith((sql) => (/LIKE/.test(sql) ? [{ id: CHAR_ID, name: 'Lorian', mp: null }] : []));
+    // Names are matched under the server's fold in JavaScript (#561), so the
+    // stand-in answers every character and the verb keeps the match.
+    const ctx = ctxWith((sql) => (/FROM characters ORDER BY name/.test(sql)
+      ? [{ id: CHAR_ID, name: 'Lorian', mp: null }, { id: 'other', name: 'Barnaby', mp: null }]
+      : []));
     const rows = await runVerb(['find', 'character', '--json', 'Lorian'], ctx);
 
-    const like = queries.find((q) => /LIKE/.test(q.sql));
-    expect(like).toBeDefined();
-    expect(like.params[0]).toBe('%Lorian%');
     expect(rows).toEqual([expect.objectContaining({ id: CHAR_ID, name: 'Lorian' })]);
     expect(stdout).toEqual([]);
   });

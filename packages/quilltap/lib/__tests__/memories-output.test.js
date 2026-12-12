@@ -40,8 +40,12 @@ function memoryRow() {
   };
 }
 
+/** Every statement the stand-in database was asked to prepare. */
+const preparedSql = [];
+
 const fakeDb = {
   prepare(sql) {
+    preparedSql.push(sql);
     return {
       all: () => {
         if (/PRAGMA/.test(sql)) return [{ name: 'tier' }, { name: 'keystone' }];
@@ -186,6 +190,30 @@ describe('memories ls', () => {
     expect(Object.keys(r.json.data)).toEqual(['sort', 'count', 'memories']);
     expect(r.json.page).toEqual({ limit: 1, offset: 0, returned: 1, total: 3, more: true, next: { offset: 1 } });
     expect(schemaProblems('memories ls', r.json.data)).toEqual([]);
+  });
+});
+
+describe('memories find --in (#565)', () => {
+  beforeEach(() => {
+    preparedSql.length = 0;
+  });
+
+  it('searches the summary only when --in is not given, as its help says', async () => {
+    const flag = loadCatalogue().byName.get('memories find').flags.find((f) => f.name === 'in');
+    expect(flag.summary).toMatch(/default summary/);
+    const r = await runLine(['memories', 'find', 'key', '--json', ...D]);
+    expect(r.code).toBe(0);
+    expect(r.json.data.in).toBe('summary');
+    const search = preparedSql.filter((sql) => /m\.summary LIKE \?/.test(sql));
+    expect(search.length).toBeGreaterThan(0);
+    expect(search.some((sql) => /m\.content LIKE \?/.test(sql))).toBe(false);
+  });
+
+  it('--in both searches the summary and the content', async () => {
+    const r = await runLine(['memories', 'find', 'key', '--in', 'both', '--json', ...D]);
+    expect(r.code).toBe(0);
+    expect(r.json.data.in).toBe('both');
+    expect(preparedSql.some((sql) => /m\.summary LIKE \? OR m\.content LIKE \?/.test(sql))).toBe(true);
   });
 });
 

@@ -6,6 +6,17 @@
 
 > **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
 
+#### CLI fixes from the 4.17 release checklist
+
+- Fixed: `quilltap logs` never printed the hint that it fell back to the default instance while other instances are registered; it called the hint without the resolved instance (#533).
+- Fixed: `quilltap db find character|chat|project` missed a name with a letter outside ASCII typed in another case ("élodie" for "Élodie"). The searches used SQLite's `LOWER()`, which folds ASCII only; they now compare under the server's name fold, as the CLI's resolvers do (#561).
+- Fixed: the help for `quilltap memories find --in` said the default was `both`; the default is `summary`, as the README and help page say. A test pins it (#565).
+- Fixed: `quilltap themes registry keygen` and `sign` resolved an instance they never used, so they could warn about or fail on a missing default instance. They now address no instance (#566).
+- Fixed: `quilltap dev memory-diff` coloured some stderr lines by whether stdout was a terminal, so escape codes could reach a redirected stderr. Every coloured line now uses the stderr palette (#568).
+- Fixed: `quilltap stores embed --wait` stopped on a job whose attempt failed (the server retries it) and counted it failed, and never stopped on a job out of attempts (`DEAD`). The wait now ends on `COMPLETED` or `DEAD`, and `DEAD` counts as failed. The unused `CANCELLED` status and `data.job` fallback are gone (#642).
+- Tests: `cli-no-hand-twins.test.ts` gains the Phase 7 rows (`TABLE_DB`, `DB_DOMAINS`, `openDbForTable`) (#571).
+- Tests: the integration suites get the real SQLite driver for a bare `better-sqlite3`, so CLI code run in-process no longer gets the unit suites' stand-in on CI. New `jest.integration.setup.ts` turns the root `__mocks__` stand-in off, and `jest.integration.config.ts` maps the name to the real driver; the per-file `jest.mock` workarounds in `db-backup.integration.test.js` and `db-raw-sql-qt-text.integration.test.js` are gone (#572).
+
 #### Provider plugin fixes from the 4.17 release checklist
 
 - Fixed: the Anthropic plugin dropped `redacted_thinking` blocks from a streamed reply. They are now kept, with their `data`, on the final chunk's raw response, beside the signed `thinking` blocks. Neither kind is sent back in later requests yet: the plugin contract has no field for them (#548).
@@ -17,6 +28,7 @@
 - Fixed: a streamed OpenAI turn's raw response had no reply text, because the final streamed response has no `output_text`. The text is now read from the output items when `output_text` is missing or empty, on both paths (#541).
 - Fixed: the OpenAI and Grok plugins ignored the caller's tool choice, and Grok also ignored the response format and the verbosity setting. Both now send `tool_choice` when tools go out, and Grok sends `text.format` and `text.verbosity` the way OpenAI does (#543).
 - Fixed: Gemini thinking models lost all their tools whenever any earlier assistant message had no thought signature, such as a character's stored first message, a reply from another provider, or an earlier Console turn. Tools are now withheld only when an earlier assistant turn with tool calls has no signature (#641).
+- Fixed: every Gemini turn that sent tools failed with a 400, because `wardrobe_history`'s `limit` reaches the schema as `exclusiveMinimum`, which Gemini refuses. The Google plugin now also strips `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf`, `uniqueItems`, `readOnly`, `writeOnly` and `deprecated` from function declarations. Found while checking #641 live.
 - Tests: the stream-parity fixtures for these cases are re-recorded (`anthropic-stream`, `openrouter-stream`, `responses-stream`), the Google case `thinking-legacy-assistant-disables-tools` is now `thinking-unsigned-text-turn-keeps-tools`, and a new case, `thinking-unsigned-call-turn-disables-tools`, covers the rule that remains. Each parity test gains a block that checks each fix directly.
 
 #### Docs: the 4.17 runbook records the pre-release steps

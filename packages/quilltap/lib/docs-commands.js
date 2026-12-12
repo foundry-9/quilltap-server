@@ -2396,7 +2396,14 @@ async function callMountAction(flags, mountId, action, body) {
  * Poll one job until it ends. A failed poll is reported, not thrown: the
  * other jobs are still waited for. No time limit of its own (each poll has
  * the client's); `--wait` waits as long as the jobs take.
+ *
+ * A job ends COMPLETED or DEAD (out of attempts). FAILED means an attempt
+ * failed and a retry is scheduled, so the wait goes on (#642). The route
+ * answers `{ job }` (GET /api/v1/system/jobs/[id]).
  */
+/** The statuses a background job does not leave (lib/schemas/job.types.ts). */
+const JOB_END_STATUSES = new Set(['COMPLETED', 'DEAD']);
+
 async function pollJob(client, jobId, opts = {}) {
   const intervalMs = opts.intervalMs || 1500;
   while (true) {
@@ -2408,9 +2415,9 @@ async function pollJob(client, jobId, opts = {}) {
     }
     if (!res.ok) return { ok: false, error: `HTTP ${res.status} polling job` };
     const body = res.body;
-    const job = body && (body.job || (body.data && body.data.job));
+    const job = body && body.job;
     if (!job) return { ok: false, error: 'Malformed job response' };
-    if (job.status === 'COMPLETED' || job.status === 'FAILED' || job.status === 'CANCELLED') {
+    if (JOB_END_STATUSES.has(job.status)) {
       return { ok: true, terminal: true, job };
     }
     await new Promise(r => setTimeout(r, intervalMs));
@@ -2503,6 +2510,7 @@ async function handleEmbed(flags, positional) {
       failed++;
       continue;
     }
+    // Anything else that ends a wait is DEAD: out of attempts.
     if (poll.job.status === 'COMPLETED') done++;
     else failed++;
   }

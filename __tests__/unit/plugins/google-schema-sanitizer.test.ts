@@ -15,6 +15,7 @@ import {
 } from '@/plugins/dist/qtap-plugin-google/provider'
 import { wardrobeWearToolInputSchema } from '@/lib/tools/wardrobe-wear-tool'
 import { wardrobeTakeOffToolInputSchema } from '@/lib/tools/wardrobe-take-off-tool'
+import { wardrobeHistoryToolInputSchema } from '@/lib/tools/wardrobe-history-tool'
 import { zodToOpenAISchema } from '@/lib/tools/zod-to-openai-schema'
 
 /** Every key that appears anywhere in a nested schema. */
@@ -79,5 +80,20 @@ describe('sanitizeSchemaForGoogle', () => {
     for (const field of UNSUPPORTED_SCHEMA_FIELDS) expect(keys.has(field)).toBe(false)
     expect(sanitized.properties.list.items.properties.id.description).toBe('kept')
     expect(sanitized.properties.list.items.required).toEqual(['id'])
+  })
+
+  it('strips the exclusive bound Zod emits for wardrobe_history limit, which Gemini refuses', () => {
+    const parameters = zodToOpenAISchema(wardrobeHistoryToolInputSchema) as {
+      properties: Record<string, unknown>
+    }
+    // The premise: .positive() really does reach the schema as exclusiveMinimum.
+    expect(collectKeys(parameters.properties).has('exclusiveMinimum')).toBe(true)
+
+    const sanitized = sanitizeSchemaForGoogle(parameters.properties)
+
+    const keys = collectKeys(sanitized)
+    expect(keys.has('exclusiveMinimum')).toBe(false)
+    expect(keys.has('exclusiveMaximum')).toBe(false)
+    expect(sanitized.limit.type).toBe('INTEGER')
   })
 })
