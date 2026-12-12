@@ -324,7 +324,7 @@ For an HTTP refusal, `errorCodeForStatus(status)` (SDK 1.1.0) gives the code its
 
 ### Budgets
 
-Every provider call has a time limit. A chat turn carries its own in `params.requestTimeoutMs` (it may be absent); every other call takes its budget by kind from the SDK's table (`CALL_BUDGETS_MS`): `keyCheck` and `modelList` 15 s, `embedding` 120 s, `image` 300 s, `search` 30 s, `imageDownload` 60 s.
+Every provider call has a time limit. A chat turn carries its own in `params.requestTimeoutMs` (it may be absent); every other call takes its budget by kind from the SDK's table (`CALL_BUDGETS_MS`): `keyCheck` and `modelList` 15 s, `embedding` 120 s, `image` 300 s, `search` 30 s, `imageDownload` 60 s, `moderation` 15 s (SDK 1.2.0).
 
 | Call | `fetch` | An SDK client |
 |---|---|---|
@@ -445,7 +445,7 @@ export const plugin = defineProvider({
 
 Hooks a subclass may override (never `sendMessage` or `streamMessage`): `buildRequestBody` or `buildRequest`, `wireMessages`, `assistantWireMessage`, `userWireContent`, `applyResponseFormat`, `profileParamAllowlist` with `normalizeProfileParam`, `reasoningFields`, `dropsReasoningEcho`, `cacheReadsFrom`, `cacheWritesFrom`, `completeFinalChunk`, and `acceptsRepeatedSystemMessages` (set `false` for a local server whose chat template allows only one leading system message). `plugins/dist/qtap-plugin-deepseek/provider.ts` is a compact real subclass; `qtap-plugin-openai-compatible`, `qtap-plugin-nanogpt` and `qtap-plugin-z-ai` are others.
 
-A failed chat call throws the OpenAI SDK's own error with the contract's code set on it (SDK 1.1.0; a plugin built against 1.0.0 gets this too, since Quilltap lends the runtime): 401 and 403 `AUTH`, 404 `MODEL_NOT_FOUND`, 429 `RATE_LIMIT` with the server's `retry-after` as `retryAfterMs`, a connection failure or timeout `NETWORK`. Its message, status and the server's error body (`error.error`) are unchanged, so a refusal the server names there still reaches the Concierge. Other statuses carry no contract code.
+A failed chat call throws the OpenAI SDK's own error with the contract's code set on it (SDK 1.1.0; a plugin built against 1.0.0 gets this too, since Quilltap lends the runtime): 401 and 403 `AUTH`, 404 `MODEL_NOT_FOUND`, 429 `RATE_LIMIT` with the server's `retry-after` as `retryAfterMs`, a connection failure or timeout `NETWORK`. Its message, status and the server's error body (`error.error`) are unchanged, so a refusal the server names there still reaches the Concierge. Other statuses carry no contract code. A `sendMessage` or `streamMessage` made with no key, on a provider built with `requireApiKey: true`, throws `AUTH` before any request (SDK 1.2.0; before, the error had no code and was judged by its message).
 
 For any other OpenAI SDK call (images, a moderation endpoint), make the client with `openAIClient({ apiKey, baseURL, call })`, where `call` is a call kind (`'image'`, `'keyCheck'`, …) or `{ requestTimeoutMs }` for a chat turn. It applies the budget, the retries the budget allows and Quilltap's User-Agent.
 
@@ -540,7 +540,7 @@ export const moderationPlugin: ModerationProviderPlugin = {
 };
 ```
 
-The call-budget table has no moderation kind, so give the call a deadline of your own (`AbortSignal.timeout`). `plugins/dist/qtap-plugin-openai/moderation-provider.ts` is the reference.
+Quilltap awaits moderation before it goes on and sets no deadline of its own, so bound the call, and a key check that makes a moderation call, with the table's `moderation` budget (15 s, SDK 1.2.0): `signal: callSignal('moderation')`, not an `AbortSignal.timeout` of your own. Throw an `Error` that says the call timed out, so Quilltap can fall back to another moderation provider. `plugins/dist/qtap-plugin-openai/moderation-provider.ts` is the reference.
 
 ---
 

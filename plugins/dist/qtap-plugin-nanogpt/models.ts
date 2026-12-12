@@ -34,15 +34,6 @@ export function nanogptUrl(path: string, baseUrl?: string): string {
   return `${(baseUrl || NANOGPT_BASE_URL).replace(/\/$/, '')}${path}`;
 }
 
-/**
- * How long a moderation call may take. The host runs moderation inline
- * before an image is made and sets no deadline of its own, so an endpoint
- * that takes the connection and never answers would otherwise hang the
- * request. The SDK's call-budget table has no kind for a moderation call;
- * key checks and model lists take the table's own (15 s, the same figure).
- */
-export const NANOGPT_CHECK_TIMEOUT_MS = 15_000;
-
 export const STATIC_MODELS: ModelInfo[] = [
   {
     id: 'auto-model',

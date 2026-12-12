@@ -173,11 +173,17 @@ var OpenAICompatibleProvider = class {
   }
   /**
    * Validates that an API key is provided when required.
-   * @throws Error if API key is required but not provided
+   * @throws A `pluginError` with code `AUTH` if an API key is required but
+   *   not provided (from SDK 1.2.0; before, an error with no code), so the
+   *   host classifies it by its code, not its message
    */
   validateApiKeyRequirement(apiKey) {
     if (this.requireApiKey && !apiKey) {
-      throw new Error(`${this.providerName} provider requires an API key`);
+      this.logger.debug(`${this.providerName} call refused: no API key`, {
+        context: `${this.providerName}Provider.validateApiKeyRequirement`,
+        code: import_plugin_sdk.PLUGIN_ERROR_CODES.AUTH
+      });
+      throw (0, import_runtime.pluginError)(import_plugin_sdk.PLUGIN_ERROR_CODES.AUTH, `${this.providerName} provider requires an API key`);
     }
   }
   /**

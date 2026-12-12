@@ -1,7 +1,7 @@
 /**
  * A plugin built against @quilltap/plugin-sdk 1.0.0 keeps loading and working
- * on a host that provides SDK 1.1.0 (refactor-4-17-plugin-contract.md §6
- * item 15; the contract is still 1, and 1.1.0 only adds).
+ * on a host that provides SDK 1.2.0 (refactor-4-17-plugin-contract.md §6
+ * items 15 and 17; the contract is still 1, and 1.1.0 and 1.2.0 only add).
  *
  * Three plugins stamped `{ contract: 1, sdkVersion: "1.0.0" }`, as esbuild
  * writes them with the lent modules external
@@ -37,8 +37,8 @@ const KINDS = ['tool', 'provider', 'search'] as const;
 const manifestOf = (kind: string) => JSON.parse(fs.readFileSync(path.join(BUILT, kind, 'manifest.json'), 'utf8'));
 
 describe('the stamp', () => {
-  it('this host provides SDK 1.1.0', () => {
-    expect(SDK_VERSION).toBe('1.1.0');
+  it('this host provides SDK 1.2.0', () => {
+    expect(SDK_VERSION).toBe('1.2.0');
   });
 
   it.each(KINDS)('a %s plugin stamped for SDK 1.0.0 passes the host’s manifest check', (kind) => {
@@ -49,7 +49,7 @@ describe('the stamp', () => {
   });
 
   it('a plugin stamped for a newer SDK than the host’s is still refused', () => {
-    const read = readManifestData({ ...manifestOf('tool'), sdkVersion: '1.2.0' }, 'npm');
+    const read = readManifestData({ ...manifestOf('tool'), sdkVersion: '1.3.0' }, 'npm');
     expect(read).toMatchObject({ success: false, details: { code: 'SDK_TOO_NEW' } });
   });
 });
@@ -156,7 +156,7 @@ globalThis.fetch = (async (input: unknown) => {
   }
 }
 
-describe('lent the SDK 1.1.0 runtime, each works', () => {
+describe('lent the SDK 1.2.0 runtime, each works', () => {
   let child: ChildReport;
 
   beforeAll(() => {
@@ -173,9 +173,9 @@ describe('lent the SDK 1.1.0 runtime, each works', () => {
     ]);
   });
 
-  it('the tool runs, on the lent 1.1.0', () => {
+  it('the tool runs, on the lent 1.2.0', () => {
     expect(child.report?.tool).toEqual({
-      result: { success: true, result: { cogs: 3, lentSdk: '1.1.0' } },
+      result: { success: true, result: { cogs: 3, lentSdk: '1.2.0' } },
       formatted: 'There are 3 cogs.',
     });
   });

@@ -202,7 +202,6 @@ var NANOGPT_BASE_URL = "https://api.nano-gpt.com/api/v1";
 function nanogptUrl(path, baseUrl) {
   return `${(baseUrl || NANOGPT_BASE_URL).replace(/\/$/, "")}${path}`;
 }
-var NANOGPT_CHECK_TIMEOUT_MS = 15e3;
 var STATIC_MODELS = [
   {
     id: "auto-model",
@@ -1155,7 +1154,7 @@ var moderationPlugin = {
   moderate: async (content, apiKey, baseUrl) => {
     const url = nanogptUrl("/moderations", baseUrl);
     logger5.debug("NanoGPT moderation request", { context: "moderationPlugin.moderate", url, chars: content.length });
-    const deadline = AbortSignal.timeout(NANOGPT_CHECK_TIMEOUT_MS);
+    const deadline = (0, import_runtime6.callSignal)("moderation");
     let response;
     let data;
     try {
@@ -1172,8 +1171,9 @@ var moderationPlugin = {
       if (response.ok) data = await response.json();
     } catch (error) {
       if (error?.name === "TimeoutError") {
-        logger5.warn("NanoGPT moderation timed out", { context: "moderationPlugin.moderate", timeoutMs: NANOGPT_CHECK_TIMEOUT_MS });
-        throw new Error(`NanoGPT moderation did not answer within ${NANOGPT_CHECK_TIMEOUT_MS / 1e3} seconds`, { cause: error });
+        const timeoutMs = (0, import_runtime6.callBudgetMs)("moderation");
+        logger5.warn("NanoGPT moderation timed out", { context: "moderationPlugin.moderate", timeoutMs });
+        throw new Error(`NanoGPT moderation did not answer within ${timeoutMs / 1e3} seconds`, { cause: error });
       }
       throw error;
     }

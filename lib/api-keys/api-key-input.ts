@@ -46,7 +46,11 @@ export const ApiKeyUpdateSchema = z
   .partial()
   .strict();
 
-/** `?action=test` body: an optional base URL for providers that need one. */
+/**
+ * `?action=test` body: an optional base URL for an LLM provider that needs
+ * one. A search provider is tested at its searches' own base URL, and this is
+ * ignored for it (#607).
+ */
 export const ApiKeyTestSchema = z.object({
   baseUrl: z.string().optional(),
 });

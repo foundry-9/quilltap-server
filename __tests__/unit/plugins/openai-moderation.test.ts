@@ -6,10 +6,8 @@
  * passed deadline into a thrown Error the gatekeeper falls back on.
  */
 
-import {
-  OPENAI_MODERATION_TIMEOUT_MS,
-  moderationPlugin,
-} from '@/plugins/dist/qtap-plugin-openai/moderation-provider'
+import { callBudgetMs } from '@quilltap/plugin-sdk/runtime'
+import { moderationPlugin } from '@/plugins/dist/qtap-plugin-openai/moderation-provider'
 
 const originalFetch = global.fetch
 let fetchMock: jest.Mock
@@ -76,7 +74,7 @@ describe('OpenAI moderation', () => {
   it('says so when the deadline passes', async () => {
     fetchMock.mockRejectedValue(timeoutError())
     await expect(moderationPlugin.moderate('text', 'key')).rejects.toThrow(
-      `OpenAI moderation did not answer within ${OPENAI_MODERATION_TIMEOUT_MS / 1000} seconds`
+      `OpenAI moderation did not answer within ${callBudgetMs('moderation') / 1000} seconds`
     )
   })
 

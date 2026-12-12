@@ -180,6 +180,43 @@ describe('what the host decides from it', () => {
   })
 })
 
+// #604: the missing-key guard throws before any request, so the status
+// mapping never sees it; from SDK 1.2.0 it carries `AUTH` itself.
+describe('a call with no key where one is required', () => {
+  async function firstThrow(call: () => Promise<unknown>): Promise<Record<string, unknown> & Error> {
+    try {
+      await call()
+    } catch (error) {
+      return error as Record<string, unknown> & Error
+    }
+    throw new Error('the call did not throw')
+  }
+
+  it('sendMessage throws AUTH, before any request', async () => {
+    const error = await firstThrow(() => provider().sendMessage(params(), ''))
+    expect(error.code).toBe(PLUGIN_ERROR_CODES.AUTH)
+    expect(error.message).toBe('Brass provider requires an API key')
+    expect(mockFetch).not.toHaveBeenCalled()
+    expect(classifyFallbackTrigger(error)).toBe('auth')
+  })
+
+  it('streamMessage throws AUTH, before any request', async () => {
+    const error = await firstThrow(async () => {
+      for await (const chunk of provider().streamMessage(params(), '')) void chunk
+    })
+    expect(error.code).toBe(PLUGIN_ERROR_CODES.AUTH)
+    expect(mockFetch).not.toHaveBeenCalled()
+  })
+
+  it('a provider that needs no key is not refused', async () => {
+    mockFetch.mockResolvedValueOnce(
+      answer(200, { id: 'x', object: 'chat.completion', created: 0, model: 'brass-1', choices: [{ index: 0, message: { role: 'assistant', content: 'Hi' }, finish_reason: 'stop' }] }),
+    )
+    const local = new OpenAICompatibleProvider({ baseUrl: 'https://api.example.test/v1', providerName: 'Brass' })
+    await expect(local.sendMessage(params(), '')).resolves.toMatchObject({ content: 'Hi' })
+  })
+})
+
 describe('the runtime helpers', () => {
   it('errorCodeForStatus', () => {
     expect([401, 403, 404, 429].map(errorCodeForStatus)).toEqual(['AUTH', 'AUTH', 'MODEL_NOT_FOUND', 'RATE_LIMIT'])

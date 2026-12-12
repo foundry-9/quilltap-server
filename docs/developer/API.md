@@ -185,7 +185,7 @@ What a route does that its row in the reference cannot say: side effects, orderi
 
 #### Testing a key
 
-`POST /api/v1/api-keys/[id]?action=test` detects whether the key's provider is an LLM or a search provider and calls that plugin's `validateApiKey`. An optional `baseUrl` in the body overrides the endpoint. A valid key answers `200` with `{ valid: true, provider, message }` and records the key's last use; an invalid key answers `400` with `{ valid: false, provider, error }`. A missing key is `404`, and a failure of the test itself `500`.
+`POST /api/v1/api-keys/[id]?action=test` detects whether the key's provider is an LLM or a search provider and calls that plugin's `validateApiKey`. An optional `baseUrl` in the body overrides an LLM provider's endpoint. A search provider is always tested at the base URL its searches use, its declared default (`resolveSearchBaseUrl`, `lib/plugins/search-base-url.ts`), and a `baseUrl` in the body is ignored for it (#607). A valid key answers `200` with `{ valid: true, provider, message }` and records the key's last use; an invalid key answers `400` with `{ valid: false, provider, error }`. A missing key is `404`, and a failure of the test itself `500`.
 
 ### Notes: atlas
 

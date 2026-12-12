@@ -283,7 +283,8 @@ var CALL_BUDGETS_MS = Object.freeze({
   embedding: 12e4,
   image: 3e5,
   search: 3e4,
-  imageDownload: 6e4
+  imageDownload: 6e4,
+  moderation: 15e3
 });
 function callBudgetMs(kind, overrideMs) {
   const budget = CALL_BUDGETS_MS[kind];
