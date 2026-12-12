@@ -1,3 +1,11 @@
+import { logger } from '@/lib/logger'
+import { getRepositories as getDatabaseRepositories } from '@/lib/database/repositories'
+import {
+  __resetProxyCacheForTesting,
+  flushPendingWrites,
+  getChildRepositoriesProxy,
+  runWithJobScope,
+} from '@/lib/background-jobs/child/child-repositories-proxy'
 import { handleTitleUpdate } from '@/lib/background-jobs/handlers/title-update'
 import { getRepositories } from '@/lib/repositories/factory'
 import { getInstanceSettings } from '@/lib/instance-settings'
@@ -10,13 +18,15 @@ import { getCheapLLMProvider, resolveUncensoredCheapLLMSelection } from '@/lib/l
 import { createTitleGenerationEvent } from '@/lib/services/system-events.service'
 import { estimateMessageCost } from '@/lib/services/cost-estimation.service'
 
-jest.mock('@/lib/logger', () => ({
-  logger: {
-    debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(),
-    child: () => ({ debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }),
-  },
-}))
+jest.mock('@/lib/logger', () => {
+  const logger = {
+    debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), child: jest.fn(),
+  }
+  logger.child.mockReturnValue(logger)
+  return { logger }
+})
 
+jest.mock('@/lib/database/repositories', () => ({ getRepositories: jest.fn() }))
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
 jest.mock('@/lib/instance-settings', () => ({
   ...jest.requireActual('@/lib/instance-settings'),
@@ -198,5 +208,56 @@ describe('handleTitleUpdate — cursor advancement on failure', () => {
       ([, patch]) => (patch as { lastRenameCheckInterchange?: number }).lastRenameCheckInterchange === 5,
     )
     expect(cursorUpdates).toHaveLength(1)
+  })
+})
+
+describe('TITLE_UPDATE in the child write buffer', () => {
+  it.each([false, true])('preserves the cost event without reading after writing (hand rename: %s)', async (manuallyRenamed) => {
+    const repos = createMockRepos()
+    const addMessage = jest.fn()
+    repos.chats.findById
+      .mockResolvedValueOnce(baseChat())
+      .mockResolvedValueOnce(baseChat({
+        isManuallyRenamed: manuallyRenamed,
+        title: manuallyRenamed ? 'A hand-written title' : 'Untitled',
+      }))
+    jest.mocked(getDatabaseRepositories).mockReturnValue({
+      ...repos, chats: { ...repos.chats, addMessage },
+    } as never)
+    __resetProxyCacheForTesting()
+    mockGetRepositories.mockReturnValue(getChildRepositoriesProxy())
+    const actual = jest.requireActual<typeof import('@/lib/services/system-events.service')>(
+      '@/lib/services/system-events.service',
+    )
+    jest.mocked(createTitleGenerationEvent).mockImplementationOnce(actual.createTitleGenerationEvent)
+    mockConsiderTitleUpdate.mockResolvedValue({
+      success: true,
+      result: { needsNewTitle: true, suggestedTitle: 'A fresh title', reason: 'New topic' },
+      usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15 },
+    } as never)
+
+    const writes = await runWithJobScope('job-1', async () => {
+      await handleTitleUpdate(baseJob() as never)
+      return flushPendingWrites()
+    }, 'TITLE_UPDATE')
+
+    expect(repos.chats.findById).toHaveBeenCalledTimes(2)
+    expect(writes.map(({ method }) => method).sort()).toEqual(['chats.addMessage', 'chats.update'])
+    expect(writes.find(({ method }) => method === 'chats.addMessage')?.args[1]).toMatchObject({
+      promptTokens: 10,
+      completionTokens: 5,
+      estimatedCostUSD: 0.0001,
+    })
+    const chatPatch = writes.find(({ method }) => method === 'chats.update')?.args[1]
+    expect(chatPatch).toMatchObject({ lastRenameCheckInterchange: 2 })
+    if (manuallyRenamed) {
+      expect(chatPatch).not.toHaveProperty('title')
+    } else {
+      expect(chatPatch).toHaveProperty('title', 'A fresh title')
+    }
+    expect(logger.warn).not.toHaveBeenCalledWith(
+      expect.stringContaining('Read after buffered write'),
+      expect.objectContaining({ readMethod: 'chats.findById' }),
+    )
   })
 })

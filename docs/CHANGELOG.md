@@ -6,7 +6,8 @@
 
 #### Server fixes
 
-- Fixed: the job child no longer logs "Read after buffered write on same table" on every chat turn (#647, S8.P12). `backgroundJobs.findAbsorbers` now sees the jobs the running job has already queued, so a deduped enqueue in a job no longer warns and a second enqueue of the same key in one job reuses the first job instead of queueing a duplicate. `chats.findById` in `TITLE_UPDATE` after the title event's `chats.addMessage` is listed as an exemption, with its reason, in `READ_AFTER_WRITE_EXEMPTIONS`. The conversation-render read was already fixed in 4.17.0. The warning now includes the job type and still fires for every other read.
+- Fixed: the job child no longer logs "Read after buffered write on same table" on every chat turn (#647, S8.P12). `backgroundJobs.findAbsorbers` now sees the jobs the running job has already queued, so a deduped enqueue in a job no longer warns and a second enqueue of the same key in one job reuses the first job instead of queueing a duplicate. The conversation-render read was already fixed in 4.17.0. The warning now includes the job type and still fires for every other read.
+- Fixed: `TITLE_UPDATE` now reads the chat for a hand rename before it records the title check's token/cost event, so the read no longer follows a buffered write of its own. The `READ_AFTER_WRITE_EXEMPTIONS` entry that hid the warning for that read is gone. The title check, the hand-rename rule and the cost event are unchanged (#647).
 
 #### Docs: the 4.17 changelog moves to its own file
 

@@ -179,18 +179,24 @@ export async function handleTitleUpdate(job: BackgroundJob): Promise<void> {
   }
 
   // Record the title-consideration LLM spend as a system event (matches the
-  // legacy inline path so users still see the token / cost trace).
-  if (result.usage && (result.usage.promptTokens > 0 || result.usage.completionTokens > 0)) {
+  // legacy inline path so users still see the token / cost trace). It is a
+  // chats write, so on the rename path it waits until applyAutoTitle has
+  // re-read the chat: in the job child, a read after the job's own write on
+  // the same table raises the read-your-writes warning (#647).
+  const recordTitleCost = async () => {
+    const usage = result.usage;
+    if (!usage || !(usage.promptTokens > 0 || usage.completionTokens > 0)) return;
+
     try {
       const costResult = await estimateMessageCost(
         cheapLLMSelection.provider,
         cheapLLMSelection.modelName,
-        result.usage.promptTokens,
-        result.usage.completionTokens,
+        usage.promptTokens,
+        usage.completionTokens,
       );
       await createTitleGenerationEvent(
         payload.chatId,
-        result.usage,
+        usage,
         cheapLLMSelection.provider,
         cheapLLMSelection.modelName,
         costResult.cost,
@@ -198,9 +204,10 @@ export async function handleTitleUpdate(job: BackgroundJob): Promise<void> {
     } catch (e) {
       logger.error('[Title Update] Failed to create system event:', {}, e instanceof Error ? e : new Error(String(e)));
     }
-  }
+  };
 
   if (!result.result || !result.result.needsNewTitle || !result.result.suggestedTitle) {
+    await recordTitleCost();
     // Distinguish a genuine "no" from a verdict we could not read. The cheap
     // LLM asking for a rename and handing us nothing usable is a defect, not a
     // decision (bug 96), and burning the checkpoint on it silently is how the
@@ -230,6 +237,8 @@ export async function handleTitleUpdate(job: BackgroundJob): Promise<void> {
 
   // The chokepoint re-reads the chat (a hand rename during the LLM call
   // still wins) and queues the story background when the title changed.
+  // The cost event comes after that re-read. If the rename throws, the job
+  // fails and the child discards every buffered write, the event included.
   await applyAutoTitle({
     userId: SINGLE_USER_ID,
     chatId: payload.chatId,
@@ -238,4 +247,5 @@ export async function handleTitleUpdate(job: BackgroundJob): Promise<void> {
     extraPatch: { lastRenameCheckInterchange: payload.currentInterchange },
     source: 'title-check',
   });
+  await recordTitleCost();
 }

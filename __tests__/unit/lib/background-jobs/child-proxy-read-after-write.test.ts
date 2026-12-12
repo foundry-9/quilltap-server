@@ -10,9 +10,11 @@
  *   - `backgroundJobs.findAbsorbers` (every deduped enqueue): answered through
  *     the queued-job overlay, so an enqueue sees a job this job already
  *     enqueued, and the buffered creates no longer warn.
- *   - `chats.findById` in `TITLE_UPDATE` (`applyAutoTitle`'s re-read): listed in
- *     READ_AFTER_WRITE_EXEMPTIONS against the title event's `chats.addMessage`.
- *     The same read in another job type, or after another chat write, warns.
+ *   - `chats.findById` in `TITLE_UPDATE` (`applyAutoTitle`'s re-read): the
+ *     handler records the title event after the re-read, so no read follows
+ *     its `chats.addMessage` (pinned through the handler in
+ *     `handlers/title-update.test.ts`). The read itself is not exempt: after
+ *     the title event, or any other chat write, it warns.
  */
 
 jest.mock('@/lib/database/repositories', () => ({
@@ -60,7 +62,7 @@ import {
 import { handleConversationRender } from '@/lib/background-jobs/handlers/conversation-render';
 import { enqueueEmbeddingGenerate } from '@/lib/background-jobs/queue-service';
 import { applyAutoTitle } from '@/lib/chat/auto-title';
-import { createMemoryExtractionEvent, createTitleGenerationEvent } from '@/lib/services/system-events.service';
+import { createTitleGenerationEvent } from '@/lib/services/system-events.service';
 import type { BackgroundJob } from '@/lib/schemas/types';
 
 const mockedRepoSource = mockedRealRepositories as jest.MockedFunction<typeof mockedRealRepositories>;
@@ -253,18 +255,14 @@ describe('backgroundJobs.findAbsorbers (the queued-job overlay)', () => {
 describe('chats.findById after the title event (TITLE_UPDATE)', () => {
   const usage = { promptTokens: 120, completionTokens: 8, totalTokens: 128 };
 
-  async function titleTail(jobType: 'TITLE_UPDATE' | 'MEMORY_EXTRACTION') {
-    return runWithJobScope(`job-${jobType}`, async () => {
+  it('is not exempt: a re-read after the title event still warns', async () => {
+    install(realRepos());
+
+    const outcome = await runWithJobScope('job-title-update', async () => {
       const repos = getChildRepositoriesProxy();
-      // The cheap-LLM call's accounting, then the job's system event, then the
-      // chokepoint's re-read and rename.
       await repos.chats.addCallUsage(CHAT_ID, usage as never);
-      if (jobType === 'TITLE_UPDATE') {
-        await createTitleGenerationEvent(CHAT_ID, usage, 'openai', 'gpt-mini', 0.0001);
-      } else {
-        await createMemoryExtractionEvent(CHAT_ID, usage, 'openai', 'gpt-mini', 0.0001);
-      }
-      const outcome = await applyAutoTitle({
+      await createTitleGenerationEvent(CHAT_ID, usage, 'openai', 'gpt-mini', 0.0001);
+      const result = await applyAutoTitle({
         userId: 'user',
         chatId: CHAT_ID,
         title: 'The Lighthouse Keeper',
@@ -272,44 +270,35 @@ describe('chats.findById after the title event (TITLE_UPDATE)', () => {
         extraPatch: { lastRenameCheckInterchange: 3 },
         source: 'title-check',
       });
-      return { outcome, methods: flushPendingWrites().map((write) => write.method) };
-    }, jobType);
-  }
-
-  it('is exempt in TITLE_UPDATE: no warning, and the rename lands', async () => {
-    const repos = realRepos();
-    install(repos);
-
-    const { outcome, methods } = await titleTail('TITLE_UPDATE');
-
-    expect(outcome).toBe('applied');
-    expect(methods).toEqual(['chats.addCallUsage', 'chats.addMessage', 'chats.update']);
-    expect(repos.chats.findById).toHaveBeenCalledWith(CHAT_ID);
-    expect(readAfterWriteWarnings()).toEqual([]);
-  });
-
-  it('still warns for the same read in another job type', async () => {
-    install(realRepos());
-
-    await titleTail('MEMORY_EXTRACTION');
-
-    expect(readAfterWriteWarnings()).toEqual([
-      expect.objectContaining({ jobType: 'MEMORY_EXTRACTION', readMethod: 'chats.findById', table: 'chats' }),
-    ]);
-  });
-
-  it('still warns in TITLE_UPDATE after a chat write it is not exempt from', async () => {
-    install(realRepos());
-
-    await runWithJobScope('job-title-update-first', async () => {
-      const repos = getChildRepositoriesProxy();
-      await repos.chats.update(CHAT_ID, { lastRenameCheckInterchange: 3 });
-      await repos.chats.findById(CHAT_ID);
       flushPendingWrites();
+      return result;
     }, 'TITLE_UPDATE');
 
+    expect(outcome).toBe('applied');
     expect(readAfterWriteWarnings()).toEqual([
-      expect.objectContaining({ jobType: 'TITLE_UPDATE', readMethod: 'chats.findById' }),
+      expect.objectContaining({ jobType: 'TITLE_UPDATE', readMethod: 'chats.findById', table: 'chats' }),
     ]);
+  });
+
+  it('does not warn when the re-read comes before the title event', async () => {
+    install(realRepos());
+
+    const methods = await runWithJobScope('job-title-update-ordered', async () => {
+      const repos = getChildRepositoriesProxy();
+      await repos.chats.addCallUsage(CHAT_ID, usage as never);
+      await applyAutoTitle({
+        userId: 'user',
+        chatId: CHAT_ID,
+        title: 'The Lighthouse Keeper',
+        chatSettings: null,
+        extraPatch: { lastRenameCheckInterchange: 3 },
+        source: 'title-check',
+      });
+      await createTitleGenerationEvent(CHAT_ID, usage, 'openai', 'gpt-mini', 0.0001);
+      return flushPendingWrites().map((write) => write.method);
+    }, 'TITLE_UPDATE');
+
+    expect(methods).toEqual(['chats.addCallUsage', 'chats.update', 'chats.addMessage']);
+    expect(readAfterWriteWarnings()).toEqual([]);
   });
 });
