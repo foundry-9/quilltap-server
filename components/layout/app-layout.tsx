@@ -37,6 +37,7 @@ import { useDictionaryFeed } from '@/lib/spellcheck/useDictionaryFeed'
 import { WorkspaceProviders } from '@/components/workspace/WorkspaceProviders'
 import { NarrowLayoutProvider } from '@/hooks/useNarrowLayout'
 import { NarrowDrawerProvider } from './narrow-drawer'
+import { DialogLayerProvider } from '@/components/workspace/pane-dialog-layer'
 
 interface AppLayoutProps {
   children: React.ReactNode
@@ -131,35 +132,41 @@ function AppLayoutInner({ children }: AppLayoutProps) {
   )
 
   return (
-    <HelpChatProvider>
-      <BrahmaConsoleProvider>
-        <WardrobeDialogProvider>
-          <InventoryDialogProvider>
-            <AtlasDialogProvider>
-              <DisguisesDialogProvider>
-                <DictionaryFeedMount />
-                <WorkspaceProviders>
-                  <ThemeFallbackNotice />
-                  <QtapLinkProvider>
-                    <NarrowLayoutProvider>
-                      <NarrowDrawerProvider>{railAndContent}</NarrowDrawerProvider>
-                    </NarrowLayoutProvider>
-                  </QtapLinkProvider>
-                </WorkspaceProviders>
-                <HelpChatDialog />
-                <ShortcutsDialogHost />
-                <BrahmaConsoleDialog />
-                <BrahmaConsoleLauncher />
-                <WardrobeControlDialog />
-                <InventoryControlDialog />
-                <AtlasControlDialog />
-                <DisguisesControlDialog />
-              </DisguisesDialogProvider>
-            </AtlasDialogProvider>
-          </InventoryDialogProvider>
-        </WardrobeDialogProvider>
-      </BrahmaConsoleProvider>
-    </HelpChatProvider>
+    // The dialogs mounted here, outside the workspace store (Shortcuts and
+    // the item families' dialogs), open in a workspace pane like every other
+    // dialog (#645): the workspace publishes where its panes' dialog hosts
+    // are to this provider.
+    <DialogLayerProvider>
+      <HelpChatProvider>
+        <BrahmaConsoleProvider>
+          <WardrobeDialogProvider>
+            <InventoryDialogProvider>
+              <AtlasDialogProvider>
+                <DisguisesDialogProvider>
+                  <DictionaryFeedMount />
+                  <WorkspaceProviders>
+                    <ThemeFallbackNotice />
+                    <QtapLinkProvider>
+                      <NarrowLayoutProvider>
+                        <NarrowDrawerProvider>{railAndContent}</NarrowDrawerProvider>
+                      </NarrowLayoutProvider>
+                    </QtapLinkProvider>
+                  </WorkspaceProviders>
+                  <HelpChatDialog />
+                  <ShortcutsDialogHost />
+                  <BrahmaConsoleDialog />
+                  <BrahmaConsoleLauncher />
+                  <WardrobeControlDialog />
+                  <InventoryControlDialog />
+                  <AtlasControlDialog />
+                  <DisguisesControlDialog />
+                </DisguisesDialogProvider>
+              </AtlasDialogProvider>
+            </InventoryDialogProvider>
+          </WardrobeDialogProvider>
+        </BrahmaConsoleProvider>
+      </HelpChatProvider>
+    </DialogLayerProvider>
   )
 }
 

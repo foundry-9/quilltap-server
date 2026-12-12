@@ -94,7 +94,7 @@ export function DestinationPicker({
       onClose={onCancel}
       headerless
       maxWidth="lg"
-      className="w-full !max-h-[80vh]"
+      className="w-full !max-h-[80cqh]"
       bodyClassName="overflow-y-auto p-4 space-y-3"
     >
       <ModalTitle className="qt-card-title text-base">Where shall Pascal keep this contrivance?</ModalTitle>

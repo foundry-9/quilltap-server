@@ -507,7 +507,7 @@ export default function PhotoGalleryModal(props: PhotoGalleryModalProps) {
         onClose={onClose}
         headerless
         maxWidth="full"
-        className="!max-w-[90vw] min-w-[300px]"
+        className="!max-w-[90cqw] min-w-[300px]"
         bodyClassName="flex flex-col flex-1 min-h-0"
         closeOnEscape={!childOpen}
       >

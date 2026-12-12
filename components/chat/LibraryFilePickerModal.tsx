@@ -308,7 +308,7 @@ export default function LibraryFilePickerModal({
       )}
 
       {step === 'browse-project' && selectedProjectId && (
-        <div className="min-h-[50vh] relative">
+        <div className="min-h-[50cqh] relative">
           {linking && <LinkingOverlay />}
           <div className="p-2">
             <LibraryBrowser view={projectFilesView(selectedProjectId)} onPickFile={handlePickEntry} scrollList />
@@ -317,7 +317,7 @@ export default function LibraryFilePickerModal({
       )}
 
       {step === 'browse-mount' && selectedMount && (
-        <div className="min-h-[50vh] relative">
+        <div className="min-h-[50cqh] relative">
           {linking && <LinkingOverlay />}
           <div className="p-2">
             <LibraryBrowser
@@ -505,7 +505,7 @@ function GalleryPanel({
   }
 
   return (
-    <div className="relative min-h-[50vh]">
+    <div className="relative min-h-[50cqh]">
       {linking && <LinkingOverlay />}
       <ul className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
         {entries.map((entry) => (

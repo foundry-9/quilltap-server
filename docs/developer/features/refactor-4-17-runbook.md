@@ -345,7 +345,7 @@ Added by the owner on 2026-12-12, at the stage 14 checkpoint: thirteen of the op
 | S1.P17 | Plugin kit and SDK leftovers; a search key test uses the search's base URL; SDK 1.2.0 | | B P | #604, #607 | 2026-12-12 |
 | S2.P14 | Plugins: the OpenAI-compatible finish reason, compressed image downloads, OpenRouter's image-only models | S1.P17 | B P | #540, #555, (#639) | 2026-12-12 |
 | S1.P18 | Thinking blocks go back to Anthropic in a tool loop | S1.P17 | B P ! | #548 | 2026-12-12 |
-| S13.P11 | A dialog covers the workspace pane that opened it | | B ! | #645 | |
+| S13.P11 | A dialog covers the workspace pane that opened it | | B ! | #645 | 2026-12-12 |
 
 ### Stage 14: later releases
 
@@ -496,6 +496,8 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-12 — S13.P11 landed (#645), after a second review, one rework round and the owner's look at the diff ("Yes, land it"); with it stage 13a is done (seven rows; twelve issues closed, #639 kept open by the owner for a later OpenRouter Images API row; #654 filed from S1.P18). Per-pane dialog hosts (`components/workspace/pane-dialog-layer.tsx`), one placement door (`useDialogPlacement`), imperative dialogs routed by `components/ui/dialog-routing.ts`; the modal-shell check refuses a new `document.body` portal outside its allowlist.
+- 2026-12-12 — S13.P11, after its second review: owner decided (1) while the focused tab has a dialog open in its pane, the page toolbar's actions for that tab are disabled, and Escape reaches a pane dialog only when focus is inside that pane; (2) every `FloatingDialog` (Help, Compose Mail, Inform, voice, announcements, the Console) stays window-wide, not only the Console, so #645's check-list item for Compose Mail reads accordingly. The review's two bugs (a no-scope dialog hidden by a tab switch or a closed pane) and two risks go back for one round.
 - 2026-12-12 — S1.P18 landed (#548), after a second review (no bugs; block order and empty-signature risks fixed in the row) and the owner's look at the diff ("Yes, land it"). `thinkingBlocks` is an opaque field on `LLMMessage`, `LLMResponse` and the final `StreamChunk`; the Anthropic plugin records each block's place with its own markers and rebuilds the turn in the model's order; every tool loop threads it through `buildAssistantToolCallMessage`; it is never stored. The plugin's first version landed in 0a02af332.
 - 2026-12-12 — S1.P18: another session's docs commit on `main` (0a02af332, the portrait-card spec) picked up the row's Anthropic plugin files (`provider.ts`, `index.js`) mid-row. Owner: leave it as is; S1.P18's commit carries the rest and says so.
 - 2026-12-12 — S2.P14 landed for #540 and #555. #639 held: OpenRouter's image guide now documents a separate Images API (`POST /api/v1/images`) for image-only models, not `modalities` on chat completions. Owner: keep the image+text list, correct the help sentence, leave #639 open for a later Images API row. `safeFetch` decodes gzip, deflate and br with the cap on decoded bytes (new `BAD_ENCODING` code); `downloadImage` checks the image signature.

@@ -2,6 +2,8 @@ import type { ReactElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { AlertDialog } from '@/components/alert-dialog'
 import { PromptDialog } from '@/components/prompt-dialog'
+import { imperativeDialogContainer } from '@/components/ui/dialog-routing'
+import { DialogTargetContext } from '@/components/workspace/pane-dialog-layer'
 
 /** `danger` draws the confirm button red with Cancel focused (`DestructiveActions`). */
 export type ConfirmTone = 'default' | 'danger'
@@ -20,6 +22,12 @@ export interface ConfirmOptions {
   cancelLabel?: string
   /** Defaults to `'default'`. */
   tone?: ConfirmTone
+  /**
+   * The element asking, when it is not the one holding focus (a dialog's own
+   * discard question). Inside the workspace the confirmation covers that
+   * element's pane (#645).
+   */
+  origin?: Element | null
 }
 
 /** What a component that asks for a confirmation is handed: the options form only, so every ask carries a label. */
@@ -28,18 +36,34 @@ export type ConfirmFn = (options: ConfirmOptions) => Promise<boolean>
 /**
  * Mount one dialog in its own React root on the body, and resolve with what it
  * closes with. The dialog components are BaseModals: the shell draws the
- * backdrop and portals it to the body, so each call mounts one root and
- * nothing else.
+ * backdrop and portals it — inside the workspace into the dialog host of the
+ * pane that asked (the `origin`, else the focused element's pane, else the
+ * focused pane; #645), elsewhere to the body — so each call mounts one root
+ * and nothing else. A pane's host can go while the dialog is up (the split
+ * closes): the dialog then closes with `dismissed`, its Cancel answer, so
+ * the caller is never left waiting.
  */
-function mountDialog<T>(role: string, render: (close: (value: T) => void) => ReactElement): Promise<T> {
+function mountDialog<T>(
+  role: string,
+  render: (close: (value: T) => void) => ReactElement,
+  dismissed: T,
+  origin?: Element | null,
+): Promise<T> {
   return new Promise((resolve) => {
+    // Read before anything mounts: the dialog takes focus once it is drawn.
+    const target = { container: imperativeDialogContainer(origin) }
     const container = document.createElement('div')
     container.setAttribute('role', role)
     document.body.appendChild(container)
 
     const root = createRoot(container)
 
+    let closed = false
+    let watcher: MutationObserver | null = null
     const close = (value: T) => {
+      if (closed) return
+      closed = true
+      watcher?.disconnect()
       root.unmount()
       if (container.parentNode) {
         container.parentNode.removeChild(container)
@@ -47,7 +71,15 @@ function mountDialog<T>(role: string, render: (close: (value: T) => void) => Rea
       resolve(value)
     }
 
-    root.render(render(close))
+    const host = target.container
+    if (host && typeof MutationObserver !== 'undefined') {
+      watcher = new MutationObserver(() => {
+        if (!host.isConnected) close(dismissed)
+      })
+      watcher.observe(document.body, { childList: true, subtree: true })
+    }
+
+    root.render(<DialogTargetContext.Provider value={target}>{render(close)}</DialogTargetContext.Provider>)
   })
 }
 
@@ -67,7 +99,7 @@ export function showAlert(message: string, buttons?: string[]): Promise<string |
       buttons={buttons}
       showCopy={!buttons || buttons.length === 0}
     />
-  ))
+  ), undefined)
 }
 
 /**
@@ -87,7 +119,7 @@ export function showConfirmation(messageOrOptions: string | ConfirmOptions): Pro
   if (typeof messageOrOptions === 'string') {
     return showAlert(messageOrOptions, ['Cancel', 'Confirm']).then((result) => result === 'Confirm')
   }
-  const { body, confirmLabel, cancelLabel = 'Cancel', tone = 'default' } = messageOrOptions
+  const { body, confirmLabel, cancelLabel = 'Cancel', tone = 'default', origin } = messageOrOptions
   return mountDialog<boolean>('alert-dialog-content', (close) => (
     <AlertDialog
       message={body}
@@ -97,7 +129,7 @@ export function showConfirmation(messageOrOptions: string | ConfirmOptions): Pro
       tone={tone}
       showCopy={false}
     />
-  ))
+  ), false, origin)
 }
 
 /**
@@ -113,5 +145,5 @@ export function showConfirmation(messageOrOptions: string | ConfirmOptions): Pro
 export function showPrompt(message: string, defaultValue?: string): Promise<string | undefined> {
   return mountDialog<string | undefined>('prompt-dialog-content', (close) => (
     <PromptDialog message={message} defaultValue={defaultValue} onClose={close} />
-  ))
+  ), undefined)
 }

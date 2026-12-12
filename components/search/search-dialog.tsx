@@ -342,7 +342,7 @@ export function SearchDialog({ isOpen, onClose, initialQuery = '', initialTypes,
       </div>
 
       {/* Results */}
-      <div ref={scrollContainerRef} id={listboxId} role="listbox" aria-label="Search results" className="max-h-[60vh] overflow-y-auto">
+      <div ref={scrollContainerRef} id={listboxId} role="listbox" aria-label="Search results" className="max-h-[60cqh] overflow-y-auto">
         {conversationResults && (
           <>
             <ConversationMatches

@@ -118,7 +118,7 @@ function renderTab(tab: WorkspaceTab, views: WorkspaceViewMap) {
   return renderWithQuery(
     <WorkspaceViewsProvider views={views}>
       <TabToolbarRegistryProvider>
-        <TabView tab={tab} active={true} visible={true} />
+        <TabView tab={tab} pane="left" active={true} visible={true} />
       </TabToolbarRegistryProvider>
     </WorkspaceViewsProvider>
   )
@@ -160,7 +160,7 @@ describe('TabView and the views provider', () => {
       expect(() =>
         renderWithQuery(
           <TabToolbarRegistryProvider>
-            <TabView tab={tabOf('home')} active={true} visible={true} />
+            <TabView tab={tabOf('home')} pane="left" active={true} visible={true} />
           </TabToolbarRegistryProvider>
         )
       ).toThrow(/WorkspaceViewsProvider/)

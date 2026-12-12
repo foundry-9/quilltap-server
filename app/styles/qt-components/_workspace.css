@@ -133,6 +133,27 @@
     position: relative;
   }
 
+  /* A pane's dialog host (#645): the same grid cell as the pane's views,
+     painted above them — z-index 60 inside the workspace's stacking context
+     beats any sticky toolbar or in-place popover in a view, and the host
+     never reaches the page toolbar or the tab strip, which sit outside its
+     cell. Dialogs opened in the pane portal into it and fill it (their
+     overlays are `position: absolute` here, _surfaces.css); its size is
+     what their container units (`cqw`, `cqh`) read. Presses pass through
+     it to the view except on a dialog. It clips, so a slide-over parked
+     off its right edge never shows in the other pane; `clip`, not
+     `hidden`, so it is no scroll container and focusing the slide-over
+     as it slides in cannot scroll the host sideways. */
+  .qt-pane-dialog-host {
+    position: relative;
+    z-index: 60;
+    min-width: 0;
+    min-height: 0;
+    overflow: clip;
+    pointer-events: none;
+    container-type: size;
+  }
+
   /* Empty-pane affordance: shown when a pane has no resolvable active view. */
   .qt-workspace-empty {
     display: flex;

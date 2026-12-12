@@ -35,9 +35,11 @@ describe('Alert Dialog Utility', () => {
     // Create mock root with immediate rendering
     mockRoot = {
       render: jest.fn((element) => {
-        // Extract props from the React element and call the mock
-        if (element && element.props) {
-          mockAlertDialog(element.props)
+        // The dialog is wrapped in the provider that says where it portals
+        // (#645); extract the dialog element's props and call the mock.
+        const dialog = element?.props?.value !== undefined ? element.props.children : element
+        if (dialog && dialog.props) {
+          mockAlertDialog(dialog.props)
         }
       }),
       unmount: jest.fn(),

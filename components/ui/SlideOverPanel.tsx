@@ -4,7 +4,8 @@ import { useRef, useEffect, useCallback, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '@/components/ui/icon'
 import { useDialogFocus } from '@/hooks/useDialogFocus'
-import { useWorkspaceTabVisible } from '@/components/workspace/workspace-tab-context'
+import { useDialogPlacement } from '@/components/workspace/pane-dialog-layer'
+import { eventReachesDialog } from '@/components/ui/dialog-routing'
 import { useNarrowLayout } from '@/hooks/useNarrowLayout'
 
 export interface SlideOverPanelProps {
@@ -19,10 +20,12 @@ export interface SlideOverPanelProps {
 }
 
 /**
- * A reusable slide-over panel that slides in from the right edge of the viewport.
- * Portal-based, matching BaseModal's rendering pattern. On a narrow viewport
- * (below 640 pixels, `useNarrowLayout()`) it takes the full width, whatever
- * `width` the caller asks for.
+ * A reusable slide-over panel that slides in from the right edge of the pane
+ * it was opened from (inside the workspace, #645) or of the viewport (outside
+ * it). Portal-based, placed as BaseModal is (`useDialogPlacement`). On a
+ * narrow viewport (below 640 pixels, `useNarrowLayout()`) it takes the full
+ * width, whatever `width` the caller asks for. The default width reads the
+ * container: the pane's host, or the viewport on the body.
  *
  * Uses qt-slide-over-overlay/qt-slide-over-panel/qt-slide-over-header CSS classes
  * for full theme compatibility.
@@ -32,17 +35,18 @@ export function SlideOverPanel({
   onClose,
   title,
   children,
-  width = 'min(480px, 85vw)',
+  width = 'min(480px, 85cqw)',
   className = '',
   ariaLabel,
   headerActions,
 }: SlideOverPanelProps) {
   const panelRef = useRef<HTMLDivElement>(null)
-  // Portaled to the body, so a panel opened in a kept-alive workspace tab would
-  // float over whichever tab the user moved to. While its tab is hidden it
-  // stands down (Escape included); the caller's state is untouched (#278).
-  const tabVisible = useWorkspaceTabVisible()
-  const shown = isOpen && tabVisible
+  // Portaled into its pane's dialog host (or the body), so a panel opened in a
+  // kept-alive workspace tab would float over whichever tab the user moved
+  // to. While its tab is hidden it stands down (Escape included); the
+  // caller's state is untouched (#278).
+  const placement = useDialogPlacement(isOpen)
+  const shown = placement.shown
   const handleKeyDown = useDialogFocus(panelRef, shown)
   const narrow = useNarrowLayout()
 
@@ -52,6 +56,8 @@ export function SlideOverPanel({
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        // In a pane, only an Escape pressed in that pane (#645).
+        if (!eventReachesDialog(panelRef.current, e)) return
         e.stopPropagation()
         onClose()
       }
@@ -68,7 +74,7 @@ export function SlideOverPanel({
     }
   }, [onClose])
 
-  if (typeof document === 'undefined') return null
+  if (!placement.container) return null
 
   return createPortal(
     <>
@@ -115,7 +121,7 @@ export function SlideOverPanel({
         {children}
       </div>
     </>,
-    document.body
+    placement.container
   )
 }
 

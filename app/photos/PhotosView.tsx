@@ -570,12 +570,12 @@ function PhotoDetailModal({
           ×
         </button>
       </header>
-      <div className="grid max-h-[calc(90vh-9rem)] gap-6 overflow-y-auto px-6 py-5 md:grid-cols-[minmax(0,1fr)_22rem]">
+      <div className="grid max-h-[calc(90cqh-9rem)] gap-6 overflow-y-auto px-6 py-5 md:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="relative flex items-start justify-center">
           <img
             src={entry.blobUrl}
             alt={primaryCaption}
-            className="max-h-[70vh] w-full rounded-xl object-contain qt-shadow-sm"
+            className="max-h-[70cqh] w-full rounded-xl object-contain qt-shadow-sm"
           />
           <UncensoredBadge moderation={entry.generationModeration} className="absolute left-2 top-2" />
         </div>

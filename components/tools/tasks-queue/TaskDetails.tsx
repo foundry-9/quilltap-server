@@ -40,7 +40,7 @@ export function TaskDetails({
       onClose={onClose}
       headerless
       maxWidth="2xl"
-      className="w-full mx-4 !max-h-[80vh] overflow-hidden"
+      className="w-full mx-4 !max-h-[80cqh] overflow-hidden"
       bodyClassName="flex flex-col min-h-0 flex-1"
       footerClassName="flex items-center justify-between p-4 border-t qt-bg-muted/30"
       footer={
@@ -85,7 +85,7 @@ export function TaskDetails({
       </div>
 
       {/* Dialog Content */}
-      <div className="p-4 overflow-y-auto max-h-[calc(80vh-140px)]">
+      <div className="p-4 overflow-y-auto max-h-[calc(80cqh-140px)]">
         {/* Status and metadata */}
         <div className="grid grid-cols-2 gap-4 mb-4">
           <div>

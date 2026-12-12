@@ -170,7 +170,7 @@ export function AvatarGenerationPane({
             <img
               src={preview.url}
               alt={`Preview of ${characterName}`}
-              className="qt-bg-muted rounded border qt-border-default max-h-[40vh]"
+              className="qt-bg-muted rounded border qt-border-default max-h-[40cqh]"
             />
             <button
               type="button"

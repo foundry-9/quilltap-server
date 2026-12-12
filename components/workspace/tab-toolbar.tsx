@@ -14,7 +14,9 @@
  * inside the view resolves to the per-tab provider and writes into the registry
  * with no change to the call site. {@link WorkspaceToolbarBridge} then surfaces
  * the *focused* pane's active tab's content into the single global page toolbar,
- * so the header always reflects whichever tab currently has focus.
+ * so the header always reflects whichever tab currently has focus. While that
+ * tab's pane has a dialog over it, the tab's toolbar actions are disabled
+ * (`inert`), and come back when the dialog closes (#645).
  *
  * @module components/workspace/tab-toolbar
  */
@@ -34,7 +36,8 @@ import {
   type PageToolbarContextValue,
 } from '@/components/providers/page-toolbar-provider'
 import { useWorkspace } from '@/components/providers/workspace-provider'
-import { focusedActiveTab } from '@/lib/workspace/workspace-reducer'
+import { focusedActiveTab, focusedPaneId } from '@/lib/workspace/workspace-reducer'
+import { usePaneDialogsOpen } from '@/components/workspace/pane-dialog-layer'
 import type { ConversationSearchSource } from '@/lib/chat/conversation-search'
 
 interface ToolbarSlots {
@@ -164,11 +167,22 @@ export function WorkspaceToolbarBridge() {
   const { toolbars } = useTabToolbarRegistry()
   const { state } = useWorkspace()
   const { setLeftContent, setRightContent, setConversationSearch } = usePageToolbar()
+  const dialogsOpen = usePaneDialogsOpen()
 
   const activeTabId = focusedActiveTab(state)?.id ?? null
   const slots = activeTabId ? toolbars[activeTabId] : null
-  const left = slots?.left ?? null
-  const right = slots?.right ?? null
+  // A dialog over the pane in front: its tab's actions wait until it closes.
+  const covered = Boolean(dialogsOpen[focusedPaneId(state)])
+  const leftSlot = slots?.left ?? null
+  const rightSlot = slots?.right ?? null
+  const left = useMemo(
+    () => (leftSlot ? <ToolbarSlot disabled={covered}>{leftSlot}</ToolbarSlot> : null),
+    [leftSlot, covered],
+  )
+  const right = useMemo(
+    () => (rightSlot ? <ToolbarSlot disabled={covered}>{rightSlot}</ToolbarSlot> : null),
+    [rightSlot, covered],
+  )
   const search = slots?.search ?? null
 
   useEffect(() => {
@@ -183,4 +197,17 @@ export function WorkspaceToolbarBridge() {
   }, [left, right, search, setLeftContent, setRightContent, setConversationSearch])
 
   return null
+}
+
+/**
+ * A tab's toolbar content in the global toolbar. `display: contents`, so the
+ * content lays out as before; `inert` while the tab's pane has a dialog over
+ * it, so none of its controls can be pressed or focused.
+ */
+function ToolbarSlot({ disabled, children }: { disabled: boolean; children: ReactNode }) {
+  return (
+    <div className="qt-page-toolbar-slot" inert={disabled} {...(disabled ? { 'data-disabled': '' } : {})}>
+      {children}
+    </div>
+  )
 }

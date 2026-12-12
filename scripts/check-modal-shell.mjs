@@ -27,11 +27,28 @@
  * `MODAL_DRAFT_BASELINE`; an entry that now passes fails as stale, so the list
  * only shrinks.
  *
+ * THIRD RULE (refactor 4.17, "A dialog covers the workspace pane that opened
+ * it"; #645). Inside the workspace a dialog portals into the dialog host of
+ * the pane it was opened from, through the shells' one door
+ * (`useDialogPlacement`, `components/workspace/pane-dialog-layer.tsx`), which
+ * falls back to the body only outside the workspace. A `.tsx` file under
+ * `app/` or `components/` that calls `createPortal(…, document.body)` itself
+ * fails unless it is on `BODY_PORTAL_ALLOWLIST` with the reason it belongs to
+ * the whole window (the image viewers, the floating windows, a tooltip). An
+ * entry that no longer portals to the body fails as stale. Each call is read
+ * with the TypeScript parser: its own second argument is checked, written
+ * `document.body` (or `document.body!`, parenthesised, or cast). Not caught:
+ * a container held in a variable first (`const el = document.body`), and a
+ * dialog mounted in its own React root on a node appended to the body
+ * (`createRoot` + `document.body.appendChild`, as `lib/alert.tsx` and the
+ * diagram lightbox do); review those by hand.
+ *
  * Run standalone with `node scripts/check-modal-shell.mjs`; `npm run lint` runs
  * it alongside the other repo-wide guards.
  */
 
 import { execFileSync } from 'node:child_process'
+import ts from 'typescript'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -48,6 +65,82 @@ export const MODAL_SHELL_ALLOWLIST = new Map([
   ['components/images/image-detail/ImageDetailModal.tsx', 'lightbox, to fold into FullScreenImageViewer'],
   ['components/theme-specimens/specimens/pages.tsx', 'specimen gallery: draws the dialog hooks inside a contained stage, never opens one'],
 ])
+
+/**
+ * Files allowed to `createPortal(…, document.body)` (#645): what belongs to the
+ * whole window, not to a workspace pane. Every dialog goes through the shells
+ * (`BaseModal`, `SlideOverPanel`), which portal into the pane that opened them.
+ */
+export const BODY_PORTAL_ALLOWLIST = new Map([
+  ['components/ui/Tooltip.tsx', 'a tooltip bubble, placed from script above every layer; not a dialog'],
+  ['components/ui/FloatingDialog.tsx', 'the floating non-modal windows (the Console, Help, mail): window-wide by decision'],
+  ['components/brahma-console/BrahmaConsoleLauncher.tsx', "the Console's launcher button, on the floating layer"],
+  ['components/images/FullScreenImageViewer.tsx', 'lightbox: window-wide by decision'],
+  ['components/chat/ImageModal.tsx', 'lightbox: window-wide by decision'],
+  ['components/images/image-detail/ImageDetailModal.tsx', 'lightbox: window-wide by decision'],
+  ['components/layout/left-sidebar/nav-flyout.tsx', "the rail's flyout menus: beside the rail, in no pane"],
+  ['components/theme-inspect/InspectProvider.tsx', "the theme inspector's highlight layer over the whole window"],
+])
+
+/** `document.body`, through any `!`, parentheses or cast. */
+function isDocumentBody(node) {
+  let expr = node
+  while (
+    expr &&
+    (ts.isNonNullExpression(expr) || ts.isParenthesizedExpression(expr) || ts.isAsExpression(expr) || ts.isSatisfiesExpression(expr))
+  ) {
+    expr = expr.expression
+  }
+  return (
+    expr !== undefined &&
+    ts.isPropertyAccessExpression(expr) &&
+    expr.name.text === 'body' &&
+    ts.isIdentifier(expr.expression) &&
+    expr.expression.text === 'document'
+  )
+}
+
+/** The lines of every `createPortal(…, document.body)` call in `source`, each call read on its own. */
+function bodyPortalLines(source) {
+  if (!source.includes('createPortal')) return []
+  const file = ts.createSourceFile('file.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+  const lines = []
+  const visit = (node) => {
+    if (ts.isCallExpression(node)) {
+      const callee = node.expression
+      const name = ts.isIdentifier(callee) ? callee.text : ts.isPropertyAccessExpression(callee) ? callee.name.text : null
+      if (name === 'createPortal' && isDocumentBody(node.arguments[1])) {
+        lines.push(file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1)
+      }
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(file)
+  return lines
+}
+
+/**
+ * The portal rule, pure: the body portals outside the allowlist, and the
+ * allowlist entries that no longer portal to the body (or are gone).
+ */
+export function findBodyPortalViolations(files, read, allowlist = BODY_PORTAL_ALLOWLIST) {
+  const violations = []
+  const stale = []
+  const seen = new Set()
+  for (const file of files) {
+    const lines = bodyPortalLines(read(file))
+    if (allowlist.has(file)) {
+      seen.add(file)
+      if (lines.length === 0) stale.push(file)
+      continue
+    }
+    for (const line of lines) violations.push({ file, line })
+  }
+  for (const file of allowlist.keys()) {
+    if (!seen.has(file)) stale.push(file)
+  }
+  return { violations, stale }
+}
 
 const OVERLAY = /qt-dialog-overlay|fixed inset-0/
 const USES_SHELL = /import[^;]*\b(BaseModal|WizardModal)\b[^;]*from\s+['"][^'"]+['"]/
@@ -260,6 +353,23 @@ function main() {
     for (const { file, line } of violations) console.error(`  ${file}:${line}`)
     process.exit(1)
   }
+  const portals = findBodyPortalViolations(files, (file) => readFileSync(path.join(REPO_ROOT, file), 'utf8'))
+  if (portals.violations.length > 0 || portals.stale.length > 0) {
+    if (portals.violations.length > 0) {
+      console.error('Portals to document.body found (#645). Inside the workspace a dialog covers the pane that')
+      console.error('opened it: render a BaseModal (or SlideOverPanel), whose door (useDialogPlacement) portals')
+      console.error("into the pane's dialog host and falls back to the body outside the workspace. Belongs to the")
+      console.error('whole window? Add it to BODY_PORTAL_ALLOWLIST in scripts/check-modal-shell.mjs with the reason.\n')
+      for (const { file, line } of portals.violations) console.error(`  ${file}:${line}`)
+    }
+    if (portals.stale.length > 0) {
+      if (portals.violations.length > 0) console.error('')
+      console.error('Stale BODY_PORTAL_ALLOWLIST entries in scripts/check-modal-shell.mjs: these files no longer')
+      console.error('portal to document.body (or are gone). Remove them.\n')
+      for (const file of portals.stale) console.error(`  ${file}`)
+    }
+    process.exit(1)
+  }
   const draft = findDraftViolations(files, (file) => readFileSync(path.join(REPO_ROOT, file), 'utf8'))
   if (draft.violations.length > 0 || draft.stale.length > 0) {
     if (draft.violations.length > 0) {
@@ -277,7 +387,7 @@ function main() {
     process.exit(1)
   }
   console.log(
-    `check-modal-shell: ${files.length} files, every dialog on the shell; ${MODAL_DRAFT_BASELINE.size} modal drafts left to guard.`,
+    `check-modal-shell: ${files.length} files, every dialog on the shell; ${BODY_PORTAL_ALLOWLIST.size} window-wide portals; ${MODAL_DRAFT_BASELINE.size} modal drafts left to guard.`,
   )
 }
 

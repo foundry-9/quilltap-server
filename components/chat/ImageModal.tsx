@@ -2,6 +2,7 @@
 
 import { useEffect, useCallback, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { windowLayerProps } from '@/components/ui/dialog-routing'
 import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { showConfirmation } from '@/lib/alert'
 import { downloadImageUrl } from '@/lib/download-utils'
@@ -156,6 +157,7 @@ export default function ImageModal({
       onClick={onClose}
       role="dialog"
       aria-modal="true"
+      {...windowLayerProps}
     >
       {/* Control buttons - top right */}
       <div className="absolute top-4 right-4 flex gap-2 z-10">

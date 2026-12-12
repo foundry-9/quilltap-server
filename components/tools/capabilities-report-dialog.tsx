@@ -31,7 +31,7 @@ export function CapabilitiesReportDialog({
       subtitle={ALMANACK_TITLE}
       showCloseButton
       maxWidth="6xl"
-      className="w-full h-[90vh]"
+      className="w-full h-[90cqh]"
       bodyClassName="qt-dialog-body-default flex-1 overflow-y-auto min-h-0"
       footerClassName="qt-dialog-footer-default flex-shrink-0 flex justify-end gap-3"
       footer={

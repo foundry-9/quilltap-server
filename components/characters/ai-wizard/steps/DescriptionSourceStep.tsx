@@ -310,7 +310,7 @@ export function DescriptionSourceStep({
             onClose={() => setShowGallery(false)}
             headerless
             maxWidth="4xl"
-            className="w-full !max-h-[80vh] m-4"
+            className="w-full !max-h-[80cqh] m-4"
             bodyClassName="flex-1 min-h-0 flex flex-col"
           >
             <div className="qt-dialog-header flex justify-between items-center">

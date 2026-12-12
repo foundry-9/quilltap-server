@@ -123,7 +123,7 @@ export function CarryingNowPane({
           {choices.length === 0 ? (
             <p className="text-sm qt-text-secondary">Nothing within reach that is not already carried.</p>
           ) : (
-            <ul role="listbox" aria-label="Objects within reach" className="space-y-1 max-h-[55vh] overflow-y-auto">
+            <ul role="listbox" aria-label="Objects within reach" className="space-y-1 max-h-[55cqh] overflow-y-auto">
               {choices.map((item) => (
                 <li key={item.id}>
                   <button
