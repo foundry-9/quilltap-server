@@ -122,7 +122,7 @@ Yourself, in the browser pane, as its brief says. It pauses for the human more t
 Subagents never commit. You do, and only where CLAUDE.md lets you:
 
 - **On any branch but `main` and `bugfix`** (a worktree, a cloud session, a feature branch): commit after each step that changed something — one commit per step, and one per bug fix with `Fixes #N` — following [/commit](commit.md)'s checks, with two differences the gate makes safe: run `npx tsc` and the touched tests rather than the full suite, and skip the version bump (it happens only on protected branches). Every commit still gets its `docs/CHANGELOG.md` entry.
-- **On `main` or `bugfix`**: commit nothing. Leave each step's changes in the working tree, list them by step in the ledger, and at wrap-up ask the human to run `/commit`. Release notes on `main` stay uncommitted in any case — `/tag-for-release` commits them.
+- **On `main` or `bugfix`**: commit nothing. Leave each step's changes in the working tree, list them by step in the ledger, and at wrap-up ask the human to run `/commit`. The one exception is the release notes: once the human approves them, commit them on their own (`docs/releases/X.Y.Z.md`, with `draft: false`), ahead of the tag, as earlier releases did. `/tag-for-release` never changes `draft`, and its `git add` of an already-committed file is harmless.
 - A **cloud session or worktree that finds itself on `main`, `bugfix` or detached** makes a branch first (`git switch -c claude/release-checklist-<version>`).
 
 Never push a protected branch, never tag, never start `/tag-for-release`.
