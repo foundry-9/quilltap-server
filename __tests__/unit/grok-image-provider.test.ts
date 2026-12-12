@@ -178,7 +178,8 @@ describe('GrokImageProvider', () => {
         statusText: 'OK',
         ok: true,
         headers: new Headers({ 'content-type': 'image/png' }),
-        body: new Uint8Array([1, 2, 3]),
+        // A PNG signature: downloadImage refuses bytes that are not an image (#555).
+        body: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
         truncated: false,
         redirected: false,
       }));
@@ -191,7 +192,7 @@ describe('GrokImageProvider', () => {
 
         expect(safeFetch).toHaveBeenCalledWith('https://example.com/image.jpg', expect.objectContaining({ schemes: ['https:'] }));
         expect(result.images[0]).toEqual({
-          data: Buffer.from([1, 2, 3]).toString('base64'),
+          data: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).toString('base64'),
           mimeType: 'image/png',
           revisedPrompt: 'revised',
         });

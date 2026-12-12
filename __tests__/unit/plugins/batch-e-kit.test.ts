@@ -34,7 +34,8 @@ import { createOpenAIEmbeddingProvider } from '@/plugins/dist/qtap-plugin-openai
 import { plugin as openRouterPlugin } from '@/plugins/dist/qtap-plugin-openrouter/index'
 import { readSourceFiles, REPO_ROOT } from '../../helpers/source-tree'
 
-const PNG = new Uint8Array([137, 80, 78, 71])
+// A PNG signature: downloadImage refuses bytes that are not an image (#555).
+const PNG = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])
 
 let host: TestHost
 let safeFetch: jest.Mock<ReturnType<HostFetch>, Parameters<HostFetch>>

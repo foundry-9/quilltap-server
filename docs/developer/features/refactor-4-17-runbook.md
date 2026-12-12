@@ -343,7 +343,7 @@ Added by the owner on 2026-12-12, at the stage 14 checkpoint: thirteen of the op
 | S5.P17 | Keys: embedding jobs wait for a missing key; the setup wizard reuses a key it stored | | B | #646, #648 | 2026-12-12 |
 | S13.P12 | Small interface fixes: a retried action clears its error toast; counters under their fields; setup and unlock wait before fetching | | B | #649, #650, #651 | 2026-12-12 |
 | S1.P17 | Plugin kit and SDK leftovers; a search key test uses the search's base URL; SDK 1.2.0 | | B P | #604, #607 | 2026-12-12 |
-| S2.P14 | Plugins: the OpenAI-compatible finish reason, compressed image downloads, OpenRouter's image-only models | S1.P17 | B P | #540, #555, #639 | |
+| S2.P14 | Plugins: the OpenAI-compatible finish reason, compressed image downloads, OpenRouter's image-only models | S1.P17 | B P | #540, #555, (#639) | 2026-12-12 |
 | S1.P18 | Thinking blocks go back to Anthropic in a tool loop | S1.P17 | B P ! | #548 | |
 | S13.P11 | A dialog covers the workspace pane that opened it | | B ! | #645 | |
 
@@ -496,6 +496,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-12 — S2.P14 landed for #540 and #555. #639 held: OpenRouter's image guide now documents a separate Images API (`POST /api/v1/images`) for image-only models, not `modalities` on chat completions. Owner: keep the image+text list, correct the help sentence, leave #639 open for a later Images API row. `safeFetch` decodes gzip, deflate and br with the cap on decoded bytes (new `BAD_ENCODING` code); `downloadImage` checks the image signature.
 - 2026-12-12 — S1.P17 landed (#604, #607). SDK 1.2.0 (unpublished until the release): `AUTH` code on the OpenAI-compatible missing-key error, a `moderation` budget of 15 s; the kit's search and moderation templates and the bundled OpenAI and NanoGPT moderation take their budgets; `resolveSearchBaseUrl` moved to `lib/plugins/search-base-url.ts` and the key test uses it. The budget guard gained an explicit `OWN_DEADLINES` allowlist (llama.cpp's management commands only).
 - 2026-12-12 — S1.P17: the call-budget table had no moderation kind for the kit's moderation template (#604). Owner: add a `moderation` budget of 15 s to SDK 1.2.0; the template and the bundled OpenAI and NanoGPT moderation plugins use it, and their guard exemptions go. Recorded in spec 1 §8.
 - 2026-12-12 — S13.P12 landed (#649, #650, #651). Keyed toasts (`toastIdFor`, `dismissToast`) on the toast door; `useInstanceReady` is the client's one readiness read ("ready" is `resolved` or `needs-vault-storage`); `PromptFieldLabel` gained a `note` mode. Other retry-in-place error toasts were listed, not swept. `/api/health`'s one 423 per locked page load stays.

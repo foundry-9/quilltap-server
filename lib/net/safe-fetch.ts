@@ -12,6 +12,13 @@
  * - The body is read as a stream and the request aborted at `maxBytes`,
  *   whether or not Content-Length is present or honest (or, with
  *   `overflow: 'truncate'`, the bytes read so far are returned).
+ * - `Accept-Encoding: identity` is asked for unless the caller sets its own.
+ *   A body the server compresses anyway (`Content-Encoding` gzip, x-gzip,
+ *   deflate or br, in any sequence) is decompressed as it streams, and
+ *   `maxBytes` caps the decompressed bytes, so a small compressed body that
+ *   inflates past the cap stops there. Any other encoding is refused with
+ *   `BAD_ENCODING`, as is a body that does not decode. The response headers
+ *   are returned as the server sent them (#555).
  * - A total timeout covers the whole exchange, redirects included.
  *
  * Plugins reach this through the `safeFetch` host service
@@ -25,6 +32,8 @@ import http from 'node:http';
 import https from 'node:https';
 import { promises as dnsPromises } from 'node:dns';
 import { isIP } from 'node:net';
+import zlib from 'node:zlib';
+import type { Transform } from 'node:stream';
 import type { LookupAddress } from 'node:dns';
 import { logger } from '@/lib/logger';
 import { isLocalHostname, isNonPublicAddress, normalizeHost } from '@/lib/net/ip-classifier';
@@ -43,6 +52,8 @@ export type SafeFetchErrorCode =
   | 'TOO_LARGE'
   | 'TIMEOUT'
   | 'NETWORK'
+  /** The body's `Content-Encoding` is not one we decode, or the body did not decode. */
+  | 'BAD_ENCODING'
   /** The caller's `allowUrl` refused a hop; the message is its answer. */
   | 'REFUSED';
 
@@ -193,6 +204,43 @@ function toHeaders(raw: http.IncomingHttpHeaders): Headers {
   return h;
 }
 
+/** A `Content-Encoding` this module decodes. */
+type ContentDecoding = 'gzip' | 'deflate' | 'br';
+
+/**
+ * The decoders a `Content-Encoding` header calls for, in the order to run
+ * them (the reverse of the order the encodings were applied), or the first
+ * coding that cannot be decoded. `identity` and empty entries are skipped;
+ * `x-gzip` is gzip (RFC 9110 §8.4.1.3).
+ */
+function contentDecodings(
+  header: string | string[] | undefined,
+): { decodings: ContentDecoding[] } | { unsupported: string } {
+  const value = Array.isArray(header) ? header.join(',') : (header ?? '');
+  const applied: ContentDecoding[] = [];
+  for (const entry of value.split(',')) {
+    const coding = entry.trim().toLowerCase();
+    if (!coding || coding === 'identity') continue;
+    if (coding === 'gzip' || coding === 'x-gzip') applied.push('gzip');
+    else if (coding === 'deflate') applied.push('deflate');
+    else if (coding === 'br') applied.push('br');
+    else return { unsupported: coding };
+  }
+  return { decodings: applied.reverse() };
+}
+
+function createDecoder(coding: ContentDecoding): Transform {
+  switch (coding) {
+    case 'gzip':
+      return zlib.createGunzip();
+    case 'deflate':
+      // HTTP's deflate is the zlib format (RFC 9110 §8.4.1.2).
+      return zlib.createInflate();
+    case 'br':
+      return zlib.createBrotliDecompress();
+  }
+}
+
 function requestOnce(
   target: ResolvedTarget,
   method: string,
@@ -229,6 +277,9 @@ function requestOnce(
         signal,
       },
       (res) => {
+        const chunks: Buffer[] = [];
+        let total = 0;
+        let settled = false;
         const finish = (truncated: boolean) => {
           resolve({
             status: res.statusCode ?? 0,
@@ -238,16 +289,34 @@ function requestOnce(
             truncated,
           });
         };
+
+        const encodingHeader = res.headers['content-encoding'];
+        const coding = contentDecodings(encodingHeader);
+        if ('unsupported' in coding) {
+          log.debug('safeFetch refused an encoded body', { host: url.host, contentEncoding: encodingHeader });
+          res.destroy();
+          reject(new SafeFetchError('BAD_ENCODING', `Unsupported Content-Encoding: ${coding.unsupported}`));
+          return;
+        }
+        const decoders = coding.decodings.map(createDecoder);
+        const stop = () => {
+          res.destroy();
+          req.destroy();
+          for (const d of decoders) d.destroy();
+        };
+
+        // A declared length is the encoded size; it bounds the decoded size
+        // only when there is no encoding.
         const declared = Number(res.headers['content-length']);
-        if (overflow === 'error' && Number.isFinite(declared) && declared > maxBytes) {
+        if (decoders.length === 0 && overflow === 'error' && Number.isFinite(declared) && declared > maxBytes) {
           res.destroy();
           reject(new SafeFetchError('TOO_LARGE', `Response exceeds ${maxBytes} bytes`));
           return;
         }
-        const chunks: Buffer[] = [];
-        let total = 0;
-        let settled = false;
-        res.on('data', (chunk: Buffer) => {
+
+        // The cap is counted on the bytes the caller gets: decoded, when the
+        // body was encoded.
+        const take = (chunk: Buffer) => {
           if (settled) return;
           total += chunk.length;
           if (total > maxBytes) {
@@ -255,23 +324,61 @@ function requestOnce(
             if (overflow === 'truncate') {
               chunks.push(chunk.subarray(0, chunk.length - (total - maxBytes)));
               finish(true);
-              res.destroy();
-              req.destroy();
+              stop();
               return;
             }
-            res.destroy();
-            req.destroy();
-            reject(new SafeFetchError('TOO_LARGE', `Response exceeds ${maxBytes} bytes`));
+            stop();
+            reject(
+              new SafeFetchError(
+                'TOO_LARGE',
+                decoders.length ? `Decoded response exceeds ${maxBytes} bytes` : `Response exceeds ${maxBytes} bytes`,
+              ),
+            );
             return;
           }
           chunks.push(chunk);
-        });
-        res.on('end', () => {
+        };
+        const end = () => {
           if (settled) return;
           settled = true;
           finish(false);
+        };
+
+        if (decoders.length === 0) {
+          res.on('data', take);
+          res.on('end', end);
+        } else {
+          log.debug('safeFetch decoding a compressed body', { host: url.host, contentEncoding: encodingHeader });
+          let wireBytes = 0;
+          res.on('data', (chunk: Buffer) => {
+            wireBytes += chunk.length;
+          });
+          let stream: NodeJS.ReadableStream = res;
+          for (const d of decoders) {
+            stream = stream.pipe(d);
+            d.on('error', (e: Error) => {
+              if (settled) return;
+              // An encoded header over an empty body (a HEAD, a 204) has
+              // nothing to decode.
+              if (wireBytes === 0) {
+                end();
+                stop();
+                return;
+              }
+              settled = true;
+              stop();
+              reject(new SafeFetchError('BAD_ENCODING', `Could not decode the ${String(encodingHeader)} response body: ${e.message}`));
+            });
+          }
+          const decoded = decoders[decoders.length - 1];
+          decoded.on('data', take);
+          decoded.on('end', end);
+        }
+        res.on('error', (e) => {
+          if (settled) return;
+          settled = true;
+          reject(e);
         });
-        res.on('error', (e) => reject(e));
       },
     );
     req.on('error', (e) => reject(e));

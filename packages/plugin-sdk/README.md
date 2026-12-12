@@ -26,6 +26,9 @@ A minor version only adds. Quilltap 4.17 provides 1.1.0 and Quilltap 4.18 provid
 
 - A `moderation` kind in the call-budget table (`CallKind`, `CALL_BUDGETS_MS`): 15 s, for a moderation plugin's call (`callSignal('moderation')`).
 - `OpenAICompatibleProvider` throws its "requires an API key" error, for a call made with no key where one is required, with the code `AUTH`.
+- `OpenAICompatibleProvider`'s final stream chunk always carries a `rawResponse` with the finish reason, so Quilltap can tell a reply cut off at the token limit; usage is reported as before.
+- `HostFetchErrorCode` gains `BAD_ENCODING`: Quilltap decodes a body the server compressed anyway (gzip, deflate, br; `maxBytes` caps the decoded bytes) and refuses any other encoding with that code.
+- `downloadImage` refuses bytes that are not a PNG, JPEG, GIF or WebP image, and names an undeclared type by the bytes' signature (it was always `image/png`).
 
 What 1.1.0 added:
 

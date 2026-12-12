@@ -64,6 +64,18 @@
         "attachmentResults": {
           "sent": [],
           "failed": []
+        },
+        "rawResponse": {
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": ""
+              },
+              "finish_reason": "stop"
+            }
+          ]
         }
       }
     ]
