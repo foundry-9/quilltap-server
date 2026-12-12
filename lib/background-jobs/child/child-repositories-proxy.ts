@@ -35,6 +35,7 @@ import type { DocMountDocumentWithLink } from '@/lib/database/repositories/doc-m
 import type { ChatDocument } from '@/lib/schemas/chat-document.types';
 import { calculateReinforcedImportance } from '@/lib/memory/scoring/reinforced-importance';
 import { appendCappedFootnotes } from '@/lib/memory/reinforcement-footnotes';
+import type { BackgroundJobStatus, BackgroundJobType } from '@/lib/schemas/job.types';
 
 const log = logger.child({ module: 'jobs:child:proxy' });
 
@@ -44,6 +45,12 @@ const log = logger.child({ module: 'jobs:child:proxy' });
 
 interface JobScope {
   jobId: string;
+  /**
+   * The running job's type, when the caller named it. Read only by the
+   * read-your-writes warning, whose exemptions are per job type
+   * ({@link READ_AFTER_WRITE_EXEMPTIONS}).
+   */
+  jobType?: BackgroundJobType;
   writes: ChildWritePayload[];
   /**
    * Set of repo.method strings appended during this job. Used to surface
@@ -117,6 +124,14 @@ interface JobScope {
    */
   chatDocumentOps: ChatDocumentOp[];
   /**
+   * Read-your-writes overlay for queued jobs (#647): the rows of the job's
+   * buffered `backgroundJobs.create` calls, in order, each with the id the
+   * parent will insert it under. `backgroundJobs.findAbsorbers` adds the ones
+   * that match its query, so a deduped enqueue sees a job this job already
+   * enqueued and does not queue a second.
+   */
+  createdJobs: Array<Record<string, unknown>>;
+  /**
    * How many times this job attempt has admitted each candidate (by content
    * key). With the job id it makes admission's idempotency key: a retry of
    * the job is a new scope, so its counts restart and its candidates map to
@@ -163,9 +178,10 @@ interface MemoryOverlayEntry {
 
 const jobScopeStore = new AsyncLocalStorage<JobScope>();
 
-export function runWithJobScope<T>(jobId: string, fn: () => Promise<T>): Promise<T> {
+export function runWithJobScope<T>(jobId: string, fn: () => Promise<T>, jobType?: BackgroundJobType): Promise<T> {
   const scope: JobScope = {
     jobId,
+    jobType,
     writes: [],
     recentlyWrittenKeys: new Set(),
     warnedReads: new Set(),
@@ -179,6 +195,7 @@ export function runWithJobScope<T>(jobId: string, fn: () => Promise<T>): Promise
     memories: new Map(),
     memoryRelatedScrubs: new Set(),
     chatDocumentOps: [],
+    createdJobs: [],
     admissionOccurrences: new Map(),
   };
   // Nest a fresh per-job folder-ensure memo. It lives in its own
@@ -1132,6 +1149,56 @@ async function overlaidChatDocumentsRead(
 }
 
 // ============================================================================
+// Queued-job read-your-writes overlay (#647)
+// ============================================================================
+
+/** Record a buffered `backgroundJobs.create` row for `findAbsorbers`. */
+function recordBufferedJobCreate(scope: JobScope, result: unknown): void {
+  if (!result || typeof result !== 'object' || typeof (result as { id?: unknown }).id !== 'string') return;
+  const row = { ...(result as Record<string, unknown>) };
+  scope.createdJobs.push(row);
+  log.debug('Recorded buffered job create for in-job absorber reads', {
+    jobId: scope.jobId,
+    createdJobId: row.id,
+    type: row.type,
+    status: row.status,
+  });
+}
+
+/**
+ * Add the job's buffered creates that match a `findAbsorbers` query to its
+ * answer, after the stored rows (they are newer: the query sorts oldest
+ * first). The args are the method's: type, statuses, optional payload scope.
+ */
+function applyCreatedJobsOverlay(scope: JobScope, args: unknown[], result: unknown): unknown {
+  if (!Array.isArray(result)) return result;
+  const [type, statuses, payloadScope] = args as [
+    BackgroundJobType,
+    readonly BackgroundJobStatus[],
+    { payloadField?: 'chatId' | 'entityId'; payloadValue?: string } | undefined,
+  ];
+  const field = payloadScope?.payloadField;
+  const value = payloadScope?.payloadValue;
+  const added = scope.createdJobs.filter((row) => {
+    if (row.type !== type || !statuses.includes(row.status as BackgroundJobStatus)) return false;
+    if (field && value !== undefined) {
+      const payload = row.payload as Record<string, unknown> | null | undefined;
+      return payload?.[field] === value;
+    }
+    return true;
+  });
+  if (added.length === 0) return result;
+  log.debug('Absorber read sees jobs this job enqueued', {
+    jobId: scope.jobId,
+    type,
+    statuses,
+    stored: result.length,
+    added: added.length,
+  });
+  return [...result, ...added.map((row) => ({ ...row }))];
+}
+
+// ============================================================================
 // Method classification
 // ============================================================================
 
@@ -1227,6 +1294,72 @@ const SIDE_EFFECT_COUNTER_WRITES: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Buffered writes an overlay answers for a read (#647), keyed by the read.
+ * The read sees those writes through the overlay, so pairing them with it
+ * would be a false alarm; any other buffered write on its table still warns.
+ */
+const OVERLAY_ANSWERED_WRITES: Readonly<Record<string, ReadonlySet<string>>> = {
+  // The queued-job overlay adds the job's own buffered creates to the answer.
+  'backgroundJobs.findAbsorbers': new Set(['backgroundJobs.create']),
+};
+
+/** One read the read-your-writes warning skips in one job type (#647). */
+interface ReadAfterWriteExemption {
+  /** The job whose read this is; the same read in any other job still warns. */
+  jobType: BackgroundJobType;
+  /** `<repoKey>.<methodName>` of the read. */
+  read: string;
+  /** The buffered writes the read does not depend on. Any other write on its table still warns. */
+  unaffectedBy: readonly string[];
+  /** Why the read does not need the job's own write. Logged at debug when the exemption applies. */
+  reason: string;
+}
+
+/**
+ * Reads that do not depend on the job's own buffered write, listed so the
+ * read-your-writes warning keeps meaning "possible bug" (#647). An entry names
+ * the job type, the read, and the buffered writes it is safe after, with the
+ * reason. A read that *does* need the job's own write gets an overlay instead
+ * (see {@link OVERLAY_ANSWERED_WRITES}), and a handler that can read before it
+ * writes should (`CONVERSATION_RENDER` reads every chunk before upserting any).
+ */
+const READ_AFTER_WRITE_EXEMPTIONS: readonly ReadAfterWriteExemption[] = [
+  {
+    jobType: 'TITLE_UPDATE',
+    read: 'chats.findById',
+    unaffectedBy: ['chats.addMessage'],
+    reason:
+      'applyAutoTitle re-reads the chat so a rename made during the cheap-LLM call wins: it wants the stored row. ' +
+      'The only chat write before it is the title-generation system event (chats.addMessage), which changes ' +
+      'transcript bookkeeping on the chat (message count, last-message time, the speaking cycle) and none of the ' +
+      'fields applyAutoTitle reads (title, isManuallyRenamed, chatType, participants, projectId).',
+  },
+];
+
+/**
+ * Whether the read-your-writes warning should leave `writtenKey` out when
+ * matching the read `readKey` against the job's buffered writes.
+ */
+function readIgnoresBufferedWrite(scope: JobScope, readKey: string, writtenKey: string): boolean {
+  if (SIDE_EFFECT_COUNTER_WRITES.has(writtenKey)) return true;
+  if (OVERLAY_ANSWERED_WRITES[readKey]?.has(writtenKey)) return true;
+  const exemption = READ_AFTER_WRITE_EXEMPTIONS.find(
+    (entry) => entry.read === readKey && entry.jobType === scope.jobType && entry.unaffectedBy.includes(writtenKey),
+  );
+  if (exemption) {
+    log.debug('Read after buffered write is exempt from the read-your-writes warning', {
+      jobId: scope.jobId,
+      jobType: scope.jobType,
+      readMethod: readKey,
+      bufferedWrite: writtenKey,
+      reason: exemption.reason,
+    });
+    return true;
+  }
+  return false;
+}
+
+/**
  * Grouping key for the read-your-writes heuristic: the table a call touches,
  * as best we can tell from its name. Falls back to the repository key so an
  * unmapped repo behaves exactly as it did before table groups existed.
@@ -1274,7 +1407,8 @@ function wrapRepo<T extends object>(repoKey: string, instance: T): T {
         // checks the table a method name implies, not row identity — but
         // enough to flag suspicious patterns during testing without spamming
         // the log. See TABLE_GROUP_RESOLVERS for why the grouping key is the
-        // table rather than the repository object.
+        // table rather than the repository object, and READ_AFTER_WRITE_EXEMPTIONS
+        // for the reads it skips (#647).
         return (...args: unknown[]) => {
           const scope = jobScopeStore.getStore();
           if (repoKey === 'chats' && key === 'getEquippedOutfitForCharacter') {
@@ -1303,22 +1437,29 @@ function wrapRepo<T extends object>(repoKey: string, instance: T): T {
             const readKey = `${repoKey}.${key}`;
             if (!scope.warnedReads.has(readKey)) {
               const readGroup = tableGroup(repoKey, key);
+              // Counter bumps, writes an overlay answers for this read, and
+              // the listed exemptions are left out (readIgnoresBufferedWrite).
               for (const writtenKey of scope.recentlyWrittenKeys) {
-                if (SIDE_EFFECT_COUNTER_WRITES.has(writtenKey)) continue;
-                if (tableGroupForWriteKey(writtenKey) === readGroup) {
-                  scope.warnedReads.add(readKey);
-                  log.warn('Read after buffered write on same table — possible read-your-writes issue', {
-                    jobId: scope.jobId,
-                    readMethod: readKey,
-                    table: readGroup,
-                    bufferedWrites: Array.from(scope.recentlyWrittenKeys),
-                  });
-                  break;
-                }
+                if (tableGroupForWriteKey(writtenKey) !== readGroup) continue;
+                if (readIgnoresBufferedWrite(scope, readKey, writtenKey)) continue;
+                scope.warnedReads.add(readKey);
+                log.warn('Read after buffered write on same table — possible read-your-writes issue', {
+                  jobId: scope.jobId,
+                  jobType: scope.jobType,
+                  readMethod: readKey,
+                  table: readGroup,
+                  bufferedWrites: Array.from(scope.recentlyWrittenKeys),
+                });
+                break;
               }
             }
           }
           const answered = (real as (...a: unknown[]) => unknown).apply(target, args);
+          // #647: a deduped enqueue sees the jobs this job already enqueued.
+          if (repoKey === 'backgroundJobs' && key === 'findAbsorbers' && scope && scope.createdJobs.length > 0
+            && answered && typeof (answered as PromiseLike<unknown>).then === 'function') {
+            return (answered as Promise<unknown>).then((res) => applyCreatedJobsOverlay(scope, args, res));
+          }
           if (repoKey === 'docMountDocuments' && key === 'findManyByMountPointsInFolder' && hasDocumentOverlay(scope)
             && answered && typeof (answered as PromiseLike<unknown>).then === 'function') {
             return (answered as Promise<unknown>).then((res) => applyDocumentOverlay(scope, args, res));
@@ -1348,6 +1489,7 @@ function wrapRepo<T extends object>(repoKey: string, instance: T): T {
           if (scope && repoKey === 'chats') recordBufferedInventoryWrite(scope, `${repoKey}.${key}`, args);
           if (scope && repoKey === 'docMountFileLinks') recordBufferedDocumentWrite(scope, `${repoKey}.${key}`, args);
           if (scope && repoKey === 'memories') recordBufferedMemoryWrite(scope, key, args, result);
+          if (scope && repoKey === 'backgroundJobs' && key === 'create') recordBufferedJobCreate(scope, result);
           if (scope && repoKey === 'chatDocuments') {
             recordBufferedChatDocumentWrite(scope, key, args, scope.writes[scope.writes.length - 1]);
           }

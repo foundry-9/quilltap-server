@@ -201,7 +201,7 @@ async function runJob(job: BackgroundJob): Promise<void> {
       await runAttributedToJob(activityKindForJobType(job.type), () => handler(job));
       const writes = flushPendingWrites();
       sendJobResult(job, true, writes, undefined, undefined, takeJobResult());
-    });
+    }, job.type);
   } catch (err) {
     const errorMessage = getErrorMessage(err);
     const stack = err instanceof Error ? err.stack : undefined;

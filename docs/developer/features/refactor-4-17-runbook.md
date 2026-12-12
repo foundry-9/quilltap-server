@@ -66,6 +66,7 @@ The job is one coordinator working one row at a time. It hands each row to a sub
 | 11a | Open bugs, before 4.17.0 (added 2026-12-10) | 8 | 15 (#548 put off to 4.18) | two plugin rows (S2.P12, S2.P13); one high-risk row (S3.P11), which stops for the owner's look |
 | 12 | Structure: the rest of the API contract, then layering | 12 | 0 | one high-risk row (S10.P12) |
 | 13 | Last sweeps | 2 | 0 | none |
+| 13a | Open bugs, for 4.18 (added 2026-12-12) | 7 | 13 | two high-risk rows (S1.P18, S13.P11), which stop for the owner's look; an SDK version bump (S1.P17) |
 | 14 | Later releases | 6 | 0 | three migrations; two high-risk rows (S7.P10, S7.P11); each wait is a release |
 
 All 61 issues are closed by the end of stage 10. The one High bug closes in the first row, and 46 of the 61 are closed by the end of stage 3.
@@ -332,6 +333,20 @@ S11.P12 touches most files in `lib/`, `app/` and `components/`, so it runs after
 | S11.P12 | The error-message codemod, batches 12a to 12e *(parts)* | S11.P11 | n | | 2026-12-11 (12a: database, start-up, backup, import, export; 12b: services, memory, tools, background jobs; 12c: the rest of `lib/`; 12d: `app/`, `first-startup/`; 12e: `components/`, `hooks/`, the ESLint rule) |
 | S14.P7 | The test type-error burn-down, a directory at a time *(parts)* | S14.P4 | n | | |
 
+### Stage 13a: open bugs, for 4.18
+
+Added by the owner on 2026-12-12, at the stage 14 checkpoint: thirteen of the open bug issues are fixed in 4.18, before stage 14's rows. The owner chose the two Medium ones (#645, #548), the six Low ones found by the 4.17.0 release checklist's fresh-instance test (#646 to #651), and five Low ones in the plugins and providers (#540, #555, #604, #607, #639). The rest stay open past 4.18. None is among the 61 audit issues. Each row is a follow-up phase of the spec that owns its area. The plugin SDK changes in S1.P17, S2.P14 and S1.P18; it becomes 1.2.0 once, at S1.P17, and the release publishes it. The two high-risk rows run last, because each stops for the owner's look at its diff and no row may start on top of an uncommitted one.
+
+| Row | Phase | Needs | Flags | Closes | Done |
+|---|---|---|---|---|---|
+| S8.P12 | The job child's read-after-write warning keeps its meaning | | | #647 | 2026-12-12 |
+| S5.P17 | Keys: embedding jobs wait for a missing key; the setup wizard reuses a key it stored | | B | #646, #648 | |
+| S13.P12 | Small interface fixes: a retried action clears its error toast; counters under their fields; setup and unlock wait before fetching | | B | #649, #650, #651 | |
+| S1.P17 | Plugin kit and SDK leftovers; a search key test uses the search's base URL; SDK 1.2.0 | | B P | #604, #607 | |
+| S2.P14 | Plugins: the OpenAI-compatible finish reason, compressed image downloads, OpenRouter's image-only models | S1.P17 | B P | #540, #555, #639 | |
+| S1.P18 | Thinking blocks go back to Anthropic in a tool loop | S1.P17 | B P ! | #548 | |
+| S13.P11 | A dialog covers the workspace pane that opened it | | B ! | #645 | |
+
 ### Stage 14: later releases
 
 Each of these waits for a release to be out ([§7](#7-releases)).
@@ -412,6 +427,9 @@ Each spec's §8 lists the choices it made, with the phase each must be overruled
 | S5.P16 | Generate with AI draws from image profiles, as its help page already says: the dialog lists them, and the route's `profileId` names one. (Chosen during the run, 2026-12-11; the owner can change it.) | The dialog keeps connection profiles and the route picks an image model for the provider. |
 | S2.P12, S2.P13 | The Grok and Google fixes are checked live on V4test, where the owner added keys on 2026-12-11; a failed or refused stream cannot be provoked on demand and keeps a fixture. | Fixtures only. |
 | S7.P9 | The avatar picker lists the character's album and Avatar Rolls, with an "All photos" choice, not every picture in the instance. | Every picture is listed, as today. |
+| S5.P17 | An embedding job whose profile needs a key and has none is held, with one info line, and released when a key is saved for that provider; the restore summary names the profiles that need a key. | The job is skipped, and a reindex after the key is saved queues it again. |
+| S1.P18 | Thinking blocks (signed and redacted) ride on the assistant message as an opaque provider field that the host threads back only within one turn's tool loop; they are never stored, shown or sent in a later turn. The SDK's `LLMMessage` gains the optional field (1.2.0; the contract stays 1). | The Anthropic plugin keeps the blocks itself between the requests of a loop. |
+| S13.P11 | A dialog, slide-over or confirmation covers the pane it was opened from, under that pane's tab strip; the Brahma Console's floating window and the full-screen image viewers stay window-wide; start-up gates and first run stay full-screen. Window-level dialogs (New Chat, `showConfirmation`) open in the pane that asked, else the focused pane. | The image viewers cover the pane too, or the Console belongs to a pane. |
 
 ## 6. Steps only the owner can take
 
@@ -471,14 +489,18 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 - **S3.P3 hand check, after a release.** Start two published CLI versions that both contain S3.P3 on V4test one after the other; both version folders stay under `cli-standalone/`, and the desktop app's `standalone/` is unchanged.
 - **S12.P4 chord check on real keyboards.** §5.4's manual matrix was not run: each first chord in `help/keyboard-shortcuts.md`, in Chrome, Firefox and Safari on macOS, in Chrome and Firefox on Windows or Linux, and in the desktop app. The coordinator proved the door's logic on V4test with events shaped like a Mac's; the pane's own key synthesis sends punctuation keys with an empty `code`, so it cannot stand in for a keyboard. A chord that does not reach the page moves to `desktopOnlyChords` and gets a replacement (a follow-up row). The subagent's guess at the riskiest: Cmd+Option+W in Safari; Cmd/Ctrl+Shift+D, F and L where a browser binds them; Ctrl+\` on layouts where that key is a dead key; Ctrl+Alt+brackets where Ctrl+Alt is AltGr.
-- **Release rule 6 (S14.P2).** After the first release cut from here, check that `git show <tag>:packages/quilltap/package.json` carries the release version.
-- **Two releases before the run is complete** (owner, 2026-12-10, replacing the 2026-12-08 note): 4.17.0 once stages 1 to 13 have landed (S14.P7 apart, which waits for 4.18; owner, 2026-12-11), then 4.18.0 with S6.P7 and S7.P7 to S7.P10. S7.P11 follows 4.18.0. No release before stage 13 is done (and release rules 1, 2 and 5 still hold). The coordinator says so when stage 13's last row lands; the release itself is the owner's (`/release-checklist`, then `/tag-for-release`).
+- **4.18.0, then S7.P11** (owner, 2026-12-10; 4.17.0 is out): 4.18.0 carries stage 13a, S6.P7 and S7.P7 to S7.P10; S7.P11 follows 4.18.0. The release itself is the owner's (`/release-checklist`, then `/tag-for-release`).
 
 
 ## 10. Log
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-12 — S8.P12 landed (#647). `findAbsorbers` answers from the job's buffered creates; `chats.findById` in `TITLE_UPDATE` after the title event is an exemption keyed by job type, read and write; the render read was already fixed in 4.17.0. V4test: three turns, no warning.
+- 2026-12-12 — Stage 13a checkpoint answered: as written. S1.P18 threads thinking blocks on the assistant message within one turn's tool loop; S13.P11 keeps the start-up gates, first run, the Brahma Console and the full-screen image viewers window-wide; S5.P17 holds an embedding job with no key and releases it when one is saved. Standing instruction: commit each stage 13a row on `main` when its checks pass, push, and watch CI (S1.P18 and S13.P11 still stop for the owner's look at the diff).
+- 2026-12-12 — Stage 13a added: the owner chose thirteen open bugs for 4.18 (both Mediums, #645 and #548; the six Lows from the 4.17.0 fresh-instance test, #646 to #651; five plugin and provider Lows, #540, #555, #604, #607, #639). Seven rows, written as follow-up phases: S8.P12, S5.P17, S13.P11, S13.P12, S1.P17, S1.P18, S2.P14. Plugin SDK 1.2.0 at S1.P17. Its checkpoint is next.
+- 2026-12-12 — 4.17.0 is out (`rel/4.17.0`): the waits of S6.P7 and S7.P7 are over. Release rule 6 checked: `git show rel/4.17.0:packages/quilltap/package.json` carries `4.17.0`.
+- 2026-12-12 — Stage 14 checkpoint answered: as written, with one addition. S7.P9's avatar picker lists the album and Avatar Rolls with an "All photos" choice (kept). Both migrations, S6.P7 and S7.P7, approved by name. Standing instruction: commit each stage 14 row on `main` when its checks pass, push, and watch CI (S7.P10 still stops for the owner's look at its diff). Addition: a stage of open bugs for 4.18 is set up first, its issues chosen by the owner; S14.P7 is taken a directory at a time whenever the queue waits on the owner.
 - 2026-12-11 — Before 4.17.0: the release notes caught up with stages 12 and 13 (7191e0b55), and the dependency update landed as its own commit (05eaa8477; minor and patch only), with the full gate and a green CI run. The release checklist and the tag are the owner's. Open for 4.18: #548, #641, #642, #643 and #644 (the CLI's EPIPE test, flaky under the full suite's load).
 - 2026-12-11 — S11.P12 part 12e landed, and with it S11.P12, spec 11 and stage 13 for 4.17.0: 159 sites in 91 files in `components/` and `hooks/` (eight by hand); the `error-message` gate block is gone and the ESLint rule holds the count at zero; the codemod is deleted. One 12e test changed under the owner's ruling (`item-tier.test.ts`). Specs 9, 10 and 11 ticked in `ROADMAP.md` (9 and 10 had been missed when they finished). Before 4.17.0: the release notes' catch-up and the dependency update.
 - 2026-12-11 — S11.P12: the owner widened the test ruling to the two `avatar-rolls/[fileId]` route tests and any 12e test that pins a fixed fallback for a thrown non-`Error`, each keeping a fallback case (spec 11 §8).
