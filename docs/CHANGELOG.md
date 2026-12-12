@@ -84,6 +84,7 @@
 - Removed: five browser `console.debug` traces that fired on every navigation or click (Workspace address sync, the New Chat form's More options toggle, opening a help topic).
 - The Help window's avatar initial uses `qt-text-xs` instead of a fixed `text-[10px]`, so themes size it.
 - CLI README: `db messages --from` / `--type`, `db message --rendered`, `plugins ls` among the paged lists, and which themes verbs change files.
+- Tests: `migrations status` and `migrations pending` text output is checked for the #583 wording (an unrecorded migration may have had nothing to do).
 
 #### Dead code from the 4.17 release checklist
 

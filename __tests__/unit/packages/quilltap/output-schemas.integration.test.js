@@ -142,6 +142,30 @@ describe('the two status commands summarise without a filter (§5.4)', () => {
   });
 });
 
+describe('migrations status and pending do not promise every unrecorded migration will run (#583)', () => {
+  function runText(argv) {
+    return spawnSync(process.execPath, [BIN, ...argv, '-d', fixture.root], { encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' } });
+  }
+
+  it('the fixture has unrecorded migrations to list', () => {
+    expect(JSON.parse(runJson(['migrations', 'pending']).stdout).data.length).toBeGreaterThan(0);
+  });
+
+  it('pending says some may have been checked and had nothing to do', () => {
+    const r = runText(['migrations', 'pending']);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain('Not recorded as applied.');
+    expect(r.stdout).toContain('had nothing to do');
+  });
+
+  it('status says the same beside its count, not that they will all run', () => {
+    const r = runText(['migrations', 'status']);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(/^Not yet recorded:\s+\d+\s+\(some may have been checked at a start and had nothing to do\)$/m);
+    expect(r.stdout).not.toContain('shouldRun()');
+  });
+});
+
 describe('the catalogue names a schema for every runnable command', () => {
   it('every entry with a handler but start has an output schema that exists', () => {
     const schemas = loadSchemas();
