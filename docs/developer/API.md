@@ -64,7 +64,7 @@ Status codes in use:
 - `423` Locked: the database is waiting for its passphrase; the body carries `unlockUrl`
 - `429` Too Many Requests: only the failed-passphrase throttle on `POST /api/v1/system/unlock`; there is no general rate limiter
 - `500` Internal Server Error
-- `503` Service Unavailable: start-up has not finished, the instance still needs first-run setup, start-up has stopped for good, or a store it needs is unavailable. A start-up that has stopped (an instance-lock conflict, a version-guard block, the `failed` phase) is answered at once with `{ error: 'Start-up stopped', reason, errorMessage, statusUrl }`, where `reason` is `lock-conflict`, `version-blocked` or `failed`, plus `instanceLockConflict` or `versionGuardBlock` as `GET /api/v1/system/startup-status` gives them. A start-up that is still running is waited for up to 30 seconds and then let through. The context-free routes (`/api/health`, `/api/v1/system/status`, `/api/v1/system/startup-status`, `/api/v1/system/unlock`, the theme routes and the other `createContextFreeHandler` routes) do not pass this gate, so the start-up screen can still say why
+- `503` Service Unavailable: start-up has not finished, the instance still needs first-run setup, start-up has stopped for good, or a store it needs is unavailable. A start-up that has stopped (an instance-lock conflict, a version-guard block, the `failed` phase) is answered at once with `{ error: 'Start-up stopped', reason, errorMessage, statusUrl }`, where `reason` is `lock-conflict`, `version-blocked` or `failed`, plus `instanceLockConflict` or `versionGuardBlock` as `GET /api/v1/system/startup-status` gives them. A start-up that is still running is waited for up to 30 seconds. If its database migrations have still not run by then, the answer is `503` `{ error: 'Start-up in progress', phase, statusUrl }` with a `Retry-After` header (seconds), so the client tries again; once they have run, the request is let through (#611). The context-free routes (`/api/health`, `/api/v1/system/status`, `/api/v1/system/startup-status`, `/api/v1/system/unlock`, the theme routes and the other `createContextFreeHandler` routes) do not pass this gate, so the start-up screen can still say why
 
 ## Validation, paging and downloads
 
@@ -1501,7 +1501,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `07c936307e0ff2c1e10a36ca3a3e8c91a17b6e1c9dc7cf9065946e77e34b59bf`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `50bd986a5ff975b893fe5ad29ef162dfc75411716e45b197f543c37f37c78406`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -1546,7 +1546,7 @@ Each route lists its verbs. A row with no action (—) is what the verb does wit
 | [`search-replace`](#search-replace) |  | Search and replace: within one chat or character, or across the whole instance | 1 |
 | [`session`](#session) |  | The current session: always the instance's single user | 1 |
 | [`settings`](#settings) | The Foundry | Settings: chat settings, instance-wide settings, general state and text replacement rules | 12 |
-| [`system`](#system) |  | The server itself: start-up, unlock, backup and restore, background jobs, plugins, export and import, and system tools | 23 |
+| [`system`](#system) |  | The server itself: start-up, unlock, backup and restore, background jobs, plugins, export and import, and system tools | 22 |
 | [`tags`](#tags) |  | Tags on characters, chats, connection, image and embedding profiles, and files | 2 |
 | [`terminals`](#terminals) | Ariel | Terminal sessions opened in a chat | 2 |
 | [`theme-drafts`](#theme-drafts) | Calliope | Theme drafts edited in the Atelier: tokens, stylesheet, manifest, fonts, icons and images, kept under Themes/ in Quilltap General | 2 |
@@ -3625,12 +3625,6 @@ The server itself: start-up, unlock, backup and restore, background jobs, plugin
 |---|---|---|---|---|---|
 | GET | — | read | Describe the data directory: path, its source, platform, Docker and Electron shell facts |  | json |
 | POST | `open` | read | Open the data directory in the host's file browser; refused under Docker |  | json |
-
-#### `/api/v1/system/deployment`
-
-| Verb | Action | Effect | Summary | Agent-only | Returns |
-|---|---|---|---|---|---|
-| GET | — | read | Report whether this deployment is user-managed or hosted |  | json |
 
 #### `/api/v1/system/directories`
 

@@ -65,10 +65,10 @@ To give a project a file from Quilltap Uploads:
 
 Characters in a project's chats can reach files in that project's store without being handed them. They do not automatically reach files in Quilltap Uploads. See [Using Files with AI](files-with-ai.md).
 
-## Showing a General File to Characters in a Chat
+## Showing a File From Quilltap Uploads to Characters in a Chat
 
 1. In the Salon (the chat screen), click **Attach file from library** in the composer's button column (the tooltip says the same).
-2. Choose **General** (its subtitle reads "Files not assigned to any project").
+2. Choose **Quilltap Uploads** (its subtitle reads "Files not assigned to any project").
 3. Pick the file.
 
 The Librarian (the part of Quilltap that reports document activity) posts a note in the chat and attaches the file, so the characters present can read it.

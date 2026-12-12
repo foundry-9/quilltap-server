@@ -60,8 +60,6 @@ interface StubOptions {
   failed?: unknown[]
   /** Answer the update check itself with this HTTP status and no body. */
   checkStatus?: number
-  /** What the deployment route says (it is read only if the card still asks). */
-  isHosted?: boolean
   /** npm search results for the Browse tab. */
   searchResults?: unknown[]
   /** Answer an install with this HTTP status and body. */
@@ -76,7 +74,6 @@ function stubPluginRoutes(upgrades: unknown[] = [], loadErrors: unknown[] = [], 
     .spyOn(global as unknown as { fetch: typeof fetch }, 'fetch')
     .mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
       const url = urlOf(input)
-      if (url === '/api/v1/system/deployment') return json({ isHosted: options.isHosted ?? false })
       if (url === '/api/v1/plugins?action=check-upgrades') {
         if (options.checkStatus) {
           return Promise.resolve({ ok: false, status: options.checkStatus, json: async () => ({ error: 'Failed to check for plugin upgrades' }) } as Response)
@@ -269,8 +266,8 @@ describe('PluginsTab', () => {
       expect(note).not.toHaveTextContent(/restart/i)
     })
 
-    it('names no authentication or database plugins on a hosted Quilltap', async () => {
-      stubPluginRoutes([], [], { isHosted: true })
+    it('names no authentication or database plugins', async () => {
+      stubPluginRoutes()
       renderWithQuery(<PluginsTab />)
 
       await screen.findByText('Note about plugin changes')

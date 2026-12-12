@@ -513,7 +513,13 @@ async function cmdGrep(input, cli) {
 
 // ---------- chats export ----------
 
-/** The transcript as Markdown: a title, its participants, one section per message. */
+/**
+ * The transcript as Markdown: a title, its participants, one section per
+ * message. A plain dump of the rows `--staff` / `--all-rows` choose, stamped
+ * with their stored times. It is deliberately not the Salon's Export Markdown
+ * (`buildMarkdownTranscript`), which picks its own rows, collapses swipes and
+ * stamps the chat's story time; the help says the two differ (#585).
+ */
 function toMarkdown({ chat, messages }) {
   const lines = [`# ${chat.title || 'Untitled chat'}`, ''];
   if (chat.participants.length > 0) {

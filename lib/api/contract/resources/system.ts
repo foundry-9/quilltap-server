@@ -45,9 +45,6 @@ export const system = defineResource({
       GET: { default: read('Describe the data directory: path, its source, platform, Docker and Electron shell facts') },
       POST: { actions: { open: read('Open the data directory in the host\'s file browser; refused under Docker') } },
     },
-    '/api/v1/system/deployment': {
-      GET: { default: read('Report whether this deployment is user-managed or hosted') },
-    },
     '/api/v1/system/directories': {
       GET: { default: read('List the subdirectories of a server-side path (default: home, or the instance root in Docker)', { query: listDirectoriesQuery }) },
     },

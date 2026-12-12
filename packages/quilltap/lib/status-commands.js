@@ -7,7 +7,7 @@
  * and whether a server answers for it, and exits 0 whatever it finds: it is
  * the question "is a server running for this instance?", not a check.
  *
- * `doctor` runs a fixed list of checks, each `{ id, status: ok|warn|fail|skip,
+ * `doctor` runs a fixed list of checks, each `{ id, status: ok|info|warn|fail|skip,
  * message, hint }`, and fails with PROBLEMS_FOUND (exit 8) when any check
  * fails, the report as the error's details (as `db integrity` does). Neither
  * changes anything: the databases are opened read-only, the server is only
@@ -322,7 +322,8 @@ function migrationsCheck(state) {
   const n = state.pendingMigrations.length;
   return n === 0
     ? check('migrations', 'ok', 'Every migration this CLI knows is recorded as applied.')
-    : check('migrations', 'warn', `${n} migration${n === 1 ? ' is' : 's are'} not yet recorded as applied.`, 'They run at the next server start; "quilltap migrations pending" lists them.');
+    : check('migrations', 'info', `${n} migration${n === 1 ? ' is' : 's are'} not recorded as applied.`,
+      'Some may have been checked at a server start and had nothing to do; those stay unrecorded. Any with work to do runs at the next start. "quilltap migrations pending" lists them.');
 }
 
 function cloudFilesCheck(state, { platform = process.platform, stat = fs.statSync } = {}) {
@@ -357,8 +358,8 @@ function diskCheck(state, { statfs = fs.statfsSync } = {}) {
 }
 
 /**
- * `data`: `{ checks: [{ id, status, message, hint }], summary: { ok, warn,
- * fail, skip } }`. Any failed check is PROBLEMS_FOUND (exit 8), with that
+ * `data`: `{ checks: [{ id, status, message, hint }], summary: { ok, info,
+ * warn, fail, skip } }`. Any failed check is PROBLEMS_FOUND (exit 8), with that
  * report as the error's details.
  */
 async function doctor(input, ctx) {
@@ -376,7 +377,7 @@ async function doctor(input, ctx) {
   checks.push(cloudFilesCheck(state));
   checks.push(diskCheck(state));
 
-  const summary = { ok: 0, warn: 0, fail: 0, skip: 0 };
+  const summary = { ok: 0, info: 0, warn: 0, fail: 0, skip: 0 };
   for (const c of checks) summary[c.status]++;
   const report = { checks, summary };
   if (!ctx.out.json) renderDoctor(report);
@@ -389,14 +390,14 @@ async function doctor(input, ctx) {
 function renderDoctor(report) {
   const o = out();
   const C = o.palette('stdout');
-  const mark = { ok: `${C.green}ok  ${C.reset}`, warn: `${C.yellow}warn${C.reset}`, fail: `${C.red}FAIL${C.reset}`, skip: `${C.dim}skip${C.reset}` };
+  const mark = { ok: `${C.green}ok  ${C.reset}`, info: `${C.cyan}info${C.reset}`, warn: `${C.yellow}warn${C.reset}`, fail: `${C.red}FAIL${C.reset}`, skip: `${C.dim}skip${C.reset}` };
   for (const c of report.checks) {
     o.line(`${mark[c.status]}  ${c.id.padEnd(13)} ${c.message}`);
     if (c.hint && c.status !== 'ok') o.line(`${''.padEnd(19)} ${C.dim}${c.hint}${C.reset}`);
   }
   const s = report.summary;
   o.line('');
-  o.line(`${s.ok} ok, ${s.warn} warning${s.warn === 1 ? '' : 's'}, ${s.fail} failed, ${s.skip} skipped.`);
+  o.line(`${s.ok} ok, ${s.info} info, ${s.warn} warning${s.warn === 1 ? '' : 's'}, ${s.fail} failed, ${s.skip} skipped.`);
 }
 
 module.exports = {

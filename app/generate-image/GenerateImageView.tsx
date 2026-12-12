@@ -146,22 +146,8 @@ export function GenerateImageView() {
                     placeholder="Search characters to insert..."
                     className="flex-1 px-3 py-2 text-sm border qt-border-default rounded-lg qt-bg-card qt-text focus:outline-none focus:ring-2 qt-focus-ring"
                   />
-                  <button
-                    type="button"
-                    onClick={() => insertPlaceholder('me')}
-                    className="qt-button qt-button-secondary qt-button-sm"
-                    title="Insert {{me}} placeholder"
-                  >
-                    me
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => insertPlaceholder('char')}
-                    className="qt-button qt-button-secondary qt-button-sm"
-                    title="Insert {{char}} placeholder"
-                  >
-                    char
-                  </button>
+                  {/* No {{me}} / {{char}} buttons: this page is not in a chat, so
+                      those placeholders would resolve to nobody (#631). */}
                 </div>
 
                 {/* Dropdown list */}

@@ -20,7 +20,7 @@ It opens the main database in read-only mode, so you can run it safely while the
 
 ```text
 quilltap migrations status          # counts, the latest migration, and the not-yet-recorded list
-quilltap migrations pending         # only the not-yet-recorded list: what the next start would run
+quilltap migrations pending         # only the not-yet-recorded list
 ```
 
 Before version 4.17, `quilltap migrations run --dry-run` showed what the next start would run. That spelling still works until version 4.19.0: it runs `quilltap migrations pending` and prints a one-line note on standard error. `quilltap migrations run` without `--dry-run` refuses, points you at `migrations pending`, and exits with status 2. There is no way to apply migrations from the command line.
@@ -44,7 +44,7 @@ Without `--instance` or `--data-dir`, the tool uses the `QUILLTAP_DATA_DIR` envi
 ```text
 Migrations in source:     278
 Recorded as applied:      277
-Not yet recorded:         1  (may include migrations whose shouldRun() returns false on this instance)
+Not yet recorded:         1  (some may have been checked at a start and had nothing to do)
 Most recent applied:      <migration id> at 2026-01-14T09:22:10.100Z
 
 Not yet recorded as applied:
@@ -53,9 +53,9 @@ Not yet recorded as applied:
 
 - **Migrations in source** is the number of migrations that this version of Quilltap contains.
 - **Recorded as applied** is the number the instance's database has recorded as done. If the instance has recorded migrations that the current version no longer contains, the tool adds "retired from active list" and the count. Retired migrations are normal and need no action.
-- **Not yet recorded** is the number of migrations in the source that the database has no record of. The server decides at startup whether each of them actually has work to do. A migration may be on this list and still be skipped, because its own check finds nothing to change on this instance. The command-line tool does not run those checks, so it cannot tell "will run" from "will be skipped". That is why `run --dry-run` says "would run on next startup" for everything on the list.
+- **Not yet recorded** is the number of migrations in the source that the database has no record of. The server decides at startup whether each of them actually has work to do. A migration may be on this list and still be skipped, because its own check finds nothing to change on this instance. Quilltap records a migration only when it runs it, so a skipped one stays on this list after every start. The command-line tool does not run those checks, so it cannot tell "will run at the next start" from "was checked and had nothing to do".
 
-`pending` prints only the not-yet-recorded list, or "No pending migrations." `run --dry-run` prints the same list under the heading "Dry run: N migrations would run on next startup", or "All migrations have been applied."
+`pending` prints only the not-yet-recorded list, under a note that some of them may have been checked at a start and had nothing to do, or "No pending migrations." `run --dry-run` prints the same.
 
 With `--json`, `status` reports, in `data`, `sourceTotal`, `recordedApplied`, `pending`, `retired`, `pendingList`, `retiredList` and `mostRecent`.
 

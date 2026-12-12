@@ -266,11 +266,17 @@ describe('doctor checks', () => {
     expect(checks.versionsCheck({ highestAppVersion: '4.0.0', server: { version: mine } }).status).toBe('ok');
   });
 
-  it('migrations: skip without the database, ok with none pending, warn with some', () => {
+  it('migrations: skip without the database, ok with none unrecorded, info (not warn) with some', () => {
     expect(checks.migrationsCheck({}).status).toBe('skip');
     expect(checks.migrationsCheck({ pendingMigrations: [] }).status).toBe('ok');
+    // The server never records a migration that was checked and had nothing
+    // to do, so an unrecorded one is not necessarily waiting to run (#583).
     expect(checks.migrationsCheck({ pendingMigrations: [{ id: 'a' }, { id: 'b' }] }))
-      .toMatchObject({ status: 'warn', message: '2 migrations are not yet recorded as applied.' });
+      .toMatchObject({
+        status: 'info',
+        message: '2 migrations are not recorded as applied.',
+        hint: expect.stringContaining('had nothing to do'),
+      });
   });
 
   it('cloud-files: skip off macOS; fail for an evicted database file; ok otherwise', () => {
@@ -316,7 +322,7 @@ describe('doctor', () => {
     const r = await runLine(['doctor', '--data-dir', path.join(root, 'nowhere')]);
     expect(r.code).toBe(8);
     expect(r.stdout).toMatch(/^FAIL\s+instance\s+/m);
-    expect(r.stdout).toMatch(/^\d+ ok, \d+ warnings?, \d+ failed, \d+ skipped\.$/m);
+    expect(r.stdout).toMatch(/^\d+ ok, \d+ info, \d+ warnings?, \d+ failed, \d+ skipped\.$/m);
     expect(r.stderr).toMatch(/^Error: \d+ checks? failed\./m);
   });
 });

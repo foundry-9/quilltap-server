@@ -29,6 +29,8 @@ Other fields on the card:
 - **Fallback to Local** (on by default): if you have a local Ollama or llama.cpp profile and its server is running, background work uses it ahead of the provider's cheapest model, unless a profile is named above. Quilltap checks whether the server is answering every minute or two. While it is not answering, background work goes to the provider's cheapest model instead, so the first background task after Quilltap starts, or after you start the local server, may still use the hosted model. Turn this off to keep background work on the hosted provider even when a local server is running.
 - **Allow a Similar-Tier Stand-In** (off by default): see the next section.
 
+If the plugin for a local profile's provider is switched off on the **Plugins** card (see [Plugins](plugins.md)), or failed to load, Quilltap ignores that profile when it picks the cheap model, under every option above. Background work then goes where it would go if you had no local profile at all, which is usually a hosted provider. To keep background work on your own machine, switch the plugin back on.
+
 The [Almanack](the-almanack.md) shows which profile and model background work will actually use, so you can check the result of these settings.
 
 Image descriptions do not use the cheap model. They have their own setting, described below.

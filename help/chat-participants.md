@@ -203,7 +203,7 @@ The Host, Prospero, the Lantern, Aurora, the Librarian, the Concierge, the Commo
 - **Amber dot**: things like a new backdrop, an updated portrait or outfit, a terminal opened or closed, or a character's model being changed.
 - **Hollow grey dot**: routine background notes.
 
-Characters whose **System Transparency** is off do not see these notices, though you always do. See [System Transparency](character-system-transparency.md). When a chat has no character you play, the Host posts a one-time note suggesting you add or create one, because without one the memory system cannot record what characters learn about you.
+Characters whose **System Transparency** is off do not see these notices, though you always do. See [System Transparency](character-system-transparency.md).
 
 ## The Other Drawers
 

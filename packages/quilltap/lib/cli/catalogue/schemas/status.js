@@ -72,7 +72,7 @@ module.exports = {
           required: ['id', 'status', 'message', 'hint'],
           properties: {
             id: { enum: ['node', 'instance', 'native-driver', 'key', 'databases', 'lock', 'server', 'versions', 'migrations', 'cloud-files', 'disk'] },
-            status: { enum: ['ok', 'warn', 'fail', 'skip'] },
+            status: { enum: ['ok', 'info', 'warn', 'fail', 'skip'] },
             message: str,
             hint: strOrNull,
           },
@@ -80,8 +80,8 @@ module.exports = {
       },
       summary: {
         type: 'object',
-        required: ['ok', 'warn', 'fail', 'skip'],
-        properties: { ok: { type: 'integer' }, warn: { type: 'integer' }, fail: { type: 'integer' }, skip: { type: 'integer' } },
+        required: ['ok', 'info', 'warn', 'fail', 'skip'],
+        properties: { ok: { type: 'integer' }, info: { type: 'integer' }, warn: { type: 'integer' }, fail: { type: 'integer' }, skip: { type: 'integer' } },
       },
     },
   },

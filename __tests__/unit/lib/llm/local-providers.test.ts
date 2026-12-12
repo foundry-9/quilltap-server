@@ -21,6 +21,13 @@ jest.mock('@/lib/llm/cheap-model-resolver', () => ({
   getResolvedCheapModel: jest.fn(() => null),
 }))
 
+// The cheap-LLM ladder leaves out a local profile whose plugin is not loaded
+// (#628); this file registers no plugins, so every provider counts as loaded.
+jest.mock('@/lib/plugins/provider-catalogue', () => ({
+  ...jest.requireActual('@/lib/plugins/provider-catalogue'),
+  providerServes: jest.fn(() => true),
+}))
+
 jest.mock('@/lib/plugins/provider-validation', () => ({
   ...jest.requireActual('@/lib/plugins/provider-validation'),
   getDefaultBaseUrl: jest.fn(),

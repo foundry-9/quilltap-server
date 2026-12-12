@@ -59,7 +59,11 @@ module.exports = [
   },
   {
     name: 'migrations pending',
-    summary: 'Pending migrations only',
+    summary: 'Migrations not recorded as applied',
+    details:
+      'Lists the migrations this CLI knows that the instance has not recorded as applied. The server records a ' +
+      'migration only when it runs it, so some on this list may have been checked at a start and had nothing to ' +
+      'do; they stay listed. Any with work to do runs at the next start.',
     effect: 'read',
     needsServer: 'never',
     output: 'MigrationsPending',

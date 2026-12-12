@@ -223,7 +223,7 @@ The schema is `PluginManifestSchema` in the SDK; it is strict, so an unknown key
 - **`providerConfig.abbreviation`** is two to four upper-case letters or digits.
 - **`providerConfig.runsLocally`**: set `true` for a model server on the user's own machine (Ollama, llama.cpp). Omitted means `false`. The host reads it from the manifest of every installed plugin at the plugin scan, whether the plugin is switched on or not; it decides cheap-model routing, the longer local task deadline and zero pricing, and there is no host list to add your provider to.
 - **`requiresApiKey` / `acceptsApiKey`**: `requiresApiKey: false` means the key is never asked for; such a provider is called with `''` as its key by every caller (chat, image, embedding and the key check). A provider that works with or without a key (a self-hosted server that may sit behind a token) declares `requiresApiKey: false, acceptsApiKey: true`.
-- **`permissions`** are shown to the user, not enforced. List the hosts you call.
+- **`permissions`** are a declaration, not enforced and not shown in the app; `quilltap plugins validate` prints them. List the hosts you call, and repeat them in your README.
 - **`contract`** and **`sdkVersion`** are written by the build. Do not add them yourself.
 
 ---

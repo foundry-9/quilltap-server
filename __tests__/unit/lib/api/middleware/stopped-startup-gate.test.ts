@@ -3,7 +3,9 @@
  * version guard, the `failed` phase — is refused at once by the readiness
  * gate (`checkServerReadiness`, `lib/api/middleware/context.ts`) with a 503
  * that says why, and the route's handler never runs (#610). A start-up that is
- * still running is waited for and then let through, as before.
+ * still running is waited for; once the wait ends, the request is let through
+ * only if start-up has run its migrations, and otherwise answered 503 with
+ * Retry-After (#611).
  *
  * Uses the real start-up state.
  *
@@ -161,8 +163,28 @@ describe('a start-up that is still running', () => {
     expect(handler).toHaveBeenCalledTimes(1);
   });
 
-  it('lets the request through when the 30-second wait ends with start-up still running, as before', async () => {
+  it('answers 503 with Retry-After when the 30-second wait ends with migrations still to run (#611)', async () => {
+    startupState.markStartupMigrationsPending();
     startupState.setPhase('migrations');
+    waitSpy.mockResolvedValueOnce(false);
+    const handler = jest.fn(async () => NextResponse.json({ ran: true }));
+
+    const response = await createContextHandler(handler)(request());
+
+    expect(response.status).toBe(503);
+    expect(response.headers.get('Retry-After')).toBe('5');
+    expect(await response.json()).toEqual({
+      error: 'Start-up in progress',
+      phase: 'migrations',
+      statusUrl: '/api/v1/system/startup-status',
+    });
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('lets the request through when the 30-second wait ends after the migrations have run', async () => {
+    startupState.markStartupMigrationsPending();
+    startupState.markStartupMigrationsSettled();
+    startupState.setPhase('plugins');
     waitSpy.mockResolvedValueOnce(false);
     const handler = jest.fn(async () => NextResponse.json({ ran: true }));
 

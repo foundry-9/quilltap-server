@@ -134,7 +134,7 @@ function printReport(report) {
     }
     if (perms.database) parts.push('database');
     if (perms.userData) parts.push('user data');
-    o.line(`  Permissions:  ${parts.length ? parts.join('; ') : 'none declared'} (shown to the user, not enforced)`);
+    o.line(`  Permissions:  ${parts.length ? parts.join('; ') : 'none declared'} (declared only: not shown in the app, not enforced)`);
   }
   o.line('');
   for (const e of report.errors) o.line(`  ${c.red}error${c.reset}    ${e.message}${e.path ? `  ${c.dim}(${e.path})${c.reset}` : ''}`);

@@ -136,10 +136,26 @@ function readDbKeyFile(filePath: string): DbKeyFileData | null {
   try {
     return readDbKeyFileCore(filePath, log);
   } catch (error) {
-    log.error('Failed to read .dbkey file', {
-      path: filePath,
-      error: getErrorMessage(error),
-    });
+    // A file-system error (it carries a `code` such as ENOENT or EACCES)
+    // names only the call and the path, and keeps its message. Anything else
+    // came from reading the file's contents (JSON.parse's SyntaxError quotes
+    // text from the file), so its message is never logged: name the error
+    // and say what happened.
+    const fsCode = (error as NodeJS.ErrnoException | null)?.code;
+    if (typeof fsCode !== 'string') {
+      log.error('Failed to read .dbkey file', {
+        path: filePath,
+        errorName: error instanceof Error ? error.name : typeof error,
+        error: error instanceof SyntaxError
+          ? 'The key file is not valid JSON.'
+          : 'The key file\'s contents could not be read.',
+      });
+    } else {
+      log.error('Failed to read .dbkey file', {
+        path: filePath,
+        error: getErrorMessage(error),
+      });
+    }
     return null;
   }
 }

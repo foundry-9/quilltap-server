@@ -1,5 +1,5 @@
 /**
- * The attachment picker's General source is the Quilltap Uploads store,
+ * The attachment picker's Quilltap Uploads source is the Uploads store,
  * browsed with the Scriptorium's folder browser like every other source
  * (refactor 4.12 browser family, phase 5). It has its own card, is left out
  * of the Document Stores list, and a pick is pinned to the chat through
@@ -76,24 +76,24 @@ function openPicker(onMountFileAttached = jest.fn()) {
   return screen.findByRole('dialog')
 }
 
-describe('LibraryFilePickerModal — General is the Uploads store', () => {
-  it('opens the Uploads store in the folder browser from the General card', async () => {
+describe('LibraryFilePickerModal — the Uploads store is labelled Quilltap Uploads', () => {
+  it('opens the Uploads store in the folder browser from the Quilltap Uploads card', async () => {
     const dialog = await openPicker()
 
-    fireEvent.click(within(dialog).getByRole('button', { name: /General/ }))
+    fireEvent.click(within(dialog).getByRole('button', { name: /Quilltap Uploads/ }))
 
     expect(await within(dialog).findByText('store browser mp-uploads')).toBeInTheDocument()
-    expect(within(dialog).getByText('Browse Files — General')).toBeInTheDocument()
+    expect(within(dialog).getByText('Browse Files — Quilltap Uploads')).toBeInTheDocument()
   })
 
-  it('lists the Uploads store once: as General, not among the document stores', async () => {
+  it('lists the Uploads store once: as its own card, not among the document stores', async () => {
     const dialog = await openPicker()
 
     expect(within(dialog).getByRole('button', { name: /Reference Library/ })).toBeInTheDocument()
-    expect(within(dialog).queryByRole('button', { name: /Quilltap Uploads/ })).not.toBeInTheDocument()
+    expect(within(dialog).getAllByRole('button', { name: /Quilltap Uploads/ })).toHaveLength(1)
   })
 
-  it('offers no General card when the instance has no Uploads store', async () => {
+  it('offers no Quilltap Uploads card when the instance has no Uploads store', async () => {
     mockStores.mockReturnValue([LIBRARY])
     const dialog = await openPicker()
 
@@ -105,7 +105,7 @@ describe('LibraryFilePickerModal — General is the Uploads store', () => {
     const onMountFileAttached = jest.fn()
     const dialog = await openPicker(onMountFileAttached)
 
-    fireEvent.click(within(dialog).getByRole('button', { name: /General/ }))
+    fireEvent.click(within(dialog).getByRole('button', { name: /Quilltap Uploads/ }))
     fireEvent.click(await within(dialog).findByText('store browser mp-uploads'))
 
     await waitFor(() => expect(onMountFileAttached).toHaveBeenCalled())

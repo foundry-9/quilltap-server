@@ -99,7 +99,7 @@ quilltap chats export <chat> [--format md|txt|json] [--out <file>] [--staff | --
 quilltap chats export "Sunday Coffee" --format txt --out coffee.txt --instance Sandbox
 ```
 
-This export is separate from the **Export Markdown** button in the Salon (Quilltap's chat screen), which follows its own rules for what a readable transcript includes.
+`--format md` is a plain dump: every message the level flags above include, each under its speaker and the time it was saved. It is not the same file as the **Export Markdown** button in the Salon (Quilltap's chat screen), and the two will differ for the same chat. The Salon's export is meant for reading. It picks which Staff lines to keep, shows only the reply variant (swipe) the Salon displays, and stamps each message with the chat's story time when the chat keeps one. Use the Salon's button for a transcript to read or share, and `chats export` for a complete record or for scripts.
 
 ## Characters
 

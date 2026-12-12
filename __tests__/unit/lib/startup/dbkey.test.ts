@@ -579,4 +579,54 @@ describe('Database Key Manager (dbkey)', () => {
       expect(process.env.ENCRYPTION_MASTER_PEPPER).toBeUndefined();
     });
   });
+
+  // ---------------------------------------------------------------------------
+  // A key file that cannot be parsed
+  // ---------------------------------------------------------------------------
+
+  describe('a key file that is not valid JSON', () => {
+    it('logs the error\'s name and a fixed sentence, never text from the file', async () => {
+      const secretText = 'not-json pepperHash=SECRET-FROM-THE-FILE';
+      mockFiles[MOCK_DBKEY_PATH] = secretText;
+      const dbkey = await importDbKey();
+      const { logger } = (await import('../../../../migrations/lib/logger')) as unknown as {
+        logger: Record<string, jest.Mock>;
+      };
+
+      await dbkey.provisionDbKey();
+
+      const readFailure = logger.error.mock.calls.find(([message]) => message === 'Failed to read .dbkey file');
+      expect(readFailure).toBeDefined();
+      expect(readFailure![1]).toEqual({
+        path: MOCK_DBKEY_PATH,
+        errorName: 'SyntaxError',
+        error: 'The key file is not valid JSON.',
+      });
+      const everything = JSON.stringify(
+        Object.values(logger).flatMap((fn) => (fn as jest.Mock).mock.calls),
+      );
+      expect(everything).not.toContain('SECRET-FROM-THE-FILE');
+      expect(everything).not.toContain('not-json');
+    });
+
+    it('keeps the message of a file-system error, which names only the call and path', async () => {
+      mockFiles[MOCK_DBKEY_PATH] = '{}';
+      const dbkey = await importDbKey();
+      const fs = (await import('fs')) as unknown as { readFileSync: jest.Mock };
+      fs.readFileSync.mockImplementationOnce(() => {
+        throw Object.assign(new Error(`EACCES: permission denied, open '${MOCK_DBKEY_PATH}'`), { code: 'EACCES' });
+      });
+      const { logger } = (await import('../../../../migrations/lib/logger')) as unknown as {
+        logger: Record<string, jest.Mock>;
+      };
+
+      await dbkey.provisionDbKey();
+
+      const readFailure = logger.error.mock.calls.find(([message]) => message === 'Failed to read .dbkey file');
+      expect(readFailure![1]).toEqual({
+        path: MOCK_DBKEY_PATH,
+        error: `EACCES: permission denied, open '${MOCK_DBKEY_PATH}'`,
+      });
+    });
+  });
 });

@@ -64,7 +64,7 @@ The plugin name must be `qtap-plugin-<words>` or `@scope/qtap-plugin-<words>`. T
 }
 ```
 
-`promptCount` (at least 1) says how many prompts the plugin provides; keep it equal to the number of prompts, as the kit's test asserts. `description` and `tags` are optional. `permissions` is shown to the user and is not enforced. There is no `compatibility` block; the build adds `"contract": 1` and `"sdkVersion"`.
+`promptCount` (at least 1) says how many prompts the plugin provides; keep it equal to the number of prompts, as the kit's test asserts. `description` and `tags` are optional. `permissions` is a declaration: it is not enforced and the app does not show it; `quilltap plugins validate` prints it, and your README should repeat it. There is no `compatibility` block; the build adds `"contract": 1` and `"sdkVersion"`.
 
 ### src/index.ts
 

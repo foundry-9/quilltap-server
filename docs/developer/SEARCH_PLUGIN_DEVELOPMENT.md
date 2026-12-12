@@ -69,7 +69,7 @@ The plugin name must be `qtap-plugin-<words>` or `@scope/qtap-plugin-<words>`. T
 }
 ```
 
-`providerName` is upper-case letters, digits and underscores, starting with a letter. `abbreviation` is 2 to 4 upper-case characters and is drawn on the default icon. `permissions` is shown to the user and is not enforced. There is no `compatibility` block; the build adds `"contract": 1` and `"sdkVersion"`.
+`providerName` is upper-case letters, digits and underscores, starting with a letter. `abbreviation` is 2 to 4 upper-case characters and is drawn on the default icon. `permissions` is a declaration: it is not enforced and the app does not show it; `quilltap plugins validate` prints it, and your README should repeat it. There is no `compatibility` block; the build adds `"contract": 1` and `"sdkVersion"`.
 
 ### src/index.ts
 

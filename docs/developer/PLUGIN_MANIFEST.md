@@ -177,7 +177,7 @@ Every `password` field and every `secret: true` field is removed from exports an
 
 ## `permissions`
 
-A declaration of what the plugin says it needs. It is **not enforced**: a plugin is ordinary code running in Quilltap's process, and nothing sandboxes it. At load the host turns a non-empty declaration into warnings (written to the log and returned in the load result) so an operator can see what a plugin claims. Declare honestly; the declaration is the only place a user can read it.
+A declaration of what the plugin says it needs. It is **not enforced**: a plugin is ordinary code running in Quilltap's process, and nothing sandboxes it. Quilltap does not show it in the app (not on the plugin's card, not in the install result) and does not log it at load. `quilltap plugins validate` prints it, so the author can check it. Declare honestly, and repeat the list in the plugin's own README, which is where a user will look.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|

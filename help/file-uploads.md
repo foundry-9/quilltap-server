@@ -32,7 +32,7 @@ A project's files are saved in the project's own document store, where character
 In the Salon (the chat screen), the composer has a column of buttons. Two of them add files:
 
 - **Attach file** (the paperclip) uploads a file from your computer. You can also paste or drop a picture into the composer.
-- **Attach file from library** picks a file Quilltap already holds. Choose where to look: **General**, your photo gallery, a project, a group, or any document store. Quilltap posts a note in the chat and attaches the file.
+- **Attach file from library** picks a file Quilltap already holds. Choose where to look: **Quilltap Uploads**, your photo gallery, a project, a group, or any document store. Quilltap posts a note in the chat and attaches the file.
 
 A file you attach is also stored as a normal file:
 

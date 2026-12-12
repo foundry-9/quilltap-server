@@ -40,7 +40,7 @@ When the document tools are available, a character can reach these places.
 
 **Other characters' vaults (read-only, optional).** In a chat with several characters, turn on the **Shared Vaults** toggle in the chat sidebar. Characters can then read each other's vaults, but never write to them. Characters that do not have System Transparency turned on cannot see other characters' vaults at all. See [Shared Character Vaults](shared-character-vaults.md) and [System Transparency](character-system-transparency.md).
 
-**Quilltap Uploads.** Files on the Files page belong to no project, so they are not part of a project's store. To give characters a file from there, attach it from the library (**Attach file from library**, then **General**), or move it into the project's store from its **⋮** menu. See [Files](files.md).
+**Quilltap Uploads.** Files on the Files page belong to no project, so they are not part of a project's store. To give characters a file from there, attach it from the library (**Attach file from library**, then **Quilltap Uploads**), or move it into the project's store from its **⋮** menu. See [Files](files.md).
 
 ## What Characters Can Do
 

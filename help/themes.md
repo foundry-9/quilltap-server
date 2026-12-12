@@ -91,6 +91,7 @@ To add another registry, use **Add Source**: give it a name and a web address, a
 
 1. Click **Preview** on the theme's card.
 2. Click **Uninstall**.
+3. Quilltap asks first. Click the red **Uninstall theme** button to delete the theme's files, or **Cancel** to keep it.
 
 You cannot uninstall the theme that is currently active or the built-in Default. Switch to another theme first.
 

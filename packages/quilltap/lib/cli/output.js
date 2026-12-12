@@ -401,13 +401,20 @@ const pipeClosedListeners = [];
 const guarded = new WeakSet();
 
 /**
- * The error listener for one stream. EPIPE on stdout ends the output (and,
- * once the command finishes, the process); EPIPE on stderr only stops the
- * writes to stderr. Anything else is thrown.
+ * The codes a write gets when the reader has gone. EPIPE for a pipe; on
+ * macOS a child's stdio is a Unix socket, and a write racing the reader's
+ * close can fail with ENOTCONN instead (#644).
+ */
+const READER_GONE_CODES = new Set(['EPIPE', 'ENOTCONN']);
+
+/**
+ * The error listener for one stream. A reader-gone error on stdout ends the
+ * output (and, once the command finishes, the process); on stderr it only
+ * stops the writes to stderr. Anything else is thrown.
  */
 function streamErrorListener(stream, isStdout) {
   return (err) => {
-    if (!err || err.code !== 'EPIPE') throw err;
+    if (!err || !READER_GONE_CODES.has(err.code)) throw err;
     if (!isStdout) {
       stderrClosed = true;
       return;

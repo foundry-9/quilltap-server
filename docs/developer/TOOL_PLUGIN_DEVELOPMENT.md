@@ -113,7 +113,7 @@ The module exports `plugin`. One module provides one family: a plugin is a provi
 }
 ```
 
-There is no `compatibility` block; the build adds `"contract": 1` and `"sdkVersion"`. `permissions` is shown to the user and is not enforced. `toolConfig.toolName` must match `^[a-z][a-z0-9_]*$`. The full field list is in the [manifest reference](PLUGIN_MANIFEST.md).
+There is no `compatibility` block; the build adds `"contract": 1` and `"sdkVersion"`. `permissions` is a declaration: it is not enforced and the app does not show it; `quilltap plugins validate` prints it, and your README should repeat it. `toolConfig.toolName` must match `^[a-z][a-z0-9_]*$`. The full field list is in the [manifest reference](PLUGIN_MANIFEST.md).
 
 ### build.mjs
 

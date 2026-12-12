@@ -43,6 +43,16 @@ function migrationState(db) {
   };
 }
 
+/**
+ * The server records a migration only when it runs one. A migration whose own
+ * check found nothing to do on this instance is never recorded, so it stays on
+ * the not-yet-recorded list after every start; the CLI cannot run that check,
+ * so it says so rather than call the list "what will run".
+ */
+const PENDING_NOTE =
+  'Not recorded as applied. Some of these may have been checked at a server start and had nothing to do; ' +
+  'they stay on this list. Any with work to do runs at the next start.';
+
 // ---------- command handlers ----------
 
 /**
@@ -83,7 +93,7 @@ async function handleStatus(flags) {
     o.line(`Recorded as applied:      ${applied.length}` +
       (retired.length > 0 ? ` (${retired.length} retired from active list)` : ''));
     o.line(`Not yet recorded:         ${pending.length}` +
-      (pending.length > 0 ? '  (may include migrations whose shouldRun() returns false on this instance)' : ''));
+      (pending.length > 0 ? '  (some may have been checked at a start and had nothing to do)' : ''));
     if (applied.length > 0) {
       const latest = applied[applied.length - 1];
       o.line(`Most recent applied:      ${latest.id} at ${latest.completedAt}`);
@@ -112,6 +122,8 @@ async function handlePending(flags) {
     if (pending.length === 0) {
       o.line('No pending migrations.');
     } else {
+      o.line(PENDING_NOTE);
+      o.line('');
       pending.forEach(m => {
         o.line(`${m.id.padEnd(50)} ${m.description}`);
       });

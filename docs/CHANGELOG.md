@@ -62,6 +62,22 @@
 - Fixed: a new connection profile started with the model `gpt-3.5-turbo` for every provider. The Model field now starts empty, and Create Profile waits for a model (#625).
 - Fixed: the Generate Image dialog offered removed characters, and its `{{me}}` button could name a removed seat while the server used another. The dialog now lists only present seats and names the seat the server uses; the rule is `userSeatOf`, shared with the image-profile route (#632).
 
+#### Decided fixes from the 4.17 release checklist
+
+- Fixed: the library file picker labeled the Quilltap Uploads store "General", the name of a different store. The source is now labeled "Quilltap Uploads" (#536).
+- Changed: `quilltap migrations pending` and `status` now say that a migration not recorded as applied may have been checked at a start and had nothing to do, since the server records only the migrations it runs. `doctor` reports such migrations as `info` instead of `warn`, and its summary counts `info` (#583).
+- Docs: `quilltap chats export --format md` is documented as a plain dump of the stored messages that differs from the Salon's Export Markdown, in the CLI help, the README and the help page (#585).
+- Docs: the CLI help, the plugin guides and the manifest reference no longer say Quilltap shows a plugin's declared permissions to users. Only `quilltap plugins validate` prints them (#603).
+- Removed: `GET /api/v1/system/deployment`, which had no caller, and its API registry entry (#606).
+- Fixed: an API request that waited 30 seconds for start-up went ahead even while migrations were still running. It now gets a 503 "Start-up in progress" with a `Retry-After` header until the migrations have run (#611).
+- Fixed: `/personas` redirected to `/aurora?filter=user-controlled`, a filter nothing reads. It now redirects to `/aurora` (#617).
+- Docs: the Participants help page no longer says the Host posts a note when a chat has no character you play; no code posts it (#618).
+- Fixed: the cheap-model pick could choose a local profile whose provider plugin was switched off or failed to load, and every background task then failed. Such a profile is now treated as if it did not exist, under every strategy (#628).
+- Fixed: the Generate Image page offered `me` and `char` buttons whose `{{me}}` and `{{char}}` resolve to no one outside a chat. The buttons are gone (#631).
+- Tidier log line when the key file cannot be parsed.
+- Fixed: Uninstall in a theme's preview removed the theme at once. It now asks first ("Uninstall theme").
+- Fixed: a CLI command piped into a reader that closed early (`quilltap commands --json | head -1`) could crash with a stack trace on macOS. The write there can fail with `ENOTCONN` instead of `EPIPE`; both now end the output quietly (#644).
+
 #### Docs: the 4.17 runbook records the pre-release steps
 
 - `refactor-4-17-runbook.md`'s log notes the release-notes catch-up and the dependency update, and that 4.17.0 waits only on the owner's release checklist.

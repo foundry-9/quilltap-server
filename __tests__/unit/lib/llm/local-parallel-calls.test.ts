@@ -27,6 +27,11 @@ jest.mock('@/lib/plugins/provider-registry', () => ({
   providerRegistry: { validateApiKey: jest.fn() },
   getCheapModelConfig: jest.fn(() => ({ defaultModel: 'hosted-cheap' })),
 }))
+// The cheap-LLM ladder leaves out a local profile whose plugin is not loaded
+// (#628); the registry above is a stand-in, so every provider counts as loaded.
+jest.mock('@/lib/plugins/provider-catalogue', () => ({
+  providerServes: jest.fn(() => true),
+}))
 
 const warn = jest.mocked(logger.warn)
 

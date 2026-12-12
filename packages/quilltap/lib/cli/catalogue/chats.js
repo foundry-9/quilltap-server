@@ -125,7 +125,9 @@ module.exports = [
     details:
       `Every message, oldest first, never cut. Printed on stdout, or written to --out (which writes a file, so ` +
       `--read-only refuses it). With --json, data is the "chats show" object holding every message; with --out it ` +
-      `is { out, format, bytes, messages }. ${LEVEL_TEXT}`,
+      `is { out, format, bytes, messages }. --format md is a plain dump of those messages with their stored times; ` +
+      `it is not the Salon's Export Markdown, which picks its own messages, shows one swipe of each and uses the ` +
+      `chat's story time, so the two files differ. ${LEVEL_TEXT}`,
     args: [{ name: 'chat', required: true, summary: 'A chat id or part of its title' }],
     flags: [
       { name: 'format', type: 'enum', values: ['md', 'txt', 'json'], value: 'md|txt|json', summary: 'The transcript\'s form (default md)' },

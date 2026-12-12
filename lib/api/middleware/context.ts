@@ -52,7 +52,17 @@ async function ensureServerReady(): Promise<void> {
       // Start-up may have stopped while this request waited (`failed`
       // resolves the wait early).
       refuseIfStartupStopped();
-      contextLogger.warn('Server startup not complete after 30s, proceeding anyway', {
+      // A request may go on only once start-up has run its migrations: until
+      // then the database it would read and write is still being changed
+      // under it (#611). Ask the client to come back instead.
+      if (startupState.areStartupMigrationsPending()) {
+        contextLogger.warn('Server startup still migrating after 30s; refusing API request with 503', {
+          currentPhase: startupState.getPhase(),
+          retryAfterSeconds: STARTUP_RETRY_AFTER_SECONDS,
+        });
+        throw new StartupInProgressError(startupState.getPhase());
+      }
+      contextLogger.warn('Server startup not complete after 30s, migrations done; proceeding', {
         currentPhase: startupState.getPhase(),
       });
     }
@@ -74,6 +84,22 @@ function refuseIfStartupStopped(): void {
     phase: startupState.getPhase(),
   });
   throw new StartupStoppedError(stop);
+}
+
+/** How long a request refused mid-migration asks its client to wait (Retry-After). */
+const STARTUP_RETRY_AFTER_SECONDS = 5;
+
+/**
+ * Error thrown when a request has waited out the start-up wait and start-up
+ * has still not run its migrations
+ */
+class StartupInProgressError extends Error {
+  public phase: string;
+  constructor(phase: string) {
+    super('Start-up in progress');
+    this.name = 'StartupInProgressError';
+    this.phase = phase;
+  }
 }
 
 /**
@@ -144,8 +170,10 @@ type ContextBuildResult = { context: RequestContext } | { response: NextResponse
  * while start-up has stopped for good — **503** `{ error: 'Start-up stopped',
  * reason, errorMessage, statusUrl }` plus `instanceLockConflict` or
  * `versionGuardBlock` (`startupState.getStartupStop()`). A start-up that is
- * still running is waited for up to 30 seconds and then let through, as
- * before. Returns that early response, or null when the request may go on.
+ * still running is waited for up to 30 seconds; if its migrations have still
+ * not run by then the answer is **503** `{ error: 'Start-up in progress',
+ * phase, statusUrl }` with `Retry-After`, otherwise the request is let
+ * through (#611). Returns that early response, or null when the request may go on.
  * Any other error is thrown. `buildRequestContext` (every `/api/v1/` route with a
  * context) and `/api/plugin-routes/[...path]` both call it; it is the one
  * copy of the gate.
@@ -166,6 +194,12 @@ export async function checkServerReadiness(): Promise<NextResponse | null> {
           ...(instanceLockConflict ? { instanceLockConflict } : {}),
           ...(versionGuardBlock ? { versionGuardBlock } : {}),
         },
+      });
+    }
+    if (error instanceof StartupInProgressError) {
+      return errorResponse('Start-up in progress', 503, {
+        extra: { phase: error.phase, statusUrl: '/api/v1/system/startup-status' },
+        headers: { 'Retry-After': String(STARTUP_RETRY_AFTER_SECONDS) },
       });
     }
     if (error instanceof PepperNotReadyError) {

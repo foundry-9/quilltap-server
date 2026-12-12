@@ -100,7 +100,7 @@ The options always come from the provider's plugin. A provider whose plugin list
 
 ### How long a prompt can be
 
-Sometimes a cheap model (the inexpensive model Quilltap uses for background tasks) writes the final prompt for the image provider: for every story background, and for a picture from the image tool or the **Generate Image** page whose prompt names a character with a placeholder such as `{{char}}`. Quilltap tells it how long the prompt may be:
+Sometimes a cheap model (the inexpensive model Quilltap uses for background tasks) writes the final prompt for the image provider: for every story background, and for a picture from the image tool or the **Generate Image** page whose prompt names a character with a placeholder such as `{{Ariadne}}`. Quilltap tells it how long the prompt may be:
 
 - For pictures from the image tool and the **Generate Image** page, the limit is the one the provider's plugin declares: 8,000 characters for Grok and 4,000 for Z.AI. A provider that declares none, such as OpenAI, Google, NanoGPT or OpenRouter, gets 4,000 characters. A longer prompt is cut at the limit.
 - For story backgrounds, the prompt is kept under 1,200 characters, or under the provider's own limit if that is smaller.
@@ -229,7 +229,7 @@ Ask a character for a picture in the chat, for example "Generate a portrait of a
 Two other ways to make pictures:
 
 - The **Generate image** camera button in the composer, which opens a standalone image dialog.
-- The **Generate Image** page (button on the home page), where you choose an image profile, write a prompt and generate. Placeholders such as `{{me}}` and `{{char}}` can be inserted into the prompt.
+- The **Generate Image** page (button on the home page), where you choose an image profile, write a prompt and generate. The search box under the prompt inserts a character by name, such as `{{Ariadne}}`. The page is not part of a chat, so `{{me}}`, `{{I}}` and `{{char}}` stand for no one there; name the character instead.
 
 ### Placeholders in the chat's image dialog
 

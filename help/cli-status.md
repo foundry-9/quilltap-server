@@ -46,7 +46,7 @@ quilltap doctor --instance Sandbox
 quilltap doctor --json --instance Novel
 ```
 
-`doctor` runs each check below and prints `ok`, `warn`, `FAIL` or `skip` for it, with a hint when something needs doing. It opens the databases read-only and changes nothing, so it is safe to run while Quilltap is running.
+`doctor` runs each check below and prints `ok`, `info`, `warn`, `FAIL` or `skip` for it, with a hint when something needs doing. It opens the databases read-only and changes nothing, so it is safe to run while Quilltap is running.
 
 | Check | What it looks at |
 | --- | --- |
@@ -58,7 +58,7 @@ quilltap doctor --json --instance Novel
 | `lock` | A stale or suspect lock warns; a lock file that cannot be read fails. |
 | `server` | When a server runs for the instance: it answers and holds this instance. |
 | `versions` | Warns when a newer Quilltap has opened the instance than this tool, or when the running server's version differs. |
-| `migrations` | Warns when database updates are waiting to run; they run at the next start. |
+| `migrations` | Notes (`info`) any database updates not recorded as done. Quilltap records an update only when it runs one, so some of these may have been checked at a start and had nothing to do. Any with work to do runs at the next start. |
 | `cloud-files` | macOS only: fails when a database file has been moved to iCloud and is not on this disk. Run `quilltap file-verify`. |
 | `disk` | Warns when less than 1 GiB is free on the instance's disk. |
 

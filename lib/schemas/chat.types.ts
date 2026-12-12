@@ -444,7 +444,7 @@ export const MessageEventSchema = z.object({
    *   turns.
    *
    * NULL on Host announcements with no structured payload (scenario, roster,
-   * timestamp, silent-mode, join-scenario, no-user-character) and on every
+   * timestamp, silent-mode, join-scenario) and on every
    * non-Host message.
    */
   hostEvent: z.object({

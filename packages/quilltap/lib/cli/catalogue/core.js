@@ -59,12 +59,12 @@ module.exports = [
     group: 'everyday',
     summary: 'Check the CLI, the instance and its server, and say what is wrong',
     details:
-      'Runs each check and prints ok, warn, FAIL or skip with a hint: node (the Node version), instance (it ' +
+      'Runs each check and prints ok, info, warn, FAIL or skip with a hint: node (the Node version), instance (it ' +
       'resolves and its data directory exists), native-driver (the SQLite driver loads), key (the .dbkey file ' +
       'opens), databases (each of the three opens read-only and answers a query), lock (stale and suspect locks ' +
       'warn, an unreadable one fails), server (when one runs: it answers and holds this instance), versions (the ' +
       'CLI against the newest Quilltap that opened the instance, and against the running server), migrations ' +
-      '(any not yet applied warn), cloud-files (macOS: a database file evicted to the cloud fails) and disk (under ' +
+      '(any not recorded as applied is info: some may have been checked at a start and had nothing to do), cloud-files (macOS: a database file evicted to the cloud fails) and disk (under ' +
       '1 GiB free warns). Changes nothing. Exits 0 with warnings; any failed check exits 8 (PROBLEMS_FOUND), and ' +
       'with --json the report is then error.details.',
     effect: 'read',

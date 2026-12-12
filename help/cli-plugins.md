@@ -125,7 +125,7 @@ It checks that:
 - A provider declares each part it provides (chat, images, embeddings), and a plugin provides only one kind of thing.
 - A tool plugin's tools have names that are unique and that are not the names of Quilltap's own tools.
 
-It also warns, without failing, about a tool that does not say what it does (such a tool is treated as one that changes data and is held back from turns that may not change anything), and about a plugin that carries its own copy of the SDK. It prints the permissions the plugin declares; Quilltap shows these to users but does not enforce them.
+It also warns, without failing, about a tool that does not say what it does (such a tool is treated as one that changes data and is held back from turns that may not change anything), and about a plugin that carries its own copy of the SDK. It prints the permissions the plugin declares. This is the only place Quilltap shows them: the app does not list them on the plugin's card or when you install it, and it does not enforce them. A plugin's own documentation is where its author tells users what it uses.
 
 `validate` exits with status 0 when the plugin is valid, 8 when it finds an error, and 3 when the folder does not exist. It checks the plugin against the SDK installed in the plugin's own `node_modules`, so run `npm install` first. A plugin built with an earlier 1.x version of the SDK (for example 1.0.0) is still valid, and Quilltap still loads it.
 

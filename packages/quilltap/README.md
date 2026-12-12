@@ -686,9 +686,9 @@ quilltap doctor --json --instance Novel
 
 `status` reports the instance (`name`, `dataDir`, how it was chosen), its lock (`state`, `pid`, `port`, `startedAt`, `heartbeatAgeSeconds`, `environment`), the server the lookup above finds (`url`, `source`, `reachable`, `identity`: `confirmed` / `unsupported` / `unchecked` / `wrong-instance` / `locked`, `version`, `uptimeSeconds`, `ready`, `locked`, and `problem`, the error a server command would have stopped with), or `server: null`, and the CLI's version. It exits 0 whatever it finds.
 
-`doctor` runs these checks, each `{ id, status: ok|warn|fail|skip, message, hint }`, and changes nothing (databases are opened read-only; nothing is prompted for under `--no-input`):
+`doctor` runs these checks, each `{ id, status: ok|info|warn|fail|skip, message, hint }`, and changes nothing (databases are opened read-only; nothing is prompted for under `--no-input`):
 
-| Check | ok / warn / fail |
+| Check | ok / info / warn / fail |
 |---|---|
 | `node` | fail below `engines` (Node 24) |
 | `instance` | fail when it does not resolve or its data directory is missing |
@@ -698,11 +698,11 @@ quilltap doctor --json --instance Novel
 | `lock` | `stale` and `suspect` warn (hint `lock clean`), an unreadable lock fails |
 | `server` | when a server is found: fail unless it answers and is confirmed; warn when its identity cannot be checked; skip with none |
 | `versions` | warn when `instance_settings.highest_app_version` is newer than the CLI, or the running server's version differs |
-| `migrations` | warn when this CLI's migration list has any not recorded as applied |
+| `migrations` | info when this CLI's migration list has any not recorded as applied: the server records only the migrations it runs, so some may have been checked at a start and had nothing to do |
 | `cloud-files` | macOS: fail when a database file is evicted (hint `file-verify`) |
 | `disk` | warn below 1 GiB free on the instance's disk |
 
-Any `fail` exits 8 (`PROBLEMS_FOUND`) with the report (`{ checks, summary }`) as `error.details`; otherwise the report is `data`.
+Any `fail` exits 8 (`PROBLEMS_FOUND`) with the report (`{ checks, summary }`, the summary counting `ok`, `info`, `warn`, `fail` and `skip`) as `error.details`; otherwise the report is `data`.
 
 ## Chats, characters, settings, jobs and profiles
 
@@ -726,7 +726,7 @@ quilltap profiles ls [--kind chat|image|embedding]
 
 **`chats grep`.** At the default level it asks the full-text index with the server's own query plan (`buildFtsMatchExpression`) and re-applies the visibility rule to the joined row, as the Salon's search does: whole words and word prefixes, accents and case folded, several words as one phrase. A phrase with no token of two or more characters, and `--staff` / `--all-rows` (which reach rows the index does not hold), scan the decoded text with `LIKE` instead: substring matching, slower, with a `SCAN` warning that gives the row count and `page.total` null. Each hit is `{ chat: { id, title }, message: { id, createdAt, speaker, role, kind }, snippet }`; with `--by-chat`, `{ chat, hits, lastHitAt }`. Snippets come from the server's `createSnippet`.
 
-**Data shapes.** `chats ls`: `{ id, title, chatType, messageCount, lastMessageAt, project, participants: [{ name, controlledBy }] }` (removed seats left out). `chats show`: `{ chat: { id, title, chatType, participants: [{ name, controlledBy, connectionProfile }] }, messages }`. `chats export --json`: the same object with every message; with `--out`, `{ out, format, bytes, messages }`. `characters ls`: `{ id, name, aliases, controlledBy, archived }` (archived characters only with `--archived`). `characters show`: `{ id, name, aliases, pronouns, controlledBy, archived, defaultConnectionProfile, vault: { storeId, storeName }, chats: { count, lastAt }, memories: { count } }`; aliases and pronouns come from the vault's `properties.json`. `settings get`: `{ key, value, source }` rows from `instance_settings` (JSON parsed; `source` is always `instance_settings`; a key never saved is not listed, the server reads its default; the frozen `chat_settings` table, folded into keys in 4.17, is not read); with a key, that one row, and its value alone in text mode. `jobs ls`: `{ id, type, status, attempts, maxAttempts, lastError, createdAt, completedAt }`; `jobs show`: the row with `payload` parsed. `profiles ls`: `{ id, kind, name, provider, modelName, isDefault, hasKey }` (`hasKey` is `apiKeyId IS NOT NULL`; no key is read).
+**Data shapes.** `chats ls`: `{ id, title, chatType, messageCount, lastMessageAt, project, participants: [{ name, controlledBy }] }` (removed seats left out). `chats show`: `{ chat: { id, title, chatType, participants: [{ name, controlledBy, connectionProfile }] }, messages }`. `chats export --json`: the same object with every message; with `--out`, `{ out, format, bytes, messages }`. `chats export --format md` is a plain dump of the chosen rows with their stored `createdAt`; it is deliberately not the Salon's Export Markdown (`buildMarkdownTranscript`), which picks its own rows, collapses swipes and stamps story time, so the two files differ for the same chat. `characters ls`: `{ id, name, aliases, controlledBy, archived }` (archived characters only with `--archived`). `characters show`: `{ id, name, aliases, pronouns, controlledBy, archived, defaultConnectionProfile, vault: { storeId, storeName }, chats: { count, lastAt }, memories: { count } }`; aliases and pronouns come from the vault's `properties.json`. `settings get`: `{ key, value, source }` rows from `instance_settings` (JSON parsed; `source` is always `instance_settings`; a key never saved is not listed, the server reads its default; the frozen `chat_settings` table, folded into keys in 4.17, is not read); with a key, that one row, and its value alone in text mode. `jobs ls`: `{ id, type, status, attempts, maxAttempts, lastError, createdAt, completedAt }`; `jobs show`: the row with `payload` parsed. `profiles ls`: `{ id, kind, name, provider, modelName, isDefault, hasKey }` (`hasKey` is `apiKeyId IS NOT NULL`; no key is read).
 
 **Not available yet.** `settings set`, `jobs retry` and `profiles test` are in the catalogue but hidden: each needs a server route or probe that does not exist yet, and each exits 2 with `NOT_AVAILABLE`, changing nothing.
 
@@ -763,11 +763,10 @@ Flags: `--stream combined|error|stdout|stderr|startup` (comma-separated for mult
 
 ```bash
 quilltap migrations status        # Counts: in-source vs recorded-applied vs not-yet-recorded
-quilltap migrations pending       # Just the not-yet-recorded list
-quilltap migrations pending # List what would run (refuses without --dry-run)
+quilltap migrations pending       # Just the not-recorded list
 ```
 
-`--json` works on all three. `migrations run --dry-run` is an old spelling of `migrations pending`; `migrations run` alone exits 2. Run from a source checkout, the CLI reads the migration list live from `migrations/scripts/`; an npm-installed CLI uses the list bundled with its release, so it reports the migrations that version of Quilltap contains. "Not yet recorded" includes migrations whose `shouldRun()` is `false` on this instance — the CLI doesn't evaluate the predicate, so it can't distinguish "would skip" from "would run."
+`--json` works on both. `migrations run --dry-run` is an old spelling of `migrations pending`; `migrations run` alone exits 2. Run from a source checkout, the CLI reads the migration list live from `migrations/scripts/`; an npm-installed CLI uses the list bundled with its release, so it reports the migrations that version of Quilltap contains. "Not yet recorded" may include migrations that were checked at a server start and had nothing to do: the server records a migration only when it runs it, so those stay on the list after every start. The CLI can't run those checks, so it can't tell "had nothing to do" from "will run at the next start"; `pending` says so above its list.
 
 ## File Verification
 
