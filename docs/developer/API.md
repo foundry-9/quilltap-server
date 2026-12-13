@@ -1508,7 +1508,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `a86d7516f54ecd3e0a3ac12d04bc027d127e97a53f444cc15115b5b87bb60f1b`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `00b817de612b937722a6d47d7a93ba837ddb8e13d1cb0143dc992295281fcd9f`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -2060,12 +2060,14 @@ Stored files seen as chat attachments: tagging one with a character and deleting
 |---|---|---|---|---|---|
 | GET | — | read | List salon chats (and autonomous rooms when asked), with a title search and tag exclusion |  | json |
 | GET | `casting-defaults` | read | Resolve the defaults a prospective cast would get, before the chat is created |  | json |
+| GET | `existing` | read | Which of the given chat ids exist; the workspace drops saved tabs for chats that do not |  | json |
 | POST | — | write | Cast a chat; answers 201 with openingState pending, and the Salon or ?action=open runs the opening |  | json |
 | POST | `import` | write | Import a SillyTavern chat, multi-character with mappings or single-character; may queue memory jobs |  | json |
 
 - `GET` query: `excludeTagIds` string; `includeAutonomous` string; `q` string; `limit` string; `offset` string
 - `GET` response: `ChatListResponse`
 - `GET ?action=casting-defaults` query: `characterIds` string; `userCharacterIds` string; `projectId` string; `continuationFromChatId` string; `chatType` string
+- `GET ?action=existing` query: `ids` string, required
 
 #### `/api/v1/chats/[id]`
 

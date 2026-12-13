@@ -5,6 +5,7 @@
  *      ?includeAutonomous=true                 - also every autonomous room
  *      ?q=<text>                               - only chats whose title contains the text (case-insensitive)
  * GET  /api/v1/chats?action=casting-defaults  - The defaults a prospective cast would get
+ * GET  /api/v1/chats?action=existing&ids=a,b  - Which of these chat ids exist
  * POST /api/v1/chats                          - Cast a chat (it opens when the Salon opens it)
  * POST /api/v1/chats?action=import            - Import a SillyTavern chat
  *
@@ -245,11 +246,39 @@ async function handleImport(req: NextRequest, context: RequestContext) {
 // Route Handlers
 // ============================================================================
 
+/** The most ids one `?action=existing` call checks. */
+const MAX_EXISTING_IDS = 200;
+
 /**
- * GET /api/v1/chats - List, or `?action=casting-defaults`
+ * Which of `?ids=` (comma-separated) are chats that exist. The workspace asks
+ * after restoring its saved tabs, and drops a tab whose chat is gone (#663).
+ */
+async function handleExisting(req: NextRequest, context: RequestContext) {
+  const ids = [...new Set((req.nextUrl.searchParams.get('ids') ?? '').split(',').map((s) => s.trim()).filter(Boolean))]
+  if (ids.length > MAX_EXISTING_IDS) {
+    return badRequest(`At most ${MAX_EXISTING_IDS} chat ids at a time`);
+  }
+  try {
+    const found = await Promise.all(ids.map(async (id) => ((await context.repos.chats.findById(id)) ? id : null)));
+    const existing = found.filter((id): id is string => id !== null);
+    logger.debug('[Chats v1] Checked which chats exist', { asked: ids.length, existing: existing.length });
+    return successResponse({ ids: existing });
+  } catch (error) {
+    logger.error('[Chats v1] Error checking which chats exist', { asked: ids.length }, toError(error));
+    return serverError('Failed to check chats');
+  }
+}
+
+/**
+ * GET /api/v1/chats - List, or `?action=casting-defaults` / `?action=existing`
  */
 export const GET = createContextHandler(async (req, context) =>
-  dispatchAction(req, API['/api/v1/chats'].GET, { 'casting-defaults': () => handleCastingDefaults(req, context) }, () => handleList(req, context))
+  dispatchAction(
+    req,
+    API['/api/v1/chats'].GET,
+    { 'casting-defaults': () => handleCastingDefaults(req, context), existing: () => handleExisting(req, context) },
+    () => handleList(req, context),
+  )
 );
 
 /**

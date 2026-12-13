@@ -44,7 +44,7 @@ The browser's own title (shown on the browser tab, in the window list and in you
 - **Rejoin the panes** by moving all the tabs back into one pane.
 - **Close a tab** with the small X on its right. A document tab with unsaved changes saves them first. If the save is refused, the tab stays open with your changes still in it. This applies to the X, the **Delete** key (the **delete** key on a Mac) and the keyboard shortcut.
 
-Your arrangement (which tabs are open, which pane they are in, their order and the split position) is remembered. It is saved in your browser for this instance, so a different browser or a different device starts with its own layout.
+Your arrangement (which tabs are open, which pane they are in, their order and the split position) is remembered. It is saved in your browser for this instance, so a different browser or a different device starts with its own layout. If you run more than one instance at the same address (for example, one at a time on `localhost:3000`), each keeps its own layout. When the layout is restored, any chat tab whose chat no longer exists, because it was deleted or belongs to another instance, is closed.
 
 ## Dialogs in a split workspace
 
