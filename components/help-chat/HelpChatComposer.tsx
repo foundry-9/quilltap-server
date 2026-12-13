@@ -13,13 +13,19 @@
  * help chats take no attachments (issue #367).
  */
 
-import { useState, useCallback, useEffect, useRef, type KeyboardEvent, type RefObject, type ClipboardEvent, type DragEvent } from 'react'
+import { useState, useCallback, useEffect, useRef, type KeyboardEvent, type ReactNode, type RefObject, type ClipboardEvent, type DragEvent } from 'react'
 import { Icon } from '@/components/ui/icon'
 import type { ConsoleAttachmentsApi } from '@/components/brahma-console/hooks/useConsoleAttachments'
 
 interface HelpChatComposerProps {
-  /** `fileIds` is passed only when attachments are enabled and any are ready. */
-  onSend: (content: string, fileIds?: string[]) => void
+  /**
+   * `fileIds` is passed only when attachments are enabled and any are ready.
+   * Return a promise to hold the text and attachments until it settles: they
+   * are cleared when it resolves `true` and kept when it resolves `false`
+   * (Calliope keeps them when a picture could not be described, #657). Send is
+   * off while it is pending.
+   */
+  onSend: (content: string, fileIds?: string[]) => void | Promise<boolean>
   disabled?: boolean
   placeholder?: string
   inputRef?: RefObject<HTMLTextAreaElement | null>
@@ -34,9 +40,13 @@ interface HelpChatComposerProps {
   initialText?: string
   /** Hears the composer's text after every change, including the clear on send. */
   onTextChange?: (text: string) => void
+  /** One line shown under the attachment chips while there are any (where a picture will go). */
+  attachmentNote?: ReactNode
 }
 
-export function HelpChatComposer({ onSend, disabled, placeholder = 'Ask a question...', inputRef, attachments, seed, initialText, onTextChange }: HelpChatComposerProps) {
+const NO_READY_IDS: string[] = []
+
+export function HelpChatComposer({ onSend, disabled, placeholder = 'Ask a question...', inputRef, attachments, seed, initialText, onTextChange, attachmentNote }: HelpChatComposerProps) {
   const [content, setContent] = useState(seed?.text ?? initialText ?? '')
   // A new seed replaces the text (adjusted during render, not in an effect).
   const [seedNonce, setSeedNonce] = useState(seed?.nonce ?? null)
@@ -49,19 +59,16 @@ export function HelpChatComposer({ onSend, disabled, placeholder = 'Ask a questi
   const fileInputRef = useRef<HTMLInputElement>(null)
   const textareaRef = inputRef || internalRef
 
-  const readyIds = attachments?.readyIds ?? []
+  const readyIds = attachments?.readyIds ?? NO_READY_IDS
   const uploading = attachments?.uploading ?? false
-  const canSend = !disabled && !uploading && (content.trim().length > 0 || readyIds.length > 0)
+  // A Send whose outcome decides whether the text stays (see `onSend`). The
+  // ref stops a second click before the re-render that turns Send off.
+  const [holding, setHolding] = useState(false)
+  const holdingRef = useRef(false)
+  const canSend = !disabled && !uploading && !holding && (content.trim().length > 0 || readyIds.length > 0)
 
-  const handleSend = useCallback(() => {
-    const trimmed = content.trim()
-    if (!canSend) return
-    if (attachments && readyIds.length > 0) {
-      onSend(trimmed, readyIds)
-      attachments.clearAfterSend()
-    } else {
-      onSend(trimmed)
-    }
+  const clearComposer = useCallback((withAttachments: boolean) => {
+    if (withAttachments) attachments?.clearAfterSend()
     setContent('')
     onTextChange?.('')
     // Reset textarea height
@@ -69,7 +76,26 @@ export function HelpChatComposer({ onSend, disabled, placeholder = 'Ask a questi
       textareaRef.current.style.height = 'auto'
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- textareaRef is a stable ref
-  }, [content, canSend, onSend, attachments, readyIds, onTextChange])
+  }, [attachments, onTextChange])
+
+  const handleSend = useCallback(() => {
+    const trimmed = content.trim()
+    if (!canSend || holdingRef.current) return
+    const withAttachments = !!attachments && readyIds.length > 0
+    const outcome = withAttachments ? onSend(trimmed, readyIds) : onSend(trimmed)
+    if (!outcome) {
+      clearComposer(withAttachments)
+      return
+    }
+    holdingRef.current = true
+    setHolding(true)
+    void outcome
+      .then((sent) => { if (sent) clearComposer(withAttachments) })
+      .finally(() => {
+        holdingRef.current = false
+        setHolding(false)
+      })
+  }, [content, canSend, onSend, attachments, readyIds, clearComposer])
 
   // Bring a seeded message into view: grow the box to fit and put the caret at its end.
   useEffect(() => {
@@ -194,6 +220,9 @@ export function HelpChatComposer({ onSend, disabled, placeholder = 'Ask a questi
             </li>
           ))}
         </ul>
+      )}
+      {attachments.pending.length > 0 && attachmentNote && (
+        <p className="qt-console-attachment-note" role="status">{attachmentNote}</p>
       )}
       <div className="qt-help-composer">
         <button

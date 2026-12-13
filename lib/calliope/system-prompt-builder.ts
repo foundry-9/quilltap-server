@@ -59,13 +59,19 @@ When you use a tool, you actually call it — you do not merely describe calling
  * What she cannot see (Spec K decision 2): the rendered app. She has no way
  * to look at it herself; when the draft does not tell her what the author is
  * looking at, she asks — for a screenshot when her model reads images, for a
- * description when it does not.
+ * description when it does not. A model that cannot read images may still be
+ * handed a written description of a picture the author attached (the Image
+ * Description Profile writes it, #657); she works from that rather than say
+ * she cannot be shown one.
  */
 export function calliopeSightBrief(readsImages: boolean): string {
   const ask = readsImages
     ? 'ask them for a screenshot of it — the part of the app that looks wrong, with enough around it to place it — and when they attach one, say which part of the app you take it to be and what you see wrong before you propose'
-    : 'ask them to describe it — which part of the app, and what looks wrong there — since you cannot be shown a picture'
-  return `What you can see. You do not see the app itself, only the draft as your tools read it. When you cannot tell from the draft what the author is looking at — which part of the app they mean, or what is wrong with it — do not guess: ${ask}.`
+    : 'ask them to describe it — which part of the app, and what looks wrong there'
+  const described = readsImages
+    ? ''
+    : ' You cannot read pictures yourself, but when the author attaches one, a written description of it may arrive in their message in its place (headed "Image Description"). When it does, work from that description: say which part of the app you take it to be and what you understand to be wrong before you propose, and ask about anything it leaves out. When a note says the picture could not be described, ask the author to describe it instead.'
+  return `What you can see. You do not see the app itself, only the draft as your tools read it. When you cannot tell from the draft what the author is looking at — which part of the app they mean, or what is wrong with it — do not guess: ${ask}.${described}`
 }
 
 /** The draft's name as the prompt quotes it: one line, bounded (the author typed it). */

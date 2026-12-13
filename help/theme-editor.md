@@ -224,7 +224,7 @@ Calliope is an AI assistant built into the Atelier. Click **Calliope** (the butt
 
 Tell her the look you want (a mood, a palette, a period, a picture) or one change ("make the sidebar darker", "card titles in small caps"). She reads the draft, looks up the tokens and hooks she needs, checks a few colors, and writes **proposals**. She never changes the draft herself. Each proposal waits on a card for your decision.
 
-Her requests are sent to an AI model through one of your connection profiles, so each one uses that provider's tokens and may cost money. See the Her settings section below for how to choose the model.
+Her requests are sent to an AI model through one of your connection profiles, so each one uses that provider's tokens and may cost money. See [Calliope's settings](#calliopes-settings) below for how to choose the model.
 
 ## Calliope's proposals
 
@@ -243,6 +243,18 @@ She can change tokens, primitives, choices and the stylesheet, and use fonts and
 She cannot add, remove or change files, or change the theme's name, version or subsystem settings. Upload a new font in **Fonts** and a picture in **Images**, then she can use them. She will say so if you ask for something she cannot do.
 
 She cannot see Quilltap. She knows your draft exactly but not what is on your screen. To show her a problem, take a screenshot with enough of the page around it to show where it is, attach it, and say what you want changed. If she cannot tell from the draft what you mean, she will ask for one. A model that cannot read pictures will ask you to describe the problem instead.
+
+If her model cannot read pictures and you attach one anyway, the picture is not sent to her model. When you click **Send**, it goes to the profile chosen on the **Image Description** card, another model that can see, which writes a description of the picture, and she works from that description. The Image Description Settings section of [Background Models and Chat Services](chat-settings-ai-services.md) explains how that profile is chosen. Because it may be on a different provider, for example a cloud service while Calliope runs on a model on your own computer, her composer shows one line under the attached picture before you send anything:
+
+- "This model will get a written description of your picture, not the picture." When the describer is on a different provider from Calliope's model, "Described by" and the describer's name follow, so you know where the picture will go.
+- "No model here can read pictures. Describe what you see." None of your profiles can read pictures. If you send anyway, the message goes without the picture.
+- No line: her model reads pictures, and the picture goes to it.
+
+The line updates if you switch Calliope to another model after attaching a picture. What you typed is not changed.
+
+Attaching a picture sends it nowhere. It is sent only when you click **Send**, and only to the profile the line named. Each **Send** makes one attempt. If the describer fails or refuses, nothing is sent, your message and the picture stay in the composer, and the line names the next profile Quilltap would try: "[Profile] couldn't describe your picture. We won't send your picture to [Next profile] unless you choose Send again. You can also remove the picture." When no profile is left to try, the line says the picture could not be described, and clicking **Send** again sends your message without it. If the profile named in the line is no longer the one Quilltap would use when you click **Send** (it was deleted, or your settings changed), nothing is sent and the line shows the new name, so you can decide again. Removing the picture and attaching it again starts over with the first describer. A picture from an earlier message is not sent to a describer again when you send later messages.
+
+If you have no model that can read pictures, the most useful route is **Ask Calliope about this** in the inspector, described under Inspecting what you see above. Click **Inspect**, click the part of the page that looks wrong, then click **Ask Calliope about this**. It writes the hook and what styles it into her composer, so she knows exactly what you are looking at without a picture.
 
 You can also attach a picture (a painting, a photograph, a swatch) and tell her what to take from it. Attached pictures are kept in the **Calliope** folder of Quilltap General.
 

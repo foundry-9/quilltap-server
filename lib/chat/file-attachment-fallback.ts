@@ -81,6 +81,21 @@ async function getUncensoredImageDescriptionProfile(
 /** Where an image is being described — the chat decides whether the uncensored vision fallback may stand in. */
 export interface ImageDescriptionOptions {
   chatId?: string | null
+  /**
+   * One describe call, no retries (#657). The image goes to the first profile
+   * in the describer's own order (`resolveDescriberOrder`) that is not in
+   * `tried`, and the result's `describeStep` names the one after it, so a
+   * surface that asks the user before each provider (Calliope's composer) can
+   * offer the next one by name. Without it the full chain runs, as the Salon's
+   * describe always has.
+   */
+  singleAttempt?: { tried: readonly string[] }
+  /**
+   * Descriptions already made for this request, by attachment id. An image
+   * found here is answered from it and never put to a describer again (the
+   * console's picture gate describes before the turn; the turn reuses them).
+   */
+  described?: ReadonlyMap<string, FallbackResult>
 }
 
 /**
@@ -150,6 +165,12 @@ export interface FallbackResult {
      * tried; the first entry is always the primary itself.
      */
     fallbackAttemptTrail?: string[]
+    /**
+     * A single-attempt describe (`singleAttempt`): the profile this call asked
+     * (null when no describer was left to ask) and the next one in the
+     * describer's order that has not been tried, or null when none is left.
+     */
+    describeStep?: { attemptedProfileId: string | null; nextProfileId: string | null }
     /** True when a persisted description/generation-prompt was reused (no vision call). */
     reusedPersistedDescription?: boolean
     descriptionProfileId?: string
@@ -428,6 +449,16 @@ async function runGenerateImageDescription(
   userId: string,
   options: ImageDescriptionOptions
 ): Promise<FallbackResult> {
+  // A description this request already made (the console's picture gate).
+  const already = file.id ? options.described?.get(file.id) : undefined
+  if (already) {
+    logger.debug('[Image Fallback] Reusing this request\'s description (no vision call)', {
+      fileId: file.id,
+      type: already.type,
+    })
+    return already
+  }
+
   // Reuse a persisted description before spending a (slow, uncensored) vision
   // call. Images Quilltap generated already carry the exact prompt that made
   // them — the most faithful description available, and free — so we prefer
@@ -461,6 +492,10 @@ async function runGenerateImageDescription(
       fileId: file.id,
       error: getErrorMessage(err),
     })
+  }
+
+  if (options.singleAttempt) {
+    return describeWithSingleAttempt(file, repos, userId, options.chatId, options.singleAttempt.tried)
   }
 
   // Get image description profile
@@ -559,6 +594,145 @@ async function runGenerateImageDescription(
     processingMetadata: primaryResult.processingMetadata
       ? { ...primaryResult.processingMetadata, fallbackAttemptTrail: attemptTrail }
       : undefined,
+  }
+}
+
+/**
+ * Every profile the describe step may ask, in the order the full chain asks
+ * them: the describer, its understudy and automatic same-or-better-tier pick,
+ * then (where the chat allows it) the Concierge's uncensored vision profile,
+ * its understudy and its pick. Each profile appears once. Reads only — no
+ * provider is called. The same pieces the full chain walks, in the same
+ * order, so a single-attempt describe and the chain never disagree about who
+ * comes next.
+ */
+export async function resolveDescriberOrder(
+  repos: any,
+  userId: string,
+  options: { chatId?: string | null } = {}
+): Promise<ConnectionProfile[]> {
+  const order: ConnectionProfile[] = []
+  const seen = new Set<string>()
+  const add = (profile: ConnectionProfile) => {
+    if (seen.has(profile.id)) return
+    seen.add(profile.id)
+    order.push(profile)
+  }
+  const chainOf = async (primary: ConnectionProfile, dangerous: boolean, alreadyTried: string[]) => {
+    try {
+      const chain = await buildFallbackChain(primary, repos, {
+        userId,
+        purpose: 'vision',
+        dangerous,
+        needsVision: true,
+        needsTools: false,
+        alreadyTried,
+      })
+      for (const candidate of chain) {
+        if (candidate.profile.id !== primary.id) add(candidate.profile)
+      }
+    } catch (err) {
+      logger.warn('[Image Fallback] Could not build a fallback chain while ordering the describers', {
+        primaryProfileId: primary.id,
+        error: getErrorMessage(err),
+      })
+    }
+  }
+
+  const describer = await getImageDescriptionProfile(repos)
+  if (describer) {
+    add(describer)
+    await chainOf(describer, false, [describer.id])
+  }
+  const uncensored = await getUncensoredImageDescriptionProfile(repos, options.chatId)
+  if (uncensored && uncensored.id !== describer?.id) {
+    add(uncensored)
+    // Everyone already in the order counts as claimed, so the tier pick
+    // offers someone new rather than a profile already listed.
+    await chainOf(uncensored, true, Array.from(seen))
+  }
+
+  logger.debug('[Image Fallback] Describer order resolved', {
+    chatId: options.chatId ?? null,
+    order: order.map(p => ({ profileId: p.id, name: p.name, provider: p.provider })),
+  })
+  return order
+}
+
+/**
+ * The first profile in the describer's order that is not in `tried`, or null
+ * when none is left (or no profile can describe at all).
+ */
+export async function resolveNextDescriber(
+  repos: any,
+  userId: string,
+  options: { chatId?: string | null; tried: readonly string[] }
+): Promise<ConnectionProfile | null> {
+  const tried = new Set(options.tried)
+  const next = (await resolveDescriberOrder(repos, userId, { chatId: options.chatId })).find(p => !tried.has(p.id)) ?? null
+  logger.debug('[Image Fallback] Next describer resolved', {
+    chatId: options.chatId ?? null,
+    tried: options.tried.length,
+    nextProfileId: next?.id ?? null,
+  })
+  return next
+}
+
+/**
+ * One describe call (`singleAttempt`, #657): the first describer in order not
+ * yet tried, and no retry. The result names the next untried one in
+ * `describeStep`, for the caller to offer.
+ */
+async function describeWithSingleAttempt(
+  file: FileAttachment,
+  repos: any,
+  userId: string,
+  chatId: string | null | undefined,
+  tried: readonly string[]
+): Promise<FallbackResult> {
+  const triedSet = new Set(tried)
+  const untried = (await resolveDescriberOrder(repos, userId, { chatId })).filter(p => !triedSet.has(p.id))
+  const attempt = untried[0] ?? null
+  const next = untried[1] ?? null
+
+  if (!attempt) {
+    logger.debug('[Image Fallback] Single attempt: no describer left to ask', {
+      fileId: file.id,
+      tried: tried.length,
+    })
+    return {
+      type: 'unsupported',
+      error: tried.length > 0
+        ? 'Every image description profile has been tried; the picture could not be described.'
+        : 'No image description profile available. Configure one in Settings → Chat Settings → Image Description Profile',
+      processingMetadata: {
+        originalFilename: file.filename,
+        originalMimeType: file.mimeType,
+        describeStep: { attemptedProfileId: null, nextProfileId: null },
+      },
+    }
+  }
+
+  logger.info('[Image Fallback] Single attempt: asking one describer', {
+    fileId: file.id,
+    profileId: attempt.id,
+    profileName: attempt.name,
+    provider: attempt.provider,
+    tried: tried.length,
+    nextProfileId: next?.id ?? null,
+  })
+  const result = await describeImageWithProfile(file, attempt, repos, userId, chatId)
+  logger.debug('[Image Fallback] Single attempt finished', {
+    fileId: file.id,
+    profileId: attempt.id,
+    described: result.type === 'image_description',
+  })
+  return {
+    ...result,
+    processingMetadata: {
+      ...(result.processingMetadata ?? { originalFilename: file.filename, originalMimeType: file.mimeType }),
+      describeStep: { attemptedProfileId: attempt.id, nextProfileId: next?.id ?? null },
+    },
   }
 }
 
