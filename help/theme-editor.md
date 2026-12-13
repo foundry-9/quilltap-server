@@ -224,7 +224,7 @@ Calliope is an AI assistant built into the Atelier. Click **Calliope** (the butt
 
 Tell her the look you want (a mood, a palette, a period, a picture) or one change ("make the sidebar darker", "card titles in small caps"). She reads the draft, looks up the tokens and hooks she needs, checks a few colors, and writes **proposals**. She never changes the draft herself. Each proposal waits on a card for your decision.
 
-Her requests are sent to an AI model through one of your connection profiles, so each one uses that provider's tokens and may cost money. See [Calliope's settings](#calliopes-settings) below for how to choose the model.
+Her requests are sent to an AI model through one of your connection profiles, so each one uses that provider's tokens and may cost money. The **Calliope's settings** section below explains how to choose the model.
 
 ## Calliope's proposals
 
