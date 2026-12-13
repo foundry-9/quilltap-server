@@ -76,6 +76,7 @@ export const RESERVED_TOOL_NAMES: readonly string[] = [
   'lookup_group',
   'lookup_memories',
   'lookup_messages',
+  'lookup_pictures',
   'lookup_project',
   'lookup_wardrobe',
   'project_info',

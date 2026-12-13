@@ -115,6 +115,8 @@ export function describeAgentRunActivity(
       return `Consulting the Atlas${about('query')}`
     case 'lookup_wardrobe':
       return `Going through the wardrobe${about('query')}`
+    case 'lookup_pictures':
+      return str('picture') ? 'Looking into a picture' : `Leafing through the pictures${about('query')}`
     case 'run_sql': {
       const sql = summarizeSql(str('sql'))
       return sql ? `Consulting the ledgers: ${sql}` : 'Consulting the ledgers'

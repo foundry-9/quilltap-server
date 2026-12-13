@@ -72,6 +72,7 @@ describe('PARALLEL_SAFE_BUILT_IN_TOOLS', () => {
   "lookup_group",
   "lookup_memories",
   "lookup_messages",
+  "lookup_pictures",
   "lookup_project",
   "lookup_wardrobe",
   "project_info",
