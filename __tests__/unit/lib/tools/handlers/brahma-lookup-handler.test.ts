@@ -95,6 +95,7 @@ function makeRepos() {
       findAll: jest.fn(async () => [CHAT_A, CHAT_B, HELP_CHAT]),
       findById: jest.fn(async (id: string) => [CHAT_A, CHAT_B, HELP_CHAT].find(c => c.id === id) ?? null),
       searchMessagesGlobal: jest.fn(async (_ids: string[], _query: string, _limit?: number, _options?: unknown) => [] as unknown[]),
+      searchMessagesGlobalEveryWord: jest.fn(async (_ids: string[], _terms: readonly string[], _limit?: number, _options?: unknown) => [] as unknown[]),
       getMessages: jest.fn(async () => [] as unknown[]),
     },
     groupCharacterMembers: {
@@ -255,15 +256,15 @@ describe('lookup_messages', () => {
 
   it('falls back to every word in any order when the words are not a phrase', async () => {
     const line = { messageId: 'msg-sell', chatId: 'chat-a', role: 'USER', participantId: 'seat-charlie', createdAt: '2026-10-13T13:52:00.000Z', content: "I've decided to sell the Packard and buy a dirigible share." }
-    const other = { ...line, messageId: 'msg-other', content: 'The dirigible rose at dawn.' }
-    // The index matches a phrase: "Packard dirigible" finds nothing; "dirigible" finds both lines.
-    repos.chats.searchMessagesGlobal.mockImplementation(async (_ids: string[], q: string) =>
-      (q === 'dirigible' ? [line, other] : []) as never
-    )
+    // The index matches a phrase: "Packard dirigible" finds nothing; the
+    // every-word search (in the query, #637) finds the line holding both.
+    repos.chats.searchMessagesGlobal.mockResolvedValue([] as never)
+    repos.chats.searchMessagesGlobalEveryWord.mockResolvedValue([line] as never)
     const result = await executeLookupMessagesTool({ query: 'Packard dirigible' }, ctx)
 
-    expect(repos.chats.searchMessagesGlobal).toHaveBeenNthCalledWith(1, ['chat-a', 'chat-b'], 'Packard dirigible', 200)
-    expect(repos.chats.searchMessagesGlobal).toHaveBeenNthCalledWith(2, ['chat-a', 'chat-b'], 'dirigible', 200)
+    expect(repos.chats.searchMessagesGlobal).toHaveBeenCalledTimes(1)
+    expect(repos.chats.searchMessagesGlobal).toHaveBeenCalledWith(['chat-a', 'chat-b'], 'Packard dirigible', 200)
+    expect(repos.chats.searchMessagesGlobalEveryWord).toHaveBeenCalledWith(['chat-a', 'chat-b'], ['Packard', 'dirigible'], 200)
     expect(result).toMatchObject({ success: true, totalHits: '1', matchedAs: expect.stringContaining('every word') })
     expect((result as unknown as { hits: Array<{ messageId: string }> }).hits.map(h => h.messageId)).toEqual(['msg-sell'])
   })
