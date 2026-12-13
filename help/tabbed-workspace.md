@@ -58,7 +58,7 @@ A dialog covers only the pane it was opened from, below that pane's tab strip. T
 - On a narrow screen, where one pane shows at a time, a dialog in the hidden pane is hidden with it. Press **Other pane** to see it.
 - The full-screen picture viewers and the floating windows (Help, the Brahma Console, and the chat's mail, announcement, Inform and voice windows) still cover or float over the whole window.
 
-See [Dialogs, Confirmations and Messages](dialogs-and-messages.md#where-a-dialog-opens).
+See the **Where a dialog opens** section of [Dialogs, Confirmations and Messages](dialogs-and-messages.md).
 
 ## Keyboard shortcuts
 

@@ -19,6 +19,7 @@
 
 #### Docs
 
+- Five help links that pointed at a section (`#heading` or `page.md#heading`), which the help viewer cannot follow, now name the section in the sentence. New `__tests__/unit/help/no-section-links.test.ts` fails on any such link.
 - The 4.17 refactor is complete. Its index, runbook and fourteen specs moved to `docs/developer/features/complete/`, and every reference to them (docs, `/refactor-4-17`, code comments, gate messages) points there.
 - The GitHub wiki now mirrors fourteen developer guides from `docs/developer/` (development, testing, glossary, the plugin and theme guides, the API and CLI references). New workflow `.github/workflows/wiki-sync.yml` runs `scripts/sync-wiki.ts` on each push to `main` that touches `docs/developer/`. The sync rewrites links for the wiki's flat page names, adds an "edit it in the repository" banner, generates `_Sidebar.md`, deletes pages it no longer mirrors, and leaves hand-written wiki pages alone. The repository stays the source of truth; see "The GitHub wiki" in `docs/developer/DEVELOPMENT.md`.
 - The `### 4.18.0` section is now `docs/changes/CHANGELOG_V4.18.md`, unchanged. `docs/CHANGELOG.md` holds 4.19-dev only.

@@ -114,13 +114,13 @@ Some messages have a button that helps you recover. Clicking it does the thing i
 - **Open settings** opens the **Appearance** card in Settings, on the message that says your chosen theme could not be used.
 - **Open Tasks Queue** opens the **Tasks Queue** card in Settings, on messages that say work was queued, such as a new story background, an avatar or a conversation rendering.
 
-No message offers to undo a delete. See [Deleting is permanent](#deleting-is-permanent).
+No message offers to undo a delete. The **Deleting is permanent** section above explains why.
 
 If the same message appears again while it is still showing, Quilltap does not show a second copy. The one already showing starts its time over. Some error messages belong to one action, such as **Preview** in the Wardrobe dialog. If you try that action again and it fails again, the new error replaces the old one. If it works, the old error closes by itself. At most five messages show at once. When a sixth arrives, the oldest one that would close on its own goes first. If every message showing is an error, the oldest error goes.
 
 If you use a screen reader, it reads each message aloud when it appears. Error messages are read immediately; others are read when the screen reader finishes what it is saying.
 
-When a reply in a chat fails, the reason also stays in the chat, under your message, next to the **Resend** button. See [Message Actions](chat-message-actions.md#resend-your-message).
+When a reply in a chat fails, the reason also stays in the chat, under your message, next to the **Resend** button. See the **Resend your message** section of [Message Actions](chat-message-actions.md).
 
 ## If something goes wrong
 

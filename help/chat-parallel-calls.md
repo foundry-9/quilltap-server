@@ -60,7 +60,7 @@ If the model you use for chat or for background tasks is local, set this to **1*
 
 Quilltap does not lower the number for you, because a local server set up with several slots can use it. Instead it warns you:
 
-- **On this card.** When your background model is an Ollama or llama.cpp profile and the number is above 1, a warning appears under the field. You can still save the number. The card checks the background model that a chat on your default connection profile would use. A chat on a different profile may use a different background model. See [Cheap LLM Settings](chat-settings-ai-services.md#cheap-llm-settings) for how that model is chosen.
+- **On this card.** When your background model is an Ollama or llama.cpp profile and the number is above 1, a warning appears under the field. You can still save the number. The card checks the background model that a chat on your default connection profile would use. A chat on a different profile may use a different background model. The **Cheap LLM Settings** section of [Background Models and Chat Services](chat-settings-ai-services.md) explains how that model is chosen.
 - **In the log.** When a memory job or the work after a summary sends more than one call at a time to an Ollama or llama.cpp model, Quilltap writes a warning to the log. It writes it once per model and number until Quilltap restarts.
 
 A local server reached through an **OpenAI-compatible** profile (LM Studio, for example) gets no warning, because Quilltap cannot tell it from a hosted service. Set the number yourself.
