@@ -62,6 +62,7 @@ import { lookupConversationsToolDefinition } from '../lookup-conversations-tool'
 import { lookupGroupToolDefinition, lookupProjectToolDefinition } from '../lookup-group-tool'
 import { lookupAtlasToolDefinition, lookupWardrobeToolDefinition } from '../lookup-wardrobe-tool'
 import { lookupChatStateToolDefinition } from '../lookup-chat-state-tool'
+import { lookupPicturesToolDefinition } from '../lookup-pictures-tool'
 import { lookupMemoriesToolDefinition } from '../lookup-memories-tool'
 import { lookupMessagesToolDefinition } from '../lookup-messages-tool'
 import { readMessagesToolDefinition } from '../read-messages-tool'
@@ -172,6 +173,7 @@ const ALL_TOOLS = {
   lookupWardrobe: lookupWardrobeToolDefinition,
   lookupAtlas: lookupAtlasToolDefinition,
   lookupChatState: lookupChatStateToolDefinition,
+  lookupPictures: lookupPicturesToolDefinition,
   themeReadDraft: themeReadDraftToolDefinition,
   themeLookupTokens: themeLookupTokensToolDefinition,
   themeLookupHooks: themeLookupHooksToolDefinition,

@@ -38,6 +38,7 @@ These answer in names, titles, paths and dates — no schema to learn, no ids to
 - \`lookup_memories\` — what characters remember, searched by meaning; inspection, not recall.
 - \`lookup_wardrobe\` / \`lookup_atlas\` — the clothes someone can wear; an Atlas entry or a tier's Atlas names.
 - \`lookup_chat_state\` — a conversation as it stands right now: who is in it, what each person is carrying and wearing there, where the scene is. Asked from inside a conversation, call it with no arguments for that one.
+- \`lookup_pictures\` — pictures: one by its id (whose it is, where it lives, when it was made and kept, its caption, tags and the conversation it was made in), or a list by owner (a character, or "operator" for My Photos), place (album, Avatar Rolls, My Photos, a conversation), date window and words. Its ids are what \`describe_image\` and \`show_image\` take.
 - \`doc_read_file\` — read one file in full, by the \`uri\` a result gave you.
 
 Use \`run_sql\` only for counts, aggregates, costs, settings, and anything these do not cover.
@@ -50,7 +51,7 @@ Use \`run_sql\` only for counts, aggregates, costs, settings, and anything these
 
 Pick the \`database\` argument per call. When a question spans databases, query one, carry the ids, and query the next with \`WHERE … IN (…)\`.
 
-- **main** — characters, chats, chat_messages, memories, connection_profiles, projects, groups, files, folders, settings, jobs.
+- **main** — characters, chats, chat_messages, memories, connection_profiles, projects, groups, folders, settings, jobs. There is no \`files\` table: a stored file is a document-store link in **mount-index**, and for pictures \`lookup_pictures\` is the answer.
 - **llm-logs** — \`llm_logs\` (request/response JSON, token usage, cost, duration per model call) and \`log_entries\` (\`id\`, \`message\`, \`chatId\`, \`characterId\`, \`createdAt\`, \`updatedAt\`). \`REGEXP\` works here.
 - **mount-index** — the document stores and the text of every document, vaults included. The view \`qt_documents(store, storeId, path, text, modifiedAt, fileId)\` has one row per file in a store with its text; query it instead of joining the link, file and document tables.
 
