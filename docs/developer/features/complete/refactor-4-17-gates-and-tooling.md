@@ -422,7 +422,7 @@ Departures:
 
 - Both Jest configs and the build were checked with `ts-node` gone from `node_modules`, not by a separate uninstall step.
 - The `v1` comments in the index generators now say that other code and tests refer to the asset by file name, since the "byte-identical copy" they gave as the reason belonged to the native port.
-- `docs/developer/features/refactor-4-17-data-model-leftovers.md` and the runbook still name some deleted scripts; they are planning documents for this refactor and were left as written.
+- `docs/developer/features/complete/refactor-4-17-data-model-leftovers.md` and the runbook still name some deleted scripts; they are planning documents for this refactor and were left as written.
 
 ### Phase 7 (S14.P7), part 1, 2026-12-12
 

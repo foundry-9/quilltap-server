@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * The shortcut registry (docs/developer/features/refactor-4-17-workspace-navigation.md
+ * The shortcut registry (docs/developer/features/complete/refactor-4-17-workspace-navigation.md
  * §5.4, §7 Phase 4): ids are unique, no two entries in a scope share a chord,
  * every help slug is a page, no first chord is one a browser or a desktop keeps
  * for itself (#518), and every shortcut outside the composer is bound by

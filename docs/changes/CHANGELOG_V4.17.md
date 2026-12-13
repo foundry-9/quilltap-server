@@ -190,47 +190,47 @@
 - Internal: code below the UI layer no longer imports UI files, with one exception (below). Moved: the icon registry to `lib/icons/registry.ts` (new core-layer entry in `architecture/layers.json`); the theme editor's model to `lib/themes/editor-model.ts`, with the provider's `ThemePreview` type; `THEME_FEATURE_ATTRIBUTES`, `ThemeDomFeatures` and `ThemeFeatureFlags` to `lib/themes/feature-attributes.ts`; `SubsystemOverride` to `lib/themes/types.ts`; the search types, order and page sizes to `lib/schemas/search.types.ts` (labels and icons stay in `components/search/types.ts`); `ParticipantData` to `lib/chat/turn-manager/types.ts`; the home page's data types to `lib/services/home-data.types.ts`; the scoped search-and-replace request and result types to `lib/search-replace/types.ts`; `usePatchChat` to `lib/hooks/use-patch-chat.ts`; `QueryProvider` to `components/providers/query-provider.tsx`. Importers and `jest.mock` paths follow; no re-exports were left behind.
 - Internal: `architecture/baseline.json` loses 13 `layer` lines (251 → 238). `lib/documents/open-document-in-chat.ts` stays where it is: it imports `app/salon/[id]/hooks/documentModeApi.ts`, so moving it to `lib/hooks/` would rename its `appLeaf` line rather than remove it.
 - Internal: `scripts/generate-icon-css.ts` and `themes/tools/check-madmans-box-icons.mjs` read the new registry path; `_icons.css` regenerated (header only).
-- Docs: "The icon registry" in `docs/developer/rules/themes.md`; registry and model paths in `ICON_INVENTORY.md`, `THEME_DEVELOPMENT.md`, `rules/frontend.md` and `API.md`; §9 of `docs/developer/features/refactor-4-17-layering.md`.
+- Docs: "The icon registry" in `docs/developer/rules/themes.md`; registry and model paths in `ICON_INVENTORY.md`, `THEME_DEVELOPMENT.md`, `rules/frontend.md` and `API.md`; §9 of `docs/developer/features/complete/refactor-4-17-layering.md`.
 
 #### The logger's level module; images-v2 and chat-files-v2 renamed (S10.P5)
 
 - Internal: new `lib/logging/level.ts` holds `LogLevel` and `LOG_LEVELS` and imports nothing. The transports import it instead of `lib/logger.ts`, which re-exports `LogLevel`, so no importer of the logger changed. The six-file logger import cycle is gone from `architecture/baseline.json`, and so is the lazy `logger.ts` → `parent-channel.ts` require's `lazyCycleDodges` line (it no longer closes a cycle).
 - Internal: `lib/images-v2.ts` is now `lib/images.ts` and `lib/chat-files-v2.ts` is now `lib/chat-files.ts`; their tests dropped `-v2` from their names. Importers, `jest.mock` paths, `architecture/layers.json`, the chokepoint-test path lists and the typecheck baseline follow. The chat-files module's log context is now `chat-files`.
-- Docs: `DDL.md`, `rules/concierge-and-images.md` and `lib/logging/README.md`; §9 of `docs/developer/features/refactor-4-17-layering.md`.
+- Docs: `DDL.md`, `rules/concierge-and-images.md` and `lib/logging/README.md`; §9 of `docs/developer/features/complete/refactor-4-17-layering.md`.
 
 #### Process-wide state through processSingleton (S10.P4)
 
 - Fixed: state that must be one per server process was one per bundle copy of its module, so callers reaching a module through different bundles did not share it. Now shared: the `unique-suffix` path reservations in `storeMountFile` (two uploads to one free path through different routes could both take it), the document-store sync's one-run-per-store guard, the embedding profile re-apply queue (two passes could overlap), the file watcher and its pending deletes, the compression cache, the cold-chunk re-embed debounce, the plugin API route table (`/api/plugin-routes/...` could find no route the loader had registered), and the loader's provider views (a plugin reload through another bundle could call `dispose()` on a provider that stayed loaded).
 - Internal: new gate `__tests__/unit/architecture/module-state.test.ts` with `architecture/module-state-allowlist.json` (54 entries, each with a reason). Module-level mutable state in server code must go through `processSingleton` or a shared helper, or be listed. Detector in `__tests__/helpers/module-state.ts`. Five two-copy tests, each failing before its fix.
-- Docs: "Process-wide state" in `docs/developer/rules/platform.md`; §9 of `docs/developer/features/refactor-4-17-layering.md`.
+- Docs: "Process-wide state" in `docs/developer/rules/platform.md`; §9 of `docs/developer/features/complete/refactor-4-17-layering.md`.
 
 #### Typed API responses: the rest (S9.P8, part 6)
 
 - Changed: `GET /api/v1/system/api-schema` and the API.md reference name a response type for seven more operations: `DELETE /api/v1/chat-files/[id]`, `POST /api/v1/files?action=upload`, `DELETE /api/v1/files/[id]`, `POST /api/v1/images`, `GET /api/v1/llm-logs`, `DELETE /api/v1/messages/[id]` and `GET /api/v1/tools`. The registry now names 45 operations with 41 types. Nothing any route sends changed.
 - Internal: new `lib/api/contract/responses/` files `chat-files.ts`, `files.ts`, `images.ts`, `llm-logs.ts`, `messages.ts` and `tools.ts`. `AvailableTool` moved there from the tools route file, so Run Tool no longer imports from `app/` (its baseline line is gone). The handlers build their bodies as the types; client copies (the tool-settings and slash-menu tool shapes, the LLM-log readers' and the project upload's shapes) are gone.
 - Left untyped by the owner's ruling, because the body is a type owned above the data layer: the four plugin operations the CLI calls (`GET /api/v1/plugins`, `?action=check-upgrades`, `?action=install`, `?action=reload`) and the General and project scenario lists.
-- Docs: §9 of `docs/developer/features/refactor-4-17-api-contract.md`, including the Phase 8 totals; the spec's status is complete. The API.md region.
+- Docs: §9 of `docs/developer/features/complete/refactor-4-17-api-contract.md`, including the Phase 8 totals; the spec's status is complete. The API.md region.
 
 #### Typed API responses: settings (S9.P8, part 5)
 
 - Changed: `GET /api/v1/system/api-schema` and the API.md reference name a response type for `GET /api/v1/api-keys` (`ApiKeyListResponse`). Nothing any route sends changed.
 - Internal: new `lib/api/contract/responses/api-keys.ts`. The handler builds its body as the type; `useApiKeysQuery` and the setup wizard read it as that type, and `useApiKeysQuery<K>` refuses a row type that needs a field the list does not send. The API Keys card's own copy of the row (`ApiKeyListItem`) is gone.
 - No other settings operation meets the rule: the CLI's `settings get` reads the database, not a route, and every `/api/v1/settings/…` and `/api/v1/user/profile` operation has two client call sites or fewer.
-- Docs: §9 of `docs/developer/features/refactor-4-17-api-contract.md`; the API.md region.
+- Docs: §9 of `docs/developer/features/complete/refactor-4-17-api-contract.md`; the API.md region.
 
 #### Typed API responses: system (S9.P8, part 4)
 
 - Changed: `GET /api/v1/system/api-schema` and the API.md reference name a response type for four more operations: `GET /api/v1/system/status` (`SystemStatusResponse`), `GET /api/v1/system/unlock` (`UnlockStateResponse`), `GET /api/v1/system/jobs/[id]` (`BackgroundJobResponse`) and `GET /api/v1/system/autonomous-rooms` (`AutonomousRoomListResponse`). Nothing any route sends changed.
 - Internal: new `lib/api/contract/responses/system.ts`. The status route's body type moved there from the route file. The four handlers build their bodies as those types (the autonomous-rooms list now reads the chat row's own fields instead of an untyped cast; same values). The unlock page, setup, the start-up gate, the auto-lock provider and its settings card, the Tasks Queue's job dialog, the Salon list, the autonomous-room badges and the management card read them as those types; their own copies (`FullJobDetail`, three `AutonomousRoom` shapes, the Salon's room list shape and the auto-lock readers' inline shapes) are gone.
 - Left untyped by the owner's ruling: `GET /api/v1/system/plugins?action=upgrades`, whose `check` is a type the start-up state owns. `GET /api/v1/system/api-schema` does not meet the rule (no CLI caller, no client site).
-- Docs: §9 of `docs/developer/features/refactor-4-17-api-contract.md`; the API.md region; `components/tools/tasks-queue/README.md`.
+- Docs: §9 of `docs/developer/features/complete/refactor-4-17-api-contract.md`; the API.md region; `components/tools/tasks-queue/README.md`.
 
 #### Typed API responses: the Scriptorium (S9.P8, part 3)
 
 - Changed: `GET /api/v1/system/api-schema` and the API.md reference name a response type for two more operations: `POST /api/v1/mount-points/[id]/folders` (`MountFolderCreatedResponse`) and `PUT /api/v1/mount-points/[id]/files/[...path]` (`MountFileWrittenResponse`). Nothing any route sends changed.
 - Internal: new `lib/api/contract/responses/mount-points.ts`. The two handlers build their bodies as those types; Pascal's Workbench reads a file write's answer as `MountFileWrittenResponse`.
 - Left untyped by the owner's ruling, because the handler answers a result type `lib/mount-index/` owns: `POST /api/v1/mount-points?action=semantic-search`; the store actions `scan`, `write-file`, `delete-file`, `move-file`, `copy-file`, `link-file`, `delete-folder`, `move-folder`, `sync`, `reindex` and `embed`; and `GET` and `DELETE /api/v1/mount-points/[id]/files/[...path]`. All but the file `DELETE` are called by the CLI.
-- Docs: §9 of `docs/developer/features/refactor-4-17-api-contract.md`; the API.md region.
+- Docs: §9 of `docs/developer/features/complete/refactor-4-17-api-contract.md`; the API.md region.
 
 #### Typed API responses: memories (S9.P8, part 2)
 
@@ -238,13 +238,13 @@
 - Internal: new `lib/api/contract/responses/memories.ts`. The three handlers build their bodies as those types; the Salon's chat memory count (two sites) and the Commonplace Book list read them as those types.
 - Left untyped by the owner's ruling, because their bodies carry report types `lib/memory/` owns: `POST ?action=maintain`, `GET ?action=maintenance-status`, `POST ?action=repair` and `POST ?action=anchor-gate-probe`. All four are called by the CLI.
 - Fixed: `quilltap memories search` and `quilltap stores sync` read a server refusal through `errorSentence`, like the rest of the CLI since S9.P7, so a validation failure shows what was wrong instead of "Validation error".
-- Docs: §9 of `docs/developer/features/refactor-4-17-api-contract.md`; the API.md region.
+- Docs: §9 of `docs/developer/features/complete/refactor-4-17-api-contract.md`; the API.md region.
 
 #### The runtime-role module (S10.P3)
 
 - Internal: new `lib/process/runtime.ts` (core layer, no imports) answers which process code is running in: `isJobChild()`, `hasParentChannel()`, `isJobChildWithParent()`, `runtimeRole()`, and `jobChildEnvironment()` for the fork. Each reads at the call. The 68 lines in 51 files that read `QUILLTAP_JOB_CHILD`, set it as a key or tested `typeof process.send` now call it, and the 11 private `isJobChild()` copies are gone. The two that also required `process.send` (the agent-run and activity mirrors) use `isJobChildWithParent()`; the realtime bus still fixes its answer at module load. `processor-host.ts` forks the child with `{ ...process.env, ...jobChildEnvironment() }`. No behavior change.
 - Tests: new `__tests__/unit/lib/process/runtime-chokepoint.test.ts` fails on `process.env.QUILLTAP_JOB_CHILD` (dotted or bracketed), a `QUILLTAP_JOB_CHILD:` key or `typeof process.send` in `lib/`, `app/`, `components/`, `hooks/` or the root entry files outside `runtime.ts`, and checks that the predicates read the environment at each call.
-- Docs: a "Runtime role" section in `docs/developer/rules/platform.md`; "Am I the job child?" in `docs/developer/BACKGROUND_JOBS_CHILD.md`; §9 of `docs/developer/features/refactor-4-17-layering.md`.
+- Docs: a "Runtime role" section in `docs/developer/rules/platform.md`; "Am I the job child?" in `docs/developer/BACKGROUND_JOBS_CHILD.md`; §9 of `docs/developer/features/complete/refactor-4-17-layering.md`.
 
 #### Typed API responses: chats and characters (S9.P8, part 1)
 
@@ -253,7 +253,7 @@
 - Internal: the chat list's enriched shapes (`EnrichedChatSummary` and the participant and character shapes) moved from `lib/services/chat-enrichment.service.ts` to `responses/chats.ts`; the character archive and rehydrate results and the character-photo save result are declared in `responses/characters.ts`, and the services use them. `useCharactersList` takes only a row type the server's row satisfies.
 - Not done: `GET /api/v1/chats/[id]`, `GET /api/v1/chats/[id]/custom-tools` and `POST /api/v1/chats/[id]?action=recall-replay` also meet the rule, but their bodies are built from types owned by domain modules (the transcript projection, the chat-settings ladder, Pascal's custom tools, memory recall), which the contract may not import. They wait on a ruling about where those types live.
 - Tests: new `__tests__/unit/lib/api/contract/responses.test.ts` (every named response is exported from `lib/api/contract/responses/` under its name, and no file outside it declares a type of that name). `__tests__/unit/api/system-api-schema.test.ts` checks each operation's `response` against the registry instead of `null`.
-- Docs: `docs/developer/rules/api-and-security.md`, `docs/developer/rules/frontend.md`, the API.md region; §9 of `docs/developer/features/refactor-4-17-api-contract.md`.
+- Docs: `docs/developer/rules/api-and-security.md`, `docs/developer/rules/frontend.md`, the API.md region; §9 of `docs/developer/features/complete/refactor-4-17-api-contract.md`.
 
 #### One shape for API error bodies (S9.P7)
 
@@ -264,7 +264,7 @@
 - Changed: the command-line tool shows the same sentence as the web app for a server's refusal, and prints a validation failure's summary once instead of "Validation error" followed by its issues. `plugins upgrade`, the recall replay and the anchor probe read refusals the same way.
 - Internal: every error body is built by `errorResponse(message, status, { code, details, extra, headers })` or, for the category answers, `categoryErrorResponse(label, message, status, opts)`; the 41 hand-built bodies in `app/api/` and `lib/` moved onto them with their bytes unchanged. Every client reader of an error body reads it through `errorSentence` (`apiErrorMessage`, `fetchJson` and about 80 components, hooks and request helpers that read `.error` or `.message` by hand); `readErrorMessage` is gone. The CLI reads it through its core bundle. `lib/api/contract/errors.ts` is in the core layer by a path rule.
 - Tests: `__tests__/unit/lib/api/error-body-cases.fixture.json`, a table of bodies and the sentence each shows, run by `api-error-message.test.ts` (new case "a validation failure shows what was wrong"; "prefers error over message" now prefers message), `fetch-helpers.test.ts` and the CLI's `__tests__/unit/packages/quilltap/error-body.test.js`. `__tests__/unit/lib/api/error-body-chokepoint.test.ts` fails on a hand-built `NextResponse.json({ error …` in `app/api/` or `lib/`, and on a second body reader in `lib/query/` or `lib/fetch-helpers.ts`. New `__tests__/unit/api/plugin-config-validation.test.ts`. `responses.test.ts`, `image-generate-action.test.ts`, `retry-image-uncensored-action.test.ts` and `route-factory.test.ts` (with its recorded answer) follow the changes.
-- Docs: `docs/developer/API.md` (errors and status codes; the api-keys `import-preview` and `test` answers, which the notes had wrong), `docs/developer/rules/api-and-security.md`, `docs/developer/rules/frontend.md`, `docs/developer/rules/platform.md`; §9 of `docs/developer/features/refactor-4-17-api-contract.md`.
+- Docs: `docs/developer/API.md` (errors and status codes; the api-keys `import-preview` and `test` answers, which the notes had wrong), `docs/developer/rules/api-and-security.md`, `docs/developer/rules/frontend.md`, `docs/developer/rules/platform.md`; §9 of `docs/developer/features/complete/refactor-4-17-api-contract.md`.
 
 #### Carina caps an answer's length and sets aside gibberish
 
@@ -293,7 +293,7 @@
 - Changed: the command-line tool prints a warning when a key file had to be written in place (`KEY_FILE_WRITE` in the `--json` envelope's `warnings`), naming the path and the system error code.
 - Internal: the atomic-write door's body moved to `lib/files/atomic-write-core.ts`, which has no logger, so the CLI's core bundle can include it. `lib/files/atomic-write.ts` binds the server's logger to it, and its callers log what they did before. The core gained three options, all off by default: `syncDirectory` (flush the folder after the rename, best effort), `exactMode` (`fchmod` to the mode asked for) and `owner` (`fchown` before the rename). It also holds `writeFileInPlaceSync`, used only for the key file's fallback. The server's key-file writes now log through the caller's logger. The `atomic-write` gate now also counts a `writeFile` / `writeFileSync` whose data is a name the same file gave a `JSON.stringify(…)` body, and a target built with a call such as `path.join(…)`.
 - Tests: `__tests__/unit/lib/startup/dbkey-file-atomic.test.ts`, `__tests__/unit/lib/files/atomic-write-core.test.ts`, `__tests__/unit/lib/files/atomic-write-logging.test.ts`, `__tests__/unit/packages/quilltap/restore-key-corrupt.integration.test.js`, `__tests__/unit/packages/quilltap/restore-key-rollback.test.js`. The in-memory `fs` mocks in `dbkey.test.ts` and `version-guard.test.ts` gained the calls the key file's write makes, and `version-guard.test.ts` now checks the rename onto the key file instead of a write to it. `dbkey-core-round-trip.test.ts` now expects a CLI read to leave the legacy flag on disk.
-- Docs: `help/cli-instances.md`, `help/database-protection.md`, `packages/quilltap/README.md`, `docs/developer/rules/platform.md`, `docs/developer/DATABASE_ENCRYPTION.md`, `docs/developer/CLI.md`; §9 of `docs/developer/features/refactor-4-17-instance-core.md`.
+- Docs: `help/cli-instances.md`, `help/database-protection.md`, `packages/quilltap/README.md`, `docs/developer/rules/platform.md`, `docs/developer/DATABASE_ENCRYPTION.md`, `docs/developer/CLI.md`; §9 of `docs/developer/features/complete/refactor-4-17-instance-core.md`.
 
 #### Google function calls, thought signatures and image models (S2.P13)
 
@@ -304,7 +304,7 @@
 - No prompt limit is declared for Google's image models (#627), so an image prompt for a Google profile is still written to the 4,000-character default. Google documents an input limit of 65,536 tokens for `gemini-2.5-flash-image` and `gemini-3-pro-image` (131,072 for `gemini-3.1-flash-image`) and no character limit; the short limit #627 was about was Imagen's.
 - Not fixed: Anthropic's streamed `redacted_thinking` blocks (#548). The Anthropic plugin sends no thinking blocks back in a tool loop at all, and the messages it receives carry no place for them, so keeping redacted blocks needs a decision on where thinking blocks live between requests.
 - Tests: `__tests__/unit/plugins/google-function-calls.test.ts`, `__tests__/unit/plugins/google-image-models.test.ts`; a new stream case `function-call-first-chunk-signed` (built from Gemini's documented layout, not recorded); the recorded Google stream fixtures `function-call`, `function-call-early-chunk`, `function-call-signature-after-text`, `tool-loop`, `thinking-2-5` and `continuation-two-hops`, and the model-list fixtures `empty`, `refused` and `second-page-fails`, re-recorded from the fixed plugin; `image-options-schemas.test.ts` no longer expects the negative prompt.
-- Docs: `help/image-generation-profiles.md`, `docs/FEATURES.md`, `docs/developer/IMAGE_GENERATION.md`, the Google plugin's README; §9 of `docs/developer/features/refactor-4-17-first-party-plugins.md`.
+- Docs: `help/image-generation-profiles.md`, `docs/FEATURES.md`, `docs/developer/IMAGE_GENERATION.md`, the Google plugin's README; §9 of `docs/developer/features/complete/refactor-4-17-first-party-plugins.md`.
 
 #### OpenRouter image models, a failed OpenAI or Grok stream, and Z.AI vision windows (S2.P12)
 
@@ -312,7 +312,7 @@
 - Fixed: when OpenAI or Grok failed a streamed response (`response.failed`), the stream ended with an empty reply, so the Salon showed an empty message and ran its empty-reply retry instead of the provider's error (#542). The issue also proposed streaming a refusal's text; that is not done, by the owner's decision of 2026-12-11: a refusal still ends the stream with no text and the finish reason `refusal`, which is what the Concierge's reroute and refusal ledger read. Showing the provider's refusal sentence in the Concierge's notice is #640. The stream now throws the same error the non-streamed call does, `OpenAI API error: <message>` or `Grok API error: <message>` (`the response failed` when the event carries no message). Text that streamed before the failure stays on screen, as it does for any other mid-stream error.
 - Fixed: the Z.AI plugin gave `glm-4.6v`, `glm-4.6v-flashx` and `glm-4.6v-flash` a 65,536-token context window; Z.AI documents 128K for the series, so each now has 131,072 (#626). `glm-5v-turbo` had the same 65,536 and a 32,768-token output cap; Z.AI documents 200K and 128K, so it now has 200,000 and 128,000. A profile with **Max Context** set is unaffected.
 - Tests: `__tests__/unit/plugins/responses-stream-failed.test.ts`; the recorded `openai-response-error.json` and `grok-response-error.json` stream fixtures now end in the error; the OpenRouter image provider's discovery test, which fed the fields the old filter read, now feeds models shaped as OpenRouter documents them; `__tests__/unit/lib/llm/model-context-order.test.ts`'s Z.AI vision rows.
-- Docs: §9 of `docs/developer/features/refactor-4-17-first-party-plugins.md`.
+- Docs: §9 of `docs/developer/features/complete/refactor-4-17-first-party-plugins.md`.
 
 #### `lookup_messages` applies its date and speaker filters in the query (S8.P11)
 
@@ -321,7 +321,7 @@
 - Changed: a several-word query whose phrase matches only outside the window or the speaker's lines now falls back to the every-word search inside them; before, it answered nothing.
 - Unchanged: the result's shape, newest-first order, the 200-row cap, the global search bar (`GET /api/v1/ui/search`, which passes no filters) and `quilltap chats grep`.
 - Tests: `__tests__/unit/lib/tools/handlers/brahma-lookup-messages-filters.test.ts` (real SQLite: the window and speaker under more than 200 newer matches, and the speaker rule checked against the old filter over several chats, a user-driven seat and an impersonated turn); cases added to `__tests__/unit/lib/database/repositories/chats-search-global.test.ts` (both paths, inclusive bounds, bound parameters, unchanged query plans). The handler test's "filters by speaker and date after over-fetching" case, which pinned the old post-filter, now checks that the filters are handed to the query.
-- Docs: `docs/developer/rules/data-and-jobs.md`; §9 of `docs/developer/features/refactor-4-17-data-model-leftovers.md`.
+- Docs: `docs/developer/rules/data-and-jobs.md`; §9 of `docs/developer/features/complete/refactor-4-17-data-model-leftovers.md`.
 
 #### Generate with AI draws with an image profile (S5.P16)
 
@@ -330,13 +330,13 @@
 - Removed: `GET /api/v1/connection-profiles?imageCapable=true`. The dialog was its only caller; the parameter is now ignored and the full list is answered.
 - Removed, with their only caller (the old connection-profile path of this route): the Concierge image failover's `resolveUnderstudy` and `profileKind` options (every image call now takes the uncensored image understudy, and its trail rows are labelled as image profiles, as before), the text understudy's `filter` option, and `lib/llm/image-capable.ts` (`supportsImageGeneration`, and `getImageCapableProviders`, which had no caller already).
 - Tests: `__tests__/unit/app/api/v1/images/generate-image-profile.test.ts`; cases added to `__tests__/unit/images-generate.test.ts` and `__tests__/unit/image-generation-dialog.test.tsx`, whose other cases now arm image profiles; the dialog test's three "Profile Loading" cases (which called `fetch` themselves with `imageCapable`) and the understudy's `filter` case and the image failover's "caller-supplied understudy resolver and profile kind" case are gone with what they tested; the route factory's recorded `imageCapable` case now expects the full list.
-- Docs: `help/profile-avatar.md`, `docs/developer/API.md`, `docs/developer/IMAGE_GENERATION.md` (the not-found error); the CT-4 usage text in `scripts/concierge-three-state-test.sh`; §9 of `docs/developer/features/refactor-4-17-profile-kernel.md`.
+- Docs: `help/profile-avatar.md`, `docs/developer/API.md`, `docs/developer/IMAGE_GENERATION.md` (the not-found error); the CT-4 usage text in `scripts/concierge-three-state-test.sh`; §9 of `docs/developer/features/complete/refactor-4-17-profile-kernel.md`.
 
 #### The Concierge's uncensored text profile can be one that needs no API key (S5.P15)
 
 - Fixed: the Concierge never chose a connection profile without a stored API key as its uncensored text stand-in, so an Ollama or llama.cpp profile (or an OpenAI-compatible one with no key) set as the uncensored desk's **Text profile**, or marked **Uncensored-compatible**, was passed over with the log line "Configured uncensored text profile has no usable API key; scanning instead" (#622). The text understudy now reads each candidate's key through `resolveProfileApiKey`, as the image understudy already did: a profile whose provider needs no key is taken and sends an empty key; one whose provider needs a key (or that no installed plugin answers to) is still passed over without one, as is one whose stored key is gone. Courier profiles are still never chosen. This reaches every caller of the text understudy: the retry after a refused or empty reply, the reroute of a pre-screened message and of every turn in an Unmoderated chat, **Try uncensored** on a reply, a researched custom tool and the impersonation voice preview in an Unmoderated chat, `POST /api/v1/images?action=generate`'s uncensored route, and the story-background candid re-craft. The order of candidates is unchanged, and no reachability check is made, so a local profile whose server is down is chosen and its call fails as a keyed profile's would.
 - Tests: `__tests__/unit/lib/services/dangerous-content/understudy-text-key.test.ts`; the text case in `understudy-image-key.test.ts`, which pinned the old behaviour, now expects the keyless profile to be taken.
-- Docs: §9 of `docs/developer/features/refactor-4-17-profile-kernel.md`.
+- Docs: §9 of `docs/developer/features/complete/refactor-4-17-profile-kernel.md`.
 
 #### Generate Image draws `{{me}}` as your own character, and a refused picture says why (S5.P14)
 
@@ -344,20 +344,20 @@
 - Changed: a `{{me}}`, `{{I}}` or `{{char}}` with no caller in a chat still draws the chat's first character, and now logs a warning when it does. A character's `generate_image` call and the uncensored retry pass their caller as before.
 - Fixed: a picture the provider refused or failed answered only the code, so the dialog showed `PROVIDER_ERROR` (#630). The generate action now answers `400` with the image tool's sentence (the provider's own reason) in `error` and the code in `details.code`. `POST /api/v1/images?action=generate`, which answered a bare `500 Internal server error` when the provider failed, now answers `502` `Image generation failed: <the provider's reason>`.
 - Tests: `__tests__/unit/lib/profiles/image-generate-action.test.ts`, `__tests__/unit/lib/tools/image-generation-requester.test.ts`; cases added to `__tests__/unit/lib/image-gen/prompt-expansion.test.ts` and `__tests__/unit/images-generate.test.ts`; the route factory's recorded "image item POST generate, fails" case now answers the sentence with its code.
-- Docs: `help/image-generation-profiles.md`, `docs/developer/API.md`; §9 of `docs/developer/features/refactor-4-17-profile-kernel.md`.
+- Docs: `help/image-generation-profiles.md`, `docs/developer/API.md`; §9 of `docs/developer/features/complete/refactor-4-17-profile-kernel.md`.
 
 #### `quilltap db optimize` exits 1 when a database fails (S4.P10)
 
 - Fixed: `db optimize` exited 0 when a database could not be opened or a `VACUUM`, `ANALYZE` or `PRAGMA optimize` step failed; the failure showed only inside the report (#564). Now any failed database makes the run exit 1 with code `ERROR` and the message "N of M databases could not be optimized"; the full per-database report is `error.details` under `--json`. The other databases are still optimized. A failed entry holds `ok: false`, `step` (`open`, `VACUUM`, `ANALYZE` or `PRAGMA optimize`) and `error`; a database the instance never had is still a skip. A clean run and `--dry-run` are unchanged. The instance lock is released on the failure path as before.
 - Tests: `__tests__/unit/packages/quilltap/db-optimize-failure.integration.test.js`.
-- Docs: `packages/quilltap/README.md`; §9 of `docs/developer/features/refactor-4-17-cli-surface.md`.
+- Docs: `packages/quilltap/README.md`; §9 of `docs/developer/features/complete/refactor-4-17-cli-surface.md`.
 
 #### Local providers are the ones whose plugin manifest says so (S5.P13)
 
 - Changed: whether a provider runs models on your own machine (cheap-model routing, the longer local task deadline, zero pricing, the local server check, the provider list's `runsLocally`) now comes from the plugin manifest's `providerConfig.runsLocally` instead of a host list of two names (`OLLAMA`, `LLAMA_CPP`). The plugin registry reads it from every manifest the plugin scan reads, at each scan (start-up, install, uninstall, upgrade), and hands the names to `lib/plugins/provider-locality.ts`. A plugin that is switched off, left out by `SITE_PLUGINS_DISABLED`, refused by its contract stamp after its manifest passed the schema, or whose code fails to load still counts, so Ollama and llama.cpp answer as before in every state. An uninstalled plugin, or one whose manifest cannot be read, does not. Names are compared ignoring case. Before the first scan nothing is local; nothing that asks runs that early.
 - Added: a third-party provider plugin that declares `runsLocally: true` is treated as local everywhere Ollama and llama.cpp are.
 - Tests: `__tests__/unit/lib/plugins/provider-locality.test.ts`, `__tests__/unit/lib/plugins/provider-locality-scan.test.ts`; tests that ask about locality without a plugin scan set it up from the bundled manifests (`__tests__/helpers/bundled-local-providers.ts`).
-- Docs: `docs/developer/PLUGIN_MANIFEST.md`, `docs/developer/PROVIDER_PLUGIN_DEVELOPMENT.md`, `docs/developer/rules/platform.md`, `plugins/LLM-PROVIDER-GUIDE.md`; §9 of `docs/developer/features/refactor-4-17-profile-kernel.md`.
+- Docs: `docs/developer/PLUGIN_MANIFEST.md`, `docs/developer/PROVIDER_PLUGIN_DEVELOPMENT.md`, `docs/developer/rules/platform.md`, `plugins/LLM-PROVIDER-GUIDE.md`; §9 of `docs/developer/features/complete/refactor-4-17-profile-kernel.md`.
 
 #### One order for model facts; image prompt length from the plugin (S5.P12)
 
@@ -371,7 +371,7 @@
 - Added: `providerImageConstraints` in the provider catalogue, `getDeclaredContextWindow` in the provider registry (in place of `getDefaultContextWindow`, which answered 8,192 for a plugin that declared nothing), `findHostModelFacts` and `lookupModelContextLimit` in `lib/llm/model-context-data.ts`, and `useImageOptionsSchema` (`lib/hooks/use-image-options-schema.ts`), the one browser read of an image options schema.
 - Tests: `__tests__/unit/lib/llm/model-context-order.test.ts`, `__tests__/unit/lib/image-gen/prompt-target-length.test.ts` (four providers were told no target length before the fix), `__tests__/unit/components/profiles/image-profile-fields-options.test.tsx`; `image-generation-dialog.test.tsx` renders inside a query client and covers the schema-driven choices.
 - Known: the Z.AI plugin's 65,536 for the GLM-4.6V models is half of what Z.AI documents (#626), and the Google image plugin declares no prompt limit, so an Imagen prompt is crafted to 4,000 characters (#627). Both are plugin data and are not changed here.
-- Docs: `help/connection-profiles.md`, `help/image-generation-profiles.md`, `help/profile-avatar.md`; `docs/developer/rules/salon-turn.md`, `docs/developer/rules/concierge-and-images.md`; `plugins/LLM-PROVIDER-GUIDE.md`; §9 of `docs/developer/features/refactor-4-17-profile-kernel.md`.
+- Docs: `help/connection-profiles.md`, `help/image-generation-profiles.md`, `help/profile-avatar.md`; `docs/developer/rules/salon-turn.md`, `docs/developer/rules/concierge-and-images.md`; `plugins/LLM-PROVIDER-GUIDE.md`; §9 of `docs/developer/features/complete/refactor-4-17-profile-kernel.md`.
 
 #### One profile editor for the three profile kinds (S5.P11)
 
@@ -386,7 +386,7 @@
 - Removed: `components/settings/connection-profiles/ProfileModal.tsx`, `useConnectionProfileModal.tsx`, `components/image-profiles/ImageProfileModal.tsx`, `ImageProfileForm.tsx`, `components/settings/embedding-profiles/ProfileModal.tsx`, `selectEmbeddingProviders`, and `useProfileForm`'s `loadProfileIntoForm` (now the pure `profileToFormData`).
 - Added: `components/profiles/provider-facts.ts` (which providers a kind lists, the key and address rules, what leaves the form; used by the connection form's outbound rules too), `use-profile-draft.ts` (the draft over `useDraft`) and `use-save-profile.ts` (one create and update, keyed by `PROFILE_KIND_INFO[kind].apiPath`).
 - Tests: `__tests__/unit/components/profiles/profile-editor-chokepoint.test.ts` (no second profile editor outside `components/profiles/`, nothing mounts the shell or a kind editor but the host's chain), `provider-facts.test.ts`, `profile-editor-shell.test.tsx`; the existing editor tests mount the editors through the host or as the host mounts them.
-- Docs: `help/connection-profiles.md`, `help/image-generation-profiles.md`, `help/embedding-profiles.md`, `help/the-courier.md`, `help/system-backup-restore.md`, `help/system-import-export.md`; `docs/developer/rules/frontend.md`; §9 of `docs/developer/features/refactor-4-17-profile-kernel.md`.
+- Docs: `help/connection-profiles.md`, `help/image-generation-profiles.md`, `help/embedding-profiles.md`, `help/the-courier.md`, `help/system-backup-restore.md`, `help/system-import-export.md`; `docs/developer/rules/frontend.md`; §9 of `docs/developer/features/complete/refactor-4-17-profile-kernel.md`.
 
 #### One import, restore and key-association loop for the three profile kinds (S5.P10)
 
@@ -397,7 +397,7 @@
 - Added: `lib/profiles/kind-descriptors.ts` (domain layer): each kind's repository, bundle key, keyless rule (`isCourierProfile`, moved from the route descriptors) and legacy-field seeding, stated once. The route descriptors take the repository and keyless rule from it.
 - Changed: a failure message for a value thrown that is not an `Error` now carries that value's text (`getErrorMessage`) instead of "Unknown error".
 - Tests: `__tests__/unit/lib/profiles/transfer.test.ts` (import and association, written before the change; the two Courier cases failed before it) and `transfer-restore.test.ts`; `profile-kernel-chokepoints.test.ts` gains the transfer half (no profile write of their own in `lib/import/`, `lib/backup/` and `lib/api-keys/`, the seeding named only by the kind descriptors, no kind branch in the loops).
-- Docs: `help/api-keys-settings.md`, `help/the-courier.md`; §9 of `docs/developer/features/refactor-4-17-profile-kernel.md`.
+- Docs: `help/api-keys-settings.md`, `help/the-courier.md`; §9 of `docs/developer/features/complete/refactor-4-17-profile-kernel.md`.
 
 #### One route factory for the three profile kinds (S5.P9)
 
@@ -417,7 +417,7 @@
 - Changed: `.qtap` import and backup restore (both modes) claim a free name for image and embedding profiles, as they did for connection profiles. The owner re-home (`lib/database/rehome-owner-rows.ts`, used by `rehome-retired-user-rows-v1` and `UsersRepository.migrateUserId`) renames a colliding image or embedding profile too.
 - Moved: `normalizeProfileName` and `makeUniqueProfileName` from `lib/llm/connection-profile-names.ts` to `lib/profiles/names.ts` (client-safe, core layer), with `profileNameTakenMessage`. No re-export.
 - Tests: `__tests__/unit/migrations/add-profile-unique-name-indexes.test.ts` (real SQLite with the DDL.md tables); `__tests__/unit/app/api/v1/profile-name-rule.test.ts` ("Flux" then "flux" is a 409 for image and embedding, on create and rename; one default after a save, against the real repositories); `__tests__/unit/lib/import/profile-import-names.test.ts`; restore and re-home cases; the grep-test `__tests__/unit/lib/profiles/profile-kernel-chokepoints.test.ts`.
-- Docs: `help/image-generation-profiles.md`, `help/embedding-profiles.md`, `help/system-import-export.md`, `help/system-backup-restore.md`; `docs/developer/DDL.md` (both indexes); `docs/developer/API.md`; §9 of `docs/developer/features/refactor-4-17-profile-kernel.md`.
+- Docs: `help/image-generation-profiles.md`, `help/embedding-profiles.md`, `help/system-import-export.md`, `help/system-backup-restore.md`; `docs/developer/DDL.md` (both indexes); `docs/developer/API.md`; §9 of `docs/developer/features/complete/refactor-4-17-profile-kernel.md`.
 
 #### One door for model lists and probes (S5.P7)
 
@@ -431,7 +431,7 @@
 - Changed: `generateEmbedding` takes an already-resolved key (`resolvedApiKey`); the embedding probe passes the one the door resolved.
 - Deleted: the `embeddingProfiles.models` query key.
 - Tests: `__tests__/unit/lib/plugins/provider-door.test.ts`; `__tests__/unit/app/api/v1/provider-door-adapters.test.ts` (each old handler's success and failure bodies, recorded before the change, and the refusal of a key saved for another provider); the grep-test `__tests__/unit/lib/plugins/provider-door-chokepoint.test.ts`; `__tests__/unit/components/setup-wizard/wizard-api-provider-door.test.ts`; new cases in `provider-target.test.ts` and `embedding-api-key.test.ts`; the door and the target are on the client-bundle gate's server-only list.
-- Docs: `docs/developer/API.md` (models notes and the generated reference), `help/image-generation-profiles.md`, §9 of `docs/developer/features/refactor-4-17-profile-kernel.md`.
+- Docs: `docs/developer/API.md` (models notes and the generated reference), `help/image-generation-profiles.md`, §9 of `docs/developer/features/complete/refactor-4-17-profile-kernel.md`.
 
 #### Keyless image providers and one default pick (S5.P6)
 
@@ -441,7 +441,7 @@
 - Added: `lib/profiles/pick.ts` (`pickProfileId`, `pickProfile`): the preferred profile when the list holds it and it is usable, else the default when it is usable, else the first usable profile or none. `resolveDefaultConnectionProfileId` is a binding of it, and the hand-written default picks in the AI import and AI character wizards, the Brahma launcher, the external prompt dialog, the avatar pane, the wardrobe item picture section, the wardrobe image settings, the setup wizard, `existingProfilesFrom`, `pickToolProfileId`, the image profile picker, the connection-profile sort and the image route's classifier profile moved onto it. Each keeps its last resort; no pick changes.
 - Deleted: `validateImageProfile` (no caller) and its re-export from `lib/tools/index.ts`.
 - Tests: `__tests__/unit/lib/profiles/pick.test.ts`, `usability.test.ts`, the grep-test `default-pick-chokepoint.test.ts`; `__tests__/unit/lib/image-gen/profile-resolution-keyless.test.ts`; per-site key outcomes in `__tests__/unit/lib/tools/image-generation-profile-key.test.ts`, `__tests__/unit/lib/background-jobs/handlers/image-job-profile-key.test.ts`, `__tests__/unit/lib/wardrobe/image-profile-key-outcomes.test.ts`, `__tests__/unit/lib/services/dangerous-content/understudy-image-key.test.ts`; `__tests__/unit/components/image-profiles/image-profile-picker-default.test.tsx`, `image-profile-key-field.test.tsx`; `__tests__/unit/components/agent-stream/pick-tool-profile.test.ts`.
-- Docs: `help/image-generation-profiles.md`; §9 of `docs/developer/features/refactor-4-17-profile-kernel.md`; `architecture/layers.json` places `lib/profiles/` in the domain layer.
+- Docs: `help/image-generation-profiles.md`; §9 of `docs/developer/features/complete/refactor-4-17-profile-kernel.md`; `architecture/layers.json` places `lib/profiles/` in the domain layer.
 
 #### The provider catalogue (S5.P5)
 
@@ -457,7 +457,7 @@
 - Fixed before landing: browser code reached the server-only catalogue through `lib/llm/connection-profile-utils.ts` (the AI character wizard and the connection profile form imported it), so the app did not build. The profile limits moved to `lib/llm/profile-limits.ts` and the profile MIME check to `profileAcceptsMimeType` in `lib/llm/attachment-support.ts`, both pure; the wizard reads each provider's `attachmentSupport` from the providers payload. `connection-profile-utils.ts` is server-only and re-exports the limits for server code. The gate `__tests__/unit/architecture/client-server-only-modules.test.ts` fails when a `'use client'` file reaches the catalogue or a provider registry.
 - `isLocalProvider` reads the catalogue's `runsLocally` source, `lib/plugins/provider-locality.ts`, which still holds the host's Ollama and llama.cpp list until the manifest field is read.
 - Tests: `__tests__/unit/architecture/client-server-only-modules.test.ts`, `__tests__/unit/lib/plugins/provider-catalogue.test.ts`, `__tests__/unit/app/api/v1/providers/providers-route.test.ts` (with `__tests__/fixtures/providers/head-provider-responses.json`, the response before the change), `__tests__/unit/components/settings/provider-list-error-state.test.tsx`, and the helper `__tests__/helpers/bundled-provider-plugins.ts`.
-- Docs: the generated API reference and the providers, image-profiles and embedding-profiles notes in `docs/developer/API.md`; `help/connection-profiles.md`, `help/image-generation-profiles.md`, `help/embedding-profiles.md`; `lib/llm/ATTACHMENT_SUPPORT.md`; `docs/developer/rules/platform.md`; §9 of `docs/developer/features/refactor-4-17-profile-kernel.md`. `plugins/LLM-PROVIDER-GUIDE.md` no longer points plugin authors at the deleted host lists.
+- Docs: the generated API reference and the providers, image-profiles and embedding-profiles notes in `docs/developer/API.md`; `help/connection-profiles.md`, `help/image-generation-profiles.md`, `help/embedding-profiles.md`; `lib/llm/ATTACHMENT_SUPPORT.md`; `docs/developer/rules/platform.md`; §9 of `docs/developer/features/complete/refactor-4-17-profile-kernel.md`. `plugins/LLM-PROVIDER-GUIDE.md` no longer points plugin authors at the deleted host lists.
 
 #### First run: Save your recovery key, and three counted steps (S13.P10)
 
@@ -467,7 +467,7 @@
 - Changed: **Copy** is a full-width button beside **Download as file**. When the clipboard refuses, the screen says to select the key by hand or download it; before, nothing happened.
 - Added: `/setup/profile` is marked **Step 2 of 3**; `/setup/providers` and `/setup/quick` are marked **Step 3 of 3** above their own content (`FirstRunStep`, passed by those route pages only, so the Settings wizard shows no step line).
 - Tests: `__tests__/unit/app/setup/setup-page-recovery-key.test.tsx`, `__tests__/unit/components/setup-wizard/first-run-step.test.tsx`, and a step-line case in `__tests__/unit/components/setup-wizard/quick-setup.test.tsx`.
-- Docs: `help/startup-wizard.md`, `help/database-protection.md`, `help/cli-instances.md` (the screen's name), and §9 of `docs/developer/features/refactor-4-17-dialogs-feedback-wording.md`.
+- Docs: `help/startup-wizard.md`, `help/database-protection.md`, `help/cli-instances.md` (the screen's name), and §9 of `docs/developer/features/complete/refactor-4-17-dialogs-feedback-wording.md`.
 
 #### Activity chips are buttons with names and a failure state (S13.P9)
 
@@ -480,7 +480,7 @@
 - Fixed: the old `/settings` address carries `kind` into the workspace (`app/settings/page.tsx`), so a chip's link followed as a full page load opens the queue filtered. It was dropped there while the in-app click kept it.
 - Changed: the Content checks chip's description starts with a capital ("Concierge classification …").
 - Tests: `__tests__/unit/components/layout/queue-status-badges.test.tsx` (buttons, names, failure class and icon, click target, tooltip on focus), `__tests__/unit/components/tools/tasks-queue-kind-filter.test.tsx`, `__tests__/unit/components/tools/useOpenTasksQueueAction.test.ts`, `__tests__/unit/app/api/v1/system/jobs/activity-snapshot.test.ts`, `job-actions-publish.test.ts` beside it (the hint on delete, pause and resume; none on a refused action) and `__tests__/unit/app/settings/settings-page-redirect.test.ts` (`kind` through the old address); `background-jobs-reads-real-sqlite.test.ts` counts failures by kind against real SQL (FAILED with attempts left only); the workspace address, `parseHrefToIntent`, `hrefForTabIntent` and `SettingsView` tests carry `kind`.
-- Docs: `help/system-tasks-queue.md`, the generated API reference and the `GET /api/v1/system/jobs` note in `docs/developer/API.md`, and §9 of `docs/developer/features/refactor-4-17-dialogs-feedback-wording.md`.
+- Docs: `help/system-tasks-queue.md`, the generated API reference and the `GET /api/v1/system/jobs` note in `docs/developer/API.md`, and §9 of `docs/developer/features/complete/refactor-4-17-dialogs-feedback-wording.md`.
 
 #### The New Chat dialog folds its options (S13.P8)
 
@@ -489,7 +489,7 @@
 - Changed: the closed fold stays mounted under `hidden`, so its values are submitted as before and typed text survives a close and reopen. While it is closed, a line under **More options** names each folded option that holds something ("Set inside: Roleplay Template, Starting Scenario"), so a value filled in by a project, a character's chat defaults or a continuation is never out of sight.
 - Changed: the date-and-time card is headed **Date and time** (was "Reality Injection Mode"). The no-seat warning points to the autonomous box "under More options below".
 - Tests: `components/new-chat/__tests__/NewChatForm.test.tsx` gains a More options suite (four fields shown and the rest folded but mounted, the fold's order, remembered open state, forced open by autonomous with the stored value untouched, the "Set inside" line); the earlier suites open the fold first.
-- Docs: `help/chats.md`, `help/chat-settings.md`, `help/autonomous-rooms.md`, `help/templates-in-chats.md`, `help/character-system-prompts.md`, `help/character-subprompts.md`, `help/chat-settings-ai-services.md`, and §9 of `docs/developer/features/refactor-4-17-dialogs-feedback-wording.md`.
+- Docs: `help/chats.md`, `help/chat-settings.md`, `help/autonomous-rooms.md`, `help/templates-in-chats.md`, `help/character-system-prompts.md`, `help/character-subprompts.md`, `help/chat-settings-ai-services.md`, and §9 of `docs/developer/features/complete/refactor-4-17-dialogs-feedback-wording.md`.
 
 #### One name per concept (S13.P7)
 
@@ -499,7 +499,7 @@
 - Changed: "the Scriptorium" names only the screen that lists document stores. `help/scriptorium.md` keeps its file name and address and is retitled "Conversation Records and Search", with a new opening; its badge section is "The search index badge", and the chat card's badge tooltips start "Search index:" (were "Scriptorium:"). The tool picker's **Search** entry no longer names the Scriptorium. Of the 41 help links to `scriptorium.md`, the 31 that meant the store screen now point to `mount-points.md` ("The Scriptorium: Document Stores"); the 10 about conversation records and search keep their target and take the new title, the two in `help/keyboard-shortcuts.md` through `npm run generate:shortcuts-help`.
 - Changed: the first-run key is the "recovery key". The setup screen says "Save this recovery key now" (was "encryption pepper"), and its error lines no longer say "pepper"; `help/startup-wizard.md`, `help/database-protection.md` and `help/cli-instances.md` follow. The `ENCRYPTION_MASTER_PEPPER` variable keeps its name.
 - Tests: `__tests__/unit/app/setup/setup-page-check-failure.test.tsx` expects the new error line; the Almanack report snapshot reads "Characters you play".
-- Docs: 69 help pages; `docs/developer/GLOSSARY.md` (the Scriptorium row); §5.2 and §9 of `docs/developer/features/refactor-4-17-dialogs-feedback-wording.md`.
+- Docs: 69 help pages; `docs/developer/GLOSSARY.md` (the Scriptorium row); §5.2 and §9 of `docs/developer/features/complete/refactor-4-17-dialogs-feedback-wording.md`.
 
 #### Help links on page headings and settings cards (S13.P6)
 
@@ -510,7 +510,7 @@
 - Changed: the Guide reader's back button reads "Guide" for a page no category lists; it was blank.
 - Changed: **Read the Themes help page** on a refused theme opens the Themes page instead of the Help dialog's front page.
 - Tests: new `__tests__/unit/components/layout/PageTitle.test.tsx`, `__tests__/unit/components/help-chat/HelpGuideTab-topic.test.tsx`, `__tests__/unit/components/settings/RefusedThemes-help.test.tsx`; `CollapsibleCard.test.tsx`, `HelpChatDialog.test.tsx` and `help-chat-provider.test.tsx` extended.
-- Docs: `help/settings.md`, `help/help-chat.md`, `help/appearance-settings.md`, `docs/developer/rules/frontend.md`, and §9 of `docs/developer/features/refactor-4-17-dialogs-feedback-wording.md`.
+- Docs: `help/settings.md`, `help/help-chat.md`, `help/appearance-settings.md`, `docs/developer/rules/frontend.md`, and §9 of `docs/developer/features/complete/refactor-4-17-dialogs-feedback-wording.md`.
 
 #### Labels: plain first, the house name after (S13.P5)
 
@@ -520,7 +520,7 @@
 - Added: `components/layout/PageTitle.tsx` draws a destination's `<h1>` from the table, the house part in the new `qt-page-title-house` class (muted, normal weight, `_typography.css`). Used by the Characters, Chats, Scenarios, Projects, Files, My Photos (no album chosen), Scriptorium, Search & Replace, Generate Image, Custom Tools library, Theme Editor draft list, Theme Gallery, Settings and Profile pages. The `help` slug is stored for the page-header help link, which is not drawn yet.
 - Changed: a saved layout's tabs whose view does not name them take their title and icon from the table when the layout is restored (`withRestoredTabMeta` in `lib/workspace/workspace-persistence.ts`), so tabs already open read the new names at once, and so does the browser title. A chat, character, chat document, terminal, standalone document, or Workbench tab holding a tool keeps its saved title (`VIEW_TITLED_TAB_KINDS`, `isViewTitledTab` in `tab-meta.ts`). The refreshed layout is saved by the next ordinary save.
 - Tests: new `__tests__/unit/lib/workspace/tab-meta-labels.test.ts` (a row per tab kind, the title rule, §5.5's words, the rail's destination labels equal the table, every help slug names a page, the view-named kinds equal the `useTabTitle` / `setTabTitle` callers) and `restored-tab-titles.test.ts` (restored static tabs retitled, view-named tabs kept); `workspace-titles.test.tsx` checks the browser title after a restore; `workspace-persistence.test.ts`'s every-kind round trip compares kinds, not titles; `SettingsView.test.tsx` expects the heading "Settings · The Foundry".
-- Docs: `help/navigation.md` (menu rows, and a section on tab and heading names), `help/settings.md`, `help/brahma-console.md`, `help/pascals-workbench.md`, `help/theme-editor.md`, `help/atlas.md`, `help/making-a-theme.md`, `help/themes.md`, `help/scenario-builder.md`, `help/tabbed-workspace.md`; `docs/developer/rules/frontend.md`, `docs/developer/GLOSSARY.md`, and §9 of `docs/developer/features/refactor-4-17-dialogs-feedback-wording.md`.
+- Docs: `help/navigation.md` (menu rows, and a section on tab and heading names), `help/settings.md`, `help/brahma-console.md`, `help/pascals-workbench.md`, `help/theme-editor.md`, `help/atlas.md`, `help/making-a-theme.md`, `help/themes.md`, `help/scenario-builder.md`, `help/tabbed-workspace.md`; `docs/developer/rules/frontend.md`, `docs/developer/GLOSSARY.md`, and §9 of `docs/developer/features/complete/refactor-4-17-dialogs-feedback-wording.md`.
 
 #### The narrow Salon, and Return on a touch keyboard (S12.P6)
 
@@ -532,7 +532,7 @@
 - Changed: `ChatSidebar`'s narrow-pane width is `NARROW_MAX_WIDTH` instead of its own 640.
 - Added: two theme hooks with specimens, `qt-narrow-composer-tools-button` and `qt-narrow-composer-tools-sheet`; the "speaking as" slot is `qt-chat-composer-speaking-as` instead of `hidden sm:flex`.
 - Tests: new `__tests__/unit/components/chat/keyboard-plugin-touch-return.test.tsx` (failed on the previous build: a coarse-pointer Return sent), `__tests__/unit/app/salon/composer-tools-sheet.test.tsx`, `__tests__/unit/components/chat/chat-sidebar-narrow-viewport.test.tsx`, `__tests__/unit/components/settings/TouchReturnSettings.test.tsx`, `__tests__/unit/components/ui/SlideOverPanel-narrow.test.tsx`; `narrow-breakpoint.test.ts` now holds the Salon's container query and the sidebar's width; `sidebar-overlay-dismiss.test.ts` covers the toggle.
-- Docs: `help/chats.md`, `help/chat-participants.md`, `help/chat-settings-composer.md`, `help/tabbed-workspace.md`, `help/deus-ex-machina.md`, `docs/developer/rules/frontend.md`, `docs/developer/rules/themes.md`, the generated `THEME_HOOKS.md`, and §9 of `docs/developer/features/refactor-4-17-workspace-navigation.md`.
+- Docs: `help/chats.md`, `help/chat-participants.md`, `help/chat-settings-composer.md`, `help/tabbed-workspace.md`, `help/deus-ex-machina.md`, `docs/developer/rules/frontend.md`, `docs/developer/rules/themes.md`, the generated `THEME_HOOKS.md`, and §9 of `docs/developer/features/complete/refactor-4-17-workspace-navigation.md`.
 
 #### A narrow layout for the shell: the rail as a drawer, one pane at a time (S12.P5)
 
@@ -545,7 +545,7 @@
 - Changed: at narrow width the workspace backdrop is drawn unsplit, from the shown pane, and the Brahma Console launcher sits at the left edge and hides while the drawer is open.
 - Fixed: on the chat list (and every chat card) at narrow width, a chat with three or four participants drew portraits wider than the card and pushed the card past the screen edge. Narrow, a card shows two small portraits, the width of a story thumbnail.
 - Tests: new `__tests__/unit/hooks/useNarrowLayout.test.tsx`, `__tests__/unit/styles/narrow-breakpoint.test.ts` (every width `_narrow.css` queries is `NARROW_MAX_WIDTH`; the file is imported last), `__tests__/unit/components/layout/narrow-drawer.test.tsx`; a narrow case in `workspace-host-keepalive.test.tsx`; `isTabShown` in `workspace-reducer.test.ts`.
-- Docs: `help/navigation.md`, `help/tabbed-workspace.md`, `docs/developer/rules/frontend.md`, `docs/developer/rules/themes.md`, the generated `THEME_HOOKS.md` and `THEME_TOKENS.md`, and §9 of `docs/developer/features/refactor-4-17-workspace-navigation.md`.
+- Docs: `help/navigation.md`, `help/tabbed-workspace.md`, `docs/developer/rules/frontend.md`, `docs/developer/rules/themes.md`, the generated `THEME_HOOKS.md` and `THEME_TOKENS.md`, and §9 of `docs/developer/features/complete/refactor-4-17-workspace-navigation.md`.
 
 #### One door for keyboard shortcuts, and a shortcuts list (S12.P4)
 
@@ -559,7 +559,7 @@
 - Changed: `isFromDialog` moved from `app/salon/[id]/salon-keyboard.ts` to `lib/keyboard/targets.ts`, beside `isEditableTarget`. `lib/keyboard` joins the `ui` layer in `architecture/layers.json`.
 - Tests: new `__tests__/unit/lib/keyboard/chords.test.ts`, `shortcuts-registry.test.ts` (unique ids, no clash in a scope, help pages exist, no first chord on the reserved list, each non-composer id bound once), `keydown-chokepoint.test.ts` (`addEventListener('keydown'` outside `lib/keyboard/` only in 13 widget-local files; `isMacPlatform(` only in `lib/keyboard/` and `lib/utils/platform.ts`), `targets.test.ts`, `use-shortcut.test.tsx`, and `__tests__/unit/components/keyboard/shortcuts-dialog.test.tsx` (`?` in an input, a text area or editable text types a question mark); `use-workspace-shortcuts.test.tsx` and `KeyboardPlugin.test.tsx` extended.
 - Lint: `npm run lint` runs `scripts/generate-shortcuts-help.ts --check` (`npm run generate:shortcuts-help` rewrites the page).
-- Docs: `help/keyboard-shortcuts.md` (new, generated, in the Getting Started category), `help/tabbed-workspace.md`, `help/ariel.md`, `help/search.md`, `help/chat-settings-composer.md`, `docs/developer/rules/frontend.md`, and §9 of `docs/developer/features/refactor-4-17-workspace-navigation.md`.
+- Docs: `help/keyboard-shortcuts.md` (new, generated, in the Getting Started category), `help/tabbed-workspace.md`, `help/ariel.md`, `help/search.md`, `help/chat-settings-composer.md`, `docs/developer/rules/frontend.md`, and §9 of `docs/developer/features/complete/refactor-4-17-workspace-navigation.md`.
 
 #### The address bar follows the tab in front (S12.P2)
 
@@ -572,7 +572,7 @@
 - Fixed: a chat's document or terminal tab no longer comes to the front when the chat loads. On mount, `SalonModePanes`' reconcile effects did not yet track the child tabs the restored layout already held, so they called `openTab` for each, and the reducer's de-dupe focused the existing tab. They now adopt a child tab whose identity is already open without focusing it; a document or terminal the user opens still gets a new tab in front. Before, with a chat document tab in front in the saved layout, every load (including a link or reload naming another tab) ended on that document tab.
 - Removed: `components/workspace/WorkspaceIntent.tsx`, replaced by `components/workspace/WorkspaceAddress.tsx`; the parsing moved to `lib/navigation/workspace-address.ts` (`parseWorkspaceIntent`, `workspaceAddressFor`).
 - Tests: new `__tests__/unit/lib/navigation/workspace-address.test.ts` (every tab kind round-trips; no one-shot extra is written) and `__tests__/unit/components/workspace/address-chokepoint.test.ts` (`history.replaceState` / `pushState` only in `WorkspaceAddress.tsx`); `workspace-intent.test.tsx` became `workspace-address.test.tsx` (writes, reload, `msg`, Back/Forward, #467, a probe for #353, document intents); `workspace-host-keepalive.test.tsx` checks no view remounts while the address follows tab switches; `salon-mode-panes.test.tsx` checks a restored document or terminal child tab is adopted without changing the tab in front.
-- Docs: `help/tabbed-workspace.md`, `docs/developer/rules/frontend.md`, the 4.17 amendment to `docs/developer/decisions/ADR-0001-tabbed-workspace-routing.md`, and §9 of `docs/developer/features/refactor-4-17-workspace-navigation.md`.
+- Docs: `help/tabbed-workspace.md`, `docs/developer/rules/frontend.md`, the 4.17 amendment to `docs/developer/decisions/ADR-0001-tabbed-workspace-routing.md`, and §9 of `docs/developer/features/complete/refactor-4-17-workspace-navigation.md`.
 
 #### Toasts and the inline turn error (S13.P4)
 
@@ -582,7 +582,7 @@
 - Added: a failed send (an error after the message was saved, or an empty reply) leaves one line under the user message that offers **Resend**, with the reason. The reason is kept with the chat and drawn on whichever row offers Resend, so it shows whenever the saved line reaches the transcript. It clears on Resend, on the next send and when the chat changes, and does not survive a reload. A send that never reached the database (or was handed back to the composer) gets the toast only. Resend's rule moved to `app/salon/[id]/hooks/resend-target.ts`.
 - Fixed: a Staff row after your message (a Commonplace Book whisper, a Host or Lantern notice) no longer counts as a reply, so it no longer takes **Resend** off a message nothing has answered. Before, a turn that failed after the Commonplace Book posted its whisper left the message with no Resend.
 - Tests: `__tests__/unit/lib/toast-options.test.tsx` (durations, sticky errors, explicit durations, close button, hover and focus pause, dedupe, cap, action), `__tests__/unit/hooks/useSSEStreaming-turn-error.test.tsx`, `__tests__/unit/app/salon/components/MessageRow.turn-error.test.tsx`, `__tests__/unit/app/salon/hooks/resend-target.test.ts`; `useSSEStreaming-send-failure.test.tsx` and `useTurnManagement.test.ts` updated.
-- Docs: `help/dialogs-and-messages.md`, `help/chat-message-actions.md`, `help/chats.md`, `docs/developer/rules/frontend.md`, and §9 of `docs/developer/features/refactor-4-17-dialogs-feedback-wording.md`.
+- Docs: `help/dialogs-and-messages.md`, `help/chat-message-actions.md`, `help/chats.md`, `docs/developer/rules/frontend.md`, and §9 of `docs/developer/features/complete/refactor-4-17-dialogs-feedback-wording.md`.
 
 #### Design: scene closing and the running history
 
@@ -595,7 +595,7 @@
 - Changed: deleting a message whose swipe group holds more than one swipe asks with **Delete all N swipes** and a body that says every swipe in the group goes. A message with one version still says **Delete message**. `useMessageActions` takes the transcript's `swipeStates` for the count.
 - Changed: the chat card's delete trigger is a plain icon button (`qt-button-icon qt-button-ghost`, red on hover) instead of a filled red square. It keeps its 40×40 size, the **Delete chat** name and the `chat-card__action` class.
 - Tests: `character-delete-dialog.test.tsx` covers the unticked boxes, the counted labels (singular and plural) and Cancel focus; `salon-action-fixes.test.tsx` covers **Delete all 3 swipes** and **Delete message**; `ChatCard.test.tsx` covers the quiet trigger. The character delete dialog leaves the red-button baseline in `destructive-confirmation-chokepoint.test.ts`.
-- Docs: `help/character-management.md`, `help/chat-message-actions.md`, `help/chats.md`, `help/dialogs-and-messages.md`, `docs/developer/rules/frontend.md`, and §9 of `docs/developer/features/refactor-4-17-dialogs-feedback-wording.md`.
+- Docs: `help/character-management.md`, `help/chat-message-actions.md`, `help/chats.md`, `help/dialogs-and-messages.md`, `docs/developer/rules/frontend.md`, and §9 of `docs/developer/features/complete/refactor-4-17-dialogs-feedback-wording.md`.
 
 #### One door for destructive confirmation (S13.P2)
 
@@ -607,7 +607,7 @@
 - Changed: red means "this click deletes". The buttons that only open a confirmation are plain, with a red hover: the delete buttons on project, document store, group and character cards, the settings rows and tags, the Library's **Delete** in selection mode, the photo detail's **Remove from this album**, the model manager's **Delete**, the task details' **Delete Job**, the capabilities report's trash icon, a participant's remove button, the gallery tiles, **Delete All Data** and **Reset State**. **Replace…** in Search and Replace and the Delete All Data dialog's **Continue** are primary buttons; the custom tool intervention's **Set it aside** and the optimizer's **Reject** are no longer red.
 - Removed: the unused `destructive` action variant of `SettingsCard`.
 - Tests: `__tests__/unit/lib/destructive-confirmation-chokepoint.test.ts` (new) fails when `showConfirmation` is called with anything but a literal outside the two `ConfirmFn` forwarders, when the string form asks about a delete, when a Delete / Remove / Discard / Replace / Rebuild / Start over label lacks `tone: 'danger'`, when `qt-button-destructive` appears outside `DestructiveActions`, `DeleteConfirmPopover` and a reasoned baseline (the character delete dialog until S13.P3, the one-click plugin and theme uninstalls, the Workbench save-conflict choice, the theme specimen sheet and the theme hook list), or when a toast action reads "Undo". `__tests__/unit/components/destructive-confirmation-sites.test.tsx` (new) covers the project and store deletes, the memory regeneration card, a gallery tile and `focusCancel`. `DeleteConfirmPopover.test.tsx` covers the label and `align`; the tests that read a confirmation's text or button now read the options.
-- Docs: `help/dialogs-and-messages.md` (confirmations), `help/chats.md`, `help/chat-message-actions.md`, `help/chat-participants.md`, `help/chat-state.md`, `help/projects.md`, `help/project-settings.md`, `help/mount-points.md`, `help/files.md`, `help/photo-gallery.md`, `help/character-gallery.md`, `help/character-editing.md`, `help/character-progressions.md`, `help/character-subprompts.md`, `help/character-system-prompts.md`, `help/search-and-replace.md`, `help/system-tasks-queue.md`, `help/system-delete-data.md`, `help/system-capabilities-report.md`, `help/memory-regenerate.md`, `help/brahma-console.md`, `help/theme-editor.md`, `help/pascals-workbench.md`, `help/disguises.md`, `help/groups.md`, `help/tags-customization.md`, `help/prompts.md`, `help/roleplay-templates-settings.md`, `help/api-keys-settings.md`, `help/connection-profiles.md`, `help/embedding-profiles.md`, `help/image-generation-profiles.md`, `docs/developer/rules/frontend.md`, and §9 of `docs/developer/features/refactor-4-17-dialogs-feedback-wording.md`.
+- Docs: `help/dialogs-and-messages.md` (confirmations), `help/chats.md`, `help/chat-message-actions.md`, `help/chat-participants.md`, `help/chat-state.md`, `help/projects.md`, `help/project-settings.md`, `help/mount-points.md`, `help/files.md`, `help/photo-gallery.md`, `help/character-gallery.md`, `help/character-editing.md`, `help/character-progressions.md`, `help/character-subprompts.md`, `help/character-system-prompts.md`, `help/search-and-replace.md`, `help/system-tasks-queue.md`, `help/system-delete-data.md`, `help/system-capabilities-report.md`, `help/memory-regenerate.md`, `help/brahma-console.md`, `help/theme-editor.md`, `help/pascals-workbench.md`, `help/disguises.md`, `help/groups.md`, `help/tags-customization.md`, `help/prompts.md`, `help/roleplay-templates-settings.md`, `help/api-keys-settings.md`, `help/connection-profiles.md`, `help/embedding-profiles.md`, `help/image-generation-profiles.md`, `docs/developer/rules/frontend.md`, and §9 of `docs/developer/features/complete/refactor-4-17-dialogs-feedback-wording.md`.
 
 #### A passphrase from a file, an https-only server download, and child environments in the CLI (S4.P9)
 
@@ -616,7 +616,7 @@
 - Changed (CLI): the server download (`downloadFile` in `lib/download-manager.js`) uses `https:` for the first URL and every redirect hop. Any other scheme is refused before it is requested, with an error naming only the host (`QUILLTAP_DOWNLOAD_NOT_HTTPS`); nothing is left on disk and the download is not retried.
 - Changed (CLI): every process the CLI starts gets its environment without `ENCRYPTION_MASTER_PEPPER` and `QUILLTAP_DB_PASSPHRASE`: the lock check's `ps` / `tasklist` probe, the browser opener of `start -o` and `npm rebuild` of the native modules. The server that `quilltap start` forks still gets the whole environment. The list is the server's: `CHILD_ENV_WITHHELD_KEYS` and `withoutWithheldEnv` moved to `lib/process/withheld-env.ts` (new, pure), which `childProcessEnv` uses and the CLI's core bundle carries (the CLI's theme-engine bundle is rebuilt with it).
 - Tests: `packages/quilltap/lib/__tests__/passphrase-file.test.js`, `download-https-only.test.js` and `child-process-env.test.js` (new). `download-stall.test.js` asks for an `https://` address (its stand-in for `https` already served the local server); `completion-coverage.test.js` checks that hidden global flags are not offered; `guards.integration.test.js` and `output-review-fixes.integration.test.js` match the new hints, and `guards.integration.test.js` and `mcp-server.test.js` gained `--passphrase-file` cases.
-- Docs: `packages/quilltap/README.md`, `docs/developer/CLI.md`, `help/cli-scripting.md`, `help/cli-instances.md`, `help/cli-docs.md`, `help/cli-memories.md`, `help/cli-migrations.md`, `help/cli-sync.md`, `help/cli-status.md`, `help/cli-reading-data.md`, `help/cli-logs.md`, `help/cli-completion.md`, `help/ariel.md`, and §9 of `docs/developer/features/refactor-4-17-cli-surface.md`.
+- Docs: `packages/quilltap/README.md`, `docs/developer/CLI.md`, `help/cli-scripting.md`, `help/cli-instances.md`, `help/cli-docs.md`, `help/cli-memories.md`, `help/cli-migrations.md`, `help/cli-sync.md`, `help/cli-status.md`, `help/cli-reading-data.md`, `help/cli-logs.md`, `help/cli-completion.md`, `help/ariel.md`, and §9 of `docs/developer/features/complete/refactor-4-17-cli-surface.md`.
 
 #### The bind address, the job-start route, and a stopped start-up (S3.P10)
 
@@ -1598,5 +1598,5 @@ No user-visible change. Files, the Scriptorium's store page, the project page's 
 
 - **Fourteen refactor specs and their index** are in `docs/developer/features/` (`refactor-4-17.md` and `refactor-4-17-*.md`), from a whole-tree audit on 2026-12-07. They cover one plugin SDK and loader, first-party plugins built in-tree, one instance core for the server and the CLI, the CLI's surface, the profile kernel, one instance-settings store and one inheritance rule, one identity for a stored file with a Library browser, data-model leftovers, the API's contract as data, server layering, shared utilities, workspace navigation, dialogs and wording, and gates. The index records the owner's sixteen decisions, a suggested order, and what was examined and left alone. No code changed.
 - **The audit's 61 bugs are filed** as #470–#530 (1 High, 25 Medium, 35 Low).
-- **A runbook and a `/refactor-4-17` command** carry the set out. `docs/developer/features/refactor-4-17-runbook.md` puts the specs' 134 phases in one queue of fourteen stages, with what each row needs, the issues it closes, the choices put to the owner before each stage, the steps only the owner can take and the release rules; it is also the ledger of what has landed. `.claude/commands/refactor-4-17.md` is the procedure: one row at a time, each handed to a subagent and checked against its spec, with a stop for the owner at each stage's checkpoint, each commit on `main`, each migration and each publish. The index's "Suggested order" is now a summary of the runbook.
+- **A runbook and a `/refactor-4-17` command** carry the set out. `docs/developer/features/complete/refactor-4-17-runbook.md` puts the specs' 134 phases in one queue of fourteen stages, with what each row needs, the issues it closes, the choices put to the owner before each stage, the steps only the owner can take and the release rules; it is also the ledger of what has landed. `.claude/commands/refactor-4-17.md` is the procedure: one row at a time, each handed to a subagent and checked against its spec, with a stop for the owner at each stage's checkpoint, each commit on `main`, each migration and each publish. The index's "Suggested order" is now a summary of the runbook.
 - `ROADMAP.md` lists the set, and `update-documentation.md` lists the new files.

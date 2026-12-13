@@ -2,7 +2,7 @@
  * @jest-environment node
  *
  * The plugin API route table is process-wide
- * (docs/developer/features/refactor-4-17-layering.md §5.4).
+ * (docs/developer/features/complete/refactor-4-17-layering.md §5.4).
  *
  * Next evaluates `route-loader.ts` once per bundle. The loader registers the
  * routes in the copy that runs a plugin load (start-up's, or the reload

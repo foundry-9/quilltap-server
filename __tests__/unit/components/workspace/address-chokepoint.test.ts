@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * The address door (docs/developer/features/refactor-4-17-workspace-navigation.md
+ * The address door (docs/developer/features/complete/refactor-4-17-workspace-navigation.md
  * §5.2; "The workspace address" in docs/developer/rules/frontend.md).
  *
  * `history.replaceState` and `history.pushState` are called only by

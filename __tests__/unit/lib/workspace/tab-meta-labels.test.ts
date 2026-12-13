@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * The label table (docs/developer/features/refactor-4-17-dialogs-feedback-wording.md
+ * The label table (docs/developer/features/complete/refactor-4-17-dialogs-feedback-wording.md
  * §5.5, owner decision 15): one row per tab kind, the title is the plain label
  * with the house name after it, the rail reads its destination text from the
  * table, and every `help` slug names a page in `help/`.

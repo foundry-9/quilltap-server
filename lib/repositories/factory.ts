@@ -10,7 +10,7 @@
  * migration wait). Every caller outside the document-store and vault modules
  * imports from here, which is what guarantees the builder is registered; those
  * modules import the locator, so they are not in a static cycle with the
- * repositories (docs/developer/features/refactor-4-17-layering.md §5.3).
+ * repositories (docs/developer/features/complete/refactor-4-17-layering.md §5.3).
  *
  * The locator is imported by relative path: the Jest configs map
  * `@/lib/repositories/locator` to a shim that re-exports from this module.

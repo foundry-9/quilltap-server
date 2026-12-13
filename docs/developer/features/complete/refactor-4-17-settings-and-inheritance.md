@@ -51,7 +51,7 @@ The story background profile is the one ladder where an instance setting beats t
 - File identity and the general stores: [the file-identity spec](refactor-4-17-file-identity-and-library.md).
 - The CLI's `settings get` verb: [the CLI-surface spec](refactor-4-17-cli-surface.md), which reads the registry defined here.
 - `DDL.md` documenting `log_entries` under the main database: a schema lead for the data-model leftovers spec.
-- The Concierge's per-chat state (`conciergeMode`). It is copied at creation and changed only through the Concierge's own door (`getConciergeState` and its writers, [concierge-and-images.md](../rules/concierge-and-images.md)). It does not join the ladder.
+- The Concierge's per-chat state (`conciergeMode`). It is copied at creation and changed only through the Concierge's own door (`getConciergeState` and its writers, [concierge-and-images.md](../../rules/concierge-and-images.md)). It does not join the ladder.
 
 ## 4. Known state
 

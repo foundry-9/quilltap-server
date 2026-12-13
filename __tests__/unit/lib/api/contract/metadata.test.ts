@@ -5,7 +5,7 @@
  * `tsc` already refuses an operation without `summary` or `effect`; this holds
  * what the types cannot: a summary is one non-empty line, every resource has a
  * summary, and the agent-only set is the one the contract names (§4 of
- * docs/developer/features/refactor-4-17-api-contract.md). `agentOnly` is set by
+ * docs/developer/features/complete/refactor-4-17-api-contract.md). `agentOnly` is set by
  * hand and never derived, so a new one is added here in the same change.
  */
 

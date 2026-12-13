@@ -83,7 +83,7 @@ No `TODO`, `FIXME` or stub in non-test code since `rel/4.16.0`. Flagged for the 
 
 ## 2026-12-07 — Gates and tooling, Phase 6 (dead weight)
 
-Not a knip run: a hand sweep of scripts and dependencies that nothing calls ([spec](features/refactor-4-17-gates-and-tooling.md) §5.7, §5.8).
+Not a knip run: a hand sweep of scripts and dependencies that nothing calls ([spec](features/complete/refactor-4-17-gates-and-tooling.md) §5.7, §5.8).
 
 - **Dependencies removed:** `node-fetch` (its one import, in `lib/images-v2.ts`, was unused; the function uses `safeFetch`), `ts-node` (Jest 30 loads both configs under Node's native type stripping; the `"ts-node"` block in `tsconfig.json` and its `knip.json` ignore went with it) and `@types/adm-zip` (nothing imports `adm-zip`). knip had not flagged them: `node-fetch` was imported, and the other two are typings or tooling.
 - **Kept:** `openai`, which the first-party plugins lend to plugins at run time.

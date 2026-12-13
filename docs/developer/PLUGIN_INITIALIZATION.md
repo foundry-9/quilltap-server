@@ -1,6 +1,6 @@
 # How Plugins Load (contract 1)
 
-This document describes how Quilltap finds, checks, loads and unloads plugins. It follows the code in `lib/plugins/`, `lib/cli-core/plugins/` and `lib/startup/`. For the manifest itself see [PLUGIN_MANIFEST.md](PLUGIN_MANIFEST.md); for the design and the decisions behind it, [refactor-4-17-plugin-contract.md](features/refactor-4-17-plugin-contract.md).
+This document describes how Quilltap finds, checks, loads and unloads plugins. It follows the code in `lib/plugins/`, `lib/cli-core/plugins/` and `lib/startup/`. For the manifest itself see [PLUGIN_MANIFEST.md](PLUGIN_MANIFEST.md); for the design and the decisions behind it, [refactor-4-17-plugin-contract.md](features/complete/refactor-4-17-plugin-contract.md).
 
 ## The short version
 
@@ -182,4 +182,4 @@ Errors are also logged under the contexts `plugin-loader`, `PluginInstaller...` 
 - [PROVIDER_PLUGIN_DEVELOPMENT.md](PROVIDER_PLUGIN_DEVELOPMENT.md), [TOOL_PLUGIN_DEVELOPMENT.md](TOOL_PLUGIN_DEVELOPMENT.md), [SEARCH_PLUGIN_DEVELOPMENT.md](SEARCH_PLUGIN_DEVELOPMENT.md), [SYSTEM_PROMPT_PLUGIN_DEVELOPMENT.md](SYSTEM_PROMPT_PLUGIN_DEVELOPMENT.md)
 - [packages/plugin-sdk/README.md](../../packages/plugin-sdk/README.md)
 - [lib/plugins/README.md](../../lib/plugins/README.md): the module map
-- [features/refactor-4-17-plugin-contract.md](features/refactor-4-17-plugin-contract.md)
+- [features/complete/refactor-4-17-plugin-contract.md](features/complete/refactor-4-17-plugin-contract.md)

@@ -22,7 +22,7 @@
  * (`Object.fromEntries(searchParams)`, `getQueryParamsWithoutAction`) cannot
  * show its names here, so it must declare a `query` (that schema) and D must
  * hold R ∪ E. `action` is the dispatcher's and is never declared.
- * Design: docs/developer/features/refactor-4-17-api-contract.md §5.4, §7.
+ * Design: docs/developer/features/complete/refactor-4-17-api-contract.md §5.4, §7.
  */
 
 import fs from 'node:fs'

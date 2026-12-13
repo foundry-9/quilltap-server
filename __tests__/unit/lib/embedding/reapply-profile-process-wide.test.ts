@@ -2,7 +2,7 @@
  * @jest-environment node
  *
  * Two embedding re-apply passes never overlap, whichever bundle copy starts
- * them (docs/developer/features/refactor-4-17-layering.md §5.4, §7).
+ * them (docs/developer/features/complete/refactor-4-17-layering.md §5.4, §7).
  *
  * Next evaluates `reapply-profile.ts` once per bundle: the host-RPC dispatcher
  * lives in the instrumentation copy, and a route may hold another. With the

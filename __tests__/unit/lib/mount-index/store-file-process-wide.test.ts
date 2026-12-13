@@ -2,7 +2,7 @@
  * @jest-environment node
  *
  * The `unique-suffix` path reservations in `store-file.ts` are process-wide
- * (docs/developer/features/refactor-4-17-layering.md §5.4, §7).
+ * (docs/developer/features/complete/refactor-4-17-layering.md §5.4, §7).
  *
  * Next evaluates `store-file.ts` once per bundle: the blob upload route, the
  * item route and each file-storage bridge may hold their own copy. Two writes

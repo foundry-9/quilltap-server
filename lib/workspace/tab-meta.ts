@@ -11,7 +11,7 @@
  * `useTabTitle`; `WorkspaceDocumentTitle` writes {@link browserTitle}.
  *
  * Labels are plain, with the house name after them (owner decision 15,
- * docs/developer/features/refactor-4-17-dialogs-feedback-wording.md §5.5):
+ * docs/developer/features/complete/refactor-4-17-dialogs-feedback-wording.md §5.5):
  * "Settings · The Foundry". A house suffix is added only where the destination
  * is the house feature itself.
  *

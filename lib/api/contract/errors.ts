@@ -16,7 +16,7 @@
  * holds both to the same answers.
  *
  * Pure, with no imports: the CLI's core bundles it, and the browser loads it.
- * Design: docs/developer/features/refactor-4-17-api-contract.md §5.8.
+ * Design: docs/developer/features/complete/refactor-4-17-api-contract.md §5.8.
  */
 
 export interface ErrorResponse {

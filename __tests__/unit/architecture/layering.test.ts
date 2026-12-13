@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * The layer ratchet (docs/developer/features/refactor-4-17-layering.md §5.1–5.2;
+ * The layer ratchet (docs/developer/features/complete/refactor-4-17-layering.md §5.1–5.2;
  * "Layers" in docs/developer/rules/platform.md).
  *
  * `architecture/layers.json` puts every file of `lib/`, `app/`, `components/`

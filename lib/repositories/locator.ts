@@ -13,7 +13,7 @@
  * repositories, every one of them sat in one static import cycle. They import
  * this module instead, which imports the repositories for types only, so the
  * cycle is gone. A store module must never import the factory.
- * (docs/developer/features/refactor-4-17-layering.md §5.3, Phase 12.)
+ * (docs/developer/features/complete/refactor-4-17-layering.md §5.3, Phase 12.)
  *
  * Everything else imports the factory, as before; that is what guarantees the
  * builder is registered before a store module asks for the container. With no

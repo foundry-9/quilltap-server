@@ -2,7 +2,7 @@
  * @jest-environment node
  *
  * One sync per store per process, whichever bundle copy starts it
- * (docs/developer/features/refactor-4-17-layering.md §5.4, §7).
+ * (docs/developer/features/complete/refactor-4-17-layering.md §5.4, §7).
  *
  * Next evaluates `sync/index.ts` once per bundle. With a plain module-level
  * set of stores in flight, a second run started through another copy saw an

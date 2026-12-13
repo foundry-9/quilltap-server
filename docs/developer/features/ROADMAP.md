@@ -14,7 +14,7 @@ New planned work is filed as a GitHub issue with the Enhancement form, which fol
 ### Plugin architecture (The Foundry)
 
 - [ ] Ability to have simplified architecture for:
-  - [x] connection profiles/images/embedding (design: [refactor-4-17-profile-kernel.md](refactor-4-17-profile-kernel.md)) — complete 2026-12-11
+  - [x] connection profiles/images/embedding (design: [refactor-4-17-profile-kernel.md](complete/refactor-4-17-profile-kernel.md)) — complete 2026-12-11
   - [ ] API
 
 ### Chat & Conversation (The Salon)
@@ -72,7 +72,7 @@ New planned work is filed as a GitHub issue with the Enhancement form, which fol
 
 ### Refactor programmes
 
-- [x] Refactor 4.17 — fourteen specs from the deep-refactor audit of 2026-12-07, with the owner's sixteen decisions, a suggested order, the 61 bugs filed (#470–#530) and what was examined and left alone (index: [refactor-4-17.md](refactor-4-17.md); order and ledger: [refactor-4-17-runbook.md](refactor-4-17-runbook.md), run with `/refactor-4-17`) — complete 2026-12-13
+- [x] Refactor 4.17 — fourteen specs from the deep-refactor audit of 2026-12-07, with the owner's sixteen decisions, a suggested order, the 61 bugs filed (#470–#530) and what was examined and left alone (index: [refactor-4-17.md](complete/refactor-4-17.md); order and ledger: [refactor-4-17-runbook.md](complete/refactor-4-17-runbook.md), run with `/refactor-4-17`) — complete 2026-12-13
   - [x] one plugin SDK, one contract, one loader — complete 2026-12-09
   - [x] first-party plugins built in-tree; the provider kit — complete 2026-12-08
   - [x] one instance core for the server and the CLI — complete 2026-12-08

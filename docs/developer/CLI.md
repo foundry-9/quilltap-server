@@ -232,7 +232,7 @@ covers every spelling.
 ## Output and exit codes: `lib/cli/output.js`, `lib/cli/errors.js`
 
 The output module is the one door for everything a command prints (spec
-[refactor-4-17-cli-surface.md](features/refactor-4-17-cli-surface.md) §5.4; the user-facing account is
+[refactor-4-17-cli-surface.md](features/complete/refactor-4-17-cli-surface.md) §5.4; the user-facing account is
 the README's "Output and exit codes").
 
 - **The sink.** `createOutput({ json, quiet, full, blobs })`, installed per run by the dispatcher and

@@ -2,7 +2,7 @@
 
 **Status:** Complete 2026-12-13: every row has landed (stages 1 to 13 for 4.17.0; stage 13a, S6.P7, S7.P7 to S7.P10 and S14.P7 for 4.18.0; S7.P11 for 4.19.0). The CLI's hidden aliases from S4.P4 go in 4.19.0 (spec 4, §8). Written 2026-12-07 against `HEAD` = db061c67a (4.17.0-dev.0).
 
-This is the order in which the [4.17 refactor set](refactor-4-17.md) is carried out. The fourteen specs hold 134 phases; here they are one queue, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, when it stops and asks) is in the [`/refactor-4-17`](../../../.claude/commands/refactor-4-17.md) command.
+This is the order in which the [4.17 refactor set](refactor-4-17.md) is carried out. The fourteen specs hold 134 phases; here they are one queue, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, when it stops and asks) is in the [`/refactor-4-17`](../../../../.claude/commands/refactor-4-17.md) command.
 
 ## 1. Starting the job
 

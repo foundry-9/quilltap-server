@@ -4,6 +4,10 @@
 
 ### 4.19-dev
 
+#### Docs
+
+- The 4.17 refactor is complete. Its index, runbook and fourteen specs moved to `docs/developer/features/complete/`, and every reference to them (docs, `/refactor-4-17`, code comments, gate messages) points there.
+
 #### Stored files
 
 - The `files` table is gone (refactor 4.17 file identity, Phase 11). A stored file is its document-store link, the link's metadata and its subjects. Two migrations run at the first start: `move-file-row-facts-onto-links-v1` copies each old row's caption onto its link where the link has none, adds the row's project as a subject of its link, records the folder of a file Quilltap re-filed under `recovered/`, `restored/` or `imported/` (new link-meta column `refiledFromFolder`), and writes a `bundle.json` sidecar for each archived-character bundle. Each row's facts move once (the row is marked), so a caption or project removed later is not put back. The same pass carries the rows of an archived character's vault that no link holds into that bundle's sidecar, so a rehydrate can still match them. `drop-files-table-v1` then drops the table once every row is accounted for; it waits, and the start-up log names the count, while a loose pre-4.17 file is still to be filed, an archive bundle lacks its sidecar, an archived vault's row is not yet carried, or the mount-index database is missing.

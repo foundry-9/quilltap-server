@@ -1,5 +1,5 @@
 /**
- * The chord grammar (docs/developer/features/refactor-4-17-workspace-navigation.md
+ * The chord grammar (docs/developer/features/complete/refactor-4-17-workspace-navigation.md
  * §5.4): Primary on and off a Mac, exact modifiers, `code` matching under a
  * Mac's Option layer (#519), quoted characters on `key`, `Digit1-9`, and an
  * input-method composition never matching.
