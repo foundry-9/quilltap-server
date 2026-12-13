@@ -238,6 +238,21 @@ describe("My Photos' detail card", () => {
     expect(confirm.mock.calls[0][0]).toMatchObject({ confirmLabel: 'Delete file', tone: 'danger' })
   })
 
+  it("closes from the header's icon button", async () => {
+    renderWithQuery(<LibraryBrowser view={photosView()} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open tea.webp' }, { timeout: 4000 }))
+    const card = await screen.findByRole('dialog', {}, { timeout: 4000 })
+
+    // The header's Close is an icon (not a "×" glyph); the footer has a second, worded Close.
+    const header = card.querySelector('header')!
+    const close = within(header).getByRole('button', { name: 'Close' })
+    expect(close.textContent).not.toContain('×')
+    expect(close.querySelector('svg, [data-icon], span')).not.toBeNull()
+
+    fireEvent.click(close)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 4000 })
+  })
+
   it('offers no delete for a picture in a disabled store', async () => {
     renderWithQuery(<LibraryBrowser view={photosView()} />)
     await screen.findByText('old.webp', {}, { timeout: 4000 })

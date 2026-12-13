@@ -202,8 +202,10 @@ export async function executeEditCustomTool(
       );
     }
 
+    // allow_shrink: the definition has just passed validation as a whole, so a
+    // much shorter one is a deliberate rewrite, not a truncated retype (#655).
     const written = await handleWriteFile(
-      { scope: 'document_store', mount_point: mountPoint, path: definitionPath, content: serialized.text },
+      { scope: 'document_store', mount_point: mountPoint, path: definitionPath, content: serialized.text, allow_shrink: true },
       context
     );
     if (!written.success) {

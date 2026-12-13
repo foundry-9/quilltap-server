@@ -91,7 +91,7 @@ function VariantField({ variant, humanoid }: { variant: PromptVariant; humanoid:
       {/* Under its own editor: above it, the count read as the previous field's (#650). */}
       {variant.max !== undefined && (
         <div className="flex justify-end mt-1">
-          <span className={`text-xs ${charCountClass(binding.value.length, variant.max)}`}>
+          <span className={`qt-text-xs ${charCountClass(binding.value.length, variant.max)}`}>
             {binding.value.length}/{variant.max}
           </span>
         </div>

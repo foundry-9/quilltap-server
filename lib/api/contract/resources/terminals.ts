@@ -11,7 +11,7 @@ export const terminals = defineResource({
   summary: 'Terminal sessions opened in a chat',
   routes: {
     '/api/v1/terminals': {
-      GET: { default: read("List a chat's terminal sessions", { query: listTerminalsQuery }) },
+      GET: { default: read("List a chat's stored terminal sessions, each with `live` (running in this server now)", { query: listTerminalsQuery }) },
       POST: { default: write('Spawn a terminal session for a chat and announce it there', { input: spawnTerminalSchema }) },
     },
     '/api/v1/terminals/[id]': {

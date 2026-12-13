@@ -110,6 +110,14 @@ function archivedTimestamps(row: { createdAt?: unknown; updatedAt?: unknown }): 
 }
 
 /**
+ * The modes `restore()` knows. Anything else is refused at the door (#662):
+ * the body branches only on these two, so an unknown mode would neither wipe
+ * nor remap and would quietly restore on top of existing data under the
+ * archive's own ids — a path no real restore takes.
+ */
+const RESTORE_MODES: ReadonlySet<string> = new Set<RestoreOptions['mode']>(['replace', 'new-account']);
+
+/**
  * Restores data from a backup ZIP file on disk
  */
 export async function restore(
@@ -117,6 +125,11 @@ export async function restore(
   options: RestoreOptions
 ): Promise<RestoreSummary> {
   const { mode } = options;
+
+  if (!RESTORE_MODES.has(mode)) {
+    moduleLogger.error('Refusing restore with an unknown mode', { mode });
+    throw new Error(`Unknown restore mode "${String(mode)}"; expected "replace" or "new-account"`);
+  }
 
   moduleLogger.info('Starting restore operation', { mode });
 
@@ -1214,7 +1227,7 @@ export async function restore(
     // 22n. Text replacement rules (global; no userId, no FKs). Insert each row
     // through the repository so its unique-conflict guard applies. Replace mode
     // truncates the table first (delete-service), so conflicts here only arise
-    // in merge mode against pre-existing rules — swallow those and keep going,
+    // in new-account mode against pre-existing rules — swallow those and keep going,
     // matching the tolerance of the other restore loops.
     let textReplacementRulesRestored = 0;
     for (const rule of data.textReplacementRules || []) {

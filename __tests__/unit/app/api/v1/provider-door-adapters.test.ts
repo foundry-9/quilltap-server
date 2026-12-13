@@ -376,11 +376,12 @@ describe('image validate-key', () => {
     expect(await call({ provider: 'OPENAI' })).toEqual({ status: 400, body: '{"error":"API key ID is required"}' })
   })
 
-  it('answers a key that does not exist with valid: false', async () => {
+  it('answers a key id that names no stored key with 404, not valid: false (#557)', async () => {
     expect(await call({ provider: 'OPENAI', apiKeyId: MISSING_KEY })).toEqual({
-      status: 200,
-      body: '{"valid":false,"message":"API key not found"}',
+      status: 404,
+      body: '{"error":"API key not found"}',
     })
+    expect(mockImageGetAvailableModels).not.toHaveBeenCalled()
   })
 
   it('answers a provider that is not available with valid: false', async () => {

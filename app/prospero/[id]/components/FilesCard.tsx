@@ -51,7 +51,7 @@ export function FilesCard({ expanded, onToggle, projectId }: FilesCardProps) {
           <button
             type="button"
             onClick={() => setShowBrowser(true)}
-            className="flex-1 qt-button qt-button-secondary text-sm"
+            className="flex-1 qt-button qt-button-secondary"
           >
             Browse All Files
           </button>

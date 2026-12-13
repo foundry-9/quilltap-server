@@ -84,6 +84,8 @@ const embeddingResult = {
   provider: 'TEST',
 }
 
+const LIVE_PROFILE = { id: 'profile-1', provider: 'OPENAI', apiKeyId: 'key-1' }
+
 function makeRepos(helpDocs = {}, docMountChunks = {}, embeddingStatus = {}, helpDocChunks = {}) {
   return {
     helpDocs: {
@@ -101,7 +103,12 @@ function makeRepos(helpDocs = {}, docMountChunks = {}, embeddingStatus = {}, hel
       updateEmbedding: jest.fn().mockResolvedValue(undefined),
       ...docMountChunks,
     },
-    embeddingProfiles: { findById: jest.fn().mockResolvedValue(null) },
+    // The job's profile exists, is ready and has its key (an API profile with
+    // a stored key, so the readiness and key guards both pass).
+    embeddingProfiles: { findById: jest.fn().mockResolvedValue(LIVE_PROFILE) },
+    connections: { findApiKeyById: jest.fn().mockResolvedValue({ id: 'key-1', key_value: 'sk-test' }) },
+    tfidfVocabularies: { findByProfileId: jest.fn().mockResolvedValue(null) },
+    backgroundJobs: { create: jest.fn(), findAbsorbers: jest.fn().mockResolvedValue([]) },
     embeddingStatus: {
       markAsEmbedded: jest.fn().mockResolvedValue(undefined),
       markAsFailed: jest.fn().mockResolvedValue(undefined),
@@ -147,7 +154,7 @@ describe('handleEmbeddingGenerate — HELP_DOC entity type', () => {
     expect(mockGenerateEmbeddingForUser).toHaveBeenCalledWith(
       'Welcome › Section 0\n\nBody 0.',
       'profile-1',
-      { priority: 'background' }
+      { priority: 'background', strictProfile: true }
     )
     expect(repos.helpDocChunks.updateEmbedding).toHaveBeenCalledWith('c0', new Float32Array([1, 0]))
     expect(repos.helpDocChunks.updateEmbedding).toHaveBeenCalledWith('c1', new Float32Array([0, 1]))
@@ -321,7 +328,7 @@ describe('handleEmbeddingGenerate — MOUNT_CHUNK entity type', () => {
     expect(mockGenerateEmbeddingForUser).toHaveBeenCalledWith(
       chunk.content,
       'profile-1',
-      { priority: 'background' }
+      { priority: 'background', strictProfile: true }
     )
     expect(repos.docMountChunks.updateEmbedding).toHaveBeenCalledWith('chunk-1', fakeEmbedding, { expectedTextHash: expect.any(String) })
     expect(repos.embeddingStatus.markAsEmbedded).toHaveBeenCalledWith(
@@ -468,5 +475,60 @@ describe('handleEmbeddingGenerate — entity type routing', () => {
     await expect(handleEmbeddingGenerate(makeJob('UNSUPPORTED_TYPE', 'entity-1'))).rejects.toThrow(
       /unsupported entity type/i
     )
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Stale jobs — the job's embedding profile no longer exists
+// ---------------------------------------------------------------------------
+
+describe('handleEmbeddingGenerate — a job whose embedding profile was deleted', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    mockGenerateEmbeddingForUser.mockResolvedValue(embeddingResult)
+  })
+
+  // A fresh instance queues help-doc jobs against its own Built-in profile; a
+  // replace-mode restore deletes that profile before they run. The jobs are
+  // stale: they complete quietly, never embed under another profile, and
+  // leave no FAILED status row behind ("Indexing: 26 failed").
+  it.each(['HELP_DOC', 'MOUNT_CHUNK', 'CONVERSATION_CHUNK', 'MEMORY'])(
+    'completes a %s job without embedding, failing or retrying',
+    async (entityType) => {
+      const repos = makeRepos(
+        { findById: jest.fn().mockResolvedValue({ id: 'entity-1', title: 'T', content: 'C' }) },
+        { findById: jest.fn().mockResolvedValue({ id: 'entity-1', mountPointId: 'mp-1', content: 'C' }) },
+      )
+      repos.conversationChunks.findById.mockResolvedValue({ id: 'entity-1', content: 'C', interchangeIndex: 0 })
+      repos.memories.findById.mockResolvedValue({ id: 'entity-1', characterId: 'char-1', summary: 'S', content: 'C' })
+      repos.embeddingProfiles.findById.mockResolvedValue(null)
+      mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
+
+      await expect(handleEmbeddingGenerate(makeJob(entityType, 'entity-1'))).resolves.toBeUndefined()
+
+      expect(repos.embeddingProfiles.findById).toHaveBeenCalledWith('profile-1')
+      expect(mockGenerateEmbeddingForUser).not.toHaveBeenCalled()
+      expect(repos.embeddingStatus.markAsFailed).not.toHaveBeenCalled()
+      expect(repos.embeddingStatus.markAsEmbedded).not.toHaveBeenCalled()
+      expect(repos.backgroundJobs.create).not.toHaveBeenCalled()
+      expect(repos.helpDocs.findById).not.toHaveBeenCalled()
+      expect(repos.docMountChunks.findById).not.toHaveBeenCalled()
+      expect(repos.conversationChunks.findById).not.toHaveBeenCalled()
+      expect(repos.memories.findById).not.toHaveBeenCalled()
+    }
+  )
+
+  it('embeds a live profile\'s job under that profile only (no fallback to the default)', async () => {
+    const chunk = { id: 'chunk-1', mountPointId: 'mp-1', content: 'Chapter content here.' }
+    const repos = makeRepos({}, { findById: jest.fn().mockResolvedValue(chunk) })
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
+
+    await handleEmbeddingGenerate(makeJob('MOUNT_CHUNK', 'chunk-1'))
+
+    for (const [, profileId, opts] of mockGenerateEmbeddingForUser.mock.calls) {
+      expect(profileId).toBe('profile-1')
+      expect(opts).toEqual(expect.objectContaining({ strictProfile: true }))
+    }
+    expect(mockGenerateEmbeddingForUser).toHaveBeenCalledTimes(1)
   })
 })

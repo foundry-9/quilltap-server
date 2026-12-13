@@ -2,7 +2,7 @@
  * Terminals API v1 - Collection Endpoint
  *
  * POST /api/v1/terminals - Spawn a new terminal session
- * GET /api/v1/terminals?chatId=<id> - List sessions for a chat
+ * GET /api/v1/terminals?chatId=<id> - List a chat's stored sessions, each with `live`
  */
 
 import { NextRequest } from 'next/server';
@@ -70,7 +70,15 @@ export const POST = createContextHandler(async (request: NextRequest) => {
 /**
  * GET /api/v1/terminals?chatId=<id>
  *
- * List all terminal sessions for a specific chat.
+ * List a chat's stored terminal sessions (newest first), each with `live`:
+ * true while this server's PTY manager is running it (#559). A stored row
+ * whose `exitedAt` is still null but which is not live is a shell that died
+ * with an earlier server process.
+ *
+ * Every live session has a stored row: `ptyManager.spawn` writes the row
+ * before it adds the session to its map (and fails the spawn if the write
+ * fails). The one live session without a row is one whose DELETE has removed
+ * the row while its shell is still exiting; it is deliberately not listed.
  */
 export const GET = createContextHandler(async (request: NextRequest) => {
   try {
@@ -82,22 +90,25 @@ export const GET = createContextHandler(async (request: NextRequest) => {
 
     terminalLogger.debug('[Terminals API] Listing sessions', { chatId });
 
-    // Get live sessions from PTY manager
-    const liveSessions = ptyManager.list().filter((s) => s.chatId === chatId);
-
-    // Get historical sessions from database (optional for v1; we'll just return live for now)
     const repos = getRepositories();
-    const allSessions = await repos.terminalSessions.findByChatId(chatId);
+    const stored = await repos.terminalSessions.findByChatId(chatId);
+    const sessions = stored.map((session) => ({ ...session, live: isSessionLive(session.id) }));
 
     terminalLogger.debug('[Terminals API] Sessions listed', {
       chatId,
-      liveCount: liveSessions.length,
-      historicalCount: allSessions.length,
+      storedCount: stored.length,
+      liveCount: sessions.filter((s) => s.live).length,
     });
 
-    return successResponse({ sessions: allSessions });
+    return successResponse({ sessions });
   } catch (error) {
     terminalLogger.error('[Terminals API] Error listing sessions', {}, toError(error));
     return serverError('Failed to list terminals');
   }
 });
+
+/** Whether this server is running the session now: in the PTY map and not exited. */
+function isSessionLive(sessionId: string): boolean {
+  const session = ptyManager.get(sessionId);
+  return session !== undefined && session.meta.exitedAt === null;
+}

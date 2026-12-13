@@ -294,7 +294,7 @@ describe('running an embedding job whose profile has no key', () => {
 
     await handleEmbeddingGenerate(running)
 
-    expect(generateEmbeddingForUser).toHaveBeenCalledWith('Some text.', 'p-keyed', { priority: 'background' })
+    expect(generateEmbeddingForUser).toHaveBeenCalledWith('Some text.', 'p-keyed', { priority: 'background', strictProfile: true })
     expect(jobs).toEqual([])
   })
 })

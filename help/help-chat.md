@@ -58,6 +58,10 @@ A character appears under **Help Characters** when both of these are true. Loria
 - **Help tools are on.** In the character's page, open **Chat Defaults**, find **Tools in a new chat** and set **Help tools** on. Quilltap's two built-in characters, Lorian and Riya, are made for this.
 - **It has a tool-capable connection profile.** A connection profile is a saved choice of provider and model. The model must support tools (functions the model can call). Tool use must not be turned off for the profile. If the character has no default connection profile, any tool-capable profile you have counts.
 
+The help character answers on its own default connection profile when that profile allows tools. Otherwise it uses your default connection profile, if that one allows tools, and failing that the first profile you have that allows tools. Lorian and Riya have no default profile of their own, so after the setup wizard they use the profile it made.
+
+If you see "No connection profile can run the help character," none of your profiles allows tools. Add a connection profile in Settings, or tick **Allow tool use** on one you have (see [Connection Profiles](connection-profiles.md)), then send your question again.
+
 If no character qualifies, the **Ask** tab says "No eligible help characters. Enable help tools on a character with a tool-capable connection profile." and the message box is disabled. The **Guide** tab still works.
 
 ## What a Help Character Can Do
@@ -76,7 +80,7 @@ The help character knows which screen you are on. It does not need you to explai
 
 ### Navigation Buttons
 
-When a character tells you to visit a screen, it adds a button. Click it and Quilltap opens that screen. If the destination needs a particular item, such as one character or one project, a small **Select a character** (or project or chat) list appears first. Pick the item and Quilltap opens it.
+When a character tells you to visit a screen, it adds a button. Click it and Quilltap opens that screen as a tab in the workspace, or brings that tab to the front if it is already open. Other tabs keep running, so a reply still being written in another chat is not interrupted. If the destination needs a particular item, such as one character or one project, a small **Select a character** (or project or chat) list appears first. Pick the item and Quilltap opens it.
 
 ## Cost and Privacy
 

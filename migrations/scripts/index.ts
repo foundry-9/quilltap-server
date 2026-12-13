@@ -442,6 +442,7 @@ import { retargetFileReferencesToLinksMigration } from './retarget-file-referenc
 import { convertHeldAvatarJobsToHeldStatusMigration } from './convert-held-avatar-jobs-to-held-status-v1';
 // Instance settings: drop the chat_settings table the 4.17 fold froze (4.17 settings spec, Phase 7)
 import { dropChatSettingsTableMigration } from './drop-chat-settings-table-v1';
+// Files: copy each files row's metadata beside its document-store link (link meta and subjects)
 import { copyFileMetadataBesideLinksMigration } from './copy-file-metadata-beside-links-v1';
 // Message route trail: routeTrail column on chat_messages (every model tried, in order)
 import { addRouteTrailMessageColumnMigration } from './add-route-trail-message-column-v1';

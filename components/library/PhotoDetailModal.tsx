@@ -40,7 +40,7 @@ export interface PhotoDetailModalProps {
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div>
-      <h3 className="qt-text-muted mb-2 text-[11px] font-semibold uppercase tracking-wider">{title}</h3>
+      <h3 className="qt-text-overline mb-2">{title}</h3>
       <div className="space-y-1">{children}</div>
     </div>
   )
@@ -84,13 +84,13 @@ export function PhotoDetailModal({ entry, onClose, onDelete, onPrev, onNext }: P
       onClose={onClose}
       headerless
       maxWidth="5xl"
-      className="relative overflow-hidden rounded-2xl border qt-border-default qt-bg-card qt-shadow-lg"
+      className="overflow-hidden"
       bodyClassName=""
     >
       <header className="flex items-start justify-between gap-4 border-b qt-border-default/60 px-6 py-4">
         <div className="min-w-0">
           <ModalTitle className="qt-heading-3 truncate">{title}</ModalTitle>
-          <p className="qt-text-muted mt-1 text-xs">Saved {new Date(photo.keptAt).toLocaleString()}</p>
+          <p className="qt-text-xs mt-1">Saved {new Date(photo.keptAt).toLocaleString()}</p>
         </div>
         <div className="flex items-center gap-2">
           {onPrev && (
@@ -107,9 +107,9 @@ export function PhotoDetailModal({ entry, onClose, onDelete, onPrev, onNext }: P
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="qt-button-secondary qt-text-muted px-3 py-1 text-lg leading-none"
+            className="qt-button-secondary px-3 py-1"
           >
-            ×
+            <Icon name="close" className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
       </header>
@@ -146,22 +146,22 @@ export function PhotoDetailModal({ entry, onClose, onDelete, onPrev, onNext }: P
           <Section title={`Linked in ${count} ${count === 1 ? 'place' : 'places'}`}>
             <ul className="space-y-2">
               {linkers.map((linker) => (
-                <li key={linker.linkId} className="rounded-lg border qt-border-default/50 qt-bg-muted/40 px-3 py-2 text-sm">
+                <li key={linker.linkId} className="qt-panel qt-border-default/50 qt-bg-muted/40 px-3 py-2 qt-text-small">
                   <div className="flex items-center justify-between gap-3">
                     <span className="truncate font-medium qt-text">{linker.linkedBy ?? linker.mountPointName}</span>
-                    <span className="qt-badge qt-badge-secondary whitespace-nowrap text-[10px] uppercase">
+                    <span className="qt-badge qt-badge-secondary whitespace-nowrap">
                       {linker.mountStoreType === 'character' ? 'Vault' : 'Album'}
                     </span>
                   </div>
-                  <p className="qt-text-muted mt-1 break-all font-mono text-xs">{linker.relativePath}</p>
+                  <p className="qt-text-mono mt-1 break-all">{linker.relativePath}</p>
                 </li>
               ))}
             </ul>
           </Section>
 
           <Section title="Identity">
-            <p className="qt-text-muted break-all font-mono text-[11px]">sha256: {entry.sha256}</p>
-            <p className="qt-text-muted break-all font-mono text-[11px]">linkId: {entry.id}</p>
+            <p className="qt-text-mono break-all">sha256: {entry.sha256}</p>
+            <p className="qt-text-mono break-all">linkId: {entry.id}</p>
           </Section>
         </div>
       </div>

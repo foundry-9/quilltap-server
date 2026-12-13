@@ -928,7 +928,7 @@ data: {"kind":"chainComplete","reason":"user_turn","nextSpeakerId":null,"chainDe
 
 - **Lists.** A chat list answers `{ provider, models, modelsWithInfo, count }` as it always has: a provider that requires a base URL or key answers `400` when it is missing, and the list is cached in `provider_models` (`modelType: 'chat'`, with the base URL). An image or embedding list adds `source` (`provider` when the provider answered, `builtin` for the plugin's own list) and, when asking the provider failed, `fetchError`; an image list adds `supportedModels` and `loraSupport`. `source` in the body chooses: `builtin` never asks the provider; `provider` (embedding) asks the provider alone, a failure being a `500`; `auto` (the default) asks when it can and falls back to the plugin's list. An image list asks live with a stored key, or with none for a provider whose plugin needs none, and caches only a live list (`'image'`); an embedding list caches only the plugin's declared list (`'embedding'`). In a chat list's `modelsWithInfo`, `supportsThinking` and `thinksByDefault` come from the plugin's static `getModelInfo()` catalogue and are absent for models it does not list. `supportsThinking` is a capability; `thinksByDefault` means the model reasons even when the profile never asked, which the profile editor uses to warn about `multiCharacterPrefill`.
 - **Probes.** Chat without `modelName` checks the key and address (`testProviderConnection`); chat with `modelName` sends one short test message (`parameters` carries `temperature`, `max_tokens`, default 50, and `top_p`); image lists the provider's models with the key (a provider that needs a key is refused without one); embedding embeds one short text with `modelName` and `dimensions` (the built-in embedder answers that it needs no connection). `apiKey` is a key that has not been stored (the setup wizard tests before it saves): it is used instead of `apiKeyId`, never stored, logged or echoed. A refused request (the target refusals above, a missing required key or base URL, a provider that is not available) is a 4xx `{ error }`. A provider that was asked answers `200` with `{ ok, capability, provider }` and either the line to show (`message`, with `modelName` and `responsePreview` for a test message, `modelCount` for an image key, `dimensions` for an embedding) or `error`.
-- **The older actions** — connection-profile `?action=test-connection` and `?action=test-message`, image-profile `?action=list-models` and `?action=validate-key`, embedding-profile `?action=list-models`, `?action=fetch-models` and `?action=test` — are agent-only adapters over the same door. Each keeps its own response bodies; each refuses a stored key saved for another provider with the status and sentence above (`validate-key` as `{ valid: false, message }`, `test-connection` as `{ valid: false, provider, error }`).
+- **The older actions** — connection-profile `?action=test-connection` and `?action=test-message`, image-profile `?action=list-models` and `?action=validate-key`, embedding-profile `?action=list-models`, `?action=fetch-models` and `?action=test` — are agent-only adapters over the same door. Each keeps its own response bodies; each refuses a stored key saved for another provider with the status and sentence above (`validate-key` as `{ valid: false, message }`, `test-connection` as `{ valid: false, provider, error }`). `validate-key` answers an `apiKeyId` that names no stored key with `404` `{ error: 'API key not found' }` (#557); a key the provider rejects is still `200` `{ valid: false, message }`.
 
 #### Server model management
 
@@ -1310,7 +1310,7 @@ Routes: [`tags`](#tags).
 
 #### Announcements and lifecycle
 
-Opening and closing a session posts an announcement in the chat from the `ariel` system sender. `GET /api/v1/terminals` lists sessions from the database, live and exited. `GET /api/v1/terminals/[id]` falls back to the database row once the session is no longer tracked in memory (restart, natural exit), with `ringBuffer: null`, so callers can tell "exited" from "never existed". `?action=kill` sends SIGHUP and then SIGKILL if the session is still running (`ptyManager.terminate`). `?action=write` is the HTTP fallback when the WebSocket channel is unavailable. `DELETE /api/v1/terminals/[id]` ends the session (the close announcement carries the real exit code) and deletes its row.
+Opening and closing a session posts an announcement in the chat from the `ariel` system sender. `GET /api/v1/terminals?chatId=` lists the chat's sessions from the database, live and exited, newest first, each with `live`: `true` while this server's PTY manager is running it (#559). A row with no `exitedAt` that is not live is a shell that died with an earlier server process. Every running session has a row (the spawn writes it before the session is tracked), so the list holds every live session; one whose row a `DELETE` has just removed while its shell exits is not listed. `GET /api/v1/terminals/[id]` falls back to the database row once the session is no longer tracked in memory (restart, natural exit), with `ringBuffer: null`, so callers can tell "exited" from "never existed". `?action=kill` sends SIGHUP and then SIGKILL if the session is still running (`ptyManager.terminate`). `?action=write` is the HTTP fallback when the WebSocket channel is unavailable. `DELETE /api/v1/terminals/[id]` ends the session (the close announcement carries the real exit code) and deletes its row.
 
 ### Notes: theme-drafts
 
@@ -1508,7 +1508,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `13be3176911d984e2792becc4a979d5c5eb008f0b139090b962e68862c821850`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `3e1fbbdf1abdb3799e7ad211fee952d117e4803cf7b16e1b896be1bec5406ca1`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -3826,7 +3826,7 @@ Tags on characters, chats, connection, image and embedding profiles, and files.
 
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
-| GET | — | read | List a chat's terminal sessions |  | json |
+| GET | — | read | List a chat's stored terminal sessions, each with `live` (running in this server now) |  | json |
 | POST | — | write | Spawn a terminal session for a chat and announce it there |  | json |
 
 - `GET` query: `chatId` string

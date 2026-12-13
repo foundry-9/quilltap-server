@@ -991,6 +991,10 @@ exports[`tool definitions: derived OpenAI parameters docWriteFile: parameters sn
 {
   "additionalProperties": false,
   "properties": {
+    "allow_shrink": {
+      "description": "Set true only for a deliberate full rewrite that makes an existing file much shorter. Without it, a write that drops more than half of an existing file's bytes and more than 20 of its lines is refused and nothing is written.",
+      "type": "boolean",
+    },
     "content": {
       "description": "The complete new contents for the file. For JSON/JSONL files, can be a string (validated) or a native object/array (serialized).",
     },

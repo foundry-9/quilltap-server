@@ -768,6 +768,40 @@ describe('runCarinaQuery', () => {
       expect(toolContext).toMatchObject({ effectCeiling: 'read', toolOffer: offer });
     });
 
+    it('hands the response\'s reasoning and thought signature back on the tool-call turn (#654)', async () => {
+      jest.mocked(buildTools).mockResolvedValue({
+        tools: [{ function: { name: 'web_search' } }],
+        modelSupportsNativeTools: true,
+        useNativeWebSearch: false,
+      } as never);
+      jest.mocked(streamMessage)
+        .mockImplementationOnce(async function* () {
+          // A thinking model streams its reasoning cumulatively, then the call.
+          yield { content: '', reasoningContent: 'Look' };
+          yield { content: '', reasoningContent: 'Look it up.', thoughtSignature: 'sig-xyz' };
+          yield { done: true, rawResponse: { finishReason: 'tool_calls' } };
+        } as never)
+        .mockImplementationOnce(async function* () {
+          yield { content: 'Paris.' };
+          yield { done: true, rawResponse: { finishReason: 'stop' } };
+        } as never);
+      jest.mocked(detectToolCallsInResponse)
+        .mockReturnValueOnce([{ name: 'web_search', arguments: {}, callId: 'call-1' }])
+        .mockReturnValueOnce([]);
+      jest.mocked(processToolCalls).mockResolvedValue({
+        toolMessages: [{ toolName: 'web_search', content: 'Paris is the capital.', callId: 'call-1' }],
+      } as never);
+
+      await runCarinaQuery(BASE_OPTS);
+
+      expect(streamMessage).toHaveBeenCalledTimes(2);
+      const second = jest.mocked(streamMessage).mock.calls[1][0] as { messages: Array<Record<string, unknown>> };
+      const assistantTurn = second.messages.find((m) => m.role === 'assistant' && m.toolCalls);
+      expect(assistantTurn).toBeDefined();
+      expect(assistantTurn!.reasoningContent).toBe('Look it up.');
+      expect(assistantTurn!.thoughtSignature).toBe('sig-xyz');
+    });
+
     it('runs tool loop up to MAX_TOOL_ITERATIONS without infinite looping', async () => {
       const FAKE_RAW = { finishReason: 'tool_calls' };
       // Always return a tool call — the loop should cap at 5 iterations

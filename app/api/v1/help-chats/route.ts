@@ -14,7 +14,7 @@ import type { ChatParticipantBaseInput, ChatEvent } from '@/lib/schemas/types';
 import { notFound, badRequest, created, successResponse } from '@/lib/api/responses';
 import { enrichParticipantSummary } from '@/lib/services/chat-enrichment.service';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
-import { profileAllowsTools } from '@/lib/llm/profile-tools';
+import { pickHelpCharacterProfile } from '@/lib/services/help-chat/help-profile';
 import { API } from '@/lib/api/contract';
 import { createHelpChatSchema } from '@/lib/api/contract/schemas/help-chats';
 import { findStoredFilesBySubject } from '@/lib/files/stored-file-records';
@@ -73,18 +73,16 @@ async function handleEligibility(_req: NextRequest, context: RequestContext) {
   const characters = await repos.characters.findAll();
   const helpCharacters = characters.filter((c: any) => c.defaultHelpToolsEnabled === true);
 
-  // Get all connection profiles for tool-use check
+  // The profiles once; each character's pick is the same one creation and
+  // the orchestrator make, so "eligible" is exactly "has a profile to run on".
   const profiles = await repos.connections.findAll();
-  const toolCapableProfiles = profiles.filter(profileAllowsTools);
 
   const eligibleCharacters = [];
   for (const char of helpCharacters) {
     const charAny = char as any;
 
-    // Check if this character has a tool-capable connection profile
-    const hasToolCapable = charAny.defaultConnectionProfileId
-      ? toolCapableProfiles.some((p) => p.id === charAny.defaultConnectionProfileId)
-      : toolCapableProfiles.length > 0;
+    const runsOn = pickHelpCharacterProfile(char, profiles);
+    const hasToolCapable = runsOn !== null;
 
     // Get avatar
     let avatarUrl: string | null = charAny.avatarUrl || null;
@@ -107,7 +105,7 @@ async function handleEligibility(_req: NextRequest, context: RequestContext) {
       name: charAny.name,
       avatarUrl,
       defaultHelpToolsEnabled: true,
-      connectionProfileId: charAny.defaultConnectionProfileId || null,
+      connectionProfileId: runsOn?.id ?? null,
       hasToolCapableProfile: hasToolCapable,
     });
   }
@@ -147,17 +145,27 @@ async function handleCreate(req: NextRequest, context: RequestContext) {
     return badRequest('At least one character must have help tools enabled');
   }
 
-  // Build participants
+  // Build participants. Each runs on the profile the eligibility list
+  // promised: the character's own when it allows tools, else the default or
+  // first profile that does. A help character with nothing to run on is
+  // stored with null; the orchestrator resolves again at send time.
+  const profiles = await repos.connections.findAll();
   const now = new Date().toISOString();
   const participants: ChatParticipantBaseInput[] = [];
   for (let i = 0; i < characters.length; i++) {
     const char = characters[i] as any;
+    const connectionProfileId = pickHelpCharacterProfile(char, profiles)?.id ?? null;
+    logger.debug('Help chat participant profile', {
+      characterId: char.id,
+      ownDefaultProfileId: char.defaultConnectionProfileId ?? null,
+      connectionProfileId,
+    });
     participants.push({
       id: crypto.randomUUID(),
       type: 'CHARACTER',
       characterId: char.id,
       controlledBy: 'llm',
-      connectionProfileId: char.defaultConnectionProfileId || null,
+      connectionProfileId,
       imageProfileId: null,
       displayOrder: i,
       isActive: true,

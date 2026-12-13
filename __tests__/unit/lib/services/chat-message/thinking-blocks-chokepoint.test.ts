@@ -20,7 +20,9 @@
  *     `buildAssistantToolCallMessage` — never put on a message by hand;
  *  3. every module that runs a native tool loop threads the assistant
  *     tool-call turn through `buildAssistantToolCallMessage`, and every call
- *     of it passes `thinkingBlocks`.
+ *     of it passes `thinkingBlocks` — and the response's `reasoningContent`
+ *     and `thoughtSignature` beside them (#654), which DeepSeek and Gemini
+ *     need back on the same turn.
  *
  * @jest-environment node
  */
@@ -132,6 +134,23 @@ describe('thinking blocks stay in the tool loop (#548)', () => {
       }
     }
     expect(callsWithoutBlocks).toEqual([])
+  })
+
+  it('every call of the door passes the response\'s reasoning and thought signature too (#654)', () => {
+    const missing: string[] = []
+    let calls = 0
+    for (const f of files) {
+      if (f.rel === DOOR) continue
+      for (const [start, end] of doorCallSpans(f.text)) {
+        calls++
+        const span = f.text.slice(start, end)
+        for (const field of ['reasoningContent', 'thoughtSignature']) {
+          if (!new RegExp(`\\b${field}\\s*:`).test(span)) missing.push(`${f.rel}:${lineOf(f.text, start)} (${field})`)
+        }
+      }
+    }
+    expect(calls).toBeGreaterThan(0)
+    expect(missing).toEqual([])
   })
 
   it('the door is where the field is put on a message', () => {

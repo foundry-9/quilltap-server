@@ -103,7 +103,24 @@ export async function handleEmbeddingGenerate(job: BackgroundJob): Promise<void>
   // a failure: complete quietly without marking the row FAILED, so the job is
   // not retried to DEAD. The first fit enqueues a full reindex.
   const profile = await repos.embeddingProfiles.findById(payload.profileId);
-  if (profile && !(await isEmbeddingProfileReady(profile, repos))) {
+
+  // A job whose profile no longer exists is stale: a replace-mode restore
+  // deleted the profile it was queued for (a fresh instance's start-up help-doc
+  // jobs against its own Built-in profile, say). Its work belongs to whatever
+  // reindex the new profile set queued, never to another profile, so complete
+  // it quietly — no FAILED status row, no retry, no fallback to the default.
+  if (!profile) {
+    logger.debug('[EmbeddingGenerate] Skipped: the job\'s embedding profile no longer exists', {
+      context: 'handleEmbeddingGenerate',
+      jobId: job.id,
+      entityType: payload.entityType,
+      entityId: payload.entityId,
+      profileId: payload.profileId,
+    });
+    return;
+  }
+
+  if (!(await isEmbeddingProfileReady(profile, repos))) {
     logger.debug('[EmbeddingGenerate] Deferred: Built-in profile not fitted yet', {
       context: 'handleEmbeddingGenerate',
       jobId: job.id,
@@ -120,7 +137,7 @@ export async function handleEmbeddingGenerate(job: BackgroundJob): Promise<void>
   // the queue held instead (one info line), and saving a key releases it
   // (`releaseEmbeddingJobsAwaitingKey`). The new job is a buffered create, so
   // a later enqueue in this job sees it (the child's queued-job overlay).
-  if (profile && (await embeddingProfileLacksKey(repos, profile))) {
+  if (await embeddingProfileLacksKey(repos, profile)) {
     const requeued = await enqueueEmbeddingGenerate(payload, { held: true, lane: laneOfJob(job) });
     logger.debug('[EmbeddingGenerate] Profile has no API key; the job waits held for one', {
       context: 'handleEmbeddingGenerate',
@@ -187,7 +204,7 @@ export async function handleEmbeddingGenerate(job: BackgroundJob): Promise<void>
     const embeddingResult = await generateEmbeddingForUser(
       textToEmbed,
       payload.profileId,
-      { priority: 'background', lexicalText: lexicalEmbeddingTextFor(memory) }
+      { priority: 'background', strictProfile: true, lexicalText: lexicalEmbeddingTextFor(memory) }
     );
 
     // Row and index through the one writer. In the job child the row write
@@ -265,7 +282,7 @@ async function handleConversationChunkEmbedding(
     const embeddingResult = await generateEmbeddingForUser(
       chunk.content,
       payload.profileId,
-      { priority: 'background' }
+      { priority: 'background', strictProfile: true }
     );
 
     // Store embedding directly on the chunk (same Float32 BLOB format as memories)
@@ -393,7 +410,7 @@ async function embedHelpDocSections(
       const result = await generateEmbeddingForUser(
         text,
         payload.profileId,
-        { priority: 'background' }
+        { priority: 'background', strictProfile: true }
       );
       section.embedding = result.embedding;
       if (section.id) {
@@ -603,7 +620,7 @@ async function handleMountChunkEmbedding(
     const embeddingResult = await generateEmbeddingForUser(
       chunk.content,
       payload.profileId,
-      { priority: 'background' }
+      { priority: 'background', strictProfile: true }
     );
 
     // Conditional on the text still being what was embedded (see above).

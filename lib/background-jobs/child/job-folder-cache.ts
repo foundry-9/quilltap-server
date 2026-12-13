@@ -18,6 +18,7 @@
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { processSingleton } from '@/lib/utils/process-singleton';
 
 /** Memo value: the ensured folder's id plus its stored-casing path. */
 export interface EnsuredFolderMemo {
@@ -25,7 +26,9 @@ export interface EnsuredFolderMemo {
   path: string;
 }
 
-const folderCacheStore = new AsyncLocalStorage<Map<string, EnsuredFolderMemo>>();
+// Process-wide (#643): Next.js may evaluate this module once per bundle, and a
+// scope entered through one copy must be visible to every other copy.
+const folderCacheStore = processSingleton('jobs.child.folderCache.scope', () => new AsyncLocalStorage<Map<string, EnsuredFolderMemo>>());
 
 /**
  * Run `fn` with a fresh per-job folder-ensure memo in scope. Nested inside

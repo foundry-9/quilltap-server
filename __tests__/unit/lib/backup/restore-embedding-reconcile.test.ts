@@ -22,14 +22,15 @@ import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks'
 import { reconcileEmbeddingDimensions } from '@/lib/startup/reconcile-embedding-dimensions'
 import { enqueueEmbeddingReindexAll } from '@/lib/background-jobs/queue-service'
 import { getDefaultEmbeddingProfile } from '@/lib/embedding/embedding-service'
+import { deleteUserData } from '@/lib/backup/restore/delete-service'
 import type { RestoreOptions } from '@/lib/backup/types'
 
 /**
- * These tests pass a mode that is neither 'replace' nor 'new-account', so
- * `restore()` neither wipes existing data nor remaps ids. That is outside the
- * RestoreOptions type, so it is cast once here.
+ * Both real modes reach the post-restore repair; every check runs under each.
+ * `replace`'s wipe (`deleteUserData`) is mocked, and `new-account`'s id remap
+ * has nothing to remap in these otherwise-empty archives.
  */
-const LEGACY_MERGE_MODE = 'merge' as unknown as RestoreOptions['mode'];
+const MODES: ReadonlyArray<RestoreOptions['mode']> = ['replace', 'new-account']
 
 jest.mock('@/lib/backup/restore/archive', () => ({
   parseBackupZip: jest.fn(),
@@ -147,7 +148,7 @@ function primeArchive(manifest: Record<string, unknown>) {
   })
 }
 
-describe('restore — post-restore embedding repair', () => {
+describe.each(MODES)('restore (%s) — post-restore embedding repair', (mode) => {
   beforeEach(() => {
     jest.clearAllMocks()
     ;(getRepositories as jest.Mock).mockReturnValue(
@@ -163,7 +164,7 @@ describe('restore — post-restore embedding repair', () => {
   it('runs the reconcile exactly once and records the result in the summary', async () => {
     primeArchive({ backupFormat: 4 })
 
-    const summary = await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
+    const summary = await restore('/tmp/backup.zip', { mode })
 
     expect(mockedReconcile).toHaveBeenCalledTimes(1)
     expect(summary.embeddingReconcile).toEqual({
@@ -183,7 +184,7 @@ describe('restore — post-restore embedding repair', () => {
       skippedReason: 'no-profile',
     } as never)
 
-    const summary = await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
+    const summary = await restore('/tmp/backup.zip', { mode })
 
     expect(summary.embeddingReconcile?.skippedReason).toBe('no-profile')
     expect(summary.warnings.some((w) => w.includes('no-profile'))).toBe(true)
@@ -193,7 +194,7 @@ describe('restore — post-restore embedding repair', () => {
     primeArchive({ backupFormat: 4 })
     mockedReconcile.mockResolvedValue({ ...CLEAN_RECONCILE, reindexEnqueued: true } as never)
 
-    const summary = await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
+    const summary = await restore('/tmp/backup.zip', { mode })
 
     expect(summary.warnings.some((w) => w.includes('re-indexing has been queued'))).toBe(true)
   })
@@ -201,7 +202,7 @@ describe('restore — post-restore embedding repair', () => {
   it('does not queue a full re-index for an ordinary archive', async () => {
     primeArchive({ backupFormat: 4 })
 
-    await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
+    await restore('/tmp/backup.zip', { mode })
 
     expect(enqueueEmbeddingReindexAll).not.toHaveBeenCalled()
   })
@@ -209,7 +210,7 @@ describe('restore — post-restore embedding repair', () => {
   it('queues one full re-index for a compact archive, before the reconcile', async () => {
     primeArchive({ backupFormat: 4, compact: true })
 
-    const summary = await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
+    const summary = await restore('/tmp/backup.zip', { mode })
 
     expect(enqueueEmbeddingReindexAll).toHaveBeenCalledTimes(1)
     expect(enqueueEmbeddingReindexAll).toHaveBeenCalledWith({
@@ -229,9 +230,26 @@ describe('restore — post-restore embedding repair', () => {
     primeArchive({ backupFormat: 4, compact: true })
     ;(getDefaultEmbeddingProfile as jest.Mock).mockResolvedValue(null)
 
-    const summary = await restore('/tmp/backup.zip', { mode: LEGACY_MERGE_MODE })
+    const summary = await restore('/tmp/backup.zip', { mode })
 
     expect(enqueueEmbeddingReindexAll).not.toHaveBeenCalled()
     expect(summary.warnings.some((w) => w.includes('no default embedding profile'))).toBe(true)
+  })
+})
+
+describe('restore — unknown mode (#662)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+  })
+
+  it('refuses a mode it does not know before reading the archive or touching data', async () => {
+    primeArchive({ backupFormat: 4 })
+    const stale = 'merge' as unknown as RestoreOptions['mode']
+
+    await expect(restore('/tmp/backup.zip', { mode: stale })).rejects.toThrow(/Unknown restore mode "merge"/)
+
+    expect(mockedParseBackupZip).not.toHaveBeenCalled()
+    expect(deleteUserData).not.toHaveBeenCalled()
+    expect(mockedReconcile).not.toHaveBeenCalled()
   })
 })

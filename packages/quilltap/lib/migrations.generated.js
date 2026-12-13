@@ -1126,6 +1126,6 @@ module.exports = [
   },
   {
     "id": "copy-file-metadata-beside-links-v1",
-    "description": "copy-file-metadata-beside-links-v1"
+    "description": "Files: copy each files row's metadata beside its document-store link (link meta and subjects)"
   }
 ];

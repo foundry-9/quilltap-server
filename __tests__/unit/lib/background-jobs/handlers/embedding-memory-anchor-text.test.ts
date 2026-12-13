@@ -82,7 +82,8 @@ describe('bug 204 — background memory embeds carry the anchor line', () => {
         findById: jest.fn().mockResolvedValue(anchoredMemory),
         updateForCharacter: jest.fn().mockResolvedValue(anchoredMemory),
       },
-      embeddingProfiles: { findById: jest.fn().mockResolvedValue(null) },
+      embeddingProfiles: { findById: jest.fn().mockResolvedValue({ id: 'p-1', provider: 'OPENAI', apiKeyId: 'key-1' }) },
+      connections: { findApiKeyById: jest.fn().mockResolvedValue({ id: 'key-1', key_value: 'sk-test' }) },
       embeddingStatus: {
         markAsEmbedded: jest.fn().mockResolvedValue(undefined),
         markAsFailed: jest.fn().mockResolvedValue(undefined),
@@ -96,6 +97,7 @@ describe('bug 204 — background memory embeds carry the anchor line', () => {
     // The canonical text, plus the anchor-free text a lexical profile embeds instead.
     expect(mockGenerate).toHaveBeenCalledWith(expected, 'p-1', {
       priority: 'background',
+      strictProfile: true,
       lexicalText: 'Lighthouse picnic\n\nWe ate sandwiches at the lighthouse.',
     })
     // The vector lands through the index (row + cache), hot by default.

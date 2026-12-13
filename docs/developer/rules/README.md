@@ -11,6 +11,7 @@ A new rule or chokepoint is added to the file for its area here (and to this ind
 Read before changing anything under `lib/memory/`, or any code that creates, edits, links, scores, recalls or deletes a memory.
 
 - Admitting a memory: `admitCandidate`
+- Extraction passes: calls together, admission in order
 - Vectors and tiers: `memoryIndex`
 - Deleting a memory: `retireMemories`
 - Settings, time, scoring, recall and maintenance
@@ -24,36 +25,50 @@ Read before changing how a chat is created, how a turn is run, what goes into a 
 - Recording an operator's post: `recordOperatorPost`
 - Building a turn's context: `buildContext`
 - Stream frames: `StreamFrame`
+- Provider chunks: the OpenAI-style stream loop
 - Provider fallback: `lib/llm/fallback`
 - Inform delivery: `buildInformBlock`
+- Document references: `buildTurnDocReferences`
 - Established facts
 - Character progressions: `lib/progressions/`
 - Transcripts for a cheap LLM: speaker labels
+- Names in text: the name roster
 - Automatic chat titles: `applyAutoTitle`
 - Bubble avatars: the avatar timeline
 - Carina (inline LLM queries)
+- Disguises: the ledger and rule 1
 
 ## [Tools, tool loops and consoles](tools-and-consoles.md)
 
 Read before adding or changing a tool in `lib/tools/`, a tool executor entry point, a tool loop, the Run Tool dialog, the research tools, or a console (Brahma, Calliope).
 
 - Tool definitions and effects
+- Renaming or retiring a tool
+- Reserved tool names: `isReservedToolName`
+- Saved tool configuration: `loadSavedToolConfigs`
 - Tool permits: `resolveToolPermit`
 - Who sees a tool result: `computeToolMessageTargets`
+- Calls that run together: `planToolCallSteps`
+- Threading a tool-call turn: `buildAssistantToolCallMessage`
 - Run Tool's parameter lists
 - Consoles: the console engine plus a persona
+- The Help chat's profile: `pickHelpCharacterProfile`
 - Tool loops before a chat exists: `mountPool`
 - No silent tool loop: a stream, or an agent run
 - Research: the research kit
+- Custom tools: the consult and its effects
+- The post: who signs, whom it reaches
 
 ## [Characters](characters.md)
 
 Read before changing how a character is stored, read, archived or written, and before writing or generating any character field or system prompt.
 
 - A character is one row plus one vault
+- Managed files and the doc tools
 - Archived characters are tombstones
 - The default system prompt
 - Character fields (by vantage point)
+- The outward door: what anyone is shown or told about a character
 
 ## [The Concierge and images](concierge-and-images.md)
 
@@ -61,6 +76,7 @@ Read before changing moderation state, refusal handling, uncensored routing, ima
 
 - A chat's Concierge posture
 - Refusals and image failover
+- Image profiles and their keys
 - Image bytes sent to a model
 - Dynamic backgrounds (collages)
 
@@ -71,13 +87,18 @@ Read before changing how a document or store is read, written, named, moved or r
 - Reading and writing a document: `lib/documents/core/`
 - Removing a file from a store: `removeLinkTx`
 - Administering a store: `lib/mount-index/store-admin.ts`
+- Whether a store may be written to: `assertStoreWritable`
 - What a scan may delete
+- Indexing a file
 - Writing bytes into a store
 - Paths inside a store
+- The doc tools' scopes
 - Which stores a search covers
 - Reach: what a character or a cast can see
 - Store names, references and renames
 - Quilltap Uploads and stray files
+- The Library browser: one browser, a view per screen
+- A document's link policy: `policyFor`
 
 ## [Wardrobe, Inventory, Atlas and scenarios](item-families.md)
 
@@ -88,6 +109,7 @@ Read before changing anything under `lib/wardrobe/`, `lib/inventory/`, `lib/atla
 - The Inventory
 - The Atlas
 - Scenarios
+- Disguises
 
 ## [API routes and the security boundary](api-and-security.md)
 
@@ -96,6 +118,7 @@ Read before adding or changing an API route, a WebSocket handler, anything that 
 - API architecture
 - The network boundary
 - Untrusted paths, bytes and URLs
+- Child processes
 
 ## [Data, background jobs and migrations](data-and-jobs.md)
 
@@ -118,6 +141,11 @@ Read before writing client code that fetches or mutates server state, adds a mod
 
 - Client data fetching (TanStack Query)
 - Workspace tab views
+- Workspace tab titles
+- The workspace address
+- The chord door
+- The narrow layout
+- Help links
 - Settings cards and settings links
 - First-run setup
 - Accessibility (WCAG 2.2 AA) and modals
@@ -131,6 +159,7 @@ Read before changing anything under `lib/themes/`, `lib/icons/`, `themes/bundled
 - `qt-*` semantic classes
 - Undefined `qt-*` classes (lint gate)
 - Undefined CSS variables (lint gate)
+- The narrow layout's CSS
 - Generated variable files
 - The compiled `qt-*` layer
 - Bundle format
@@ -154,8 +183,10 @@ Read before adding a dependency or native module, changing the build, the standa
 - Process-wide state: `processSingleton`, `architecture/module-state-allowlist.json` and its gate
 - Start-up phases: `SERVER_STARTUP_PHASES` (`lib/startup/phases/`), `runStartupPhases`, `runServerStartup`
 - Shared helpers (`lib/utils/`): `createKeyedLock`, `createSingleFlight`, `createCache`, `writeFileAtomic` (`lib/files/`), `getErrorMessage` and `toError` (`lib/error-utils.ts`), `sleepSync`
+- The CLI's generated bundles
 - Next.js 16
 - Plugin on/off state
+- Plugin loading
 
 ## [Help pages](help-docs.md)
 
@@ -177,4 +208,5 @@ Read before working out what changed since a release, filing or fixing a bug, fi
 - Plugin changes
 - Help files
 - The commit command and the pre-commit hook
+- Gates
 - Planning large changes

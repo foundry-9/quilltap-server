@@ -237,6 +237,34 @@ export async function handleReadFile(
 
 // --- doc_write_file ---
 
+/**
+ * The doc_write_file shrink guard's thresholds (#655): an overwrite is refused
+ * when it loses more than this share of the old bytes AND more than this many
+ * lines. Both must hold, so a short file may be rewritten freely and a long
+ * file may lose many lines as long as most of it survives.
+ */
+const SHRINK_GUARD_MAX_BYTE_LOSS_RATIO = 0.5;
+const SHRINK_GUARD_MAX_LINE_LOSS = 20;
+
+/** Lines in a text, not counting the empty piece after a final newline. */
+function countLines(text: string): number {
+  if (text.length === 0) return 0;
+  const pieces = text.split(/\r?\n/).length;
+  return /\r?\n$/.test(text) ? pieces - 1 : pieces;
+}
+
+/** Compares an existing file's text with the text about to replace it. */
+function measureShrink(oldText: string, newText: string) {
+  const oldBytes = Buffer.byteLength(oldText, 'utf8');
+  const newBytes = Buffer.byteLength(newText, 'utf8');
+  const oldLines = countLines(oldText);
+  const newLines = countLines(newText);
+  const refused =
+    oldBytes - newBytes > oldBytes * SHRINK_GUARD_MAX_BYTE_LOSS_RATIO &&
+    oldLines - newLines > SHRINK_GUARD_MAX_LINE_LOSS;
+  return { refused, oldBytes, newBytes, oldLines, newLines };
+}
+
 export async function handleWriteFile(
   rawInput: DocWriteFileInput,
   context: DocEditToolContext
@@ -297,6 +325,40 @@ export async function handleWriteFile(
     previousContent = existing.content;
   } catch {
     previousContent = null;
+  }
+
+  // #655: a whole-file overwrite that drops most of an existing file is far
+  // more often a model retyping a long text and stopping partway than a
+  // deliberate rewrite. Refuse it unless the call says the shrink is meant.
+  if (typeof previousContent === 'string') {
+    const shrink = measureShrink(previousContent, contentToWrite);
+    if (shrink.refused && input.allow_shrink === true) {
+      logger.debug('doc_write_file shrinking an existing file with allow_shrink', {
+        path: input.path,
+        scope,
+        oldLines: shrink.oldLines,
+        newLines: shrink.newLines,
+      });
+    } else if (shrink.refused) {
+      logger.info('doc_write_file refused an overwrite that would truncate an existing file', {
+        path: input.path,
+        scope,
+        oldBytes: shrink.oldBytes,
+        newBytes: shrink.newBytes,
+        oldLines: shrink.oldLines,
+        newLines: shrink.newLines,
+      });
+      return {
+        success: false,
+        error:
+          `Refused: ${input.path} already exists with ${shrink.oldLines} lines (${shrink.oldBytes} bytes), ` +
+          `and this write would replace it with ${shrink.newLines} lines (${shrink.newBytes} bytes), ` +
+          `deleting most of the file. Nothing was written. doc_write_file replaces the whole file, so ` +
+          `anything left out of \`content\` is lost. To change part of the file, use doc_str_replace or ` +
+          `doc_insert_text. If you really mean to replace the file with this much shorter text, call ` +
+          `doc_write_file again with allow_shrink: true.`,
+      };
+    }
   }
 
   // The core writes, then re-indexes whenever the path lands in a store.

@@ -150,6 +150,7 @@ const createMockRepos = () => ({
   },
   connections: {
     findById: jest.fn(),
+    findAll: jest.fn().mockResolvedValue([]),
     findApiKeyById: jest.fn().mockResolvedValue({ id: 'key-1', key_value: 'sk-test' }),
   },
   users: {
@@ -332,6 +333,51 @@ describe('handleHelpChatMessage', () => {
     expect(content).toContain('error')
   })
 
+  // ─── 8b: A participant stored with no profile runs on the character's pick ──
+
+  describe('participant stored with no connection profile', () => {
+    beforeEach(() => {
+      const chat = makeHelpChat()
+      chat.participants[0].connectionProfileId = null as unknown as string
+      repos.chats.findById.mockResolvedValue(chat)
+      // The participant names no profile, so nothing should be looked up by id.
+      repos.connections.findById.mockResolvedValue(null)
+    })
+
+    it('resolves the profile at send time and answers on it', async () => {
+      repos.connections.findAll.mockResolvedValue([
+        { ...baseConnectionProfile, id: 'profile-no-tools', isDefault: true, allowToolUse: false },
+        { ...baseConnectionProfile, id: 'profile-tools', allowToolUse: true },
+      ])
+
+      const stream = await handleHelpChatMessage(repos as any, 'chat-1', 'user-1', { content: 'Hello' })
+      const output = await drainStream(stream)
+
+      expect(output).not.toContain('connection profile')
+      expect(output).not.toContain('Connection profile not found')
+      expect(output).toContain('Hello!')
+      expect(mockStreamMessage).toHaveBeenCalled()
+      expect(mockBuildTools).toHaveBeenCalledWith(
+        expect.objectContaining({ connectionProfile: expect.objectContaining({ id: 'profile-tools' }) })
+      )
+      // Not written back onto the chat.
+      expect(repos.chats.update).not.toHaveBeenCalled()
+    })
+
+    it('tells the user plainly what to do when no profile allows tools', async () => {
+      repos.connections.findAll.mockResolvedValue([
+        { ...baseConnectionProfile, id: 'profile-no-tools', isDefault: true, allowToolUse: false },
+      ])
+
+      const stream = await handleHelpChatMessage(repos as any, 'chat-1', 'user-1', { content: 'Hello' })
+      const output = await drainStream(stream)
+
+      expect(output).toContain('Allow tool use')
+      expect(output).not.toContain('No connection profile for help character')
+      expect(mockStreamMessage).not.toHaveBeenCalled()
+    })
+  })
+
   // ─── 9: Bug 124 — tool results are threaded back by call id ─────────────────
 
   describe('tool-call threading (bug 124)', () => {
@@ -340,14 +386,27 @@ describe('handleHelpChatMessage', () => {
      * second yields the final answer. Returns the message slate the second
      * stream was given — what the model actually sees after the tool ran.
      */
-    async function runOneToolTurn(callId: string | undefined) {
+    async function runOneToolTurn(
+      callId: string | undefined,
+      firstResponse: { reasoningContent?: string; thoughtSignature?: string } = {},
+    ) {
       mockBuildTools.mockResolvedValueOnce({
         tools: [{ name: 'help_search' }],
         modelSupportsNativeTools: true,
       } as unknown as Awaited<ReturnType<typeof buildTools>>)
 
       async function* toolCallStream() {
-        yield { content: '', usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15 }, rawResponse: { marker: 'tool-call' } }
+        // A thinking model streams its reasoning cumulatively before the call.
+        if (firstResponse.reasoningContent) {
+          yield { content: '', reasoningContent: firstResponse.reasoningContent.slice(0, 5) }
+          yield { content: '', reasoningContent: firstResponse.reasoningContent }
+        }
+        yield {
+          content: '',
+          usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15 },
+          rawResponse: { marker: 'tool-call' },
+          ...(firstResponse.thoughtSignature ? { thoughtSignature: firstResponse.thoughtSignature } : {}),
+        }
       }
       async function* answerStream() {
         yield { content: 'The theme lives under Appearance.', usage: { promptTokens: 20, completionTokens: 8, totalTokens: 28 }, rawResponse: null }
@@ -413,6 +472,18 @@ describe('handleHelpChatMessage', () => {
       )
       expect(framed).toBeDefined()
       expect(framed!.content).toContain('"result":"{\\"results\\":[{\\"title\\":\\"Calliope\\"}]}"')
+    })
+
+    it('hands the response\'s reasoning and thought signature back on the tool-call turn (#654)', async () => {
+      const { messages } = await runOneToolTurn('call_1', {
+        reasoningContent: 'The user wants the theme settings.',
+        thoughtSignature: 'sig-abc',
+      })
+
+      const assistantTurn = messages.find((m) => m.role === 'assistant')
+      expect(assistantTurn).toBeDefined()
+      expect(assistantTurn!.reasoningContent).toBe('The user wants the theme settings.')
+      expect(assistantTurn!.thoughtSignature).toBe('sig-abc')
     })
   })
 })

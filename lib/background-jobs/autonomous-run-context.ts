@@ -20,8 +20,11 @@
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { processSingleton } from '@/lib/utils/process-singleton';
 
-const autonomousRunStore = new AsyncLocalStorage<string>();
+// Process-wide (#643): Next.js may evaluate this module once per bundle, and a
+// scope entered through one copy must be visible to every other copy.
+const autonomousRunStore = processSingleton('jobs.autonomousRun.scope', () => new AsyncLocalStorage<string>());
 
 /**
  * Run `fn` with `runId` established as the ambient autonomous-run id. Any

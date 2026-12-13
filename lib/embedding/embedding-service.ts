@@ -95,6 +95,14 @@ export interface EmbeddingCallOptions {
    * provider; absent, the BUILTIN path embeds `text`.
    */
   lexicalText?: string
+  /**
+   * Embed under the named profile or not at all. Without it, a `profileId`
+   * that names no stored profile falls back to the default profile, which an
+   * interactive caller (a search, a recall) wants. An embedding job does not:
+   * its vector is stored and stamped as the named profile's, so a job whose
+   * profile is gone must never embed (or fail) under another one.
+   */
+  strictProfile?: boolean
 }
 
 /** Per-call options for {@link generateEmbedding}. */
@@ -353,6 +361,14 @@ async function runEmbeddingForUser(
       if (profile) {
         profileSource = 'explicit'
       }
+    }
+
+    if (!profile && opts.strictProfile) {
+      logger.debug('[Embedding] Named embedding profile not found; strict caller, no fallback', {
+        context: 'runEmbeddingForUser',
+        profileId: profileId ?? null,
+      })
+      throw new EmbeddingError(`Embedding profile ${profileId ?? '(none named)'} not found`)
     }
 
     if (!profile) {

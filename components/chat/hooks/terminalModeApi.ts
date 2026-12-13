@@ -21,6 +21,13 @@ export interface TerminalSessionMeta {
   startedAt: string
   exitedAt?: string | null
   exitCode?: number | null
+  /**
+   * From the chat's session list (`GET /api/v1/terminals`, #559): whether the
+   * server is running the shell now. A stored row can have no `exitedAt` yet
+   * not be live (its shell died with an earlier server). Absent from a single
+   * session's GET, which answers the running session's own metadata.
+   */
+  live?: boolean
 }
 
 interface SessionListResponse {
@@ -79,5 +86,6 @@ export async function killTerminalSessionApi(sessionId: string): Promise<void> {
 
 export function isLiveSession(meta: TerminalSessionMeta | null): boolean {
   if (!meta) return false
+  if (meta.live === false) return false
   return !meta.exitedAt
 }

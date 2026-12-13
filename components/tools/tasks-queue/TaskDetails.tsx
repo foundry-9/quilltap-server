@@ -106,7 +106,7 @@ export function TaskDetails({
           </div>
           <div>
             <span className="qt-text-xs">Scheduled</span>
-            <div className="font-medium text-sm">{holdReason ? HOLD_LABELS[holdReason] : formatDate(job.scheduledAt)}</div>
+            <div className="qt-text-label">{holdReason ? HOLD_LABELS[holdReason] : formatDate(job.scheduledAt)}</div>
           </div>
         </div>
 

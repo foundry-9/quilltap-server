@@ -29,7 +29,10 @@
  * fails" (S5.P14, #630). Its stub now fails as the image tool does (a code and
  * the provider's sentence), and the action answers the sentence with the code
  * beside it, where it had answered the bare code. S9.P7 moved that code from
- * `details.code` to the error body's top-level `code`.
+ * `details.code` to the error body's top-level `code`. "image POST
+ * validate-key, missing key" (#557) answers 404 `API key not found` where it
+ * had answered 200 `{ valid: false }`: a key id that names no stored key is a
+ * missing record, not a key the provider rejected.
  *
  * The plugins are fakes in the real provider registry; the provider door,
  * auto-configure, image generation and the HuggingFace lookup are stubs with

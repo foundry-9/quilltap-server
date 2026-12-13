@@ -61,6 +61,7 @@ import { resolveAllHelpContentForUrl } from '@/lib/help-chat/context-resolver'
 import { profileParams } from '@/lib/llm/cheap-llm'
 import { getInstanceSettings } from '@/lib/instance-settings'
 import { getErrorMessage } from '@/lib/error-utils'
+import { NO_HELP_PROFILE_MESSAGE, resolveHelpParticipantProfile } from './help-profile'
 
 const logger = createServiceLogger('HelpChatOrchestrator')
 
@@ -209,10 +210,17 @@ async function processHelpResponse(
   if (!character) throw new Error('Character not found')
 
 
-  // Load connection profile
-  if (!participant.connectionProfileId) throw new Error('No connection profile for help character')
-  const connectionProfile = await repos.connections.findById(participant.connectionProfileId)
-  if (!connectionProfile) throw new Error('Connection profile not found')
+  // Load connection profile: the participant's own, else the character's
+  // pick now (help-profile.ts — the same answer eligibility gave).
+  const profileResolution = await resolveHelpParticipantProfile(repos, participant, character)
+  if (!profileResolution.ok) {
+    throw new Error(
+      profileResolution.reason === 'no-tool-capable-profile'
+        ? NO_HELP_PROFILE_MESSAGE
+        : 'Connection profile not found'
+    )
+  }
+  const connectionProfile = profileResolution.profile
 
   // Get API key — required for a hosted provider, optional but still forwarded
   // for one that merely accepts a key (Bug 81)
@@ -351,6 +359,12 @@ async function processHelpResponse(
     // This response's own thinking blocks (Anthropic, #548), handed back on
     // the assistant tool-call turn below and kept nowhere else.
     let turnThinkingBlocks: unknown[] | undefined
+    // This response's reasoning (cumulative per call; last wins) and thought
+    // signature, handed back on the tool-call turn for providers that require
+    // them (DeepSeek's reasoning_content, Google's thought signature) (#654).
+    // Request-local continuation state, reset per call; never shown or stored.
+    let turnReasoning = ''
+    let turnThoughtSignature: string | undefined
 
     for await (const chunk of streamMessage({
       messages: conversationMessages,
@@ -373,6 +387,10 @@ async function processHelpResponse(
       if (chunk.usage) streamUsage = chunk.usage
       if (chunk.rawResponse) rawResponse = chunk.rawResponse
       if (chunk.thinkingBlocks) turnThinkingBlocks = chunk.thinkingBlocks
+      if (chunk.reasoningContent && chunk.reasoningContent !== turnReasoning) {
+        turnReasoning = chunk.reasoningContent
+      }
+      if (chunk.thoughtSignature) turnThoughtSignature = chunk.thoughtSignature
     }
 
     totalUsage.promptTokens += streamUsage?.promptTokens || 0
@@ -483,8 +501,19 @@ async function processHelpResponse(
       // results, searched again, and the duplicate guard forced an empty
       // final. The shared helpers frame id-less results (pseudo-tool path)
       // as `[Tool Result: …]` user text instead.
+      logger.debug('Help chat threading tool-call turn', {
+        chatId,
+        turn: agentTurnCount,
+        hasReasoning: !!turnReasoning,
+        hasThoughtSignature: !!turnThoughtSignature,
+        hasThinkingBlocks: !!turnThinkingBlocks?.length,
+      })
       conversationMessages.push(
-        buildAssistantToolCallMessage(toolCallsToProcess, currentResponse, { thinkingBlocks: turnThinkingBlocks }),
+        buildAssistantToolCallMessage(toolCallsToProcess, currentResponse, {
+          reasoningContent: turnReasoning || undefined,
+          thoughtSignature: turnThoughtSignature,
+          thinkingBlocks: turnThinkingBlocks,
+        }),
       )
 
       // Per-tool status updates are now emitted inside processToolCalls
@@ -608,14 +637,20 @@ async function triggerAsyncTasks(
       return
     }
 
-    if (!firstParticipant.connectionProfileId) {
+    const firstCharacter = await repos.characters.findById(firstParticipant.characterId)
+    if (!firstCharacter) {
       return
     }
-
-    const connectionProfile = await repos.connections.findById(firstParticipant.connectionProfileId)
-    if (!connectionProfile) {
+    const profileResolution = await resolveHelpParticipantProfile(repos, firstParticipant, firstCharacter)
+    if (!profileResolution.ok) {
+      logger.debug('Help chat async tasks skipped: no profile for the first participant', {
+        chatId,
+        participantId: firstParticipant.id,
+        reason: profileResolution.reason,
+      })
       return
     }
+    const connectionProfile = profileResolution.profile
 
     // Trigger context summary check (for auto re-titling)
     triggerContextSummaryCheck(repos, {

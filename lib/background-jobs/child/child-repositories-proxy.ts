@@ -21,6 +21,7 @@
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { processSingleton } from '@/lib/utils/process-singleton';
 import crypto from 'node:crypto';
 import { getRepositories as getRealRepositories } from '@/lib/database/repositories';
 import { classifyRepositoryMethod, syntheticWriteResult } from '@/lib/repositories/method-classification';
@@ -176,7 +177,9 @@ interface MemoryOverlayEntry {
   deleted: boolean;
 }
 
-const jobScopeStore = new AsyncLocalStorage<JobScope>();
+// Process-wide (#643): Next.js may evaluate this module once per bundle, and a
+// scope entered through one copy must be visible to every other copy.
+const jobScopeStore = processSingleton('jobs.child.repositoriesProxy.jobScope', () => new AsyncLocalStorage<JobScope>());
 
 export function runWithJobScope<T>(jobId: string, fn: () => Promise<T>, jobType?: BackgroundJobType): Promise<T> {
   const scope: JobScope = {

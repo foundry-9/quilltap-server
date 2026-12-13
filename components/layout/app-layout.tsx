@@ -133,7 +133,7 @@ function AppLayoutInner({ children }: AppLayoutProps) {
 
   return (
     // The dialogs mounted here, outside the workspace store (Shortcuts and
-    // the item families' dialogs), open in a workspace pane like every other
+    // the item families' dialogs; the Help chat is inside it, #656), open in a workspace pane like every other
     // dialog (#645): the workspace publishes where its panes' dialog hosts
     // are to this provider.
     <DialogLayerProvider>
@@ -151,8 +151,16 @@ function AppLayoutInner({ children }: AppLayoutProps) {
                         <NarrowDrawerProvider>{railAndContent}</NarrowDrawerProvider>
                       </NarrowLayoutProvider>
                     </QtapLinkProvider>
+                    {/* Inside the workspace store, so a link followed from the
+                        Help chat (help_navigate, a Guide link) opens a tab in
+                        place through useWorkspaceNavigate instead of routing
+                        the page, which could interrupt a streaming chat in a
+                        hidden tab (#656). It is still a floating window: its
+                        FloatingDialog portals to the body, window-wide. Its
+                        state lives in HelpChatProvider above, and this
+                        subtree never remounts across navigation. */}
+                    <HelpChatDialog />
                   </WorkspaceProviders>
-                  <HelpChatDialog />
                   <ShortcutsDialogHost />
                   <BrahmaConsoleDialog />
                   <BrahmaConsoleLauncher />
