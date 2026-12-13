@@ -26,6 +26,8 @@ jest.mock('@/lib/llm/cheap-model-resolver', () => ({
 jest.mock('@/lib/plugins/provider-catalogue', () => ({
   ...jest.requireActual('@/lib/plugins/provider-catalogue'),
   providerServes: jest.fn(() => true),
+  // Key resolution reads the provider's key rule (#635): local servers need none.
+  providerConfigRequirements: jest.fn((provider: string) => (provider === 'LLAMA_CPP' ? { requiresApiKey: false } : { requiresApiKey: true })),
 }))
 
 jest.mock('@/lib/plugins/provider-validation', () => ({
@@ -132,13 +134,13 @@ describe('getApiKeyForCheapLLMSelection', () => {
   })
 
   it('resolves to an empty key for a local profile that holds none', async () => {
-    findById.mockResolvedValue({ id: 'lc', apiKeyId: null })
+    findById.mockResolvedValue({ id: 'lc', provider: 'LLAMA_CPP', apiKeyId: null })
     await expect(getApiKeyForCheapLLMSelection(local as never)).resolves.toBe('')
     await expect(getApiKeyForCheapLLMSelection({ ...local, connectionProfileId: undefined } as never)).resolves.toBe('')
   })
 
   it('still resolves to null for a hosted profile with no key', async () => {
-    findById.mockResolvedValue({ id: 'oa', apiKeyId: null })
+    findById.mockResolvedValue({ id: 'oa', provider: 'OPENAI', apiKeyId: null })
     await expect(getApiKeyForCheapLLMSelection(hosted as never)).resolves.toBeNull()
     await expect(getApiKeyForCheapLLMSelection({ ...hosted, connectionProfileId: undefined } as never)).resolves.toBeNull()
   })
