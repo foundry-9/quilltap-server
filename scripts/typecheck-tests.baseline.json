@@ -453,69 +453,6 @@
     "TS2345": 25,
     "TS2571": 1
   },
-  "__tests__/unit/lib/wardrobe/apply-outfit-selections.concurrency.test.ts": {
-    "TS2322": 7
-  },
-  "__tests__/unit/lib/wardrobe/composed-outfits.test.ts": {
-    "TS2741": 1
-  },
-  "__tests__/unit/lib/wardrobe/default-outfit.test.ts": {
-    "TS2739": 1
-  },
-  "__tests__/unit/lib/wardrobe/describe-equipped-title-only.test.ts": {
-    "TS2741": 1
-  },
-  "__tests__/unit/lib/wardrobe/expand-composites.test.ts": {
-    "TS2739": 1,
-    "TS7006": 1
-  },
-  "__tests__/unit/lib/wardrobe/folder-filing.test.ts": {
-    "TS2322": 1
-  },
-  "__tests__/unit/lib/wardrobe/group-equipped.test.ts": {
-    "TS2739": 1
-  },
-  "__tests__/unit/lib/wardrobe/image-analysis.test.ts": {
-    "TS2345": 1
-  },
-  "__tests__/unit/lib/wardrobe/item-image-generation.test.ts": {
-    "TS2352": 1
-  },
-  "__tests__/unit/lib/wardrobe/item-images.test.ts": {
-    "TS2554": 1
-  },
-  "__tests__/unit/lib/wardrobe/location.test.ts": {
-    "TS2556": 1
-  },
-  "__tests__/unit/lib/wardrobe/outfit-utils.test.ts": {
-    "TS2345": 14
-  },
-  "__tests__/unit/lib/wardrobe/pool.test.ts": {
-    "TS2322": 1
-  },
-  "__tests__/unit/lib/wardrobe/recent-openings.test.ts": {
-    "TS2322": 8
-  },
-  "__tests__/unit/lib/wardrobe/resolve-equipped.test.ts": {
-    "TS2741": 1
-  },
-  "__tests__/unit/lib/wardrobe/routes/wardrobe-route-factory.test.ts": {
-    "TS2554": 66,
-    "TS2769": 1
-  },
-  "__tests__/unit/lib/wardrobe/tool-image-generation.test.ts": {
-    "TS2743": 2
-  },
-  "__tests__/unit/lib/wardrobe/wardrobe-frontmatter-replace.test.ts": {
-    "TS2322": 1
-  },
-  "__tests__/unit/lib/wardrobe/wardrobe-instructions.test.ts": {
-    "TS2345": 1,
-    "TS2743": 2
-  },
-  "__tests__/unit/lib/wardrobe/wardrobe-slug-map.test.ts": {
-    "TS2322": 1
-  },
   "__tests__/unit/lib/workspace/workspace-reducer.test.ts": {
     "TS2345": 31
   },

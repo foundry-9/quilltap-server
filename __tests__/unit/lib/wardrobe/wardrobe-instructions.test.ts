@@ -21,12 +21,12 @@ jest.mock('@/lib/logger', () => {
   return { logger: makeLogger() };
 });
 
-const readVaultTextFileMock = jest.fn<(mountPointId: string, path: string) => Promise<string | null>>();
+const readVaultTextFileMock = jest.fn<Promise<string | null>, [mountPointId: string, path: string]>();
 jest.mock('@/lib/characters/vault/readers', () => ({
   readVaultFile: (...args: [string, string]) => readVaultTextFileMock(...args),
 }));
 
-const getGeneralMountPointIdMock = jest.fn<() => Promise<string | null>>();
+const getGeneralMountPointIdMock = jest.fn<Promise<string | null>, []>();
 jest.mock('@/lib/instance-settings', () => ({
   getGeneralMountPointId: () => getGeneralMountPointIdMock(),
 }));
@@ -184,7 +184,7 @@ describe('writeWardrobeInstructionsFile', () => {
   });
 
   it('rethrows delete failures', async () => {
-    deleteDatabaseDocumentIfExistsMock.mockRejectedValue(new DatabaseStoreError('locked', 'IO_ERROR'));
+    deleteDatabaseDocumentIfExistsMock.mockRejectedValue(new DatabaseStoreError('locked', 'CONFLICT'));
     await expect(writeWardrobeInstructionsFile('m-1', null)).rejects.toThrow('locked');
   });
 });

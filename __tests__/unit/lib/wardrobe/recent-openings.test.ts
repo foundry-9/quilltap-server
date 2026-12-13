@@ -13,7 +13,9 @@ import {
 } from '@/lib/wardrobe/recent-openings';
 
 const NOW = Date.parse('2026-11-05T12:00:00.000Z');
-const EMPTY = { top: [], bottom: [], footwear: [], accessories: [], hair: [] };
+const EMPTY: Record<'top' | 'bottom' | 'footwear' | 'accessories' | 'hair', string[]> = {
+  top: [], bottom: [], footwear: [], accessories: [], hair: [],
+};
 
 function row(slots: Partial<typeof EMPTY>, createdAt = '2026-11-04T12:00:00.000Z') {
   return {

@@ -464,3 +464,13 @@ Departures:
 - Four helpers build deliberately partial objects (`providerWith`, `makeChat`, `characterMap`, `charactersOf`) and cast them once, with a comment.
 - `markdown-renderer.service.test.ts` builds its `+…+` pattern with `new RegExp`: the tests' tsconfig targets ES2017, which rejects a named group in a regex literal. The pattern is unchanged.
 - Left as found: a second `buildTools` mock in `turn-tools.test.ts` passes `offer: { kind: 'all' } as never`, not a real `ToolOffer` kind; the cast was already there and the test passes.
+
+### Phase 7 (S14.P7), part 5, 2026-12-12
+
+`__tests__/unit/lib/wardrobe/` (116 errors, 20 files) is clean: the baseline fell from 737 errors in 170 files to 621 in 150. The directory's 57 suites and 805 tests passed before and after. No application source changed. This finishes the directories §5.2 names first.
+
+Departures:
+
+- `routes/wardrobe-route-factory.test.ts` mocks `@/lib/api/middleware` and keeps its three-argument handler calls, through one local `asMocked()` helper, as parts 1 and 2 did.
+- Wardrobe item fixtures written before folders gained `folder: ''`, and some `replace: false`. `ForeignWardrobeImageError` is built with its real two arguments; a `DatabaseStoreError` code `'IO_ERROR'`, no longer a code, became `'CONFLICT'` (the code under test reads only the message).
+- `folder-filing.test.ts` keeps an outfit typed `['top', 'bottom', 'head']`; `'head'` is not a current slot, and filing never reads the types. Typed once as `HEAD_TYPE`, with a comment.

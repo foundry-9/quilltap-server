@@ -18,6 +18,8 @@ function makeItem(
     types,
     componentItemIds: [],
     isDefault,
+    replace: false,
+    folder: '',
     archivedAt: archivedAt ?? null,
     createdAt: NOW,
     updatedAt: NOW,

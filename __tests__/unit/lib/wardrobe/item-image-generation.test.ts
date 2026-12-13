@@ -111,11 +111,12 @@ const garment: WardrobeItem = {
   appropriateness: null,
   isDefault: false,
   replace: false,
+  folder: '',
   migratedFromClothingRecordId: null,
   archivedAt: null,
   createdAt: NOW,
   updatedAt: NOW,
-} as WardrobeItem
+}
 
 const primary = { id: 'prof-primary', name: 'Primary', provider: 'OPENAI', modelName: 'gpt-image-1', apiKeyId: 'key-1', userId: 'user-1' }
 const understudy = { id: 'prof-understudy', name: 'Understudy', provider: 'GROK', modelName: 'grok-image', apiKeyId: 'key-2', userId: 'user-1' }

@@ -526,7 +526,7 @@ describe('resolveWardrobeItemHome', () => {
       id: 'char-1',
       characterId: 'char-1',
       mountPointId: 'vault-src',
-      readItems: jest.fn(async () => items),
+      readItems: jest.fn(async (_includeArchived?: boolean) => items),
       update: jest.fn(async (id: string, patch: Partial<WardrobeItem>) => ({ id, ...patch })),
       writableMountPointId: jest.fn(async () => 'vault-src'),
       ...overrides,

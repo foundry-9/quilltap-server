@@ -331,7 +331,7 @@ S11.P12 touches most files in `lib/`, `app/` and `components/`, so it runs after
 | Row | Phase | Needs | Flags | Closes | Done |
 |---|---|---|---|---|---|
 | S11.P12 | The error-message codemod, batches 12a to 12e *(parts)* | S11.P11 | n | | 2026-12-11 (12a: database, start-up, backup, import, export; 12b: services, memory, tools, background jobs; 12c: the rest of `lib/`; 12d: `app/`, `first-startup/`; 12e: `components/`, `hooks/`, the ESLint rule) |
-| S14.P7 | The test type-error burn-down, a directory at a time *(parts)* | S14.P4 | n | | part 1 (`app/`, `lib/api/`) 2026-12-12; part 2 (`lib/mount-index/`) 2026-12-12; part 3 (`lib/backup/`) 2026-12-12; part 4 (`lib/services/`) 2026-12-12 |
+| S14.P7 | The test type-error burn-down, a directory at a time *(parts)* | S14.P4 | n | | part 1 (`app/`, `lib/api/`) 2026-12-12; part 2 (`lib/mount-index/`) 2026-12-12; part 3 (`lib/backup/`) 2026-12-12; part 4 (`lib/services/`) 2026-12-12; part 5 (`lib/wardrobe/`) 2026-12-12 |
 
 ### Stage 13a: open bugs, for 4.18
 
@@ -496,6 +496,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-12 — S14.P7 part 5 (`__tests__/unit/lib/wardrobe/`) landed: baseline 737 → 621, same tests. The directories §5.2 puts first are done; the rest follow by error count.
 - 2026-12-12 — S14.P7 part 4 (`__tests__/unit/lib/services/`) landed: baseline 869 → 737, same tests.
 - 2026-12-12 — S14.P7 part 3 (`__tests__/unit/lib/backup/`) landed: baseline 995 → 869, same tests. Found: two restore suites pass a removed `'merge'` mode that skips both real branches; kept as is (behaviour-neutral) and filed as #662.
 - 2026-12-12 — S14.P7 part 2 (`__tests__/unit/lib/mount-index/`) landed: baseline 1135 → 995, same tests.

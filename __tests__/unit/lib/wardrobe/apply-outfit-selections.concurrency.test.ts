@@ -46,7 +46,9 @@ const mockResolve = resolveEquippedOutfitForCharacter as jest.MockedFunction<
   typeof resolveEquippedOutfitForCharacter
 >
 
-const EMPTY = { top: [], bottom: [], footwear: [], accessories: [], hair: [] }
+const EMPTY: Record<'top' | 'bottom' | 'footwear' | 'accessories' | 'hair', string[]> = {
+  top: [], bottom: [], footwear: [], accessories: [], hair: [],
+}
 
 function item(id: string, overrides: Partial<WardrobeItem> = {}): WardrobeItem {
   return {
