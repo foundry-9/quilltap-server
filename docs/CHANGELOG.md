@@ -4,6 +4,10 @@
 
 ### 4.19-dev
 
+#### Fixes
+
+- The ESLint layer rule now honours a path rule that sits inside a higher layer's directory, such as `lib/api/contract/**` (data) inside `lib/api` (api) or `lib/profiles/names.ts` (core) inside `lib/profiles`. Each layer block is one regular expression instead of gitignore-style `group` patterns, whose `!` negations could not re-include a child of an excluded directory. `lib/fetch-helpers.ts` drops its disable comment. Fixes #554.
+
 #### Docs
 
 - The 4.17 refactor is complete. Its index, runbook and fourteen specs moved to `docs/developer/features/complete/`, and every reference to them (docs, `/refactor-4-17`, code comments, gate messages) points there.

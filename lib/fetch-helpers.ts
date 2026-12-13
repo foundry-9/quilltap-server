@@ -1,6 +1,3 @@
-// errors.ts is core, like this file (architecture/layers.json); the ESLint layer rule cannot re-include
-// a file inside the data layer's `lib/api/contract/**` directory rule (#554). The layering test holds it.
-// eslint-disable-next-line no-restricted-imports
 import { errorSentence } from '@/lib/api/contract/errors'
 import { getErrorMessage } from '@/lib/error-utils'
 
