@@ -132,6 +132,51 @@ describe('the recent window', () => {
   })
 })
 
+describe('always-on entries', () => {
+  const quiet = [scenarioRow, line('m1', 'p-b')]
+  const addAlwaysOn = async (scope: 'character' | 'project' | 'general', id: string | null, name: string, knowledge: string) =>
+    createAtlasEntry(await at(scope, id), { name, aliases: [], alwaysOn: true, graphicPrompt: null, knowledge, metadata: {} } as never)
+
+  it('is told on a turn that names nothing', async () => {
+    await addAlwaysOn('general', null, 'The Long Winter', 'Snow has not melted in three years.')
+    const lore = await buildLore('c-b', 'p-b', { events: quiet })
+    expect(lore.content).toContain('### The Long Winter')
+    expect(lore.told).toEqual([expect.objectContaining({ name: 'The Long Winter', alwaysOn: true })])
+  })
+
+  it('comes before the named entries, is told once when also named, and counts against the budget first', async () => {
+    await addAlwaysOn('general', null, 'The Long Winter', 'Snow has not melted in three years.')
+    const lore = await buildLore('c-b', 'p-b', { events: quiet, recent: ['The long winter and the car.'] })
+    expect(lore.content.indexOf('### The Long Winter')).toBeLessThan(lore.content.indexOf('### Convertible'))
+    expect(lore.content.match(/### The Long Winter/g)).toHaveLength(1)
+    expect(lore.told.map((t) => [t.name, t.alwaysOn ?? false])).toEqual([['The Long Winter', true], ['Convertible', false]])
+  })
+
+  it('reaches only who can reach it, and an archived one is told to no one', async () => {
+    await addAlwaysOn('character', 'c-a', 'Agatha Secret', 'Only Agatha knows.')
+    const hidden = await createAtlasEntry(await at('general', null), {
+      name: 'Old Rule', aliases: [], alwaysOn: true, graphicPrompt: null, knowledge: 'Retired.', metadata: {},
+    } as never, { archived: true })
+    expect(hidden.archivedAt).not.toBeNull()
+    expect(await build('c-a', 'p-a', { events: [scenarioRow, line('m1', 'p-a')] })).toContain('Only Agatha knows.')
+    const b = await build('c-b', 'p-b', { events: quiet })
+    expect(b).not.toContain('Only Agatha knows.')
+    expect(b).not.toContain('Retired.')
+  })
+
+  it('is never repeated by the recall source', async () => {
+    const winter = await addAlwaysOn('general', null, 'The Long Winter', 'Snow has not melted in three years.')
+    const lore = await buildLore('c-b', 'p-b', { events: quiet })
+    expect(lore.recall!.resolve({ mountPointId: (await at('general', null)).mountPointId, relativePath: `Atlas/${winter.name}.md`, content: 'Snow' })).toBeNull()
+  })
+
+  it('is not held to the named cap', async () => {
+    for (let i = 0; i < ATLAS_LORE_MAX_NAMED + 2; i++) await addAlwaysOn('general', null, `Rule ${i}`, `Rule number ${i}.`)
+    const lore = await buildLore('c-b', 'p-b', { events: quiet })
+    expect(lore.told).toHaveLength(ATLAS_LORE_MAX_NAMED + 2)
+  })
+})
+
 describe('rendering and the budget', () => {
   const entry = (name: string, knowledge: string | null, graphicPrompt: string | null = null) => ({ name, aliases: [], graphicPrompt, knowledge })
 

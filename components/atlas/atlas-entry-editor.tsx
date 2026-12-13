@@ -66,6 +66,7 @@ interface Draft {
   aliases: string[]
   graphicPrompt: string
   knowledge: string
+  alwaysOn: boolean
   folder: string
 }
 
@@ -76,6 +77,7 @@ function draftOf(entry: AtlasEntryWithOrigin | null, folder: string, prefill?: A
     aliases: source?.aliases ?? [],
     graphicPrompt: source?.graphicPrompt ?? '',
     knowledge: source?.knowledge ?? '',
+    alwaysOn: entry?.alwaysOn ?? false,
     folder: entry?.folder ?? folder,
   }
 }
@@ -166,6 +168,7 @@ export function AtlasEntryEditor({
       aliases: normalizeAtlasAliases(name, draft.aliases),
       graphicPrompt: orNull(draft.graphicPrompt),
       knowledge: orNull(draft.knowledge),
+      alwaysOn: draft.alwaysOn,
       folder: draft.folder,
     }
     setSaving(true)
@@ -275,6 +278,23 @@ export function AtlasEntryEditor({
             disabled={saving}
           />
         </div>
+
+        <label className="flex items-start gap-3 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={draft.alwaysOn}
+            onChange={(e) => set('alwaysOn', e.target.checked)}
+            disabled={saving}
+            className="qt-checkbox mt-1"
+          />
+          <span className="flex-1 min-w-0">
+            <span className="text-sm qt-text block">Always on</span>
+            <span className="qt-text-xs qt-text-secondary block mt-0.5">
+              Told to every character who can reach this entry on every turn, spoken of or not, ahead of the entries
+              that are named. It draws on the same small allowance, so keep such entries few and brief.
+            </span>
+          </span>
+        </label>
 
         <ItemFolderField
           id={`${fieldId}-folder`}

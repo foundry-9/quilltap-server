@@ -42,6 +42,7 @@ export const ALL_REALTIME_PREFIXES: readonly QueryKeyPrefix[] = [
   queryKeys.atlas.lists,
   queryKeys.atlas.folderLists,
   queryKeys.atlas.overlapLists,
+  queryKeys.atlas.cardLorebookLists,
   queryKeys.chats.atlasMentionLists,
   queryKeys.disguises.lists,
   queryKeys.disguises.folderLists,
@@ -193,11 +194,13 @@ export function queryKeysForTopic(topic: string, id?: string): readonly QueryKey
       // An Atlas entry or folder was written — through any Atlas location, or
       // by a job child's document write under `Atlas/`. The browser's lists,
       // folders and overlap notices re-read, and so does every chat's chips,
-      // whose popups show the entries' text.
+      // whose popups show the entries' text. A card lorebook's offer counts
+      // what is not yet filed, so it re-reads too.
       return [
         queryKeys.atlas.lists,
         queryKeys.atlas.folderLists,
         queryKeys.atlas.overlapLists,
+        queryKeys.atlas.cardLorebookLists,
         queryKeys.chats.atlasMentionLists,
       ]
 

@@ -87,6 +87,37 @@ function nameFree(name: string, selfId: string | null, meta: Record<string, unkn
 export interface CreateAtlasEntryOptions {
   /** Keep an existing entry's identity and history (transfers). */
   preserve?: Pick<AtlasRecord, 'id' | 'createdAt' | 'updatedAt'> & Partial<Pick<AtlasRecord, 'archivedAt' | 'imageFileId'>>;
+  /** File the new entry archived (a lorebook entry that was disabled). An archived entry holds no name, so the name rule does not run. */
+  archived?: boolean;
+}
+
+/** The record a create writes, and the guard that holds its name (none when it is filed archived). */
+async function newEntryRecord(
+  location: AtlasLocation,
+  body: AtlasCreateBody,
+  opts: CreateAtlasEntryOptions,
+  meta: Record<string, unknown>,
+  resolveFolder: (folder: string) => Promise<string> = (folder) => location.resolveFolder(folder),
+): Promise<{ record: AtlasRecord; guard: AtlasWriteGuard | undefined }> {
+  const name = body.name.trim();
+  if (!name) refuse(new AtlasShapeError('An entry needs a name'), meta);
+  const now = new Date().toISOString();
+  const archivedAt = opts.preserve?.archivedAt ?? (opts.archived ? now : null);
+  const record: AtlasRecord = {
+    id: opts.preserve?.id ?? randomUUID(),
+    name,
+    aliases: normalizeAtlasAliases(name, body.aliases),
+    alwaysOn: body.alwaysOn === true,
+    graphicPrompt: cleanText(body.graphicPrompt),
+    knowledge: cleanText(body.knowledge),
+    imageFileId: opts.preserve?.imageFileId ?? null,
+    metadata: body.metadata ?? {},
+    folder: body.folder ? await resolveFolder(body.folder) : '',
+    archivedAt,
+    createdAt: opts.preserve?.createdAt ?? now,
+    updatedAt: opts.preserve?.updatedAt ?? now,
+  };
+  return { record, guard: archivedAt ? undefined : nameFree(name, null, meta) };
 }
 
 /** Create an entry at a location. */
@@ -95,27 +126,60 @@ export async function createAtlasEntry(
   body: AtlasCreateBody,
   opts: CreateAtlasEntryOptions = {},
 ): Promise<AtlasRecord> {
-  const name = body.name.trim();
-  const meta = { scope: location.scope, mountPointId: location.mountPointId, op: 'create', name };
-  if (!name) refuse(new AtlasShapeError('An entry needs a name'), meta);
-  const guard = opts.preserve?.archivedAt ? undefined : nameFree(name, null, meta);
-  const now = new Date().toISOString();
-  const record: AtlasRecord = {
-    id: opts.preserve?.id ?? randomUUID(),
-    name,
-    aliases: normalizeAtlasAliases(name, body.aliases),
-    graphicPrompt: cleanText(body.graphicPrompt),
-    knowledge: cleanText(body.knowledge),
-    imageFileId: opts.preserve?.imageFileId ?? null,
-    metadata: body.metadata ?? {},
-    folder: body.folder ? await location.resolveFolder(body.folder) : '',
-    archivedAt: opts.preserve?.archivedAt ?? null,
-    createdAt: opts.preserve?.createdAt ?? now,
-    updatedAt: opts.preserve?.updatedAt ?? now,
-  };
+  const meta = { scope: location.scope, mountPointId: location.mountPointId, op: 'create', name: body.name.trim() };
+  const { record, guard } = await newEntryRecord(location, body, opts, meta);
   const stored = await location.create(record, { guard });
   logOp('Created entry', location, { entryId: stored.id, aliases: stored.aliases.length, folder: stored.folder });
   return stored;
+}
+
+/** One entry of a batch create. */
+export interface AtlasEntryCreate {
+  body: AtlasCreateBody;
+  /** File it archived. */
+  archived?: boolean;
+}
+
+/** What a batch create landed, and which bodies were refused (by index) with the refusal. */
+export interface CreateAtlasEntriesResult {
+  created: AtlasRecord[];
+  refused: Array<{ index: number; error: AtlasRefusal }>;
+}
+
+/**
+ * Create several entries at a location in one write (an import). Each is held
+ * to the same rules as {@link createAtlasEntry}; one refused (`NAME_TAKEN`,
+ * or a shape refusal) is returned beside its index and the rest still land.
+ */
+export async function createAtlasEntries(
+  location: AtlasLocation,
+  items: readonly AtlasEntryCreate[],
+): Promise<CreateAtlasEntriesResult> {
+  const refused: CreateAtlasEntriesResult['refused'] = [];
+  const prepared: Array<{ index: number; record: AtlasRecord; guard: AtlasWriteGuard | undefined }> = [];
+  // One folder lookup per distinct folder, not one per entry.
+  const folders = new Map<string, Promise<string>>();
+  const resolveFolder = (folder: string) => {
+    if (!folders.has(folder)) folders.set(folder, location.resolveFolder(folder));
+    return folders.get(folder) as Promise<string>;
+  };
+  for (const [index, item] of items.entries()) {
+    const meta = { scope: location.scope, mountPointId: location.mountPointId, op: 'create-many', name: item.body.name.trim(), index };
+    try {
+      prepared.push({ index, ...(await newEntryRecord(location, item.body, { archived: item.archived }, meta, resolveFolder)) });
+    } catch (error) {
+      if (!(error instanceof AtlasRefusal)) throw error;
+      refused.push({ index, error });
+    }
+  }
+  const result = await location.createMany(prepared.map(({ record, guard }) => ({ record, guard })));
+  for (const { index, error } of result.refused) {
+    if (!(error instanceof AtlasRefusal)) throw error;
+    refused.push({ index: prepared[index].index, error });
+  }
+  refused.sort((a, b) => a.index - b.index);
+  logOp('Created entries', location, { count: result.created.length, refused: refused.length });
+  return { created: result.created, refused };
 }
 
 // ============================================================================
@@ -140,6 +204,7 @@ export async function updateAtlasEntry(
   if (fields.aliases !== undefined || patch.name !== undefined) {
     patch.aliases = normalizeAtlasAliases(nextName, fields.aliases ?? current.aliases);
   }
+  if (fields.alwaysOn !== undefined) patch.alwaysOn = fields.alwaysOn;
   if (fields.graphicPrompt !== undefined) patch.graphicPrompt = cleanText(fields.graphicPrompt);
   if (fields.knowledge !== undefined) patch.knowledge = cleanText(fields.knowledge);
   if (fields.metadata !== undefined) patch.metadata = fields.metadata;

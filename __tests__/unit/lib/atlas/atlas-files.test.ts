@@ -32,6 +32,7 @@ const record = (fields: Partial<AtlasRecord> = {}): AtlasRecord => ({
   id: ID,
   name: 'Convertible',
   aliases: ['lander', 'car'],
+  alwaysOn: false,
   graphicPrompt: "A 1930's roadster, silver.",
   knowledge: '## History\n\nBought in *Monaco*.\n\n- fast\n- loud',
   imageFileId: null,
@@ -65,6 +66,15 @@ describe('round trip', () => {
     expect(text).not.toContain('folder:')
     const back = parseAtlasEntryFile({ relativePath: 'Atlas/Vehicles/Convertible.md', content: text })
     expect(back).toMatchObject({ ...record(), folder: 'Vehicles', fileStem: 'Convertible' })
+  })
+
+  it('writes alwaysOn only when it is set, and reads a file without it as not always on', () => {
+    const plain = serializeAtlasRecord(record())
+    expect(plain).not.toContain('alwaysOn')
+    expect(parseAtlasEntryFile({ relativePath: 'Atlas/C.md', content: plain })?.alwaysOn).toBe(false)
+    const always = serializeAtlasRecord(record({ alwaysOn: true }))
+    expect(always).toContain('\nalwaysOn: true\n')
+    expect(parseAtlasEntryFile({ relativePath: 'Atlas/C.md', content: always })?.alwaysOn).toBe(true)
   })
 
   it('reads an empty body as no knowledge', () => {

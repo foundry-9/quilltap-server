@@ -1509,7 +1509,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `3181d6adda4b4e9f425750164e9b9a4ea64270f4b68e65b84e72634e638cb615`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `c0a2f49cd0f70f92b195b956c5bb43bcde5e0aab49a64de5adfba719adcbeed5`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -1599,6 +1599,7 @@ Each route lists its verbs. A row with no action (—) is what the verb does wit
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
 | GET | — | read | List the tier's Atlas entries |  | json |
+| GET | `export-lorebook` | read | The tier's entries (or one folder's) as a SillyTavern World Info file |  | json |
 | GET | `folders` | read | List the folders of the tier's store for this kind of item |  | json |
 | GET | `lore-defaults` | read | The Brahma profile a lore draft filed in the named tier would use |  | json |
 | GET | `overlaps` | read | The terms the tier's entries share with other reachable entries or with characters |  | json |
@@ -1609,12 +1610,15 @@ Each route lists its verbs. A row with no action (—) is what the verb does wit
 | POST | `delete-folder` | write | Delete a folder, moving its items and subfolders up to its parent |  | json |
 | POST | `draft-from-lore` | read | Stream Brahma's draft of an entry from lore; calls the LLM provider; files nothing |  | sse |
 | POST | `duplicate` | write | Make a copy of one item beside it |  | json |
+| POST | `import-lorebook` | write | File a SillyTavern World Info file or character book as Atlas entries in the tier |  | json |
 | POST | `move-items` | write | Move items into another folder of the same store |  | json |
 | POST | `move-to-tier` | write | Move an item to another tier's store |  | json |
 | POST | `rename-folder` | write | Rename a folder in place; its items follow |  | json |
 
 - `GET` query: `includeArchived` string
+- `GET ?action=export-lorebook` query: `folder` string; `includeArchived` string
 - `GET ?action=lore-defaults` query: `scope` string; `id` string
+- `POST ?action=import-lorebook` body: `lorebook` any, required; `name` string | null; `folder` string | null
 
 #### `/api/v1/atlas/[entryId]`
 
@@ -1810,6 +1814,8 @@ Each route lists its verbs. A row with no action (—) is what the verb does wit
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
 | GET | — | read | List the tier's Atlas entries |  | json |
+| GET | `card-lorebook` | read | Whether the character's imported SillyTavern card carried a lorebook, its name and entry count |  | json |
+| GET | `export-lorebook` | read | The tier's entries (or one folder's) as a SillyTavern World Info file |  | json |
 | GET | `folders` | read | List the folders of the tier's store for this kind of item |  | json |
 | GET | `overlaps` | read | The terms the tier's entries share with other reachable entries or with characters |  | json |
 | POST | — | write | Create an Atlas entry in the tier's store |  | json |
@@ -1817,10 +1823,15 @@ Each route lists its verbs. A row with no action (—) is what the verb does wit
 | POST | `create-folder` | write | Create a folder for this kind of item, provisioning the tier's store if it has none |  | json |
 | POST | `delete-folder` | write | Delete a folder, moving its items and subfolders up to its parent |  | json |
 | POST | `duplicate` | write | Make a copy of one item beside it |  | json |
+| POST | `import-card-lorebook` | write | File the lorebook the character's imported SillyTavern card carried as Atlas entries in the character's tier |  | json |
+| POST | `import-lorebook` | write | File a SillyTavern World Info file or character book as Atlas entries in the tier |  | json |
 | POST | `move-items` | write | Move items into another folder of the same store |  | json |
 | POST | `rename-folder` | write | Rename a folder in place; its items follow |  | json |
 
 - `GET` query: `includeArchived` string
+- `GET ?action=export-lorebook` query: `folder` string; `includeArchived` string
+- `POST ?action=import-card-lorebook` body: `folder` string | null
+- `POST ?action=import-lorebook` body: `lorebook` any, required; `name` string | null; `folder` string | null
 
 #### `/api/v1/characters/[id]/atlas/[entryId]`
 
@@ -2522,6 +2533,7 @@ Character groups: members, standing instructions, state, and a document store wi
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
 | GET | — | read | List the tier's Atlas entries |  | json |
+| GET | `export-lorebook` | read | The tier's entries (or one folder's) as a SillyTavern World Info file |  | json |
 | GET | `folders` | read | List the folders of the tier's store for this kind of item |  | json |
 | GET | `overlaps` | read | The terms the tier's entries share with other reachable entries or with characters |  | json |
 | POST | — | write | Create an Atlas entry in the tier's store |  | json |
@@ -2529,10 +2541,13 @@ Character groups: members, standing instructions, state, and a document store wi
 | POST | `create-folder` | write | Create a folder for this kind of item, provisioning the tier's store if it has none |  | json |
 | POST | `delete-folder` | write | Delete a folder, moving its items and subfolders up to its parent |  | json |
 | POST | `duplicate` | write | Make a copy of one item beside it |  | json |
+| POST | `import-lorebook` | write | File a SillyTavern World Info file or character book as Atlas entries in the tier |  | json |
 | POST | `move-items` | write | Move items into another folder of the same store |  | json |
 | POST | `rename-folder` | write | Rename a folder in place; its items follow |  | json |
 
 - `GET` query: `includeArchived` string
+- `GET ?action=export-lorebook` query: `folder` string; `includeArchived` string
+- `POST ?action=import-lorebook` body: `lorebook` any, required; `name` string | null; `folder` string | null
 
 #### `/api/v1/groups/[id]/atlas/[entryId]`
 
@@ -3232,6 +3247,7 @@ Stored files as gallery entries: the /photos view, the user's saved pictures and
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
 | GET | — | read | List the tier's Atlas entries |  | json |
+| GET | `export-lorebook` | read | The tier's entries (or one folder's) as a SillyTavern World Info file |  | json |
 | GET | `folders` | read | List the folders of the tier's store for this kind of item |  | json |
 | GET | `overlaps` | read | The terms the tier's entries share with other reachable entries or with characters |  | json |
 | POST | — | write | Create an Atlas entry in the tier's store |  | json |
@@ -3239,10 +3255,13 @@ Stored files as gallery entries: the /photos view, the user's saved pictures and
 | POST | `create-folder` | write | Create a folder for this kind of item, provisioning the tier's store if it has none |  | json |
 | POST | `delete-folder` | write | Delete a folder, moving its items and subfolders up to its parent |  | json |
 | POST | `duplicate` | write | Make a copy of one item beside it |  | json |
+| POST | `import-lorebook` | write | File a SillyTavern World Info file or character book as Atlas entries in the tier |  | json |
 | POST | `move-items` | write | Move items into another folder of the same store |  | json |
 | POST | `rename-folder` | write | Rename a folder in place; its items follow |  | json |
 
 - `GET` query: `includeArchived` string
+- `GET ?action=export-lorebook` query: `folder` string; `includeArchived` string
+- `POST ?action=import-lorebook` body: `lorebook` any, required; `name` string | null; `folder` string | null
 
 #### `/api/v1/projects/[id]/atlas/[entryId]`
 

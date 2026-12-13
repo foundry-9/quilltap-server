@@ -2,7 +2,8 @@
 
 /**
  * Atlas Entry Row — one entry in the Atlas browser: the shared
- * `NamedItemRow`, bound to an entry. The detail line is the graphic prompt;
+ * `NamedItemRow`, bound to an entry. The detail line is the graphic prompt,
+ * led by "Always on" for an entry told every turn;
  * the picture's placeholder is the `atlas` icon; the tier is "another atlas".
  *
  * @module components/atlas/atlas-entry-row
@@ -42,7 +43,7 @@ export function AtlasEntryRow({ entry, manageable, actions, selection, folderCru
       actions={actions}
       selection={selection}
       folderCrumb={folderCrumb}
-      detail={entry.graphicPrompt}
+      detail={entry.alwaysOn ? `Always on${entry.graphicPrompt ? ` · ${entry.graphicPrompt}` : ''}` : entry.graphicPrompt}
       borrowedLabel={manageable ? null : atlasOriginLabel(entry.origin)}
     />
   )

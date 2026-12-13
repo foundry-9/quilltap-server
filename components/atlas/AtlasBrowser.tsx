@@ -21,7 +21,10 @@ import { encodeAtlasContainer, type AtlasContainer } from '@/lib/atlas/container
 import { folderCrumb } from '@/lib/atlas/folders'
 import { OWN_TIER } from '@/lib/folder-browser/view'
 import { compareTitles } from '@/lib/utils/title-sort'
-import { useAtlasFolders } from '@/lib/hooks/use-atlas'
+import { fetchAtlasLorebookExport, useAtlasFolders, useCardLorebook } from '@/lib/hooks/use-atlas'
+import { triggerDownload } from '@/lib/download-utils'
+import { showErrorToast, showSuccessToast } from '@/lib/toast'
+import { apiErrorMessage } from '@/lib/query/fetcher'
 import { ItemFolderPickerDialog, type ItemFolderPickerWording } from '@/components/item-browser/ItemFolderPickerDialog'
 import { FolderBrowserShell } from '@/components/item-browser/FolderBrowserShell'
 import { useFolderBrowserState, useItemFolderHandlers } from '@/components/item-browser/useFolderBrowserState'
@@ -122,6 +125,25 @@ export function AtlasBrowser({
 
   const createFolder = inOwnTier ? currentFolder : ''
 
+  // A character's tier offers the lorebook its imported card carried, while
+  // some of it is not yet filed.
+  const { lorebook: cardLorebook } = useCardLorebook(container?.scope === 'character' ? container.id : null)
+  const [exporting, setExporting] = useState(false)
+
+  const exportLorebook = async () => {
+    if (!container) return
+    setExporting(true)
+    try {
+      const { fileName, lorebook, count } = await fetchAtlasLorebookExport(container, createFolder)
+      await triggerDownload(new Blob([JSON.stringify(lorebook, null, 2)], { type: 'application/json' }), fileName)
+      showSuccessToast(`${count} ${count === 1 ? 'entry' : 'entries'} bound up as a SillyTavern lorebook`)
+    } catch (error) {
+      showErrorToast(apiErrorMessage(error, 'The atlas would not be exported'))
+    } finally {
+      setExporting(false)
+    }
+  }
+
   return (
     <FolderBrowserShell
       state={state}
@@ -174,6 +196,34 @@ export function AtlasBrowser({
           >
             New Entry from Lore…
           </button>
+          <button
+            type="button"
+            className="qt-button-secondary qt-button-sm"
+            disabled={!container}
+            onClick={() => actions.openLorebookImport({ kind: 'file' }, createFolder)}
+          >
+            Import Lorebook…
+          </button>
+          <button
+            type="button"
+            className="qt-button-secondary qt-button-sm"
+            disabled={!container || exporting}
+            onClick={() => void exportLorebook()}
+            title={createFolder ? 'Export this folder as a SillyTavern World Info file' : 'Export this atlas as a SillyTavern World Info file'}
+          >
+            Export Lorebook
+          </button>
+          {container?.scope === 'character' && container.id && cardLorebook && cardLorebook.toFile > 0 && (
+            <button
+              type="button"
+              className="qt-button-secondary qt-button-sm"
+              onClick={() =>
+                actions.openLorebookImport({ kind: 'card', characterId: container.id as string, summary: cardLorebook }, createFolder)
+              }
+            >
+              Bring In the Card&rsquo;s Lorebook ({cardLorebook.toFile})
+            </button>
+          )}
         </div>
       )}
     >

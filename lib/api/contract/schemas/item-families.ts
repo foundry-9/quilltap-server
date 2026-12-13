@@ -69,6 +69,27 @@ export const projectContextQuery = z.object({ projectId: optionalString(), chatI
 /** Describes what an Inventory item's `DELETE` reads: `?force=true` bakes an archetype's instances first. */
 export const inventoryDeleteQuery = z.object({ force: optionalString() });
 
+/**
+ * `POST …/atlas?action=import-lorebook`: a SillyTavern World Info file, a
+ * character book or a whole card, as parsed JSON (`lib/sillytavern/lorebook.ts`
+ * reads it); `name` is the book's name (a World Info file's is its file
+ * name); `folder` files the entries (absent: a folder named after the book;
+ * `''`: the top level).
+ */
+export const importAtlasLorebookSchema = z.object({
+  lorebook: z.unknown().refine((value) => value !== undefined && value !== null, { message: 'A lorebook is required' }),
+  name: z.string().max(300).nullish(),
+  folder: z.string().max(900).nullish(),
+});
+
+/** `POST /api/v1/characters/[id]/atlas?action=import-card-lorebook`: where to file the card's book (as above). */
+export const importCardLorebookSchema = z.object({
+  folder: z.string().max(900).nullish(),
+});
+
+/** Describes what `?action=export-lorebook` reads: `?folder=` exports only that folder and those under it; `?includeArchived=true` keeps archived entries (as disabled). */
+export const atlasLorebookExportQuery = z.object({ folder: optionalString(), includeArchived: optionalString() });
+
 /** Describes what the Atlas's `?action=lore-defaults` reads: the tier a draft would be filed in. */
 export const atlasLoreDefaultsQuery = z.object({ scope: optionalString(), id: optionalString() });
 

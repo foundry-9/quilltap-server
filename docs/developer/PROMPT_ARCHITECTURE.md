@@ -212,7 +212,7 @@ The section is built on every turn, `isContinueMode` included. Continue mode is 
 | `{{mesExamples}}` / `{{mesExamplesRaw}}` | Example dialogues |
 | `{{timestamp}}` | Formatted time — only on the non-`autoPrepend` path |
 | `{{trim}}…{{/trim}}` | Strips surrounding newlines |
-| `wiBefore` / `wiAfter` / `loreBefore` / `loreAfter` / `anchorBefore` / `anchorAfter` | Declared, always empty — no lorebook support yet |
+| `wiBefore` / `wiAfter` / `loreBefore` / `loreAfter` / `anchorBefore` / `anchorAfter` | Declared, always empty — imported SillyTavern lorebooks become Atlas entries, which reach the model through the Commonplace whisper, not these slots |
 
 Where substitution happens matters: identity-stack fields are resolved **at compile time** (so the cached stack is already substituted), while the roleplay template and tool instructions are resolved **per turn** in `buildSystemPrompt`. Taboo phrases are never processed.
 

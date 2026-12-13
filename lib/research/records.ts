@@ -609,6 +609,7 @@ export async function lookupAtlas(q: LookupAtlasQuery, ctx: { userId: string }):
     [
       `## ${entry.name} (${tierLabel(loc)})`,
       entry.aliases?.length ? `Aliases: ${entry.aliases.join(', ')}` : 'Aliases: (none)',
+      ...(entry.alwaysOn ? ['Always on: told every turn to everyone who can reach it'] : []),
       `Graphic prompt: ${entry.graphicPrompt?.trim() || '(none)'}`,
       entry.knowledge?.trim() || '(no knowledge recorded)',
     ].join('\n'),

@@ -16,7 +16,7 @@ import { findAtlasMentions } from '@/lib/atlas/mentions'
 
 const origin = { scope: 'project' as const, id: 'project-1', name: 'The Quest' }
 const convertible = {
-  id: 'a1111111-1111-4111-8111-111111111111', name: 'Convertible', aliases: ['lander', 'car'], graphicPrompt: 'Silver.', knowledge: 'Fast.',
+  id: 'a1111111-1111-4111-8111-111111111111', name: 'Convertible', aliases: ['lander', 'car'], alwaysOn: false, graphicPrompt: 'Silver.', knowledge: 'Fast.',
   imageFileId: null, metadata: {}, folder: '', archivedAt: null, createdAt: 'x', updatedAt: 'x', origin,
 }
 

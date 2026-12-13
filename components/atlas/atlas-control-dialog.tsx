@@ -29,6 +29,7 @@ import { AtlasBrowser } from './AtlasBrowser'
 import { AtlasEntryEditor } from './atlas-entry-editor'
 import { AtlasTransferDialog } from './AtlasTransferDialog'
 import { AtlasLoreWizard } from './AtlasLoreWizard'
+import { AtlasLorebookImportDialog } from './AtlasLorebookImportDialog'
 import { ItemImageViewer } from '@/components/item-browser/ItemImageViewer'
 import { useAtlasListData } from './hooks/useAtlasListData'
 import { useAtlasEntryActions } from './hooks/useAtlasEntryActions'
@@ -114,6 +115,16 @@ function AtlasControlDialogInner({ initialContainer, onClose, asTab = false, fix
           containerLabel={containerLabel}
           onClose={actions.closeLoreWizard}
           onDraft={actions.openCreateFromDraft}
+        />
+      )}
+      {actions.lorebookImport && container && (
+        <AtlasLorebookImportDialog
+          container={container}
+          containerLabel={containerLabel}
+          source={actions.lorebookImport.source}
+          baseFolder={actions.lorebookImport.folder}
+          existingNames={data.entries.map((entry) => entry.name)}
+          onClose={actions.closeLorebookImport}
         />
       )}
       {actions.transfer && container && (

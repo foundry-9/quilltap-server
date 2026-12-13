@@ -16,6 +16,7 @@ const ENTRY: AtlasEntryWithOrigin = {
   id: '00000000-0000-4000-8000-0000000000a1',
   name: 'Convertible',
   aliases: [],
+  alwaysOn: false,
   graphicPrompt: 'A cream 1930s roadster',
   knowledge: null,
   imageFileId: '00000000-0000-4000-8000-0000000000f1',

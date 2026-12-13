@@ -723,7 +723,8 @@ export async function buildContext(options: BuildContextOptions): Promise<BuiltC
     logger.debug('[ContextManager] Lore assembled for the Commonplace whisper', {
       chatId: chat.id,
       characterId: character.id,
-      named: namedLore.told.map(entry => entry.name),
+      alwaysOn: namedLore.told.filter(entry => entry.alwaysOn).map(entry => entry.name),
+      named: namedLore.told.filter(entry => !entry.alwaysOn).map(entry => entry.name),
       namedTokens: namedLore.tokens,
       recalledTokens: knowledge.loreTokens,
       knowledgeTokens: knowledge.tokens,

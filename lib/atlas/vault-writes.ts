@@ -56,13 +56,15 @@ export type AtlasWriteGuard = ItemWriteGuard<AtlasRecord>;
 
 /**
  * The file a record serialises to: frontmatter carrying
- * {@link ATLAS_FRONTMATTER_KEYS} in schema order, then a blank line and the
- * knowledge verbatim as the body.
+ * {@link ATLAS_FRONTMATTER_KEYS} in schema order (`alwaysOn` only when true),
+ * then a blank line and the knowledge verbatim as the body.
  */
 export function serializeAtlasRecord(record: AtlasRecord): string {
   const front: Record<string, unknown> = {};
   const source = record as unknown as Record<string, unknown>;
   for (const key of ATLAS_FRONTMATTER_KEYS) {
+    // `alwaysOn` is written only when set, so an ordinary entry's file is unchanged by the field.
+    if (key === 'alwaysOn' && source[key] !== true) continue;
     if (source[key] !== undefined) front[key] = source[key];
   }
   const knowledge = record.knowledge?.replace(/\s+$/, '') ?? '';
@@ -133,6 +135,9 @@ export const projectMountAtlas: (mount: AtlasMount, records: readonly AtlasRecor
 
 /** Create a record in the folder; `guard` runs inside the write chain first. */
 export const createAtlasInMount = embedAfter(store.create);
+
+/** Create several records with one read and one projection; a refused record leaves the rest to land. */
+export const createAtlasManyInMount = embedAfter(store.createMany);
 
 /**
  * Patch several records with one read and one projection; the updated records

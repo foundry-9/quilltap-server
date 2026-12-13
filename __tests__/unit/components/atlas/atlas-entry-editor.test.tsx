@@ -33,6 +33,7 @@ const CONVERTIBLE: AtlasEntryWithOrigin = {
   id: '00000000-0000-4000-8000-0000000000a1',
   name: 'Convertible',
   aliases: ['lander'],
+  alwaysOn: false,
   graphicPrompt: 'A cream 1930s roadster',
   knowledge: null,
   imageFileId: null,
@@ -163,6 +164,17 @@ describe('alias token input', () => {
         CONVERTIBLE.id,
         expect.objectContaining({ aliases: ['lander', 'dinghy'] }),
       ),
+    )
+  })
+
+  it('shows and sends the Always on flag', async () => {
+    const { actions } = renderEditor({ ...CONVERTIBLE, alwaysOn: true })
+    const box = screen.getByRole('checkbox', { name: /Always on/ })
+    expect(box).toBeChecked()
+    fireEvent.click(box)
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(actions.mutations.update).toHaveBeenCalledWith(GENERAL, CONVERTIBLE.id, expect.objectContaining({ alwaysOn: false })),
     )
   })
 

@@ -34,9 +34,9 @@ import type { OperationSpec, RouteSpec, VerbSpec } from '@/lib/api/contract/defi
 
 /** Names read under `lib/` for a route, by the file that reads them. */
 const LIB_READERS: Partial<Record<ApiPath, Array<{ file: string; names: string[] }>>> = {
-  '/api/v1/atlas': [{ file: 'lib/atlas/routes/atlas-route-factory.ts', names: ['includeArchived'] }, { file: 'lib/atlas/routes/lore-draft.ts', names: ['scope', 'id'] }],
+  '/api/v1/atlas': [{ file: 'lib/atlas/routes/atlas-route-factory.ts', names: ['includeArchived', 'folder'] }, { file: 'lib/atlas/routes/lore-draft.ts', names: ['scope', 'id'] }],
   '/api/v1/atlas/[entryId]/images': [{ file: 'lib/mount-index/item-images-route.ts', names: ['scope', 'id'] }],
-  '/api/v1/characters/[id]/atlas': [{ file: 'lib/atlas/routes/atlas-route-factory.ts', names: ['includeArchived'] }],
+  '/api/v1/characters/[id]/atlas': [{ file: 'lib/atlas/routes/atlas-route-factory.ts', names: ['includeArchived', 'folder'] }],
   '/api/v1/characters/[id]/disguises': [{ file: 'lib/disguises/routes/disguise-route-factory.ts', names: ['includeArchived', 'projectId', 'chatId'] }],
   '/api/v1/characters/[id]/inventory': [{ file: 'lib/inventory/routes/inventory-route-factory.ts', names: ['includeArchived', 'shared', 'projectId', 'chatId'] }],
   '/api/v1/characters/[id]/inventory/[itemId]': [{ file: 'lib/inventory/routes/inventory-route-factory.ts', names: ['projectId', 'chatId', 'force'] }],
@@ -44,7 +44,7 @@ const LIB_READERS: Partial<Record<ApiPath, Array<{ file: string; names: string[]
   '/api/v1/disguises': [{ file: 'lib/disguises/routes/disguise-route-factory.ts', names: ['includeArchived'] }],
   '/api/v1/disguises/[disguiseId]/images': [{ file: 'lib/mount-index/item-images-route.ts', names: ['scope', 'id'] }],
   '/api/v1/embedding-profiles': [{ file: 'lib/profiles/routes/descriptors.ts', names: ['provider', 'apiKeyId', 'baseUrl'] }],
-  '/api/v1/groups/[id]/atlas': [{ file: 'lib/atlas/routes/atlas-route-factory.ts', names: ['includeArchived'] }],
+  '/api/v1/groups/[id]/atlas': [{ file: 'lib/atlas/routes/atlas-route-factory.ts', names: ['includeArchived', 'folder'] }],
   '/api/v1/groups/[id]/disguises': [{ file: 'lib/disguises/routes/disguise-route-factory.ts', names: ['includeArchived'] }],
   '/api/v1/groups/[id]/inventory': [{ file: 'lib/inventory/routes/inventory-route-factory.ts', names: ['includeArchived', 'projectId', 'chatId'] }],
   '/api/v1/groups/[id]/inventory/[itemId]': [{ file: 'lib/inventory/routes/inventory-route-factory.ts', names: ['projectId', 'chatId', 'force'] }],
@@ -57,7 +57,7 @@ const LIB_READERS: Partial<Record<ApiPath, Array<{ file: string; names: string[]
   '/api/v1/inventory/[itemId]': [{ file: 'lib/inventory/routes/inventory-route-factory.ts', names: ['projectId', 'chatId', 'force'] }],
   '/api/v1/inventory/[itemId]/images': [{ file: 'lib/mount-index/item-images-route.ts', names: ['scope', 'id'] }],
   '/api/v1/projects/[id]': [{ file: 'lib/image-gen/aesthetic.ts', names: ['kind'] }],
-  '/api/v1/projects/[id]/atlas': [{ file: 'lib/atlas/routes/atlas-route-factory.ts', names: ['includeArchived'] }],
+  '/api/v1/projects/[id]/atlas': [{ file: 'lib/atlas/routes/atlas-route-factory.ts', names: ['includeArchived', 'folder'] }],
   '/api/v1/projects/[id]/disguises': [{ file: 'lib/disguises/routes/disguise-route-factory.ts', names: ['includeArchived'] }],
   '/api/v1/projects/[id]/inventory': [{ file: 'lib/inventory/routes/inventory-route-factory.ts', names: ['includeArchived', 'projectId', 'chatId'] }],
   '/api/v1/projects/[id]/inventory/[itemId]': [{ file: 'lib/inventory/routes/inventory-route-factory.ts', names: ['projectId', 'chatId', 'force'] }],

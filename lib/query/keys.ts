@@ -621,6 +621,10 @@ export const queryKeys = {
     images: (entryId: string) => ['atlas', 'images', entryId] as const,
     /** The connection profile Brahma would draft from the lore with, for a tier. */
     loreDefaults: (tierKey: string) => ['atlas', 'lore-defaults', tierKey] as const,
+    /** Prefix of every `cardLorebook(...)` key. */
+    cardLorebookLists: ['atlas', 'card-lorebook'] as const,
+    /** Whether a character's imported card carried a lorebook, and how much of it is not yet filed. */
+    cardLorebook: (characterId: string) => ['atlas', 'card-lorebook', characterId] as const,
   },
   /**
    * Disguises: false faces kept on four tiers of shelf. `tierKey` is

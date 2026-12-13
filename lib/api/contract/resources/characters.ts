@@ -108,7 +108,7 @@ export const characters = defineResource({
         default: destructive('Delete the character, optionally with the chats and images only it uses', { query: deleteCharacterQuery }),
       },
     },
-    '/api/v1/characters/[id]/atlas': atlasCollectionRoute(),
+    '/api/v1/characters/[id]/atlas': atlasCollectionRoute({ get: ['card-lorebook'], post: ['import-card-lorebook'] }),
     '/api/v1/characters/[id]/atlas/[entryId]': atlasItemRoute(),
     '/api/v1/characters/[id]/avatar-rolls': {
       GET: { default: read('List the generated avatar images cached for the character, newest first', { query: avatarRollsListQuerySchema }) },

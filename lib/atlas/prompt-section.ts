@@ -3,8 +3,12 @@
  * story, delivered as the `lore` part of the Commonplace Book's whisper beside
  * the character's Knowledge.
  *
- * Two triggers, one list:
+ * Three triggers, one list:
  *
+ *   - **Always on** (an entry's `alwaysOn` flag): told on every turn to every
+ *     character who can reach it, named or not. Packed first, from the same
+ *     knowledge budget, with no count cap beyond the budget; never repeated by
+ *     either trigger below.
  *   - **Named** ({@link buildNamedAtlasLore}): an entry whose name or alias is
  *     said. The scan, in priority order: the recent spoken lines, newest first
  *     (the referent ledger's window, shared through `recentSpokenLines`), then
@@ -57,7 +61,7 @@ function isOutwardSubject(p: { id?: string; name: string }): p is OutwardSubject
   return typeof p.id === 'string' && p.id.length > 0;
 }
 
-/** The most named entries one turn describes. */
+/** The most named entries one turn describes (always-on entries are not counted). */
 export const ATLAS_LORE_MAX_NAMED = 8;
 
 /** The least room worth cutting a named entry down to; with less left, it is left out. */
@@ -117,13 +121,20 @@ export interface AtlasLoreDebugEntry {
   tokens: number;
   /** True when the knowledge was cut to fit. */
   cut: boolean;
+  /** Told because it is always on, not because it was named. */
+  alwaysOn?: true;
 }
 
-/** Pack named entries (scan order) into `budgetTokens`. Pure. */
+/**
+ * Pack entries (in order) into `budgetTokens`, at most `maxBlocks` of them:
+ * the named entries in scan order (at most {@link ATLAS_LORE_MAX_NAMED}), or
+ * the always-on entries (no count cap). Pure.
+ */
 export function packNamedAtlasEntries(
   entries: ReadonlyArray<RenderableEntry>,
   budgetTokens: number,
   count: (text: string) => number,
+  maxBlocks: number = ATLAS_LORE_MAX_NAMED,
 ): { content: string; tokens: number; told: AtlasLoreDebugEntry[]; leftOut: string[] } {
   const blocks: string[] = [];
   const told: AtlasLoreDebugEntry[] = [];
@@ -132,7 +143,7 @@ export function packNamedAtlasEntries(
   for (const entry of entries) {
     const whole = renderAtlasEntryBlock(entry);
     if (!whole) continue;
-    if (blocks.length >= ATLAS_LORE_MAX_NAMED) {
+    if (blocks.length >= maxBlocks) {
       leftOut.push(entry.name);
       continue;
     }
@@ -287,9 +298,9 @@ export interface BuildNamedAtlasLoreInput {
   repos: Pick<RepositoryContainer, 'characters'> & Partial<Pick<RepositoryContainer, 'projects'>>;
 }
 
-/** The named half of a turn's lore, and the door for the recalled half. */
+/** The always-on and named half of a turn's lore, and the door for the recalled half. */
 export interface NamedAtlasLore {
-  /** The named entries' blocks; `''` when nothing is named. */
+  /** The always-on entries' blocks, then the named entries'; `''` when there are none. */
   content: string;
   tokens: number;
   told: AtlasLoreDebugEntry[];
@@ -299,7 +310,7 @@ export interface NamedAtlasLore {
 
 const NO_LORE: NamedAtlasLore = { content: '', tokens: 0, told: [], recall: null };
 
-/** The named entries for one character's turn. Never throws. */
+/** The always-on and named entries for one character's turn. Never throws. */
 export async function buildNamedAtlasLore(input: BuildNamedAtlasLoreInput): Promise<NamedAtlasLore> {
   const { chat, characterId } = input;
   try {
@@ -334,12 +345,33 @@ export async function buildNamedAtlasLore(input: BuildNamedAtlasLoreInput): Prom
       seats: cast?.seated().length ?? 0,
     });
     const matcher = buildAtlasMatcher(pool.entries, { excludeTerms: personTerms(people, { cast }) });
-    const named = findNamedEntries(texts, matcher);
+    const count = (text: string) => estimateTokens(text, input.provider);
+    const budget = Math.max(0, input.budgetTokens);
+
+    // Always-on entries first, every turn, from the same budget.
+    const alwaysOn = pool.entries.filter((entry) => entry.alwaysOn);
+    const alwaysOnIds = new Set(alwaysOn.map((entry) => entry.id));
+    const standing = packNamedAtlasEntries(alwaysOn, budget, count, Number.POSITIVE_INFINITY);
+
+    const named = findNamedEntries(texts, matcher).filter((hit) => !alwaysOnIds.has(hit.entry.id));
     const packed = packNamedAtlasEntries(
       named.map((hit) => hit.entry),
-      Math.max(0, input.budgetTokens),
-      (text) => estimateTokens(text, input.provider),
+      Math.max(0, budget - standing.tokens),
+      count,
     );
+    if (alwaysOn.length > 0) {
+      logger.debug('[AtlasLore] Packed the always-on entries', {
+        chatId: chat.id,
+        characterId,
+        alwaysOn: alwaysOn.length,
+        told: standing.told,
+        leftOut: standing.leftOut,
+        tokens: standing.tokens,
+        budgetTokens: input.budgetTokens,
+        op: 'always-on-lore',
+        context: 'atlas',
+      });
+    }
     logger.debug('[AtlasLore] Packed the named entries', {
       chatId: chat.id,
       characterId,
@@ -356,12 +388,12 @@ export async function buildNamedAtlasLore(input: BuildNamedAtlasLoreInput): Prom
       context: 'atlas',
     });
     return {
-      content: packed.content,
-      tokens: packed.tokens,
-      told: packed.told,
-      // Every named entry is spoken for, told or not: one left out for room
-      // must not come back through the relevant search.
-      recall: atlasRecallSourceFor(pool.entries, new Set(named.map((hit) => hit.entry.id))),
+      content: joinAtlasLore(standing.content, packed.content),
+      tokens: standing.tokens + packed.tokens,
+      told: [...standing.told.map((entry) => ({ ...entry, alwaysOn: true as const })), ...packed.told],
+      // Every always-on and named entry is spoken for, told or not: one left
+      // out for room must not come back through the relevant search.
+      recall: atlasRecallSourceFor(pool.entries, new Set([...alwaysOnIds, ...named.map((hit) => hit.entry.id)])),
     };
   } catch (error) {
     logger.warn('[AtlasLore] Failed to build the named entries; turn continues', {

@@ -92,7 +92,7 @@ What comes across:
 
 If the card has no scenario or no system prompt, Quilltap does not create an empty one. Quilltap also keeps a copy of the original card data, which is what lets extra SillyTavern fields survive if you export the character again.
 
-What does not come across as Quilltap fields: alternate greetings, creator notes, post-history instructions and an embedded lorebook. They are kept in the stored card data and go back out if you export the character, but Quilltap does not use them. A CharX file's other pictures (expressions, backgrounds) are not imported. SillyTavern has no equivalent of a manifesto either, so that field starts empty.
+What does not come across as Quilltap fields: alternate greetings, creator notes and post-history instructions. They are kept in the stored card data and go back out if you export the character, but Quilltap does not use them. An embedded lorebook is kept the same way, and you can bring its entries into the character's Atlas (Quilltap's list of named places and things) with **Bring In the Card's Lorebook**. See the **A character card's lorebook** section of [The Atlas](atlas.md). A CharX file's other pictures (expressions, backgrounds) are not imported. SillyTavern has no equivalent of a manifesto either, so that field starts empty.
 
 Quilltap reads every card format SillyTavern reads as a character card: version 3 and version 2 cards (as PNG, CharX or JSON), older version 1 JSON files that hold the fields directly, and Pygmalion-style JSON. It tells the formats apart by the file's contents, so a file with the wrong extension still works. A file that holds no card, such as a PNG with no card inside it, is refused with a message saying so.
 
@@ -151,3 +151,4 @@ Characters with help tools enabled can navigate directly to this page:
 - [Character Editing](character-editing.md) — changing a character's fields
 - [Import & Export Data](system-import-export.md) — the full Import / Export tool in Settings
 - [System Backup and Restore](system-backup-restore.md) — backing up the whole instance
+- [The Atlas](atlas.md) — named places and things; bring in a card's lorebook
