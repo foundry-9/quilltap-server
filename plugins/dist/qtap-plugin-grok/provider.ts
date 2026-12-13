@@ -352,6 +352,14 @@ export class GrokProvider implements TextProvider {
       });
     }
 
+    const refusal = this.refusalOf(response);
+    if (refusal.refused) {
+      logger.debug('Provider refused; its sentence travels on the raw response', {
+        context: 'GrokProvider.buildRawResponse',
+        refusalLength: refusal.text.length,
+      });
+    }
+
     return {
       id: response.id,
       object: 'chat.completion',
@@ -363,6 +371,10 @@ export class GrokProvider implements TextProvider {
           role: 'assistant',
           content: this.extractTextFromResponse(response),
           tool_calls: toolCalls.length > 0 ? toolCalls : undefined,
+          // The provider's own sentence when it refused, where OpenAI's chat
+          // shape keeps it — beside the reply, never in it: the host reads a
+          // stated refusal only on an empty reply (#640).
+          refusal: refusal.text || undefined,
         },
         // The real reason, so the host can tell a moderation stop
         // (`content_filter`, `refusal`) from an empty body on both paths.
@@ -377,18 +389,28 @@ export class GrokProvider implements TextProvider {
   }
 
   /**
-   * Whether the model refused: a `refusal` output item, or a `refusal` content
-   * part inside a message item.
+   * Whether the model refused, and what it said: a `refusal` output item, or a
+   * `refusal` content part inside a message item (the Responses API's two
+   * shapes for it). The text is every refusal's sentence joined, trimmed;
+   * empty when the provider refused without a word.
    */
-  private hasRefusal(response: ResponsesResponse): boolean {
-    for (const item of response.output as unknown as Array<{ type?: string; content?: Array<{ type?: string }> }>) {
-      if (item.type === 'refusal') return true;
-      if (item.type === 'message' && Array.isArray(item.content)
-        && item.content.some((part) => part?.type === 'refusal')) {
-        return true;
+  private refusalOf(response: ResponsesResponse): { refused: boolean; text: string } {
+    type RefusalPart = { type?: string; refusal?: unknown };
+    const texts: string[] = [];
+    let refused = false;
+    const take = (part: RefusalPart): void => {
+      refused = true;
+      if (typeof part.refusal === 'string' && part.refusal.trim()) texts.push(part.refusal.trim());
+    };
+    for (const item of response.output as unknown as Array<RefusalPart & { content?: RefusalPart[] }>) {
+      if (item.type === 'refusal') take(item);
+      if (item.type === 'message' && Array.isArray(item.content)) {
+        for (const part of item.content) {
+          if (part?.type === 'refusal') take(part);
+        }
       }
     }
-    return false;
+    return { refused, text: texts.join(' ') };
   }
 
   /**
@@ -406,7 +428,7 @@ export class GrokProvider implements TextProvider {
       }
     }
 
-    if (this.hasRefusal(response)) return 'refusal';
+    if (this.refusalOf(response).refused) return 'refusal';
 
     if (response.status === 'completed') return 'stop';
     if (response.status === 'failed') return 'error';

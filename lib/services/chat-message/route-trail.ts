@@ -20,7 +20,7 @@
 
 import { truncateText } from '@/lib/utils/truncate-text'
 import { createServiceLogger } from '@/lib/logging/create-logger'
-import { extractFinishReason } from '@/lib/llm/extract-finish-reason'
+import { extractFinishReason, extractRefusalText } from '@/lib/llm/extract-finish-reason'
 import { classifyRefusal, type RefusalEvidence } from '@/lib/services/dangerous-content/refusal'
 import type { RouteAttempt, RouteAttemptVia } from '@/lib/schemas/chat.types'
 import type { ConnectionProfile } from '@/lib/schemas/types'
@@ -124,7 +124,8 @@ export interface EmptyBodyVerdict {
  * response, which is usually transient.
  *
  * **Must be called before `resetStreamingBuffersForSwap`**, which clears
- * `state.rawResponse` — the finish reason lives in there.
+ * `state.rawResponse` — the finish reason, and the provider's own refusal
+ * sentence when it gave one, live in there.
  */
 export function classifyEmptyBody(
   state: StreamingState,
@@ -136,6 +137,7 @@ export function classifyEmptyBody(
   // flagged content — belong to the one classifier every call site shares.
   const refusal = classifyRefusal({
     finishReason,
+    refusalText: extractRefusalText(state.rawResponse),
     emptyBody: true,
     contentWasFlagged: contentWasFlaggedDangerous,
   })

@@ -7,6 +7,7 @@
 #### Features
 
 - `lookup_messages` takes an `order` parameter, `"newest"` (default) or `"oldest"`. It goes to the message search's `ORDER BY` on both the full-text and the exact-scan paths (`GlobalMessageSearchFilters.order` in `chats-search.ops.ts`), after the date window and speaker, so the cap of 200 keeps the oldest matches and "the first time X was said" takes one call. Grouping by conversation breaks ties by the earliest hit, and the note says "these are the oldest N". The global search bar is unchanged. Fixes #638.
+- OpenAI and Grok: a refused turn's raw response now carries the provider's refusal sentence in `choices[0].message.refusal`, streamed and not. The reply text stays empty and the finish reason stays `refusal`. The host reads it with `extractRefusalText` (`lib/llm/extract-finish-reason.ts`): `classifyRefusal` puts it in a `finish-reason` verdict's `detail` (so the route trail's tooltip and the refusal ledger's log show it), and the empty-reply explanation quotes it (up to 400 characters). It is kept out of the Concierge's chat note, which characters read as a whisper. The `refusal` and `refusal-item` Responses fixtures for both providers changed on purpose. Fixes #640.
 
 #### Fixes
 

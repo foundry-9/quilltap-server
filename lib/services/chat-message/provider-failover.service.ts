@@ -95,6 +95,7 @@ async function recordTextRefusal(
   refusing: Pick<ConnectionProfile, 'id' | 'name' | 'provider' | 'modelName'>,
   evidence: RefusalEvidence | undefined,
   rerouted: boolean,
+  detail?: string,
 ): Promise<void> {
   await recordModerationRefusal({
     chatId,
@@ -106,6 +107,7 @@ async function recordTextRefusal(
     modelName: refusing.modelName,
     evidence,
     rerouted,
+    ...(detail ? { detail } : {}),
   })
 }
 
@@ -465,11 +467,17 @@ export async function attemptEmptyResponseRecovery(
   // the opening was a plain empty body — a refusal the same-provider retry
   // then stated. One per turn either way. Recorded on the way out so the log
   // can say whether the Concierge's reroute answered.
-  let turnRefusal: { profile: typeof openingProfile; evidence: typeof openingVerdict.evidence } | null =
-    openingVerdict.outcome === 'refused' ? { profile: openingProfile, evidence: openingVerdict.evidence } : null
+  let turnRefusal: {
+    profile: typeof openingProfile
+    evidence: typeof openingVerdict.evidence
+    detail?: string
+  } | null =
+    openingVerdict.outcome === 'refused'
+      ? { profile: openingProfile, evidence: openingVerdict.evidence, detail: openingVerdict.detail }
+      : null
   const recordOpeningRefusal = async (): Promise<void> => {
     if (!turnRefusal) return
-    await recordTextRefusal(chatId, turnRefusal.profile, turnRefusal.evidence, uncensoredRecovered)
+    await recordTextRefusal(chatId, turnRefusal.profile, turnRefusal.evidence, uncensoredRecovered, turnRefusal.detail)
   }
 
   if (!contentWasFlaggedDangerous) {
@@ -522,7 +530,7 @@ export async function attemptEmptyResponseRecovery(
       recordRouteFailure(state, state.effectiveProfile, 'retry', retryVerdict.outcome,
         retryVerdict.trigger, retryVerdict.detail, retryVerdict.evidence)
       if (!turnRefusal && retryVerdict.outcome === 'refused') {
-        turnRefusal = { profile: state.effectiveProfile, evidence: retryVerdict.evidence }
+        turnRefusal = { profile: state.effectiveProfile, evidence: retryVerdict.evidence, detail: retryVerdict.detail }
       }
       logger.warn('[EmptyResponse] Same-provider retry also returned empty', {
         chatId,
@@ -788,6 +796,7 @@ export function getEmptyResponseReason({
   contentWasFlaggedDangerous,
   chainAttempts = [],
   finishReason,
+  refusalText,
   provider,
   modelName,
 }: {
@@ -798,6 +807,8 @@ export function getEmptyResponseReason({
   chainAttempts?: FallbackAttempt[]
   /** Provider-reported finish reason from the final chunk, when known. */
   finishReason?: string | null
+  /** The provider's own refusal sentence from the final chunk, when it gave one (#640). */
+  refusalText?: string | null
   provider?: string
   modelName?: string
 }): string {
@@ -815,7 +826,7 @@ export function getEmptyResponseReason({
   // below this point is inference from an empty body; this is testimony, and
   // it changes the advice — "try resending" is wrong for a moderation stop
   // (bug 93).
-  const refusal = describeModerationRefusal(finishReason, provider ?? 'The provider', modelName ?? 'model')
+  const refusal = describeModerationRefusal(finishReason, provider ?? 'The provider', modelName ?? 'model', refusalText)
   if (refusal) {
     if (uncensoredRetryAttempted) {
       return `${refusal} An uncensored provider was tried as well and also returned empty.${understudyRoll}`
@@ -1252,7 +1263,7 @@ export async function attemptHardErrorFailover(
           reason: 'locked',
         },
       })
-      await recordTextRefusal(chatId, refusingProfile, refusal.evidence, false)
+      await recordTextRefusal(chatId, refusingProfile, refusal.evidence, false, refusal.detail)
       return walk(context, openingAttempt)
     }
     // Re-asked at refusal time: the Concierge may have gone off duty mid-call.
@@ -1269,10 +1280,10 @@ export async function attemptHardErrorFailover(
         replace: true,
       })
       if (uncensored.recovered) {
-        await recordTextRefusal(chatId, refusingProfile, refusal.evidence, true)
+        await recordTextRefusal(chatId, refusingProfile, refusal.evidence, true, refusal.detail)
         return { recovered: true, attempts: [openingAttempt], tierPickWasOffered: false }
       }
-      await recordTextRefusal(chatId, refusingProfile, refusal.evidence, false)
+      await recordTextRefusal(chatId, refusingProfile, refusal.evidence, false, refusal.detail)
       if (uncensored.clientGone) {
         return { recovered: false, attempts: [openingAttempt], tierPickWasOffered: false, clientGone: true }
       }
@@ -1295,7 +1306,7 @@ export async function attemptHardErrorFailover(
       conciergeSource: opts.conciergePolicy?.source,
       conciergeState: opts.conciergePolicy?.state,
     })
-    await recordTextRefusal(chatId, refusingProfile, refusal.evidence, false)
+    await recordTextRefusal(chatId, refusingProfile, refusal.evidence, false, refusal.detail)
     return walk(context, openingAttempt)
   }
 

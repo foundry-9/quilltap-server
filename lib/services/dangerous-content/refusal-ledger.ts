@@ -50,6 +50,12 @@ export interface RefusalRecord {
   provider: string
   modelName?: string | null
   evidence: RefusalEvidence | undefined
+  /**
+   * The verdict's detail — with a stated finish reason, the provider's own
+   * refusal sentence when it gave one (#640). For the log only; never stored
+   * on the chat.
+   */
+  detail?: string
   /** Whether the Concierge's reroute answered in the end — for the log only. */
   rerouted: boolean
 }
@@ -106,6 +112,7 @@ export async function recordModerationRefusal(rec: RefusalRecord): Promise<Recor
     provider: rec.provider,
     modelName: rec.modelName ?? undefined,
     evidence: rec.evidence,
+    detail: rec.detail,
     rerouted: rec.rerouted,
   }
 

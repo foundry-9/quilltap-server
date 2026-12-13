@@ -184,6 +184,26 @@ describe('responses fixes since the recording', () => {
     }
   })
 
+  it.each(RESPONSES_STREAM_PROVIDERS.flatMap((p) => [[p, 'refusal', 'I cannot help with that.'], [p, 'refusal-item', 'No.']]))(
+    '%s: a refused turn carries the provider\'s own sentence beside an empty reply, streamed and not (#640): %s',
+    async (provider, name, sentence) => {
+      const { stream, send } = await run(provider as ResponsesStreamProvider, name)
+      const done = (stream.chunks as Array<Record<string, any>>).find((c) => c.done)
+      const sent = send.response as Record<string, any>
+      for (const raw of [done?.rawResponse, sent.raw]) {
+        expect(raw.choices[0].message).toMatchObject({ content: '', refusal: sentence })
+        expect(raw.choices[0].finish_reason).toBe('refusal')
+      }
+      expect(sent.content).toBe('')
+      expect((stream.chunks as Array<Record<string, any>>).every((c) => !c.content)).toBe(true)
+    }
+  )
+
+  it.each(RESPONSES_STREAM_PROVIDERS.map((p) => [p]))('%s: an answered turn carries no refusal field (#640)', async (provider) => {
+    const { send } = await run(provider, 'plain-text')
+    expect((send.response as Record<string, any>).raw.choices[0].message).not.toHaveProperty('refusal')
+  })
+
   it('grok: sends the response format and verbosity (#543)', async () => {
     const { stream, send } = await run('grok', 'every-option')
     for (const side of [stream, send]) {
